@@ -175,9 +175,6 @@ pub struct Carried {
     pub kill_stack_cap: i32,
     /// Passive reliable gold per minute (Greedy neutral enchantment).
     pub bonus_gpm: i32,
-    /// The most bonus gold `bonus_gpm` pays in all before it stops, until the item is crafted
-    /// again; zero for no limit. Greedy's charges, one spent for each gold it pays.
-    pub bonus_gold_cap: i32,
     /// Bonus to hero's primary attribute (Evolved neutral enchantment).
     pub primary_stat: i32,
     /// Bonus to all three attributes for Universal heroes (Evolved neutral enchantment).
@@ -328,7 +325,6 @@ pub(crate) const NOTHING: Carried = Carried {
     projectile_speed_bonus: 0,
     kill_stack_cap: 0,
     bonus_gpm: 0,
-    bonus_gold_cap: 0,
     primary_stat: 0,
     primary_stat_universal: 0,
     bonus_potency_pct: 0,

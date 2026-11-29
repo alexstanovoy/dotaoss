@@ -950,7 +950,8 @@ fn public_lair_timer_uses_death_relative_game_time_and_only_public_team_evidence
     ] {
         let mut cfg = mid_config();
         cfg.map = MapId(0);
-        cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+        cfg.rules = bota_core::default_rules(bota_core::map_of(MapId(0)));
+        cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
         let mut world = World::for_match(&cfg, cfg.rng());
         world.creeps_halted = true;
         world.lairs[0].falls = falls - 1;
@@ -984,7 +985,8 @@ fn public_lair_snapshot_validation_rejects_unknown_future_and_private_evidence_i
     use bota_proto::{MapId, ObjectiveKind, ObjectiveSet};
     let mut cfg = mid_config();
     cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    cfg.rules = bota_core::default_rules(bota_core::map_of(MapId(0)));
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
     let world = World::for_match(&cfg, cfg.rng());
     let valid = world.view(Team::Radiant);
     type Edit = fn(&mut WorldView);

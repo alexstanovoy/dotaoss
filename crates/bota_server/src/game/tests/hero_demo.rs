@@ -2,10 +2,13 @@
 //! in-process match of one seat with cheats on, driven by orders and cheats through the order
 //! path, every check read from what the seat was sent.
 
-use bota_core::{DEMO_ID, HERO_DEMO_ID, attackable_from, map_of, rules};
+use bota_core::{
+    DEMO_ID, DOTA_ID, attackable_from, default_rules, hero_demo_rules, map_of, rules, rules_for,
+};
 use bota_proto::{
     AbilitySlot, Cheat, DamageKind, EntityId, HeroId, ItemId, MapId, Order, OutgoingOrder,
-    PlayerView, RejectReason, ServerMsg, SlotId, Target, Team, UnitKind, UnitView, Vec2, WorldView,
+    PlayerView, RejectReason, RulePreset, ServerMsg, SlotId, Target, Team, UnitKind, UnitView,
+    Vec2, WorldView,
 };
 
 use super::support::{LocalDriver, config};
@@ -46,14 +49,21 @@ impl Demo {
     }
 
     fn on(map: MapId) -> Demo {
+        Self::on_preset(map, RulePreset::Default)
+    }
+
+    fn on_preset(map: MapId, preset: RulePreset) -> Demo {
         let cfg = MatchConfig {
             map,
+            rules: rules_for(map, preset),
             cheats: true,
-            objectives: map_of(map).default_objectives,
-            runes: map_of(map).default_runes,
             ..config()
         };
         Self::from_config(&cfg)
+    }
+
+    fn hero_demo() -> Demo {
+        Self::on_preset(DEMO_ID, RulePreset::HeroDemo)
     }
 
     fn step(&mut self, orders: &[Order]) {
@@ -175,7 +185,7 @@ fn near(one: Vec2, other: Vec2, units: i32) -> bool {
 
 #[test]
 fn the_hero_demo_starts_the_hero_at_the_maps_player_start_between_roshan_and_the_lane() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.run(1);
     let at = demo.hero().expect("the hero stands").pos;
     assert!(
@@ -186,7 +196,7 @@ fn the_hero_demo_starts_the_hero_at_the_maps_player_start_between_roshan_and_the
 
 #[test]
 fn the_hero_demos_waves_walk_out_at_once_and_meet_between_the_two_towers() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.run(1);
     let walking = demo.units(UnitKind::CreepMelee).count();
     assert!(walking > 0, "no creep walks on the first tick of the game");
@@ -222,7 +232,7 @@ fn the_hero_demos_waves_walk_out_at_once_and_meet_between_the_two_towers() {
 
 #[test]
 fn the_hero_demo_sends_a_wave_down_its_lane_every_thirty_seconds() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.cheat(Cheat::AllVision { on: true });
     let mut seen = std::collections::BTreeSet::new();
     let minutes = 2;
@@ -250,7 +260,7 @@ const IN_THE_PIT: Vec2 = Vec2::from_ints(5800, 9300);
 
 #[test]
 fn roshan_stands_in_the_hero_demos_pit_and_is_struck_only_from_inside_it() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     // The pit's walls hide him from the lane: the hero goes in to look.
     demo.cheat(Cheat::AllVision { on: true });
     assert_eq!(
@@ -268,7 +278,7 @@ fn roshan_stands_in_the_hero_demos_pit_and_is_struck_only_from_inside_it() {
         near(roshan, rules::DEMO_ROSHAN_PIT, 150),
         "Roshan at {roshan:?}"
     );
-    let map = map_of(HERO_DEMO_ID);
+    let map = map_of(DEMO_ID);
     assert!(attackable_from(
         map,
         UnitKind::Roshan,
@@ -283,7 +293,7 @@ fn roshan_stands_in_the_hero_demos_pit_and_is_struck_only_from_inside_it() {
 
 #[test]
 fn a_hero_of_the_hero_demo_rises_where_it_fell_four_seconds_later() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let lane = rules::DEMO_LANE_CORNERS[0];
     demo.teleport(lane);
     let fell = demo.kill_hero();
@@ -305,7 +315,7 @@ fn a_hero_of_the_hero_demo_rises_where_it_fell_four_seconds_later() {
 
 #[test]
 fn a_hero_of_the_hero_demo_rises_where_it_fell_each_time_at_any_level() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.cheat(Cheat::Levels {
         count: rules::HERO_MAX_LEVEL,
     });
@@ -351,7 +361,7 @@ fn a_hero_of_the_sandbox_map_still_rises_at_its_fountain_after_the_games_wait() 
 
 #[test]
 fn nothing_the_player_does_ends_the_hero_demo() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.cheat(Cheat::AllVision { on: true });
     demo.cheat(Cheat::Levels {
         count: rules::HERO_MAX_LEVEL,
@@ -400,7 +410,7 @@ fn learned(unit: &UnitView) -> Vec<u8> {
 
 #[test]
 fn a_player_orders_an_enemy_hero_the_panel_spawned_as_its_own() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     let from = demo.unit(pudge).pos;
     let to = rules::DEMO_LANE_CORNERS[2];
@@ -423,7 +433,7 @@ fn a_player_orders_an_enemy_hero_the_panel_spawned_as_its_own() {
 
 #[test]
 fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     demo.cheat_at(pudge, Cheat::Levels { count: 1 });
     assert_eq!(
@@ -488,10 +498,10 @@ fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
 
 #[test]
 fn a_player_buys_an_item_for_an_enemy_hero_and_it_lands_in_that_heros_bag() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     // At its own fountain, its home shop; the Hero Demo's purchases cost nothing.
-    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Dire);
+    let home = bota_core::fountain_landing_aim(map_of(DEMO_ID), Team::Dire);
     demo.cheat_at(pudge, Cheat::Teleport { at: home });
     let gold = demo.me().gold;
     demo.order(
@@ -512,9 +522,9 @@ fn a_player_buys_an_item_for_an_enemy_hero_and_it_lands_in_that_heros_bag() {
 
 #[test]
 fn a_purchase_in_the_hero_demo_costs_nothing() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.teleport(bota_core::fountain_landing_aim(
-        map_of(HERO_DEMO_ID),
+        map_of(DEMO_ID),
         Team::Radiant,
     ));
     let gold = demo.me().gold;
@@ -531,7 +541,7 @@ fn a_purchase_in_the_hero_demo_costs_nothing() {
 
 #[test]
 fn a_removed_hero_leaves_the_match_and_its_place_serves_the_next() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     let slot = demo.row_of(pudge).slot;
     demo.cheat_at(pudge, Cheat::RemoveHero);
@@ -547,7 +557,7 @@ fn a_removed_hero_leaves_the_match_and_its_place_serves_the_next() {
 
 #[test]
 fn the_panel_cannot_remove_the_players_own_hero_nor_aim_at_nothing() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let own = demo.me().unit.expect("the hero");
     for unit in [None, Some(own)] {
         demo.step_naming(&[(
@@ -567,7 +577,7 @@ fn the_panel_cannot_remove_the_players_own_hero_nor_aim_at_nothing() {
 
 #[test]
 fn a_hero_the_panel_spawned_dies_and_rises_where_it_fell() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     let spot = rules::DEMO_LANE_CORNERS[2];
     demo.cheat_at(pudge, Cheat::Teleport { at: spot });
@@ -591,8 +601,8 @@ fn radiant_tower() -> Vec2 {
 
 #[test]
 fn hero_demo_respawn_landing_rules() {
-    let home = bota_core::fountain_landing_aim(map_of(HERO_DEMO_ID), Team::Radiant);
-    let enemy_fountain = map_of(HERO_DEMO_ID).fountains[1];
+    let home = bota_core::fountain_landing_aim(map_of(DEMO_ID), Team::Radiant);
+    let enemy_fountain = map_of(DEMO_ID).fountains[1];
     let lane = rules::DEMO_LANE_CORNERS[0];
     let reach = crate::game::systems::fountain_reach(
         bota_core::hero_def(HeroId::SHADOW_FIEND)
@@ -630,7 +640,7 @@ fn hero_demo_respawn_landing_rules() {
             false,
         ),
     ] {
-        let mut demo = Demo::on(HERO_DEMO_ID);
+        let mut demo = Demo::hero_demo();
         demo.kill_hero();
         demo.local.world_mut().seats[0].respawn_spot.at = Some(spot);
         demo.run(DEMO_WAIT - 1);
@@ -652,7 +662,7 @@ fn hero_demo_respawn_landing_rules() {
     }
 
     // Spot held by another hero: rises beside it without overlapping its hull.
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.teleport(lane);
     let fell = demo.kill_hero();
     demo.create_hero(HeroId::PUDGE, false, fell);
@@ -669,7 +679,7 @@ fn hero_demo_respawn_landing_rules() {
     assert!(!risen.within(demo.unit(ally).pos, apart) && near(risen, fell, 400));
 
     // Buyback rises where it fell and owes no longer wait on the next death.
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.cheat(Cheat::Gold { amount: 10_000 });
     demo.teleport(rules::DEMO_LANE_CORNERS[1]);
     let fell = demo.kill_hero();
@@ -682,7 +692,7 @@ fn hero_demo_respawn_landing_rules() {
 
     // No clear ground: waits DEMO_RISE_WAIT_TICKS then rises at fountain; clearing mid-wait rises at spot.
     for clears_mid_wait in [false, true] {
-        let mut demo = Demo::on(HERO_DEMO_ID);
+        let mut demo = Demo::hero_demo();
         demo.kill_hero();
         demo.local.world_mut().seats[0].respawn_spot.at = Some(NO_GROUND);
         let wait = if clears_mid_wait {
@@ -730,17 +740,24 @@ impl std::ops::DerefMut for Pair {
 
 impl Pair {
     fn on(map: MapId, cheats: bool) -> Pair {
+        Self::on_preset(map, RulePreset::Default, cheats)
+    }
+
+    fn on_preset(map: MapId, preset: RulePreset, cheats: bool) -> Pair {
         let cfg = MatchConfig {
             map,
+            rules: rules_for(map, preset),
             cheats,
             picks: super::support::fiend_against_fiend(),
-            objectives: map_of(map).default_objectives,
-            runes: map_of(map).default_runes,
             ..config()
         };
         Pair {
             driver: LocalDriver::new(&cfg, false, false),
         }
+    }
+
+    fn hero_demo(cheats: bool) -> Pair {
+        Self::on_preset(DEMO_ID, RulePreset::HeroDemo, cheats)
     }
 
     /// The hero seat 1 stands up on its own side with the panel's ALLY, a created hero of Dire.
@@ -806,7 +823,7 @@ impl Pair {
 
 #[test]
 fn a_player_who_did_not_create_a_hero_controls_it_too() {
-    let mut pair = Pair::on(HERO_DEMO_ID, true);
+    let mut pair = Pair::hero_demo(true);
     let pudge1 = pair.dire_creates_an_ally();
     let pudge0 = pair.seat0_handle_of_last();
     // Seat 0, of the other side, orders the hero seat 1 created.
@@ -836,7 +853,7 @@ fn a_player_who_did_not_create_a_hero_controls_it_too() {
 
 #[test]
 fn a_player_ordering_the_other_sides_created_hero_spends_only_its_own_sides_glyph_and_scan() {
-    let mut pair = Pair::on(HERO_DEMO_ID, true);
+    let mut pair = Pair::hero_demo(true);
     pair.dire_creates_an_ally();
     let pudge = pair.seat0_handle_of_last();
     // Both sides' Glyphs ready and both sides' first Scan charges in.
@@ -909,7 +926,7 @@ fn every_order_names_whose_it_is_and_only_a_heros_doing_reaches_a_controlled_her
 
 #[test]
 fn with_cheats_off_nobody_controls_a_created_hero_through_the_same_door() {
-    let mut pair = Pair::on(HERO_DEMO_ID, true);
+    let mut pair = Pair::hero_demo(true);
     let pudge1 = pair.dire_creates_an_ally();
     let pudge0 = pair.seat0_handle_of_last();
     // The same world with its cheats gone: the one gate closes control.
@@ -934,7 +951,7 @@ fn with_cheats_off_nobody_controls_a_created_hero_through_the_same_door() {
 
 #[test]
 fn an_order_naming_a_removed_hero_is_refused_even_after_its_place_is_taken_again() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let removed = demo.spawn_enemy(HeroId::PUDGE);
     let place = demo.row_of(removed).slot;
     demo.cheat_at(removed, Cheat::RemoveHero);
@@ -967,10 +984,9 @@ fn an_order_naming_a_removed_hero_is_refused_even_after_its_place_is_taken_again
 fn a_match_set_up_in_process_refuses_the_hero_demo_without_cheats() {
     // In process, as tests and environments build a match.
     let cfg = MatchConfig {
-        map: HERO_DEMO_ID,
+        map: DEMO_ID,
+        rules: hero_demo_rules(map_of(DEMO_ID)),
         cheats: false,
-        objectives: map_of(HERO_DEMO_ID).default_objectives,
-        runes: map_of(HERO_DEMO_ID).default_runes,
         ..config()
     };
     let refused = LocalMatch::new(&cfg, &[OrderDelay::NONE])
@@ -978,7 +994,7 @@ fn a_match_set_up_in_process_refuses_the_hero_demo_without_cheats() {
         .expect("refused");
     assert_eq!(
         refused.to_string(),
-        "match setup was refused: map 3 is played with cheats on"
+        "match setup was refused: rules 'hero_demo' require cheats on"
     );
 }
 
@@ -1048,7 +1064,7 @@ fn a_controlled_heros_purchases_and_sales_are_its_own_seats_and_the_givers_gold_
 
 #[test]
 fn a_player_cannot_buy_back_a_hero_it_controls_for_it_is_another_seats() {
-    let mut pair = Pair::on(HERO_DEMO_ID, true);
+    let mut pair = Pair::hero_demo(true);
     pair.dire_creates_an_ally();
     let pudge = pair.seat0_handle_of_last();
     pair.give(
@@ -1068,10 +1084,9 @@ fn removing_a_non_last_created_hero_and_creating_another_keeps_seats_sorted_and_
     use bota_client_core::{ClientSession, MatchStatic, SessionOptions};
 
     let cfg = MatchConfig {
-        map: HERO_DEMO_ID,
+        map: DEMO_ID,
+        rules: hero_demo_rules(map_of(DEMO_ID)),
         cheats: true,
-        objectives: map_of(HERO_DEMO_ID).default_objectives,
-        runes: map_of(HERO_DEMO_ID).default_runes,
         ..config()
     };
     let (mut local, opening) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a match");
@@ -1292,7 +1307,7 @@ fn ability_slot_of(unit: &UnitView, ability: bota_proto::AbilityId) -> AbilitySl
 fn removing_a_created_hero_with_rot_on_clears_the_rot_mark() {
     use bota_proto::{AbilityId, Inflictor};
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     let rot = ability_slot_of(demo.unit(pudge), AbilityId::ROT);
     demo.order(pudge, Order::Learn { slot: rot });
@@ -1327,7 +1342,7 @@ fn removing_a_created_hero_with_rot_on_clears_the_rot_mark() {
 fn removing_a_created_hero_channelling_dismember_ends_stun_bites_and_mark() {
     use bota_proto::{AbilityId, Inflictor, StatusFlags};
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let own = demo.me().unit.expect("own hero");
     // Give own hero high max HP so Dismember bites never kill it and damage is cleanly observable.
     demo.cheat(Cheat::Levels { count: 25 });
@@ -1400,11 +1415,13 @@ fn removing_a_created_hero_channelling_a_twin_gate_warp_puts_both_gates_out() {
     use bota_core::DOTA_TWIN_GATES;
     use bota_proto::{EffectId, ObjectiveKind, ObjectiveSet};
 
+    let mut rules = bota_core::solo_mid_rules(map_of(DOTA_ID));
+    rules.objectives = ObjectiveSet::of(ObjectiveKind::TwinGates);
+    rules.runes = bota_proto::RuneSet::NONE;
     let cfg = MatchConfig {
-        map: MapId(2),
+        map: DOTA_ID,
+        rules,
         cheats: true,
-        objectives: ObjectiveSet::of(ObjectiveKind::TwinGates),
-        runes: bota_proto::RuneSet::NONE,
         ..config()
     };
     let mut demo = Demo::from_config(&cfg);
@@ -1467,11 +1484,13 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
     use bota_proto::{ObjectiveKind, ObjectiveSet, StatusFlags};
 
     let dota_map = MapId(0);
+    let mut rules = default_rules(map_of(dota_map));
+    rules.objectives = ObjectiveSet::of(ObjectiveKind::Outposts);
+    rules.runes = bota_proto::RuneSet::NONE;
     let cfg = MatchConfig {
         map: dota_map,
+        rules,
         cheats: true,
-        objectives: ObjectiveSet::of(ObjectiveKind::Outposts),
-        runes: bota_proto::RuneSet::NONE,
         ..config()
     };
     let mut demo = Demo::from_config(&cfg);
@@ -1594,7 +1613,7 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
 fn unlearning_abilities_turns_off_active_rot_and_stops_its_burn() {
     use bota_proto::{AbilityId, EffectId, Inflictor};
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     let rot = ability_slot_of(demo.unit(pudge), AbilityId::ROT);
     demo.order(pudge, Order::Learn { slot: rot });
@@ -1653,7 +1672,7 @@ fn unlearning_abilities_turns_off_active_rot_and_stops_its_burn() {
 fn unlearning_abilities_cancels_an_active_dismember_channel() {
     use bota_proto::{AbilityId, EffectId, EventKind, Inflictor, StatusFlags};
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let own = demo.me().unit.expect("own hero");
     demo.cheat(Cheat::Levels { count: 25 });
     demo.cheat(Cheat::Refresh);
@@ -1751,7 +1770,7 @@ fn unlearning_abilities_cancels_an_active_dismember_channel() {
 fn deferred_cast_point_wait_overflow_on_a_controlled_hero_refuses_to_the_giver() {
     use bota_proto::AbilityId;
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let sf = demo.spawn_enemy(HeroId::SHADOW_FIEND);
     demo.cheat_at(sf, Cheat::Levels { count: 10 });
     let requiem = ability_slot_of(demo.unit(sf), AbilityId::REQUIEM);
@@ -1797,7 +1816,7 @@ fn deferred_cast_point_wait_overflow_on_a_controlled_hero_refuses_to_the_giver()
 fn deferred_cast_point_wait_refusal_on_release_goes_to_the_giver() {
     use bota_proto::AbilityId;
 
-    let mut pair = Pair::on(HERO_DEMO_ID, true);
+    let mut pair = Pair::hero_demo(true);
     let pudge = pair.dire_creates_an_ally();
     let hook = ability_slot_of(
         pair.view(1).unit(pudge).expect("pudge stands"),
@@ -1844,7 +1863,7 @@ fn deferred_cast_point_wait_refusal_on_release_goes_to_the_giver() {
 fn deferred_shift_queued_order_refusal_on_take_up_goes_to_the_giver() {
     use bota_proto::AbilityId;
 
-    let mut pair = Pair::on(HERO_DEMO_ID, true);
+    let mut pair = Pair::hero_demo(true);
     let pudge = pair.dire_creates_an_ally();
     let hook = ability_slot_of(
         pair.view(1).unit(pudge).expect("pudge stands"),
@@ -1914,7 +1933,7 @@ fn deferred_shift_queued_order_refusal_on_take_up_goes_to_the_giver() {
 fn removing_a_created_hero_removes_ground_items_it_owned() {
     use bota_proto::ItemSlot;
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let hero_a = demo.spawn_enemy(HeroId::PUDGE);
     let slot = demo.row_of(hero_a).slot;
     demo.cheat_at(
@@ -2069,7 +2088,7 @@ fn items_of_a_removed_hero_held_by_another_unit_become_that_holders() {
 fn aimed_body_cheats_on_a_dead_created_hero_refuse_with_hero_dead_like_own_dead_hero() {
     use bota_proto::ModifierSpec;
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     let spot = rules::DEMO_LANE_CORNERS[1];
     let body_cheats = [
@@ -2133,12 +2152,14 @@ fn aimed_body_cheats_on_a_dead_created_hero_refuse_with_hero_dead_like_own_dead_
 fn hero_scoped_cheats_aimed_at_an_illusion_are_refused_as_not_a_hero_and_never_hit_giver() {
     use bota_proto::{RuneKind, RuneSet};
 
-    let map = MapId(2);
+    let map = DOTA_ID;
+    let mut rules = bota_core::solo_mid_rules(map_of(DOTA_ID));
+    rules.objectives = bota_proto::ObjectiveSet::NONE;
+    rules.runes = RuneSet::of(RuneKind::Illusion);
     let cfg = MatchConfig {
         map,
+        rules,
         cheats: true,
-        objectives: bota_proto::ObjectiveSet::NONE,
-        runes: RuneSet::of(RuneKind::Illusion),
         ..config()
     };
     let mut demo = Demo::from_config(&cfg);
@@ -2271,7 +2292,7 @@ fn a_match_without_cheats_refuses_every_order_kind_aimed_at_another_players_hero
     }
 
     // Team-scoped Glyph and Scan naming the enemy hero still affect only Radiant's own side.
-    let wait = map_of(DEMO_ID).pregame_ticks + rules::GLYPH_FIRST_USE_AFTER_HORN;
+    let wait = default_rules(map_of(DEMO_ID)).pregame_ticks + rules::GLYPH_FIRST_USE_AFTER_HORN;
     pair.run(wait);
     let charges_before = [
         pair.local.world_mut().scan_ledger(0).charges,
@@ -2306,7 +2327,7 @@ fn a_match_without_cheats_refuses_every_order_kind_aimed_at_another_players_hero
 
 #[test]
 fn with_cheats_on_a_player_cannot_control_buy_learn_or_cheat_another_players_hero() {
-    let mut pair = Pair::on(HERO_DEMO_ID, true);
+    let mut pair = Pair::hero_demo(true);
     let other = pair
         .view(0)
         .player(SlotId(1))
@@ -2380,7 +2401,7 @@ fn with_cheats_on_a_player_cannot_control_buy_learn_or_cheat_another_players_her
 fn a_full_queue_refuses_a_queued_order_for_a_controlled_hero_to_the_giver() {
     use crate::game::{Command, RefusedOrder, wire_id};
 
-    let mut pair = Pair::on(HERO_DEMO_ID, true);
+    let mut pair = Pair::hero_demo(true);
     pair.dire_creates_an_ally();
     let giver = SlotId(1);
     let world = pair.local.world_mut();
@@ -2421,7 +2442,7 @@ fn a_full_queue_refuses_a_queued_order_for_a_controlled_hero_to_the_giver() {
 fn unlearning_a_spell_the_hero_walks_to_cast_ends_the_walk() {
     use bota_proto::AbilityId;
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let own = demo.me().unit.expect("own hero");
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
     demo.cheat_at(pudge, Cheat::Levels { count: 10 });
@@ -2453,7 +2474,7 @@ fn unlearning_a_spell_the_hero_walks_to_cast_ends_the_walk() {
 fn removing_a_created_hero_that_a_hook_drags_takes_the_hook_away() {
     use bota_proto::{AbilityId, Inflictor, StatusFlags};
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let hooker = demo.spawn_enemy(HeroId::PUDGE);
     let hook = ability_slot_of(demo.unit(hooker), AbilityId::MEAT_HOOK);
     demo.order(hooker, Order::Learn { slot: hook });
@@ -2503,7 +2524,7 @@ fn removing_a_created_hero_that_a_hook_drags_takes_the_hook_away() {
 fn removing_a_created_hero_takes_away_the_bursts_it_left() {
     use bota_proto::{AbilityId, Inflictor};
 
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let fiend = demo.spawn_enemy(HeroId::SHADOW_FIEND);
     let raze = ability_slot_of(demo.unit(fiend), AbilityId::RAZE_NEAR);
     demo.order(fiend, Order::Learn { slot: raze });
@@ -2547,8 +2568,8 @@ fn secret_item() -> ItemId {
 }
 
 /// Walks the seat's hero to `FAR_FROM_SHOPS` and buys `item`: what the hero and its stash hold after.
-fn buy_far_from_the_shops(map: MapId, far: Vec2, item: ItemId) -> (bool, bool) {
-    let mut demo = Demo::on(map);
+fn buy_far_from_the_shops(map: MapId, preset: RulePreset, far: Vec2, item: ItemId) -> (bool, bool) {
+    let mut demo = Demo::on_preset(map, preset);
     demo.run(1);
     demo.cheat(Cheat::Gold { amount: 9_000 });
     demo.teleport(far);
@@ -2580,7 +2601,7 @@ fn buy_far_from_the_shops(map: MapId, far: Vec2, item: ItemId) -> (bool, bool) {
 fn the_hero_demo_sells_the_shop_and_the_secret_shop_to_a_hero_standing_anywhere() {
     for item in [ItemId::BLINK_DAGGER, secret_item()] {
         assert_eq!(
-            buy_far_from_the_shops(HERO_DEMO_ID, FAR_FROM_SHOPS, item),
+            buy_far_from_the_shops(DEMO_ID, RulePreset::HeroDemo, FAR_FROM_SHOPS, item),
             (true, false),
             "{item:?} bought far from the shops goes into the hero's bag"
         );
@@ -2590,7 +2611,12 @@ fn the_hero_demo_sells_the_shop_and_the_secret_shop_to_a_hero_standing_anywhere(
 #[test]
 fn a_hero_far_from_the_shops_of_the_dota_map_still_buys_into_the_stash() {
     assert_eq!(
-        buy_far_from_the_shops(MapId(0), DOTA_MIDDLE, ItemId::BLINK_DAGGER),
+        buy_far_from_the_shops(
+            MapId(0),
+            RulePreset::Default,
+            DOTA_MIDDLE,
+            ItemId::BLINK_DAGGER
+        ),
         (false, true),
         "outside the hero demo a shop is where it stands"
     );
@@ -2599,10 +2625,9 @@ fn a_hero_far_from_the_shops_of_the_dota_map_still_buys_into_the_stash() {
 /// A hero demo whose player drives `hero`.
 fn demo_of(hero: HeroId) -> Demo {
     let mut cfg = MatchConfig {
-        map: HERO_DEMO_ID,
+        map: DEMO_ID,
+        rules: hero_demo_rules(map_of(DEMO_ID)),
         cheats: true,
-        objectives: map_of(HERO_DEMO_ID).default_objectives,
-        runes: map_of(HERO_DEMO_ID).default_runes,
         ..config()
     };
     cfg.picks[0].hero = hero;
@@ -2661,7 +2686,7 @@ fn level_max_takes_the_attribute_bonus_to_its_last_level_for_pudge_and_shadow_fi
 
 #[test]
 fn a_learn_ability_cheat_raises_one_ability_of_the_selected_enemy_without_a_point() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     let enemy = demo.spawn_enemy(HeroId::PUDGE);
     let level_of = |demo: &Demo, slot: usize| demo.unit(enemy).abilities[slot].level;
     assert_eq!(demo.unit(enemy).level, 1, "a hero of the first level");
@@ -2777,7 +2802,7 @@ fn a_secret_shop_item_is_still_refused_far_from_the_shops_on_the_dota_map() {
 
 #[test]
 fn every_view_of_a_cheat_match_tells_how_its_switches_stand() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.run(1);
     let told = |demo: &Demo| {
         demo.view()
@@ -2819,7 +2844,7 @@ fn a_match_without_cheats_tells_no_switches() {
 
 #[test]
 fn the_upgrade_buttons_toggle_the_shard_and_the_scepter_of_the_hero() {
-    let mut demo = Demo::on(HERO_DEMO_ID);
+    let mut demo = Demo::hero_demo();
     demo.run(1);
     let held = |demo: &Demo| demo.me().upgrades.expect("the player is told its upgrades");
     assert!(!held(&demo).shard && !held(&demo).scepter_blessing);

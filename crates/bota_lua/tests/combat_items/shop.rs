@@ -480,8 +480,7 @@ fn a_recipe_waits_for_the_stock_of_each_component_it_buys() {
 /// The Hero Demo sells everything for nothing, so no price is out of reach.
 #[test]
 fn a_free_purchase_map_charges_no_gold() {
-    let (_, sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::HERO_DEMO_ID);
+    let (_, sessions) = support::local_hero_demo_with_cheats(&[Team::Radiant, Team::Dire]);
     let gold = sessions[0]
         .own_player()
         .and_then(|player| player.gold)

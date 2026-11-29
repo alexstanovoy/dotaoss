@@ -1037,3 +1037,33 @@ variant ServerMsg 21 PauseChanged {}
 field ServerMsg::PauseChanged 0 tick: u32
 field ServerMsg::PauseChanged 1 pause: PauseView
 field UnitView 52 active_item: Option<ItemSlot>
+# Ticks before a seat's dead courier stands again, told to its own side alone.
+field PlayerView 24 courier_respawn_left: Option<u32>
+# Authoritative match rules layered on top of the two maps (dota, demo).
+field MatchInfo 20 rules: MatchRules
+variant LaneKind 0 Mid
+variant LaneKind 1 Top
+variant LaneKind 2 Bot
+field LaneSet 0 bits: u16
+variant RulePreset 0 Default
+variant RulePreset 1 SoloMid
+variant RulePreset 2 HeroDemo
+field MatchRules 0 preset: RulePreset
+field MatchRules 1 wave_lanes: LaneSet
+field MatchRules 2 objectives: ObjectiveSet
+field MatchRules 3 runes: RuneSet
+field MatchRules 4 opening_runes: bool
+field MatchRules 5 pregame_ticks: u32
+field MatchRules 6 universal_shop: bool
+field MatchRules 7 shop_range: i32
+field MatchRules 8 free_purchases: bool
+field MatchRules 9 death_limit: u16
+field MatchRules 10 tower_ends_it: bool
+field MatchRules 11 side_towers_invulnerable: bool
+field MatchRules 12 base_blockers: bool
+field MatchRules 13 simultaneous_end: bool
+field MatchRules 14 default_hero: Option<HeroId>
+field MatchRules 15 fixed_respawn_ticks: Option<u32>
+field MatchRules 16 respawn_where_fell: bool
+field MatchRules 17 use_hero_starts: bool
+field MatchRules 18 needs_cheats: bool

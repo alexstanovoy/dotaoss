@@ -34,7 +34,7 @@ fn native_worker_plays_shadow_fiend_to_match_over_through_real_orders() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut sent = 0;
     let mut winner = None;
-    for _ in 0..bota_core::MAP2_TICK_CAP {
+    for _ in 0..bota_core::SOLO_MID_TICK_CAP {
         let turn = lua.think(&sessions[0]).expect("think");
         support::assert_ran_clean(&turn);
         let orders: Vec<_> = turn.bots[0]

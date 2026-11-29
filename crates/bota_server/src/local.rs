@@ -852,11 +852,9 @@ mod tests {
 
     #[test]
     fn an_applied_batch_is_recorded_even_without_another_tick_after_match_over() {
-        let map = bota_core::map_of(bota_core::MAP2_ID);
         let cfg = MatchConfig {
-            map: map.id,
-            objectives: map.default_objectives,
-            runes: map.default_runes,
+            map: bota_core::DOTA_ID,
+            rules: bota_core::solo_mid_rules(bota_core::map_of(bota_core::DOTA_ID)),
             ..crate::game::tests::support::config()
         };
         let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded match");
@@ -894,5 +892,67 @@ mod tests {
             ),
             "an applied batch keeps its authoritative tick, without repeating a snapshot: {records:?}"
         );
+    }
+
+    #[test]
+    fn embedded_local_match_steps_with_offline_client_api() {
+        use crate::game::{MatchSecrets, terrain_of, tree_positions};
+
+        let map = bota_core::map_of(bota_core::DOTA_ID);
+        let terrain = terrain_of(map);
+        let trees = tree_positions(map, terrain);
+        assert!(!trees.is_empty());
+
+        let secrets = MatchSecrets::seeded(7);
+        let cfg = MatchConfig {
+            map: map.id,
+            rules: bota_core::solo_mid_rules(bota_core::map_of(bota_core::DOTA_ID)),
+            match_id: secrets.match_id,
+            master_key: secrets.master_key,
+            stream: secrets.stream,
+            ..crate::game::tests::support::config()
+        };
+        let (mut game, opening) =
+            LocalMatch::new_shared(&cfg, &[OrderDelay::NONE], false).expect("local match starts");
+        assert!(matches!(
+            opening[0].first().and_then(LocalMessage::as_wire),
+            Some(ServerMsg::MatchStart { .. })
+        ));
+        let seen = seat_snapshot(&opening[0]).tick;
+        assert_eq!(seen, 1);
+
+        let mismatch = game.step_shared(&[], &[]);
+        assert!(matches!(
+            mismatch,
+            Err(LocalError::OrderCount {
+                expected: 1,
+                got: 0
+            })
+        ));
+
+        let buy = OutgoingOrder {
+            seq: 1,
+            unit: None,
+            order: Order::Buy {
+                item: ItemId::CIRCLET,
+            },
+            seen,
+            queue: false,
+        };
+        let step = game
+            .step_shared(&[std::slice::from_ref(&buy)], &[])
+            .expect("step with order");
+        assert_eq!(seat_snapshot(&step.streams[0]).tick, 2);
+        assert!(step.streams[0].iter().any(|msg| matches!(
+            msg,
+            LocalMessage::Events { events, .. }
+                if events.iter().any(|ev| matches!(
+                    ev,
+                    EventKind::ItemBought {
+                        slot: SlotId(0),
+                        item: ItemId::CIRCLET
+                    }
+                ))
+        )));
     }
 }

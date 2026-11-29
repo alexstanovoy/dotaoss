@@ -26,6 +26,7 @@ fn opts(cheats: bool, replay: Option<PathBuf>) -> ServerOpts {
         players: 1,
         replay,
         map: MapId(1),
+        rules: bota_proto::RulePreset::Default,
         cheats,
         ..crate::common::server_opts()
     }
@@ -153,7 +154,9 @@ fn steps() -> Vec<Step> {
         },
         Step {
             asked: Typed("-startgame"),
-            holds: |v, _| v.game_tick() >= bota_core::map_of(MapId(1)).pregame_ticks,
+            holds: |v, _| {
+                v.game_tick() >= bota_core::default_rules(bota_core::map_of(MapId(1))).pregame_ticks
+            },
         },
         Step {
             asked: Typed("-createhero pudge enemy"),
@@ -516,7 +519,8 @@ fn a_queued_launch_refuses_the_hero_demo_without_cheats() {
     // What a matchmaking service launches for people playing each other: several reserved
     // seats and no cheats. The refusal is the one every way of setting up a match gives.
     let mut queued = opts(false, None);
-    queued.map = bota_core::HERO_DEMO_ID;
+    queued.map = bota_core::DEMO_ID;
+    queued.rules = bota_proto::RulePreset::HeroDemo;
     queued.players = 2;
     queued.reserved = (0..2)
         .map(|seat| ReservedSeat {
@@ -533,7 +537,7 @@ fn a_queued_launch_refuses_the_hero_demo_without_cheats() {
         .collect();
     assert_eq!(
         check_opts(&queued),
-        Err("map 3 is played with cheats on (--cheats)".to_owned())
+        Err("rules 'hero_demo' require cheats on (--cheats)".to_owned())
     );
     // A lobby whose owner turned cheats on may play it.
     queued.cheats = true;
@@ -545,7 +549,8 @@ fn a_queued_launch_refuses_the_hero_demo_without_cheats() {
 fn multi_reserved_seat_hero_demo_startup_enforces_cheats_and_lobby_cheats() {
     let make = |players: u8, cheats: bool, lobby_cheats: bool| {
         let mut o = opts(cheats, None);
-        o.map = bota_core::HERO_DEMO_ID;
+        o.map = bota_core::DEMO_ID;
+        o.rules = bota_proto::RulePreset::HeroDemo;
         o.players = players;
         o.lobby_cheats = lobby_cheats;
         o.reserved = (0..players)
@@ -977,7 +982,7 @@ fn setup_cheats_reject_out_of_range_values_and_disabled_matches() {
     use bota_proto::{DamageKind, OutgoingOrder, Target, Team};
     use bota_server::{game::OrderDelay, local::LocalMatch};
 
-    let cfg = crate::common::match_config(MapId(2), &[Team::Radiant]);
+    let cfg = crate::common::solo_mid_config(&[Team::Radiant]);
     let mut game = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match").0;
     let initial = my_hero(&game.world().view(Team::Radiant))
         .expect("hero")

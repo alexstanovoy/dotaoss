@@ -16,23 +16,30 @@
 //!
 //! ```
 //! use bota_client_core::order_legality::{OrderContext, UnknownReason, Verdict};
-//! use bota_core::{Catalogue, map_of};
-//! use bota_proto::{GlyphView, HeroId, MapId, Order, PlayerView, RejectReason, SlotId, Team, WorldView};
+//! use bota_core::{Catalogue, DOTA_ID, map_of, rules_for};
+//! use bota_proto::{GlyphView, HeroId, Order, PlayerView, RejectReason, RulePreset, SlotId, Team, WorldView};
 //! # let player = PlayerView {
 //! #     slot: SlotId(0), team: Team::Radiant, hero: HeroId::PUDGE, unit: None,
 //! #     level: 1, xp: 0, gold: Some(0), stash: Some(vec![None; 6]), kit: None,
 //! #     kills: 0, deaths: 0, assists: 0, last_hits: 0, denies: 0, respawn_left: 0,
-//! #     creep_score: None, seen_at: Some(1), backpack: None, bought_back_at: None, buyback: None, upgrades: None, scepter_active: None, current_net_worth: None, courier_bag: None,
+//! #     creep_score: None, seen_at: Some(1), backpack: None, bought_back_at: None, buyback: None, upgrades: None, scepter_active: None, current_net_worth: None, courier_bag: None, courier_respawn_left: None,
 //! # };
 //! # let mut view = WorldView {
 //! #     tick: 1, viewer: Some(Team::Radiant), players: vec![player.clone()],
 //! #     glyphs: vec![GlyphView { team: Team::Radiant, ready_in: 0, active_for: 0, ready_after: Some(0), charges: Some(1) }],
 //! #     ..Default::default()
 //! # };
-//! // Use the seat's received view and the match's public map/catalogue parameters.
+//! // Use the seat's received view and the match's public map/rules/catalogue parameters.
 //! let check = |view: &WorldView| {
-//!     OrderContext::new(view, &player, map_of(MapId(2)), Catalogue::FULL, false)
-//!         .check(None, Order::Glyph, false)
+//!     OrderContext::new(
+//!         view,
+//!         &player,
+//!         map_of(DOTA_ID),
+//!         rules_for(DOTA_ID, RulePreset::SoloMid),
+//!         Catalogue::FULL,
+//!         false,
+//!     )
+//!     .check(None, Order::Glyph, false)
 //! };
 //! assert_eq!(check(&view), Verdict::Legal);
 //! view.glyphs[0].ready_after = Some(1);
@@ -239,9 +246,15 @@ pub struct OrderContext<'a> {
     pub view: &'a WorldView,
     pub player: &'a PlayerView,
     pub map: &'a MapDef,
+    pub rules: bota_proto::MatchRules,
     pub catalogue: Catalogue,
     pub cheats: bool,
-    prepared_for: (&'a WorldView, &'a PlayerView, &'a MapDef),
+    prepared_for: (
+        &'a WorldView,
+        &'a PlayerView,
+        &'a MapDef,
+        bota_proto::MatchRules,
+    ),
     bounded: bool,
     body: Option<&'a UnitView>,
     purchase: OnceLock<PurchaseContext<'a, ItemView>>,
@@ -254,6 +267,7 @@ impl<'a> OrderContext<'a> {
         view: &'a WorldView,
         player: &'a PlayerView,
         map: &'a MapDef,
+        rules: bota_proto::MatchRules,
         catalogue: Catalogue,
         cheats: bool,
     ) -> Self {
@@ -267,14 +281,19 @@ impl<'a> OrderContext<'a> {
             view,
             player,
             map,
+            rules,
             catalogue,
             cheats,
-            prepared_for: (view, player, map),
+            prepared_for: (view, player, map, rules),
             bounded,
             body,
             purchase: OnceLock::new(),
             prepared_buy: OnceLock::new(),
         }
+    }
+
+    pub(super) fn shop(&self) -> bota_core::MapShop<'a> {
+        bota_core::MapShop::new(self.map, self.rules.shop_range)
     }
 }
 
@@ -497,19 +516,21 @@ impl OrderContext<'_> {
             .abilities
             .get(usize::from(slot.0))
             .is_some_and(|ability| bota_core::heroes::winter_wyvern::edda_can_upgrade(ability.id));
-        let has_edda = body
+        let edda = body
             .items
             .iter()
             .flatten()
-            .any(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA);
-        if eligible && has_edda {
-            Verdict::from_check(
-                observed_control(body).allows(Act::Item),
-                RejectReason::Disabled,
-            )
-        } else {
-            Verdict::Illegal(RejectReason::NotCastable)
+            .find(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA);
+        let Some(edda) = edda.filter(|_| eligible) else {
+            return Verdict::Illegal(RejectReason::NotCastable);
+        };
+        if edda.cooldown_left > 0 {
+            return Verdict::Illegal(RejectReason::OnCooldown);
         }
+        Verdict::from_check(
+            observed_control(body).allows(Act::Item),
+            RejectReason::Disabled,
+        )
     }
 
     fn navigation(&self, body: &UnitView, target: Target) -> Verdict {
@@ -1291,6 +1312,7 @@ mod tests {
             scepter_active: None,
             current_net_worth: None,
             courier_bag: None,
+            courier_respawn_left: None,
         }
     }
 
@@ -1310,10 +1332,12 @@ mod tests {
             players: vec![player.clone()],
             ..Default::default()
         };
+        let map = bota_core::map_of(bota_core::DOTA_ID);
         let ctx = OrderContext::new(
             &view,
             &player,
-            bota_core::map_of(MapId(2)),
+            map,
+            bota_core::solo_mid_rules(map),
             Catalogue::FULL,
             false,
         );

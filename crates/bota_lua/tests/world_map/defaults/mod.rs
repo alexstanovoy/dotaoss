@@ -356,7 +356,7 @@ fn an_unoverridden_sf_bot_plays_to_match_end_through_ordinary_orders() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut sent = 0;
     let mut ended = false;
-    for tick in 0..bota_core::MAP2_TICK_CAP {
+    for tick in 0..bota_core::SOLO_MID_TICK_CAP {
         let turn = lua.think(&sessions[0]).expect("turn");
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
         if tick == 0 {

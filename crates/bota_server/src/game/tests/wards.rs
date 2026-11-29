@@ -980,6 +980,7 @@ fn check_banner_order_as_seen_by_its_owner(
             .find(|player| player.slot == SlotId(0))
             .expect("the seat in the snapshot"),
         world.map,
+        world.rules,
         bota_core::Catalogue::FULL,
         false,
     );

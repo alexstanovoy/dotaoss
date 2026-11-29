@@ -23,7 +23,7 @@ impl World {
             panic!("the match setup was refused: {error}");
         }
         let map = map_of(cfg.map);
-        let mut world = World::on_map(map);
+        let mut world = World::on_map_with_rules(map, cfg.rules);
         // Demo-map pinned replays compare the cached and fresh traces every tick.
         #[cfg(test)]
         if cfg.map == bota_core::DEMO_ID {
@@ -45,8 +45,8 @@ impl World {
         let mut events = cfg.economy_events.clone();
         events.sort_by_key(|event| event.tick);
         world.economy_events = crate::game::EconomySchedule(events.into());
-        world.stand_up_objectives(cfg.objectives);
-        world.stand_up_runes(cfg.runes);
+        world.stand_up_objectives(cfg.rules.objectives);
+        world.stand_up_runes(cfg.rules.runes);
         for pick in &cfg.picks {
             let mut seat = Seat::new(
                 pick.slot,
@@ -89,6 +89,9 @@ impl World {
 
     pub(super) fn next_hero_start(&mut self, index: usize) -> bota_proto::Vec2 {
         let team = self.seats[index].team;
+        if !self.rules.use_hero_starts {
+            return bota_core::fountain_landing_aim(self.map, team);
+        }
         let slot = self.seat_team_slot(index);
         let cursor = &mut self.next_hero_start.0[usize::from(team == Team::Dire)];
         hero_start_for_slot(self.map, team, slot, cursor)

@@ -373,7 +373,16 @@ impl Drop for Binary {
 impl Binary {
     fn start(linger_secs: &str) -> (Binary, String) {
         let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_bota_server"))
-            .args(["--bind", "127.0.0.1", "--port", "0", "--map", "2"])
+            .args([
+                "--bind",
+                "127.0.0.1",
+                "--port",
+                "0",
+                "--map",
+                "dota",
+                "--rules",
+                "solo_mid",
+            ])
             .args(["--players", "1", "--cheats", "--mode", "lockstep"])
             .args(["--end-linger-secs", linger_secs, "--result-version", "3"])
             .stdin(std::process::Stdio::null())

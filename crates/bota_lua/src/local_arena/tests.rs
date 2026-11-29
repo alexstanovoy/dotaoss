@@ -1,4 +1,4 @@
-use bota_proto::{HeroId, MapId, SlotId, Team};
+use bota_proto::{HeroId, SlotId, Team};
 use serde_json::Value;
 
 use super::{LocalLobby, ModuleBank, Options, play, start_info};
@@ -118,7 +118,13 @@ fn full_map_team_views_hide_enemy_bodies_and_orders_change_the_world() {
 
 #[test]
 fn solo_mid_lobby_refuses_a_duplicate_and_a_change_after_ready() {
-    let mut lobby = LocalLobby::new(bota_core::MAP2_ID, 1, false).unwrap();
+    let mut lobby = LocalLobby::new(
+        bota_core::DOTA_ID,
+        bota_proto::RulePreset::SoloMid,
+        1,
+        false,
+    )
+    .unwrap();
     assert!(lobby.pick_and_ready(SlotId(0), HeroId::AXE));
     assert!(!lobby.pick_and_ready(SlotId(0), HeroId::LINA));
     assert!(!lobby.pick_and_ready(SlotId(1), HeroId::AXE));
@@ -150,7 +156,8 @@ fn fuel_limits_count_each_exhausted_turn_and_reject_out_of_range_values() {
     );
     let options = Options {
         selection: HeroSelection::Fixed,
-        map: MapId(2),
+        map: bota_core::DOTA_ID,
+        rules: bota_proto::RulePreset::SoloMid,
         max_ticks: 4,
         limits: SCRIPT_LIMITS
             .with_fuel_per_call(6_000)
@@ -177,7 +184,8 @@ fn fuel_limits_count_each_exhausted_turn_and_reject_out_of_range_values() {
 fn initialization_fuel_can_be_lower_than_callback_fuel() {
     let mut options = Options {
         selection: HeroSelection::Fixed,
-        map: MapId(2),
+        map: bota_core::DOTA_ID,
+        rules: bota_proto::RulePreset::SoloMid,
         max_ticks: 1,
         initialization_fuel: 1000,
         ..Options::default()

@@ -29,30 +29,29 @@ impl World {
 
     /// Whether an entity stands at either base shop.
     pub fn at_shop(&self, entity: Entity) -> bool {
+        let shop = self.shop_geometry();
         if self.kind.get(entity) == Some(&UnitKind::Courier) {
             return self
                 .pos(entity)
                 .zip(self.hull.get(entity))
-                .is_some_and(|(at, hull)| bota_core::reaches_stash(self.map, at, hull.bound));
+                .is_some_and(|(at, hull)| bota_core::reaches_stash(&shop, at, hull.bound));
         }
-        self.pos(entity)
-            .is_some_and(|at| at_base_shop(self.map, at))
+        self.pos(entity).is_some_and(|at| at_base_shop(&shop, at))
     }
 
     /// Any shop location, for selling and backpack inactivity.
     pub fn at_any_shop(&self, entity: Entity) -> bool {
+        let shop = self.shop_geometry();
         if self.kind.get(entity) == Some(&UnitKind::Courier) {
             return self.at_shop(entity)
                 || self
                     .pos(entity)
                     .zip(self.hull.get(entity))
-                    .is_some_and(|(pos, hull)| {
-                        bota_core::at_secret_shop(self.map, pos, hull.bound)
-                    });
+                    .is_some_and(|(pos, hull)| bota_core::at_secret_shop(&shop, pos, hull.bound));
         }
         self.pos(entity)
             .zip(self.hull.get(entity))
-            .is_some_and(|(pos, hull)| bota_core::at_any_shop(self.map, pos, hull.bound))
+            .is_some_and(|(pos, hull)| bota_core::at_any_shop(&shop, pos, hull.bound))
     }
 
     /// Casts one of an entity's abilities to the moment it has gone off:

@@ -3,39 +3,69 @@ use clap::{Parser, error::ErrorKind};
 use crate::Args;
 
 #[test]
-fn map_cli_accepts_each_registered_map() {
-    for id in ["0", "1", "2", "3"] {
-        let args = Args::try_parse_from(["bota_server", "--map", id]).expect("registered map");
-
-        assert_eq!(args.map.to_string(), id);
+fn map_cli_accepts_each_registered_map_and_rule_preset() {
+    for (name, id) in [("dota", bota_core::DOTA_ID), ("demo", bota_core::DEMO_ID)] {
+        let args = Args::try_parse_from(["bota_server", "--map", name]).expect("registered map");
+        assert_eq!(args.map, id);
+        assert_eq!(args.rules, bota_proto::RulePreset::Default);
+    }
+    for (name, preset) in [
+        ("default", bota_proto::RulePreset::Default),
+        ("solo_mid", bota_proto::RulePreset::SoloMid),
+        ("hero_demo", bota_proto::RulePreset::HeroDemo),
+    ] {
+        let args = Args::try_parse_from(["bota_server", "--rules", name]).expect("rule preset");
+        assert_eq!(args.rules, preset);
     }
 }
 
 #[test]
-fn map_cli_rejects_unknown_maps_with_supported_ids_in_the_error() {
-    for id in ["4", "65535", "not-a-map", "-1"] {
-        let error = Args::try_parse_from(["bota_server", &format!("--map={id}")])
-            .expect_err("unknown maps must not fall back to Map0");
+fn map_cli_rejects_unknown_and_retired_maps_with_supported_names_in_the_error() {
+    for bad in [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "65535",
+        "not-a-map",
+        "solo_mid",
+        "-1",
+    ] {
+        let error = Args::try_parse_from(["bota_server", &format!("--map={bad}")])
+            .expect_err("unknown or retired maps must not fall back to dota");
 
         assert_eq!(error.kind(), ErrorKind::ValueValidation);
         assert!(
             error
                 .to_string()
-                .contains(&format!("unsupported map '{id}'"))
+                .contains(&format!("unsupported map '{bad}'")),
+            "{error}"
         );
+        assert!(
+            error.to_string().contains("expected 'dota' or 'demo'"),
+            "{error}"
+        );
+    }
+    for bad in ["turbo", "0", "2", "skirmish"] {
+        let error = Args::try_parse_from(["bota_server", &format!("--rules={bad}")])
+            .expect_err("unknown rules preset must be rejected");
+        assert_eq!(error.kind(), ErrorKind::ValueValidation);
         assert!(
             error
                 .to_string()
-                .contains("expected 0 (Dota), 1 (demo), 2 (mid-only Dota), or 3 (hero demo)")
+                .contains("expected 'default', 'solo_mid', or 'hero_demo'"),
+            "{error}"
         );
     }
 }
 
 #[test]
-fn map_cli_default_stays_map0() {
+fn map_cli_default_stays_dota_with_default_rules() {
     let args = Args::try_parse_from(["bota_server"]).expect("default arguments");
 
-    assert_eq!(args.map, 0);
+    assert_eq!(args.map, bota_core::DOTA_ID);
+    assert_eq!(args.rules, bota_proto::RulePreset::Default);
 }
 
 #[test]
@@ -47,9 +77,17 @@ fn objectives_and_runes_are_sets_by_name_and_what_a_map_does_not_play_fails_befo
         args.objectives,
         Some(ObjectiveSet::of(ObjectiveKind::Outposts).with(ObjectiveKind::Shrines))
     );
-    assert_eq!(args.runes, None, "absent: the map's default");
-    let none = Args::try_parse_from(["bota_server", "--map", "2", "--objectives", "none"])
-        .expect("none is a set");
+    assert_eq!(args.runes, None, "absent: the ruleset's default");
+    let none = Args::try_parse_from([
+        "bota_server",
+        "--map",
+        "dota",
+        "--rules",
+        "solo_mid",
+        "--objectives",
+        "none",
+    ])
+    .expect("none is a set");
     assert_eq!(none.objectives, Some(ObjectiveSet::NONE));
     assert!(crate::check_opts(&crate::server_opts(&none).expect("options")).is_ok());
     for bad in [["--objectives", "towers"], ["--runes", "gold"]] {
@@ -57,15 +95,13 @@ fn objectives_and_runes_are_sets_by_name_and_what_a_map_does_not_play_fails_befo
             Args::try_parse_from(["bota_server", bad[0], bad[1]]).expect_err("no such kind");
         assert_eq!(error.kind(), ErrorKind::ValueValidation, "{bad:?}");
     }
-    // The demo map has no rune spots, nor the Twin Gates, which stand at the
-    // full map's corners; its pit holds Roshan only in the hero demo.
-    for map in ["0", "1", "2", "3"] {
+    // The demo map holds Roshan's pit, but has no rune spots and no Twin Gates.
+    for map in ["dota", "demo"] {
         for (asked, refused_on) in [
-            (["--objectives", "roshan"], &["1"][..]),
-            (["--runes", "bounty"], &["1", "3"][..]),
-            (["--objectives", "twin_gates"], &["1", "3"][..]),
+            (["--objectives", "roshan"], &[][..]),
+            (["--runes", "bounty"], &["demo"][..]),
+            (["--objectives", "twin_gates"], &["demo"][..]),
         ] {
-            // The hero demo is played with cheats on.
             let args =
                 Args::try_parse_from(["bota_server", "--map", map, asked[0], asked[1], "--cheats"])
                     .expect("a set by name");
@@ -73,7 +109,7 @@ fn objectives_and_runes_are_sets_by_name_and_what_a_map_does_not_play_fails_befo
             match crate::check_opts(&opts) {
                 Err(refused) => {
                     assert!(refused_on.contains(&map), "{map} {asked:?}: {refused}");
-                    assert!(refused.contains(&format!("map {map}")), "{refused}");
+                    assert!(refused.contains(&format!("map '{map}'")), "{refused}");
                 }
                 Ok(()) => assert!(!refused_on.contains(&map), "{map} {asked:?} not refused"),
             }
@@ -84,23 +120,28 @@ fn objectives_and_runes_are_sets_by_name_and_what_a_map_does_not_play_fails_befo
 }
 
 #[test]
-fn every_map_defaults_to_rules_it_plays_and_map2_to_none() {
-    use bota_proto::{MapId, ObjectiveSet, RuneSet};
-    for map in bota_core::MAPS {
-        assert!(
-            map.default_objectives
-                .without(map.playable_objectives())
-                .is_empty()
-                && map.default_runes.without(map.playable_runes()).is_empty(),
-            "map {}",
-            map.id.0
-        );
+fn every_map_and_preset_defaults_to_rules_the_map_plays_and_solo_mid_to_none() {
+    use bota_proto::{ObjectiveSet, RulePreset, RuneSet};
+    for map in &bota_core::MAPS {
+        for preset in RulePreset::ALL {
+            let rules = bota_core::preset_rules(map, preset);
+            assert!(
+                rules.wave_lanes.without(map.playable_lanes()).is_empty()
+                    && rules
+                        .objectives
+                        .without(map.playable_objectives())
+                        .is_empty()
+                    && rules.runes.without(map.playable_runes()).is_empty(),
+                "map {} preset {preset}",
+                map.name
+            );
+        }
     }
-    let mid = bota_core::map_of(MapId(2));
+    let mid = bota_core::rules_for(bota_core::DOTA_ID, RulePreset::SoloMid);
     assert_eq!(
-        (mid.default_objectives, mid.default_runes),
+        (mid.objectives, mid.runes),
         (ObjectiveSet::NONE, RuneSet::NONE),
-        "the mid-only map stands no objective and spawns no rune unless asked"
+        "solo_mid stands no objective and spawns no rune unless asked"
     );
 }
 
@@ -242,14 +283,14 @@ fn reservation_versions_are_separate_bounded_fields() {
 }
 
 #[test]
-fn the_hero_demo_map_starts_only_with_cheats_on() {
+fn the_hero_demo_preset_starts_only_with_cheats_on() {
     for (extra, refused) in [
         (&[][..], true),
         (&["--cheats"][..], false),
         (&["--lobby-cheats", "--cheats"][..], false),
     ] {
         let args = Args::try_parse_from(
-            ["bota_server", "--map", "3"]
+            ["bota_server", "--map", "demo", "--rules", "hero_demo"]
                 .into_iter()
                 .chain(extra.iter().copied()),
         )
@@ -258,7 +299,7 @@ fn the_hero_demo_map_starts_only_with_cheats_on() {
         match crate::check_opts(&opts) {
             Err(why) => {
                 assert!(refused, "{extra:?}: {why}");
-                assert_eq!(why, "map 3 is played with cheats on (--cheats)");
+                assert_eq!(why, "rules 'hero_demo' require cheats on (--cheats)");
             }
             Ok(()) => assert!(!refused, "{extra:?} started the hero demo"),
         }

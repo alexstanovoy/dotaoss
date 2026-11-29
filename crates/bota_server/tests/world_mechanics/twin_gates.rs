@@ -19,6 +19,7 @@ fn opts(players: u8) -> ServerOpts {
     ServerOpts {
         players,
         map: MapId(0),
+        rules: bota_proto::RulePreset::Default,
         cheats: true,
         immortal_heroes: true,
         ..crate::common::server_opts()

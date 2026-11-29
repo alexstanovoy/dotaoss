@@ -29,7 +29,9 @@ pub fn is_demo(ruleset: &RulesetInfo) -> bool {
 pub fn hero_demo_server_flags() -> Vec<String> {
     [
         "--map",
-        &bota_core::HERO_DEMO_ID.0.to_string(),
+        bota_core::map_of(bota_core::DEMO_ID).name,
+        "--rules",
+        bota_proto::RulePreset::HeroDemo.name(),
         "--cheats",
         "--tactical-secs",
         "0",

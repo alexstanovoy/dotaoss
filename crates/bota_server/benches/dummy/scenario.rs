@@ -53,7 +53,12 @@ pub(crate) struct Dummy {
 impl Dummy {
     /// Builds the dummy at tick zero.
     pub(crate) fn build(project: bool) -> Dummy {
-        let cfg = two_fiends(MATCH_ID, MASTER_KEY, DUMMY_MAP);
+        let cfg = two_fiends(
+            MATCH_ID,
+            MASTER_KEY,
+            DUMMY_MAP,
+            bota_proto::RulePreset::Default,
+        );
         let mut world = World::for_match(&cfg, cfg.rng());
         let heroes = [
             hero_at(&world, SlotId(0)).expect("slot 0 has a hero"),
@@ -202,7 +207,12 @@ fn lerp(from: Vec2, to: Vec2, num: i32, den: i32) -> Vec2 {
 
 /// A lockstep match of two Shadow Fiends, Radiant in slot 0, keyed by its
 /// label as its stream.
-pub(crate) fn two_fiends(match_id: u64, master_key: [u8; 32], map: MapId) -> MatchConfig {
+pub(crate) fn two_fiends(
+    match_id: u64,
+    master_key: [u8; 32],
+    map: MapId,
+    preset: bota_proto::RulePreset,
+) -> MatchConfig {
     let pick = |slot, team| Pick {
         slot: SlotId(slot),
         team,
@@ -216,6 +226,7 @@ pub(crate) fn two_fiends(match_id: u64, master_key: [u8; 32], map: MapId) -> Mat
         master_key,
         picks: vec![pick(0, Team::Radiant), pick(1, Team::Dire)],
         map,
+        rules: bota_core::rules_for(map, preset),
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 0,
         cheats: false,
@@ -225,8 +236,6 @@ pub(crate) fn two_fiends(match_id: u64, master_key: [u8; 32], map: MapId) -> Mat
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
-        objectives: bota_core::map_of(map).default_objectives,
-        runes: bota_core::map_of(map).default_runes,
         catalogue: PINNED_CATALOGUE,
     }
 }

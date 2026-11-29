@@ -53,7 +53,7 @@ fn a_direct_move_is_the_controllers_current_action_while_the_unit_walks() {
 #[test]
 fn queued_attack_once_launches_one_attack_then_the_queued_move_reaches_its_target() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let at = support::OPEN_MID;
     step(
         &mut local,
@@ -175,7 +175,7 @@ fn another_bodys_pending_action_reserves_its_outbox_slot_before_a_stop() {
 #[test]
 fn a_dead_target_releases_the_next_client_action() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let at = support::OPEN_MID;
     step(
         &mut local,
@@ -217,7 +217,7 @@ fn a_dead_target_releases_the_next_client_action() {
 #[test]
 fn an_ability_action_remains_current_during_cast_and_finishes_when_it_ends() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
@@ -247,7 +247,7 @@ fn an_ability_action_remains_current_during_cast_and_finishes_when_it_ends() {
 #[test]
 fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let tower_at = sessions[0]
         .map()
         .dire_towers
@@ -378,7 +378,7 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
 #[test]
 fn a_death_and_respawn_between_thinks_cannot_keep_the_old_controller_tail() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut lua=host(b"local issued=false function Think() local b=GetBot();if not issued then b:Action_MoveToLocation(Vector(0,0,0));b:ActionQueue_MoveToLocation(Vector(256,0,0));issued=true else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_IDLE);assert(b:NumQueuedActions()==0) end end");
     let first = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&first);
@@ -447,7 +447,7 @@ fn a_couriers_waiting_move_is_independent_of_the_heros_queue() {
 #[test]
 fn a_hero_that_stays_dead_has_no_current_or_waiting_action_on_later_ticks() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut lua=host(br#"local frame=0 function Think() frame=frame+1;local b=GetBot();if frame==1 then b:Action_MoveDirectly(b:GetLocation()+Vector(512,0,0));b:ActionQueue_MoveToLocation(Vector(0,256,0)) else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_IDLE);assert(b:NumQueuedActions()==0) end end"#);
     let turn = lua.think(&sessions[0]).unwrap();
     assert!(turn.failures.is_empty());
@@ -549,7 +549,7 @@ fn an_unidentified_effect_releases_the_waiting_move_at_its_five_second_bound() {
 fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
     use bota_proto::{ItemId, ItemSlot, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let at = sessions[0].own_hero().unwrap().pos;
     let setup: Vec<Vec<_>> = (0..2)
         .map(|index| {
@@ -631,7 +631,7 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
 fn rejected_item_case(case: &str, expected: bota_proto::RejectReason) {
     use bota_proto::{ItemId, ItemSlot, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let item = match case {
         "mana" => bota_core::item_by_key("item_shivas_guard").unwrap(),
         "cooldown" => bota_core::item_by_key("item_phase_boots").unwrap(),
@@ -848,7 +848,7 @@ fn item_controller_wrong_target_refusal_releases_the_tail() {
 fn item_controller_success_survives_recent_event_eviction() {
     use bota_proto::{ItemId, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
@@ -907,7 +907,7 @@ fn item_controller_success_survives_recent_event_eviction() {
 fn item_controller_an_unanswered_identified_use_expires_at_five_seconds() {
     use bota_proto::{ItemId, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
@@ -944,7 +944,7 @@ fn item_controller_an_unanswered_identified_use_expires_at_five_seconds() {
 fn item_controller_two_queued_uses_require_two_applications() {
     use bota_proto::{ItemId, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
@@ -1045,7 +1045,7 @@ fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply
     use bota_proto::{ItemId, ItemSlot, Target};
     for case in ["stun", "sale", "swap"] {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         step(
             &mut local,
             &mut sessions,
@@ -1104,7 +1104,7 @@ fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply
 fn item_controller_an_unanswered_use_without_a_tail_expires_and_sends_stop() {
     use bota_proto::{ItemId, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
@@ -1202,7 +1202,7 @@ fn item_controller_damage_from_an_earlier_use_does_not_apply_a_new_item_request(
 fn item_controller_a_slot_restored_after_refusal_does_not_revive_the_failed_request() {
     use bota_proto::{ItemId, ItemSlot, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
@@ -1257,7 +1257,7 @@ fn item_controller_received_applications_complete_without_locally_numbering_the_
     use bota_proto::{ItemSlot, Target};
     let item = bota_core::item_by_key("item_phase_boots").unwrap();
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
@@ -1305,7 +1305,7 @@ fn item_controller_received_applications_complete_without_locally_numbering_the_
 fn item_controller_an_unrelated_spell_ending_does_not_fail_a_pending_item_request() {
     use bota_proto::{AbilitySlot, ItemId, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,

@@ -44,7 +44,7 @@ fn the_first_waves_half_a_minute_on(world: &mut World) -> (usize, Vec<(Entity, V
 fn a_wave_carries_one_flag_from_the_fifth_wave_on() {
     let map = map_of(MapId(1));
     let mut world = World::on_map(map);
-    let fifth = map.schedule().first_wave() + 4 * rules::WAVE_PERIOD_TICKS;
+    let fifth = world.schedule().first_wave() + 4 * rules::WAVE_PERIOD_TICKS;
     while world.tick < fifth {
         world.step();
     }
@@ -336,7 +336,7 @@ fn the_demo_waves_walk_the_road_and_not_through_their_towers() {
         rules::DEMO_DIRE_TOWERS[0].2,
     ];
     let footprint = plan_radius(rules::units(rules::TOWER_COLLISION));
-    let routes = lane_routes(map);
+    let routes = lane_routes(map, &bota_core::default_rules(map));
     for side in &routes {
         let route = &side[0];
         assert!(!route.is_empty(), "the lane is walked");
@@ -364,7 +364,7 @@ fn no_route_on_any_map_walks_a_wave_backwards() {
     );
     for map_id in [MapId(0), MapId(1)] {
         let map = map_of(map_id);
-        let routes = lane_routes(map);
+        let routes = lane_routes(map, &bota_core::default_rules(map));
         for (ti, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             for lane in map.lanes() {
                 let route = &routes[ti][usize::from(lane)];
@@ -566,7 +566,7 @@ fn the_last_barracks_announce_mega_creeps_once_when_their_deaths_settle_together
         assert_eq!(announcements, vec![Team::Dire], "together={together}");
         for side in [Some(Team::Radiant), Some(Team::Dire), None] {
             assert_eq!(
-                crate::game_loop::visible_events(&events, side)
+                crate::game::perspective::visible_events(&events, side)
                     .iter()
                     .filter(|event| matches!(event, EventKind::MegaCreeps { team: Team::Dire }))
                     .count(),
@@ -1038,4 +1038,38 @@ fn out_of_lane_slow_stacks_with_modifiers_and_respects_slow_resistance() {
     );
     world.settle();
     assert_eq!(hundredths(move_speed(&world, creep)), 21_531);
+}
+
+#[test]
+fn spawn_creep_mid_lane_marches_toward_enemy_not_back_to_own_barracks() {
+    let mut world = a_match_with_nobody_in_it(742, MapId(0));
+    // Lay lane routes first, as happens once any wave has marched; spawn_creep
+    // must still start the creep from where it stands on the laid route.
+    world.walked_lanes();
+    let tower = world
+        .map
+        .dire_towers
+        .iter()
+        .find(|&&(lane, tier, _)| lane == rules::LANE_MID && tier == 1)
+        .expect("Dire mid T1")
+        .2;
+    let start = Vec2::from_ints(tower.x.to_int() + 10, tower.y.to_int() - 502);
+    let creep = world.spawn_creep(
+        &bota_core::MELEE_CREEP,
+        Team::Dire,
+        start,
+        rules::LANE_MID,
+        0,
+    );
+    world.settle();
+    for _ in 0..24 {
+        world.step();
+    }
+    let after = world.pos(creep).expect("creep position");
+    let enemy_ancient = world.map.ancients[0].expect("Radiant ancient");
+    let march = world.march.get(creep).copied();
+    assert!(
+        after.distance_squared(enemy_ancient) < start.distance_squared(enemy_ancient),
+        "Dire mid creep spawned at {start:?} marched backwards to {after:?} (march={march:?})"
+    );
 }

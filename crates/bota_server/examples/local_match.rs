@@ -16,10 +16,10 @@
 use bota_client_core::{
     AckPolicy, ClientSession, Ingested, IssuedOrder, MatchStatic, SessionOptions,
 };
-use bota_core::{MAP2_ID, map_of};
+use bota_core::{DOTA_ID, map_of, rules_for};
 use bota_proto::{
-    HeroId, Order, OutgoingOrder, Pick, ReplayRecord, ServerMsg, SlotId, Target, Team, TickMode,
-    Vec2,
+    HeroId, Order, OutgoingOrder, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Target, Team,
+    TickMode, Vec2,
 };
 use bota_server::game::{MatchConfig, OrderDelay};
 use bota_server::local::LocalMatch;
@@ -50,6 +50,10 @@ fn main() {
         team,
         hero: HeroId::SHADOW_FIEND,
     };
+    let mut rules = rules_for(DOTA_ID, RulePreset::SoloMid);
+    if let Some(runes) = runes {
+        rules.runes = runes;
+    }
     let cfg = MatchConfig {
         starting_gold_lost: Vec::new(),
         economy_events: Vec::new(),
@@ -57,7 +61,7 @@ fn main() {
         master_key: [7; 32],
         stream: 1,
         picks: vec![pick(0, Team::Radiant), pick(1, Team::Dire)],
-        map: MAP2_ID,
+        map: DOTA_ID,
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 150,
         cheats: false,
@@ -67,8 +71,7 @@ fn main() {
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
-        objectives: bota_core::map_of(MAP2_ID).default_objectives,
-        runes: runes.unwrap_or(bota_core::map_of(MAP2_ID).default_runes),
+        rules,
         catalogue: bota_core::Catalogue::FULL,
     };
     let map = map_of(cfg.map);

@@ -1,9 +1,9 @@
 //! End-to-end simulation tests for Winter Wyvern (`npc_dota_hero_winter_wyvern`, Dota 7.42).
 
-use bota_core::ModifierKind;
+use bota_core::{ModifierKind, rules};
 use bota_proto::{
-    AbilityId, AbilitySlot, Attribute, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Target,
-    Team, Vec2,
+    AbilityId, AbilitySlot, Attribute, DamageKind, EffectId, Fixed, HeroId, ItemId, TalentSlot,
+    Target, Team, Vec2,
 };
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
@@ -250,13 +250,42 @@ fn winters_curse_pierces_primary_bkb_and_protects_taunted_units_from_other_enemi
 }
 
 #[test]
-fn eldwurms_edda_is_consumed_after_seven_minutes_and_survives_respawn() {
+fn eldwurms_edda_starts_in_inventory_and_unlocks_at_ten_minutes() {
+    let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 400);
+    f.set_level_and_skills(f.hero, 7, [4, 1, 1, 1, 1]);
+    f.step(1);
+    let held_at_start = f
+        .world
+        .inventory
+        .get(f.hero)
+        .unwrap()
+        .slots
+        .iter()
+        .flatten()
+        .any(|item| item.id == ItemId::ELDWURMS_EDDA);
+
+    let horn = f.world.schedule().horn;
+    f.world.clock_shift.game = horn + 420 * rules::TICKS_PER_SECOND;
+    f.step(1);
+    let ready_at_seven = f.world.check_consume_edda(f.hero, 0).is_ok();
+    f.world.clock_shift.game = horn + 600 * rules::TICKS_PER_SECOND;
+    f.step(1);
+    let ready_at_ten = f.world.check_consume_edda(f.hero, 0).is_ok();
+
+    assert_eq!(
+        (held_at_start, ready_at_seven, ready_at_ten),
+        (true, false, true)
+    );
+}
+
+#[test]
+fn eldwurms_edda_is_consumed_after_ten_minutes_and_survives_respawn() {
     let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 400);
     f.set_level_and_skills(f.hero, 7, [4, 1, 1, 1, 1]);
     let int_before = stats_of(&f.world, f.hero).attributes.intelligence;
     let spent = f.world.abilities.get(f.hero).expect("book").points_spent();
 
-    f.world.clock_shift.game = f.world.schedule().horn + 420 * 30;
+    f.world.clock_shift.game = f.world.schedule().horn + 600 * rules::TICKS_PER_SECOND;
     f.step(1);
     assert!(!f.has_effect(f.hero, EffectId::ELDWURMS_EDDA));
     assert!(f.world.check_consume_edda(f.hero, 3).is_err());

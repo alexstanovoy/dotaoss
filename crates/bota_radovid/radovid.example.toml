@@ -32,7 +32,7 @@ container_port = 4456
 public_url = "wss://game.example.org:{port}"
 mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
-args = ["--map", "0", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
+args = ["--map", "dota", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
         "--start-after-secs", "60", "--abandon-unjoined", "--empty-after-secs", "300"]
 env = { BOTA_SEATS = "{seats_with_versions}" }
@@ -68,7 +68,7 @@ public_url = "wss://game.example.org:{port}"
 mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
 # --heroes 1: the pool is Shadow Fiend alone, a forced pick (each seat is given it, ready: nobody chooses)
-args = ["--map", "2", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
+args = ["--map", "dota", "--rules", "solo_mid", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
         "--heroes", "1", "--start-after-secs", "60", "--abandon-unjoined", "--empty-after-secs", "300"]
 env = { BOTA_SEATS = "{seats_with_versions}" }           # tickets go into the environment only; each seat is ticket:team:name:kind:v=<hex> (v=- for humans)
@@ -103,13 +103,13 @@ retention_days = 365
 # rated = false
 # max_duration_secs = 10800                # three hours
 # artifact_max_mib = 256                   # the most one replay may have; the container's `--ulimit fsize`
-# [ruleset.launcher]                       # the same as solo_mid's, with the full map: args without "--map", "2" and "--heroes"
+# [ruleset.launcher]                       # the same as solo_mid's, with the full map: args without "--rules", "solo_mid" and "--heroes"
 
 # Demo Hero: Dota's demo with cheats, one player, free pick. Nobody queues or makes a lobby for it: `instant_solo` lets
 # one account start a match of it alone at once (`StartSolo`). Only people use it (a bot has no use for cheats).
-# `info` is bota's own flag byte (01: this ruleset is a Demo, which bota_radovid::is_demo reads: dbota lists it in no mode list
-# and starts it from a hero's page, its DEMO HERO button); radovid does not read it. Keep "--map", "3" and "--cheats" in the launcher arguments when
-# adapting this example for a local launcher. Map 3 has the short lane, Roshan, and respawn where the hero fell.
+# `info` is bota's own flag byte (01: this ruleset is a Demo, which bota_radovid::is_demo reads: clients list it in no mode list
+# and start it from a hero's page, its DEMO HERO button); radovid does not read it. Keep "--map", "demo", "--rules", "hero_demo", and "--cheats" in the launcher arguments when
+# adapting this example for a local launcher. The demo map with hero_demo rules has the short lane, Roshan, and respawn where the hero fell.
 # The match ends a minute after its player leaves (--empty-after-secs).
 [[ruleset]]
 id = "demo"
@@ -130,7 +130,7 @@ container_port = 4456
 public_url = "wss://game.example.org:{port}"
 mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
-args = ["--map", "3", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
+args = ["--map", "demo", "--rules", "hero_demo", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
         "--cheats", "--tactical-secs", "0", "--abandon-unjoined", "--empty-after-secs", "60"]
 env = { BOTA_SEATS = "{seats_with_versions}" }
@@ -152,7 +152,7 @@ container_port = 4456
 public_url = "wss://game.example.org:{port}"
 mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
-args = ["--map", "0", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
+args = ["--map", "dota", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
         "--start-after-secs", "60", "--abandon-unjoined", "--empty-after-secs", "300"]
 env = { BOTA_SEATS = "{seats_with_versions}" }
@@ -187,7 +187,7 @@ container_port = 4456
 public_url = "wss://game.example.org:{port}"
 mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
-args = ["--map", "2", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
+args = ["--map", "dota", "--rules", "solo_mid", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
         "--heroes", "1", "--start-after-secs", "60", "--abandon-unjoined", "--empty-after-secs", "300"]
 env = { BOTA_SEATS = "{seats_with_versions}" }

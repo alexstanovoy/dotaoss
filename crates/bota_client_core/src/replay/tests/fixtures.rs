@@ -13,7 +13,6 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
             match_id: 1,
             map: MapId(0),
             tick_rate,
-            pregame_ticks: 900,
             trees: Vec::new(),
             terrain_cells: 1,
             terrain_rle: vec![(1, 0x80)],
@@ -26,14 +25,18 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
             }],
             shop: Vec::new(),
             fountains: [Vec2::ZERO, Vec2::ZERO],
-            shop_range: 0,
             secret_shops: Vec::new(),
-            universal_shop: false,
             neutral_items: false,
             cheats: false,
-            objectives: bota_proto::ObjectiveSet::NONE,
-            runes: bota_proto::RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 900,
+                shop_range: 0,
+                objectives: bota_proto::ObjectiveSet::NONE,
+                runes: bota_proto::RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::Default)
+            },
         },
     })
 }
@@ -70,6 +73,7 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 scepter_active: None,
                 current_net_worth: None,
                 courier_bag: None,
+                courier_respawn_left: None,
             }],
             ..Default::default()
         },

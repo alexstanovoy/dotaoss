@@ -5,18 +5,20 @@ use bota_proto::{MapId, ObjectiveKind, ObjectiveSet};
 
 #[test]
 fn roshan_stands_at_match_start_only_when_the_map_and_objectives_allow_him() {
-    for (map, enabled, expected) in [(0, true, 1), (2, true, 1), (1, true, 0), (0, false, 0)] {
-        let mut cfg = config();
-        cfg.map = MapId(map);
-        cfg.objectives = if enabled {
+    for (map, preset, enabled, expected) in [
+        (0, bota_proto::RulePreset::Default, true, 1),
+        (0, bota_proto::RulePreset::SoloMid, true, 1),
+        (1, bota_proto::RulePreset::Default, true, 1),
+        (0, bota_proto::RulePreset::Default, false, 0),
+        (1, bota_proto::RulePreset::Default, false, 0),
+    ] {
+        let mut cfg = config_with_rules(MapId(map), preset);
+        cfg.rules.objectives = if enabled {
             ObjectiveSet::of(ObjectiveKind::Roshan)
         } else {
             ObjectiveSet::NONE
         };
-        if map == 1 {
-            assert!(cfg.validate().is_err());
-            continue;
-        }
+        assert!(cfg.validate().is_ok());
         let world = World::for_match(&cfg, cfg.rng());
         let count = world
             .entities
@@ -28,23 +30,29 @@ fn roshan_stands_at_match_start_only_when_the_map_and_objectives_allow_him() {
                     .is_some_and(|kind| kind.neutral().unit == "npc_dota_roshan")
             })
             .count();
-        assert_eq!(count, expected, "map {map}, enabled {enabled}");
+        assert_eq!(
+            count, expected,
+            "map {map}, preset {preset}, enabled {enabled}"
+        );
     }
+    let mut bad = config_on(MapId(1));
+    bad.rules.objectives = ObjectiveSet::of(ObjectiveKind::Outposts);
+    assert!(bad.validate().is_err());
 }
 
 fn match_with_roshan() -> World {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     let mut world = World::for_match(&cfg, cfg.rng());
     world.creeps_halted = true;
     world
 }
 
 fn pudge_roshan_match(immortal: bool) -> (World, crate::game::Entity) {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     cfg.picks[0].hero = bota_proto::HeroId::PUDGE;
     cfg.immortal_heroes = immortal;
     let mut world = World::for_match(&cfg, cfg.rng());
@@ -391,9 +399,9 @@ fn devotion_only_spreads_its_fractional_armor_to_close_vulnerable_allies_and_lin
 #[test]
 fn roshans_npc_level_attack_speed_and_bounty_are_the_boss_rows() {
     use bota_proto::{DamageKind, Fixed, Vec2};
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     cfg.picks.push(bota_proto::Pick {
         slot: bota_proto::SlotId(1),
         team: bota_proto::Team::Dire,

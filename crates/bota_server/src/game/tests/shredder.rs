@@ -830,8 +830,13 @@ pub(super) fn assert_forest_laid_as_from_scratch(world: &mut crate::game::World)
         }
     }
 
-    let lanes = crate::game::lane_routes_on(world.map, &ground, &mut crate::game::Planner::new())
-        .map(|side| side.map(|route| route.unwrap_or_else(|blocked| blocked.prefix)));
+    let lanes = crate::game::lane_routes_on(
+        world.map,
+        &world.rules,
+        &ground,
+        &mut crate::game::Planner::new(),
+    )
+    .map(|side| side.map(|route| route.unwrap_or_else(|blocked| blocked.prefix)));
     assert!(
         world.walked_lanes() == &lanes,
         "the lane routes differ from ones laid afresh"

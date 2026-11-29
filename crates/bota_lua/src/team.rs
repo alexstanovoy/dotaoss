@@ -215,6 +215,7 @@ impl LuaTeam {
     pub fn set_selection_lobby(
         &mut self,
         map: MapId,
+        rules: bota_proto::RulePreset,
         lobby: &bota_client_core::Lobby,
     ) -> Result<(), BindingError> {
         if self.last_tick.is_some() || self.last_selection_tick.is_some() {
@@ -224,7 +225,7 @@ impl LuaTeam {
         }
         let mut state = self.state.borrow_mut();
         state.selection_lobby = Some(crate::api::players::SelectionLobby::new(
-            map, lobby, &state,
+            map, rules, lobby, &state,
         )?);
         Ok(())
     }
@@ -233,11 +234,12 @@ impl LuaTeam {
     pub(crate) fn refresh_selection_lobby(
         &mut self,
         map: MapId,
+        rules: bota_proto::RulePreset,
         lobby: &bota_client_core::Lobby,
     ) -> Result<(), BindingError> {
         let mut state = self.state.borrow_mut();
         state.selection_lobby = Some(crate::api::players::SelectionLobby::new(
-            map, lobby, &state,
+            map, rules, lobby, &state,
         )?);
         state.picks.fill(None);
         Ok(())
@@ -656,7 +658,8 @@ impl LuaTeam {
     }
     fn think_snapshot_inner(&mut self, snapshot: Snapshot) -> Result<TeamTurn, BindingError> {
         let tick = snapshot.tick;
-        let assign_lanes = snapshot.map.id == MapId(0);
+        let assign_lanes = snapshot.map.id == bota_core::DOTA_ID
+            && snapshot.rules().preset == bota_proto::RulePreset::Default;
         let activity_before = self.hook_activity;
         self.last_tick = Some(tick);
         self.replace_snapshot(snapshot)?;

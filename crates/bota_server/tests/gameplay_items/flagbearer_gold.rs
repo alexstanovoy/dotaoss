@@ -10,14 +10,14 @@ use bota_server::{
 };
 
 fn game() -> LocalMatch {
-    let config = MatchConfig {
+    let mut config = MatchConfig {
         match_id: 314,
         master_key: [7; 32],
         stream: 314,
-        objectives: bota_proto::ObjectiveSet::NONE,
-        runes: bota_proto::RuneSet::NONE,
         ..crate::common::match_config(MapId(0), &[Team::Radiant, Team::Dire, Team::Radiant])
     };
+    config.rules.objectives = bota_proto::ObjectiveSet::NONE;
+    config.rules.runes = bota_proto::RuneSet::NONE;
     LocalMatch::new(&config, &[OrderDelay::NONE])
         .expect("a match")
         .0

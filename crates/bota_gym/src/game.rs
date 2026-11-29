@@ -690,8 +690,32 @@ fn validate(spec: &MatchSpec) -> Result<(), GymError> {
             ));
         }
     }
-    if !bota_core::MAPS.iter().any(|map| map.id == spec.map) {
-        return Err(GymError::Config("the map is not one bota plays"));
+    if let Err(error) = bota_server::game::check_match_rules(
+        spec.map,
+        spec.rules,
+        spec.cheats || !spec.setup.is_empty(),
+    ) {
+        return Err(match error {
+            bota_server::game::MatchConfigError::UnsupportedMap { .. } => {
+                GymError::Config("the map is not one bota plays")
+            }
+            bota_server::game::MatchConfigError::RuleOutOfRange { error } => {
+                GymError::Match(error.to_string())
+            }
+            bota_server::game::MatchConfigError::NeedsCheats { .. } => {
+                GymError::Config("rules require cheats on")
+            }
+            bota_server::game::MatchConfigError::WaveLanes { .. } => {
+                GymError::Config("match rules name wave lanes absent from the map")
+            }
+            bota_server::game::MatchConfigError::Objectives { .. } => {
+                GymError::Config("match rules name objectives absent from the map")
+            }
+            bota_server::game::MatchConfigError::Runes { .. } => {
+                GymError::Config("match rules name runes absent from the map")
+            }
+            _ => GymError::Config("invalid match rules"),
+        });
     }
     if let Some(limit) = spec.death_limit_override
         && !(1..=MAX_DEATH_LIMIT_OVERRIDE).contains(&limit)
@@ -729,8 +753,7 @@ fn match_config(spec: &MatchSpec) -> MatchConfig {
         death_limit_override: spec.death_limit_override,
         fixed_respawn_override: spec.fixed_respawn_override,
         starting_gold_lost: Vec::new(),
-        objectives: spec.objectives,
-        runes: spec.runes,
+        rules: spec.rules,
         catalogue: spec.catalogue,
         economy_events: spec.economy_events.clone(),
     }
@@ -828,7 +851,11 @@ mod tests {
     const NONE: [&[OutgoingOrder]; 10] = [&[]; 10];
 
     /// Five seats a side on `map`, cut long after any test ends.
-    fn five_on_five(map: bota_proto::MapId, seed: u64) -> MatchSpec {
+    fn five_on_five(
+        map: bota_proto::MapId,
+        preset: bota_proto::RulePreset,
+        seed: u64,
+    ) -> MatchSpec {
         let picks = (0..10)
             .map(|slot| bota_proto::Pick {
                 slot: bota_proto::SlotId(slot),
@@ -836,7 +863,7 @@ mod tests {
                 hero: bota_proto::HeroId(u16::from(slot)),
             })
             .collect();
-        MatchSpec::new(map, picks, seed, 1 << 20)
+        MatchSpec::with_preset(map, preset, picks, seed, 1 << 20)
     }
 
     fn wired(streams: &[Vec<LocalMessage>]) -> Vec<Vec<ServerMsg>> {
@@ -861,11 +888,11 @@ mod tests {
 
     #[test]
     fn stepping_shared_and_recycled_tells_every_seat_what_stepping_owned_does() {
-        let spec = five_on_five(bota_core::MAP2_ID, 17);
+        let spec = five_on_five(bota_core::DOTA_ID, bota_proto::RulePreset::SoloMid, 17);
         let (mut owned, _) = Game::<Player>::new(&spec).expect("a game");
         let (mut shared, _) = Game::<Player>::new_shared(&spec).expect("a game");
         // Past the horn, so units come into the views that reused storage once held fewer of.
-        let until = bota_core::map_of(spec.map).pregame_ticks + 20 * 30;
+        let until = spec.rules.pregame_ticks + 20 * 30;
         while owned.tick() < until {
             let told = owned.step_batches(&NONE).expect("a tick");
             let streams = shared.step_shared(&NONE, &[]).expect("a tick");
@@ -876,8 +903,12 @@ mod tests {
 
     #[test]
     fn a_sides_seats_share_one_snapshot_of_their_own_side() {
-        let (mut game, _) =
-            Game::<Player>::new_shared(&five_on_five(bota_core::MAP2_ID, 5)).expect("a game");
+        let (mut game, _) = Game::<Player>::new_shared(&five_on_five(
+            bota_core::DOTA_ID,
+            bota_proto::RulePreset::SoloMid,
+            5,
+        ))
+        .expect("a game");
         let streams = game.step_shared(&NONE, &[]).expect("a tick");
         for (seat, stream) in streams.iter().enumerate() {
             let (side, first) = if seat < 5 {
@@ -899,8 +930,12 @@ mod tests {
 
     #[test]
     fn recycled_streams_lend_their_snapshot_storage_to_the_next_tick() {
-        let (mut game, _) =
-            Game::<Player>::new_shared(&five_on_five(bota_core::MAP2_ID, 5)).expect("a game");
+        let (mut game, _) = Game::<Player>::new_shared(&five_on_five(
+            bota_core::DOTA_ID,
+            bota_proto::RulePreset::SoloMid,
+            5,
+        ))
+        .expect("a game");
         let players = |streams: &[Vec<LocalMessage>]| {
             [0, 5].map(|seat| snapshot(&streams[seat]).players.as_ptr())
         };
@@ -913,7 +948,7 @@ mod tests {
 
     #[test]
     fn advancing_shared_with_facts_tells_what_advancing_owned_with_facts_does() {
-        let spec = five_on_five(bota_core::MAP2_ID, 29);
+        let spec = five_on_five(bota_core::DOTA_ID, bota_proto::RulePreset::SoloMid, 29);
         let (mut owned, _) = Game::<Privileged>::new(&spec).expect("a game");
         let (mut shared, _) = Game::<Privileged>::new(&spec).expect("a game");
         let mut told = Vec::new();
@@ -963,9 +998,9 @@ mod tests {
             }),
         ];
         for (name, step) in ways {
-            let spec = five_on_five(bota_proto::MapId(0), 11);
+            let spec = five_on_five(bota_core::DOTA_ID, bota_proto::RulePreset::Default, 11);
             let (mut game, _) = Game::<Player>::new(&spec).expect("a game");
-            let lanes_meet = bota_core::map_of(spec.map).pregame_ticks + 30 * 30;
+            let lanes_meet = spec.rules.pregame_ticks + 30 * 30;
             while game.tick() < lanes_meet {
                 step(&mut game, &NONE);
             }
@@ -995,7 +1030,7 @@ mod tests {
                 hero: bota_proto::HeroId::PUDGE,
             },
         ];
-        let spec = MatchSpec::new(bota_core::MAP2_ID, picks, 5, 1_000);
+        let spec = MatchSpec::solo_mid(picks, 5, 1_000);
         let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
         let tick = tick_of(&mut game);
         let view = tick
@@ -1040,7 +1075,7 @@ mod tests {
                 hero: bota_proto::HeroId::PUDGE,
             },
         ];
-        let spec = MatchSpec::new(bota_core::MAP2_ID, picks, 5, 1_000);
+        let spec = MatchSpec::solo_mid(picks, 5, 1_000);
         let (mut game, _) = Game::<Privileged>::new(&spec).expect("a game");
         let good = tick_of(&mut game);
         assert_eq!(validate_wire_tick(&[&good, &good]), Ok(None));

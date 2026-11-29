@@ -8,8 +8,8 @@ use bota_core::{
 use bota_proto::RuneSet;
 use bota_proto::{
     AbilityId, AbilitySlot, Attribute, ClockShift, CreepTier, DamageKind, EntityId, HeroId,
-    Inflictor, ItemId, ItemSlot, ModifierSpec, NeutralId, ObjectiveSet, Order, ProjectileModel,
-    RejectReason, SlotId, Talents, Target,
+    Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec, NeutralId, ObjectiveSet, Order,
+    ProjectileModel, RejectReason, RulePreset, SlotId, Talents, Target,
 };
 
 use crate::engine::{Fnv, StateHash, state_hash};
@@ -23,6 +23,29 @@ state_hash!(AbilitySlot(0));
 state_hash!(ItemSlot(0));
 state_hash!(Talents { bits });
 state_hash!(RuneSet { bits });
+state_hash!(LaneSet { bits });
+state_hash!(RulePreset as u8: RulePreset::Default, RulePreset::SoloMid);
+state_hash!(MatchRules {
+    preset,
+    wave_lanes,
+    objectives,
+    runes,
+    opening_runes,
+    pregame_ticks,
+    universal_shop,
+    shop_range,
+    free_purchases,
+    death_limit,
+    tower_ends_it,
+    side_towers_invulnerable,
+    base_blockers,
+    simultaneous_end,
+    default_hero,
+    fixed_respawn_ticks,
+    respawn_where_fell,
+    use_hero_starts,
+    needs_cheats
+});
 state_hash!(PowerCycle { spawned, last });
 state_hash!(ClockShift { game, day });
 state_hash!(GoldRange { min, max });

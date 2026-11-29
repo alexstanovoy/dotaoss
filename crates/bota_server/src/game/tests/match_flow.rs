@@ -882,7 +882,7 @@ fn a_hero_a_creep_finishes_credits_its_sole_damager_without_a_self_assist() {
     assert_eq!(world.seats[1].kills, 1);
     assert_eq!(world.seats[1].assists, 0);
     for viewer in [None, Some(Team::Radiant), Some(Team::Dire)] {
-        let projected = crate::game_loop::visible_events(&events, viewer);
+        let projected = crate::game::perspective::visible_events(&events, viewer);
         let (physical, credited, assists) = projected
             .iter()
             .find_map(|event| match event {
@@ -1074,7 +1074,7 @@ fn a_side_that_cannot_see_the_killer_is_told_no_assists() {
     let mut events = Vec::new();
     world.bury(vec![(prey, Some(creep))], &mut events);
     let told = |team| {
-        crate::game_loop::visible_events(&events, Some(team))
+        crate::game::perspective::visible_events(&events, Some(team))
             .into_iter()
             .find_map(|event| match event {
                 EventKind::Died {

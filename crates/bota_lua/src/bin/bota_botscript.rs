@@ -6,7 +6,7 @@ use bota_lua::{
         prepare_team_lobby, random_keys,
     },
 };
-use bota_proto::{HeroId, MapId, Role, SeatKey, Team};
+use bota_proto::{HeroId, MapId, Role, RulePreset, SeatKey, Team};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 struct Credential {
@@ -19,6 +19,7 @@ struct Options {
     address: String,
     team: Team,
     map: Option<MapId>,
+    rules: Option<RulePreset>,
     hero: HeroId,
     think_ms: u64,
     hero_selection: HeroSelection,
@@ -49,7 +50,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .eq([std::ffi::OsString::from("--help")])
     {
         println!(
-            "bota_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map full|solo-mid] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs under 0.1 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable."
+            "bota_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map dota|demo] [--rules default|solo_mid|hero_demo] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs under 0.1 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable."
         );
         return Ok(());
     }
@@ -141,7 +142,8 @@ fn run_live(options: &Options, keys: bota_lua::Keys) -> Result<(), Box<dyn std::
     config.statistics = options.summary.is_some();
     config.deterministic = options.hash_keys.is_some() && options.rng_seed.is_some();
     config.think_timeout = Duration::from_millis(options.think_ms);
-    let (joined, mut worker) = prepare_team_lobby(config, modules, joined, options.map)?;
+    let (joined, mut worker) =
+        prepare_team_lobby(config, modules, joined, options.map, options.rules)?;
     let mut recording = options
         .recording
         .as_ref()
@@ -240,11 +242,18 @@ fn options_from(args: Vec<std::ffi::OsString>) -> Result<Options, Box<dyn std::e
                 }
             }
             "--map" => {
-                options.map = Some(match pair[1].to_str() {
-                    Some("full") => MapId(0),
-                    Some("solo-mid") => bota_core::MAP2_ID,
-                    _ => return Err("invalid map".into()),
-                })
+                let raw = pair[1].to_str().ok_or("invalid --map")?;
+                options.map = Some(
+                    bota_core::parse_map_name(raw)
+                        .map_err(|err| format!("invalid --map {raw:?}: {err}"))?,
+                );
+            }
+            "--rules" => {
+                let raw = pair[1].to_str().ok_or("invalid --rules")?;
+                options.rules = Some(
+                    RulePreset::parse(raw)
+                        .map_err(|err| format!("invalid --rules {raw:?}: {err}"))?,
+                );
             }
             "--hero" => {
                 options.hero = pair[1]
@@ -282,6 +291,7 @@ fn defaults() -> Options {
         address: "127.0.0.1:4455".to_owned(),
         team: Team::Radiant,
         map: None,
+        rules: None,
         hero: HeroId::SHADOW_FIEND,
         think_ms: 33,
         hero_selection: HeroSelection::Pack,

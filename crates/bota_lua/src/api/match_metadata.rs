@@ -15,16 +15,23 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 fn game_mode(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
     let state = context.state.borrow();
-    let map = state
+    let (map, preset) = state
         .snapshot
         .as_ref()
-        .map(|snapshot| snapshot.map.id)
-        .or_else(|| state.selection_lobby.as_ref().map(|lobby| lobby.map))
+        .map(|snapshot| (snapshot.map.id, snapshot.rules().preset))
+        .or_else(|| {
+            state
+                .selection_lobby
+                .as_ref()
+                .map(|lobby| (lobby.map, lobby.rules))
+        })
         .ok_or_else(|| vm.error("a current view is required"))?;
-    let mode = match map {
-        bota_proto::MapId(0) => 1.0,
-        bota_core::MAP2_ID => 21.0,
-        _ => return Err(vm.error("the configured map has no engine game-mode mapping")),
+    let mode = match (map, preset) {
+        (bota_core::DOTA_ID, bota_proto::RulePreset::Default) => 1.0,
+        (_, bota_proto::RulePreset::SoloMid) => 21.0,
+        _ => {
+            return Err(vm.error("the configured map has no engine game-mode mapping"));
+        }
     };
     vm.results(&[Value::Number(mode)])
 }
@@ -33,10 +40,9 @@ fn hero_pick_state(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usi
     vm.charge_fuel(super::CALL_FUEL)?;
     let state = context.state.borrow();
     let all_pick = state.selecting
-        && state
-            .selection_lobby
-            .as_ref()
-            .is_some_and(|lobby| lobby.map == bota_proto::MapId(0));
+        && state.selection_lobby.as_ref().is_some_and(|lobby| {
+            lobby.map == bota_core::DOTA_ID && lobby.rules == bota_proto::RulePreset::Default
+        });
     vm.results(&[Value::Number(f64::from(u8::from(all_pick)))])
 }
 
@@ -55,10 +61,10 @@ fn assigned_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
         return Err(vm.error("unit is no longer known"));
     }
     let lane = player.map_or(0, |player| {
-        if snapshot.map.id == bota_core::MAP2_ID {
+        if snapshot.rules().preset == bota_proto::RulePreset::SoloMid {
             return 2;
         }
-        if player.team != state.team || snapshot.map.id != bota_proto::MapId(0) {
+        if player.team != state.team || snapshot.map.id != bota_core::DOTA_ID {
             return 0;
         }
         super::players::engine_id(snapshot, player.slot)

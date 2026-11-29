@@ -21,10 +21,9 @@ fn at_minute(minutes: u32) -> u32 {
 /// A match on the Dota map with the Lotus Pools alone, its seats Shadow
 /// Fiends of the sides given, before any tick.
 fn pool_match(sides: &[Team]) -> World {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.runes = RuneSet::NONE;
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.runes = RuneSet::NONE;
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools);
     cfg.picks = sides
         .iter()
         .enumerate()
@@ -119,16 +118,16 @@ fn two_pools_stand_at_the_dota_spots_empty_and_neutral() {
     }
     assert_eq!(map_of(MapId(0)).lotus_pools.len(), 2);
     assert!(
-        map_of(MapId(0))
-            .default_objectives
+        bota_core::default_rules(map_of(MapId(0)))
+            .objectives
             .has(ObjectiveKind::LotusPools),
         "the Dota map stands them by default"
     );
     assert!(
-        !map_of(MapId(2))
-            .default_objectives
+        !bota_core::solo_mid_rules(map_of(MapId(0)))
+            .objectives
             .has(ObjectiveKind::LotusPools),
-        "the mid-only map only when asked"
+        "solo mid rules only when asked"
     );
 }
 

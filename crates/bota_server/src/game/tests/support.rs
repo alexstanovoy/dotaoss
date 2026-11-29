@@ -157,8 +157,13 @@ pub(crate) fn config() -> MatchConfig {
     config_on(MapId(1))
 }
 
-/// [`config`] on another map.
+/// [`config`] on another map with its default rules.
 pub(crate) fn config_on(map: MapId) -> MatchConfig {
+    config_with_rules(map, bota_proto::RulePreset::Default)
+}
+
+/// [`config`] on another map and rule preset.
+pub(crate) fn config_with_rules(map: MapId, preset: bota_proto::RulePreset) -> MatchConfig {
     MatchConfig {
         starting_gold_lost: Vec::new(),
         economy_events: Vec::new(),
@@ -171,6 +176,7 @@ pub(crate) fn config_on(map: MapId) -> MatchConfig {
             hero: HeroId::SHADOW_FIEND,
         }],
         map,
+        rules: bota_core::rules_for(map, preset),
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 30,
         cheats: false,
@@ -180,8 +186,6 @@ pub(crate) fn config_on(map: MapId) -> MatchConfig {
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
-        objectives: bota_core::map_of(map).default_objectives,
-        runes: bota_core::map_of(map).default_runes,
         catalogue: bota_core::Catalogue::FULL,
     }
 }
@@ -1422,6 +1426,7 @@ pub(crate) fn a_match_with_nobody_in_it(match_id: u64, map: MapId) -> World {
         master_key: [0; 32],
         picks: vec![],
         map,
+        rules: bota_core::default_rules(map_of(map)),
         mode: TickMode::Realtime,
         ack_timeout_ticks: 0,
         cheats: false,
@@ -1431,8 +1436,6 @@ pub(crate) fn a_match_with_nobody_in_it(match_id: u64, map: MapId) -> World {
         neutral_items: false,
         death_limit_override: None,
         fixed_respawn_override: None,
-        objectives: bota_core::map_of(map).default_objectives,
-        runes: bota_core::map_of(map).default_runes,
         catalogue: bota_core::Catalogue::FULL,
     };
     World::for_match(&config, config.rng())

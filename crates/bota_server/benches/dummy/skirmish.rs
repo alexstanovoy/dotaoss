@@ -2,8 +2,10 @@
 //! order stream, each tick advanced, then seen by both sides with their
 //! events.
 
-use bota_core::{MAP2_ID, rules};
-use bota_proto::{AbilitySlot, EventKind, ItemId, Order, SlotId, Target, Team, Vec2, WorldView};
+use bota_core::{DOTA_ID, rules};
+use bota_proto::{
+    AbilitySlot, EventKind, ItemId, Order, RulePreset, SlotId, Target, Team, Vec2, WorldView,
+};
 
 use crate::game::{Command, Fnv, World};
 use crate::scenario::two_fiends;
@@ -31,7 +33,7 @@ pub(crate) struct Skirmish {
 impl Skirmish {
     /// The skirmish at tick zero.
     pub(crate) fn build() -> Skirmish {
-        let cfg = two_fiends(MATCH_ID, [0x11; 32], MAP2_ID);
+        let cfg = two_fiends(MATCH_ID, [0x11; 32], DOTA_ID, RulePreset::SoloMid);
         let world = World::for_match(&cfg, cfg.rng());
         let tower = |towers: &[(u8, u8, Vec2)]| {
             towers

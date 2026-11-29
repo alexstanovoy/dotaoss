@@ -410,7 +410,6 @@ impl Fnv {
             group [outgoing_damage_pct, aoe_pct, unobstructed] => |h|
                 digest_if_any!(h, 0x103, [int outgoing_damage_pct, int aoe_pct, flag unobstructed]),
             nz 0x104 => outgoing_heal_amp_bp,
-            nz 0x107 => bonus_gold_cap,
         })
     }
 
@@ -755,9 +754,9 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xd142_d58b_d1cb_f2b5,
-                0x204b_dee6_ff7c_bb7c,
-                0x6a8a_31bd_7524_bf97,
-                0x4cb5_67a8_2215_7cfc,
+                0xea3c_f7f8_a495_c844,
+                0x7d49_82c1_8865_c1cf,
+                0xa0c2_f456_5361_9c94,
             ]
         );
     }

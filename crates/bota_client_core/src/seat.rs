@@ -284,6 +284,7 @@ impl Seat {
     }
 
     fn remember_scenery(&mut self, map: MapId, trees: &[Vec2]) -> Result<(), SessionError> {
+        bota_core::validate_map_id(map).map_err(|_| SessionError::UnsupportedMap(map))?;
         if self.scenery_on_connection {
             return Err(SessionError::Stream("server sent Scenery twice"));
         }

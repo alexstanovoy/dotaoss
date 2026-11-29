@@ -58,7 +58,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         LuaTeam,
     ) {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let at = support::OPEN_MID;
         let positions = [at, at + Vec2::from_ints(284, 0)];
         let commands: Vec<_> = (0..2)
@@ -89,8 +89,15 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     }
     let (mut a, mut sa, mut la) = setup();
     let (mut b, mut sb, mut lb) = setup();
-    let enemy = sa[1].own_hero().unwrap().id;
-    let home = bota_core::fountain_landing_aim(bota_core::map_of(bota_core::MAP2_ID), Team::Dire);
+    let enemy = sa[0]
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .find(|unit| unit.team == Team::Dire && unit.kind == bota_proto::UnitKind::Hero)
+        .unwrap()
+        .id;
+    let home = bota_core::fountain_landing_aim(bota_core::map_of(bota_core::DOTA_ID), Team::Dire);
     for _ in 0..40 {
         let aa = la.think(&sa[0]).unwrap();
         let bb = lb.think(&sb[0]).unwrap();
@@ -188,7 +195,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, Order};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let hero = sessions[0].own_hero().unwrap().id;
     fn advance(
         local: &mut bota_server::local::LocalMatch,
@@ -253,7 +260,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
         "the observed respawn traversed the tracker reset branch"
     );
     assert_eq!(track.direction_history.stability(30), None);
-    for _ in 0..29 {
+    for _ in 0..30 {
         advance(&mut local, &mut sessions, &[]);
     }
     assert_eq!(
@@ -280,7 +287,7 @@ fn the_entity_tracker_keeps_consecutive_positions_across_a_death_and_immediate_r
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, Order};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let hero = sessions[0].own_hero().unwrap().id;
     for _ in 0..31 {
         for (session, stream) in sessions.iter_mut().zip(local.step(&[&[], &[]]).unwrap()) {

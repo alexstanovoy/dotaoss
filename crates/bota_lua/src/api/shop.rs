@@ -77,8 +77,10 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
 /// shop or a secret shop, a courier within its authored home-shop trigger or a secret shop.
 fn carrier<'a>(
     map: &bota_core::MapDef,
+    shop_range: i32,
     unit: &'a UnitView,
 ) -> PurchaseCarrier<'a, bota_proto::ItemView> {
+    let shop = bota_core::MapShop { map, shop_range };
     PurchaseCarrier {
         bag: Shelf {
             slots: &unit.items,
@@ -86,9 +88,9 @@ fn carrier<'a>(
             combines: true,
         },
         shops: if unit.kind == UnitKind::Courier {
-            bota_core::courier_shop_access(map, unit.pos, unit.bound)
+            bota_core::courier_shop_access(&shop, unit.pos, unit.bound)
         } else {
-            bota_core::shop_access(map, unit.pos, unit.bound)
+            bota_core::shop_access(&shop, unit.pos, unit.bound)
         },
     }
 }
@@ -103,23 +105,25 @@ mod tests {
     fn a_hero_buys_at_either_base_and_a_courier_at_its_home_trigger() {
         let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let map = bota_core::map_of(sessions[0].statics().metadata().map);
+        let shop_range = sessions[0].statics().metadata().rules.shop_range;
+        let shop = bota_core::MapShop { map, shop_range };
         let mut hero = sessions[0].own_hero().expect("own hero").clone();
         hero.pos = bota_core::fountain_pos(map, Team::Dire);
         assert!(
-            carrier(map, &hero).shops.base,
+            carrier(map, shop_range, &hero).shops.base,
             "the other side's base shop serves a hero"
         );
         let fountain = bota_core::fountain_pos(map, Team::Radiant);
         let trigger_only = Vec2::from_ints(2800, 3400);
-        assert!(!trigger_only.within(fountain, Fixed::from_int(map.shop_range)));
+        assert!(!trigger_only.within(fountain, Fixed::from_int(shop_range)));
         let mut courier = hero;
         courier.kind = UnitKind::Courier;
         courier.pos = trigger_only;
         assert_eq!(
-            carrier(map, &courier).shops.base,
-            bota_core::reaches_stash(map, courier.pos, courier.bound),
+            carrier(map, shop_range, &courier).shops.base,
+            bota_core::reaches_stash(&shop, courier.pos, courier.bound),
             "a courier's shop is its authored home trigger"
         );
-        assert!(carrier(map, &courier).shops.base);
+        assert!(carrier(map, shop_range, &courier).shops.base);
     }
 }

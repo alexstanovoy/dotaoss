@@ -115,7 +115,7 @@ impl World {
         let walls = Obstacles {
             field: &self.clearance,
             extra: &[],
-            base_blockers: self.map.base_blockers,
+            base_blockers: self.active_base_blockers(),
             team: body.team,
             fissures: &self.fissures,
             skip_fissure_of: None,

@@ -63,7 +63,7 @@ fn orders(team: &mut LuaTeam, session: &ClientSession) -> Vec<IssuedOrder> {
 fn pregame_laning_moves_without_attacking_for_either_side() {
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         advance(
             &mut local,
             &mut sessions,
@@ -74,7 +74,7 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
         );
         assert!(
             sessions[seat].current().expect("view").game_tick()
-                < sessions[seat].map().pregame_ticks
+                < sessions[seat].statics().metadata().rules.pregame_ticks
         );
         let sent = orders(&mut laning(side, SlotId(seat as u8), ""), &sessions[seat]);
         assert_eq!(
@@ -91,7 +91,7 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
 fn the_native_controller_retries_a_dropped_move_and_clears_its_own_action_at_arrival() {
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         teleport(&mut local, &mut sessions, seat, OPEN_MID);
         let goal = target(&sessions[seat], side);
         let mut team = laning(side, SlotId(seat as u8), "");
@@ -126,7 +126,7 @@ fn pregame_laning_arrival_is_inclusive_at_one_hundred_units() {
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         for distance in [99, 100, 101] {
             let (mut local, mut sessions) =
-                support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+                support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
             teleport(&mut local, &mut sessions, seat, OPEN_MID);
             let goal = target(&sessions[seat], side);
             let mut team = laning(side, SlotId(seat as u8), "");
@@ -169,7 +169,7 @@ fn pregame_laning_arrival_is_inclusive_at_one_hundred_units() {
 fn an_idle_controller_at_the_lane_goal_does_not_issue_a_stop() {
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let goal = target(&sessions[seat], side);
         teleport(&mut local, &mut sessions, seat, goal);
         assert!(orders(&mut laning(side, SlotId(seat as u8), ""), &sessions[seat]).is_empty());
@@ -179,7 +179,7 @@ fn an_idle_controller_at_the_lane_goal_does_not_issue_a_stop() {
 #[test]
 fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut team = laning(Team::Radiant, SlotId(0), "");
     assert!(matches!(
         orders(&mut team, &sessions[0])[0].order,
@@ -214,11 +214,11 @@ fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
     );
     let view = sessions[0].current().expect("view");
     assert!(
-        view.tick < sessions[0].map().pregame_ticks,
+        view.tick < sessions[0].statics().metadata().rules.pregame_ticks,
         "wall tick is still pregame-sized"
     );
     assert!(
-        view.game_tick() >= sessions[0].map().pregame_ticks,
+        view.game_tick() >= sessions[0].statics().metadata().rules.pregame_ticks,
         "cheat advances the game clock"
     );
     let sent = orders(&mut team, &sessions[0]);
@@ -240,7 +240,7 @@ fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
 #[test]
 fn pregame_creeps_keep_the_unported_dynamic_front_path_on_the_existing_fallback() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     advance(
         &mut local,
         &mut sessions,
@@ -277,7 +277,7 @@ fn pregame_creeps_keep_the_unported_dynamic_front_path_on_the_existing_fallback(
 fn removed_creeps_in_client_history_do_not_disable_the_no_creep_slice() {
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         advance(
             &mut local,
             &mut sessions,
@@ -331,7 +331,7 @@ fn removed_creeps_in_client_history_do_not_disable_the_no_creep_slice() {
 fn an_invoked_laning_think_consumes_native_actions_even_when_returning_false() {
     for think in ["function Think() end", "function Think() return false end"] {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         advance(
             &mut local,
             &mut sessions,
@@ -362,7 +362,7 @@ fn an_invoked_laning_think_consumes_native_actions_even_when_returning_false() {
 fn laning_move_orders_are_lease_bounded_over_six_hundred_ticks() {
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         teleport(&mut local, &mut sessions, seat, OPEN_MID);
         let mut team = laning(side, SlotId(seat as u8), "");
         let goal = target(&sessions[seat], side);
@@ -408,7 +408,7 @@ fn laning_move_orders_are_lease_bounded_over_six_hundred_ticks() {
 fn a_hero_already_past_the_goal_moves_back_to_it() {
     for (seat, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let goal = target(&sessions[seat], side);
         let towers = if side == Team::Radiant {
             sessions[seat].map().radiant_towers

@@ -21,7 +21,7 @@ fn lua_shadow_fiend_plays_a_complete_match_through_real_orders() {
     .expect("script");
     let mut sent = 0;
     let mut winner = None;
-    for _ in 0..bota_core::MAP2_TICK_CAP {
+    for _ in 0..bota_core::SOLO_MID_TICK_CAP {
         let turn = lua.think(&sessions[0]).expect("tick");
         support::assert_ran_clean(&turn);
         let orders: Vec<_> = turn.bots[0]

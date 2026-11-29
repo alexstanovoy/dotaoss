@@ -129,7 +129,7 @@ fn a_blow_on_a_hidden_ward_is_told_only_to_a_side_whose_true_sight_finds_it() {
         blow.attack = true;
         blow.striker = Some(bota_core::Striker::Other);
         let events = world.step();
-        crate::game_loop::visible_events(&events, Some(team))
+        crate::game::perspective::visible_events(&events, Some(team))
             .iter()
             .any(|kind| matches!(kind, bota_proto::EventKind::Damaged { target, .. } if *target == wire_id(ward)))
     };
@@ -642,8 +642,7 @@ fn a_dire_grant_lights_only_dires_cells_as_the_server_sees_them() {
             "the neutral watcher's grant still belongs only to Dire"
         );
         for field in world
-            .map
-            .base_blockers
+            .active_base_blockers()
             .iter()
             .filter(|field| field.team == side)
         {
@@ -800,7 +799,7 @@ fn item_use_events(world: &mut World, seat: u8, item: ItemId, target: Target) ->
 }
 
 fn item_point_told(events: &[Event], viewer: Option<Team>, item: ItemId) -> Option<Vec2> {
-    crate::game_loop::visible_events(events, viewer)
+    crate::game::perspective::visible_events(events, viewer)
         .iter()
         .find_map(|event| match event {
             EventKind::ItemUsed { item: used, at, .. } if *used == item => Some(*at),
@@ -810,7 +809,7 @@ fn item_point_told(events: &[Event], viewer: Option<Team>, item: ItemId) -> Opti
 }
 
 fn item_target_told(events: &[Event], viewer: Option<Team>, item: ItemId) -> Option<EntityId> {
-    crate::game_loop::visible_events(events, viewer)
+    crate::game::perspective::visible_events(events, viewer)
         .iter()
         .find_map(|event| match event {
             EventKind::ItemUsed {
@@ -964,7 +963,7 @@ fn dealers_told(
     team: Team,
     mark: Entity,
 ) -> (Option<EntityId>, Option<EntityId>) {
-    let told = crate::game_loop::visible_events(events, Some(team));
+    let told = crate::game::perspective::visible_events(events, Some(team));
     let source = told.iter().find_map(|kind| match kind {
         EventKind::Damaged { source, target, .. } if *target == wire_id(mark) => Some(*source),
         _ => None,
@@ -1019,7 +1018,7 @@ fn a_level_gained_out_of_sight_is_told_to_its_own_side_alone() {
     let far = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(9000, 9000));
     world.settle();
     let level_ups = |events: &[Event], team| {
-        crate::game_loop::visible_events(events, Some(team))
+        crate::game::perspective::visible_events(events, Some(team))
             .iter()
             .filter(|kind| matches!(kind, EventKind::LevelUp { unit, .. } if *unit == wire_id(far)))
             .count()
@@ -1477,7 +1476,7 @@ fn killer_told_of_a_fall(kind: UnitKind, killer_is_hero: bool) -> Option<EntityI
         .expect("Radiant has one");
     let mut events = Vec::new();
     world.bury(vec![(building, Some(killer))], &mut events);
-    crate::game_loop::visible_events(&events, Some(Team::Radiant))
+    crate::game::perspective::visible_events(&events, Some(Team::Radiant))
         .iter()
         .find_map(|told| match told {
             EventKind::Died { unit, killer, .. } if *unit == wire_id(building) => Some(*killer),
@@ -1650,12 +1649,15 @@ fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_bo
 /// its Ancient is destroyed on that tick).
 #[test]
 fn the_fall_of_an_ancient_lifts_the_fog_for_both_sides_on_the_full_map_and_in_solo_mid() {
-    for (map, kind) in [(MapId(0), UnitKind::Ancient), (MapId(2), UnitKind::Tower)] {
+    for (preset, kind) in [
+        (bota_proto::RulePreset::Default, UnitKind::Ancient),
+        (bota_proto::RulePreset::SoloMid, UnitKind::Tower),
+    ] {
+        let map = MapId(0);
         let cfg = crate::game::MatchConfig {
             cheats: true,
             map,
-            objectives: map_of(map).default_objectives,
-            runes: map_of(map).default_runes,
+            rules: bota_core::rules_for(map, preset),
             ..config()
         };
         let mut world = World::for_match(&cfg, cfg.rng());
@@ -1967,19 +1969,19 @@ fn enemy_travel_boots_teleport_to_fogged_creep_is_withheld_while_building_tp_is_
     world.break_teleport(dire);
     let cancel_events = std::mem::take(&mut world.events);
     assert!(
-        crate::game_loop::visible_events(&cancel_events, Some(Team::Radiant))
+        crate::game::perspective::visible_events(&cancel_events, Some(Team::Radiant))
             .iter()
             .all(|e| !matches!(e, EventKind::Teleported { .. })),
         "fogged BoT cancellation must not leak EventKind::Teleported to enemy"
     );
     assert!(
-        crate::game_loop::visible_events(&cancel_events, Some(Team::Dire))
+        crate::game::perspective::visible_events(&cancel_events, Some(Team::Dire))
             .iter()
             .any(|e| matches!(e, EventKind::Teleported { landed: false, .. })),
         "own side receives EventKind::Teleported on BoT cancel"
     );
     assert!(
-        crate::game_loop::visible_events(&cancel_events, None)
+        crate::game::perspective::visible_events(&cancel_events, None)
             .iter()
             .any(|e| matches!(e, EventKind::Teleported { landed: false, .. })),
         "spectators receive EventKind::Teleported on BoT cancel"
@@ -1998,19 +2000,19 @@ fn enemy_travel_boots_teleport_to_fogged_creep_is_withheld_while_building_tp_is_
     world.teleport_to(dire, usize::from(bota_proto::ItemSlot::TOWN_PORTAL.0));
     let land_events = std::mem::take(&mut world.events);
     assert!(
-        crate::game_loop::visible_events(&land_events, Some(Team::Radiant))
+        crate::game::perspective::visible_events(&land_events, Some(Team::Radiant))
             .iter()
             .all(|e| !matches!(e, EventKind::Teleported { .. })),
         "fogged BoT landing must not leak EventKind::Teleported to enemy"
     );
     assert!(
-        crate::game_loop::visible_events(&land_events, Some(Team::Dire))
+        crate::game::perspective::visible_events(&land_events, Some(Team::Dire))
             .iter()
             .any(|e| matches!(e, EventKind::Teleported { landed: true, .. })),
         "own side receives EventKind::Teleported on BoT landing"
     );
     assert!(
-        crate::game_loop::visible_events(&land_events, None)
+        crate::game::perspective::visible_events(&land_events, None)
             .iter()
             .any(|e| matches!(e, EventKind::Teleported { landed: true, .. })),
         "spectators receive EventKind::Teleported on BoT landing"
@@ -2022,10 +2024,9 @@ fn fogged_lotus_pluck_and_hooked_rune_do_not_leak_across_fog() {
     use bota_core::{DOTA_LOTUS_POOLS, PLUCK_TICKS, POOL_MAX_LOTUSES};
     use bota_proto::{EventKind, LotusTier, ObjectiveKind, ObjectiveSet, Pick, RuneKind, SlotId};
 
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.runes = bota_proto::RuneSet::ALL;
-    cfg.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.runes = bota_proto::RuneSet::ALL;
+    cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools);
     cfg.picks = vec![
         Pick {
             slot: SlotId(0),
@@ -2079,7 +2080,7 @@ fn fogged_lotus_pluck_and_hooked_rune_do_not_leak_across_fog() {
     let mut full_saw_gathering = false;
     for _ in 0..(PLUCK_TICKS[0] + 3) {
         let events = world.step();
-        if crate::game_loop::visible_events(&events, Some(Team::Dire))
+        if crate::game::perspective::visible_events(&events, Some(Team::Dire))
             .iter()
             .any(|e| matches!(e, EventKind::LotusPlucked { .. }))
         {
@@ -2138,19 +2139,19 @@ fn fogged_lotus_pluck_and_hooked_rune_do_not_leak_across_fog() {
     world.tick = three_min - 1 - world.clock_shift.game;
     let growth_events = world.step();
     assert!(
-        crate::game_loop::visible_events(&growth_events, Some(Team::Dire))
+        crate::game::perspective::visible_events(&growth_events, Some(Team::Dire))
             .iter()
             .all(|e| !matches!(e, EventKind::LotusGrown { pool: id, .. } if *id == wire_id(pool))),
         "unseen LotusGrown must not leak fogged pluck to enemy who last saw the pool full"
     );
     assert!(
-        crate::game_loop::visible_events(&growth_events, Some(Team::Radiant))
+        crate::game::perspective::visible_events(&growth_events, Some(Team::Radiant))
             .iter()
             .any(|e| matches!(e, EventKind::LotusGrown { pool: id, .. } if *id == wire_id(pool))),
         "team with vision of the pool receives EventKind::LotusGrown"
     );
     assert!(
-        crate::game_loop::visible_events(&growth_events, None)
+        crate::game::perspective::visible_events(&growth_events, None)
             .iter()
             .any(|e| matches!(e, EventKind::LotusGrown { pool: id, .. } if *id == wire_id(pool))),
         "spectators receive EventKind::LotusGrown"
@@ -2282,9 +2283,8 @@ fn rocket_barrage_projectile_hides_an_unseen_target_vector() {
 fn unseen_lotus_pluck_does_not_stop_public_growth_estimate() {
     use bota_core::{DOTA_LOTUS_POOLS, PLUCK_TICKS};
 
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = bota_proto::ObjectiveSet::of(bota_proto::ObjectiveKind::LotusPools);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = bota_proto::ObjectiveSet::of(bota_proto::ObjectiveKind::LotusPools);
     let mut world = World::for_match(&cfg, cfg.rng());
     let at = DOTA_LOTUS_POOLS[0];
     let pool = world

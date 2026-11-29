@@ -141,7 +141,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
                 &mut Vec::new(),
             );
             let id = world.seats[actor].unit.expect("actor");
-            let map = bota_core::map_of(bota_core::MAP2_ID);
+            let map = bota_core::map_of(bota_core::DOTA_ID);
             let at = bota_core::fountain_landing_aim(
                 map,
                 if actor == 0 {

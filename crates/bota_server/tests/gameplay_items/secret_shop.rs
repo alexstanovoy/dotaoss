@@ -95,7 +95,7 @@ fn snapshot(stream: &[ServerMsg]) -> WorldView {
 
 #[test]
 fn secret_purchase_is_refused_at_base_then_received_by_the_hero_at_the_shop() {
-    let mut buyer = Buyer::new(MapId(2));
+    let mut buyer = Buyer::new(MapId(0));
     let gold = buyer.view.player(SlotId(0)).expect("seat").gold;
     assert_eq!(
         buyer.order(
@@ -123,7 +123,7 @@ fn secret_purchase_is_refused_at_base_then_received_by_the_hero_at_the_shop() {
 
 #[test]
 fn a_courier_receives_secret_purchases_and_refuses_them_when_its_bag_is_full() {
-    let mut buyer = Buyer::new(MapId(2));
+    let mut buyer = Buyer::new(MapId(0));
     let courier = buyer.courier();
     buyer.cheat(Some(courier), Cheat::Teleport { at: SHOP });
     for count in 1..=bota_proto::COURIER_ITEM_SLOTS {
@@ -164,7 +164,7 @@ fn a_courier_receives_secret_purchases_and_refuses_them_when_its_bag_is_full() {
 
 #[test]
 fn a_full_hero_at_the_shop_uses_the_courier_with_room_at_the_same_shop() {
-    let mut buyer = Buyer::new(MapId(2));
+    let mut buyer = Buyer::new(MapId(0));
     buyer.cheat(None, Cheat::Teleport { at: SHOP });
     buyer.cheat(Some(buyer.courier()), Cheat::Teleport { at: SHOP });
     buyer.fill_hero();

@@ -64,7 +64,7 @@ impl SightSources {
                 ))
             }));
         self.ordinary
-            .extend(world.map.base_blockers.iter().map(|blocker| {
+            .extend(world.active_base_blockers().iter().map(|blocker| {
                 (
                     blocker.team,
                     blocker.at,

@@ -394,6 +394,36 @@ impl World {
         lane: u8,
         upgrades: u32,
     ) -> Entity {
+        let next = self
+            .lane_routes
+            .as_ref()
+            .filter(|_| team != Team::Neutral)
+            .and_then(|routes| {
+                routes
+                    .get(bota_core::team_index(team))
+                    .and_then(|side| side.get(usize::from(lane)))
+            })
+            .and_then(|route| {
+                route
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, spot)| pos.distance_squared(**spot))
+                    .map(|(step, _)| u16::try_from(step).unwrap_or(u16::MAX))
+            })
+            .unwrap_or(0);
+        self.spawn_creep_with_next(def, team, pos, lane, upgrades, next)
+    }
+
+    /// Puts a lane creep on the map, marching its lane from waypoint `next`.
+    pub(crate) fn spawn_creep_with_next(
+        &mut self,
+        def: &'static UnitDef,
+        team: Team,
+        pos: Vec2,
+        lane: u8,
+        upgrades: u32,
+        next: u16,
+    ) -> Entity {
         let entity = self.spawn_body(def, team, pos);
         self.give_hull(entity, def);
         self.give_action(entity);
@@ -406,7 +436,7 @@ impl World {
         self.march.insert(
             entity,
             March {
-                next: 0,
+                next,
                 off_lane_ticks: 0,
             },
         );

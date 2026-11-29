@@ -28,10 +28,9 @@ pub(super) fn rune_match(sides: &[Team]) -> World {
 
 /// The setup of [`rune_match`].
 pub(super) fn rune_config(sides: &[Team]) -> crate::game::MatchConfig {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.runes = RuneSet::ALL;
-    cfg.objectives = ObjectiveSet::NONE;
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.runes = RuneSet::ALL;
+    cfg.rules.objectives = ObjectiveSet::NONE;
     cfg.picks = sides
         .iter()
         .enumerate()
@@ -156,19 +155,19 @@ fn assert_spawn_audience(team: Team, kind: RuneKind, spot: usize, minute: u32) {
         "snapshot keeps the hidden rune private"
     );
     assert!(
-        crate::game_loop::visible_events(&events, Some(team))
+        crate::game::perspective::visible_events(&events, Some(team))
             .iter()
             .any(names_rune),
         "the side with vision hears the spawn"
     );
     assert!(
-        !crate::game_loop::visible_events(&events, Some(other))
+        !crate::game::perspective::visible_events(&events, Some(other))
             .iter()
             .any(names_rune),
         "a hidden rune's kind and position must not leak in its spawn event"
     );
     assert!(
-        crate::game_loop::visible_events(&events, None)
+        crate::game::perspective::visible_events(&events, None)
             .iter()
             .any(names_rune),
         "the omniscient replay keeps the event"
@@ -217,13 +216,13 @@ fn a_watcher_leaving_vision_on_the_spawn_tick_gets_no_hidden_rune_event() {
     let spawned_here =
         |event: &EventKind| matches!(event, EventKind::RuneSpawned { at: spot, .. } if *spot == at);
     assert!(
-        crate::game_loop::visible_events(&events, None)
+        crate::game::perspective::visible_events(&events, None)
             .iter()
             .any(spawned_here),
         "the rune really spawned on this tick"
     );
     assert!(
-        !crate::game_loop::visible_events(&events, Some(Team::Radiant))
+        !crate::game::perspective::visible_events(&events, Some(Team::Radiant))
             .iter()
             .any(spawned_here),
         "the event must use the snapshot's post-movement sight"
@@ -285,19 +284,19 @@ fn rune_denial_audience_follows_the_spot_and_always_tells_the_attacker() {
             };
             assert!(lying(&world).is_empty(), "the attack destroyed the rune");
             assert!(
-                crate::game_loop::visible_events(&events, Some(side))
+                crate::game::perspective::visible_events(&events, Some(side))
                     .iter()
                     .any(denied)
             );
             assert_eq!(
-                crate::game_loop::visible_events(&events, Some(other))
+                crate::game::perspective::visible_events(&events, Some(other))
                     .iter()
                     .any(denied),
                 spot_seen && attacker_seen,
                 "a side must see both the spot and attacker before learning its identity"
             );
             assert!(
-                crate::game_loop::visible_events(&events, None)
+                crate::game::perspective::visible_events(&events, None)
                     .iter()
                     .any(denied)
             );
@@ -623,10 +622,9 @@ fn an_illusion_rune_spawns_from_the_river_alongside_every_other_power_kind() {
 /// bounty at 4:00 and every four minutes, water at 4:00 alone, power runes from 6:00 every two.
 #[test]
 fn solo_mid_asked_for_runes_skips_the_first_events_and_plays_the_rest_of_the_schedule() {
-    let mut cfg = config();
-    cfg.map = MapId(2);
-    cfg.runes = RuneSet::ALL;
-    cfg.objectives = ObjectiveSet::NONE;
+    let mut cfg = config_with_rules(MapId(0), bota_proto::RulePreset::SoloMid);
+    cfg.rules.runes = RuneSet::ALL;
+    cfg.rules.objectives = ObjectiveSet::NONE;
     let mut world = World::for_match(&cfg, cfg.rng());
     let at = |world: &mut World, minute| spawned(&step_at_minute(world, minute, 0));
     assert!(
@@ -663,9 +661,10 @@ fn solo_mid_asked_for_runes_skips_the_first_events_and_plays_the_rest_of_the_sch
         3,
         "a power rune and the two next bounties at 8:00"
     );
-    assert_eq!(map_of(MapId(2)).default_runes, RuneSet::NONE);
+    let solo = bota_core::solo_mid_rules(map_of(MapId(0)));
+    assert_eq!(solo.runes, RuneSet::NONE);
     assert!(
-        crate::game::check_match_rules(MapId(2), ObjectiveSet::NONE, RuneSet::NONE, false).is_ok(),
+        crate::game::check_match_rules(MapId(0), solo, false).is_ok(),
         "solo mid spawns none unless its host asks"
     );
 }
@@ -1561,10 +1560,9 @@ fn a_second_illusion_rune_replaces_the_first_pair() {
 
 #[test]
 fn a_rune_does_not_spawn_when_the_match_does_not_ask_for_its_kind() {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = ObjectiveSet::NONE;
-    cfg.runes = RuneSet::of(RuneKind::Water);
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.objectives = ObjectiveSet::NONE;
+    cfg.rules.runes = RuneSet::of(RuneKind::Water);
     let mut world = World::for_match(&cfg, cfg.rng());
     assert!(spawned(&step_at_minute(&mut world, 0, 0)).is_empty());
     assert_eq!(spawned(&step_at_minute(&mut world, 2, 0)).len(), 2);
@@ -1573,11 +1571,10 @@ fn a_rune_does_not_spawn_when_the_match_does_not_ask_for_its_kind() {
 
 #[test]
 fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
-    let mut cfg = config();
-    cfg.map = MapId(0);
+    let mut cfg = config_on(MapId(0));
     cfg.cheats = true;
-    cfg.objectives = ObjectiveSet::NONE;
-    cfg.runes = RuneSet::of(RuneKind::Haste).with(RuneKind::Bounty);
+    cfg.rules.objectives = ObjectiveSet::NONE;
+    cfg.rules.runes = RuneSet::of(RuneKind::Haste).with(RuneKind::Bounty);
     let mut world = World::for_match(&cfg, cfg.rng());
     let jungle = spots()[RADIANT_JUNGLE];
     let near = Vec2::from_ints(jungle.x.to_int() + 900, jungle.y.to_int() - 300);

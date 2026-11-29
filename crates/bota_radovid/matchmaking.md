@@ -40,7 +40,7 @@ kind = "local"
 binary = "/absolute/path/to/bota_server"
 public_url = "ws://127.0.0.1:{port}"
 version_probe = ["--wire-fingerprint"]
-args = ["--map", "2", "--match-id", "{match_id}", "--bind", "127.0.0.1", "--port", "0",
+args = ["--map", "dota", "--rules", "solo_mid", "--match-id", "{match_id}", "--bind", "127.0.0.1", "--port", "0",
         "--ws-port", "{port}", "--heroes", "1", "--start-after-secs", "60",
         "--abandon-unjoined", "--empty-after-secs", "120"]
 env = { BOTA_SEATS = "{seats}" }

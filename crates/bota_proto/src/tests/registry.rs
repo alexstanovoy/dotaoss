@@ -13,6 +13,92 @@ use crate::*;
 /// enum variant, with its position.
 const WIRE: &str = include_str!("../../registry/wire.txt");
 
+/// The wire's frozen baseline (`6255f9f2`): never edited or renumbered, so
+/// `wire.txt` can only append new positions after it.
+const FROZEN_WIRE: &str = include_str!("../../registry/wire-baseline.txt");
+
+/// FNV-1a hash of [`FROZEN_WIRE`]: editing the frozen baseline fails the test.
+const FROZEN_WIRE_HASH: u64 = 0x9418_ed4d_9aaa_d48d;
+
+fn layout_positions(layout: &str) -> Vec<&str> {
+    layout
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
+#[test]
+fn the_committed_wire_layout_only_appends_after_the_frozen_baseline() {
+    let hash = FROZEN_WIRE
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+    assert_eq!(
+        hash, FROZEN_WIRE_HASH,
+        "registry/wire-baseline.txt is frozen and must not be edited"
+    );
+    let frozen = layout_positions(FROZEN_WIRE);
+    let committed = layout_positions(WIRE);
+    assert!(
+        committed.starts_with(&frozen),
+        "registry/wire.txt must keep every baseline position in order and only append new lines"
+    );
+}
+
+#[test]
+fn match_info_wire_mirrors_retired_slots_from_rules_and_decodes_from_rules_only() {
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct RawMatchInfoWire {
+        match_id: u64,
+        map: MapId,
+        tick_rate: u16,
+        pregame_ticks: u32,
+        trees: Vec<Vec2>,
+        terrain_cells: u32,
+        terrain_rle: Vec<(u16, u8)>,
+        opaque_cells: Vec<(u16, u16)>,
+        mode: TickMode,
+        picks: Vec<Pick>,
+        shop: Vec<ShopEntry>,
+        fountains: [Vec2; 2],
+        shop_range: i32,
+        cheats: bool,
+        objectives: ObjectiveSet,
+        runes: RuneSet,
+        catalogue: CataloguePrefix,
+        secret_shops: Vec<ShopZoneView>,
+        universal_shop: bool,
+        neutral_items: bool,
+        rules: MatchRules,
+    }
+
+    let mut info = crate::tests::fixtures::match_info();
+    info.rules.pregame_ticks = 900;
+    info.rules.shop_range = 1234;
+    info.rules.objectives = ObjectiveSet::NONE.with(ObjectiveKind::Roshan);
+    info.rules.runes = RuneSet::NONE.with(RuneKind::Haste);
+    info.rules.universal_shop = true;
+
+    let bytes = postcard::to_allocvec(&info).expect("encode MatchInfo");
+    let mut raw: RawMatchInfoWire = postcard::from_bytes(&bytes).expect("decode raw wire layout");
+    assert_eq!(raw.pregame_ticks, 900);
+    assert_eq!(raw.shop_range, 1234);
+    assert_eq!(raw.objectives, info.rules.objectives);
+    assert_eq!(raw.runes, info.rules.runes);
+    assert!(raw.universal_shop);
+
+    // Mutate all five retired slots on the wire; decoding must follow `rules` alone.
+    raw.pregame_ticks = 7;
+    raw.shop_range = 99;
+    raw.objectives = ObjectiveSet::NONE;
+    raw.runes = RuneSet::NONE;
+    raw.universal_shop = false;
+    let mutated = postcard::to_allocvec(&raw).expect("encode mutated raw wire");
+    let decoded: MatchInfo = postcard::from_bytes(&mutated).expect("decode MatchInfo");
+    assert_eq!(decoded, info);
+}
+
 #[test]
 fn appended_cheats_keep_their_wire_positions() {
     let orders = [
@@ -245,6 +331,8 @@ fn trace_wire() -> Registry {
     trace::<CreepSide>(&mut tracer, &mut enums);
     trace::<RuneKind>(&mut tracer, &mut enums);
     trace::<ObjectiveKind>(&mut tracer, &mut enums);
+    trace::<LaneKind>(&mut tracer, &mut enums);
+    trace::<RulePreset>(&mut tracer, &mut enums);
     trace::<Disassembly>(&mut tracer, &mut enums);
     trace::<LotusTier>(&mut tracer, &mut enums);
     trace::<ForcedPhase>(&mut tracer, &mut enums);

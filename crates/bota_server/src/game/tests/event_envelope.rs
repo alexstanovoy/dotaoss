@@ -25,7 +25,7 @@ fn item_fact_preserves_its_public_point_and_source_audience() {
         (Some(Team::Dire), None),
     ] {
         assert_eq!(
-            crate::game_loop::visible_events(std::slice::from_ref(&fact), viewer),
+            crate::game::perspective::visible_events(std::slice::from_ref(&fact), viewer),
             vec![EventKind::ItemUsed {
                 caster: source,
                 item: ItemId::HEALING_SALVE,
@@ -53,11 +53,11 @@ fn ordinary_facts_keep_their_wire_kind_and_team_audience() {
     };
     for viewer in [None, Some(Team::Radiant)] {
         assert_eq!(
-            crate::game_loop::visible_events(std::slice::from_ref(&fact), viewer),
+            crate::game::perspective::visible_events(std::slice::from_ref(&fact), viewer),
             vec![kind.clone()]
         );
     }
-    assert!(crate::game_loop::visible_events(&[fact], Some(Team::Dire)).is_empty());
+    assert!(crate::game::perspective::visible_events(&[fact], Some(Team::Dire)).is_empty());
 }
 
 #[test]
@@ -76,16 +76,19 @@ fn unseen_enemy_ability_cast_is_withheld_from_opposing_side() {
         source_told_to: EventVisibility::OneTeam(Team::Radiant),
     };
     assert_eq!(
-        crate::game_loop::visible_events(std::slice::from_ref(&cast_fact), None).len(),
+        crate::game::perspective::visible_events(std::slice::from_ref(&cast_fact), None).len(),
         1
     );
     assert_eq!(
-        crate::game_loop::visible_events(std::slice::from_ref(&cast_fact), Some(Team::Radiant))
-            .len(),
+        crate::game::perspective::visible_events(
+            std::slice::from_ref(&cast_fact),
+            Some(Team::Radiant)
+        )
+        .len(),
         1
     );
     assert!(
-        crate::game_loop::visible_events(&[cast_fact], Some(Team::Dire)).is_empty(),
+        crate::game::perspective::visible_events(&[cast_fact], Some(Team::Dire)).is_empty(),
         "AbilityCast whose caster is hidden from the viewing team must be withheld"
     );
 }

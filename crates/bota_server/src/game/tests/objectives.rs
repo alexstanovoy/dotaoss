@@ -12,17 +12,16 @@ use bota_proto::{
     Order, Pick, SlotId, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 
+use crate::game::perspective::visible_events;
 use crate::game::{Command, Entity, Event, UnitOrder, World, wire_id};
-use crate::game_loop::visible_events;
 
 use super::support::*;
 
 /// A match on the Dota map with every objective it plays, its seats
 /// Shadow Fiends of the sides given, and the clock at the horn.
 fn objectives_match(sides: &[Team]) -> World {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = map_of(MapId(0)).default_objectives;
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     cfg.picks = sides
         .iter()
         .enumerate()
@@ -436,8 +435,12 @@ fn a_lit_watcher_sees_for_its_side_by_day_and_night_for_seven_minutes() {
 
 #[test]
 fn a_move_beside_the_shrine_watcher_routes_to_its_far_side_on_both_maps() {
-    for map in [MapId(0), MapId(2)] {
-        let mut world = watcher_path_match(map);
+    for preset in [
+        bota_proto::RulePreset::Default,
+        bota_proto::RulePreset::SoloMid,
+    ] {
+        let map = MapId(0);
+        let mut world = watcher_path_match(map, preset);
         let at = map_of(map).watchers[9];
         let unit = hero(&world, 0);
         let goal = at + Vec2::from_ints(50, 0);
@@ -469,7 +472,7 @@ fn a_move_beside_the_shrine_watcher_routes_to_its_far_side_on_both_maps() {
 /// body and an obstacle, the Shrine beside it neither.
 #[test]
 fn a_hull_of_no_size_is_no_walkable_ground() {
-    let mut world = watcher_path_match(MapId(0));
+    let mut world = watcher_path_match(MapId(0), bota_proto::RulePreset::Default);
     let map = map_of(MapId(0));
     let watcher = the(&world, UnitKind::Watcher, map.watchers[9]);
     let shrine = the(&world, UnitKind::Shrine, map.shrines[0]);
@@ -494,9 +497,13 @@ fn a_hull_of_no_size_is_no_walkable_ground() {
 /// middle gets there (it stopped at the Shrine's hull, 112 short).
 #[test]
 fn a_hero_walks_onto_a_shrine_of_wisdom_and_stands_in_its_middle() {
-    for map in [MapId(0), MapId(2)] {
+    for preset in [
+        bota_proto::RulePreset::Default,
+        bota_proto::RulePreset::SoloMid,
+    ] {
+        let map = MapId(0);
         for at in map_of(map).shrines {
-            let mut world = watcher_path_match(map);
+            let mut world = watcher_path_match(map, preset);
             let unit = hero(&world, 0);
             place_hero(&mut world, 0, *at + Vec2::from_ints(-300, 0));
             give(
@@ -518,10 +525,9 @@ fn a_hero_walks_onto_a_shrine_of_wisdom_and_stands_in_its_middle() {
     }
 }
 
-fn watcher_path_match(map: MapId) -> World {
-    let mut cfg = config();
-    cfg.map = map;
-    cfg.objectives = bota_core::SIMULATED_OBJECTIVES;
+fn watcher_path_match(map: MapId, preset: bota_proto::RulePreset) -> World {
+    let mut cfg = config_with_rules(map, preset);
+    cfg.rules.objectives = bota_core::SIMULATED_OBJECTIVES;
     cfg.picks = vec![Pick {
         slot: SlotId(0),
         team: Team::Radiant,
@@ -534,8 +540,12 @@ fn watcher_path_match(map: MapId) -> World {
 
 #[test]
 fn objectives_block_path_planning_after_spawn_on_both_maps() {
-    for map in [MapId(0), MapId(2)] {
-        let world = watcher_path_match(map);
+    for preset in [
+        bota_proto::RulePreset::Default,
+        bota_proto::RulePreset::SoloMid,
+    ] {
+        let map = MapId(0);
+        let world = watcher_path_match(map, preset);
         for unit in world.entities.iter() {
             let kind = *world.kind.get(unit).expect("a kind");
             if !matches!(
@@ -902,13 +912,16 @@ fn a_banished_ally_in_the_shrine_is_never_drawn_as_its_gatherer() {
 
 #[test]
 fn the_mid_only_map_stands_no_objective_and_its_heroes_hold_no_hidden_slot() {
-    for (map, objectives) in [
-        (MapId(2), map_of(MapId(2)).default_objectives),
-        (MapId(0), ObjectiveSet::NONE),
+    for (preset, objectives) in [
+        (
+            bota_proto::RulePreset::SoloMid,
+            bota_core::solo_mid_rules(map_of(MapId(0))).objectives,
+        ),
+        (bota_proto::RulePreset::Default, ObjectiveSet::NONE),
     ] {
-        let mut cfg = config();
-        cfg.map = map;
-        cfg.objectives = objectives;
+        let map = MapId(0);
+        let mut cfg = config_with_rules(map, preset);
+        cfg.rules.objectives = objectives;
         cfg.picks = fiend_against_fiend();
         let world = World::for_match(&cfg, cfg.rng());
         assert!(world.entities.iter().all(|entity| {
@@ -918,7 +931,7 @@ fn the_mid_only_map_stands_no_objective_and_its_heroes_hold_no_hidden_slot() {
             )
         }));
         let book = world.abilities.get(hero(&world, 0)).expect("a book");
-        assert_eq!(book.slots.len(), 6, "{map:?}: the kit and nothing more");
+        assert_eq!(book.slots.len(), 6, "{preset:?}: the kit and nothing more");
     }
     let world = objectives_match(&[Team::Radiant, Team::Dire]);
     let count = |kind| {
@@ -937,8 +950,8 @@ fn the_mid_only_map_stands_no_objective_and_its_heroes_hold_no_hidden_slot() {
         [2, 10, 2]
     );
     assert!(
-        map_of(MapId(0))
-            .default_objectives
+        bota_core::default_rules(map_of(MapId(0)))
+            .objectives
             .has(ObjectiveKind::Outposts)
     );
     let holders: Vec<Team> = map_of(MapId(0))

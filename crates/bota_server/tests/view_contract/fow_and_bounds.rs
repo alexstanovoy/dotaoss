@@ -4,7 +4,7 @@ use bota_proto::{
     Vec2,
 };
 
-use crate::harness::{ContractHarness, MAP0, MAP2, config_for, pick};
+use crate::harness::{ContractHarness, MAP0, config_for, config_solo_mid, pick};
 
 fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> AbilitySlot {
     let view = h.seat_view(seat);
@@ -38,10 +38,10 @@ fn fog_scenario_bytes(
         pick(0, Team::Radiant, hero),
         pick(1, Team::Dire, HeroId::AXE),
     ];
-    let mut h = ContractHarness::new(config_for(MAP2, picks, true));
+    let mut h = ContractHarness::new(config_solo_mid(picks, true));
     let mid = Vec2::from_ints(7500, 7500);
-    let radiant_home = map_of(MAP2).fountains[0];
-    let dire_home = map_of(MAP2).fountains[1];
+    let radiant_home = map_of(MAP0).fountains[0];
+    let dire_home = map_of(MAP0).fountains[1];
     h.cheat(0, Cheat::Levels { count: 12 });
     h.learn_slots(0, &[0, 1, 2, 3, 4, 5]);
     h.cheat(0, Cheat::Teleport { at: mid });
@@ -96,10 +96,10 @@ fn mischief_fog_and_reentry_views(
         pick(0, Team::Radiant, HeroId::MONKEY_KING),
         pick(1, Team::Dire, HeroId::AXE),
     ];
-    let mut h = ContractHarness::new(config_for(MAP2, picks, true));
+    let mut h = ContractHarness::new(config_solo_mid(picks, true));
     let mid = Vec2::from_ints(7500, 7500);
-    let radiant_home = map_of(MAP2).fountains[0];
-    let dire_home = map_of(MAP2).fountains[1];
+    let radiant_home = map_of(MAP0).fountains[0];
+    let dire_home = map_of(MAP0).fountains[1];
     h.cheat(0, Cheat::Levels { count: 10 });
     h.learn_slots(0, &[0, 1, 2, 3, 4, 5]);
     h.cheat(0, Cheat::Teleport { at: mid });

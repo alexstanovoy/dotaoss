@@ -542,11 +542,11 @@ mod tests {
 
     /// A match's public description, as a replay starts with it.
     pub(super) fn match_info() -> bota_proto::MatchInfo {
+        let rules = bota_core::solo_mid_rules(bota_core::map_of(bota_core::DOTA_ID));
         bota_proto::MatchInfo {
             match_id: 1,
-            map: bota_proto::MapId(2),
+            map: bota_core::DOTA_ID,
             tick_rate: 30,
-            pregame_ticks: 900,
             trees: Vec::new(),
             terrain_cells: 0,
             terrain_rle: Vec::new(),
@@ -555,14 +555,11 @@ mod tests {
             picks: Vec::new(),
             shop: Vec::new(),
             fountains: [bota_proto::Vec2::ZERO; 2],
-            shop_range: 0,
             cheats: false,
-            objectives: bota_proto::ObjectiveSet::NONE,
-            runes: bota_proto::RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
             secret_shops: Vec::new(),
-            universal_shop: false,
             neutral_items: false,
+            rules,
         }
     }
 

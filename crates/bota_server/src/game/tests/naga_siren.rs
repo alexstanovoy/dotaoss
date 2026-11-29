@@ -453,6 +453,7 @@ fn naga_siren_song_starts_sleep_when_bkb_ends_and_accepts_ensnare_orders() {
         &view,
         &view.players[0],
         fx.world.map,
+        fx.world.rules,
         bota_core::Catalogue::FULL,
         false,
     );

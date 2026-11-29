@@ -143,10 +143,11 @@ pub(super) fn location_visible(
     at: bota_proto::Vec2,
 ) -> Result<bool, LuaError> {
     let grid = bota_core::rules::GRID_CELLS as u64;
+    let blockers = bota_core::active_base_blockers(snapshot.map, &snapshot.rules()).len();
     vm.charge_fuel(
         16 + snapshot.felled_trees.len() as u64
             + snapshot.planted_trees.len() as u64
-            + (snapshot.units.len() + snapshot.map.base_blockers.len()) as u64 * (grid + 1),
+            + (snapshot.units.len() + blockers) as u64 * (grid + 1),
     )?;
     Ok(state
         .sight

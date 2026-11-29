@@ -218,7 +218,8 @@ fn chat_delivery_replaces_a_seat_callback_and_bounds_its_filtered_input() {
         same_heroes: false,
         ..Lobby::default()
     };
-    lua.set_selection_lobby(MapId(0), &lobby).unwrap();
+    lua.set_selection_lobby(MapId(0), bota_proto::RulePreset::Default, &lobby)
+        .unwrap();
     lua.add_script(SlotId(0), ScriptKind::HeroSelection, "chat", br#"
         local count = 0
         function Think()

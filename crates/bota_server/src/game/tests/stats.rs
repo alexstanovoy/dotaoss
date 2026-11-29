@@ -1421,7 +1421,7 @@ fn oblivion_savant_reads_tower_losses_between_stat_flushes() {
 fn map2_stat_flush_skips_most_bodies_in_lane_play() {
     use bota_proto::{HeroId, Pick, SlotId};
 
-    let mut config = config_on(MapId(2));
+    let mut config = config_with_rules(MapId(0), bota_proto::RulePreset::SoloMid);
     config.picks.push(Pick {
         slot: SlotId(1),
         team: Team::Dire,
@@ -1720,7 +1720,7 @@ fn chilling_touch_cooldown_dirties_the_range_only_when_it_becomes_ready() {
 
 #[test]
 fn cached_structure_guard_expires_when_its_protector_falls() {
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     let tower = |world: &World, tier| {
         let (_, _, at) = world
             .map

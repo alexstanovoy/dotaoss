@@ -43,6 +43,7 @@ fn server_options(reserved: Vec<ReservedSeat>) -> ServerOpts {
         tick_rate: 30,
         players: 10,
         map: MapId(0),
+        rules: bota_proto::RulePreset::Default,
         replay: None,
         replay_max_bytes: None,
         meta: None,
@@ -165,8 +166,14 @@ fn first_team_turn(address: &str, side: Team, reservations: &[ReservedSeat]) -> 
         .collect();
     let mut config = NativeConfig::new(side, seats, crate::support::DEFAULT_KEYS);
     config.deterministic = true;
-    let (mut links, mut worker) = prepare_team_lobby(config, pack(), connections, Some(MapId(0)))
-        .expect("both teams draft before the server deadline");
+    let (mut links, mut worker) = prepare_team_lobby(
+        config,
+        pack(),
+        connections,
+        Some(MapId(0)),
+        Some(bota_proto::RulePreset::Default),
+    )
+    .expect("both teams draft before the server deadline");
     assert!(
         worker
             .seats()

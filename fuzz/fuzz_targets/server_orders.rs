@@ -1,13 +1,13 @@
 //! A match fed every order hostile seats may give, through the server's own
 //! path: validation on receipt, the delay line, validation again on release,
 //! the tick, and each side's view encoded as it is sent. The input is replay
-//! order records, so a recorded match seeds it; the first byte sets the map,
-//! cheats, the hero pairing and the order delay; bit 4 turns neutral items on, so the craft and
-//! neutral slot use orders are reached.
+//! order records, so a recorded match seeds it; the first byte sets the rules
+//! preset (Solo Mid or Default), cheats, the hero pairing and the order delay;
+//! bit 4 turns neutral items on, so the craft and neutral slot use orders are reached.
 #![no_main]
 
 use bota_proto::{
-    HeroId, MapId, Pick, ReplayRecord, ServerMsg, SlotId, Team, TickMode, decode_payload,
+    HeroId, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Team, TickMode, decode_payload,
     encode_frame_to_vec,
 };
 use bota_server::game::{Command, DelayLine, MatchConfig, OrderDelay, World};
@@ -36,6 +36,11 @@ fn config(knobs: u8) -> MatchConfig {
     } else {
         HeroId::PUDGE
     };
+    let preset = if knobs & 1 == 0 {
+        RulePreset::SoloMid
+    } else {
+        RulePreset::Default
+    };
     MatchConfig {
         match_id: 1,
         master_key: [7; 32],
@@ -44,7 +49,8 @@ fn config(knobs: u8) -> MatchConfig {
             pick(0, Team::Radiant, HeroId::SHADOW_FIEND),
             pick(1, Team::Dire, second),
         ],
-        map: MapId(if knobs & 1 == 0 { 2 } else { 0 }),
+        map: bota_core::DOTA_ID,
+        rules: bota_core::rules_for(bota_core::DOTA_ID, preset),
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 1,
         cheats: knobs & 2 != 0,
@@ -52,8 +58,6 @@ fn config(knobs: u8) -> MatchConfig {
         starting_gold_lost: Vec::new(),
         immortal_structures: false,
         immortal_heroes: false,
-        objectives: bota_core::map_of(MapId(if knobs & 1 == 0 { 2 } else { 0 })).default_objectives,
-        runes: bota_core::map_of(MapId(if knobs & 1 == 0 { 2 } else { 0 })).default_runes,
         catalogue: bota_core::Catalogue::FULL,
         economy_events: Vec::new(),
         neutral_items: knobs & 8 != 0,

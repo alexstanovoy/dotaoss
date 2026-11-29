@@ -67,7 +67,7 @@ fn is_launch(event: &EventKind) -> bool {
 }
 
 fn received(world: &World, events: &[Event], viewer: Option<Team>) -> Vec<EventKind> {
-    let events = crate::game_loop::visible_events(events, viewer);
+    let events = crate::game::perspective::visible_events(events, viewer);
     let frame = encode_frame_to_vec(&ServerMsg::Events {
         tick: world.tick,
         events,

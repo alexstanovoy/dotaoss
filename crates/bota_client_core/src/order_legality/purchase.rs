@@ -81,27 +81,30 @@ impl OrderContext<'_> {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
         let build_context = || {
+            let shop = self.shop();
             crate::shop::purchase_context_on(
                 self.view,
                 self.player,
-                self.map,
-                self.map.universal_shop,
+                &shop,
+                self.rules.universal_shop,
             )
         };
         let rebound_ctx;
         let rebound_buy;
-        let (context, prepared) =
-            if self.prepared_snapshot() && std::ptr::eq(self.map, self.prepared_for.2) {
-                let ctx = self.purchase.get_or_init(build_context);
-                let prep = self
-                    .prepared_buy
-                    .get_or_init(|| PreparedBuy::build(self.view, self.player, ctx));
-                (ctx, prep)
-            } else {
-                rebound_ctx = build_context();
-                rebound_buy = PreparedBuy::build(self.view, self.player, &rebound_ctx);
-                (&rebound_ctx, &rebound_buy)
-            };
+        let (context, prepared) = if self.prepared_snapshot()
+            && std::ptr::eq(self.map, self.prepared_for.2)
+            && self.rules == self.prepared_for.3
+        {
+            let ctx = self.purchase.get_or_init(build_context);
+            let prep = self
+                .prepared_buy
+                .get_or_init(|| PreparedBuy::build(self.view, self.player, ctx));
+            (ctx, prep)
+        } else {
+            rebound_ctx = build_context();
+            rebound_buy = PreparedBuy::build(self.view, self.player, &rebound_ctx);
+            (&rebound_ctx, &rebound_buy)
+        };
         self.buy_with_prepared(item, context, prepared)
     }
 
@@ -122,7 +125,7 @@ impl OrderContext<'_> {
             return Verdict::Unknown(UnknownReason::MalformedView);
         };
         let parts = plan.wanted();
-        let price = if self.map.free_purchases {
+        let price = if self.rules.free_purchases {
             0
         } else {
             parts.iter().fold(0_i32, |sum, part| {

@@ -1,7 +1,9 @@
 //! The server's pick and ready rules driven by a deterministic local clock.
 
-use bota_core::{Catalogue, HEROES, MAP2_ID, map_of, rules};
-use bota_proto::{HeroId, MapId, PickPhase, PlayerId, Role, ServerMsg, SlotId, Team, TickMode};
+use bota_core::{Catalogue, DOTA_ID, HEROES, rules};
+use bota_proto::{
+    HeroId, MapId, PickPhase, PlayerId, Role, RulePreset, ServerMsg, SlotId, Team, TickMode,
+};
 
 use super::{LocalError, LocalMatch, LocalMessage};
 use crate::{
@@ -9,21 +11,31 @@ use crate::{
     lobby::Roster,
 };
 
-/// A fully seated local bot lobby. Full map slots are Radiant 0–4 and Dire 5–9;
+/// A fully seated local bot lobby. Full Dota slots are Radiant 0–4 and Dire 5–9;
 /// Solo Mid has one slot per side.
 pub struct LocalLobby {
     roster: Roster,
     map: MapId,
+    rules: RulePreset,
     secrets: MatchSecrets,
     same_heroes: bool,
 }
 
 impl LocalLobby {
-    pub fn new(map: MapId, seed: u64, same_heroes: bool) -> Result<Self, LocalError> {
-        let seats_per_side = match map {
-            MapId(0) => 5,
-            MAP2_ID => 1,
-            _ => return Err(config_error("the local lobby supports maps 0 and 2")),
+    pub fn new(
+        map: MapId,
+        rules: RulePreset,
+        seed: u64,
+        same_heroes: bool,
+    ) -> Result<Self, LocalError> {
+        let seats_per_side = match (map, rules) {
+            (DOTA_ID, RulePreset::Default) => 5,
+            (DOTA_ID, RulePreset::SoloMid) => 1,
+            _ => {
+                return Err(config_error(
+                    "the local lobby supports map 'dota' with rules 'default' or 'solo_mid'",
+                ));
+            }
         };
         let mut roster = Roster::new(2 * seats_per_side, false);
         for seat in &mut roster.seats {
@@ -42,6 +54,7 @@ impl LocalLobby {
         Ok(Self {
             roster,
             map,
+            rules,
             secrets: MatchSecrets::seeded(seed),
             same_heroes,
         })
@@ -81,7 +94,6 @@ impl LocalLobby {
                 "local lobby must lock in every seat before the match",
             ));
         }
-        let map = map_of(self.map);
         let config = MatchConfig {
             match_id: self.secrets.match_id,
             master_key: self.secrets.master_key,
@@ -95,8 +107,7 @@ impl LocalLobby {
             immortal_structures: false,
             immortal_heroes: false,
             starting_gold_lost: Vec::new(),
-            objectives: map.default_objectives,
-            runes: map.default_runes,
+            rules: bota_core::rules_for(self.map, self.rules),
             catalogue: Catalogue::FULL,
             economy_events: Vec::new(),
             neutral_items: false,

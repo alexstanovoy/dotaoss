@@ -6,8 +6,10 @@ use std::thread;
 use std::time::Duration;
 
 use bota_client_core::UnpackedReplay;
-use bota_core::{Catalogue, map_of};
-use bota_proto::{FrameReader, HeroId, MapId, Pick, ReplayRecord, SeatKey, SlotId, Team, TickMode};
+use bota_core::{Catalogue, map_of, rules_for};
+use bota_proto::{
+    FrameReader, HeroId, MapId, Pick, ReplayRecord, RulePreset, SeatKey, SlotId, Team, TickMode,
+};
 use bota_server::game::MatchConfig;
 use bota_server::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, ServerOpts, run};
 use bota_server::lobby::{ReservedSeat, VersionSource};
@@ -36,7 +38,8 @@ pub fn server_opts() -> ServerOpts {
         referee_key: None,
         start_after: None,
         max_connections: None,
-        map: MapId(2),
+        map: bota_core::DOTA_ID,
+        rules: RulePreset::SoloMid,
         cheats: false,
         lobby_cheats: false,
         immortal_structures: false,
@@ -60,6 +63,11 @@ pub fn server_opts() -> ServerOpts {
 
 /// Canonical default [`MatchConfig`] for local in-process integration tests.
 pub fn match_config(map_id: MapId, teams: &[Team]) -> MatchConfig {
+    match_config_preset(map_id, RulePreset::Default, teams)
+}
+
+/// Canonical [`MatchConfig`] for local in-process integration tests with a rule preset.
+pub fn match_config_preset(map_id: MapId, preset: RulePreset, teams: &[Team]) -> MatchConfig {
     let map = map_of(map_id);
     MatchConfig {
         match_id: 1,
@@ -75,6 +83,7 @@ pub fn match_config(map_id: MapId, teams: &[Team]) -> MatchConfig {
             })
             .collect(),
         map: map.id,
+        rules: rules_for(map.id, preset),
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 150,
         cheats: true,
@@ -85,11 +94,14 @@ pub fn match_config(map_id: MapId, teams: &[Team]) -> MatchConfig {
         death_limit_override: None,
         fixed_respawn_override: None,
         starting_gold_lost: Vec::new(),
-        objectives: map.default_objectives,
-        runes: map.default_runes,
         catalogue: Catalogue::FULL,
         economy_events: Vec::new(),
     }
+}
+
+/// Canonical solo-mid [`MatchConfig`] on the Dota map for local integration tests.
+pub fn solo_mid_config(teams: &[Team]) -> MatchConfig {
+    match_config_preset(bota_core::DOTA_ID, RulePreset::SoloMid, teams)
 }
 
 /// Starts `bota_server::game_loop::run` on an ephemeral loopback port and returns

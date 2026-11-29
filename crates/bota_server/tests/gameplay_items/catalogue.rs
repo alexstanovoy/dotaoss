@@ -56,6 +56,7 @@ fn seats(replay: PathBuf, players: u8) -> ServerOpts {
         replay: Some(replay),
         seed: Some(11),
         map: MapId(1),
+        rules: bota_proto::RulePreset::Default,
         cheats: true,
         ..crate::common::server_opts()
     }

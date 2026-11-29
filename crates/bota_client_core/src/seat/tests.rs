@@ -8,9 +8,8 @@ use crate::session::{IngestError, Ingested, SessionError, SessionOptions};
 fn info(trees: Vec<Vec2>) -> MatchInfo {
     MatchInfo {
         match_id: 1,
-        map: MapId(2),
+        map: MapId(0),
         tick_rate: 30,
-        pregame_ticks: 0,
         trees,
         terrain_cells: 128,
         terrain_rle: vec![(16384, 0x80)],
@@ -23,14 +22,18 @@ fn info(trees: Vec<Vec2>) -> MatchInfo {
         }],
         shop: Vec::new(),
         fountains: [Vec2::ZERO; 2],
-        shop_range: 0,
         secret_shops: Vec::new(),
-        universal_shop: false,
         neutral_items: false,
         cheats: false,
-        objectives: ObjectiveSet::NONE,
-        runes: RuneSet::NONE,
         catalogue: bota_core::Catalogue::FULL.prefix(),
+        rules: bota_proto::MatchRules {
+            pregame_ticks: 0,
+            shop_range: 0,
+            objectives: ObjectiveSet::NONE,
+            runes: RuneSet::NONE,
+            universal_shop: false,
+            ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
+        },
     }
 }
 
@@ -60,7 +63,7 @@ fn scenery_reconnect_keeps_the_same_trees_and_starts_the_match() {
     for _ in 0..2 {
         seat.ingest(welcome(), &mut ())
             .expect("a fresh connection welcomed");
-        seat.ingest(scenery(2, trees()), &mut ())
+        seat.ingest(scenery(0, trees()), &mut ())
             .expect("the same scenery on a fresh connection");
     }
     assert!(matches!(
@@ -73,29 +76,29 @@ fn scenery_reconnect_keeps_the_same_trees_and_starts_the_match() {
         Ok(Ingested::Started { .. })
     ));
     assert_eq!(
-        refusal(&mut seat, scenery(2, trees())),
+        refusal(&mut seat, scenery(0, trees())),
         "server sent Scenery after MatchStart"
     );
 }
 
 #[test]
 fn scenery_reconnect_refuses_changed_scenery_and_duplicate_on_one_connection() {
-    for changed in [scenery(1, trees()), scenery(2, Vec::new())] {
+    for changed in [scenery(1, trees()), scenery(0, Vec::new())] {
         let mut seat = Seat::watching(SessionOptions::default());
         seat.ingest(welcome(), &mut ()).expect("welcomed");
-        seat.ingest(scenery(2, trees()), &mut ())
+        seat.ingest(scenery(0, trees()), &mut ())
             .expect("the first scenery");
         seat.ingest(welcome(), &mut ()).expect("welcomed again");
         assert_eq!(refusal(&mut seat, changed), "server told another scenery");
     }
     let mut seat = Seat::watching(SessionOptions::default());
-    seat.ingest(scenery(2, trees()), &mut ())
+    seat.ingest(scenery(0, trees()), &mut ())
         .expect("the first scenery");
     seat.ingest(welcome(), &mut ()).expect("welcomed again");
-    seat.ingest(scenery(2, trees()), &mut ())
+    seat.ingest(scenery(0, trees()), &mut ())
         .expect("the repeated scenery");
     assert_eq!(
-        refusal(&mut seat, scenery(2, trees())),
+        refusal(&mut seat, scenery(0, trees())),
         "server sent Scenery twice"
     );
 }
@@ -112,12 +115,12 @@ fn refusal(seat: &mut Seat, msg: ServerMsg) -> &'static str {
 fn a_match_that_states_the_trees_it_was_told_starts() {
     let mut seat = Seat::watching(SessionOptions::default());
     assert!(matches!(
-        seat.ingest(scenery(2, trees()), &mut ()),
+        seat.ingest(scenery(0, trees()), &mut ()),
         Ok(Ingested::Passed(_))
     ));
     assert_eq!(
         seat.scenery().map(|(map, t)| (map, t.len())),
-        Some((MapId(2), 2))
+        Some((MapId(0), 2))
     );
     let started = seat.ingest(
         ServerMsg::MatchStart {
@@ -134,7 +137,7 @@ fn a_match_that_states_the_trees_it_was_told_starts() {
 #[test]
 fn a_match_start_with_other_trees_than_the_scenery_told_is_refused() {
     let mut seat = Seat::watching(SessionOptions::default());
-    seat.ingest(scenery(2, Vec::new()), &mut ())
+    seat.ingest(scenery(0, Vec::new()), &mut ())
         .expect("passed");
     let why = refusal(
         &mut seat,
@@ -161,11 +164,24 @@ fn a_match_start_on_another_map_than_the_scenery_told_is_refused() {
 #[test]
 fn scenery_told_twice_before_the_start_is_refused() {
     let mut seat = Seat::watching(SessionOptions::default());
-    seat.ingest(scenery(2, trees()), &mut ()).expect("passed");
+    seat.ingest(scenery(0, trees()), &mut ()).expect("passed");
     assert_eq!(
-        refusal(&mut seat, scenery(2, trees())),
+        refusal(&mut seat, scenery(0, trees())),
         "server sent Scenery twice"
     );
+}
+
+#[test]
+fn scenery_refuses_retired_map_ids() {
+    for id in [2u16, 3] {
+        let mut seat = Seat::watching(SessionOptions::default());
+        assert_eq!(
+            seat.ingest(scenery(id, trees()), &mut ()),
+            Err(IngestError::Session(SessionError::UnsupportedMap(MapId(
+                id
+            ))))
+        );
+    }
 }
 
 #[test]
@@ -179,7 +195,7 @@ fn scenery_after_the_match_start_is_a_stream_error() {
     )
     .expect("started");
     assert_eq!(
-        refusal(&mut seat, scenery(2, trees())),
+        refusal(&mut seat, scenery(0, trees())),
         "server sent Scenery after MatchStart"
     );
 }
@@ -223,6 +239,7 @@ fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> bota_proto:
                 scepter_active: None,
                 current_net_worth: None,
                 courier_bag: None,
+                courier_respawn_left: None,
             }
         })
         .collect();

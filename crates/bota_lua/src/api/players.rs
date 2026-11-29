@@ -16,6 +16,7 @@ struct SelectionPlayer {
 
 pub(crate) struct SelectionLobby {
     pub map: MapId,
+    pub rules: bota_proto::RulePreset,
     players: [Option<SelectionPlayer>; 10],
     heroes: Vec<HeroId>,
     same_heroes: bool,
@@ -24,6 +25,7 @@ pub(crate) struct SelectionLobby {
 impl SelectionLobby {
     pub fn new(
         map: MapId,
+        rules: bota_proto::RulePreset,
         lobby: &bota_client_core::Lobby,
         state: &State,
     ) -> Result<Self, BindingError> {
@@ -73,6 +75,7 @@ impl SelectionLobby {
         }
         Ok(Self {
             map,
+            rules,
             players,
             heroes: lobby.heroes.clone(),
             same_heroes: lobby.same_heroes,

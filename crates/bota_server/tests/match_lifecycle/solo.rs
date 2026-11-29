@@ -19,7 +19,11 @@ use bota_replay::meta::{MetaRecord, Who, decode, stat};
 use bota_server::game_loop::{ServerOpts, run};
 use bota_server::spectators::Spectators;
 
-fn opts(map: MapId, files: Option<(PathBuf, PathBuf)>) -> ServerOpts {
+fn opts(
+    map: MapId,
+    rules: bota_proto::RulePreset,
+    files: Option<(PathBuf, PathBuf)>,
+) -> ServerOpts {
     let scripted = files.is_some();
     let (replay, meta) = files.map_or((None, None), |(replay, meta)| (Some(replay), Some(meta)));
     ServerOpts {
@@ -28,6 +32,7 @@ fn opts(map: MapId, files: Option<(PathBuf, PathBuf)>) -> ServerOpts {
         meta,
         meta_trailer: true,
         map,
+        rules,
         cheats: true,
         immortal_heroes: !scripted,
         empty_after: Some(Duration::from_secs(5)),
@@ -37,10 +42,10 @@ fn opts(map: MapId, files: Option<(PathBuf, PathBuf)>) -> ServerOpts {
 
 /// A lone player's match to its end: levels, the game started, then an attack-move on the enemy
 /// fountain, until the map ends it.
-fn alone_on(map: MapId) -> (bota_client_core::Outcome, u32) {
+fn alone_on(map: MapId, rules: bota_proto::RulePreset) -> (bota_client_core::Outcome, u32) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
-    let server = thread::spawn(move || run(listener, opts(map, None)));
+    let server = thread::spawn(move || run(listener, opts(map, rules, None)));
     let target = bota_core::fountain_pos(bota_core::map_of(map), Team::Dire);
     let mut decisions = 0u32;
     let outcome = Link::play(&address, "alone", HeroId::SHADOW_FIEND, |session| {
@@ -68,7 +73,7 @@ fn alone_on(map: MapId) -> (bota_client_core::Outcome, u32) {
 
 #[test]
 fn a_player_alone_on_map2_wins_by_the_first_tower() {
-    let (outcome, _) = alone_on(MapId(2));
+    let (outcome, _) = alone_on(MapId(0), bota_proto::RulePreset::SoloMid);
     assert_eq!(outcome.team, Team::Radiant);
     // Not at once, as an empty side lost would have it: it takes a hero's walk to a tower.
     assert!(outcome.ticks > 600, "{outcome:?}");
@@ -77,7 +82,7 @@ fn a_player_alone_on_map2_wins_by_the_first_tower() {
 
 #[test]
 fn a_player_alone_on_the_full_map_wins_by_the_ancient() {
-    let (outcome, _) = alone_on(MapId(0));
+    let (outcome, _) = alone_on(MapId(0), bota_proto::RulePreset::Default);
     assert_eq!(
         outcome.winner,
         Team::Radiant,
@@ -140,13 +145,13 @@ fn scripted_with_observer(watched: bool) -> Left {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     let files = (left.replay.clone(), left.meta.clone());
-    let mut options = opts(MapId(2), Some(files));
+    let mut options = opts(MapId(0), bota_proto::RulePreset::SoloMid, Some(files));
     if watched {
         options.spectators = Spectators::Open;
     }
     let server = thread::spawn(move || run(listener, options));
     let watcher = watched.then(|| observer(&address));
-    let map = bota_core::map_of(MapId(2));
+    let map = bota_core::map_of(MapId(0));
     // The mid river, out of both first towers' reach: the seat's hero alone brings the made
     // hero down (beside the Radiant tower, 7.42's sturdier heroes lived long enough for the tower
     // to take the last hit).

@@ -25,7 +25,7 @@ fn check_own(session: &ClientSession, source: &[u8]) {
 }
 fn creep_encounter() -> (LocalMatch, Vec<ClientSession>) {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let line = bota_core::lane_polyline(sessions[0].map(), bota_core::rules::LANE_MID);
     let at = line[line.len() / 2];
     let mut commands = [Vec::new(), Vec::new()];
@@ -205,7 +205,7 @@ fn damage_only_the_other_seat_observes_cannot_change_shared_damage_memory() {
 #[test]
 fn observed_tower_hits_update_the_tower_damage_query_only() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let own = sessions[0].own_hero().unwrap().id;
     let tower = sessions[0]
         .map()

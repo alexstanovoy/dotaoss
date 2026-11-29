@@ -224,7 +224,7 @@ impl World {
             return;
         }
         let d = &ENCHANTRESS_IMPETUS_V;
-        let idx = usize::from(level).min(3);
+        let idx = usize::from(level);
         let cap = self.lv_int(by, &d.distance_cap, idx).max(1);
         let dist = dist_units(self.pos(by).unwrap_or(from), self.pos(on).unwrap_or(from)).min(cap);
         let pct_milli = self.lv(by, &d.distance_damage_pct, idx).0;
@@ -520,7 +520,15 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.apply_ability_stat_mod(c, buff, Some(c), Ab::NATURES_ATTENDANTS, Some(dur));
+        // Dota 7.42a: the buff lasts `heal_duration + heal_interval` so the final scheduled pulse
+        // fires before the modifier expires.
+        self.apply_ability_stat_mod(
+            c,
+            buff,
+            Some(c),
+            Ab::NATURES_ATTENDANTS,
+            Some(dur.saturating_add(interval)),
+        );
 
         self.enchantress.attendants.retain(|a| a.owner != c);
         if self.enchantress.attendants.len() >= MAX_ATTENDANTS_CLOUDS {
@@ -911,7 +919,7 @@ impl World {
 
     fn pulse_natures_attendants(&mut self, cloud: &mut AttendantsCloud) {
         let d = &ENCHANTRESS_NATURES_ATTENDANTS_V;
-        let idx = usize::from(cloud.level).min(3);
+        let idx = usize::from(cloud.level);
         let interval = self.lv_ticks(cloud.owner, &d.heal_interval, idx).max(1);
         let heal_ps = self.lv_int(cloud.owner, &d.heal, idx);
         let radius = self.lv_int(cloud.owner, &d.radius, idx);

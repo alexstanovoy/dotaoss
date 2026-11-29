@@ -2,10 +2,10 @@
 //! match, and every check reads what the seats were sent back: rejections, each side's snapshot,
 //! each side's events, and the replay's records.
 
-use bota_core::{DEMO_ID, MAP2_ID, fountain_landing_aim, item_def, map_of, rules};
+use bota_core::{DEMO_ID, DOTA_ID, fountain_landing_aim, item_def, map_of, rules, rules_for};
 use bota_proto::{
     AbilitySlot, BuybackView, Cheat, EffectId, EventKind, ItemId, MapId, Order, PlayerView,
-    RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team, UnitView,
+    RejectReason, ReplayRecord, RulePreset, ServerMsg, SlotId, Target, Team, UnitView,
 };
 
 use super::local::mid_config;
@@ -36,15 +36,18 @@ impl std::ops::DerefMut for Duel {
 }
 
 impl Duel {
-    fn on(map: MapId, cheats: bool, recorded: bool) -> Duel {
+    fn on_preset(map: MapId, preset: RulePreset, cheats: bool, recorded: bool) -> Duel {
         let mut cfg = mid_config();
         cfg.map = map;
+        cfg.rules = rules_for(map, preset);
         cfg.cheats = cheats;
-        cfg.objectives = map_of(map).default_objectives;
-        cfg.runes = map_of(map).default_runes;
         Duel {
             driver: LocalDriver::new(&cfg, recorded, true),
         }
+    }
+
+    fn on(map: MapId, cheats: bool, recorded: bool) -> Duel {
+        Duel::on_preset(map, RulePreset::Default, cheats, recorded)
     }
 
     /// A match on the map without a death limit, so a hero may die as often as a scenario needs.
@@ -636,7 +639,7 @@ fn resetbuyback_ends_the_cooldown_and_leaves_the_penalty_and_respawn_clears_the_
 
 #[test]
 fn solo_mid_has_buyback_and_the_death_bought_out_of_still_counts_towards_the_two_that_end_it() {
-    let mut duel = Duel::on(MAP2_ID, true, false);
+    let mut duel = Duel::on_preset(DOTA_ID, RulePreset::SoloMid, true, false);
     duel.kill(RADIANT);
     assert_eq!(duel.over, None);
     let cost = duel.buyback(RADIANT).cost;

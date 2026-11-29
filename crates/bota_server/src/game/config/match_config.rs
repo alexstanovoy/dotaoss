@@ -1,8 +1,8 @@
 //! Everything a match is created from.
 
 use bota_proto::{
-    EntityId, EventKind, ItemId, MapId, MatchInfo, ObjectiveSet, Pick, RuneSet, Team, TickMode,
-    Vec2,
+    EntityId, EventKind, ItemId, LaneSet, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick,
+    RuneSet, Team, TickMode, Vec2,
 };
 
 use crate::game::{
@@ -10,10 +10,12 @@ use crate::game::{
     SpawnModifier, SpawnModifierError, check_economy_event, check_spawn_modifier,
 };
 
-/// Upper bound on [`MatchConfig::death_limit_override`].
-pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = 1_000;
-/// Upper bound on [`MatchConfig::fixed_respawn_override`].
-pub const MAX_FIXED_RESPAWN_OVERRIDE: u32 = 1 << 22;
+/// Upper bound on [`MatchConfig::death_limit_override`] and [`MatchRules::death_limit`].
+pub const MAX_DEATH_LIMIT_OVERRIDE: u16 = bota_core::rules::MAX_DEATH_LIMIT;
+/// Upper bound on [`MatchConfig::fixed_respawn_override`] and [`MatchRules::fixed_respawn_ticks`].
+pub const MAX_FIXED_RESPAWN_OVERRIDE: u32 = bota_core::rules::MAX_FIXED_RESPAWN_TICKS;
+/// Upper bound on [`MatchRules::pregame_ticks`].
+pub const MAX_PREGAME_TICKS: u32 = bota_core::rules::MAX_PREGAME_TICKS;
 
 /// Why a match description was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +27,10 @@ pub enum MatchConfigError {
         at: usize,
         error: SpawnModifierError,
     },
+    /// Retired or unknown map id.
+    UnsupportedMap { map: MapId },
+    /// Wave lanes the map's geometry does not have.
+    WaveLanes { refused: LaneSet, map: MapId },
     /// Objectives the map holds no data for or the simulation does not play.
     Objectives { refused: ObjectiveSet, map: MapId },
     /// Runes the map has no spots for or the simulation does not play.
@@ -33,8 +39,10 @@ pub enum MatchConfigError {
     TooManyEconomyEvents { count: usize },
     /// One economic event is not one a match may carry.
     EconomyEvent { at: usize, error: EconomyEventError },
-    /// A map played only with cheats on (the Hero Demo), set up without them.
-    NeedsCheats { map: MapId },
+    /// Match rules played only with cheats on (Hero Demo), set up without them.
+    NeedsCheats { map: MapId, rules: MatchRules },
+    /// Match rules contain an out-of-range numeric value (e.g. shop range, death limit, respawn, pregame).
+    RuleOutOfRange { error: bota_core::RuleBoundError },
     /// A death-limit override outside `1..=MAX_DEATH_LIMIT_OVERRIDE`.
     DeathLimitOverride { limit: u16 },
     /// A fixed respawn override outside `1..=MAX_FIXED_RESPAWN_OVERRIDE`.
@@ -53,18 +61,37 @@ impl core::fmt::Display for MatchConfigError {
             MatchConfigError::SpawnModifier { at, error } => {
                 write!(f, "spawn modifier {at} is refused: {error}")
             }
-            MatchConfigError::Objectives { refused, map } => write!(
-                f,
-                "map {} plays no such objectives: {refused} (it plays: {})",
-                map.0,
-                bota_core::map_of(*map).playable_objectives()
-            ),
-            MatchConfigError::Runes { refused, map } => write!(
-                f,
-                "map {} spawns no such runes: {refused} (it spawns: {})",
-                map.0,
-                bota_core::map_of(*map).playable_runes()
-            ),
+            MatchConfigError::UnsupportedMap { map } => match bota_core::validate_map_id(*map) {
+                Err(message) => f.write_str(&message),
+                Ok(def) => write!(f, "unexpected map {} ({})", map.0, def.name),
+            },
+            MatchConfigError::WaveLanes { refused, map } => {
+                let def = bota_core::map_of(*map);
+                write!(
+                    f,
+                    "map '{}' has no such wave lanes: {refused} (it has: {})",
+                    def.name,
+                    def.playable_lanes()
+                )
+            }
+            MatchConfigError::Objectives { refused, map } => {
+                let def = bota_core::map_of(*map);
+                write!(
+                    f,
+                    "map '{}' plays no such objectives: {refused} (it plays: {})",
+                    def.name,
+                    def.playable_objectives()
+                )
+            }
+            MatchConfigError::Runes { refused, map } => {
+                let def = bota_core::map_of(*map);
+                write!(
+                    f,
+                    "map '{}' spawns no such runes: {refused} (it spawns: {})",
+                    def.name,
+                    def.playable_runes()
+                )
+            }
             MatchConfigError::TooManyEconomyEvents { count } => write!(
                 f,
                 "{count} economic events exceed the {MAX_ECONOMY_EVENTS} a match may carry"
@@ -72,9 +99,10 @@ impl core::fmt::Display for MatchConfigError {
             MatchConfigError::EconomyEvent { at, error } => {
                 write!(f, "economic event {at} is refused: {error}")
             }
-            MatchConfigError::NeedsCheats { map } => {
-                write!(f, "map {} is played with cheats on", map.0)
+            MatchConfigError::NeedsCheats { rules, .. } => {
+                write!(f, "rules '{}' require cheats on", rules.preset)
             }
+            MatchConfigError::RuleOutOfRange { error } => write!(f, "{error}"),
             MatchConfigError::DeathLimitOverride { limit } => write!(
                 f,
                 "death_limit_override {limit} must be in 1..={MAX_DEATH_LIMIT_OVERRIDE}"
@@ -127,16 +155,9 @@ pub struct MatchConfig {
     pub immortal_heroes: bool,
     /// Starting gold a seat loses for picking after the selection time.
     pub starting_gold_lost: Vec<(bota_proto::SlotId, i32)>,
-    /// Which of the map's objectives stand: the map's
-    /// [`default_objectives`](bota_core::MapDef::default_objectives) unless
-    /// the host says otherwise, and never one the map does not
-    /// [play](bota_core::MapDef::playable_objectives).
-    pub objectives: ObjectiveSet,
-    /// Which kinds of rune spawn: the map's
-    /// [`default_runes`](bota_core::MapDef::default_runes) unless the host
-    /// says otherwise, and never one the map does not
-    /// [play](bota_core::MapDef::playable_runes).
-    pub runes: RuneSet,
+    /// Match rules layered on top of the map geometry (wave lanes, objectives,
+    /// runes, shop access, end conditions, respawn rules, sandbox conveniences).
+    pub rules: MatchRules,
     /// The items the match plays with: the catalogue every seat holds.
     pub catalogue: bota_core::Catalogue,
     /// Trusted local setup's economic events, `MAX_ECONOMY_EVENTS` at most.
@@ -190,7 +211,7 @@ impl MatchConfig {
             check_economy_event(event, &slots, self.catalogue)
                 .map_err(|error| MatchConfigError::EconomyEvent { at, error })?;
         }
-        check_match_rules(self.map, self.objectives, self.runes, self.cheats)?;
+        check_match_rules(self.map, self.rules, self.cheats)?;
         if let Some(limit) = self.death_limit_override
             && !(1..=MAX_DEATH_LIMIT_OVERRIDE).contains(&limit)
         {
@@ -204,15 +225,28 @@ impl MatchConfig {
         Ok(())
     }
 
+    /// Match rules with per-match overrides (`death_limit_override`,
+    /// `fixed_respawn_override`) applied.
+    pub fn effective_rules(&self) -> MatchRules {
+        let mut rules = self.rules;
+        if let Some(limit) = self.death_limit_override {
+            rules.death_limit = limit;
+        }
+        if let Some(ticks) = self.fixed_respawn_override {
+            rules.fixed_respawn_ticks = Some(ticks);
+        }
+        rules
+    }
+
     /// The projection onto the wire. Carries no secret.
     pub fn info(&self) -> MatchInfo {
         let map = bota_core::map_of(self.map);
         let terrain = crate::game::terrain_of(map);
+        let rules = self.effective_rules();
         MatchInfo {
             match_id: self.match_id,
             map: self.map,
             tick_rate: bota_core::rules::TICKS_PER_SECOND as u16,
-            pregame_ticks: map.pregame_ticks,
             trees: crate::game::tree_positions(map, terrain),
             terrain_cells: crate::game::TERRAIN_CELLS as u32,
             terrain_rle: crate::game::Ground::wire_rle(terrain),
@@ -221,41 +255,44 @@ impl MatchConfig {
             picks: self.picks.clone(),
             shop: bota_core::shop_entries(self.catalogue),
             fountains: map.fountains,
-            shop_range: map.shop_range,
             cheats: self.cheats,
-            objectives: self.objectives,
-            runes: self.runes,
             catalogue: self.catalogue.prefix(),
             secret_shops: map
                 .secret_shops
                 .iter()
                 .map(bota_core::ShopZone::view)
                 .collect(),
-            universal_shop: map.universal_shop,
             neutral_items: self.neutral_items,
+            rules,
         }
     }
 }
 
-/// Whether a map plays the objectives and runes asked of it: every one it
-/// holds the data for and the simulation plays, and no other.
+/// Whether a map plays the rules asked of it: valid map id, valid wave lanes,
+/// playable objectives and runes, bounded shop range, and cheats when required.
 pub fn check_match_rules(
     map: MapId,
-    objectives: ObjectiveSet,
-    runes: RuneSet,
+    rules: MatchRules,
     cheats: bool,
 ) -> Result<(), MatchConfigError> {
-    let def = bota_core::map_of(map);
-    // The Hero Demo is a sandbox, and what it gives (free purchases, control of the heroes a
+    let def =
+        bota_core::validate_map_id(map).map_err(|_| MatchConfigError::UnsupportedMap { map })?;
+    // Hero Demo is a sandbox, and what it gives (free purchases, control of the heroes a
     // cheat creates) comes only with cheats: however a match is set up, it is not without them.
-    if def.needs_cheats && !cheats {
-        return Err(MatchConfigError::NeedsCheats { map });
+    if rules.needs_cheats && !cheats {
+        return Err(MatchConfigError::NeedsCheats { map, rules });
     }
-    let refused = objectives.without(def.playable_objectives());
+    bota_core::check_rule_bounds(&rules)
+        .map_err(|error| MatchConfigError::RuleOutOfRange { error })?;
+    let refused = rules.wave_lanes.without(def.playable_lanes());
+    if !refused.is_empty() {
+        return Err(MatchConfigError::WaveLanes { refused, map });
+    }
+    let refused = rules.objectives.without(def.playable_objectives());
     if !refused.is_empty() {
         return Err(MatchConfigError::Objectives { refused, map });
     }
-    let refused = runes.without(def.playable_runes());
+    let refused = rules.runes.without(def.playable_runes());
     if !refused.is_empty() {
         return Err(MatchConfigError::Runes { refused, map });
     }

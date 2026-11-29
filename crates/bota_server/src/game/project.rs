@@ -253,6 +253,7 @@ impl World {
                 .filter(|courier| own && !self.alive(*courier))
                 .and_then(|courier| self.inventory.get(courier))
                 .map(|bag| item_views(bag, mana_rate, &seat.item_clocks, self.tick)),
+            courier_respawn_left: (own && seat.courier_left > 0).then_some(seat.courier_left),
         }
     }
 
@@ -679,7 +680,11 @@ impl World {
         let ability = |id| Some(Inflictor::Ability(id));
         let facts = if let Some(missile) = self.projectile.get(entity) {
             (
-                missile.inflictor,
+                if missile.striker.is_some() {
+                    None
+                } else {
+                    missile.inflictor
+                },
                 missile.source,
                 Some(missile.target),
                 missile.model,
@@ -838,7 +843,7 @@ impl World {
                 self.map.rune_spots[usize::from(spot)].kind,
                 self.clock(),
                 self.schedule(),
-                self.map.opening_runes,
+                self.rules.opening_runes,
             ),
         })
     }

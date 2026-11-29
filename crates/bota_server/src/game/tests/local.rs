@@ -1,6 +1,6 @@
 //! An in-process match tells each seat exactly what a server would.
 
-use bota_core::{MAP2_ID, map_of};
+use bota_core::{DOTA_ID, map_of, solo_mid_rules};
 use bota_proto::{
     DamageKind, EventKind, Order, OutgoingOrder, ReplayRecord, ServerMsg, Target, Team, Vec2,
 };
@@ -18,7 +18,8 @@ pub(super) fn mid_config() -> MatchConfig {
         stream: 5,
         master_key: [9; 32],
         picks: fiend_against_fiend(),
-        map: MAP2_ID,
+        map: DOTA_ID,
+        rules: solo_mid_rules(map_of(DOTA_ID)),
         ack_timeout_ticks: 150,
         ..config()
     }

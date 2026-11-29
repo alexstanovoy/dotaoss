@@ -39,6 +39,8 @@ use bota_core::heroes::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP_V;
 pub(super) struct Swing {
     /// Who swings it, for health counted in hits.
     pub(super) striker: Striker,
+    /// The item or ability credited on secondary attack damage (e.g. Specialist's Array Splitshot).
+    pub(super) inflictor: Option<Inflictor>,
     /// Its physical damage.
     pub(super) damage: i32,
     /// [`Category::Critical`] where it strikes critically, else [`Category::Plain`].
@@ -2314,6 +2316,7 @@ impl World {
                 ..proc
             }),
             striker,
+            inflictor: None,
             damage: classed_damage,
             category: if boost.critical {
                 Category::Critical
@@ -2493,6 +2496,7 @@ impl World {
                 let raw = split.base_damage + *damage * split.pct / 100;
                 let shot = Swing {
                     striker: swing.striker,
+                    inflictor: Some(split.inflictor),
                     damage: if laid.structure_class_pct.is_some() {
                         raw
                     } else {
@@ -2847,7 +2851,7 @@ impl World {
                 proc: swing.proc,
                 speed,
                 source: Some(attacker),
-                inflictor: None,
+                inflictor: swing.inflictor,
                 model,
                 target: on,
                 damage: swing.damage,

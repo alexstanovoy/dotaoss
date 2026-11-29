@@ -1,10 +1,10 @@
 use bota_core::max_channel_ticks;
 use bota_proto::{
-    AbilityId, AbilitySlot, ChannelView, Cheat, HeroId, ItemId, MapId, Order, ServerMsg, SlotId,
+    AbilityId, AbilitySlot, ChannelView, Cheat, HeroId, ItemId, Order, ServerMsg, SlotId,
     StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 
-use crate::harness::{ContractHarness, MAP0, MAP2, config_for, pick};
+use crate::harness::{ContractHarness, MAP0, config_for, config_solo_mid, pick};
 
 fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> AbilitySlot {
     let view = h.seat_view(seat);
@@ -18,12 +18,20 @@ fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> Ability
     AbilitySlot(idx as u8)
 }
 
-fn setup_channel_arena(map: MapId, hero: HeroId, target_hero: HeroId) -> (ContractHarness, Vec2) {
+fn setup_channel_arena(
+    solo_mid: bool,
+    hero: HeroId,
+    target_hero: HeroId,
+) -> (ContractHarness, Vec2) {
     let picks = vec![
         pick(0, Team::Radiant, hero),
         pick(1, Team::Dire, target_hero),
     ];
-    let mut cfg = config_for(map, picks, true);
+    let mut cfg = if solo_mid {
+        config_solo_mid(picks, true)
+    } else {
+        config_for(MAP0, picks, true)
+    };
     cfg.immortal_heroes = true;
     let mut h = ContractHarness::new(cfg);
     let mid = Vec2::from_ints(7500, 7500);
@@ -162,7 +170,7 @@ fn max_rank_talented_channels_never_trip_client_channel_bound() {
         ),
     ];
     for (hero, ability, aim, min_elapsed) in cases {
-        let (mut h, mid) = setup_channel_arena(MAP2, hero, HeroId::PUDGE);
+        let (mut h, mid) = setup_channel_arena(true, hero, HeroId::PUDGE);
         let target = match aim {
             ChannelAim::EnemyUnit => {
                 Target::Unit(h.handle_of(0, h.local.hero_of(1).unwrap()).unwrap())
@@ -178,7 +186,7 @@ fn max_rank_talented_channels_never_trip_client_channel_bound() {
 fn tinker_outpost_keen_teleport_and_underlord_fiends_gate_never_trip_channel_bound() {
     // Tinker Keen Teleport to an allied Outpost (4s = 120 ticks > level-1 90 ticks; with all
     // talents learned Tinker's -0.5s talent brings it to 105 ticks, still > 90).
-    let (mut h, _) = setup_channel_arena(MAP0, HeroId::TINKER, HeroId::PUDGE);
+    let (mut h, _) = setup_channel_arena(false, HeroId::TINKER, HeroId::PUDGE);
     let outpost = h
         .seat_view(0)
         .units
@@ -189,7 +197,7 @@ fn tinker_outpost_keen_teleport_and_underlord_fiends_gate_never_trip_channel_bou
     observe_channel(&mut h, AbilityId::KEEN_TELEPORT, Target::Unit(outpost), 100);
 
     // Underlord Fiend's Gate warp channel (Order::Move targeting the near portal endpoint).
-    let (mut h, mid) = setup_channel_arena(MAP0, HeroId::ABYSSAL_UNDERLORD, HeroId::PUDGE);
+    let (mut h, mid) = setup_channel_arena(false, HeroId::ABYSSAL_UNDERLORD, HeroId::PUDGE);
     let gate_slot = ability_slot(&h, 0, AbilityId::DARK_PORTAL);
     h.step_orders(&[(
         0,
@@ -229,7 +237,7 @@ fn tinker_outpost_keen_teleport_and_underlord_fiends_gate_never_trip_channel_bou
 
 #[test]
 fn lich_edda_rank_five_sinister_gaze_never_trips_channel_bound() {
-    let (mut h, _) = setup_channel_arena(MAP2, HeroId::LICH, HeroId::PUDGE);
+    let (mut h, _) = setup_channel_arena(true, HeroId::LICH, HeroId::PUDGE);
     let gaze = ability_slot(&h, 0, AbilityId::SINISTER_GAZE);
     h.cheat(
         0,
@@ -250,7 +258,7 @@ fn lich_edda_rank_five_sinister_gaze_never_trips_channel_bound() {
 
 #[test]
 fn channel_out_of_range_rejects_elapsed_past_max_channel_ticks() {
-    let (mut h, _) = setup_channel_arena(MAP2, HeroId::SHADOW_SHAMAN, HeroId::PUDGE);
+    let (mut h, _) = setup_channel_arena(true, HeroId::SHADOW_SHAMAN, HeroId::PUDGE);
     let bound = max_channel_ticks(AbilityId::SHACKLES);
     let uid = h.seat_view(0).player(SlotId(0)).unwrap().unit.unwrap();
 
@@ -291,7 +299,7 @@ fn manual_arcane_orb_and_glaives_casts_never_trip_client_cast_bound() {
         (HeroId::OBSIDIAN_DESTROYER, AbilityId::ARCANE_ORB),
         (HeroId::SILENCER, AbilityId::GLAIVES_OF_WISDOM),
     ] {
-        let (mut h, _) = setup_channel_arena(MAP2, hero, HeroId::PUDGE);
+        let (mut h, _) = setup_channel_arena(true, hero, HeroId::PUDGE);
         let foe_id = h.handle_of(0, h.local.hero_of(1).unwrap()).unwrap();
         let foe_before = h.seat_view(0).unit(foe_id).unwrap().hp;
         let slot = ability_slot(&h, 0, ability);

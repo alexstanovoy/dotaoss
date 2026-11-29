@@ -1,32 +1,36 @@
-//! The maps a match may be played on.
+//! The maps a match may be played on, and the rule presets layered over them.
 //!
-//! Everything that differs between them and a player may know before the
-//! match lives here: where the buildings stand, where the lanes run and
-//! which camps the jungle holds. The forest and the ground are published
-//! with the match itself.
+//! bota has exactly two maps: `dota` ([`DOTA_ID`], id `0`) and `demo`
+//! ([`DEMO_ID`], id `1`). Legacy map ids `2` and `3` are permanently retired
+//! and must never be reused; Solo Mid, Hero Demo, and other modes are
+//! [`MatchRules`] applied on top of one of these two maps.
+//!
+//! Everything in [`MapDef`] is pure geometry that a player may know before the
+//! match: where the buildings stand, where the lanes run and which camps the
+//! jungle holds. The forest and the ground are published with the match itself.
 
-use bota_proto::{HeroId, MapId, ObjectiveKind, ObjectiveSet, RuneSet, UnitKind, Vec2};
+use bota_proto::{
+    HeroId, LaneKind, LaneSet, MapId, MatchRules, ObjectiveKind, ObjectiveSet, RulePreset, RuneSet,
+    UnitKind, Vec2,
+};
 
 use crate::{
     CampDef, CampKind, DOTA_RUNE_SPOTS, OutpostDef, Protection, RuneSpot, SIMULATED_OBJECTIVES,
     SIMULATED_RUNES, TwinGateDef, camp, objective, rules,
 };
 
-/// The hero sandbox map.
+/// The full Dota 2 map (`dota`).
+pub const DOTA_ID: MapId = MapId(0);
+
+/// The hero demo map (`demo`, from Dota's `hero_demo_main`).
 pub const DEMO_ID: MapId = MapId(1);
 
-/// Full Dota geometry with mid-only waves and bounded hero/tower play.
-pub const MAP2_ID: MapId = MapId(2);
-/// Hero lives lost across a side's seats before that side loses Map2.
-pub const MAP2_DEATH_LIMIT: u16 = 2;
+/// Hero lives lost across a side's seats before that side loses a Solo Mid match.
+pub const SOLO_MID_DEATH_LIMIT: u16 = 2;
 /// Standard Solo Mid training duration in simulation ticks, excluding pregame.
-pub const MAP2_GAME_TICKS: u32 = 20 * 60 * rules::TICKS_PER_SECOND;
-/// The hero demo game: the demo map as Dota's Hero Demo plays it, with
-/// Roshan in his pit and heroes that rise where they fell.
-pub const HERO_DEMO_ID: MapId = MapId(3);
-
+pub const SOLO_MID_GAME_TICKS: u32 = 20 * 60 * rules::TICKS_PER_SECOND;
 /// Standard Solo Mid training limit, including pregame.
-pub const MAP2_TICK_CAP: u32 = rules::SOLO_MID_PREGAME_TICKS + MAP2_GAME_TICKS;
+pub const SOLO_MID_TICK_CAP: u32 = rules::SOLO_MID_PREGAME_TICKS + SOLO_MID_GAME_TICKS;
 
 /// A stretch of the ground as the map's volumes bound it: a convex polygon,
 /// its corners in turn round it, anticlockwise. Height is not read: what
@@ -86,11 +90,13 @@ pub struct HeroStart {
     pub team_slot: Option<u8>,
 }
 
-/// One playable map.
+/// One playable map's geometry. Game-mode rules live in [`MatchRules`].
 #[derive(Clone, Copy, Debug)]
 pub struct MapDef {
-    /// Which map this is on the wire.
+    /// Which map this is on the wire (`0` = `dota`, `1` = `demo`).
     pub id: MapId,
+    /// Canonical CLI name (`"dota"` or `"demo"`).
+    pub name: &'static str,
     /// Fountain centres, Radiant first.
     pub fountains: [Vec2; 2],
     /// Where each side's couriers stand up and wait, Radiant first: the
@@ -102,11 +108,6 @@ pub struct MapDef {
     pub home_shops: &'static [PitZone],
     /// Neutral secret shops, usable by either side.
     pub secret_shops: &'static [crate::ShopZone],
-    /// Dota's SetUseUniversalShopMode: each shop sells every item.
-    pub universal_shop: bool,
-    /// How close to a fountain the base shop, the stash and selling work. The Hero Demo reaches the
-    /// whole map, so a hero is always at a shop there.
-    pub shop_range: i32,
     /// Ancient positions, Radiant first. Absent for a side that has none.
     pub ancients: [Option<Vec2>; 2],
     /// Radiant towers as lane, tier and position.
@@ -118,33 +119,26 @@ pub struct MapDef {
     pub barracks: [&'static [(u8, bool, Vec2)]; 2],
     /// Filler statue positions; Radiant first. Empty for a map that has none.
     pub fillers: [&'static [Vec2]; 2],
-    /// Which structures wait on which, and how.
+    /// Which structures wait on which, and how (the map's base structure DAG).
     pub protection: &'static [Protection],
     /// Where waves appear, by team then lane.
     pub creep_spawns: [[Vec2; 3]; 2],
     /// Geometric lanes, from lane zero up, including lanes without waves.
     pub lanes: u8,
-    /// Lanes that spawn creep waves, in spawn order; each index is below `lanes`.
-    pub wave_lanes: &'static [u8],
     /// Corners a lane bends through between the two tier-one towers, by lane
     /// index. Empty for a lane that runs straight.
     pub lane_corners: &'static [&'static [Vec2]],
     /// Whether the lane centerline is drawn through the lane's towers. A map
     /// whose corners trace the real road keeps its towers beside it.
     pub lane_through_towers: bool,
-    /// The jungle camps.
     /// Bosses which the selected objectives can stand up.
     pub lairs: &'static [crate::LairDef],
     /// The ground volumes from which attacks may hit pit-bound units.
     pub boss_zones: &'static [PitZone],
     /// Installed map volumes that forbid wards and banners.
     pub no_wards: &'static [PitZone],
+    /// The jungle camps.
     pub camps: &'static [CampDef],
-    /// Hero deaths on one side that lose it the match. Nought for a map lost
-    /// only with a building.
-    pub death_limit: u16,
-    /// Whether losing any tower loses the match.
-    pub tower_ends_it: bool,
     /// The Outposts.
     pub outposts: &'static [OutpostDef],
     /// Where the Watchers stand.
@@ -159,42 +153,10 @@ pub struct MapDef {
     pub twin_gates: &'static [TwinGateDef],
     /// Tormentor's two corner chasms, `[day, night]`. Absent on maps without them.
     pub tormentor_chasms: Option<[Vec2; 2]>,
-    /// The objectives a match on this map stands up unless its host says
-    /// otherwise.
-    pub default_objectives: ObjectiveSet,
-    /// The runes a match on this map spawns unless its host says otherwise.
-    pub default_runes: RuneSet,
     /// Where runes appear.
     pub rune_spots: &'static [RuneSpot],
-    /// Whether the first events of the rune schedule play: the first set of Bounty Runes, the one
-    /// the horn brings, and the first Water event, the one at 2:00.
-    /// Dota's 1v1 Solo Mid skips it: its rules say "First rune does not
-    /// spawn" [LOC `dota_play_1v1_rules_html`], and Liquipedia's *Game Modes*
-    /// "First set of runes does not spawn"; which set that is, the game does
-    /// not say, and the horn's is the only one that is a set at the start.
-    pub opening_runes: bool,
-    /// Ticks from the heroes coming in to the horn: the game clock counts up
-    /// from minus this. Dota's full game has ninety seconds, its 1v1 Solo Mid
-    /// thirty.
-    pub pregame_ticks: u32,
-    /// The hero a seat that picks none is given, when the match allows it
-    /// and no seat it may not share it with holds it. Absent, such a seat is
-    /// given a random one of those it may pick, as Dota gives one.
-    pub default_hero: Option<HeroId>,
     /// The map's player starts in entity order, Radiant then Dire.
     pub hero_starts: [&'static [HeroStart]; 2],
-    /// Ticks every hero lies dead, whatever its level, whoever killed it and
-    /// whatever a buyback left owing (Dota's `SetFixedRespawnTime`). Absent,
-    /// the game's own respawn times.
-    pub fixed_respawn_ticks: Option<u32>,
-    /// Whether a fallen hero rises where it fell rather than at its fountain.
-    pub respawn_where_fell: bool,
-    /// Whether every purchase costs nothing, as the Hero Demo pays each one back
-    /// (`OnItemPurchased`).
-    pub free_purchases: bool,
-    /// Whether the map is played only with cheats on: a sandbox nobody plays a
-    /// rated or queued match on.
-    pub needs_cheats: bool,
 }
 
 /// The Dota lanes bend once each on the way round the map; mid runs straight.
@@ -250,18 +212,17 @@ const DEMO_ROSHAN_LAIR: crate::LairDef = crate::LairDef {
     ..crate::ROSHAN_LAIR
 };
 
-/// Every map, indexed by [`MapId`].
-pub const MAPS: [MapDef; 4] = [DOTA, DEMO, SKIRMISH, HERO_DEMO];
+/// Every playable map, indexed by [`MapId`]: `dota` (0) and `demo` (1).
+pub const MAPS: [MapDef; 2] = [DOTA, DEMO];
 
-/// The Dota map, played to its Ancient.
+/// The Dota 2 map (`dota`).
 const DOTA: MapDef = MapDef {
-    id: MapId(0),
+    id: DOTA_ID,
+    name: "dota",
     fountains: [rules::RADIANT_FOUNTAIN_POS, rules::DIRE_FOUNTAIN_POS],
     courier_spots: Some([rules::RADIANT_COURIER_SPOTS, rules::DIRE_COURIER_SPOTS]),
     home_shops: crate::DOTA_HOME_SHOPS,
     secret_shops: &crate::DOTA_SECRET_SHOPS,
-    universal_shop: false,
-    shop_range: rules::SHOP_RANGE,
     ancients: [
         Some(rules::RADIANT_ANCIENT_POS),
         Some(rules::DIRE_ANCIENT_POS),
@@ -273,15 +234,12 @@ const DOTA: MapDef = MapDef {
     protection: &crate::DOTA_PROTECTION,
     creep_spawns: [rules::RADIANT_CREEP_SPAWNS, rules::DIRE_CREEP_SPAWNS],
     lanes: 3,
-    wave_lanes: &[rules::LANE_MID, rules::LANE_TOP, rules::LANE_BOT],
     lane_corners: DOTA_CORNERS,
     lane_through_towers: true,
     camps: &crate::CAMPS,
     lairs: &[crate::ROSHAN_LAIR],
     boss_zones: &DOTA_BOSS_ZONES,
     no_wards: crate::DOTA_NO_WARDS,
-    death_limit: 0,
-    tower_ends_it: false,
     outposts: &objective::DOTA_OUTPOSTS,
     watchers: &objective::DOTA_WATCHERS,
     shrines: &objective::DOTA_SHRINES,
@@ -292,31 +250,20 @@ const DOTA: MapDef = MapDef {
         crate::map_data::TORMENTOR_NIGHT_CHASM,
     ]),
     base_blockers: &crate::DOTA_BASE_BLOCKERS,
-    default_objectives: SIMULATED_OBJECTIVES,
-    default_runes: SIMULATED_RUNES,
     rune_spots: &DOTA_RUNE_SPOTS,
-    opening_runes: true,
-    pregame_ticks: rules::DOTA_PREGAME_TICKS,
-    default_hero: None,
     hero_starts: [
         &crate::map_data::RADIANT_HERO_STARTS,
         &crate::map_data::DIRE_HERO_STARTS,
     ],
-    fixed_respawn_ticks: None,
-    respawn_where_fell: false,
-    free_purchases: false,
-    needs_cheats: false,
 };
 
-/// The hero demo map: one short lane with a single tower a side, two
-/// fountains, no Ancients, and the real forest and ground. Everything
-/// comes from the game's own `hero_demo_main`, shifted like the big map.
+/// The hero demo map (`demo`): one short lane with a single tower a side, two
+/// fountains, Roshan's pit, no Ancients, and the real forest and ground.
+/// Everything comes from the game's own `hero_demo_main`, shifted like the big map.
 const DEMO: MapDef = MapDef {
     id: DEMO_ID,
+    name: "demo",
     secret_shops: &[],
-    // hero_demo/scripts/vscripts/addon_game_mode.lua: SetUseUniversalShopMode(true).
-    universal_shop: true,
-    shop_range: rules::SHOP_RANGE,
     fountains: [
         rules::DEMO_RADIANT_FOUNTAIN_POS,
         rules::DEMO_DIRE_FOUNTAIN_POS,
@@ -337,15 +284,12 @@ const DEMO: MapDef = MapDef {
         [rules::DEMO_DIRE_CREEP_SPAWN; 3],
     ],
     lanes: 1,
-    wave_lanes: &[rules::LANE_MID],
     lane_corners: DEMO_CORNERS,
     lane_through_towers: false,
     camps: &DEMO_CAMPS,
-    lairs: &[],
-    boss_zones: &[],
+    lairs: &[DEMO_ROSHAN_LAIR],
+    boss_zones: &DEMO_BOSS_ZONES,
     no_wards: &[],
-    death_limit: 0,
-    tower_ends_it: false,
     outposts: &[],
     watchers: &[],
     shrines: &[],
@@ -353,90 +297,265 @@ const DEMO: MapDef = MapDef {
     twin_gates: &[],
     tormentor_chasms: None,
     base_blockers: &[],
-    default_objectives: ObjectiveSet::NONE,
-    default_runes: RuneSet::NONE,
     rune_spots: &[],
-    opening_runes: true,
-    pregame_ticks: rules::SOLO_MID_PREGAME_TICKS,
-    default_hero: None,
-    hero_starts: [&[], &[]],
-    fixed_respawn_ticks: None,
-    respawn_where_fell: false,
-    free_purchases: false,
-    needs_cheats: false,
-};
-
-/// Full Dota geometry with mid-only waves and a hero/tower finish.
-/// The side tier ones stand invulnerable as in Dota's
-/// "1v1 Solo Mid", so only a mid tower can end it.
-///
-/// It holds every objective of the Dota map, but stands none and spawns no
-/// rune unless its host asks. Dota's Solo Mid plays the whole map: its rules
-/// (`dota_play_1v1_rules_html`) remove none of them and only the first rune;
-/// this map keeps the game it played before they were simulated. Its 1v1
-/// is a Shadow Fiend mirror, so a seat that picks none plays Shadow Fiend.
-const SKIRMISH: MapDef = MapDef {
-    id: MAP2_ID,
-    base_blockers: &[],
-    protection: &crate::SOLO_MID_PROTECTION,
-    wave_lanes: &[rules::LANE_MID],
-    death_limit: MAP2_DEATH_LIMIT,
-    tower_ends_it: true,
-    default_objectives: ObjectiveSet::NONE,
-    default_runes: RuneSet::NONE,
-    opening_runes: false,
-    pregame_ticks: rules::SOLO_MID_PREGAME_TICKS,
-    default_hero: Some(HeroId::SHADOW_FIEND),
-    ..DOTA
-};
-
-/// Dota's Hero Demo (`dota_addons/hero_demo`) on its map: the demo map with
-/// Roshan in the pit the map holds, the heroes coming in at the map's player
-/// starts with no pregame (`SetPreGameTime( 0 )`), so the first waves walk
-/// out on the first tick, and every hero lying dead a fixed four seconds
-/// (`SetFixedRespawnTime( 4 )`). A fallen hero rises where it fell, not at
-/// its fountain, so trying a hero out is never a walk back. Every purchase costs
-/// nothing, as the Hero Demo pays each back, so a hero of either side can be
-/// fitted out; and it is played only with cheats on. Nothing ends it:
-/// it has no Ancients, no death limit, and towers that fall end nothing.
-const HERO_DEMO: MapDef = MapDef {
-    id: HERO_DEMO_ID,
-    lairs: &[DEMO_ROSHAN_LAIR],
-    boss_zones: &DEMO_BOSS_ZONES,
-    default_objectives: ObjectiveSet::of(ObjectiveKind::Roshan),
-    // No pregame: the horn sounds on the match's first tick, the first the
-    // clock reaches.
-    pregame_ticks: 1,
     hero_starts: [
         &crate::map_data::DEMO_RADIANT_HERO_STARTS,
         &crate::map_data::DEMO_DIRE_HERO_STARTS,
     ],
-    fixed_respawn_ticks: Some(rules::DEMO_RESPAWN_SECONDS * rules::TICKS_PER_SECOND),
-    respawn_where_fell: true,
-    free_purchases: true,
-    needs_cheats: true,
-    // The Hero Demo's shops stand everywhere: any point of the map is within this of a fountain.
-    shop_range: rules::HERO_DEMO_SHOP_RANGE,
-    ..DEMO
 };
 
-const _: () = assert!(MAP2_TICK_CAP == SKIRMISH.pregame_ticks + MAP2_GAME_TICKS);
+struct MapEntry {
+    def: &'static MapDef,
+    default_rules: MatchRules,
+}
 
-/// The map a match is played on. An unknown id falls back on the Dota map.
+/// Single authoritative table of supported maps and their default rules.
+const MAP_TABLE: [MapEntry; 2] = [
+    MapEntry {
+        def: &MAPS[0],
+        default_rules: MatchRules {
+            preset: RulePreset::Default,
+            wave_lanes: LaneSet::ALL,
+            objectives: SIMULATED_OBJECTIVES,
+            runes: SIMULATED_RUNES,
+            opening_runes: true,
+            pregame_ticks: rules::DOTA_PREGAME_TICKS,
+            universal_shop: false,
+            shop_range: rules::SHOP_RANGE,
+            free_purchases: false,
+            death_limit: 0,
+            tower_ends_it: false,
+            side_towers_invulnerable: false,
+            base_blockers: true,
+            simultaneous_end: false,
+            default_hero: None,
+            fixed_respawn_ticks: None,
+            respawn_where_fell: false,
+            use_hero_starts: true,
+            needs_cheats: false,
+        },
+    },
+    MapEntry {
+        def: &MAPS[1],
+        default_rules: MatchRules {
+            preset: RulePreset::Default,
+            wave_lanes: LaneSet::of(LaneKind::Mid),
+            objectives: ObjectiveSet::NONE,
+            runes: RuneSet::NONE,
+            opening_runes: true,
+            pregame_ticks: rules::SOLO_MID_PREGAME_TICKS,
+            // hero_demo/scripts/vscripts/addon_game_mode.lua: SetUseUniversalShopMode(true).
+            universal_shop: true,
+            shop_range: rules::SHOP_RANGE,
+            free_purchases: false,
+            death_limit: 0,
+            tower_ends_it: false,
+            side_towers_invulnerable: false,
+            base_blockers: false,
+            simultaneous_end: false,
+            default_hero: None,
+            fixed_respawn_ticks: None,
+            respawn_where_fell: false,
+            use_hero_starts: false,
+            needs_cheats: false,
+        },
+    },
+];
+
+const fn entry_by_id(id: MapId) -> Option<&'static MapEntry> {
+    let mut i = 0;
+    while i < MAP_TABLE.len() {
+        if MAP_TABLE[i].def.id.0 == id.0 {
+            return Some(&MAP_TABLE[i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Plain default match rules for a map (`dota` 5v5 or `demo` sandbox).
+pub const fn default_rules(map: &MapDef) -> MatchRules {
+    match entry_by_id(map.id) {
+        Some(entry) => entry.default_rules,
+        None => MAP_TABLE[0].default_rules,
+    }
+}
+
+/// 1v1 Solo Mid rules layered on top of a map (normally `dota`): mid-only waves,
+/// invulnerable side tier-one towers, two hero deaths or first tower ends the
+/// match, 30s pregame, no default objectives or runes, no opening runes, and
+/// Shadow Fiend as default hero.
+pub const fn solo_mid_rules(map: &MapDef) -> MatchRules {
+    MatchRules {
+        preset: RulePreset::SoloMid,
+        wave_lanes: LaneSet::of(LaneKind::Mid),
+        objectives: ObjectiveSet::NONE,
+        runes: RuneSet::NONE,
+        opening_runes: false,
+        pregame_ticks: rules::SOLO_MID_PREGAME_TICKS,
+        universal_shop: map.id.0 == DEMO_ID.0,
+        shop_range: rules::SHOP_RANGE,
+        free_purchases: false,
+        death_limit: SOLO_MID_DEATH_LIMIT,
+        tower_ends_it: true,
+        side_towers_invulnerable: true,
+        base_blockers: false,
+        simultaneous_end: true,
+        default_hero: Some(HeroId::SHADOW_FIEND),
+        fixed_respawn_ticks: None,
+        respawn_where_fell: false,
+        use_hero_starts: map.id.0 == DOTA_ID.0,
+        needs_cheats: false,
+    }
+}
+
+/// Dota's Hero Demo (`dota_addons/hero_demo`) rules layered on top of a map
+/// (normally `demo`): Roshan in his pit, no pregame (`SetPreGameTime(0)`),
+/// fixed 4s respawn (`SetFixedRespawnTime(4)`) where the hero fell, free
+/// universal map-wide shop, player-start spawns, and cheats required.
+pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
+    MatchRules {
+        preset: RulePreset::HeroDemo,
+        wave_lanes: map.playable_lanes(),
+        objectives: ObjectiveSet::of(ObjectiveKind::Roshan),
+        runes: RuneSet::NONE,
+        opening_runes: true,
+        // No pregame: the horn sounds on the match's first tick.
+        pregame_ticks: 1,
+        universal_shop: true,
+        // Hero Demo's shops stand everywhere: any point of the map is within this of a fountain.
+        shop_range: rules::HERO_DEMO_SHOP_RANGE,
+        free_purchases: true,
+        death_limit: 0,
+        tower_ends_it: false,
+        side_towers_invulnerable: false,
+        base_blockers: false,
+        simultaneous_end: false,
+        default_hero: None,
+        fixed_respawn_ticks: Some(rules::DEMO_RESPAWN_SECONDS * rules::TICKS_PER_SECOND),
+        respawn_where_fell: true,
+        use_hero_starts: true,
+        needs_cheats: true,
+    }
+}
+
+/// Permanent team-conditioned base blockers active under `rules` on `map`.
+#[inline]
+pub const fn active_base_blockers(
+    map: &MapDef,
+    rules: &MatchRules,
+) -> &'static [crate::BaseBlockerDef] {
+    if rules.base_blockers {
+        map.base_blockers
+    } else {
+        &[]
+    }
+}
+
+/// Resolves a named rule preset on top of `map`.
+pub const fn preset_rules(map: &MapDef, preset: RulePreset) -> MatchRules {
+    match preset {
+        RulePreset::Default => default_rules(map),
+        RulePreset::SoloMid => solo_mid_rules(map),
+        RulePreset::HeroDemo => hero_demo_rules(map),
+    }
+}
+
+/// Resolves a named rule preset for a validated [`MapId`].
+#[inline]
+pub fn rules_for(map: MapId, preset: RulePreset) -> MatchRules {
+    preset_rules(map_of(map), preset)
+}
+
+const _: () =
+    assert!(SOLO_MID_TICK_CAP == solo_mid_rules(&DOTA).pregame_ticks + SOLO_MID_GAME_TICKS);
+
+/// Looks up a registered map by id, returning `None` for retired (`2`, `3`) or unknown ids.
+#[inline]
+pub const fn map_by_id(id: MapId) -> Option<&'static MapDef> {
+    match entry_by_id(id) {
+        Some(entry) => Some(entry.def),
+        None => None,
+    }
+}
+
+fn supported_map_ids() -> String {
+    MAP_TABLE
+        .iter()
+        .map(|entry| format!("{} ('{}')", entry.def.id.0, entry.def.name))
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+fn supported_map_names() -> String {
+    MAP_TABLE
+        .iter()
+        .map(|entry| format!("'{}'", entry.def.name))
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+/// Validates a wire [`MapId`], rejecting retired legacy ids (`2`, `3`) and unknown ids
+/// with a clear message naming the supported maps and rule presets.
+pub fn validate_map_id(id: MapId) -> Result<&'static MapDef, String> {
+    if let Some(map) = map_by_id(id) {
+        return Ok(map);
+    }
+    match id.0 {
+        2 => Err("map id 2 is retired; use map 'dota' (id 0) with --rules solo_mid".to_owned()),
+        3 => Err("map id 3 is retired; use map 'demo' (id 1) with --rules hero_demo".to_owned()),
+        other => Err(format!(
+            "unsupported map id {other}; expected {}",
+            supported_map_ids()
+        )),
+    }
+}
+
+/// Parses a CLI map name (`dota` or `demo`), rejecting numeric ids and retired mode names
+/// with an error naming the supported values.
+pub fn parse_map_name(value: &str) -> Result<MapId, String> {
+    let trimmed = value.trim();
+    if let Some(entry) = MAP_TABLE.iter().find(|entry| entry.def.name == trimmed) {
+        return Ok(entry.def.id);
+    }
+    let supported = supported_map_names();
+    match trimmed {
+        "2" | "solo_mid" | "solo-mid" => Err(format!(
+            "unsupported map '{trimmed}'; expected {supported} (use --map dota --rules solo_mid)"
+        )),
+        "3" | "hero_demo" | "hero-demo" => Err(format!(
+            "unsupported map '{trimmed}'; expected {supported} (use --map demo --rules hero_demo)"
+        )),
+        _ => Err(format!("unsupported map '{trimmed}'; expected {supported}")),
+    }
+}
+
+/// The map a match is played on. An unknown id falls back on the Dota map;
+/// untrusted wire and CLI entry points must call [`validate_map_id`] first.
 #[inline]
 pub fn map_of(id: MapId) -> &'static MapDef {
-    MAPS.iter().find(|m| m.id == id).unwrap_or(&MAPS[0])
+    map_by_id(id).unwrap_or(&MAPS[0])
 }
 
 impl MapDef {
-    /// The clock of a match on this map: its horn after its pregame.
-    pub const fn schedule(&self) -> rules::Schedule {
-        rules::Schedule::of(self.pregame_ticks)
-    }
-
     /// Every geometric lane, including lanes without creep waves.
     pub fn lanes(&self) -> impl Iterator<Item = u8> {
         0..self.lanes
+    }
+
+    /// The lanes that exist on this map's geometry.
+    pub const fn playable_lanes(&self) -> LaneSet {
+        let mut set = LaneSet::NONE;
+        if self.lanes > 0 {
+            set = set.with(LaneKind::Mid);
+        }
+        if self.lanes > 1 {
+            set = set.with(LaneKind::Top);
+        }
+        if self.lanes > 2 {
+            set = set.with(LaneKind::Bot);
+        }
+        set
     }
 
     /// The objectives the map has the data to stand up: those it has a
@@ -531,5 +650,37 @@ pub fn pit_vision(
         bota_proto::Fixed::ZERO
     } else {
         radius
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_table_drives_id_lookup_validation_default_rules_and_name_parsing() {
+        for map in &MAPS {
+            assert_eq!(map_by_id(map.id).map(|def| def.id), Some(map.id));
+            assert_eq!(validate_map_id(map.id).map(|def| def.id), Ok(map.id));
+            assert_eq!(parse_map_name(map.name), Ok(map.id));
+            assert_eq!(default_rules(map).preset, RulePreset::Default);
+        }
+        assert!(default_rules(&MAPS[0]).base_blockers);
+        assert!(!default_rules(&MAPS[1]).base_blockers);
+
+        for bad in ["0", "1", "2", "3", "4", "solo_mid", "hero_demo"] {
+            let err = parse_map_name(bad).expect_err("numeric and retired names must fail");
+            assert!(
+                err.contains("'dota'") && err.contains("'demo'"),
+                "{bad}: {err}"
+            );
+        }
+        assert!(validate_map_id(MapId(2)).unwrap_err().contains("retired"));
+        assert!(validate_map_id(MapId(3)).unwrap_err().contains("retired"));
+        assert!(
+            validate_map_id(MapId(99))
+                .unwrap_err()
+                .contains("0 ('dota') or 1 ('demo')")
+        );
     }
 }

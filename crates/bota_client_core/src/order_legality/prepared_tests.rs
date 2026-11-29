@@ -44,7 +44,8 @@ fn shop_view(map: &MapDef) -> WorldView {
 }
 
 fn assert_prepared_matches_fresh(view: &WorldView, map: &MapDef, malformed: bool) {
-    let context = || OrderContext::new(view, &view.players[0], map, Catalogue::FULL, false);
+    let rules = bota_core::default_rules(map);
+    let context = || OrderContext::new(view, &view.players[0], map, rules, Catalogue::FULL, false);
     let prepared = context();
     let compare = |unit, order, queue| {
         let actual = prepared.check_prepared(unit, order, queue);
@@ -115,7 +116,14 @@ fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
     let view = shop_view(map);
     let mut away = view.clone();
     away.units[1].pos = map.fountains[0];
-    let mut ctx = OrderContext::new(&view, &view.players[0], map, Catalogue::FULL, false);
+    let mut ctx = OrderContext::new(
+        &view,
+        &view.players[0],
+        map,
+        bota_core::default_rules(map),
+        Catalogue::FULL,
+        false,
+    );
     let order = Order::Buy {
         item: ItemId::DEMON_EDGE,
     };
@@ -131,6 +139,65 @@ fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
     );
     ctx.view = &view;
     assert_eq!(ctx.check(None, order, false), Verdict::Legal);
+}
+
+#[test]
+fn prepared_purchase_cache_respects_reassigned_rules() {
+    let map = bota_core::map_of(MapId(0));
+    let mut away = shop_view(map);
+    away.units[1].pos = map.fountains[0];
+    let mut ctx = OrderContext::new(
+        &away,
+        &away.players[0],
+        map,
+        bota_core::default_rules(map),
+        Catalogue::FULL,
+        false,
+    );
+    let secret_item = Order::Buy {
+        item: ItemId::DEMON_EDGE,
+    };
+    assert_eq!(
+        ctx.check_prepared(None, secret_item, false),
+        Verdict::Illegal(RejectReason::NotAtShop)
+    );
+    assert!(ctx.purchase.get().is_some());
+
+    ctx.rules.universal_shop = true;
+    assert_eq!(
+        ctx.check_prepared(None, secret_item, false),
+        Verdict::Legal,
+        "enabling universal_shop on OrderContext::rules must bypass stale cached shop verdicts"
+    );
+
+    let mut far_from_fountain = away.clone();
+    far_from_fountain.units[0].pos.x = map.fountains[0].x + Fixed::from_int(2_000);
+    far_from_fountain.units[1].pos = far_from_fountain.units[0].pos;
+    let filler = away.units[0].items[0];
+    far_from_fountain.players[0].stash = Some(vec![filler; bota_core::rules::STASH_SLOTS]);
+    let mut wide_rules = bota_core::default_rules(map);
+    wide_rules.shop_range = 2_500;
+    let mut range_ctx = OrderContext::new(
+        &far_from_fountain,
+        &far_from_fountain.players[0],
+        map,
+        wide_rules,
+        Catalogue::FULL,
+        false,
+    );
+    let home_item = Order::Buy {
+        item: ItemId::CIRCLET,
+    };
+    assert_eq!(
+        range_ctx.check_prepared(None, home_item, false),
+        Verdict::Legal
+    );
+    range_ctx.rules.shop_range = 100;
+    assert_eq!(
+        range_ctx.check_prepared(None, home_item, false),
+        Verdict::Illegal(RejectReason::InventoryFull),
+        "shrinking shop_range on OrderContext::rules must bypass stale cached shop verdicts"
+    );
 }
 
 #[test]
@@ -162,9 +229,12 @@ fn prepared_buy_prefix_matches_uncached_across_full_catalogue_and_stock() {
     ];
     for gold in [0, 75, 500, 10_000] {
         view.players[0].gold = Some(gold);
-        let prepared = OrderContext::new(&view, &view.players[0], map, Catalogue::FULL, false);
+        let rules = bota_core::default_rules(map);
+        let prepared =
+            OrderContext::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
         for item in Catalogue::FULL.sold_items() {
-            let fresh = OrderContext::new(&view, &view.players[0], map, Catalogue::FULL, false);
+            let fresh =
+                OrderContext::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
             assert_eq!(
                 prepared.check_prepared(None, Order::Buy { item }, false),
                 fresh.check(None, Order::Buy { item }, false),

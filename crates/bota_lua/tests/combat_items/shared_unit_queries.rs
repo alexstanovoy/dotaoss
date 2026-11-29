@@ -104,7 +104,7 @@ fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, Order, Target, Vec2};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let at = Vec2::from_ints(9216, 9216);
     for index in 0..2 {
         let hero = local.hero_of(index).unwrap();

@@ -91,7 +91,7 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
 }
 
 /// Neutral artifact or enchantment row: non-droppable, non-sellable, non-backpackable, and
-/// non-consumable (some enchantments like Greedy store a GPM cap in `ItemInitialCharges`).
+/// non-consumable (zeroing imported `charges`, such as Greedy's leftover `ItemInitialCharges`).
 const fn neutral_from(d: &ItemData) -> ItemDef {
     ItemDef {
         limits: NEUTRAL_LIMITS,
@@ -2283,7 +2283,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         &ITEM_ENHANCEMENT_GREEDY,
         Carried {
             bonus_gpm: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_gpm"),
-            bonus_gold_cap: ITEM_ENHANCEMENT_GREEDY.charges as i32,
             mana: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_mana"),
             damage: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_damage"),
             ..NOTHING

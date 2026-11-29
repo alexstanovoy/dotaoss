@@ -115,7 +115,8 @@ impl SightGround {
             return;
         }
         lit.fill(false);
-        for (at, radius) in viewers(view, team, bota_core::map_of(self.statics.metadata().map)) {
+        let meta = self.statics.metadata();
+        for (at, radius) in viewers(view, team, bota_core::map_of(meta.map), &meta.rules) {
             let Some((cx, cy)) = CellGrid::cell_of(at) else {
                 continue;
             };
@@ -144,7 +145,8 @@ impl SightGround {
         team: Team,
         at: Vec2,
     ) -> bool {
-        unit_viewers(units, team, bota_core::map_of(self.statics.metadata().map))
+        let meta = self.statics.metadata();
+        unit_viewers(units, team, bota_core::map_of(meta.map), &meta.rules)
             .any(|(from, radius)| self.sees_from(from, radius, self.statics.ground_tier(from), at))
     }
 
@@ -169,14 +171,17 @@ fn viewers<'a>(
     view: &'a WorldView,
     team: Team,
     map: &'a bota_core::MapDef,
+    rules: &bota_proto::MatchRules,
 ) -> impl Iterator<Item = (Vec2, Fixed)> + 'a {
-    unit_viewers(view.units.iter(), team, map)
+    unit_viewers(view.units.iter(), team, map, rules)
 }
 fn unit_viewers<'a>(
     units: impl Iterator<Item = &'a bota_proto::UnitView> + 'a,
     team: Team,
     map: &'a bota_core::MapDef,
+    rules: &bota_proto::MatchRules,
 ) -> impl Iterator<Item = (Vec2, Fixed)> + 'a {
+    let blockers = bota_core::active_base_blockers(map, rules);
     units
         .take(bota_proto::limits::MAX_VIEW_UNITS)
         .filter_map(move |unit| {
@@ -193,7 +198,7 @@ fn unit_viewers<'a>(
             (radius > Fixed::ZERO).then_some((unit.pos, radius))
         })
         .chain(
-            map.base_blockers
+            blockers
                 .iter()
                 .filter(move |blocker| blocker.team == team)
                 .map(|blocker| (blocker.at, Fixed::from_int(bota_core::BASE_BLOCKER_VISION))),

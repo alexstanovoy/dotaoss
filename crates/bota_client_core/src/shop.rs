@@ -8,9 +8,8 @@ pub use quickbuy::{MAX_QUICK_BUY_TARGETS, QuickBuyQueue};
 mod tests;
 
 use bota_core::{
-    Berth, Catalogue, PurchaseCarrier, PurchaseContext, Shelf, hero_def, map_of,
-    place_shop_purchase, purchase_parts, purchase_pool, purchase_stock_available, shop_access,
-    sold,
+    Berth, Catalogue, PurchaseCarrier, PurchaseContext, Shelf, hero_def, place_shop_purchase,
+    purchase_parts, purchase_pool, purchase_stock_available, shop_access, sold,
 };
 use bota_proto::{
     Attribute, ItemId, ItemView, PlayerView, RejectReason, Team, UnitKind, UnitView, WorldView,
@@ -171,7 +170,7 @@ pub(crate) fn purchase_availability_for_team(
     if parts.is_empty() {
         return NothingToBuy;
     }
-    if !map_of(statics.metadata().map).free_purchases
+    if !statics.metadata().rules.free_purchases
         && player.gold.is_some_and(|gold| parts_price(&parts) > gold)
     {
         return InsufficientGold;

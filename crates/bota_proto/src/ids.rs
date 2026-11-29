@@ -3962,7 +3962,11 @@ impl ItemSlot {
     pub const NEUTRAL: ItemSlot = ItemSlot(16);
 }
 
-/// Selects the terrain and building layout a match is played on.
+/// Selects the terrain and building geometry a match is played on.
+///
+/// Only two maps exist: `0` (`dota`, the full Dota 2 map) and `1` (`demo`, the
+/// Hero Demo map). Legacy ids `2` and `3` are permanently retired and must never
+/// be reused; game modes live in [`crate::MatchRules`].
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MapId(pub u16);
 

@@ -1232,7 +1232,7 @@ impl World {
         sorted_kits.sort_by_key(|k| k.slot.0);
 
         let map = map_of(cfg.map);
-        let mut world = World::on_map(map);
+        let mut world = World::on_map_with_rules(map, cfg.rules);
         world.rng = cfg.rng();
         world.cheats = cfg.cheats;
         world.catalogue = cfg.catalogue;
@@ -1253,8 +1253,8 @@ impl World {
         let mut events = cfg.economy_events.clone();
         events.sort_by_key(|event| event.tick);
         world.economy_events = crate::game::EconomySchedule(events.into());
-        world.stand_up_objectives(cfg.objectives);
-        world.stand_up_runes(cfg.runes);
+        world.stand_up_objectives(cfg.rules.objectives);
+        world.stand_up_runes(cfg.rules.runes);
         for pick in &cfg.picks {
             let mut seat = Seat::new(
                 pick.slot,

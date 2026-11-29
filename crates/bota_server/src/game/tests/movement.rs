@@ -482,7 +482,7 @@ fn every_hero_sent_at_a_tower_from_afar_walks_into_reach_and_strikes() {
 /// margin, one whose nodes with room for it are closed in.
 #[test]
 fn a_hero_among_trees_too_close_for_the_route_margin_still_walks_home() {
-    let map = map_of(MapId(2));
+    let map = map_of(MapId(0));
     for (team, x, y) in [
         (Team::Dire, 739_766_649, 791_609_959),
         (Team::Radiant, 469_633_835, 567_213_857),
@@ -509,7 +509,7 @@ fn a_hero_among_trees_too_close_for_the_route_margin_still_walks_home() {
 /// Map 2's first Radiant wave walked up its lane until its lead creep is
 /// `at` along the lane, with the route and the lead creep.
 fn map2_wave_led_to(at: i64) -> (World, Vec<Vec2>, Entity) {
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     while world.tick < world.schedule().first_wave() {
         world.step();
     }
@@ -673,7 +673,7 @@ fn a_hero_walking_head_on_into_its_wave_gets_through() {
 #[test]
 fn a_hero_in_its_marching_wave_by_its_tower_walks_on() {
     // Preserve the observed wave spacing and anchor the scene to the current Dire mid tower.
-    let map = map_of(MapId(2));
+    let map = map_of(MapId(0));
     let tower = map
         .dire_towers
         .iter()
@@ -833,7 +833,7 @@ fn a_hero_walking_into_the_enemy_wave_gets_through() {
 /// against such a knot in a match for seconds on end.
 #[test]
 fn a_hero_and_a_creep_walking_into_each_other_in_a_fight_get_past() {
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     let hero = world.spawn_hero(
         Team::Dire,
         Vec2::from_ints(8987, 9102),
@@ -884,7 +884,7 @@ fn a_hero_and_a_creep_walking_into_each_other_in_a_fight_get_past() {
 /// The spots are a hero's seen pushing against such a knot in a match.
 #[test]
 fn a_hero_sent_into_a_knot_of_standing_creeps_ends_its_walk_beside_it() {
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     // Translate the observed formation 256 units on both axes to match its nine-cell-wide
     // walkability pattern while preserving distances between the creeps.
     let at = |x: i32, y: i32| Vec2::from_ints(x + 256, y + 256);
@@ -1011,7 +1011,7 @@ fn a_blocker_tapping_stop_holds_the_wave_as_dota_guides_teach() {
 /// seen standing there for nine seconds in a match.
 #[test]
 fn a_hero_hemmed_in_by_standing_creeps_and_the_ground_walks_out() {
-    let mut world = World::on_map(map_of(MapId(2)));
+    let mut world = World::on_map(map_of(MapId(0)));
     let raw = |x: i32, y: i32| Vec2 {
         x: Fixed { raw: x },
         y: Fixed { raw: y },

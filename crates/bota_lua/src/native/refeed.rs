@@ -185,6 +185,7 @@ impl Refeed {
             config.seats.sort_unstable_by_key(|seat| seat.slot.0);
             Some(super::worker::DraftReplay::new(
                 info.map,
+                info.rules.preset,
                 std::mem::take(&mut self.draft_frames),
             ))
         };

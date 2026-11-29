@@ -33,7 +33,7 @@ fn visible_towers_report_their_engine_unit_names() {
 fn the_first_solo_mid_wave_reports_canonical_creep_names() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let position = sessions[0].map().creep_spawns[0][usize::from(bota_core::rules::LANE_MID)];
-    for _ in 0..=sessions[0].map().pregame_ticks + 1 {
+    for _ in 0..=sessions[0].statics().metadata().rules.pregame_ticks + 1 {
         let order = sessions[0]
             .issue(bota_client_core::IssuedOrder::hero(
                 bota_proto::Order::Move {

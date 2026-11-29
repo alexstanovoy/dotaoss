@@ -29,9 +29,7 @@ use crate::pick_clock::PickClock;
 use crate::replay::ReplayWriter;
 use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
 
-use crate::game::perspective::seat_orders;
-use crate::game::perspective::write_side_view;
-pub(crate) use crate::game::perspective::{side_events, visible_events};
+use crate::game::perspective::{seat_orders, side_events, visible_events, write_side_view};
 
 mod chat;
 mod participants;
@@ -104,8 +102,10 @@ pub struct ServerOpts {
     /// Most connections held at once, a peer let go counted until its
     /// connection's threads have ended. Absent for no bound.
     pub max_connections: Option<usize>,
-    /// Which map to play.
+    /// Which map to play (`dota` = 0, `demo` = 1).
     pub map: MapId,
+    /// Named rule preset layered on top of the map (`default`, `solo_mid`, `hero_demo`).
+    pub rules: bota_proto::RulePreset,
     /// Whether cheat orders are honoured.
     pub cheats: bool,
     /// Cheats with several reserved seats: a matchmaking service's lobby whose owner turned them
@@ -170,6 +170,21 @@ pub struct ServerOpts {
     pub same_heroes: bool,
     /// Who may talk, and what the replay keeps of it.
     pub chat: ChatOpts,
+}
+
+impl ServerOpts {
+    /// Resolves the match's full rules from `map`, `rules`, and any explicit
+    /// `--objectives` / `--runes` overrides.
+    pub fn resolved_rules(&self) -> bota_proto::MatchRules {
+        let mut rules = bota_core::rules_for(self.map, self.rules);
+        if let Some(objectives) = self.objectives {
+            rules.objectives = objectives;
+        }
+        if let Some(runes) = self.runes {
+            rules.runes = runes;
+        }
+        rules
+    }
 }
 
 /// The longest pick time that can be asked for.
@@ -541,18 +556,15 @@ pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
             "a seated start is for open seats: not with reserved or dummy seats".to_owned(),
         );
     }
-    let map = bota_core::map_of(opts.map);
-    crate::game::check_match_rules(
-        opts.map,
-        opts.objectives.unwrap_or(map.default_objectives),
-        opts.runes.unwrap_or(map.default_runes),
-        opts.cheats,
-    )
-    .map_err(|error| match error {
-        // The command line's own flag for it.
-        crate::game::MatchConfigError::NeedsCheats { .. } => format!("{error} (--cheats)"),
-        error => error.to_string(),
-    })?;
+    crate::game::check_match_rules(opts.map, opts.resolved_rules(), opts.cheats).map_err(
+        |error| {
+            match error {
+                // The command line's own flag for it.
+                crate::game::MatchConfigError::NeedsCheats { .. } => format!("{error} (--cheats)"),
+                error => error.to_string(),
+            }
+        },
+    )?;
     if opts.pick_time > MAX_PICK_TIME
         || opts.pick_penalty_time > MAX_PICK_TIME
         || opts.tactical_time > MAX_PICK_TIME
@@ -1932,15 +1944,15 @@ impl Server {
         self.force_flush_lobby_for(clock);
     }
 
-    /// Gives every seat still without a pick the map's default hero
-    /// ([`MapDef::default_hero`](bota_core::MapDef::default_hero)) while it
+    /// Gives every seat still without a pick the match rules' default hero
+    /// (`MatchRules::default_hero`) while it
     /// may pick it, else a random one of the heroes it may pick, as Dota
     /// does for a player who picks nothing; locked, and ready when somebody
     /// holds the seat. Each seat reads one draw whether it needs it or not,
     /// so a seat's hero does not depend on the others' picks.
     fn draw_missing_picks(&mut self, late_secs: u32) {
         let mut rng = self.secrets.hero_stream();
-        let default = bota_core::map_of(self.opts.map).default_hero;
+        let default = self.opts.resolved_rules().default_hero;
         for at in 0..self.roster.seats.len() {
             let draw = rng.next_u32() as usize;
             if self.roster.seats[at].hero.is_some() {
@@ -1985,14 +1997,7 @@ impl Server {
             neutral_items: self.opts.neutral_items,
             death_limit_override: None,
             fixed_respawn_override: None,
-            objectives: self
-                .opts
-                .objectives
-                .unwrap_or(bota_core::map_of(self.opts.map).default_objectives),
-            runes: self
-                .opts
-                .runes
-                .unwrap_or(bota_core::map_of(self.opts.map).default_runes),
+            rules: self.opts.resolved_rules(),
             spawn_modifiers: Vec::new(),
             // Trusted local setup only: a served match, a launcher's or a
             // matchmaking service's, never carries an economic event.
@@ -3211,7 +3216,10 @@ mod tests {
                         hero,
                     })
                     .collect(),
-                ..crate::game::tests::support::config_on(bota_core::MAP2_ID)
+                ..crate::game::tests::support::config_with_rules(
+                    bota_core::DOTA_ID,
+                    bota_proto::RulePreset::SoloMid,
+                )
             };
             let mut world = crate::game::World::for_match(&cfg, cfg.rng());
             // Every ability learned from the start, so illusions stand from the first fights.

@@ -387,10 +387,6 @@ impl World {
             self.neutral_items_rt
                 .curio_boost
                 .retain(|&(owner, _)| owner != slot);
-            // A fresh craft starts its bonus gold cap over.
-            self.neutral_items_rt
-                .bonus_gold_left
-                .retain(|&(owner, _)| owner != slot);
             if previous_artifact == Some(DORMANT_CURIO) && artifact_id != DORMANT_CURIO {
                 let bonus =
                     bota_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
@@ -638,7 +634,7 @@ impl World {
 
     /// Read-only catch-up neutral facts for a live spectator who just joined mid-match or
     /// switched `ViewAs` (`viewing == None` for full map, `Some(team)` for one side).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg_attr(any(not(feature = "server"), target_arch = "wasm32"), allow(dead_code))]
     pub(crate) fn neutral_crafting_catchup_events(&self, viewing: Option<Team>) -> Vec<EventKind> {
         if !self.neutral_crafting.enabled {
             return Vec::new();

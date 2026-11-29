@@ -8,7 +8,7 @@ use super::{
     globals::bounded_integer,
 };
 use crate::BindingError;
-use bota_proto::{MapId, Team, UnitKind, Vec2};
+use bota_proto::{Team, UnitKind, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "GetAmountAlongLane", amount_along_lane)?;
@@ -133,12 +133,14 @@ fn cached_front(
             uncached: None,
         });
     }
-    let other_lanes = snapshot
-        .map
-        .wave_lanes
-        .iter()
-        .copied()
-        .filter(|&other| snapshot.map.id == MapId(0) && other != lane);
+    let wave_lanes = snapshot.rules().wave_lanes;
+    let other_lanes = [
+        bota_core::rules::LANE_MID,
+        bota_core::rules::LANE_TOP,
+        bota_core::rules::LANE_BOT,
+    ]
+    .into_iter()
+    .filter(|&other| wave_lanes.has_lane(lane) && wave_lanes.has_lane(other) && other != lane);
     vm.charge_fuel(128 * (1 + other_lanes.clone().count() as u64))?;
     let line = bota_core::lane_polyline(snapshot.map, lane);
     let other_lines: Vec<_> = other_lanes
@@ -204,7 +206,7 @@ fn extreme(
             continue;
         }
         let creep =
-            bota_core::kind_def(unit.kind).lane_creep && snapshot.map.wave_lanes.contains(&lane);
+            bota_core::kind_def(unit.kind).lane_creep && snapshot.rules().wave_lanes.has_lane(lane);
         let tower = !ignore_towers
             && unit.kind == UnitKind::Tower
             && towers
@@ -282,6 +284,7 @@ fn along(line: &[Vec2], position: Vec2) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bota_proto::MapId;
 
     #[test]
     fn a_creep_in_range_of_two_full_map_lanes_only_advances_the_closest() {

@@ -6,9 +6,9 @@ use std::sync::Arc;
 fn shop_statics(universal: bool) -> Arc<MatchStatic> {
     let mut info = test_match_info();
     info.fountains = [Vec2::from_ints(1000, 1000), Vec2::from_ints(6000, 6000)];
-    info.shop_range = 200;
+    info.rules.shop_range = 200;
     info.secret_shops = vec![test_shop_zone(4000, 4000)];
-    info.universal_shop = universal;
+    info.rules.universal_shop = universal;
     MatchStatic::new(&info).unwrap()
 }
 

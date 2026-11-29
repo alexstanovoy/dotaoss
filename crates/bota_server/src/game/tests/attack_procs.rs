@@ -1125,7 +1125,11 @@ fn specialists_array_splits_a_ranged_swing_onto_the_two_nearest_in_front() {
             .collect();
         assert_eq!(took.len(), procs, "one missile a split");
         for blow in took {
-            assert_eq!(blow.inflictor, None, "an attack's blow");
+            assert_eq!(
+                blow.inflictor,
+                Some(Inflictor::Item(ItemId::SPECIALISTS_ARRAY)),
+                "Splitshot secondary damage identifies the item"
+            );
             assert!(span.contains(&blow.amount), "{blow:?}: {span:?}");
         }
     }
@@ -1135,6 +1139,26 @@ fn specialists_array_splits_a_ranged_swing_onto_the_two_nearest_in_front() {
             .iter()
             .all(|blow| !spared.contains(&blow.target))
     );
+}
+
+#[test]
+fn specialists_array_secondary_damage_identifies_the_item() {
+    let (mut world, hero, primary) = duel(
+        HeroId::SHADOW_FIEND,
+        &[ItemId::SPECIALISTS_ARRAY],
+        TARGET,
+        Vec2::from_ints(350, 0),
+    );
+    let secondary = foe(&mut world, hero, TARGET, Vec2::from_ints(400, 150));
+    let attacks = attack_until(&mut world, hero, primary, 30);
+    let mut secondary_hits = attacks.blows.iter().filter(|blow| blow.target == secondary);
+    let first = secondary_hits.next().expect("a Splitshot secondary hit");
+
+    assert_eq!(
+        first.inflictor,
+        Some(Inflictor::Item(ItemId::SPECIALISTS_ARRAY))
+    );
+    assert!(secondary_hits.all(|blow| blow.inflictor == first.inflictor));
 }
 
 /// Splitshot is a ranged carrier's ("Ranged Only"): a melee carrier splits nothing.
@@ -1238,11 +1262,10 @@ fn illusion_duel(
     foe: HeroId,
     offset: Vec2,
 ) -> (World, Entity, Entity, Entity) {
-    let mut cfg = config();
+    let mut cfg = super::support::config_on(bota_proto::MapId(0));
     cfg.cheats = true;
-    cfg.map = bota_proto::MapId(0);
-    cfg.runes = bota_proto::RuneSet::ALL;
-    cfg.objectives = bota_proto::ObjectiveSet::NONE;
+    cfg.rules.runes = bota_proto::RuneSet::ALL;
+    cfg.rules.objectives = bota_proto::ObjectiveSet::NONE;
     cfg.picks = vec![
         Pick {
             slot: SlotId(0),

@@ -12,17 +12,16 @@ use bota_proto::{
     SlotId, Target, Team, UnitKind, Vec2,
 };
 
+use crate::game::perspective::visible_events;
 use crate::game::{Command, Entity, Event, UnitOrder, World, wire_id};
-use crate::game_loop::visible_events;
 
 use super::support::*;
 
 /// A match on the Dota map with its default objectives, a Shadow Fiend for
 /// each side given, at the horn.
 fn gates_match(sides: &[Team]) -> World {
-    let mut cfg = config();
-    cfg.map = MapId(0);
-    cfg.objectives = map_of(MapId(0)).default_objectives;
+    let mut cfg = config_on(MapId(0));
+    cfg.rules.runes = bota_proto::RuneSet::NONE;
     cfg.picks = sides
         .iter()
         .enumerate()
@@ -136,8 +135,8 @@ fn glowing(world: &World, gate: Entity) -> bool {
 fn the_dota_map_stands_its_two_gates_by_default_and_the_mid_only_map_only_when_asked() {
     let world = gates_match(&[Team::Radiant]);
     assert!(
-        map_of(MapId(0))
-            .default_objectives
+        bota_core::default_rules(map_of(MapId(0)))
+            .objectives
             .has(ObjectiveKind::TwinGates)
     );
     for (index, def) in DOTA_TWIN_GATES.iter().enumerate() {
@@ -152,18 +151,16 @@ fn the_dota_map_stands_its_two_gates_by_default_and_the_mid_only_map_only_when_a
             gate(&world, 1 - index)
         );
     }
-    let mut cfg = config();
-    cfg.map = bota_core::MAP2_ID;
-    cfg.objectives = map_of(bota_core::MAP2_ID).default_objectives;
+    let mut cfg = config_with_rules(bota_core::DOTA_ID, bota_proto::RulePreset::SoloMid);
     let skirmish = World::for_match(&cfg, cfg.rng());
     assert!(
         !skirmish
             .entities
             .iter()
             .any(|e| skirmish.kind.get(e) == Some(&UnitKind::TwinGate)),
-        "the mid-only map stands none unless asked"
+        "solo mid stands none unless asked"
     );
-    cfg.objectives = bota_proto::ObjectiveSet::of(ObjectiveKind::TwinGates);
+    cfg.rules.objectives = bota_proto::ObjectiveSet::of(ObjectiveKind::TwinGates);
     let asked = World::for_match(&cfg, cfg.rng());
     assert_eq!(
         asked

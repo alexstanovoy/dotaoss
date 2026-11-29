@@ -7,7 +7,6 @@ use bota_proto::{
 };
 
 use super::hero_harness::spawn_seated;
-use super::support::config_on;
 use crate::game::{Command, Entity, Event, Modifier, Place, Stats, World, wire_id};
 
 fn id(key: &str) -> ItemId {
@@ -1035,12 +1034,12 @@ fn tranquil_boots_disassembled_from_stash_remember_break() {
         }]);
         assert!(world.refused.is_empty());
     }
-    let mut cfg = config_on(MapId(2));
+    let mut cfg = super::support::config_with_rules(MapId(0), bota_proto::RulePreset::SoloMid);
     cfg.cheats = true;
     let mut world = World::for_match(&cfg, cfg.rng());
     let hero = world.seats[0].unit.unwrap();
     world.transform.get_mut(hero).unwrap().pos =
-        bota_core::fountain_pos(map_of(MapId(2)), Team::Radiant);
+        bota_core::fountain_pos(map_of(MapId(0)), Team::Radiant);
     world.seats[0].gold = 10_000;
     cmd(
         &mut world,

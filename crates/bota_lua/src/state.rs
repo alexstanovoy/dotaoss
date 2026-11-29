@@ -148,6 +148,11 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    /// The authoritative match rules for this match.
+    pub(crate) fn rules(&self) -> bota_proto::MatchRules {
+        self.statics.metadata().rules
+    }
+
     /// The tracked unit of this id. Units are in id order, as the session tracks them.
     pub(crate) fn known_unit(&self, id: EntityId) -> Option<&KnownUnit> {
         let at = self
@@ -171,7 +176,7 @@ impl Snapshot {
             tick: view.tick,
             game_tick: view.game_tick(),
             day_tick: view.day_tick(),
-            horn: session.map().pregame_ticks,
+            horn: session.statics().metadata().rules.pregame_ticks,
             map: session.map(),
             players: view
                 .players

@@ -43,11 +43,14 @@ pub fn tree_positions(map: &bota_core::MapDef, terrain: &MapTerrain) -> Vec<Vec2
 }
 
 /// The walked route of every lane, both sides, indexed by team then lane,
-/// with everything the map starts with standing.
-pub fn lane_routes(map: &'static bota_core::MapDef) -> [[Vec<Vec2>; 3]; 2] {
+/// with everything the map starts with standing under `rules`.
+pub fn lane_routes(
+    map: &'static bota_core::MapDef,
+    rules: &bota_proto::MatchRules,
+) -> [[Vec<Vec2>; 3]; 2] {
     let field = Clearance::of_map(map);
     let mut planner = Planner::new();
-    lane_routes_on(map, &field, &mut planner).map(|side| {
+    lane_routes_on(map, rules, &field, &mut planner).map(|side| {
         side.map(|route| route.unwrap_or_else(|error| panic!("map {:?}: {error}", map.id)))
     })
 }
@@ -72,17 +75,19 @@ impl std::fmt::Display for LaneRouteError {
 }
 
 /// The walked route of every lane, both sides, indexed by team then lane,
-/// on the ground as a field has it.
+/// on the ground as a field has it under `rules`.
 pub fn lane_routes_on(
     map: &bota_core::MapDef,
+    rules: &bota_proto::MatchRules,
     field: &Clearance,
     planner: &mut Planner,
 ) -> [[Result<Vec<Vec2>, LaneRouteError>; 3]; 2] {
+    let base_blockers = bota_core::active_base_blockers(map, rules);
     let mut build = |team: Team| {
         let ob = Obstacles {
             field,
             extra: &[],
-            base_blockers: map.base_blockers,
+            base_blockers,
             team,
             fissures: &[],
             skip_fissure_of: None,

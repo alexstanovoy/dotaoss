@@ -150,7 +150,7 @@ fn native_laning_cancellation_rewinds_with_a_discarded_outbox() {
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, Order, ServerMsg, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut lua = fixture(10000);
     lua.state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).expect("initial view"));
     lua.lua

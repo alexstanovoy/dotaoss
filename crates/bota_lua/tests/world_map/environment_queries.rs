@@ -65,7 +65,7 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
     use bota_client_core::IssuedOrder;
     use bota_proto::{Cheat, Order};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let command = sessions[0]
         .issue(IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::StartGame,
@@ -101,8 +101,7 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
 fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
     use bota_client_core::{ClientSession, IssuedOrder};
     use bota_proto::{Cheat, Order};
-    let (base, sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+    let (base, sessions) = support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut a = base.clone();
     let mut b = base;
     let mut sa = sessions.clone();

@@ -1292,14 +1292,14 @@ fn fogged_tempest_double_death_not_announced() {
     let events = fx.world.step();
     assert!(!fx.world.entities.contains(body), "double died to neutral");
     let double_wire = wire_id(body);
-    let dire_died = crate::game_loop::visible_events(&events, Some(Team::Dire))
+    let dire_died = crate::game::perspective::visible_events(&events, Some(Team::Dire))
         .into_iter()
         .any(|e| matches!(e, bota_proto::EventKind::Died { unit, .. } if unit == double_wire));
     assert!(
         !dire_died,
         "fogged Tempest Double death must never be announced to Dire"
     );
-    let radiant_died = crate::game_loop::visible_events(&events, Some(Team::Radiant))
+    let radiant_died = crate::game::perspective::visible_events(&events, Some(Team::Radiant))
         .into_iter()
         .any(|e| matches!(e, bota_proto::EventKind::Died { unit, .. } if unit == double_wire));
     assert!(radiant_died, "Radiant still sees its own Double fall");

@@ -154,6 +154,7 @@ fn enemy_player_leaks(player: &bota_proto::PlayerView) -> bool {
         || player.scepter_active.is_some()
         || player.current_net_worth.is_some()
         || player.courier_bag.is_some()
+        || player.courier_respawn_left.is_some()
 }
 
 fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
@@ -177,8 +178,8 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
 }
 
 /// What a side's view withholds from it is absent there, not a default: the
-/// other side's private player economy, xp, stash, kit, upgrades and courier
-/// bag, its order delays and shop stock, its Glyph's cooldown, its seats' open
+/// other side's private player economy, xp, stash, kit, upgrades, courier bag
+/// and courier respawn wait, its order delays and shop stock, its Glyph's cooldown, its seats' open
 /// talents, its units' queued orders, unspent points and private item metadata,
 /// wrong-side vision grants, its heroes' draw waits, and a hold on a unit the
 /// view does not carry.
@@ -890,7 +891,7 @@ fn own_state(owner: Owner, hero: Option<HeroId>, view: &WorldView) -> Result<(),
         player.kit.as_ref().map_or(0, |kit| kit.items.len())
     };
     own_hero_claims(owner, view, player.unit, player.hero)?;
-    own_courier(owner, view)?;
+    own_courier(owner, view, player.courier_respawn_left)?;
     own_item_slots(owner, view, body_items, stash_items)
 }
 
@@ -923,11 +924,25 @@ fn is_illusion(unit: &bota_proto::UnitView) -> bool {
         .any(|effect| effect.id == bota_proto::EffectId::ILLUSION)
 }
 
-fn own_courier(owner: Owner, view: &WorldView) -> Result<(), SessionError> {
+fn own_courier(
+    owner: Owner,
+    view: &WorldView,
+    respawn_left: Option<u32>,
+) -> Result<(), SessionError> {
+    if respawn_left == Some(0) {
+        return Err(SessionError::Stream(
+            "dead courier respawn wait must be positive",
+        ));
+    }
     let mut courier = None;
     for unit in &view.units {
         if !owner.owns_courier(unit) {
             continue;
+        }
+        if respawn_left.is_some() {
+            return Err(SessionError::Stream(
+                "own courier stands while its respawn wait is running",
+            ));
         }
         if let Some(first) = courier {
             return Err(SessionError::AmbiguousOwnCourier {
@@ -1228,6 +1243,7 @@ mod leak_tests {
             scepter_active: own.then_some(false),
             current_net_worth: own.then_some(600),
             courier_bag: None,
+            courier_respawn_left: None,
         }
     }
 
@@ -1283,7 +1299,7 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 10] = [
+        let cases: [LeakCase; 11] = [
             ("enemy.xp", |v| v.players[1].xp = 120),
             ("enemy.gold", |v| v.players[1].gold = Some(600)),
             ("enemy.creep_score", |v| {
@@ -1305,6 +1321,9 @@ mod leak_tests {
             }),
             ("enemy.courier_bag", |v| {
                 v.players[1].courier_bag = Some(vec![None; 6])
+            }),
+            ("enemy.courier_respawn_left", |v| {
+                v.players[1].courier_respawn_left = Some(30)
             }),
             ("enemy.backpack", |v| {
                 v.players[1].backpack = Some(BackpackView::default())
@@ -1460,9 +1479,8 @@ mod leak_tests {
         use bota_proto::{MapId, MatchInfo, ObjectiveSet, Pick, RuneSet, TickMode};
         let info = MatchInfo {
             match_id: 1,
-            map: MapId(2),
+            map: MapId(0),
             tick_rate: 30,
-            pregame_ticks: 0,
             trees: Vec::new(),
             terrain_cells: 128,
             terrain_rle: vec![(16_384, 0x80)],
@@ -1482,14 +1500,18 @@ mod leak_tests {
             ],
             shop: Vec::new(),
             fountains: [Vec2::ZERO; 2],
-            shop_range: 0,
             secret_shops: Vec::new(),
-            universal_shop: false,
             neutral_items: false,
             cheats: false,
-            objectives: ObjectiveSet::NONE,
-            runes: RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 0,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
+            },
         };
         let statics = MatchStatic::new(&info).expect("valid match");
         crate::session::ClientSession::seat(
@@ -1715,5 +1737,44 @@ mod leak_tests {
                 )
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn own_state_rejects_courier_respawn_left_when_zero_or_courier_stands() {
+        let owner = Owner {
+            slot: SlotId(0),
+            team: Team::Radiant,
+        };
+        let mut courier = base_unit(3, Team::Radiant, SlotId(0));
+        courier.kind = UnitKind::Courier;
+        courier.hero = None;
+        courier.abilities.clear();
+        courier.items.clear();
+
+        let mut standing = clean_view();
+        standing.units.push(courier);
+        assert_eq!(own_state(owner, Some(HeroId::PUDGE), &standing), Ok(()));
+
+        let mut standing_with_wait = standing;
+        standing_with_wait.players[0].courier_respawn_left = Some(30);
+        assert_eq!(
+            own_state(owner, Some(HeroId::PUDGE), &standing_with_wait),
+            Err(SessionError::Stream(
+                "own courier stands while its respawn wait is running"
+            ))
+        );
+
+        let mut dead_zero = clean_view();
+        dead_zero.players[0].courier_respawn_left = Some(0);
+        assert_eq!(
+            own_state(owner, Some(HeroId::PUDGE), &dead_zero),
+            Err(SessionError::Stream(
+                "dead courier respawn wait must be positive"
+            ))
+        );
+
+        let mut dead_valid = clean_view();
+        dead_valid.players[0].courier_respawn_left = Some(30);
+        assert_eq!(own_state(owner, Some(HeroId::PUDGE), &dead_valid), Ok(()));
     }
 }

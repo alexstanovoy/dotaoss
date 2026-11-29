@@ -77,7 +77,7 @@ fn oversized_paths_fail_without_publishing_a_partial_path() {
 fn a_tree_cast_maps_the_host_owned_tree_id_to_an_ordinary_item_target() {
     use bota_proto::{Cheat, ItemId, Target};
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     local.world_mut().cheat(
         SlotId(0),
         None,

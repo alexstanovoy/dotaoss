@@ -44,7 +44,7 @@ fn run_pack(directory: &std::path::Path, runtime: Option<&std::path::Path>, team
     let mut sent = 0;
     let mut ended = false;
     let mut ticks = 0;
-    for _ in 0..bota_core::MAP2_TICK_CAP {
+    for _ in 0..bota_core::SOLO_MID_TICK_CAP {
         ticks += 1;
         let turn = lua.think(&sessions[index]).expect("think");
         if !turn.failures.is_empty() {
@@ -152,7 +152,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
         lua.set_modules(modules).unwrap();
         lua.load_pack().unwrap();
         let (mut local, mut sessions) = if require_controller {
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID)
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire])
         } else {
             support::local(&[Team::Radiant, Team::Dire])
         };
@@ -213,8 +213,8 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
         let mut gaps = Vec::new();
         // Pack objectives contain clock gates. Observe the real Solo Mid pregame
         // plus one bounded game minute; no pack source is changed.
-        for _ in 0..bota_core::map_of(bota_core::MAP2_ID).pregame_ticks
-            + 60 * bota_core::rules::TICKS_PER_SECOND
+        for _ in
+            0..bota_core::rules::SOLO_MID_PREGAME_TICKS + 60 * bota_core::rules::TICKS_PER_SECOND
         {
             let turn = lua.think(&sessions[index]).expect("script host turn");
             if require_controller {

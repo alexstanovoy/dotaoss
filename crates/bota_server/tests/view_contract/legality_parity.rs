@@ -4,7 +4,7 @@ use bota_proto::{
     Target, Team, Vec2,
 };
 
-use crate::harness::{ContractHarness, MAP0, MAP2, config_for, pick};
+use crate::harness::{ContractHarness, MAP0, config_for, config_solo_mid, pick};
 
 fn ability_slot(h: &ContractHarness, seat: usize, ability: AbilityId) -> AbilitySlot {
     let view = h.seat_view(seat);
@@ -109,7 +109,7 @@ fn order_legality_matches_server_admission_across_live_5v5_ticks() {
 
 fn setup_lock_arena(heroes: &[(u8, Team, HeroId)]) -> (ContractHarness, Vec2) {
     let picks = heroes.iter().map(|&(s, t, h)| pick(s, t, h)).collect();
-    let mut h = ContractHarness::new(config_for(MAP2, picks, true));
+    let mut h = ContractHarness::new(config_solo_mid(picks, true));
     let mid = Vec2::from_ints(7500, 7500);
     h.cheat(0, Cheat::AllVision { on: true });
     for &(seat, _, _) in heroes {

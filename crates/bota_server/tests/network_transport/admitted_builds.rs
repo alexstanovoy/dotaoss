@@ -112,6 +112,7 @@ fn serve() -> String {
         players: 1,
         seed: Some(11),
         map: MapId(1),
+        rules: bota_proto::RulePreset::Default,
         cheats: true,
         ..crate::common::server_opts()
     };

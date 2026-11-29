@@ -199,6 +199,7 @@ impl<'a> SeatCandidateTable<'a> {
             view,
             player,
             session.map(),
+            session.statics().metadata().rules,
             session.statics().catalogue(),
             session.statics().metadata().cheats,
         );

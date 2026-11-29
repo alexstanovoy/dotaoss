@@ -13,12 +13,12 @@
 use std::time::Instant;
 
 use bota_client_core::IssuedOrder;
-use bota_core::{MAP2_ID, map_of};
+use bota_core::{DOTA_ID, map_of, rules_for};
 use bota_gym::{
     GameId, MAX_SEATS, MatchSpec, PlayerEnv, PlayerEnvConfig, SeatOrders, SplitMix64, VecEnv,
     WorkerConfig, Workers,
 };
-use bota_proto::{HeroId, Order, Pick, SlotId, Target, Team, Vec2};
+use bota_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
 
 /// Any distinct constant: the seed domain of matches.
 const MATCH_DOMAIN: u64 = u64::from_le_bytes(*b"example!");
@@ -39,15 +39,14 @@ fn main() {
                 pick(0, Team::Radiant, HeroId::PUDGE),
                 pick(1, Team::Dire, HeroId::SHADOW_FIEND),
             ];
-            let map = map_of(MAP2_ID);
-            let five_minutes = map.pregame_ticks + 5 * 60 * 30;
+            let five_minutes = rules_for(DOTA_ID, RulePreset::SoloMid).pregame_ticks + 5 * 60 * 30;
             let match_seed = game
                 .seed(seed, MATCH_DOMAIN)
                 .expect("a slot below MAX_SLOTS");
-            MatchSpec::new(MAP2_ID, picks, match_seed, five_minutes)
+            MatchSpec::solo_mid(picks, match_seed, five_minutes)
         }),
     };
-    let [radiant, dire] = map_of(MAP2_ID).fountains;
+    let [radiant, dire] = map_of(DOTA_ID).fountains;
     let mut bots: Vec<SplitMix64> = (0..slots)
         .map(|slot| SplitMix64::new(bota_gym::derive_seed(seed, slot as u64, POLICY_DOMAIN)))
         .collect();

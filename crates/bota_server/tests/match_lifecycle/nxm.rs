@@ -33,6 +33,7 @@ fn opts(players: u8, reserved: Vec<ReservedSeat>, replay: Option<PathBuf>) -> Se
         seed: Some(11),
         reserved,
         map: FULL_MAP,
+        rules: bota_proto::RulePreset::Default,
         cheats,
         immortal_heroes: cheats,
         ack_timeout_ticks: 900,
@@ -498,6 +499,11 @@ fn siege_scenario() -> bota_server::local::LocalMatch {
             hero: HeroId::SHADOW_FIEND,
         }],
         map: FULL_MAP,
+        rules: bota_proto::MatchRules {
+            objectives: ObjectiveSet::NONE,
+            runes: RuneSet::NONE,
+            ..bota_core::default_rules(bota_core::map_of(FULL_MAP))
+        },
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 150,
         cheats: true,
@@ -508,8 +514,6 @@ fn siege_scenario() -> bota_server::local::LocalMatch {
         death_limit_override: None,
         fixed_respawn_override: None,
         starting_gold_lost: Vec::new(),
-        objectives: ObjectiveSet::NONE,
-        runes: RuneSet::NONE,
         catalogue: Catalogue::FULL,
         economy_events: Vec::new(),
     };

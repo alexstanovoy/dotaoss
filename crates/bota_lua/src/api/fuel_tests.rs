@@ -508,7 +508,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
     use bota_proto::{Cheat, Fixed, Order};
     fn fixture() -> Snapshot {
         let (mut local, mut sessions) =
-            support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+            support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let tree = sessions[0].statics().trees()[0];
         let command = sessions[0]
             .issue(IssuedOrder::hero(Order::Cheat {
@@ -673,7 +673,7 @@ fn forgotten_tree_receivers_raise_the_unknown_unit_error() {
 #[test]
 fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
     let (mut local, mut sessions) =
-        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::MAP2_ID);
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let position = sessions[0].own_hero().unwrap().pos;
     let command = sessions[0]
         .issue(bota_client_core::IssuedOrder::hero(Order::Cheat {

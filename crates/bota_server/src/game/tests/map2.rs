@@ -1,8 +1,9 @@
 //! Map2 geometry, waves, and end-of-tick match completion.
 
 use bota_core::{
-    CellGrid, MAP2_ID, MAP2_TICK_CAP, MAPS, fountain_landing_aim, item_def, lane_polyline,
-    lane_route, map_of, passive_gold_by, rules, wave_plan,
+    CellGrid, DOTA_ID, MAPS, SOLO_MID_TICK_CAP, default_rules, fountain_landing_aim, item_def,
+    lane_polyline, lane_route, map_of, passive_gold_by, rules, rules_for, solo_mid_rules,
+    wave_plan,
 };
 
 use crate::game::{
@@ -10,20 +11,28 @@ use crate::game::{
     terrain_of, tree_positions, wire_id,
 };
 use bota_proto::{
-    DamageKind, EventKind, Fixed, HeroId, ItemId, MapId, Order, ReplayRecord, ServerMsg, SlotId,
-    Team, TickMode, UnitKind, Vec2, decode_payload, encode_frame_to_vec,
+    DamageKind, EventKind, Fixed, HeroId, ItemId, MapId, ObjectiveSet, Order, ReplayRecord,
+    RulePreset, RuneSet, ServerMsg, SlotId, Team, TickMode, UnitKind, Vec2, decode_payload,
+    encode_frame_to_vec,
 };
 
 use super::support::{self, advance_validated, fiend_against_fiend};
 
-const MID_MAP: MapId = MAP2_ID;
-/// Map2's clock: Solo Mid's pregame.
+const MID_MAP: MapId = DOTA_ID;
+/// Solo Mid's clock: Solo Mid's pregame.
 const SCHEDULE: rules::Schedule = rules::Schedule::of(rules::SOLO_MID_PREGAME_TICKS);
-const TWENTY_MINUTES: u32 = MAP2_TICK_CAP;
+const TWENTY_MINUTES: u32 = SOLO_MID_TICK_CAP;
 const WAVE_AT_TWENTY_MINUTES: u32 =
     (TWENTY_MINUTES - SCHEDULE.first_wave()) / rules::WAVE_PERIOD_TICKS + 1;
 
 fn config(map: MapId) -> MatchConfig {
+    config_preset(map, RulePreset::SoloMid)
+}
+
+fn config_default(map: MapId) -> MatchConfig {
+    let mut r = default_rules(map_of(map));
+    r.objectives = ObjectiveSet::NONE;
+    r.runes = RuneSet::NONE;
     MatchConfig {
         starting_gold_lost: Vec::new(),
         economy_events: Vec::new(),
@@ -32,6 +41,22 @@ fn config(map: MapId) -> MatchConfig {
         master_key: [17; 32],
         picks: fiend_against_fiend(),
         map,
+        rules: r,
+        ack_timeout_ticks: 150,
+        ..support::config()
+    }
+}
+
+fn config_preset(map: MapId, preset: RulePreset) -> MatchConfig {
+    MatchConfig {
+        starting_gold_lost: Vec::new(),
+        economy_events: Vec::new(),
+        match_id: 23,
+        stream: 23,
+        master_key: [17; 32],
+        picks: fiend_against_fiend(),
+        map,
+        rules: rules_for(map, preset),
         ack_timeout_ticks: 150,
         ..support::config()
     }
@@ -39,6 +64,14 @@ fn config(map: MapId) -> MatchConfig {
 
 fn match_world(map: MapId) -> World {
     let config = config(map);
+    let world = World::for_match(&config, config.rng());
+    assert_eq!(world.seats.len(), 2);
+    assert_eq!(world.victor(), None);
+    world
+}
+
+fn match_world_default(map: MapId) -> World {
+    let config = config_default(map);
     let world = World::for_match(&config, config.rng());
     assert_eq!(world.seats.len(), 2);
     assert_eq!(world.victor(), None);
@@ -136,7 +169,10 @@ fn map0_and_map2_share_every_landmark_lane_route_and_tree() {
             assert_eq!(lane_route(mid, team, lane), lane_route(full, team, lane));
         }
     }
-    assert_eq!(lane_routes(mid), lane_routes(full));
+    assert_eq!(
+        lane_routes(mid, &solo_mid_rules(mid)),
+        lane_routes(full, &default_rules(full))
+    );
     assert!(!tree_positions(full, crate::game::terrain_of(full)).is_empty());
     assert_eq!(
         tree_positions(mid, crate::game::terrain_of(mid)),
@@ -147,7 +183,7 @@ fn map0_and_map2_share_every_landmark_lane_route_and_tree() {
 #[test]
 fn map0_and_map2_passability_terrain_and_sight_match_in_every_cell() {
     let full = World::on_map(map_of(MapId(0)));
-    let mid = World::on_map(map_of(MID_MAP));
+    let mid = World::on_map_with_rules(map_of(MID_MAP), solo_mid_rules(map_of(MID_MAP)));
     let full_field = Clearance::of_map(full.map);
     let mid_field = Clearance::of_map(mid.map);
     assert_eq!(full_field.circles(), mid_field.circles());
@@ -176,7 +212,7 @@ fn map0_and_map2_passability_terrain_and_sight_match_in_every_cell() {
 
 #[test]
 fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
-    let full = match_world(MapId(0));
+    let full = match_world_default(MapId(0));
     let mid = match_world(MID_MAP);
     // The two differences: Map2's side tier ones stand invulnerable, and its
     // pregame is Solo Mid's, shorter, so the waits laid on the game clock (the
@@ -213,7 +249,7 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
             fountain_landing_aim(full.map, team)
         );
     }
-    let full_info = config(MapId(0)).info();
+    let full_info = config_default(MapId(0)).info();
     let mid_info = config(MID_MAP).info();
     assert_eq!(mid_info.trees, full_info.trees);
     assert_eq!(mid_info.terrain_rle, full_info.terrain_rle);
@@ -225,7 +261,7 @@ fn map0_and_map2_initial_worlds_have_identical_buildings_heroes_and_shops() {
 fn map2_spawns_only_mid_waves_for_both_sides_through_twenty_minutes() {
     let map = map_of(MID_MAP);
     for wave in 1..=WAVE_AT_TWENTY_MINUTES {
-        let mut world = World::on_map(map);
+        let mut world = World::on_map_with_rules(map, solo_mid_rules(map_of(MID_MAP)));
         world.tick = world.schedule().first_wave() + (wave - 1) * rules::WAVE_PERIOD_TICKS;
         let plan = wave_plan(wave);
         let per_side = (plan.melee + plan.ranged + plan.siege) as usize;
@@ -254,7 +290,7 @@ fn map2_spawns_only_mid_waves_for_both_sides_through_twenty_minutes() {
 #[test]
 fn map2_pregame_and_between_wave_ticks_spawn_no_lane_creeps() {
     for tick in [0, SCHEDULE.first_wave() - 1, SCHEDULE.first_wave() + 1] {
-        let mut world = World::on_map(map_of(MID_MAP));
+        let mut world = World::on_map_with_rules(map_of(MID_MAP), solo_mid_rules(map_of(MID_MAP)));
         world.tick = tick;
 
         world.spawn_waves();
@@ -365,7 +401,7 @@ fn map2_side_tier_ones_stand_invulnerable_as_in_dotas_solo_mid() {
                 "and takes nothing"
             );
             assert_eq!(world.victor(), None, "so the match goes on");
-            let mut full = match_world(MapId(0));
+            let mut full = match_world_default(MapId(0));
             let same = tower(&full, team, lane);
             lethal_hit(&mut full, same);
             full.advance_trusted(&[]);
@@ -636,10 +672,19 @@ fn map2_plays_on_past_the_ten_minute_mark() {
 fn every_map_sends_waves_down_distinct_lanes_it_has() {
     for map in &MAPS {
         assert!(map.lanes <= 3);
-        assert!(map.wave_lanes.len() <= usize::from(map.lanes));
-        for (index, &lane) in map.wave_lanes.iter().enumerate() {
-            assert!(lane < map.lanes);
-            assert!(!map.wave_lanes[..index].contains(&lane));
+        let playable = map.playable_lanes();
+        for preset in [
+            RulePreset::Default,
+            RulePreset::SoloMid,
+            RulePreset::HeroDemo,
+        ] {
+            let wave_lanes = rules_for(map.id, preset).wave_lanes;
+            assert!(!wave_lanes.is_empty());
+            assert!(
+                wave_lanes.without(playable).is_empty(),
+                "map '{}' preset '{preset}' sends waves on unplayable lanes",
+                map.name
+            );
         }
     }
 }
@@ -775,7 +820,7 @@ fn map0_spawns_waves_on_three_lanes_and_map1_on_one() {
 #[test]
 fn live_map0_and_map1_play_past_twenty_minutes() {
     for map in [MapId(0), MapId(1)] {
-        let mut world = match_world(map);
+        let mut world = match_world_default(map);
         world.tick = TWENTY_MINUTES - 1;
 
         world.advance_trusted(&[]);
@@ -790,7 +835,7 @@ fn live_map0_and_map1_play_past_twenty_minutes() {
 fn map0_and_map1_end_on_neither_a_tower_nor_a_second_hero_death() {
     for map in [MapId(0), MapId(1)] {
         for hero_loss in [false, true] {
-            let mut world = match_world(map);
+            let mut world = match_world_default(map);
             let victim = if hero_loss {
                 world.seats[0].deaths = 1;
                 world.seats[0].unit.expect("second life")
@@ -881,5 +926,81 @@ fn map2_native_frames_and_replay_preserve_world_result_and_final_statistics() {
                 record
             );
         }
+    }
+}
+
+#[test]
+fn match_info_and_replay_meta_record_effective_rule_overrides() {
+    let mut cfg = config(MID_MAP);
+    cfg.death_limit_override = Some(10);
+    cfg.fixed_respawn_override = Some(300);
+    let info = cfg.info();
+    assert_eq!(info.rules.death_limit, 10);
+    assert_eq!(info.rules.fixed_respawn_ticks, Some(300));
+
+    let mut recorder = bota_replay::meta::Recorder::new();
+    recorder.start(&info);
+    let buf = recorder.finish();
+    let meta = bota_replay::meta::decode(&buf).expect("decode replay meta");
+    let rules = meta
+        .records
+        .iter()
+        .find_map(|record| match record {
+            bota_replay::meta::MetaRecord::MatchRules(rules) => Some(rules),
+            _ => None,
+        })
+        .expect("MatchRules record written");
+    assert_eq!(rules.death_limit, 10);
+    assert_eq!(rules.fixed_respawn_ticks, Some(300));
+}
+
+#[test]
+fn check_match_rules_rejects_out_of_range_death_limit_respawn_and_pregame() {
+    let base = bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid);
+    assert!(crate::game::check_match_rules(MapId(0), base, false).is_ok());
+
+    let mut zero_pregame = base;
+    zero_pregame.pregame_ticks = 0;
+    assert!(
+        crate::game::check_match_rules(MapId(0), zero_pregame, false).is_ok(),
+        "pregame_ticks=0 must match client rule and be accepted"
+    );
+
+    let mut over_death = base;
+    let bad_death = crate::game::MAX_DEATH_LIMIT_OVERRIDE + 1;
+    over_death.death_limit = bad_death;
+    let err = crate::game::check_match_rules(MapId(0), over_death, false)
+        .expect_err("death_limit above MAX_DEATH_LIMIT_OVERRIDE must be refused");
+    let text = err.to_string();
+    assert!(
+        text.contains(&bad_death.to_string())
+            && text.contains(&crate::game::MAX_DEATH_LIMIT_OVERRIDE.to_string()),
+        "error must print value and limit: {text}"
+    );
+
+    for bad_respawn in [0, crate::game::MAX_FIXED_RESPAWN_OVERRIDE + 1] {
+        let mut bad = base;
+        bad.fixed_respawn_ticks = Some(bad_respawn);
+        let err = crate::game::check_match_rules(MapId(0), bad, false)
+            .expect_err("out-of-range fixed_respawn_ticks must be refused");
+        let text = err.to_string();
+        assert!(
+            text.contains(&bad_respawn.to_string())
+                && text.contains(&crate::game::MAX_FIXED_RESPAWN_OVERRIDE.to_string()),
+            "error must print value and limit: {text}"
+        );
+    }
+
+    for bad_pregame in [bota_core::rules::MAX_PREGAME_TICKS + 1, u32::MAX] {
+        let mut bad = base;
+        bad.pregame_ticks = bad_pregame;
+        let err = crate::game::check_match_rules(MapId(0), bad, false)
+            .expect_err("out-of-range pregame_ticks must be refused");
+        let text = err.to_string();
+        assert!(
+            text.contains(&bad_pregame.to_string())
+                && text.contains(&bota_core::rules::MAX_PREGAME_TICKS.to_string()),
+            "error must print value and limit: {text}"
+        );
     }
 }

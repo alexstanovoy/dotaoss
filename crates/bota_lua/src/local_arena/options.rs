@@ -1,6 +1,6 @@
 use std::{ffi::OsString, path::PathBuf};
 
-use bota_proto::{HeroId, MapId};
+use bota_proto::{HeroId, MapId, RulePreset};
 
 use super::Result;
 use crate::{Limits, SCRIPT_LIMITS, native::HeroSelection};
@@ -12,7 +12,8 @@ pub(super) const HELP: &str = "bota_arena --radiant-scripts DIR --dire-scripts D
   --seed N                      World and Lua RNG seed (default 1)
   --radiant-hash-keys A,B       Lua hash keys (default 17,19)
   --dire-hash-keys A,B          Lua hash keys (default 17,19)
-  --map 0|2                     Full map 5v5 or Solo Mid 1v1 (default 0)
+  --map dota|demo               Map geometry (default dota)
+  --rules default|solo_mid      Match rule preset (default default)
   --max-ticks N                 Final simulation tick including pregame (default 83700)
   --no-duplicate-heroes        Enforce unique picks across the lobby
   --fuel-per-call N             Callback fuel (default 250000, max 4000000)
@@ -27,6 +28,7 @@ pub(super) struct Options {
     pub heroes: [HeroId; 2],
     pub hash: [[u64; 2]; 2],
     pub map: MapId,
+    pub rules: RulePreset,
     pub seed: u64,
     pub max_ticks: u32,
     pub same_heroes: bool,
@@ -43,7 +45,8 @@ impl Default for Options {
             scripts: Default::default(),
             heroes: [HeroId::SHADOW_FIEND; 2],
             hash: [[17, 19]; 2],
-            map: MapId(0),
+            map: bota_core::DOTA_ID,
+            rules: RulePreset::Default,
             seed: 1,
             max_ticks: 83_700,
             same_heroes: true,
@@ -105,11 +108,22 @@ impl Options {
                 }
             }
             "--map" => {
-                self.map = match value {
-                    "0" => MapId(0),
-                    "2" => bota_core::MAP2_ID,
-                    _ => return Err("--map must be 0 or 2".into()),
+                self.map = bota_core::parse_map_name(value)
+                    .map_err(|err| format!("invalid --map {value:?}: {err}"))?;
+            }
+            "--rules" => {
+                let preset = RulePreset::parse(value).map_err(|_| {
+                    format!(
+                        "unknown --rules {value:?}; supported presets: default, solo_mid (hero_demo requires cheats)"
+                    )
+                })?;
+                if preset == RulePreset::HeroDemo {
+                    return Err(
+                        "bota_arena supports --rules default or solo_mid (hero_demo requires cheats)"
+                            .into(),
+                    );
                 }
+                self.rules = preset;
             }
             "--seed" => self.seed = value.parse()?,
             "--max-ticks" => self.max_ticks = bounded(flag, value, u64::from(u32::MAX))? as u32,

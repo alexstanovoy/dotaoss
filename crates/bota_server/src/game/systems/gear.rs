@@ -916,12 +916,12 @@ impl World {
             .iter()
             .map(|part| item_def(*part).map(|def| def.cost))
             .sum::<Option<i32>>()?;
-        let cost = if self.map.free_purchases { 0 } else { cost };
+        let cost = if self.rules.free_purchases { 0 } else { cost };
         let context = PurchaseContext {
             hero: self.purchase_carrier(seat.unit),
             courier: self.purchase_carrier(seat.courier),
             stash: seat.stash.shelf(),
-            universal_shop: self.map.universal_shop,
+            universal_shop: self.rules.universal_shop,
             respawning: seat.dead() && seat.reincarnating_at.is_none(),
         };
         let berths = if self.catalogue.sells_every(&parts) {
@@ -943,10 +943,11 @@ impl World {
             .zip(self.hull.get(unit))
             .filter(|_| self.alive(unit))
             .map(|(pos, hull)| {
+                let shop = self.shop_geometry();
                 if self.kind.get(unit) == Some(&bota_proto::UnitKind::Courier) {
-                    bota_core::courier_shop_access(self.map, pos, hull.bound)
+                    bota_core::courier_shop_access(&shop, pos, hull.bound)
                 } else {
-                    shop_access(self.map, pos, hull.bound)
+                    shop_access(&shop, pos, hull.bound)
                 }
             })
             .unwrap_or_default();
@@ -1911,7 +1912,7 @@ impl World {
     /// Sells every stack marked for sale that has reached the shop.
     ///
     /// A marked stack sells in a stash, or in any bag standing within
-    /// the map's shop range ([`bota_core::MapDef::shop_range`]) of either fountain, however it got there;
+    /// the match's shop range ([`bota_proto::MatchRules::shop_range`]) of either fountain, however it got there;
     /// the gold goes to its owner.
     pub fn settle_sales(&mut self) {
         for seat in 0..self.seats.len() {

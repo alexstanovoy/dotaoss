@@ -88,7 +88,12 @@ fn load_and_play(options: &Options) -> Result<Summary> {
 }
 
 fn play(options: &Options, modules: [ModuleBank; 2]) -> Result<Summary> {
-    let mut lobby = LocalLobby::new(options.map, options.seed, options.same_heroes)?;
+    let mut lobby = LocalLobby::new(
+        options.map,
+        options.rules,
+        options.seed,
+        options.same_heroes,
+    )?;
     let packs = draft::select(&mut lobby, options, modules)?;
     let (game, mut streams) = lobby.start()?;
     let info = start_info(&mut streams)?;

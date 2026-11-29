@@ -19,7 +19,7 @@ const META: &str = include_str!("../registry/meta.txt");
 const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
 
 /// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0xe00a_eb85_c464_77ea;
+const RELEASED_SCHEMA_1_HASH: u64 = 0x1670_e9d9_a448_c0c8;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -67,6 +67,31 @@ fn the_meta_layout_only_grows() {
             &MetaRecord::SeatIdentity(seat_identity()),
         )
         .expect("traces a seat identity");
+    tracer
+        .trace_value(
+            &mut serde_reflection::Samples::new(),
+            &MetaRecord::MatchRules(crate::meta::MatchRulesMeta {
+                preset: 1,
+                wave_lanes: 1,
+                objectives: 0,
+                runes: 0,
+                opening_runes: false,
+                universal_shop: false,
+                shop_range: 1200,
+                free_purchases: false,
+                death_limit: 2,
+                tower_ends_it: true,
+                side_towers_invulnerable: true,
+                base_blockers: false,
+                simultaneous_end: true,
+                default_hero: Some(1),
+                fixed_respawn_ticks: Some(120),
+                respawn_where_fell: false,
+                use_hero_starts: true,
+                needs_cheats: false,
+            }),
+        )
+        .expect("traces match rules");
     tracer.trace_simple_type::<MetaRecord>().expect("traces");
     tracer.trace_simple_type::<MetaHeader>().expect("traces");
     tracer

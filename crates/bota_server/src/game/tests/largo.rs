@@ -241,6 +241,33 @@ fn croak_of_genius_reduces_mana_cost_and_reverberates_spell_damage() {
 }
 
 #[test]
+fn self_cast_croak_of_genius_keeps_its_duration_when_largo_spends_mana() {
+    let mut fx = largo_fixture(350);
+    fx.set_level_and_skills(fx.hero, 15, [4, 0, 4, 0]);
+    fx.cast(0, CROAK_OF_GENIUS, Target::Unit(wire_id(fx.hero)));
+    fx.step(10);
+
+    let hero = fx.hero;
+    let remaining = |world: &crate::game::World| {
+        world
+            .modifiers
+            .get(hero)
+            .unwrap()
+            .active()
+            .find(|modifier| modifier.kind.effect_id() == EffectId::LARGO_CROAK_OF_GENIUS_BUFF)
+            .and_then(|modifier| modifier.ticks_left)
+            .expect("Largo's self-cast Croak of Genius")
+    };
+    let before = remaining(&fx.world);
+    let tick_before = fx.world.tick;
+    let mana_before = fx.world.mana.get(fx.hero).unwrap().mana;
+    fx.cast(0, CATCHY_LICK, Target::Unit(wire_id(fx.foe)));
+    fx.step(10);
+    assert!(fx.world.mana.get(fx.hero).unwrap().mana < mana_before);
+    assert_eq!(remaining(&fx.world), before - (fx.world.tick - tick_before));
+}
+
+#[test]
 fn amphibian_rhapsody_stance_songs_groovin_scepter_and_reset() {
     let mut fx = largo_fixture(250);
     fx.world.cheats = true;
