@@ -1,70 +1,61 @@
 # bota
 
-Dota 2 (`7.42a` / build `6997`), rebuilt as a deterministic 30 Hz simulator in Rust so that bots and humans play the exact same game over the same open protocol.
+Dota 2 (`7.42a` / build `6997`) rebuilt as a deterministic 30 Hz game server and simulator in Rust for players, bot authors, and match-analysis tools. Identical seeds and orders produce bit-identical matches on any platform (`Fixed` Q16.16 fixed-point math, `u16` brad angles, deterministic `ChaCha8Rng`, zero simulation floats), and the server enforces Fog of War, invisibility, True Sight, trees, and highground so bots and human clients receive the exact same `WorldView`.
 
-Dota is one of the deepest environments there is for autonomous agents, yet the original game offers no lockstep simulation, no bit-exact match replay from orders, and no strict server-enforced information boundary for bots. `bota` provides all three:
+Sibling projects: `gemdota` is the native/browser game client, `radovid` is the matchmaking and server-launching service, `luagee` provides the Lua sandbox used by `bota_lua`, `heatel` reads local Source 2 files for the offline data importers, and `dotadem` parses Valve `.dem` replays.
 
-- **Deterministic.** Identical seed and orders produce the exact same match, bit for bit, on any platform (`Fixed` Q16.16 fixed-point math, `u16` brad angles, deterministic `ChaCha8Rng` streams, zero simulation floats or hash-map iteration).
-- **Authoritative & fair.** The server projects only what each team can legitimately see through Fog of War, invisibility, True Sight, trees, and highground. Bots and human clients receive the exact same `WorldView`.
-- **Built for both play and research.** Run real-time or lockstep servers over TCP / WebSocket / TLS, embed matches directly in-process via `LocalMatch` with zero sockets, or step thousands of parallel matches in `bota_gym`.
+## What works today
 
-## What is simulated (`7.42a`)
+- **All 127 heroes (`7.42a`):** abilities, innates, facets, talents, Aghanim's Scepter and Shard upgrades, summons, illusions, clones, Spell Steal, Morph, and Ability Draft.
+- **Shop & neutral crafting:** consumables, basic and upgraded items, stock timers, backpacks, couriers, Town Portal Scrolls, neutral tiers, and neutral crafting.
+- **Maps & objectives:** full 5v5 Dota (`--map 0`), demo (`--map 1`), 1v1 Solo Mid (`--map 2`), and Hero Demo (`--map 3`), with lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
+- **Servers, replays & scripting:** real-time and lockstep servers over TCP and WebSocket/TLS (`bota_server`), in-process `LocalMatch` and parallel multi-match stepping (`bota_gym`), compact Zstandard `.brp` replays + `.meta` sidecars (`bota_replay`), live spectators, matchmaking integration (`bota_radovid`), and sandboxed Lua bot hosting (`bota_lua`).
 
-- **All 127 Dota 2 heroes:** abilities, innates, facets, talents, Aghanim's Scepter and Aghanim's Shard upgrades, summons, illusions, clones, Spell Steal, Morph, and Ability Draft.
-- **Full shop & neutral crafting:** consumables, basic and upgraded items, stock timers, backpacks, couriers, town portal scrolls, neutral tiers, and neutral item crafting.
-- **Map & objectives:** full 5v5 Dota map (`MapId(0)`), 1v1 Solo Mid (`MapId(2)`), lane waves, neutral and ancient camps, Roshan, Tormentors, Watchers, Outposts, Shrines of Wisdom, Lotus Pools, Twin Gates, runes, wards, Smoke of Deceit, Glyph, Scan, and Buyback.
-- **Replays, spectators & Lua bot scripts:** compact Zstandard `.brp` replays + `.meta` summaries, live spectator delay/fog modes, and deterministic Lua bot hosting via `bota_lua` (`luagee`).
+## What is missing
 
-Companion projects:
-- **gemdota** — pure-`wgpu` native desktop and WebAssembly (`WebGPU`/`WebGL2`) Source 2 client that renders `bota` using assets from a local Dota 2 installation.
-- **radovid** — accounts, ranked/unranked matchmaking queues, custom lobbies, Glicko-2 leaderboards, and automatic `bota_server` match launching.
+- No built-in graphics or GUI (use `gemdota`) and no accounts/matchmaking service (use `radovid`).
+- `bota_lua`'s built-in native fallback policy currently covers only the Shadow Fiend Solo Mid slice, not full 5v5 default bots.
+- Replay provenance tags supplied by external matchmakers (`BOTA_MATCHMAKER`, `BOTA_PROFILE_ACCOUNTS`) are stored as untrusted display metadata only.
 
-## Get started
+## Quick start
 
-Requires Rust (edition 2024).
+Requires Rust (edition 2024) and sibling checkouts `../heatel`, `../luagee`, and `../radovid` beside this repository.
 
-1. Start a lockstep Solo Mid server with an idle opponent:
+1. Run a self-contained in-process lockstep duel (add `-- --replay match.brp` to record a replay for `gemdota`):
 
    ```sh
-   cargo run --release -p bota_server -- --map 2 --mode lockstep --dummy-seat
+   cargo run --release -p bota_server --example local_match
    ```
 
-2. Connect the minimal example bot:
+2. Or start a Solo Mid server with an idle opponent and connect the minimal example bot:
 
    ```sh
+   # Terminal 1
+   cargo run --release -p bota_server -- --map 2 --mode lockstep --dummy-seat
+
+   # Terminal 2
    cargo run --release -p bota_client_core --example attack_move
    ```
 
-   ```rust
-   use bota_client_core::{IssuedOrder, Link, PlayError};
-   use bota_core::fountain_pos;
-   use bota_proto::{HeroId, Order, Target};
-
-   fn main() -> Result<(), PlayError> {
-       let outcome = Link::play("127.0.0.1:4455", "attack-move", HeroId::SHADOW_FIEND, |session| {
-           let enemy = fountain_pos(session.map(), session.enemy());
-           Some(IssuedOrder::hero(Order::Attack { target: Target::Pos(enemy) }))
-       })?;
-       println!("{outcome:?}");
-       Ok(())
-   }
-   ```
-
-3. Record a match with `--replay match.brp` and open it in `gemdota`, or run vectorized in-process matches with `bota_gym`:
+3. Or step parallel in-process matches with `bota_gym`:
 
    ```sh
-   cargo run --release -p bota_gym --example random_duel
+   cargo run --release -p bota_gym --example random_duel -- --slots 8 --workers 2 --decisions 300
    ```
 
-See `bota_server --help` for CLI flags and `cargo doc -p bota_proto --open` (`bota_proto::contract`) for the wire and visibility contract.
+See `cargo run --release -p bota_server -- --help` for server flags and `cargo doc -p bota_proto --open` (`bota_proto::contract`) for the wire and visibility contract.
 
-## For developers
+## Valve assets
 
-[DEVELOPMENT.md](DEVELOPMENT.md) documents the crate graph, server security and launcher contract, client reducer, `RULES_IDENTITY` and admitted-wire compatibility, determinism invariants, and `tools/test_groups.py` / `tools/precheck.sh` / `tools/gate.sh` workflows.
+`bota` ships no Valve game assets and needs no Dota 2 installation to build or run matches. Only the offline verification and table-regeneration tools (`tools/import_map`, `tools/import_items`) read a user's own local Dota 2 installation via `heatel`.
 
-## Replay provenance
+## Development
 
-Public profile provenance can accompany replay metadata when launched by a matchmaker (`BOTA_MATCHMAKER` and `BOTA_PROFILE_ACCOUNTS`), stored in metadata sidecars or optional skippable trailers without altering replay simulation records or `WIRE_FINGERPRINT`. Private/loopback addresses are never recorded as public matchmaker identities, and readers treat provenance strings strictly as untrusted display claims.
+- Build: `cargo build --release --workspace`
+- Test: `cargo test --profile test-release` (fast incremental check: `tools/precheck.sh`; full merge gate: `GATE_FULL=1 tools/gate.sh`)
+- Lint & audit: `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `cargo deny check`
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for the crate graph, launcher contract, `RULES_IDENTITY`, and determinism invariants.
 
 ## License
 
