@@ -147,7 +147,7 @@ impl SightGround {
     ) -> bool {
         let meta = self.statics.metadata();
         unit_viewers(units, team, bota_core::map_of(meta.map), &meta.rules)
-        .any(|(from, radius)| self.sees_from(from, radius, self.statics.ground_tier(from), at))
+            .any(|(from, radius)| self.sees_from(from, radius, self.statics.ground_tier(from), at))
     }
 
     /// The server's rule for one viewer and one point: inside its vision,

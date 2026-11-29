@@ -95,16 +95,16 @@ impl OrderContext<'_> {
             && std::ptr::eq(self.map, self.prepared_for.2)
             && self.rules == self.prepared_for.3
         {
-                let ctx = self.purchase.get_or_init(build_context);
-                let prep = self
-                    .prepared_buy
-                    .get_or_init(|| PreparedBuy::build(self.view, self.player, ctx));
-                (ctx, prep)
-            } else {
-                rebound_ctx = build_context();
-                rebound_buy = PreparedBuy::build(self.view, self.player, &rebound_ctx);
-                (&rebound_ctx, &rebound_buy)
-            };
+            let ctx = self.purchase.get_or_init(build_context);
+            let prep = self
+                .prepared_buy
+                .get_or_init(|| PreparedBuy::build(self.view, self.player, ctx));
+            (ctx, prep)
+        } else {
+            rebound_ctx = build_context();
+            rebound_buy = PreparedBuy::build(self.view, self.player, &rebound_ctx);
+            (&rebound_ctx, &rebound_buy)
+        };
         self.buy_with_prepared(item, context, prepared)
     }
 

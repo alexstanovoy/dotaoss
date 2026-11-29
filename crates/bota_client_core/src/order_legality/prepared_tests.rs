@@ -173,7 +173,7 @@ fn prepared_purchase_cache_respects_reassigned_rules() {
     let mut far_from_fountain = away.clone();
     far_from_fountain.units[0].pos.x = map.fountains[0].x + Fixed::from_int(2_000);
     far_from_fountain.units[1].pos = far_from_fountain.units[0].pos;
-    let filler = away.units[0].items[0].clone();
+    let filler = away.units[0].items[0];
     far_from_fountain.players[0].stash = Some(vec![filler; bota_core::rules::STASH_SLOTS]);
     let mut wide_rules = bota_core::default_rules(map);
     wide_rules.shop_range = 2_500;
