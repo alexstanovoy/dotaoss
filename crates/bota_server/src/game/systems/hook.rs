@@ -6,6 +6,7 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Vec2};
 
 use crate::game::{Hook, Modifier, Transform, World};
+use bota_core::heroes::pudge::data::PUDGE_MEAT_HOOK_V;
 
 use crate::engine::Entity;
 
@@ -196,14 +197,38 @@ impl World {
         if !enemy {
             return;
         }
+        let damage = hook.damage + self.hook_pull_damage(hook, caught);
         self.push_piercing_spell_hit(
             Some(hook.owner),
             AbilityId::MEAT_HOOK,
             caught,
-            hook.damage,
+            damage,
             DamageKind::Pure,
             hook.damage_amp_bp,
         );
+    }
+
+    /// Aghanim's Shard's bonus for the distance a hook pulls what it caught: a share of the way
+    /// from where it was caught to where the hook lands it, never less than its minimum. What
+    /// the hook cannot move is not pulled, and earns nothing.
+    fn hook_pull_damage(&self, hook: &Hook, caught: Entity) -> i32 {
+        let Some(at) = self.pos(caught).filter(|_| hook.caught == Some(caught)) else {
+            return 0;
+        };
+        let data = &PUDGE_MEAT_HOOK_V;
+        let level = usize::from(self.carried_level(hook.owner, AbilityId::MEAT_HOOK).max(1) - 1);
+        let pct = self.lv_int(hook.owner, &data.distance_to_damage, level);
+        if pct <= 0 {
+            return 0;
+        }
+        let landing = point_along(
+            hook.from,
+            hook.aim,
+            rules::units(rules::HOOK_LANDING_OFFSET),
+        );
+        let pulled = bota_core::isqrt64(at.distance_squared(landing)) / i64::from(Fixed::ONE.raw);
+        let bonus = i32::try_from(pulled * i64::from(pct) / 100).unwrap_or(i32::MAX);
+        bonus.max(self.lv_int(hook.owner, &data.min_distance_damage, level))
     }
 
     pub(crate) fn held_by_hook(&self, on: Entity) -> bool {

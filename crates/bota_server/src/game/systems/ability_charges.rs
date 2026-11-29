@@ -11,6 +11,15 @@ use crate::game::{
 /// Backed by the existing world component used by Earth Spirit's stat calculation.
 pub type AbilityCharges = Vec<AbilityChargeSlot>;
 
+/// Pools that begin with no charges and fill from when the ability is first held (build 6997:
+/// Lich's Sacrifice "begins the game on cooldown and with no charges"). Such a pool keeps its
+/// slot once full, so a missing slot always means a pool not yet started.
+const STARTS_EMPTY: [A; 1] = [A::DEATH_CHARGE];
+
+fn starts_empty(key: A) -> bool {
+    STARTS_EMPTY.contains(&key)
+}
+
 #[derive(Clone, Copy)]
 struct Pool {
     key: A,
@@ -88,13 +97,16 @@ impl World {
 
     fn effective_charges(&self, unit: Entity, ability: A) -> Option<(u8, u32)> {
         let pool = self.charge_pool(unit, ability)?;
-        let (available, left) = self
-            .charge_slot(unit, pool.key)
-            .map_or((pool.capacity, 0), |at| {
-                let slot = self.death_prophet.charges[at];
-                let spent = slot.max_charges.saturating_sub(slot.charges);
-                (pool.capacity.saturating_sub(spent), slot.recharge_left)
-            });
+        let unstarted = if starts_empty(pool.key) {
+            (0, pool.period)
+        } else {
+            (pool.capacity, 0)
+        };
+        let (available, left) = self.charge_slot(unit, pool.key).map_or(unstarted, |at| {
+            let slot = self.death_prophet.charges[at];
+            let spent = slot.max_charges.saturating_sub(slot.charges);
+            (pool.capacity.saturating_sub(spent), slot.recharge_left)
+        });
         let temporary = if ability == A::CELESTIAL_QUIVER {
             self.temporary_quiver_charges(unit)
         } else {
@@ -163,6 +175,12 @@ impl World {
             let spent = slot.max_charges.saturating_sub(slot.charges);
             slot.charges = pool.capacity.checked_sub(spent)?.checked_sub(1)?;
             slot.max_charges = pool.capacity;
+            if spent == 0 {
+                // A kept full slot starts recharging with its first spend.
+                slot.recharge_left = pool.period;
+            }
+        } else if starts_empty(pool.key) {
+            return None;
         } else {
             self.death_prophet.charges.push(AbilityChargeSlot {
                 owner: unit,
@@ -180,7 +198,11 @@ impl World {
             let slot = &mut self.death_prophet.charges[at];
             slot.charges += 1;
             if slot.charges >= slot.max_charges {
-                self.death_prophet.charges.remove(at);
+                if starts_empty(slot.ability) {
+                    slot.recharge_left = 0;
+                } else {
+                    self.death_prophet.charges.remove(at);
+                }
             }
         }
     }
@@ -188,7 +210,7 @@ impl World {
     pub(super) fn advance_ability_recharge(&mut self, unit: Entity, ability: A, ticks: u32) {
         if let Some(pool) = self.charge_pool(unit, ability)
             && let Some(at) = self.charge_slot(unit, pool.key)
-            && !advance_recharge(&mut self.death_prophet.charges[at], pool, ticks)
+            && !keep_recharging(&mut self.death_prophet.charges[at], pool, ticks)
         {
             self.death_prophet.charges.remove(at);
         }
@@ -203,7 +225,15 @@ impl World {
         unit: Entity,
         allowed: impl Fn(A) -> bool,
     ) {
-        self.clear_matching_ability_charges(unit, &allowed);
+        for slot in &mut self.death_prophet.charges {
+            if slot.owner == unit && allowed(slot.ability) && starts_empty(slot.ability) {
+                slot.charges = slot.max_charges;
+                slot.recharge_left = 0;
+            }
+        }
+        self.clear_matching_ability_charges(unit, |ability| {
+            allowed(ability) && !starts_empty(ability)
+        });
         for held in &mut self.rubick.history {
             if held.thief == unit && allowed(held.ability) {
                 held.charges = None;
@@ -247,11 +277,12 @@ impl World {
         let Some(pool) = self.charge_pool(unit, ability) else {
             return;
         };
-        let Some((spent, recharge_left)) =
+        let (spent, recharge_left) =
             remaining_remembered_charges(saved, self.tick, pool.capacity, pool.period)
-        else {
+                .unwrap_or((0, 0));
+        if spent == 0 && !starts_empty(pool.key) {
             return;
-        };
+        }
         let charges = pool.capacity - spent;
         if let Some(at) = self.charge_slot(unit, pool.key) {
             let slot = &mut self.death_prophet.charges[at];
@@ -293,10 +324,48 @@ impl World {
                 return false;
             }
             let ticks = u32::from(self.time_dilation_allows_cd_tick(slot.owner));
-            advance_recharge(slot, pool, ticks)
+            keep_recharging(slot, pool, ticks)
         });
         self.death_prophet.charges = slots;
+        for key in STARTS_EMPTY {
+            self.start_empty_pools(key);
+        }
     }
+
+    /// Opens an empty, recharging pool for each holder of `key` that has none yet.
+    fn start_empty_pools(&mut self, key: A) {
+        let holders = self.snapshot_carrier(crate::game::carriers::Carrier::Ability(key), false);
+        for unit in holders.iter().copied() {
+            if self.charge_slot(unit, key).is_some() {
+                continue;
+            }
+            if let Some(pool) = self.charge_pool(unit, key).filter(|pool| pool.key == key) {
+                self.death_prophet.charges.push(AbilityChargeSlot {
+                    owner: unit,
+                    ability: key,
+                    charges: 0,
+                    max_charges: pool.capacity,
+                    recharge_left: pool.period,
+                });
+            }
+        }
+        self.recycle_entity_snapshot(holders);
+    }
+}
+
+/// Advances a slot's recharge, answering whether the slot stays: while it recharges, or, for a
+/// pool that starts empty, for good once full.
+fn keep_recharging(slot: &mut AbilityChargeSlot, pool: Pool, ticks: u32) -> bool {
+    if advance_recharge(slot, pool, ticks) {
+        return true;
+    }
+    if starts_empty(pool.key) {
+        slot.charges = pool.capacity;
+        slot.max_charges = pool.capacity;
+        slot.recharge_left = 0;
+        return true;
+    }
+    false
 }
 
 fn advance_recharge(slot: &mut AbilityChargeSlot, pool: Pool, ticks: u32) -> bool {

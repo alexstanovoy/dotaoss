@@ -676,7 +676,12 @@ impl World {
         if !ready {
             return (wait, false);
         }
-        let cd = self.ability_cooldown(entity, Ab::CEASELESS_DIRGE, 1);
+        // Ceaseless Dirge takes no cooldown reduction: its authored wait, whatever the rate.
+        let cd = if self.wtf {
+            0
+        } else {
+            bota_core::ability_cooldown(Ab::CEASELESS_DIRGE, 1)
+        };
         if let Some(b) = self.abilities.get_mut(entity)
             && let Some(slot) = b.slots.iter_mut().find(|s| s.id == Ab::CEASELESS_DIRGE)
         {

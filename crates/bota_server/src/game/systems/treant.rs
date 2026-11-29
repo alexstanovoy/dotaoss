@@ -291,14 +291,7 @@ impl World {
             (!is_hero, -missing)
         });
         for ally in allies.into_iter().take(usize::from(max_units)) {
-            let _ = super::restoration::heal(
-                ally,
-                Fixed::from_int(amount),
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
-            );
+            self.heal_from_ability(caster, ally, Ab::LEECH_SEED, Fixed::from_int(amount));
         }
     }
 

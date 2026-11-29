@@ -622,3 +622,74 @@ fn flagged_break_prevents_fowl_play() {
     f.step(1);
     assert!(!f.world.alive(f.hero));
 }
+
+fn shackles_damage_on_a_creep(f: &mut HeroTestFixture) -> i32 {
+    let at = f.pos(f.hero) + Vec2::from_ints(200, 0);
+    let creep = spawn_creep(&mut f.world, Team::Dire, at);
+    f.world.set_order(creep, crate::game::UnitOrder::Hold);
+    f.world.stats.get_mut(creep).expect("creep").magic_resist_bp = 0;
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::SHACKLES);
+    f.cast(0, e_slot, Target::Unit(wire_id(creep)));
+    let shackles = Some(bota_proto::Inflictor::Ability(AbilityId::SHACKLES));
+    let mut dealt = 0;
+    for _ in 0..240 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                amount,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && target == wire_id(creep)
+                && inflictor == shackles
+            {
+                dealt += amount;
+            }
+        }
+    }
+    dealt
+}
+
+#[test]
+fn shackles_deals_its_whole_total_damage_over_a_full_channel() {
+    for (rank, total) in [(1, 100), (4, 280)] {
+        let mut f = ss_arena(1500);
+        set_ss_skills(&mut f, 15, 0, 0, rank, 0);
+        f.world.put_modifier(
+            f.hero,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+        );
+        assert_eq!(shackles_damage_on_a_creep(&mut f), total, "rank {rank}");
+    }
+}
+
+#[test]
+fn fowl_play_raises_two_chicken_images_beside_shadow_shaman() {
+    let mut f = ss_arena(1500);
+    set_ss_skills(&mut f, 6, 1, 1, 1, 1);
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(50);
+    f.world.push_spell_hit(
+        Some(f.foe),
+        AbilityId::ETHER_SHOCK,
+        f.hero,
+        500,
+        DamageKind::Magical,
+        10_000,
+    );
+    f.step(1);
+    let images: Vec<Entity> = f
+        .world
+        .entities
+        .iter()
+        .filter(|&e| f.world.illusion.get(e).is_some_and(|i| i.owner() == f.hero))
+        .collect();
+    assert_eq!(images.len(), 2, "three chickens in all");
+    for &image in &images {
+        assert!(f.world.hexed(image), "each image is a chicken");
+    }
+    f.step(3 * 30 + 1);
+    assert!(
+        images.iter().all(|&image| !f.world.alive(image)),
+        "the images last as long as the hex"
+    );
+}

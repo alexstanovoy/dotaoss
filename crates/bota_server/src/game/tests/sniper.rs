@@ -571,3 +571,40 @@ fn headshot_bonus_damage_does_not_add_extra_fury_swipes_stack() {
         "a single Take Aim + Headshot attack must add exactly 1 Fury Swipes stack, not 2"
     );
 }
+
+#[test]
+fn assassinate_lands_its_attack_at_each_ranks_item_potency() {
+    for (rank, potency) in [(1, 20), (2, 35), (3, 50)] {
+        let mut f = HeroTestFixture::new(HeroId::SNIPER, 600);
+        set_sniper_skills(&mut f, 18, 1, 1, 1, rank);
+        let last_pos = f.world.pos(f.foe).expect("pos");
+        let proj = TrackingProjectile {
+            owner: f.hero,
+            target: f.foe,
+            last_pos,
+            speed: rules::ASSASSINATE_SPEED,
+            disjointable: true,
+            payload: TrackingPayload::Assassinate {
+                bonus_damage: 500,
+                attack_damage: 120,
+                stun_ticks: 1,
+                damage_amp_bp: rules::NOMINAL_BP,
+                physical_amp_bp: rules::NOMINAL_BP,
+                source_team: Team::Radiant,
+            },
+        };
+        f.world.hits.clear();
+        f.world.assassinate_impact(f.hero, proj);
+        let attack = f
+            .world
+            .hits
+            .iter()
+            .find(|h| h.attack && h.inflictor == Some(Inflictor::Ability(AbilityId::ASSASSINATE)))
+            .expect("Assassinate's attack");
+        assert_eq!(
+            attack.laid.potency,
+            bota_core::ItemPotency::from_percent(potency),
+            "rank {rank}"
+        );
+    }
+}

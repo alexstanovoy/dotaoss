@@ -493,9 +493,7 @@ fn kazurai_bleed_drains_its_pool_and_the_impale_opens_half() {
         "a second pays part of the pool: {drained} of {pool}"
     );
     let target = on_foe(&fx);
-    press(&mut fx, 2, target);
-    fx.step(2);
-    assert!(fx.wears(fx.foe, ModifierKind::Stunned));
+    assert!(fx.world.cast_kazurai_katana(fx.hero, 3, target));
     assert_eq!(
         fx.world.kez.bleeds[0].pool,
         drained - drained / 2,
@@ -910,4 +908,161 @@ fn kez_attacks_on_a_tower_open_no_kazurai_bleed() {
     push_attack_hit(&mut fx.world, fx.hero, tower, 100);
     assert!(!fx.has_effect(tower, Ef::KAZURAI_BLEED));
     assert!(fx.world.kez.bleeds.is_empty());
+}
+
+/// A Kez whose every source of outgoing spell amplification is `amp_pct`.
+fn kez_with_spell_amp(enemy_offset: i32, amp_pct: i16) -> HeroTestFixture {
+    let mut fx = kez(enemy_offset);
+    let amp = ModifierKind::StatMod {
+        effect: Ef::KEZ_KATANA_SWAP,
+        dispel: bota_core::Dispel::No,
+        stackable: false,
+        delta: bota_core::StatDelta {
+            spell_amp_pct: amp_pct,
+            ..bota_core::StatDelta::ZERO
+        },
+        flags: bota_core::ModFlags::NONE,
+    };
+    fx.world
+        .apply_ability_mod(fx.hero, amp, None, Ab::ECHO_SLASH, None);
+    fx.world.refresh_stats();
+    fx
+}
+
+fn damage_from_ability(fx: &mut HeroTestFixture, ability: Ab, ticks: u32) -> i32 {
+    let inflictor = Some(bota_proto::Inflictor::Ability(ability));
+    let foe = wire_id(fx.foe);
+    (0..ticks)
+        .flat_map(|_| fx.world.step())
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                amount,
+                target,
+                inflictor: by,
+                ..
+            } if target == foe && by == inflictor => Some(amount),
+            _ => None,
+        })
+        .sum()
+}
+
+#[test]
+fn echo_slash_attacks_without_spell_amplification_and_opens_a_bleed() {
+    let dealt = [0, 50].map(|amp| {
+        let mut fx = kez_with_spell_amp(500, amp);
+        let facing = bota_core::facing_towards(fx.pos(fx.hero), fx.pos(fx.foe));
+        fx.world.transform.get_mut(fx.hero).unwrap().facing = facing;
+        assert!(fx.world.cast_echo_slash(fx.hero, 3));
+        let dealt = damage_from_ability(&mut fx, Ab::ECHO_SLASH, 2);
+        assert!(
+            fx.has_effect(fx.foe, Ef::KAZURAI_BLEED),
+            "an Echo Slash attack is a Katana attack"
+        );
+        dealt
+    });
+    assert!(dealt[0] > 0);
+    assert_eq!(
+        dealt[0], dealt[1],
+        "spell amplification does not touch an attack"
+    );
+}
+
+#[test]
+fn raptor_dance_slashes_are_attacks_spell_amplification_leaves_alone() {
+    let dealt = [0, 50].map(|amp| {
+        let mut fx = kez_with_spell_amp(200, amp);
+        assert!(fx.world.cast_raptor_dance(fx.hero, 2));
+        damage_from_ability(&mut fx, Ab::RAPTOR_DANCE, 80)
+    });
+    assert!(dealt[0] > 0);
+    assert_eq!(dealt[0], dealt[1]);
+}
+
+#[test]
+fn raptor_dance_heals_for_the_damage_that_landed_not_what_was_dealt() {
+    // Kez's health over the dance's 80 ticks: the slashes' damage that landed on a heavily
+    // armored, disarmed foe, and what Kez gained, less what he regenerates in that time.
+    let [(_, regenerated), (landed, gained)] = [false, true].map(|dance| {
+        let mut fx = kez(200);
+        let armor = ModifierKind::StatMod {
+            effect: Ef::KEZ_KATANA_SWAP,
+            dispel: bota_core::Dispel::No,
+            stackable: false,
+            delta: bota_core::StatDelta {
+                armor_tenths: 1000,
+                ..bota_core::StatDelta::ZERO
+            },
+            flags: bota_core::ModFlags::NONE,
+        };
+        fx.world
+            .apply_ability_mod(fx.foe, armor, None, Ab::ECHO_SLASH, None);
+        fx.world
+            .apply_ability_mod(fx.foe, ModifierKind::Disarmed, None, Ab::ECHO_SLASH, None);
+        fx.world.refresh_stats();
+        fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(200);
+        if dance {
+            assert!(fx.world.cast_raptor_dance(fx.hero, 2));
+        }
+        let hp0 = fx.hp(fx.hero);
+        let landed = damage_from_ability(&mut fx, Ab::RAPTOR_DANCE, 80);
+        (landed, (fx.hp(fx.hero) - hp0).to_int())
+    });
+    assert!(landed > 0);
+    let healed = gained - regenerated;
+    assert!(
+        (landed - 1..=landed + 1).contains(&healed),
+        "healed {healed} for {landed} landed"
+    );
+}
+
+#[test]
+fn the_katana_impale_roots_locks_facing_and_attacks_instead_of_stunning() {
+    let mut fx = disarmed_kez(150);
+    let hp0 = fx.hp(fx.foe);
+    let target = on_foe(&fx);
+    assert!(fx.world.cast_kazurai_katana(fx.hero, 3, target));
+    assert!(fx.wears(fx.foe, ModifierKind::Rooted));
+    assert!(!fx.wears(fx.foe, ModifierKind::Stunned));
+    assert!(
+        fx.world.is_kez_parrying(fx.foe),
+        "the impale holds its facing"
+    );
+    fx.step(1);
+    assert!(fx.hp(fx.foe) < hp0, "the impale is an attack");
+    fx.step(15);
+    assert!(
+        !fx.wears(fx.foe, ModifierKind::Rooted),
+        "for impale_duration"
+    );
+}
+
+#[test]
+fn a_shard_impale_from_behind_stuns_and_from_the_front_roots() {
+    for (behind, stunned) in [(true, true), (false, false)] {
+        let mut fx = disarmed_kez(150);
+        grant_shard(&mut fx.world, fx.hero);
+        let facing = if behind {
+            bota_core::facing_towards(fx.pos(fx.hero), fx.pos(fx.foe))
+        } else {
+            bota_core::facing_towards(fx.pos(fx.foe), fx.pos(fx.hero))
+        };
+        fx.world.transform.get_mut(fx.foe).unwrap().facing = facing;
+        let target = on_foe(&fx);
+        assert!(fx.world.cast_kazurai_katana(fx.hero, 3, target));
+        assert_eq!(fx.wears(fx.foe, ModifierKind::Stunned), stunned);
+        assert_eq!(fx.wears(fx.foe, ModifierKind::Rooted), !stunned);
+    }
+}
+
+#[test]
+fn grappling_claw_and_talon_toss_reach_farther_with_each_rank() {
+    // 1100 apart: past the first rank's 650 and the 250 a cast reaches beyond its range, within
+    // the last rank's 950.
+    for (rank, reaches) in [(0, false), (3, true)] {
+        let mut fx = kez(1100);
+        let target = on_foe(&fx);
+        assert_eq!(fx.world.cast_grappling_claw(fx.hero, rank, target), reaches);
+        let mut fx = kez(1100);
+        assert_eq!(fx.world.cast_talon_toss(fx.hero, rank, target), reaches);
+    }
 }

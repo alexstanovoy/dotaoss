@@ -55,7 +55,7 @@ fn find_spire(world: &World) -> Option<Entity> {
 }
 
 #[test]
-fn lich_base_stats_and_death_charge_active_and_passive() {
+fn lich_base_stats_and_sacrifice_denies_without_a_passive() {
     let mut f = lich_arena(400);
     let st = stats_of(&f.world, f.hero);
     assert_eq!(st.primary, Some(Attribute::Intelligence));
@@ -68,16 +68,12 @@ fn lich_base_stats_and_death_charge_active_and_passive() {
     assert_eq!(st.max_hp, Fixed::from_int(600));
     assert_eq!(st.max_mana, Fixed::from_int(411));
 
-    // 1. Death Charge passive: creep dying within 1200 radius restores 2.5% max mana; hero restores 15%.
+    // 1. Build 6997's Sacrifice is active only: the 7.36 passive's mana for deaths nearby is gone.
     f.world.mana.get_mut(f.hero).expect("mana").mana = Fixed::from_int(100);
     let c1 = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(300, 0));
     f.world.kill_by_hp_removal(f.hero, c1);
-    let mp_after_creep = f.world.mana.get(f.hero).expect("mana").mana.to_int();
-    assert_eq!(mp_after_creep, 100 + 411 * 25 / 1000);
-
     f.world.kill_by_hp_removal(f.hero, f.foe);
-    let mp_after_hero = f.world.mana.get(f.hero).expect("mana").mana.to_int();
-    assert_eq!(mp_after_hero, mp_after_creep + 411 * 15 / 100);
+    assert_eq!(f.world.mana.get(f.hero).expect("mana").mana.to_int(), 100);
 
     // 2. Death Charge innate active (slot 4, granted at L1): sacrifices an allied basic creep via Order::Cast.
     assert_eq!(
@@ -88,6 +84,19 @@ fn lich_base_stats_and_death_charge_active_and_passive() {
         f.world.abilities.get(f.hero).expect("book").slots[4].level,
         1
     );
+    // Sacrifice begins with no charges (the restore below shows one coming back each 120 s).
+    f.step(1);
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DEATH_CHARGE),
+        Some(0)
+    );
+    // A refresh fills it.
+    f.world.refresh_cooldowns(f.hero, false);
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DEATH_CHARGE),
+        Some(3)
+    );
+
     // Rejects enemy creep target (friendly non-hero creep only).
     let enemy_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(200, 100));
     assert_eq!(
@@ -111,9 +120,11 @@ fn lich_base_stats_and_death_charge_active_and_passive() {
         let creep_hp = f.hp(ally_creep).to_int();
         f.cast(0, 4, Target::Unit(wire_id(ally_creep)));
         f.step(15);
-        assert!(
-            !f.world.alive(ally_creep),
-            "sacrificed allied creep must be despawned"
+        assert!(!f.world.alive(ally_creep), "the sacrificed creep dies");
+        assert_eq!(
+            f.world.seats[0].denies,
+            i + 1,
+            "a sacrificed creep counts as Lich's deny"
         );
         let mp_sac = f.world.mana.get(f.hero).expect("mana").mana.to_int();
         assert!(
@@ -576,4 +587,16 @@ fn frost_blast_attack_slow_hits_primary_and_secondary_targets() {
         foe_as - Fixed::from_int(60),
         "the primary target loses rank four's 60 attack speed"
     );
+}
+
+#[test]
+fn sacrifice_gains_its_first_charge_120_seconds_after_lich_holds_it() {
+    let mut f = lich_arena(4000);
+    f.step(1);
+    let charges = |f: &HeroTestFixture| f.world.remaining_charges(f.hero, AbilityId::DEATH_CHARGE);
+    assert_eq!(charges(&f), Some(0));
+    f.step(120 * rules::TICKS_PER_SECOND - 1);
+    assert_eq!(charges(&f), Some(0));
+    f.step(1);
+    assert_eq!(charges(&f), Some(1));
 }

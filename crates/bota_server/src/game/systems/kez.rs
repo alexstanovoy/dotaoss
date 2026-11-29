@@ -3,8 +3,8 @@
 //! is ticked in `kez_ticks`.
 
 use bota_core::heroes::kez::{DISCIPLINE_HUD, KATANA, SAI, SWITCH_HUD, data as d};
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
-use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Target, Vec2};
+use bota_core::{AbilityData, Dispel, Lv, ModFlags, ModifierKind, StatDelta, rules};
+use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -12,6 +12,20 @@ use crate::game::{
     MAX_GRAPPLES, MAX_PARRIES, MAX_VEIL_MARKS, Modifiers, Parry, Radius, RaptorDance,
     SlotProvenance, StatOverlay, Stats, Table, VeilMark, World, in_batch,
 };
+
+/// An ability's cast range at a zero-based `level`: the claw and the talon reach farther with
+/// each rank (`650 750 850 950`), which the shared ability definition flattens to the first.
+fn ranked_cast_range(data: &AbilityData, level: usize) -> i32 {
+    let ranges = data.cast_range;
+    ranges.get(level).or(ranges.last()).copied().unwrap_or(0)
+}
+
+/// Aghanim's Shard's impale backstab cone, in degrees from the target's back: the import leaves
+/// this key out of the Katana's values.
+const IMPALE_BACKSTAB_ANGLE: Lv = Lv::new(
+    d::KEZ_KAZURAI_KATANA.value("backstab_angle"),
+    &[bota_core::BonusRef::Shard],
+);
 
 /// The share of vision Raven's Veil's blind leaves. The script names only its duration
 /// (`blind_duration`) and the tooltip says it briefly reduces vision; half is this model's.
@@ -295,17 +309,14 @@ impl World {
                 self.lv_int(caster, &data.katana_distance, level),
             ),
             radius: self.lv_aoe(caster, &data.katana_radius, level),
-            damage: self.lv_int(caster, &data.katana_echo_damage, level),
+            attack_pct: self.lv_int(caster, &data.katana_echo_damage, level),
             strikes_left: u8::try_from(self.lv_int(caster, &data.katana_strikes, level) - 1)
                 .unwrap_or(0),
             next_in: self.lv_ticks(caster, &data.strike_interval, level).max(1),
             interval: self.lv_ticks(caster, &data.strike_interval, level).max(1),
         };
-        let first = self.lv_int(caster, &data.echo_base_damage, level);
-        self.strike_echo_line(&EchoSlash {
-            damage: first,
-            ..slash
-        });
+        let opening_bonus = self.lv_int(caster, &data.echo_base_damage, level);
+        self.strike_echo_line(&slash, Some(opening_bonus));
         if slash.strikes_left > 0 {
             if self.kez.echoes.len() >= MAX_ECHOES {
                 self.kez.echoes.remove(0);
@@ -315,10 +326,22 @@ impl World {
         true
     }
 
-    /// Whether `unit` currently holds an active Shodo Sai parry orientation lock.
+    /// Whether a Kez effect locks `unit`'s facing: its own Shodo Sai parry, or a Kazurai Katana
+    /// impale holding it.
     pub(crate) fn is_kez_parrying(&self, unit: Entity) -> bool {
-        self.has_effect(unit, Ef::SHODO_SAI_PARRY)
-            && self.kez.parries.iter().any(|parry| parry.owner == unit)
+        let parrying = self.has_effect(unit, Ef::SHODO_SAI_PARRY)
+            && self.kez.parries.iter().any(|parry| parry.owner == unit);
+        parrying || self.impaled(unit)
+    }
+
+    /// Whether a Kazurai Katana impale holds `unit` in place.
+    fn impaled(&self, unit: Entity) -> bool {
+        let impale = Some(Inflictor::Ability(Ab::KAZURAI_KATANA));
+        self.modifiers.get(unit).is_some_and(|on_it| {
+            on_it
+                .active()
+                .any(|m| m.kind == ModifierKind::Rooted && m.inflictor == impale)
+        })
     }
 
     /// Known tree within Grappling Claw's snap radius for a ground-point cast.
@@ -343,7 +366,7 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let range = self.ability_cast_range(caster, Ab::GRAPPLING_CLAW, (level + 1) as u8, false);
+        let range = ranked_cast_range(&d::KEZ_GRAPPLING_CLAW, level);
         if !from.within(
             tree_at,
             rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
@@ -383,7 +406,9 @@ impl World {
         if let Some(tree_at) = self.grappling_claw_tree_target(caster, target) {
             return self.cast_grappling_claw_tree(caster, level, tree_at);
         }
-        let Some(uc) = self.validate_unit_cast(caster, Ab::GRAPPLING_CLAW, target, None, false)
+        let range = ranked_cast_range(&d::KEZ_GRAPPLING_CLAW, level);
+        let Some(uc) =
+            self.validate_unit_cast(caster, Ab::GRAPPLING_CLAW, target, Some(range), false)
         else {
             return false;
         };
@@ -426,24 +451,19 @@ impl World {
             self.item_wave_c.grapple_pulls.remove(0);
         }
         self.item_wave_c.grapple_pulls.push(pull);
-        // Passive mirror record so inspection queries see the active pull without dual movement.
-        let mirror = Grapple {
-            owner: caster,
-            target: uc.target,
-            speed_per_tick: Fixed::ZERO,
-            land_distance: -1,
-            break_distance: pull.break_distance,
-            slow_pct: pull.slow_pct,
-            slow_ticks: pull.slow_ticks,
-        };
         if self.kez.grapples.len() >= MAX_GRAPPLES {
             self.kez.grapples.remove(0);
         }
-        self.kez.grapples.push(mirror);
+        self.kez.grapples.push(Grapple {
+            owner: caster,
+            target: uc.target,
+        });
         true
     }
 
-    /// Kazurai Katana's active: impales the target and opens its bleed for a share at once.
+    /// Kazurai Katana's active: impales the target with an attack, holding it from moving or
+    /// turning (with Aghanim's Shard, from behind, stunning it), and opens its bleed for a
+    /// share at once.
     pub(crate) fn cast_kazurai_katana(
         &mut self,
         caster: Entity,
@@ -458,15 +478,23 @@ impl World {
             return true;
         }
         let data = &d::KEZ_KAZURAI_KATANA_V;
-        let stun = self.lv_ticks(caster, &data.impale_duration, level);
+        let impale = self.lv_ticks(caster, &data.impale_duration, level);
+        let control = if self.impales_from_behind(caster, uc.target, level) {
+            ModifierKind::Stunned
+        } else {
+            ModifierKind::Rooted
+        };
         self.apply_ability_mod(
             uc.target,
-            ModifierKind::Stunned,
+            control,
             Some(caster),
             Ab::KAZURAI_KATANA,
-            Some(stun),
+            Some(impale),
         );
         self.ensure_stats(uc.target);
+        self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
+            caster, uc.target,
+        ));
         let share = self.lv_int(caster, &data.bleed_as_rupture_pct, level);
         if let Some(bleed) = self
             .kez
@@ -490,8 +518,20 @@ impl World {
         true
     }
 
-    /// Raptor Dance: after its cast point Kez is dispelled and invulnerable while it strikes
-    /// everything around it, healing for what it deals to heroes.
+    /// Whether Kez's impale comes from within Aghanim's Shard's `backstab_angle` of the
+    /// target's back (no angle without the Shard).
+    fn impales_from_behind(&self, kez: Entity, target: Entity, level: usize) -> bool {
+        let degrees = self.lv_int(kez, &IMPALE_BACKSTAB_ANGLE, level);
+        let (Some(from), Some(on)) = (self.transform.get(kez), self.transform.get(target)) else {
+            return false;
+        };
+        let brads = i64::from(degrees.clamp(0, 180)) * 65_536 / 360;
+        let toward = bota_core::facing_towards(from.pos, on.pos);
+        degrees > 0 && i64::from(bota_core::facing_gap(toward, on.facing)) <= brads
+    }
+
+    /// Raptor Dance: after its cast point Kez is dispelled and invulnerable while it attacks
+    /// everything around it, healing for what its slashes take from heroes.
     pub(crate) fn cast_raptor_dance(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) {
             return false;
@@ -575,7 +615,9 @@ impl World {
 
     /// Talon Toss: a talon that damages and silences its target.
     pub(crate) fn cast_talon_toss(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, Ab::TALON_TOSS, target, None, false) else {
+        let range = ranked_cast_range(&d::KEZ_TALON_TOSS, level);
+        let Some(uc) = self.validate_unit_cast(caster, Ab::TALON_TOSS, target, Some(range), false)
+        else {
             return false;
         };
         let data = &d::KEZ_TALON_TOSS_V;
@@ -781,8 +823,10 @@ impl World {
         );
     }
 
-    /// Hits the enemies along an Echo Slash line and tags them with its slow.
-    pub(crate) fn strike_echo_line(&mut self, slash: &EchoSlash) {
+    /// Attacks the enemies along an Echo Slash line and tags them with its slow. The opening
+    /// slash is a whole attack with `opening_bonus` added; each echo deals the line's share of
+    /// it. Neither cleaves.
+    pub(crate) fn strike_echo_line(&mut self, slash: &EchoSlash, opening_bonus: Option<i32>) {
         let data = &d::KEZ_ECHO_SLASH_V;
         let slow_pct = i16::try_from(self.lv_int(slash.owner, &data.tag_slow, 0)).unwrap_or(0);
         let slow_ticks = self
@@ -808,7 +852,6 @@ impl World {
                     <= edge.squared_raw()
             })
         });
-        let amp = self.outgoing_spell_amp_bp(Some(slash.owner), DamageKind::Physical);
         let slow = ModifierKind::StatMod {
             effect: Ef::ECHO_SLASH_SLOW,
             dispel: Dispel::Basic,
@@ -819,16 +862,17 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
+        let echo_scale_bp =
+            (slash.attack_pct * rules::NOMINAL_BP / 100).clamp(0, i32::from(u16::MAX));
         for &victim in victims.iter() {
-            let (owner, damage) = (Some(slash.owner), slash.damage);
-            self.push_spell_hit(
-                owner,
-                Ab::ECHO_SLASH,
-                victim,
-                damage,
-                DamageKind::Physical,
-                amp,
-            );
+            let mut attack = super::strike::InstantAttackSpec::with_procs(slash.owner, victim);
+            attack.attack_ability = Some(Ab::ECHO_SLASH);
+            match opening_bonus {
+                Some(bonus) => attack.bonus_flat_damage = bonus,
+                None => attack.damage_scale_bp = echo_scale_bp as u16,
+            }
+            self.perform_instant_attack(attack);
+            let owner = Some(slash.owner);
             self.apply_ability_mod(victim, slow, owner, Ab::ECHO_SLASH, Some(slow_ticks));
             self.ensure_stats(victim);
         }

@@ -1,5 +1,5 @@
-//! World-level deterministic state for Slark's Depth Shroud clouds, Barracuda
-//! unseen/neutral-damage timers, and Aghanim's Scepter Pounce charges.
+//! World-level deterministic state for Slark's Depth Shroud clouds and Barracuda
+//! unseen/neutral-damage timers.
 //! Contributes zero bytes to `World`'s state hash when empty.
 
 use bota_proto::{Team, Vec2};
@@ -29,7 +29,8 @@ pub struct BarracudaTracker {
     pub neutral_disable_ticks: u8,
 }
 
-/// Per-Slark Aghanim's Scepter Pounce charge state.
+/// Retired Aghanim's Scepter Pounce charges: Pounce's charges live in the shared ability charge
+/// pool. Nothing records these any more; teardown and cheats still clear the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PounceCharges {
     pub unit: Entity,
@@ -72,36 +73,6 @@ impl SlarkState {
         &mut self.barracudas[pos]
     }
 
-    /// Consumes one Aghanim's Scepter Pounce charge; returns `None` if 0 charges remain,
-    /// else `Some(slot_cooldown)` (`0` when another charge remains, `restore_ticks` when empty).
-    pub fn spend_pounce_charge(&mut self, unit: Entity, max_c: u8, restore: u16) -> Option<u32> {
-        let pos = self
-            .pounce_charges
-            .iter()
-            .position(|c| c.unit == unit)
-            .unwrap_or_else(|| {
-                self.pounce_charges.push(PounceCharges {
-                    unit,
-                    charges: max_c,
-                    restore_ticks: 0,
-                });
-                self.pounce_charges.len() - 1
-            });
-        let entry = &mut self.pounce_charges[pos];
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_ticks == 0 && entry.charges < max_c {
-            entry.restore_ticks = restore;
-        }
-        Some(if entry.charges > 0 {
-            0
-        } else {
-            u32::from(entry.restore_ticks)
-        })
-    }
-
     /// Advances one Barracuda tracker tick and returns whether passive MS/regen is active.
     pub fn step_barracuda(
         &mut self,
@@ -126,20 +97,6 @@ impl SlarkState {
             t.unseen_ticks = 0;
             false
         }
-    }
-
-    /// Ticks one Pounce charge entry; returns `true` when a charge was restored.
-    pub fn tick_charge_entry(entry: &mut PounceCharges, max_c: u8, restore: u16) -> bool {
-        if entry.charges >= max_c {
-            return false;
-        }
-        if entry.restore_ticks > 1 {
-            entry.restore_ticks -= 1;
-            return false;
-        }
-        entry.charges += 1;
-        entry.restore_ticks = if entry.charges < max_c { restore } else { 0 };
-        true
     }
 
     /// Advances any active Dark Pact modifier on `on_it`, returning `(enemy_dmg, self_dmg, radius, amp_bp)` when a pulse fires.

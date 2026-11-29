@@ -429,3 +429,41 @@ fn bushwhack_resists_status_once() {
     assert!(base > 4);
     super::modifier_funnel::assert_half_duration(&mut f, EffectId::HOODWINK_BUSHWHACK_TRAP, base);
 }
+
+#[test]
+fn an_acorn_bounce_passes_over_an_invisible_enemy() {
+    for invisible in [false, true] {
+        let mut f = HeroTestFixture::new(HeroId::HOODWINK, 350);
+        f.world.all_vision = false;
+        f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0, 0, 0, 0, 1]);
+        if invisible {
+            f.world.put_modifier(
+                f.foe,
+                Modifier::new(
+                    ModifierKind::ItemInvis {
+                        effect: EffectId::SHADOW_BLADE_INVIS,
+                        fade_left: 0,
+                        move_pct: 0,
+                        backstab_damage: 0,
+                        break_ticks: 0,
+                        magic_barrier_left: 0,
+                        phased: false,
+                    },
+                    Some(f.foe),
+                    Some(Inflictor::Item(bota_proto::ItemId::SHADOW_BLADE)),
+                    Some(300),
+                ),
+            );
+        }
+        f.world.refresh_stats();
+        f.world.refresh_sight();
+        let plant_pos = f.pos(f.foe) + Vec2::from_ints(-100, 0);
+        let hp = f.hp(f.foe);
+        assert!(
+            f.world
+                .begin_ability(f.hero, AbilitySlot(0), Target::Pos(plant_pos))
+        );
+        f.step(40);
+        assert_eq!(f.hp(f.foe) < hp, !invisible, "invisible: {invisible}");
+    }
+}

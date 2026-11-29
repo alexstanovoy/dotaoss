@@ -4,7 +4,7 @@ use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team, Vec2};
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
-use crate::game::{Entity, Modifier, World, wire_id};
+use crate::game::{Entity, Modifier, SolarDay, World, wire_id};
 
 fn db_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::DAWNBREAKER, enemy_offset)
@@ -393,4 +393,59 @@ fn solar_guardian_day_survives_unrelated_despawns_and_ends_with_its_owners_teard
         f.world.time_of_day().night,
         "Dawnbreaker's own reset ends the day it forced"
     );
+}
+
+fn break_of_dawn_delta(world: &World, unit: Entity) -> Option<StatDelta> {
+    world
+        .modifiers
+        .get(unit)?
+        .active()
+        .find_map(|held| match held.kind {
+            ModifierKind::StatMod {
+                effect: EffectId::BREAK_OF_DAWN,
+                delta,
+                ..
+            } => Some(delta),
+            _ => None,
+        })
+}
+
+#[test]
+fn break_of_dawn_wears_down_over_a_natural_day_and_stays_full_in_her_own_day() {
+    let mut f = db_arena(2000);
+    set_db_skills(&mut f, 10, 0, 0, 0, 0);
+    let horn = f.world.schedule().horn;
+    let half_day = bota_core::rules::HALF_DAY_TICKS;
+    let at_day_tick = |f: &mut HeroTestFixture, since_dawn: u32| {
+        f.world.clock_shift.game = (horn + since_dawn).saturating_sub(f.world.tick);
+        f.step(1);
+        break_of_dawn_delta(&f.world, f.hero).expect("daylight bonus")
+    };
+
+    let full = at_day_tick(&mut f, 0).damage_pct;
+    let max_pct = f.world.lv_int(
+        f.hero,
+        &bota_core::heroes::dawnbreaker::data::DAWNBREAKER_BREAK_OF_DAWN_V.max_dmg_pct,
+        0,
+    );
+    assert_eq!(i32::from(full), max_pct, "full at dawn");
+    let noon = at_day_tick(&mut f, half_day / 2).damage_pct;
+    assert!((full / 2..=full / 2 + 1).contains(&noon), "{noon} at noon");
+    assert_eq!(at_day_tick(&mut f, half_day - 20).damage_pct, 1);
+
+    let until = f.world.tick + 100;
+    f.world.dawnbreaker.solar_days.push(SolarDay {
+        owner: f.hero,
+        until,
+    });
+    assert_eq!(at_day_tick(&mut f, half_day - 20).damage_pct, full);
+    assert_eq!(
+        break_of_dawn_delta(&f.world, f.hero).unwrap().heal_amp_pct,
+        0
+    );
+
+    grant_scepter(&mut f.world, f.hero);
+    f.world.dawnbreaker.solar_days.clear();
+    let delta = at_day_tick(&mut f, half_day / 2);
+    assert_eq!(delta.heal_amp_pct, delta.damage_pct);
 }

@@ -518,3 +518,56 @@ fn blade_fury_damages_debuff_immune_enemy_with_immunity_mr() {
         "Blade Fury must deal reduced magical damage through Debuff Immunity"
     );
 }
+
+/// The ticks Juggernaut's Scepter Blade Fury attacks the foe on, over `ticks`, after `boost`
+/// attack speed lands right after its first attack.
+fn scepter_spin_attack_ticks(boost: i16, ticks: u32) -> Vec<u32> {
+    let mut f = jugg_arena(150);
+    set_jugg_skills(&mut f, 18, 4, 0, 0, 0);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    let foe = wire_id(f.foe);
+    let mut attacks = Vec::new();
+    assert!(f.world.cast_blade_fury(f.hero, 3));
+    for tick in 0..ticks {
+        f.world.fill_pools(f.foe);
+        let attacked = f.world.step().iter().any(|event| {
+            matches!(
+                event.kind(),
+                bota_proto::EventKind::Damaged { target, inflictor: None, kind: DamageKind::Physical, .. }
+                    if target == foe
+            )
+        });
+        if attacked {
+            attacks.push(tick);
+            if attacks.len() == 1 {
+                let haste = ModifierKind::StatMod {
+                    effect: EffectId::BLADE_FURY,
+                    dispel: CoreDispel::No,
+                    stackable: false,
+                    delta: StatDelta {
+                        attack_speed: boost,
+                        ..StatDelta::ZERO
+                    },
+                    flags: ModFlags::NONE,
+                };
+                f.world
+                    .put_modifier(f.hero, Modifier::new(haste, None, None, None));
+                f.world.refresh_stats();
+            }
+        }
+    }
+    attacks
+}
+
+#[test]
+fn scepter_blade_fury_attacks_keep_their_rhythm_through_an_attack_speed_change() {
+    let attacks = scepter_spin_attack_ticks(300, 90);
+    assert!(attacks.len() >= 4, "{attacks:?}");
+    let faster: Vec<u32> = attacks.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let steady = faster[faster.len() - 1];
+    assert!(
+        faster.iter().all(|&gap| gap + 1 >= steady),
+        "no attack comes sooner than the quicker rhythm allows: {attacks:?}"
+    );
+}

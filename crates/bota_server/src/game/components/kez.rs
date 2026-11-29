@@ -2,7 +2,7 @@
 //! Katana bleeds, Raptor Dance strikes and Raven's Veil marks still on their way. Contributes
 //! zero bytes to `World`'s state hash when empty.
 
-use bota_proto::{Fixed, Vec2};
+use bota_proto::Vec2;
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
@@ -31,29 +31,26 @@ pub const MAX_PARRIES: usize = 16;
 /// Raven's Veil marks on their way at once across a match.
 pub const MAX_VEIL_MARKS: usize = 32;
 
-/// An Echo Slash line that strikes again after each interval.
+/// An Echo Slash line that attacks again after each interval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct EchoSlash {
     pub owner: Entity,
     pub start: Vec2,
     pub end: Vec2,
     pub radius: i32,
-    pub damage: i32,
+    /// The share of Kez's attack damage each echo attack deals, in percent.
+    pub attack_pct: i32,
     pub strikes_left: u8,
     pub next_in: u32,
     pub interval: u32,
 }
 
-/// Kez flying to a Grappling Claw's target.
+/// A Grappling Claw pull under way. The forced motion it started owns the flight and the
+/// landing; this record only names the pull for the readers that look Kez's pulls up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Grapple {
     pub owner: Entity,
     pub target: Entity,
-    pub speed_per_tick: Fixed,
-    pub land_distance: i32,
-    pub break_distance: i32,
-    pub slow_pct: i32,
-    pub slow_ticks: u32,
 }
 
 /// The bleed one Kez's Katana attacks left on one unit.
@@ -68,7 +65,7 @@ pub struct Bleed {
     pub next_in: u32,
 }
 
-/// A Raptor Dance striking around Kez.
+/// A Raptor Dance attacking around Kez.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct RaptorDance {
     pub owner: Entity,
@@ -76,8 +73,9 @@ pub struct RaptorDance {
     pub next_in: u32,
     pub interval: u32,
     pub radius: i32,
+    /// Fixed damage of each slash's attack before its max-health share.
     pub damage: i32,
-    /// Max-health damage per strike, in thousandths of a percent.
+    /// Max-health damage per slash, in thousandths of a percent.
     pub max_health_milli_pct: i32,
     /// From this tick until the first slash, a disable from anyone else cancels the dance: the
     /// windup is only invulnerable for `invuln_period`.
@@ -135,7 +133,7 @@ impl KezState {
     pub fn is_idle(&self) -> bool {
         let Self {
             echoes,
-            grapples,
+            grapples: _,
             bleeds,
             dances,
             veil_marks,
@@ -144,7 +142,6 @@ impl KezState {
             rushes,
         } = self;
         echoes.is_empty()
-            && grapples.is_empty()
             && bleeds.is_empty()
             && dances.is_empty()
             && veil_marks.is_empty()

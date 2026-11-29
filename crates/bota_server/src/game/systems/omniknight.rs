@@ -2,10 +2,10 @@
 //! Repel (`omniknight_martyr`), Hammer of Purity, Degen Aura (innate), and Guardian Angel
 //! (with Scepter global + buildings + heal amp).
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, StatTalent, stat_talent};
-use bota_proto::{
-    AbilityId, Attribute, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind,
+use bota_core::{
+    Dispel, ModFlags, ModifierKind, StatDelta, StatTalent, primary_damage, stat_talent,
 };
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind};
 
 use crate::engine::Entity;
 use crate::game::{Hit, HitEffect, MAX_PENDING_PURIFICATIONS, PendingPurification, World};
@@ -84,22 +84,12 @@ impl World {
         if !self.alive(target) || amount <= 0 {
             return;
         }
-        let healed = super::restoration::heal(
+        self.heal_from_ability(
+            caster,
             target,
+            AbilityId::PURIFICATION,
             Fixed::from_int(amount),
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
         );
-        if healed > Fixed::ZERO {
-            self.tell_healed(
-                (caster, Inflictor::Ability(AbilityId::PURIFICATION)),
-                target,
-                healed.to_int(),
-                0,
-            );
-        }
         let Some(center) = self.pos(target) else {
             return;
         };
@@ -249,12 +239,7 @@ impl World {
         let Some(st) = self.stats.get(unit) else {
             return def.damage;
         };
-        let attr_dmg = match def.primary {
-            Some(Attribute::Strength) => st.attributes.strength.to_int(),
-            Some(Attribute::Agility) => st.attributes.agility.to_int(),
-            Some(Attribute::Intelligence) => st.attributes.intelligence.to_int(),
-            None => 0,
-        };
+        let attr_dmg = primary_damage(st.attributes, st.primary);
         let mut talent_base = 0i32;
         if let Some(book) = self.abilities.get(unit)
             && book.has_tree()

@@ -27,7 +27,6 @@ impl World {
     pub(crate) fn tick_kez(&mut self) {
         self.share_discipline_cooldowns();
         self.tick_echo_slashes();
-        self.tick_grapples();
         self.tick_bleeds();
         self.tick_raptor_dances();
         self.tick_veil_marks();
@@ -155,61 +154,13 @@ impl World {
             if echo.next_in > 0 {
                 return true;
             }
-            self.strike_echo_line(echo);
+            self.strike_echo_line(echo, None);
             echo.strikes_left = echo.strikes_left.saturating_sub(1);
             echo.next_in = echo.interval;
             echo.strikes_left > 0
         });
         echoes.append(&mut self.kez.echoes);
         self.kez.echoes = echoes;
-    }
-
-    fn tick_grapples(&mut self) {
-        let mut grapples = std::mem::take(&mut self.kez.grapples);
-        grapples.retain(|grapple| {
-            let (Some(from), Some(to)) = (self.pos(grapple.owner), self.pos(grapple.target)) else {
-                return false;
-            };
-            if !self.alive(grapple.owner)
-                || !self.alive(grapple.target)
-                || !from.within(to, bota_core::rules::units(grapple.break_distance))
-            {
-                return false;
-            }
-            let land = bota_core::rules::units(grapple.land_distance);
-            if from.within(to, land + grapple.speed_per_tick) {
-                self.land_grapple(
-                    grapple.owner,
-                    grapple.target,
-                    grapple.slow_pct,
-                    grapple.slow_ticks,
-                );
-                return false;
-            }
-            if let Some(transform) = self.transform.get_mut(grapple.owner) {
-                transform.pos = bota_core::move_towards(from, to, grapple.speed_per_tick);
-            }
-            true
-        });
-        grapples.append(&mut self.kez.grapples);
-        self.kez.grapples = grapples;
-    }
-
-    fn land_grapple(&mut self, owner: Entity, target: Entity, slow_pct: i32, slow_ticks: u32) {
-        let slow = StatDelta {
-            move_speed_pct: -i16::try_from(slow_pct).unwrap_or(0),
-            ..StatDelta::ZERO
-        };
-        let kind = kez_debuff(Ef::GRAPPLING_CLAW_SLOW, slow, ModFlags::NONE);
-        self.apply_ability_mod(
-            target,
-            kind,
-            Some(owner),
-            Ab::GRAPPLING_CLAW,
-            Some(slow_ticks),
-        );
-        self.ensure_stats(target);
-        self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(owner, target));
     }
 
     /// A bleed pays its pool off over what is left of it, a whole second at a time, and stops
@@ -304,31 +255,25 @@ impl World {
         self.ensure_stats(kez);
     }
 
+    /// One slash: a fixed damage attack on every enemy around Kez, its base damage plus a
+    /// share of the target's max health.
     fn strike_raptor_dance(&mut self, owner: Entity, radius: i32, damage: i32, milli_pct: i32) {
         let Some(at) = self.pos(owner) else {
             return;
         };
-        let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Physical);
         let victims = self.enemy_area_targets(owner, at, Radius::Widened(radius), true);
-        let mut stolen = 0;
         for &victim in victims.iter() {
             let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());
-            let hit = damage
-                + i32::try_from(i64::from(max_hp) * i64::from(milli_pct) / 100_000).unwrap_or(0);
-            self.push_spell_hit(
-                Some(owner),
-                Ab::RAPTOR_DANCE,
-                victim,
-                hit,
-                DamageKind::Physical,
-                amp,
-            );
-            stolen += hit * self.raptor_lifesteal_pct(owner, victim) / 100;
+            let share = i64::from(max_hp) * i64::from(milli_pct) / 100_000;
+            let mut slash = super::strike::InstantAttackSpec::with_procs(owner, victim);
+            slash.damage_override = Some(damage.saturating_add(i32::try_from(share).unwrap_or(0)));
+            slash.attack_ability = Some(Ab::RAPTOR_DANCE);
+            self.perform_instant_attack(slash);
         }
-        self.kez_heal(owner, stolen);
     }
 
-    /// Raptor Dance heals for its slashes on heroes, less on illusions and nothing on creeps.
+    /// Raptor Dance heals for what its slashes took from heroes, less on illusions and nothing
+    /// on creeps.
     fn raptor_lifesteal_pct(&self, owner: Entity, victim: Entity) -> i32 {
         let data = &d::KEZ_RAPTOR_DANCE_V;
         if self.is_non_illusion_hero(victim) {
@@ -386,14 +331,20 @@ impl World {
             Carrier::Ability(Ab::KAZURAI_KATANA),
             Carrier::Ability(Ab::SHODO_SAI),
             Carrier::Ability(Ab::FALCON_RUSH),
+            Carrier::Ability(Ab::RAPTOR_DANCE),
         ];
         if !self.has_carriers(&carried) {
             return;
         }
+        let slash = Some(bota_proto::Inflictor::Ability(Ab::RAPTOR_DANCE));
         for blow in felt.iter().filter(|blow| blow.attack && !blow.removal) {
             let Some(source) = blow.source else {
                 continue;
             };
+            if blow.inflictor == slash && blow.amount > 0 {
+                let pct = self.raptor_lifesteal_pct(source, blow.target);
+                self.kez_heal(source, blow.amount * pct / 100);
+            }
             if blow.amount > 0 && self.alive(blow.target) {
                 self.kez_attack_landed(source, blow.target, blow.amount);
             }

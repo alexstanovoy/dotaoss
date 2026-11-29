@@ -432,15 +432,9 @@ pub const TORMENTOR_SHINING_DPS_PER_INTERVAL: i32 =
 /// Pulse cadence of The Shining (`aura_interval` 0.2 s = 6 ticks).
 pub const TORMENTOR_SHINING_INTERVAL_TICKS: u32 =
     (MB_RADIANCE.first("aura_interval").0 as u32 * rules::TICKS_PER_SECOND) / 1000;
-/// Combat activity window of The Shining after taking damage (`attack_timer_duration` 10 s + 14-tick linger = 314 ticks, cleared at +315).
+/// Combat activity window of The Shining after taking damage (`attack_timer_duration` 10 s = 300 ticks).
 pub const TORMENTOR_SHINING_ACTIVE_TICKS: u16 =
-    (MB_RADIANCE.first("attack_timer_duration").int() as u32 * rules::TICKS_PER_SECOND + 14) as u16;
-/// Initial Shining phase carrying the 2-tick aura attachment delay so the first pulse lands at `+8` ticks.
-pub const TORMENTOR_SHINING_PHASE_INIT: i16 = -102;
-/// Per-tick Shining phase step (`51 / 305` pulses per tick: 52 pulses across `+8..=+313`).
-pub const TORMENTOR_SHINING_PHASE_STEP: i16 = 51;
-/// Phase threshold per Shining pulse (`305 / 51 ≈ 5.98` ticks: 52 pulses, first `+8`, last `+313`, intermediate ticks within ±1 of live float jitter).
-pub const TORMENTOR_SHINING_PHASE_PERIOD: i16 = 305;
+    (MB_RADIANCE.first("attack_timer_duration").int() as u32 * rules::TICKS_PER_SECOND) as u16;
 
 /// Nominal radius of post-death Alleviation (`miniboss_alleviation` `radius` 900).
 pub const TORMENTOR_ALLEVIATION_RADIUS: i32 = MB_ALLEVIATION.first("radius").int();

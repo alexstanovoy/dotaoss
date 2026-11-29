@@ -2,9 +2,9 @@
 //! Keen Scope (innate), and Assassinate.
 
 use bota_core::{
-    AbilityValue, Buff, Control, Dec, ModifierKind as MK, Odds, Stat as S, Striker, clamp_to_map,
-    facing_towards, headshot_knockback_distance, keen_scope_damage, point_ahead, rules as r,
-    widened,
+    AbilityValue, Buff, Control, Dec, ItemPotency, ModifierKind as MK, Odds, Stat as S, Striker,
+    clamp_to_map, facing_towards, headshot_knockback_distance, keen_scope_damage, point_ahead,
+    rules as r, widened,
 };
 use bota_proto::{
     AbilityId as A, Angle, DamageKind as D, EffectId as E, Fixed, Inflictor, Target, Team,
@@ -17,7 +17,8 @@ use crate::game::{
     TrackingPayload as TP, TrackingProjectile, World, sniper_push, wire_id,
 };
 
-const HEADSHOT_PRD_PLACE: usize = 1000;
+/// Headshot's chance stream, kept from when its PRD source sat at a fixed far place.
+const HEADSHOT_PRD_STREAM: u8 = 250;
 const ASSASSINATE_MARK_MAX_TICKS: u32 = 12 * r::TICKS_PER_SECOND;
 
 fn dist_units(a: Vec2, b: Vec2) -> i32 {
@@ -147,10 +148,18 @@ impl World {
         if !sure {
             let odds =
                 self.fortune_proc_odds(atk, def, Odds::percent(r::HEADSHOT_PROC_CHANCE_PCT as u8));
+            // Like every ability's chance, Headshot's sits at its slot in the book.
+            let Some(place) = self
+                .abilities
+                .get(atk)
+                .and_then(|book| book.slots.iter().position(|held| held.id == A::HEADSHOT))
+            else {
+                return;
+            };
             let rng = &self.rng;
             let bank = self.prd.get_or_insert_with(atk, Default::default);
-            let prd = bank.crit.at(HEADSHOT_PRD_PLACE, || {
-                PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), 250))
+            let prd = bank.crit.at(place, || {
+                PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), HEADSHOT_PRD_STREAM))
             });
             if !prd.roll(odds) {
                 return;
@@ -348,7 +357,7 @@ impl World {
         let i = lvl.min(r::ASSASSINATE_COOLDOWN.len() - 1);
         let attack_damage = self.stats.get(c).copied().map_or(0, |s| {
             let spread = self.roll_damage(s.damage_spread, s.roll_count);
-            (s.damage + spread + self.keen_scope_bonus(c, on)) * self.class_pct_of(c, on) / 100
+            s.damage + spread + self.keen_scope_bonus(c, on)
         });
         let stun_ticks = if self.has_scepter(c) {
             self.tv(c, r::ASSASSINATE_SCEPTER_STUN_VALUE, i)
@@ -382,7 +391,7 @@ impl World {
             attack_damage,
             stun_ticks,
             damage_amp_bp,
-            physical_amp_bp,
+            physical_amp_bp: _,
             source_team,
         } = p.payload
         else {
@@ -397,7 +406,7 @@ impl World {
         }
         self.sniper.assassinate_pending.push((t, o));
         if attack_damage > 0 {
-            self.hit_attack(src, t, attack_damage, physical_amp_bp);
+            self.assassinate_attack(o, t, attack_damage);
         }
         self.hit(src, t, bonus_damage, D::Magical, damage_amp_bp);
         let stun = MK::Control {
@@ -405,6 +414,23 @@ impl World {
             effect: E::STUNNED,
         };
         self.apply_ability_stat_mod(t, stun, Some(o), A::ASSASSINATE, Some(stun_ticks));
+    }
+
+    /// The attack Assassinate lands with the damage Sniper's attack had at the cast: it never
+    /// misses, and its item effects work at Assassinate's item potency.
+    fn assassinate_attack(&mut self, sniper: Entity, target: Entity, damage: i32) {
+        let rank = usize::from(self.carried_level(sniper, A::ASSASSINATE).max(1) - 1);
+        let potencies = r::ASSASSINATE_BONUS_POTENCY_PCT;
+        let potency = potencies[rank.min(potencies.len() - 1)];
+        self.perform_instant_attack(super::strike::InstantAttackSpec {
+            true_strike: true,
+            damage_override: Some(damage),
+            item_potency: Some(ItemPotency::from_percent(
+                u8::try_from(potency).unwrap_or(100),
+            )),
+            attack_ability: Some(A::ASSASSINATE),
+            ..super::strike::InstantAttackSpec::with_procs(sniper, target)
+        });
     }
 
     pub(crate) fn on_death_sniper(&mut self, victim: Entity, killer: Option<Entity>) {

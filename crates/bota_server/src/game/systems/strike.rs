@@ -922,6 +922,7 @@ impl World {
         self.roll_hero_crit(attacker, on, &mut boost);
         self.apply_coup_de_grace(attacker, on, is_dagger, &mut boost);
         self.apply_chaos_strike(attacker, on, &mut boost);
+        self.lose_armageddon_speed(attacker);
         self.apply_marksmanship(attacker, on, &mut boost);
         self.apply_luminosity_crit(attacker, on, &mut boost);
         self.apply_shapeshift_crit(attacker, &mut boost);
@@ -1476,7 +1477,9 @@ impl World {
                     self.let_loose_chain(by, item, blow.target, blow.at);
                 }
             }
-            let allow_cleave = blow.effect != HitEffect::MistCoilAttack;
+            // Mist Coil's attack and Kez's Echo Slash never cleave.
+            let allow_cleave = blow.effect != HitEffect::MistCoilAttack
+                && blow.inflictor != Some(Inflictor::Ability(AbilityId::ECHO_SLASH));
             if allow_cleave && !self.broken(by) && !self.wears_illusion(by) {
                 let cleave_level = self.carried_level(by, bota_proto::AbilityId::GREAT_CLEAVE);
                 if cleave_level > 0 {

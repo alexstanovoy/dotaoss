@@ -7,8 +7,7 @@ use bota_core::{
     facing_towards, isqrt64, move_towards, point_ahead, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -273,22 +272,12 @@ impl World {
     fn heal_with_cookie(&mut self, caster: Entity, jumper: Entity, level: usize) {
         let heal_amt = self.lv_int(caster, &FIRESNAP_COOKIE_V.target_heal, level);
         if heal_amt > 0 {
-            let healed = super::restoration::heal(
+            self.heal_from_ability(
+                caster,
                 jumper,
+                Ab::FIRESNAP_COOKIE,
                 Fixed::from_int(heal_amt),
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
             );
-            if healed > Fixed::ZERO {
-                self.tell_healed(
-                    (caster, Inflictor::Ability(Ab::FIRESNAP_COOKIE)),
-                    jumper,
-                    healed.to_int(),
-                    0,
-                );
-            }
         }
     }
 

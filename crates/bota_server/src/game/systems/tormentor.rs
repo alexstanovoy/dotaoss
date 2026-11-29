@@ -6,11 +6,10 @@ use bota_core::{
     TORMENTOR_ALL_SHARDED_GOLD, TORMENTOR_ALLEVIATION_DURATION_TICKS,
     TORMENTOR_ALLEVIATION_LINGER_TICKS, TORMENTOR_ALLEVIATION_RADIUS,
     TORMENTOR_REFLECT_ILLUSION_MULT, TORMENTOR_REFLECT_RADIUS, TORMENTOR_RELOCATE_DELAY_TICKS,
-    TORMENTOR_RESPAWN_TICKS, TORMENTOR_SHINING_ACTIVE_TICKS, TORMENTOR_SHINING_PHASE_INIT,
-    TORMENTOR_SHINING_PHASE_PERIOD, TORMENTOR_SHINING_PHASE_STEP, TORMENTOR_SHINING_RADIUS,
-    TORMENTOR_SPAWN_AFTER_HORN, kind_def, rules, time_of_day, tormentor_intervals,
-    tormentor_kill_gold, tormentor_reflect_permille, tormentor_shield_cap_fixed,
-    tormentor_shield_regen_per_sec, tormentor_shining_pulse_pool,
+    TORMENTOR_RESPAWN_TICKS, TORMENTOR_SHINING_ACTIVE_TICKS, TORMENTOR_SHINING_INTERVAL_TICKS,
+    TORMENTOR_SHINING_RADIUS, TORMENTOR_SPAWN_AFTER_HORN, kind_def, rules, time_of_day,
+    tormentor_intervals, tormentor_kill_gold, tormentor_reflect_permille,
+    tormentor_shield_cap_fixed, tormentor_shield_regen_per_sec, tormentor_shining_pulse_pool,
 };
 use bota_proto::{
     AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, ItemId, ObjectiveKind, SlotId,
@@ -22,6 +21,11 @@ use crate::game::{
     AbilityBook, AbilityState, Event, EventVisibility, GoldPool, Hit, HitEffect, ItemStack, Landed,
     Modifier, RemovalReason, TeardownReason, World,
 };
+
+const TORMENTOR_SHINING_PULSE_TICKS: u8 = TORMENTOR_SHINING_INTERVAL_TICKS as u8;
+const _: () = assert!(
+    TORMENTOR_SHINING_INTERVAL_TICKS > 0 && TORMENTOR_SHINING_INTERVAL_TICKS <= u8::MAX as u32
+);
 
 /// Post-death Alleviation ground emitter (`15 s` at the Tormentor's death spot).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,7 +46,8 @@ pub struct TormentorState {
     pub last_cap: Fixed,
     pub shield_frac: Fixed,
     pub shining_left: u16,
-    pub shining_phase: i16,
+    /// Ticks until the next Shining pulse; combat renewals keep the running cadence.
+    pub shining_pulse_in: u8,
     pub alleviations: [AlleviationZone; 2],
 }
 
@@ -66,7 +71,7 @@ impl StateHash for TormentorState {
             self.last_cap.state_hash(fnv);
             self.shield_frac.state_hash(fnv);
             self.shining_left.state_hash(fnv);
-            self.shining_phase.state_hash(fnv);
+            self.shining_pulse_in.state_hash(fnv);
             for zone in &self.alleviations {
                 zone.at.state_hash(fnv);
                 zone.ticks_left.state_hash(fnv);
@@ -91,8 +96,8 @@ impl crate::engine::Specimen for TormentorState {
             respawn_at: 18_000,
             last_cap: Fixed::from_int(4750),
             shield_frac: Fixed::from_ratio(1, 2),
-            shining_left: 314,
-            shining_phase: 51,
+            shining_left: 300,
+            shining_pulse_in: 6,
             alleviations: [
                 AlleviationZone {
                     at: crate::engine::Specimen::high(),
@@ -238,7 +243,7 @@ impl World {
         self.tormentor.last_cap = cap;
         self.tormentor.shield_frac = cap - Fixed::from_int(whole);
         self.tormentor.shining_left = 0;
-        self.tormentor.shining_phase = 0;
+        self.tormentor.shining_pulse_in = 0;
         self.ensure_stats(unit);
     }
 
@@ -338,11 +343,11 @@ impl World {
             return;
         }
         self.tormentor.shining_left -= 1;
-        self.tormentor.shining_phase += TORMENTOR_SHINING_PHASE_STEP;
-        if self.tormentor.shining_phase < TORMENTOR_SHINING_PHASE_PERIOD {
+        self.tormentor.shining_pulse_in -= 1;
+        if self.tormentor.shining_pulse_in > 0 {
             return;
         }
-        self.tormentor.shining_phase -= TORMENTOR_SHINING_PHASE_PERIOD;
+        self.tormentor.shining_pulse_in = TORMENTOR_SHINING_PULSE_TICKS;
         let Some(center) = self.pos(unit) else {
             return;
         };
@@ -483,7 +488,7 @@ impl World {
 
     fn activate_tormentor_shining(&mut self, tormentor: Entity) {
         if self.tormentor.shining_left == 0 {
-            self.tormentor.shining_phase = TORMENTOR_SHINING_PHASE_INIT;
+            self.tormentor.shining_pulse_in = TORMENTOR_SHINING_PULSE_TICKS;
             self.put_modifier(
                 tormentor,
                 Modifier::new(
@@ -624,7 +629,7 @@ impl World {
         self.tormentor.last_cap = Fixed::ZERO;
         self.tormentor.shield_frac = Fixed::ZERO;
         self.tormentor.shining_left = 0;
-        self.tormentor.shining_phase = 0;
+        self.tormentor.shining_pulse_in = 0;
     }
 
     /// Cleans up `TormentorState::unit` if despawned directly outside `bury_tormentor`.

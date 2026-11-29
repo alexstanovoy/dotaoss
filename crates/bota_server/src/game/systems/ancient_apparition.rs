@@ -775,10 +775,27 @@ impl World {
                     return;
                 }
                 let elapsed = self.tick.saturating_sub(since);
-                if elapsed > 0 && elapsed.is_multiple_of(COLD_FEET_TICK_INTERVAL) && dps > 0 {
-                    let damage = (i32::from(dps) * COLD_FEET_TICK_INTERVAL as i32
-                        / rules::TICKS_PER_SECOND as i32)
-                        .max(1);
+                let last = held.ticks_left == Some(1);
+                // A beat every half second, and the last one as the freeze takes hold: whole
+                // damage due through it less what was due through the beat before, so an odd
+                // DPS loses no fraction and the debuff pays its whole duration.
+                let paid_to = if last {
+                    held.ticks_total
+                        .map_or(elapsed + 1, |total| total.max(elapsed))
+                } else {
+                    elapsed
+                };
+                if elapsed > 0
+                    && dps > 0
+                    && (last || elapsed.is_multiple_of(COLD_FEET_TICK_INTERVAL))
+                {
+                    let through = |ticks: u32| {
+                        i64::from(dps) * i64::from(ticks) / i64::from(rules::TICKS_PER_SECOND)
+                    };
+                    let paid_before =
+                        (elapsed - 1) / COLD_FEET_TICK_INTERVAL * COLD_FEET_TICK_INTERVAL;
+                    let damage = through(paid_to) - through(paid_before);
+                    let damage = i32::try_from(damage).unwrap_or(i32::MAX);
                     ticks.dot_hits.push(Hit::spell(
                         held.source,
                         Some(Inflictor::Ability(Ab::COLD_FEET)),
@@ -820,9 +837,10 @@ impl World {
     pub(crate) fn shatter_ice_blast_targets(&mut self) {
         let targets =
             self.snapshot_carrier(crate::game::carriers::Carrier::Effect(Ef::ICE_BLAST), false);
-        for target in targets {
+        for target in targets.iter().copied() {
             self.try_shatter_unit(target);
         }
+        self.recycle_entity_snapshot(targets);
     }
 
     fn try_shatter_unit(&mut self, target: Entity) {

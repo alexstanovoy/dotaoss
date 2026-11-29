@@ -94,7 +94,8 @@ impl ShrapnelZone {
     }
 }
 
-/// Per-Sniper Shrapnel charge pool and restore timer.
+/// Retired Shrapnel charges: Shrapnel's charges live in the shared ability charge pool. Nothing
+/// records these any more; teardown and cheats still clear the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShrapnelCharges {
     pub owner: Entity,
@@ -116,26 +117,6 @@ pub struct SniperState {
     pub assassinate_pending: Vec<(Entity, Entity)>,
 }
 
-impl ShrapnelCharges {
-    /// Advances charge restoration by one tick and returns the cooldown to display on the slot.
-    pub fn tick(&mut self, max_charges: u8, max_restore: u32) -> u32 {
-        if self.charges < max_charges {
-            self.restore_left = self.restore_left.min(max_restore).saturating_sub(1);
-            if self.restore_left == 0 {
-                self.charges += 1;
-                if self.charges < max_charges {
-                    self.restore_left = max_restore;
-                }
-            }
-        }
-        if self.charges == 0 {
-            self.restore_left
-        } else {
-            0
-        }
-    }
-}
-
 impl SniperState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -146,38 +127,6 @@ impl SniperState {
         shrapnel_charges.is_empty()
             && shrapnel_last_hit.is_empty()
             && assassinate_pending.is_empty()
-    }
-
-    /// Consumes one Shrapnel charge for `owner`. Returns `None` if empty, else slot cooldown.
-    pub fn spend_shrapnel_charge(
-        &mut self,
-        owner: Entity,
-        max_charges: u8,
-        restore_ticks: u32,
-    ) -> Option<u32> {
-        let entry = match self.shrapnel_charges.iter().position(|c| c.owner == owner) {
-            Some(i) => &mut self.shrapnel_charges[i],
-            None => {
-                self.shrapnel_charges.push(ShrapnelCharges {
-                    owner,
-                    charges: max_charges,
-                    restore_left: 0,
-                });
-                self.shrapnel_charges.last_mut().expect("pushed")
-            }
-        };
-        if entry.charges == 0 {
-            return None;
-        }
-        entry.charges -= 1;
-        if entry.restore_left == 0 {
-            entry.restore_left = restore_ticks;
-        }
-        Some(if entry.charges == 0 {
-            entry.restore_left
-        } else {
-            0
-        })
     }
 
     /// Records a Shrapnel DoT hit if `victim` has not been hit within `interval` ticks.
@@ -191,13 +140,5 @@ impl SniperState {
         }
         self.shrapnel_last_hit.push((victim, now));
         true
-    }
-
-    #[cfg(test)]
-    pub fn charges_of(&self, owner: Entity, default_charges: u8) -> u8 {
-        self.shrapnel_charges
-            .iter()
-            .find(|c| c.owner == owner)
-            .map_or(default_charges, |c| c.charges)
     }
 }

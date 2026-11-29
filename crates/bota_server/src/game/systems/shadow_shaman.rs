@@ -12,8 +12,9 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER, MAX_SHACKLES, MAX_URNACONDAS, Prefer,
-    RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight, World,
+    ActionPhase, ActionState, Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER,
+    MAX_SHACKLES, MAX_URNACONDAS, Prefer, RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight,
+    World,
 };
 use bota_core::heroes::shadow_shaman::data::{
     SHADOW_SHAMAN_ETHER_SHOCK_V as ETHER_SHOCK_V, SHADOW_SHAMAN_FOWL_PLAY_V as FOWL_PLAY_V,
@@ -21,6 +22,14 @@ use bota_core::heroes::shadow_shaman::data::{
     SHADOW_SHAMAN_SHACKLES_V as SHACKLES_V, SHADOW_SHAMAN_URNACONDA_V as URNACONDA_V,
     SHADOW_SHAMAN_VOODOO_V as VOODOO_V,
 };
+
+/// The `beat`-th (one-based) of `beats` even shares of `total`: shares of whole damage that sum
+/// to exactly `total` over every beat.
+fn beat_share(total: i32, beats: i32, beat: i32) -> i32 {
+    let (total, beats) = (i64::from(total), i64::from(beats.max(1)));
+    let through = |beat: i64| beat.clamp(0, beats) * total / beats;
+    i32::try_from(through(i64::from(beat)) - through(i64::from(beat) - 1)).unwrap_or(0)
+}
 
 impl World {
     /// Q — Ether Shock: strikes the primary target and up to `targets - 1` additional enemies
@@ -185,7 +194,7 @@ impl World {
             .max(1) as u16;
         let total_dmg = self.lv_int(caster, &SHACKLES_V.total_damage, level);
         let total_beats = (channel_ticks / u32::from(interval)).max(1) as i32;
-        let tick_damage = (total_dmg / total_beats).max(1);
+        let tick_damage = beat_share(total_dmg, total_beats, 1);
         let heal_pct = self
             .lv_int(caster, &SHACKLES_V.heal_percentage, level)
             .clamp(0, 1000) as u16;
@@ -209,7 +218,9 @@ impl World {
             },
             Some(caster),
             Ab::SHACKLES,
-            Some(channel_ticks),
+            // One tick past the channel, so its last beat lands before the bind lifts: the
+            // channel's end takes it off.
+            Some(channel_ticks + 1),
         );
 
         if !self.item_wave_c.reflecting {
@@ -255,11 +266,12 @@ impl World {
             return false;
         }
         if link.next_tick_in <= 1 {
+            let damage = self.shackles_beat_damage(caster, &link);
             self.push_spell_hit(
                 Some(caster),
                 Ab::SHACKLES,
                 link.victim,
-                link.tick_damage,
+                damage,
                 Dk::Magical,
                 link.damage_amp_bp,
             );
@@ -293,6 +305,34 @@ impl World {
         }
         self.shadow_shaman.shackles[idx] = link;
         true
+    }
+
+    /// The damage of the Shackles beat now due: its even share of the total, by how many
+    /// beats the channel has run.
+    fn shackles_beat_damage(&self, caster: Entity, link: &ShacklesLink) -> i32 {
+        let level = usize::from(link.level);
+        let interval = u32::from(link.tick_interval.max(1));
+        let channel_ticks = self
+            .lv_ticks(caster, &SHACKLES_V.channel_time, level)
+            .max(1);
+        let beats = i32::try_from(channel_ticks / interval)
+            .unwrap_or(i32::MAX)
+            .max(1);
+        let total = self.lv_int(caster, &SHACKLES_V.total_damage, level);
+        let ran = self.channel_ticks_run(caster).unwrap_or(interval);
+        let beat = i32::try_from(ran / interval).unwrap_or(i32::MAX);
+        beat_share(total, beats, beat)
+    }
+
+    /// The ticks a caster's channel has run, this one counted.
+    fn channel_ticks_run(&self, caster: Entity) -> Option<u32> {
+        match self.action.get(caster)?.state {
+            ActionState::CastAbility {
+                phase: ActionPhase::During { progress },
+                ..
+            } => Some(progress / bota_core::BEATS_PER_TICK + 1),
+            _ => None,
+        }
     }
 
     pub(crate) fn shackles_ends(&mut self, caster: Entity, _target: Target) {
@@ -351,8 +391,9 @@ impl World {
     }
 
     /// Innate — Fowl Play: called immediately after `hitting_system` prevented lethal damage on
-    /// `hero` (already at 1 HP, on 120s cooldown, and 0.1s invulnerable). Applies Basic Dispel,
-    /// 1.0s 100% damage reduction, and 3.0s chicken hex with bonus movement speed.
+    /// `hero` (already at 1 HP, on 120s cooldown, and 0.1s invulnerable). Applies a Strong
+    /// Dispel, 1.0s 100% damage reduction, and a 3.0s chicken hex with bonus movement speed, and
+    /// raises chicken images beside it to make up `total_chickens`.
     pub(crate) fn trigger_fowl_play(&mut self, hero: Entity) {
         if !self.alive(hero) {
             return;
@@ -385,25 +426,55 @@ impl World {
             Ab::FOWL_PLAY,
             Some(dr_ticks),
         );
-        self.apply_ability_stat_mod(
-            hero,
-            Mk::StatMod {
-                effect: Ef::FOWL_PLAY_CHICKEN,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
-                    move_speed_pct: ms_bonus,
-                    ..StatDelta::ZERO
-                },
-                flags: ModFlags::HEXED
-                    .and(ModFlags::SILENCED)
-                    .and(ModFlags::DISARMED)
-                    .and(ModFlags::MUTED),
+        let chicken = Mk::StatMod {
+            effect: Ef::FOWL_PLAY_CHICKEN,
+            dispel: CoreDispel::No,
+            stackable: false,
+            delta: StatDelta {
+                move_speed_pct: ms_bonus,
+                ..StatDelta::ZERO
             },
-            Some(hero),
-            Ab::FOWL_PLAY,
-            Some(hex_ticks),
+            flags: ModFlags::HEXED
+                .and(ModFlags::SILENCED)
+                .and(ModFlags::DISARMED)
+                .and(ModFlags::MUTED),
+        };
+        self.apply_ability_stat_mod(hero, chicken, Some(hero), Ab::FOWL_PLAY, Some(hex_ticks));
+        self.raise_fowl_play_images(hero, chicken, hex_ticks);
+    }
+
+    /// The chickens besides Shadow Shaman's own: images of him, as hexed and as fast, that last
+    /// as long and take `ally_chicken_images_take_damage_percent` of what is dealt to them.
+    fn raise_fowl_play_images(&mut self, hero: Entity, chicken: Mk, ticks: u32) {
+        let Some(from) = self.transform.get(hero).copied() else {
+            return;
+        };
+        let images = (self.lv_int(hero, &FOWL_PLAY_V.total_chickens, 0) - 1).clamp(0, 4);
+        let taken_pct = self.lv_int(
+            hero,
+            &FOWL_PLAY_V.ally_chicken_images_take_damage_percent,
+            0,
         );
+        for at in 0..images {
+            let side = if at % 2 == 0 { 1 } else { -1 };
+            let offset = Vec2::from_ints(side * 100 * (at / 2 + 1), 0);
+            let Some(image) = self.spawn_illusion(super::illusion::IllusionSpec {
+                owner: hero,
+                template_unit: hero,
+                pos: bota_core::clamp_to_map(from.pos + offset),
+                facing: from.facing,
+                dealt_bp: 0,
+                taken_bp: taken_pct.max(0) * 100,
+                item_potency: bota_core::ItemPotency::ILLUSION,
+                inflictor: Some(Inflictor::Ability(Ab::FOWL_PLAY)),
+                lifetime: super::illusion::IllusionLifetime::OnIllusion(ticks),
+                bounty_override: None,
+                copy_hp_mana: true,
+            }) else {
+                continue;
+            };
+            self.apply_ability_stat_mod(image, chicken, Some(hero), Ab::FOWL_PLAY, Some(ticks));
+        }
     }
 
     /// Shard — Urnaconda: launches an urn projectile toward `target` that deals 275 Magical AoE

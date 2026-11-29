@@ -1035,7 +1035,7 @@ fn greater_horn_requires_all_six_enemy_barracks_down_before_spawning_mega_waves(
 }
 
 #[test]
-fn the_shining_emits_52_pulses_from_tick_8_to_313_and_clears_at_315() {
+fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick() {
     let mut world =
         dota_tormentor_world(&[(Team::Radiant, HeroId::SNIPER), (Team::Dire, HeroId::AXE)]);
     world.creeps_halted = true;
@@ -1087,11 +1087,47 @@ fn the_shining_emits_52_pulses_from_tick_8_to_313_and_clears_at_315() {
             cleared_at = Some(t);
         }
     }
-    assert_eq!(pulse_ticks.len(), 52);
-    assert_eq!(pulse_ticks[0], 8);
-    assert_eq!(pulse_ticks[1], 14);
-    assert_eq!(pulse_ticks[51], 313);
-    assert_eq!(cleared_at, Some(315));
+    let expected: Vec<u32> = (6..=300).step_by(6).collect();
+    assert_eq!(pulse_ticks, expected);
+    assert_eq!(cleared_at, Some(301));
+}
+
+#[test]
+fn renewed_combat_keeps_the_shining_pulse_cadence() {
+    let mut world =
+        dota_tormentor_world(&[(Team::Radiant, HeroId::SNIPER), (Team::Dire, HeroId::AXE)]);
+    world.creeps_halted = true;
+    world.tormentor.spawned = true;
+    world.tormentor.respawn_at = world.schedule().horn + 1;
+    jump_to_after_horn(&mut world, 1);
+    let tormentor = world.tormentor.unit.expect("spawned early");
+    let sniper = world.seats[0].unit.unwrap();
+    place_still(
+        &mut world,
+        sniper,
+        TORMENTOR_DAY_CHASM - Vec2::from_ints(1800, 0),
+    );
+    world.set_order(sniper, UnitOrder::Hold);
+    let creep_pos = TORMENTOR_DAY_CHASM - Vec2::from_ints(470, 0);
+    let creep = super::hero_harness::spawn_creep(&mut world, Team::Radiant, creep_pos);
+    world.march.remove(creep);
+    world.set_order(creep, UnitOrder::Hold);
+    world.settle();
+
+    let hp0 = world.health.get(creep).unwrap().hp;
+    let poke = Hit::spell(Some(sniper), None, tormentor, 1, DamageKind::Pure, 10_000);
+    let mut pulse_ticks = Vec::new();
+    for t in 0..=30 {
+        if t % 4 == 0 {
+            world.hits.push_back(poke);
+        }
+        world.health.get_mut(creep).unwrap().hp = hp0;
+        world.step();
+        if world.health.get(creep).unwrap().hp < hp0 {
+            pulse_ticks.push(t);
+        }
+    }
+    assert_eq!(pulse_ticks, [6, 12, 18, 24, 30]);
 }
 
 #[test]
@@ -1128,7 +1164,7 @@ fn the_shining_splits_10_every_6_ticks_within_1024u_and_hits_bkb_with_exact_mr()
     let poke = Hit::spell(Some(poker), None, tormentor, 10, DamageKind::Pure, 10_000);
     world.hits.push_back(poke);
     world.step();
-    for _ in 0..7 {
+    for _ in 0..5 {
         world.step();
     }
     for u in [creep, h1024, h1025, h_bkb] {
@@ -1224,8 +1260,8 @@ fn state_hash_uses_0xb0_zero_default_and_covers_all_fields() {
         respawn_at: 36_000,
         last_cap: Fixed::from_int(4750),
         shield_frac: Fixed::from_ratio(1, 2),
-        shining_left: 314,
-        shining_phase: 51,
+        shining_left: 300,
+        shining_pulse_in: 6,
         alleviations: [
             AlleviationZone {
                 at: TORMENTOR_NIGHT_CHASM,
@@ -1250,8 +1286,8 @@ fn state_hash_uses_0xb0_zero_default_and_covers_all_fields() {
     check(|s| s.respawn_at = 36_001);
     check(|s| s.last_cap = Fixed::ZERO);
     check(|s| s.shield_frac = Fixed::ZERO);
-    check(|s| s.shining_left = 313);
-    check(|s| s.shining_phase = 52);
+    check(|s| s.shining_left = 299);
+    check(|s| s.shining_pulse_in = 5);
     check(|s| s.alleviations[0].at = TORMENTOR_DAY_CHASM);
     check(|s| s.alleviations[0].ticks_left = 449);
 }

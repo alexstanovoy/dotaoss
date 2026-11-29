@@ -371,7 +371,13 @@ impl World {
         }
         let bounce_r = self.lv_int(acorn.caster, &HOODWINK_ACORN_SHOT_V.bounce_range, lvl);
         let mut candidates = self.enemy_area_targets(acorn.caster, impact_pos, bounce_r, true);
-        candidates.retain(|&e| Some(e) != hit_unit);
+        // A bounce finds what stands in the fog, but not what is invisible to Hoodwink's side.
+        let side = self.team.get(acorn.caster).copied();
+        candidates.retain(|&e| {
+            let hidden = self.stats.get(e).is_some_and(|s| s.hides)
+                && !side.is_some_and(|side| self.target_visible_to_side(e, side));
+            Some(e) != hit_unit && !hidden
+        });
         if candidates.is_empty() {
             return None;
         }

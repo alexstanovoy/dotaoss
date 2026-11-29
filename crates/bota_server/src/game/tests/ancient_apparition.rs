@@ -558,3 +558,33 @@ fn chilling_touch_autocast_range_tracks_readiness_and_matches_manual_range() {
     f.world.refresh_stats();
     assert_eq!(range(&f), 675);
 }
+
+#[test]
+fn cold_feet_deals_every_point_of_an_odd_damage_per_second() {
+    let mut f = aa_arena(1500);
+    set_aa_skills(&mut f, 25, 1, 0, 0, 0);
+    disarm_both(&mut f, 600);
+    let at = f.pos(f.hero) + Vec2::from_ints(300, 0);
+    let creep = spawn_creep(&mut f.world, Team::Dire, at);
+    f.world.set_order(creep, crate::game::UnitOrder::Hold);
+    f.world.stats.get_mut(creep).expect("creep").magic_resist_bp = 0;
+    f.cast(0, 0, Target::Unit(wire_id(creep)));
+    let cold_feet = Some(bota_proto::Inflictor::Ability(AbilityId::COLD_FEET));
+    let mut dealt = 0;
+    for _ in 0..6 * 30 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                amount,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && target == wire_id(creep)
+                && inflictor == cold_feet
+            {
+                dealt += amount;
+            }
+        }
+    }
+    assert_eq!(dealt, 25 * 4, "25 damage a second for four seconds");
+}

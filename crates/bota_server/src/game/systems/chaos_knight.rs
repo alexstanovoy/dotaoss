@@ -11,6 +11,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
+use crate::game::carriers::Carrier;
 use crate::game::{
     ArmageddonCharge, ArmageddonSpeed, Dispel as WorldDispel, DispelPower, Hit, Landed,
     MAX_ARMAGEDDON_HITS, MAX_ARMAGEDDON_UNITS, MAX_PHANTASM_SPLITS, PhantasmSplit, PseudoRandom,
@@ -87,6 +88,12 @@ impl World {
     ) -> Option<Entity> {
         self.enforce_phantasm_illusion_cap(owner, 1);
         let (dealt_bp, taken_bp) = self.phantasm_illusion_rates(owner, lvl);
+        let potency_pct = if inflictor == Inflictor::Ability(Ab::CHAOS_BOLT) {
+            self.lv_int(owner, &BOLT_V.illusion_effectiveness, lvl)
+        } else {
+            self.lv_int(owner, &PHANTASM_V.illusion_effectiveness, lvl)
+        };
+        let item_potency = ItemPotency::from_percent(u8::try_from(potency_pct).unwrap_or(0));
         let ill = self.spawn_illusion(IllusionSpec {
             owner,
             template_unit: template,
@@ -94,7 +101,7 @@ impl World {
             facing: spot.1,
             dealt_bp,
             taken_bp,
-            item_potency: ItemPotency::ILLUSION,
+            item_potency,
             inflictor: Some(inflictor),
             lifetime: IllusionLifetime::OnIllusion(dur_ticks),
             bounty_override: None,
@@ -328,7 +335,8 @@ impl World {
 
     /// Heals the attacker (including illusions) for Chaos Strike's lifesteal percentage on a
     /// landed Chaos Strike critical strike via `restoration::heal` (`mend_part`), honoring heal
-    /// amp/cut, `tell_healed`, and `rules::LIFESTEAL_CREEP_PCT`.
+    /// amp/cut and `tell_healed`; against non-heroes the share is scaled by its own
+    /// `creep_multiplier`.
     pub(crate) fn on_chaos_strike_landed(&mut self, by: Entity, on: Entity, blow: &Landed) {
         if !blow.chaos_strike
             || blow.stolen <= 0
@@ -351,14 +359,16 @@ impl World {
             return;
         }
         let src = self.illusion.get(by).map_or(by, |i| i.owner());
-        let ls_pct = self.lv_int(src, &STRIKE_V.lifesteal, usize::from(lvl - 1));
+        let lvl = usize::from(lvl - 1);
+        let ls_pct = self.lv_int(src, &STRIKE_V.lifesteal, lvl);
         if ls_pct <= 0 {
             return;
         }
+        // `creep_multiplier` is a plain factor: thousandths of one, as percent.
         let creep_pct = if target_kind == UnitKind::Hero {
             100
         } else {
-            rules::LIFESTEAL_CREEP_PCT
+            self.lv(src, &STRIKE_V.creep_multiplier, lvl).0 / 10
         };
         let heal = Fixed::from_ratio(
             (i64::from(blow.stolen) * i64::from(ls_pct) * i64::from(creep_pct) / 100) as i32,
@@ -616,17 +626,18 @@ impl World {
         }
     }
 
+    /// Armageddon's passive speed: it builds each tick Chaos Knight walks, drains while he
+    /// stands, and is lost when he attacks ([`World::lose_armageddon_speed`]). Being carried by
+    /// forced motion is not walking.
     fn tick_armageddon_speed(&mut self) {
-        let arma_units: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                self.alive(e)
-                    && !self.wears_illusion(e)
-                    && self.carried_level(e, Ab::ARMAGEDDON) > 0
-            })
-            .collect();
-        for unit in arma_units {
+        let carriers = self.snapshot_carrier(Carrier::Ability(Ab::ARMAGEDDON), false);
+        for unit in carriers.iter().copied() {
+            if !self.alive(unit)
+                || self.wears_illusion(unit)
+                || self.carried_level(unit, Ab::ARMAGEDDON) == 0
+            {
+                continue;
+            }
             let Some(pos) = self.pos(unit) else {
                 continue;
             };
@@ -643,6 +654,10 @@ impl World {
             let gain_per_tick = self.lv_int(unit, &ARMA_V.speed_per_second, 0) * 1000
                 / rules::TICKS_PER_SECOND as i32;
             let drain_mult = self.lv_int(unit, &ARMA_V.drain_rate_multiplier, 0).max(1);
+            let walked = self
+                .motion
+                .get(unit)
+                .is_some_and(|motion| motion.still == 0);
             let entry = if let Some(s) = self
                 .wave5a
                 .armageddon_speeds
@@ -661,7 +676,7 @@ impl World {
                 continue;
             };
             let prev_int = entry.bonus_milli / 1000;
-            if pos != entry.last_pos {
+            if walked {
                 entry.bonus_milli = (entry.bonus_milli + gain_per_tick).min(max_ms);
             } else {
                 entry.bonus_milli = (entry.bonus_milli - gain_per_tick * drain_mult).max(0);
@@ -684,6 +699,24 @@ impl World {
                 self.ensure_stats(unit);
             }
         }
+        self.recycle_entity_snapshot(carriers);
+    }
+
+    /// An attack throws away the speed Armageddon built.
+    pub(crate) fn lose_armageddon_speed(&mut self, unit: Entity) {
+        let Some(entry) = self
+            .wave5a
+            .armageddon_speeds
+            .iter_mut()
+            .find(|s| s.unit == unit && s.bonus_milli > 0)
+        else {
+            return;
+        };
+        entry.bonus_milli = 0;
+        self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
+            h.kind.effect_id() == Ef::ARMAGEDDON_SPEED
+        });
+        self.ensure_stats(unit);
     }
 
     fn tick_armageddon_charge(&mut self, charge: &mut crate::game::ArmageddonCharge) -> bool {
