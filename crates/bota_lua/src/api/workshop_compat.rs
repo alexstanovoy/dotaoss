@@ -25,9 +25,14 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 
 /// Abilities that make their caster invisible, by hand: the catalogue has no such property for
 /// abilities, as it has for items ([`bota_core::UseSpec::Invisibility`]).
-const INVISIBILITY_ABILITIES: [bota_proto::AbilityId; 10] = {
+const INVISIBILITY_ABILITIES: [bota_proto::AbilityId; 15] = {
     use bota_proto::AbilityId as A;
     [
+        A::BLUR,
+        A::GHOST_WALK,
+        A::RAVENS_VEIL,
+        A::BURROW,
+        A::SILENT_AS_THE_GRAVE,
         A::SHADOW_WALK,
         A::SKELETON_WALK,
         A::SHUKUCHI,

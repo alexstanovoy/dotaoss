@@ -78,3 +78,30 @@ fn special_values_include_the_owners_learned_talents() {
         ),
     );
 }
+
+/// Each of these build 6997 abilities can turn its caster invisible once learned.
+#[test]
+fn learned_invisibility_abilities_count_for_has_invisibility() {
+    for ability in [
+        AbilityId::BLUR,
+        AbilityId::GHOST_WALK,
+        AbilityId::RAVENS_VEIL,
+        AbilityId::BURROW,
+        AbilityId::SILENT_AS_THE_GRAVE,
+    ] {
+        let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        let own = sessions[0].own_hero().expect("own hero").id;
+        support::advance(&mut sessions[0], |view| {
+            let hero = view.units.iter_mut().find(|unit| unit.id == own);
+            let hero = hero.expect("own hero in view");
+            let mut learned = hero.abilities[0];
+            learned.id = ability;
+            learned.level = 1;
+            hero.abilities[0] = learned;
+        });
+        run(
+            &sessions[0],
+            "function Think() assert(GetBot():HasInvisibility(false), 'learned invisibility') end",
+        );
+    }
+}
