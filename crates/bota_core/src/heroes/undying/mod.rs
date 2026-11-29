@@ -15,6 +15,7 @@ pub const UNDYING: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_UNDYING, 3
 
 /// Undying's Tombstone summon (`npc_dota_unit_tombstone1`..`4`).
 pub static TOMBSTONE_UNIT: UnitDef = UnitDef {
+    facing_class: Some(crate::UnitFacingClass::Tombstone),
     kind: UnitKind::Ward,
     max_hp: 20,
     day_vision: 1800,

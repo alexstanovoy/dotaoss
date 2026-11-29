@@ -108,6 +108,8 @@ pub struct UnitDef {
     pub move_speed: i32,
     /// Brads per tick it turns.
     pub turn_rate: u16,
+    /// Native class override when a semantic kind contains several facing policies (wards).
+    pub facing_class: Option<crate::UnitFacingClass>,
     /// How far it sees by day, in world units.
     pub day_vision: i32,
     /// How far it sees by night, in world units.
@@ -290,6 +292,7 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
     magic_resist_pct: 0,
     move_speed: 0,
     turn_rate: 0,
+    facing_class: None,
     day_vision: 0,
     night_vision: 0,
     true_sight: 0,
@@ -753,6 +756,7 @@ pub const COURIER_ABILITIES: [AbilityId; 5] = [
 
 /// An observer ward: it sees far and the other side cannot see it.
 pub const OBSERVER_WARD: UnitDef = UnitDef {
+    facing_class: Some(crate::UnitFacingClass::ObserverWard),
     neutral_ward_target: true,
     kind: UnitKind::Ward,
     max_hp: rules::WARD_HP,
@@ -765,6 +769,7 @@ pub const OBSERVER_WARD: UnitDef = UnitDef {
 
 /// A sentry ward: it sees nothing of itself, and what it gives is true sight.
 pub const SENTRY_WARD: UnitDef = UnitDef {
+    facing_class: Some(crate::UnitFacingClass::SentryWard),
     neutral_ward_target: true,
     kind: UnitKind::Ward,
     max_hp: rules::WARD_HP,

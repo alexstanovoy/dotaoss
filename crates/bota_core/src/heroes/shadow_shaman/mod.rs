@@ -23,6 +23,7 @@ pub const SHADOW_SHAMAN: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_SHAD
 
 /// Immobile Serpent Ward summoned by Mass Serpent Ward (and scaled 4x by Urnaconda).
 pub const SERPENT_WARD_UNIT: UnitDef = UnitDef {
+    facing_class: Some(crate::UnitFacingClass::SerpentWard),
     kind: UnitKind::Ward,
     max_hp: 8,
     max_mana: 0,

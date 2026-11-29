@@ -30,8 +30,6 @@ pub struct KindDef {
     /// Stands where it was put: nothing pulls or drags it, and an aura for
     /// ordinary units passes it by.
     pub fixed: bool,
-    /// Class permits target-facing rotation. Independent of movement: Serpent/Plague Wards turn.
-    pub turns_to_target: bool,
     /// Leaves anything to what is gathered from deaths: the flesh heap and
     /// the souls.
     pub leaves_a_death: bool,
@@ -103,7 +101,6 @@ const PLAIN: KindDef = KindDef {
     creep: false,
     neutral: false,
     fixed: false,
-    turns_to_target: true,
     leaves_a_death: true,
     attack_class: AttackClass::Plain,
     defense_class: AttackClass::Plain,
@@ -141,10 +138,7 @@ const fn building(kind: UnitKind, target_class: TargetClass, takes_scrolls: bool
     KindDef {
         kind,
 
-        // Build 6997 replay entities: towers retain m_angInitialAngles through attacks
-        // (9106078930, 9106060788, 9106059986); the other map building classes are fixed too.
         structure: true,
-        turns_to_target: false,
         always_seen: true,
         fixed: true,
         leaves_a_death: false,

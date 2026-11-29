@@ -22,6 +22,7 @@ pub const VENOMANCER: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_VENOMAN
 
 /// Immobile magic-immune Plague Ward summoned by `venomancer_plague_ward` (and Gale Shard).
 pub const PLAGUE_WARD_UNIT: UnitDef = UnitDef {
+    facing_class: Some(crate::UnitFacingClass::PlagueWard),
     kind: UnitKind::Ward,
     max_hp: 150,
     hp_regen: crate::fixed(crate::Dec::of("0.25")),
