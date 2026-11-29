@@ -224,7 +224,7 @@ impl World {
             return;
         }
         let d = &ENCHANTRESS_IMPETUS_V;
-        let idx = usize::from(level).min(3);
+        let idx = usize::from(level);
         let cap = self.lv_int(by, &d.distance_cap, idx).max(1);
         let dist = dist_units(self.pos(by).unwrap_or(from), self.pos(on).unwrap_or(from)).min(cap);
         let pct_milli = self.lv(by, &d.distance_damage_pct, idx).0;
