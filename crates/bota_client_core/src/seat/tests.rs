@@ -381,12 +381,17 @@ fn pre_match_start_rejects_duplicate_lobby_and_invalid_seat_slots() {
         refusal(&mut seat, lobby(vec![SlotId(0), SlotId(0)])),
         "lobby repeats a slot"
     );
-    seat.ingest(lobby(vec![SlotId(0)]), &mut ())
-        .expect("valid lobby");
+    // A refusal ends the stream, so each case starts a stream of its own.
+    let lobbied = || {
+        let mut seat = Seat::watching(SessionOptions::default());
+        seat.ingest(lobby(vec![SlotId(0)]), &mut ())
+            .expect("valid lobby");
+        seat
+    };
     for bad in [SlotId(255), SlotId(3)] {
         assert_eq!(
             refusal(
-                &mut seat,
+                &mut lobbied(),
                 ServerMsg::SeatIdentity(SeatIdentity {
                     slot: bad,
                     name: "rogue".into(),
@@ -399,7 +404,7 @@ fn pre_match_start_rejects_duplicate_lobby_and_invalid_seat_slots() {
     }
     assert_eq!(
         refusal(
-            &mut seat,
+            &mut lobbied(),
             ServerMsg::ParticipantLeft {
                 player_id: PlayerId(1),
                 slot: Some(SlotId(255)),
@@ -457,4 +462,38 @@ fn pre_match_start_match_aborted_rejects_invalid_stats() {
             Err(IngestError::Session(SessionError::Stream(_)))
         ));
     }
+}
+
+#[test]
+fn a_stream_error_ends_the_stream_before_a_later_valid_snapshot() {
+    let started = || {
+        let mut seat = Seat::watching(SessionOptions::default());
+        let start = ServerMsg::MatchStart {
+            info: info(trees()),
+        };
+        seat.ingest(start, &mut ()).expect("started");
+        seat
+    };
+    let snapshot = |seat: &Seat| {
+        let statics = seat.session.as_ref().expect("a session").statics();
+        let mut view = team_view(statics, Team::Radiant, 1);
+        view.viewer = None;
+        ServerMsg::Snapshot { view }
+    };
+    let mut healthy = started();
+    let accepted = healthy.ingest(snapshot(&healthy), &mut ());
+    assert!(
+        matches!(accepted, Ok(Ingested::Snapshot { .. })),
+        "{accepted:?}"
+    );
+    let mut broken = started();
+    assert_eq!(
+        refusal(&mut broken, scenery(2, trees())),
+        "server sent Scenery after MatchStart"
+    );
+    let later = snapshot(&broken);
+    assert_eq!(
+        refusal(&mut broken, later),
+        "server stream already broke the match rules"
+    );
 }

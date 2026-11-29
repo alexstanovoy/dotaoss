@@ -1,5 +1,6 @@
 use bota_proto::{AbilityId, AbilitySlot, EntityId, ItemId, ItemSlot, TalentSlot};
 
+use bota_client_core::AbilityEvalContext;
 use bota_client_core::order_legality::{UnknownReason, Verdict};
 
 use super::globals::{integer, seconds, string_bytes, string_id};
@@ -203,7 +204,7 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
     Some(View {
         key: definition.key,
         level: 1,
-        range: definition.range,
+        range: bota_core::ability_cast_range(id, 1),
         castable: Some(false),
         learnable: false,
         mana_cost: bota_core::ability_mana_cost(id, 1),
@@ -258,7 +259,7 @@ fn ability_view(
     Some(View {
         key: definition.key,
         level,
-        range: definition.range,
+        range: bota_core::ability_cast_range(id, level),
         castable: Some(false),
         learnable: false,
         mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
@@ -512,7 +513,10 @@ fn read_statistic(
     let level = view(state, identity).map_or(0, |view| view.level);
     let value = key.map_or_else(
         || ability_damage(identity, level),
-        |key| special(identity, level, string_bytes(vm, key)) / 1000,
+        |key| {
+            let context = owner_context(state, identity.owner());
+            special(identity, level, string_bytes(vm, key), &context) / 1000
+        },
     );
     vm.results(&[Value::Number(f64::from(value))])
 }
@@ -864,12 +868,46 @@ fn ability_damage(identity: Identity, level: u8) -> i32 {
         Identity::Ability { id, .. }
         | Identity::SubAbility { id, .. }
         | Identity::Innate { id, .. } => bota_client_core::ability_base_damage(id, level),
-        Identity::Item { .. } | Identity::GroundItem { .. } => special(identity, level, b"damage"),
+        Identity::Item { .. } | Identity::GroundItem { .. } => {
+            special(identity, level, b"damage", &AbilityEvalContext::default())
+        }
         Identity::Talent { .. } => 0,
     }
 }
 
-pub(super) fn special(identity: Identity, level: u8, key: &[u8]) -> i32 {
+/// What a seat may know of the bonuses an ability held by `owner` reads: the owner unit's level
+/// and carried Scepter, its own side's Scepter in effect and consumed Shard, and the learned
+/// talents the view tells of every side.
+pub(super) fn owner_context(state: &State, owner: EntityId) -> AbilityEvalContext<'static> {
+    let mut context = state
+        .unit(owner)
+        .map_or_else(AbilityEvalContext::default, AbilityEvalContext::from_unit);
+    let (Some(snapshot), Some(player)) = (state.snapshot.as_ref(), state.player(owner)) else {
+        return context;
+    };
+    context.hero_level = player.level;
+    if context.talent_tree.is_none() && context.talent_keys.is_none() {
+        context.talent_tree = bota_core::hero_def(player.hero).and_then(|hero| hero.talents);
+        context.talent_keys = bota_core::hero_talent_keys(player.hero);
+    }
+    context.with_owner(bota_client_core::OwnerUpgrades {
+        scepter_active: player.scepter_active,
+        upgrades: player.upgrades,
+        talents: snapshot
+            .talents
+            .iter()
+            .find(|row| row.slot == player.slot)
+            .map(|row| row.learned),
+    })
+}
+
+/// A named special value at `level`, with what `context` knows of its owner's bonuses.
+pub(super) fn special(
+    identity: Identity,
+    level: u8,
+    key: &[u8],
+    context: &AbilityEvalContext<'_>,
+) -> i32 {
     let Ok(key) = std::str::from_utf8(key) else {
         return 0;
     };
@@ -887,7 +925,9 @@ pub(super) fn special(identity: Identity, level: u8, key: &[u8]) -> i32 {
         }
         Identity::Ability { id, .. }
         | Identity::SubAbility { id, .. }
-        | Identity::Innate { id, .. } => bota_client_core::ability_value(id, level, key),
+        | Identity::Innate { id, .. } => {
+            bota_client_core::ability_value_with(id, level, key, context)
+        }
     };
     value.map_or(0, |value| value.0)
 }

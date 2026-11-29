@@ -13,7 +13,7 @@ use super::numbers::{
     GUSH_RANGE, KRAKEN_SHELL_CAST_POINT_MS, KRAKEN_SHELL_COOLDOWN, KRAKEN_SHELL_MANA,
     RAVAGE_CAST_POINT_MS, RAVAGE_COOLDOWN, RAVAGE_MANA, RAVAGE_RADIUS, TIDEHUNTER_TURN_RATE_BRADS,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -155,7 +155,7 @@ pub const GUSH: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&TIDEHUNTER_GUSH)
 };
 
 pub const KRAKEN_SHELL: AbilityDef = AbilityDef {
@@ -167,7 +167,7 @@ pub const KRAKEN_SHELL: AbilityDef = AbilityDef {
     mana: &KRAKEN_SHELL_MANA,
     cooldown: &KRAKEN_SHELL_COOLDOWN,
     point: KRAKEN_SHELL_CAST_POINT_MS,
-    ..BARE_ABILITY
+    ..imported_facts(&TIDEHUNTER_KRAKEN_SHELL)
 };
 
 pub const ANCHOR_SMASH: AbilityDef = AbilityDef {
@@ -180,7 +180,7 @@ pub const ANCHOR_SMASH: AbilityDef = AbilityDef {
     cooldown: &ANCHOR_SMASH_COOLDOWN,
     point: ANCHOR_SMASH_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&TIDEHUNTER_ANCHOR_SMASH)
 };
 
 pub const DEAD_IN_THE_WATER: AbilityDef = AbilityDef {
@@ -199,7 +199,7 @@ pub const DEAD_IN_THE_WATER: AbilityDef = AbilityDef {
     block: BlockTiming::Impact,
     targets: TargetFilter::of(&[UnitKind::Hero], false),
     granted_by_shard: true,
-    ..BARE_ABILITY
+    ..imported_facts(&TIDEHUNTER_DEAD_IN_THE_WATER)
 };
 
 pub const RAVAGE: AbilityDef = AbilityDef {
@@ -214,7 +214,7 @@ pub const RAVAGE: AbilityDef = AbilityDef {
     range: RAVAGE_RADIUS,
     point: RAVAGE_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&TIDEHUNTER_RAVAGE)
 };
 
 /// Tidehunter's innate: Leviathan's Catch, active from level 1.
@@ -223,7 +223,7 @@ pub const LEVIATHANS_CATCH: AbilityDef = AbilityDef {
     key: TIDEHUNTER_LEVIATHANS_CATCH.key,
 
     max_level: TIDEHUNTER_LEVIATHANS_CATCH.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&TIDEHUNTER_LEVIATHANS_CATCH)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

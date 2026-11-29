@@ -48,6 +48,9 @@ pub struct Seat {
     /// The map and trees the server told on joining, which the match start must state again.
     scenery: Option<(MapId, Vec<Vec2>)>,
     scenery_on_connection: bool,
+    /// The server broke the stream's rules: nothing it sends after is folded in. A new
+    /// connection starts a new [`Seat`].
+    broken: bool,
 }
 
 impl Seat {
@@ -62,6 +65,7 @@ impl Seat {
             lobby_seats: Vec::new(),
             scenery: None,
             scenery_on_connection: false,
+            broken: false,
         }
     }
 
@@ -76,13 +80,29 @@ impl Seat {
             lobby_seats: Vec::new(),
             scenery: None,
             scenery_on_connection: false,
+            broken: false,
         }
     }
 
     /// Folds one server message in: [`Ingested::Started`] for the match
     /// start, [`Ingested::Passed`] for the lobby before it, and whatever the
     /// session makes of it after.
+    ///
+    /// A stream error ends the stream: every later message is refused, a valid one too.
     pub fn ingest<O: Observer>(
+        &mut self,
+        msg: ServerMsg,
+        obs: &mut O,
+    ) -> Result<Ingested, IngestError<O::Error>> {
+        if self.broken {
+            return Err(SessionError::Stream("server stream already broke the match rules").into());
+        }
+        let ingested = self.ingest_open(msg, obs);
+        self.broken = matches!(ingested, Err(IngestError::Session(_)));
+        ingested
+    }
+
+    fn ingest_open<O: Observer>(
         &mut self,
         msg: ServerMsg,
         obs: &mut O,

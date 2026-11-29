@@ -164,3 +164,56 @@ fn a_cached_courier_absent_from_the_current_view_cannot_be_moved() {
     support::assert_ran_clean(&turn);
     assert!(turn.bots[0].orders.is_empty());
 }
+
+/// A unit the seat owns besides its hero and courier (a summon, an illusion, a dominated creep)
+/// is shown to MinionThink and moved through the order that names it, which the world takes.
+#[test]
+fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let hero = local.hero_of(0).expect("hero");
+    let world = local.world_mut();
+    let at =
+        world.transform.get(hero).expect("hero position").pos + bota_proto::Vec2::from_ints(150, 0);
+    let summon = world.spawn_creep(&bota_core::MELEE_CREEP, Team::Radiant, at, 0, 0);
+    world.owner.insert(summon, SlotId(0));
+    support::advance_sessions(&mut local, &mut sessions, 1);
+    let courier = sessions[0].own_courier().expect("owned courier").id;
+    let summon = sessions[0]
+        .current()
+        .expect("view")
+        .units
+        .iter()
+        .find(|unit| unit.owner == Some(SlotId(0)) && unit.kind == bota_proto::UnitKind::CreepMelee)
+        .expect("the summon in view")
+        .id;
+    let mut lua = team(&[0]);
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Minion,
+        "minion",
+        b"function MinionThink(unit) unit:Action_MoveToLocation(Vector(0,0,0)) end",
+    )
+    .expect("script");
+    let turn = lua.think(&sessions[0]).expect("think");
+    support::assert_ran_clean(&turn);
+    let moved = |unit| {
+        turn.bots[0].orders.iter().any(|order| {
+            order.unit == Some(unit) && matches!(order.order, bota_proto::Order::Move { .. })
+        })
+    };
+    assert!(moved(courier), "the courier keeps its hook");
+    assert!(moved(summon), "the summon is driven");
+    let issued: Vec<_> = turn.bots[0]
+        .orders
+        .iter()
+        .filter(|order| order.unit == Some(summon))
+        .map(|&order| sessions[0].issue(order).expect("ordinary order"))
+        .collect();
+    let streams = local.step(&[&issued, &[]]).expect("step");
+    assert!(
+        !streams[0]
+            .iter()
+            .any(|message| matches!(message, ServerMsg::OrderRejected { .. })),
+        "the world takes the summon's order"
+    );
+}

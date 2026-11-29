@@ -30,8 +30,7 @@ pub const LITTLE_FRIENDS: AbilityDef =
     ability_from_data(AbilityId::LITTLE_FRIENDS, &data::ENCHANTRESS_LITTLE_FRIENDS)
         .with_scepter(true)
         .with_hidden(false)
-        .with_block(BlockTiming::Cast)
-        .with_cast_range(CastRange::Levels(data::ENCHANTRESS_ENCHANT.cast_range));
+        .with_block(BlockTiming::Cast);
 pub const UNTOUCHABLE: AbilityDef =
     ability_from_data(AbilityId::UNTOUCHABLE, &data::ENCHANTRESS_UNTOUCHABLE);
 pub const RABBLEROUSER: AbilityDef =

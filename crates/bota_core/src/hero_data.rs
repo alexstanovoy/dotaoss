@@ -11,8 +11,8 @@ use crate::heroes::shared_talents_data::SHARED_TALENT_ROWS;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
-    AbilityDef, Behavior, BlockTiming, Dec, Dispel, Growth, HERO, Ms, Pierces, TargetFilter,
-    UnitDef, rules,
+    AbilityDef, Behavior, BlockTiming, CastRange, Dec, Dispel, Growth, HERO, Ms, Pierces,
+    TargetFilter, UnitDef, rules,
 };
 
 /// One hero as its script has it, over `npc_dota_hero_base`'s defaults.
@@ -656,7 +656,17 @@ pub const fn unit_from_hero_data(data: &'static HeroData, attack_backswing: u32)
     }
 }
 
+/// Creep kinds Dota's `DOTA_UNIT_TARGET_CREEP` names: [`UnitTargets::BASIC`] without couriers.
+const CREEP_KINDS: [UnitKind; 5] = [
+    UnitKind::CreepMelee,
+    UnitKind::CreepRanged,
+    UnitKind::CreepSiege,
+    UnitKind::CreepFlagbearer,
+    UnitKind::CreepNeutral,
+];
+
 /// Derives [`TargetFilter`] from [`AbilityData::target_team`] and [`AbilityData::target_types`].
+/// `CREEP` names creeps alone: a hero spell brings couriers in only with `BASIC`.
 #[must_use]
 pub const fn target_filter_from_data(data: &'static AbilityData) -> TargetFilter {
     let own_side = !matches!(data.target_team, Some(TargetTeam::Enemy));
@@ -665,40 +675,50 @@ pub const fn target_filter_from_data(data: &'static AbilityData) -> TargetFilter
         return TargetFilter::ANY;
     }
     let has_hero = types.has(UnitTargets::HERO);
-    let has_basic = types.has(UnitTargets::BASIC) || types.has(UnitTargets::CREEP);
+    let has_creep = types.has(UnitTargets::CREEP);
+    let has_courier = types.has(UnitTargets::COURIER);
     let has_building = types.has(UnitTargets::BUILDING);
-    if has_hero && has_basic && !has_building {
-        if own_side {
-            TargetFilter::HEROES_AND_BASIC
+    if has_building {
+        return if !has_hero && !has_creep && !has_courier {
+            TargetFilter::of(
+                &[
+                    UnitKind::Tower,
+                    UnitKind::Barracks,
+                    UnitKind::Filler,
+                    UnitKind::Ancient,
+                ],
+                own_side,
+            )
         } else {
-            TargetFilter::ENEMY_HEROES_AND_BASIC
-        }
-    } else if has_hero && !has_basic && !has_building {
-        TargetFilter::of(&[UnitKind::Hero], own_side)
-    } else if !has_hero && has_basic && !has_building {
-        TargetFilter::of(
-            &[
-                UnitKind::CreepMelee,
-                UnitKind::CreepRanged,
-                UnitKind::CreepSiege,
-                UnitKind::CreepFlagbearer,
-                UnitKind::CreepNeutral,
-            ],
-            own_side,
-        )
-    } else if has_building && !has_hero && !has_basic {
-        TargetFilter::of(
-            &[
-                UnitKind::Tower,
-                UnitKind::Barracks,
-                UnitKind::Filler,
-                UnitKind::Ancient,
-            ],
-            own_side,
-        )
-    } else {
-        TargetFilter::ANY
+            TargetFilter::ANY
+        };
     }
+    match (has_hero, has_creep, has_courier) {
+        (true, true, true) if own_side => TargetFilter::HEROES_AND_BASIC,
+        (true, true, true) => TargetFilter::ENEMY_HEROES_AND_BASIC,
+        (true, true, false) => {
+            let [melee, ranged, siege, flagbearer, neutral] = CREEP_KINDS;
+            TargetFilter::of(
+                &[UnitKind::Hero, melee, ranged, siege, flagbearer, neutral],
+                own_side,
+            )
+        }
+        (true, false, false) => TargetFilter::of(&[UnitKind::Hero], own_side),
+        (false, true, _) => TargetFilter::of(&CREEP_KINDS, own_side),
+        _ => TargetFilter::ANY,
+    }
+}
+
+/// Whether a per-rank table holds more than one value.
+const fn ranks_differ(values: &[i32]) -> bool {
+    let mut i = 1;
+    while i < values.len() {
+        if values[i] != values[0] {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 const fn cast_point_ms_from_data(data: &'static AbilityData) -> u32 {
@@ -773,6 +793,11 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
     } else {
         0
     };
+    let cast_range = if ranks_differ(data.cast_range) {
+        CastRange::EddaLevels(data.cast_range)
+    } else {
+        CastRange::Base
+    };
 
     let pierces = if matches!(data.pierces_immunity, Some(true))
         || data.target_flags.has(TargetFlags::MAGIC_IMMUNE_ENEMIES)
@@ -828,6 +853,7 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         cooldown,
         cooldown_ms,
         range,
+        cast_range,
         point,
         duration,
         toggle,
@@ -847,6 +873,25 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         target_team: data.target_team,
         target_types: data.target_types,
         target_flags: data.target_flags,
+        ..BARE_ABILITY
+    }
+}
+
+/// What a hand-built ability entry takes from its imported row before its own fields:
+/// [`BARE_ABILITY`] with the row's damage kind, dispel, Break, spell immunity piercing and
+/// target rules, so the entry states only where it departs from the script.
+#[must_use]
+pub const fn imported_facts(data: &'static AbilityData) -> AbilityDef {
+    let row = ability_from_data(BARE_ABILITY.id, data);
+    AbilityDef {
+        damage: row.damage,
+        dispel: row.dispel,
+        breakable: row.breakable,
+        pierces: row.pierces,
+        targets: row.targets,
+        target_team: row.target_team,
+        target_types: row.target_types,
+        target_flags: row.target_flags,
         ..BARE_ABILITY
     }
 }
@@ -926,6 +971,71 @@ mod tests {
     use super::*;
     use crate::heroes::{crystal_maiden, pudge, sven};
     use crate::{ModifierKind, ability_cooldown};
+
+    #[test]
+    fn imported_cast_ranges_follow_rank() {
+        for (id, ranges) in [
+            (AbilityId::VACUUM, &[450, 500, 550, 600][..]),
+            (AbilityId::EARTHBIND, &[750, 900, 1050, 1200]),
+            (AbilityId::TELEKINESIS, &[550, 575, 600, 625]),
+            (AbilityId::ADAPTIVE_STRIKE, &[600, 675, 750, 825]),
+            (AbilityId::MORPH, &[700, 850, 1000]),
+            (AbilityId::GRAPPLING_CLAW, &[650, 750, 850, 950]),
+            (AbilityId::TALON_TOSS, &[650, 750, 850, 950]),
+        ] {
+            for (rank, &range) in ranges.iter().enumerate() {
+                let level = u8::try_from(rank + 1).expect("a rank");
+                assert_eq!(
+                    crate::ability_cast_range(id, level),
+                    range,
+                    "{id:?} level {level}"
+                );
+            }
+        }
+    }
+
+    /// Build 6997 `npc_units.txt` acquisition ranges of summoned units.
+    #[test]
+    fn summon_acquisition_ranges_match_their_unit_rows() {
+        use crate::heroes::{beastmaster, broodmother, enigma, undying, warlock};
+        let mut units = vec![
+            ("Spiderite", &broodmother::SPIDERITE_UNIT, 500),
+            ("Thunderhide", &beastmaster::THUNDERHIDE_UNIT, 525),
+            ("Eidolon", &enigma::EIDOLON_UNIT, 800),
+            ("Imp", &warlock::WARLOCK_IMP_UNIT, 500),
+            ("Tombstone Zombie", &undying::TOMBSTONE_ZOMBIE_UNIT, 800),
+        ];
+        let ranked = [
+            ("Spiderling", &broodmother::SPIDERLING_UNITS[..]),
+            ("Golem", &warlock::WARLOCK_GOLEM_UNITS),
+            ("Scepter Golem", &warlock::WARLOCK_GOLEM_SCEPTER_UNITS),
+        ];
+        for (name, ranks) in ranked {
+            units.extend(ranks.iter().map(|unit| (name, unit, 500)));
+        }
+        for (name, unit, acquisition) in units {
+            assert_eq!(unit.acquisition, acquisition, "{name}");
+        }
+    }
+
+    #[test]
+    fn hero_and_creep_targets_leave_couriers_out() {
+        use crate::heroes::winter_wyvern::data::WINTER_WYVERN_WINTERS_CURSE;
+        let curse = target_filter_from_data(&WINTER_WYVERN_WINTERS_CURSE);
+        assert!(curse.takes(UnitKind::Hero, false));
+        assert!(curse.takes(UnitKind::CreepNeutral, false));
+        assert!(!curse.takes(UnitKind::Courier, false));
+    }
+
+    #[test]
+    fn little_friends_reaches_its_own_imported_range() {
+        assert_eq!(crate::ability_cast_range(AbilityId::LITTLE_FRIENDS, 1), 750);
+    }
+
+    #[test]
+    fn an_explicit_range_overrides_the_script_table() {
+        assert_eq!(crate::ability_cast_range(AbilityId::ANTIMAGE_BLINK, 4), 0);
+    }
 
     fn assert_ability_def_eq(a: &AbilityDef, b: &AbilityDef) {
         assert_eq!(a.id, b.id, "id mismatch for {}", a.key);

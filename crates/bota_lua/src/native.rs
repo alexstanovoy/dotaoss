@@ -33,9 +33,12 @@ enum Delivery {
 }
 
 fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
+    let retained_body = session
+        .own_player()
+        .is_some_and(|player| player.unit.is_some());
     if session.own_hero().is_none()
         && order.unit.is_none()
-        && bota_core::order_needs_body(order.order)
+        && bota_core::order_waits_for_hero(order.order, retained_body)
     {
         Delivery::Bodiless
     } else if session.ledger().repeats(order) {

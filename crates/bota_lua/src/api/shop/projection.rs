@@ -217,6 +217,9 @@ impl Inventory {
             bota_proto::RejectReason::InventoryFull => Purchase::OutOfStock,
             _ => Purchase::Disallowed,
         })?;
+        if snapshot.map.free_purchases {
+            cost = 0;
+        }
         if cost > self.gold {
             return Err(Purchase::InsufficientGold);
         }
@@ -281,14 +284,6 @@ impl Projection {
         if snapshot.catalogue.sold(item).is_none() {
             return Purchase::Disallowed;
         }
-        if self
-            .stock
-            .iter()
-            .find(|stock| stock.team == self.team && stock.item == item)
-            .is_some_and(|stock| stock.left == 0)
-        {
-            return Purchase::OutOfStock;
-        }
         let Some(inventory) = self
             .inventories
             .iter_mut()
@@ -300,15 +295,26 @@ impl Projection {
             Ok(plan) => plan,
             Err(result) => return result,
         };
+        let team = self.team;
+        let shelf = |stock: &StockView, part: ItemId| stock.team == team && stock.item == part;
+        // Each bought component takes one from its own shelf, as the world sells them.
+        let left = |part| {
+            self.stock
+                .iter()
+                .find(|stock| shelf(stock, part))
+                .map(|stock| stock.left)
+        };
+        if !bota_core::purchase_stock_available(&plan.parts, left) {
+            return Purchase::OutOfStock;
+        }
+        let parts = plan.parts.clone();
         if inventory.apply(plan).is_none() {
             return Purchase::Disallowed;
         }
-        if let Some(stock) = self
-            .stock
-            .iter_mut()
-            .find(|stock| stock.team == self.team && stock.item == item)
-        {
-            stock.left -= 1;
+        for part in parts {
+            if let Some(stock) = self.stock.iter_mut().find(|stock| shelf(stock, part)) {
+                stock.left -= 1;
+            }
         }
         Purchase::Success
     }

@@ -207,7 +207,7 @@ fn every_catalogued_ability_reads_its_rank_and_shared_core_metadata() {
                 level,
                 bota_core::ability_mana_cost(ability.id, level),
                 bota_core::ability_cooldown(ability.id, level) / bota_core::rules::TICKS_PER_SECOND,
-                ability.range,
+                bota_core::ability_cast_range(ability.id, level),
                 existing_damage_value(ability, level)
             );
             assert_script(&session, &source);

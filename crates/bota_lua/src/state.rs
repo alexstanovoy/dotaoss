@@ -8,6 +8,12 @@ use luagee::{LuaError, TableId, Value, Vm};
 use crate::{BindingError, BotSeat};
 
 pub(crate) const MAX_ORDERS: usize = 64;
+/// Action controllers of a bot: its hero, its courier, and the other units it owns and
+/// controls (summons, illusions, dominated creeps), up to [`MINION_BODIES`] of them at once.
+pub(crate) const CONTROLLED_BODIES: usize = 2 + MINION_BODIES;
+/// Minions a bot may drive through persistent actions at once; more are given no controller.
+pub(crate) const MINION_BODIES: usize = 8;
+const FIRST_MINION_BODY: usize = 2;
 const MAX_HANDLES: usize = 8192;
 /// Resolving a handle or a tracked unit is an indexed lookup: its price does not grow with the
 /// handles pinned or the units tracked.
@@ -396,7 +402,7 @@ pub(crate) struct BotState {
     pub native_courier: Option<NativeCourierCommand>,
     pub courier_command: Option<(u8, u32)>,
     pub native_laning: Option<crate::default_bot::LaningMovement>,
-    pub actions: [bota_client_core::bot_actions::BotActions; 2],
+    pub actions: [bota_client_core::bot_actions::BotActions; CONTROLLED_BODIES],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -415,7 +421,7 @@ pub(crate) struct HostCheckpoint {
     native_courier: Option<NativeCourierCommand>,
     courier_command: Option<(u8, u32)>,
     native_laning: Option<crate::default_bot::LaningMovement>,
-    actions: [bota_client_core::bot_actions::BotActions; 2],
+    actions: [bota_client_core::bot_actions::BotActions; CONTROLLED_BODIES],
 }
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 impl BotState {
@@ -765,14 +771,18 @@ impl State {
         let source = order.unit.or_else(|| self.own_id());
         let replaces_action = !order.queue && self.breaks_once(source, order.order);
         let index = self.bot_index();
-        if replaces_action {
-            if order.unit.is_none() {
-                self.bots[index].pending_once = None;
-                self.bots[index].native_laning = None;
-            } else {
-                self.bots[index].native_courier = None;
+        let body = order
+            .unit
+            .map_or(Some(0), |unit| self.controller_body(unit));
+        if replaces_action && let Some(body) = body {
+            match body {
+                0 => {
+                    self.bots[index].pending_once = None;
+                    self.bots[index].native_laning = None;
+                }
+                1 => self.bots[index].native_courier = None,
+                _ => {}
             }
-            let body = usize::from(order.unit.is_some());
             let action = source
                 .and_then(|source| self.unit(source))
                 .and_then(|unit| {
@@ -849,20 +859,94 @@ impl State {
         if Some(id) == self.own_id() {
             return Some(0);
         }
-        self.snapshot
-            .as_ref()?
-            .units
-            .iter()
-            .any(|known| {
-                known.visible
-                    && known.unit.id == id
-                    && known.unit.kind == bota_proto::UnitKind::Courier
-                    && known.unit.owner == Some(self.current_slot)
-                    && known.unit.team == self.team
-                    && known.unit.hp > 0
-            })
-            .then_some(1)
+        let known = self.snapshot.as_ref()?.known_unit(id)?;
+        if !self.drives(known) {
+            return None;
+        }
+        if known.unit.kind == bota_proto::UnitKind::Courier {
+            return Some(1);
+        }
+        let controllers = &self.bots[self.bot_index()].actions;
+        (FIRST_MINION_BODY..CONTROLLED_BODIES).find(|&body| controllers[body].owner() == Some(id))
     }
+
+    /// Whether the current seat drives a unit other than its hero through orders naming it: a
+    /// visible living unit of its own side that it owns, as the world admits an addressed order.
+    pub(crate) fn drives(&self, known: &KnownUnit) -> bool {
+        self.seat_drives(self.current_slot, known)
+    }
+
+    fn seat_drives(&self, slot: SlotId, known: &KnownUnit) -> bool {
+        let hero = self.snapshot.as_ref().and_then(|snapshot| {
+            snapshot
+                .players
+                .iter()
+                .find(|player| player.slot == slot)
+                .and_then(|player| player.unit)
+        });
+        known.visible
+            && known.unit.owner == Some(slot)
+            && known.unit.team == self.team
+            && known.unit.hp > 0
+            && Some(known.unit.id) != hero
+    }
+
+    /// The units a seat drives besides its hero, couriers first, then by entity.
+    pub(crate) fn driven_units(&self, slot: SlotId) -> Vec<EntityId> {
+        let mut units: Vec<_> = self
+            .snapshot
+            .iter()
+            .flat_map(|snapshot| &snapshot.units)
+            .filter(|known| self.seat_drives(slot, known))
+            .map(|known| {
+                (
+                    known.unit.kind != bota_proto::UnitKind::Courier,
+                    known.unit.id,
+                )
+            })
+            .collect();
+        units.sort_unstable();
+        units.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Keeps each minion controller on the unit it drives while that unit stays driven, and
+    /// gives free controllers to newly driven units, so no queue moves to another body.
+    fn bind_minion_controllers(&mut self, index: usize) {
+        let slot = self.seats[index].slot;
+        let minions: Vec<_> = self
+            .snapshot
+            .iter()
+            .flat_map(|snapshot| &snapshot.units)
+            .filter(|known| {
+                known.unit.kind != bota_proto::UnitKind::Courier && self.seat_drives(slot, known)
+            })
+            .map(|known| known.unit.id)
+            .collect();
+        let controllers = &mut self.bots[index].actions[FIRST_MINION_BODY..];
+        for controller in controllers.iter_mut() {
+            if controller
+                .owner()
+                .is_some_and(|owner| !minions.contains(&owner))
+            {
+                controller.bind(None);
+            }
+        }
+        for minion in minions {
+            if controllers
+                .iter()
+                .any(|controller| controller.owner() == Some(minion))
+            {
+                continue;
+            }
+            if let Some(free) = controllers
+                .iter_mut()
+                .find(|controller| controller.owner().is_none())
+            {
+                free.bind(Some(minion));
+            }
+        }
+    }
+
     pub(crate) fn request_action(
         &mut self,
         vm: &mut Vm,
@@ -888,7 +972,7 @@ impl State {
         // one constant-time insertion per requested entry. The roster is not rescanned per slot.
         vm.charge_fuel(16 + units as u64 + 2 * BOT_ACTION_CAPACITY as u64 + actions.len() as u64)?;
         let body = self.controller_body(id).ok_or_else(|| {
-            vm.error("action requires the active bot or its visible living courier")
+            vm.error("action requires the active bot, its visible living courier or another unit it drives")
         })?;
         if actions.len() > BOT_ACTION_CAPACITY {
             return Err(vm.error("bot action queue limit exceeded"));
@@ -905,8 +989,7 @@ impl State {
         if !changed {
             return Ok(());
         }
-        let pending = usize::from(next.needs_start())
-            + usize::from(self.bots[index].actions[1 - body].needs_start());
+        let pending = usize::from(next.needs_start()) + self.pending_beside(index, body);
         if self.orders.len() + pending > MAX_ORDERS {
             return Err(vm.error("order limit exceeded"));
         }
@@ -934,15 +1017,13 @@ impl State {
                     .map_or(0, |snapshot| snapshot.units.len()) as u64,
         )?;
         let body = self.controller_body(id).ok_or_else(|| {
-            vm.error("action requires the active bot or its visible living courier")
+            vm.error("action requires the active bot, its visible living courier or another unit it drives")
         })?;
         let index = self.bot_index();
         let mut next = self.bots[index].actions[body];
         next.bind(Some(id));
         let order = next.clear(stop);
-        if self.orders.len()
-            + usize::from(order.is_some())
-            + usize::from(self.bots[index].actions[1 - body].needs_start())
+        if self.orders.len() + usize::from(order.is_some()) + self.pending_beside(index, body)
             > MAX_ORDERS
         {
             return Err(vm.error("order limit exceeded"));
@@ -964,6 +1045,15 @@ impl State {
         }
         Ok(())
     }
+    /// Controller publications a bot still owes besides the one of `body`.
+    fn pending_beside(&self, index: usize, body: usize) -> usize {
+        self.bots[index]
+            .actions
+            .iter()
+            .enumerate()
+            .filter(|&(at, controller)| at != body && controller.needs_start())
+            .count()
+    }
     fn pending_action_orders(&self) -> usize {
         self.bots[self.bot_index()]
             .actions
@@ -972,6 +1062,7 @@ impl State {
             .count()
     }
     pub(crate) fn flush_actions(&mut self, index: usize, observe: bool) {
+        self.bind_minion_controllers(index);
         let Some(snapshot) = &self.snapshot else {
             return;
         };
@@ -990,7 +1081,13 @@ impl State {
                     && known.unit.owner == Some(slot)
             })
             .map(|known| known.unit.id);
-        for (body, source) in [hero, courier].into_iter().enumerate() {
+        let mut sources = [None; CONTROLLED_BODIES];
+        sources[0] = hero;
+        sources[1] = courier;
+        for (body, source) in sources.iter_mut().enumerate().skip(FIRST_MINION_BODY) {
+            *source = self.bots[index].actions[body].owner();
+        }
+        for (body, source) in sources.into_iter().enumerate() {
             let controller = &mut self.bots[index].actions[body];
             controller.bind(source);
             let order = if observe {

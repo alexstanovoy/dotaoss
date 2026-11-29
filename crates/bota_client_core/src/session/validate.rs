@@ -47,6 +47,7 @@ pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
     snapshot_limits(view)?;
     ground_zones_and_pause(expect.statics, view)?;
     lairs(expect, view)?;
+    player_order(view)?;
     seen_by(view)?;
     retired_fields(view)?;
     withheld(view)?;
@@ -770,16 +771,22 @@ fn aggro(view: &WorldView) -> Result<(), SessionError> {
     Ok(())
 }
 
-fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
-    for (index, player) in view.players.iter().enumerate() {
-        if index > 0 {
-            if view.players[index - 1].slot == player.slot {
-                return Err(SessionError::DuplicatePlayer(player.slot.0));
-            }
-            if view.players[index - 1].slot > player.slot {
-                return Err(SessionError::UnsortedPlayers);
-            }
+/// Players sorted by slot, each once: what every [`WorldView::player`] lookup relies on, so
+/// it is checked before any check that looks a player up.
+fn player_order(view: &WorldView) -> Result<(), SessionError> {
+    for pair in view.players.windows(2) {
+        if pair[0].slot == pair[1].slot {
+            return Err(SessionError::DuplicatePlayer(pair[1].slot.0));
         }
+        if pair[0].slot > pair[1].slot {
+            return Err(SessionError::UnsortedPlayers);
+        }
+    }
+    Ok(())
+}
+
+fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
+    for player in &view.players {
         if let Some(stash) = &player.stash {
             check_limit("PlayerView.stash", stash.len(), STASH_ITEM_SLOTS)?;
         }
@@ -1040,6 +1047,7 @@ pub fn validate_snapshot(view: &WorldView) -> Result<(), SessionError> {
         check_limit("UnitView.effects", unit.effects.len(), MAX_EFFECTS_PER_UNIT)?;
         check_limit("UnitView.queue", unit.queue.len(), rules::MAX_QUEUED_ORDERS)?;
     }
+    player_order(view)?;
     seen_by(view)?;
     retired_fields(view)?;
     withheld(view)?;
@@ -1249,6 +1257,24 @@ mod leak_tests {
     }
 
     type LeakCase = (&'static str, fn(&mut WorldView));
+
+    #[test]
+    fn validate_snapshot_rejects_unsorted_players_before_privacy_lookups() {
+        let mut bad = clean_view();
+        bad.players.swap(0, 1);
+        bad.players[0].gold = Some(600);
+        assert_eq!(validate_snapshot(&bad), Err(SessionError::UnsortedPlayers));
+    }
+
+    #[test]
+    fn validate_snapshot_rejects_a_repeated_player() {
+        let mut bad = clean_view();
+        bad.players[1].slot = SlotId(0);
+        assert_eq!(
+            validate_snapshot(&bad),
+            Err(SessionError::DuplicatePlayer(0))
+        );
+    }
 
     #[test]
     fn validate_snapshot_rejects_enemy_player_leaks_with_exact_message() {

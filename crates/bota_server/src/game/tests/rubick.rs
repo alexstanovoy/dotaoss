@@ -1451,3 +1451,15 @@ fn ad_sync_does_not_inject_permanent_extras_from_stolen_spells() {
     assert!(book_entry(&f.world, f.hero, Ab::MISCHIEF).is_none());
     assert!(book_entry(&f.world, f.hero, Ab::UNTRANSFORM).is_none());
 }
+
+/// Build 6997 Telekinesis reaches an enemy 550/575/600/625 away by rank.
+#[test]
+fn rubick_enemy_telekinesis_reach_grows_with_rank() {
+    let f = rubick(620);
+    for (level, reach) in [(1, 550), (2, 575), (3, 600), (4, 625)] {
+        let range = f
+            .world
+            .ability_cast_range(f.hero, Ab::TELEKINESIS, level, false);
+        assert_eq!(range, reach, "level {level}");
+    }
+}

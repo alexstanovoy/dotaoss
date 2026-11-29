@@ -11,7 +11,7 @@ use super::numbers::{
     STORM_BOLT_CAST_POINT_MS, STORM_BOLT_COOLDOWN, STORM_BOLT_MANA, STORM_BOLT_RANGE,
     SVEN_TURN_RATE_BRADS, WARCRY_COOLDOWN, WARCRY_MANA, WARCRY_RADIUS,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -118,7 +118,7 @@ pub const STORM_BOLT: AbilityDef = AbilityDef {
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     alt_cast: true,
-    ..BARE_ABILITY
+    ..imported_facts(&SVEN_STORM_BOLT)
 };
 
 pub const GREAT_CLEAVE: AbilityDef = AbilityDef {
@@ -127,7 +127,7 @@ pub const GREAT_CLEAVE: AbilityDef = AbilityDef {
 
     max_level: SVEN_GREAT_CLEAVE.max_level,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&SVEN_GREAT_CLEAVE)
 };
 
 pub const WARCRY: AbilityDef = AbilityDef {
@@ -141,7 +141,7 @@ pub const WARCRY: AbilityDef = AbilityDef {
     cooldown: &WARCRY_COOLDOWN,
     range: WARCRY_RADIUS,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&SVEN_WARCRY)
 };
 
 pub const GODS_STRENGTH: AbilityDef = AbilityDef {
@@ -154,7 +154,7 @@ pub const GODS_STRENGTH: AbilityDef = AbilityDef {
     mana: &GODS_STRENGTH_MANA,
     cooldown: &GODS_STRENGTH_COOLDOWN,
     point: GODS_STRENGTH_CAST_POINT_MS,
-    ..BARE_ABILITY
+    ..imported_facts(&SVEN_GODS_STRENGTH)
 };
 
 /// Sven's innate: Wrath of God, active from level 1 and breakable.
@@ -163,7 +163,7 @@ pub const WRATH_OF_GOD: AbilityDef = AbilityDef {
     key: SVEN_WRATH_OF_GOD.key,
 
     max_level: SVEN_WRATH_OF_GOD.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&SVEN_WRATH_OF_GOD)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

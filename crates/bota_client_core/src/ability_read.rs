@@ -616,7 +616,9 @@ pub fn ability_value_with(
     let common = match key {
         "AbilityManaCost" | "mana_cost" => Some(integer(bota_core::ability_mana_cost(id, level))),
         "AbilityCooldown" | "cooldown" => Some(ticks(bota_core::ability_cooldown(id, level))),
-        "AbilityCastRange" | "cast_range" => Some(integer(def.range)),
+        "AbilityCastRange" | "cast_range" => {
+            Some(integer(bota_core::ability_cast_range(id, level)))
+        }
         "AbilityCastPoint" | "cast_point" => Some(Dec(def.point.min(i32::MAX as u32) as i32)),
         "AbilityChannelTime" | "channel_time" => bota_core::ability_channel_time(id, level)
             .map(|time| Dec(time.0.min(i32::MAX as u32) as i32)),

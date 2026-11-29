@@ -442,3 +442,54 @@ fn an_item_no_shop_sells_returns_the_disallowed_item_id_and_issues_no_order() {
     support::assert_ran_clean(&turn);
     assert!(turn.bots[0].orders.is_empty(), "{:?}", turn.bots[0].orders);
 }
+
+fn purchase_result(session: &bota_client_core::ClientSession, key: &str, expected: &str) {
+    let source = format!(
+        "function Think() assert(GetBot():ActionImmediate_PurchaseItem('{key}')=={expected}, 'purchase result') end"
+    );
+    let turn = run_script(session, source.as_bytes());
+    support::assert_ran_clean(&turn);
+}
+
+/// Build 6997 Bloodslinger consumes a stocked Blood Grenade: an empty grenade shelf stops it.
+#[test]
+fn a_recipe_waits_for_the_stock_of_each_component_it_buys() {
+    let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let bloodslinger = bota_core::item_by_key("item_bloodslinger").expect("Bloodslinger");
+    let grenade = bota_proto::ItemId::BLOOD_GRENADE;
+    assert!(bota_core::purchase_parts(bloodslinger, &[], None).contains(&grenade));
+    support::advance(&mut sessions[0], |view| {
+        let own = view
+            .players
+            .iter_mut()
+            .find(|player| player.slot == SlotId(0));
+        own.expect("own seat").gold = Some(99_999);
+        let shelf = view
+            .stock
+            .iter_mut()
+            .find(|stock| stock.team == Team::Radiant && stock.item == grenade);
+        shelf.expect("a grenade shelf").left = 0;
+    });
+    purchase_result(
+        &sessions[0],
+        "item_bloodslinger",
+        "PURCHASE_ITEM_OUT_OF_STOCK",
+    );
+}
+
+/// The Hero Demo sells everything for nothing, so no price is out of reach.
+#[test]
+fn a_free_purchase_map_charges_no_gold() {
+    let (_, sessions) =
+        support::local_with_cheats(&[Team::Radiant, Team::Dire], bota_core::HERO_DEMO_ID);
+    let gold = sessions[0]
+        .own_player()
+        .and_then(|player| player.gold)
+        .expect("gold");
+    let expensive = bota_core::Catalogue::FULL
+        .sold_items()
+        .filter_map(bota_core::item_def)
+        .find(|item| item.cost > gold && item.stock.is_none())
+        .expect("an item past the gold");
+    purchase_result(&sessions[0], expensive.key, "PURCHASE_ITEM_SUCCESS");
+}

@@ -12,7 +12,7 @@ use super::numbers::{
     CONCUSSIVE_GRENADE_RANGE, SHRAPNEL_CAST_POINT_MS, SHRAPNEL_MANA, SHRAPNEL_RANGE,
     SNIPER_TURN_RATE_BRADS, TAKE_AIM_COOLDOWN, TAKE_AIM_MANA,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -115,7 +115,7 @@ pub const SHRAPNEL: AbilityDef = AbilityDef {
     range: SHRAPNEL_RANGE,
     point: SHRAPNEL_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&SNIPER_SHRAPNEL)
 };
 
 pub const HEADSHOT: AbilityDef = AbilityDef {
@@ -124,7 +124,7 @@ pub const HEADSHOT: AbilityDef = AbilityDef {
 
     max_level: SNIPER_HEADSHOT.max_level,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&SNIPER_HEADSHOT)
 };
 
 pub const TAKE_AIM: AbilityDef = AbilityDef {
@@ -137,7 +137,7 @@ pub const TAKE_AIM: AbilityDef = AbilityDef {
     mana: &TAKE_AIM_MANA,
     cooldown: &TAKE_AIM_COOLDOWN,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&SNIPER_TAKE_AIM)
 };
 
 pub const CONCUSSIVE_GRENADE: AbilityDef = AbilityDef {
@@ -153,7 +153,7 @@ pub const CONCUSSIVE_GRENADE: AbilityDef = AbilityDef {
     point: CONCUSSIVE_GRENADE_CAST_POINT_MS,
     pierces: Pierces::No,
     granted_by_shard: true,
-    ..BARE_ABILITY
+    ..imported_facts(&SNIPER_CONCUSSIVE_GRENADE)
 };
 
 pub const KEEN_SCOPE: AbilityDef = AbilityDef {
@@ -161,7 +161,7 @@ pub const KEEN_SCOPE: AbilityDef = AbilityDef {
     key: SNIPER_KEEN_SCOPE.key,
 
     max_level: SNIPER_KEEN_SCOPE.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&SNIPER_KEEN_SCOPE)
 };
 
 pub const ASSASSINATE: AbilityDef = AbilityDef {
@@ -180,7 +180,7 @@ pub const ASSASSINATE: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&SNIPER_ASSASSINATE)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

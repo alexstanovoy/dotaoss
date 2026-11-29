@@ -11,8 +11,10 @@ use crate::{AbilityDef, EffectDef, HeroDef, UnitDef};
 
 pub const PANGOLIER: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_PANGOLIER, 670);
 
+/// Its reach is the dash range the world reads with the caster's talents, not a script table.
 pub const SWASHBUCKLE: AbilityDef = AbilityDef {
     aim: bota_proto::Aim::Vector,
+    cast_range: crate::CastRange::Base,
     ..ability_from_data(AbilityId::SWASHBUCKLE, &data::PANGOLIER_SWASHBUCKLE)
 };
 

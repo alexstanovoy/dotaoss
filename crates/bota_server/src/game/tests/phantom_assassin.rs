@@ -236,7 +236,7 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_reflect_no_leak_dead_tic
 }
 
 #[test]
-fn phantom_assassin_blur_active_true_sight_immunity_proximity_fade_and_kill_refresh() {
+fn phantom_assassin_blur_active_true_sight_immunity_and_proximity_fade() {
     let mut fx = pa_fixture(900);
     fx.set_level_and_skills(fx.hero, 12, [4, 4, 0, 0]);
     let base_ms = stats_of(&fx.world, fx.hero).move_speed;
@@ -271,16 +271,68 @@ fn phantom_assassin_blur_active_true_sight_immunity_proximity_fade_and_kill_refr
     assert!(fx.has_effect(fx.hero, EffectId::BLUR_ACTIVE));
     fx.world.reveal_from_attack(fx.hero);
     assert!(!fx.has_effect(fx.hero, EffectId::BLUR_ACTIVE));
+}
 
-    // Aghanim's Scepter refreshes basic ability cooldowns on enemy real hero kill.
-    grant_scepter(&mut fx.world, fx.hero);
-    fx.world.abilities.get_mut(fx.hero).unwrap().slots[usize::from(DAGGER)].cooldown = 150;
+/// Upgrades held by Phantom Assassin when the enemy hero dies: `(scepter, shard)`.
+fn blur_kill_cooldowns(scepter: bool, shard: bool) -> (u32, u32) {
+    let mut fx = pa_fixture(900);
+    fx.set_level_and_skills(fx.hero, 12, [4, 4, 0, 0]);
+    if scepter {
+        grant_scepter(&mut fx.world, fx.hero);
+    }
+    if shard {
+        grant_shard(&mut fx.world, fx.hero);
+    }
+    fx.step(1);
+    let full = fx
+        .world
+        .ability_cooldown(fx.hero, AbilityId::STIFLING_DAGGER, 4);
+    let left = full - 10;
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[usize::from(DAGGER)].cooldown = left;
     fx.world.kill_by_hp_removal(fx.hero, fx.foe);
+    let after = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(DAGGER)].cooldown;
+    (full, after)
+}
+
+#[test]
+fn phantom_assassin_blur_kill_without_shard_keeps_cooldowns() {
+    let (full, after) = blur_kill_cooldowns(false, false);
+    assert_eq!(after, full - 10);
+}
+
+#[test]
+fn phantom_assassin_scepter_blur_does_not_refresh_cooldowns_on_hero_kill() {
+    let (full, after) = blur_kill_cooldowns(true, false);
     assert_eq!(
-        fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(DAGGER)].cooldown,
-        0,
-        "Scepter Blur refreshed basic cooldowns on hero kill"
+        after,
+        full - 10,
+        "build 6997 Scepter adds no Blur kill refresh"
     );
+}
+
+#[test]
+fn phantom_assassin_shard_blur_refunds_sixty_percent_of_max_cooldown_on_hero_kill() {
+    let (full, after) = blur_kill_cooldowns(false, true);
+    assert_eq!(after, full - 10 - full * 60 / 100);
+}
+
+#[test]
+fn phantom_assassin_shard_blur_refund_also_applies_with_scepter() {
+    let (full, after) = blur_kill_cooldowns(true, true);
+    assert_eq!(after, full - 10 - full * 60 / 100);
+}
+
+#[test]
+fn phantom_assassin_fan_of_knives_is_granted_by_scepter_only() {
+    let mut fx = pa_fixture(150);
+    fx.set_level_and_skills(fx.hero, 25, [4, 4, 4, 3]);
+    grant_shard(&mut fx.world, fx.hero);
+    fx.step(1);
+    assert_eq!(fx.world.carried_level(fx.hero, AbilityId::FAN_OF_KNIVES), 0);
+    assert!(!fx.world.cast_fan_of_knives(fx.hero, 0));
+    grant_scepter(&mut fx.world, fx.hero);
+    fx.step(1);
+    assert_eq!(fx.world.carried_level(fx.hero, AbilityId::FAN_OF_KNIVES), 1);
 }
 
 #[test]
@@ -288,7 +340,7 @@ fn phantom_assassin_fan_of_knives_degen_dot_and_coup_de_grace_deadly_focus_and_r
     let mut fx = pa_fixture(150);
     fx.set_level_and_skills(fx.hero, 25, [4, 4, 4, 3]);
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(7))); // +10% Coup de Grace chance
-    grant_shard(&mut fx.world, fx.hero);
+    grant_scepter(&mut fx.world, fx.hero);
     fx.step(1);
     assert_eq!(fx.world.carried_level(fx.hero, AbilityId::FAN_OF_KNIVES), 1);
     super::support::put_on(&mut fx.world, fx.hero, ModifierKind::Disarmed, 300);

@@ -558,7 +558,11 @@ impl OrderContext<'_> {
         }
         let upgrades = self.upgrades_for(body);
         let blessed = upgrades.is_some_and(|upgrades| upgrades.scepter_blessing);
-        Some(targeting::cast_readiness(body, ability, blessed, upgrades))
+        let owner = crate::OwnerUpgrades {
+            upgrades,
+            ..crate::OwnerUpgrades::of(body, &self.view.players, &self.view.talents)
+        };
+        Some(targeting::cast_readiness(body, ability, blessed, owner))
     }
 
     fn cast_target(

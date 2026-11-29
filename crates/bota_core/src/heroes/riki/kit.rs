@@ -13,7 +13,7 @@ use super::numbers::{
     TRICKS_OF_THE_TRADE_COOLDOWN, TRICKS_OF_THE_TRADE_MANA, TRICKS_OF_THE_TRADE_RANGE,
 };
 use crate::CastRange;
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -119,7 +119,7 @@ pub const SMOKE_SCREEN: AbilityDef = AbilityDef {
     point: SMOKE_SCREEN_CAST_POINT_MS,
     pierces: Pierces::No,
     block: BlockTiming::Never,
-    ..BARE_ABILITY
+    ..imported_facts(&RIKI_SMOKE_SCREEN)
 };
 
 pub const BLINK_STRIKE: AbilityDef = AbilityDef {
@@ -137,7 +137,7 @@ pub const BLINK_STRIKE: AbilityDef = AbilityDef {
     block: BlockTiming::Cast,
     root_disables: true,
     targets: TargetFilter::HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&RIKI_BLINK_STRIKE)
 }
 .with_cast_range(CastRange::Value(
     &super::data::RIKI_BLINK_STRIKE_V.ability_cast_range,
@@ -158,7 +158,7 @@ pub const TRICKS_OF_THE_TRADE: AbilityDef = AbilityDef {
     pierces: Pierces::Yes,
     block: BlockTiming::Never,
     targets: TargetFilter::HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&RIKI_TRICKS_OF_THE_TRADE)
 }
 .with_cast_range(CastRange::Value(
     &super::data::RIKI_TRICKS_OF_THE_TRADE_V.ability_cast_range,
@@ -171,7 +171,7 @@ pub const CLOAK_AND_DAGGER: AbilityDef = AbilityDef {
     max_level: RIKI_BACKSTAB.max_level,
     ultimate: RIKI_BACKSTAB.ultimate,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&RIKI_BACKSTAB)
 };
 
 pub const RIKI_INNATE_BACKSTAB_DEF: AbilityDef = AbilityDef {
@@ -179,7 +179,7 @@ pub const RIKI_INNATE_BACKSTAB_DEF: AbilityDef = AbilityDef {
     key: RIKI_INNATE_BACKSTAB.key,
 
     max_level: RIKI_INNATE_BACKSTAB.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&RIKI_INNATE_BACKSTAB)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

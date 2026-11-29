@@ -14,7 +14,7 @@ use super::numbers::{
     REAPERS_SCYTHE_CAST_POINT_MS, REAPERS_SCYTHE_COOLDOWN, REAPERS_SCYTHE_MANA,
     REAPERS_SCYTHE_RANGE,
 };
-use crate::ability::BARE_ABILITY;
+use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
@@ -115,7 +115,7 @@ pub const DEATH_PULSE: AbilityDef = AbilityDef {
     range: DEATH_PULSE_RADIUS,
     point: DEATH_PULSE_CAST_POINT_MS,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&NECROLYTE_DEATH_PULSE)
 };
 
 pub const GHOST_SHROUD: AbilityDef = AbilityDef {
@@ -128,7 +128,7 @@ pub const GHOST_SHROUD: AbilityDef = AbilityDef {
     mana: &GHOST_SHROUD_MANA,
     cooldown: &GHOST_SHROUD_COOLDOWN,
     pierces: Pierces::No,
-    ..BARE_ABILITY
+    ..imported_facts(&NECROLYTE_GHOST_SHROUD)
 };
 
 pub const HEARTSTOPPER_AURA: AbilityDef = AbilityDef {
@@ -137,7 +137,7 @@ pub const HEARTSTOPPER_AURA: AbilityDef = AbilityDef {
 
     max_level: NECROLYTE_HEARTSTOPPER_AURA.max_level,
     pierces: Pierces::Yes,
-    ..BARE_ABILITY
+    ..imported_facts(&NECROLYTE_HEARTSTOPPER_AURA)
 };
 
 pub const DEATH_SEEKER: AbilityDef = AbilityDef {
@@ -156,7 +156,7 @@ pub const DEATH_SEEKER: AbilityDef = AbilityDef {
     root_disables: true,
     granted_by_shard: true,
     targets: TargetFilter::HEROES_AND_BASIC,
-    ..BARE_ABILITY
+    ..imported_facts(&NECROLYTE_DEATH_SEEKER)
 };
 
 pub const SADIST: AbilityDef = AbilityDef {
@@ -164,7 +164,7 @@ pub const SADIST: AbilityDef = AbilityDef {
     key: NECROLYTE_SADIST.key,
 
     max_level: NECROLYTE_SADIST.max_level,
-    ..BARE_ABILITY
+    ..imported_facts(&NECROLYTE_SADIST)
 };
 
 pub const REAPERS_SCYTHE: AbilityDef = AbilityDef {
@@ -183,7 +183,7 @@ pub const REAPERS_SCYTHE: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Cast,
     targets: TargetFilter::of(&[UnitKind::Hero], false),
-    ..BARE_ABILITY
+    ..imported_facts(&NECROLYTE_REAPERS_SCYTHE)
 };
 
 /// Compile-time verification against imported Dota 7.42 hero script.

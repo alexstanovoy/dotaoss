@@ -272,7 +272,16 @@ fn install_unit_reads(lua: &mut Lua, methods: TableId, state: Shared) -> Result<
                         .any(|player| player.unit == Some(id) && player.respawn_left > 0)
                 });
                 let value = match name {
-                    "HasScepter" => Value::Boolean(false),
+                    "HasScepter" => Value::Boolean(
+                        state
+                            .player(id)
+                            .and_then(|player| player.scepter_active)
+                            .unwrap_or_else(|| {
+                                unit.is_some_and(|unit| {
+                                    bota_client_core::AbilityEvalContext::from_unit(unit).scepter
+                                })
+                            }),
+                    ),
                     "IsInvulnerable" | "IsMagicImmune" | "IsChanneling" | "IsUsingAbility" => {
                         let flag = match name {
                             "IsInvulnerable" => bota_proto::StatusFlags::INVULNERABLE,
@@ -360,8 +369,14 @@ fn run_action(
     mode: bota_client_core::bot_actions::BotActionMode,
 ) -> Result<usize, LuaError> {
     let id = identity(vm, state, args)?;
+    // The hero and the minions it drives take every action; its courier attacks and clears.
     let allow_courier = matches!(name, "AttackMove" | "AttackUnit" | "ClearActions");
-    if Some(id) != state.own_id() && (!allow_courier || state.controller_body(id).is_none()) {
+    let allowed = match state.controller_body(id) {
+        Some(1) => allow_courier,
+        Some(_) => true,
+        None => false,
+    };
+    if !allowed {
         return Err(vm.error("action requires the active bot"));
     }
     if name == "ClearActions" {

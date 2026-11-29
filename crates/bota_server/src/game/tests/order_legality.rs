@@ -3351,3 +3351,55 @@ fn every_hero_projected_learnable_slot_is_accepted_by_order_learn() {
         }
     }
 }
+
+/// A stunned caster's order for a spell its upgrades let it start while disabled, as both the
+/// client and the server judge it.
+fn stunned_cast(hero: HeroId, ability: bota_proto::AbilityId, upgraded: bool) -> Verdict {
+    let (mut local, body) = base(hero);
+    let foe = local.hero_of(1).expect("a foe");
+    let world = local.world_mut();
+    let book = world.abilities.get_mut(body).expect("a book");
+    let entry = book.slots.iter_mut().find(|held| held.id == ability);
+    entry.expect("the spell").level = 1;
+    if upgraded {
+        if ability == bota_proto::AbilityId::REFRACTION {
+            super::hero_harness::grant_shard(world, body);
+        } else {
+            book.talents = book.talents.with(TalentSlot(6));
+        }
+    }
+    world.put_modifier(
+        body,
+        Modifier::new(ModifierKind::Stunned, Some(foe), None, Some(90)),
+    );
+    world.settle();
+    let slot = super::hero_harness::projected_slot(local.world(), body, ability);
+    snapshot(&mut local);
+    compare(
+        local,
+        Order::Cast {
+            slot,
+            target: Target::None,
+        },
+        false,
+    )
+}
+
+#[test]
+fn shard_refraction_and_strong_dispel_battle_trance_are_castable_while_stunned() {
+    for (hero, ability) in [
+        (HeroId::TEMPLAR_ASSASSIN, bota_proto::AbilityId::REFRACTION),
+        (HeroId::TROLL_WARLORD, bota_proto::AbilityId::BATTLE_TRANCE),
+    ] {
+        assert_eq!(
+            stunned_cast(hero, ability, true),
+            Verdict::Legal,
+            "{ability:?}"
+        );
+        assert_eq!(
+            stunned_cast(hero, ability, false),
+            Verdict::Illegal(RejectReason::Disabled),
+            "{ability:?} without its upgrade"
+        );
+    }
+}

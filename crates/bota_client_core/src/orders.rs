@@ -21,7 +21,8 @@ pub enum ControlledUnit {
 /// An order paired with the wire unit selector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IssuedOrder {
-    /// `None` selects the own hero; `Some` selects the current courier.
+    /// `None` selects the own hero; `Some` names another unit the seat drives (its courier, a
+    /// summon, an illusion or a dominated creep).
     pub unit: Option<EntityId>,
     pub order: Order,
     /// Whether it waits its turn in the unit's queue (Dota's Shift).
