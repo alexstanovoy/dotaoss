@@ -438,11 +438,7 @@ mod pins {
                     .sum::<u64>(),
                 snapshot.felled_trees.len() as u64,
                 snapshot.planted_trees.len() as u64,
-                if snapshot.rules().base_blockers {
-                    snapshot.map.base_blockers.len() as u64
-                } else {
-                    0
-                },
+                bota_core::active_base_blockers(snapshot.map, &snapshot.rules()).len() as u64,
             )
         };
         let receiver = crate::state::HANDLE_FUEL;

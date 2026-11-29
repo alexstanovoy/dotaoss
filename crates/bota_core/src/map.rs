@@ -417,6 +417,19 @@ pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
     }
 }
 
+/// Permanent team-conditioned base blockers active under `rules` on `map`.
+#[inline]
+pub const fn active_base_blockers(
+    map: &MapDef,
+    rules: &MatchRules,
+) -> &'static [crate::BaseBlockerDef] {
+    if rules.base_blockers {
+        map.base_blockers
+    } else {
+        &[]
+    }
+}
+
 /// Resolves a named rule preset on top of `map`.
 pub const fn preset_rules(map: &MapDef, preset: RulePreset) -> MatchRules {
     match preset {

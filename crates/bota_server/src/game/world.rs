@@ -1902,11 +1902,7 @@ impl World {
 
     /// Permanent team-conditioned base blockers active under this match's rules.
     pub fn active_base_blockers(&self) -> &'static [bota_core::BaseBlockerDef] {
-        if self.rules.base_blockers {
-            self.map.base_blockers
-        } else {
-            &[]
-        }
+        bota_core::active_base_blockers(self.map, &self.rules)
     }
 
     /// The time of day now, moved on by the night toggle or active Eclipse temporary night.
