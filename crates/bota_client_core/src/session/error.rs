@@ -60,6 +60,8 @@ pub enum SessionError {
         field: &'static str,
         bits: u16,
     },
+    /// A numeric rule field is outside its valid bounds.
+    RuleOutOfRange(bota_core::RuleBoundError),
     /// The shop repeats an item, names a part it does not sell, or builds an
     /// item from itself.
     InvalidShop(&'static str),
@@ -319,6 +321,7 @@ impl fmt::Display for SessionError {
             Self::UnknownRuleKinds { field, bits } => {
                 write!(f, "{field} names kinds there are none of: bits {bits:#x}")
             }
+            Self::RuleOutOfRange(error) => write!(f, "{error}"),
             Self::InvalidShop(why) => write!(f, "MatchInfo.shop {why}"),
             Self::OpaqueCellOutOfRange { x, y, cells } => write!(
                 f,

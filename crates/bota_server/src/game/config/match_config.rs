@@ -1,7 +1,7 @@
 //! Everything a match is created from.
 
 use bota_proto::{
-    EntityId, EventKind, Fixed, ItemId, LaneSet, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick,
+    EntityId, EventKind, ItemId, LaneSet, MapId, MatchInfo, MatchRules, ObjectiveSet, Pick,
     RuneSet, Team, TickMode, Vec2,
 };
 
@@ -41,8 +41,8 @@ pub enum MatchConfigError {
     EconomyEvent { at: usize, error: EconomyEventError },
     /// Match rules played only with cheats on (Hero Demo), set up without them.
     NeedsCheats { map: MapId, rules: MatchRules },
-    /// Match rules contain an out-of-range value (e.g. shop range).
-    InvalidRules { message: &'static str },
+    /// Match rules contain an out-of-range numeric value (e.g. shop range, death limit, respawn, pregame).
+    RuleOutOfRange { error: bota_core::RuleBoundError },
     /// A death-limit override outside `1..=MAX_DEATH_LIMIT_OVERRIDE`.
     DeathLimitOverride { limit: u16 },
     /// A fixed respawn override outside `1..=MAX_FIXED_RESPAWN_OVERRIDE`.
@@ -102,7 +102,7 @@ impl core::fmt::Display for MatchConfigError {
             MatchConfigError::NeedsCheats { rules, .. } => {
                 write!(f, "rules '{}' require cheats on", rules.preset)
             }
-            MatchConfigError::InvalidRules { message } => f.write_str(message),
+            MatchConfigError::RuleOutOfRange { error } => write!(f, "{error}"),
             MatchConfigError::DeathLimitOverride { limit } => write!(
                 f,
                 "death_limit_override {limit} must be in 1..={MAX_DEATH_LIMIT_OVERRIDE}"
@@ -282,28 +282,8 @@ pub fn check_match_rules(
     if rules.needs_cheats && !cheats {
         return Err(MatchConfigError::NeedsCheats { map, rules });
     }
-    if !(0..=Fixed::MAX.to_int()).contains(&rules.shop_range) {
-        return Err(MatchConfigError::InvalidRules {
-            message: "shop range must fit nonnegative fixed-point coordinates",
-        });
-    }
-    if rules.death_limit > MAX_DEATH_LIMIT_OVERRIDE {
-        return Err(MatchConfigError::InvalidRules {
-            message: "death_limit must be in 0..=MAX_DEATH_LIMIT_OVERRIDE",
-        });
-    }
-    if let Some(ticks) = rules.fixed_respawn_ticks
-        && !(1..=MAX_FIXED_RESPAWN_OVERRIDE).contains(&ticks)
-    {
-        return Err(MatchConfigError::InvalidRules {
-            message: "fixed_respawn_ticks must be in 1..=MAX_FIXED_RESPAWN_OVERRIDE",
-        });
-    }
-    if !(1..=MAX_PREGAME_TICKS).contains(&rules.pregame_ticks) {
-        return Err(MatchConfigError::InvalidRules {
-            message: "pregame_ticks must be in 1..=MAX_PREGAME_TICKS",
-        });
-    }
+    bota_core::check_rule_bounds(&rules)
+        .map_err(|error| MatchConfigError::RuleOutOfRange { error })?;
     let refused = rules.wave_lanes.without(def.playable_lanes());
     if !refused.is_empty() {
         return Err(MatchConfigError::WaveLanes { refused, map });

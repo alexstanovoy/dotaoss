@@ -699,8 +699,8 @@ fn validate(spec: &MatchSpec) -> Result<(), GymError> {
             bota_server::game::MatchConfigError::UnsupportedMap { .. } => {
                 GymError::Config("the map is not one bota plays")
             }
-            bota_server::game::MatchConfigError::InvalidRules { message } => {
-                GymError::Config(message)
+            bota_server::game::MatchConfigError::RuleOutOfRange { error } => {
+                GymError::Match(error.to_string())
             }
             bota_server::game::MatchConfigError::NeedsCheats { .. } => {
                 GymError::Config("rules require cheats on")

@@ -25,12 +25,6 @@ pub const DOTA_ID: MapId = MapId(0);
 /// The hero demo map (`demo`, from Dota's `hero_demo_main`).
 pub const DEMO_ID: MapId = MapId(1);
 
-/// Permanently retired legacy map id (was mid-only Dota; now `dota` + `solo_mid`).
-pub const RETIRED_SOLO_MID_MAP_ID: MapId = MapId(2);
-
-/// Permanently retired legacy map id (was Hero Demo; now `demo` + `hero_demo`).
-pub const RETIRED_HERO_DEMO_MAP_ID: MapId = MapId(3);
-
 /// Hero lives lost across a side's seats before that side loses a Solo Mid match.
 pub const SOLO_MID_DEATH_LIMIT: u16 = 2;
 /// Standard Solo Mid training duration in simulation ticks, excluding pregame.
@@ -514,15 +508,6 @@ pub fn validate_map_id(id: MapId) -> Result<&'static MapDef, String> {
             "unsupported map id {other}; expected {}",
             supported_map_ids()
         )),
-    }
-}
-
-/// Canonical CLI name of a registered map (`"dota"` or `"demo"`).
-#[inline]
-pub const fn map_name(id: MapId) -> Option<&'static str> {
-    match map_by_id(id) {
-        Some(map) => Some(map.name),
-        None => None,
     }
 }
 

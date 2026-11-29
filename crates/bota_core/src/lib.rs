@@ -89,6 +89,7 @@ mod regen;
 mod roshan;
 mod roster;
 pub mod rules;
+pub use rules::{RuleBoundError, check_rule_bounds};
 mod rune;
 mod scan;
 mod shop;

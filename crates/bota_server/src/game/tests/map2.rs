@@ -959,28 +959,48 @@ fn check_match_rules_rejects_out_of_range_death_limit_respawn_and_pregame() {
     let base = bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid);
     assert!(crate::game::check_match_rules(MapId(0), base, false).is_ok());
 
-    let mut over_death = base;
-    over_death.death_limit = crate::game::MAX_DEATH_LIMIT_OVERRIDE + 1;
+    let mut zero_pregame = base;
+    zero_pregame.pregame_ticks = 0;
     assert!(
-        crate::game::check_match_rules(MapId(0), over_death, false).is_err(),
-        "death_limit above MAX_DEATH_LIMIT_OVERRIDE must be refused"
+        crate::game::check_match_rules(MapId(0), zero_pregame, false).is_ok(),
+        "pregame_ticks=0 must match client rule and be accepted"
     );
 
-    for bad_respawn in [Some(0), Some(crate::game::MAX_FIXED_RESPAWN_OVERRIDE + 1)] {
+    let mut over_death = base;
+    let bad_death = crate::game::MAX_DEATH_LIMIT_OVERRIDE + 1;
+    over_death.death_limit = bad_death;
+    let err = crate::game::check_match_rules(MapId(0), over_death, false)
+        .expect_err("death_limit above MAX_DEATH_LIMIT_OVERRIDE must be refused");
+    let text = err.to_string();
+    assert!(
+        text.contains(&bad_death.to_string())
+            && text.contains(&crate::game::MAX_DEATH_LIMIT_OVERRIDE.to_string()),
+        "error must print value and limit: {text}"
+    );
+
+    for bad_respawn in [0, crate::game::MAX_FIXED_RESPAWN_OVERRIDE + 1] {
         let mut bad = base;
-        bad.fixed_respawn_ticks = bad_respawn;
+        bad.fixed_respawn_ticks = Some(bad_respawn);
+        let err = crate::game::check_match_rules(MapId(0), bad, false)
+            .expect_err("out-of-range fixed_respawn_ticks must be refused");
+        let text = err.to_string();
         assert!(
-            crate::game::check_match_rules(MapId(0), bad, false).is_err(),
-            "fixed_respawn_ticks={bad_respawn:?} must be refused"
+            text.contains(&bad_respawn.to_string())
+                && text.contains(&crate::game::MAX_FIXED_RESPAWN_OVERRIDE.to_string()),
+            "error must print value and limit: {text}"
         );
     }
 
-    for bad_pregame in [0, (1 << 22) + 1, u32::MAX] {
+    for bad_pregame in [bota_core::rules::MAX_PREGAME_TICKS + 1, u32::MAX] {
         let mut bad = base;
         bad.pregame_ticks = bad_pregame;
+        let err = crate::game::check_match_rules(MapId(0), bad, false)
+            .expect_err("out-of-range pregame_ticks must be refused");
+        let text = err.to_string();
         assert!(
-            crate::game::check_match_rules(MapId(0), bad, false).is_err(),
-            "pregame_ticks={bad_pregame} must be refused"
+            text.contains(&bad_pregame.to_string())
+                && text.contains(&bota_core::rules::MAX_PREGAME_TICKS.to_string()),
+            "error must print value and limit: {text}"
         );
     }
 }

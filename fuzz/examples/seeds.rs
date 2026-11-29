@@ -254,7 +254,7 @@ fn profile_seeds() {
         wire_fingerprint: 7,
         rules_version: 0,
         match_id: 42,
-        map: 2,
+        map: bota_core::DOTA_ID.0,
         tick_rate: 30,
         pregame_ticks: 0,
         catalogue_items: 0,

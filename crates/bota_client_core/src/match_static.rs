@@ -394,28 +394,7 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, SessionError> {
             "match rules name wave lanes absent from the map",
         ));
     }
-    if !(0..=Fixed::MAX.to_int()).contains(&info.rules.shop_range) {
-        return Err(SessionError::Stream(
-            "home shop range does not fit nonnegative fixed-point coordinates",
-        ));
-    }
-    if info.rules.death_limit > rules::MAX_DEATH_LIMIT {
-        return Err(SessionError::Stream(
-            "match rules death_limit exceeds maximum",
-        ));
-    }
-    if let Some(ticks) = info.rules.fixed_respawn_ticks
-        && !(1..=rules::MAX_FIXED_RESPAWN_TICKS).contains(&ticks)
-    {
-        return Err(SessionError::Stream(
-            "match rules fixed_respawn_ticks is out of range",
-        ));
-    }
-    if info.rules.pregame_ticks > rules::MAX_PREGAME_TICKS {
-        return Err(SessionError::Stream(
-            "match rules pregame_ticks exceeds maximum",
-        ));
-    }
+    bota_core::check_rule_bounds(&info.rules).map_err(SessionError::RuleOutOfRange)?;
     if info.terrain_cells == 0 || info.terrain_cells > MAX_TERRAIN_AXIS {
         return Err(SessionError::TerrainAxis(info.terrain_cells));
     }
@@ -468,11 +447,6 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, SessionError> {
 }
 
 fn validate_shop_zones(info: &MatchInfo) -> Result<(), SessionError> {
-    if !(0..=Fixed::MAX.to_int()).contains(&info.rules.shop_range) {
-        return Err(SessionError::Stream(
-            "home shop range does not fit nonnegative fixed-point coordinates",
-        ));
-    }
     check_limit(
         "MatchInfo.secret_shops",
         info.secret_shops.len(),

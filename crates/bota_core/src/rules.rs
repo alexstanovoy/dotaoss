@@ -325,6 +325,66 @@ pub const MAX_FIXED_RESPAWN_TICKS: u32 = 1 << 22;
 /// arithmetic safely below `u32::MAX`.
 pub const MAX_PREGAME_TICKS: u32 = 1 << 22;
 
+/// Why a numeric [`bota_proto::MatchRules`] field is outside its valid bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RuleBoundError {
+    pub field: &'static str,
+    pub value: i64,
+    pub min: i64,
+    pub max: i64,
+}
+
+impl core::fmt::Display for RuleBoundError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "match rules {} = {} must be in {}..={}",
+            self.field, self.value, self.min, self.max
+        )
+    }
+}
+
+/// Validates every numeric bound on [`bota_proto::MatchRules`]: shared by
+/// server match setup, gym validation, and client `MatchStatic` validation.
+pub fn check_rule_bounds(rules: &bota_proto::MatchRules) -> Result<(), RuleBoundError> {
+    let max_shop_range = bota_proto::Fixed::MAX.to_int();
+    if !(0..=max_shop_range).contains(&rules.shop_range) {
+        return Err(RuleBoundError {
+            field: "shop_range",
+            value: i64::from(rules.shop_range),
+            min: 0,
+            max: i64::from(max_shop_range),
+        });
+    }
+    if rules.death_limit > MAX_DEATH_LIMIT {
+        return Err(RuleBoundError {
+            field: "death_limit",
+            value: i64::from(rules.death_limit),
+            min: 0,
+            max: i64::from(MAX_DEATH_LIMIT),
+        });
+    }
+    if let Some(ticks) = rules.fixed_respawn_ticks
+        && !(1..=MAX_FIXED_RESPAWN_TICKS).contains(&ticks)
+    {
+        return Err(RuleBoundError {
+            field: "fixed_respawn_ticks",
+            value: i64::from(ticks),
+            min: 1,
+            max: i64::from(MAX_FIXED_RESPAWN_TICKS),
+        });
+    }
+    if rules.pregame_ticks > MAX_PREGAME_TICKS {
+        return Err(RuleBoundError {
+            field: "pregame_ticks",
+            value: i64::from(rules.pregame_ticks),
+            min: 0,
+            max: i64::from(MAX_PREGAME_TICKS),
+        });
+    }
+    Ok(())
+}
+
 /// A match's clock: the tick its game clock reads 0:00 at, the horn, which
 /// its match rules' pregame puts off ([`bota_proto::MatchRules::pregame_ticks`]), and every
 /// rule timed from the horn. The game clock counts up from minus the

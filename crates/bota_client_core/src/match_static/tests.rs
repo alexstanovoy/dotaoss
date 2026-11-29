@@ -51,28 +51,49 @@ fn retired_map_ids_are_rejected_with_clear_messages() {
 
 #[test]
 fn match_static_rejects_out_of_range_rule_bounds() {
-    let mut over_death = info(Vec::new());
-    over_death.rules.death_limit = bota_core::rules::MAX_DEATH_LIMIT + 1;
-    assert!(matches!(
-        MatchStatic::new(&over_death),
-        Err(SessionError::Stream(_))
-    ));
+    let mut zero_pregame = info(Vec::new());
+    zero_pregame.rules.pregame_ticks = 0;
+    assert!(MatchStatic::new(&zero_pregame).is_ok());
 
-    for bad_respawn in [Some(0), Some(bota_core::rules::MAX_FIXED_RESPAWN_TICKS + 1)] {
+    let mut over_death = info(Vec::new());
+    let bad_death = bota_core::rules::MAX_DEATH_LIMIT + 1;
+    over_death.rules.death_limit = bad_death;
+    let err = MatchStatic::new(&over_death).expect_err("death_limit above max must be refused");
+    assert!(matches!(err, SessionError::RuleOutOfRange(_)));
+    assert!(
+        err.to_string().contains(&bad_death.to_string())
+            && err
+                .to_string()
+                .contains(&bota_core::rules::MAX_DEATH_LIMIT.to_string()),
+        "{err}"
+    );
+
+    for bad_respawn in [0, bota_core::rules::MAX_FIXED_RESPAWN_TICKS + 1] {
         let mut frame = info(Vec::new());
-        frame.rules.fixed_respawn_ticks = bad_respawn;
-        assert!(matches!(
-            MatchStatic::new(&frame),
-            Err(SessionError::Stream(_))
-        ));
+        frame.rules.fixed_respawn_ticks = Some(bad_respawn);
+        let err = MatchStatic::new(&frame).expect_err("bad respawn must be refused");
+        assert!(matches!(err, SessionError::RuleOutOfRange(_)));
+        assert!(
+            err.to_string().contains(&bad_respawn.to_string())
+                && err
+                    .to_string()
+                    .contains(&bota_core::rules::MAX_FIXED_RESPAWN_TICKS.to_string()),
+            "{err}"
+        );
     }
 
     let mut over_pregame = info(Vec::new());
-    over_pregame.rules.pregame_ticks = bota_core::rules::MAX_PREGAME_TICKS + 1;
-    assert!(matches!(
-        MatchStatic::new(&over_pregame),
-        Err(SessionError::Stream(_))
-    ));
+    let bad_pregame = bota_core::rules::MAX_PREGAME_TICKS + 1;
+    over_pregame.rules.pregame_ticks = bad_pregame;
+    let err = MatchStatic::new(&over_pregame).expect_err("pregame above max must be refused");
+    assert!(matches!(err, SessionError::RuleOutOfRange(_)));
+    assert!(
+        err.to_string().contains(&bad_pregame.to_string())
+            && err
+                .to_string()
+                .contains(&bota_core::rules::MAX_PREGAME_TICKS.to_string()),
+        "{err}"
+    );
 }
 
 #[test]
@@ -80,11 +101,14 @@ fn shop_context_rejects_home_ranges_that_cannot_be_predicted_without_overflow() 
     for range in [i32::MIN, -1, 32768, i32::MAX] {
         let mut frame = info(Vec::new());
         frame.rules.shop_range = range;
-        assert_eq!(
-            MatchStatic::new(&frame).err(),
-            Some(SessionError::Stream(
-                "home shop range does not fit nonnegative fixed-point coordinates"
-            ))
+        let err = MatchStatic::new(&frame).expect_err("bad shop_range must be refused");
+        assert!(matches!(err, SessionError::RuleOutOfRange(_)));
+        assert!(
+            err.to_string().contains(&range.to_string())
+                && err
+                    .to_string()
+                    .contains(&bota_proto::Fixed::MAX.to_int().to_string()),
+            "{err}"
         );
     }
 }
