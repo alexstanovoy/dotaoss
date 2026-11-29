@@ -1483,6 +1483,10 @@ impl App {
     /// Applies one server message: the lobby's to the lobby screen, and every
     /// one to the seat's stream, which builds the session at the start.
     pub fn handle(&mut self, msg: ServerMsg) {
+        // A broken stream or a closed link is not listened to again.
+        if self.lost {
+            return;
+        }
         let events = match &msg {
             ServerMsg::Events { events, .. } => events.clone(),
             _ => Vec::new(),
