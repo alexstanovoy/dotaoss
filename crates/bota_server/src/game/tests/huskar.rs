@@ -703,3 +703,54 @@ fn a_lotus_orb_reflected_life_break_leaps_back_at_huskar_and_ends_its_charge() {
         assert!(!f.world.is_life_breaking(unit));
     }
 }
+
+/// Health Huskar regains from a Cauterize cast at half health wearing a Strong-only dispellable
+/// debuff, which its Basic Dispel cannot remove, or not.
+fn cauterize_heal(strong_only_debuff: bool) -> Fixed {
+    let mut f = huskar_arena(900);
+    set_huskar_skills(&mut f, 25, 0, 0, 4, 0);
+    grant_shard(&mut f.world, f.hero);
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::BERSERKERS_BLOOD);
+    if strong_only_debuff {
+        f.world.put_modifier(
+            f.hero,
+            Modifier::new(
+                ModifierKind::StatMod {
+                    effect: EffectId::DARK_SEER_WALL_SLOW,
+                    dispel: bota_core::Dispel::Strong,
+                    stackable: false,
+                    delta: bota_core::StatDelta {
+                        move_speed_pct: -30,
+                        ..bota_core::StatDelta::ZERO
+                    },
+                    flags: bota_core::ModFlags::NONE,
+                },
+                Some(f.foe),
+                None,
+                Some(300),
+            ),
+        );
+    }
+    let max_hp = f.max_hp(f.hero);
+    f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(max_hp.to_int() / 2);
+    f.world.refresh_stats();
+    f.cast(0, e_slot, Target::None);
+    f.step(5);
+    assert_eq!(
+        f.has_effect(f.hero, EffectId::DARK_SEER_WALL_SLOW),
+        strong_only_debuff,
+        "a Basic Dispel leaves a Strong-only debuff on"
+    );
+    let after_cost = f.hp(f.hero);
+    f.step(95);
+    f.hp(f.hero) - after_cost
+}
+
+#[test]
+fn cauterize_heals_per_debuff_it_actually_removed() {
+    assert_eq!(
+        cauterize_heal(true),
+        cauterize_heal(false),
+        "a debuff the dispel left on adds no heal"
+    );
+}

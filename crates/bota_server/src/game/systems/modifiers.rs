@@ -625,6 +625,16 @@ impl World {
         polarity: crate::game::Dispel,
         power: crate::game::DispelPower,
     ) -> bool {
+        self.dispel_count(on, polarity, power) != 0
+    }
+
+    /// As [`World::dispel`], answering how many records it removed.
+    pub(crate) fn dispel_count(
+        &mut self,
+        on: Entity,
+        polarity: crate::game::Dispel,
+        power: crate::game::DispelPower,
+    ) -> usize {
         self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
             m.ticks_left != Some(0)
                 && !m.kind.undispellable()
@@ -649,7 +659,7 @@ impl World {
                             }
                         }
                 })
-        }) != 0
+        })
     }
 
     pub(crate) fn is_debuff_immune(&self, entity: Entity) -> bool {
