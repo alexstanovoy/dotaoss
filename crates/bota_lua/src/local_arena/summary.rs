@@ -112,7 +112,7 @@ impl Measurements {
         let deterministic = json!({
             "status": if world.victor().is_some() { "ancient" } else { "tick_cap" },
             "final_tick": tick,
-            "game_minutes": ratio(u128::from(tick.saturating_sub(info.pregame_ticks)), ticks_per_minute),
+            "game_minutes": ratio(u128::from(tick.saturating_sub(info.rules.pregame_ticks)), ticks_per_minute),
             "simulation_minutes": ratio(u128::from(tick), ticks_per_minute),
             "winner": world.victor().map(team_name),
             "world_fingerprint": format!("{:016x}", world.hash()),

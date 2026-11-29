@@ -7,7 +7,6 @@ fn info(shop: Vec<ShopEntry>) -> MatchInfo {
         match_id: 1,
         map: MapId(0),
         tick_rate: 30,
-        pregame_ticks: 0,
         trees: Vec::new(),
         terrain_cells: 128,
         terrain_rle: vec![(16384, 0x80)],
@@ -20,13 +19,9 @@ fn info(shop: Vec<ShopEntry>) -> MatchInfo {
         }],
         shop,
         fountains: [Vec2::ZERO; 2],
-        shop_range: 0,
         secret_shops: Vec::new(),
-        universal_shop: false,
         neutral_items: false,
         cheats: false,
-        objectives: bota_proto::ObjectiveSet::NONE,
-        runes: bota_proto::RuneSet::NONE,
         catalogue: bota_core::Catalogue::FULL.prefix(),
         rules: bota_proto::MatchRules {
             pregame_ticks: 0,
@@ -73,7 +68,6 @@ fn match_static_rejects_out_of_range_rule_bounds() {
     }
 
     let mut over_pregame = info(Vec::new());
-    over_pregame.pregame_ticks = bota_core::rules::MAX_PREGAME_TICKS + 1;
     over_pregame.rules.pregame_ticks = bota_core::rules::MAX_PREGAME_TICKS + 1;
     assert!(matches!(
         MatchStatic::new(&over_pregame),
@@ -85,7 +79,7 @@ fn match_static_rejects_out_of_range_rule_bounds() {
 fn shop_context_rejects_home_ranges_that_cannot_be_predicted_without_overflow() {
     for range in [i32::MIN, -1, 32768, i32::MAX] {
         let mut frame = info(Vec::new());
-        frame.shop_range = range;
+        frame.rules.shop_range = range;
         assert_eq!(
             MatchStatic::new(&frame).err(),
             Some(SessionError::Stream(

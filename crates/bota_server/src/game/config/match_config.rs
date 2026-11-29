@@ -247,7 +247,6 @@ impl MatchConfig {
             match_id: self.match_id,
             map: self.map,
             tick_rate: bota_core::rules::TICKS_PER_SECOND as u16,
-            pregame_ticks: rules.pregame_ticks,
             trees: crate::game::tree_positions(map, terrain),
             terrain_cells: crate::game::TERRAIN_CELLS as u32,
             terrain_rle: crate::game::Ground::wire_rle(terrain),
@@ -256,17 +255,13 @@ impl MatchConfig {
             picks: self.picks.clone(),
             shop: bota_core::shop_entries(self.catalogue),
             fountains: map.fountains,
-            shop_range: rules.shop_range,
             cheats: self.cheats,
-            objectives: rules.objectives,
-            runes: rules.runes,
             catalogue: self.catalogue.prefix(),
             secret_shops: map
                 .secret_shops
                 .iter()
                 .map(bota_core::ShopZone::view)
                 .collect(),
-            universal_shop: rules.universal_shop,
             neutral_items: self.neutral_items,
             rules,
         }

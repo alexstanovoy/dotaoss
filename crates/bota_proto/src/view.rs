@@ -1019,7 +1019,7 @@ impl WorldView {
 
     /// The tick of the game clock: the view's tick, moved on by
     /// `-startgame`. The game time a clock shows is this less
-    /// [`MatchInfo::pregame_ticks`](crate::MatchInfo::pregame_ticks).
+    /// [`MatchRules::pregame_ticks`](crate::MatchRules::pregame_ticks).
     pub fn game_tick(&self) -> u32 {
         self.tick
             .saturating_add(self.clock.map_or(0, |shift| shift.game))

@@ -769,7 +769,6 @@ fn a_match_start() -> bota_proto::ServerMsg {
             match_id: 1,
             map: bota_proto::MapId(0),
             tick_rate: 30,
-            pregame_ticks: 0,
             trees: Vec::new(),
             terrain_cells: 128,
             terrain_rle: vec![(16384, 0x80)],
@@ -782,13 +781,9 @@ fn a_match_start() -> bota_proto::ServerMsg {
             }],
             shop: Vec::new(),
             fountains: [Vec2::ZERO; 2],
-            shop_range: 0,
             secret_shops: Vec::new(),
-            universal_shop: false,
             neutral_items: false,
             cheats: false,
-            objectives: bota_proto::ObjectiveSet::NONE,
-            runes: bota_proto::RuneSet::NONE,
             catalogue: bota_core::Catalogue::FULL.prefix(),
             rules: bota_proto::MatchRules {
                 pregame_ticks: 0,
@@ -2963,7 +2958,6 @@ fn shop_context_uses_transmitted_geometry_for_hero_courier_and_universal_purchas
                 (u16::MAX, 0x80),
                 ((cells - u32::from(u16::MAX)) as u16, 0x80),
             ];
-            info.universal_shop = universal;
             info.rules.universal_shop = universal;
             info.secret_shops = vec![bota_proto::ShopZoneView {
                 pos: custom,
@@ -3006,7 +3000,6 @@ fn shop_context_home_access_and_placement_use_the_transmitted_fountain_and_radiu
         let mut start = a_match_start();
         if let bota_proto::ServerMsg::MatchStart { info } = &mut start {
             info.fountains[0] = Vec2::from_ints(200, 200);
-            info.shop_range = 64;
             info.rules.shop_range = 64;
         }
         let mut hero = a_unit();
@@ -3050,7 +3043,6 @@ fn home_context_app(hero_at: Vec2, courier_at: Vec2, dead: bool) -> App {
     let mut start = a_match_start();
     if let bota_proto::ServerMsg::MatchStart { info } = &mut start {
         info.fountains[0] = a_home_shop_spot();
-        info.shop_range = 64;
         info.rules.shop_range = 64;
     }
     let mut hero = a_unit();

@@ -94,14 +94,14 @@ impl MatchStatic {
             metadata: MatchMetadata {
                 map: info.map,
                 tick_rate: info.tick_rate,
-                pregame_ticks: info.pregame_ticks,
+                pregame_ticks: info.rules.pregame_ticks,
                 terrain_cells: info.terrain_cells,
                 mode: info.mode,
                 seats: info.picks.len() as u8,
                 cheats: info.cheats,
-                objectives: info.objectives,
-                runes: info.runes,
-                universal_shop: info.universal_shop,
+                objectives: info.rules.objectives,
+                runes: info.rules.runes,
+                universal_shop: info.rules.universal_shop,
                 neutral_items: info.neutral_items,
                 rules: info.rules,
             },
@@ -115,7 +115,7 @@ impl MatchStatic {
             shop: info.shop.clone(),
             secret_shops: info.secret_shops.clone(),
             fountains: info.fountains,
-            shop_range: info.shop_range,
+            shop_range: info.rules.shop_range,
             catalogue,
         }))
     }
@@ -364,12 +364,6 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, SessionError> {
     }
     for (field, valid, bits) in [
         (
-            "MatchInfo.objectives",
-            info.objectives.is_valid(),
-            info.objectives.bits,
-        ),
-        ("MatchInfo.runes", info.runes.is_valid(), info.runes.bits),
-        (
             "MatchInfo.rules.wave_lanes",
             info.rules.wave_lanes.is_valid(),
             info.rules.wave_lanes.bits,
@@ -402,7 +396,7 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, SessionError> {
     }
     if !(0..=Fixed::MAX.to_int()).contains(&info.rules.shop_range) {
         return Err(SessionError::Stream(
-            "match rules shop range does not fit nonnegative fixed-point coordinates",
+            "home shop range does not fit nonnegative fixed-point coordinates",
         ));
     }
     if info.rules.death_limit > rules::MAX_DEATH_LIMIT {
@@ -420,16 +414,6 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, SessionError> {
     if info.rules.pregame_ticks > rules::MAX_PREGAME_TICKS {
         return Err(SessionError::Stream(
             "match rules pregame_ticks exceeds maximum",
-        ));
-    }
-    if info.rules.pregame_ticks != info.pregame_ticks
-        || info.rules.shop_range != info.shop_range
-        || info.rules.objectives != info.objectives
-        || info.rules.runes != info.runes
-        || info.rules.universal_shop != info.universal_shop
-    {
-        return Err(SessionError::Stream(
-            "match info header fields disagree with match rules",
         ));
     }
     if info.terrain_cells == 0 || info.terrain_cells > MAX_TERRAIN_AXIS {
@@ -484,7 +468,7 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, SessionError> {
 }
 
 fn validate_shop_zones(info: &MatchInfo) -> Result<(), SessionError> {
-    if !(0..=Fixed::MAX.to_int()).contains(&info.shop_range) {
+    if !(0..=Fixed::MAX.to_int()).contains(&info.rules.shop_range) {
         return Err(SessionError::Stream(
             "home shop range does not fit nonnegative fixed-point coordinates",
         ));

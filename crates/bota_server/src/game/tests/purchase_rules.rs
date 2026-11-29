@@ -230,7 +230,7 @@ fn announced_home_shop_geometry_matches_server_execution_for_every_map_and_carri
             let map = bota_core::map_of(map_id);
             let info = config.info();
             assert_eq!(info.fountains, map.fountains);
-            assert_eq!(info.shop_range, bota_core::rules::SHOP_RANGE);
+            assert_eq!(info.rules.shop_range, bota_core::rules::SHOP_RANGE);
             let statics = bota_client_core::MatchStatic::new(&info).expect("announced map");
             let mut world = World::for_match(&config, config.rng());
             let carriers = [

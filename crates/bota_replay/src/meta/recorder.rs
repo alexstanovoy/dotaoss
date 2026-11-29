@@ -192,7 +192,7 @@ impl Recorder {
             return;
         }
         self.phase = Phase::Running;
-        self.pregame = info.pregame_ticks;
+        self.pregame = info.rules.pregame_ticks;
         let header = MetaHeader {
             magic: MetaHeader::MAGIC,
             schema: MetaHeader::SCHEMA,
@@ -201,7 +201,7 @@ impl Recorder {
             match_id: info.match_id,
             map: info.map.0,
             tick_rate: info.tick_rate,
-            pregame_ticks: info.pregame_ticks,
+            pregame_ticks: info.rules.pregame_ticks,
             catalogue_items: info.catalogue.items,
             catalogue_digest: info.catalogue.digest,
         };

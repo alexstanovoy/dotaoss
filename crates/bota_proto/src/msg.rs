@@ -1,8 +1,8 @@
 //! The messages themselves, and the lobby types they carry.
 
 use crate::{
-    EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, MatchRules, ObjectiveSet, Order,
-    PlayerId, RuneSet, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
+    EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, MatchRules, Order, PlayerId,
+    SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -135,9 +135,6 @@ pub struct MatchInfo {
     pub map: MapId,
     /// Simulation ticks per second.
     pub tick_rate: u16,
-    /// Ticks before the game clock reaches zero. The clock counts up from
-    /// minus this; creep waves start at zero.
-    pub pregame_ticks: u32,
     /// Every tree the map starts with.
     /// [`WorldView::felled_trees`](crate::WorldView::felled_trees) indexes
     /// into this.
@@ -169,23 +166,14 @@ pub struct MatchInfo {
     pub shop: Vec<ShopEntry>,
     /// Fountain of each team, Radiant then Dire.
     pub fountains: [Vec2; 2],
-    /// How close to its own fountain a hero counts as standing in the home
-    /// shop, in world units.
-    pub shop_range: i32,
     /// Whether the match honours cheat orders, as its host set it: a client
     /// and a replay tell a cheat match by it, as Dota marks one.
     pub cheats: bool,
-    /// Which of the map's objectives stand in the match.
-    pub objectives: ObjectiveSet,
-    /// Which kinds of rune the match spawns.
-    pub runes: RuneSet,
     /// The items the match plays with: the catalogue every seat holds. No
     /// id past it is sold, held or told in the match.
     pub catalogue: CataloguePrefix,
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SECRET_SHOPS }>")]
     pub secret_shops: Vec<ShopZoneView>,
-    /// Each shop sells every item, as in Dota's Hero Demo.
-    pub universal_shop: bool,
     /// Whether neutral item crafting and Madstone are enabled in this match.
     pub neutral_items: bool,
     /// Authoritative match rules layered on top of the map geometry. Last on the wire:
