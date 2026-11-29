@@ -2283,6 +2283,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         &ITEM_ENHANCEMENT_GREEDY,
         Carried {
             bonus_gpm: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_gpm"),
+            bonus_gold_cap: ITEM_ENHANCEMENT_GREEDY.charges as i32,
             mana: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_mana"),
             damage: int(&ITEM_ENHANCEMENT_GREEDY, "bonus_damage"),
             ..NOTHING

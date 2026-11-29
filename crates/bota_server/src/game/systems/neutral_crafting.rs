@@ -387,6 +387,10 @@ impl World {
             self.neutral_items_rt
                 .curio_boost
                 .retain(|&(owner, _)| owner != slot);
+            // A fresh craft starts its bonus gold cap over.
+            self.neutral_items_rt
+                .bonus_gold_left
+                .retain(|&(owner, _)| owner != slot);
             if previous_artifact == Some(DORMANT_CURIO) && artifact_id != DORMANT_CURIO {
                 let bonus =
                     bota_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
