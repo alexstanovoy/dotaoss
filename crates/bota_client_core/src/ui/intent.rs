@@ -333,7 +333,7 @@ impl App {
                     }
                 }
             }
-            Some(Aim::Point) if self.earth_spirit_can_aim_at_unit(slot) => {
+            Some(Aim::Point) if self.aims_at_a_unit_too(slot) => {
                 unit.map_or_else(|| Target::Pos(world_vec(at)), Target::Unit)
             }
             Some(Aim::Point | Aim::Tree | Aim::Building) => Target::Pos(world_vec(at)),
@@ -351,19 +351,17 @@ impl App {
         }
     }
 
-    fn earth_spirit_can_aim_at_unit(&self, slot: Slot) -> bool {
+    /// Whether a point spell in `slot` also takes a unit (`POINT | UNIT_TARGET`, as Spectral
+    /// Dagger and Lightning Bolt): a click on a unit names it. Petrify names its stone too.
+    fn aims_at_a_unit_too(&self, slot: Slot) -> bool {
         let Slot::Ability(index) = slot else {
             return false;
         };
         self.slot_unit()
             .and_then(|unit| unit.abilities.get(usize::from(index)))
             .is_some_and(|ability| {
-                matches!(
-                    ability.id,
-                    bota_proto::AbilityId::BOULDER_SMASH
-                        | bota_proto::AbilityId::GEOMAGNETIC_GRIP
-                        | bota_proto::AbilityId::PETRIFY
-                )
+                ability.id == bota_proto::AbilityId::PETRIFY
+                    || bota_core::ability_def(ability.id).is_some_and(|def| def.point_or_unit)
             })
     }
 

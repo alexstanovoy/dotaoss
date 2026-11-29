@@ -3401,8 +3401,16 @@ fn a_radar(at: Vec2, ticks_left: u32, found: bool) -> bota_proto::RadarView {
 
 #[test]
 fn a_seat_knows_its_scan_from_the_clock_until_told() {
-    let (mut app, _, _) = a_duel_app();
-    let mut radiant_eyes = a_tick(1, Vec::new(), Vec::new());
+    let (mut app, us, theirs) = a_duel_app();
+    let mut enemy = a_seat(SlotId(1), Some(theirs));
+    enemy.team = Team::Dire;
+    enemy.hero = HeroId::SHADOW_FIEND;
+    // The duel stands at tick 10: the views go on from there.
+    let mut radiant_eyes = a_tick(
+        11,
+        vec![owned(1, UnitKind::Hero, Some(SlotId(0)))],
+        vec![a_seat(SlotId(0), Some(us)), enemy],
+    );
     app.handle(bota_proto::ServerMsg::Snapshot {
         view: radiant_eyes.clone(),
     });
@@ -3415,11 +3423,11 @@ fn a_seat_knows_its_scan_from_the_clock_until_told() {
         "no charge before the first, the clock alone says"
     );
     assert!(own.radars.is_empty());
-    radiant_eyes.tick = 2;
+    radiant_eyes.tick = 12;
     app.handle(bota_proto::ServerMsg::Snapshot { view: radiant_eyes });
     app.pump(0.0);
     app.handle(bota_proto::ServerMsg::Events {
-        tick: 2,
+        tick: 12,
         events: vec![scan_fact(
             Team::Radiant,
             1,
@@ -3429,7 +3437,7 @@ fn a_seat_knows_its_scan_from_the_clock_until_told() {
     });
     let told = app.scan().expect("told");
     assert_eq!(told.ledger.charges, 1);
-    assert_eq!(told.ledger.next_charge, Some(2 + 500));
+    assert_eq!(told.ledger.next_charge, Some(12 + 500));
     assert_eq!(told.radars.len(), 1);
     assert!(
         app.session()
@@ -5674,4 +5682,41 @@ fn multi_select_toggle_and_add_seed_from_implicit_standing_hero_before_f1() {
     app2.act(Intent::AddSelectGroup(vec![ill1.id, ill2.id]));
     assert_eq!(app2.selected_units(), &[hero.id, ill1.id, ill2.id]);
     assert_eq!(app2.selected, Some(hero.id));
+}
+
+/// Build 6997 Spectral Dagger and Lightning Bolt take a point or a unit: a click on a unit
+/// names it, so the cast follows that unit.
+#[test]
+fn a_point_or_unit_spell_clicked_on_a_unit_is_cast_at_the_unit() {
+    use crate::ui::intent::Intent;
+    for ability in [AbilityId::SPECTRAL_DAGGER, AbilityId::LIGHTNING_BOLT] {
+        let mut app = a_started_app();
+        let mut hero = owned(1, UnitKind::Hero, Some(SlotId(0)));
+        hero.abilities = vec![an_ability(1, 0, 0, false, false)];
+        hero.abilities[0].id = ability;
+        hero.abilities[0].aim = Aim::Point;
+        hero.abilities[0].range = 2000;
+        let mut enemy = owned(2, UnitKind::Hero, None);
+        enemy.team = Team::Dire;
+        let target = enemy.id;
+        app.handle(snapshot_of(
+            1,
+            vec![hero.clone(), enemy],
+            vec![a_seat(SlotId(0), Some(hero.id))],
+        ));
+        app.aiming = Some(Slot::Ability(0));
+        app.aimed_ability = Some(ability);
+        app.act(Intent::Aimed {
+            at: (10.0, 10.0),
+            unit: Some(target),
+        });
+        assert_eq!(
+            app.shown_orders.last().map(|shown| shown.order),
+            Some(Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Unit(target)
+            }),
+            "{ability:?}"
+        );
+    }
 }
