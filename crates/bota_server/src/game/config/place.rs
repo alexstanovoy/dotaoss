@@ -11,6 +11,13 @@ use crate::game::{Clearance, MapTerrain, Obstacles, Planner};
 /// Every tree on the map: its own forest, with the lane corridors the map
 /// asks for and both spawn pads kept clear.
 pub fn tree_positions(map: &bota_core::MapDef, terrain: &MapTerrain) -> Vec<Vec2> {
+    if map.id == bota_core::DOTA_ID {
+        return terrain
+            .trees
+            .iter()
+            .map(|&(x, y)| Vec2::from_ints(i32::from(x), i32::from(y)))
+            .collect();
+    }
     let lane_clear = {
         let r = i64::from(rules::units(terrain.lane_clear).raw);
         r * r

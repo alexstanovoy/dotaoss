@@ -761,3 +761,28 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
         Err(MapBlobError::TrailingBytes)
     );
 }
+
+#[test]
+fn dota_tree_statics_preserve_every_imported_source_identity_without_lane_or_base_carving() {
+    let map = map_of(DOTA_ID);
+    let terrain = terrain_of(map);
+    let expected: Vec<_> = terrain
+        .trees
+        .iter()
+        .map(|&(x, y)| Vec2::from_ints(i32::from(x), i32::from(y)))
+        .collect();
+    assert_eq!(
+        tree_positions(map, terrain),
+        expected,
+        "source tree identities retain importer order and complete membership"
+    );
+    assert!(
+        expected.len() <= bota_proto::limits::MAX_STATIC_TREES,
+        "the complete sourced forest fits the protocol bound"
+    );
+    assert_eq!(
+        expected.len(),
+        2394,
+        "build6997 active ent_dota_tree entity count"
+    );
+}

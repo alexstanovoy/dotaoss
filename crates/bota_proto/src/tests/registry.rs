@@ -330,6 +330,7 @@ fn trace_wire() -> Registry {
     trace::<ResourceCall>(&mut tracer, &mut enums);
     trace::<CreepSide>(&mut tracer, &mut enums);
     trace::<RuneKind>(&mut tracer, &mut enums);
+    trace::<TreeKind>(&mut tracer, &mut enums);
     trace::<ObjectiveKind>(&mut tracer, &mut enums);
     trace::<LaneKind>(&mut tracer, &mut enums);
     trace::<RulePreset>(&mut tracer, &mut enums);

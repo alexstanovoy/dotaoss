@@ -82,6 +82,7 @@ impl World {
             relocate_warnings,
             ground_zones,
             pause,
+            planted_tree_states,
         } = view;
         *tick = self.tick;
         *viewed_as = viewer;
@@ -89,6 +90,20 @@ impl World {
         talents.extend(self.project_talents(viewer, units));
         self.project_players(viewer, players);
         self.project_forest(viewer, felled_trees, planted_trees);
+        planted_tree_states.clear();
+        if let Some(team) = viewer {
+            if let Some(known) = self.trees.known(team) {
+                planted_tree_states.extend(known.planted_states.iter().map(|tree| tree.view));
+            }
+        } else {
+            planted_tree_states.extend(self.trees.planted().iter().map(|tree| {
+                bota_proto::PlantedTreeView {
+                    id: tree.id,
+                    pos: tree.at,
+                    kind: tree.kind,
+                }
+            }));
+        }
         order_delays.clear();
         skipped_ticks.clear();
         stock.clear();
@@ -1660,6 +1675,7 @@ pub(crate) fn prepare_recycled_view(view: &mut WorldView) -> bool {
         && recyclable_buffer(&view.players, MAX_SEATS)
         && recyclable_buffer(&view.felled_trees, MAX_STATIC_TREES)
         && recyclable_buffer(&view.planted_trees, MAX_PLANTED_TREES)
+        && recyclable_buffer(&view.planted_tree_states, MAX_PLANTED_TREES)
         && recyclable_buffer(&view.loot, MAX_SNAPSHOT_LOOT)
         && recyclable_buffer(&view.aggro, MAX_VIEW_UNITS)
         && recyclable_buffer(&view.order_delays, MAX_SEATS)
@@ -1705,6 +1721,7 @@ fn within_limits(view: &WorldView) -> bool {
         && view.lairs.len() <= MAX_LAIRS
         && view.felled_trees.len() <= MAX_STATIC_TREES
         && view.planted_trees.len() <= MAX_PLANTED_TREES
+        && view.planted_tree_states.len() <= MAX_PLANTED_TREES
         && view.stock.len() <= 2 * MAX_SHOP_ENTRIES
         && view.skipped_ticks.len() <= MAX_SKIPPED_TICKS
         && [

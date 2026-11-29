@@ -313,6 +313,7 @@ pub fn world_view(creeps: u32) -> WorldView {
         players: (0..2).map(player_view).collect(),
         felled_trees: Vec::new(),
         planted_trees: Vec::new(),
+        planted_tree_states: Vec::new(),
         loot: vec![loot_view()],
         aggro: (0..creeps).map(|i| aggro_view(100 + i)).collect(),
         order_delays: vec![OrderDelayView {

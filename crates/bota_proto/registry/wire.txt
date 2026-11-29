@@ -1067,3 +1067,11 @@ field MatchRules 15 fixed_respawn_ticks: Option<u32>
 field MatchRules 16 respawn_where_fell: bool
 field MatchRules 17 use_hero_starts: bool
 field MatchRules 18 needs_cheats: bool
+
+# Semantic planted-tree instances, appended for source model resolution.
+field WorldView 25 planted_tree_states: Vec<PlantedTreeView>
+field PlantedTreeView 0 id: u32
+field PlantedTreeView 1 pos: Vec2
+field PlantedTreeView 2 kind: TreeKind
+variant TreeKind 0 Ordinary
+variant TreeKind 1 Acorn

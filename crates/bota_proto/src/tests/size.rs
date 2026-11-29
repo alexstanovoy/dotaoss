@@ -172,7 +172,8 @@ fn an_empty_view_costs_almost_nothing() {
     // length's, as are the pools', lairs', tethers' and Relocate warnings' lists.
     // The missing power rune prediction also takes one byte.
     // The empty zone list and the absent pause take one byte each.
-    assert!(len <= 30, "an empty snapshot cost {len} bytes");
+    // The semantic planted-tree metadata list adds its one-byte empty length.
+    assert!(len <= 31, "an empty snapshot cost {len} bytes");
 }
 
 /// The prior active-field budget gains the absent action-phase tag.

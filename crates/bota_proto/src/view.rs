@@ -962,6 +962,26 @@ pub struct WorldView {
     pub ground_zones: Vec<GroundZoneView>,
     /// The match pause, including a resume countdown while one is running.
     pub pause: Option<PauseView>,
+    /// Stable identities and semantic kinds of the same perspective-authorized planted trees.
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_PLANTED_TREES }>"
+    )]
+    pub planted_tree_states: Vec<PlantedTreeView>,
+}
+
+/// Gameplay creation kind; the renderer resolves its model from the local install.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TreeKind {
+    #[default]
+    Ordinary,
+    Acorn,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlantedTreeView {
+    pub id: u32,
+    pub pos: Vec2,
+    pub kind: TreeKind,
 }
 
 /// An active circular ground effect currently disclosed to this perspective.

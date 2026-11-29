@@ -358,9 +358,10 @@ impl World {
         let impact_pos = acorn.dest;
         let mut hit_unit = None;
         if acorn.plant_tree {
-            self.trees.plant(
+            self.trees.plant_kind(
                 impact_pos,
                 self.tick.saturating_add(ACORN_TREE_DURATION_TICKS),
+                bota_proto::TreeKind::Acorn,
             );
             self.lay_sight_block();
             self.lay_passability();
@@ -756,8 +757,11 @@ impl World {
                 continue;
             };
             self.despawn(decoy.illusion);
-            self.trees
-                .plant(pos, self.tick.saturating_add(ACORN_TREE_DURATION_TICKS));
+            self.trees.plant_kind(
+                pos,
+                self.tick.saturating_add(ACORN_TREE_DURATION_TICKS),
+                bota_proto::TreeKind::Acorn,
+            );
             self.lay_sight_block();
             self.lay_passability();
             let bw_lvl = self

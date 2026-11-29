@@ -237,3 +237,5 @@ mod roshan_loot;
 mod tormentor;
 
 mod specialist;
+
+mod tree_identity;

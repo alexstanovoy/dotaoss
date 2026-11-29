@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use bota_core::rules;
-use bota_proto::{Team, Vec2};
+use bota_proto::{PlantedTreeView, Team, TreeKind, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 
@@ -30,6 +30,7 @@ pub enum Tree {
 pub struct Planted {
     pub id: u32,
     pub at: Vec2,
+    pub kind: TreeKind,
     /// The tick it goes on its own.
     pub until: u32,
     pub owner: Option<crate::game::Entity>,
@@ -56,12 +57,20 @@ pub struct Forest {
 /// The forest as one side last saw it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct KnownForest {
+    next_planted_id: u32,
     /// The map's trees it saw down and has not seen stand again, by index,
     /// ascending.
     pub down: Vec<u32>,
     /// Where the trees it saw put up stand, until it sees them gone, in the
     /// order it first saw them.
     pub planted: Vec<Vec2>,
+    pub planted_states: Vec<KnownPlantedTree>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct KnownPlantedTree {
+    server_id: u32,
+    pub view: PlantedTreeView,
 }
 
 impl Forest {
@@ -103,14 +112,35 @@ impl Forest {
         });
         let mut sees_planted = |at| bota_core::CellGrid::cell_of(at).is_some_and(&mut sees_cell);
         let planted = &self.planted;
-        known
-            .planted
-            .retain(|at| planted.iter().any(|tree| tree.at == *at) || !sees_planted(*at));
+        known.planted_states.retain(|tree| {
+            planted.iter().any(|standing| standing.id == tree.server_id)
+                || !sees_planted(tree.view.pos)
+        });
         for tree in planted {
-            if !known.planted.contains(&tree.at) && sees_planted(tree.at) {
-                known.planted.push(tree.at);
+            if !known
+                .planted_states
+                .iter()
+                .any(|known| known.server_id == tree.id)
+                && sees_planted(tree.at)
+            {
+                let id = known.next_planted_id;
+                known.next_planted_id = id
+                    .checked_add(1)
+                    .expect("viewer planted tree IDs exhausted");
+                known.planted_states.push(KnownPlantedTree {
+                    server_id: tree.id,
+                    view: PlantedTreeView {
+                        id,
+                        pos: tree.at,
+                        kind: tree.kind,
+                    },
+                });
             }
         }
+        known.planted.clear();
+        known
+            .planted
+            .extend(known.planted_states.iter().map(|tree| tree.view.pos));
     }
 
     /// Standing rooted trees in a square; the caller checks its precise shape.
@@ -246,15 +276,30 @@ impl Forest {
     }
 
     pub fn plant(&mut self, at: Vec2, until: u32) {
-        self.plant_owned(at, until, None);
+        self.plant_kind(at, until, TreeKind::Ordinary);
+    }
+
+    pub(crate) fn plant_kind(&mut self, at: Vec2, until: u32, kind: TreeKind) {
+        self.plant_kind_owned(at, until, kind, None);
     }
 
     pub(crate) fn plant_owned(&mut self, at: Vec2, until: u32, owner: Option<crate::game::Entity>) {
+        self.plant_kind_owned(at, until, TreeKind::Ordinary, owner);
+    }
+
+    fn plant_kind_owned(
+        &mut self,
+        at: Vec2,
+        until: u32,
+        kind: TreeKind,
+        owner: Option<crate::game::Entity>,
+    ) {
         let id = self.next_planted_id;
         self.next_planted_id = id.checked_add(1).expect("planted tree IDs exhausted");
         self.planted.push(Planted {
             id,
             at,
+            kind,
             until,
             owner,
         });
@@ -429,6 +474,8 @@ fn learn_rooted(truth: &[u32], known: &mut Vec<u32>, mut sees: impl FnMut(u32) -
 
 impl StateHash for Planted {
     fn state_hash(&self, fnv: &mut Fnv) {
+        self.id.state_hash(fnv);
+        self.kind.state_hash(fnv);
         self.at.state_hash(fnv);
         self.until.state_hash(fnv);
         if let Some(owner) = self.owner {
@@ -442,6 +489,7 @@ impl crate::engine::Specimen for Planted {
     fn low() -> Self {
         Self {
             id: 0,
+            kind: TreeKind::Ordinary,
             at: Vec2::ZERO,
             until: 0,
             owner: None,
@@ -451,6 +499,7 @@ impl crate::engine::Specimen for Planted {
     fn high() -> Self {
         Self {
             id: 1,
+            kind: TreeKind::Acorn,
             at: Vec2::from_ints(1, 2),
             until: 3,
             owner: Some(crate::engine::Specimen::high()),

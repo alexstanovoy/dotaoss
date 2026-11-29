@@ -5,12 +5,12 @@ use bota_core::{
     BarrierKind, Buff, Control, Dispel, GoldRange, MapDef, ModFlags, ModifierKind, NeutralAbility,
     NeutralKind, Pierces, PowerCycle, Stat, StatDelta, Striker,
 };
-use bota_proto::RuneSet;
 use bota_proto::{
     AbilityId, AbilitySlot, Attribute, ClockShift, CreepTier, DamageKind, EntityId, HeroId,
     Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec, NeutralId, ObjectiveSet, Order,
     ProjectileModel, RejectReason, RulePreset, SlotId, Talents, Target,
 };
+use bota_proto::{PlantedTreeView, RuneSet, TreeKind};
 
 use crate::engine::{Fnv, StateHash, state_hash};
 
@@ -404,3 +404,6 @@ mod specimens {
         }
     }
 }
+
+state_hash!(TreeKind as u8: TreeKind::Ordinary, TreeKind::Acorn);
+state_hash!(PlantedTreeView { id, pos, kind });
