@@ -467,3 +467,55 @@ fn an_acorn_bounce_passes_over_an_invisible_enemy() {
         assert_eq!(f.hp(f.foe) < hp, !invisible, "invisible: {invisible}");
     }
 }
+
+/// What a Bushwhack at `rank` deals a lone creep with no magic resistance, the creep's status
+/// resistance halved when `half_resistance`.
+fn bushwhack_on_a_creep(rank: u8, half_resistance: bool) -> i32 {
+    let mut f = HeroTestFixture::new(HeroId::HOODWINK, 3000);
+    f.set_level_and_skills(f.hero, 7, [0, rank, 0, 0, 0, 0, 0, 1]);
+    let aim = f.pos(f.hero) + Vec2::from_ints(400, 0);
+    let creep = spawn_creep(&mut f.world, Team::Dire, aim);
+    f.world.set_order(creep, crate::game::UnitOrder::Hold);
+    f.world.stats.get_mut(creep).expect("creep").magic_resist_bp = 0;
+    if half_resistance {
+        super::modifier_funnel::half_status_resistance(&mut f.world, creep);
+    }
+    f.world
+        .trees
+        .plant(aim + Vec2::from_ints(120, 0), f.world.tick + 5000);
+    assert!(
+        f.world
+            .begin_ability(f.hero, AbilitySlot(1), Target::Pos(aim))
+    );
+    let bushwhack = Some(Inflictor::Ability(AbilityId::HOODWINK_BUSHWHACK));
+    let mut dealt = 0;
+    for _ in 0..150 {
+        for event in f.world.step() {
+            if let EventKind::Damaged {
+                amount,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && target == wire_id(creep)
+                && inflictor == bushwhack
+            {
+                dealt += amount;
+            }
+        }
+    }
+    assert!(!f.has_effect(creep, EffectId::HOODWINK_BUSHWHACK_TRAP));
+    dealt
+}
+
+#[test]
+fn bushwhack_deals_its_whole_total_damage_over_the_trap() {
+    for (rank, total) in [(1, 90), (2, 180), (3, 270), (4, 360)] {
+        assert_eq!(bushwhack_on_a_creep(rank, false), total, "rank {rank}");
+    }
+}
+
+#[test]
+fn a_bushwhack_shortened_by_status_resistance_deals_damage_for_the_time_it_holds() {
+    assert_eq!(bushwhack_on_a_creep(1, true), 45);
+}

@@ -516,14 +516,13 @@ impl World {
         let base_dur = stun_override
             .unwrap_or_else(|| self.lv_ticks(caster, &HOODWINK_BUSHWHACK_V.debuff_duration, lvl));
         let interval = 9u16; // 0.3s beats
-        let beats = (base_dur / u32::from(interval)).max(1) as i32;
-        let per_beat = (total_dmg / beats).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let trap_mod = Mk::Periodic {
             effect: Ef::HOODWINK_BUSHWHACK_TRAP,
             dispel: CoreDispel::Strong,
             interval_ticks: interval,
-            amount: per_beat,
+            // The whole damage over `base_dur`, which the trap's beats pay exactly.
+            amount: total_dmg,
             kind: Dk::Magical,
             is_heal: false,
             lethal: true,
@@ -563,18 +562,25 @@ impl World {
             tr.pos = landed;
         }
         self.forget_walk(enemy);
+        let mut trap = Modifier::new(
+            trap_mod,
+            Some(caster),
+            Some(Inflictor::Ability(Ab::HOODWINK_BUSHWHACK)),
+            Some(base_dur),
+        );
+        // Its damage comes due per second of `base_dur`: a trap held shorter pays less.
+        self.adjust_modifier_duration(enemy, &mut trap);
+        if let (Mk::Periodic { amount, .. }, Some(held)) = (&mut trap.kind, trap.ticks_left) {
+            let scaled = i64::from(*amount) * i64::from(held) / i64::from(base_dur.max(1));
+            *amount = i32::try_from(scaled).unwrap_or(i32::MAX);
+        }
         self.apply_modifier(
             ApplyCtx {
                 target: enemy,
-                resistance: SrRule::Apply,
+                resistance: SrRule::Ignore,
                 immunity: BkbRule::Respect,
             },
-            Modifier::new(
-                trap_mod,
-                Some(caster),
-                Some(Inflictor::Ability(Ab::HOODWINK_BUSHWHACK)),
-                Some(base_dur),
-            ),
+            trap,
         );
         self.hoodwink.traps.retain(|t| t.victim != enemy);
         if self.hoodwink.traps.len() >= MAX_TRAPS {

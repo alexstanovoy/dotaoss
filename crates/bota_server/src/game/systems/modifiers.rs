@@ -86,6 +86,16 @@ fn shortened_by_resistance(kind: ModifierKind) -> bool {
     true
 }
 
+/// What a periodic modifier whose `amount` is its whole damage pays on the beat at `elapsed`:
+/// the damage due evenly over its ticks through `elapsed`, less what the beat before had paid,
+/// so the beats lose no fraction and the last one, at its end, pays the tail no beat reached.
+fn exact_total_beat(modifier: &Modifier, elapsed: u32, interval: u32, amount: i32) -> i32 {
+    let full = modifier.ticks_total.unwrap_or(elapsed).max(1);
+    let through = |ticks: u32| i64::from(amount) * i64::from(ticks.min(full)) / i64::from(full);
+    let paid_before = (elapsed - 1) / interval * interval;
+    i32::try_from(through(elapsed) - through(paid_before)).unwrap_or(0)
+}
+
 /// How long a disable or slow holds on an entity after its status
 /// resistance. Every other kind is left as it is.
 ///
@@ -491,7 +501,14 @@ impl World {
     ) {
         let elapsed = self.tick.saturating_sub(since);
         let interval = u32::from(interval_ticks.max(1));
-        if elapsed == 0 || !elapsed.is_multiple_of(interval) || amount <= 0 || !self.alive(entity) {
+        let exact_total =
+            modifier.kind.effect_id() == bota_proto::EffectId::HOODWINK_BUSHWHACK_TRAP;
+        let tail = exact_total && modifier.ticks_total.is_some_and(|full| elapsed >= full);
+        if elapsed == 0
+            || !(elapsed.is_multiple_of(interval) || tail)
+            || amount <= 0
+            || !self.alive(entity)
+        {
             return;
         }
         match modifier.kind.effect_id() {
@@ -534,6 +551,12 @@ impl World {
             let curr = i64::from(amount) * i64::from(beat) * i64::from(interval)
                 / i64::from(rules::TICKS_PER_SECOND);
             let dmg = (curr - prev) as i32;
+            if dmg <= 0 {
+                return;
+            }
+            dmg
+        } else if exact_total {
+            let dmg = exact_total_beat(modifier, elapsed, interval, amount);
             if dmg <= 0 {
                 return;
             }
