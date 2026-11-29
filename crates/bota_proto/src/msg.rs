@@ -1,10 +1,10 @@
 //! The messages themselves, and the lobby types they carry.
 
 use crate::{
-    EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, MatchRules, Order, PlayerId,
-    SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
+    EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, MatchRules, ObjectiveSet, Order,
+    PlayerId, RuneSet, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Why a participant connected.
 ///
@@ -127,7 +127,13 @@ pub struct ShopZoneView {
 /// The public description of a match.
 ///
 /// Sent when the match begins and to anyone joining later.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+///
+/// On the wire, five retired rule slots (`pregame_ticks`, `shop_range`,
+/// `objectives`, `runes`, `universal_shop`) keep their original positions
+/// mirrored from [`MatchInfo::rules`] on encode and discarded on decode so the
+/// wire layout stays strictly append-only while callers read [`MatchInfo::rules`]
+/// alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MatchInfo {
     /// Identifies this match in logs and replay files.
     pub match_id: u64,
@@ -138,31 +144,26 @@ pub struct MatchInfo {
     /// Every tree the map starts with.
     /// [`WorldView::felled_trees`](crate::WorldView::felled_trees) indexes
     /// into this.
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_STATIC_TREES }>")]
     pub trees: Vec<Vec2>,
     /// Cells per terrain axis.
     pub terrain_cells: u32,
     /// Run-length encoded terrain cells, row-major from the south-west
     /// corner, one byte each: bit 7 walkable ground, bit 6 river water, the
     /// low bits the elevation tier.
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_TERRAIN_RUNS }>")]
     pub terrain_rle: Vec<(u16, u8)>,
     /// `(x, y)` cells of the terrain grid that block sight lines regardless of
     /// elevation: the map's own fog blocker walls. Trees block by elevation
     /// and come and go, so they are not here: a client lays them from
     /// [`MatchInfo::trees`] and the view's felled and planted trees.
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_OPAQUE_CELLS }>")]
     pub opaque_cells: Vec<(u16, u16)>,
     /// How the server advances ticks.
     pub mode: TickMode,
     /// Every seat and its hero, sorted by [`SlotId`].
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
     pub picks: Vec<Pick>,
     /// Everything the shop sells, in item id order. Derived: the build's
     /// rules state the same shop (`bota_core::sold_items`, and the wire
     /// fingerprint pins the two equal), which a client that has them reads
     /// instead; this is the statement for a client that has not.
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SHOP_ENTRIES }>")]
     pub shop: Vec<ShopEntry>,
     /// Fountain of each team, Radiant then Dire.
     pub fountains: [Vec2; 2],
@@ -172,13 +173,128 @@ pub struct MatchInfo {
     /// The items the match plays with: the catalogue every seat holds. No
     /// id past it is sold, held or told in the match.
     pub catalogue: CataloguePrefix,
-    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SECRET_SHOPS }>")]
     pub secret_shops: Vec<ShopZoneView>,
     /// Whether neutral item crafting and Madstone are enabled in this match.
     pub neutral_items: bool,
     /// Authoritative match rules layered on top of the map geometry. Last on the wire:
     /// append new fields after it to keep the wire order.
     pub rules: MatchRules,
+}
+
+#[derive(Serialize)]
+#[serde(rename = "MatchInfo")]
+struct MatchInfoWireRef<'a> {
+    match_id: u64,
+    map: MapId,
+    tick_rate: u16,
+    pregame_ticks: u32,
+    trees: &'a [Vec2],
+    terrain_cells: u32,
+    terrain_rle: &'a [(u16, u8)],
+    opaque_cells: &'a [(u16, u16)],
+    mode: TickMode,
+    picks: &'a [Pick],
+    shop: &'a [ShopEntry],
+    fountains: [Vec2; 2],
+    shop_range: i32,
+    cheats: bool,
+    objectives: ObjectiveSet,
+    runes: RuneSet,
+    catalogue: CataloguePrefix,
+    secret_shops: &'a [ShopZoneView],
+    universal_shop: bool,
+    neutral_items: bool,
+    rules: MatchRules,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "MatchInfo")]
+struct MatchInfoWire {
+    match_id: u64,
+    map: MapId,
+    tick_rate: u16,
+    #[serde(rename = "pregame_ticks")]
+    _retired_pregame_ticks: u32,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_STATIC_TREES }>")]
+    trees: Vec<Vec2>,
+    terrain_cells: u32,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_TERRAIN_RUNS }>")]
+    terrain_rle: Vec<(u16, u8)>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_OPAQUE_CELLS }>")]
+    opaque_cells: Vec<(u16, u16)>,
+    mode: TickMode,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
+    picks: Vec<Pick>,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SHOP_ENTRIES }>")]
+    shop: Vec<ShopEntry>,
+    fountains: [Vec2; 2],
+    #[serde(rename = "shop_range")]
+    _retired_shop_range: i32,
+    cheats: bool,
+    #[serde(rename = "objectives")]
+    _retired_objectives: ObjectiveSet,
+    #[serde(rename = "runes")]
+    _retired_runes: RuneSet,
+    catalogue: CataloguePrefix,
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SECRET_SHOPS }>")]
+    secret_shops: Vec<ShopZoneView>,
+    #[serde(rename = "universal_shop")]
+    _retired_universal_shop: bool,
+    neutral_items: bool,
+    rules: MatchRules,
+}
+
+impl Serialize for MatchInfo {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        MatchInfoWireRef {
+            match_id: self.match_id,
+            map: self.map,
+            tick_rate: self.tick_rate,
+            pregame_ticks: self.rules.pregame_ticks,
+            trees: &self.trees,
+            terrain_cells: self.terrain_cells,
+            terrain_rle: &self.terrain_rle,
+            opaque_cells: &self.opaque_cells,
+            mode: self.mode,
+            picks: &self.picks,
+            shop: &self.shop,
+            fountains: self.fountains,
+            shop_range: self.rules.shop_range,
+            cheats: self.cheats,
+            objectives: self.rules.objectives,
+            runes: self.rules.runes,
+            catalogue: self.catalogue,
+            secret_shops: &self.secret_shops,
+            universal_shop: self.rules.universal_shop,
+            neutral_items: self.neutral_items,
+            rules: self.rules,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for MatchInfo {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = MatchInfoWire::deserialize(deserializer)?;
+        Ok(Self {
+            match_id: wire.match_id,
+            map: wire.map,
+            tick_rate: wire.tick_rate,
+            trees: wire.trees,
+            terrain_cells: wire.terrain_cells,
+            terrain_rle: wire.terrain_rle,
+            opaque_cells: wire.opaque_cells,
+            mode: wire.mode,
+            picks: wire.picks,
+            shop: wire.shop,
+            fountains: wire.fountains,
+            cheats: wire.cheats,
+            catalogue: wire.catalogue,
+            secret_shops: wire.secret_shops,
+            neutral_items: wire.neutral_items,
+            rules: wire.rules,
+        })
+    }
 }
 
 /// Why the server refused an order, or a [`ClientMsg::Hello`].

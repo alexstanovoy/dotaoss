@@ -141,14 +141,16 @@ newtype MapId u16
 field MatchInfo 0 match_id: u64
 field MatchInfo 1 map: MapId
 field MatchInfo 2 tick_rate: u16
-field MatchInfo 3 trees: Vec<Vec2>
-field MatchInfo 4 terrain_cells: u32
-field MatchInfo 5 terrain_rle: Vec<(u16, u8)>
-field MatchInfo 6 opaque_cells: Vec<[u16; 2]>
-field MatchInfo 7 mode: TickMode
-field MatchInfo 8 picks: Vec<Pick>
-field MatchInfo 9 shop: Vec<ShopEntry>
-field MatchInfo 10 fountains: [Vec2; 2]
+field MatchInfo 3 pregame_ticks: u32
+field MatchInfo 4 trees: Vec<Vec2>
+field MatchInfo 5 terrain_cells: u32
+field MatchInfo 6 terrain_rle: Vec<(u16, u8)>
+field MatchInfo 7 opaque_cells: Vec<[u16; 2]>
+field MatchInfo 8 mode: TickMode
+field MatchInfo 9 picks: Vec<Pick>
+field MatchInfo 10 shop: Vec<ShopEntry>
+field MatchInfo 11 fountains: [Vec2; 2]
+field MatchInfo 12 shop_range: i32
 field MatchStats 0 duration: u32
 field MatchStats 1 slots: Vec<SlotStats>
 field ModifierSpec 0 magic_resist: i32
@@ -540,7 +542,7 @@ variant CreepSide 0 Radiant
 variant CreepSide 1 Dire
 variant CreepSide 2 Neutral
 variant CreepSide 3 All
-field MatchInfo 11 cheats: bool
+field MatchInfo 13 cheats: bool
 field WorldView 15 clock: Option<ClockShift>
 field ProjectileView 9 model: Option<ProjectileModel>
 variant ProjectileModel 0 RangedCreep
@@ -549,6 +551,8 @@ variant ProjectileModel 2 Tower
 variant ProjectileModel 3 Fountain
 variant ProjectileModel 4 Hero(HeroId)
 variant ProjectileModel 5 Neutral(NeutralId)
+field MatchInfo 14 objectives: ObjectiveSet
+field MatchInfo 15 runes: RuneSet
 field ObjectiveSet 0 bits: u16
 field RuneSet 0 bits: u16
 variant EventKind 10 Captured {}
@@ -597,7 +601,7 @@ variant RuneKind 8 Shield
 field CataloguePrefix 0 items: u16
 field CataloguePrefix 1 digest: u64
 variant ClientMsg 11 Catalogue(CataloguePrefix)
-field MatchInfo 12 catalogue: CataloguePrefix
+field MatchInfo 16 catalogue: CataloguePrefix
 variant RejectReason 27 CatalogueMismatch
 variant Disassembly 0 Always
 variant Disassembly 1 Window {}
@@ -671,7 +675,8 @@ field ServerMsg::TimeLimitNear 0 remaining_secs: u32
 field ShopEntry 4 secret_shop: bool
 field ShopZoneView 0 pos: Vec2
 field ShopZoneView 1 corners: Vec<Vec2>
-field MatchInfo 13 secret_shops: Vec<ShopZoneView>
+field MatchInfo 17 secret_shops: Vec<ShopZoneView>
+field MatchInfo 18 universal_shop: bool
 field RuneView 5 expires_at: Option<u32>
 field UnitView 43 cast_rates: Option<[i32; 2]>
 field EventKind::Died 5 assists: u16
@@ -912,7 +917,7 @@ field CheatSwitches 2 free_spells: bool
 field PlayerView 23 courier_bag: Option<Vec<Option<ItemView>>>
 
 # Neutral items: Madstone, deterministic tier offers, crafting, and neutral slot.
-field MatchInfo 14 neutral_items: bool
+field MatchInfo 19 neutral_items: bool
 variant Order 20 CraftNeutral {}
 field Order::CraftNeutral 0 artifact: u8
 field Order::CraftNeutral 1 enchantment: u8
@@ -1035,7 +1040,7 @@ field UnitView 52 active_item: Option<ItemSlot>
 # Ticks before a seat's dead courier stands again, told to its own side alone.
 field PlayerView 24 courier_respawn_left: Option<u32>
 # Authoritative match rules layered on top of the two maps (dota, demo).
-field MatchInfo 15 rules: MatchRules
+field MatchInfo 20 rules: MatchRules
 variant LaneKind 0 Mid
 variant LaneKind 1 Top
 variant LaneKind 2 Bot
