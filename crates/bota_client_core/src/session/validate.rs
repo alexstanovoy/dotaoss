@@ -891,7 +891,7 @@ fn own_state(owner: Owner, hero: Option<HeroId>, view: &WorldView) -> Result<(),
         player.kit.as_ref().map_or(0, |kit| kit.items.len())
     };
     own_hero_claims(owner, view, player.unit, player.hero)?;
-    own_courier(owner, view)?;
+    own_courier(owner, view, player.courier_respawn_left)?;
     own_item_slots(owner, view, body_items, stash_items)
 }
 
@@ -924,11 +924,25 @@ fn is_illusion(unit: &bota_proto::UnitView) -> bool {
         .any(|effect| effect.id == bota_proto::EffectId::ILLUSION)
 }
 
-fn own_courier(owner: Owner, view: &WorldView) -> Result<(), SessionError> {
+fn own_courier(
+    owner: Owner,
+    view: &WorldView,
+    respawn_left: Option<u32>,
+) -> Result<(), SessionError> {
+    if respawn_left == Some(0) {
+        return Err(SessionError::Stream(
+            "dead courier respawn wait must be positive",
+        ));
+    }
     let mut courier = None;
     for unit in &view.units {
         if !owner.owns_courier(unit) {
             continue;
+        }
+        if respawn_left.is_some() {
+            return Err(SessionError::Stream(
+                "own courier stands while its respawn wait is running",
+            ));
         }
         if let Some(first) = courier {
             return Err(SessionError::AmbiguousOwnCourier {
@@ -1720,5 +1734,44 @@ mod leak_tests {
                 )
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn own_state_rejects_courier_respawn_left_when_zero_or_courier_stands() {
+        let owner = Owner {
+            slot: SlotId(0),
+            team: Team::Radiant,
+        };
+        let mut courier = base_unit(3, Team::Radiant, SlotId(0));
+        courier.kind = UnitKind::Courier;
+        courier.hero = None;
+        courier.abilities.clear();
+        courier.items.clear();
+
+        let mut standing = clean_view();
+        standing.units.push(courier);
+        assert_eq!(own_state(owner, Some(HeroId::PUDGE), &standing), Ok(()));
+
+        let mut standing_with_wait = standing;
+        standing_with_wait.players[0].courier_respawn_left = Some(30);
+        assert_eq!(
+            own_state(owner, Some(HeroId::PUDGE), &standing_with_wait),
+            Err(SessionError::Stream(
+                "own courier stands while its respawn wait is running"
+            ))
+        );
+
+        let mut dead_zero = clean_view();
+        dead_zero.players[0].courier_respawn_left = Some(0);
+        assert_eq!(
+            own_state(owner, Some(HeroId::PUDGE), &dead_zero),
+            Err(SessionError::Stream(
+                "dead courier respawn wait must be positive"
+            ))
+        );
+
+        let mut dead_valid = clean_view();
+        dead_valid.players[0].courier_respawn_left = Some(30);
+        assert_eq!(own_state(owner, Some(HeroId::PUDGE), &dead_valid), Ok(()));
     }
 }

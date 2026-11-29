@@ -685,7 +685,7 @@ pub struct PlayerView {
     )]
     pub courier_bag: Option<Vec<Option<ItemView>>>,
     /// Ticks before the seat's dead courier stands again. Nonzero while the courier lies dead;
-    /// absent while it stands, without a courier, and for the opposing team. Appended on the wire.
+    /// absent while it stands, without a courier, and for the opposing team.
     pub courier_respawn_left: Option<u32>,
 }
 

@@ -1561,8 +1561,7 @@ fn snapshot_in(stream: Vec<bota_proto::ServerMsg>) -> bota_proto::WorldView {
 }
 
 #[test]
-fn dead_courier_respawn_countdown_is_shown_to_own_side_withheld_from_enemies_and_cleared_on_respawn()
- {
+fn dead_courier_respawn_wait_is_own_side_only_and_clears_on_respawn() {
     use bota_client_core::{AckPolicy, ClientSession, MatchStatic, SessionOptions};
     use bota_proto::{Cheat, OutgoingOrder, ServerMsg, UnitKind};
 
@@ -1798,4 +1797,44 @@ fn teammate_sees_allied_courier_respawn_countdown_while_enemies_do_not() {
     assert_eq!(rad_view.players[1].courier_respawn_left, None);
     assert_eq!(dire_view.players[0].courier_respawn_left, None);
     assert_eq!(dire_view.players[1].courier_respawn_left, None);
+
+    // A seat whose courier never stood (such as one added by CreateHero) reports None.
+    world.cheats = true;
+    let create = Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Cheat {
+            cheat: bota_proto::Cheat::CreateHero {
+                hero: HeroId::PUDGE,
+                enemy: false,
+                at: rules::DEMO_LANE_CORNERS[0],
+            },
+        },
+        queue: false,
+        seq: 1,
+    };
+    world.advance_trusted(&[create]);
+    let created = world
+        .seats
+        .iter()
+        .find(|seat| seat.created)
+        .expect("created seat without a courier");
+    assert_eq!(created.courier, None);
+    let created_slot = created.slot;
+    assert_eq!(
+        world
+            .view(Team::Radiant)
+            .player(created_slot)
+            .expect("created seat in own view")
+            .courier_respawn_left,
+        None
+    );
+    assert_eq!(
+        world
+            .view_full()
+            .player(created_slot)
+            .expect("created seat in full view")
+            .courier_respawn_left,
+        None
+    );
 }
