@@ -1166,6 +1166,22 @@ impl HitCx<'_> {
                 hits.push_back(riding_magic(&blow, damage, rider.inflictor, amp_bp));
             }
         }
+        // The attack hit: Retaliate strikes back at its attacker, as reflected damage.
+        if let Some(answer) = blow.riders.retaliation
+            && let Some(attacker) = blow.source
+        {
+            let mut back = Hit::spell(
+                Some(answer.holder),
+                Some(Inflictor::Ability(AbilityId::RETALIATE)),
+                attacker,
+                answer.damage,
+                DamageKind::Physical,
+                rules::NOMINAL_BP,
+            );
+            back.pierces_immunity = true;
+            back.reflected = true;
+            hits.push_back(back);
+        }
         // Attacker-side attack magic damage (Audacious neutral enchantment: +80 magic on attack).
         if blow.attack
             && !blow.removal

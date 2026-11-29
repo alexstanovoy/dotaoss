@@ -2708,7 +2708,8 @@ impl World {
         swing: Swing,
         ability: Option<AbilityId>,
     ) {
-        self.trigger_retaliate(attacker, on);
+        let mut riders = swing.riders;
+        riders.retaliation = self.retaliation(attacker, on);
         let magical = self.attack_deals_magical(attacker, on);
         self.hits.push_back(Hit {
             proc: swing.proc,
@@ -2738,7 +2739,7 @@ impl World {
             spares: false,
             reflected: false,
             pierces_immunity: false,
-            riders: swing.riders,
+            riders,
             category: swing.category,
             no_lifesteal: swing.no_lifesteal,
             chaos_strike: swing.chaos_strike,
@@ -2790,8 +2791,9 @@ impl World {
     /// seen by its side from the throw.
     pub(super) fn throw_at(&mut self, attacker: Entity, on: Entity, swing: Swing, speed: Fixed) {
         let target = self.try_bulwark_redirect(attacker, on);
-        self.trigger_retaliate(attacker, target);
-        self.throw_raw_projectile(attacker, target, swing.clone(), speed);
+        let mut main = swing.clone();
+        main.riders.retaliation = self.retaliation(attacker, target);
+        self.throw_raw_projectile(attacker, target, main, speed);
         self.fire_serpent_ward_split_shots(attacker, target, swing, speed);
     }
 
