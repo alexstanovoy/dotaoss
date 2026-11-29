@@ -310,10 +310,16 @@ const DEMO: MapDef = MapDef {
     ],
 };
 
-/// Plain default match rules for a map (`dota` 5v5 or `demo` sandbox).
-pub const fn default_rules(map: &MapDef) -> MatchRules {
-    match map.id.0 {
-        0 => MatchRules {
+struct MapEntry {
+    def: &'static MapDef,
+    default_rules: MatchRules,
+}
+
+/// Single authoritative table of supported maps and their default rules.
+const MAP_TABLE: [MapEntry; 2] = [
+    MapEntry {
+        def: &MAPS[0],
+        default_rules: MatchRules {
             preset: RulePreset::Default,
             wave_lanes: LaneSet::ALL,
             objectives: SIMULATED_OBJECTIVES,
@@ -334,7 +340,10 @@ pub const fn default_rules(map: &MapDef) -> MatchRules {
             use_hero_starts: true,
             needs_cheats: false,
         },
-        _ => MatchRules {
+    },
+    MapEntry {
+        def: &MAPS[1],
+        default_rules: MatchRules {
             preset: RulePreset::Default,
             wave_lanes: LaneSet::of(LaneKind::Mid),
             objectives: ObjectiveSet::NONE,
@@ -356,6 +365,25 @@ pub const fn default_rules(map: &MapDef) -> MatchRules {
             use_hero_starts: false,
             needs_cheats: false,
         },
+    },
+];
+
+const fn entry_by_id(id: MapId) -> Option<&'static MapEntry> {
+    let mut i = 0;
+    while i < MAP_TABLE.len() {
+        if MAP_TABLE[i].def.id.0 == id.0 {
+            return Some(&MAP_TABLE[i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Plain default match rules for a map (`dota` 5v5 or `demo` sandbox).
+pub const fn default_rules(map: &MapDef) -> MatchRules {
+    match entry_by_id(map.id) {
+        Some(entry) => entry.default_rules,
+        None => MAP_TABLE[0].default_rules,
     }
 }
 
@@ -451,23 +479,40 @@ const _: () =
 /// Looks up a registered map by id, returning `None` for retired (`2`, `3`) or unknown ids.
 #[inline]
 pub const fn map_by_id(id: MapId) -> Option<&'static MapDef> {
-    match id.0 {
-        0 => Some(&MAPS[0]),
-        1 => Some(&MAPS[1]),
-        _ => None,
+    match entry_by_id(id) {
+        Some(entry) => Some(entry.def),
+        None => None,
     }
+}
+
+fn supported_map_ids() -> String {
+    MAP_TABLE
+        .iter()
+        .map(|entry| format!("{} ('{}')", entry.def.id.0, entry.def.name))
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+fn supported_map_names() -> String {
+    MAP_TABLE
+        .iter()
+        .map(|entry| format!("'{}'", entry.def.name))
+        .collect::<Vec<_>>()
+        .join(" or ")
 }
 
 /// Validates a wire [`MapId`], rejecting retired legacy ids (`2`, `3`) and unknown ids
 /// with a clear message naming the supported maps and rule presets.
 pub fn validate_map_id(id: MapId) -> Result<&'static MapDef, String> {
+    if let Some(map) = map_by_id(id) {
+        return Ok(map);
+    }
     match id.0 {
-        0 => Ok(&MAPS[0]),
-        1 => Ok(&MAPS[1]),
         2 => Err("map id 2 is retired; use map 'dota' (id 0) with --rules solo_mid".to_owned()),
         3 => Err("map id 3 is retired; use map 'demo' (id 1) with --rules hero_demo".to_owned()),
         other => Err(format!(
-            "unsupported map id {other}; expected 0 ('dota') or 1 ('demo')"
+            "unsupported map id {other}; expected {}",
+            supported_map_ids()
         )),
     }
 }
@@ -481,22 +526,22 @@ pub const fn map_name(id: MapId) -> Option<&'static str> {
     }
 }
 
-/// Parses a CLI map name (`dota` or `demo`), rejecting retired numeric/mode names with
-/// an error naming the supported values.
+/// Parses a CLI map name (`dota` or `demo`), rejecting numeric ids and retired mode names
+/// with an error naming the supported values.
 pub fn parse_map_name(value: &str) -> Result<MapId, String> {
     let trimmed = value.trim();
+    if let Some(entry) = MAP_TABLE.iter().find(|entry| entry.def.name == trimmed) {
+        return Ok(entry.def.id);
+    }
+    let supported = supported_map_names();
     match trimmed {
-        "dota" => Ok(DOTA_ID),
-        "demo" => Ok(DEMO_ID),
         "2" | "solo_mid" | "solo-mid" => Err(format!(
-            "unsupported map '{trimmed}'; expected 'dota' or 'demo' (use --map dota --rules solo_mid)"
+            "unsupported map '{trimmed}'; expected {supported} (use --map dota --rules solo_mid)"
         )),
         "3" | "hero_demo" | "hero-demo" => Err(format!(
-            "unsupported map '{trimmed}'; expected 'dota' or 'demo' (use --map demo --rules hero_demo)"
+            "unsupported map '{trimmed}'; expected {supported} (use --map demo --rules hero_demo)"
         )),
-        _ => Err(format!(
-            "unsupported map '{trimmed}'; expected 'dota' or 'demo'"
-        )),
+        _ => Err(format!("unsupported map '{trimmed}'; expected {supported}")),
     }
 }
 
@@ -620,5 +665,37 @@ pub fn pit_vision(
         bota_proto::Fixed::ZERO
     } else {
         radius
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_table_drives_id_lookup_validation_default_rules_and_name_parsing() {
+        for map in &MAPS {
+            assert_eq!(map_by_id(map.id).map(|def| def.id), Some(map.id));
+            assert_eq!(validate_map_id(map.id).map(|def| def.id), Ok(map.id));
+            assert_eq!(parse_map_name(map.name), Ok(map.id));
+            assert_eq!(default_rules(map).preset, RulePreset::Default);
+        }
+        assert!(default_rules(&MAPS[0]).base_blockers);
+        assert!(!default_rules(&MAPS[1]).base_blockers);
+
+        for bad in ["0", "1", "2", "3", "4", "solo_mid", "hero_demo"] {
+            let err = parse_map_name(bad).expect_err("numeric and retired names must fail");
+            assert!(
+                err.contains("'dota'") && err.contains("'demo'"),
+                "{bad}: {err}"
+            );
+        }
+        assert!(validate_map_id(MapId(2)).unwrap_err().contains("retired"));
+        assert!(validate_map_id(MapId(3)).unwrap_err().contains("retired"));
+        assert!(
+            validate_map_id(MapId(99))
+                .unwrap_err()
+                .contains("0 ('dota') or 1 ('demo')")
+        );
     }
 }
