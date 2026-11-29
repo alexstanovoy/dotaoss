@@ -43,8 +43,9 @@ pub(super) fn cast_readiness(
     body: &UnitView,
     ability: &AbilityView,
     blessed: bool,
-    upgrades: Option<HeroUpgrades>,
+    owner: crate::OwnerUpgrades,
 ) -> Verdict {
+    let upgrades = owner.upgrades;
     match ability.id {
         AbilityId::FREEZING_FIELD_STOP | AbilityId::NOTHL_PROJECTION_END if ability.level == 0 => {
             // The projected level is suppressed outside its channel or transformation,
@@ -68,7 +69,7 @@ pub(super) fn cast_readiness(
         }
         _ => (),
     }
-    let ready = readiness::ability_readiness_with_scepter(body, ability, blessed);
+    let ready = readiness::ability_readiness_with_owner(body, ability, blessed, owner);
     if ability.id == AbilityId::ARMAGEDDON {
         // The Phantasm cast that grants this command is tracked in the server's combat state.
         ready.and(Verdict::Unknown(UnknownReason::HiddenState))

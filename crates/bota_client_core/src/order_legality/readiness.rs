@@ -112,13 +112,34 @@ pub(super) fn mana_for_costs(unit: &UnitView) -> i32 {
 /// control under conditions the view does not expose can leave readiness unknown.
 /// Channeling and silence do not bar admission. This does not promise an effect will occur.
 pub fn ability_readiness(unit: &UnitView, ability: &AbilityView) -> Verdict {
-    ability_readiness_with_scepter(unit, ability, false)
+    ability_readiness_with_owner(unit, ability, false, crate::OwnerUpgrades::default())
 }
 
-pub(super) fn ability_readiness_with_scepter(
+/// Whether what the owner is known to hold lets `ability` start while its caster is held:
+/// Refraction with Aghanim's Shard (`cast_while_disabled`), and Battle Trance with its
+/// strong-dispel talent (`strong_dispel`), as the world's control rules grant them.
+fn casts_while_held(unit: &UnitView, ability: &AbilityView, owner: crate::OwnerUpgrades) -> bool {
+    let key = match ability.id {
+        AbilityId::REFRACTION => "cast_while_disabled",
+        AbilityId::BATTLE_TRANCE => "strong_dispel",
+        _ => return false,
+    };
+    let Some(value) = bota_core::ability_def(ability.id)
+        .and_then(|def| bota_core::ability_data(def.key))
+        .and_then(|data| data.values.iter().find(|value| value.name == key))
+    else {
+        return false;
+    };
+    let context = crate::AbilityEvalContext::from_unit(unit).with_owner(owner);
+    let rank = usize::from(ability.level.max(1) - 1);
+    crate::eval_ability_value(value, rank, &context).0 > 0
+}
+
+pub(super) fn ability_readiness_with_owner(
     unit: &UnitView,
     ability: &AbilityView,
     has_blessing: bool,
+    owner: crate::OwnerUpgrades,
 ) -> Verdict {
     if unit.hp <= 0 {
         return Verdict::Illegal(RejectReason::HeroDead);
@@ -133,6 +154,9 @@ pub(super) fn ability_readiness_with_scepter(
     let enrage_while_held = ability.id == AbilityId::URSA_ENRAGE
         && (has_blessing || active_items(unit).any(|item| item.id == bota_core::SCEPTER_ITEM));
     let oo_in_duel = ability.id == AbilityId::OVERWHELMING_ODDS && has_effect(unit, EffectId::DUEL);
+    let held_exempt = enrage_while_held
+        || self_petrified_smash(unit, ability)
+        || casts_while_held(unit, ability, owner);
     let control = observed_control(unit);
     if let Some(reason) = cast_refusal(
         &effective,
@@ -140,7 +164,7 @@ pub(super) fn ability_readiness_with_scepter(
             illusion: illusion(unit) && !has_effect(unit, EffectId::VENGEANCE_HYBRID),
             level: ability.level,
             cooldown: ability.cooldown_left,
-            held: control.held && !enrage_while_held && !self_petrified_smash(unit, ability),
+            held: control.held && !held_exempt,
             feared: control.feared || (control.taunted && !oo_in_duel),
             rooted: control.rooted || control.leashed,
         },
@@ -151,7 +175,9 @@ pub(super) fn ability_readiness_with_scepter(
     if def.root_disables && possible_control(unit, ModFlags::LEASHED) {
         ready = ready.and(Verdict::Unknown(UnknownReason::RootState));
     }
-    if (!def.cast_while_stunned && possible_control(unit, ModFlags::STUNNED.and(ModFlags::FEARED)))
+    if (!def.cast_while_stunned
+        && !held_exempt
+        && possible_control(unit, ModFlags::STUNNED.and(ModFlags::FEARED)))
         || possible_control(unit, ModFlags::TAUNTED)
     {
         ready.and(Verdict::Unknown(UnknownReason::HiddenState))
