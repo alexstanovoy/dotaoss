@@ -119,7 +119,7 @@ pub const WATER_RUNE_SPAWNS: u32 = 2;
 /// The next scheduled expiry of a rune from this spawner, as an absolute
 /// game-clock tick. River spawners replace their opening bounty, water and
 /// power runes; jungle spawners retain untaken runes. `opening` is whether the
-/// mode plays its first events ([`MapDef::opening_runes`](crate::MapDef)).
+/// mode plays its first events ([`bota_proto::MatchRules::opening_runes`]).
 pub const fn rune_expires_at(
     spot: RuneSpotKind,
     clock: u32,

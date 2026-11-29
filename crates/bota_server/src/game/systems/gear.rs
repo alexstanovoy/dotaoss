@@ -1912,7 +1912,7 @@ impl World {
     /// Sells every stack marked for sale that has reached the shop.
     ///
     /// A marked stack sells in a stash, or in any bag standing within
-    /// the map's shop range ([`bota_core::MapDef::shop_range`]) of either fountain, however it got there;
+    /// the match's shop range ([`bota_proto::MatchRules::shop_range`]) of either fountain, however it got there;
     /// the gold goes to its owner.
     pub fn settle_sales(&mut self) {
         for seat in 0..self.seats.len() {

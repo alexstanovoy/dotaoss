@@ -319,7 +319,7 @@ pub const NEUTRAL_VISION: i32 = 800;
 pub const SOLO_MID_PREGAME_TICKS: u32 = 30 * TICKS_PER_SECOND;
 
 /// A match's clock: the tick its game clock reads 0:00 at, the horn, which
-/// its map's pregame puts off ([`crate::MapDef::pregame_ticks`]), and every
+/// its match rules' pregame puts off ([`bota_proto::MatchRules::pregame_ticks`]), and every
 /// rule timed from the horn. The game clock counts up from minus the
 /// pregame, and the first wave walks out at zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
