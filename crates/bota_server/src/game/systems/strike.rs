@@ -131,6 +131,7 @@ pub(crate) struct Boost {
 /// A split shot that went off on a swing: [`Strike::Split`]'s numbers.
 #[derive(Clone, Copy)]
 pub(crate) struct SplitShot {
+    pub inflictor: Inflictor,
     pub count: u8,
     pub range_bonus: i32,
     pub angle: i32,
@@ -444,6 +445,7 @@ impl World {
                 ..proc
             }),
             striker,
+            inflictor: None,
             damage,
             category: if critical {
                 Category::Critical
@@ -507,6 +509,7 @@ impl World {
         Swing {
             proc: None,
             striker,
+            inflictor: None,
             damage,
             category: Category::Plain,
             accurate,
@@ -1211,6 +1214,7 @@ impl World {
         }
         self.rolls(attacker, on, source.origin, chance_pct)
             .then_some(SplitShot {
+                inflictor: source.origin.inflictor(),
                 count,
                 range_bonus,
                 angle,

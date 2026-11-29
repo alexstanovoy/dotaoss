@@ -680,7 +680,11 @@ impl World {
         let ability = |id| Some(Inflictor::Ability(id));
         let facts = if let Some(missile) = self.projectile.get(entity) {
             (
-                missile.inflictor,
+                if missile.striker.is_some() {
+                    None
+                } else {
+                    missile.inflictor
+                },
                 missile.source,
                 Some(missile.target),
                 missile.model,

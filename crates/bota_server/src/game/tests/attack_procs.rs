@@ -1125,7 +1125,11 @@ fn specialists_array_splits_a_ranged_swing_onto_the_two_nearest_in_front() {
             .collect();
         assert_eq!(took.len(), procs, "one missile a split");
         for blow in took {
-            assert_eq!(blow.inflictor, None, "an attack's blow");
+            assert_eq!(
+                blow.inflictor,
+                Some(Inflictor::Item(ItemId::SPECIALISTS_ARRAY)),
+                "Splitshot secondary damage identifies the item"
+            );
             assert!(span.contains(&blow.amount), "{blow:?}: {span:?}");
         }
     }
