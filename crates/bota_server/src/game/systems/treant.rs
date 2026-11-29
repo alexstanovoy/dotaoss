@@ -769,9 +769,7 @@ impl World {
         }) else {
             return HitEffect::None;
         };
-        if self.short_of_mana_for_cast(by, slot)
-            || !self.pay_attack_modifier_cost(by, Ab::LEECH_SEED, slot.level)
-        {
+        if !self.pay_attack_modifier_cost(by, Ab::LEECH_SEED, slot.level) {
             return HitEffect::None;
         }
         let cooldown = if self.wtf {
