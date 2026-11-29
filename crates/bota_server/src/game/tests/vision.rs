@@ -642,8 +642,7 @@ fn a_dire_grant_lights_only_dires_cells_as_the_server_sees_them() {
             "the neutral watcher's grant still belongs only to Dire"
         );
         for field in world
-            .map
-            .base_blockers
+            .active_base_blockers()
             .iter()
             .filter(|field| field.team == side)
         {

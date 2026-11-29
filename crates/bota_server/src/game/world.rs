@@ -1690,8 +1690,9 @@ impl World {
     fn lay_lane_routes(&mut self) {
         // A live obstruction can close a lane. Keep its walked prefix until
         // the ground changes again.
-        let routes = crate::game::lane_routes_on(self.map, &self.clearance, &mut self.planner)
-            .map(|side| side.map(|route| route.unwrap_or_else(|blocked| blocked.prefix)));
+        let routes =
+            crate::game::lane_routes_on(self.map, &self.rules, &self.clearance, &mut self.planner)
+                .map(|side| side.map(|route| route.unwrap_or_else(|blocked| blocked.prefix)));
         for entity in self.entities.iter() {
             let (Some(at), Some(team), Some(lane)) = (
                 self.transform.get(entity).map(|t| t.pos),

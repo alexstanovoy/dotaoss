@@ -169,7 +169,10 @@ fn map0_and_map2_share_every_landmark_lane_route_and_tree() {
             assert_eq!(lane_route(mid, team, lane), lane_route(full, team, lane));
         }
     }
-    assert_eq!(lane_routes(mid), lane_routes(full));
+    assert_eq!(
+        lane_routes(mid, &solo_mid_rules(mid)),
+        lane_routes(full, &default_rules(full))
+    );
     assert!(!tree_positions(full, crate::game::terrain_of(full)).is_empty());
     assert_eq!(
         tree_positions(mid, crate::game::terrain_of(mid)),

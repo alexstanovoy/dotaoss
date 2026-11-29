@@ -215,7 +215,7 @@ fn bench_plan(group: &mut BenchmarkGroup<'_, WallTime>) {
     let ob = Obstacles {
         field: &field,
         extra: &bodies,
-        base_blockers: dummy.world.map.base_blockers,
+        base_blockers: dummy.world.active_base_blockers(),
         team: dummy
             .world
             .team

@@ -247,13 +247,14 @@ fn both_sides_hold_as_many_of_each_landmark() {
 fn every_active_lane_segment_fits_its_widest_creep_in_both_directions() {
     for map in bota_core::MAPS.iter() {
         let field = Clearance::of_map(map);
-        let routes = crate::game::lane_routes(map);
+        let rules = bota_core::default_rules(map);
+        let routes = crate::game::lane_routes(map, &rules);
         let room = rules::units(rules::WIDEST_MARCHER);
         for (side, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             let obstacles = crate::game::Obstacles {
                 field: &field,
                 extra: &[],
-                base_blockers: map.base_blockers,
+                base_blockers: bota_core::active_base_blockers(map, &rules),
                 team,
                 fissures: &[],
                 skip_fissure_of: None,
@@ -285,7 +286,12 @@ fn a_closed_lane_returns_an_error_instead_of_joining_its_stops() {
         }
     }
     let field = Clearance::from_cells(cells);
-    let routes = crate::game::lane_routes_on(map, &field, &mut crate::game::Planner::new());
+    let routes = crate::game::lane_routes_on(
+        map,
+        &bota_core::default_rules(map),
+        &field,
+        &mut crate::game::Planner::new(),
+    );
     for side in routes {
         assert!(side[usize::from(rules::LANE_MID)].is_err());
     }

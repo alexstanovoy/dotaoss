@@ -511,6 +511,55 @@ fn solo_mid_and_demo_maps_have_no_team_base_fields_or_field_sight() {
     }
 }
 
+#[test]
+fn solo_mid_lane_routes_ignore_disabled_base_blockers() {
+    let dota = map_of(bota_core::DOTA_ID);
+    let solo_mid = bota_core::rules_for(bota_core::DOTA_ID, bota_proto::RulePreset::SoloMid);
+    let default = bota_core::rules_for(bota_core::DOTA_ID, bota_proto::RulePreset::Default);
+    assert!(!solo_mid.base_blockers);
+    assert!(default.base_blockers);
+
+    // Real dota map: Solo Mid walked lanes must match a blockerless map.
+    let no_blockers: &'static bota_core::MapDef = Box::leak(Box::new(bota_core::MapDef {
+        base_blockers: &[],
+        ..*dota
+    }));
+    let mut solo_world = World::on_map_with_rules(dota, solo_mid);
+    let mut clear_world = World::on_map_with_rules(no_blockers, solo_mid);
+    assert_eq!(
+        solo_world.walked_lanes(),
+        clear_world.walked_lanes(),
+        "Solo Mid lane routes on dota must match routes with no blockers"
+    );
+
+    // Put a Dire blocker directly on Radiant's mid lane route to verify gating.
+    let clear_mid = clear_world.walked_lanes()[0][0].clone();
+    let mid_spot = clear_mid[clear_mid.len() / 2];
+    let blockers: &'static [bota_core::BaseBlockerDef] =
+        Box::leak(Box::new([bota_core::BaseBlockerDef {
+            at: mid_spot,
+            facing: bota_proto::Angle { brads: 0 },
+            team: Team::Dire,
+            height: Fixed::ZERO,
+        }]));
+    let blocked_map: &'static bota_core::MapDef = Box::leak(Box::new(bota_core::MapDef {
+        base_blockers: blockers,
+        ..*dota
+    }));
+    let mut default_world = World::on_map_with_rules(blocked_map, default);
+    let mut gated_solo_world = World::on_map_with_rules(blocked_map, solo_mid);
+    assert_ne!(
+        default_world.walked_lanes()[0][0],
+        clear_mid,
+        "Default rules must route around active enemy base blockers"
+    );
+    assert_eq!(
+        gated_solo_world.walked_lanes()[0][0],
+        clear_mid,
+        "Solo Mid must ignore map base_blockers when building lane routes"
+    );
+}
+
 fn rune_copy(world: &mut World, seat: usize) -> Entity {
     let hero = world.seats[seat].unit.expect("hero");
     let rune = world.map.rune_spots[0].at;

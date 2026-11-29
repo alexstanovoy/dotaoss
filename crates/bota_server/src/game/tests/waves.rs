@@ -336,7 +336,7 @@ fn the_demo_waves_walk_the_road_and_not_through_their_towers() {
         rules::DEMO_DIRE_TOWERS[0].2,
     ];
     let footprint = plan_radius(rules::units(rules::TOWER_COLLISION));
-    let routes = lane_routes(map);
+    let routes = lane_routes(map, &bota_core::default_rules(map));
     for side in &routes {
         let route = &side[0];
         assert!(!route.is_empty(), "the lane is walked");
@@ -364,7 +364,7 @@ fn no_route_on_any_map_walks_a_wave_backwards() {
     );
     for map_id in [MapId(0), MapId(1)] {
         let map = map_of(map_id);
-        let routes = lane_routes(map);
+        let routes = lane_routes(map, &bota_core::default_rules(map));
         for (ti, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             for lane in map.lanes() {
                 let route = &routes[ti][usize::from(lane)];
