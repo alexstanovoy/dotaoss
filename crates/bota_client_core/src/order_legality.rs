@@ -497,19 +497,21 @@ impl OrderContext<'_> {
             .abilities
             .get(usize::from(slot.0))
             .is_some_and(|ability| bota_core::heroes::winter_wyvern::edda_can_upgrade(ability.id));
-        let has_edda = body
+        let edda = body
             .items
             .iter()
             .flatten()
-            .any(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA);
-        if eligible && has_edda {
-            Verdict::from_check(
-                observed_control(body).allows(Act::Item),
-                RejectReason::Disabled,
-            )
-        } else {
-            Verdict::Illegal(RejectReason::NotCastable)
+            .find(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA);
+        let Some(edda) = edda.filter(|_| eligible) else {
+            return Verdict::Illegal(RejectReason::NotCastable);
+        };
+        if edda.cooldown_left > 0 {
+            return Verdict::Illegal(RejectReason::OnCooldown);
         }
+        Verdict::from_check(
+            observed_control(body).allows(Act::Item),
+            RejectReason::Disabled,
+        )
     }
 
     fn navigation(&self, body: &UnitView, target: Target) -> Verdict {

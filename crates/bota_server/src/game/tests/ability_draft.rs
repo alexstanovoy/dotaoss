@@ -2105,7 +2105,7 @@ fn draft_basic_on_wyvern(
     world.all_vision = true;
     world.settle();
     set_level_and_skills(&mut world, wyvern, 7, [4]);
-    world.clock_shift.game = world.schedule().horn + 420 * 30;
+    world.clock_shift.game = world.schedule().horn + 600 * bota_core::rules::TICKS_PER_SECOND;
     step_ticks(&mut world, 1);
     order_for(
         &mut world,

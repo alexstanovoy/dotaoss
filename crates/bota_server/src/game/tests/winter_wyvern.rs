@@ -279,13 +279,13 @@ fn eldwurms_edda_starts_in_inventory_and_unlocks_at_ten_minutes() {
 }
 
 #[test]
-fn eldwurms_edda_is_consumed_after_seven_minutes_and_survives_respawn() {
+fn eldwurms_edda_is_consumed_after_ten_minutes_and_survives_respawn() {
     let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 400);
     f.set_level_and_skills(f.hero, 7, [4, 1, 1, 1, 1]);
     let int_before = stats_of(&f.world, f.hero).attributes.intelligence;
     let spent = f.world.abilities.get(f.hero).expect("book").points_spent();
 
-    f.world.clock_shift.game = f.world.schedule().horn + 420 * 30;
+    f.world.clock_shift.game = f.world.schedule().horn + 600 * rules::TICKS_PER_SECOND;
     f.step(1);
     assert!(!f.has_effect(f.hero, EffectId::ELDWURMS_EDDA));
     assert!(f.world.check_consume_edda(f.hero, 3).is_err());

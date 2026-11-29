@@ -35,7 +35,7 @@ struct CurseDuration {
 pub struct WinterWyvernState {
     /// `(caster, victim)` pairs already burned during the current non-Scepter Arctic Burn flight.
     pub arctic_burn_hits: Vec<(Entity, Entity)>,
-    /// Heroes that have already received their 7:00 Eldwurm's Edda.
+    /// Heroes that have already received their starting Eldwurm's Edda.
     pub edda_granted: Vec<Entity>,
     curse_durations: Vec<CurseDuration>,
 }
@@ -745,7 +745,7 @@ impl World {
     }
 
     /// Per-tick maintenance: Arctic Burn Scepter mana drain, Winter's Curse taunt aura,
-    /// and delivery of Eldwurm's Edda at 7:00.
+    /// and starting grant / 10:00 unlock tracking for Eldwurm's Edda.
     pub(crate) fn tick_winter_wyvern(&mut self) {
         self.tick_arctic_burn();
         self.tick_winters_curse();
@@ -806,15 +806,26 @@ impl World {
         }
     }
 
-    fn tick_edda_delivery(&mut self) {
-        let edda_secs = WINTER_WYVERN_ELDWURMS_EDDA_V.tooltip_seconds.first().int();
-        let edda_tick = self
-            .schedule()
+    fn edda_cooldown_left(&self) -> u32 {
+        let edda_cd = bota_core::item_def(ItemId::ELDWURMS_EDDA).map_or(0, |def| def.cooldown);
+        self.schedule()
             .horn
-            .saturating_add((edda_secs.max(1) as u32) * rules::TICKS_PER_SECOND);
-        if self.clock() >= edda_tick {
-            for hero in self.edda_recipients() {
-                self.grant_edda(hero);
+            .saturating_add(edda_cd)
+            .saturating_sub(self.clock())
+    }
+
+    fn tick_edda_delivery(&mut self) {
+        for hero in self.edda_recipients() {
+            self.grant_edda(hero);
+        }
+        let cooldown = self.edda_cooldown_left();
+        let granted = self.winter_wyvern.edda_granted.clone();
+        for hero in granted {
+            if let Some(slot) = self.edda_slot(hero)
+                && let Some(bag) = self.inventory.get_mut(hero)
+                && let Some(stack) = bag.slots[slot].as_mut()
+            {
+                stack.cooldown = cooldown;
             }
         }
     }
@@ -827,6 +838,11 @@ impl World {
                     && !self.broken(unit)
                     && self.has_ability_or_innate(unit, AbilityId::ELDWURMS_EDDA)
                     && !self.winter_wyvern.edda_granted.contains(&unit)
+                    && self
+                        .abilities
+                        .get(unit)
+                        .is_none_or(|book| book.edda_skill.is_none())
+                    && self.edda_slot(unit).is_none()
             })
             .collect()
     }
@@ -838,6 +854,7 @@ impl World {
         let Some(&owner) = self.owner.get(hero) else {
             return;
         };
+        let cooldown = self.edda_cooldown_left();
         let Some(slot) = self.inventory.get_mut(hero).and_then(|bag| {
             bag.slots
                 .iter_mut()
@@ -846,12 +863,9 @@ impl World {
         }) else {
             return;
         };
-        *slot = Some(ItemStack::granted(
-            ItemId::ELDWURMS_EDDA,
-            owner,
-            self.tick,
-            0,
-        ));
+        let mut stack = ItemStack::granted(ItemId::ELDWURMS_EDDA, owner, self.tick, 0);
+        stack.cooldown = cooldown;
+        *slot = Some(stack);
         self.winter_wyvern.edda_granted.push(hero);
     }
 
@@ -878,9 +892,17 @@ impl World {
             || !self.physical_inventory(hero)
             || book.edda_skill.is_some()
             || !bota_core::heroes::winter_wyvern::edda_can_upgrade(skill.id)
-            || self.edda_slot(hero).is_none()
         {
             return Err(RejectReason::NotCastable);
+        }
+        let item_slot = self.edda_slot(hero).ok_or(RejectReason::NotCastable)?;
+        if self
+            .inventory
+            .get(hero)
+            .and_then(|bag| bag.slots[item_slot])
+            .is_some_and(|item| item.cooldown > 0)
+        {
+            return Err(RejectReason::OnCooldown);
         }
         if !self
             .action_control(hero)
