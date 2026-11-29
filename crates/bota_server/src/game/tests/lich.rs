@@ -84,6 +84,19 @@ fn lich_base_stats_and_sacrifice_denies_without_a_passive() {
         f.world.abilities.get(f.hero).expect("book").slots[4].level,
         1
     );
+    // Sacrifice begins with no charges (the restore below shows one coming back each 120 s).
+    f.step(1);
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DEATH_CHARGE),
+        Some(0)
+    );
+    // A refresh fills it.
+    f.world.refresh_cooldowns(f.hero, false);
+    assert_eq!(
+        f.world.remaining_charges(f.hero, AbilityId::DEATH_CHARGE),
+        Some(3)
+    );
+
     // Rejects enemy creep target (friendly non-hero creep only).
     let enemy_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(200, 100));
     assert_eq!(
@@ -574,4 +587,16 @@ fn frost_blast_attack_slow_hits_primary_and_secondary_targets() {
         foe_as - Fixed::from_int(60),
         "the primary target loses rank four's 60 attack speed"
     );
+}
+
+#[test]
+fn sacrifice_gains_its_first_charge_120_seconds_after_lich_holds_it() {
+    let mut f = lich_arena(4000);
+    f.step(1);
+    let charges = |f: &HeroTestFixture| f.world.remaining_charges(f.hero, AbilityId::DEATH_CHARGE);
+    assert_eq!(charges(&f), Some(0));
+    f.step(120 * rules::TICKS_PER_SECOND - 1);
+    assert_eq!(charges(&f), Some(0));
+    f.step(1);
+    assert_eq!(charges(&f), Some(1));
 }
