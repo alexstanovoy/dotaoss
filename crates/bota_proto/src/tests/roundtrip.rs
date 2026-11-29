@@ -91,11 +91,16 @@ fn absent_optionals_stay_absent() {
     let mut view = player_view(0);
     view.gold = None;
     view.unit = None;
+    view.courier_respawn_left = None;
     let decoded = roundtrip(&view);
     assert_eq!(decoded.gold, None, "enemy gold must not appear");
     assert_eq!(
         decoded.unit, None,
         "a hero kept from a side must not appear"
+    );
+    assert_eq!(
+        decoded.courier_respawn_left, None,
+        "absent courier respawn timer must stay absent"
     );
 }
 

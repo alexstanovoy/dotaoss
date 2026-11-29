@@ -131,7 +131,9 @@
 //! [`PlayerView::kit`](crate::PlayerView::kit). A dead courier is in no
 //! view's units either; its own side reads its bag in
 //! [`PlayerView::courier_bag`](crate::PlayerView::courier_bag), which a
-//! purchase counts as the seat's own.
+//! purchase counts as the seat's own, and its ticks until respawn in
+//! [`PlayerView::courier_respawn_left`](crate::PlayerView::courier_respawn_left)
+//! (both absent for the opposing side and while the courier stands).
 //!
 //! As Dota's scoreboard: of a seat of the other side,
 //! [`PlayerView`](crate::PlayerView) tells the hero's level and experience

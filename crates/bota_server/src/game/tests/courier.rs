@@ -1549,3 +1549,253 @@ fn courier_return_items_stashes_gem_and_rapier_but_keeps_the_aegis_and_death_dro
     assert!(world.loot.iter().any(|(_, l)| l.0.id == gem_id));
     assert!(world.loot.iter().any(|(_, l)| l.0.id == ItemId::RAPIER));
 }
+
+fn snapshot_in(stream: Vec<bota_proto::ServerMsg>) -> bota_proto::WorldView {
+    stream
+        .into_iter()
+        .find_map(|msg| match msg {
+            bota_proto::ServerMsg::Snapshot { view } => Some(view),
+            _ => None,
+        })
+        .expect("snapshot in stream")
+}
+
+#[test]
+fn dead_courier_respawn_countdown_is_shown_to_own_side_withheld_from_enemies_and_cleared_on_respawn()
+ {
+    use bota_client_core::{AckPolicy, ClientSession, MatchStatic, SessionOptions};
+    use bota_proto::{Cheat, OutgoingOrder, ServerMsg, UnitKind};
+
+    let cfg = MatchConfig {
+        picks: fiend_against_fiend(),
+        cheats: true,
+        ..config()
+    };
+    let (mut local, opening) =
+        crate::local::LocalMatch::new(&cfg, &[crate::game::OrderDelay::NONE; 2])
+            .expect("local match");
+    let info = match &opening[0][0] {
+        ServerMsg::MatchStart { info } => info.clone(),
+        other => panic!("expected MatchStart, got {other:?}"),
+    };
+    let courier = local.world().seats[0].courier.expect("Radiant courier");
+    let tick = local.tick();
+    local
+        .world_mut()
+        .inventory
+        .get_mut(courier)
+        .expect("bag")
+        .slots[0] = Some(ItemStack::bought(ItemId::BOOTS, SlotId(0), tick).expect("boots"));
+
+    let before = local.restate();
+    let rad_before = snapshot_in(before[0].clone());
+    let dire_before = snapshot_in(before[1].clone());
+    assert_eq!(rad_before.players[0].courier_respawn_left, None);
+    assert_eq!(rad_before.players[0].courier_bag, None);
+    assert_eq!(dire_before.players[0].courier_respawn_left, None);
+    let courier_handle = local.handle_of(0, courier).expect("courier handle");
+    assert!(rad_before.unit(courier_handle).is_some());
+
+    // Kill Radiant's courier through the cheat order path so it goes through a full tick.
+    let hero_handle = local
+        .handle_of(0, local.hero_of(0).expect("Radiant hero"))
+        .expect("hero handle");
+    let kill = [OutgoingOrder {
+        seq: 1,
+        unit: Some(hero_handle),
+        order: Order::Cheat {
+            cheat: Cheat::Destroy {
+                target: Target::Unit(courier_handle),
+            },
+        },
+        seen: rad_before.tick,
+        queue: false,
+    }];
+    let streams = local.step(&[&kill, &[]]).expect("destroy courier tick");
+    assert!(
+        !streams[0]
+            .iter()
+            .any(|msg| matches!(msg, ServerMsg::OrderRejected { .. })),
+        "destroy cheat must succeed"
+    );
+
+    let rad_after = snapshot_in(streams[0].clone());
+    let dire_after = snapshot_in(streams[1].clone());
+    let initial_left = rules::courier_respawn_ticks(1) - 1;
+    assert_eq!(
+        rad_after.players[0].courier_respawn_left,
+        Some(initial_left),
+        "owner sees the respawn deadline on the death tick"
+    );
+    assert_eq!(
+        rad_after.players[0]
+            .courier_bag
+            .as_ref()
+            .and_then(|slots| slots[0].as_ref())
+            .map(|item| item.id),
+        Some(ItemId::BOOTS),
+        "dead courier cargo stays on the wire"
+    );
+    assert!(
+        rad_after.unit(courier_handle).is_none(),
+        "dead courier is absent from units"
+    );
+    assert_eq!(
+        dire_after.players[0].courier_respawn_left, None,
+        "enemy must not learn courier respawn deadline"
+    );
+    assert_eq!(dire_after.players[0].courier_bag, None);
+    assert_eq!(
+        local.world().view_full().players[0].courier_respawn_left,
+        Some(initial_left),
+        "full spectator view carries the deadline"
+    );
+
+    // Step 10 ticks and confirm a 1-tick-per-tick countdown on Radiant's view and None on Dire's.
+    let mut expected = initial_left;
+    for _ in 0..10 {
+        let step_streams = local.step(&[&[], &[]]).expect("countdown tick");
+        expected -= 1;
+        let rad = snapshot_in(step_streams[0].clone());
+        let dire = snapshot_in(step_streams[1].clone());
+        assert_eq!(rad.players[0].courier_respawn_left, Some(expected));
+        assert_eq!(dire.players[0].courier_respawn_left, None);
+    }
+
+    // Reconnect mid-death: fresh ClientSessions ingesting restated snapshots see the exact same state.
+    let restated = local.restate();
+    let options = SessionOptions {
+        ack: AckPolicy::Never,
+        ..SessionOptions::default()
+    };
+    let mut rad_session = ClientSession::seat(
+        MatchStatic::new(&info).expect("valid match info"),
+        SlotId(0),
+        Some(HeroId::SHADOW_FIEND),
+        options,
+    )
+    .expect("Radiant session");
+    for msg in restated[0].clone() {
+        rad_session
+            .ingest(msg, &mut ())
+            .expect("Radiant reconnect stream is valid");
+    }
+    let rad_own = rad_session.own_player().expect("own player");
+    assert_eq!(
+        rad_own.courier_respawn_left,
+        Some(expected),
+        "reconnecting owner sees the same remaining deadline"
+    );
+    assert_eq!(
+        rad_own
+            .courier_bag
+            .as_ref()
+            .and_then(|slots| slots[0].as_ref())
+            .map(|item| item.id),
+        Some(ItemId::BOOTS)
+    );
+    assert!(rad_session.own_courier().is_none());
+
+    let mut dire_session = ClientSession::seat(
+        MatchStatic::new(&info).expect("valid match info"),
+        SlotId(1),
+        Some(HeroId::SHADOW_FIEND),
+        options,
+    )
+    .expect("Dire session");
+    for msg in restated[1].clone() {
+        dire_session
+            .ingest(msg, &mut ())
+            .expect("Dire reconnect stream is valid");
+    }
+    assert_eq!(
+        dire_session.current().expect("Dire view").players[0].courier_respawn_left,
+        None,
+        "reconnecting enemy does not learn the deadline"
+    );
+
+    // Advance to 1 tick before respawn.
+    for _ in 0..(expected - 1) {
+        local.step(&[&[], &[]]).expect("wait tick");
+    }
+    let almost = local.restate();
+    let rad_almost = snapshot_in(almost[0].clone());
+    assert_eq!(rad_almost.players[0].courier_respawn_left, Some(1));
+    assert!(rad_almost.players[0].courier_bag.is_some());
+
+    // Final tick brings the courier back with its cargo and clears the timer.
+    let respawn_streams = local.step(&[&[], &[]]).expect("respawn tick");
+    let rad_back = snapshot_in(respawn_streams[0].clone());
+    let dire_back = snapshot_in(respawn_streams[1].clone());
+    assert_eq!(rad_back.players[0].courier_respawn_left, None);
+    assert_eq!(rad_back.players[0].courier_bag, None);
+    assert_eq!(dire_back.players[0].courier_respawn_left, None);
+    let stood = rad_back
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Courier && u.owner == Some(SlotId(0)))
+        .expect("respawned courier stands in view");
+    assert_eq!(
+        stood.items[0].as_ref().map(|item| item.id),
+        Some(ItemId::BOOTS),
+        "respawned courier keeps its cargo"
+    );
+    for msg in respawn_streams[0].clone() {
+        rad_session
+            .ingest(msg, &mut ())
+            .expect("post-respawn stream is valid");
+    }
+    assert!(rad_session.own_courier().is_some());
+    assert_eq!(
+        rad_session
+            .own_player()
+            .expect("own player after respawn")
+            .courier_respawn_left,
+        None
+    );
+}
+
+#[test]
+fn teammate_sees_allied_courier_respawn_countdown_while_enemies_do_not() {
+    use bota_proto::Pick;
+
+    let cfg = MatchConfig {
+        picks: vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Radiant,
+                hero: HeroId::PUDGE,
+            },
+            Pick {
+                slot: SlotId(2),
+                team: Team::Dire,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(3),
+                team: Team::Dire,
+                hero: HeroId::PUDGE,
+            },
+        ],
+        ..config()
+    };
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.settle();
+    let courier = world.seats[0].courier.expect("Radiant seat 0 courier");
+    let killer = world.seats[2].unit.expect("Dire killer");
+    world.bury(vec![(courier, Some(killer))], &mut Vec::new());
+    world.step();
+
+    let expected = rules::courier_respawn_ticks(1) - 1;
+    let rad_view = world.view(Team::Radiant);
+    let dire_view = world.view(Team::Dire);
+    assert_eq!(rad_view.players[0].courier_respawn_left, Some(expected));
+    assert_eq!(rad_view.players[1].courier_respawn_left, None);
+    assert_eq!(dire_view.players[0].courier_respawn_left, None);
+    assert_eq!(dire_view.players[1].courier_respawn_left, None);
+}

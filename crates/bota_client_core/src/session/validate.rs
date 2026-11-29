@@ -154,6 +154,7 @@ fn enemy_player_leaks(player: &bota_proto::PlayerView) -> bool {
         || player.scepter_active.is_some()
         || player.current_net_worth.is_some()
         || player.courier_bag.is_some()
+        || player.courier_respawn_left.is_some()
 }
 
 fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
@@ -177,8 +178,8 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
 }
 
 /// What a side's view withholds from it is absent there, not a default: the
-/// other side's private player economy, xp, stash, kit, upgrades and courier
-/// bag, its order delays and shop stock, its Glyph's cooldown, its seats' open
+/// other side's private player economy, xp, stash, kit, upgrades, courier bag
+/// and courier respawn wait, its order delays and shop stock, its Glyph's cooldown, its seats' open
 /// talents, its units' queued orders, unspent points and private item metadata,
 /// wrong-side vision grants, its heroes' draw waits, and a hold on a unit the
 /// view does not carry.
@@ -1228,6 +1229,7 @@ mod leak_tests {
             scepter_active: own.then_some(false),
             current_net_worth: own.then_some(600),
             courier_bag: None,
+            courier_respawn_left: None,
         }
     }
 
@@ -1283,7 +1285,7 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 10] = [
+        let cases: [LeakCase; 11] = [
             ("enemy.xp", |v| v.players[1].xp = 120),
             ("enemy.gold", |v| v.players[1].gold = Some(600)),
             ("enemy.creep_score", |v| {
@@ -1305,6 +1307,9 @@ mod leak_tests {
             }),
             ("enemy.courier_bag", |v| {
                 v.players[1].courier_bag = Some(vec![None; 6])
+            }),
+            ("enemy.courier_respawn_left", |v| {
+                v.players[1].courier_respawn_left = Some(30)
             }),
             ("enemy.backpack", |v| {
                 v.players[1].backpack = Some(BackpackView::default())

@@ -253,6 +253,7 @@ impl World {
                 .filter(|courier| own && !self.alive(*courier))
                 .and_then(|courier| self.inventory.get(courier))
                 .map(|bag| item_views(bag, mana_rate, &seat.item_clocks, self.tick)),
+            courier_respawn_left: (own && seat.courier_left > 0).then_some(seat.courier_left),
         }
     }
 

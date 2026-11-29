@@ -684,6 +684,9 @@ pub struct PlayerView {
         deserialize_with = "crate::bounded::option_seq::<_, _, { crate::limits::COURIER_ITEM_SLOTS }>"
     )]
     pub courier_bag: Option<Vec<Option<ItemView>>>,
+    /// Ticks before the seat's dead courier stands again. Nonzero while the courier lies dead;
+    /// absent while it stands, without a courier, and for the opposing team. Appended on the wire.
+    pub courier_respawn_left: Option<u32>,
 }
 
 /// Upgrades already consumed by one hero.

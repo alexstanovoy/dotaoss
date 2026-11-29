@@ -1037,3 +1037,5 @@ variant ServerMsg 21 PauseChanged {}
 field ServerMsg::PauseChanged 0 tick: u32
 field ServerMsg::PauseChanged 1 pause: PauseView
 field UnitView 52 active_item: Option<ItemSlot>
+# Ticks before a seat's dead courier stands again, told to its own side alone.
+field PlayerView 24 courier_respawn_left: Option<u32>

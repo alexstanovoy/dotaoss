@@ -223,6 +223,7 @@ fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> bota_proto:
                 scepter_active: None,
                 current_net_worth: None,
                 courier_bag: None,
+                courier_respawn_left: None,
             }
         })
         .collect();

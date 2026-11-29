@@ -1399,6 +1399,7 @@ pub(crate) mod tests {
                 scepter_active: None,
                 current_net_worth: None,
                 courier_bag: None,
+                courier_respawn_left: None,
             }],
             ..Default::default()
         }

@@ -413,6 +413,7 @@ mod tests {
             buyback: None,
             upgrades: None,
             courier_bag: None,
+            courier_respawn_left: None,
             current_net_worth: None,
             scepter_active: None,
         };
@@ -574,6 +575,7 @@ mod tests {
             buyback: None,
             upgrades: None,
             courier_bag: None,
+            courier_respawn_left: None,
             current_net_worth: None,
             scepter_active: None,
         };
