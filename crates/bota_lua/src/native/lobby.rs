@@ -296,12 +296,19 @@ impl LiveDraft {
         if let Some(lua) = &mut self.lua
             && self.frames < MAX_FRAMES
         {
-            let map = map.unwrap_or(bota_core::DOTA_ID);
-            let rules = rules.unwrap_or(if self.lobby.slots.len() > 2 {
-                bota_proto::RulePreset::Default
-            } else {
-                bota_proto::RulePreset::SoloMid
-            });
+            let (map, rules) = match (map, rules) {
+                (Some(map), Some(rules)) => (map, rules),
+                (Some(map), None) => (map, bota_proto::RulePreset::Default),
+                (None, Some(rules)) => (bota_core::DOTA_ID, rules),
+                (None, None) => (
+                    bota_core::DOTA_ID,
+                    if self.lobby.slots.len() > 2 {
+                        bota_proto::RulePreset::Default
+                    } else {
+                        bota_proto::RulePreset::SoloMid
+                    },
+                ),
+            };
             lua.refresh_selection_lobby(map, rules, &self.lobby)
                 .map_err(setup)
                 .map_err(io::Error::other)?;
@@ -399,5 +406,71 @@ mod tests {
         draft.lobby.slots[0].hero = Some(HeroId::SHADOW_FIEND);
         assert!(draft.confirm_pick(ours).unwrap());
         assert_eq!(draft.pending[0], None);
+    }
+
+    #[test]
+    fn explicit_map_without_rules_in_1v1_lobby_keeps_default_rules() {
+        let mut modules = ModuleBank::new(crate::SCRIPT_LIMITS);
+        modules.prepare_workshop();
+        modules
+            .insert(
+                "hero_selection",
+                br#"function Think()
+                    if GetGameMode() == 1 then
+                        SelectHero(0, "npc_dota_hero_pudge")
+                    else
+                        SelectHero(0, "npc_dota_hero_nevermore")
+                    end
+                end"#,
+            )
+            .expect("selection module");
+        let config = NativeConfig::new(
+            Team::Radiant,
+            vec![BotSeat {
+                slot: SlotId(0),
+                hero: HeroId::SHADOW_FIEND,
+            }],
+            crate::test_support::DEFAULT_KEYS,
+        );
+        let sources = modules
+            .freeze(config.limits)
+            .expect("freeze selection module");
+        let lua = prepare_draft(&config, sources).expect("prepare draft");
+        let mut draft = LiveDraft::new(Some(lua));
+        for (index, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
+            draft.lobby.slots.push(LobbySlot {
+                slot: SlotId(index as u8),
+                team,
+                name: String::new(),
+                role: None,
+                hero: None,
+                ready: false,
+            });
+        }
+        draft.lobby.heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
+
+        // Explicit --map dota without --rules in a 2-slot lobby must NOT guess SoloMid.
+        let (proposals, _) = draft
+            .proposals(Some(bota_core::DOTA_ID), None)
+            .expect("explicit map proposals");
+        assert_eq!(
+            proposals,
+            vec![BotSeat {
+                slot: SlotId(0),
+                hero: HeroId::PUDGE,
+            }],
+            "explicit --map dota without --rules must select Default (mode 1), not SoloMid (mode 21)"
+        );
+
+        // Neither --map nor --rules still guesses SoloMid for a 2-slot lobby.
+        let (guessed, _) = draft.proposals(None, None).expect("guessed proposals");
+        assert_eq!(
+            guessed,
+            vec![BotSeat {
+                slot: SlotId(0),
+                hero: HeroId::SHADOW_FIEND,
+            }],
+            "omitting both --map and --rules in a 2-slot lobby guesses SoloMid (mode 21)"
+        );
     }
 }
