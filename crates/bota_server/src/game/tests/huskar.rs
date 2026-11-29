@@ -647,3 +647,59 @@ fn huskar_starts_no_manual_burning_spear_swing_mid_leap() {
         f.step(1);
     }
 }
+
+#[test]
+fn a_lotus_orb_reflected_life_break_leaps_back_at_huskar_and_ends_its_charge() {
+    let mut f = huskar_arena(450);
+    set_huskar_skills(&mut f, 25, 0, 0, 0, 3);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(900)),
+        );
+    }
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::EchoShell,
+            Some(f.foe),
+            Some(bota_proto::Inflictor::Item(ItemId::LOTUS_ORB)),
+            Some(180),
+        ),
+    );
+    f.world.refresh_stats();
+    let life_break = Some(bota_proto::Inflictor::Ability(AbilityId::LIFE_BREAK));
+    let r = slot_of(&f.world, f.hero, AbilityId::LIFE_BREAK);
+    f.cast(0, r, Target::Unit(wire_id(f.foe)));
+    let mut struck = Vec::new();
+    for _ in 0..90 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                source,
+                target,
+                inflictor,
+                ..
+            } = event.kind()
+                && inflictor == life_break
+            {
+                struck.push((source, target));
+            }
+        }
+    }
+    let (hero, foe) = (wire_id(f.hero), wire_id(f.foe));
+    assert!(
+        struck.contains(&(Some(hero), foe)),
+        "Huskar's Life Break lands"
+    );
+    assert!(
+        struck.contains(&(Some(foe), hero)),
+        "and the reflected one leaps back and lands on Huskar"
+    );
+    for unit in [f.hero, f.foe] {
+        assert!(
+            !f.has_effect(unit, EffectId::HUSKAR_LIFE_BREAK_CHARGE),
+            "every leap has ended its charge"
+        );
+        assert!(!f.world.is_life_breaking(unit));
+    }
+}
