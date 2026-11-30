@@ -548,8 +548,7 @@ fn the_client_pictures_the_servers_sight_cell_for_cell() {
     let home = Vec2::from_ints(1500, 1500);
     seated_hero(&mut world, home, HeroId::SHADOW_FIEND);
     world.settle();
-    let mut config = config();
-    config.map = MapId(0);
+    let config = super::support::config_on(MapId(0));
     let mut session = ClientSession::spectator(
         MatchStatic::new(&config.info()).expect("a match"),
         SessionOptions {
@@ -610,8 +609,8 @@ fn a_dire_grant_lights_only_dires_cells_as_the_server_sees_them() {
         ),
     );
     world.settle();
-    let mut config = config();
-    config.map = MapId(0);
+    // cfb79904 split map/rules; the client must enable the same build-6997 base fields.
+    let config = super::support::config_on(MapId(0));
     let statics = MatchStatic::new(&config.info()).expect("the match");
     for side in [Team::Dire, Team::Radiant] {
         let view = world.view(side);
@@ -1590,8 +1589,7 @@ pub(crate) fn pit_boundary_pair(
 fn pit_client_fog_matches_server_point_and_grid_sight_across_each_boundary_in_both_directions() {
     use bota_client_core::{AckPolicy, ClientSession, MatchStatic, SessionOptions, SightGround};
     let map = map_of(MapId(0));
-    let mut cfg = config();
-    cfg.map = MapId(0);
+    let cfg = super::support::config_on(MapId(0));
     let statics = MatchStatic::new(&cfg.info()).expect("real full-map metadata");
     for zone in map.boss_zones {
         for target_inside in [false, true] {

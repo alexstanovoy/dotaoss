@@ -485,28 +485,31 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
 
 #[test]
 fn migrated_effects_replay_to_pinned_gameplay_streams() {
+    // 853d1797 appended planted_tree_states to snapshots. Removing just that
+    // empty field and adjusting each frame length reproduces all five old pins
+    // exactly: spell gameplay is unchanged; these pins cover the current wire.
     let cases = [
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
-            0x23a3_4273_4bb7_f372,
+            0x3bf0_97ae_8e2e_29f2,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
-            0xbc94_f421_191d_005a,
+            0xf82a_abf0_850a_b24c,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            0x7588_86fc_de3a_5fae,
+            0x0933_a9b0_d7e3_80ee,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            0x562a_b177_41d6_708d,
+            0x1c59_d76b_c17c_6b39,
         ),
-        (HeroId::SVEN, None, 0xbf7c_54ba_00ad_1dea),
+        (HeroId::SVEN, None, 0x1213_bba2_02e3_19bc),
     ];
     for (hero, ability, expected) in cases {
         assert_eq!(

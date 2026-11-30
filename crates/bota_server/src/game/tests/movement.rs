@@ -506,10 +506,13 @@ fn a_hero_among_trees_too_close_for_the_route_margin_still_walks_home() {
     }
 }
 
-/// Map 2's first Radiant wave walked up its lane until its lead creep is
+/// The first Solo Mid Radiant wave walked up its lane until its lead creep is
 /// `at` along the lane, with the route and the lead creep.
-fn map2_wave_led_to(at: i64) -> (World, Vec<Vec2>, Entity) {
-    let mut world = World::on_map(map_of(MapId(0)));
+fn solo_mid_wave_led_to(at: i64) -> (World, Vec<Vec2>, Entity) {
+    // cfb79904 retired MapId(2); preserve its mid-only rules as well as its geometry.
+    // Otherwise radiant_marchers mixes three lanes into one mid-lane progress oracle.
+    let map = map_of(bota_core::DOTA_ID);
+    let mut world = World::on_map_with_rules(map, bota_core::solo_mid_rules(map));
     while world.tick < world.schedule().first_wave() {
         world.step();
     }
@@ -549,7 +552,7 @@ fn head_on(world: &World, creep: Entity) -> Vec2 {
 /// to pass on your left/right side" (Gaming StackExchange q/65482).
 #[test]
 fn a_wave_walks_round_a_hero_who_stops_before_its_lead_creep() {
-    let (mut world, route, lead) = map2_wave_led_to(2500);
+    let (mut world, route, lead) = solo_mid_wave_led_to(2500);
     let spot = head_on(&world, lead);
     let hero = hero_at(&mut world, spot);
     world.set_order(hero, UnitOrder::Stand);
@@ -592,7 +595,7 @@ fn first_clash(block: bool) -> (i64, u32) {
 
 fn first_clash_tapping(block: bool, taps: Option<(u32, u32)>) -> (i64, u32) {
     const LEAD_BY: i32 = 200;
-    let (mut world, route, lead) = map2_wave_led_to(300);
+    let (mut world, route, lead) = solo_mid_wave_led_to(300);
     let start = head_on(&world, lead);
     let hero = block.then(|| hero_at(&mut world, start));
     world.settle();
@@ -648,7 +651,7 @@ fn a_hero_who_keeps_blocking_delays_the_wave() {
 /// other on the right.
 #[test]
 fn a_hero_walking_head_on_into_its_wave_gets_through() {
-    let (mut world, route, lead) = map2_wave_led_to(1500);
+    let (mut world, route, lead) = solo_mid_wave_led_to(1500);
     let spot = point_along(
         head_on(&world, lead),
         pos_of(&world, lead),
@@ -807,7 +810,7 @@ fn a_hero_standing_in_a_way_between_trees_is_walked_round() {
 /// round, those still marching are slid past.
 #[test]
 fn a_hero_walking_into_the_enemy_wave_gets_through() {
-    let (mut world, route, lead) = map2_wave_led_to(1500);
+    let (mut world, route, lead) = solo_mid_wave_led_to(1500);
     let spot = point_along(
         head_on(&world, lead),
         pos_of(&world, lead),

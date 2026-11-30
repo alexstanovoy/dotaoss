@@ -1437,8 +1437,7 @@ fn courier_retrieve_then_transfer_hands_over_within_400() {
 
 #[test]
 fn both_teams_ground_couriers_stand_on_clear_ground_at_match_start() {
-    let mut setup = config();
-    setup.map = bota_proto::MapId(0);
+    let mut setup = super::support::config_on(bota_proto::MapId(0));
     setup.picks = fiend_against_fiend();
     let world = World::for_match(&setup, setup.rng());
     for seat in &world.seats {

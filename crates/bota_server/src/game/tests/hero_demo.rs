@@ -2914,8 +2914,7 @@ fn refresh_spells_readies_the_abilities_and_refresh_health_fills_the_pools_each_
 fn reset_hero_finds_walkable_ground_by_either_fountain() {
     use super::support::advance_validated;
     for team in [Team::Radiant, Team::Dire] {
-        let mut setup = config();
-        setup.map = MapId(0);
+        let mut setup = super::support::config_on(MapId(0));
         setup.cheats = true;
         setup.picks[0].team = team;
         let mut world = crate::game::World::for_match(&setup, setup.rng());

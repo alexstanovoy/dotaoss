@@ -127,39 +127,78 @@ fn roshan_can_walk_through_a_defender_gate_without_a_camp() {
 
 #[test]
 fn a_dominated_creep_cannot_walk_through_the_enemy_defender_gate() {
-    let (centre, vertical, owner) = GATES[0];
-    let mut world = match_world();
-    let across = Vec2::from_ints(0, 90);
-    let creep = world.spawn_neutral(bota_core::NeutralKind::Kobold, centre - across, 0, 0);
-    world.set_team(creep, Team::Dire);
-    world.owner.insert(creep, SlotId(1));
-    world.neutral_ai.remove(creep);
-    world.settle();
-    assert_eq!(owner, Team::Radiant);
-    issue_to(
-        &mut world,
-        1,
-        Some(creep),
-        Order::Move {
-            target: Target::Pos(centre + across),
-        },
-    );
-    let mut previous = at(&world, creep);
-    let mut moved = false;
-    for _ in 0..120 {
-        world.step();
-        let next = at(&world, creep);
-        moved |= previous != next;
-        assert_clear_field(
-            centre,
-            vertical,
-            previous,
-            next,
-            collision_radius(&world, creep),
+    // aee9efaf removed towers' turn delay: the raw team-flipped Kobold died
+    // before this walk ended. Use real Dominate (including its sourced HP floor).
+    for (centre, vertical, owner) in GATES {
+        let mut world = match_world();
+        let seat = usize::from(owner == Team::Radiant);
+        let across = if vertical {
+            Vec2::from_ints(90, 0)
+        } else {
+            Vec2::from_ints(0, 90)
+        };
+        issue(
+            &mut world,
+            seat,
+            Order::Cheat {
+                cheat: Cheat::Teleport {
+                    at: centre - across - across,
+                },
+            },
         );
-        previous = next;
+        issue(
+            &mut world,
+            seat,
+            Order::Cheat {
+                cheat: Cheat::Item {
+                    item: bota_proto::ItemId::HELM_OF_THE_DOMINATOR,
+                },
+            },
+        );
+        let creep =
+            world.spawn_neutral_home(bota_core::NeutralKind::Kobold, centre - across, None, 0);
+        world.settle();
+        issue(
+            &mut world,
+            seat,
+            Order::Use {
+                slot: bota_proto::ItemSlot(0),
+                target: Target::Unit(crate::game::wire_id(creep)),
+            },
+        );
+        for _ in 0..rules::TICKS_PER_SECOND {
+            if world.team.get(creep) == Some(&owner.enemy()) {
+                break;
+            }
+            world.step();
+        }
+        assert_eq!(world.team.get(creep), Some(&owner.enemy()));
+        assert_eq!(world.owner.get(creep), Some(&world.seats[seat].slot));
+        issue_to(
+            &mut world,
+            seat,
+            Some(creep),
+            Order::Move {
+                target: Target::Pos(centre + across),
+            },
+        );
+        let mut previous = at(&world, creep);
+        let mut moved = false;
+        for _ in 0..120 {
+            world.step();
+            let next = at(&world, creep);
+            moved |= previous != next;
+            assert_clear_field(
+                centre,
+                vertical,
+                previous,
+                next,
+                collision_radius(&world, creep),
+            );
+            previous = next;
+        }
+        assert!(moved, "the controlled creep attempts the route");
     }
-    assert!(moved, "the controlled creep attempts the route");
 }
 
 #[test]

@@ -421,8 +421,7 @@ fn a_death_hands_out_a_scroll_unless_neutrals_dealt_it() {
 
 #[test]
 fn a_scroll_bought_at_the_shop_joins_the_slot_and_one_bought_away_waits_in_the_stash() {
-    let mut plan = config();
-    plan.map = bota_proto::MapId(0);
+    let plan = super::support::config_on(bota_proto::MapId(0));
     let mut world = World::for_match(&plan, plan.rng());
     let hero = world.seats[0].unit.expect("a hero");
     world.seats[0].gold = 1000;

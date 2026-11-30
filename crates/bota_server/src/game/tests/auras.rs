@@ -378,8 +378,7 @@ fn a_flagbearer_spawned_later_lends_its_creeps_more_magic_resistance() {
 
 #[test]
 fn the_fountain_melts_whoever_steps_into_its_reach_and_spares_who_stays_out() {
-    let mut cfg = config();
-    cfg.map = MapId(0);
+    let mut cfg = super::support::config_on(MapId(0));
     cfg.picks = vec![Pick {
         slot: SlotId(0),
         team: Team::Dire,

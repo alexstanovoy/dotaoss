@@ -77,8 +77,12 @@ class RulesIdentityBuildTests(unittest.TestCase):
             (tree / "crates/bota_proto/registry/ids.txt").write_text(original_registry)
 
             self.git(tree, "switch", "-qc", "formation")
-            changed_server = original.replace("count as i32 + 2", "count as i32 + 3", 1)
-            self.assertNotEqual(changed_server, original, "illusion ring spacing probe must mutate illusion.rs")
+            # Formation now uses saturation-safe arithmetic instead of the old unchecked cast.
+            spacing = re.compile(r"(let rings = [^;]*count\.saturating_add\()(\d+)(\))")
+            changed_server, count = spacing.subn(
+                lambda match: match[1] + str(int(match[2]) + 1) + match[3], original, count=1,
+            )
+            self.assertEqual(count, 1, "illusion ring spacing probe must mutate illusion.rs")
             server.write_text(changed_server)
             formation = self.identity(tree)
             self.assertNotEqual(formation, initial, "a server rule must automatically move RULES")

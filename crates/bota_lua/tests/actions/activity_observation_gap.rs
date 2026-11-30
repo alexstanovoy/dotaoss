@@ -94,6 +94,21 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>, Entity, En
         Cheat::AllVision { on: false },
         &mut Vec::new(),
     );
+    // 853d1797 restored the sourced forest. Observe only the attacker with
+    // Dota's bounded Sentry placement vision; the two neutrals must remain hidden.
+    let body = local.world().seats[actor].unit.expect("actor");
+    let actor_position = local
+        .world()
+        .transform
+        .get(body)
+        .expect("actor position")
+        .pos;
+    local.world_mut().add_ground_fow_viewer(
+        team(observer),
+        actor_position,
+        bota_core::rules::SENTRY_PLACEMENT_VISION_RADIUS,
+        bota_core::rules::SENTRY_PLACEMENT_VISION_TICKS,
+    );
     let mut commands = [Vec::new(), Vec::new()];
     commands[observer].push(stop);
     commands[actor].push(attack);
@@ -104,7 +119,13 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>, Entity, En
         {
             assert!(
                 local.world().shows(team(observer), body),
-                "observer sees the attacker"
+                "observer {observer} sees the attacker: observer={:?} actor={:?}",
+                local
+                    .world()
+                    .transform
+                    .get(local.world().seats[observer].unit.expect("observer"))
+                    .map(|t| t.pos),
+                local.world().transform.get(body).map(|t| t.pos)
             );
             assert!(
                 !local.world().shows(team(observer), neutral),

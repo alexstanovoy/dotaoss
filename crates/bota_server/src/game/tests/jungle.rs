@@ -547,9 +547,9 @@ fn a_wave_nobody_pulls_walks_on_past_the_camp() {
 const BERSERKER_RANGE_BEFORE_742: i32 = 500;
 
 /// In this simulation, changing the attack range from 500 to 450 shortens a pull. In a camp of two
-/// Berserkers and a Kobold Taskmaster, a wave struck from far away (2700) no longer completes a
+/// Berserkers and a Kobold Taskmaster, a wave struck from far away (2800) no longer completes a
 /// full leashed pull with range 450, whereas struck from 2300 or less it pulls whole. The range is
-/// the cause: the same camp with the old 500 pulls whole from every reach through 2700.
+/// the cause: the same camp with the old 500 pulls whole from every reach through 2800.
 #[test]
 fn berserkers_of_range_450_lose_a_pull_struck_from_far_and_range_500_keeps_it() {
     let all = Pulled {
@@ -570,12 +570,14 @@ fn berserkers_of_range_450_lose_a_pull_struck_from_far_and_range_500_keeps_it() 
             "range 450, struck at {reach}"
         );
     }
+    // 853d1797 restored build-6997 trees: the changed route moves this scene's
+    // 450-vs-500 range boundary from 2700 to 2800; this is not a Dota leash constant.
     assert_ne!(
-        pull(&short, 2700, true),
+        pull(&short, 2800, true),
         all,
-        "range 450 loses the full pull at 2700"
+        "range 450 loses the full pull at 2800"
     );
-    for reach in [1100, 1500, 1900, 2300, 2700] {
+    for reach in [1100, 1500, 1900, 2300, 2700, 2800] {
         assert_eq!(pull(&old, reach, true), all, "range 500, struck at {reach}");
     }
 }

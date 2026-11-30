@@ -19,7 +19,7 @@ for line in lines:
     assert row["unit_kind"] in {"Tower","Barracks","Ancient","Fountain","Filler","Outpost","Watcher","Shrine","LotusPool","TwinGate","Tormentor","Ward"},"invalid unit kind"
     assert row["kind_default"] in {"true","false"} and row["turns_to_target"] in {"true","false"} and row["attack_requires_facing"] in {"true","false"},"invalid boolean"
     assert all(len(value)<=2048 and value.isascii() for value in values),"unbounded/non-ASCII facing field"
-    assert row["replay_evidence"].startswith("build6997;") and "attacks=" in row["replay_evidence"],"missing replay evidence"
+    assert re.fullmatch(r"build6997(?:;[0-9]+:handles=[0-9]+,attacks=[0-9]+,max_yaws=[0-9]+,ticks=[0-9]+-[0-9]+)+",row["replay_evidence"]),"invalid replay evidence: expected build and replay counts"
     rows.append(row)
 assert 0<len(rows)<=64 and len({row["class_key"] for row in rows})==len(rows),"duplicate/unbounded class rows"
 defaults=[row["unit_kind"] for row in rows if row["kind_default"]=="true"]

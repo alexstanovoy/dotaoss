@@ -67,6 +67,10 @@ groups = ["import_items", "import_map"]
 paths = ["**.md", "LICENSE", ".gitignore", "deny.toml", "fuzz/**", "scripts/**"]
 groups = []
 
+[[route]]
+paths = ["tools/generate_unit_facing.py"]
+groups = ["core"]
+
 # bota_proto, bota_core, bota_replay and bota_client_core: each crate is one group, and a change to any of them runs
 # everything above it.
 [[group]]
@@ -283,6 +287,7 @@ groups = ["game_movement", "game_combat", "game_neutrals"]
 name = "game_world"
 about = "the world's frame: the entity tables, the fingerprint and its derives, handles and ids, order delay, the core rules"
 paths = [
+    "crates/bota_server/src/game/area.rs",
     "crates/bota_server/src/game/owned_effect.rs",
     "crates/bota_server/src/game/owned_effect_records.rs",
     "crates/bota_server/src/game/tests/owned_effects.rs",
@@ -310,6 +315,7 @@ also_paths = [
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "engine::tests::",
     "game::world::",
+    "game::area::tests::",
     "game::tests::owned_effects::",
     "game::tests::kit_leak_ratchet::",
     "game::tests::hash::",
@@ -357,6 +363,7 @@ paths = [
     "crates/bota_server/src/game/stretch.rs",
     "crates/bota_server/src/game/clearance.rs",
     "crates/bota_server/src/game/ground.rs",
+    "crates/bota_server/src/game/forest.rs",
     "crates/bota_server/src/game/components/movement.rs",
     "crates/bota_server/src/game/tests/movement.rs",
     "crates/bota_server/src/game/tests/movement_742.rs",
@@ -375,6 +382,8 @@ paths = [
 tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::path::",
     "game::clearance::tests::",
+    "game::ground::tests::",
+    "game::forest::tests::",
     "game::tests::movement::",
     "game::tests::movement_742::",
     "game::tests::turning::",
@@ -1025,6 +1034,8 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
 name = "game_vision"
 about = "who sees what: fog, blockers, wards"
 paths = [
+    "crates/bota_server/src/game/project.rs",
+    "crates/bota_server/src/game/tests/tree_identity.rs",
     "crates/bota_server/src/game/systems/visibility.rs",
     "crates/bota_server/src/game/systems/visibility/sources.rs",
     "crates/bota_server/src/game/systems/visibility/audit.rs",
@@ -1039,7 +1050,8 @@ paths = [
     "crates/bota_server/src/game/tests/attack_launched.rs",
 ]
 tests = [{ crate = "bota_server", target = "lib", filters = [
-    "game::project::tether_tests::",
+    "game::project::",
+    "game::tests::tree_identity::",
     "game::tests::vision::",
     "game::tests::vision_audit::",
     "game::tests::wards::",

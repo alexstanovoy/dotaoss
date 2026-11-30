@@ -78,7 +78,9 @@ class GateFlow(unittest.TestCase):
         (self.root / "home" / INSTALL).touch()
         self.trace = self.root / "trace"
         self.trace.touch()
-        clean = {k: v for k, v in os.environ.items() if not k.startswith(("GATE_", "PRECHECK_", "FLOW_"))}
+        # Install discovery must use the fixture home even under a host's pinned install.
+        clean = {k: v for k, v in os.environ.items()
+                 if k != "BOTA_DOTA_PATH" and not k.startswith(("GATE_", "PRECHECK_", "FLOW_"))}
         self.environment = clean | {
             "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(self.root / "home"),

@@ -1094,8 +1094,7 @@ fn for_sale_marked_before_death_does_not_auto_sell_when_dead() {
 #[test]
 fn magic_stick_requires_vision_main_inventory_unmuted_and_single_charge() {
     use bota_proto::ItemId;
-    let mut cfg = super::support::config();
-    cfg.map = bota_proto::MapId(0);
+    let mut cfg = super::support::config_on(MapId(0));
     cfg.picks = super::support::fiend_against_fiend();
     let mut world = crate::game::World::for_match(&cfg, cfg.rng());
     let rad = world.seats[RADIANT].unit.expect("rad");

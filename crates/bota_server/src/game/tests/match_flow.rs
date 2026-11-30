@@ -294,8 +294,7 @@ fn a_fallen_hero_comes_back_at_its_fountain() {
 #[test]
 fn both_teams_start_on_clear_ground_on_each_map() {
     for id in [0u16, 1] {
-        let mut setup = config();
-        setup.map = MapId(id);
+        let mut setup = super::support::config_on(MapId(id));
         setup.picks = fiend_against_fiend();
         let (game, _) = crate::local::LocalMatch::new(&setup, &[]).expect("a match");
         let world = game.world();
@@ -1495,8 +1494,8 @@ fn the_replay_samples_count_remaining_paid_charges_like_the_receipt() {
 }
 #[test]
 fn a_full_team_spawns_and_respawns_at_its_players_numbered_starts() {
-    let mut match_config = config();
-    match_config.map = MapId(0);
+    // cfb79904 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
+    let mut match_config = super::support::config_on(MapId(0));
     match_config.picks = (0..10)
         .map(|slot| bota_proto::Pick {
             slot: SlotId(slot),
@@ -1529,8 +1528,8 @@ fn a_full_team_spawns_and_respawns_at_its_players_numbered_starts() {
 
 #[test]
 fn seats_without_numbered_starts_cycle_through_their_sides_own_starts() {
-    let mut match_config = config();
-    match_config.map = MapId(0);
+    // cfb79904 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
+    let mut match_config = super::support::config_on(MapId(0));
     match_config.picks = (0..8)
         .map(|slot| bota_proto::Pick {
             slot: SlotId(slot),
@@ -1560,8 +1559,8 @@ fn seats_without_numbered_starts_cycle_through_their_sides_own_starts() {
 
 #[test]
 fn reversing_picks_does_not_change_numbered_hero_starts() {
-    let mut plan = config();
-    plan.map = MapId(0);
+    // cfb79904 split map/rules: use build-6997 numbered starts, not retained Demo defaults.
+    let mut plan = super::support::config_on(MapId(0));
     plan.picks = (0..10)
         .rev()
         .map(|slot| bota_proto::Pick {

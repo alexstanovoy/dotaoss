@@ -57,6 +57,7 @@ pub struct Forest {
 /// The forest as one side last saw it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct KnownForest {
+    #[state_hash(skip = "viewer-local labels never affect gameplay")]
     next_planted_id: u32,
     /// The map's trees it saw down and has not seen stand again, by index,
     /// ascending.
@@ -67,10 +68,24 @@ pub struct KnownForest {
     pub planted_states: Vec<KnownPlantedTree>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct KnownPlantedTree {
     server_id: u32,
     pub view: PlantedTreeView,
+}
+
+// 853d1797 introduced viewer-local IDs. Hash the remembered source identity,
+// position and kind, but never the snapshot label assigned by this viewer.
+impl StateHash for KnownPlantedTree {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        let Self {
+            server_id,
+            view: PlantedTreeView { id: _, pos, kind },
+        } = self;
+        server_id.state_hash(fnv);
+        pos.state_hash(fnv);
+        kind.state_hash(fnv);
+    }
 }
 
 impl Forest {
@@ -574,6 +589,45 @@ mod tests {
     fn map_forest() -> Forest {
         let map = bota_core::map_of(MapId(0));
         Forest::of(map, crate::game::terrain_of(map))
+    }
+
+    #[test]
+    fn viewer_tree_labels_do_not_change_the_simulation_fingerprint() {
+        let mut world = crate::game::World::new();
+        world
+            .trees
+            .plant_kind(Vec2::from_ints(5000, 5000), 90, TreeKind::Acorn);
+        for side in [Team::Radiant, Team::Dire] {
+            world.trees.learn(side, |_| true);
+        }
+        let mut relabelled = world.clone();
+        for known in &mut relabelled.trees.known {
+            known.next_planted_id += 7;
+            for tree in &mut known.planted_states {
+                tree.view.id += 7;
+            }
+        }
+        assert_ne!(world.view(Team::Dire), relabelled.view(Team::Dire));
+        assert_eq!(
+            world.hash(),
+            relabelled.hash(),
+            "viewer-local labels are not gameplay state"
+        );
+        for _ in 0..100 {
+            assert_eq!(
+                world
+                    .step()
+                    .iter()
+                    .map(|event| event.kind())
+                    .collect::<Vec<_>>(),
+                relabelled
+                    .step()
+                    .iter()
+                    .map(|event| event.kind())
+                    .collect::<Vec<_>>(),
+            );
+            assert_eq!(world.hash(), relabelled.hash());
+        }
     }
 
     #[test]
