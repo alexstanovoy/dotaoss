@@ -413,26 +413,22 @@ pub(crate) fn entity_name<'a>(
 }
 
 /// Resolves a unit's NPC template name (`npc_dota_neutral_*`, `npc_dota_creep_*`, etc.) from
-/// `"UnitNames"` via `m_iUnitNameStringTableIndex` (falling back to `m_iUnitNameIndex` or
-/// `"EntityNames"`).
+/// `"UnitNames"` via `m_iUnitNameStringTableIndex`, falling back to `"EntityNames"`.
 pub(crate) fn unit_name<'a>(
     entity: &Entity,
     unit_st_path: Option<&FieldPath>,
-    unit_idx_path: Option<&FieldPath>,
     ent_name_path: Option<&FieldPath>,
     tables: &'a StringTables,
 ) -> Option<&'a str> {
-    if let Some(table) = tables.by_name("UnitNames") {
-        for p in [unit_st_path, unit_idx_path].into_iter().flatten() {
-            if let Some(idx) = entity.i32(p)
-                && idx >= 0
-                && let Some(entry) = table.get(idx as usize)
-                && let Ok(s) = std::str::from_utf8(entry.key)
-                && !s.is_empty()
-            {
-                return Some(s);
-            }
-        }
+    if let Some(table) = tables.by_name("UnitNames")
+        && let Some(p) = unit_st_path
+        && let Some(idx) = entity.i32(p)
+        && idx >= 0
+        && let Some(entry) = table.get(idx as usize)
+        && let Ok(s) = std::str::from_utf8(entry.key)
+        && !s.is_empty()
+    {
+        return Some(s);
     }
     entity_name(entity, ent_name_path, tables)
 }

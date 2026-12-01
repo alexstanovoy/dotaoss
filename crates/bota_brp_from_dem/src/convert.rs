@@ -166,9 +166,29 @@ fn run_conversion<R: Read>(
         source: e,
     })?;
 
+    let mut saw_stop = false;
     for frame_res in demo {
         let frame = frame_res.map_err(|e| ConvertError::Demo(e.to_string()))?;
         conv.stats.demo_frames += 1;
+
+        // In Source 2 replays, `DEM_FileInfo` (carrying authoritative match_id and game_winner)
+        // is written AFTER `DEM_Stop`. Keep scanning post-Stop frames solely for `FileInfo`.
+        if saw_stop {
+            if let Ok(DemoMessage::FileInfo(info)) = frame.decode()
+                && let Ok(Some(g)) = info.game_info()
+                && let Ok(Some(dota)) = g.dota()
+            {
+                if let Some(mid) = dota.match_id
+                    && mid != 0
+                {
+                    conv.file_info_match_id = Some(mid);
+                }
+                if let Some(w) = dota.game_winner {
+                    conv.file_info_winner = team_from_dota(w);
+                }
+            }
+            continue;
+        }
 
         let tick_info = clock
             .frame(frame.kind, frame.tick)
@@ -192,7 +212,8 @@ fn run_conversion<R: Read>(
         }
 
         if frame.kind == FrameKind::Stop {
-            break;
+            saw_stop = true;
+            continue;
         }
         let msg = frame
             .decode()
@@ -306,7 +327,6 @@ struct UnitClassLayout {
     pos: PosPaths,
     name_idx: Option<FieldPath>,
     unit_name_st_idx: Option<FieldPath>,
-    unit_name_idx: Option<FieldPath>,
     team: Option<FieldPath>,
     effects: Option<FieldPath>,
     unit_state64: Option<FieldPath>,
@@ -536,7 +556,6 @@ impl UnitClassLayout {
 
         let [
             unit_name_st_idx,
-            unit_name_idx,
             hero_player_id,
             owner_entity,
             owner_npc,
@@ -548,7 +567,6 @@ impl UnitClassLayout {
                 class_id,
                 [
                     "m_iUnitNameStringTableIndex",
-                    "m_iUnitNameIndex",
                     "m_iPlayerID",
                     "m_hOwnerEntity",
                     "m_hOwnerNPC",
@@ -557,7 +575,7 @@ impl UnitClassLayout {
                 ],
             )
         } else {
-            [None; 7]
+            [None; 6]
         };
 
         let abilities = if matches!(
@@ -587,7 +605,6 @@ impl UnitClassLayout {
             pos,
             name_idx,
             unit_name_st_idx,
-            unit_name_idx,
             team,
             effects,
             unit_state64,
@@ -1136,7 +1153,7 @@ struct Converter {
     unit_item_entity_map: FxHashMap<(u32, u32), (ItemSlot, ItemId)>,
     item_entity_map: FxHashMap<(SlotId, u32), (ItemSlot, ItemId)>,
     // Remember structure entity info by (name, team) even after deletion so combat log deaths map.
-    structure_index: FxHashMap<(String, Team), (EntityId, UnitKind, Vec2)>,
+    structure_index: BTreeMap<(String, Team), (EntityId, UnitKind, Vec2)>,
     // Remember primary hero `EntityId` once spawned so dead heroes keep their handle.
     hero_entity_id: FxHashMap<SlotId, EntityId>,
     // Remember last known hero key -> (SlotId, EntityId, Team) for combat log attribution.
@@ -1182,6 +1199,7 @@ struct Converter {
 
     // Match lifecycle state.
     current_game_state: i32,
+    post_game_emitted: bool,
     file_info_match_id: Option<u64>,
     file_info_winner: Option<Team>,
     observed_winner: Option<Team>,
@@ -1216,7 +1234,7 @@ impl Converter {
             ability_entity_map: FxHashMap::default(),
             unit_item_entity_map: FxHashMap::default(),
             item_entity_map: FxHashMap::default(),
-            structure_index: FxHashMap::default(),
+            structure_index: BTreeMap::new(),
             hero_entity_id: FxHashMap::default(),
             hero_key_map: FxHashMap::default(),
             prev_neutral: FxHashMap::default(),
@@ -1243,6 +1261,7 @@ impl Converter {
             abandoned_slots: BTreeSet::new(),
             leaves: Vec::new(),
             current_game_state: 0,
+            post_game_emitted: false,
             file_info_match_id: None,
             file_info_winner: None,
             observed_winner: None,
@@ -1390,8 +1409,10 @@ impl Converter {
                 }
             }
             Message::SpectatorUnitOrders(ord) => {
-                if self.current_game_state >= DOTA_STATE_PRE_GAME
-                    && let Some(ents) = entities.as_deref()
+                if matches!(
+                    self.current_game_state,
+                    DOTA_STATE_PRE_GAME | DOTA_STATE_GAME_IN_PROGRESS
+                ) && let Some(ents) = entities.as_deref()
                 {
                     self.decode_order(ord, ents, tables);
                 }
@@ -1626,17 +1647,30 @@ impl Converter {
         let dt_secs = crate::fields::delta_secs(now_secs, self.last_now_secs);
         self.last_now_secs = Some(now_secs);
 
-        // Wait until PRE_GAME (state 4) or GAME_IN_PROGRESS (state 5); stop emitting after
-        // POST_GAME (state 6) once winner is recorded.
-        if game_state < DOTA_STATE_PRE_GAME {
+        // Emit playable ticks only in PRE_GAME (4) and GAME_IN_PROGRESS (5).
+        // Skip pre-match states including HERO_SELECTION (2), STRATEGY_TIME (3),
+        // TEAM_SHOWCASE (8), PLAYER_DRAFT (9), and WAIT_FOR_MAP_TO_LOAD (10) where map
+        // entities are not yet loaded.
+        // On the transition into POST_GAME (6) after the match started, allow one final tick
+        // when pending combat-log events exist (e.g. Ancient `StructureDestroyed` delivered on
+        // the same tick as the `POST_GAME` flip) so the decisive objective is never dropped.
+        let is_post_game_flush = game_state == DOTA_STATE_POST_GAME
+            && self.match_started
+            && !self.post_game_emitted
+            && !combat_log_buf.is_empty();
+        if is_post_game_flush {
+            self.post_game_emitted = true;
+        } else if game_state == DOTA_STATE_POST_GAME && self.match_started {
+            self.post_game_emitted = true;
+            self.refresh_roster_and_stats(entities);
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
             return Ok(());
-        }
-        if game_state >= DOTA_STATE_POST_GAME && self.match_started {
-            // Drain final stats before ending.
-            self.refresh_roster_and_stats(entities);
+        } else if !matches!(
+            game_state,
+            DOTA_STATE_PRE_GAME | DOTA_STATE_GAME_IN_PROGRESS
+        ) {
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -1662,10 +1696,7 @@ impl Converter {
         // Check for pregame hero swap before MatchStart is flushed!
         if !self.match_started {
             if !self.active_picks.is_empty() && self.active_picks != picks {
-                self.pregame_buffer.clear();
-                self.last_emitted_tick = None;
-                self.prev_talents.clear();
-                self.prev_ability_layout.clear();
+                self.reset_pregame_state();
                 self.stats.pregame_swaps_discarded += 1;
             }
             self.active_picks = picks;
@@ -1944,6 +1975,31 @@ impl Converter {
         Ok(())
     }
 
+    fn reset_pregame_state(&mut self) {
+        self.pregame_buffer.clear();
+        self.last_emitted_tick = None;
+        self.prev_talents.clear();
+        self.prev_ability_layout.clear();
+        self.prev_hero_level.clear();
+        self.prev_neutral.clear();
+        self.prev_teleports.clear();
+        self.prev_roshan_drops.clear();
+        self.prev_felled_trees.clear();
+        self.prev_sight_felled.clear();
+        self.prev_sight_planted.clear();
+        self.sight_block = dota_map_data().initial_sight_block.clone();
+        self.hero_entity_id.clear();
+        self.hero_key_map.clear();
+        self.abandoned_slots.clear();
+        self.leaves.clear();
+        self.bottle_rune_since.clear();
+        self.backpack_seen_items.clear();
+        self.projectiles = ProjectileTracker::new();
+        self.orders = OrderDecoder::new();
+        self.scan_touched = [false; 2];
+        self.active_radars = [Vec::new(), Vec::new()];
+    }
+
     fn read_roster(&self, entities: &Entities) -> Option<Vec<SeatInfo>> {
         let pr_ent = entities.by_handle(self.player_resource.handle?)?;
         let cat = catalogue();
@@ -1956,6 +2012,7 @@ impl Converter {
             let Some(team) = team.filter(|t| matches!(t, Team::Radiant | Team::Dire)) else {
                 continue;
             };
+            let tslot_raw = read_i32(pr_ent, self.player_resource.team_slot[pid].as_ref());
             let valve_hid =
                 read_i32(pr_ent, self.player_resource.selected_hero_id[pid].as_ref()).unwrap_or(0);
             let hero_handle = self.player_resource.selected_hero_handle[pid]
@@ -1966,8 +2023,17 @@ impl Converter {
                 let ent = entities.by_handle(hero_handle?)?;
                 let cls = entities.classes().get(ent.class_id())?.name();
                 cat.hero_by_name(cls)
-            })?;
-            let tslot = read_i32(pr_ent, self.player_resource.team_slot[pid].as_ref())
+            });
+            let Some(hero_id) = hero_id else {
+                // Team coaches / non-playing staff carry `m_iPlayerTeam == 2|3` with no hero and
+                // `m_iTeamSlot` outside `0..5`. Skip them rather than rejecting the whole match;
+                // still wait if an active playing slot (`0..5`) has not resolved its hero yet.
+                if tslot_raw.is_some_and(|v| (0..TEAM_DATA_SLOTS as i32).contains(&v)) {
+                    return None;
+                }
+                continue;
+            };
+            let tslot = tslot_raw
                 .and_then(|v| usize::try_from(v).ok())
                 .unwrap_or(pid);
             let entry = (tslot, pid, hero_id, hero_handle.map(|h| h.index()));
@@ -2447,7 +2513,6 @@ impl Converter {
             let npc_name = unit_name(
                 ent,
                 layout.unit_name_st_idx.as_ref(),
-                layout.unit_name_idx.as_ref(),
                 layout.name_idx.as_ref(),
                 tables,
             );
@@ -2581,12 +2646,19 @@ impl Converter {
                 _ => continue,
             };
 
-            // Remember buildings by (name, team) for combat log `StructureDestroyed`.
-            if bota_core::kind_def(unit_kind).structure
-                && let Some(name) = ent_name
-            {
-                self.structure_index
-                    .insert((name.to_owned(), team), (eid, unit_kind, pos));
+            // Remember buildings by NPC template name (`npc_dota_goodguys_tower1_top`, matching
+            // `CombatLogNames`) as well as `EntityNames` (`dota_goodguys_tower1_top`) so combat
+            // log `StructureDestroyed` and structure `Damaged` events resolve 1:1 to exact IDs.
+            if bota_core::kind_def(unit_kind).structure {
+                if let Some(name) = npc_name {
+                    self.structure_index
+                        .insert((name.to_owned(), team), (eid, unit_kind, pos));
+                }
+                if let Some(name) = ent_name {
+                    self.structure_index
+                        .entry((name.to_owned(), team))
+                        .or_insert((eid, unit_kind, pos));
+                }
             }
 
             let state64 = layout
