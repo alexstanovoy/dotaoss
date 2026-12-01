@@ -414,7 +414,29 @@ impl World {
         ward
     }
 
+    /// Whether any living enemy Nether Ward is within zap radius of `caster`.
+    pub(crate) fn has_enemy_nether_ward_in_range(&self, caster: Entity) -> bool {
+        if self.pugna.wards.is_empty() || !self.alive(caster) {
+            return false;
+        }
+        let (Some(c_pos), Some(c_side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+            return false;
+        };
+        if c_side == Team::Neutral {
+            return false;
+        }
+        self.pugna.wards.iter().any(|w| {
+            w.side != c_side
+                && self.alive(w.ward)
+                && self
+                    .pos(w.ward)
+                    .is_some_and(|w_pos| c_pos.within(w_pos, self.widened_of(w.owner, w.radius)))
+        })
+    }
+
     /// Triggers Nether Ward zaps when `caster` spends `mana_spent > 0` on an ability or item.
+    /// Resolves each zap immediately via [`World::resolve_single_hit_now`] so a lethal zap
+    /// kills the caster before the spell effect fires (`C21`).
     pub(crate) fn on_mana_spent_nether_ward(&mut self, caster: Entity, mana_spent: i32) {
         if mana_spent <= 0 || !self.alive(caster) || self.pugna.wards.is_empty() {
             return;
@@ -433,6 +455,9 @@ impl World {
             .filter(|w| w.side != c_side && self.alive(w.ward))
             .collect();
         for w in wards {
+            if !self.alive(caster) {
+                break;
+            }
             let Some(w_pos) = self.pos(w.ward) else {
                 continue;
             };
@@ -444,14 +469,15 @@ impl World {
             let total = w.base_damage.saturating_add(mana_dmg);
             if total > 0 {
                 // Magical damage hits BKB'd enemies (mitigated by MR).
-                self.push_spell_hit(
+                let hit = Hit::spell(
                     Some(w.owner),
-                    AbilityId::NETHER_WARD,
+                    Some(Inflictor::Ability(AbilityId::NETHER_WARD)),
                     caster,
                     total,
                     DamageKind::Magical,
                     w.damage_amp_bp,
                 );
+                self.resolve_single_hit_now(hit);
             }
         }
     }

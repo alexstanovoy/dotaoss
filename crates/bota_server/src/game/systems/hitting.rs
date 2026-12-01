@@ -472,6 +472,118 @@ impl Landed {
 }
 
 impl World {
+    /// Resolves a single `Hit` synchronously without draining the rest of `self.hits`.
+    ///
+    /// Leaves the resulting `Landed` entry in `self.landed` so the tick's `step_damage` phase
+    /// still emits `EventKind::Damaged`, runs death/burial, and settles reactions cleanly.
+    pub(crate) fn resolve_single_hit_now(&mut self, mut hit: Hit) {
+        let skip = DamageFlags::HPLOSS
+            .union(DamageFlags::REFLECTION)
+            .union(DamageFlags::NO_SPELL_AMPLIFICATION);
+        if hit.spell && !hit.flags().intersects(skip) {
+            hit.damage_amp_bp = hit
+                .damage_amp_bp
+                .saturating_add(self.partisans_brand_amp_bp(hit.source, hit.target));
+        }
+        let rabblerousers = self.rabblerousers();
+        let amplified = !rabblerousers.is_empty()
+            || hit.damage_amp_bp != rules::NOMINAL_BP
+            || hit.riders.amplified();
+        let landed_before = self.landed.len();
+        let mut one = VecDeque::from([hit]);
+        let mut orphans = Vec::new();
+        let mut triggers = Vec::new();
+        let cx = HitCx {
+            timed_summons: &self.timed_summons,
+            broodmother: &self.broodmother,
+            abilities: &mut self.abilities,
+            triggers: &mut triggers,
+            fling_holds: &self.meepo.holds,
+            nyx: &mut self.nyx,
+            od_scepter_cds: &mut self.obsidian_destroyer.scepter_cd,
+            seats: &self.seats,
+            hero_body_role: &self.hero_body_role,
+            free_spells: self.wtf,
+            hits: &mut one,
+            landed: &mut self.landed,
+            transform: &self.transform,
+            team: &self.team,
+            owner: &self.owner,
+            stats: &mut self.stats,
+            health: &mut self.health,
+            mana: &mut self.mana,
+            level: &self.level,
+            modifiers: &mut self.modifiers,
+            kind: &self.kind,
+            bodies: &self.bodies,
+            rabblerousers: &rabblerousers,
+            immortal_structures: self.immortal_structures,
+            immortal_heroes: self.immortal_heroes,
+            rng: &self.rng,
+            prd: &mut self.prd,
+            orphans: &mut orphans,
+            missed: &mut self.missed,
+            tick: self.tick,
+            inventory: &mut self.inventory,
+            illusion: &self.illusion,
+            requiem_line: &mut self.requiem_line,
+            neutral_items_rt: &mut self.neutral_items_rt,
+            living_armor_blocks: &mut self.treant.living_armor_blocks,
+            bodyguard_barriers: &mut self.marci.barriers,
+            wtf: self.wtf,
+        };
+        if amplified {
+            hitting_system::<true>(cx);
+        } else {
+            hitting_system::<false>(cx);
+        }
+        if !one.is_empty() {
+            self.hits.extend(one);
+        }
+        let grave_targets: Vec<Entity> = self
+            .landed
+            .iter()
+            .skip(landed_before)
+            .filter(|blow| blow.amount > 0)
+            .map(|blow| blow.target)
+            .collect();
+        for target in grave_targets {
+            self.refresh_shallow_grave_amp(target);
+        }
+        for trigger in triggers {
+            match trigger {
+                HitTrigger::Ability(activation) => {
+                    self.tell_ability_triggered(activation.unit, activation.ability);
+                }
+                HitTrigger::AeonDisk(hero) => self.trigger_aeon_disk(hero),
+                HitTrigger::FowlPlay(hero) => self.trigger_fowl_play(hero),
+                HitTrigger::BorrowedTime(hero) => self.trigger_borrowed_time_dispel(hero),
+                HitTrigger::BorrowedTimeHeal(hero, amount) => {
+                    self.apply_borrowed_time_heal(hero, amount)
+                }
+                HitTrigger::Carapace(trigger) => self.trigger_spiked_carapace(trigger),
+                HitTrigger::Objurgation(hero) => {
+                    self.complete_objurgation_scepter_triggers(&[hero])
+                }
+                HitTrigger::FireShield {
+                    target,
+                    caster,
+                    attacker,
+                } => self.launch_fire_shield_retaliation(target, caster, attacker),
+                HitTrigger::BarrierAbsorbed {
+                    target,
+                    effect,
+                    absorbed,
+                    source,
+                } if effect == EffectId::APHOTIC_SHIELD => {
+                    self.on_aphotic_shield_absorbed(target, absorbed, source);
+                }
+                HitTrigger::BarrierAbsorbed { .. } => {}
+            }
+        }
+        self.sync_aphotic_shields_after_hits();
+    }
+
     /// Raises every waiting spell blow its source's Partisan's Brand answers to, before the
     /// blows are felt: the raise decides whether the tick's blows are amplified at all.
     pub(crate) fn amplify_partisans_brand(&mut self) {
