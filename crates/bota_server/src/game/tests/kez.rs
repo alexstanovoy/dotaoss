@@ -167,10 +167,15 @@ fn switch_discipline_sets_range_attack_time_and_swap_bonuses() {
     assert_eq!(sai.attack_range, Fixed::from_int(150));
     assert_eq!(sai.attack_time, 1500);
     assert!(fx.has_effect(fx.hero, Ef::KEZ_SAI_SWAP));
+    let expected_bonus = katana.attributes.agility.scale_pct(12).to_int();
     assert_eq!(
         sai.damage,
-        katana.damage - 12,
-        "the Katana's base damage bonus is gone"
+        katana.damage - expected_bonus,
+        "the Katana's 12% Agility base damage bonus is gone"
+    );
+    assert!(
+        expected_bonus != 12,
+        "Katana bonus scales with Agility rather than staying flat +12"
     );
     switch(&mut fx);
     assert!(fx.has_effect(fx.hero, Ef::KEZ_KATANA_SWAP));

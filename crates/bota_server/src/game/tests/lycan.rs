@@ -233,7 +233,7 @@ fn lycan_summon_wolves_replacement_hightail_invisibility_and_talents() {
     assert_eq!(w2_st.max_hp, Fixed::from_int(475 + 375));
     assert_eq!(w2_st.damage, 52 + 14);
     assert_eq!(w2_st.attack_time, 675);
-    assert_eq!(stats_of(&fx.world, fx.hero).attack_time, 1275);
+    assert_eq!(stats_of(&fx.world, fx.hero).attack_time, 1700);
     assert!(!w2_st.phased);
     let wolf = wolves2[0];
     fx.world.advance_trusted(&[Command {

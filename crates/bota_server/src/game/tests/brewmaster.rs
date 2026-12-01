@@ -214,7 +214,7 @@ fn the_fire_stance_crits_on_its_own_pseudo_random_streak() {
         .filter_map(|_| f.world.drunken_brawler_crit(f.hero, f.foe))
         .collect::<Vec<_>>();
     assert!(crits.iter().all(|&mult| mult == 180));
-    assert!((20..=90).contains(&crits.len()), "{}", crits.len());
+    assert!((70..=130).contains(&crits.len()), "{}", crits.len());
 }
 
 #[test]

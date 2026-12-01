@@ -456,3 +456,18 @@ fn goblins_greed_refuses_gifting_borrowed_foreign_scepter() {
     assert_eq!(f.world.scepter_synth_count(f.hero), 0);
     assert!(f.world.held_in_bag(f.hero, 0).is_some());
 }
+
+#[test]
+fn goblins_greed_allows_self_consuming_scepter() {
+    let mut f = alch_arena(800);
+    set_alch_skills(&mut f, 15, 0, 0, 0, 0);
+    super::hero_harness::give_item(&mut f.world, f.hero, SlotId(0), bota_core::SCEPTER_ITEM);
+    f.world.refresh_stats();
+    assert!(!f.world.upgrades_of(f.hero).scepter_blessing);
+    f.use_item_on(0, 0, f.hero);
+    f.step(5);
+    assert!(f.world.upgrades_of(f.hero).scepter_blessing);
+    assert!(f.world.has_scepter(f.hero));
+    assert_eq!(f.world.scepter_synth_count(f.hero), 1);
+    assert!(f.world.held_in_bag(f.hero, 0).is_none());
+}

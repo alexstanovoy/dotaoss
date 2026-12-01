@@ -3036,7 +3036,7 @@ fn abaddon_scepter_mist_coil_heals_allies_and_shard_shield_reflects_on_absorb() 
 #[test]
 fn brewmaster_brewed_up_grants_plus_150_pct_stance_power() {
     let mut m = ParityHarness::duel(HeroId::BREWMASTER, HeroId::AXE);
-    m.level_and_max(0, 12);
+    m.level_and_max(0, 13);
     // Earth stance is default on Drunken Brawler Lv4 (+9 armor).
     let armor_before = fixed_f64(m.hero(0).armor);
     let spill_pos = Vec2::from_ints(8080, 5000);
@@ -6445,7 +6445,7 @@ fn luna_lunar_blessing_is_global_only_at_night() {
     g.teleport(0, Vec2::from_ints(4000, 4000));
     g.teleport(1, Vec2::from_ints(11000, 11000)); // > 9000u away from Luna
     g.cheat(0, Cheat::TimeOfDay { night: false });
-    g.advance(10);
+    g.advance(rules::AURA_LINGER_TICKS + 2);
     let day_far = g.has_effect(1, EffectId::LUNAR_BLESSING);
 
     g.cheat(0, Cheat::TimeOfDay { night: true });

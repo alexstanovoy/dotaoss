@@ -348,22 +348,27 @@ fn bladeform_innate_stack_gain_agi_and_ms_scaling_damage_linger_and_l10_talent()
         .take_modifier(f.hero, ModifierKind::Broken, Some(f.foe));
     f.world.refresh_stats();
 
-    // Taking damage applies BLADEFORM_LINGER for 2.0s (60 ticks), pausing stack gain and
-    // clearing all Bladeform stacks when the linger expires.
+    // Taking damage resets BLADEFORM stacks immediately and carries their bonuses in
+    // BLADEFORM_LINGER for 2.0s (60 ticks), without refreshing on subsequent hits.
     f.world
         .push_hit(Some(f.foe), f.hero, 50, DamageKind::Pure, None);
     f.step(1);
     assert!(f.has_effect(f.hero, EffectId::BLADEFORM_LINGER));
     assert!(
-        f.has_effect(f.hero, EffectId::BLADEFORM),
-        "stacks remain during the 2.0s linger"
+        !f.has_effect(f.hero, EffectId::BLADEFORM),
+        "Bladeform stacks must reset immediately into linger on damage"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).attributes.agility > agi_0
+            && stats_of(&f.world, f.hero).move_speed > ms_0,
+        "Bladeform bonuses must remain during the 2.0s linger"
     );
 
     f.step(62);
     assert!(!f.has_effect(f.hero, EffectId::BLADEFORM_LINGER));
     assert!(
         !f.has_effect(f.hero, EffectId::BLADEFORM),
-        "Bladeform stacks must clear when the 2.0s linger expires"
+        "Bladeform bonuses must clear when the 2.0s linger expires"
     );
     assert_eq!(stats_of(&f.world, f.hero).attributes.agility, agi_0);
 
@@ -476,17 +481,21 @@ fn bladeform_stops_at_twelve_stacks() {
 }
 
 #[test]
-fn bladeform_linger_requires_enemy_hero_damage() {
+fn bladeform_linger_triggers_on_hostile_non_removal_damage_including_creeps() {
     let mut f = jugg_arena(1400);
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (1200, 0));
     let creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(1800, 0));
     for (source, removal, linger) in [
         (ally, false, false),
         (f.hero, false, false),
-        (creep, false, false),
         (f.foe, true, false),
+        (creep, false, true),
         (f.foe, false, true),
     ] {
+        f.world
+            .remove_modifiers_where(f.hero, crate::game::RemovalReason::Teardown, |h| {
+                h.kind.effect_id() == EffectId::BLADEFORM_LINGER
+            });
         let mut hit =
             crate::game::Hit::spell(Some(source), None, f.hero, 80, DamageKind::Pure, 10_000);
         hit.removal = removal;

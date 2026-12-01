@@ -228,27 +228,50 @@ fn moment_of_courage_counter_max_as_break_and_outfight_them_ability_cast_stackin
         "Outfight Them! must NOT trigger on plain attacks"
     );
 
-    // Cast Overwhelming Odds (1st cast) -> grants 1 stack of Outfight Them! to LC & ally.
+    // Cast Overwhelming Odds (1st cast by LC) -> grants 1 stack of Outfight Them! to LC ONLY.
     f.cast(0, 0, Target::None);
     f.step(12);
     let lc_armor_1 = stats_of(&f.world, f.hero).armor;
-    let ally_armor_1 = stats_of(&f.world, ally).armor;
     assert!(
         lc_armor_1 > lc_armor_0,
         "Outfight Them! must grant armor to LC on ability cast"
     );
-    assert!(
-        ally_armor_1 > ally_armor_0,
-        "Outfight Them! must grant 50% armor to nearby allies within 1200u"
+    assert_eq!(
+        stats_of(&f.world, ally).armor,
+        ally_armor_0,
+        "Outfight Them! must buff only the casting hero (not bystander allies)"
     );
 
-    // Ally casts Warcry (2nd cast within 1200u) -> stacks independently with 1st stack!
-    f.cast(2, 2, Target::None);
-    f.step(2);
+    // LC casts Press the Attack (2nd cast) -> stacks independently with 1st stack!
+    f.cast(0, 1, Target::Unit(wire_id(f.hero)));
+    f.step(10);
     let lc_armor_2 = stats_of(&f.world, f.hero).armor;
     assert!(
         lc_armor_2 > lc_armor_1,
-        "Outfight Them! must trigger on allied hero ability casts and stack independently ({lc_armor_1:?} -> {lc_armor_2:?})"
+        "Outfight Them! stacks must stack independently on repeat casts ({lc_armor_1:?} -> {lc_armor_2:?})"
+    );
+
+    // Ally casts Warcry within 1200u -> buffs ONLY the casting ally (50%), NOT LC!
+    let outfight_stacks = |w: &World, u: Entity| {
+        w.modifiers.get(u).map_or(0, |m| {
+            m.active()
+                .filter(|h| h.kind.effect_id() == EffectId::OUTFIGHT_THEM_BUFF)
+                .count()
+        })
+    };
+    assert_eq!(outfight_stacks(&f.world, f.hero), 2);
+    assert_eq!(outfight_stacks(&f.world, ally), 0);
+    f.cast(2, 2, Target::None);
+    f.step(2);
+    assert_eq!(
+        outfight_stacks(&f.world, ally),
+        1,
+        "Outfight Them! must grant 50% armor to the casting ally within 1200u"
+    );
+    assert_eq!(
+        outfight_stacks(&f.world, f.hero),
+        2,
+        "Outfight Them! must not buff LC when an ally casts"
     );
 
     // Moment of Courage: 4 enemy attacks trigger counterattack + cooldown; while disarmed,

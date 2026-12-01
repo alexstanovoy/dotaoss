@@ -43,7 +43,7 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 bota_proto::HeroId::LUNA => 2 * i32::from(level),
                 bota_proto::HeroId::URSA => shown.hp * 175 / 10_000,
                 bota_proto::HeroId::EARTH_SPIRIT => stone_caller_bonus(level, least_damage),
-                bota_proto::HeroId::KEZ => katana_base_damage(),
+                bota_proto::HeroId::KEZ => katana_base_damage(shown.attributes.agility),
                 bota_proto::HeroId::RUBICK => curiosity_damage(&world, hero),
                 bota_proto::HeroId::VOID_SPIRIT => {
                     let data = &VOID_SPIRIT_INTRINSIC_EDGE_V;
@@ -88,12 +88,13 @@ fn curiosity_damage(world: &World, hero: crate::engine::Entity) -> i32 {
     crate::game::systems::curiosity_bonuses(stacks, world.abilities.get(hero)).0
 }
 
-/// A Kez spawns in the Katana discipline, whose base damage bonus shows.
-fn katana_base_damage() -> i32 {
-    KEZ_SWITCH_WEAPONS_V
+/// A Kez spawns in the Katana discipline, whose 12% Agility base damage bonus shows.
+fn katana_base_damage(agility: Fixed) -> i32 {
+    let pct = KEZ_SWITCH_WEAPONS_V
         .katana_agility_bonus_base_damage
         .first()
-        .int()
+        .int();
+    agility.scale_pct(pct).to_int().max(0)
 }
 
 fn stone_caller_bonus(level: u8, least_damage: i32) -> i32 {

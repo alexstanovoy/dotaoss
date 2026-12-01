@@ -261,6 +261,12 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
     grant_scepter(&mut f.world, f.hero);
     let foe_pos = f.pos(f.foe);
     let extra_foe = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(200, 0));
+    let nearby_ally = spawn_creep(
+        &mut f.world,
+        Team::Radiant,
+        foe_pos + Vec2::from_ints(150, 0),
+    );
+    f.world.health.get_mut(nearby_ally).expect("hp").hp = Fixed::from_int(100);
     let extra_hp_before = f.hp(extra_foe);
     reset_cd_and_fill(&mut f);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
@@ -268,6 +274,11 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
     assert!(
         f.hp(extra_foe) < extra_hp_before,
         "Scepter Mist Coil must hit secondary enemies in 400 AoE"
+    );
+    assert!(
+        f.hp(nearby_ally) >= Fixed::from_int(400),
+        "Scepter Mist Coil must also heal nearby allies for 100% (320) in 400 AoE, got {}",
+        f.hp(nearby_ally).to_int()
     );
     assert!(
         f.world.has_effect(f.foe, EffectId::CURSE_OF_AVERNUS_DEBUFF),
@@ -302,6 +313,10 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
     );
 
     // Friendly ally with stun: Strong Dispel removes stun and applies Barrier.
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(180)),
+    );
     let hero_pos = f.pos(f.hero);
     let ally = spawn_creep(
         &mut f.world,

@@ -429,7 +429,7 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
 }
 
 #[test]
-fn pipe_barrier_absorbs_before_lunar_orbit_incoming_damage_reduction() {
+fn pipe_barrier_absorbs_after_lunar_orbit_incoming_damage_reduction() {
     let mut f = luna_arena(400);
     f.set_level_and_skills(f.hero, 10, [0, 4, 0, 0, 0]);
     let pipe = bota_core::item_by_key("item_pipe").unwrap();
@@ -455,7 +455,8 @@ fn pipe_barrier_absorbs_before_lunar_orbit_incoming_damage_reduction() {
     f.world.refresh_stats();
     let mr = stats_of(&f.world, f.hero).magic_resist_bp;
     let after_mr = (400_i64 * i64::from(rules::NOMINAL_BP - mr)) / i64::from(rules::NOMINAL_BP);
-    let expected = ((after_mr - 200) * 80 / 100) as i32;
+    // Dota 7.42a canonical DamagePipeline (COMB-03): incoming reduction applies before barrier.
+    let expected = (after_mr * 80 / 100 - 200) as i32;
     let hp_before = f.hp(f.hero);
     f.world
         .push_hit(Some(f.foe), f.hero, 400, DamageKind::Magical, None);
@@ -463,6 +464,6 @@ fn pipe_barrier_absorbs_before_lunar_orbit_incoming_damage_reduction() {
     let lost = (hp_before - f.hp(f.hero)).to_int();
     assert!(
         (lost - expected).abs() <= 2,
-        "Pipe must absorb before Lunar Orbit reduction: expected ~{expected}, got {lost}"
+        "Pipe must absorb after Lunar Orbit reduction: expected ~{expected}, got {lost}"
     );
 }
