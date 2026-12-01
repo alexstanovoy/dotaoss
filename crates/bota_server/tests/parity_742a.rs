@@ -2362,12 +2362,16 @@ fn zeus_thundergods_wrath_damages_invisible_enemy_heroes() {
         m.hero(1).statuses.bits & StatusFlags::INVISIBLE != 0,
         "setup: enemy Riki must be invisible via Cloak and Dagger"
     );
+    let riki_hp_before = m.hero(1).hp;
     m.clear_facts();
     m.cast(0, "zuus_thundergods_wrath", Target::None);
     m.advance(25);
-    let riki_id = m.hero(1).id;
+    let riki_as_zeus = m
+        .handle_as(0, 1)
+        .expect("Thundergod's Wrath True Sight must reveal Riki to Zeus");
     let ult_id = m.ability_view(0, "zuus_thundergods_wrath").id;
-    let dmg: i32 = m.all_facts[1]
+    // Check caster's POV (`all_facts[0]`): Dire's POV redacts `inflictor` when Zeus is in FoW.
+    let dmg: i32 = m.all_facts[0]
         .iter()
         .filter_map(|e| match *e {
             EventKind::Damaged {
@@ -2375,13 +2379,15 @@ fn zeus_thundergods_wrath_damages_invisible_enemy_heroes() {
                 amount,
                 inflictor: Some(Inflictor::Ability(id)),
                 ..
-            } if target == riki_id && id == ult_id => Some(amount),
+            } if target == riki_as_zeus && id == ult_id => Some(amount),
             _ => None,
         })
         .sum();
     assert!(
-        dmg > 0,
-        "Dota 7.42a: Thundergod's Wrath must damage invisible enemy heroes; got dmg={dmg}"
+        dmg > 0 && m.hero(1).hp < riki_hp_before,
+        "Dota 7.42a: Thundergod's Wrath must damage invisible enemy heroes; got dmg={dmg}, hp={}->{})",
+        riki_hp_before,
+        m.hero(1).hp
     );
 }
 
@@ -3410,16 +3416,28 @@ fn mjollnir_static_charge_ignores_invis_and_strikes_five_total() {
     for s in 0..7 {
         g.level_to(s, 15);
     }
-    g.teleport(0, ARENA_A);
-    g.teleport(1, Vec2::from_ints(8250, 5000)); // attacker
-    g.teleport(2, Vec2::from_ints(8180, 5000)); // invisible enemy
-    g.teleport(3, Vec2::from_ints(8000, 5260));
-    g.teleport(4, Vec2::from_ints(8000, 4740));
-    g.teleport(5, Vec2::from_ints(7740, 5000));
-    g.teleport(6, Vec2::from_ints(8200, 5200));
+    // Place all 7 heroes in open river (`RIVER`) so all 5 visible enemies have unobstructed sight.
+    g.teleport(0, RIVER);
+    g.teleport(1, RIVER + Vec2::from_ints(250, 0)); // attacker
+    g.teleport(2, RIVER + Vec2::from_ints(180, 0)); // invisible enemy
+    g.teleport(3, RIVER + Vec2::from_ints(0, 260));
+    g.teleport(4, RIVER + Vec2::from_ints(0, -260));
+    g.teleport(5, RIVER + Vec2::from_ints(-260, 0));
+    g.teleport(6, RIVER + Vec2::from_ints(200, 200));
 
     g.cheat(0, Cheat::AllVision { on: false });
-    g.make_invisible(2);
+    // Shadow Walk (20s) stays active across all attack windows (Glimmer Cape 5s expires before proc).
+    g.make_bh_shadow_walk(2);
+    for visible_seat in [1, 3, 4, 5, 6] {
+        assert!(
+            g.unit_as(0, visible_seat).is_some(),
+            "setup: Axe must see visible enemy seat {visible_seat}"
+        );
+    }
+    assert!(
+        g.unit_as(0, 2).is_none(),
+        "setup: Axe must NOT see invisible Bounty Hunter"
+    );
 
     let mj = g.give(0, "item_mjollnir");
     let self_handle = g.hero(0).id;
@@ -3527,17 +3545,17 @@ fn primal_beast_colossal_grants_percentage_aoe_not_flat() {
     g.teleport(0, ARENA_A);
     g.teleport(1, Vec2::from_ints(9040, 5000)); // 1040u away: inside 1107u (+23%), outside 923u (+23 flat)
 
-    // Accumulate 1 Uproar stack from incoming hero damage so Uproar can be cast.
-    let pb_handle = g.handle_as(1, 0).expect("enemy sees PB");
-    g.cheat(
-        1,
-        Cheat::Damage {
-            target: Target::Unit(pb_handle),
-            amount: 100,
-            kind: DamageKind::Physical,
-        },
-    );
+    // Accumulate 1 Uproar stack from incoming hero damage (>= 50 post-mitigation) so Uproar can cast.
+    let pb_ent = g.hero_entity(0);
+    let axe_ent = g.hero_entity(1);
+    g.game
+        .world_mut()
+        .push_hit(Some(axe_ent), pb_ent, 100, DamageKind::Pure, None);
     g.advance(2);
+    assert!(
+        g.has_effect(0, EffectId::UPROAR_STACKS),
+        "setup: Primal Beast must have at least 1 Uproar stack before casting Uproar"
+    );
 
     let uproar = g.ability_slot(0, "primal_beast_uproar");
     g.order(
@@ -6697,7 +6715,9 @@ fn sven_great_cleave_distance_scales_with_aoe_bonus() {
     m.prep(1, RIVER + Vec2::from_ints(120, 0), 14, false);
     // Secondary Axe at 755u past Sven (> base 700u cleave_distance, < 700 + 75 Gleipnir AoE)
     m.prep(2, RIVER + Vec2::from_ints(755, 0), 14, false);
-    m.give(0, "item_gungir"); // Gleipnir (+75 AoE)
+    m.give(0, "item_gungir"); // Gleipnir (+60 AoE -> 760u cleave distance)
+    // Wait out fountain heal linger left from teleporting out of fountain in `prep`.
+    m.advance(rules::FOUNTAIN_HEAL_LINGER_TICKS + 1);
 
     let primary = m.handle_of_seat(0, 1);
     let sec_hp_before = m.hero(2).hp;
