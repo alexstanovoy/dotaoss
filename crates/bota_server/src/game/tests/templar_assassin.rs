@@ -46,7 +46,7 @@ fn learn_slot(world: &mut World, hero: Entity, slot: u8) {
 
 #[test]
 fn templar_assassin_spawn_stats_and_inner_peace_innate() {
-    let mut f = HeroTestFixture::new(HeroId::TEMPLAR_ASSASSIN, 400);
+    let mut f = HeroTestFixture::new(HeroId::TEMPLAR_ASSASSIN, 1500);
     let s1 = f.world.stats.get(f.hero).copied().unwrap();
     assert_eq!(s1.attributes.strength, Fixed::from_int(21));
     assert_eq!(s1.attributes.agility, Fixed::from_int(23));

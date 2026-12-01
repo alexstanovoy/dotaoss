@@ -1272,21 +1272,22 @@ fn negative_hp_regen_from_nimble_floors_at_one_hp_and_never_kills() {
     }
     world.settle();
     let regen = world.stats.get(sf).expect("stats").hp_regen;
-    assert!(
-        regen < Fixed::ZERO,
-        "Level 1 Shadow Fiend with Nimble L2 must have net negative hp_regen, got {regen:?}"
+    assert_eq!(
+        regen,
+        Fixed::ZERO,
+        "Nimble L2 cannot reduce HP regen below 0 (Dota 7.42a), got {regen:?}"
     );
     world.health.get_mut(sf).expect("health").hp = Fixed::from_int(2);
     run(&mut world, 150);
     let hp_after = world.health.get(sf).expect("health").hp;
     assert!(
         world.alive(sf),
-        "negative regen must never kill the hero (hp={hp_after:?}, regen={regen:?})"
+        "clamped zero regen must never kill the hero (hp={hp_after:?}, regen={regen:?})"
     );
     assert_eq!(
         hp_after,
-        Fixed::ONE,
-        "negative regen must floor living hero health at 1 HP, never <= 0"
+        Fixed::from_int(2),
+        "clamped zero regen must leave hero HP unchanged at 2 HP"
     );
 }
 
@@ -1471,12 +1472,14 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                 assert_eq!(after.max_mana, expected_mana, "{tag}: max_mana");
 
                 if carried.hp_regen != Fixed::ZERO || carried.max_hp_regen_bp != 0 {
-                    let expected_delta = carried.hp_regen
-                        + bota_core::share_regen(carried, after.max_hp, Fixed::ZERO);
-                    let actual_delta = after.hp_regen - base.hp_regen;
+                    let expected_regen = (base.hp_regen
+                        + carried.hp_regen
+                        + bota_core::share_regen(carried, after.max_hp, Fixed::ZERO))
+                    .max(Fixed::ZERO);
                     assert!(
-                        (actual_delta.raw - expected_delta.raw).abs() <= 2,
-                        "{tag}: hp_regen delta actual={actual_delta:?} expected={expected_delta:?}"
+                        (after.hp_regen.raw - expected_regen.raw).abs() <= 2,
+                        "{tag}: hp_regen actual={:?} expected={expected_regen:?}",
+                        after.hp_regen
                     );
                 }
                 if carried.mana_regen != Fixed::ZERO {
@@ -1495,11 +1498,18 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                     carried.armor + attr_armor_delta,
                     "{tag}: armor"
                 );
-                assert_eq!(
-                    after.attack_speed - base.attack_speed,
-                    Fixed::from_int(carried.attack_speed) + attr_as_delta,
-                    "{tag}: attack_speed"
-                );
+                let pre_pct_as =
+                    base.attack_speed + Fixed::from_int(carried.attack_speed) + attr_as_delta;
+                let expected_as = if carried.attack_speed_pct != 0 {
+                    Fixed {
+                        raw: (i64::from(pre_pct_as.raw) * i64::from(100 + carried.attack_speed_pct)
+                            / 100) as i32,
+                    }
+                    .max(Fixed::from_int(bota_core::rules::MIN_ATTACK_SPEED))
+                } else {
+                    pre_pct_as
+                };
+                assert_eq!(after.attack_speed, expected_as, "{tag}: attack_speed");
                 if carried.move_speed != 0
                     || carried.flat_move_speed != 0
                     || carried.move_speed_pct != 0
@@ -1570,6 +1580,10 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                 assert_eq!(
                     after.cast_speed_pct, carried.cast_speed_pct,
                     "{tag}: cast_speed_pct"
+                );
+                assert_eq!(
+                    after.cast_time_reduction_pct, carried.cast_time_reduction_pct,
+                    "{tag}: cast_time_reduction_pct"
                 );
                 assert_eq!(
                     after.lifesteal_pct, carried.lifesteal_pct,
@@ -2800,7 +2814,7 @@ fn f4b_all_seven_broken_enchantments_work_end_to_end() {
     );
     let manic_st = *world.stats.get(rad).unwrap();
     assert_eq!(manic_st.attack_time, base_bat * 82 / 100);
-    assert_eq!(manic_st.cast_speed_pct, 20);
+    assert_eq!(manic_st.cast_time_reduction_pct, 20);
     assert_eq!(manic_st.vision, base_vision * Fixed::from_ratio(80, 100));
 
     // 7. Tough L3: 40% knockback resistance.
@@ -3437,7 +3451,7 @@ fn divine_regalia_and_its_enchantment_stop_contributing_on_death() {
         "item_divine_regalia",
         "item_enhancement_evolved",
     );
-    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 13_000);
+    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 12_500);
     assert_ne!(world.stats.get(hero).unwrap().attributes, original);
     world.kill_by_hp_removal(enemy, hero);
     assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 10_000);

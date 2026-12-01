@@ -5524,6 +5524,12 @@ fn gem_passive_true_sight_radius_scales_with_aoe_bonus() {
         false, // real vision
         98,
     );
+    // Pregame starts at night (800u vision); switch to daytime (1800u vision) so ordinary
+    // sight reaches 945u and Gem's passive True Sight radius is what gates detection.
+    if h.game.world().time_of_day().night {
+        h.cheat(0, Cheat::TimeOfDay { night: false });
+        h.advance(2);
+    }
     h.level_to(1, 6);
     h.max_ability(1, "riki_backstab");
     h.give(0, "item_gem");

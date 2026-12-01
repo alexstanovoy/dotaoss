@@ -220,9 +220,9 @@ fn skadi_pierces_spell_immunity_and_applies_ms_as_and_restoration_cut() {
     let st = world.stats.get(victim).expect("stats");
     assert!(st.move_speed < ms_before, "Skadi slows movement speed");
     assert_eq!(
-        as_before - st.attack_speed,
-        Fixed::from_int(25),
-        "Skadi reduces attack speed by 25"
+        st.attack_speed,
+        as_before * Fixed::from_ratio(75, 100),
+        "Skadi reduces total attack speed by 25%"
     );
     assert_eq!(
         st.restoration_bp,

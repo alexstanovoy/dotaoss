@@ -4695,11 +4695,11 @@ fn item_enhancement_manic_uses_linear_cast_time_reduction() {
             break;
         }
     }
-    // Requiem base cast point = 1.67s = 50 ticks.
-    // Linear 0.80x -> 40 ticks; bota hyperbolic 100/120 -> 42 ticks.
+    // Requiem base cast point = 1.67s = 1670ms (50.1 -> 51 ticks at 30 Hz).
+    // Linear 0.80x -> 1336ms (40.08 -> 41 ticks); bota hyperbolic 100/120 -> 1392ms (42 ticks).
     assert_eq!(
-        cast_ticks, 40,
-        "Requiem with Manic (+20 cast speed) took {cast_ticks} ticks instead of linear 40 ticks (items-03 B05)"
+        cast_ticks, 41,
+        "Requiem with Manic (+20 cast speed) took {cast_ticks} ticks instead of linear 41 ticks (items-03 B05)"
     );
 }
 

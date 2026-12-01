@@ -180,8 +180,15 @@ fn attribute_shift_moves_points_keeps_the_health_share_and_stops_at_one() {
         after.agility - before.agility,
         before.strength - after.strength
     );
-    let share = fx.hp(fx.hero).to_int() * 100 / fx.max_hp(fx.hero).to_int();
-    assert!((share - 50).abs() <= 1, "health keeps its share: {share}");
+    let hp_before = max0 / Fixed::from_int(2);
+    let expected_hp = hp_before - (max0 - fx.max_hp(fx.hero));
+    assert!(
+        fx.hp(fx.hero) >= expected_hp - Fixed::from_int(1)
+            && fx.hp(fx.hero) <= expected_hp + Fixed::from_int(15),
+        "Attribute Shift shifts HP 1:1 with Strength HP (plus ~1s regen): got {:?}, expected ~{:?}",
+        fx.hp(fx.hero),
+        expected_hp
+    );
     fx.step(30 * 30);
     assert_eq!(stats_of(&fx.world, fx.hero).attributes.strength, Fixed::ONE);
     assert!(fx.hp(fx.hero) >= Fixed::ONE);

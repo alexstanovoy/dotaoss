@@ -269,10 +269,13 @@ fn courier_auxiliary_casts_keep_delivery_tracking_a_moving_owner() {
         world.advance_trusted(&[]);
         let stats = world.stats.get(courier).expect("settled");
         if ability == AbilityId::BURST {
-            // Still in its fountain's Rejuvenation, which sets its pace
-            // outright: the burst adds nothing there.
+            // Fountain Rejuvenation enforces a 550 minimum speed without capping Speed Burst.
             assert_eq!(speed, Fixed::from_int(rules::COURIER_FOUNTAIN_SPEED));
-            assert_eq!(stats.move_speed, speed);
+            assert!(
+                stats.move_speed > speed,
+                "Speed Burst must exceed the 550 fountain floor (got {:?})",
+                stats.move_speed
+            );
         } else {
             assert!(stats.invulnerable);
         }

@@ -102,7 +102,7 @@ fn centaur_horsepower_innate_str_ms_cap_and_break() {
     give_item(&mut f.world, f.hero, SlotId(0), ItemId::YASHA);
     f.world.put_modifier(
         f.hero,
-        Modifier::new(ModifierKind::Hastened { pct: 40 }, None, None, Some(150)),
+        Modifier::new(ModifierKind::Hastened { pct: 50 }, None, None, Some(150)),
     );
     f.world.refresh_stats();
     let ms_capped = stats_of(&f.world, f.hero).move_speed.to_int();

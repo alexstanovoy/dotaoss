@@ -1763,21 +1763,24 @@ mod neutral_artifact_runtime {
         );
     }
 
-    /// Dandelion Amulet's 300 magic block is marked for Artifact Potency: Evolved's +20% makes
-    /// it 360. It was once raw.
+    /// Dandelion Amulet's 300 magic block scales with Dormant Curio Artifact Potency (+30% -> 390),
+    /// while Evolved does not boost neutral artifacts (Dota 7.42a).
     #[test]
     fn dandelion_amulet_block_grows_with_artifact_potency() {
-        for (enchantment, blocks_all) in [
-            ("item_enhancement_vital", false),
-            ("item_enhancement_evolved", true),
-        ] {
+        for (curio_pct, blocks_all) in [(0, false), (30, true)] {
             let (mut world, rad, dire) = duel();
+            if curio_pct > 0 {
+                world
+                    .neutral_items_rt
+                    .curio_boost
+                    .push((RADIANT, curio_pct));
+            }
             equip(
                 &mut world,
                 rad,
                 RADIANT,
                 "item_dandelion_amulet",
-                enchantment,
+                "item_enhancement_vital",
             );
             let before = hp(&world, rad);
             world.push_hit(Some(dire), rad, 420, DamageKind::Magical, None);
@@ -1785,36 +1788,43 @@ mod neutral_artifact_runtime {
             let resist = world.stats.get(rad).expect("stats").magic_resist_bp;
             let after_resist =
                 420 * (bota_core::rules::NOMINAL_BP - resist) / bota_core::rules::NOMINAL_BP;
-            assert!(after_resist > 300 && after_resist < 360, "{after_resist}");
-            assert_eq!(hp(&world, rad) == before, blocks_all, "with {enchantment}");
+            assert!(after_resist > 300 && after_resist < 390, "{after_resist}");
+            assert_eq!(
+                hp(&world, rad) == before,
+                blocks_all,
+                "curio_pct={curio_pct}"
+            );
         }
     }
 
-    /// Ceremonial Robe's aura lowers enemy magic resistance by 10%, marked for Artifact
-    /// Potency: Evolved makes it 12%. It was once raw.
+    /// Ceremonial Robe's aura lowers enemy magic resistance by 10%, scaling with Dormant Curio
+    /// Artifact Potency (+30% -> 13%).
     #[test]
     fn ceremonial_robe_aura_grows_with_artifact_potency() {
-        let lowered = |enchantment: &str| {
+        let lowered = |curio_pct: i32| {
             let (mut world, rad, dire) = duel();
+            if curio_pct > 0 {
+                world
+                    .neutral_items_rt
+                    .curio_boost
+                    .push((RADIANT, curio_pct));
+            }
             let before = world.stats.get(dire).expect("stats").magic_resist_bp;
             equip(
                 &mut world,
                 rad,
                 RADIANT,
                 "item_ceremonial_robe",
-                enchantment,
+                "item_enhancement_vital",
             );
             run(&mut world, 2);
             before - world.stats.get(dire).expect("stats").magic_resist_bp
         };
-        let (vital, evolved) = (
-            lowered("item_enhancement_vital"),
-            lowered("item_enhancement_evolved"),
-        );
-        assert!(vital > 0);
+        let (plain, curio) = (lowered(0), lowered(30));
+        assert!(plain > 0);
         assert!(
-            evolved > vital,
-            "Evolved lowers more: vital {vital}, evolved {evolved}"
+            curio > plain,
+            "Dormant Curio lowers more: plain {plain}, curio {curio}"
         );
     }
 

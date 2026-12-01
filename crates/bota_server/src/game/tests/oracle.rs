@@ -743,7 +743,11 @@ fn the_lovers_increases_healing_given_to_another_hero() {
     fx.world.health.get_mut(ally).unwrap().hp = Fixed::from_int(200);
     let (healed, _) = fx.world.refill_pools(fx.hero, ally, 100, 0);
     assert!(healed > 100);
-    assert!(stats_of(&fx.world, fx.hero).restoration_bp > rules::NOMINAL_BP);
+    assert!(stats_of(&fx.world, fx.hero).outgoing_heal_bp > rules::NOMINAL_BP);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).restoration_bp,
+        rules::NOMINAL_BP
+    );
 }
 
 #[test]
