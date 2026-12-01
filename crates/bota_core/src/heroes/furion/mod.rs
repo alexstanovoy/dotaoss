@@ -36,8 +36,17 @@ pub const TREANT_UNIT: UnitDef = UnitDef {
     night_vision: 500,
     collision: 16,
     bound: 16,
-    bounty_gold: GoldRange::exactly(8),
-    bounty_xp: 12,
+    bounty_gold: GoldRange {
+        min: data::FURION_FORCE_OF_NATURE_V
+            .treant_gold_bounty_min
+            .at(0)
+            .int(),
+        max: data::FURION_FORCE_OF_NATURE_V
+            .treant_gold_bounty_max
+            .at(0)
+            .int(),
+    },
+    bounty_xp: data::FURION_FORCE_OF_NATURE_V.treant_xp_bounty.at(0).int(),
     ..BARE_UNIT
 };
 

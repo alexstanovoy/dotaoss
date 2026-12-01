@@ -650,8 +650,10 @@ impl Fnv {
             Meteor(33) { int radius, int impact_hp_pct },
             StaticCharge => 34, RapierToggle => 35, NeutralActive => 36,
             custom UseSpec::Support(support) => self.u64(64).support(support),
-            custom UseSpec::Wave(crate::AreaWaveSpec { pierces_immunity, radius, speed, damage, debuff }) =>
-                digest_fields!(self, u64 65, flag pierces_immunity, int radius, int speed, int damage, u64 debuff),
+            custom UseSpec::Wave(crate::AreaWaveSpec { pierces_immunity, radius, speed, damage, debuff, vision_radius, vision_ticks }) => {
+                let h = digest_fields!(self, u64 65, flag pierces_immunity, int radius, int speed, int damage, u64 debuff);
+                digest_if_any!(h, 0x110, [int vision_radius, u64 vision_ticks])
+            },
             Toggle => 66,
             custom UseSpec::TargetEffect(spec) => digest_struct!(self.u64(67), spec, crate::TargetEffectSpec {
                 team: u64, flag [pierces_immunity, disjointable],
@@ -770,10 +772,10 @@ mod digest_pin_tests {
                 .prefix()
                 .digest),
             [
-                0x5722_df16_14e5_164a,
-                0x0772_51aa_4509_ba33,
-                0x142b_3598_f5f1_65bc,
-                0x71e9_2554_70c6_3e86,
+                0xc6a6_f31b_ae50_051e,
+                0x2821_df96_40a5_aa0f,
+                0xacf0_0391_4a27_9cc0,
+                0x2981_8911_8ba8_4e37,
             ]
         );
     }

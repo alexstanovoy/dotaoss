@@ -557,7 +557,7 @@ mod tests {
             intelligence: Fixed::from_ratio(1150, 10),
         };
         assert_eq!(crate::primary_damage(dp_l20, None), 139);
-        assert_eq!(rules::HERO_HP, 120);
+        assert_eq!(rules::HERO_HP, 200);
         assert_eq!(rules::HERO_MANA, 75);
         assert_eq!(rules::HERO_ATTACK_TIME, 1700);
     }

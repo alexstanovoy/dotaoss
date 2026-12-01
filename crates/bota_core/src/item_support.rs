@@ -325,6 +325,8 @@ pub struct AreaWaveSpec {
     pub speed: i32,
     pub damage: i32,
     pub debuff: u8,
+    pub vision_radius: i32,
+    pub vision_ticks: u32,
 }
 
 /// The item data behind a live modifier, if this is one.

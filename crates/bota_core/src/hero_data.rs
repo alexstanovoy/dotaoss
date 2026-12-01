@@ -15,6 +15,14 @@ use crate::{
     TargetFilter, UnitDef, rules,
 };
 
+/// Hero levels that grant an extra ability point (Dota 7.42a: Invoker at 6, 12, and 18).
+pub const fn bonus_ability_point_levels(hero: bota_proto::HeroId) -> &'static [u8] {
+    match hero {
+        bota_proto::HeroId::INVOKER => &[6, 12, 18],
+        _ => &[],
+    }
+}
+
 /// One hero as its script has it, over `npc_dota_hero_base`'s defaults.
 #[derive(Clone, Copy, Debug)]
 pub struct HeroData {

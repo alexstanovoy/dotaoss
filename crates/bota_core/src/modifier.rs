@@ -730,11 +730,6 @@ macro_rules! with_modifier_kinds {
                 effect: EffectId,
                 count: u32,
             },
-            105 =>
-            /// Desolator Soul Stealer accumulated bonus attack damage (`modifier_item_desolator_soul_stealer`).
-            DesolatorSouls {
-                damage: i32,
-            },
             106 =>
             /// Separate non-cooldown-gated magic resistance reduction debuff laid on attack (Parasma).
             LaidMagicResist {
@@ -1468,7 +1463,6 @@ impl ModifierKind {
             ModifierKind::Maledict { .. } => EffectId::MALEDICT,
             ModifierKind::VoodooSwitcheroo => EffectId::VOODOO_SWITCHEROO,
             ModifierKind::GrisGrisCounter { .. } => EffectId::GRISGRIS_COUNTER,
-            ModifierKind::DesolatorSouls { .. } => EffectId::DESOLATOR_SOUL_STEALER,
             ModifierKind::LaidMagicResist { item, .. } => {
                 match crate::ITEMS[item.0 as usize].on_attack {
                     Some(laid) => match laid.magic_resist_cut_effect {
@@ -2026,9 +2020,6 @@ impl ModifierKind {
             | ModifierKind::Counter { count, .. }
             | ModifierKind::GrisGrisCounter { gold: count, .. }
             | ModifierKind::NeutralUpgrade { count } => Some(count),
-            ModifierKind::DesolatorSouls { damage } => {
-                Some(if damage > 0 { damage as u32 } else { 0 })
-            }
             ModifierKind::CounterHelix { count, .. } => Some(count as u32),
             ModifierKind::CounterHelixDamageReduction { stacks }
             | ModifierKind::SadistStack { stacks, .. }

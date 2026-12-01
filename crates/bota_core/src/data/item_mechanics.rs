@@ -42,6 +42,22 @@ const fn from(d: &ItemData) -> ItemDef {
     from_with_charges(d, d.charges as u8)
 }
 
+/// Derives default target aim from KV `AbilityBehavior` when unambiguous.
+const fn aim_from(b: crate::Behavior) -> Option<Aim> {
+    use crate::Behavior as B;
+    if b.has(B::PASSIVE) {
+        None
+    } else if b.has(B::UNIT_TARGET) && !b.has(B::POINT) {
+        Some(Aim::Unit)
+    } else if b.has(B::POINT) && !b.has(B::UNIT_TARGET) {
+        Some(Aim::Point)
+    } else if b.has(B::NO_TARGET) && !b.has(B::UNIT_TARGET) && !b.has(B::POINT) {
+        Some(Aim::Own)
+    } else {
+        None
+    }
+}
+
 const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
     ItemDef {
         id: d.id,
@@ -68,8 +84,14 @@ const fn from_with_charges(d: &ItemData, charges: u8) -> ItemDef {
         cast_range: d.cast_range,
         target_team: d.target_team,
         target_types: d.target_types,
+        aim: aim_from(d.behavior),
         target_flags: d.target_flags,
         behavior: d.behavior,
+        immediate: d.behavior.has(crate::Behavior::IMMEDIATE)
+            && d.behavior.has(crate::Behavior::NO_TARGET)
+            && d.cast_point.0 == 0
+            && d.channel.0 == 0,
+        ignores_channel: d.behavior.has(crate::Behavior::IGNORE_CHANNEL),
         values: d.values,
         point: d.cast_point.0,
         duration: d.channel.ticks(),
@@ -106,6 +128,13 @@ const fn carried(d: &ItemData, carried: Carried) -> ItemDef {
 const fn carried_neutral(d: &ItemData, carried: Carried) -> ItemDef {
     ItemDef {
         carried,
+        ..neutral_from(d)
+    }
+}
+
+const fn neutral_active(d: &ItemData) -> ItemDef {
+    ItemDef {
+        effect: UseSpec::NeutralActive,
         ..neutral_from(d)
     }
 }
@@ -152,77 +181,51 @@ const fn bp_dec_at(d: &ItemData, key: &str, level: usize) -> i32 {
 
 /// A value's first level as a whole number.
 const fn int(d: &ItemData, key: &str) -> i32 {
-    d.first(key).int()
+    int_at(d, key, 0)
 }
-
 /// A value's first level as a count a byte holds.
 const fn byte(d: &ItemData, key: &str) -> u8 {
     let value = int(d, key);
-    assert!(
-        value >= 0 && value <= u8::MAX as i32,
-        "more than a byte holds"
-    );
+    assert!(value >= 0 && value <= u8::MAX as i32, "exceeds u8");
     value as u8
 }
-
 /// A value's first level as a chance, in percent.
 const fn odds(d: &ItemData, key: &str) -> Odds {
-    let value = int(d, key);
-    assert!(
-        value >= 0 && value <= 100,
-        "a chance past a hundred percent"
-    );
-    Odds::percent(value as u8)
+    odds_at(d, key, 0)
 }
-
 /// A value's first level as a span in ticks.
 const fn ticks(d: &ItemData, key: &str) -> u32 {
     d.first(key).secs().ticks()
 }
-
 /// A value's first level, regeneration a second, as a tick's worth.
 const fn regen(d: &ItemData, key: &str) -> Fixed {
-    hundredths_per_second(d.first(key).hundredths())
+    regen_at(d, key, 0)
 }
-
 /// A value's first level, a percent of magic resistance, in basis points.
 const fn magic_resist(d: &ItemData, key: &str) -> i32 {
-    let value = int(d, key);
-    assert!(
-        value >= 0 && value < 100,
-        "a magic resistance past all of it"
-    );
-    value * rules::NOMINAL_BP / 100
+    bp_at(d, key, 0)
 }
-
 /// A value's first level, armor written as a reduction (`-2`), as the armor it takes off.
 const fn armor_taken(d: &ItemData, key: &str) -> Fixed {
     let value: Dec = d.first(key);
     assert!(value.0 < 0, "an armor reduction is written below zero");
     Fixed::from_ratio(-value.0, 1000)
 }
-
 /// Whether what the item does to enemies goes through spell immunity: its `SpellImmunityType`.
 const fn pierces_immunity(d: &ItemData) -> bool {
     matches!(d.immunity, Immunity::Pierced)
 }
-
 /// A value's first level, a percent, in basis points of [`rules::NOMINAL_BP`].
 const fn bp(d: &ItemData, key: &str) -> i32 {
-    let value = int(d, key);
-    assert!(value >= 0 && value < 100, "a share past all of it");
-    value * rules::NOMINAL_BP / 100
+    bp_at(d, key, 0)
 }
-
 /// A value's first level, a percent with up to two decimals, in basis points.
 const fn hundredths_bp(d: &ItemData, key: &str) -> i32 {
-    d.first(key).hundredths()
+    bp_dec_at(d, key, 0)
 }
-
 /// A value's first level as armor.
 const fn armor(d: &ItemData, key: &str) -> Fixed {
-    let value: Dec = d.first(key);
-    Fixed::from_ratio(value.0, 1000)
+    armor_at(d, key, 0)
 }
 
 /// A drink that mends `pool` by the value `per_second` for the value `duration`.
@@ -249,15 +252,96 @@ const fn attribute(d: &ItemData, which: Attribute, key: &str) -> ItemDef {
     }
 }
 
-/// An item that adds its `bonus_damage` and nothing else.
+/// Basic single-stat shop item constructors reading their standard KV key.
 const fn damage(d: &ItemData) -> ItemDef {
-    ItemDef {
-        carried: Carried {
+    carried(
+        d,
+        Carried {
             damage: int(d, "bonus_damage"),
             ..NOTHING
         },
-        ..from(d)
-    }
+    )
+}
+const fn all_stats(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            attributes: Attributes::all(int(d, "bonus_all_stats")),
+            ..NOTHING
+        },
+    )
+}
+const fn armor_item(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            armor: armor(d, "bonus_armor"),
+            ..NOTHING
+        },
+    )
+}
+const fn attack_speed_item(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            attack_speed: int(d, "bonus_attack_speed"),
+            ..NOTHING
+        },
+    )
+}
+const fn hp_item(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            hp: int(d, "bonus_health"),
+            ..NOTHING
+        },
+    )
+}
+const fn mana_item(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            mana: int(d, "bonus_mana"),
+            ..NOTHING
+        },
+    )
+}
+const fn hp_regen_item(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            hp_regen: regen(d, "bonus_health_regen"),
+            ..NOTHING
+        },
+    )
+}
+const fn mana_regen_item(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            mana_regen: regen(d, "bonus_mana_regen"),
+            ..NOTHING
+        },
+    )
+}
+const fn magic_resist_item(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            magic_resist_bp: magic_resist(d, "bonus_magical_armor"),
+            ..NOTHING
+        },
+    )
+}
+const fn boots_item(d: &ItemData) -> ItemDef {
+    carried(
+        d,
+        Carried {
+            move_speed: int(d, "bonus_movement_speed"),
+            ..NOTHING
+        },
+    )
 }
 
 /// A stat item of the bracer's family: five of its attribute, two of the others.
@@ -295,19 +379,9 @@ const fn stat_buff(effect: u16, stat: Stat, amount: i32) -> ItemModifier {
 
 /// Every item, each its script's row and what bota does with it.
 pub(crate) static ITEM_ROWS: &[ItemDef] = &[
+    from(&ITEM_ELDWURMS_EDDA),
+    boots_item(&ITEM_BOOTS),
     ItemDef {
-        limits: ITEM_ELDWURMS_EDDA.limits,
-        ..from(&ITEM_ELDWURMS_EDDA)
-    },
-    carried(
-        &ITEM_BOOTS,
-        Carried {
-            move_speed: int(&ITEM_BOOTS, "bonus_movement_speed"),
-            ..NOTHING
-        },
-    ),
-    ItemDef {
-        aim: Some(Aim::Unit),
         spends: Spends::One,
         effect: UseSpec::Mend(mend(
             &ITEM_CLARITY,
@@ -321,7 +395,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_CLARITY)
     },
     ItemDef {
-        aim: Some(Aim::Unit),
         spends: Spends::One,
         effect: UseSpec::Mend(mend(
             &ITEM_FLASK,
@@ -341,7 +414,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             attributes: Attributes::all(int(&ITEM_BRANCHES, "bonus_all_stats")),
             ..NOTHING
         },
-        aim: Some(Aim::Point),
         spends: Spends::One,
         effect: UseSpec::PlantTree {
             ticks: ticks(&ITEM_BRANCHES, "tree_duration"),
@@ -349,7 +421,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_BRANCHES)
     },
     ItemDef {
-        aim: Some(Aim::Point),
         spends: Spends::One,
         effect: UseSpec::Ward {
             units: &crate::OBSERVER_WARDS,
@@ -373,7 +444,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_QUELLING_BLADE)
     },
     ItemDef {
-        aim: Some(Aim::Point),
         spends: Spends::One,
         effect: UseSpec::Ward {
             units: &crate::SENTRY_WARDS,
@@ -411,13 +481,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..from(&ITEM_TPSCROLL)
     },
-    carried(
-        &ITEM_CIRCLET,
-        Carried {
-            attributes: Attributes::all(int(&ITEM_CIRCLET, "bonus_all_stats")),
-            ..NOTHING
-        },
-    ),
+    all_stats(&ITEM_CIRCLET),
     attribute(&ITEM_GAUNTLETS, Attribute::Strength, "bonus_strength"),
     attribute(&ITEM_SLIPPERS, Attribute::Agility, "bonus_agility"),
     attribute(&ITEM_MANTLE, Attribute::Intelligence, "bonus_intellect"),
@@ -435,13 +499,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         Attribute::Intelligence,
         "bonus_intellect",
     ),
-    carried(
-        &ITEM_GLOVES,
-        Carried {
-            attack_speed: int(&ITEM_GLOVES, "bonus_attack_speed"),
-            ..NOTHING
-        },
-    ),
+    attack_speed_item(&ITEM_GLOVES),
     damage(&ITEM_BLADES_OF_ATTACK),
     damage(&ITEM_BROADSWORD),
     carried(
@@ -452,48 +510,12 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
     ),
-    carried(
-        &ITEM_RING_OF_PROTECTION,
-        Carried {
-            armor: armor(&ITEM_RING_OF_PROTECTION, "bonus_armor"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_CHAINMAIL,
-        Carried {
-            armor: armor(&ITEM_CHAINMAIL, "bonus_armor"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_RING_OF_REGEN,
-        Carried {
-            hp_regen: regen(&ITEM_RING_OF_REGEN, "bonus_health_regen"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_SOBI_MASK,
-        Carried {
-            mana_regen: regen(&ITEM_SOBI_MASK, "bonus_mana_regen"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_VITALITY_BOOSTER,
-        Carried {
-            hp: int(&ITEM_VITALITY_BOOSTER, "bonus_health"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_ENERGY_BOOSTER,
-        Carried {
-            mana: int(&ITEM_ENERGY_BOOSTER, "bonus_mana"),
-            ..NOTHING
-        },
-    ),
+    armor_item(&ITEM_RING_OF_PROTECTION),
+    armor_item(&ITEM_CHAINMAIL),
+    hp_regen_item(&ITEM_RING_OF_REGEN),
+    mana_regen_item(&ITEM_SOBI_MASK),
+    hp_item(&ITEM_VITALITY_BOOSTER),
+    mana_item(&ITEM_ENERGY_BOOSTER),
     // Power Treads are built three ways, `item_recipe_power_treads` requirements 01, 04 and 06:
     // a Belt sets them to strength, a Robe to intelligence, a Band to agility.
     ItemDef {
@@ -521,8 +543,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             attack_speed: int(&ITEM_POWER_TREADS, "bonus_attack_speed"),
             ..NOTHING
         }),
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::SwitchMode,
         ..from(&ITEM_POWER_TREADS)
     },
@@ -539,8 +559,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             armor: armor(&ITEM_PHASE_BOOTS, "bonus_armor"),
             ..NOTHING
         }),
-        aim: Some(Aim::Own),
-        ignores_channel: true,
         effect: UseSpec::Phase {
             pct: int(&ITEM_PHASE_BOOTS, "phase_movement_speed"),
             ranged_pct: int(&ITEM_PHASE_BOOTS, "phase_movement_speed_range"),
@@ -550,7 +568,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         breaks_on_damage: ticks(&ITEM_BLINK, "blink_damage_cooldown"),
-        aim: Some(Aim::Point),
         effect: UseSpec::Blink {
             range: int(&ITEM_BLINK, "blink_range"),
             on_land: None,
@@ -601,7 +618,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ),
     ItemDef {
         cast_charges: byte(&ITEM_MAGIC_STICK, "max_charges"),
-        aim: Some(Aim::Own),
         spends: Spends::All,
         effect: UseSpec::Restore {
             hp_per_charge: int(&ITEM_MAGIC_STICK, "restore_per_charge"),
@@ -616,7 +632,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             attributes: Attributes::all(int(&ITEM_MAGIC_WAND, "bonus_all_stats")),
             ..NOTHING
         },
-        aim: Some(Aim::Own),
         spends: Spends::All,
         effect: UseSpec::Restore {
             hp_per_charge: int(&ITEM_MAGIC_WAND, "restore_per_charge"),
@@ -637,9 +652,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             hp_regen: regen(&ITEM_ENCHANTED_MANGO, "hp_regen"),
             ..NOTHING
         },
-        aim: Some(Aim::Own),
         spends: Spends::One,
         mana_deficit: true,
+        ignores_channel: true,
         // "Hold Control to use on a nearby allied hero", within the script's 400.
         ally: Some(AllyUse::Effect { percent: 100 }),
         effect: UseSpec::Replenish {
@@ -676,13 +691,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_JAVELIN)
     },
     damage(&ITEM_DEMON_EDGE),
-    carried(
-        &ITEM_BLITZ_KNUCKLES,
-        Carried {
-            attack_speed: int(&ITEM_BLITZ_KNUCKLES, "bonus_attack_speed"),
-            ..NOTHING
-        },
-    ),
+    attack_speed_item(&ITEM_BLITZ_KNUCKLES),
     from(&ITEM_RECIPE_MONKEY_KING_BAR),
     ItemDef {
         carried: Carried {
@@ -709,7 +718,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             hp: int(&ITEM_BLOOD_GRENADE, "bonus_health"),
             ..NOTHING
         },
-        aim: Some(Aim::Point),
         spends: Spends::One,
         effect: UseSpec::Grenade(Grenade {
             speed: int(&ITEM_BLOOD_GRENADE, "speed"),
@@ -727,7 +735,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         charges: 1,
         components: &[],
-        aim: Some(Aim::Point),
         effect: UseSpec::Dispense,
         // "Hold Control to give one ward to an allied hero": the kind it is switched to.
         ally: Some(AllyUse::Give { item: None }),
@@ -753,9 +760,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // empty one stays, to be filled at the fountain), used beside whatever the body is doing, on
     // its user or an allied hero in reach; it keeps a rune its holder takes.
     ItemDef {
-        aim: Some(Aim::Own),
         spends: Spends::One,
-        immediate: true,
         kept_empty: true,
         ally_target: true,
         effect: UseSpec::Bottle(Drink {
@@ -777,9 +782,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // Cheese: eaten at once by its holder alone. Roshan drops it; where it comes from is not
     // this table's.
     ItemDef {
-        aim: Some(Aim::Own),
         spends: Spends::One,
-        immediate: true,
         effect: UseSpec::Eat {
             health: int(&ITEM_CHEESE, "health_restore"),
             mana: int(&ITEM_CHEESE, "mana_restore"),
@@ -791,9 +794,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // script has no recipe for it). Eaten at once by its holder alone. Its damage barrier (shield
     // 500, regeneration 100 a second) is not modelled yet.
     ItemDef {
-        aim: Some(Aim::Own),
         spends: Spends::One,
-        immediate: true,
         charge_recipes: &[&[
             ItemId::GREATER_HEALING_LOTUS,
             ItemId::GREATER_HEALING_LOTUS,
@@ -807,27 +808,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_ROYALE_WITH_CHEESE)
     },
     // The basic shop's stat items: what each adds and nothing else.
-    carried(
-        &ITEM_CROWN,
-        Carried {
-            attributes: Attributes::all(int(&ITEM_CROWN, "bonus_all_stats")),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_DIADEM,
-        Carried {
-            attributes: Attributes::all(int(&ITEM_DIADEM, "bonus_all_stats")),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_SPLINTMAIL,
-        Carried {
-            armor: armor(&ITEM_SPLINTMAIL, "bonus_armor"),
-            ..NOTHING
-        },
-    ),
+    all_stats(&ITEM_CROWN),
+    all_stats(&ITEM_DIADEM),
+    armor_item(&ITEM_SPLINTMAIL),
     carried(
         &ITEM_HELM_OF_IRON_WILL,
         Carried {
@@ -837,62 +820,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     damage(&ITEM_MITHRIL_HAMMER),
-    carried(
-        &ITEM_FLUFFY_HAT,
-        Carried {
-            hp: int(&ITEM_FLUFFY_HAT, "bonus_health"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_WIZARD_HAT,
-        Carried {
-            mana: int(&ITEM_WIZARD_HAT, "bonus_mana"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_RING_OF_HEALTH,
-        Carried {
-            hp_regen: regen(&ITEM_RING_OF_HEALTH, "bonus_health_regen"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_VOID_STONE,
-        Carried {
-            mana_regen: regen(&ITEM_VOID_STONE, "bonus_mana_regen"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_PLATEMAIL,
-        Carried {
-            armor: armor(&ITEM_PLATEMAIL, "bonus_armor"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_RING_OF_TARRASQUE,
-        Carried {
-            hp_regen: regen(&ITEM_RING_OF_TARRASQUE, "bonus_health_regen"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_TIARA_OF_SELEMENE,
-        Carried {
-            mana_regen: regen(&ITEM_TIARA_OF_SELEMENE, "bonus_mana_regen"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_HYPERSTONE,
-        Carried {
-            attack_speed: int(&ITEM_HYPERSTONE, "bonus_attack_speed"),
-            ..NOTHING
-        },
-    ),
+    hp_item(&ITEM_FLUFFY_HAT),
+    mana_item(&ITEM_WIZARD_HAT),
+    hp_regen_item(&ITEM_RING_OF_HEALTH),
+    mana_regen_item(&ITEM_VOID_STONE),
+    armor_item(&ITEM_PLATEMAIL),
+    hp_regen_item(&ITEM_RING_OF_TARRASQUE),
+    mana_regen_item(&ITEM_TIARA_OF_SELEMENE),
+    attack_speed_item(&ITEM_HYPERSTONE),
     carried(
         &ITEM_POINT_BOOSTER,
         Carried {
@@ -908,29 +843,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         Attribute::Intelligence,
         "bonus_intellect",
     ),
-    carried(
-        &ITEM_ULTIMATE_ORB,
-        Carried {
-            attributes: Attributes::all(int(&ITEM_ULTIMATE_ORB, "bonus_all_stats")),
-            ..NOTHING
-        },
-    ),
+    all_stats(&ITEM_ULTIMATE_ORB),
     // Shawl and Cloak: magic resistance, stacking as Dota's does (the items' notes: "Stacks
     // multiplicatively with other sources of magic resistance").
-    carried(
-        &ITEM_SHAWL,
-        Carried {
-            magic_resist_bp: magic_resist(&ITEM_SHAWL, "bonus_magical_armor"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_CLOAK,
-        Carried {
-            magic_resist_bp: magic_resist(&ITEM_CLOAK, "bonus_magical_armor"),
-            ..NOTHING
-        },
-    ),
+    magic_resist_item(&ITEM_SHAWL),
+    magic_resist_item(&ITEM_CLOAK),
     // Morbid Mask: also Liquipedia's *Lifesteal* (7.38: lifesteal heals off physical attack
     // damage alone, and less off what is no hero).
     carried(
@@ -954,9 +871,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             damage: int(&ITEM_FAERIE_FIRE, "bonus_damage"),
             ..NOTHING
         },
-        aim: Some(Aim::Own),
         spends: Spends::One,
-        immediate: true,
         effect: UseSpec::Eat {
             health: int(&ITEM_FAERIE_FIRE, "hp_restore"),
             mana: 0,
@@ -1024,7 +939,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_ORB_OF_FROST)
     },
     ItemDef {
-        limits: ITEM_AEGIS.limits,
         // Valve 2012-03-22: couriers cannot pick up Aegis; this is an engine rule.
         pickup: crate::PickupEligibility::RealHero,
         public_loot: true,
@@ -1040,12 +954,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_AEGIS)
     },
     ItemDef {
-        limits: ITEM_REFRESHER_SHARD.limits,
         shared_wait: true,
-        cooldown_in_inventory: ITEM_REFRESHER_SHARD.cooldown_in_inventory,
-        aim: Some(Aim::Own),
         spends: Spends::One,
-        immediate: true,
         effect: UseSpec::Refresh {
             items: int(&ITEM_REFRESHER_SHARD, "refresh_items") != 0,
         },
@@ -1053,14 +963,12 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         public_placement: true,
-        aim: Some(Aim::Point),
         charges: 1,
         spends: Spends::One,
         effect: UseSpec::Ward {
             units: &crate::BANNER_WARDS,
             ticks: ticks(&ITEM_ROSHANS_BANNER, "duration"),
         },
-        limits: ITEM_ROSHANS_BANNER.limits,
         ..from(&ITEM_ROSHANS_BANNER)
     },
     // Infused Raindrops: Magical Damage Block, a charge and its cooldown a block; its charges
@@ -1085,8 +993,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             attributes: Attributes::all(int(&ITEM_GHOST, "bonus_all_stats")),
             ..NOTHING
         },
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Ethereal {
             ticks: ticks(&ITEM_GHOST, "duration"),
             // "30% more vulnerable to magic damage", written as -30.
@@ -1181,8 +1087,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ranged: Some(sange_and_yasha("movement_speed_percent_bonus")),
         ..from(&ITEM_SANGE_AND_YASHA)
     },
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_KAYA_AND_SANGE,
+        Carried {
             attributes: attrs(
                 &ITEM_KAYA_AND_SANGE,
                 "bonus_strength",
@@ -1196,8 +1103,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_cost_cut_bp: bp(&ITEM_KAYA_AND_SANGE, "manacost_reduction"),
             ..NOTHING
         },
-        ..from(&ITEM_KAYA_AND_SANGE)
-    },
+    ),
     ItemDef {
         carried: yasha_and_kaya("movement_speed_percent_bonus_melee"),
         ranged: Some(yasha_and_kaya("movement_speed_percent_bonus")),
@@ -1229,15 +1135,15 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     from(&ITEM_RECIPE_DRAGON_LANCE),
     // Dragon Lance: attack range for a ranged carrier (`base_attack_range`) and for a melee one
     // (`base_attack_range_melee`), the best of several counting.
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_DRAGON_LANCE,
+        Carried {
             attributes: attrs(&ITEM_DRAGON_LANCE, "bonus_strength", "bonus_agility", ""),
             melee_range: int(&ITEM_DRAGON_LANCE, "base_attack_range_melee"),
             ranged_range: int(&ITEM_DRAGON_LANCE, "base_attack_range"),
             ..NOTHING
         },
-        ..from(&ITEM_DRAGON_LANCE)
-    },
+    ),
     from(&ITEM_RECIPE_HEART),
     // Heart of Tarrasque: a share of the maximum health and of the missing health regenerated.
     carried(
@@ -1405,8 +1311,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
         ],
         auras: &[ItemAura::allies(0, int(&ITEM_MEKANSM, "aura_radius"))],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             lockout: Some(1),
             lockout_margin: rules::TICKS_PER_SECOND,
@@ -1433,8 +1337,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ITEM_ARCANE_BOOTS.first("aura_mana_regen").hundredths(),
         )],
         auras: &[ItemAura::allies(0, int(&ITEM_ARCANE_BOOTS, "aura_radius"))],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport::recovery(
             int(&ITEM_ARCANE_BOOTS, "replenish_radius"),
             0,
@@ -1477,9 +1379,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
         ],
         auras: &[ItemAura::allies(0, int(&ITEM_ANCIENT_JANGGO, "radius"))],
-        aim: Some(Aim::Own),
-        immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Support(AreaSupport {
             grants: &[1],
             ..AreaSupport::recovery(int(&ITEM_ANCIENT_JANGGO, "radius"), 0, 0)
@@ -1518,8 +1417,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
         ],
         auras: &[ItemAura::allies(0, int(&ITEM_PIPE, "aura_radius"))],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             grants: &[1],
             lockout: if int(&ITEM_PIPE, "add_nostack_debuff") != 0 {
@@ -1582,8 +1479,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             0,
             int(&ITEM_GUARDIAN_GREAVES, "aura_radius"),
         )],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             lockout: Some(2),
             lockout_margin: rules::TICKS_PER_SECOND,
@@ -1672,9 +1567,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..ItemModifier::buff(EffectId(116), Buff::many(&[]))
         }],
         auras: &[ItemAura::enemies(0, int(&ITEM_RADIANCE, "aura_radius"))],
-        aim: Some(Aim::Own),
         immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Toggle,
         ..from(&ITEM_RADIANCE)
     },
@@ -1704,15 +1597,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
         ],
         auras: &[ItemAura::enemies(0, int(&ITEM_SHIVAS_GUARD, "aura_radius"))],
-        aim: Some(Aim::Own),
-        immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Wave(AreaWaveSpec {
             pierces_immunity: pierces_immunity(&ITEM_SHIVAS_GUARD),
             radius: int(&ITEM_SHIVAS_GUARD, "blast_radius"),
             speed: int(&ITEM_SHIVAS_GUARD, "blast_speed"),
             damage: int(&ITEM_SHIVAS_GUARD, "blast_damage"),
             debuff: 1,
+            vision_radius: 800,
+            vision_ticks: 2 * rules::TICKS_PER_SECOND,
         }),
         ..from(&ITEM_SHIVAS_GUARD)
     },
@@ -1775,9 +1667,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
         ],
         auras: &[ItemAura::allies(0, int(&ITEM_BOOTS_OF_BEARING, "radius"))],
-        aim: Some(Aim::Own),
-        immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Support(AreaSupport {
             grants: &[1],
             ..AreaSupport::recovery(int(&ITEM_BOOTS_OF_BEARING, "radius"), 0, 0)
@@ -1785,7 +1674,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_BOOTS_OF_BEARING)
     },
     ItemDef {
-        aim: Some(Aim::Own),
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_CRELLAS_CROZIER, "bonus_all_stats")),
             hp: int(&ITEM_CRELLAS_CROZIER, "bonus_health"),
@@ -1855,7 +1743,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             upgrade: crate::HeroUpgrade::Shard,
             on: crate::UpgradeOn::Purchase,
         }),
-        limits: ITEM_AGHANIMS_SHARD.limits,
         ..from(&ITEM_AGHANIMS_SHARD)
     },
     ItemDef {
@@ -1863,23 +1750,20 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             upgrade: crate::HeroUpgrade::Shard,
             on: crate::UpgradeOn::Use,
         }),
-        aim: Some(Aim::Own),
         immediate: true,
         spends: Spends::All,
-        limits: ITEM_AGHANIMS_SHARD_ROSHAN.limits,
         ..from(&ITEM_AGHANIMS_SHARD_ROSHAN)
     },
     from(&ITEM_RECIPE_ULTIMATE_SCEPTER),
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_ULTIMATE_SCEPTER,
+        Carried {
             attributes: Attributes::all(int(&ITEM_ULTIMATE_SCEPTER, "bonus_all_stats")),
             hp: int(&ITEM_ULTIMATE_SCEPTER, "bonus_health"),
             mana: int(&ITEM_ULTIMATE_SCEPTER, "bonus_mana"),
             ..NOTHING
         },
-        limits: ITEM_ULTIMATE_SCEPTER.limits,
-        ..from(&ITEM_ULTIMATE_SCEPTER)
-    },
+    ),
     ItemDef {
         permanent: Some(crate::PermanentItem {
             upgrade: crate::HeroUpgrade::Scepter,
@@ -1892,7 +1776,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             upgrade: crate::HeroUpgrade::Scepter,
             on: crate::UpgradeOn::Assemble,
         }),
-        limits: ITEM_ULTIMATE_SCEPTER_2.limits,
         ..from(&ITEM_ULTIMATE_SCEPTER_2)
     },
     ItemDef {
@@ -1900,10 +1783,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             upgrade: crate::HeroUpgrade::Scepter,
             on: crate::UpgradeOn::Use,
         }),
-        aim: Some(Aim::Own),
         immediate: true,
         spends: Spends::All,
-        limits: ITEM_ULTIMATE_SCEPTER_ROSHAN.limits,
         ..from(&ITEM_ULTIMATE_SCEPTER_ROSHAN)
     },
     // Dota 7.42 neutral artifacts and enchantments (ids 164..=229; Revenant's Brooch is #121).
@@ -1942,8 +1823,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ..ItemModifier::buff(EffectId(135), Buff::many(&[]))
             },
         ],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             grants: &[0],
             self_grants: &[1],
@@ -1960,12 +1839,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     neutral_from(&ITEM_DORMANT_CURIO),
-    ItemDef {
-        aim: Some(Aim::Own),
-        immediate: true,
-        effect: UseSpec::NeutralActive,
-        ..neutral_from(&ITEM_RED_LEDGER)
-    },
+    neutral_active(&ITEM_RED_LEDGER),
     carried_neutral(
         &ITEM_WEIGHTED_DICE,
         Carried {
@@ -1975,7 +1849,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     ItemDef {
-        aim: Some(Aim::Unit),
         // Ribbit raises regeneration for its whole duration: a mend of that many points over it,
         // which damage does not put out. Its extra speed in water has no place in `Mend`.
         effect: UseSpec::Mend(Mend {
@@ -1990,11 +1863,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         ..neutral_from(&ITEM_POLLIWOG_CHARM)
     },
-    ItemDef {
-        aim: Some(Aim::Point),
-        effect: UseSpec::NeutralActive,
-        ..neutral_from(&ITEM_SEEDS_OF_SERENITY)
-    },
+    neutral_active(&ITEM_SEEDS_OF_SERENITY),
     ItemDef {
         aim: Some(Aim::Own),
         effect: UseSpec::NeutralActive,
@@ -2006,8 +1875,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_KOBOLD_CUP, "buff_duration"),
             ..stat_buff(134, Stat::MovePct, int(&ITEM_KOBOLD_CUP, "movespeed_pct"))
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             grants: &[0],
             widens_radius: false,
@@ -2017,8 +1884,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         // Feathers (inactive): +15 flat MS; Stones (active): +5 armor, +30% knockback resist.
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Toggle,
         ..neutral_from(&ITEM_STONEFEATHER_SATCHEL)
     },
@@ -2026,7 +1891,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // damage from a player source" [LOC DOTA_Tooltip_Ability_item_pogo_stick_Description]; the
     // script names no key for the three seconds.
     ItemDef {
-        aim: Some(Aim::Own),
         effect: UseSpec::NeutralActive,
         breaks_on_damage: 3 * rules::TICKS_PER_SECOND,
         ..neutral_from(&ITEM_POGO_STICK)
@@ -2057,11 +1921,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..neutral_from(&ITEM_ENHANCEMENT_MYSTICAL)
     },
     // Tier 2 artifacts.
-    ItemDef {
-        aim: Some(Aim::Unit),
-        effect: UseSpec::NeutralActive,
-        ..neutral_from(&ITEM_PSYCHIC_HEADBAND)
-    },
+    neutral_active(&ITEM_PSYCHIC_HEADBAND),
     neutral_from(&ITEM_SAFETY_BUBBLE),
     ItemDef {
         modifiers: &[ItemModifier {
@@ -2086,7 +1946,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ]),
             )
         }],
-        aim: Some(Aim::Own),
         effect: UseSpec::Support(AreaSupport {
             grants: &[0],
             reaches: Reach::Bearer,
@@ -2104,16 +1963,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 int(&ITEM_JIDI_POLLEN_BAG, "health_regen_loss"),
             )
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::NeutralActive,
         ..neutral_from(&ITEM_JIDI_POLLEN_BAG)
     },
-    ItemDef {
-        aim: Some(Aim::Unit),
-        effect: UseSpec::NeutralActive,
-        ..neutral_from(&ITEM_BRICK)
-    },
+    neutral_active(&ITEM_BRICK),
     ItemDef {
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_CRIPPLING_CROSSBOW, "duration"),
@@ -2132,7 +1985,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ]),
             )
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: false,
@@ -2163,9 +2015,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     neutral_from(&ITEM_PARTISANS_BRAND),
     neutral_from(&ITEM_SPELLSLINGER),
     ItemDef {
-        aim: Some(Aim::Own),
         ally_target: true,
-        immediate: true,
         effect: UseSpec::NeutralActive,
         ..neutral_from(&ITEM_MANA_DRAUGHT)
     },
@@ -2215,7 +2065,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ]),
             )
         }],
-        aim: Some(Aim::Own),
         effect: UseSpec::Support(AreaSupport {
             grants: &[0],
             reaches: Reach::Bearer,
@@ -2281,17 +2130,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ),
     // Tier 4 artifacts.
     ItemDef {
-        aim: Some(Aim::Point),
         breaks_on_damage: ticks(&ITEM_FALLEN_SKY, "blink_damage_cooldown"),
         effect: UseSpec::NeutralActive,
         ..neutral_from(&ITEM_FALLEN_SKY)
     },
-    ItemDef {
-        aim: Some(Aim::Own),
-        immediate: true,
-        effect: UseSpec::NeutralActive,
-        ..neutral_from(&ITEM_FLICKER)
-    },
+    neutral_active(&ITEM_FLICKER),
     ItemDef {
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_MINOTAUR_HORN, "duration"),
@@ -2306,8 +2149,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ),
             )
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             grants: &[0],
             dispel_self: true,
@@ -2324,11 +2165,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
     ),
-    ItemDef {
-        aim: Some(Aim::Point),
-        effect: UseSpec::NeutralActive,
-        ..neutral_from(&ITEM_HEAVY_BLADE)
-    },
+    neutral_active(&ITEM_HEAVY_BLADE),
     // Helm of the Hivemind: its wearer gains `cast_range`, and `bonus_cast_range` more and
     // `hp_loss_pct` less maximum health for every assimilated hero (every hero wearing one, on
     // both teams, itself included) [LOC `DOTA_Tooltip_Ability_item_helm_of_the_hivemind_Description`].
@@ -2372,18 +2209,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     // Book of the Dead: Greater Demonic Summoning, two Warriors and two Archers.
-    ItemDef {
-        aim: Some(Aim::Own),
-        immediate: true,
-        effect: UseSpec::NeutralActive,
-        ..neutral_from(&ITEM_DEMONICON)
-    },
-    ItemDef {
-        aim: Some(Aim::Own),
-        immediate: true,
-        effect: UseSpec::NeutralActive,
-        ..neutral_from(&ITEM_RIFTSHADOW_PRISM)
-    },
+    neutral_active(&ITEM_DEMONICON),
+    neutral_active(&ITEM_RIFTSHADOW_PRISM),
     // Tier 4 enchantments.
     carried_neutral(
         &ITEM_ENHANCEMENT_TIMELESS,
@@ -2455,7 +2282,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     ItemDef {
-        limits: ITEM_GRISGRIS.limits,
         aim: Some(Aim::Own),
         charges: 1,
         spends: Spends::One,
@@ -2518,8 +2344,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 int(&ITEM_SATANIC, "unholy_lifesteal_percent"),
             )
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             dispel_self: true,
             reaches: Reach::Bearer,
@@ -2536,9 +2360,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         shared_wait: true,
-        cooldown_in_inventory: ITEM_REFRESHER.cooldown_in_inventory,
-        aim: Some(Aim::Own),
-        ignores_channel: true,
         effect: UseSpec::Refresh { items: false },
         ..from(&ITEM_REFRESHER)
     },
@@ -2569,8 +2390,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ),
             )
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             dispel_self: true,
             reaches: Reach::Bearer,
@@ -2597,9 +2416,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 int(&ITEM_BLADE_MAIL, "active_reflection_pct"),
             )
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Support(AreaSupport {
             reaches: Reach::Bearer,
             grants: &[0],
@@ -2646,8 +2462,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
         ],
         auras: &[ItemAura::enemies(0, int(&ITEM_BLOODSTONE, "aura_radius"))],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             reaches: Reach::Bearer,
             grants: &[1],
@@ -2714,9 +2528,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 int(&ITEM_VEIL_OF_DISCORD, "spell_amp"),
             )
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
-        ignores_channel: true,
         effect: UseSpec::AreaEffect(AreaEffectSpec {
             radius: int(&ITEM_VEIL_OF_DISCORD, "debuff_radius"),
             pierces_immunity: false,
@@ -2777,9 +2588,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ]),
             )
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Support(AreaSupport {
             reaches: Reach::Bearer,
             grants: &[0],
@@ -2822,8 +2630,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             reaches: Reach::PlayerCombatants,
             ..ItemAura::allies(0, int(&ITEM_CRIMSON_GUARD, "aura_radius"))
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             grants: &[1],
             lockout: if int(&ITEM_CRIMSON_GUARD, "add_nostack_debuff") != 0 {
@@ -2855,7 +2661,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             }),
             ..ItemModifier::buff(EffectId(182), Buff::many(&[]))
         }],
-        aim: Some(Aim::Unit),
         immediate: true,
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Ally,
@@ -2917,7 +2722,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ..ItemModifier::buff(EffectId(182), Buff::many(&[]))
             },
         ],
-        aim: Some(Aim::Unit),
         immediate: true,
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Ally,
@@ -2947,7 +2751,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             control: Some(Control::Disarm),
             ..ItemModifier::buff(EffectId(184), Buff::many(&[]))
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: false,
@@ -2980,7 +2783,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             control: Some(Control::Disarm),
             ..ItemModifier::buff(EffectId(184), Buff::many(&[]))
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: false,
@@ -3009,7 +2811,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             control: Some(Control::Root),
             ..ItemModifier::buff(EffectId(185), Buff::many(&[]))
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: false,
@@ -3042,7 +2843,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             flags: ModFlags::REVEALED,
             ..ItemModifier::buff(EffectId(185), Buff::many(&[]))
         }],
-        aim: Some(Aim::Point),
         effect: UseSpec::AreaEffect(AreaEffectSpec {
             radius: int(&ITEM_GUNGIR, "radius"),
             pierces_immunity: false,
@@ -3068,7 +2868,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             hex_movespeed: Some(int(&ITEM_SHEEPSTICK, "sheep_movement_speed")),
             ..ItemModifier::buff(crate::SCYTHE_HEX_EFFECT, Buff::many(&[]))
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: false,
@@ -3097,7 +2896,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             control: Some(Control::Stun),
             ..ItemModifier::buff(EffectId(187), Buff::many(&[]))
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: true,
@@ -3133,7 +2931,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             damage_burn_end_pct: int(&ITEM_ORCHID, "silence_damage_percent"),
             ..ItemModifier::buff(EffectId(188), Buff::many(&[]))
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: false,
@@ -3178,7 +2975,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ]),
             )
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: false,
@@ -3220,7 +3016,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ..ItemModifier::buff(EffectId::GHOST_FORM, Buff::many(&[]))
             },
         ],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Both,
             pierces_immunity: false,
@@ -3251,7 +3046,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             continuous_dispel: true,
             ..stat_buff(191, Stat::MovePct, -int(&ITEM_NULLIFIER, "slow_pct"))
         }],
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Enemy,
             pierces_immunity: true,
@@ -3276,8 +3070,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             temp_mana: int(&ITEM_SOUL_RING, "mana_gain"),
             ..ItemModifier::buff(EffectId(192), Buff::many(&[]))
         }],
-        aim: Some(Aim::Own),
-        immediate: true,
         effect: UseSpec::Support(AreaSupport {
             reaches: Reach::Bearer,
             grants: &[0],
@@ -3291,7 +3083,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             night_vision: int(&ITEM_MOON_SHARD, "bonus_night_vision"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         immediate: true,
         charges: 1,
         spends: Spends::One,
@@ -3473,7 +3264,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             attributes: attrs(&ITEM_DIFFUSAL_BLADE, "", "bonus_agility", "bonus_intellect"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::Purge {
             enemy_ticks: ticks(&ITEM_DIFFUSAL_BLADE, "purge_slow_duration"),
             enemy_rate: byte(&ITEM_DIFFUSAL_BLADE, "purge_rate"),
@@ -3501,7 +3291,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             attributes: attrs(&ITEM_DISPERSER, "", "bonus_agility", "bonus_intellect"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::Purge {
             enemy_ticks: ticks(&ITEM_DISPERSER, "enemy_effect_duration"),
             enemy_rate: byte(&ITEM_DISPERSER, "purge_rate"),
@@ -3549,7 +3338,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         breaks_on_damage: ticks(&ITEM_ARCANE_BLINK, "blink_damage_cooldown"),
-        aim: Some(Aim::Point),
         effect: UseSpec::Blink {
             range: int(&ITEM_ARCANE_BLINK, "blink_range"),
             on_land: Some(BlinkLand::Restore {
@@ -3565,7 +3353,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         breaks_on_damage: ticks(&ITEM_SWIFT_BLINK, "blink_damage_cooldown"),
-        aim: Some(Aim::Point),
         effect: UseSpec::Blink {
             range: int(&ITEM_SWIFT_BLINK, "blink_range"),
             on_land: Some(BlinkLand::Swift {
@@ -3585,7 +3372,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         breaks_on_damage: ticks(&ITEM_OVERWHELMING_BLINK, "blink_damage_cooldown"),
-        aim: Some(Aim::Point),
         effect: UseSpec::Blink {
             range: int(&ITEM_OVERWHELMING_BLINK, "blink_range"),
             on_land: Some(BlinkLand::Overwhelming {
@@ -3609,7 +3395,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             hp: int(&ITEM_FORCE_STAFF, "bonus_health"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::ForcePush(ForceKind::Force {
             push_length: int(&ITEM_FORCE_STAFF, "push_length"),
             push_ticks: ticks(&ITEM_FORCE_STAFF, "push_time"),
@@ -3624,7 +3409,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ranged_range: int(&ITEM_HURRICANE_PIKE, "base_attack_range"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::ForcePush(ForceKind::Pike {
             push_length: int(&ITEM_HURRICANE_PIKE, "push_length"),
             enemy_length: int(&ITEM_HURRICANE_PIKE, "enemy_length"),
@@ -3645,7 +3429,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_HARPOON, "bonus_mana_regen"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         echo_strike: Some(EchoStrike {
             cooldown_ticks: ticks(&ITEM_HARPOON, "passive_cooldown"),
             slow_pct: int(&ITEM_HARPOON, "movement_slow"),
@@ -3669,7 +3452,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_CADUCEUS, "bonus_mana_regen"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         spell_cast_proc: Some(SpellCastProc {
             enemy_effect: EffectId::CADUCEUS_SLOW,
             enemy_damage: int(&ITEM_CADUCEUS, "bonus_spell_damage"),
@@ -3698,7 +3480,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             flat_move_speed: int(&ITEM_CYCLONE, "bonus_movement_speed"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::Cyclone {
             ticks: ticks(&ITEM_CYCLONE, "cyclone_duration"),
             drop_damage: int(&ITEM_CYCLONE, "tooltip_drop_damage"),
@@ -3717,7 +3498,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             flat_move_speed: int(&ITEM_WIND_WAKER, "bonus_movement_speed"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::Cyclone {
             ticks: ticks(&ITEM_WIND_WAKER, "cyclone_duration"),
             drop_damage: int(&ITEM_WIND_WAKER, "tooltip_drop_damage"),
@@ -3737,7 +3517,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_SPHERE, "bonus_mana_regen"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::SpellShield(SpellShieldSpec::Block {
             duration: ticks(&ITEM_SPHERE, "block_cooldown"),
         }),
@@ -3751,16 +3530,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana: int(&ITEM_LOTUS_ORB, "bonus_mana"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::SpellShield(SpellShieldSpec::Reflect {
             duration: ticks(&ITEM_LOTUS_ORB, "active_duration"),
         }),
         ..from(&ITEM_LOTUS_ORB)
     },
     ItemDef {
-        aim: Some(Aim::Unit),
         immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Invisibility(InvisSpec {
             effect: EffectId::SHADOW_AMULET_FADE,
             fade_ticks: ticks(&ITEM_SHADOW_AMULET, "fade_time"),
@@ -3779,9 +3555,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             magic_resist_bp: magic_resist(&ITEM_GLIMMER_CAPE, "bonus_magical_armor"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Invisibility(InvisSpec {
             effect: EffectId::GLIMMER_CAPE_FADE,
             fade_ticks: ticks(&ITEM_GLIMMER_CAPE, "initial_fade_delay"),
@@ -3801,9 +3575,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             attack_speed: int(&ITEM_INVIS_SWORD, "bonus_attack_speed"),
             ..NOTHING
         },
-        aim: Some(Aim::Own),
-        immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Invisibility(InvisSpec {
             effect: EffectId::SHADOW_BLADE_INVIS,
             fade_ticks: ticks(&ITEM_INVIS_SWORD, "windwalk_fade_time"),
@@ -3823,9 +3594,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             attack_speed: int(&ITEM_SILVER_EDGE, "bonus_attack_speed"),
             ..NOTHING
         },
-        aim: Some(Aim::Own),
-        immediate: true,
-        ignores_channel: true,
         effect: UseSpec::Invisibility(InvisSpec {
             effect: EffectId::SILVER_EDGE_INVIS,
             fade_ticks: ticks(&ITEM_SILVER_EDGE, "windwalk_fade_time"),
@@ -3840,9 +3608,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_SILVER_EDGE)
     },
     ItemDef {
-        aim: Some(Aim::Own),
         spends: Spends::One,
-        immediate: true,
         effect: UseSpec::Dust {
             radius: int(&ITEM_DUST, "radius"),
             duration: ticks(&ITEM_DUST, "duration"),
@@ -3853,9 +3619,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_DUST)
     },
     ItemDef {
-        limits: ITEM_GEM.limits,
         public_loot: true,
-        aim: Some(Aim::Point),
         passive_true_sight: int(&ITEM_GEM, "radius"),
         drops_on_death: true,
         effect: UseSpec::GemScan {
@@ -3865,8 +3629,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_GEM)
     },
     ItemDef {
-        limits: ITEM_SMOKE_OF_DECEIT.limits,
-        aim: Some(Aim::Own),
         spends: Spends::One,
         effect: UseSpec::Smoke {
             radius: int(&ITEM_SMOKE_OF_DECEIT, "application_radius"),
@@ -3897,7 +3659,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_URN_OF_SHADOWS, "mana_regen"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         spends: Spends::One,
         kept_empty: true,
         death_charge: Some(DeathCharge {
@@ -3930,7 +3691,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_SPIRIT_VESSEL, "bonus_mana_regen"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         spends: Spends::One,
         kept_empty: true,
         death_charge: Some(DeathCharge {
@@ -3964,7 +3724,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             outgoing_heal_amp_bp: bp(&ITEM_HOLY_LOCKET, "heal_increase_passive"),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         spends: Spends::All,
         immediate: true,
         kept_empty: true,
@@ -4010,7 +3769,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_BLOODSLINGER, "bonus_mana_regen"),
             ..NOTHING
         },
-        aim: Some(Aim::Point),
         spends: Spends::Nothing,
         effect: UseSpec::Bloodslinger(Bloodslinger {
             speed: int(&ITEM_BLOODSLINGER, "speed"),
@@ -4078,7 +3836,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     from(&ITEM_RECIPE_CONSECRATED_WRAPS),
     ItemDef {
-        aim: Some(Aim::Own),
         carried: Carried {
             attributes: attrs_all(&ITEM_MANTA),
             attack_speed: int(&ITEM_MANTA, "bonus_attack_speed"),
@@ -4089,9 +3846,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_MANTA)
     },
     ItemDef {
-        aim: Some(Aim::Own),
         immediate: true,
-        ignores_channel: true,
         cooldown: ticks(&ITEM_ARMLET, "toggle_cooldown"),
         carried: Carried {
             damage: int(&ITEM_ARMLET, "bonus_damage"),
@@ -4104,25 +3859,22 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_ARMLET)
     },
     ItemDef {
-        aim: Some(Aim::Own),
         immediate: true,
-        ignores_channel: true,
         cooldown: ticks(&ITEM_BERSERKERS_SABATONS, "toggle_cooldown"),
         carried: berserkers_sabatons("bonus_movement_speed_melee"),
         ranged: Some(berserkers_sabatons("bonus_movement_speed_ranged")),
         effect: UseSpec::UnholyToggle,
         ..from(&ITEM_BERSERKERS_SABATONS)
     },
-    ItemDef {
-        carried: Carried {
+    carried(
+        &ITEM_AEON_DISK,
+        Carried {
             hp: int(&ITEM_AEON_DISK, "bonus_health"),
             mana: int(&ITEM_AEON_DISK, "bonus_mana"),
             ..NOTHING
         },
-        ..from(&ITEM_AEON_DISK)
-    },
+    ),
     ItemDef {
-        aim: Some(Aim::Unit),
         spends: Spends::One,
         kept_empty: true,
         carried: Carried {
@@ -4133,7 +3885,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_HAND_OF_MIDAS)
     },
     ItemDef {
-        aim: Some(Aim::Unit),
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_HELM_OF_THE_DOMINATOR, "bonus_stats")),
             armor: armor(&ITEM_HELM_OF_THE_DOMINATOR, "bonus_armor"),
@@ -4144,7 +3895,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_HELM_OF_THE_DOMINATOR)
     },
     ItemDef {
-        aim: Some(Aim::Unit),
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_HELM_OF_THE_OVERLORD, "bonus_stats")),
             armor: armor(&ITEM_HELM_OF_THE_OVERLORD, "bonus_armor"),
@@ -4154,22 +3904,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         effect: UseSpec::Dominate { overlord: true },
         ..from(&ITEM_HELM_OF_THE_OVERLORD)
     },
-    carried(
-        &ITEM_TRAVEL_BOOTS,
-        Carried {
-            move_speed: int(&ITEM_TRAVEL_BOOTS, "bonus_movement_speed"),
-            ..NOTHING
-        },
-    ),
-    carried(
-        &ITEM_TRAVEL_BOOTS_2,
-        Carried {
-            move_speed: int(&ITEM_TRAVEL_BOOTS_2, "bonus_movement_speed"),
-            ..NOTHING
-        },
-    ),
+    boots_item(&ITEM_TRAVEL_BOOTS),
+    boots_item(&ITEM_TRAVEL_BOOTS_2),
     ItemDef {
-        aim: Some(Aim::Point),
         carried: Carried {
             attributes: attrs_all(&ITEM_METEOR_HAMMER),
             spell_amp_pct: int(&ITEM_METEOR_HAMMER, "spell_amp"),
@@ -4183,7 +3920,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_METEOR_HAMMER)
     },
     ItemDef {
-        aim: Some(Aim::Point),
         carried: Carried {
             attributes: attrs_all(&ITEM_STARFORGE),
             spell_amp_pct: int(&ITEM_STARFORGE, "spell_amp"),
@@ -4197,7 +3933,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_STARFORGE)
     },
     ItemDef {
-        aim: Some(Aim::Unit),
         carried: Carried {
             damage: int(&ITEM_MJOLLNIR, "bonus_damage"),
             attack_speed: int(&ITEM_MJOLLNIR, "bonus_attack_speed"),
@@ -4210,7 +3945,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         aim: Some(Aim::Own),
         immediate: true,
-        limits: ITEM_RAPIER.limits,
         carried_levels: &[RAPIER_ATTACK, RAPIER_SPELL],
         effect: UseSpec::RapierToggle,
         pickup: crate::PickupEligibility::RealHero,
@@ -4229,16 +3963,16 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     from(&ITEM_RECIPE_STARFORGE),
     from(&ITEM_RECIPE_MJOLLNIR),
     ItemDef {
-        aim: Some(Aim::Own),
         spends: Spends::One,
-        immediate: true,
-        limits: ITEM_HORN_OF_BATTLE_GREATER.limits,
         effect: UseSpec::GreaterHorn {
             mega_waves: byte(&ITEM_HORN_OF_BATTLE_GREATER, "mega_waves"),
         },
         ..from(&ITEM_HORN_OF_BATTLE_GREATER)
     },
-    from(&ITEM_MADSTONE_BUNDLE),
+    ItemDef {
+        pickup: crate::PickupEligibility::RealHero,
+        ..from(&ITEM_MADSTONE_BUNDLE)
+    },
 ];
 
 const fn berserkers_sabatons(move_speed_key: &str) -> Carried {
@@ -4263,7 +3997,7 @@ const MJOLLNIR_CHAIN: Strike = Strike::Chain {
 };
 
 const RAPIER_ATTACK: Carried = Carried {
-    damage: int(&ITEM_RAPIER, "bonus_damage"),
+    damage: int(&ITEM_RAPIER, "bonus_damage_base") + int(&ITEM_RAPIER, "bonus_damage"),
     ..NOTHING
 };
 
@@ -4491,7 +4225,6 @@ const fn dagon(d: &ItemData, level: usize) -> ItemDef {
             cast_range_bonus: int_at(d, "cast_range_bonus", level),
             ..NOTHING
         },
-        aim: Some(Aim::Unit),
         effect: UseSpec::TargetNuke {
             damage: int_at(d, "damage", level),
             kind: DamageKind::Magical,
@@ -4569,9 +4302,7 @@ const fn yasha_and_kaya(move_speed_key: &str) -> Carried {
 /// One kind of lotus, as its script gives it.
 const fn lotus(d: &ItemData) -> ItemDef {
     ItemDef {
-        aim: Some(Aim::Own),
         spends: Spends::One,
-        immediate: true,
         ally: Some(AllyUse::Effect { percent: 100 }),
         shared_wait: true,
         take_range: LOTUS_TAKE_RANGE,

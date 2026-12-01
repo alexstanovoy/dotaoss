@@ -596,7 +596,7 @@ pub const MAX_ATTACK_SPEED: i32 = 700;
 // Hero stats: what a hero keeps where it names none of its own.
 
 /// Hero health at level one, before strength (`npc_dota_hero_base` `StatusHealth`: 120).
-pub const HERO_HP: i32 = 120;
+pub const HERO_HP: i32 = 200;
 /// Hero mana at level one, before intelligence (`npc_dota_hero_base` `StatusMana`: 75).
 pub const HERO_MANA: i32 = 75;
 /// Hero movement speed, world units per second.
