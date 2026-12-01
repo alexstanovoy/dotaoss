@@ -507,7 +507,7 @@ impl World {
             caster: user,
             item,
             at,
-            radius: bota_core::widened(radius, self.aoe_bonus_of(user)),
+            radius: self.widened_units_of(user, radius),
             impact_hp_pct,
         });
         true

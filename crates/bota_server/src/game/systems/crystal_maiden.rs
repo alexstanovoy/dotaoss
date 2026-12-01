@@ -82,7 +82,7 @@ impl World {
         if !self.alive(cm) {
             return false;
         }
-        let ru = bota_core::widened(r::CRYSTAL_NOVA_RADIUS, self.aoe_bonus_of(cm));
+        let ru = self.widened_units_of(cm, r::CRYSTAL_NOVA_RADIUS);
         let dmg = self.talented(cm, r::CRYSTAL_NOVA_DAMAGE_VALUE, lvl).trunc();
         let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
         let ms = bota_core::ability_rank_value(&r::CRYSTAL_NOVA_MOVE_SLOW_PCT, lvl);
@@ -302,7 +302,7 @@ impl World {
         }
         let exp_r = self.widened_of(cm, r::FREEZING_FIELD_EXPLOSION_RADIUS);
         let min_d = r::FREEZING_FIELD_MIN_DIST;
-        let max_d = bota_core::widened(r::FREEZING_FIELD_MAX_DIST, self.aoe_bonus_of(cm));
+        let max_d = self.widened_units_of(cm, r::FREEZING_FIELD_MAX_DIST);
         let span = (max_d - min_d).max(1) as u32;
         while done < due {
             let off = self.rng.global(Purpose::HitOrder).below(16_384) as u16;
@@ -373,7 +373,7 @@ impl World {
         self.disjoint(cm);
         let clone = self.spawn_body(&bota_core::CRYSTAL_CLONE_UNIT, side, from);
         self.give_hull(clone, &bota_core::CRYSTAL_CLONE_UNIT);
-        let radius = bota_core::widened(r::CRYSTAL_CLONE_FROSTBITE_RADIUS, self.aoe_bonus_of(cm));
+        let radius = self.widened_units_of(cm, r::CRYSTAL_CLONE_FROSTBITE_RADIUS);
         let fb = self.carried_level(cm, Ab::FROSTBITE).max(1) - 1;
         let dur = r::CRYSTAL_CLONE_DURATION_TICKS;
         let statue = Mk::CrystalCloneStatue {
@@ -410,8 +410,12 @@ impl World {
             matches!(h.kind, Mk::CrystalCloneStatue { .. })
         });
         if let (Some(at), Some(side)) = (self.pos(clone), self.team.get(cm).copied()) {
-            for v in self.area_targets(AreaQuery::enemies(side, at, r::units(radius), Pierce::NoBkb))
-            {
+            for v in self.area_targets(AreaQuery::enemies(
+                side,
+                at,
+                r::units(radius),
+                Pierce::NoBkb,
+            )) {
                 self.apply_frostbite(cm, v, usize::from(fb));
             }
         }

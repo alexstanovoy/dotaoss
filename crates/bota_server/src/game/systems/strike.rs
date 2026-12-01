@@ -8,9 +8,10 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
+use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, PseudoRandom, Purpose, Rider,
-    RiderKind, Riders, Stats, World, wire_id,
+    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, PseudoRandom, Purpose,
+    Radius, Rider, RiderKind, Riders, Stats, World, wire_id,
 };
 
 use super::actions::Swing;
@@ -1339,27 +1340,16 @@ impl World {
                     matches!(held.kind, ModifierKind::EnchantTotem { .. })
                 });
                 if self.foes(by, on) && cleave_pct > 0 && !self.wears_illusion(by) {
-                    let bonus = self.aoe_bonus_of(by);
-                    self.cleave(
+                    self.cleave_cone(
                         by,
                         Inflictor::Ability(bota_proto::AbilityId::ENCHANT_TOTEM),
                         blow,
-                        Strike::Cleave {
-                            hero_pct: cleave_pct,
-                            creep_pct: cleave_pct,
-                            start_radius: bota_core::widened(
-                                rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_START,
-                                bonus,
-                            ),
-                            end_radius: bota_core::widened(
-                                rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_END,
-                                bonus,
-                            ),
-                            distance: bota_core::widened(
-                                rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_DISTANCE,
-                                bonus,
-                            ),
-                        },
+                        (cleave_pct, cleave_pct),
+                        (
+                            Radius::aoe(rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_START),
+                            Radius::aoe(rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_END),
+                            Radius::aoe(rules::ENCHANT_TOTEM_SCEPTER_CLEAVE_DISTANCE),
+                        ),
                     );
                 }
                 self.ensure_stats(by);
@@ -1491,23 +1481,22 @@ impl World {
                     let pct = self
                         .talented(by, rules::GREAT_CLEAVE_DAMAGE_VALUE, at)
                         .trunc();
-                    self.cleave(
+                    self.cleave_cone(
                         by,
                         Inflictor::Ability(bota_proto::AbilityId::GREAT_CLEAVE),
                         blow,
-                        Strike::Cleave {
-                            hero_pct: pct,
-                            creep_pct: pct,
-                            start_radius: rules::GREAT_CLEAVE_START_WIDTH,
-                            end_radius: bota_core::ability_rank_value(
+                        (pct, pct),
+                        (
+                            Radius::fixed(rules::GREAT_CLEAVE_START_WIDTH),
+                            Radius::aoe(bota_core::ability_rank_value(
                                 &rules::GREAT_CLEAVE_END_WIDTH,
                                 at,
-                            ),
-                            distance: bota_core::ability_rank_value(
+                            )),
+                            Radius::aoe(bota_core::ability_rank_value(
                                 &rules::GREAT_CLEAVE_DISTANCE,
                                 at,
-                            ),
-                        },
+                            )),
+                        ),
                     );
                 }
                 self.apply_talent_cleave(by, blow);
@@ -1523,20 +1512,16 @@ impl World {
                 if self.is_non_illusion_hero(on) && self.hostile_unseen(by, on) {
                     self.apply_finger_grace(by, on, rules::FINGER_GRACE_TICKS);
                 }
-                let cleaved = self.cleave(
+                let cleaved = self.cleave_cone(
                     by,
                     Inflictor::Ability(bota_proto::AbilityId::FINGER_OF_DEATH),
                     blow,
-                    Strike::Cleave {
-                        hero_pct: cleave_pct,
-                        creep_pct: cleave_pct,
-                        start_radius: rules::FINGER_CLEAVE_START_WIDTH,
-                        end_radius: rules::FINGER_CLEAVE_END_WIDTH,
-                        distance: bota_core::widened(
-                            rules::FINGER_CLEAVE_DISTANCE,
-                            self.aoe_bonus_of(by),
-                        ),
-                    },
+                    (cleave_pct, cleave_pct),
+                    (
+                        Radius::aoe(rules::FINGER_CLEAVE_START_WIDTH),
+                        Radius::aoe(rules::FINGER_CLEAVE_END_WIDTH),
+                        Radius::aoe(rules::FINGER_CLEAVE_DISTANCE),
+                    ),
                 );
                 for other in cleaved {
                     if self.is_non_illusion_hero(other) {
@@ -1549,8 +1534,27 @@ impl World {
                     (Strike::Splash { radius, pct }, _) => {
                         self.splash(by, Some(source.origin.inflictor()), blow, (radius, pct));
                     }
-                    (strike @ Strike::Cleave { .. }, Origin::Item { item, .. }) if allow_cleave => {
-                        self.cleave(by, Inflictor::Item(item), blow, strike);
+                    (
+                        Strike::Cleave {
+                            hero_pct,
+                            creep_pct,
+                            start_radius,
+                            end_radius,
+                            distance,
+                        },
+                        Origin::Item { item, .. },
+                    ) if allow_cleave => {
+                        self.cleave_cone(
+                            by,
+                            Inflictor::Item(item),
+                            blow,
+                            (hero_pct, creep_pct),
+                            (
+                                Radius::aoe(start_radius),
+                                Radius::aoe(end_radius),
+                                Radius::fixed(distance),
+                            ),
+                        );
                     }
                     (_, _) if blow.fatal => {}
                     (
@@ -1595,17 +1599,12 @@ impl World {
         if let Some(bota_core::StatTalent::Cleave(pct)) =
             learned.then(|| bota_core::stat_talent(def.key)).flatten()
         {
-            self.cleave(
+            self.cleave_cone(
                 attacker,
                 Inflictor::Ability(talent),
                 blow,
-                Strike::Cleave {
-                    hero_pct: pct,
-                    creep_pct: pct,
-                    start_radius: 150,
-                    end_radius: 360,
-                    distance: 650,
-                },
+                (pct, pct),
+                (Radius::aoe(150), Radius::aoe(360), Radius::aoe(650)),
             );
         }
     }
@@ -1656,14 +1655,15 @@ impl World {
     /// damage, laid to `item`, a cleave a damage block answers to. The trapezoid opens at the
     /// attacker towards where the blow landed, `start_radius` to either side there and
     /// `end_radius` at `distance`, both widened by its AoE bonus.
-    pub(crate) fn cleave(
+    pub(crate) fn cleave_cone(
         &mut self,
         by: Entity,
         inflictor: Inflictor,
         blow: &Landed,
-        strike: Strike,
-    ) -> Vec<Entity> {
-        let mut hit = Vec::new();
+        (hero_pct, creep_pct): (i32, i32),
+        (start, end, distance): (Radius, Radius, Radius),
+    ) -> AreaTargets {
+        let mut hit = self.area_scratch.take();
         if self
             .stats
             .get(by)
@@ -1671,30 +1671,20 @@ impl World {
         {
             return hit;
         }
-        let Strike::Cleave {
-            hero_pct,
-            creep_pct,
-            start_radius,
-            end_radius,
-            distance,
-        } = strike
-        else {
-            return hit;
-        };
         let Some(from) = self
             .pos(by)
-            .filter(|_| self.aimed_at(by, blow.target, strike.rolls_at()))
+            .filter(|_| self.aimed_at(by, blow.target, ProcTargets::EnemyUnits))
         else {
             return hit;
         };
         let cone = Cone {
             from,
             towards: blow.at,
-            start_radius: self.widened_of(by, start_radius),
-            end_radius: self.widened_of(by, end_radius),
-            distance: rules::units(distance),
+            start_radius: self.resolve_radius(by, start),
+            end_radius: self.resolve_radius(by, end),
+            distance: self.resolve_radius(by, distance),
         };
-        for other in self.entities.iter().collect::<Vec<_>>() {
+        for other in self.positioned_within(from, cone.distance + cone.end_radius) {
             if other == blow.target
                 || !self.proc_target(by, other)
                 || !self.alive(other)

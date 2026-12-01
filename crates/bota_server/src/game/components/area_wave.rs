@@ -1,6 +1,6 @@
 //! A travelling area effect, including the targets already reached by this cast.
 
-use bota_proto::{ItemId, Team, Vec2};
+use bota_proto::{Fixed, ItemId, Team, Vec2};
 use std::collections::BTreeSet;
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -12,7 +12,7 @@ pub struct AreaWave {
     pub side: Team,
     pub at: Vec2,
     pub elapsed: u32,
-    pub aoe_bonus: i32,
+    pub max_radius: Fixed,
     pub damage_amp_bp: i32,
     pub struck: BTreeSet<Entity>,
 }

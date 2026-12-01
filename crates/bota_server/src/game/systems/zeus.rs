@@ -474,7 +474,7 @@ impl World {
                         .is_some_and(|&t| t != side && t != Team::Neutral)
             })
             .collect();
-        for v in enemies {
+        for &v in &enemies {
             if let Some(vpos) = self.pos(v) {
                 self.add_fow_viewer_with_truesight(
                     side,
@@ -484,6 +484,11 @@ impl World {
                     sight_dur,
                 );
             }
+        }
+        // Refresh sight before applying damage so Thundergod's Wrath reveals invisible targets
+        // prior to the bolt landing (and the caster's side observes the damage event).
+        self.refresh_sight();
+        for v in enemies {
             if !self.is_spell_blocked(v, false) {
                 self.apply_static_field(caster, v);
                 self.push_spell_hit(

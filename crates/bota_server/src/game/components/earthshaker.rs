@@ -48,7 +48,7 @@ impl Fissure {
         (dx, dy): (i32, i32),
         damage: i32,
         damage_amp_bp: i32,
-        aoe_bonus: i32,
+        (half_width, vision): (i32, i32),
         struck: Vec<Entity>,
     ) -> crate::game::GroundWave {
         crate::game::GroundWave {
@@ -59,15 +59,13 @@ impl Fissure {
             traveled: 0,
             max_distance: bota_core::rules::SLUGGER_DISTANCE,
             speed: bota_core::rules::SLUGGER_SPEED,
-            shape: crate::game::WaveShape::Line {
-                half_width: bota_core::widened(bota_core::rules::SLUGGER_WIDTH, aoe_bonus),
-            },
+            shape: crate::game::WaveShape::Line { half_width },
             pierces_immunity: false,
             struck,
             payload: crate::game::WavePayload::SluggerBody {
                 damage,
                 damage_amp_bp,
-                vision: bota_core::widened(bota_core::rules::SLUGGER_VISION, aoe_bonus),
+                vision,
             },
         }
     }

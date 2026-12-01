@@ -181,7 +181,7 @@ impl World {
             owner: c,
             team,
             pos,
-            radius: bota_core::widened(r::NETHERTOXIN_RADIUS, self.aoe_bonus_of(c)),
+            radius: self.widened_units_of(c, r::NETHERTOXIN_RADIUS),
             expand_step: t(r::NETHERTOXIN_RADIUS_INCREASE_VALUE).trunc(),
             expand_interval: t(r::NETHERTOXIN_EXPAND_INTERVAL_VALUE).secs().ticks() as u16,
             expand_elapsed: 0,
@@ -272,7 +272,7 @@ impl World {
             return false;
         };
         let target = self.clamp_cast(c, from, pos, r::NOSE_DIVE_RANGE);
-        let radius = bota_core::widened(r::NOSE_DIVE_CORROSIVE_RADIUS, self.aoe_bonus_of(c));
+        let radius = self.widened_units_of(c, r::NOSE_DIVE_CORROSIVE_RADIUS);
         self.viper.dives.retain(|d| d.owner != c);
         self.viper.dives.push(NoseDiveFlight {
             owner: c,
@@ -394,12 +394,9 @@ impl World {
             if owner_in && !vipers_in.contains(&pool.owner) {
                 vipers_in.push(pool.owner);
             }
-            for on in world.area_targets(AreaQuery::enemies(
-                pool.team,
-                pool.pos,
-                rad,
-                Pierce::NoBkb,
-            )) {
+            for on in
+                world.area_targets(AreaQuery::enemies(pool.team, pool.pos, rad, Pierce::NoBkb))
+            {
                 if affected.contains(&on) {
                     continue;
                 }

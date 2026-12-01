@@ -7,9 +7,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
-use crate::game::{
-    AreaQuery, GroundWave, ManaDrainState, Pierce, WavePayload, WaveShape, World,
-};
+use crate::game::{AreaQuery, GroundWave, ManaDrainState, Pierce, WavePayload, WaveShape, World};
 
 /// Tan(15°) in milli-units for Lion's L20 30° Earth Spike cone (`±15°`).
 const EARTH_SPIKE_CONE_TAN_MILLI: i32 = 268;
@@ -53,7 +51,7 @@ impl World {
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
         let (dir_x_milli, dir_y_milli, facing) = unit_dir_milli(from, spot, fallback);
-        let half_width = bota_core::widened(rules::EARTH_SPIKE_WIDTH, self.aoe_bonus_of(caster));
+        let half_width = self.widened_units_of(caster, rules::EARTH_SPIKE_WIDTH);
         let cone = self
             .talented(caster, rules::EARTH_SPIKE_CONE_VALUE, level)
             .trunc()
@@ -223,9 +221,7 @@ impl World {
         if !ally && extra > 0 {
             let search = rules::units(rules::MANA_DRAIN_SHARD_SEARCH_RADIUS);
             let mut extras: Vec<_> = self
-                .area_targets(
-                    AreaQuery::enemies(side, center, search, Pierce::NoBkb).seen_by(side),
-                )
+                .area_targets(AreaQuery::enemies(side, center, search, Pierce::NoBkb).seen_by(side))
                 .into_iter()
                 .filter(|&e| {
                     e != on

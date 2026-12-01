@@ -413,7 +413,6 @@ impl World {
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
         let (dir_x_milli, dir_y_milli, facing) = unit_dir_milli(from, spot, fallback);
-        let aoe = self.aoe_bonus_of(caster);
         let kb_ticks = rules::SONIC_WAVE_KNOCKBACK_TICKS.min(u32::from(u16::MAX)) as u16;
         let rate = rules::SONIC_WAVE_TICK_RATE_TICKS.clamp(1, u32::from(u16::MAX)) as u16;
         let wave = GroundWave {
@@ -426,7 +425,7 @@ impl World {
             speed: rules::SONIC_WAVE_SPEED,
             shape: WaveShape::ExpandingCone {
                 start_radius: rules::SONIC_WAVE_STARTING_AOE,
-                end_radius: bota_core::widened(rules::SONIC_WAVE_FINAL_AOE, aoe),
+                end_radius: self.widened_units_of(caster, rules::SONIC_WAVE_FINAL_AOE),
             },
             pierces_immunity: true,
             struck: Vec::new(),
@@ -435,7 +434,8 @@ impl World {
                     .talented(caster, rules::SONIC_WAVE_DAMAGE_VALUE, level)
                     .int(),
                 damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure),
-                knockback_distance: bota_core::widened(rules::SONIC_WAVE_KNOCKBACK_DISTANCE, aoe),
+                knockback_distance: self
+                    .widened_units_of(caster, rules::SONIC_WAVE_KNOCKBACK_DISTANCE),
                 knockback_ticks: kb_ticks,
                 tick_rate_ticks: rate,
             },
@@ -570,11 +570,10 @@ impl World {
         let dist = ((dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)) as u64).isqrt()
             as i64
             >> Fixed::FRAC_BITS) as i32;
-        let aoe = self.aoe_bonus_of(caster);
         bota_core::succubus_lifesteal_bp(
             dist,
-            bota_core::widened(rules::SUCCUBUS_CLOSE_RADIUS, aoe),
-            bota_core::widened(rules::SUCCUBUS_MAX_RADIUS, aoe),
+            self.widened_units_of(caster, rules::SUCCUBUS_CLOSE_RADIUS),
+            self.widened_units_of(caster, rules::SUCCUBUS_MAX_RADIUS),
             rules::SUCCUBUS_CLOSE_LIFESTEAL_PCT,
             rules::SUCCUBUS_FAR_LIFESTEAL_PCT,
         )

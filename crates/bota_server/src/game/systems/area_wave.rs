@@ -1,6 +1,6 @@
 //! Caster-centred expanding waves, independent for every cast.
 
-use bota_core::{AreaWaveSpec, Reach, UseSpec, item_def, rules, widened};
+use bota_core::{AreaWaveSpec, Reach, UseSpec, item_def, rules};
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, Vec2};
 
 use crate::game::area_scratch::AreaTargets;
@@ -18,18 +18,18 @@ impl World {
         let (Some(at), Some(side)) = (self.pos(owner), self.team.get(owner).copied()) else {
             return false;
         };
+        let Some(UseSpec::Wave(spec)) = item_def(item).map(|def| def.effect) else {
+            return false;
+        };
         let mut wave = AreaWave {
             owner,
             item,
             side,
             at,
             elapsed: 0,
-            aoe_bonus: self.aoe_bonus_of(owner),
+            max_radius: self.widened_of(owner, spec.radius),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
             struck: Default::default(),
-        };
-        let Some(UseSpec::Wave(spec)) = item_def(item).map(|def| def.effect) else {
-            return false;
         };
         self.strike_wave(&mut wave, spec, Fixed::ZERO);
         let entity = self.spawn();
@@ -50,7 +50,7 @@ impl World {
             };
             wave.elapsed += 1;
             wave.at = self.pos(wave.owner).unwrap_or(wave.at);
-            let maximum = rules::units(widened(spec.radius, wave.aoe_bonus));
+            let maximum = wave.max_radius;
             let travelled = i64::from(rules::units(spec.speed).raw) * i64::from(wave.elapsed)
                 / i64::from(rules::TICKS_PER_SECOND);
             let radius = Fixed {

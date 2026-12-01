@@ -3,8 +3,8 @@
 
 use bota_core::heroes::magnataur::data::MAGNATAUR_SHOCKWAVE;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, Strike, facing_gap,
-    facing_towards, isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
+    isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -13,7 +13,7 @@ use bota_proto::{
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Landed, RemovalReason, World};
+use crate::game::{Landed, Radius, RemovalReason, World};
 use bota_core::heroes::magnataur::data::{
     MAGNATAUR_EMPOWER_V, MAGNATAUR_HORN_TOSS_V, MAGNATAUR_REVERSE_POLARITY_V,
     MAGNATAUR_SHOCKWAVE_V, MAGNATAUR_SKEWER_V,
@@ -303,21 +303,19 @@ impl World {
         if cleave_pct <= 0 {
             return;
         }
-        // World::cleave widens the widths. Empower also scales its length with AoE bonuses.
         let start_radius = self.lv_int(by, &MAGNATAUR_EMPOWER_V.cleave_starting_width, lvl);
         let end_radius = self.lv_int(by, &MAGNATAUR_EMPOWER_V.cleave_ending_width, lvl);
-        let distance = self.lv_aoe(by, &MAGNATAUR_EMPOWER_V.cleave_distance, lvl);
-        self.cleave(
+        let distance = self.lv_int(by, &MAGNATAUR_EMPOWER_V.cleave_distance, lvl);
+        self.cleave_cone(
             by,
             Inflictor::Ability(Ab::EMPOWER),
             blow,
-            Strike::Cleave {
-                hero_pct: cleave_pct,
-                creep_pct: cleave_pct,
-                start_radius,
-                end_radius,
-                distance,
-            },
+            (cleave_pct, cleave_pct),
+            (
+                Radius::aoe(start_radius),
+                Radius::aoe(end_radius),
+                Radius::aoe(distance),
+            ),
         );
     }
 

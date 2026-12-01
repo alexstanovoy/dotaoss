@@ -63,7 +63,11 @@ impl World {
         };
         let dmg = self.dp_int(c, r::CRYPT_SWARM_DAMAGE_VALUE, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
-        let wave = crypt_swarm_wave(c, from, (dx, dy), self.aoe_bonus_of(c), dmg, amp, sp, st);
+        let radii = (
+            self.widened_units_of(c, r::CRYPT_SWARM_START_RADIUS),
+            self.widened_units_of(c, r::CRYPT_SWARM_END_RADIUS),
+        );
+        let wave = crypt_swarm_wave(c, from, (dx, dy), radii, dmg, amp, sp, st);
         self.spawn_ground_wave(facing, side, wave);
         Some(cd)
     }
@@ -97,8 +101,7 @@ impl World {
         let Some((pos, spot, team)) = self.validate_point_cast(c, Ab::SILENCE, target, None) else {
             return false;
         };
-        let rad = self.dp_int(c, r::DP_SILENCE_RADIUS_VALUE, lvl);
-        let rad = bota_core::widened(rad, self.aoe_bonus_of(c));
+        let rad = self.widened_units_of(c, self.dp_int(c, r::DP_SILENCE_RADIUS_VALUE, lvl));
         let dur = bota_core::ability_rank_value(&r::DP_SILENCE_DURATION_TICKS, lvl);
         self.death_prophet
             .push_silence_orb(c, team, pos, spot, rad, dur);
@@ -429,7 +432,7 @@ impl World {
     }
 
     fn pick_exorcism_target(&self, own: Entity, team: Team, opos: Vec2) -> Option<Entity> {
-        let rad = bota_core::widened(r::EXORCISM_RADIUS, self.aoe_bonus_of(own));
+        let rad = self.widened_units_of(own, r::EXORCISM_RADIUS);
         if let Some(f) = self.target_of(own)
             && self.valid_spirit_target(f, team, opos, rad)
         {

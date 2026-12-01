@@ -3,14 +3,14 @@
 
 use bota_core::heroes::kunkka::data::KUNKKA_TIDAL_WAVE;
 use bota_core::{
-    Dispel as CoreDispel, Lv, ModFlags, ModifierKind, StatDelta, Strike, clamp_to_map,
-    facing_towards, isqrt64, per_tick, point_ahead, rules, segment_distance_squared,
+    Dispel as CoreDispel, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
+    isqrt64, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, Landed, Modifier, Push, PushPhase, RemovalReason,
+    CooldownAdjust, Entity, Hit, Landed, Modifier, Push, PushPhase, Radius, RemovalReason,
     TidebringerStrike, World,
 };
 use bota_core::heroes::kunkka::data::{
@@ -327,17 +327,12 @@ impl World {
         let dist = self.lv_int(by, &data.cleave_distance, idx);
         let slow_pct = self.lv_int(by, &data.movespeed_slow, idx) as i16;
         let slow_ticks = self.lv_ticks(by, &data.movespeed_slow_duration, idx);
-        let cleaved = self.cleave(
+        let cleaved = self.cleave_cone(
             by,
             Inflictor::Ability(ab),
             blow,
-            Strike::Cleave {
-                hero_pct: cleave_pct,
-                creep_pct: cleave_pct,
-                start_radius: start_w,
-                end_radius: end_w,
-                distance: self.widened_of(by, dist).to_int(),
-            },
+            (cleave_pct, cleave_pct),
+            (Radius::aoe(start_w), Radius::aoe(end_w), Radius::aoe(dist)),
         );
 
         // L10L Tidebringer slow on primary target + all cleaved units.

@@ -829,18 +829,23 @@ impl World {
         self.stats.get(entity).map_or(0, |stats| stats.aoe_bonus)
     }
 
+    /// One of an entity's radii, `radius` world units, widened by both flat `aoe_bonus` and
+    /// percentage `aoe_pct`, in integer world units.
+    pub(crate) fn widened_units_of(&self, entity: Entity, radius: i32) -> i32 {
+        let flat = bota_core::widened(radius, self.aoe_bonus_of(entity));
+        let pct = self.stats.get(entity).map_or(0, |s| s.aoe_pct);
+        if pct > 0 {
+            (i64::from(flat) * i64::from(100 + pct) / 100).clamp(0, i64::from(i32::MAX)) as i32
+        } else {
+            flat
+        }
+    }
+
     /// One of an entity's radii, `radius` world units, as its AoE bonus widens it: a radius its
     /// script marks `affected_by_aoe_increase` ([`bota_core::is_aoe_value`], an item's
     /// [`ItemData::aoe`](bota_core::ItemData::aoe)).
     pub(crate) fn widened_of(&self, entity: Entity, radius: i32) -> Fixed {
-        let flat = bota_core::widened(radius, self.aoe_bonus_of(entity));
-        let pct = self.stats.get(entity).map_or(0, |s| s.aoe_pct);
-        let scaled = if pct > 0 {
-            (i64::from(flat) * i64::from(100 + pct) / 100).clamp(0, i64::from(i32::MAX)) as i32
-        } else {
-            flat
-        };
-        rules::units(scaled)
+        rules::units(self.widened_units_of(entity, radius))
     }
 
     /// Whether no attack reaches an entity: an ethereal one (Dota's Ghost

@@ -65,7 +65,7 @@ impl World {
             && self.alive(src)
             && let Some(pos) = self.pos(src)
         {
-            let rad = bota_core::widened(r::ROCKET_BARRAGE_RADIUS, self.aoe_bonus_of(src));
+            let rad = self.widened_units_of(src, r::ROCKET_BARRAGE_RADIUS);
             self.fire_rocket(src, pos, rad, dmg, amp, None);
         }
     }
@@ -83,9 +83,8 @@ impl World {
         let Some(side) = (dmg > 0).then(|| self.team.get(src).copied()).flatten() else {
             return;
         };
-        let vis = self.area_targets(
-            AreaQuery::enemies(side, at, r::units(rad), Pierce::NoBkb).seen_by(side),
-        );
+        let vis = self
+            .area_targets(AreaQuery::enemies(side, at, r::units(rad), Pierce::NoBkb).seen_by(side));
         if vis.is_empty() {
             return;
         }
@@ -160,7 +159,7 @@ impl World {
         let shard = self.has_shard(src);
         let mut srad = 0;
         if shard {
-            srad = bota_core::widened(r::HOMING_MISSILE_SHARD_RADIUS, self.aoe_bonus_of(src));
+            srad = self.widened_units_of(src, r::HOMING_MISSILE_SHARD_RADIUS);
         }
         let entity = self.spawn_body(&bota_core::HOMING_MISSILE_UNIT, side, from);
         if let Some(slot) = self.owner.get(src).copied() {
@@ -257,7 +256,7 @@ impl World {
         else {
             return false;
         };
-        let radius = bota_core::widened(r::CALL_DOWN_RADIUS, self.aoe_bonus_of(src));
+        let radius = self.widened_units_of(src, r::CALL_DOWN_RADIUS);
         let damage = r::CALL_DOWN_DAMAGE[lvl.min(r::CALL_DOWN_DAMAGE.len() - 1)];
         let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
         for index in 0..r::CALL_DOWN_TOTAL_STRIKES {

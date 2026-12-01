@@ -92,10 +92,7 @@ impl World {
                         return Some((
                             side,
                             at,
-                            bota_core::widened(
-                                rules::STORM_BOLT_VISION_RADIUS,
-                                self.aoe_bonus_of(proj.owner),
-                            ),
+                            self.widened_units_of(proj.owner, rules::STORM_BOLT_VISION_RADIUS),
                             true,
                         ));
                     }

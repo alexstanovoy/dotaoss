@@ -700,9 +700,8 @@ impl World {
             let Some(from) = self.pos(other) else {
                 continue;
             };
-            let bonus = self.aoe_bonus_of(other);
             let holder = self.owner.get(other).copied();
-            let Some(bag) = self.inventory.get_mut(other) else {
+            let Some(bag) = self.inventory.get(other) else {
                 continue;
             };
             let mut best: Option<(usize, u8)> = None;
@@ -723,8 +722,8 @@ impl World {
                     continue;
                 }
                 // The stick's radius is its carrier's, widened by the carrier's AoE bonus.
-                let reach = bota_core::widened(def.charge_radius().unwrap_or(0), bonus);
-                if !from.within(at, rules::units(reach)) {
+                let reach = self.widened_of(other, def.charge_radius().unwrap_or(0));
+                if !from.within(at, reach) {
                     continue;
                 }
                 if best.is_none_or(|(_, cap)| def.cast_charges > cap) {
@@ -732,7 +731,10 @@ impl World {
                 }
             }
             if let Some((slot, cap)) = best
-                && let Some(stack) = bag.slots[slot].as_mut()
+                && let Some(stack) = self
+                    .inventory
+                    .get_mut(other)
+                    .and_then(|bag| bag.slots[slot].as_mut())
             {
                 stack.charges = stack.charges.saturating_add(1).min(cap);
             }

@@ -302,10 +302,7 @@ impl World {
             .talented(caster, rules::PARALYZING_CASK_BOUNCES_VALUE, level)
             .trunc()
             .clamp(0, 255) as u8;
-        let bounce_range = bota_core::widened(
-            rules::PARALYZING_CASK_BOUNCE_RANGE,
-            self.aoe_bonus_of(caster),
-        );
+        let bounce_range = self.widened_units_of(caster, rules::PARALYZING_CASK_BOUNCE_RANGE);
         let proj = TrackingProjectile {
             owner: caster,
             target: on,
@@ -937,7 +934,7 @@ impl World {
             ticks_left,
             from_switcheroo,
             scepter_bounce_radius: if bounce > 0 {
-                bota_core::widened(bounce, self.aoe_bonus_of(caster))
+                self.widened_units_of(caster, bounce)
             } else {
                 0
             },

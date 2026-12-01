@@ -89,7 +89,7 @@ impl World {
                 return false;
             };
             let (dx, dy, wf) = unit_dir_milli(orig, spot, face);
-            let aoe = bota_core::widened(r::GUSH_SCEPTER_AOE, self.aoe_bonus_of(c));
+            let aoe = self.widened_units_of(c, r::GUSH_SCEPTER_AOE);
             let pay = WavePayload::GushWave {
                 gush,
                 vision_radius: aoe,
@@ -291,7 +291,7 @@ impl World {
                 .secs()
                 .ticks(),
         };
-        let max_d = bota_core::widened(r::RAVAGE_RADIUS, self.aoe_bonus_of(c));
+        let max_d = self.widened_units_of(c, r::RAVAGE_RADIUS);
         let sh = WaveShape::ExpandingRing;
         let w = GroundWave::new(c, orig, (1000, 0), max_d, r::RAVAGE_SPEED, sh, pay);
         self.spawn_ground_wave(face, side, w);

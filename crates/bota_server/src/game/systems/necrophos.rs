@@ -1,6 +1,6 @@
 //! Necrophos: Death Pulse, Ghost Shroud, Heartstopper Aura, Reaper's Scythe, Death Seeker, Sadist.
 
-use bota_core::{Buff, ModifierKind as Mk, Stat, kind_def, rules as r};
+use bota_core::{Buff, ModifierKind as Mk, Stat, rules as r};
 use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
@@ -43,16 +43,15 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.necro_heal(caster, caster, heal);
 
-        let enemies = self
-            .area_targets(AreaQuery::enemies(side, origin, reach, Pierce::NoBkb).seen_by(side));
-        let allies = self.area_targets(AreaQuery::allies(side, origin, reach, Pierce::NoBkb));
-        let targets = enemies.into_iter().map(|t| (t, false)).chain(
-            allies
-                .into_iter()
-                .filter(|&u| u != caster && self.kind.get(u) != Some(&UnitKind::Courier))
-                .map(|t| (t, true)),
-        );
-        for (target, ally) in targets {
+        let enemies =
+            self.area_targets(AreaQuery::enemies(side, origin, reach, Pierce::NoBkb).seen_by(side));
+        let mut allies = self.area_targets(AreaQuery::allies(side, origin, reach, Pierce::NoBkb));
+        allies.retain(|&u| u != caster && self.kind.get(u) != Some(&UnitKind::Courier));
+        for (target, ally) in enemies
+            .into_iter()
+            .map(|t| (t, false))
+            .chain(allies.into_iter().map(|t| (t, true)))
+        {
             let Some(last_pos) = self.pos(target) else {
                 continue;
             };

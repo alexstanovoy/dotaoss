@@ -295,16 +295,22 @@ impl World {
             .int();
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        for victim in
-            self.enemy_area_targets(caster, at, Radius::aoe(rules::ECHO_SLAM_DAMAGE_RANGE), false)
-        {
+        for victim in self.enemy_area_targets(
+            caster,
+            at,
+            Radius::aoe(rules::ECHO_SLAM_DAMAGE_RANGE),
+            false,
+        ) {
             self.es_hit(caster, AbilityId::ECHO_SLAM, victim, initial, amp);
         }
 
         let mut spawned = 0usize;
-        for emitter in
-            self.enemy_area_targets(caster, at, Radius::aoe(rules::ECHO_SLAM_SEARCH_RANGE), false)
-        {
+        for emitter in self.enemy_area_targets(
+            caster,
+            at,
+            Radius::aoe(rules::ECHO_SLAM_SEARCH_RANGE),
+            false,
+        ) {
             let Some(epos) = self.pos(emitter) else {
                 continue;
             };
@@ -313,9 +319,12 @@ impl World {
             } else {
                 1
             };
-            for target in
-                self.enemy_area_targets(caster, epos, Radius::aoe(rules::ECHO_SLAM_ECHO_RANGE), false)
-            {
+            for target in self.enemy_area_targets(
+                caster,
+                epos,
+                Radius::aoe(rules::ECHO_SLAM_ECHO_RANGE),
+                false,
+            ) {
                 if target == emitter {
                     continue;
                 }
@@ -391,7 +400,10 @@ impl World {
         let damage = slugger_body_damage(lvl, vkind == UnitKind::Hero, max_hp);
         let amp = self.outgoing_spell_amp_bp(Some(killer), DamageKind::Magical);
         let (dx, dy, facing) = self.es_dir(killer, kpos, vpos);
-        let aoe = self.aoe_bonus_of(killer);
+        let geom = (
+            self.widened_units_of(killer, rules::SLUGGER_WIDTH),
+            self.widened_units_of(killer, rules::SLUGGER_VISION),
+        );
 
         let mut struck = Vec::new();
         for other in self.area_targets(AreaQuery::enemies(
@@ -405,7 +417,7 @@ impl World {
                 self.es_hit(killer, AbilityId::SLUGGER, other, damage, amp);
             }
         }
-        let wave = Fissure::slugger_wave(killer, vpos, (dx, dy), damage, amp, aoe, struck);
+        let wave = Fissure::slugger_wave(killer, vpos, (dx, dy), damage, amp, geom, struck);
         self.spawn_ground_wave(facing, kside, wave);
     }
 

@@ -4,7 +4,7 @@
 use bota_core::{
     AbilityValue, Buff, Control, Dec, ItemPotency, ModifierKind as MK, Odds, Stat as S, Striker,
     clamp_to_map, facing_towards, headshot_knockback_distance, keen_scope_damage, point_ahead,
-    rules as r, widened,
+    rules as r,
 };
 use bota_proto::{
     AbilityId as A, Angle, DamageKind as D, EffectId as E, Fixed, Inflictor, Target, Team,
@@ -112,10 +112,7 @@ impl World {
             c,
             team,
             center,
-            widened(
-                bota_core::ability_rank_value(&r::SHRAPNEL_RADIUS, lvl),
-                self.aoe_bonus_of(c),
-            ),
+            self.widened_units_of(c, bota_core::ability_rank_value(&r::SHRAPNEL_RADIUS, lvl)),
             self.tv(c, r::SHRAPNEL_DAMAGE_VALUE, lvl).0 / 1000,
             (-bota_core::ability_rank_value(&r::SHRAPNEL_SLOW_PCT, lvl)).max(0),
             self.outgoing_spell_amp_bp(Some(c), D::Magical),
@@ -222,7 +219,6 @@ impl World {
         else {
             return false;
         };
-        let aoe = self.aoe_bonus_of(c);
         let p = TrackingProjectile {
             owner: c,
             target: c,
@@ -231,8 +227,8 @@ impl World {
             disjointable: false,
             payload: TP::ConcussiveGrenade {
                 damage: r::CONCUSSIVE_GRENADE_DAMAGE,
-                radius: widened(r::CONCUSSIVE_GRENADE_RADIUS, aoe),
-                kb_dist: widened(r::CONCUSSIVE_GRENADE_KNOCKBACK_DISTANCE, aoe),
+                radius: self.widened_units_of(c, r::CONCUSSIVE_GRENADE_RADIUS),
+                kb_dist: self.widened_units_of(c, r::CONCUSSIVE_GRENADE_KNOCKBACK_DISTANCE),
                 damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), D::Magical),
                 source_team: side,
             },

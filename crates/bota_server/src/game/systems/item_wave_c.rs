@@ -441,7 +441,7 @@ impl World {
         let instant = damage_base + str_val * pct_instant / 100;
         let total_dot = str_val * pct_dot / 100;
         let amp_bp = self.item_magic_amp(user);
-        let reach = rules::units(bota_core::widened(radius, self.aoe_bonus_of(user)));
+        let reach = self.widened_of(user, radius);
         let foes = self.foes_within(user, at, reach);
         for foe in foes {
             if self.is_spell_blocked(foe, false) {
@@ -1509,7 +1509,7 @@ impl World {
             source: user,
             item,
             at,
-            radius: bota_core::widened(radius, self.aoe_bonus_of(user)),
+            radius: self.widened_units_of(user, radius),
             slow_pct,
             damage,
             linger,
@@ -1563,7 +1563,7 @@ impl World {
         if !from.within(at, rules::units(reach)) {
             return false;
         }
-        let radius = bota_core::widened(active_radius, self.aoe_bonus_of(user));
+        let radius = self.widened_units_of(user, active_radius);
         self.add_fow_viewer_with_truesight(team, at, radius, rules::units(radius), duration);
         if let Some((&owner, &viewer)) = self.owner.get(user).zip(self.fow_viewers.last()) {
             self.prune_gem_scans();
@@ -1652,7 +1652,7 @@ impl World {
         let Some((at, team)) = self.item_origin(user) else {
             return false;
         };
-        let reach = rules::units(bota_core::widened(radius, self.aoe_bonus_of(user)));
+        let reach = self.widened_of(user, radius);
         let break_range = rules::units(break_radius);
         let allies: Vec<Entity> = self
             .entities

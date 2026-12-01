@@ -297,9 +297,8 @@ impl World {
                     return None;
                 }
                 let pos = self.pos(holder)?;
-                let bonus = self.aoe_bonus_of(holder);
                 let (slot, nonempty, spec) = self.death_charge_candidate(holder, |spec| {
-                    pos.within(at, rules::units(bota_core::widened(spec.radius, bonus)))
+                    pos.within(at, self.widened_of(holder, spec.radius))
                 })?;
                 let key = (nonempty, pos.distance_squared(at), holder.index().0);
                 Some((key, holder, slot, spec))

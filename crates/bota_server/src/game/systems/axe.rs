@@ -269,7 +269,8 @@ impl World {
             .talented(axe, rules::COUNTER_HELIX_DAMAGE_VALUE, idx)
             .trunc();
         let amp = self.outgoing_spell_amp_bp(Some(axe), DamageKind::Pure);
-        for enemy in self.enemy_area_targets(axe, at, Radius::aoe(rules::COUNTER_HELIX_RADIUS), true)
+        for enemy in
+            self.enemy_area_targets(axe, at, Radius::aoe(rules::COUNTER_HELIX_RADIUS), true)
         {
             self.push_piercing_spell_hit(
                 Some(axe),

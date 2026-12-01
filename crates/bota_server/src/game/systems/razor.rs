@@ -58,7 +58,7 @@ impl World {
             return false;
         };
         let slow_dt = self.rz_ticks(caster, r::PLASMA_FIELD_SLOW_DURATION_VALUE, lvl);
-        let rad = bota_core::widened(r::PLASMA_FIELD_RADIUS, self.aoe_bonus_of(caster));
+        let rad = self.widened_units_of(caster, r::PLASMA_FIELD_RADIUS);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let base = DelayedPlasmaField::primary(caster, side, at, lvl as u8, rad, slow_dt, amp);
         self.register_owned_record(PlasmaFieldRing::from_delayed(base));

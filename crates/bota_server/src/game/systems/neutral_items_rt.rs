@@ -2042,7 +2042,8 @@ impl World {
         let hero_dmg = self.neutral_value(caster, def, "damage");
         let creep_dmg = self.neutral_value(caster, def, "damage_creep");
         let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        for foe in self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false)
+        for foe in
+            self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false)
         {
             let dmg = if self.kind.get(foe) == Some(&UnitKind::Hero) {
                 hero_dmg
