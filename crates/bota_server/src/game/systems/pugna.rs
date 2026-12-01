@@ -320,6 +320,7 @@ impl World {
             let ally_ms = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_movement_speed_allies, idx);
             StatDelta {
                 heal_amp_pct: heal_amp as i16,
+                outgoing_heal_amp_pct: heal_amp as i16,
                 move_speed_pct: ally_ms as i16,
                 ..StatDelta::ZERO
             }

@@ -641,7 +641,7 @@ impl World {
                 stacks: next_stacks,
                 max_stacks: MAX_TAILWIND_STACKS,
                 per_stack: StatDelta {
-                    move_speed: ms_bonus,
+                    move_speed_pct: ms_bonus,
                     ..StatDelta::ZERO
                 },
             },

@@ -285,8 +285,8 @@ impl NeutralItemsState {
     }
 }
 
-pub(super) fn artifact_potency(curio: i32, bonus: i32) -> i32 {
-    100 + curio + bonus.max(0)
+pub(super) fn artifact_potency(curio: i32, _bonus: i32) -> i32 {
+    100 + curio
 }
 
 // The neutral extension predates the general Vec hash and uses 32-bit counts.
@@ -533,6 +533,7 @@ fn amplify_enchantment(c: bota_core::Carried, mult: i32) -> bota_core::Carried {
         status_resist_bp: scale_pos(c.status_resist_bp),
         mana_cost_cut_bp: scale_pos(c.mana_cost_cut_bp),
         cast_speed_pct: scale_pos(c.cast_speed_pct),
+        cast_time_reduction_pct: scale_pos(c.cast_time_reduction_pct),
         cast_range_bonus: scale_pos(c.cast_range_bonus),
         cooldown_cut_bp: scale_pos(c.cooldown_cut_bp),
         melee_range: scale_pos(c.melee_range),

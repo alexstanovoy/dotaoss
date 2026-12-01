@@ -227,9 +227,7 @@ impl World {
     }
 
     fn apply_shukuchi(&mut self, caster: Entity, idx: usize, duration: u32, invisible: bool) {
-        let mut flags = ModFlags::PHASED
-            .and(ModFlags::UNSLOWABLE)
-            .and(ModFlags::UNBOUNDED_SPEED);
+        let mut flags = ModFlags::PHASED.and(ModFlags::UNSLOWABLE);
         if invisible {
             flags = flags.and(ModFlags::INVISIBLE);
         }

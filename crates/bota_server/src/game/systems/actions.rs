@@ -9,8 +9,7 @@
 
 use bota_core::{
     BEATS_PER_TICK, Behavior, ItemPotency, ModifierKind, Striker, Talent, ability_def, attack_gain,
-    beats, carried_pierces, cast_point_ms, cross, facing_gap, facing_towards, item_def, kind_def,
-    rules,
+    beats, carried_pierces, cross, facing_gap, facing_towards, item_def, kind_def, rules,
 };
 use bota_proto::UnitKind;
 use bota_proto::{
@@ -1000,11 +999,31 @@ impl World {
         let bonus_as = self.shadow_strike_attack_speed_bonus(entity, target)
             + target.map_or(0, |target| {
                 self.open_wounds_attack_speed_bonus(entity, target)
+                    + self.pike_attack_speed_bonus(entity, target)
             });
         self.unit_attack_gain(
             entity,
             stats.attack_speed + bota_proto::Fixed::from_int(bonus_as),
         )
+    }
+
+    fn pike_attack_speed_bonus(&self, attacker: Entity, target: Entity) -> i32 {
+        if self.team.get(attacker) == self.team.get(target) {
+            return 0;
+        }
+        let target_id = wire_id(target);
+        self.modifiers.get(attacker).map_or(0, |mods| {
+            mods.active()
+                .filter_map(|m| match m.kind {
+                    ModifierKind::HurricanePikeRange {
+                        target: id,
+                        attacks_left,
+                        bonus_as,
+                    } if id == target_id && attacks_left > 0 => Some(bonus_as),
+                    _ => None,
+                })
+                .sum()
+        })
     }
 
     /// Carries out the next order a cast point made an entity wait for, once
@@ -1075,7 +1094,8 @@ impl World {
         held: bool,
     ) -> bool {
         let bonus_as = self.shadow_strike_attack_speed_bonus(entity, Some(target))
-            + self.open_wounds_attack_speed_bonus(entity, target);
+            + self.open_wounds_attack_speed_bonus(entity, target)
+            + self.pike_attack_speed_bonus(entity, target);
         let gain = self.unit_attack_gain(
             entity,
             stats.attack_speed + bota_proto::Fixed::from_int(bonus_as),
@@ -1943,30 +1963,38 @@ impl World {
                 .active()
                 .any(|held| matches!(held.kind, ModifierKind::Feasting { .. }))
         });
-        self.cast_sped(
-            entity,
-            cast_point_ms(
-                point,
-                feasting && self.has_talent(entity, Talent::FeastCastSpeed),
-            ),
-        )
+        let feast_red = if feasting && self.has_talent(entity, Talent::FeastCastSpeed) {
+            (100 - rules::TALENT_FEAST_CAST_POINT_PCT) as i32
+        } else {
+            0
+        };
+        self.cast_sped_with(entity, point, feast_red)
     }
 
-    /// Milliseconds of a cast's point or backswing at an entity's cast speed, under bota's rate
-    /// model: `100 / (100 + cast speed)` of them. The model reads Dota's cast speed as a rate
-    /// (`cast_speed_pct` 100 at the base; Shadow Fiend's Feast talent writes "+30" onto it); no
-    /// Dota source states the formula, so it is a model, open to a measurement. Rounded up so that
-    /// no length but none becomes instant.
+    /// Milliseconds of a cast's point or backswing after cast-time reduction: linear sources
+    /// (`cast_time_reduction_pct`, e.g. Manic `20%` and SF L25 Feast `30%`) compose additively
+    /// with rate-based `cast_speed_pct` (Yasha and Kaya `+25%` → `20%` reduction = `0.80x`).
     fn cast_sped(&self, entity: Entity, ms: u32) -> u32 {
-        let speed = self
-            .stats
-            .get(entity)
-            .map_or(0, |stats| stats.cast_speed_pct);
-        if speed <= 0 || ms == 0 {
+        self.cast_sped_with(entity, ms, 0)
+    }
+
+    fn cast_sped_with(&self, entity: Entity, ms: u32, extra_linear_red_pct: i32) -> u32 {
+        if ms == 0 {
+            return 0;
+        }
+        let (speed_pct, linear_pct) = self.stats.get(entity).map_or((0, 0), |stats| {
+            (stats.cast_speed_pct, stats.cast_time_reduction_pct)
+        });
+        let rate_red = if speed_pct > 0 {
+            speed_pct * 100 / (100 + speed_pct)
+        } else {
+            0
+        };
+        let total_red = (linear_pct + extra_linear_red_pct + rate_red).clamp(0, 99);
+        if total_red <= 0 {
             return ms;
         }
-        let rate = 100 + speed.unsigned_abs();
-        (ms * 100).div_ceil(rate)
+        (ms * (100 - total_red as u32)).div_ceil(100)
     }
 
     /// Whether what runs on still has something to do.

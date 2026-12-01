@@ -484,12 +484,8 @@ pub(super) fn carried_bonus_with_inventory_potency(
     let equipped = inventory
         .neutral
         .filter(|slot| !regalia_broken || slot.artifact.id != DIVINE_REGALIA);
-    let potency = equipped.filter(|_| !illusion).map_or(100, |slot| {
-        let evolved = item_def(slot.enchantment.id).map_or(0, |def| {
-            def.carried_at(ranged, slot.enchantment.level)
-                .bonus_potency_pct
-        });
-        super::neutral_items_rt::artifact_potency(curio_bonus_pct, evolved)
+    let potency = equipped.filter(|_| !illusion).map_or(100, |_| {
+        super::neutral_items_rt::artifact_potency(curio_bonus_pct, 0)
     });
     let bauble = inventory
         .neutral
@@ -603,6 +599,7 @@ fn merge_scaled_enchantment(total: &mut Carried, scaled: Carried) {
     total.damage += scaled.damage;
     total.base_damage_pct += scaled.base_damage_pct;
     total.attack_speed += scaled.attack_speed;
+    total.attack_speed_pct += scaled.attack_speed_pct;
     total.armor += scaled.armor;
     total.hp += scaled.hp;
     total.hp_pct += scaled.hp_pct;
@@ -622,6 +619,7 @@ fn merge_scaled_enchantment(total: &mut Carried, scaled: Carried) {
     total.mana_cost_cut_bp =
         bota_core::resist_both(total.mana_cost_cut_bp, scaled.mana_cost_cut_bp);
     total.cast_speed_pct += scaled.cast_speed_pct;
+    total.cast_time_reduction_pct += scaled.cast_time_reduction_pct;
     total.cast_range_bonus += scaled.cast_range_bonus;
     total.cooldown_cut_bp = bota_core::resist_both(total.cooldown_cut_bp, scaled.cooldown_cut_bp);
     total.melee_range += scaled.melee_range;

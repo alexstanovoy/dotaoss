@@ -682,7 +682,7 @@ impl World {
         does_break: bool,
     ) {
         let dps = self.lv_int(caster, &DOOM_BRINGER_DOOM_V.damage, lvl);
-        let mut flags = ModFlags::SILENCED;
+        let mut flags = ModFlags::SILENCED.and(ModFlags::DISABLE_HEALING);
         if does_mute {
             flags = flags.and(ModFlags::MUTED);
         }
@@ -700,10 +700,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta {
-                    heal_amp_pct: -100,
-                    ..StatDelta::ZERO
-                },
+                delta: StatDelta::ZERO,
                 flags,
             },
             Some(caster),

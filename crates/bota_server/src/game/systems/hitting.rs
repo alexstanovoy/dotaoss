@@ -1636,8 +1636,6 @@ impl HitCx<'_> {
             super::beastmaster::wild_axes_amp(*blow, self.owner, self.modifiers.get(blow.target));
         let artifact_potency = self.artifact_potency(blow.target);
         let holder = self.owner.get(blow.target).copied();
-        let carried_incoming_pct =
-            carried_incoming_damage_pct(self.inventory.get(blow.target), holder);
         let guard = MagicGuard {
             artifact_potency,
             bag: self
@@ -1666,7 +1664,6 @@ impl HitCx<'_> {
             wild_axes,
             self.bodyguard_barriers,
             self.illusion.get(blow.target).map(|il| il.taken_bp),
-            carried_incoming_pct,
             hero_attacker,
             self.triggers,
         );
@@ -2609,77 +2606,6 @@ fn apply_attack_shield_reductions(
     (taken, fire_shield_caster)
 }
 
-fn carried_incoming_damage_pct(bag: Option<&Inventory>, holder: Option<bota_proto::SlotId>) -> i32 {
-    let Some(bag) = bag else {
-        return 0;
-    };
-    let inv = bag
-        .slots
-        .iter()
-        .take(rules::INVENTORY_SLOTS)
-        .flatten()
-        .filter(|s| s.mute == 0 && !super::gear::item_muted_for_foreign_owner(holder, s))
-        .map(|s| s.id);
-    let neutral = bag
-        .neutral
-        .iter()
-        .flat_map(|n| [n.artifact.id, n.enchantment.id]);
-    inv.chain(neutral)
-        .filter_map(item_def)
-        .map(|d| d.carried.incoming_damage_pct)
-        .sum()
-}
-
-/// Incoming damage manipulation stacks ADDITIVELY across sources (`(100 + sum(pct)) / 100`),
-/// while illusion damage-taken scaling applies multiplicatively on top.
-fn additive_damage_taken_bp(
-    stat: &Stats,
-    on_it: Option<&Modifiers>,
-    carried_incoming_pct: i32,
-    illusion_taken_bp: Option<i32>,
-) -> i32 {
-    let mut sum_bp = carried_incoming_pct * 100;
-    let mut sources = usize::from(carried_incoming_pct != 0);
-    for held in on_it
-        .into_iter()
-        .flat_map(Modifiers::active)
-        .filter(|h| !crate::game::modifier_suppressed_by_immunity(h, stat.spell_immune))
-    {
-        let delta_bp = match held.kind {
-            ModifierKind::StatMod { delta, .. } => {
-                i32::from(delta.incoming_damage_pct) * 100 + delta.incoming_damage_bp
-            }
-            ModifierKind::Periodic { effect, delta, .. }
-                if effect != EffectId::LICH_FROST_SHIELD =>
-            {
-                i32::from(delta.incoming_damage_pct) * 100 + delta.incoming_damage_bp
-            }
-            ModifierKind::Stacks {
-                stacks, per_stack, ..
-            } => {
-                let s = per_stack.scaled(stacks);
-                i32::from(s.incoming_damage_pct) * 100 + s.incoming_damage_bp
-            }
-            _ => held.kind.stat_buff().map_or(0, |(b, l)| {
-                b.get(bota_core::Stat::IncomingDamagePct, l) * 100
-            }),
-        };
-        if delta_bp != 0 {
-            sum_bp += delta_bp;
-            sources += 1;
-        }
-    }
-    if sources <= 1 {
-        return stat.damage_taken_bp;
-    }
-    let base_bp = (rules::NOMINAL_BP + sum_bp).max(0);
-    let illu_bp = illusion_taken_bp
-        .filter(|&bp| bp > 0)
-        .unwrap_or(rules::NOMINAL_BP);
-    (i64::from(base_bp) * i64::from(illu_bp) / i64::from(rules::NOMINAL_BP))
-        .clamp(0, i64::from(i32::MAX)) as i32
-}
-
 #[allow(clippy::too_many_arguments)]
 fn apply_incoming_then_barriers(
     taken: Damage,
@@ -2732,7 +2658,6 @@ fn damage_taken<const AMPLIFIED: bool>(
     wild_axes_amp_tenths: i32,
     bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
     illusion_taken_bp: Option<i32>,
-    carried_incoming_pct: i32,
     hero_attacker: bool,
     triggers: &mut Vec<HitTrigger>,
 ) -> (Damage, Damage, Damage, Option<Entity>) {
@@ -2778,16 +2703,10 @@ fn damage_taken<const AMPLIFIED: bool>(
     let (taken, fire_shield) =
         apply_attack_shield_reductions(taken, blow, on_it.as_deref_mut(), hero_attacker);
     let taken = taken.ratio(1000 + i64::from(wild_axes_amp_tenths), 1000);
-    let damage_taken_bp = additive_damage_taken_bp(
-        stat,
-        on_it.as_deref(),
-        carried_incoming_pct,
-        illusion_taken_bp,
-    );
     let (final_taken, pre_barrier, non_illusion_taken) = apply_incoming_then_barriers(
         taken,
         blow,
-        damage_taken_bp,
+        stat.damage_taken_bp,
         illusion_taken_bp,
         on_it,
         skip_barriers,

@@ -772,7 +772,7 @@ impl World {
                 effect: EffectId::ORACLE_DECK_THE_LOVERS,
                 dispel: CoreDispel::No,
                 delta: StatDelta {
-                    heal_amp_pct: self.lv_int(unit, &data.heal_amplification, 0) as i16,
+                    outgoing_heal_amp_pct: self.lv_int(unit, &data.heal_amplification, 0) as i16,
                     ..StatDelta::ZERO
                 },
                 flags: ModFlags::NONE,

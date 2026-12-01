@@ -294,6 +294,20 @@ impl World {
                 self.kind.get(entity) == Some(&UnitKind::Barracks)
                     && self.team.get(entity) == Some(&side)
             });
+            if barracks_losses[index] {
+                let t4_towers: Vec<Entity> = self
+                    .entities
+                    .iter()
+                    .filter(|&e| {
+                        self.kind.get(e) == Some(&UnitKind::Tower)
+                            && self.team.get(e) == Some(&side)
+                            && self.tier.get(e) == Some(&crate::game::Tier(4))
+                    })
+                    .collect();
+                for tower in t4_towers {
+                    self.ensure_stats(tower);
+                }
+            }
             if barracks_losses[index] && !barracks_left {
                 events.push(Event::Fact {
                     kind: EventKind::MegaCreeps {

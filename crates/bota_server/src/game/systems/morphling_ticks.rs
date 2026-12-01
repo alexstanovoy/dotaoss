@@ -201,10 +201,8 @@ impl World {
         }
     }
 
-    /// Re-lays the shifted points as one modifier, keeping health's share of its pool.
+    /// Re-lays the shifted points as one modifier; `follow_pools` applies flat 1:1 HP per STR.
     pub(crate) fn lay_shifted_points(&mut self, unit: Entity, agility: Fixed) {
-        let before = self.stats.get(unit).map(|s| s.max_hp).unwrap_or(Fixed::ONE);
-        let hp = self.health.get(unit).map_or(Fixed::ONE, |h| h.hp);
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |m| {
             m.kind.effect_id() == Ef::ATTRIBUTE_SHIFT
         });
@@ -228,15 +226,6 @@ impl World {
             },
         );
         self.ensure_stats(unit);
-        let after = self.stats.get(unit).map(|s| s.max_hp).unwrap_or(Fixed::ONE);
-        if let Some(health) = self.health.get_mut(unit) {
-            let kept = i64::from(hp.raw) * i64::from(after.raw) / i64::from(before.raw.max(1));
-            health.hp = Fixed {
-                raw: i32::try_from(kept).unwrap_or(i32::MAX),
-            }
-            .max(Fixed::ONE)
-            .min(after);
-        }
     }
 
     fn tick_morph_forms(&mut self) {

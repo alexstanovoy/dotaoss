@@ -64,7 +64,7 @@ impl World {
             dispel: CoreDispel::Basic,
             stackable: false,
             delta: StatDelta {
-                damage_pct: -(red as i16),
+                outgoing_damage_pct: -(red as i16),
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,

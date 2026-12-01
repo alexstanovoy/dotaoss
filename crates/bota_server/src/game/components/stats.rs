@@ -124,6 +124,8 @@ pub struct Stats {
     /// Percent added to how fast it casts: a cast point and a backswing take
     /// `100 / (100 + this)` of their length.
     pub cast_speed_pct: i32,
+    /// Linear cast-time reduction percent (`1 - pct/100`, e.g. Manic `20%`).
+    pub cast_time_reduction_pct: i32,
     /// The highest damage block its items or buffs give it: a chance to take a fixed amount off an
     /// attack on it, before armor.
     pub damage_block: Option<bota_core::DamageBlock>,
@@ -144,6 +146,10 @@ pub struct Stats {
     pub attack_proc_creep_magic: i32,
     /// Temporary bonus mana currently held above/alongside max_mana (Soul Ring).
     pub temp_mana: i32,
+    /// Flat max-HP contribution from Morphling Attribute Shift (tracked for 1:1 HP follow).
+    pub shift_hp_bonus: i32,
+    /// Net max-mana change from Outworld Destroyer Astral Imprisonment (preserves current mana).
+    pub astral_mana_delta: i32,
     /// Share of the damage that reaches it, after armor and resistance, that
     /// it takes, in basis points where 10_000 is all of it: an illusion
     /// takes more than that.
