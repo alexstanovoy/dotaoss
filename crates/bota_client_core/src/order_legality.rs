@@ -1394,4 +1394,54 @@ mod tests {
             Verdict::Illegal(RejectReason::Disabled)
         );
     }
+
+    #[test]
+    fn ability_readiness_allows_castable_hidden_abilities_in_active_hud_slots() {
+        let unit = dummy_body(500, false);
+        let mk_view = |id: AbilityId| {
+            let def = bota_core::ability_def(id);
+            AbilityView {
+                id,
+                level: 1,
+                max_level: def.map_or(1, |d| d.max_level),
+                cooldown_left: 0,
+                mana_cost: 50,
+                range: def.map_or(0, |d| d.range),
+                aim: def.map_or(Aim::Own, |d| d.aim),
+                passive: false,
+                on: false,
+                can_level: false,
+                learnable: Some(false),
+                charges: 0,
+                charge_restore_left: 0,
+            }
+        };
+        // Kez Sai stance, Invoker invoked spells, Morphling Attribute Shift Str, and Meepo Dig
+        // all carry `def.hidden == true` in Dota VDF, yet are actively cast from HUD slots.
+        for castable_hidden in [
+            AbilityId::FALCON_RUSH,
+            AbilityId::COLD_SNAP,
+            AbilityId::ATTRIBUTE_SHIFT_STR,
+            AbilityId::MEEPO_PETRIFY,
+        ] {
+            assert!(
+                bota_core::ability_def(castable_hidden).is_some_and(|d| d.hidden),
+                "{castable_hidden:?} expected hidden in bota_core"
+            );
+            assert_eq!(
+                ability_readiness(&unit, &mk_view(castable_hidden)),
+                Verdict::Legal,
+                "{castable_hidden:?} in an active HUD slot must be castable"
+            );
+        }
+        // Empty slots and universal map-interaction abilities (`every_unit`) remain EmptySlot.
+        assert_eq!(
+            ability_readiness(&unit, &mk_view(AbilityId::EMPTY)),
+            Verdict::Illegal(RejectReason::EmptySlot)
+        );
+        assert_eq!(
+            ability_readiness(&unit, &mk_view(AbilityId::CAPTURE)),
+            Verdict::Illegal(RejectReason::EmptySlot)
+        );
+    }
 }

@@ -909,8 +909,8 @@ fn own_hero_claims(
             && unit.owner == Some(owner.slot)
             && Some(unit.id) != scoreboard
             && !(unit.team == owner.team
-                && unit.hero == Some(hero)
-                && (is_illusion(unit) || crate::order_legality::clone_body(view, unit)))
+                && (is_illusion(unit)
+                    || (unit.hero == Some(hero) && crate::order_legality::clone_body(view, unit))))
         {
             return Err(SessionError::AmbiguousOwnHero {
                 scoreboard,
@@ -1862,5 +1862,55 @@ mod leak_tests {
                 "a missile looks as something other than what let it go"
             ))
         );
+    }
+
+    #[test]
+    fn own_hero_claims_accepts_own_team_cross_hero_illusion_and_rejects_non_illusion() {
+        let mut view = clean_view();
+        // Seat 0 is Radiant Dark Seer with primary body idx=1.
+        view.players[0].hero = HeroId::DARK_SEER;
+        view.units[0].hero = Some(HeroId::DARK_SEER);
+        let owner = Owner {
+            slot: SlotId(0),
+            team: Team::Radiant,
+        };
+        let scoreboard = Some(EntityId {
+            idx: 1,
+            generation: 1,
+        });
+
+        // 1. Cross-hero illusion of enemy hero (Pudge) owned by Dark Seer on Radiant -> valid!
+        let mut wall_illusion = base_unit(10, Team::Radiant, SlotId(0));
+        wall_illusion.hero = Some(HeroId::PUDGE);
+        wall_illusion.effects.push(bota_proto::EffectView {
+            id: bota_proto::EffectId::ILLUSION,
+            ticks_left: Some(300),
+            stacks: None,
+            caster: scoreboard,
+            inflictor: None,
+            ticks_total: Some(300),
+        });
+        view.units.push(wall_illusion.clone());
+        assert_eq!(
+            own_hero_claims(owner, &view, scoreboard, HeroId::DARK_SEER),
+            Ok(()),
+            "own-team cross-hero illusion (Dark Seer / Shadow Demon / Grimstroke) must be allowed"
+        );
+
+        // 2. Non-illusion cross-hero body claiming the same seat -> still AmbiguousOwnHero.
+        let mut bad_non_illusion = view.clone();
+        bad_non_illusion.units.last_mut().unwrap().effects.clear();
+        assert!(matches!(
+            own_hero_claims(owner, &bad_non_illusion, scoreboard, HeroId::DARK_SEER),
+            Err(SessionError::AmbiguousOwnHero { .. })
+        ));
+
+        // 3. Enemy-team illusion claiming seat 0 -> still AmbiguousOwnHero.
+        let mut bad_enemy_team = view.clone();
+        bad_enemy_team.units.last_mut().unwrap().team = Team::Dire;
+        assert!(matches!(
+            own_hero_claims(owner, &bad_enemy_team, scoreboard, HeroId::DARK_SEER),
+            Err(SessionError::AmbiguousOwnHero { .. })
+        ));
     }
 }

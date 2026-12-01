@@ -98,13 +98,15 @@ impl NeutralFacts {
                     if index >= MAX_SEATS {
                         continue;
                     }
-                    if let (Some(team), Some(world)) = (viewer, world)
-                        && !slot_visible_to(world, *slot, team)
-                    {
-                        continue;
+                    let mut enemy = false;
+                    if let (Some(team), Some(world)) = (viewer, world) {
+                        if !slot_visible_to(world, *slot, team) {
+                            continue;
+                        }
+                        enemy = world.player(*slot).is_some_and(|p| p.team != team);
                     }
                     self.slot_state[index] = Some(NeutralSlotState {
-                        ready_at: *ready_at,
+                        ready_at: if enemy { 0 } else { *ready_at },
                         active: *active,
                         mana_cost: *mana_cost,
                     });
@@ -622,6 +624,27 @@ mod tests {
         assert!(
             facts.equipped(SlotId(1)).is_some(),
             "NeutralEquipped must remain after illusion expires"
+        );
+        // Enemy NeutralSlotState must NEVER leak ready_at / cooldown_left under a team viewer.
+        facts.take(
+            &[EventKind::NeutralSlotState {
+                slot: SlotId(1),
+                ready_at: 900,
+                active: true,
+                mana_cost: 50,
+            }],
+            Some(&view_after),
+            Some(Team::Radiant),
+        );
+        assert_eq!(
+            facts.slot_state(SlotId(1)).map(|s| s.ready_at),
+            Some(0),
+            "enemy NeutralSlotState ready_at must be redacted to 0 under a team viewer"
+        );
+        assert_eq!(
+            facts.item_view(SlotId(1), 21).map(|i| i.cooldown_left),
+            Some(0),
+            "enemy neutral item_view must never expose cooldown_left"
         );
     }
 }

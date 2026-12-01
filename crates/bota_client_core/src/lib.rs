@@ -63,6 +63,7 @@ mod orders;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 mod ping;
 mod play;
+mod project;
 mod readiness;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 mod receipts;
@@ -123,6 +124,7 @@ pub use orders::*;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 pub use ping::*;
 pub use play::*;
+pub use project::*;
 pub use readiness::*;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 pub use receipts::*;

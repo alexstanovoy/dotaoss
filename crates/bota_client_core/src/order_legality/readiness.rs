@@ -144,7 +144,13 @@ pub(super) fn ability_readiness_with_owner(
     if unit.hp <= 0 {
         return Verdict::Illegal(RejectReason::HeroDead);
     }
-    let Some(def) = bota_core::ability_def(ability.id).filter(|def| !def.hidden) else {
+    let Some(def) = bota_core::ability_def(ability.id).filter(|def| {
+        !def.every_unit
+            && !matches!(
+                def.id,
+                AbilityId::CAPTURE | AbilityId::LAMP_USE | AbilityId::TWIN_GATE_WARP
+            )
+    }) else {
         return Verdict::Illegal(RejectReason::EmptySlot);
     };
     let effective = bota_core::AbilityDef {
