@@ -140,7 +140,9 @@ general numeric helper itself is unchanged; migrated calls validate their own bo
 validated cache. Lane ids must be actual finite whole numbers; numeric strings
 are rejected. Arguments use engine TOP=1, MID=2, BOT=3; they are translated
 through the typed lane interface, not used as core indices (MID=0, TOP=1, BOT=2).
-An absent override returns the native baseline zero.
+An absent override returns zero in non-Workshop embeddings; in prepared full-map
+5v5 Workshop packs without `team_desires.lua`, the host publishes a post-horn
+native push/defend lane baseline that any explicit `team_desires.lua` overrides.
 
 `UpdatePushLaneDesires` and `UpdateDefendLaneDesires` are both attempted. Their
 pair publishes immediately when both succeed, independently of errors in
@@ -633,9 +635,11 @@ No alias is provided for the non-API global `Glyph`; the supported action is `Ac
 The host does not substitute animation ids for bot-controller action types, approximate movement-direction
 stability with a constant, or infer courier controller state absent from the received facts. Control queries read the received rule-predicate bits.
 
-Fuel: every call prices its whole scan before it runs, on every branch (including rejected ones): scalar queries charge
-the view and roster scans, nearby queries their scan and sort (handles are charged where they are made), visibility its
-bounded sight rays. The bounded forest cache rebuild runs once during received-view preparation outside script execution. These prices are independent of summary collection and are pinned
+Fuel: every call prices its whole work before it runs, on every branch (including rejected ones): scalar queries charge
+the view and roster lookups, nearby queries their scan and sort (handles are charged where they are made), and visibility
+reads the tick-precomputed 288x288 team sight bitgrid in O(1). The bounded forest cache rebuild and sight bitgrid pass run
+once during received-view preparation outside script execution. Multi-seat teams reserve a fair per-seat fuel share so one
+expensive seat cannot starve later seats in the same tick. These prices are independent of summary collection and are pinned
 by exact-minimum tests.
 
 
@@ -769,6 +773,21 @@ swapped-out primary handle valid.
 An unpriced or unavailable stock entry reads as zero in native packs.
 An ability class extension on `CDOTABaseAbility_BotScript` receives the
 instance when its `__index` function handles an unknown ability field.
+Prepared Workshop packs also apply Dota 2 compatibility rules without relaxing
+sandbox or cross-seat security checks:
+- `GetCourier(index)` preserves stable zero-based indices `0..4` across courier
+  deaths and also accepts Dire engine player IDs `5..9` on Dire; legacy
+  `ActionImmediate_Courier(GetCourier(0), action)` routes strictly to the active
+  bot's own living courier (teammate non-zero and enemy couriers are still
+  refused).
+- Expired/stale unit and ability/item handles return safe Dota 2 defaults
+  (`Vector(0,0,0)`, `false`, `0`, `-1`, `nil`, `{}`) or no-op on own stale
+  ability actions instead of aborting the callback, while forged non-handle
+  arguments and cross-unit ownership errors remain strict.
+- A failing `bot_generic`/`bot_<hero>` initializer does not enable false full
+  takeover, so delegated mode scripts continue executing.
+- Draft selection allows up to 75 seconds (`SELECTION_TICKS = 2250` ticks) for
+  slow Workshop pick timers.
 
 ## Additional Workshop queries and orders
 
@@ -795,9 +814,12 @@ instance when its `__index` function handles an unknown ability field.
 | `GetLinearProjectiles` | Observed locations of untargeted projectiles. Each entry uses placeholder values for `velocity` (zero vector), `radius` (100), and `playerid` (-1). |
 | `IsAttackImmune`, `IsBlind`, `IsDominated`, `GetSpellAmp`, `GetOffensivePower`, `GetMagicResist`, `GetCurrentVisionRange`, `GetDayTimeVisionRange`, `GetNightTimeVisionRange`, `GetBaseMovementSpeed`, `WasRecentlyDamagedByPlayer`, `GetMostRecentPing` | Observed combat/stat reads, unit definition vision/speed, teammate-bot player damage history, and empty ping sentinel. Own dead heroes answer spatial/modifier queries safely from remembered own-hero facts while unseen foreign units remain hidden. |
 | `ActionImmediate_SellItem`, `ActionImmediate_DisassembleItem`, `ActionImmediate_Ping`, `Action_PickUpItem`, `ActionQueue_PickUpItem`, `Action_DropItem`, `Action_MoveToUnit`, `ActionQueue_AttackMove`, `ActionQueue_Delay`, `ActionPush_UseAbility*` | Checked item, loot, movement, queue and push-cast controller requests. |
-| `IsItemPurchasedFromSecretShop`, `GetShrine`, `IsCMBannedHero`, `IsCMPickedHero`, `GetCMCaptain`, `GetCMPhaseTimeRemaining`, `GetFarmLaneDesire`, `DebugDrawCircle`, `DebugDrawLine`, `DebugDrawText`, `RollPercentage` | Catalogue shop requirement, absent retired shrine, All Pick CM/farm defaults, headless debug-draw no-ops, and a percentage roll on the seeded Lua random stream. |
+| `IsItemPurchasedFromSecretShop`, `GetShrine`, `IsCMBannedHero`, `IsCMPickedHero`, `GetCMCaptain`, `GetCMPhaseTimeRemaining`, `GetFarmLaneDesire`, `DebugDrawCircle`, `DebugDrawLine`, `DebugDrawText`, `RollPercentage` | Catalogue shop requirement, absent retired shrine, All Pick CM defaults, validated `UpdateFarmLaneDesires` lane desire, headless debug-draw no-ops, and a percentage roll on the seeded Lua random stream. |
 
-When a file-backed full-map pack delegates the laning action hook, the host
-takes its assigned lane, advances to its outer tower before the horn and moves
-to the lane center after it. It attacks currently visible enemy heroes and
-lane creeps in reach. A scripted laning action hook retains control.
+When a file-backed full-map pack delegates mode or auxiliary hooks, the host
+provides 5v5 native Workshop execution across `laning`, `retreat`, `attack`,
+`push_tower_*`, and `defend_tower_*` (respecting `team_desires.lua` while
+keeping retreat and Ancient defense prioritized, attacking enemy heroes, lane
+creeps, towers, barracks, and Ancient), together with native 5v5 ability
+level-ups, base-shop item purchases, and personal courier delivery. Any scripted
+mode or auxiliary hook retains control.

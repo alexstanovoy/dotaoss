@@ -126,7 +126,13 @@ pub(super) fn callback(
     match mode {
         "retreat" => {
             let home = bota_core::fountain_pos(snapshot.map, own.team);
-            move_to(vm, state, &own, home)
+            let hp_pct = i64::from(own.hp).saturating_mul(100) / i64::from(own.max_hp.max(1));
+            let dest = if hp_pct < 40 {
+                home
+            } else {
+                bota_core::point_along(own.pos, home, Fixed::from_int(450))
+            };
+            move_to(vm, state, &own, dest)
         }
         "attack" => think_attack(vm, state, &own),
         "push_tower_top" => think_push(vm, state, &own, LANE_TOP),
@@ -178,11 +184,15 @@ fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str, assign
             }
             let (lane, engine_lane) = mode_lane(mode);
             if let Some(desires) = state.team_desires.push {
-                let raw = desires.get(engine_lane).clamp(0.0, 1.0);
+                let capped = desires.get(engine_lane).clamp(0.0, 0.80);
                 if lane == assigned || elapsed_secs >= PUSH_GROUP_START_SECS {
-                    return raw;
+                    return capped;
                 }
-                return if raw >= 0.75 { 0.50 } else { 0.0 };
+                return if capped >= 0.75 && elapsed_secs >= PUSH_LANE_START_SECS {
+                    0.50
+                } else {
+                    0.0
+                };
             }
             if elapsed_secs < PUSH_LANE_START_SECS {
                 0.0
@@ -206,11 +216,11 @@ fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str, assign
             }
             let threat = threatened_structure(snapshot, own.team, lane);
             if let Some(desires) = state.team_desires.defend {
-                let raw = desires.get(engine_lane).clamp(0.0, 1.0);
+                let capped = desires.get(engine_lane).clamp(0.0, 0.84);
                 if threat.is_some() {
-                    return raw.max(0.60);
+                    return capped.max(0.60);
                 }
-                return if lane == assigned { raw } else { 0.0 };
+                return if lane == assigned { capped } else { 0.0 };
             }
             if let Some(at) = threat
                 && (lane == assigned || own.pos.within(at, Fixed::from_int(3200)))
@@ -408,7 +418,8 @@ fn rally_push_lane(snapshot: &Snapshot, team: Team) -> u8 {
 }
 
 fn tower_aggro_unsafe(snapshot: &Snapshot, own: &UnitView) -> bool {
-    if own.hp >= 1800 {
+    let hp_pct = i64::from(own.hp).saturating_mul(100) / i64::from(own.max_hp.max(1));
+    if own.hp >= 1600 && hp_pct >= 70 {
         return false;
     }
     let danger = Fixed::from_int(TOWER_DANGER_RANGE);
@@ -425,21 +436,13 @@ fn tower_aggro_unsafe(snapshot: &Snapshot, own: &UnitView) -> bool {
     }) else {
         return false;
     };
-    let mut allied_creeps = 0u8;
-    for ally in &snapshot.units {
-        if ally.visible
+    !snapshot.units.iter().any(|ally| {
+        ally.visible
             && ally.unit.team == own.team
             && ally.unit.hp > 0
             && bota_core::kind_def(ally.unit.kind).lane_creep
             && ally.unit.pos.within(tower_pos, support)
-        {
-            allied_creeps += 1;
-            if allied_creeps >= 2 {
-                return false;
-            }
-        }
-    }
-    true
+    })
 }
 
 fn nearby_enemy_hero<'a>(
@@ -610,6 +613,7 @@ fn furthest_allied_lane_creep(snapshot: &Snapshot, team: Team, lane: u8) -> Opti
     let enemy_ancient = snapshot.map.ancients[usize::from(team == Team::Radiant)]
         .unwrap_or_else(|| bota_core::fountain_pos(snapshot.map, team.enemy()));
     let band = Fixed::from_int(1100);
+    let base_band = Fixed::from_int(1800);
     snapshot
         .units
         .iter()
@@ -619,7 +623,8 @@ fn furthest_allied_lane_creep(snapshot: &Snapshot, team: Team, lane: u8) -> Opti
                 && unit.team == team
                 && unit.hp > 0
                 && bota_core::kind_def(unit.kind).lane_creep
-                && line.iter().any(|&wp| unit.pos.within(wp, band))
+                && (line.iter().any(|&wp| unit.pos.within(wp, band))
+                    || unit.pos.within(enemy_ancient, base_band))
         })
         .min_by_key(|known| {
             (
