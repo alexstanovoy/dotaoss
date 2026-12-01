@@ -868,53 +868,8 @@ fn minion_think_handles_many_minions_and_caps_overflow_without_active_bot_error(
 }
 
 // ---------------------------------------------------------------------------
-// Deep 5v5 match forensic auditor (Block 2)
-// Run via: cargo test --profile test-release -p bota_lua --features local-arena --test deep_match_audit -- --ignored --nocapture
+// Deep 5v5 match forensic auditor helper
 // ---------------------------------------------------------------------------
-
-#[cfg(feature = "native")]
-#[test]
-#[ignore = "deep multi-match 5v5 telemetry audit run explicitly for Block 2"]
-fn inspect_diverse_5v5_matches() {
-    let packs_root =
-        Path::new("/home/alexstanovoy/workspace/wip/lua-bots-dota-verify/probes/packs");
-    let scenarios: &[(&str, &str, &str, u32)] = &[
-        (
-            "02b_bots_example_mirror",
-            "02_bots_example",
-            "02_bots_example",
-            38_700,
-        ),
-        (
-            "03_complex_fallback",
-            "03_complex_fallback",
-            "03_complex_fallback",
-            38_700,
-        ),
-        (
-            "04b_active_spells_clean",
-            "04b_active_spells_clean",
-            "04b_active_spells_clean",
-            38_700,
-        ),
-        (
-            "06b_minion_zoo_no_chen",
-            "06b_minion_zoo_no_chen",
-            "06b_minion_zoo_no_chen",
-            38_700,
-        ),
-    ];
-
-    for &(label, rad_dir, dire_dir, max_ticks) in scenarios {
-        run_deep_audit(
-            label,
-            &packs_root.join(rad_dir),
-            &packs_root.join(dire_dir),
-            max_ticks,
-            101,
-        );
-    }
-}
 
 #[cfg(feature = "native")]
 fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, seed: u64) {
