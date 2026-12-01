@@ -154,7 +154,7 @@ impl World {
     /// theirs to mend.
     pub(crate) fn owe_backdoor(&mut self, felt: &[Landed]) {
         for blow in felt {
-            let protected = !blow.fatal && self.backdoor_on(blow.target);
+            let protected = !blow.fatal && !blow.removal && self.backdoor_on(blow.target);
             let enemy = blow
                 .source
                 .and_then(|source| self.team.get(source).copied())

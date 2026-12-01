@@ -1289,7 +1289,7 @@ impl World {
             && blow.inflictor == Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT))
         {
             if self.foes(by, on) {
-                self.lifesteal(by, on, blow.stolen);
+                self.lifesteal(by, on, blow.stolen, blow.kind);
             }
             return true;
         }
@@ -1400,9 +1400,10 @@ impl World {
                 }
                 continue;
             }
-            // An attack's own blow is physical; the magic riding with it is
-            // a blow of its own, which lifesteal leaves alone.
-            self.lifesteal(by, on, blow.stolen);
+            // Physical lifesteal requires DamageKind::Physical; flat on-attack heal (Possessed
+            // Mask) triggers even when attack damage is fully absorbed by a barrier.
+            self.lifesteal(by, on, blow.stolen, blow.kind);
+            self.apply_attack_heal(by, on, blow.dealt);
             self.on_mortal_strike_landed(by, on, blow);
             self.on_blade_dance_crit_landed(by, blow);
             self.on_attack_landed_legion_commander(by, on, blow);
@@ -1746,40 +1747,65 @@ impl World {
         })
     }
 
-    fn lifesteal(&mut self, by: Entity, on: Entity, dealt: i32) {
+    fn lifesteal(&mut self, by: Entity, on: Entity, dealt: i32, kind: DamageKind) {
+        if kind != DamageKind::Physical {
+            return;
+        }
         let Some(stats) = self.stats.get(by).copied() else {
             return;
         };
-        let Some(target) = self.kind.get(on).copied() else {
+        if stats.lifesteal_pct <= 0 {
+            return;
+        }
+        let Some(creep_pct) = self.attack_lifesteal_factor(by, on, dealt) else {
             return;
         };
-        let target_def = bota_core::kind_def(target);
-        if dealt <= 0
-            || target == UnitKind::Courier
-            || self.structure(on)
-            || target_def.target_class == bota_core::TargetClass::Ward
-            || !self.living_unit(by)
+        super::restoration::lifesteal(
+            by,
+            share_of(dealt, stats.lifesteal_pct, creep_pct),
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
+    }
+
+    /// Flat on-attack heal (Possessed Mask): triggers on valid enemy unit attacks even when
+    /// attack damage is fully absorbed by a barrier, but never against Fortified/Glyphed targets,
+    /// towers, wards, or couriers.
+    fn apply_attack_heal(&mut self, by: Entity, on: Entity, dealt: i32) {
+        let Some(amount) = self.stats.get(by).map(|s| s.attack_heal).filter(|&a| a > 0) else {
+            return;
+        };
+        if self.attack_lifesteal_factor(by, on, dealt).is_none()
+            || self.stats.get(on).is_some_and(|s| s.glyph)
         {
             return;
         }
-        if stats.lifesteal_pct > 0 {
-            let creep_pct = if target == UnitKind::Hero {
-                100
-            } else {
-                rules::LIFESTEAL_CREEP_PCT
-            };
-            self.mend_part(by, by, share_of(dealt, stats.lifesteal_pct, creep_pct));
-        }
-        if stats.attack_heal > 0 {
-            self.mend_part(by, by, Fixed::from_int(stats.attack_heal));
+        let healed = super::restoration::lifesteal(
+            by,
+            Fixed::from_int(amount),
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
+        if healed > Fixed::ZERO
+            && let Some(item) = self
+                .inventory
+                .get(by)
+                .and_then(|bag| bag.neutral.as_ref())
+                .map(|slot| &slot.artifact)
+                .filter(|s| {
+                    s.mute == 0 && item_def(s.id).is_some_and(|d| d.carried.attack_heal > 0)
+                })
+                .map(|s| s.id)
+        {
+            self.tell_healed((by, Inflictor::Item(item)), by, healed.to_int(), 0);
         }
     }
 
     /// Deals back to `attacker` what the items `victim` carries return of an attack that landed
-    /// on it (Chipped Vest's Chipper): a flat amount of Physical reflected damage, one for a
-    /// hero attacker and another for any other unit. It respects armor and physical barriers,
-    /// leaves no attack or spell lifesteal, is never amplified or returned in turn, and does not
-    /// return damage to structures. An illusion carries nothing back.
+    /// on it (Blade Mail passive / Chipped Vest): deduplicated per `ItemId` so multiple copies
+    /// of the same item (e.g. 2x Blade Mail) never stack passive return.
     fn return_attack(&mut self, attacker: Entity, victim: Entity, dealt: i32) {
         if self.wears_illusion(victim)
             || self.structure(attacker)
@@ -1789,7 +1815,16 @@ impl World {
             return;
         }
         let from_hero = self.kind.get(attacker) == Some(&UnitKind::Hero);
+        let mut seen = [ItemId(0); rules::INVENTORY_SLOTS + 1];
+        let mut seen_len = 0usize;
         for (_, item) in self.carried_slots(victim) {
+            if seen[..seen_len].contains(&item) {
+                continue;
+            }
+            if seen_len < seen.len() {
+                seen[seen_len] = item;
+                seen_len += 1;
+            }
             let Some(carried) = item_def(item).map(|def| def.carried) else {
                 continue;
             };
@@ -1913,7 +1948,13 @@ impl World {
                 rules::SPELL_LIFESTEAL_CREEP_PCT
             };
             let lost = blow.amount.min(blow.target_hp_before.to_int());
-            self.mend_part(by, by, share_of_bp(lost, total_bp, creep_pct));
+            super::restoration::lifesteal(
+                by,
+                share_of_bp(lost, total_bp, creep_pct),
+                &self.stats,
+                &mut self.health,
+                &mut self.modifiers,
+            );
         }
     }
 

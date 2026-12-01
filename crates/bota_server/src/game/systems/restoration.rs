@@ -110,10 +110,10 @@ pub(crate) fn outgoing_heal(
     if let Some(stat) = source.and_then(|source| stats.get(source))
         && amount > Fixed::ZERO
     {
-        // Equilibrium already amplifies Io's own healing through Health Restoration.
+        // Dota 7.39/7.41: Outgoing Heal Amp sources stack additively.
         let mut factor = stat.outgoing_heal_bp;
         if source != Some(target) {
-            factor = super::stats::scale_restoration(factor, stat.outgoing_ally_heal_amp_bp);
+            factor = factor.saturating_add(stat.outgoing_ally_heal_amp_bp);
         }
         super::bubble::restored(amount, factor)
     } else {
@@ -134,6 +134,28 @@ pub(crate) fn heal_from(
     heal(target, amount, origin, stats, health, modifiers)
 }
 
+/// Lifesteal (physical, spell, and flat on-attack lifesteal): governed solely by Health
+/// Restoration (`restoration_bp`), NOT by Outgoing or Incoming Heal Amplification (Holy Locket).
+pub(crate) fn lifesteal(
+    target: Entity,
+    requested: Fixed,
+    stats: &Table<Stats>,
+    health: &mut Table<Health>,
+    modifiers: &mut Table<Modifiers>,
+) -> Fixed {
+    let Some(stat) = stats.get(target) else {
+        return Fixed::ZERO;
+    };
+    heal_scaled(
+        target,
+        gain(requested, stat),
+        None,
+        stats,
+        health,
+        modifiers,
+    )
+}
+
 pub(crate) fn heal(
     target: Entity,
     requested: Fixed,
@@ -142,18 +164,11 @@ pub(crate) fn heal(
     health: &mut Table<Health>,
     modifiers: &mut Table<Modifiers>,
 ) -> Fixed {
-    let Some(stat) = stats.get(target) else {
-        return Fixed::ZERO;
-    };
-    let requested = if requested > Fixed::ZERO {
-        super::bubble::restored(requested, stat.incoming_heal_bp)
-    } else {
-        requested
-    };
-    heal_scaled(
+    heal_via(
         target,
-        gain(requested, stat),
+        requested,
         origin,
+        RestoreRoute::Ordinary,
         stats,
         health,
         modifiers,
@@ -163,6 +178,26 @@ pub(crate) fn heal(
 pub(crate) fn heal_no_tether(
     target: Entity,
     requested: Fixed,
+    stats: &Table<Stats>,
+    health: &mut Table<Health>,
+    modifiers: &mut Table<Modifiers>,
+) -> Fixed {
+    heal_via(
+        target,
+        requested,
+        None,
+        RestoreRoute::WithoutTether,
+        stats,
+        health,
+        modifiers,
+    )
+}
+
+fn heal_via(
+    target: Entity,
+    requested: Fixed,
+    origin: Option<ItemId>,
+    route: RestoreRoute,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
     modifiers: &mut Table<Modifiers>,
@@ -178,8 +213,8 @@ pub(crate) fn heal_no_tether(
     heal_scaled_inner(
         target,
         gain(requested, stat),
-        None,
-        RestoreRoute::WithoutTether,
+        origin,
+        route,
         stats,
         health,
         modifiers,

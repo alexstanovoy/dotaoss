@@ -57,7 +57,9 @@ impl ApplyCtx {
 fn shortened_by_resistance(kind: ModifierKind) -> bool {
     !matches!(
         kind.effect_id(),
-        EffectId::ASTRAL_IMPRISONMENT_PRISON | EffectId::SHADOW_DEMON_DISRUPTION
+        EffectId::ASTRAL_IMPRISONMENT_PRISON
+            | EffectId::SHADOW_DEMON_DISRUPTION
+            | EffectId::NECROPHOS_HEARTSTOPPER_AURA
     ) && !bota_core::effect_def(kind.effect_id()).is_some_and(|d| d.ignore_status_resistance)
 }
 
@@ -2468,7 +2470,6 @@ impl World {
                 }
             }
             if blow.paid_damage() > 0
-                && !blow.reflected
                 && blow.source.is_some_and(|source| {
                     source != blow.target
                         && (self.owner.contains(source)
@@ -2482,7 +2483,7 @@ impl World {
                     )
                 });
             }
-            if !self.is_positive_hostile_harm(blow) {
+            if !self.breaks_blink_and_consumables(blow) {
                 continue;
             }
             self.remove_modifiers_where(blow.target, RemovalReason::Consumed, |held| {
@@ -2493,7 +2494,9 @@ impl World {
                         | ModifierKind::BottleRegeneration { .. }
                 )
             });
-            self.on_consecrated_wraps_damage(blow);
+            if !blow.reflected {
+                self.on_consecrated_wraps_damage(blow);
+            }
             if let Some(bag) = self.inventory.get_mut(blow.target) {
                 for stack in bag.every_stack_mut() {
                     let Some(def) = item_def(stack.id) else {
