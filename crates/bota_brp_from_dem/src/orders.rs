@@ -1,6 +1,6 @@
 //! Decoding `CDOTAUserMsg_SpectatorPlayerUnitOrders` into `bota_proto::SlotOrder`.
 
-use bota_proto::limits::MAX_ORDERS_TOLD;
+use bota_proto::limits::{HERO_ITEM_SLOTS, MAX_ORDERS_TOLD};
 use bota_proto::{
     AbilitySlot, EntityId, HeroId, ItemId, ItemSlot, Order, SlotId, SlotOrder, TalentSlot, Target,
     Vec2,
@@ -11,8 +11,23 @@ use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
 use crate::fields::source2_to_vec2;
-use crate::map_data::trm_tree_pos;
+use crate::map_data::{trm_tree_pos, world_tree_count};
 use crate::stats::OrderCoverage;
+
+/// Hard bound on outstanding `VECTOR_TARGET_POSITION` staging entries against untrusted inputs.
+const MAX_PENDING_VECTORS: usize = 64;
+/// Number of ticks after which an unconsumed vector-target stage expires.
+const MAX_PENDING_VECTOR_AGE: u8 = 2;
+
+/// Staged endpoint from `VECTOR_TARGET_POSITION` (opcode 30) waiting for its paired
+/// `CAST_POSITION` (opcode 5) or `CAST_TARGET` (opcode 6).
+#[derive(Clone, Copy, Debug)]
+struct PendingVector {
+    end: Vec2,
+    ability_id: Option<i32>,
+    seq: Option<i32>,
+    age: u8,
+}
 
 /// Lookup context supplied by the converter on the current tick for resolving order entity/slot
 /// references.
@@ -25,13 +40,14 @@ pub(crate) struct OrderContext<'a> {
     pub ability_key_of_entity: &'a dyn Fn(u32) -> Option<&'a str>,
     pub item_slot_of_entity: &'a dyn Fn(SlotId, Option<u32>, u32) -> Option<(ItemSlot, ItemId)>,
     pub secret_shop_pos: &'a dyn Fn(SlotId, bool) -> Vec2,
+    pub planted_tree_pos: &'a dyn Fn(u32) -> Option<Vec2>,
 }
 
 /// Stateful order decoder handling two-step vector targeting (`VECTOR_TARGET_POSITION` followed by
 /// `CAST_POSITION` / `CAST_TARGET`) and scan tracking for `EventKind::Scan`.
 #[derive(Default)]
 pub(crate) struct OrderDecoder {
-    pending_vector: FxHashMap<(SlotId, Option<u32>), Vec2>,
+    pending_vector: FxHashMap<(SlotId, Option<u32>), PendingVector>,
     tick_orders: Vec<SlotOrder>,
     tick_scans: Vec<(SlotId, Vec2)>,
 }
@@ -53,7 +69,12 @@ impl OrderDecoder {
 
     /// Consumes all orders accumulated during the current tick, sorted deterministically by
     /// `SlotId` (preserving per-slot issue order) and capped at [`MAX_ORDERS_TOLD`].
+    /// Also ages out stale unconsumed vector-target staging entries.
     pub(crate) fn drain_tick(&mut self) -> Vec<SlotOrder> {
+        self.pending_vector.retain(|_, stage| {
+            stage.age = stage.age.saturating_add(1);
+            stage.age <= MAX_PENDING_VECTOR_AGE
+        });
         if self.tick_orders.is_empty() {
             return Vec::new();
         }
@@ -61,6 +82,34 @@ impl OrderDecoder {
         out.sort_by_key(|o| o.slot);
         out.truncate(MAX_ORDERS_TOLD);
         out
+    }
+
+    fn take_matching_vector(
+        &mut self,
+        slot: SlotId,
+        actor_src: Option<u32>,
+        ability_id: Option<i32>,
+        seq: Option<i32>,
+    ) -> Option<Vec2> {
+        let matches_stage = |stage: &PendingVector| {
+            let ab_ok = match (stage.ability_id, ability_id) {
+                (Some(a), Some(b)) => a == b,
+                _ => true,
+            };
+            let seq_ok = match (stage.seq, seq) {
+                (Some(s1), Some(s2)) => s1.wrapping_add(1) == s2,
+                _ => true,
+            };
+            ab_ok && seq_ok
+        };
+        for key in [(slot, actor_src), (slot, None)] {
+            if let Some(stage) = self.pending_vector.get(&key)
+                && matches_stage(stage)
+            {
+                return self.pending_vector.remove(&key).map(|s| s.end);
+            }
+        }
+        None
     }
 
     /// Appends a synthesized seat order (e.g., `Order::LearnTalent` / `Order::LearnAttributeBonus`
@@ -123,10 +172,26 @@ impl OrderDecoder {
             .and_then(|idx| (ctx.entity_id_of_index)(idx));
 
         // Handle vector-targeting prefix & cancellation before emitting concrete orders.
+        // In Source 2 Dota 2, `VECTOR_TARGET_POSITION` (opcode 30) carries the drag ENDPOINT
+        // (`end`), while the following `CAST_POSITION` (opcode 5) carries the cast START (`start`)
+        // and `CAST_TARGET` (opcode 6) carries the anchor unit (`unit`) with `position == None`.
         if opcode == unit_orders::VECTOR_TARGET_POSITION {
-            if let Some(start) = pos {
+            if let Some(end) = pos {
                 let unit_key = units.first().copied();
-                self.pending_vector.insert((slot, unit_key), start);
+                let key = (slot, unit_key);
+                if self.pending_vector.len() < MAX_PENDING_VECTORS
+                    || self.pending_vector.contains_key(&key)
+                {
+                    self.pending_vector.insert(
+                        key,
+                        PendingVector {
+                            end,
+                            ability_id: msg.ability_id,
+                            seq: msg.sequence_number,
+                            age: 0,
+                        },
+                    );
+                }
                 coverage.record_mapped("VECTOR_TARGET_POSITION");
             } else {
                 coverage.record_unmapped("VECTOR_TARGET_POSITION:no_pos");
@@ -240,26 +305,22 @@ impl OrderDecoder {
                     pos.map(|toward| Order::MoveDirection { toward })
                 }
                 unit_orders::CAST_POSITION => {
-                    let pending = self
-                        .pending_vector
-                        .remove(&(slot, actor_src))
-                        .or_else(|| self.pending_vector.remove(&(slot, None)));
-                    let target = match (pending, pos) {
+                    let pending_end =
+                        self.take_matching_vector(slot, actor_src, msg.ability_id, msg.sequence_number);
+                    let target = match (pos, pending_end) {
                         (Some(start), Some(end)) => Target::Vector { start, end },
-                        (None, Some(p)) => Target::Pos(p),
+                        (Some(p), None) => Target::Pos(p),
                         _ => Target::None,
                     };
                     resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
                 }
                 unit_orders::CAST_TARGET => {
-                    let pending = self
-                        .pending_vector
-                        .remove(&(slot, actor_src))
-                        .or_else(|| self.pending_vector.remove(&(slot, None)));
-                    let target = match (target_entity, pending, pos) {
-                        (Some(unit), Some(_), Some(end)) => Target::VectorUnit { unit, end },
-                        (Some(unit), _, _) => Target::Unit(unit),
-                        (None, Some(start), Some(end)) => Target::Vector { start, end },
+                    let pending_end =
+                        self.take_matching_vector(slot, actor_src, msg.ability_id, msg.sequence_number);
+                    let target = match (target_entity, pending_end, pos) {
+                        (Some(unit), Some(end), _) => Target::VectorUnit { unit, end },
+                        (Some(unit), None, _) => Target::Unit(unit),
+                        (None, Some(end), Some(start)) => Target::Vector { start, end },
                         (None, None, Some(p)) => Target::Pos(p),
                         _ => Target::None,
                     };
@@ -269,7 +330,14 @@ impl OrderDecoder {
                     let tree_pos = msg
                         .target_index
                         .and_then(|t| usize::try_from(t).ok())
-                        .and_then(trm_tree_pos)
+                        .and_then(|t| {
+                            trm_tree_pos(t).or_else(|| {
+                                let ent_idx = t.checked_sub(world_tree_count())?;
+                                u32::try_from(ent_idx)
+                                    .ok()
+                                    .and_then(|idx| (ctx.planted_tree_pos)(idx))
+                            })
+                        })
                         .or(pos);
                     let target = tree_pos.map_or(Target::None, Target::Pos);
                     resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
@@ -408,7 +476,14 @@ impl OrderDecoder {
                         .ok()
                         .filter(|&s| bota_core::valid_item_slot(usize::from(s)))
                         .map(ItemSlot);
-                    from.zip(to).map(|(from, to)| Order::Swap { from, to })
+                    match from.zip(to) {
+                        Some((from, to)) if from == to => {
+                            ignored_helper_ability = true;
+                            None
+                        }
+                        Some((from, to)) => Some(Order::Swap { from, to }),
+                        None => None,
+                    }
                 }
                 unit_orders::SET_ITEM_COMBINE_LOCK => msg
                     .ability_id
@@ -416,16 +491,29 @@ impl OrderDecoder {
                     .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                     .map(|(s, _)| Order::SetCombineLock {
                         slot: s,
-                        locked: msg.target_index.unwrap_or(1) != 0,
+                        // Proto3 omits `target_index == 0` (unlock) as `None`.
+                        locked: msg.target_index.unwrap_or(0) != 0,
                     }),
-                unit_orders::EJECT_ITEM_FROM_STASH => msg
-                    .ability_id
-                    .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
-                    .map(|(s, _)| Order::Put {
-                        slot: s,
-                        target: Target::None,
-                    }),
+                unit_orders::EJECT_ITEM_FROM_STASH => {
+                    let item_slot = msg
+                        .ability_id
+                        .and_then(|a| u32::try_from(a).ok())
+                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                        .map(|(s, _)| s);
+                    match item_slot {
+                        Some(s) if usize::from(s.0) < HERO_ITEM_SLOTS => Some(Order::Put {
+                            slot: s,
+                            target: Target::None,
+                        }),
+                        Some(_) => {
+                            // `bota_proto` has no `EjectFromStash` order and `Order::Put` forbids
+                            // stash slots (`>= HERO_ITEM_SLOTS`).
+                            ignored_helper_ability = true;
+                            None
+                        }
+                        None => None,
+                    }
+                }
                 unit_orders::CONSUME_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
@@ -599,6 +687,7 @@ mod tests {
             (ent == 500).then_some((ItemSlot(6), ItemId::BLINK_DAGGER))
         };
         let secret_fn = |_: SlotId, _: bool| secret;
+        let planted_fn = |_: u32| None;
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
@@ -608,6 +697,7 @@ mod tests {
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
             secret_shop_pos: &secret_fn,
+            planted_tree_pos: &planted_fn,
         };
 
         let mut msg = SpectatorUnitOrders::decode(&[]).expect("empty proto");
@@ -650,6 +740,7 @@ mod tests {
             (ent == 700).then_some((ItemSlot(1), ItemId::WARD_DISPENSER))
         };
         let secret_fn = |_: SlotId, _: bool| secret;
+        let planted_fn = |_: u32| None;
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
@@ -659,6 +750,7 @@ mod tests {
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
             secret_shop_pos: &secret_fn,
+            planted_tree_pos: &planted_fn,
         };
 
         // `courier_go_to_secretshop` -> `Order::Move` to secret shop position.
@@ -702,6 +794,227 @@ mod tests {
             out[2].order,
             Order::LearnTalent {
                 talent: TalentSlot(0)
+            }
+        );
+    }
+
+    fn encode_vector_pos(x: f32, y: f32) -> Vec<u8> {
+        let mut inner = Vec::new();
+        // field 1: float x (wire type 5 -> tag 0x0d)
+        inner.push(0x0d);
+        inner.extend_from_slice(&x.to_le_bytes());
+        // field 2: float y (wire type 5 -> tag 0x15)
+        inner.push(0x15);
+        inner.extend_from_slice(&y.to_le_bytes());
+        // SpectatorUnitOrders field 6: embedded message `position` (wire type 2 -> tag 0x32)
+        let mut msg = vec![0x32, inner.len() as u8];
+        msg.extend_from_slice(&inner);
+        msg
+    }
+
+    #[test]
+    fn vector_target_position_carries_endpoint_for_vector_and_vector_unit_and_expires() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let secret = Vec2::from_ints(4136, 11164);
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let non_roster = |_: i32| false;
+        let hero_of = |_: SlotId| Some((100, HeroId::DARK_SEER));
+        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            600 => Some((AbilitySlot(3), false)),
+            601 => Some((AbilitySlot(1), false)),
+            _ => None,
+        };
+        let ab_key = |_: u32| None;
+        let it_slot = |_: SlotId, _: Option<u32>, _: u32| None;
+        let secret_fn = |_: SlotId, _: bool| secret;
+        let planted_fn = |_: u32| None;
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &non_roster,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &eid_of,
+            ability_slot_of_entity: &ab_slot,
+            ability_key_of_entity: &ab_key,
+            item_slot_of_entity: &it_slot,
+            secret_shop_pos: &secret_fn,
+            planted_tree_pos: &planted_fn,
+        };
+
+        // 1. VECTOR_TARGET_POSITION (end) followed by CAST_POSITION (start) -> Target::Vector { start, end }.
+        let end_bytes = encode_vector_pos(500.0, 600.0);
+        let mut msg_vec = SpectatorUnitOrders::decode(&end_bytes).expect("decode vec");
+        msg_vec.entindex = Some(2);
+        msg_vec.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
+        msg_vec.ability_id = Some(600);
+        msg_vec.sequence_number = Some(10);
+        dec.on_message(&msg_vec, &ctx, &mut cov);
+
+        let start_bytes = encode_vector_pos(100.0, 200.0);
+        let mut msg_cast = SpectatorUnitOrders::decode(&start_bytes).expect("decode cast");
+        msg_cast.entindex = Some(2);
+        msg_cast.order_type = Some(unit_orders::CAST_POSITION);
+        msg_cast.ability_id = Some(600);
+        msg_cast.sequence_number = Some(11);
+        dec.on_message(&msg_cast, &ctx, &mut cov);
+
+        // 2. VECTOR_TARGET_POSITION (end) followed by CAST_TARGET (unit, pos=None) -> Target::VectorUnit { unit, end }.
+        let mut msg_vec2 = SpectatorUnitOrders::decode(&end_bytes).expect("decode vec2");
+        msg_vec2.entindex = Some(2);
+        msg_vec2.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
+        msg_vec2.ability_id = Some(601);
+        msg_vec2.sequence_number = Some(20);
+        dec.on_message(&msg_vec2, &ctx, &mut cov);
+
+        let mut msg_tgt = SpectatorUnitOrders::decode(&[]).expect("decode tgt");
+        msg_tgt.entindex = Some(2);
+        msg_tgt.order_type = Some(unit_orders::CAST_TARGET);
+        msg_tgt.ability_id = Some(601);
+        msg_tgt.target_index = Some(777);
+        msg_tgt.sequence_number = Some(21);
+        dec.on_message(&msg_tgt, &ctx, &mut cov);
+
+        let out = dec.drain_tick();
+        assert_eq!(out.len(), 2);
+        assert_eq!(
+            out[0].order,
+            Order::Cast {
+                slot: AbilitySlot(3),
+                target: Target::Vector {
+                    start: source2_to_vec2(100.0, 200.0),
+                    end: source2_to_vec2(500.0, 600.0),
+                },
+            }
+        );
+        assert_eq!(
+            out[1].order,
+            Order::Cast {
+                slot: AbilitySlot(1),
+                target: Target::VectorUnit {
+                    unit: EntityId {
+                        idx: 777,
+                        generation: 1
+                    },
+                    end: source2_to_vec2(500.0, 600.0),
+                },
+            }
+        );
+
+        // 3. Abandoned VECTOR_TARGET_POSITION expires after MAX_PENDING_VECTOR_AGE ticks.
+        let mut stale = SpectatorUnitOrders::decode(&end_bytes).expect("decode stale");
+        stale.entindex = Some(2);
+        stale.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
+        stale.ability_id = Some(600);
+        dec.on_message(&stale, &ctx, &mut cov);
+        for _ in 0..=MAX_PENDING_VECTOR_AGE {
+            let _ = dec.drain_tick();
+        }
+        let mut later = SpectatorUnitOrders::decode(&start_bytes).expect("decode later");
+        later.entindex = Some(2);
+        later.order_type = Some(unit_orders::CAST_POSITION);
+        later.ability_id = Some(600);
+        dec.on_message(&later, &ctx, &mut cov);
+        let out_later = dec.drain_tick();
+        assert_eq!(
+            out_later[0].order,
+            Order::Cast {
+                slot: AbilitySlot(3),
+                target: Target::Pos(source2_to_vec2(100.0, 200.0)),
+            }
+        );
+    }
+
+    #[test]
+    fn combine_unlock_planted_tree_self_swap_and_stash_eject_behave_accurately() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let secret = Vec2::from_ints(4136, 11164);
+        let planted_pos = Vec2::from_ints(9500, 9600);
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let non_roster = |_: i32| false;
+        let hero_of = |_: SlotId| Some((100, HeroId::AXE));
+        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let ab_slot = |_: SlotId, _: Option<u32>, _: u32| None;
+        let ab_key = |_: u32| None;
+        let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            500 => Some((ItemSlot(0), ItemId::TANGO)),
+            501 => Some((ItemSlot(10), ItemId::IRON_BRANCH)),
+            _ => None,
+        };
+        let secret_fn = |_: SlotId, _: bool| secret;
+        let planted_fn = |ent_idx: u32| (ent_idx == 2349).then_some(planted_pos);
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &non_roster,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &eid_of,
+            ability_slot_of_entity: &ab_slot,
+            ability_key_of_entity: &ab_key,
+            item_slot_of_entity: &it_slot,
+            secret_shop_pos: &secret_fn,
+            planted_tree_pos: &planted_fn,
+        };
+
+        // Proto3 omits target_index == 0 on unlock!
+        let mut unlock = SpectatorUnitOrders::decode(&[]).expect("empty");
+        unlock.entindex = Some(2);
+        unlock.order_type = Some(unit_orders::SET_ITEM_COMBINE_LOCK);
+        unlock.ability_id = Some(500);
+        unlock.target_index = None;
+        dec.on_message(&unlock, &ctx, &mut cov);
+
+        let mut lock = SpectatorUnitOrders::decode(&[]).expect("empty");
+        lock.entindex = Some(2);
+        lock.order_type = Some(unit_orders::SET_ITEM_COMBINE_LOCK);
+        lock.ability_id = Some(500);
+        lock.target_index = Some(1);
+        dec.on_message(&lock, &ctx, &mut cov);
+
+        // CAST_TARGET_TREE on planted CDOTA_TempTree (WORLD_TREE_COUNT + 2349 = 4743).
+        let mut eat_planted = SpectatorUnitOrders::decode(&[]).expect("empty");
+        eat_planted.entindex = Some(2);
+        eat_planted.order_type = Some(unit_orders::CAST_TARGET_TREE);
+        eat_planted.ability_id = Some(500);
+        eat_planted.target_index = Some((world_tree_count() + 2349) as i32);
+        dec.on_message(&eat_planted, &ctx, &mut cov);
+
+        // MOVE_ITEM with from == to (0 -> 0) is ignored rather than emitting illegal self-Swap.
+        let mut self_swap = SpectatorUnitOrders::decode(&[]).expect("empty");
+        self_swap.entindex = Some(2);
+        self_swap.order_type = Some(unit_orders::MOVE_ITEM);
+        self_swap.ability_id = Some(500);
+        self_swap.target_index = None;
+        dec.on_message(&self_swap, &ctx, &mut cov);
+
+        // EJECT_ITEM_FROM_STASH on stash slot 10 is ignored (Order::Put rejects stash slots).
+        let mut eject = SpectatorUnitOrders::decode(&[]).expect("empty");
+        eject.entindex = Some(2);
+        eject.order_type = Some(unit_orders::EJECT_ITEM_FROM_STASH);
+        eject.ability_id = Some(501);
+        dec.on_message(&eject, &ctx, &mut cov);
+
+        let out = dec.drain_tick();
+        assert_eq!(out.len(), 3);
+        assert_eq!(
+            out[0].order,
+            Order::SetCombineLock {
+                slot: ItemSlot(0),
+                locked: false
+            }
+        );
+        assert_eq!(
+            out[1].order,
+            Order::SetCombineLock {
+                slot: ItemSlot(0),
+                locked: true
+            }
+        );
+        assert_eq!(
+            out[2].order,
+            Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Pos(planted_pos)
             }
         );
     }

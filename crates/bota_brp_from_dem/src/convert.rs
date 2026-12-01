@@ -1577,6 +1577,24 @@ impl Converter {
             bota_core::DOTA_SECRET_SHOPS[idx].pos
         };
 
+        let layouts = &self.layouts;
+        let planted_tree_pos = |ent_idx: u32| -> Option<Vec2> {
+            let ent = entities.get(ent_idx)?;
+            if !ent.is_active() {
+                return None;
+            }
+            if let Some(layout) = layouts.get(&ent.class_id()) {
+                return (layout.kind == ClassKind::TempTree)
+                    .then(|| layout.pos.read_vec2(ent))
+                    .flatten();
+            }
+            let cls = entities.classes().get(ent.class_id())?.name();
+            if cls != "CDOTA_TempTree" {
+                return None;
+            }
+            PosPaths::resolve(entities, ent.class_id()).read_vec2(ent)
+        };
+
         let ctx = OrderContext {
             slot_of_controller: &slot_of_controller,
             is_non_roster_controller: &is_non_roster_controller,
@@ -1586,6 +1604,7 @@ impl Converter {
             ability_key_of_entity: &ability_key_of_entity,
             item_slot_of_entity: &item_slot_of_entity,
             secret_shop_pos: &secret_shop_pos,
+            planted_tree_pos: &planted_tree_pos,
         };
         self.orders.on_message(ord, &ctx, &mut self.stats.orders);
     }
