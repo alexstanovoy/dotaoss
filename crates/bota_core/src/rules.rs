@@ -46,9 +46,9 @@ pub const PASSIVE_GOLD_INTERVAL: u32 = 20;
 /// What a rate or an amplification is worth at nominal, in basis points.
 pub const NOMINAL_BP: i32 = 10_000;
 
-/// The lowest magic resistance anything can be brought to, in basis points:
-/// magic damage at most doubled.
-pub const MIN_MAGIC_RESIST_BP: i32 = -NOMINAL_BP;
+/// Safety floor for negative magic resistance in basis points (prevents arithmetic overflow
+/// while allowing stacked reductions well below `-100%`, matching Dota 7.42).
+pub const MIN_MAGIC_RESIST_BP: i32 = -1_000_000;
 
 /// The map spans `0..MAP_SIZE` on both axes.
 pub const MAP_SIZE: i32 = 18432;
@@ -586,8 +586,10 @@ pub const MAGIC_RESIST_BP_PER_INTELLIGENCE: Fixed = Fixed::from_ratio(25, 2);
 
 /// Attack speed with nothing added to it.
 pub const BASE_ATTACK_SPEED: i32 = 100;
-/// Slowest a unit may be brought to swing.
-pub const MIN_ATTACK_SPEED: i32 = 20;
+/// Lowest Increased Attack Speed (IAS) delta before adding to Base Attack Speed (`max(IAS, -80)`).
+pub const MIN_IAS: i32 = -80;
+/// Slowest a unit may be brought to swing (`max(10, BaseAS + max(IAS, -80))`).
+pub const MIN_ATTACK_SPEED: i32 = 10;
 /// Fastest a unit may be brought to swing.
 pub const MAX_ATTACK_SPEED: i32 = 700;
 

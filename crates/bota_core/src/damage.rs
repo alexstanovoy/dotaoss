@@ -181,10 +181,8 @@ fn mitigation_ratio(kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> (i6
             (numerator, denominator)
         }
         DamageKind::Magical => {
-            let let_through = rules::NOMINAL_BP
-                .saturating_sub(magic_resist_bp)
-                .clamp(0, rules::NOMINAL_BP - rules::MIN_MAGIC_RESIST_BP);
-            (i64::from(let_through), i64::from(rules::NOMINAL_BP))
+            let let_through = (i64::from(rules::NOMINAL_BP) - i64::from(magic_resist_bp)).max(0);
+            (let_through, i64::from(rules::NOMINAL_BP))
         }
         DamageKind::Pure => (1, 1),
     }

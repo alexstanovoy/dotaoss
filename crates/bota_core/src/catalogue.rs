@@ -410,6 +410,7 @@ impl Fnv {
             group [outgoing_damage_pct, aoe_pct, unobstructed] => |h|
                 digest_if_any!(h, 0x103, [int outgoing_damage_pct, int aoe_pct, flag unobstructed]),
             nz 0x104 => outgoing_heal_amp_bp,
+            nz 0x10E => [attack_speed_pct, cast_time_reduction_pct],
         })
     }
 
@@ -480,7 +481,8 @@ impl Fnv {
                 .int(d.move_speed_pct as i64)
                 .int(d.attack_speed as i64)
                 .int(d.armor_tenths as i64)
-                .int(d.move_speed_bp as i64),
+                .int(d.move_speed_bp as i64)
+                .int(d.total_armor_pct as i64),
             flags => |h| if flags.0 == 0 { h } else { h.u64(0x10A).u64(flags.0 as u64) },
             nz 0x10B => unslowable_ticks,
             when 0x10C => fixed_duration,
@@ -766,9 +768,9 @@ mod digest_pin_tests {
                 .digest),
             [
                 0x5722_df16_14e5_164a,
-                0x42de_dd54_1624_6bf9,
-                0xfd8f_7429_6989_881e,
-                0x5fef_06a7_a26f_5485,
+                0x7e8c_d57e_90de_dd9c,
+                0xf6bd_e7f5_a602_1d37,
+                0xa72d_2ea0_ef58_976d,
             ]
         );
     }

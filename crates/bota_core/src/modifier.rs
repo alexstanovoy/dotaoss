@@ -105,8 +105,12 @@ pub struct StatDelta {
     pub outgoing_damage_pct: i16,
     /// Health restoration / healing amplification delta in percentage points (negative reduces healing).
     pub heal_amp_pct: i16,
+    /// Outgoing heal amplification delta in percentage points (e.g. Oracle The Lovers, Pugna Decrepify ally).
+    pub outgoing_heal_amp_pct: i16,
     /// Percentage amplification of base HP regeneration before restoration modifiers (e.g. Mars Dauntless).
     pub hp_regen_amp_pct: i16,
+    /// Percentage modification to total armor (base + bonus), e.g. Metamorphic Mandible `-30%`.
+    pub total_armor_pct: i16,
     /// Percentage movement speed delta finer than [`StatDelta::move_speed_pct`], in basis points
     /// (`+60` = `+0.6%`): Wex's steps of 0.6%.
     pub move_speed_bp: i16,
@@ -137,7 +141,9 @@ impl StatDelta {
         incoming_damage_bp: 0,
         outgoing_damage_pct: 0,
         heal_amp_pct: 0,
+        outgoing_heal_amp_pct: 0,
         hp_regen_amp_pct: 0,
+        total_armor_pct: 0,
         move_speed_bp: 0,
     };
 
@@ -177,7 +183,9 @@ impl StatDelta {
             incoming_damage_bp: self.incoming_damage_bp.saturating_mul(stacks as i32),
             outgoing_damage_pct: scale_i16(self.outgoing_damage_pct, stacks),
             heal_amp_pct: scale_i16(self.heal_amp_pct, stacks),
+            outgoing_heal_amp_pct: scale_i16(self.outgoing_heal_amp_pct, stacks),
             hp_regen_amp_pct: scale_i16(self.hp_regen_amp_pct, stacks),
+            total_armor_pct: scale_i16(self.total_armor_pct, stacks),
             move_speed_bp: scale_i16(self.move_speed_bp, stacks),
         }
     }
@@ -227,6 +235,7 @@ modifier_flags! {
     OUT_OF_WORLD = 26,
     UNTARGETABLE = 27,
     FLYING_VISION = 28,
+    DISABLE_HEALING = 29,
 }
 
 impl ModFlags {

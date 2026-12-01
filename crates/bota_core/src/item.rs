@@ -201,6 +201,10 @@ pub struct Carried {
     pub aoe_pct: i32,
     /// Unobstructed movement over trees, cliffs, and units (Giant's Ring).
     pub unobstructed: bool,
+    /// Percentage modification to total attack speed (Hulking `-30%`).
+    pub attack_speed_pct: i32,
+    /// Linear cast-time reduction percent (`1 - pct/100`, e.g. Manic `20%`).
+    pub cast_time_reduction_pct: i32,
 }
 
 /// Most strikes one item carries ([`Carried::strikes`]).
@@ -338,6 +342,8 @@ pub(crate) const NOTHING: Carried = Carried {
     outgoing_damage_pct: 0,
     aoe_pct: 0,
     unobstructed: false,
+    attack_speed_pct: 0,
+    cast_time_reduction_pct: 0,
 };
 
 /// Whole points of one attribute and none of the others.
@@ -1785,11 +1791,17 @@ pub fn carried_strikes(
 /// Two magic resistances in basis points as one: what the first lets
 /// through, the second lets its share of through.
 pub const fn resist_both(first_bp: i32, second_bp: i32) -> i32 {
-    assert!(first_bp >= rules::MIN_MAGIC_RESIST_BP && first_bp <= rules::NOMINAL_BP);
-    assert!(second_bp >= rules::MIN_MAGIC_RESIST_BP && second_bp <= rules::NOMINAL_BP);
+    assert!(first_bp <= rules::NOMINAL_BP);
+    assert!(second_bp <= rules::NOMINAL_BP);
     let nominal = rules::NOMINAL_BP as i64;
     let through = (nominal - first_bp as i64) * (nominal - second_bp as i64) / nominal;
-    (nominal - through) as i32
+    let combined = nominal - through;
+    let min = rules::MIN_MAGIC_RESIST_BP as i64;
+    if combined < min {
+        rules::MIN_MAGIC_RESIST_BP
+    } else {
+        combined as i32
+    }
 }
 
 /// Two positive diminishing-return modifiers in basis points as one:
@@ -1854,12 +1866,12 @@ pub fn carried_bonus_with(
         let carried = &adjust(def, *carried);
         // A client passes the charges a view shows; a stream it cannot trust
         // must not panic it, and the server never exceeds the limit.
-        let regen_charges = if def.stack_limit > 0 {
+        let stack_charges = if def.stack_limit > 0 {
             i32::from(stack.charges.min(def.stack_limit))
         } else {
             1
         };
-        sum_carried(&mut total, carried, regen_charges);
+        sum_carried(&mut total, carried, stack_charges);
         for (stat, best) in STACKING_STATS.iter().zip(&mut lineages) {
             // Most stacks carry few of these stats: only a bonus that counts walks the build tree.
             let value = (stat.get)(carried);
@@ -1879,20 +1891,21 @@ pub fn carried_bonus_with(
     total
 }
 
-fn sum_carried(total: &mut Carried, carried: &Carried, regen_charges: i32) {
+fn sum_carried(total: &mut Carried, carried: &Carried, stack_charges: i32) {
     total.attributes += carried.attributes;
     total.move_speed = total.move_speed.max(carried.move_speed);
     total.lace_speed = total.lace_speed.max(carried.lace_speed);
     total.flat_move_speed += carried.flat_move_speed;
-    total.night_vision += carried.night_vision;
     total.base_damage_pct += carried.base_damage_pct;
     total.hp_pct += carried.hp_pct;
     total.damage += carried.damage;
     total.attack_speed += carried.attack_speed;
+    total.attack_speed_pct += carried.attack_speed_pct;
+    total.cast_time_reduction_pct += carried.cast_time_reduction_pct;
     total.armor += carried.armor;
-    total.hp += carried.hp;
+    total.hp += carried.hp * stack_charges;
     total.mana += carried.mana;
-    total.hp_regen += carried.hp_regen * Fixed::from_int(regen_charges);
+    total.hp_regen += carried.hp_regen * Fixed::from_int(stack_charges);
     total.mana_regen += carried.mana_regen;
     total.base_attack_speed_pct += carried.base_attack_speed_pct;
     total.evasion = total.evasion.or(carried.evasion);
@@ -1983,7 +1996,7 @@ const fn add(first: i32, second: i32) -> i32 {
 }
 
 /// Every carried stat whose sources do not all stack, and how its sources combine.
-pub(crate) const STACKING_STATS: [StackingStat; 18] = [
+pub(crate) const STACKING_STATS: [StackingStat; 19] = [
     StackingStat {
         get: |carried| carried.move_speed_pct,
         set: |carried, value| carried.move_speed_pct = value,
@@ -2118,6 +2131,14 @@ pub(crate) const STACKING_STATS: [StackingStat; 18] = [
         stack: add,
         groups: &[],
         by: By::Lineage,
+    },
+    // Multiple copies of the same night-vision item (e.g. Moon Shard) do not stack.
+    StackingStat {
+        get: |carried| carried.night_vision,
+        set: |carried, value| carried.night_vision = value,
+        stack: add,
+        groups: &[],
+        by: By::Item,
     },
 ];
 

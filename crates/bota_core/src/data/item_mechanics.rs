@@ -2078,6 +2078,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_METAMORPHIC_MANDIBLE, "duration"),
             potent_ticks: int(&ITEM_METAMORPHIC_MANDIBLE, "apply_curio_bonus_duration") != 0,
             basic_dispel: true,
+            delta: Some(StatDelta {
+                total_armor_pct: -int(&ITEM_METAMORPHIC_MANDIBLE, "armor_decrease") as i16,
+                ..StatDelta::ZERO
+            }),
             ..ItemModifier::buff(
                 EffectId(126),
                 Buff::many(&[
@@ -2088,10 +2092,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     (
                         Stat::MovePct,
                         [int(&ITEM_METAMORPHIC_MANDIBLE, "bonus_movespeed"); 4],
-                    ),
-                    (
-                        Stat::BaseArmorPct,
-                        [-int(&ITEM_METAMORPHIC_MANDIBLE, "armor_decrease"); 4],
                     ),
                 ]),
             )
@@ -2441,7 +2441,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         Carried {
             hp_pct: int(&ITEM_ENHANCEMENT_HULKING, "max_health"),
             max_hp_regen_bp: bp_dec_at(&ITEM_ENHANCEMENT_HULKING, "max_health_regen", 0),
-            attack_speed: int(&ITEM_ENHANCEMENT_HULKING, "attack_speed"),
+            attack_speed_pct: int(&ITEM_ENHANCEMENT_HULKING, "attack_speed"),
             ..NOTHING
         },
     ),
@@ -2466,7 +2466,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         &ITEM_ENHANCEMENT_MANIC,
         Carried {
             bat_reduce_pct: int(&ITEM_ENHANCEMENT_MANIC, "bat_reduce"),
-            cast_speed_pct: int(&ITEM_ENHANCEMENT_MANIC, "cast_speed"),
+            cast_time_reduction_pct: int(&ITEM_ENHANCEMENT_MANIC, "cast_speed"),
             vision_reduce_pct: int(&ITEM_ENHANCEMENT_MANIC, "vision_reduce"),
             ..NOTHING
         },
@@ -2821,16 +2821,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..CRIMSON_GUARD
         }),
         modifiers: &[
-            ItemModifier {
-                superseded_by: &[ASSAULT_ARMOR_AURA, VLADMIR_AURA, RISTULS_AURA],
-                ..ItemModifier::buff(
-                    EffectId(103),
-                    Buff::of(
-                        Stat::Armor,
-                        [int(&ITEM_CRIMSON_GUARD, "bonus_aoe_armor"); 4],
-                    ),
-                )
-            },
+            ItemModifier::buff(
+                EffectId(103),
+                Buff::of(
+                    Stat::Armor,
+                    [int(&ITEM_CRIMSON_GUARD, "bonus_aoe_armor"); 4],
+                ),
+            ),
             ItemModifier {
                 ticks: ticks(&ITEM_CRIMSON_GUARD, "duration"),
                 basic_dispel: true,
@@ -2846,7 +2843,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ..ItemModifier::buff(EffectId(181), Buff::many(&[]))
             },
         ],
-        auras: &[ItemAura::allies(0, int(&ITEM_CRIMSON_GUARD, "aura_radius"))],
+        auras: &[ItemAura {
+            reaches: Reach::PlayerCombatants,
+            ..ItemAura::allies(0, int(&ITEM_CRIMSON_GUARD, "aura_radius"))
+        }],
         aim: Some(Aim::Own),
         immediate: true,
         effect: UseSpec::Support(AreaSupport {
@@ -2900,7 +2900,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             armor: armor(&ITEM_SOLAR_CREST, "bonus_armor"),
             mana: int(&ITEM_SOLAR_CREST, "bonus_mana"),
             hp: int(&ITEM_SOLAR_CREST, "bonus_health"),
-            lace_speed: int(&ITEM_SOLAR_CREST, "self_movement_speed"),
+            flat_move_speed: int(&ITEM_SOLAR_CREST, "self_movement_speed"),
             ..NOTHING
         },
         modifiers: &[
