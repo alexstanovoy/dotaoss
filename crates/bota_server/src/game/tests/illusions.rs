@@ -362,7 +362,8 @@ fn a_visible_illusion_keeps_its_own_action_phase_while_its_hero_is_hidden() {
     let mut cfg = mid_config();
     cfg.cheats = true;
     let (mut local, hero, at) = face_off(&cfg);
-    let illusion = stand_in_illusion(local.world_mut(), hero, at + Vec2::from_ints(150, 0));
+    // Keep Dire within the illusion's 400 night vision (COMB-07) after Radiant teleports home.
+    let illusion = stand_in_illusion(local.world_mut(), hero, at + Vec2::from_ints(150, 200));
     let home = bota_core::fountain_pos(local.world().map, Team::Radiant);
     local.world_mut().cheat(
         SlotId(0),

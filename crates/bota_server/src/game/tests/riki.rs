@@ -627,7 +627,7 @@ fn cloak_and_dagger_grants_fifty_bonus_xp_for_an_assist() {
     fx.world.seats[1].note_hurt_by(SlotId(0), fx.world.tick);
     let before = fx.world.seats[0].xp;
     fx.world
-        .award_cloak_and_dagger_xp(1, Team::Radiant, None, &mut Vec::new());
+        .award_cloak_and_dagger_xp(Some(1), Team::Radiant, None, &mut Vec::new());
     assert_eq!(fx.world.seats[0].xp - before, 50);
 }
 

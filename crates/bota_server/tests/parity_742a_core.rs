@@ -3142,7 +3142,8 @@ fn lane_creeps_have_real_levels_and_ranged_creep_has_500_mana_with_regen() {
             && bota_core::RANGED_CREEP.base_level == 5
             && bota_core::SIEGE_CREEP.base_level == 4
             && bota_core::RANGED_CREEP.max_mana == 500
-            && bota_core::RANGED_CREEP.mana_regen == Fixed::from_ratio(3, 4),
+            && bota_core::RANGED_CREEP.mana_regen
+                == Fixed::from_ratio(3, 4 * rules::TICKS_PER_SECOND as i32),
         "CREEP-03: lane creep levels/mana mismatch: melee_lv={}, flag_lv={}, ranged_lv={}, siege_lv={}, ranged_mana={}, ranged_mregen={:?}",
         bota_core::MELEE_CREEP.base_level,
         bota_core::FLAGBEARER_CREEP.base_level,

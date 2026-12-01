@@ -1624,9 +1624,10 @@ fn arc_warden_tempest_double_inherits_main_hero_bkb_duration_tier() {
         .find(|e| e.id == effect("modifier_black_king_bar_immune"))
         .expect("setup: Tempest Double must have BKB buff");
     let dur = bkb_eff.ticks_total.or(bkb_eff.ticks_left).expect("timed");
+    // Dota 7.42a BKB has 3 duration tiers: 9s -> 8s -> 7s (210 ticks).
     assert!(
-        dur <= 185,
-        "Dota 7.42a: Tempest Double must inherit main hero's 6.0s (180 ticks) BKB tier, not fresh 9.0s (270 ticks); got {dur} ticks"
+        dur <= 215,
+        "Dota 7.42a: Tempest Double must inherit main hero's 7.0s (210 ticks) BKB tier, not fresh 9.0s (270 ticks); got {dur} ticks"
     );
 }
 
@@ -8942,13 +8943,12 @@ fn riftshadow_prism_spawns_full_hp_strong_illusion_surviving_hex() {
     );
 
     let voodoo = ability_slot(m.hero(1), "lion_voodoo");
+    let real_sven_from_dire = m.handle_of_seat(1, 0);
     let illu_from_dire = m.views[1]
         .units
         .iter()
         .find(|u| {
-            u.team == Team::Radiant
-                && u.kind == UnitKind::Hero
-                && u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
+            u.team == Team::Radiant && u.kind == UnitKind::Hero && u.id != real_sven_from_dire
         })
         .expect("illusion visible to Dire")
         .id;

@@ -149,7 +149,11 @@ fn a_protected_building_takes_a_quarter_of_an_illusions_attack_and_half_of_a_her
     world.step();
     let open =
         [Striker::MeleeHero, Striker::Illusion].map(|by| land(&mut world, hero, rax, Some(by)));
-    assert_eq!(open[0], open[1], "open, both attacks take alike");
+    assert_eq!(
+        open[1],
+        open[0] * 40 / 100,
+        "open, an illusion deals 40% damage to structures"
+    );
     assert_eq!(
         protected[0],
         open[0].div_euclid(2),
