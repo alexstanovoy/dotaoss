@@ -6,7 +6,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, DelayedPlasmaField, Hit, Pierce, PlasmaFieldRing, Purpose, StaticLink, World,
+    AreaQuery, DelayedPlasmaField, Hit, Modifier, Pierce, PlasmaFieldRing, Purpose, StaticLink,
+    World,
 };
 
 #[inline]
@@ -528,7 +529,10 @@ impl World {
                 effect: ef,
                 count: prev.saturating_add(1),
             };
-            self.apply_ability_stat_mod(target, kind, Some(caster), ab, Some(dt.max(1)));
+            self.put_stat_modifier(
+                target,
+                Modifier::new(kind, Some(caster), inf, Some(dt.max(1))).with_pierces_immunity(true),
+            );
             let blow = Hit::spell(Some(caster), inf, target, dmg, DamageKind::Physical, amp);
             self.hits.push_back(blow.with_pierces(true));
         }

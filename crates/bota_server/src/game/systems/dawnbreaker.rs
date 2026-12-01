@@ -5,14 +5,16 @@ use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
     isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
-use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2};
+use bota_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+};
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     CelestialHammerFlight, CooldownAdjust, GroundZone, HammerPhase, InstantAttackSpec,
-    MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, RemovalReason, SolarDay,
-    SolarGuardianFlight, StarbreakerCombo, World, level_of, plain,
+    MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, Modifier, RemovalReason,
+    SolarDay, SolarGuardianFlight, StarbreakerCombo, World, level_of, plain,
 };
 use bota_core::heroes::dawnbreaker::data::{
     DAWNBREAKER_BREAK_OF_DAWN_V as BREAK_OF_DAWN_V,
@@ -861,21 +863,24 @@ impl World {
                 ..InstantAttackSpec::with_procs(caster, victim)
             });
             if self.alive(victim) {
-                self.apply_ability_stat_mod(
+                self.put_stat_modifier(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::STARBREAKER_SLOW,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
-                            move_speed_pct: -slow_pct,
-                            ..StatDelta::ZERO
+                    Modifier::new(
+                        Mk::StatMod {
+                            effect: Ef::STARBREAKER_SLOW,
+                            dispel: CoreDispel::Basic,
+                            stackable: false,
+                            delta: StatDelta {
+                                move_speed_pct: -slow_pct,
+                                ..StatDelta::ZERO
+                            },
+                            flags: ModFlags::NONE,
                         },
-                        flags: ModFlags::NONE,
-                    },
-                    Some(caster),
-                    Ab::STARBREAKER,
-                    Some(slow_ticks),
+                        Some(caster),
+                        Some(Inflictor::Ability(Ab::STARBREAKER)),
+                        Some(slow_ticks),
+                    )
+                    .with_pierces_immunity(false),
                 );
             }
         }
@@ -904,18 +909,21 @@ impl World {
                 ..InstantAttackSpec::with_procs(caster, victim)
             });
             if self.alive(victim) {
-                self.apply_ability_stat_mod(
+                self.put_stat_modifier(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::STARBREAKER_SMASH_STUN,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
-                    Some(caster),
-                    Ab::STARBREAKER,
-                    Some(stun_ticks),
+                    Modifier::new(
+                        Mk::StatMod {
+                            effect: Ef::STARBREAKER_SMASH_STUN,
+                            dispel: CoreDispel::Strong,
+                            stackable: false,
+                            delta: StatDelta::ZERO,
+                            flags: ModFlags::STUNNED,
+                        },
+                        Some(caster),
+                        Some(Inflictor::Ability(Ab::STARBREAKER)),
+                        Some(stun_ticks),
+                    )
+                    .with_pierces_immunity(false),
                 );
             }
         }

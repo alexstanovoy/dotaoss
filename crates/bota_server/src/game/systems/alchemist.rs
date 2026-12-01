@@ -45,7 +45,7 @@ impl World {
         self.alchemist.brews.iter().any(|b| b.caster == unit)
     }
 
-    /// Q — Acid Spray: spawns a BKB-piercing Physical DoT and armor reduction GroundZone.
+    /// Q — Acid Spray: spawns a Physical DoT and non-piercing armor reduction GroundZone.
     pub(crate) fn cast_acid_spray(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
         let Some((_, to, side)) = self.validate_point_cast(caster, Ab::ACID_SPRAY, target, None)
         else {

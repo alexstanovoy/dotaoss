@@ -177,7 +177,7 @@ impl World {
         if !self.attack_ready(caster)
             || !self.alive(caster)
             || self.disarmed(caster)
-            || !self.foes(caster, on)
+            || !self.hostile_unseen(caster, on)
             || !self.can_see_of(caster, on)
             || !self.valid_jakiro_orb_target(on, allow_buildings)
         {
@@ -218,7 +218,7 @@ impl World {
 
     /// Consumes autocast Liquid Fire or Liquid Ice on a normal swing if enabled, ready, and legal.
     pub(crate) fn maybe_consume_jakiro_orb(&mut self, by: Entity, on: Entity) -> HitEffect {
-        if self.wears_illusion(by) || self.silenced(by) || !self.foes(by, on) {
+        if self.wears_illusion(by) || self.silenced(by) || !self.hostile_unseen(by, on) {
             return HitEffect::None;
         }
         for (ab, allow_bldg) in [(Ab::LIQUID_FIRE, true), (Ab::LIQUID_ICE, false)] {
@@ -358,7 +358,7 @@ impl World {
         let mut victims = self.enemy_area_targets(caster, center, radius, true);
         if !victims.contains(&primary)
             && self.alive(primary)
-            && self.foes(caster, primary)
+            && self.hostile_unseen(caster, primary)
             && self.valid_jakiro_orb_target(primary, true)
         {
             victims.push(primary);
@@ -369,7 +369,7 @@ impl World {
             let hull = self.hull.get(entity).map_or(Fixed::ZERO, |h| h.bound);
             if !victims.contains(&entity)
                 && self.alive(entity)
-                && self.foes(caster, entity)
+                && self.hostile_unseen(caster, entity)
                 && self
                     .kind
                     .get(entity)

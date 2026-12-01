@@ -650,14 +650,13 @@ impl World {
                 Some(self.lv_ticks(owner, &data.mark_duration, 0)),
             );
         }
-        let stacks = self.modifiers.get(on).map_or(0, |mods| {
-            mods.active()
-                .filter(|held| {
-                    matches!(held.kind, ModifierKind::PackHunterMark { owner: marked_by, .. }
-                if marked_by == wire_id(owner))
-                })
-                .count() as i32
-        });
+        let stacks = self
+            .working_modifiers(on)
+            .filter(|held| {
+                matches!(held.kind, ModifierKind::PackHunterMark { owner: marked_by, .. }
+                    if marked_by == wire_id(owner))
+            })
+            .count() as i32;
         if stacks == 0 {
             return;
         }

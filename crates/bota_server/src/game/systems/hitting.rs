@@ -3245,7 +3245,7 @@ fn stacked_amount(blow: Hit, on_it: Option<&Modifiers>) -> i32 {
     assert!(stack_damage > 0);
     assert!(stack_damage <= rules::RAZE_STACK_DAMAGE[3] + rules::TALENT_RAZE_STACK_DAMAGE);
     let caster = blow.source.expect("a Shadowraze hit has a caster");
-    let stacks = on_it.map_or(0, |on_it| on_it.raze_stacks(caster));
+    let stacks = on_it.map_or(0, |on_it| on_it.working_raze_stacks(caster));
     blow.amount + i32::from(stacks) * stack_damage
 }
 

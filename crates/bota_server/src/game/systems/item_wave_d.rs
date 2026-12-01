@@ -162,7 +162,11 @@ impl World {
         {
             return false;
         }
-        let (kind, duration) = if self.team.get(mark) == Some(&side) {
+        let is_ally = self.team.get(mark) == Some(&side);
+        if !is_ally && self.blocks_instant_effect(mark, false) {
+            return false;
+        }
+        let (kind, duration) = if is_ally {
             (
                 ModifierKind::SoulHeal {
                     effect: spec.heal_effect,
