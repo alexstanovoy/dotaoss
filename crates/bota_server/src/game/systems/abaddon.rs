@@ -116,21 +116,21 @@ impl World {
         if aoe_radius > 0
             && let Some(center) = self.pos(primary)
         {
-            let sec_val = (i64::from(base_val) * i64::from(item_potency_pct) / 100) as i32;
-            let secondary = if ally {
-                self.area_targets_from(self.allies_in_radius(caster, center, aoe_radius, false))
-            } else {
-                self.enemy_area_targets(caster, center, aoe_radius, true)
-            };
-            for unit in secondary {
+            let allies = self.allies_in_radius(caster, center, aoe_radius, false);
+            let enemies = self.enemy_area_targets(caster, center, aoe_radius, true);
+            for (unit, is_ally) in allies
+                .into_iter()
+                .map(|u| (u, true))
+                .chain(enemies.into_iter().map(|u| (u, false)))
+            {
                 if unit == primary || unit == caster {
                     continue;
                 }
                 self.apply_mist_coil_target(
                     caster,
                     unit,
-                    ally,
-                    sec_val,
+                    is_ally,
+                    base_val,
                     amp,
                     effect_dur,
                     ms_pct,
@@ -317,26 +317,18 @@ impl World {
     }
 
     /// Detonates an Aphotic Shield for AoE Magical damage around `track.unit` (7.42 BKB rules:
-    /// magical damage hits debuff-immune enemies).
+    /// magical damage hits debuff-immune enemies). Shard absorbed damage is reflected immediately
+    /// on each absorption in [`Self::on_aphotic_shield_absorbed`].
     pub(crate) fn explode_aphotic_shield(&mut self, track: AphoticShieldTrack) {
         let Some(center) = self.pos(track.unit) else {
             return;
         };
-        let shard_bonus = if track.absorb_to_damage_pct > 0 && track.absorbed > 0 {
-            (i64::from(track.absorbed) * i64::from(track.absorb_to_damage_pct) / 100) as i32
-        } else {
-            0
-        };
-        let total_dmg = track.initial_absorb.saturating_add(shard_bonus);
+        let total_dmg = track.initial_absorb;
         if total_dmg <= 0 {
             return;
         }
-        let radius = if track.absorb_to_damage_pct > 0 && track.absorb_damage_aoe > track.radius {
-            track.absorb_damage_aoe
-        } else {
-            track.radius
-        };
-        let victims = self.enemy_area_targets_for_team(track.caster, track.team, center, radius);
+        let victims =
+            self.enemy_area_targets_for_team(track.caster, track.team, center, track.radius);
         for enemy in victims {
             self.push_spell_hit(
                 Some(track.caster),
@@ -361,6 +353,7 @@ impl World {
             .iter()
             .filter(|&e| {
                 self.valid_area_enemy(team, e, true)
+                    && self.target_visible_to_side(e, team)
                     && self.pos(e).is_some_and(|p| {
                         let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
                         p.within(center, reach + hull)
@@ -415,13 +408,37 @@ impl World {
         }
     }
 
-    /// Hook invoked from [`super::hitting::HitTrigger::BarrierAbsorbed`] (implemented in M05).
+    /// Shard Aphotic Shield: immediately reflects `absorb_to_damage_pct`% (75%) of absorbed
+    /// damage as reflected Magical damage to visible enemies within `absorb_damage_aoe` (675).
     pub(crate) fn on_aphotic_shield_absorbed(
         &mut self,
-        _target: Entity,
-        _absorbed: i32,
+        target: Entity,
+        absorbed: i32,
         _source: Option<Entity>,
     ) {
+        let Some(&track) = (absorbed > 0)
+            .then(|| self.abaddon.shields.iter().find(|s| s.unit == target))
+            .flatten()
+        else {
+            return;
+        };
+        let dmg = (i64::from(absorbed) * i64::from(track.absorb_to_damage_pct) / 100) as i32;
+        let Some(center) = (dmg > 0).then(|| self.pos(target)).flatten() else {
+            return;
+        };
+        let radius = track.absorb_damage_aoe.max(track.radius);
+        for enemy in self.enemy_area_targets_for_team(track.caster, track.team, center, radius) {
+            let mut hit = Hit::spell(
+                Some(track.caster),
+                Some(Inflictor::Ability(Ab::APHOTIC_SHIELD)),
+                enemy,
+                dmg,
+                Dk::Magical,
+                track.damage_amp_bp,
+            );
+            hit.reflected = true;
+            self.hits.push_back(hit);
+        }
     }
 
     /// E — Curse of Avernus (`abaddon_frostmourne`): on-attack passive applying slow + Magical

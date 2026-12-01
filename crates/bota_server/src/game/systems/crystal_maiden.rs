@@ -352,8 +352,39 @@ impl World {
             let fb = usize::from(rank);
             let d = self.talented(cm, r::FREEZING_FIELD_FROSTBITE_DELAY_VALUE, 0);
             let lim = if d.0 > 0 { d.secs().ticks() as u16 } else { 0 };
-            for v in self.crystal_maiden.advance_dwell(cm, &enemies, lim) {
-                self.apply_frostbite(cm, v, fb);
+            if lim > 0 {
+                // `u16::MAX` marks enemies already Frostbitten during this cast (once per cast).
+                let dwell = &mut self.crystal_maiden.freezing_field_dwell;
+                dwell.retain(|e| {
+                    e.caster != cm || e.ticks_inside == u16::MAX || enemies.contains(&e.target)
+                });
+                let mut due = Vec::new();
+                for &target in &enemies {
+                    let entry = match dwell
+                        .iter_mut()
+                        .find(|e| e.caster == cm && e.target == target)
+                    {
+                        Some(entry) => entry,
+                        None => {
+                            dwell.push(crate::game::FreezingFieldDwell {
+                                caster: cm,
+                                target,
+                                ticks_inside: 0,
+                            });
+                            dwell.last_mut().expect("pushed")
+                        }
+                    };
+                    if entry.ticks_inside != u16::MAX {
+                        entry.ticks_inside = entry.ticks_inside.saturating_add(1);
+                        if entry.ticks_inside >= lim {
+                            entry.ticks_inside = u16::MAX;
+                            due.push(target);
+                        }
+                    }
+                }
+                for v in due {
+                    self.apply_frostbite(cm, v, fb);
+                }
             }
         }
     }

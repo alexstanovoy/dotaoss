@@ -349,21 +349,28 @@ impl World {
         )
     }
 
+    fn brawler_boost_pct(&self, unit: Entity, level: usize, brewed: bool) -> i32 {
+        if brewed {
+            100 + self.lv_int(unit, &BREWMASTER_DRUNKEN_BRAWLER_V.brewed_up_bonus, level)
+        } else {
+            100
+        }
+    }
+
     fn brawler_delta(&self, unit: Entity) -> Option<StatDelta> {
         let (stance, brewed) = self.brawler_stance(unit)?;
         debug_assert!(stance < BRAWLER_STANCES, "a stance past Fire");
         let level = level_of(self, unit, AbilityId::DRUNKEN_BRAWLER);
         let stance_v = &BREWMASTER_DRUNKEN_BRAWLER_V;
-        let pct = if brewed {
-            self.lv_int(unit, &BREWMASTER_DRUNKEN_BRAWLER_V.brewed_up_bonus, level)
-        } else {
-            100
-        };
+        let pct = self.brawler_boost_pct(unit, level, brewed);
         let value = |value: &Lv| (self.lv_int(unit, value, level) * pct / 100) as i16;
+        let armor_tenths = (i64::from(self.lv(unit, &stance_v.bonus_armor, level).0)
+            * i64::from(pct)
+            / 10_000) as i16;
         Some(match stance {
             0 => StatDelta {
                 magic_resist_pct: value(&stance_v.magic_resist),
-                armor_tenths: value(&stance_v.bonus_armor).saturating_mul(10),
+                armor_tenths,
                 ..StatDelta::ZERO
             },
             1 => StatDelta {
@@ -442,15 +449,7 @@ impl World {
             return None;
         }
         let level = level_of(self, attacker, AbilityId::DRUNKEN_BRAWLER);
-        let boost = if brewed {
-            self.lv_int(
-                attacker,
-                &BREWMASTER_DRUNKEN_BRAWLER_V.brewed_up_bonus,
-                level,
-            )
-        } else {
-            100
-        };
+        let boost = self.brawler_boost_pct(attacker, level, brewed);
         let chance =
             self.lv_int(attacker, &BREWMASTER_DRUNKEN_BRAWLER_V.crit_chance, level) * boost / 100;
         let key = PrdKey {
