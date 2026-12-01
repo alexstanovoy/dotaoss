@@ -1,0 +1,448 @@
+//! Source 2 field-path caches and numeric conversions into `bota_proto` integer/fixed types.
+//!
+//! All floating-point arithmetic is confined strictly to this module's Source 2 decode boundary;
+//! the rest of the converter operates on `bota_proto::{Fixed, Vec2, Angle}` and integer ticks.
+
+#![allow(
+    clippy::float_arithmetic,
+    reason = "converting Source 2 f32/f64 entity properties at the decode boundary into bota fixed-point types"
+)]
+
+use bota_core::rules;
+use bota_proto::{Angle, Fixed, Team, Vec2};
+use dotadem::{Entities, Entity, FieldPath, StringTables};
+
+/// Offset from Source 2 centered map coordinates (`[-9216, +9216]`) to bota map coordinates
+/// (`[0, 18432]`).
+const MAP_ORIGIN_OFFSET: f64 = 9216.0;
+const CELL_CENTER: f64 = 128.0;
+const CELL_SIZE: f64 = 128.0;
+const FIXED_SCALE: f64 = 65536.0;
+const TICKS_PER_SECOND_F: f64 = 30.0;
+
+/// Maximum valid raw coordinate inside the 288-cell bota map (`18432 * 65536 - 1`).
+const MAP_MAX_RAW: i32 = (rules::GRID_CELLS as i32 * rules::GRID_CELL_SIZE) * 65536 - 1;
+/// Projectile margin outside the map edge (matches `bota_client_core::limits::PROJECTILE_MAP_MARGIN`).
+const PROJECTILE_MARGIN_RAW: i32 = 4_096 * 65536;
+
+/// Converts a finite Source 2 `f32` to `bota_proto::Fixed` (Q16.16), clamping safely.
+#[inline]
+pub(crate) fn f32_to_fixed(val: f32) -> Fixed {
+    if !val.is_finite() {
+        return Fixed::ZERO;
+    }
+    let scaled = (f64::from(val) * FIXED_SCALE).round();
+    let clamped = scaled.clamp(f64::from(i32::MIN), f64::from(i32::MAX));
+    Fixed {
+        raw: clamped as i32,
+    }
+}
+
+/// Converts a Source 2 percentage (`0.0..=100.0`) to a `Fixed` fraction (`0.0..=1.0`).
+#[inline]
+pub(crate) fn pct_to_fixed(pct: f32) -> Fixed {
+    if !pct.is_finite() {
+        return Fixed::ZERO;
+    }
+    f32_to_fixed(pct / 100.0)
+}
+
+/// Converts Source 2 world coordinates `(x, y)` (centered at `(0, 0)`) to bota `Vec2`
+/// strictly clamped within the valid map bounds `[0, MAP_MAX_RAW]`.
+#[inline]
+pub(crate) fn source2_to_vec2(x: f64, y: f64) -> Vec2 {
+    Vec2 {
+        x: coord_to_fixed(x, 0, MAP_MAX_RAW),
+        y: coord_to_fixed(y, 0, MAP_MAX_RAW),
+    }
+}
+
+/// Converts Source 2 world coordinates `(x, y)` to a projectile `Vec2` clamped within the
+/// extended projectile flight bounds.
+#[inline]
+pub(crate) fn source2_to_projectile_vec2(x: f64, y: f64) -> Vec2 {
+    Vec2 {
+        x: coord_to_fixed(
+            x,
+            -PROJECTILE_MARGIN_RAW,
+            MAP_MAX_RAW.saturating_add(PROJECTILE_MARGIN_RAW),
+        ),
+        y: coord_to_fixed(
+            y,
+            -PROJECTILE_MARGIN_RAW,
+            MAP_MAX_RAW.saturating_add(PROJECTILE_MARGIN_RAW),
+        ),
+    }
+}
+
+#[inline]
+fn coord_to_fixed(source2: f64, min_raw: i32, max_raw: i32) -> Fixed {
+    if !source2.is_finite() {
+        return Fixed::ZERO;
+    }
+    let bota = source2 + MAP_ORIGIN_OFFSET;
+    let raw = (bota * FIXED_SCALE).round();
+    Fixed {
+        raw: raw.clamp(f64::from(min_raw), f64::from(max_raw)) as i32,
+    }
+}
+
+/// Converts Source 2 yaw degrees to `bota_proto::Angle` (`0..65536` brads).
+#[inline]
+pub(crate) fn yaw_deg_to_angle(yaw: f32) -> Angle {
+    if !yaw.is_finite() {
+        return Angle { brads: 0 };
+    }
+    let norm = f64::from(yaw).rem_euclid(360.0);
+    let brads = ((norm / 360.0) * 65536.0).round() as i64;
+    Angle {
+        brads: (brads.rem_euclid(65536)) as u16,
+    }
+}
+
+/// Computes `Angle` from a 2D direction vector `(dx, dy)`.
+#[inline]
+pub(crate) fn dir_to_angle(dx: f64, dy: f64) -> Angle {
+    if !dx.is_finite() || !dy.is_finite() || (dx == 0.0 && dy == 0.0) {
+        return Angle { brads: 0 };
+    }
+    let rad = dy.atan2(dx);
+    let deg = rad.to_degrees();
+    yaw_deg_to_angle(deg as f32)
+}
+
+/// Converts a 30 Hz effective tick count to seconds (`GameTime_t` equivalent).
+#[inline]
+pub(crate) fn tick_to_secs(tick: u32) -> f32 {
+    tick as f32 / 30.0
+}
+
+/// Computes elapsed seconds between `prev_secs` and `now_secs`, defaulting to one 30 Hz tick.
+#[inline]
+pub(crate) fn delta_secs(now_secs: f32, prev_secs: Option<f32>) -> f64 {
+    prev_secs.map_or(1.0 / 30.0, |prev| f64::from((now_secs - prev).max(0.0)))
+}
+
+/// Converts milliseconds (e.g. `bota_core` unit `attack_point`) to seconds.
+#[inline]
+pub(crate) fn ms_to_secs(ms: u32) -> f32 {
+    ms as f32 / 1000.0
+}
+
+/// Converts a positive duration in seconds to 30 Hz ticks (rounded).
+#[inline]
+pub(crate) fn secs_to_ticks(secs: f32) -> u32 {
+    if !secs.is_finite() || secs <= 0.0 {
+        return 0;
+    }
+    let ticks = (f64::from(secs) * TICKS_PER_SECOND_F).round();
+    ticks.clamp(0.0, f64::from(u32::MAX)) as u32
+}
+
+/// Converts Source 2 `m_fGameTime` and `m_flGameStartTime` to a bota game tick, where
+/// `pregame_ticks` (2700 = 90s) is the 0:00 horn.
+#[inline]
+pub(crate) fn game_time_to_tick(game_time: f32, horn_time: f32, pregame_ticks: u32) -> u32 {
+    if !game_time.is_finite() {
+        return 0;
+    }
+    let rel_secs = if horn_time.is_finite() && horn_time > 0.0 {
+        f64::from(game_time) - f64::from(horn_time)
+    } else {
+        // Fallback before horn time is set: assume pregame started at game_time.
+        -f64::from(pregame_ticks) / TICKS_PER_SECOND_F
+    };
+    let tick = (rel_secs * TICKS_PER_SECOND_F).round() + f64::from(pregame_ticks);
+    tick.clamp(0.0, f64::from(u32::MAX)) as u32
+}
+
+/// Converts a Source 2 `GameTime_t` deadline into remaining ticks relative to `now_secs`.
+#[inline]
+pub(crate) fn deadline_to_ticks_left(deadline: f32, now_secs: f32) -> u32 {
+    if !deadline.is_finite() || !now_secs.is_finite() || deadline <= now_secs {
+        return 0;
+    }
+    secs_to_ticks(deadline - now_secs)
+}
+
+/// Computes `(ticks_left, ticks_total)` from modifier `creation_time`, `duration`, and `now_secs`.
+#[inline]
+pub(crate) fn modifier_ticks(
+    creation_time: f32,
+    duration: f32,
+    now_secs: f32,
+) -> Option<(u32, u32)> {
+    if !duration.is_finite() || duration <= 0.0 || !creation_time.is_finite() {
+        return None;
+    }
+    let total = secs_to_ticks(duration);
+    if total == 0 {
+        return None;
+    }
+    let end = creation_time + duration;
+    let left = deadline_to_ticks_left(end, now_secs).min(total);
+    Some((left, total))
+}
+
+/// Computes `attack_time` and `attack_point` in ms from Source 2 base attack time and attack speed.
+#[inline]
+pub(crate) fn attack_timings_ms(bat: f32, attack_speed: i32, base_point_secs: f32) -> (u32, u32) {
+    let bat_s = if bat.is_finite() && bat > 0.05 {
+        f64::from(bat)
+    } else {
+        1.7
+    };
+    let speed = f64::from(attack_speed.clamp(20, 1000)) / 100.0;
+    let time_ms = ((bat_s / speed) * 1000.0).round().clamp(50.0, 10_000.0) as u32;
+    let point_s = if base_point_secs.is_finite() && base_point_secs > 0.0 {
+        f64::from(base_point_secs)
+    } else {
+        0.35
+    };
+    let point_ms = ((point_s / speed) * 1000.0)
+        .round()
+        .clamp(1.0, f64::from(time_ms)) as u32;
+    (time_ms, point_ms)
+}
+
+/// Advances a projectile position by `dt_secs` toward `target` at `speed`, returning
+/// `(new_x, new_y, arrived)`.
+#[inline]
+pub(crate) fn step_tracking_pos(
+    cur_x: f64,
+    cur_y: f64,
+    target_x: f64,
+    target_y: f64,
+    speed: f64,
+    dt_secs: f64,
+) -> (f64, f64, bool) {
+    let dx = target_x - cur_x;
+    let dy = target_y - cur_y;
+    let dist = (dx * dx + dy * dy).sqrt();
+    let step = speed.max(0.0) * dt_secs.max(0.0);
+    if !dist.is_finite() || dist <= step || dist < 1.0 {
+        (target_x, target_y, true)
+    } else {
+        let ratio = step / dist;
+        (cur_x + dx * ratio, cur_y + dy * ratio, false)
+    }
+}
+
+/// Advances a linear projectile position by `dt_secs` with velocity `(vx, vy)`.
+#[inline]
+pub(crate) fn step_linear_pos(
+    cur_x: f64,
+    cur_y: f64,
+    vx: f64,
+    vy: f64,
+    dt_secs: f64,
+) -> (f64, f64, f64) {
+    let dx = vx * dt_secs;
+    let dy = vy * dt_secs;
+    let traveled = (dx * dx + dy * dy).sqrt();
+    (cur_x + dx, cur_y + dy, traveled)
+}
+
+/// Converts Dota 2 `m_iTeamNum` (`2` = Radiant, `3` = Dire, `4` = Neutral) to `bota_proto::Team`.
+#[inline]
+pub(crate) fn team_from_dota(team_num: i32) -> Option<Team> {
+    match team_num {
+        2 => Some(Team::Radiant),
+        3 => Some(Team::Dire),
+        4 | 5 => Some(Team::Neutral),
+        _ => None,
+    }
+}
+
+/// Resolves an array of field paths for a single entity class, returning `None` for fields absent
+/// on that serializer.
+pub(crate) fn paths<const N: usize>(
+    entities: &Entities,
+    class_id: u32,
+    names: [&str; N],
+) -> [Option<FieldPath>; N] {
+    names.map(|name| entities.path(class_id, name).ok())
+}
+
+/// Resolves indexed field paths `prefix.0000` .. `prefix.{N-1:04}` (with optional `.suffix`).
+pub(crate) fn indexed<const N: usize>(
+    entities: &Entities,
+    class_id: u32,
+    prefix: &str,
+    suffix: &str,
+) -> [Option<FieldPath>; N] {
+    std::array::from_fn(|i| {
+        let name = if suffix.is_empty() {
+            format!("{prefix}.{i:04}")
+        } else {
+            format!("{prefix}.{i:04}.{suffix}")
+        };
+        entities.path(class_id, &name).ok()
+    })
+}
+
+/// Cached Source 2 position + rotation paths (`CBodyComponent.*`).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PosPaths {
+    pub cell_x: Option<FieldPath>,
+    pub cell_y: Option<FieldPath>,
+    pub vec_x: Option<FieldPath>,
+    pub vec_y: Option<FieldPath>,
+    pub ang_rot: Option<FieldPath>,
+}
+
+impl PosPaths {
+    pub(crate) fn resolve(entities: &Entities, class_id: u32) -> Self {
+        let [cell_x, cell_y, vec_x, vec_y, ang_rot] = paths(
+            entities,
+            class_id,
+            [
+                "CBodyComponent.m_cellX",
+                "CBodyComponent.m_cellY",
+                "CBodyComponent.m_vecX",
+                "CBodyComponent.m_vecY",
+                "CBodyComponent.m_angRotation",
+            ],
+        );
+        Self {
+            cell_x,
+            cell_y,
+            vec_x,
+            vec_y,
+            ang_rot,
+        }
+    }
+
+    /// Reads raw Source 2 `(x, y)` coordinates if present.
+    pub(crate) fn read_source2(&self, entity: &Entity) -> Option<(f64, f64)> {
+        let cx = entity.u32(self.cell_x.as_ref()?)?;
+        let cy = entity.u32(self.cell_y.as_ref()?)?;
+        let vx = entity.f32(self.vec_x.as_ref()?)?;
+        let vy = entity.f32(self.vec_y.as_ref()?)?;
+        let x = (f64::from(cx) - CELL_CENTER) * CELL_SIZE + f64::from(vx);
+        let y = (f64::from(cy) - CELL_CENTER) * CELL_SIZE + f64::from(vy);
+        if x.is_finite() && y.is_finite() {
+            Some((x, y))
+        } else {
+            None
+        }
+    }
+
+    /// Reads bota clamped `Vec2` position.
+    pub(crate) fn read_vec2(&self, entity: &Entity) -> Option<Vec2> {
+        let (x, y) = self.read_source2(entity)?;
+        Some(source2_to_vec2(x, y))
+    }
+
+    /// Reads entity yaw facing angle.
+    pub(crate) fn read_facing(&self, entity: &Entity) -> Angle {
+        self.ang_rot
+            .as_ref()
+            .and_then(|p| entity.vector3(p))
+            .map_or(Angle { brads: 0 }, |rot| yaw_deg_to_angle(rot[1]))
+    }
+}
+
+/// Resolves an entity's `m_pEntity.m_nameStringTableIndex` against the `"EntityNames"` string table.
+pub(crate) fn entity_name<'a>(
+    entity: &Entity,
+    path: Option<&FieldPath>,
+    tables: &'a StringTables,
+) -> Option<&'a str> {
+    let idx = entity.i32(path?)?;
+    if idx < 0 {
+        return None;
+    }
+    let table = tables.by_name("EntityNames")?;
+    let entry = table.get(idx as usize)?;
+    std::str::from_utf8(entry.key).ok()
+}
+
+/// Resolves a unit's NPC template name (`npc_dota_neutral_*`, `npc_dota_creep_*`, etc.) from
+/// `"UnitNames"` via `m_iUnitNameStringTableIndex` (falling back to `m_iUnitNameIndex` or
+/// `"EntityNames"`).
+pub(crate) fn unit_name<'a>(
+    entity: &Entity,
+    unit_st_path: Option<&FieldPath>,
+    unit_idx_path: Option<&FieldPath>,
+    ent_name_path: Option<&FieldPath>,
+    tables: &'a StringTables,
+) -> Option<&'a str> {
+    if let Some(table) = tables.by_name("UnitNames") {
+        for p in [unit_st_path, unit_idx_path].into_iter().flatten() {
+            if let Some(idx) = entity.i32(p)
+                && idx >= 0
+                && let Some(entry) = table.get(idx as usize)
+                && let Ok(s) = std::str::from_utf8(entry.key)
+                && !s.is_empty()
+            {
+                return Some(s);
+            }
+        }
+    }
+    entity_name(entity, ent_name_path, tables)
+}
+
+/// Decodes a Source 2 `PlayerID_t` field (zigzag-encoded inside `varuint32`:
+/// `0 -> 0`, `1 -> -1` (none), `2 -> 1`, `4 -> 2`, ..., `18 -> 9`).
+#[inline]
+pub(crate) fn read_player_id(entity: &Entity, path: Option<&FieldPath>) -> Option<i32> {
+    let raw = read_u32(entity, path)?;
+    let signed = ((raw >> 1) as i32) ^ -((raw & 1) as i32);
+    (signed >= 0).then_some(signed)
+}
+
+/// Reads an unsigned integer stored as `u32`, `u64`, `i32`, or `i64`.
+#[inline]
+pub(crate) fn read_u32(entity: &Entity, path: Option<&FieldPath>) -> Option<u32> {
+    let p = path?;
+    entity
+        .u32(p)
+        .or_else(|| entity.i32(p).and_then(|v| u32::try_from(v).ok()))
+        .or_else(|| entity.u64(p).and_then(|v| u32::try_from(v).ok()))
+}
+
+/// Reads a signed integer stored as `i32`, `u32`, or `i64`.
+#[inline]
+pub(crate) fn read_i32(entity: &Entity, path: Option<&FieldPath>) -> Option<i32> {
+    let p = path?;
+    entity
+        .i32(p)
+        .or_else(|| entity.u32(p).and_then(|v| i32::try_from(v).ok()))
+        .or_else(|| entity.i64(p).and_then(|v| i32::try_from(v).ok()))
+}
+
+/// Reads a `f32` value if present and finite.
+#[inline]
+pub(crate) fn read_f32(entity: &Entity, path: Option<&FieldPath>) -> Option<f32> {
+    entity.f32(path?).filter(|v| v.is_finite())
+}
+
+/// Reads a boolean value (supporting bool or non-zero integer fields).
+#[inline]
+pub(crate) fn read_bool(entity: &Entity, path: Option<&FieldPath>) -> Option<bool> {
+    let p = path?;
+    entity
+        .bool(p)
+        .or_else(|| entity.u32(p).map(|v| v != 0))
+        .or_else(|| entity.i32(p).map(|v| v != 0))
+}
+
+/// Dota 2 `modifierstate` bit positions verified against Dota 7.42a (`m_nUnitState64`).
+pub(crate) mod unit_state {
+    pub const ROOTED: u64 = 1 << 0;
+    pub const DISARMED: u64 = 1 << 1;
+    pub const SILENCED: u64 = 1 << 3;
+    pub const STUNNED: u64 = 1 << 5;
+    pub const HEXED: u64 = 1 << 6;
+    pub const INVISIBLE: u64 = 1 << 7;
+    pub const INVULNERABLE: u64 = 1 << 8;
+    pub const MAGIC_IMMUNE: u64 = 1 << 9;
+    pub const OUT_OF_GAME: u64 = 1 << 33;
+    pub const TRUESIGHT_IMMUNE: u64 = 1 << 36;
+    pub const FEARED: u64 = 1 << 47;
+    pub const DEBUFF_IMMUNE: u64 = 1 << 56;
+
+    /// Source 2 `EF_NODRAW` bit in `m_fEffects`.
+    pub const EF_NODRAW: u32 = 1 << 5;
+}

@@ -19,6 +19,7 @@
 [crate.bota_core]
 [crate.bota_derive]
 [crate.bota_replay]
+features = ["writer"]
 
 [crate.bota_lua]
 features = ["local-arena"]
@@ -33,6 +34,7 @@ features = ["e2e"]
 wasm_only_features = ["web"]
 
 [crate.bota_gym]
+[crate.bota_brp_from_dem]
 
 # Development-only feature set of every crate's test builds (crates/bota_dev_features/Cargo.toml): no tests; a change to it
 # runs every group, since every crate builds its tests with it.
@@ -85,8 +87,8 @@ tests = [{ crate = "bota_core" }]
 
 [[group]]
 name = "replay"
-about = "replay metadata"
-tests = [{ crate = "bota_replay" }]
+about = "replay metadata and writing"
+tests = [{ crate = "bota_replay", features = ["writer"] }]
 
 [[group]]
 name = "lua"
@@ -102,6 +104,11 @@ tests = [{ crate = "bota_client_core" }]
 name = "gym"
 about = "in-process training and evaluation: real matches through the drivers, determinism over worker counts"
 tests = [{ crate = "bota_gym" }]
+
+[[group]]
+name = "brp_from_dem"
+about = "Source 2 .dem to bota .brp converter: unit, determinism, fuzz/corruption and roundtrip checks"
+tests = [{ crate = "bota_brp_from_dem" }]
 
 [[group]]
 name = "radovid"

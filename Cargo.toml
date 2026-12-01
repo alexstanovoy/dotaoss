@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/bota_brp_from_dem",
     "crates/bota_client_core",
     "crates/bota_core",
     "crates/bota_derive",
@@ -12,7 +13,7 @@ members = [
     "crates/bota_replay",
     "crates/bota_server",
 ]
-# bota_radovid, bota_gym and bota_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
+# bota_brp_from_dem, bota_radovid, bota_gym and bota_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
 # test: they are built by `-p` and `--workspace`.
 default-members = [
     "crates/bota_client_core",
@@ -52,6 +53,9 @@ radovid_proto = { path = "../radovid/crates/radovid_proto", default-features = f
 bota_server = { path = "crates/bota_server", default-features = false }
 criterion = { version = "=0.8.2", default-features = false }
 bota_dev_features = { path = "crates/bota_dev_features" }
+# Source 2 `.dem` replay decoder, sibling workspace repository (used only by `bota_brp_from_dem`).
+dotadem = { path = "../dotadem", default-features = false }
+zstd = { version = "0.14.3", default-features = false }
 
 [workspace.lints.clippy]
 float_arithmetic = "deny"

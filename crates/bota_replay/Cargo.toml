@@ -8,10 +8,19 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[features]
+default = []
+# Writing `.brp` replay files as one Zstandard stream (not available on wasm32).
+writer = ["dep:zstd"]
+
 [dependencies]
 bota_core = { workspace = true }
 bota_proto = { workspace = true }
 serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Replays are written as one Zstandard stream; players read them with a pure-Rust decoder.
+zstd = { workspace = true, optional = true }
 
 [dev-dependencies]
 bota_dev_features.workspace = true

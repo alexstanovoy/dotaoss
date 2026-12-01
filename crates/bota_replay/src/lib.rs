@@ -16,6 +16,8 @@
 pub mod limits;
 pub mod meta;
 pub mod trailer;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+pub mod writer;
 
 #[cfg(test)]
 mod tests;

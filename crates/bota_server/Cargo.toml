@@ -13,13 +13,13 @@ default = ["server", "websocket"]
 # Standalone match server binary, TCP/replay/game-loop modules, and process/file I/O.
 server = [
     "dep:bota_replay",
+    "bota_replay/writer",
     "dep:clap",
     "dep:getrandom",
     "dep:miniz_oxide",
     "dep:rustix",
     "dep:signal-hook",
     "dep:socket2",
-    "dep:zstd",
 ]
 phase-profile = []
 # A WebSocket listener (plain or TLS 1.3) beside the TCP one, on by default so the server a service launches has it: `--ws-port`, `--tls-cert`, `--tls-key`.
@@ -54,8 +54,6 @@ getrandom = { version = "0.4", optional = true }
 rustix = { version = "1", default-features = false, features = ["process"], optional = true }
 signal-hook = { version = "0.3.18", default-features = false, optional = true }
 socket2 = { version = "=0.6.5", default-features = false, optional = true }
-# Replays are written as one Zstandard stream; players read them with a pure-Rust decoder.
-zstd = { version = "0.14.3", default-features = false, optional = true }
 
 [dev-dependencies]
 bota_dev_features.workspace = true

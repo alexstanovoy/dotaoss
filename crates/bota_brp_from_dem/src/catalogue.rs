@@ -1,0 +1,206 @@
+//! Lookup tables from Dota 2 internal names/classes/numeric IDs to `bota_core` IDs.
+
+use std::sync::OnceLock;
+
+use bota_proto::{AbilityId, EffectId, HeroId, ItemId, NeutralId};
+use rustc_hash::FxHashMap;
+
+use crate::valve_heroes::hero_key_from_valve_id;
+use crate::valve_items::item_key_from_valve_id;
+
+/// Cached read-only lookup index built once from `bota_core` static tables.
+pub(crate) struct CatalogueIndex {
+    pub heroes_by_key: FxHashMap<&'static str, HeroId>,
+    pub heroes_by_norm: FxHashMap<String, HeroId>,
+    pub items_by_key: FxHashMap<&'static str, ItemId>,
+    pub abilities_by_key: FxHashMap<&'static str, AbilityId>,
+    pub effects_by_key: FxHashMap<&'static str, EffectId>,
+    pub neutrals_by_key: FxHashMap<&'static str, NeutralId>,
+}
+
+/// Returns the singleton lookup index.
+pub(crate) fn catalogue() -> &'static CatalogueIndex {
+    static IDX: OnceLock<CatalogueIndex> = OnceLock::new();
+    IDX.get_or_init(CatalogueIndex::build)
+}
+
+impl CatalogueIndex {
+    fn build() -> Self {
+        let mut heroes_by_key = FxHashMap::default();
+        let mut heroes_by_norm = FxHashMap::default();
+        for hero in &bota_core::HEROES {
+            heroes_by_key.insert(hero.key, hero.id);
+            if let Some(short) = hero.key.strip_prefix("npc_dota_hero_") {
+                heroes_by_norm.insert(normalize_name(short), hero.id);
+            }
+        }
+        // Source 2 class name exceptions where `CDOTA_Unit_Hero_<X>` differs from `npc_dota_hero_<Y>`.
+        for &(alias, key) in HERO_CLASS_ALIASES {
+            if let Some(&id) = heroes_by_key.get(key) {
+                heroes_by_norm.insert(normalize_name(alias), id);
+            }
+        }
+
+        let mut items_by_key = FxHashMap::default();
+        for item in &bota_core::ITEMS {
+            if !item.retired {
+                items_by_key.insert(item.key, item.id);
+            }
+        }
+
+        let mut abilities_by_key = FxHashMap::default();
+        for ability in &bota_core::ABILITIES {
+            abilities_by_key.insert(ability.key, ability.id);
+        }
+
+        let mut effects_by_key = FxHashMap::default();
+        for effect in &bota_core::EFFECTS {
+            if !effect.retired && !effect.hidden {
+                effects_by_key.insert(effect.key, effect.id);
+            }
+        }
+
+        let mut neutrals_by_key = FxHashMap::default();
+        for neutral in &bota_core::NEUTRALS {
+            neutrals_by_key.insert(neutral.unit, neutral.kind.id());
+        }
+
+        Self {
+            heroes_by_key,
+            heroes_by_norm,
+            items_by_key,
+            abilities_by_key,
+            effects_by_key,
+            neutrals_by_key,
+        }
+    }
+
+    /// Resolves a Dota 7.42a numeric hero ID (`m_nSelectedHeroID`) to a [`HeroId`].
+    pub(crate) fn hero_by_valve_id(&self, id: i32) -> Option<HeroId> {
+        let key = hero_key_from_valve_id(id)?;
+        self.heroes_by_key.get(key).copied()
+    }
+
+    /// Resolves a hero from an internal key (`npc_dota_hero_*`) or Source 2 class name
+    /// (`CDOTA_Unit_Hero_*`).
+    pub(crate) fn hero_by_name(&self, name: &str) -> Option<HeroId> {
+        if let Some(&id) = self.heroes_by_key.get(name) {
+            return Some(id);
+        }
+        let stripped = name
+            .strip_prefix("CDOTA_Unit_Hero_")
+            .or_else(|| name.strip_prefix("npc_dota_hero_"))
+            .unwrap_or(name);
+        self.heroes_by_norm.get(&normalize_name(stripped)).copied()
+    }
+
+    /// Resolves a Dota 7.42a numeric item ID to an [`ItemId`].
+    pub(crate) fn item_by_valve_id(&self, id: u32) -> Option<ItemId> {
+        let key = item_key_from_valve_id(id)?;
+        self.items_by_key.get(key).copied()
+    }
+
+    /// Resolves an item by exact internal key (`item_*`).
+    pub(crate) fn item_by_key(&self, key: &str) -> Option<ItemId> {
+        self.items_by_key.get(key).copied()
+    }
+
+    /// Resolves an item from an internal key (`item_*`) or Source 2 class name (`CDOTA_Item_*`).
+    pub(crate) fn item_by_name(&self, name: &str) -> Option<ItemId> {
+        if let Some(&id) = self.items_by_key.get(name) {
+            return Some(id);
+        }
+        if let Some(rest) = name.strip_prefix("CDOTA_Item_") {
+            let mut key = String::with_capacity(5 + rest.len());
+            key.push_str("item_");
+            for ch in rest.chars() {
+                key.push(ch.to_ascii_lowercase());
+            }
+            if let Some(&id) = self.items_by_key.get(key.as_str()) {
+                return Some(id);
+            }
+            // CamelCase fallback: CDOTA_Item_BlackKingBar -> item_black_king_bar
+            let snake = camel_to_snake(rest);
+            let snake_key = format!("item_{snake}");
+            if let Some(&id) = self.items_by_key.get(snake_key.as_str()) {
+                return Some(id);
+            }
+        }
+        None
+    }
+
+    /// Resolves an ability by internal key (`axe_berserkers_call`).
+    pub(crate) fn ability_by_key(&self, key: &str) -> Option<AbilityId> {
+        self.abilities_by_key.get(key).copied()
+    }
+
+    /// Resolves a visible non-retired modifier key (`modifier_*`) to an [`EffectId`].
+    pub(crate) fn effect_by_key(&self, key: &str) -> Option<EffectId> {
+        self.effects_by_key.get(key).copied()
+    }
+
+    /// Resolves a neutral unit name (`npc_dota_neutral_*`) to a [`NeutralId`].
+    pub(crate) fn neutral_by_key(&self, key: &str) -> Option<NeutralId> {
+        self.neutrals_by_key.get(key).copied()
+    }
+}
+
+fn normalize_name(s: &str) -> String {
+    s.bytes()
+        .filter(|b| b.is_ascii_alphanumeric())
+        .map(|b| b.to_ascii_lowercase() as char)
+        .collect()
+}
+
+fn camel_to_snake(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 4);
+    let mut prev_lower = false;
+    for ch in s.chars() {
+        if ch.is_ascii_uppercase() {
+            if prev_lower && !out.ends_with('_') {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+            prev_lower = false;
+        } else {
+            out.push(ch.to_ascii_lowercase());
+            prev_lower = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+        }
+    }
+    out
+}
+
+/// Source 2 entity class suffixes that do not normalize directly to their `npc_dota_hero_*` key.
+const HERO_CLASS_ALIASES: &[(&str, &str)] = &[
+    ("AntiMage", "npc_dota_hero_antimage"),
+    ("DoomBringer", "npc_dota_hero_doom_bringer"),
+    ("QueenOfPain", "npc_dota_hero_queenofpain"),
+    ("VengefulSpirit", "npc_dota_hero_vengefulspirit"),
+    ("Windrunner", "npc_dota_hero_windrunner"),
+    ("Wisp", "npc_dota_hero_wisp"),
+    ("Zuus", "npc_dota_hero_zuus"),
+    ("Zeus", "npc_dota_hero_zuus"),
+    ("Necrolyte", "npc_dota_hero_necrolyte"),
+    ("Nevermore", "npc_dota_hero_nevermore"),
+    ("ShadowFiend", "npc_dota_hero_nevermore"),
+    ("Furion", "npc_dota_hero_furion"),
+    ("NaturesProphet", "npc_dota_hero_furion"),
+    ("Rattletrap", "npc_dota_hero_rattletrap"),
+    ("Clockwerk", "npc_dota_hero_rattletrap"),
+    ("Shredder", "npc_dota_hero_shredder"),
+    ("Timbersaw", "npc_dota_hero_shredder"),
+    ("SkeletonKing", "npc_dota_hero_skeleton_king"),
+    ("WraithKing", "npc_dota_hero_skeleton_king"),
+    ("ObsidianDestroyer", "npc_dota_hero_obsidian_destroyer"),
+    ("OutworldDestroyer", "npc_dota_hero_obsidian_destroyer"),
+    ("AbyssalUnderlord", "npc_dota_hero_abyssal_underlord"),
+    ("Underlord", "npc_dota_hero_abyssal_underlord"),
+    ("LifeStealer", "npc_dota_hero_life_stealer"),
+    ("Lifestealer", "npc_dota_hero_life_stealer"),
+    ("Magnataur", "npc_dota_hero_magnataur"),
+    ("Magnus", "npc_dota_hero_magnataur"),
+    ("Treant", "npc_dota_hero_treant"),
+    ("TreantProtector", "npc_dota_hero_treant"),
+    ("Centaur", "npc_dota_hero_centaur"),
+    ("CentaurWarrunner", "npc_dota_hero_centaur"),
+];
