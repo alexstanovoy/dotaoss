@@ -560,8 +560,23 @@ fn fortunes_end_dispels_an_enemy_cyclone_before_damage_resolves() {
     fx.use_item_on(1, 0, fx.foe);
     fx.step(3);
     assert!(fx.world.is_cycloned(fx.foe));
+    // Dota 7.40+ (`COMB-20`): direct targeting of a Cycloned unit is rejected, while AoE splash
+    // around a neighboring target (here self, 150u away) still dispels Cyclone before damage.
+    assert!(
+        fx.world
+            .check_order(
+                SlotId(0),
+                None,
+                &Order::Cast {
+                    slot: bota_proto::AbilitySlot(FORTUNES_END),
+                    target: Target::Unit(wire_id(fx.foe)),
+                },
+                false,
+            )
+            .is_err()
+    );
     let before = fx.hp(fx.foe);
-    fx.cast_hero_projected(AbilityId::FORTUNES_END, Target::Unit(wire_id(fx.foe)));
+    fx.cast_hero_projected(AbilityId::FORTUNES_END, Target::Unit(wire_id(fx.hero)));
     fx.step(8);
     fx.order(
         0,

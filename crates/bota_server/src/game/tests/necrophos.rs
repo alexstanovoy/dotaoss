@@ -600,7 +600,7 @@ fn death_seeker_speed_is_1100_and_blocked_by_linkens_and_reflected_by_lotus() {
         "Linken's Sphere must prevent Death Seeker impact Death Pulse"
     );
 
-    // 2. Lotus Orb Echo Shell reflects Death Seeker back at Necrophos (even without Shard on foe).
+    // 2. Dota 7.42a (`B45`): Lotus Orb Echo Shell does NOT reflect Death Seeker onto Necrophos.
     let mut f2 = HeroTestFixture::new(HeroId::NECROPHOS, 450);
     set_necro_skills(&mut f2.world, f2.hero, 12, [4, 0, 0, 0]);
     grant_shard(&mut f2.world, f2.hero);
@@ -613,8 +613,12 @@ fn death_seeker_speed_is_1100_and_blocked_by_linkens_and_reflected_by_lotus() {
     f2.cast(0, 3, Target::Unit(wire_id(f2.foe)));
     f2.step(25);
     assert!(
-        stats_of(&f2.world, f2.hero).ethereal,
-        "Lotus Orb Echo Shell must reflect Death Seeker back onto Necrophos"
+        !stats_of(&f2.world, f2.hero).ethereal,
+        "Lotus Orb Echo Shell must NOT reflect Death Seeker back onto Necrophos (Dota 7.42a)"
+    );
+    assert!(
+        stats_of(&f2.world, f2.foe).ethereal,
+        "Death Seeker must still apply ethereal to the original target"
     );
 }
 

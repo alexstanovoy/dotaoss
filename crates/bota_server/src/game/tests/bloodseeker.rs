@@ -439,12 +439,13 @@ fn bloodseeker_rupture_lotus_single_reflection_and_scepter_charge_safety() {
     fx.step(18);
     assert!(fx.has_effect(fx.foe, EffectId::BLOODSEEKER_RUPTURE));
     assert!(fx.has_effect(fx.hero, EffectId::BLOODSEEKER_RUPTURE));
-    // Single reflection: Bloodseeker takes 1x 15% (Scepter on reflector) initial HP, NOT 2x (~28%).
+    // Single reflection: per Dota 7.38+ (`COMB-09`), reflected Rupture inherits the original
+    // caster's Scepter (Bloodseeker has none -> 10% initial HP, NOT reflector's 15% and NOT 2x).
     let reflected_dmg = bs_hp0 - hp(&fx, fx.hero).to_int();
-    let expected_single = bs_hp0 * 15 / 100;
+    let expected_single = bs_hp0 * 10 / 100;
     assert!(
         (reflected_dmg - expected_single).abs() <= 8,
-        "Rupture Lotus reflection must fire once: got {reflected_dmg}, expected ~{expected_single}"
+        "Rupture Lotus reflection must fire once using original caster's Scepter: got {reflected_dmg}, expected ~{expected_single}"
     );
     assert!(
         !fx.world

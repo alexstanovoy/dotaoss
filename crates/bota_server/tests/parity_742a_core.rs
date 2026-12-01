@@ -5291,12 +5291,12 @@ fn unit_targeted_active_item_cast_from_fog_exposes_caster() {
     let dagon = h.give(0, "item_dagon_5");
     h.give(0, "item_aether_lens");
     h.teleport(0, ARENA_A);
-    h.teleport(1, ARENA_A + Vec2::from_ints(1000, 0)); // > 800u Sven night vision, < 1125u Dagon!
+    h.teleport(1, ARENA_A + Vec2::from_ints(860, 0)); // > 800u Sven night vision, < 888u Dagon 5 (640 + 200 Aether + 48 hulls)!
     let axe_ent = h.hero_entity(0);
     // Give Radiant a ward next to Sven so Axe has vision of Sven while Sven has NO vision of Axe.
     h.game.world_mut().spawn_ward(
         &bota_core::OBSERVER_WARD,
-        (Team::Radiant, ARENA_A + Vec2::from_ints(1000, 100)),
+        (Team::Radiant, ARENA_A + Vec2::from_ints(860, 100)),
         360 * rules::TICKS_PER_SECOND,
         (
             Some(axe_ent),
