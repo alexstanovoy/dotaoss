@@ -801,8 +801,8 @@ fn divine_rapier_drops_on_death_toggles_attack_spell_and_enforces_free_muted_own
     let slot = give_item(&mut fx.world, owner, ItemId::RAPIER);
     assert_eq!(
         fx.world.stats.get(owner).expect("stats").damage,
-        base_dmg + 250,
-        "Rapier default Attack mode grants +250 attack damage"
+        base_dmg + 350,
+        "Rapier default Attack mode grants +350 attack damage (Dota 7.42a)"
     );
 
     let mut events = Vec::new();
@@ -921,8 +921,8 @@ fn divine_rapier_drops_on_death_toggles_attack_spell_and_enforces_free_muted_own
     fx.step(5);
     assert_eq!(
         fx.world.stats.get(enemy).expect("stats").damage,
-        enemy_base_dmg + 250,
-        "Enemy pickup makes Rapier Free and active (+250 dmg)"
+        enemy_base_dmg + 350,
+        "Enemy pickup makes Rapier Free and active (+350 dmg)"
     );
 }
 

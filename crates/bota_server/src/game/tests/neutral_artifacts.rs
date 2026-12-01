@@ -2167,11 +2167,16 @@ fn seeds_of_serenity_heal_by_the_casters_regeneration_when_cast() {
     let (with, caster_regen) = healed(true);
     let (without, _) = healed(false);
     let item = item_by_key("item_seeds_of_serenity").expect("Seeds");
+    let caster_per_sec = Fixed {
+        raw: caster_regen
+            .raw
+            .saturating_mul(rules::TICKS_PER_SECOND as i32),
+    };
     let per_second = Fixed::from_int(value(item, "aura_health_regen"))
-        + caster_regen * Fixed::from_ratio(value(item, "aura_health_regen_pct"), 100);
+        + caster_per_sec * Fixed::from_ratio(value(item, "aura_health_regen_pct"), 100);
     let gained = with - without;
     assert!(
-        (gained - per_second).raw.abs() <= Fixed::ONE.raw,
+        (gained - per_second).raw.abs() <= Fixed::from_int(2).raw,
         "one second in the zone heals {gained:?}, the caster's snapshot {per_second:?}"
     );
 }

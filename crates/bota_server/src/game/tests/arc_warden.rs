@@ -1361,13 +1361,16 @@ fn kill_stacks(
             .and_then(|held| held.kind.stacks())
             .unwrap_or(0)
     };
-    let souls = modifiers(lion)
-        .active()
-        .find_map(|held| match held.kind {
-            ModifierKind::DesolatorSouls { damage } => u32::try_from(damage).ok(),
-            _ => None,
-        })
-        .unwrap_or(0);
+    let souls = fx
+        .world
+        .inventory
+        .get(lion)
+        .expect("lion's bag")
+        .slots
+        .iter()
+        .flatten()
+        .find(|s| s.id == bota_proto::ItemId::DESOLATOR)
+        .map_or(0, |s| u32::from(s.charges));
     let urn = fx.world.inventory.get(lion).expect("lion's bag").slots[1]
         .expect("urn")
         .charges;

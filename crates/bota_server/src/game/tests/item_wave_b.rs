@@ -41,10 +41,8 @@ fn buy_items_for(world: &mut World, seat: usize, items: &[ItemId]) {
 }
 
 fn step_until_attack_lands(world: &mut World, attacker: Entity, target: Entity) -> Vec<i32> {
-    attack_click(world, target);
-    for _ in 0..300 {
-        let events = world.step();
-        let hits: Vec<i32> = events
+    let extract = |events: &[crate::game::Event]| -> Vec<i32> {
+        events
             .iter()
             .filter_map(|event| match event.kind() {
                 EventKind::Damaged {
@@ -56,7 +54,21 @@ fn step_until_attack_lands(world: &mut World, attacker: Entity, target: Entity) 
                 } if src == wire_id(attacker) && dst == wire_id(target) => Some(amount),
                 _ => None,
             })
-            .collect();
+            .collect()
+    };
+    let first = seat_order(
+        world,
+        Order::Attack {
+            target: Target::Unit(wire_id(target)),
+        },
+    );
+    let hits = extract(&first);
+    if !hits.is_empty() {
+        return hits;
+    }
+    for _ in 0..300 {
+        let events = world.step();
+        let hits = extract(&events);
         if !hits.is_empty() {
             return hits;
         }
@@ -258,6 +270,25 @@ fn desolator_corrupts_towers_and_accumulates_soul_stealer_stacks_up_to_cap() {
 
     // Soul Stealer: +2 bonus damage per enemy hero kill while debuffed, capped at 30.
     for kill in 1..=16 {
+        let creeps: Vec<_> = world
+            .entities
+            .iter()
+            .filter(|&e| {
+                matches!(
+                    world.kind.get(e),
+                    Some(
+                        bota_proto::UnitKind::CreepMelee
+                            | bota_proto::UnitKind::CreepRanged
+                            | bota_proto::UnitKind::CreepSiege
+                    )
+                )
+            })
+            .collect();
+        for c in creeps {
+            world.despawn(c);
+        }
+        let max_hp = world.stats.get(hero).expect("stats").max_hp;
+        world.health.get_mut(hero).expect("hp").hp = max_hp;
         let foe = seated_foe_hero(&mut world, at + Vec2::from_ints(120, 0));
         world.step();
         world.put_modifier(
@@ -278,15 +309,10 @@ fn desolator_corrupts_towers_and_accumulates_soul_stealer_stacks_up_to_cap() {
         world.step();
         let expected_bonus = (kill * 2).min(30);
         let soul_dmg = world
-            .modifiers
+            .inventory
             .get(hero)
-            .and_then(|mods| {
-                mods.active().find_map(|m| match m.kind {
-                    ModifierKind::DesolatorSouls { damage } => Some(damage),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
+            .and_then(|bag| bag.slots[0])
+            .map_or(0, |s| i32::from(s.charges));
         assert_eq!(
             soul_dmg, expected_bonus,
             "Soul Stealer stack after kill {kill}"
@@ -859,18 +885,13 @@ fn dagon_and_purge_reject_couriers_and_disperser_applies_aoe_and_desolator_illus
     ));
     deso_world.step();
     let soul_dmg = deso_world
-        .modifiers
+        .inventory
         .get(deso_hero)
-        .and_then(|mods| {
-            mods.active().find_map(|m| match m.kind {
-                ModifierKind::DesolatorSouls { damage } => Some(damage),
-                _ => None,
-            })
-        })
-        .unwrap_or(0);
+        .and_then(|bag| bag.slots[0])
+        .map_or(0, |s| i32::from(s.charges));
     assert_eq!(
-        soul_dmg, 1,
-        "Desolator illusion Corruption credits +1 Soul Stealer assist stack to real hero"
+        soul_dmg, 2,
+        "Desolator illusion Corruption credits +2 Soul Stealer stack to real hero's Desolator"
     );
 }
 

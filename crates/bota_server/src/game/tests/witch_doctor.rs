@@ -56,21 +56,23 @@ fn grisgris_accumulates_passive_and_death_gold_cannot_drop_or_backpack_and_consu
         fx.world
             .inventory
             .get(fx.hero)
-            .and_then(|b| b.slots[0])
-            .map(|s| s.id),
+            .and_then(|b| b.neutral)
+            .map(|n| n.artifact.id),
         Some(ItemId::GRISGRIS),
-        "Witch Doctor spawns with Gris-Gris in slot 0"
+        "Witch Doctor spawns with Gris-Gris in neutral slot 16"
     );
 
     // Cannot drop, sell, or move to backpack (slot 6).
     for bad in [
         Order::Put {
-            slot: ItemSlot(0),
+            slot: ItemSlot::NEUTRAL,
             target: Target::Pos(fx.mid),
         },
-        Order::Sell { slot: ItemSlot(0) },
+        Order::Sell {
+            slot: ItemSlot::NEUTRAL,
+        },
         Order::Swap {
-            from: ItemSlot(0),
+            from: ItemSlot::NEUTRAL,
             to: ItemSlot(6),
         },
     ] {
@@ -85,10 +87,10 @@ fn grisgris_accumulates_passive_and_death_gold_cannot_drop_or_backpack_and_consu
             fx.world
                 .inventory
                 .get(fx.hero)
-                .and_then(|b| b.slots[0])
-                .map(|s| s.id),
+                .and_then(|b| b.neutral)
+                .map(|n| n.artifact.id),
             Some(ItemId::GRISGRIS),
-            "Gris-Gris must stay in inventory after {bad:?}"
+            "Gris-Gris must stay in neutral slot after {bad:?}"
         );
     }
 
@@ -123,7 +125,7 @@ fn grisgris_accumulates_passive_and_death_gold_cannot_drop_or_backpack_and_consu
     fx.order(
         0,
         Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::NEUTRAL,
             target: Target::None,
         },
     );
@@ -137,7 +139,7 @@ fn grisgris_accumulates_passive_and_death_gold_cannot_drop_or_backpack_and_consu
         fx.world
             .inventory
             .get(fx.hero)
-            .and_then(|b| b.slots[0])
+            .and_then(|b| b.neutral)
             .is_none(),
         "Gris-Gris is consumed on activation"
     );
@@ -434,8 +436,19 @@ fn voodoo_switcheroo_requires_shard_hides_invulnerable_and_fires_at_dw_level_0()
         "Voodoo Switcheroo must not activate without Shard"
     );
 
-    // Grant Shard -> unlocks Voodoo Switcheroo at level 1.
+    // Grant Shard -> unlocks Voodoo Switcheroo, but it does nothing while Death Ward is level 0.
     grant_shard(&mut fx.world, fx.hero);
+    fx.world.mana.get_mut(fx.hero).expect("mana").mana = Fixed::from_int(400);
+    fx.cast(0, D_SWITCHEROO, Target::None);
+    fx.step(5);
+    assert!(
+        !fx.wears(fx.hero, ModifierKind::VoodooSwitcheroo)
+            && fx.world.witch_doctor.death_wards.is_empty(),
+        "Voodoo Switcheroo must do nothing when Death Ward is unlearned (level 0)"
+    );
+
+    // Learn Death Ward level 1 -> Switcheroo now activates and fires.
+    set_wd_skills(&mut fx, 6, [0, 0, 0, 1]);
     fx.world.mana.get_mut(fx.hero).expect("mana").mana = Fixed::from_int(400);
     let foe_hp_0 = hp_of(&fx.world, fx.foe).to_int();
 
@@ -459,7 +472,7 @@ fn voodoo_switcheroo_requires_shard_hides_invulnerable_and_fires_at_dw_level_0()
     let dmg = foe_hp_0 - hp_of(&fx.world, fx.foe).to_int();
     assert!(
         dmg >= 240,
-        "Switcheroo ward must attack using L1 Death Ward stats even when DW is level 0, dmg={dmg}"
+        "Switcheroo ward must attack using learned Death Ward stats, dmg={dmg}"
     );
 }
 

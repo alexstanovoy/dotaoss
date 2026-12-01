@@ -228,7 +228,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::VoodooSwitcheroo,
         ModifierKind::GrisGrisCounter { gold: 5, since: 1 },
-        ModifierKind::DesolatorSouls { damage: 10 },
         ModifierKind::LaidMagicResist {
             item: bota_proto::ItemId::DEVASTATOR,
             potency: bota_core::ItemPotency::FULL,
@@ -1447,6 +1446,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::BALMHOOK_PROTECTION,
             EffectId::ROYALE_WITH_CHEESE_SHIELD,
             EffectId::SEEDS_OF_SERENITY_AURA,
+            EffectId::DESOLATOR_SOUL_STEALER,
             EffectId::ECHO_SABRE_HASTE,
         ]
         .into_iter()
@@ -1556,7 +1556,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Maledict { .. }
             | ModifierKind::VoodooSwitcheroo
             | ModifierKind::GrisGrisCounter { .. }
-            | ModifierKind::DesolatorSouls { .. }
             | ModifierKind::LaidMagicResist { .. }
             | ModifierKind::PurgeSlow { .. }
             | ModifierKind::SuppressBuff { .. }
@@ -1911,7 +1910,6 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Maledict", "modifier_maledict"),
     ("VoodooSwitcheroo", "modifier_witchdoctor_voodoo_switcheroo"),
     ("GrisGrisCounter", "modifier_item_grisgris_counter"),
-    ("DesolatorSouls", "modifier_item_desolator_soul_stealer"),
     ("PurgeSlow", "modifier_item_diffusal_blade_slow"),
     ("SuppressBuff", "modifier_item_disperser_movespeed_buff"),
     ("SwiftBlink", "modifier_item_swift_blink_buff"),

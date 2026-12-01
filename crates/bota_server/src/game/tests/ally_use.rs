@@ -246,9 +246,9 @@ fn a_mango_cast_on_an_ally_restores_its_mana_walks_up_to_four_hundred_and_takes_
         Some(1),
         "at the price of a charge"
     );
-    // A full pool takes nothing: the use is refused, as for its user.
+    // Dota 7.42a: Enchanted Mango is usable even at 100% mana.
     world.mana.get_mut(ally).expect("mana").mana = world.stats.get(ally).expect("stats").max_mana;
-    assert_eq!(check(&world, ally), Err(RejectReason::NotReady));
+    assert_eq!(check(&world, ally), Ok(()));
 }
 
 #[test]

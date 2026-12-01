@@ -259,10 +259,8 @@ fn eldwurms_edda_starts_in_inventory_and_unlocks_at_ten_minutes() {
         .inventory
         .get(f.hero)
         .unwrap()
-        .slots
-        .iter()
-        .flatten()
-        .any(|item| item.id == ItemId::ELDWURMS_EDDA);
+        .neutral
+        .is_some_and(|n| n.artifact.id == ItemId::ELDWURMS_EDDA);
 
     let horn = f.world.schedule().horn;
     f.world.clock_shift.game = horn + 420 * rules::TICKS_PER_SECOND;

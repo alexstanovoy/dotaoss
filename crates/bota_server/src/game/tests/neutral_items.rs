@@ -176,6 +176,11 @@ fn occupied_camps(world: &World, kind: CampKind) -> impl Iterator<Item = Vec<Ent
 }
 
 fn defeat_camp(world: &mut World, killer: Entity, creeps: &[Entity]) {
+    if let Some(pos) = creeps.first().and_then(|&c| world.pos(c))
+        && let Some(tf) = world.transform.get_mut(killer)
+    {
+        tf.pos = pos;
+    }
     for &creep in creeps {
         world.bury(vec![(creep, Some(killer))], &mut Vec::new());
     }
@@ -1226,7 +1231,11 @@ fn aoe_same_tick_camp_clear_awards_once_per_camp_and_handles_two_camps_in_one_ti
     let before_primary = world.neutral_crafting.seats[0].madstone;
     let before_secondary = world.neutral_crafting.seats[1].madstone;
     let mut fallen = Vec::new();
-    for (_, creeps) in &two_camps {
+    let ally = hero_of(&world, SlotId(1));
+    for (hero, (camp_idx, creeps)) in [sf, ally].into_iter().zip(&two_camps) {
+        if let Some(tf) = world.transform.get_mut(hero) {
+            tf.pos = world.map.camps[usize::from(*camp_idx)].pos;
+        }
         for &c in creeps {
             if let Some(h) = world.health.get_mut(c) {
                 h.hp = Fixed::ZERO;
@@ -1708,6 +1717,11 @@ fn post_65_minute_unlimited_madstone_cap_allows_camp_clear_earning_after_tier4()
     // At 64:59 (3899s, before unlimited_after_seconds = 3900s), camp clears are capped at 0.
     set_time(&mut world, 3899);
     let mut events = Vec::new();
+    if let Some(pos) = non_ancient_camps[0].first().and_then(|&c| world.pos(c))
+        && let Some(tf) = world.transform.get_mut(sf)
+    {
+        tf.pos = pos;
+    }
     let fallen: Vec<_> = non_ancient_camps[0]
         .iter()
         .map(|&c| (c, Some(sf)))
@@ -1720,6 +1734,11 @@ fn post_65_minute_unlimited_madstone_cap_allows_camp_clear_earning_after_tier4()
 
     // At 65:00 (3900s = unlimited_after_seconds), cap lifts and camp clear earns primary Madstone.
     set_time(&mut world, 3900);
+    if let Some(pos) = non_ancient_camps[1].first().and_then(|&c| world.pos(c))
+        && let Some(tf) = world.transform.get_mut(sf)
+    {
+        tf.pos = pos;
+    }
     let fallen: Vec<_> = non_ancient_camps[1]
         .iter()
         .map(|&c| (c, Some(sf)))
@@ -2894,7 +2913,7 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     world.health.get_mut(rad).unwrap().hp = Fixed::from_int(100);
     let pos = world.pos(rad).unwrap();
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::Pos(pos)));
-    assert_eq!(world.neutral_items_rt.seeds_zones.len(), 1);
+    assert_eq!(world.owned_effects.records.ground_zones.len(), 1);
     run(&mut world, 30);
     assert!(world.health.get(rad).unwrap().hp > Fixed::from_int(100));
 
@@ -3404,6 +3423,7 @@ fn curio_boosts_only_the_first_replacement_and_clears_on_the_following_craft() {
     let hero = hero_of(&world, RADIANT);
     let curio = item_by_key("item_dormant_curio").unwrap();
     let bubble = item_by_key("item_safety_bubble").unwrap();
+    let chalice = item_by_key("item_mana_draught").unwrap();
     equip(
         &mut world,
         hero,
@@ -3413,9 +3433,10 @@ fn curio_boosts_only_the_first_replacement_and_clears_on_the_following_craft() {
     world.neutral_crafting.seats[0].crafted_tier = 4;
     world.ensure_neutral_offers();
     let mut offer = world.neutral_crafting.seats[0].offer.unwrap();
-    offer.artifacts[..2].copy_from_slice(&[curio, bubble]);
-    offer.artifact_count = 2;
-    for (artifact, expected) in [(0, 100), (1, 130), (1, 100)] {
+    offer.artifacts[..3].copy_from_slice(&[curio, bubble, chalice]);
+    offer.artifact_count = 3;
+    // Dota 7.42a: recrafting the same artifact preserves curio_boost; switching to a different one clears it.
+    for (artifact, expected) in [(0, 100), (1, 130), (1, 130), (2, 100)] {
         let seat = &mut world.neutral_crafting.seats[0];
         seat.offer = Some(offer);
         seat.madstone = bota_core::neutral_craft_cost(seat.crafted_tier, seat.recrafts).unwrap();
@@ -3479,7 +3500,11 @@ fn transmute_awards_a_bundle_even_before_camp_clear_and_only_one_when_it_clears(
         world.all_vision = true;
         world.settle();
         assert!(world.cast_transmute(hero, Target::Unit(wire_id(target)), 600));
-        assert_eq!(world.neutral_crafting.seats[0].madstone, 2);
+        // Dota 7.42a: transmuting the last camp member awards both the transmute bundle (2) and the camp clear (2).
+        assert_eq!(
+            world.neutral_crafting.seats[0].madstone,
+            if last_member { 4 } else { 2 }
+        );
         assert!(!world.alive(target));
     }
 }

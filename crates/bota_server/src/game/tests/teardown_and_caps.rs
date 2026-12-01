@@ -9,9 +9,9 @@ use super::hero_harness::{HeroTestFixture, give_item, grant_shard};
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
     AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEATH_WARDS, MAX_DEPTH_SHROUDS,
-    MAX_DUST_ZONES, MAX_FOW_VIEWERS, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
-    MAX_NETHERTOXIN_SHOTS, MAX_PLASMA_RINGS, MAX_SEEDS_ZONES, MAX_SILENCE_ORBS, MAX_SMOKE_CLOUDS,
-    Modifier, SideGunnerClock, StormSurgeCooldown, wire_id,
+    MAX_DUST_ZONES, MAX_FOW_VIEWERS, MAX_GROUND_ZONES, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
+    MAX_NETHERTOXIN_SHOTS, MAX_PLASMA_RINGS, MAX_SILENCE_ORBS, MAX_SMOKE_CLOUDS, Modifier,
+    SideGunnerClock, StormSurgeCooldown, wire_id,
 };
 
 fn issue_cheat(fx: &mut HeroTestFixture, slot: u8, cheat: Cheat) {
@@ -488,6 +488,7 @@ fn assert_silence_orb_death_ward_and_seeds_caps() {
     let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
     fx.world.wtf = true;
     grant_shard(&mut fx.world, fx.hero);
+    fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 1]);
     for _ in 0..(MAX_DEATH_WARDS + 10) {
         fx.world.cast_voodoo_switcheroo(fx.hero);
     }
@@ -496,10 +497,10 @@ fn assert_silence_orb_death_ward_and_seeds_caps() {
         "death_wards must be capped at {MAX_DEATH_WARDS}"
     );
 
-    // 7. Neutral Seeds of Serenity zones.
+    // 7. Neutral Seeds of Serenity zones (backed by generic GroundZone pool).
     let mut fx = HeroTestFixture::new(HeroId::SVEN, 350);
     fx.world.wtf = true;
-    for _ in 0..(MAX_SEEDS_ZONES + 10) {
+    for _ in 0..(MAX_GROUND_ZONES + 10) {
         fx.world.use_neutral_active(
             fx.hero,
             ItemId(171), // Seeds of Serenity
@@ -508,8 +509,8 @@ fn assert_silence_orb_death_ward_and_seeds_caps() {
         );
     }
     assert!(
-        fx.world.neutral_items_rt.seeds_zones.len() <= MAX_SEEDS_ZONES,
-        "seeds_zones must be capped at {MAX_SEEDS_ZONES}"
+        fx.world.owned_effects.records.ground_zones.len() <= MAX_GROUND_ZONES,
+        "seeds ground zones must be capped at {MAX_GROUND_ZONES}"
     );
 }
 
@@ -760,6 +761,10 @@ fn same_tick_creep_kill_grants_the_fallen_hero_a_scroll() {
 #[test]
 fn same_tick_neutral_trade_credits_the_despawned_summons_owner() {
     let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    // Keep the Dire enemy outside the 800u Madstone contest radius while Radiant's hero stays nearby.
+    if let Some(tf) = fx.world.transform.get_mut(fx.foe) {
+        tf.pos = fx.mid + Vec2::from_ints(1200, 0);
+    }
     fx.world.tick = fx.world.schedule().horn;
     fx.world.init_neutral_crafting(true);
     let camp = 0;
@@ -869,6 +874,10 @@ fn earlier_despawned_creep_still_grants_a_hero_death_scroll() {
 #[test]
 fn earlier_despawned_summon_still_credits_its_owner_for_the_camp() {
     let mut fx = HeroTestFixture::new(HeroId::ZEUS, 400);
+    // Keep the Dire enemy outside the 800u Madstone contest radius while Radiant's hero stays nearby.
+    if let Some(tf) = fx.world.transform.get_mut(fx.foe) {
+        tf.pos = fx.mid + Vec2::from_ints(1200, 0);
+    }
     fx.world.tick = fx.world.schedule().horn;
     fx.world.init_neutral_crafting(true);
     let camp = 0;
