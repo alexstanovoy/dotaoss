@@ -272,13 +272,17 @@ impl World {
         for enemy in
             self.enemy_area_targets(axe, at, Radius::aoe(rules::COUNTER_HELIX_RADIUS), true)
         {
-            self.push_piercing_spell_hit(
-                Some(axe),
-                AbilityId::COUNTER_HELIX,
-                enemy,
-                damage,
-                DamageKind::Pure,
-                amp,
+            self.hits.push_back(
+                crate::game::Hit::spell(
+                    Some(axe),
+                    Some(Inflictor::Ability(AbilityId::COUNTER_HELIX)),
+                    enemy,
+                    damage,
+                    DamageKind::Pure,
+                    amp,
+                )
+                .with_pierces_immunity(true)
+                .with_flags(bota_core::DamageFlags::REFLECTION),
             );
             if scepter {
                 let prev_stacks = self

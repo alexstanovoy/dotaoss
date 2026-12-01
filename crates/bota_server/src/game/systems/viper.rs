@@ -369,7 +369,21 @@ impl World {
         let elapsed = self.tick.saturating_sub(since);
         let due = elapsed > 0 && elapsed.is_multiple_of(r::TICKS_PER_SECOND) && dmg > 0;
         if due && !self.is_spell_blocked(entity, pierces) {
-            self.push_spell_hit(m.source, ab, entity, dmg, DamageKind::Magical, amp);
+            if ab == AbilityId::CORROSIVE_SKIN {
+                self.hits.push_back(
+                    crate::game::Hit::spell(
+                        m.source,
+                        Some(Inflictor::Ability(ab)),
+                        entity,
+                        dmg,
+                        DamageKind::Magical,
+                        amp,
+                    )
+                    .with_flags(bota_core::DamageFlags::REFLECTION),
+                );
+            } else {
+                self.push_spell_hit(m.source, ab, entity, dmg, DamageKind::Magical, amp);
+            }
         }
     }
 

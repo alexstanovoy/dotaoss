@@ -220,7 +220,8 @@ impl World {
                 dmg,
                 DamageKind::Magical,
                 amp,
-            );
+            )
+            .with_flags(bota_core::DamageFlags::REFLECTION);
             hit.spell = false; // Reflected damage: no spell lifesteal, cannot be reflected.
             self.hits.push_back(hit);
             self.slow(

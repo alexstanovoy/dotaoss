@@ -8,7 +8,7 @@ use bota_core::heroes::warlock::data::{
 use bota_core::heroes::warlock::{
     WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT,
 };
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_core::{DamageFlags, Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -97,33 +97,36 @@ impl World {
     }
 
     /// Fatal Bonds damage sharing: when any bonded unit takes non-removal, non-reflected damage,
-    /// shares `share_pct`% to all other alive bonded enemies from the same caster with zero
-    /// recursion.
+    /// shares `share_pct`% of pre-mitigation `original_damage` with the SAME `DamageKind` (not HP
+    /// Removal) to all other alive bonded enemies from the same caster with zero recursion.
     pub(crate) fn on_damage_warlock(&mut self, felt: &[Landed]) {
         let mut shared_hits: Vec<Hit> = Vec::new();
+        let bond_flags = DamageFlags::REFLECTION
+            .union(DamageFlags::NO_SPELL_AMPLIFICATION)
+            .union(DamageFlags::NO_SPELL_LIFESTEAL);
         for blow in felt {
             if blow.removal
                 || blow.reflected
                 || blow.amount <= 0
+                || blow.original_damage() <= 0
                 || blow.inflictor == Some(Inflictor::Ability(AbilityId::FATAL_BONDS))
                 || self.is_debuff_immune(blow.target)
                 || self.stats.get(blow.target).is_some_and(|s| s.spell_immune)
             {
                 continue;
             }
-            let bonds: Vec<(Entity, i32)> = self
-                .modifiers
-                .get(blow.target)
-                .into_iter()
-                .flat_map(|m| m.active())
-                .filter_map(|h| {
-                    (h.kind.effect_id() == EffectId::FATAL_BONDS)
-                        .then_some(h.source.zip(h.cached_radius))
-                        .flatten()
-                })
-                .collect();
-            for (caster, share_pct) in bonds {
-                let shared = (i64::from(blow.amount) * i64::from(share_pct) / 100) as i32;
+            let Some(mods) = self.modifiers.get(blow.target) else {
+                continue;
+            };
+            for held in mods.active() {
+                if held.kind.effect_id() != EffectId::FATAL_BONDS {
+                    continue;
+                }
+                let (Some(caster), Some(share_pct)) = (held.source, held.cached_radius) else {
+                    continue;
+                };
+                let shared =
+                    (i64::from(blow.original_damage()) * i64::from(share_pct) / 100) as i32;
                 if shared <= 0 {
                     continue;
                 }
@@ -147,11 +150,11 @@ impl World {
                             Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
                             other,
                             shared,
-                            DamageKind::Pure,
+                            blow.kind,
                             rules::NOMINAL_BP,
                         )
-                        .with_removal(self.kind.get(other) != Some(&UnitKind::Tormentor));
-                        hit.reflected = true;
+                        .with_flags(bond_flags);
+                        hit.spell = false;
                         hit.pierces_immunity = false;
                         shared_hits.push(hit);
                     }

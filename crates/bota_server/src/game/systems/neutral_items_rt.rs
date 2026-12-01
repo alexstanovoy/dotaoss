@@ -1493,14 +1493,17 @@ impl World {
             );
             return;
         }
-        self.push_sparing_hit(Hit::spell(
-            Some(dot.source),
-            Some(Inflictor::Item(dot.item)),
-            dot.target,
-            dot.damage,
-            DamageKind::Magical,
-            dot.damage_amp_bp,
-        ));
+        self.hits.push_back(
+            Hit::spell(
+                Some(dot.source),
+                Some(Inflictor::Item(dot.item)),
+                dot.target,
+                dot.damage,
+                DamageKind::Magical,
+                dot.damage_amp_bp,
+            )
+            .with_flags(bota_core::DamageFlags::HPLOSS.union(bota_core::DamageFlags::NON_LETHAL)),
+        );
     }
 
     fn tick_stormcrafter(&mut self, carriers: &[Entity]) {
