@@ -18,10 +18,7 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         return Err(vm.arg_error(args, 1, "item name expected"));
     }
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let slots = u64::from(ItemSlot::NEUTRAL.0) + 1;
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(16 + unit_lookup + snapshot.players.len() as u64 + slots)?;

@@ -17,7 +17,6 @@ mod math;
 mod modules;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub mod native;
-mod numeric;
 mod state;
 pub mod statistics;
 mod team;

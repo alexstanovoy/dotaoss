@@ -1,23 +1,19 @@
 //! Team lane queries consume the host's validated script-decision cache.
 
 use super::{
-    context::{ApiContext, register_global},
+    context::{ApiContext, register_tagged_globals},
     globals::bounded_integer,
 };
 use crate::{BindingError, state::Lane};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "GetPushLaneDesire", push)?;
-    register_global(lua, context, "GetDefendLaneDesire", defend)
-}
-
-fn push(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    read(context, vm, args, true)
-}
-
-fn defend(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    read(context, vm, args, false)
+    register_tagged_globals(
+        lua,
+        context,
+        &[("GetPushLaneDesire", true), ("GetDefendLaneDesire", false)],
+        read,
+    )
 }
 
 fn read(context: &ApiContext, vm: &mut Vm, args: Args, pushing: bool) -> Result<usize, LuaError> {

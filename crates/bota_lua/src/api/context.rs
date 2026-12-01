@@ -1,7 +1,9 @@
 //! The binding extension contract: checked engine identities, filtered state and ordinary orders.
 
-use super::{Shared, global, method};
-use crate::{BindingError, vector::Vectors};
+use std::rc::Rc;
+
+use super::Shared;
+use crate::{BindingError, statistics::SharedStatistics, vector::Vectors};
 use bota_client_core::IssuedOrder;
 use bota_proto::{EntityId, Order};
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
@@ -10,10 +12,41 @@ use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 pub(crate) struct ApiContext {
     pub state: Shared,
     pub vectors: Vectors,
+    pub statistics: Option<SharedStatistics>,
 }
 pub(crate) type ApiCallback = fn(&ApiContext, &mut Vm, Args) -> Result<usize, LuaError>;
+pub(crate) type NamedCallback =
+    fn(&ApiContext, &mut Vm, Args, &'static str) -> Result<usize, LuaError>;
+pub(crate) type TaggedCallback<T> = fn(&ApiContext, &mut Vm, Args, T) -> Result<usize, LuaError>;
 
 impl ApiContext {
+    pub fn new(state: Shared, vectors: Vectors) -> Self {
+        let statistics = state.borrow().statistics.clone();
+        Self {
+            state,
+            vectors,
+            statistics,
+        }
+    }
+
+    fn unit_methods(&self) -> Result<TableId, BindingError> {
+        self.state
+            .borrow()
+            .unit_methods
+            .ok_or(BindingError::Configuration(
+                "unit methods are not initialized",
+            ))
+    }
+
+    fn ability_methods(&self) -> Result<TableId, BindingError> {
+        self.state
+            .borrow()
+            .ability_methods
+            .ok_or(BindingError::Configuration(
+                "ability methods are not initialized",
+            ))
+    }
+
     pub fn receiver(&self, vm: &mut Vm, args: Args) -> Result<EntityId, LuaError> {
         self.unit_id(vm, args, 0)
     }
@@ -41,11 +74,79 @@ impl ApiContext {
     ) -> Result<(), LuaError> {
         vm.charge_fuel(2)?;
         let mut state = self.state.borrow_mut();
-        if Some(receiver) != state.own_id() {
-            return Err(vm.error("action requires the active bot"));
-        }
+        state.require_own(vm, receiver)?;
         state.order(vm, IssuedOrder::hero(order))
     }
+}
+
+fn install_fn<F>(
+    lua: &mut Lua,
+    context: &ApiContext,
+    table: Option<TableId>,
+    name: &'static str,
+    call: F,
+) -> Result<(), BindingError>
+where
+    F: Fn(&ApiContext, &mut Vm, Args) -> Result<usize, LuaError> + 'static,
+{
+    let owned = context.clone();
+    let host: luagee::HostFunction = if let Some(stats) = &context.statistics {
+        let index = crate::statistics::api_slot_for(stats, name);
+        Rc::new(move |vm, args| {
+            let stats = owned.statistics.as_ref().expect("measured context");
+            crate::statistics::measure(stats, index, || call(&owned, vm, args))
+        })
+    } else {
+        Rc::new(move |vm, args| call(&owned, vm, args))
+    };
+    let function = lua.function(name, host)?;
+    match table {
+        None => lua.set_global(name, function)?,
+        Some(table) => lua.vm().raw_set_field(table, name.as_bytes(), function)?,
+    }
+    Ok(())
+}
+
+fn install_many(
+    lua: &mut Lua,
+    context: &ApiContext,
+    table: Option<TableId>,
+    entries: &[(&'static str, ApiCallback)],
+) -> Result<(), BindingError> {
+    for &(name, callback) in entries {
+        install_fn(lua, context, table, name, callback)?;
+    }
+    Ok(())
+}
+
+fn install_named(
+    lua: &mut Lua,
+    context: &ApiContext,
+    table: Option<TableId>,
+    names: &[&'static str],
+    callback: NamedCallback,
+) -> Result<(), BindingError> {
+    for &name in names {
+        install_fn(lua, context, table, name, move |ctx, vm, args| {
+            callback(ctx, vm, args, name)
+        })?;
+    }
+    Ok(())
+}
+
+fn install_tagged<T: Copy + 'static>(
+    lua: &mut Lua,
+    context: &ApiContext,
+    table: Option<TableId>,
+    entries: &[(&'static str, T)],
+    callback: TaggedCallback<T>,
+) -> Result<(), BindingError> {
+    for &(name, tag) in entries {
+        install_fn(lua, context, table, name, move |ctx, vm, args| {
+            callback(ctx, vm, args, tag)
+        })?;
+    }
+    Ok(())
 }
 
 pub(crate) fn register_global(
@@ -54,10 +155,33 @@ pub(crate) fn register_global(
     name: &'static str,
     callback: ApiCallback,
 ) -> Result<(), BindingError> {
-    let owned = context.clone();
-    global(lua, &context.state, name, move |vm, args| {
-        callback(&owned, vm, args)
-    })
+    install_fn(lua, context, None, name, callback)
+}
+
+pub(crate) fn register_globals(
+    lua: &mut Lua,
+    context: &ApiContext,
+    entries: &[(&'static str, ApiCallback)],
+) -> Result<(), BindingError> {
+    install_many(lua, context, None, entries)
+}
+
+pub(crate) fn register_named_globals(
+    lua: &mut Lua,
+    context: &ApiContext,
+    names: &[&'static str],
+    callback: NamedCallback,
+) -> Result<(), BindingError> {
+    install_named(lua, context, None, names, callback)
+}
+
+pub(crate) fn register_tagged_globals<T: Copy + 'static>(
+    lua: &mut Lua,
+    context: &ApiContext,
+    entries: &[(&'static str, T)],
+    callback: TaggedCallback<T>,
+) -> Result<(), BindingError> {
+    install_tagged(lua, context, None, entries, callback)
 }
 
 pub(crate) fn register_unit(
@@ -66,26 +190,60 @@ pub(crate) fn register_unit(
     name: &'static str,
     callback: ApiCallback,
 ) -> Result<(), BindingError> {
-    let table = context
-        .state
-        .borrow()
-        .unit_methods
-        .ok_or(BindingError::Configuration(
-            "unit methods are not initialized",
-        ))?;
-    register_method(lua, context, table, name, callback)
+    install_fn(lua, context, Some(context.unit_methods()?), name, callback)
 }
 
-/// Also used for ability/item methods after their shared method table has been installed.
-pub(crate) fn register_method(
+pub(crate) fn register_units(
     lua: &mut Lua,
     context: &ApiContext,
-    table: TableId,
-    name: &'static str,
-    callback: ApiCallback,
+    entries: &[(&'static str, ApiCallback)],
 ) -> Result<(), BindingError> {
-    let owned = context.clone();
-    method(lua, &context.state, table, name, move |vm, args| {
-        callback(&owned, vm, args)
-    })
+    install_many(lua, context, Some(context.unit_methods()?), entries)
+}
+
+pub(crate) fn register_named_units(
+    lua: &mut Lua,
+    context: &ApiContext,
+    names: &[&'static str],
+    callback: NamedCallback,
+) -> Result<(), BindingError> {
+    install_named(lua, context, Some(context.unit_methods()?), names, callback)
+}
+
+pub(crate) fn register_tagged_units<T: Copy + 'static>(
+    lua: &mut Lua,
+    context: &ApiContext,
+    entries: &[(&'static str, T)],
+    callback: TaggedCallback<T>,
+) -> Result<(), BindingError> {
+    install_tagged(
+        lua,
+        context,
+        Some(context.unit_methods()?),
+        entries,
+        callback,
+    )
+}
+
+pub(crate) fn register_abilities(
+    lua: &mut Lua,
+    context: &ApiContext,
+    entries: &[(&'static str, ApiCallback)],
+) -> Result<(), BindingError> {
+    install_many(lua, context, Some(context.ability_methods()?), entries)
+}
+
+pub(crate) fn register_named_abilities(
+    lua: &mut Lua,
+    context: &ApiContext,
+    names: &[&'static str],
+    callback: NamedCallback,
+) -> Result<(), BindingError> {
+    install_named(
+        lua,
+        context,
+        Some(context.ability_methods()?),
+        names,
+        callback,
+    )
 }

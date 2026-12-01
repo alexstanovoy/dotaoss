@@ -1,6 +1,6 @@
 //! Planar distance queries over the same received positions as GetLocation.
 
-use super::context::{ApiContext, register_global, register_unit};
+use super::context::{ApiContext, register_tagged_globals, register_unit};
 use crate::{BindingError, vector};
 use bota_proto::{EntityId, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -17,14 +17,16 @@ enum Destination {
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "GetUnitToLocationDistance", location)?;
-    register_global(
+    register_tagged_globals(
         lua,
         context,
-        "GetUnitToLocationDistanceSqr",
-        location_squared,
+        &[
+            ("GetUnitToLocationDistance", Query::Location),
+            ("GetUnitToLocationDistanceSqr", Query::LocationSquared),
+            ("GetUnitToUnitDistanceSqr", Query::UnitsSquared),
+        ],
+        query,
     )?;
-    register_global(lua, context, "GetUnitToUnitDistanceSqr", units_squared)?;
     register_unit(lua, context, "IsFacingLocation", facing_location)
 }
 
@@ -40,10 +42,7 @@ fn facing_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         return Err(vm.arg_error(args, 2, "angle must be in 0..180 degrees"));
     }
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(16 + unit_lookup)?;
     let Some(known) = state.visible_unit(id).filter(|known| known.unit.hp > 0) else {
@@ -56,15 +55,6 @@ fn facing_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         gap <= degrees * (65536.0 / 360.0)
     };
     vm.results(&[Value::Boolean(faces)])
-}
-fn location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    query(context, vm, args, Query::Location)
-}
-fn location_squared(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    query(context, vm, args, Query::LocationSquared)
-}
-fn units_squared(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    query(context, vm, args, Query::UnitsSquared)
 }
 
 #[expect(
@@ -86,10 +76,7 @@ fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<u
         }
     };
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let lookups = if matches!(kind, Query::UnitsSquared) {
         2
     } else {

@@ -3,6 +3,7 @@ use bota_proto::{AbilityId, AbilitySlot, EntityId, ItemId, ItemSlot, TalentSlot}
 use bota_client_core::AbilityEvalContext;
 use bota_client_core::order_legality::{UnknownReason, Verdict};
 
+use super::context::{ApiContext, register_named_abilities, register_named_units, register_units};
 use super::globals::{integer, seconds, string_bytes, string_id};
 use super::*;
 use crate::catalogue_keys::{ABILITY_LOOKUP_FUEL, ability_by_key};
@@ -146,10 +147,7 @@ pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
         });
     }
     let unit = state.unit(identity.owner());
-    let alive = state
-        .player(identity.owner())
-        .is_none_or(|player| player.respawn_left == 0)
-        && unit.is_some_and(|unit| unit.hp > 0);
+    let alive = !state.is_dead_hero(identity.owner()) && unit.is_some_and(|unit| unit.hp > 0);
     match identity {
         Identity::Talent { unit, slot } => talent_view(state, unit, slot, alive),
         Identity::Innate { id, .. } => innate_view(state, identity.owner(), id),
@@ -376,56 +374,79 @@ pub(crate) fn install_workshop_index(lua: &mut Lua, state: &Shared) -> Result<()
     Ok(())
 }
 
-pub(super) fn install(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), BindingError> {
+pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     let methods = lua.vm().new_table()?;
     lua.pin(Value::Table(methods))?;
-    state.borrow_mut().ability_methods = Some(methods);
+    context.state.borrow_mut().ability_methods = Some(methods);
     lua.set_global("CDOTABaseAbility_BotScript", Value::Table(methods))?;
-    for name in [
-        "IsNull",
-        "GetName",
-        "GetLevel",
-        "GetCastRange",
-        "IsFullyCastable",
-        "CanAbilityBeUpgraded",
-        "GetSpecialValueInt",
-        "GetAbilityDamage",
-        "GetManaCost",
-        "GetCooldownTimeRemaining",
-        "IsCooldownReady",
-        "GetCurrentCharges",
-        "GetChargeRestoreTimeRemaining",
-        "IsTrained",
-        "IsTalent",
-        "IsUltimate",
-    ] {
-        let capture = state.clone();
-        method(lua, &state, methods, name, move |vm, args| {
-            read_ability(vm, args, &capture.borrow(), name)
-        })?;
-    }
-    install_lookup(lua, units, state.clone())?;
-    install_immediate(lua, units, state)
+    register_named_abilities(
+        lua,
+        context,
+        &[
+            "IsNull",
+            "GetName",
+            "GetLevel",
+            "GetCastRange",
+            "IsFullyCastable",
+            "CanAbilityBeUpgraded",
+            "GetSpecialValueInt",
+            "GetAbilityDamage",
+            "GetManaCost",
+            "GetCooldownTimeRemaining",
+            "IsCooldownReady",
+            "GetCurrentCharges",
+            "GetChargeRestoreTimeRemaining",
+            "IsTrained",
+            "IsTalent",
+            "IsUltimate",
+        ],
+        read_ability,
+    )?;
+    register_named_units(
+        lua,
+        context,
+        &[
+            "GetAbilityByName",
+            "GetAbilityInSlot",
+            "GetItemInSlot",
+            "GetCurrentActiveAbility",
+        ],
+        lookup_unit_ability,
+    )?;
+    register_units(
+        lua,
+        context,
+        &[
+            ("ActionImmediate_LevelAbility", level_ability),
+            ("Action_LevelAbility", level_ability),
+        ],
+    )
 }
 
-fn read_ability(vm: &mut Vm, args: Args, state: &State, name: &str) -> Result<usize, LuaError> {
+fn read_ability(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
     if matches!(name, "IsTrained" | "IsTalent" | "IsUltimate") {
         vm.charge_fuel(super::CALL_FUEL)?;
     }
     vm.charge_fuel(crate::state::HANDLE_FUEL)?;
     let identity =
-        identity(state, vm.arg(args, 0)).ok_or_else(|| vm.error("ability handle expected"))?;
+        identity(&state, vm.arg(args, 0)).ok_or_else(|| vm.error("ability handle expected"))?;
     if matches!(name, "GetSpecialValueInt" | "GetAbilityDamage") {
-        return read_statistic(vm, args, state, identity, name == "GetAbilityDamage");
+        return read_statistic(vm, args, &state, identity, name == "GetAbilityDamage");
     }
-    let view = view(state, identity);
+    let view = view(&state, identity);
     let value = match name {
-        "IsTrained" | "IsTalent" | "IsUltimate" => training(vm, state, identity, view, name)?,
+        "IsTrained" | "IsTalent" | "IsUltimate" => training(vm, &state, identity, view, name)?,
         "GetManaCost"
         | "GetCooldownTimeRemaining"
         | "IsCooldownReady"
         | "GetCurrentCharges"
-        | "GetChargeRestoreTimeRemaining" => read_timing(vm, state, view, name)?,
+        | "GetChargeRestoreTimeRemaining" => read_timing(vm, &state, view, name)?,
         "IsNull" => Value::Boolean(view.is_none()),
         "GetName" => vm.new_string(view.as_ref().map_or("", |view| view.key).as_bytes())?,
         "GetLevel" => Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.level))),
@@ -640,56 +661,49 @@ fn in_slot(
         .map(|ability| identity(index as usize, ability.id)))
 }
 
-fn install_lookup(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), BindingError> {
-    for name in [
-        "GetAbilityByName",
-        "GetAbilityInSlot",
-        "GetItemInSlot",
-        "GetCurrentActiveAbility",
-    ] {
-        let capture = state.clone();
-        method(lua, &state, units, name, move |vm, args| {
-            let mut state = capture.borrow_mut();
-            let id = super::identity(vm, &state, args)?;
-            if name == "GetCurrentActiveAbility" {
-                let value = current_active(vm, &mut state, id)?;
-                return vm.results(&[value]);
-            }
-            let identity = match name {
-                "GetAbilityByName" => lookup_ability_arg(vm, args, &state, id)?,
-                "GetAbilityInSlot" => {
-                    let index = super::globals::bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
-                    vm.charge_fuel(
-                        8 + state
-                            .snapshot
-                            .as_ref()
-                            .map_or(0, |view| view.players.len() + view.units.len())
-                            as u64,
-                    )?;
-                    in_slot(vm, &state, id, index)?
-                }
-                _ => {
-                    let index = integer(vm, args, 1)?;
-                    u8::try_from(index).ok().and_then(|index| {
-                        state.item(id, ItemSlot(index)).map(|item| Identity::Item {
-                            unit: id,
-                            slot: ItemSlot(index),
-                            id: item.id,
-                        })
-                    })
-                }
-            };
-            let value = handle(vm, &mut state, identity)?;
-            vm.results(&[value])
-        })?;
+fn lookup_unit_ability(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let mut state = context.state.borrow_mut();
+    if name == "GetCurrentActiveAbility" {
+        let value = current_active(vm, &mut state, id)?;
+        return vm.results(&[value]);
     }
-    Ok(())
+    let identity = match name {
+        "GetAbilityByName" => lookup_ability_arg(vm, args, &state, id)?,
+        "GetAbilityInSlot" => {
+            let index = super::globals::bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
+            vm.charge_fuel(
+                8 + state
+                    .snapshot
+                    .as_ref()
+                    .map_or(0, |view| view.players.len() + view.units.len())
+                    as u64,
+            )?;
+            in_slot(vm, &state, id, index)?
+        }
+        _ => {
+            let index = integer(vm, args, 1)?;
+            u8::try_from(index).ok().and_then(|index| {
+                state.item(id, ItemSlot(index)).map(|item| Identity::Item {
+                    unit: id,
+                    slot: ItemSlot(index),
+                    id: item.id,
+                })
+            })
+        }
+    };
+    let value = handle(vm, &mut state, identity)?;
+    vm.results(&[value])
 }
 
 fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
-    let player = state.player(id);
-    if player.is_some_and(|player| player.respawn_left > 0) {
+    if state.is_dead_hero(id) {
         return Ok(Value::Nil);
     }
     if !state.askable(id) {
@@ -839,28 +853,20 @@ fn lookup_talent(
     })
 }
 
-fn install_immediate(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), BindingError> {
-    for name in ["ActionImmediate_LevelAbility", "Action_LevelAbility"] {
-        let capture = state.clone();
-        method(lua, &state, units, name, move |vm, args| {
-            let mut state = capture.borrow_mut();
-            let id = super::identity(vm, &state, args)?;
-            vm.charge_fuel(state.snapshot.as_ref().map_or(0, |view| view.players.len()) as u64)?;
-            if Some(id) != state.own_id() {
-                return Err(vm.error("action requires the active bot"));
-            }
-            let order = match lookup_ability_arg(vm, args, &state, id)? {
-                Some(Identity::Ability { slot, .. }) => Some(Order::Learn { slot }),
-                Some(Identity::Talent { slot, .. }) => Some(Order::LearnTalent { talent: slot }),
-                _ => None,
-            };
-            if let Some(order) = order {
-                state.order(vm, bota_client_core::IssuedOrder::hero(order))?;
-            }
-            Ok(0)
-        })?;
+fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let mut state = context.state.borrow_mut();
+    vm.charge_fuel(state.snapshot.as_ref().map_or(0, |view| view.players.len()) as u64)?;
+    state.require_own(vm, id)?;
+    let order = match lookup_ability_arg(vm, args, &state, id)? {
+        Some(Identity::Ability { slot, .. }) => Some(Order::Learn { slot }),
+        Some(Identity::Talent { slot, .. }) => Some(Order::LearnTalent { talent: slot }),
+        _ => None,
+    };
+    if let Some(order) = order {
+        state.order(vm, bota_client_core::IssuedOrder::hero(order))?;
     }
-    Ok(())
+    Ok(0)
 }
 
 fn ability_damage(identity: Identity, level: u8) -> i32 {

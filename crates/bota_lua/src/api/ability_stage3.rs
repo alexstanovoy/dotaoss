@@ -2,7 +2,8 @@
 
 use super::{
     abilities::{self, Identity},
-    context::{ApiContext, register_method},
+    context::{ApiContext, register_abilities, register_named_abilities},
+    globals::{millis_f64, seconds},
     *,
 };
 use bota_client_core::{AbilityEvalContext, IssuedOrder};
@@ -10,29 +11,23 @@ use bota_core::{TargetFlags, TargetTeam, UnitTargets};
 use bota_proto::{AbilityId, AbilitySlot};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    let methods = context
-        .state
-        .borrow()
-        .ability_methods
-        .expect("ability methods");
-    register_method(lua, context, methods, "ToggleAutoCast", toggle_autocast)?;
-    for name in [
-        "GetAOERadius",
-        "GetCooldown",
-        "GetDuration",
-        "GetHeroLevelRequiredToUpgrade",
-        "GetTargetTeam",
-        "GetTargetType",
-        "GetTargetFlags",
-        "IsActivated",
-        "IsItem",
-    ] {
-        let owned = context.clone();
-        method(lua, &context.state, methods, name, move |vm, args| {
-            read(&owned, vm, args, name)
-        })?;
-    }
-    Ok(())
+    register_abilities(lua, context, &[("ToggleAutoCast", toggle_autocast)])?;
+    register_named_abilities(
+        lua,
+        context,
+        &[
+            "GetAOERadius",
+            "GetCooldown",
+            "GetDuration",
+            "GetHeroLevelRequiredToUpgrade",
+            "GetTargetTeam",
+            "GetTargetType",
+            "GetTargetFlags",
+            "IsActivated",
+            "IsItem",
+        ],
+        read,
+    )
 }
 
 fn toggle_autocast(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -80,12 +75,14 @@ fn toggle_autocast(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     Ok(0)
 }
 
-fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(
         64 + crate::state::HANDLE_FUEL + (snapshot.units.len() + snapshot.players.len()) as u64,
     )?;
@@ -179,10 +176,6 @@ fn aoe_radius(state: &State, identity: Identity, level: u8) -> i32 {
     0
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "catalogue ticks are converted to Lua seconds"
-)]
 fn cooldown_seconds(identity: Identity, level: u8) -> f64 {
     let ticks = match identity {
         Identity::Ability { id, .. }
@@ -193,13 +186,9 @@ fn cooldown_seconds(identity: Identity, level: u8) -> f64 {
         }
         Identity::Talent { .. } => 0,
     };
-    f64::from(ticks) / 30.0
+    seconds(ticks)
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "catalogue durations in thousandths are converted to Lua seconds"
-)]
 fn duration_seconds(identity: Identity, level: u8) -> f64 {
     for key in [
         &b"duration"[..],
@@ -211,7 +200,7 @@ fn duration_seconds(identity: Identity, level: u8) -> f64 {
     ] {
         let raw = abilities::special(identity, level, key, &AbilityEvalContext::default());
         if raw > 0 {
-            return f64::from(raw) / 1000.0;
+            return millis_f64(raw);
         }
     }
     0.0

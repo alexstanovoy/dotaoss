@@ -1,59 +1,28 @@
 //! Reference activity ids over the shared, filtered client activity model.
 
 use super::{
-    context::{ApiContext, register_unit},
+    context::{ApiContext, register_tagged_units},
+    globals::fixed_f64,
     unit_names,
 };
 use crate::BindingError;
 use bota_client_core::Activity;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
-// Script activity identifiers.
-const CONSTANTS: &[(&str, i32)] = &[
-    ("ACTIVITY_IDLE", 1500),
-    ("ACTIVITY_IDLE_RARE", 1501),
-    ("ACTIVITY_RUN", 1502),
-    ("ACTIVITY_ATTACK", 1503),
-    ("ACTIVITY_ATTACK2", 1504),
-    ("ACTIVITY_DIE", 1506),
-    ("ACTIVITY_FLAIL", 1508),
-    ("ACTIVITY_DISABLED", 1509),
-    ("ACTIVITY_CAST_ABILITY_1", 1510),
-    ("ACTIVITY_CAST_ABILITY_2", 1511),
-    ("ACTIVITY_CAST_ABILITY_3", 1512),
-    ("ACTIVITY_CAST_ABILITY_4", 1513),
-    ("ACTIVITY_CAST_ABILITY_5", 1514),
-    ("ACTIVITY_CAST_ABILITY_6", 1515),
-    ("ACTIVITY_CHANNEL_ABILITY_1", 1520),
-    ("ACTIVITY_CHANNEL_ABILITY_2", 1521),
-    ("ACTIVITY_CHANNEL_ABILITY_3", 1522),
-    ("ACTIVITY_CHANNEL_ABILITY_4", 1523),
-    ("ACTIVITY_CHANNEL_ABILITY_5", 1524),
-    ("ACTIVITY_CHANNEL_ABILITY_6", 1525),
-    ("ACTIVITY_SPAWN", 1534),
-];
-
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    for &(name, value) in CONSTANTS {
-        lua.set_global(name, Value::Number(f64::from(value)))?;
-    }
-    register_unit(lua, context, "GetAnimActivity", activity)?;
-    register_unit(lua, context, "GetAnimCycle", cycle)
+    register_tagged_units(
+        lua,
+        context,
+        &[("GetAnimActivity", false), ("GetAnimCycle", true)],
+        read,
+    )
 }
-fn activity(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    read(context, vm, args, false)
-}
-fn cycle(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    read(context, vm, args, true)
-}
+
 fn read(context: &ApiContext, vm: &mut Vm, args: Args, cycle: bool) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel((2 * snapshot.units.len() + 2 * snapshot.players.len()) as u64)?;
     if !state.tracked(id) {
         if state.workshop_layout {
@@ -73,19 +42,13 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, cycle: bool) -> Result<us
         return vm.results(&[Value::Number(-1.0)]);
     };
     let value = if cycle {
-        observation.cycle.map_or(-1.0, fixed_number)
+        observation.cycle.map_or(-1.0, fixed_f64)
     } else {
         f64::from(reference_id(vm, observation.activity)?)
     };
     vm.results(&[Value::Number(value)])
 }
-#[expect(
-    clippy::float_arithmetic,
-    reason = "the checked shared model cycle is a Q16 fraction converted to the API float"
-)]
-fn fixed_number(cycle: bota_proto::Fixed) -> f64 {
-    f64::from(cycle.raw) / 65536.0
-}
+
 fn reference_id(vm: &mut Vm, activity: Activity) -> Result<i32, LuaError> {
     let mut slot = |slot: Option<bota_proto::AbilitySlot>, base: i32| {
         let slot = slot.map_or(0, |slot| slot.0);

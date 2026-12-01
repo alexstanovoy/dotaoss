@@ -5,53 +5,47 @@
 
 use bota_proto::{UnitKind, Vec2};
 
-use super::globals::{distance, integer};
+use super::context::{ApiContext, register_globals, register_named_units, register_units};
+use super::globals::{boolean, distance, integer, push_unit_handles};
 use super::*;
 
-fn boolean(vm: &mut Vm, args: Args, index: usize) -> Result<bool, LuaError> {
-    match vm.arg(args, index) {
-        Value::Boolean(value) => Ok(value),
-        _ => Err(vm.arg_error(args, index, "boolean expected")),
-    }
+pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
+    register_named_units(
+        lua,
+        context,
+        &[
+            "GetNearbyHeroes",
+            "GetNearbyCreeps",
+            "GetNearbyTowers",
+            "GetNearbyBarracks",
+        ],
+        nearby,
+    )?;
+    register_units(
+        lua,
+        context,
+        &[
+            ("DistanceFromFountain", fountain_distance),
+            ("FindAoELocation", aoe),
+        ],
+    )?;
+    register_globals(
+        lua,
+        context,
+        &[
+            ("GetTower", get_tower),
+            ("GetLocationAlongLane", location_along_lane),
+        ],
+    )
 }
 
-pub(super) fn install(
-    lua: &mut Lua,
-    methods: TableId,
-    state: Shared,
-    vectors: Vectors,
-) -> Result<(), BindingError> {
-    install_nearby(lua, methods, state.clone())?;
-    install_positions(lua, methods, state.clone(), vectors)?;
-    let capture = state.clone();
-    method(lua, &state, methods, "FindAoELocation", move |vm, args| {
-        aoe(vm, args, &capture_state(&capture), vectors)
-    })?;
-    Ok(())
-}
-
-// These callbacks never invoke Lua or table metamethods while borrowing host state.
-fn capture_state(state: &Shared) -> std::cell::Ref<'_, State> {
-    state.borrow()
-}
-
-fn install_nearby(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), BindingError> {
-    for name in [
-        "GetNearbyHeroes",
-        "GetNearbyCreeps",
-        "GetNearbyTowers",
-        "GetNearbyBarracks",
-    ] {
-        let capture = state.clone();
-        method(lua, &state, methods, name, move |vm, args| {
-            nearby(vm, args, &mut capture.borrow_mut(), name)
-        })?;
-    }
-    Ok(())
-}
-
-fn nearby(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usize, LuaError> {
-    let own = identity(vm, state, args)?;
+fn nearby(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
+    let own = context.receiver(vm, args)?;
     let radius = vector::number(vm, args, 1)?.clamp(0.0, 1600.0);
     let enemies = boolean(vm, args, 2)?;
     let mode = if name == "GetNearbyHeroes" {
@@ -59,17 +53,11 @@ fn nearby(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usiz
     } else {
         0
     };
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let mut state = context.state.borrow_mut();
+    let snapshot = state.snapshot(vm)?;
     let length = snapshot.units.len() as u64;
     let Some(unit) = state.unit(own) else {
-        if state.workshop_layout
-            || state
-                .player(own)
-                .is_some_and(|player| player.team == state.team && player.respawn_left > 0)
-        {
+        if state.workshop_layout || state.is_dead_ally(own) {
             vm.charge_fuel(1 + length * (1 + u64::from(length.max(1).ilog2())) / 4)?;
             let table = vm.new_table()?;
             return vm.results(&[Value::Table(table)]);
@@ -92,7 +80,7 @@ fn nearby(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usiz
                 || mode == 0
                 || other
                     .owner
-                    .and_then(|slot| state.seats.iter().position(|seat| seat.slot == slot))
+                    .and_then(|slot| state.seat_index(slot))
                     .is_some_and(|index| {
                         i64::from(crate::team::engine_mode(state.bots[index].mode)) == mode
                     });
@@ -107,69 +95,38 @@ fn nearby(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usiz
         .map(|known| (known.unit.pos.distance_squared(unit.pos), known.unit.id))
         .collect();
     found.sort_unstable();
-    let table = vm.new_table()?;
-    for (index, (_, id)) in found.into_iter().enumerate() {
-        let value = state.handle(vm, Some(id))?;
-        vm.raw_set(table, Value::Number((index + 1) as f64), value)?;
-    }
-    vm.results(&[Value::Table(table)])
+    push_unit_handles(vm, &mut state, found.into_iter().map(|(_, id)| id))
 }
 
-fn install_positions(
-    lua: &mut Lua,
-    methods: TableId,
-    state: Shared,
-    vectors: Vectors,
-) -> Result<(), BindingError> {
-    let capture = state.clone();
-    method(
-        lua,
-        &state,
-        methods,
-        "DistanceFromFountain",
-        move |vm, args| fountain_distance(vm, &capture.borrow(), args),
-    )?;
-    let capture = state.clone();
-    global(lua, &state, "GetTower", move |vm, args| {
-        get_tower(vm, args, &mut capture.borrow_mut())
-    })?;
-    let capture = state.clone();
-    global(lua, &state, "GetLocationAlongLane", move |vm, args| {
-        let state = capture.borrow();
-        let lane = integer(vm, args, 0)?;
-        let amount = vector::number(vm, args, 1)?.clamp(0.0, 1.0);
-        let snapshot = state
-            .snapshot
-            .as_ref()
-            .ok_or_else(|| vm.error("a current view is required"))?;
-        let lane = lane_id(lane)
-            .filter(|&lane| lane < snapshot.map.lanes)
-            .ok_or_else(|| vm.error("lane is not on this map"))?;
-        vm.charge_fuel(128)?;
-        let line = bota_core::lane_polyline(snapshot.map, lane);
-        let progress = if state.team == Team::Dire {
-            1.0 - amount
-        } else {
-            amount
-        };
-        let result = lane_position(&line, lane_length(&line) * progress);
-        let value = vectors.location(vm, result)?;
-        vm.results(&[value])
-    })?;
-    Ok(())
+fn location_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
+    let lane = integer(vm, args, 0)?;
+    let amount = vector::number(vm, args, 1)?.clamp(0.0, 1.0);
+    let snapshot = state.snapshot(vm)?;
+    let lane = lane_id(lane)
+        .filter(|&lane| lane < snapshot.map.lanes)
+        .ok_or_else(|| vm.error("lane is not on this map"))?;
+    vm.charge_fuel(128)?;
+    let line = bota_core::lane_polyline(snapshot.map, lane);
+    let progress = if state.team == Team::Dire {
+        1.0 - amount
+    } else {
+        amount
+    };
+    let result = lane_position(&line, lane_length(&line) * progress);
+    let value = context.vectors.location(vm, result)?;
+    vm.results(&[value])
 }
 
-fn get_tower(vm: &mut Vm, args: Args, state: &mut State) -> Result<usize, LuaError> {
+fn get_tower(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let team = match integer(vm, args, 0)? {
         2 => Team::Radiant,
         3 => Team::Dire,
         _ => return vm.results(&[Value::Nil]),
     };
     let tower = integer(vm, args, 1)?;
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let mut state = context.state.borrow_mut();
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(1 + snapshot.units.len() as u64 / 8)?;
     let towers = if team == Team::Radiant {
         snapshot.map.radiant_towers
@@ -192,22 +149,13 @@ fn get_tower(vm: &mut Vm, args: Args, state: &mut State) -> Result<usize, LuaErr
     vm.results(&[value])
 }
 
-fn fountain_distance(vm: &mut Vm, state: &State, args: Args) -> Result<usize, LuaError> {
-    let id = identity(vm, state, args)?;
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+fn fountain_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
     let (pos, team) = if let Some(unit) = state.unit(id) {
         (unit.pos, unit.team)
-    } else if let Some(player) = state
-        .player(id)
-        .filter(|player| player.team == state.team && player.respawn_left > 0)
-    {
-        let pos = player.last_seen.map_or_else(
-            || bota_core::fountain_pos(snapshot.map, state.team),
-            |(_, pos)| pos,
-        );
+    } else if let Some((player, pos)) = state.dead_ally_pos(id) {
         (pos, player.team)
     } else if state.workshop_layout {
         (vector::origin(), state.team)
@@ -276,8 +224,24 @@ fn interpolate(a: Vec2, b: Vec2, fraction: f64) -> Vec2 {
     }
 }
 
-fn aoe(vm: &mut Vm, args: Args, state: &State, vectors: Vectors) -> Result<usize, LuaError> {
-    let own = identity(vm, state, args)?;
+fn aoe_result(
+    vm: &mut Vm,
+    vectors: Vectors,
+    count: usize,
+    target: Option<Vec2>,
+) -> Result<usize, LuaError> {
+    let table = vm.new_table()?;
+    vm.raw_set_field(table, b"count", Value::Number(count as f64))?;
+    let loc = match target {
+        Some(target) => vectors.location(vm, target)?,
+        None => vectors.value(vm, [0.0; 3])?,
+    };
+    vm.raw_set_field(table, b"targetloc", loc)?;
+    vm.results(&[Value::Table(table)])
+}
+
+fn aoe(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let own = context.receiver(vm, args)?;
     let enemies = boolean(vm, args, 1)?;
     let heroes = boolean(vm, args, 2)?;
     let base = vector::position(vm, vm.arg(args, 3))?;
@@ -285,22 +249,14 @@ fn aoe(vm: &mut Vm, args: Args, state: &State, vectors: Vectors) -> Result<usize
     let radius = vector::number(vm, args, 5)?.clamp(0.0, 1600.0);
     let delay = vector::number(vm, args, 6)?.max(0.0);
     let health = integer(vm, args, 7)?;
+    let state = context.state.borrow();
     let Some(unit) = state.unit(own) else {
         if state.workshop_layout {
-            let table = vm.new_table()?;
-            let key = vm.new_string(b"count")?;
-            vm.raw_set(table, key, Value::Number(0.0))?;
-            let key = vm.new_string(b"targetloc")?;
-            let value = vectors.value(vm, [0.0; 3])?;
-            vm.raw_set(table, key, value)?;
-            return vm.results(&[Value::Table(table)]);
+            return aoe_result(vm, context.vectors, 0, None);
         }
         return Err(vm.error("unit is no longer known"));
     };
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(1 + snapshot.units.len() as u64 / 4)?;
     let mut points = Vec::with_capacity(snapshot.units.len());
     for known in &snapshot.units {
@@ -329,11 +285,5 @@ fn aoe(vm: &mut Vm, args: Args, state: &State, vectors: Vectors) -> Result<usize
         super::geometry::best_circle(base, range, radius, &points, &mut |fuel| {
             vm.charge_fuel(fuel)
         })?;
-    let table = vm.new_table()?;
-    let key = vm.new_string(b"count")?;
-    vm.raw_set(table, key, Value::Number(count as f64))?;
-    let key = vm.new_string(b"targetloc")?;
-    let value = vectors.location(vm, target)?;
-    vm.raw_set(table, key, value)?;
-    vm.results(&[Value::Table(table)])
+    aoe_result(vm, context.vectors, count, Some(target))
 }

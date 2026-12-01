@@ -1,6 +1,6 @@
 //! Public map locations and the receiving team's courier roster.
 use super::{
-    context::{ApiContext, register_global, register_unit},
+    context::{ApiContext, register_globals, register_units},
     globals::{bounded_integer, integer, string},
 };
 use crate::BindingError;
@@ -8,27 +8,26 @@ use bota_client_core::IssuedOrder;
 use bota_proto::{AbilityId, AbilitySlot, Order, Target, UnitKind};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    for (name, value) in [
-        ("SHOP_HOME", 0),
-        ("SHOP_SIDE", 1),
-        ("SHOP_SECRET", 2),
-        ("SHOP_SIDE2", 4),
-        ("SHOP_SECRET2", 5),
-        ("GAME_STATE_HERO_SELECTION", 2),
-        ("GAME_STATE_PRE_GAME", 4),
-        ("GAME_STATE_GAME_IN_PROGRESS", 5),
-        ("GAME_STATE_POST_GAME", 6),
-    ] {
-        lua.set_global(name, Value::Number(f64::from(value)))?;
-    }
-    register_global(lua, context, "GetShopLocation", shop_location)?;
-    register_unit(lua, context, "DistanceFromSideShop", side_distance)?;
-    register_global(lua, context, "GetNumCouriers", courier_count)?;
-    register_global(lua, context, "GetCourier", courier)?;
-    register_global(lua, context, "GetCourierForPlayer", courier_for_player)?;
-    register_unit(lua, context, "ActionImmediate_Courier", courier_action)?;
-    register_global(lua, context, "GetGameState", game_state)?;
-    register_global(lua, context, "IsItemPurchasedFromSideShop", side_item)
+    register_globals(
+        lua,
+        context,
+        &[
+            ("GetShopLocation", shop_location),
+            ("GetNumCouriers", courier_count),
+            ("GetCourier", courier),
+            ("GetCourierForPlayer", courier_for_player),
+            ("GetGameState", game_state),
+            ("IsItemPurchasedFromSideShop", side_item),
+        ],
+    )?;
+    register_units(
+        lua,
+        context,
+        &[
+            ("DistanceFromSideShop", side_distance),
+            ("ActionImmediate_Courier", courier_action),
+        ],
+    )
 }
 fn courier_action(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(args.len().saturating_sub(3) as u64)?;
@@ -135,10 +134,7 @@ fn shop_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     let team = bounded_integer(vm, args, 0, 2, 3)?;
     let shop = bounded_integer(vm, args, 1, 0, 5)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let position = match shop {
         0 => Some(snapshot.map.fountains[usize::from(team == 3)]),
         // Live Dota 7.42a: SHOP_SECRET (2) is the East/Dire secret shop (+4886, -1208) and
@@ -172,10 +168,7 @@ fn side_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
 }
 fn courier_count(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
     let count = team_courier_list(snapshot, state.team).len();
     vm.results(&[Value::Number(count as f64)])
@@ -183,10 +176,7 @@ fn courier_count(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize
 fn courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let index = integer(vm, args, 0)?;
     let mut state = context.state.borrow_mut();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
     // Live Dota 7.42a returns team couriers strictly at 0..GetNumCouriers()-1 and nil for 5..9
     // on both Radiant and Dire (player-ID lookup uses GetCourierForPlayer).
@@ -200,10 +190,7 @@ fn courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaEr
 fn courier_for_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let player_id = integer(vm, args, 0)?;
     let mut state = context.state.borrow_mut();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
     let id = i32::try_from(player_id).ok().and_then(|engine| {
         let owner = snapshot.players.iter().find_map(|player| {

@@ -1,7 +1,7 @@
 //! Building identities resolved from public map positions and received sight.
 
 use super::{
-    context::{ApiContext, register_global},
+    context::{ApiContext, register_tagged_globals},
     globals::bounded_integer,
 };
 use crate::BindingError;
@@ -9,33 +9,29 @@ use bota_proto::{Team, UnitKind};
 use luagee::{Args, Lua, LuaError, Vm};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "GetBarracks", barracks)?;
-    register_global(lua, context, "GetAncient", ancient)
-}
-
-fn barracks(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let side = bounded_integer(vm, args, 0, 2, 3)?;
-    let index = bounded_integer(vm, args, 1, 0, i32::MAX)?;
-    building(context, vm, side, Some(index))
-}
-
-fn ancient(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let side = bounded_integer(vm, args, 0, 2, 3)?;
-    building(context, vm, side, None)
+    register_tagged_globals(
+        lua,
+        context,
+        &[("GetBarracks", true), ("GetAncient", false)],
+        building,
+    )
 }
 
 fn building(
     context: &ApiContext,
     vm: &mut Vm,
-    side: i32,
-    barracks: Option<i32>,
+    args: Args,
+    is_barracks: bool,
 ) -> Result<usize, LuaError> {
     use bota_core::rules::{LANE_BOT, LANE_MID, LANE_TOP};
+    let side = bounded_integer(vm, args, 0, 2, 3)?;
+    let barracks = if is_barracks {
+        Some(bounded_integer(vm, args, 1, 0, i32::MAX)?)
+    } else {
+        None
+    };
     let mut state = context.state.borrow_mut();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(
         8 + snapshot.units.len() as u64
             + snapshot.map.barracks[0].len() as u64

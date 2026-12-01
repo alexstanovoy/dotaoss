@@ -1,26 +1,38 @@
 //! Public configuration and common compatibility queries over observed units.
 
 use super::{
-    context::{ApiContext, register_global, register_unit},
+    context::{ApiContext, register_globals, register_units},
     globals::{bounded_integer, string},
     *,
 };
 use bota_proto::{EffectId, UnitKind};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "IsCMBannedHero", banned)?;
-    register_global(lua, context, "GetWorldBounds", bounds)?;
-    register_global(lua, context, "GetShrine", shrine)?;
-    register_global(lua, context, "IsItemPurchasedFromSecretShop", secret_item)?;
-    register_global(lua, context, "GetCourierState", courier_state)?;
-    register_unit(lua, context, "IsMuted", muted)?;
-    register_unit(lua, context, "GetRawOffensivePower", power)?;
-    register_unit(lua, context, "IsNightmared", nightmared)?;
-    register_unit(lua, context, "IsCourier", is_courier)?;
-    register_unit(lua, context, "IsMinion", is_minion)?;
-    register_unit(lua, context, "HasInvisibility", has_invisibility)?;
-    register_global(lua, context, "IsRadiusVisible", radius_visible)?;
-    register_unit(lua, context, "IsBuilding", is_building)
+    register_globals(
+        lua,
+        context,
+        &[
+            ("IsCMBannedHero", banned),
+            ("GetWorldBounds", bounds),
+            ("GetShrine", shrine),
+            ("IsItemPurchasedFromSecretShop", secret_item),
+            ("GetCourierState", courier_state),
+            ("IsRadiusVisible", radius_visible),
+        ],
+    )?;
+    register_units(
+        lua,
+        context,
+        &[
+            ("IsMuted", muted),
+            ("GetRawOffensivePower", power),
+            ("IsNightmared", nightmared),
+            ("IsCourier", is_courier),
+            ("IsMinion", is_minion),
+            ("HasInvisibility", has_invisibility),
+            ("IsBuilding", is_building),
+        ],
+    )
 }
 
 /// Abilities that make their caster invisible, by hand: the catalogue has no such property for
@@ -62,11 +74,7 @@ fn banned(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
 fn bounds(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(32)?;
     let state = context.state.borrow();
-    let statics = &state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?
-        .statics;
+    let statics = &state.snapshot(vm)?.statics;
     let extent = bota_client_core::map_maximum_raw(statics.metadata().terrain_cells);
     let maximum = extent as f64 / 65536.0 - 9216.0;
     let table = vm.new_table()?;
@@ -92,10 +100,7 @@ fn secret_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, L
     vm.charge_fuel(super::CALL_FUEL + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
     let item = crate::catalogue_keys::item_by_key(string(vm, args, 0)?);
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let value = !snapshot.rules().universal_shop
         && item
             .and_then(bota_core::item_def)
@@ -110,10 +115,7 @@ fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     }
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
     let value = snapshot
         .units
@@ -142,7 +144,7 @@ fn classify_courier_state(
     let cmd = known
         .unit
         .owner
-        .and_then(|slot| state.seats.iter().position(|seat| seat.slot == slot))
+        .and_then(|slot| state.seat_index(slot))
         .and_then(|seat| state.bots[seat].courier_command);
     let just_ordered = cmd.is_some_and(|(_, tick)| snapshot.tick.saturating_sub(tick) <= 2);
     let at_secret =
@@ -245,10 +247,7 @@ fn radius_visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     let [x, y, _] = crate::vector::read(vm, vm.arg(args, 0))?;
     let radius = crate::vector::number(vm, args, 1)?.max(0.0);
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let mut seen = true;
     for point in 0..=RIM_POINTS {
         let (dx, dy) = if point == 0 {
@@ -281,9 +280,7 @@ fn unit_check(
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    if state.snapshot.is_none() {
-        return Err(vm.error("a current view is required"));
-    }
+    let _ = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + crate::state::HANDLE_FUEL)?;
     let known = state.visible_unit(id);
     vm.charge_fuel(known.map_or(0, |known| known.unit.effects.len()) as u64)?;
@@ -299,9 +296,7 @@ fn unit_check(
 fn power(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    if state.snapshot.is_none() {
-        return Err(vm.error("a current view is required"));
-    }
+    let _ = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + crate::state::HANDLE_FUEL)?;
     let rate = state.visible_unit(id).map_or(0.0, |known| {
         1000.0 * f64::from(known.unit.attack_damage) / f64::from(known.unit.attack_time.max(1))

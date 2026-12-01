@@ -426,9 +426,10 @@ fn a_full_takeover_does_not_load_unused_mode_sources() {
 
 #[test]
 fn lazy_mode_setup_preserves_the_active_turn_fuel_budget() {
+    // B2 replaced per-script `setfenv`/`getfenv` Lua calls with direct host env access (~12 fuel saved across initializations).
     let limits = Limits::DEFAULT
         .with_fuel_per_call(4000)
-        .with_fuel_per_tick(1500);
+        .with_fuel_per_tick(1488);
     let mut modules = ModuleBank::new(limits);
     modules
         .insert(

@@ -1,30 +1,27 @@
 //! Name conventions over shared visible cast and catalogue channel queries.
 use super::{
     abilities::{self, Identity},
-    context::ApiContext,
+    context::{ApiContext, register_named_abilities},
+    globals::millis_f64,
     *,
 };
 use bota_proto::{Attribute, ItemId};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    let methods = context
-        .state
-        .borrow()
-        .ability_methods
-        .expect("installed ability methods");
-    for name in ["GetChannelTime", "IsInAbilityPhase", "GetPowerTreadsStat"] {
-        let owned = context.clone();
-        method(lua, &context.state, methods, name, move |vm, args| {
-            read(&owned, vm, args, name)
-        })?;
-    }
-    Ok(())
+    register_named_abilities(
+        lua,
+        context,
+        &["GetChannelTime", "IsInAbilityPhase", "GetPowerTreadsStat"],
+        read,
+    )
 }
-fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(16 + crate::state::HANDLE_FUEL + unit_lookup + snapshot.players.len() as u64)?;
     let identity = abilities::identity(&state, vm.arg(args, 0))
@@ -37,10 +34,6 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
     };
     vm.results(&[value])
 }
-#[expect(
-    clippy::float_arithmetic,
-    reason = "imported channel milliseconds are converted directly to API seconds"
-)]
 fn channel(state: &State, identity: Identity) -> Value {
     let time = match identity {
         Identity::Ability { unit, slot, id } => bota_core::ability_channel_time(
@@ -67,16 +60,10 @@ fn channel(state: &State, identity: Identity) -> Value {
         }
         Identity::Talent { .. } => Some(bota_core::Ms(0)),
     };
-    time.map_or(Value::Nil, |time| Value::Number(f64::from(time.0) / 1000.0))
+    time.map_or(Value::Nil, |time| Value::Number(millis_f64(time.0)))
 }
 fn phase(state: &State, identity: Identity) -> Value {
-    if matches!(identity, Identity::GroundItem { .. }) {
-        return Value::Boolean(false);
-    }
-    if state
-        .player(identity.owner())
-        .is_some_and(|player| player.respawn_left > 0)
-    {
+    if matches!(identity, Identity::GroundItem { .. }) || state.is_dead_hero(identity.owner()) {
         return Value::Boolean(false);
     }
     let known = state.visible_unit(identity.owner());

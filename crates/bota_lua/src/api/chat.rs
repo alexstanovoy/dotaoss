@@ -1,7 +1,7 @@
 //! Script chat uses the same checked transport lines as every other client.
 use super::{
-    context::{ApiContext, register_global, register_unit},
-    globals::string,
+    context::{ApiContext, register_global, register_units},
+    globals::{boolean, string},
 };
 use crate::BindingError;
 use bota_proto::{Audience, Body, Line, Ping, PingAt, PingKind};
@@ -9,9 +9,15 @@ use luagee::{Args, Lua, LuaError, Value, Vm};
 const CHAT_INTERVAL_TICKS: u32 = 30;
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "InstallChatCallback", install_callback)?;
-    register_unit(lua, context, "ActionImmediate_Chat", chat)?;
-    register_unit(lua, context, "Action_Chat", chat)?;
-    register_unit(lua, context, "ActionImmediate_Ping", ping)
+    register_units(
+        lua,
+        context,
+        &[
+            ("ActionImmediate_Chat", chat),
+            ("Action_Chat", chat),
+            ("ActionImmediate_Ping", ping),
+        ],
+    )
 }
 fn install_callback(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
@@ -84,10 +90,7 @@ fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
         Err(_) => return Err(vm.error("chat text must be UTF-8")),
     };
     vm.charge_fuel(length * 2)?;
-    let all = match vm.arg(args, 2) {
-        Value::Boolean(all) => all,
-        _ => return Err(vm.arg_error(args, 2, "boolean expected")),
-    };
+    let all = boolean(vm, args, 2)?;
     // Normalize printable padding only; the shared policy rejects control padding too.
     let text = text.trim_matches(|ch: char| ch.is_whitespace() && !ch.is_control());
     if bota_core::chat_text_fault(text).is_some() {
@@ -101,11 +104,7 @@ fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     if state.own_id() != Some(id) {
         return Err(vm.error("chat requires the active bot"));
     }
-    let tick = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?
-        .tick;
+    let tick = state.snapshot(vm)?.tick;
     let index = state.bot_index();
     if state.bots[index]
         .last_chat
@@ -131,10 +130,10 @@ fn ping(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     let x = crate::vector::number(vm, args, 1)?;
     let y = crate::vector::number(vm, args, 2)?;
     let spot = crate::vector::world_position(vm, x, y)?;
-    let kind = match vm.arg(args, 3) {
-        Value::Boolean(true) => PingKind::Regular,
-        Value::Boolean(false) => PingKind::Danger,
-        _ => return Err(vm.arg_error(args, 3, "boolean expected")),
+    let kind = if boolean(vm, args, 3)? {
+        PingKind::Regular
+    } else {
+        PingKind::Danger
     };
     let ping = Ping {
         kind,

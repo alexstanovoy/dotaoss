@@ -234,7 +234,7 @@ fn projected_hit(own: &UnitView, target: &UnitView) -> Result<i32, ()> {
     let class = bota_core::attack_class_pct(own.kind, target.kind);
     let amount = (i64::from(own.attack_damage_min.max(0)) * i64::from(class) / 100)
         .clamp(0, i64::from(i32::MAX)) as i32;
-    crate::numeric::physical_damage(amount, target.armor).ok_or(())
+    bota_client_core::observed_physical_damage(amount, target.armor).ok_or(())
 }
 
 fn last_hit<'a>(snapshot: &'a Snapshot, own: &UnitView) -> Result<Option<&'a UnitView>, ()> {

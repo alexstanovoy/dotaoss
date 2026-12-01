@@ -205,16 +205,16 @@ impl Reader {
         pinned: &OwnedFd,
         stat: &Stat,
     ) -> Result<(), BindingError> {
-        match module.parse::<ModuleName>() {
-            Ok(_) => {}
+        let name = match module.parse::<ModuleName>() {
+            Ok(name) => name,
             Err(luagee::ModuleNameError::Device) => {
                 eprintln!("WARN {} (skipped)", self.error(path, "invalid module name"));
                 return Ok(());
             }
             Err(_) => return Err(self.error(path, "invalid module name")),
-        }
+        };
         let source = self.read_regular(path, pinned, stat)?;
-        bank.insert_file(self.namespace, module, &source)
+        bank.insert_file(self.namespace, &name, &source)
             .map_err(|error| self.error(path, error.to_string()))
     }
 

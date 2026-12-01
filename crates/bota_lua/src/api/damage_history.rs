@@ -5,52 +5,44 @@
 //! player id, so every body of that player (illusions included) shares one answer, and its window
 //! is the strict float comparison `interval > age`.
 use super::{
-    context::{ApiContext, register_unit},
-    players::declared_bot,
+    context::{ApiContext, register_named_units, register_unit},
     *,
 };
 use bota_client_core::DamageSource;
 use bota_proto::UnitKind;
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_unit(lua, context, "WasRecentlyDamagedByCreep", creep)?;
-    register_unit(lua, context, "WasRecentlyDamagedByAnyHero", any_hero)?;
-    register_unit(lua, context, "WasRecentlyDamagedByTower", tower)?;
+    register_named_units(
+        lua,
+        context,
+        &[
+            "WasRecentlyDamagedByCreep",
+            "WasRecentlyDamagedByAnyHero",
+            "WasRecentlyDamagedByTower",
+        ],
+        recent,
+    )?;
     register_unit(lua, context, "WasRecentlyDamagedByHero", hero)
-}
-fn creep(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    recent(
-        context,
-        vm,
-        args,
-        DamageSource::Creep,
-        "WasRecentlyDamagedByCreep_not_a_bot_teammate",
-    )
-}
-fn any_hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    recent(
-        context,
-        vm,
-        args,
-        DamageSource::Hero(None),
-        "WasRecentlyDamagedByAnyHero_not_a_bot_teammate",
-    )
-}
-fn tower(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    recent(
-        context,
-        vm,
-        args,
-        DamageSource::Tower,
-        "WasRecentlyDamagedByTower_not_a_bot_teammate",
-    )
 }
 fn recent(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
-    source: DamageSource,
-    declined: &'static str,
+    name: &'static str,
 ) -> Result<usize, LuaError> {
+    let (source, declined) = match name {
+        "WasRecentlyDamagedByCreep" => (
+            DamageSource::Creep,
+            "WasRecentlyDamagedByCreep_not_a_bot_teammate",
+        ),
+        "WasRecentlyDamagedByAnyHero" => (
+            DamageSource::Hero(None),
+            "WasRecentlyDamagedByAnyHero_not_a_bot_teammate",
+        ),
+        _ => (
+            DamageSource::Tower,
+            "WasRecentlyDamagedByTower_not_a_bot_teammate",
+        ),
+    };
     let id = context.receiver(vm, args)?;
     let seconds = vector::number(vm, args, 1)?;
     let state = context.state.borrow();
@@ -112,10 +104,7 @@ pub(super) fn by_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result
 }
 /// The view the scans below read, with their whole price paid before any of them runs.
 fn scanned<'a>(state: &'a State, vm: &mut Vm) -> Result<&'a crate::state::Snapshot, LuaError> {
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
     Ok(snapshot)
 }
@@ -136,10 +125,7 @@ fn answer(
     source: DamageSource,
     declined: &'static str,
 ) -> bool {
-    let teammate_bot = state
-        .player(id)
-        .is_some_and(|player| player.team == state.team && declared_bot(state, player.slot));
-    if !teammate_bot {
+    if state.teammate_bot(id).is_none() {
         state.decline(declined);
         return false;
     }

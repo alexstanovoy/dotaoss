@@ -1,45 +1,42 @@
 //! Catalogue metadata and current ability toggle observations.
 use super::{
     abilities::{self, Identity},
-    context::ApiContext,
+    context::{ApiContext, register_named_abilities},
+    globals::millis_f64,
     *,
 };
 use bota_core::Behavior;
 use bota_proto::Aim;
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    let methods = context
-        .state
-        .borrow()
-        .ability_methods
-        .expect("ability methods");
-    for name in [
-        "GetCastPoint",
-        "GetBehavior",
-        "GetToggleState",
-        "IsToggle",
-        "GetMaxLevel",
-        "IsPassive",
-        "IsHidden",
-        "GetAutoCastState",
-        "IsChanneling",
-        "GetSpecialValueFloat",
-        "GetDamageType",
-    ] {
-        let owned = context.clone();
-        method(lua, &context.state, methods, name, move |vm, args| {
-            read(&owned, vm, args, name)
-        })?;
-    }
-    Ok(())
+    register_named_abilities(
+        lua,
+        context,
+        &[
+            "GetCastPoint",
+            "GetBehavior",
+            "GetToggleState",
+            "IsToggle",
+            "GetMaxLevel",
+            "IsPassive",
+            "IsHidden",
+            "GetAutoCastState",
+            "IsChanneling",
+            "GetSpecialValueFloat",
+            "GetDamageType",
+        ],
+        read,
+    )
 }
 
-fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(
         64 + crate::state::HANDLE_FUEL + (snapshot.units.len() + snapshot.players.len()) as u64,
     )?;
@@ -105,7 +102,7 @@ fn read_value(
                     && bota_core::ability_def(id).is_some_and(|def| !def.hidden)
         );
     Ok(match name {
-        "GetSpecialValueFloat" => Value::Number(decimal(abilities::special(
+        "GetSpecialValueFloat" => Value::Number(millis_f64(abilities::special(
             identity,
             level,
             super::globals::string(vm, args, 1)?,
@@ -152,14 +149,6 @@ fn is_channeling(state: &State, identity: Identity) -> bool {
     })
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "catalogue decimals are stored in thousandths"
-)]
-fn decimal(value: i32) -> f64 {
-    f64::from(value) / 1000.0
-}
-
 fn damage_type(identity: Identity) -> f64 {
     let damage = match identity {
         Identity::Ability { id, .. }
@@ -178,10 +167,6 @@ fn damage_type(identity: Identity) -> f64 {
     }
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "catalogue milliseconds are returned as Lua seconds"
-)]
 fn cast_point(identity: Identity, level: u8) -> f64 {
     let milliseconds = match identity {
         Identity::Ability { id, .. }
@@ -200,7 +185,7 @@ fn cast_point(identity: Identity, level: u8) -> f64 {
         }
         Identity::Talent { .. } => 0,
     };
-    f64::from(milliseconds) / 1000.0
+    millis_f64(milliseconds)
 }
 
 pub(super) fn behavior(identity: Identity) -> u32 {

@@ -650,6 +650,25 @@ impl State {
             .map(|lit| bota_client_core::SightGround::bit_at(lit, at))
     }
 
+    pub fn snapshot(&self, vm: &mut Vm) -> Result<&Snapshot, LuaError> {
+        self.snapshot
+            .as_ref()
+            .ok_or_else(|| vm.error("a current view is required"))
+    }
+
+    pub fn seat_index(&self, slot: SlotId) -> Option<usize> {
+        self.seats.iter().position(|seat| seat.slot == slot)
+    }
+
+    pub fn is_declared_bot(&self, slot: SlotId) -> bool {
+        self.seat_index(slot).is_some()
+            || self
+                .declared_bots
+                .get(usize::from(slot.0))
+                .copied()
+                .unwrap_or(false)
+    }
+
     pub fn own_id(&self) -> Option<EntityId> {
         self.snapshot
             .as_ref()?
@@ -657,6 +676,13 @@ impl State {
             .iter()
             .find(|player| player.slot == self.current_slot)?
             .unit
+    }
+
+    pub fn require_own(&self, vm: &mut Vm, id: EntityId) -> Result<(), LuaError> {
+        if Some(id) != self.own_id() {
+            return Err(vm.error("action requires the active bot"));
+        }
+        Ok(())
     }
 
     pub fn unit(&self, id: EntityId) -> Option<&UnitView> {
@@ -677,6 +703,39 @@ impl State {
             .players
             .iter()
             .find(|player| player.unit == Some(id))
+    }
+
+    pub fn owner_slot(&self, id: EntityId) -> Option<SlotId> {
+        self.player(id)
+            .map(|player| player.slot)
+            .or_else(|| self.unit(id).and_then(|unit| unit.owner))
+    }
+
+    pub fn is_dead_hero(&self, id: EntityId) -> bool {
+        self.player(id)
+            .is_some_and(|player| player.respawn_left > 0)
+    }
+
+    pub fn is_dead_ally(&self, id: EntityId) -> bool {
+        self.player(id)
+            .is_some_and(|player| player.team == self.team && player.respawn_left > 0)
+    }
+
+    pub fn dead_ally_pos(&self, id: EntityId) -> Option<(&Player, bota_proto::Vec2)> {
+        let snapshot = self.snapshot.as_ref()?;
+        let player = self
+            .player(id)
+            .filter(|player| player.team == self.team && player.respawn_left > 0)?;
+        let pos = player.last_seen.map_or_else(
+            || bota_core::fountain_pos(snapshot.map, self.team),
+            |(_, pos)| pos,
+        );
+        Some((player, pos))
+    }
+
+    pub fn teammate_bot(&self, id: EntityId) -> Option<&Player> {
+        self.player(id)
+            .filter(|player| player.team == self.team && self.is_declared_bot(player.slot))
     }
 
     /// A receiver this seat may ask about: a body or player of its own team, or any body in view.
@@ -951,7 +1010,7 @@ impl State {
     /// - Non-courier minions are filtered to units that actually have a bound minion controller,
     ///   so overflow summons above `MINION_BODIES` are never passed into `MinionThink` to fail.
     pub(crate) fn driven_units(&self, slot: SlotId) -> Vec<EntityId> {
-        let bot_index = self.seats.iter().position(|seat| seat.slot == slot);
+        let bot_index = self.seat_index(slot);
         let has_controller = |id: EntityId| {
             bot_index.is_some_and(|index| {
                 self.bots[index].actions[FIRST_MINION_BODY..]

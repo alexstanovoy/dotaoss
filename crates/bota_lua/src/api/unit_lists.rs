@@ -2,11 +2,11 @@
 
 use super::{
     context::{ApiContext, register_global},
-    globals::bounded_integer,
+    globals::{bounded_integer, push_unit_handles},
 };
 use crate::BindingError;
 use bota_proto::{Team, UnitKind, UnitView};
-use luagee::{Args, Lua, LuaError, Value, Vm};
+use luagee::{Args, Lua, LuaError, Vm};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "GetUnitList", unit_list)
@@ -48,10 +48,7 @@ fn matches(category: i32, unit: &UnitView, side: Team) -> bool {
 fn unit_list(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let category = bounded_integer(vm, args, 0, 0, 14)?;
     let mut state = context.state.borrow_mut();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + 2 * snapshot.units.len() as u64)?;
     let ids: Vec<_> = snapshot
         .units
@@ -61,10 +58,5 @@ fn unit_list(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
         })
         .map(|known| known.unit.id)
         .collect();
-    let table = vm.new_table()?;
-    for (index, id) in ids.into_iter().enumerate() {
-        let value = state.handle(vm, Some(id))?;
-        vm.raw_set(table, Value::Number((index + 1) as f64), value)?;
-    }
-    vm.results(&[Value::Table(table)])
+    push_unit_handles(vm, &mut state, ids)
 }

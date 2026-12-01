@@ -15,10 +15,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 fn incoming(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(
         16 + 2 * snapshot.units.len() as u64
             + 2 * snapshot.players.len() as u64
@@ -63,33 +60,23 @@ fn row(
     vm.charge_fuel(24 + searches * (snapshot.units.len() + snapshot.players.len()) as u64)?;
     let table = vm.new_table()?;
     let location = context.vectors.location(vm, missile.pos)?;
-    field(vm, table, b"location", location)?;
+    vm.raw_set_field(table, b"location", location)?;
     let caster = state.handle(vm, missile.source)?;
-    field(vm, table, b"caster", caster)?;
-    let slot = missile.source.and_then(|id| {
-        state
-            .player(id)
-            .map(|player| player.slot)
-            .or_else(|| state.unit(id).and_then(|unit| unit.owner))
-    });
+    vm.raw_set_field(table, b"caster", caster)?;
+    let slot = missile.source.and_then(|id| state.owner_slot(id));
     let player = slot
         .and_then(|slot| players::engine_id(state.snapshot.as_ref().expect("checked view"), slot))
         .unwrap_or(-1);
-    field(vm, table, b"playerid", Value::Number(f64::from(player)))?;
+    vm.raw_set_field(table, b"playerid", Value::Number(f64::from(player)))?;
     let identity = match missile.source.zip(missile.inflictor) {
         Some((source, inflictor)) => inflictor_identity(vm, state, source, inflictor)?,
         None => None,
     };
     let ability = abilities::handle(vm, state, identity)?;
-    field(vm, table, b"ability", ability)?;
+    vm.raw_set_field(table, b"ability", ability)?;
     let attack = missile.inflictor.is_none();
-    field(vm, table, b"is_attack", Value::Boolean(attack))?;
-    field(
-        vm,
-        table,
-        b"is_dodgeable",
-        Value::Boolean(missile.disjointable),
-    )?;
+    vm.raw_set_field(table, b"is_attack", Value::Boolean(attack))?;
+    vm.raw_set_field(table, b"is_dodgeable", Value::Boolean(missile.disjointable))?;
     Ok(table)
 }
 fn inflictor_identity(
@@ -114,8 +101,4 @@ fn inflictor_identity(
             })
         })),
     }
-}
-fn field(vm: &mut Vm, table: TableId, key: &[u8], value: Value) -> Result<(), LuaError> {
-    let key = vm.new_string(key)?;
-    vm.raw_set(table, key, value)
 }

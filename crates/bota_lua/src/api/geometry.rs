@@ -20,8 +20,8 @@ type Point = [f64; 2];
 
 fn point(value: Vec2) -> Point {
     [
-        f64::from(value.x.raw) / 65536.0,
-        f64::from(value.y.raw) / 65536.0,
+        super::globals::fixed_f64(value.x),
+        super::globals::fixed_f64(value.y),
     ]
 }
 

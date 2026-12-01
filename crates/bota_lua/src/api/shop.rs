@@ -5,7 +5,7 @@ use bota_core::{PurchaseCarrier, Shelf};
 use bota_proto::{Order, UnitKind, UnitView};
 
 use super::{
-    context::{ApiContext, register_unit},
+    context::{ApiContext, register_units},
     globals::string,
     *,
 };
@@ -26,15 +26,22 @@ enum Purchase {
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_unit(lua, context, "ActionImmediate_PurchaseItem", purchase)?;
-    register_unit(lua, context, "Action_PurchaseItem", purchase)?;
+    register_units(
+        lua,
+        context,
+        &[
+            ("ActionImmediate_PurchaseItem", purchase),
+            ("Action_PurchaseItem", purchase),
+        ],
+    )?;
     let methods = context
         .state
         .borrow()
         .unit_methods
         .expect("installed unit methods");
-    let key = lua.string(b"ActionImmediate_PurchaseItem")?;
-    let callback = lua.vm().raw_get(methods, key)?;
+    let callback = lua
+        .vm()
+        .raw_get_field(methods, b"ActionImmediate_PurchaseItem")?;
     lua.pin(callback)?;
     context.state.borrow_mut().host_purchase = Some(callback);
     Ok(())
@@ -43,13 +50,8 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let unit = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
-    if Some(unit) != state.own_id() {
-        return Err(vm.error("action requires the active bot"));
-    }
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    state.require_own(vm, unit)?;
+    let snapshot = state.snapshot(vm)?;
     let build_cost = if state.purchases.is_none() {
         let team_players = snapshot
             .players

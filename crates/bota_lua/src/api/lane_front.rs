@@ -4,27 +4,29 @@
     reason = "the API returns normalized geometry of the configured lane"
 )]
 use super::{
-    context::{ApiContext, register_global},
-    globals::bounded_integer,
+    context::{ApiContext, register_globals},
+    globals::{boolean, bounded_integer, fixed_f64},
 };
 use crate::BindingError;
 use bota_proto::{Team, UnitKind, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "GetAmountAlongLane", amount_along_lane)?;
-    register_global(lua, context, "GetLaneFrontAmount", front_amount)?;
-    register_global(lua, context, "GetLaneFrontLocation", front_location)
+    register_globals(
+        lua,
+        context,
+        &[
+            ("GetAmountAlongLane", amount_along_lane),
+            ("GetLaneFrontAmount", front_amount),
+            ("GetLaneFrontLocation", front_location),
+        ],
+    )
 }
 fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let lane = super::queries::lane_id(i64::from(bounded_integer(vm, args, 0, 1, 3)?))
         .expect("checked lane");
     let position = crate::vector::position(vm, vm.arg(args, 1))?;
     let state = context.state.borrow();
-    let map = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?
-        .map;
+    let map = state.snapshot(vm)?.map;
     if lane >= map.lanes {
         return Err(vm.error("lane is not on this map"));
     }
@@ -38,17 +40,12 @@ fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
         amount
     };
     let result = vm.new_table()?;
-    let amount_key = vm.new_string(b"amount")?;
-    vm.raw_set(result, amount_key, Value::Number(amount))?;
-    let distance_key = vm.new_string(b"distance")?;
-    vm.raw_set(result, distance_key, Value::Number(distance.sqrt()))?;
+    vm.raw_set_field(result, b"amount", Value::Number(amount))?;
+    vm.raw_set_field(result, b"distance", Value::Number(distance.sqrt()))?;
     vm.results(&[Value::Table(result)])
 }
 fn front_amount(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let ignore_towers = match vm.arg(args, 2) {
-        Value::Boolean(value) => value,
-        _ => return Err(vm.arg_error(args, 2, "boolean expected")),
-    };
+    let ignore_towers = boolean(vm, args, 2)?;
     front(context, vm, args, ignore_towers, None)
 }
 fn front_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -70,10 +67,7 @@ fn front(
     let lane = super::queries::lane_id(i64::from(bounded_integer(vm, args, 1, 1, 3)?))
         .expect("checked lane");
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     if lane >= snapshot.map.lanes {
         return Err(vm.error("lane is not on this map"));
     }
@@ -283,10 +277,7 @@ fn work(
         + towers_seen as u64 * (4 + 2 * line_segments as u64 + towers_map as u64)
 }
 fn point(position: Vec2) -> [f64; 2] {
-    [
-        f64::from(position.x.raw) / 65536.0,
-        f64::from(position.y.raw) / 65536.0,
-    ]
+    [fixed_f64(position.x), fixed_f64(position.y)]
 }
 fn along(line: &[Vec2], position: Vec2) -> (f64, f64) {
     let position = point(position);

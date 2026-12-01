@@ -8,10 +8,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 fn read(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let rate = snapshot.statics.metadata().tick_rate;
     let window = bota_client_core::DirectionHistory::window_positions(rate)
         .unwrap_or(bota_client_core::DIRECTION_HISTORY_CAPACITY);

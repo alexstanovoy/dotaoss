@@ -135,6 +135,37 @@ pub struct TurnStatistics {
     pub declined_api_calls: UndefinedApiReads,
 }
 pub(crate) type SharedStatistics = Rc<RefCell<TurnStatistics>>;
+pub(crate) fn api_slot_for(statistics: &SharedStatistics, name: &'static str) -> usize {
+    api_slot(&mut statistics.borrow_mut().api, name)
+}
+
+pub(crate) fn measure(
+    stats: &SharedStatistics,
+    index: usize,
+    call: impl FnOnce() -> Result<usize, luagee::LuaError>,
+) -> Result<usize, luagee::LuaError> {
+    let (handles_before, outer) = {
+        let mut data = stats.borrow_mut();
+        let outer = data.api_depth == 0;
+        data.api_depth += 1;
+        (data.handles_ns, outer)
+    };
+    let start = wall_now();
+    let result = call();
+    let elapsed = wall_now().saturating_sub(start);
+    let mut data = stats.borrow_mut();
+    data.api_depth -= 1;
+    if outer {
+        data.api_cpu_ns = data.api_cpu_ns.saturating_add(elapsed);
+        data.api_handles_ns = data
+            .api_handles_ns
+            .saturating_add(data.handles_ns.saturating_sub(handles_before));
+    }
+    data.api[index].calls = data.api[index].calls.saturating_add(1);
+    data.api[index].cpu_ns = data.api[index].cpu_ns.saturating_add(elapsed);
+    result
+}
+
 pub(crate) fn instrument<F>(
     statistics: Option<&SharedStatistics>,
     name: &'static str,
@@ -146,29 +177,8 @@ where
     let Some(stats) = statistics.cloned() else {
         return Rc::new(function);
     };
-    let index = api_slot(&mut stats.borrow_mut().api, name);
-    Rc::new(move |vm, args| {
-        let (handles_before, outer) = {
-            let mut data = stats.borrow_mut();
-            let outer = data.api_depth == 0;
-            data.api_depth += 1;
-            (data.handles_ns, outer)
-        };
-        let start = wall_now();
-        let result = function(vm, args);
-        let elapsed = wall_now().saturating_sub(start);
-        let mut data = stats.borrow_mut();
-        data.api_depth -= 1;
-        if outer {
-            data.api_cpu_ns = data.api_cpu_ns.saturating_add(elapsed);
-            data.api_handles_ns = data
-                .api_handles_ns
-                .saturating_add(data.handles_ns.saturating_sub(handles_before));
-        }
-        data.api[index].calls = data.api[index].calls.saturating_add(1);
-        data.api[index].cpu_ns = data.api[index].cpu_ns.saturating_add(elapsed);
-        result
-    })
+    let index = api_slot_for(&stats, name);
+    Rc::new(move |vm, args| measure(&stats, index, || function(vm, args)))
 }
 fn api_slot(api: &mut Vec<ApiCounter>, name: &'static str) -> usize {
     if api.is_empty() {

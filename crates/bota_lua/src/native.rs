@@ -89,7 +89,7 @@ pub fn load_modules(
     {
         let mut bank = files::load(pack, runtime, limits)?;
         timing_profiles::populate(&mut bank, runtime)?;
-        bank.prepare_sources();
+        bank.prepare_workshop();
         Ok(bank)
     }
     #[cfg(not(target_os = "linux"))]

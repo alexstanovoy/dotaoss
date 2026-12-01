@@ -2,8 +2,14 @@
 
 use super::{
     abilities::{self, Identity},
-    context::{ApiContext, register_global, register_unit},
-    globals::{bounded_integer, string},
+    context::{
+        ApiContext, register_globals, register_named_globals, register_named_units,
+        register_tagged_globals, register_tagged_units, register_units,
+    },
+    globals::{
+        boolean, bounded_integer, clamped_radius_fixed, dota_time, fixed_f64, push_unit_handles,
+        string,
+    },
     *,
 };
 use bota_client_core::{
@@ -14,6 +20,14 @@ use bota_client_core::{
 use bota_core::CampKind;
 use bota_proto::{EffectId, StatusFlags, UnitKind};
 
+#[derive(Clone, Copy)]
+enum Stub {
+    Zero,
+    MinusOne,
+    Noop,
+    EmptyTable,
+}
+
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     install_globals(lua, context)?;
     install_unit_queries(lua, context)?;
@@ -21,78 +35,101 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 }
 
 fn install_globals(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    lua.set_global("ATTRIBUTE_ALL", Value::Number(3.0))?;
-    lua.set_global("ATTRIBUTE_MAX", Value::Number(4.0))?;
-    register_global(lua, context, "GetHeroAssists", super::players::hero_assists)?;
-    register_global(lua, context, "IsCourierAvailable", courier_available)?;
-    register_global(lua, context, "IsFlyingCourier", flying_courier)?;
-    register_global(lua, context, "GetDroppedItemList", dropped_items)?;
-    register_global(lua, context, "GetNeutralSpawners", neutral_spawners)?;
-    register_global(lua, context, "GetRoshanKillTime", roshan_kill_time)?;
-    register_global(lua, context, "GetLinearProjectiles", linear_projectiles)?;
-    register_global(lua, context, "GetIncomingTeleports", empty_table_global)?;
-    register_global(lua, context, "GetFarmLaneDesire", farm_lane_desire)?;
-    register_global(lua, context, "GetRoamDesire", roam_desire)?;
-    register_global(lua, context, "GetRoamTarget", roam_target)?;
-    register_global(lua, context, "GetCMCaptain", minus_one_global)?;
-    register_global(lua, context, "GetCMPhaseTimeRemaining", zero_global)?;
-    register_global(lua, context, "IsCMPickedHero", cm_picked)?;
-    register_global(lua, context, "DebugDrawCircle", noop_global)?;
-    register_global(lua, context, "DebugDrawLine", noop_global)?;
-    register_global(lua, context, "DebugDrawText", noop_global)
+    register_named_globals(
+        lua,
+        context,
+        &["GetHeroAssists"],
+        super::players::player_read,
+    )?;
+    register_globals(
+        lua,
+        context,
+        &[
+            ("IsCourierAvailable", courier_available),
+            ("IsFlyingCourier", flying_courier),
+            ("GetDroppedItemList", dropped_items),
+            ("GetNeutralSpawners", neutral_spawners),
+            ("GetRoshanKillTime", roshan_kill_time),
+            ("GetLinearProjectiles", linear_projectiles),
+            ("GetFarmLaneDesire", farm_lane_desire),
+            ("GetRoamDesire", roam_desire),
+            ("GetRoamTarget", roam_target),
+            ("IsCMPickedHero", cm_picked),
+        ],
+    )?;
+    register_tagged_globals(
+        lua,
+        context,
+        &[
+            ("GetIncomingTeleports", Stub::EmptyTable),
+            ("GetCMCaptain", Stub::MinusOne),
+            ("GetCMPhaseTimeRemaining", Stub::Zero),
+            ("DebugDrawCircle", Stub::Noop),
+            ("DebugDrawLine", Stub::Noop),
+            ("DebugDrawText", Stub::Noop),
+        ],
+        stub,
+    )
 }
 
 fn install_unit_queries(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_unit(
+    register_units(
         lua,
         context,
-        "WasRecentlyDamagedByPlayer",
-        super::damage_history::by_player,
+        &[
+            (
+                "WasRecentlyDamagedByPlayer",
+                super::damage_history::by_player,
+            ),
+            ("GetMostRecentPing", most_recent_ping),
+            ("GetNearbyFillers", nearby_fillers),
+        ],
     )?;
-    register_unit(lua, context, "GetMostRecentPing", most_recent_ping)?;
-    register_unit(lua, context, "GetNearbyFillers", nearby_fillers)?;
-    let methods = context.state.borrow().unit_methods.expect("unit methods");
-    for name in [
-        "IsAttackImmune",
-        "IsBlind",
-        "IsDominated",
-        "GetSpellAmp",
-        "GetOffensivePower",
-        "GetMagicResist",
-        "GetCurrentVisionRange",
-        "GetDayTimeVisionRange",
-        "GetNightTimeVisionRange",
-        "GetBaseMovementSpeed",
-    ] {
-        let owned = context.clone();
-        method(lua, &context.state, methods, name, move |vm, args| {
-            unit_read(&owned, vm, args, name)
-        })?;
-    }
-    Ok(())
+    register_named_units(
+        lua,
+        context,
+        &[
+            "IsAttackImmune",
+            "IsBlind",
+            "IsDominated",
+            "GetSpellAmp",
+            "GetOffensivePower",
+            "GetMagicResist",
+            "GetCurrentVisionRange",
+            "GetDayTimeVisionRange",
+            "GetNightTimeVisionRange",
+            "GetBaseMovementSpeed",
+        ],
+        unit_read,
+    )
 }
 
 fn install_unit_actions(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_unit(lua, context, "ActionImmediate_SellItem", sell_item)?;
-    register_unit(
+    register_units(
         lua,
         context,
-        "ActionImmediate_DisassembleItem",
-        disassemble_item,
+        &[
+            ("ActionImmediate_SellItem", sell_item),
+            ("ActionImmediate_DisassembleItem", disassemble_item),
+            ("Action_DropItem", drop_replace),
+            ("Action_MoveToUnit", move_unit_replace),
+            ("ActionQueue_Delay", delay),
+        ],
     )?;
-    register_unit(lua, context, "Action_PickUpItem", pickup_replace)?;
-    register_unit(lua, context, "ActionQueue_PickUpItem", pickup_queue)?;
-    register_unit(lua, context, "Action_DropItem", drop_replace)?;
-    register_unit(lua, context, "Action_MoveToUnit", move_unit_replace)?;
-    register_unit(lua, context, "ActionQueue_Delay", delay)
+    register_tagged_units(
+        lua,
+        context,
+        &[
+            ("Action_PickUpItem", false),
+            ("ActionQueue_PickUpItem", true),
+        ],
+        pickup_item,
+    )
 }
 
 fn courier_available(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
     let available = snapshot.units.iter().any(|known| {
         known.visible
@@ -110,10 +147,7 @@ fn flying_courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     }
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
     let flying = snapshot
         .units
@@ -138,12 +172,7 @@ fn flying_courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
 
 fn dropped_items(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     let mut state = context.state.borrow_mut();
-    let loot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?
-        .loot
-        .clone();
+    let loot = state.snapshot(vm)?.loot.clone();
     vm.charge_fuel(16 + 8 * loot.len() as u64)?;
     let table = vm.new_table()?;
     let item_key = vm.new_string(b"item")?;
@@ -172,10 +201,7 @@ fn dropped_items(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, Lu
 
 fn neutral_spawners(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let camps = snapshot.map.camps;
     let fountains = snapshot.map.fountains;
     drop(state);
@@ -212,33 +238,21 @@ fn neutral_spawners(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize,
     vm.results(&[Value::Table(table)])
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "public lair death ticks are converted to DotaTime seconds"
-)]
 fn roshan_kill_time(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let kill_time = snapshot
         .lairs
         .first()
         .and_then(|lair| lair.fell_at)
-        .map_or(-1000.0, |tick| {
-            (f64::from(tick) - f64::from(snapshot.horn)) / 30.0
-        });
+        .map_or(-1000.0, |tick| dota_time(tick, snapshot.horn));
     vm.results(&[Value::Number(kill_time)])
 }
 
 fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + snapshot.projectiles.len() as u64)?;
     let rows: Vec<_> = snapshot
         .projectiles
@@ -292,10 +306,7 @@ fn roam_desire(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaE
 
 fn roam_target(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     let mut state = context.state.borrow_mut();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + (snapshot.units.len() + snapshot.players.len()) as u64)?;
     let target = state
         .team_desires
@@ -305,25 +316,26 @@ fn roam_target(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaE
     vm.results(&[value])
 }
 
-fn zero_global(_: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
-    vm.charge_fuel(super::CALL_FUEL)?;
-    vm.results(&[Value::Number(0.0)])
-}
-
-fn minus_one_global(_: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
-    vm.charge_fuel(super::CALL_FUEL)?;
-    vm.results(&[Value::Number(-1.0)])
-}
-
-fn noop_global(_: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
-    vm.charge_fuel(super::CALL_FUEL)?;
-    Ok(0)
-}
-
-fn empty_table_global(_: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
-    vm.charge_fuel(16)?;
-    let table = vm.new_table()?;
-    vm.results(&[Value::Table(table)])
+fn stub(_: &ApiContext, vm: &mut Vm, _: Args, kind: Stub) -> Result<usize, LuaError> {
+    match kind {
+        Stub::Zero => {
+            vm.charge_fuel(super::CALL_FUEL)?;
+            vm.results(&[Value::Number(0.0)])
+        }
+        Stub::MinusOne => {
+            vm.charge_fuel(super::CALL_FUEL)?;
+            vm.results(&[Value::Number(-1.0)])
+        }
+        Stub::Noop => {
+            vm.charge_fuel(super::CALL_FUEL)?;
+            Ok(0)
+        }
+        Stub::EmptyTable => {
+            vm.charge_fuel(16)?;
+            let table = vm.new_table()?;
+            vm.results(&[Value::Table(table)])
+        }
+    }
 }
 
 fn cm_picked(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -344,31 +356,17 @@ fn most_recent_ping(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usi
         (b"player_id", Value::Number(-1.0)),
         (b"normal_ping", Value::Boolean(false)),
     ] {
-        let key = vm.new_string(name)?;
-        vm.raw_set(table, key, val)?;
+        vm.raw_set_field(table, name, val)?;
     }
     vm.results(&[Value::Table(table)])
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "finite API radius rounded down to fixed planar range"
-)]
 fn nearby_fillers(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let radius = vector::number(vm, args, 1)?.clamp(0.0, 1600.0);
-    let enemies = match vm.arg(args, 2) {
-        Value::Boolean(value) => value,
-        _ => return Err(vm.arg_error(args, 2, "boolean expected")),
-    };
-    let fixed_r = bota_proto::Fixed {
-        raw: (radius * 65536.0).floor() as i32,
-    };
+    let fixed_r = clamped_radius_fixed(vm, args, 1)?;
+    let enemies = boolean(vm, args, 2)?;
     let mut state = context.state.borrow_mut();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + 2 * snapshot.units.len() as u64)?;
     let Some(pos) = state.position(id) else {
         let table = vm.new_table()?;
@@ -392,21 +390,18 @@ fn nearby_fillers(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         })
         .map(|known| known.unit.id)
         .collect();
-    let table = vm.new_table()?;
-    for (index, fid) in ids.into_iter().enumerate() {
-        let handle = state.handle(vm, Some(fid))?;
-        vm.raw_set(table, Value::Number((index + 1) as f64), handle)?;
-    }
-    vm.results(&[Value::Table(table)])
+    push_unit_handles(vm, &mut state, ids)
 }
 
-fn unit_read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn unit_read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + (snapshot.units.len() + snapshot.players.len()) as u64)?;
     let known = state.known_unit(id).filter(|_| state.askable(id));
     let value = match name {
@@ -479,7 +474,7 @@ fn numeric_unit_read(unit: Option<&bota_proto::UnitView>, name: &str) -> f64 {
     match name {
         "GetSpellAmp" => unit.map_or(0.0, |u| f64::from(carried_of(u).spell_amp_pct) / 100.0),
         "GetOffensivePower" => unit.map_or(0.0, offensive_power),
-        "GetMagicResist" => unit.map_or(0.25, |u| f64::from(u.magic_resist.raw) / 65536.0),
+        "GetMagicResist" => unit.map_or(0.25, |u| fixed_f64(u.magic_resist)),
         "GetCurrentVisionRange" => unit.map_or(0.0, |u| f64::from(u.vision_radius.to_int())),
         _ => 0.0,
     }
@@ -550,14 +545,6 @@ fn owned_item_slot(
     }
 }
 
-fn pickup_replace(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    pickup_item(context, vm, args, false)
-}
-
-fn pickup_queue(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    pickup_item(context, vm, args, true)
-}
-
 fn pickup_item(
     context: &ApiContext,
     vm: &mut Vm,
@@ -567,9 +554,7 @@ fn pickup_item(
     let id = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
     vm.charge_fuel(16 + crate::state::HANDLE_FUEL)?;
-    if Some(id) != state.own_id() {
-        return Err(vm.error("action requires the active bot"));
-    }
+    state.require_own(vm, id)?;
     let Some(identity @ Identity::GroundItem { id: loot_id, .. }) =
         abilities::identity(&state, vm.arg(args, 1))
     else {
@@ -596,9 +581,7 @@ fn drop_replace(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
     let slot = owned_item_slot(context, vm, args, id, 1)?;
     let pos = vector::position(vm, vm.arg(args, 2))?;
     let mut state = context.state.borrow_mut();
-    if Some(id) != state.own_id() {
-        return Err(vm.error("action requires the active bot"));
-    }
+    state.require_own(vm, id)?;
     let Some(slot) = slot else {
         return Ok(0);
     };

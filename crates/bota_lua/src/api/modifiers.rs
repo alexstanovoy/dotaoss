@@ -1,40 +1,32 @@
 //! Conditions and modifier metadata from received unit observations only.
 
 use super::{
-    context::ApiContext,
+    context::{ApiContext, register_named_units},
     globals::{bounded_integer, seconds, string},
     *,
 };
 use bota_proto::{EffectId, StatusFlags, UnitKind, UnitView};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    for name in [
-        "HasModifier",
-        "NumModifiers",
-        "GetModifierByName",
-        "GetModifierName",
-        "GetModifierRemainingDuration",
-        "GetModifierStackCount",
-        "IsIllusion",
-        "IsStunned",
-        "IsInvisible",
-        "IsCastingAbility",
-        "IsCreep",
-        "IsTower",
-    ] {
-        let owned = context.clone();
-        let methods = context
-            .state
-            .borrow()
-            .unit_methods
-            .ok_or(BindingError::Configuration(
-                "unit methods are not initialized",
-            ))?;
-        method(lua, &context.state, methods, name, move |vm, args| {
-            read(&owned, vm, args, name)
-        })?;
-    }
-    Ok(())
+    register_named_units(
+        lua,
+        context,
+        &[
+            "HasModifier",
+            "NumModifiers",
+            "GetModifierByName",
+            "GetModifierName",
+            "GetModifierRemainingDuration",
+            "GetModifierStackCount",
+            "IsIllusion",
+            "IsStunned",
+            "IsInvisible",
+            "IsCastingAbility",
+            "IsCreep",
+            "IsTower",
+        ],
+        read,
+    )
 }
 
 fn named_index(vm: &mut Vm, args: Args, unit: &UnitView) -> Result<Option<usize>, LuaError> {
@@ -47,15 +39,17 @@ fn named_index(vm: &mut Vm, args: Args, unit: &UnitView) -> Result<Option<usize>
     }))
 }
 
-fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
     if name == "GetModifierStackCount" {
         let index = bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
-        let snapshot = state
-            .snapshot
-            .as_ref()
-            .ok_or_else(|| vm.error("a current view is required"))?;
+        let snapshot = state.snapshot(vm)?;
         vm.charge_fuel(16 + 2 * snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
         if !state.askable(id) {
             state.decline("GetModifierStackCount_cannot_be_seen");
@@ -117,9 +111,7 @@ fn read_dead_ally(
     id: bota_proto::EntityId,
     name: &str,
 ) -> Result<usize, LuaError> {
-    let dead_ally = state
-        .player(id)
-        .is_some_and(|player| player.team == state.team && player.respawn_left > 0);
+    let dead_ally = state.is_dead_ally(id);
     if !dead_ally && !state.workshop_layout {
         return Err(vm.error("unit is no longer known"));
     }

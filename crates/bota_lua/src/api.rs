@@ -1,7 +1,8 @@
 use std::{cell::RefCell, rc::Rc};
 
+use bota_client_core::bot_actions::BotActionMode;
 use bota_proto::{Order, Target, Team};
-use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
+use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use crate::{
     BindingError,
@@ -72,56 +73,7 @@ pub(crate) type Shared = Rc<RefCell<State>>;
 // Fixed-work queries charge explicitly; families with scan/read charges keep their own cost model.
 const CALL_FUEL: u64 = 8;
 
-fn global(
-    lua: &mut Lua,
-    state: &Shared,
-    name: &'static str,
-    function: impl Fn(&mut Vm, Args) -> Result<usize, LuaError> + 'static,
-) -> Result<(), BindingError> {
-    let statistics = state.borrow().statistics.clone();
-    let function = lua.function(
-        name,
-        crate::statistics::instrument(statistics.as_ref(), name, function),
-    )?;
-    lua.set_global(name, function)?;
-    Ok(())
-}
-
-fn method(
-    lua: &mut Lua,
-    state: &Shared,
-    methods: TableId,
-    name: &'static str,
-    function: impl Fn(&mut Vm, Args) -> Result<usize, LuaError> + 'static,
-) -> Result<(), BindingError> {
-    let statistics = state.borrow().statistics.clone();
-    let function = lua.function(
-        name,
-        crate::statistics::instrument(statistics.as_ref(), name, function),
-    )?;
-    let key = lua.string(name.as_bytes())?;
-    lua.vm().raw_set(methods, key, function)?;
-    Ok(())
-}
-
-fn identity(vm: &mut Vm, state: &State, args: Args) -> Result<bota_proto::EntityId, LuaError> {
-    vm.charge_fuel(crate::state::HANDLE_FUEL)?;
-    state
-        .id(vm.arg(args, 0))
-        .ok_or_else(|| vm.arg_error(args, 0, "unit handle expected"))
-}
-
 pub(crate) fn install(lua: &mut Lua, state: Shared, vectors: Vectors) -> Result<(), BindingError> {
-    let capture = state.clone();
-    global(lua, &state, "GetTeam", move |vm, _| {
-        vm.charge_fuel(CALL_FUEL)?;
-        vm.results(&[Value::Number(team_number(capture.borrow().team))])
-    })?;
-    global(lua, &state, "GetScriptDirectory", |vm, _| {
-        vm.charge_fuel(CALL_FUEL)?;
-        let value = vm.new_string(b"bots")?;
-        vm.results(&[value])
-    })?;
     let methods = lua.vm().new_table()?;
     lua.pin(Value::Table(methods))?;
     {
@@ -130,12 +82,17 @@ pub(crate) fn install(lua: &mut Lua, state: Shared, vectors: Vectors) -> Result<
         borrowed.vectors = Some(vectors);
     }
     lua.set_global("CDOTA_Bot_Script", Value::Table(methods))?;
-    let context = context::ApiContext {
-        state: state.clone(),
-        vectors,
-    };
-    install_queries(lua, &context, methods)?;
-    abilities::install(lua, methods, state.clone())?;
+    let context = context::ApiContext::new(state, vectors);
+    context::register_globals(
+        lua,
+        &context,
+        &[
+            ("GetTeam", get_team),
+            ("GetScriptDirectory", get_script_directory),
+        ],
+    )?;
+    install_queries(lua, &context)?;
+    abilities::install(lua, &context)?;
     ability_extras::install(lua, &context)?;
     ability_metadata::install(lua, &context)?;
     workshop_queries::install(lua, &context)?;
@@ -145,56 +102,52 @@ pub(crate) fn install(lua: &mut Lua, state: Shared, vectors: Vectors) -> Result<
     item_queries::install(lua, &context)?;
     glyph::install(lua, &context)?;
     buyback::install(lua, &context)?;
-    install_unit_reads(lua, methods, state.clone())?;
-    install_bot_state(lua, methods, state.clone())?;
-    install_actions(lua, methods, state)?;
+    install_unit_reads(lua, &context)?;
+    install_bot_state(lua, &context)?;
+    install_actions(lua, &context)?;
     constants::install(lua)?;
     Ok(())
+}
+
+fn get_team(context: &context::ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(CALL_FUEL)?;
+    vm.results(&[Value::Number(team_number(context.state.borrow().team))])
+}
+
+fn get_script_directory(
+    _context: &context::ApiContext,
+    vm: &mut Vm,
+    _: Args,
+) -> Result<usize, LuaError> {
+    vm.charge_fuel(CALL_FUEL)?;
+    let value = vm.new_string(b"bots")?;
+    vm.results(&[value])
 }
 
 pub(crate) fn install_workshop_extensions(
     lua: &mut Lua,
     state: Shared,
 ) -> Result<(), BindingError> {
-    let (methods, vectors) = {
-        let borrowed = state.borrow();
-        (
-            borrowed.unit_methods.expect("unit methods"),
-            borrowed.vectors.expect("vectors"),
-        )
-    };
-    let context = context::ApiContext {
-        state: state.clone(),
-        vectors,
-    };
+    let vectors = state.borrow().vectors.expect("vectors");
+    let context = context::ApiContext::new(state, vectors);
+    constants::install_workshop_extensions(lua)?;
     ability_stage3::install(lua, &context)?;
     workshop_stage3::install(lua, &context)?;
-    for name in [
-        "ActionQueue_AttackMove",
-        "ActionPush_UseAbility",
-        "ActionPush_UseAbilityOnEntity",
-        "ActionPush_UseAbilityOnLocation",
-        "ActionPush_UseAbilityOnTree",
-    ] {
-        let (prefix, action) = name.split_once('_').expect("action prefix");
-        let mode = if prefix == "ActionQueue" {
-            bota_client_core::bot_actions::BotActionMode::Queue
-        } else {
-            bota_client_core::bot_actions::BotActionMode::Push
-        };
-        let capture = state.clone();
-        method(lua, &state, methods, name, move |vm, args| {
-            run_action(vm, args, &mut capture.borrow_mut(), action, mode)
-        })?;
-    }
-    Ok(())
+    context::register_named_units(
+        lua,
+        &context,
+        &[
+            "ActionQueue_AttackMove",
+            "ActionPush_UseAbility",
+            "ActionPush_UseAbilityOnEntity",
+            "ActionPush_UseAbilityOnLocation",
+            "ActionPush_UseAbilityOnTree",
+        ],
+        run_action,
+    )
 }
 
-fn install_queries(
-    lua: &mut Lua,
-    context: &context::ApiContext,
-    methods: TableId,
-) -> Result<(), BindingError> {
+fn install_queries(lua: &mut Lua, context: &context::ApiContext) -> Result<(), BindingError> {
     patterns::install(lua, context)?;
     environment::install(lua, context)?;
     bot_controller::install(lua, context)?;
@@ -208,7 +161,7 @@ fn install_queries(
     estimates::install(lua, context)?;
     activities::install(lua, context)?;
     projectiles::install(lua, context)?;
-    globals::install(lua, context.state.clone(), context.vectors)?;
+    globals::install(lua, context)?;
     lane_desires::install(lua, context)?;
     lane_front::install(lua, context)?;
     match_metadata::install(lua, context)?;
@@ -220,7 +173,7 @@ fn install_queries(
     unit_state::install(lua, context)?;
     unit_queries::install(lua, context)?;
     modifiers::install(lua, context)?;
-    queries::install(lua, methods, context.state.clone(), context.vectors)
+    queries::install(lua, context)
 }
 
 fn team_number(team: Team) -> f64 {
@@ -239,136 +192,126 @@ fn max_health(state: &State, id: bota_proto::EntityId, unit: Option<&bota_proto:
         .unwrap_or(0)
 }
 
-fn install_unit_reads(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), BindingError> {
-    for name in [
-        "IsNull",
-        "IsAlive",
-        "GetMaxHealth",
-        "GetUnitName",
-        "GetTeam",
-        "CanBeSeen",
-        "GetLevel",
-        "IsInvulnerable",
-        "IsMagicImmune",
-        "IsChanneling",
-        "IsUsingAbility",
-        "HasScepter",
-    ] {
-        let capture = state.clone();
-        method(lua, &state, methods, name, move |vm, args| {
-            let state = capture.borrow();
-            let id = identity(vm, &state, args)?;
-            let unit = state.unit(id);
-            let snapshot = state.snapshot.as_ref();
-            let dead = snapshot.is_some_and(|snapshot| {
-                snapshot
-                    .players
-                    .iter()
-                    .any(|player| player.unit == Some(id) && player.respawn_left > 0)
-            });
-            let value = match name {
-                "HasScepter" => Value::Boolean(
-                    state
-                        .player(id)
-                        .and_then(|player| player.scepter_active)
-                        .unwrap_or_else(|| {
-                            unit.is_some_and(|unit| {
-                                bota_client_core::AbilityEvalContext::from_unit(unit).scepter
-                            })
-                        }),
-                ),
-                "IsInvulnerable" | "IsMagicImmune" | "IsChanneling" | "IsUsingAbility" => {
-                    let flag = match name {
-                        "IsInvulnerable" => bota_proto::StatusFlags::INVULNERABLE,
-                        "IsMagicImmune" => bota_proto::StatusFlags::MAGIC_IMMUNE,
-                        "IsChanneling" => bota_proto::StatusFlags::CHANNELLING,
-                        _ => bota_proto::StatusFlags::CASTING,
-                    };
-                    Value::Boolean(unit.is_some_and(|unit| unit.statuses.bits & flag != 0))
-                }
-                "IsNull" => Value::Boolean(if state.workshop_layout {
-                    !state.askable(id)
-                } else {
-                    unit.is_none()
-                        && !snapshot.is_some_and(|snapshot| {
-                            snapshot
-                                .players
-                                .iter()
-                                .any(|player| player.unit == Some(id))
-                        })
-                }),
-                "IsAlive" => Value::Boolean(if state.workshop_layout {
-                    !dead
-                        && state
-                            .visible_unit(id)
-                            .is_some_and(|known| known.unit.hp > 0)
-                } else {
-                    !dead && unit.is_some_and(|unit| unit.hp > 0)
-                }),
-                "GetMaxHealth" => Value::Number(f64::from(max_health(&state, id, unit))),
-                "GetLevel" => Value::Number(state.player(id).map_or_else(
-                    || unit.map_or(0.0, |unit| f64::from(unit.level)),
-                    |player| f64::from(player.level),
-                )),
-                "GetTeam" => Value::Number(state.player(id).map_or_else(
-                    || unit.map_or(4.0, |unit| team_number(unit.team)),
-                    |player| team_number(player.team),
-                )),
-                "CanBeSeen" => Value::Boolean(
-                    snapshot
-                        .and_then(|snapshot| snapshot.known_unit(id))
-                        .is_some_and(|known| known.visible),
-                ),
-                "GetUnitName" => {
-                    vm.charge_fuel(32)?;
-                    let key = unit_names::key(&state, id).unwrap_or_default();
-                    vm.new_string(key.as_bytes())?
-                }
-                _ => unreachable!("registered unit read"),
-            };
-            vm.results(&[value])
-        })?;
-    }
-    Ok(())
+fn install_unit_reads(lua: &mut Lua, context: &context::ApiContext) -> Result<(), BindingError> {
+    context::register_named_units(
+        lua,
+        context,
+        &[
+            "IsNull",
+            "IsAlive",
+            "GetMaxHealth",
+            "GetUnitName",
+            "GetTeam",
+            "CanBeSeen",
+            "GetLevel",
+            "IsInvulnerable",
+            "IsMagicImmune",
+            "IsChanneling",
+            "IsUsingAbility",
+            "HasScepter",
+        ],
+        unit_read,
+    )
 }
 
-fn install_actions(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), BindingError> {
-    use bota_client_core::bot_actions::BotActionMode;
-    for name in [
-        "Action_AttackMove",
-        "Action_AttackUnit",
-        "Action_ClearActions",
-        "Action_UseAbility",
-        "Action_UseAbilityOnEntity",
-        "Action_UseAbilityOnLocation",
-        "Action_UseAbilityOnTree",
-        "ActionQueue_UseAbility",
-        "ActionQueue_UseAbilityOnEntity",
-        "ActionQueue_UseAbilityOnLocation",
-        "ActionQueue_UseAbilityOnTree",
-    ] {
-        let (prefix, action) = name.split_once('_').expect("action prefix");
-        let mode = if prefix == "ActionQueue" {
-            BotActionMode::Queue
+fn unit_read(
+    context: &context::ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let state = context.state.borrow();
+    let unit = state.unit(id);
+    let dead = state.is_dead_hero(id);
+    let value = match name {
+        "HasScepter" => Value::Boolean(
+            state
+                .player(id)
+                .and_then(|player| player.scepter_active)
+                .unwrap_or_else(|| {
+                    unit.is_some_and(|unit| {
+                        bota_client_core::AbilityEvalContext::from_unit(unit).scepter
+                    })
+                }),
+        ),
+        "IsInvulnerable" | "IsMagicImmune" | "IsChanneling" | "IsUsingAbility" => {
+            let flag = match name {
+                "IsInvulnerable" => bota_proto::StatusFlags::INVULNERABLE,
+                "IsMagicImmune" => bota_proto::StatusFlags::MAGIC_IMMUNE,
+                "IsChanneling" => bota_proto::StatusFlags::CHANNELLING,
+                _ => bota_proto::StatusFlags::CASTING,
+            };
+            Value::Boolean(unit.is_some_and(|unit| unit.statuses.bits & flag != 0))
+        }
+        "IsNull" => Value::Boolean(if state.workshop_layout {
+            !state.askable(id)
         } else {
-            BotActionMode::Replace
-        };
-        let capture = state.clone();
-        method(lua, &state, methods, name, move |vm, args| {
-            run_action(vm, args, &mut capture.borrow_mut(), action, mode)
-        })?;
-    }
-    Ok(())
+            unit.is_none() && state.player(id).is_none()
+        }),
+        "IsAlive" => Value::Boolean(if state.workshop_layout {
+            !dead
+                && state
+                    .visible_unit(id)
+                    .is_some_and(|known| known.unit.hp > 0)
+        } else {
+            !dead && unit.is_some_and(|unit| unit.hp > 0)
+        }),
+        "GetMaxHealth" => Value::Number(f64::from(max_health(&state, id, unit))),
+        "GetLevel" => Value::Number(state.player(id).map_or_else(
+            || unit.map_or(0.0, |unit| f64::from(unit.level)),
+            |player| f64::from(player.level),
+        )),
+        "GetTeam" => Value::Number(state.player(id).map_or_else(
+            || unit.map_or(4.0, |unit| team_number(unit.team)),
+            |player| team_number(player.team),
+        )),
+        "CanBeSeen" => Value::Boolean(state.visible_unit(id).is_some()),
+        "GetUnitName" => {
+            vm.charge_fuel(32)?;
+            let key = unit_names::key(&state, id).unwrap_or_default();
+            vm.new_string(key.as_bytes())?
+        }
+        _ => unreachable!("registered unit read"),
+    };
+    vm.results(&[value])
+}
+
+fn install_actions(lua: &mut Lua, context: &context::ApiContext) -> Result<(), BindingError> {
+    context::register_named_units(
+        lua,
+        context,
+        &[
+            "Action_AttackMove",
+            "Action_AttackUnit",
+            "Action_ClearActions",
+            "Action_UseAbility",
+            "Action_UseAbilityOnEntity",
+            "Action_UseAbilityOnLocation",
+            "Action_UseAbilityOnTree",
+            "ActionQueue_UseAbility",
+            "ActionQueue_UseAbilityOnEntity",
+            "ActionQueue_UseAbilityOnLocation",
+            "ActionQueue_UseAbilityOnTree",
+        ],
+        run_action,
+    )
 }
 
 fn run_action(
+    context: &context::ApiContext,
     vm: &mut Vm,
     args: Args,
-    state: &mut State,
-    name: &str,
-    mode: bota_client_core::bot_actions::BotActionMode,
+    full_name: &'static str,
 ) -> Result<usize, LuaError> {
-    let id = identity(vm, state, args)?;
+    let (prefix, name) = full_name.split_once('_').expect("action prefix");
+    let mode = match prefix {
+        "ActionQueue" => BotActionMode::Queue,
+        "ActionPush" => BotActionMode::Push,
+        _ => BotActionMode::Replace,
+    };
+    let id = context.receiver(vm, args)?;
+    let mut state = context.state.borrow_mut();
     // The hero and the minions it drives take every action; in Workshop packs couriers cannot
     // attack (matching Dota 2), while legacy non-Workshop embeddings allow courier attack/clear.
     let allow_courier = if state.workshop_layout {
@@ -385,11 +328,11 @@ fn run_action(
         return Err(vm.error("action requires the active bot"));
     }
     if name == "ClearActions" {
-        let stop = action_boolean(vm, args, 1)?;
+        let stop = globals::optional_boolean(vm, args, 1)?;
         state.clear_actions(vm, id, stop)?;
         return Ok(0);
     }
-    let once = name == "AttackUnit" && action_boolean(vm, args, 2)?;
+    let once = name == "AttackUnit" && globals::optional_boolean(vm, args, 2)?;
     let order = match name {
         "AttackMove" => Order::Attack {
             target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
@@ -403,7 +346,7 @@ fn run_action(
             }
         }
         _ => {
-            let Some(order) = cast_order(vm, args, state, id, name)? else {
+            let Some(order) = cast_order(vm, args, &state, id, name)? else {
                 return Ok(0);
             };
             order
@@ -420,14 +363,6 @@ fn run_action(
     action.once = once;
     state.request_action(vm, id, action, mode)?;
     Ok(0)
-}
-
-fn action_boolean(vm: &mut Vm, args: Args, index: usize) -> Result<bool, LuaError> {
-    match vm.arg(args, index) {
-        Value::Nil => Ok(false),
-        Value::Boolean(value) => Ok(value),
-        _ => Err(vm.arg_error(args, index, "boolean expected")),
-    }
 }
 
 fn cast_order(
@@ -504,107 +439,93 @@ fn ability_action_target(
     }
 }
 
-fn install_bot_state(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), BindingError> {
-    for name in [
-        "GetGold",
-        "GetRespawnTime",
-        "GetActiveMode",
-        "GetActiveModeDesire",
-        "SetTarget",
-        "GetTarget",
-        "SetNextItemPurchaseValue",
-        "GetNextItemPurchaseValue",
-        "IsHero",
-    ] {
-        let capture = state.clone();
-        method(lua, &state, methods, name, move |vm, args| {
-            let mut state = capture.borrow_mut();
-            let id = identity(vm, &state, args)?;
-            let active = state.bot_index();
-            let owner = state
-                .snapshot
-                .as_ref()
-                .and_then(|snapshot| {
-                    snapshot
-                        .players
-                        .iter()
-                        .find(|player| player.unit == Some(id))
-                        .map(|player| player.slot)
-                })
-                .or_else(|| state.unit(id).and_then(|unit| unit.owner));
-            let index =
-                owner.and_then(|slot| state.seats.iter().position(|seat| seat.slot == slot));
-            let value = match name {
-                "GetGold" | "GetRespawnTime" => {
-                    let player = state.snapshot.as_ref().and_then(|snapshot| {
-                        snapshot
-                            .players
-                            .iter()
-                            .find(|player| player.unit == Some(id))
-                    });
-                    Value::Number(player.map_or(0.0, |player| {
-                        if name == "GetGold" {
-                            f64::from(
-                                state
-                                    .purchases
-                                    .as_ref()
-                                    .and_then(|projection| projection.gold(player.slot))
-                                    .or(player.gold)
-                                    .unwrap_or(0),
-                            )
-                        } else {
-                            globals::seconds(player.respawn_left)
-                        }
-                    }))
-                }
-                "GetActiveMode" => Value::Number(index.map_or(0.0, |index| {
-                    f64::from(crate::team::engine_mode(state.bots[index].mode))
-                })),
-                "GetActiveModeDesire" => {
-                    Value::Number(index.map_or(0.0, |index| state.bots[index].desire))
-                }
-                "GetNextItemPurchaseValue" => Value::Number(
-                    index.map_or(0.0, |index| f64::from(state.bots[index].next_purchase)),
-                ),
-                "GetTarget" => {
-                    let target = index.and_then(|index| state.bots[index].target);
-                    state.handle(vm, target)?
-                }
-                "SetTarget" => {
-                    if Some(id) != state.own_id() {
-                        return Err(vm.error("mutation requires the active bot"));
-                    }
-                    let target = vm.arg(args, 1);
-                    state.bots[active].target = if target == Value::Nil {
-                        None
-                    } else {
-                        Some(
-                            state
-                                .id(target)
-                                .ok_or_else(|| vm.error("unit handle expected"))?,
-                        )
-                    };
-                    return Ok(0);
-                }
-                "SetNextItemPurchaseValue" => {
-                    if Some(id) != state.own_id() {
-                        return Err(vm.error("mutation requires the active bot"));
-                    }
-                    let value = globals::integer(vm, args, 1)?;
-                    state.bots[active].next_purchase = i32::try_from(value)
-                        .map_err(|_| vm.error("purchase value is outside integer range"))?;
-                    return Ok(0);
-                }
-                "IsHero" => Value::Boolean(
-                    state.player(id).is_some()
-                        || state
-                            .unit(id)
-                            .is_some_and(|unit| unit.kind == bota_proto::UnitKind::Hero),
-                ),
-                _ => unreachable!("registered bot state"),
+fn install_bot_state(lua: &mut Lua, context: &context::ApiContext) -> Result<(), BindingError> {
+    context::register_named_units(
+        lua,
+        context,
+        &[
+            "GetGold",
+            "GetRespawnTime",
+            "GetActiveMode",
+            "GetActiveModeDesire",
+            "SetTarget",
+            "GetTarget",
+            "SetNextItemPurchaseValue",
+            "GetNextItemPurchaseValue",
+            "IsHero",
+        ],
+        bot_state,
+    )
+}
+
+fn bot_state(
+    context: &context::ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let mut state = context.state.borrow_mut();
+    let active = state.bot_index();
+    let index = state.owner_slot(id).and_then(|slot| state.seat_index(slot));
+    let value = match name {
+        "GetGold" | "GetRespawnTime" => Value::Number(state.player(id).map_or(0.0, |player| {
+            if name == "GetGold" {
+                f64::from(
+                    state
+                        .purchases
+                        .as_ref()
+                        .and_then(|projection| projection.gold(player.slot))
+                        .or(player.gold)
+                        .unwrap_or(0),
+                )
+            } else {
+                globals::seconds(player.respawn_left)
+            }
+        })),
+        "GetActiveMode" => Value::Number(index.map_or(0.0, |index| {
+            f64::from(crate::team::engine_mode(state.bots[index].mode))
+        })),
+        "GetActiveModeDesire" => Value::Number(index.map_or(0.0, |index| state.bots[index].desire)),
+        "GetNextItemPurchaseValue" => {
+            Value::Number(index.map_or(0.0, |index| f64::from(state.bots[index].next_purchase)))
+        }
+        "GetTarget" => {
+            let target = index.and_then(|index| state.bots[index].target);
+            state.handle(vm, target)?
+        }
+        "SetTarget" => {
+            if Some(id) != state.own_id() {
+                return Err(vm.error("mutation requires the active bot"));
+            }
+            let target = vm.arg(args, 1);
+            state.bots[active].target = if target == Value::Nil {
+                None
+            } else {
+                Some(
+                    state
+                        .id(target)
+                        .ok_or_else(|| vm.error("unit handle expected"))?,
+                )
             };
-            vm.results(&[value])
-        })?;
-    }
-    Ok(())
+            return Ok(0);
+        }
+        "SetNextItemPurchaseValue" => {
+            if Some(id) != state.own_id() {
+                return Err(vm.error("mutation requires the active bot"));
+            }
+            let value = globals::integer(vm, args, 1)?;
+            state.bots[active].next_purchase = i32::try_from(value)
+                .map_err(|_| vm.error("purchase value is outside integer range"))?;
+            return Ok(0);
+        }
+        "IsHero" => Value::Boolean(
+            state.player(id).is_some()
+                || state
+                    .unit(id)
+                    .is_some_and(|unit| unit.kind == bota_proto::UnitKind::Hero),
+        ),
+        _ => unreachable!("registered bot state"),
+    };
+    vm.results(&[value])
 }

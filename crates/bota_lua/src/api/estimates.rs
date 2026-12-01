@@ -21,17 +21,11 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let actor_id = context.receiver(vm, args)?;
     let target_id = context.unit_id(vm, args, 2)?;
-    let available = match vm.arg(args, 1) {
-        Value::Boolean(value) => value,
-        _ => return Err(vm.arg_error(args, 1, "boolean expected")),
-    };
+    let available = globals::boolean(vm, args, 1)?;
     let seconds = vector::number(vm, args, 3)?.max(0.0);
     let mask = super::globals::integer(vm, args, 4)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel((4 * (snapshot.units.len() + snapshot.players.len())) as u64)?;
     let actor = estimate_body(&state, vm, actor_id)?;
     let target = estimate_body(&state, vm, target_id)?;
@@ -100,7 +94,7 @@ fn attack_damage(
     let class = bota_core::attack_class_pct(actor.kind, target.kind);
     let amount = (i64::from(actor.attack_damage.max(0)) * i64::from(class) / 100)
         .min(i64::from(i32::MAX)) as i32;
-    let hit = crate::numeric::physical_damage(amount, target.armor)
+    let hit = bota_client_core::observed_physical_damage(amount, target.armor)
         .ok_or_else(|| vm.error("received attack statistics exceed projection range"))?;
     let evasion = f64::from(target.evasion.raw).clamp(0.0, 65536.0) / 65536.0;
     Ok(f64::from(hit) * (1.0 - evasion) * seconds * 1000.0 / f64::from(actor.attack_time.max(1)))
@@ -193,7 +187,7 @@ fn spell_damage(
         if !bota_core::kind_def(target.kind).struck_by_area_spells {
             continue;
         }
-        let duration = (seconds - f64::from(definition.point) / 1000.0).max(0.0);
+        let duration = (seconds - globals::millis_f64(definition.point)).max(0.0);
         if duration == 0.0 {
             continue;
         }
@@ -298,14 +292,14 @@ fn item_damage(
             let UseSpec::Grenade(grenade) = definition.effect else {
                 return None;
             };
-            let duration = seconds - f64::from(definition.point) / 1000.0;
+            let duration = seconds - globals::millis_f64(definition.point);
             if duration <= 0.0 || item.charges == Some(0) {
                 return None;
             }
             if available {
                 mana = mana.saturating_sub(item.mana_cost.max(0));
             }
-            let burn = duration.min(f64::from(grenade.debuff_ticks) / 30.0).floor();
+            let burn = duration.min(globals::seconds(grenade.debuff_ticks)).floor();
             Some(mitigated(
                 f64::from(grenade.impact_damage) + f64::from(grenade.damage_per_second) * burn,
                 DamageKind::Magical,

@@ -1,6 +1,6 @@
 //! Public spawns and observations drawn only from the receiving side's stream.
 use super::{
-    context::ApiContext,
+    context::{ApiContext, register_named_globals, register_unit},
     globals::{bounded_integer, seconds},
     *,
 };
@@ -8,18 +8,18 @@ use crate::state::Snapshot;
 use bota_proto::{RuneKind, Vec2};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    for name in [
-        "GetRuneSpawnLocation",
-        "GetRuneStatus",
-        "GetRuneType",
-        "GetRuneTimeSinceSeen",
-    ] {
-        let owned = context.clone();
-        global(lua, &context.state, name, move |vm, args| {
-            read(&owned, vm, args, name)
-        })?;
-    }
-    context::register_unit(lua, context, "Action_PickUpRune", pick_up)
+    register_named_globals(
+        lua,
+        context,
+        &[
+            "GetRuneSpawnLocation",
+            "GetRuneStatus",
+            "GetRuneType",
+            "GetRuneTimeSinceSeen",
+        ],
+        read,
+    )?;
+    register_unit(lua, context, "Action_PickUpRune", pick_up)
 }
 
 pub(crate) fn observe(state: &mut State, snapshot: &Snapshot) {
@@ -57,14 +57,16 @@ pub(crate) fn observe(state: &mut State, snapshot: &Snapshot) {
     }
 }
 
-fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let index = bounded_integer(vm, args, 0, -1, 5)? as usize;
     vm.charge_fuel(super::CALL_FUEL)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let location = snapshot.map.rune_spots.get(index).map(|spot| spot.at);
     let value = match name {
         "GetRuneSpawnLocation" => {
@@ -106,10 +108,7 @@ fn pick_up(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaEr
     let index = bounded_integer(vm, args, 1, -1, 5)? as usize;
     let target = {
         let state = context.state.borrow();
-        let snapshot = state
-            .snapshot
-            .as_ref()
-            .ok_or_else(|| vm.error("a current view is required"))?;
+        let snapshot = state.snapshot(vm)?;
         vm.charge_fuel(super::CALL_FUEL + snapshot.runes.len() as u64)?;
         snapshot.map.rune_spots.get(index).and_then(|spot| {
             snapshot

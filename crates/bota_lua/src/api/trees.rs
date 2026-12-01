@@ -11,10 +11,7 @@ fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
     let id = context.receiver(vm, args)?;
     let radius = crate::vector::number(vm, args, 1)?.clamp(0.0, 32767.0) as i32;
     let mut state = context.state.borrow_mut();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let originals = snapshot.statics.trees();
     vm.charge_fuel(8 + snapshot.units.len() as u64)?;
     if !state.tracked(id) {

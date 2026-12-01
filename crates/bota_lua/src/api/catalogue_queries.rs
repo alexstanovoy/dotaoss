@@ -1,18 +1,24 @@
 //! Names and numeric conventions over public catalogue and clock queries.
 use super::{
-    context::{ApiContext, register_global, register_unit},
+    context::{ApiContext, register_globals, register_unit},
     globals::{exact_integer, string},
     *,
 };
 use bota_core::StorageClass;
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "IsLocationVisible", visible)?;
-    register_global(lua, context, "GetHeightLevel", height)?;
-    register_global(lua, context, "GetTimeOfDay", time_of_day)?;
-    register_unit(lua, context, "GetItemSlotType", slot_type)?;
-    register_global(lua, context, "GetItemComponents", components)?;
-    register_global(lua, context, "GetItemStockCount", stock)
+    register_globals(
+        lua,
+        context,
+        &[
+            ("IsLocationVisible", visible),
+            ("GetHeightLevel", height),
+            ("GetTimeOfDay", time_of_day),
+            ("GetItemComponents", components),
+            ("GetItemStockCount", stock),
+        ],
+    )?;
+    register_unit(lua, context, "GetItemSlotType", slot_type)
 }
 
 fn components(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -52,10 +58,7 @@ fn height(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
     vm.charge_fuel(8)?;
     let position = vector::position(vm, vm.arg(args, 0))?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.results(&[Value::Number(f64::from(
         snapshot.statics.ground_tier(position),
     ))])
@@ -67,10 +70,7 @@ fn height(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
 fn time_of_day(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(8)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let (phase, cycle) = bota_core::day_phase(
         snapshot.day_tick,
         bota_core::rules::Schedule::of(snapshot.horn),
@@ -107,10 +107,7 @@ fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
     let key = string(vm, args, 0)?;
     let item = crate::catalogue_keys::item_by_key(key);
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(snapshot.stock.len() as u64)?;
     let count =
         item.and_then(|item| bota_client_core::item_stock(&snapshot.stock, state.team, item));
@@ -128,10 +125,7 @@ fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
 fn visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let at = vector::position(vm, vm.arg(args, 0))?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     let result = location_visible(vm, &state, snapshot, at)?;
     vm.results(&[Value::Boolean(result)])
 }

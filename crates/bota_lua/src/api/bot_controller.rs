@@ -1,24 +1,23 @@
 //! Names, argument checks and bounded work for the shared client controller.
 use super::{
-    context::{ApiContext, register_unit},
-    globals::bounded_integer,
+    context::{ApiContext, register_named_units, register_unit},
+    globals::{bounded_integer, optional_boolean},
 };
 use crate::BindingError;
 use bota_client_core::bot_actions::{BotAction, BotActionMode, BotActionType};
 use bota_proto::{Order, Target};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    for name in [
-        "GetCurrentActionType",
-        "GetQueuedActionType",
-        "NumQueuedActions",
-    ] {
-        let owned = context.clone();
-        let methods = context.state.borrow().unit_methods.expect("unit methods");
-        super::method(lua, &context.state, methods, name, move |vm, args| {
-            read(&owned, vm, args, name)
-        })?;
-    }
+    register_named_units(
+        lua,
+        context,
+        &[
+            "GetCurrentActionType",
+            "GetQueuedActionType",
+            "NumQueuedActions",
+        ],
+        read,
+    )?;
     register_unit(lua, context, "ActionQueue_AttackUnit", queue_attack)
 }
 fn number(kind: BotActionType) -> f64 {
@@ -31,7 +30,12 @@ fn number(kind: BotActionType) -> f64 {
         BotActionType::UseAbility => 6.0,
     }
 }
-fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
     vm.charge_fuel(
@@ -64,11 +68,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
 fn queue_attack(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let target = context.unit_id(vm, args, 1)?;
-    let once = match vm.arg(args, 2) {
-        Value::Nil => false,
-        Value::Boolean(once) => once,
-        _ => return Err(vm.arg_error(args, 2, "boolean expected")),
-    };
+    let once = optional_boolean(vm, args, 2)?;
     context.state.borrow_mut().request_action(
         vm,
         id,

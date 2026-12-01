@@ -1,7 +1,7 @@
 //! Player identities are team-relative engine ids, not protocol seat ids.
 
 use super::{
-    context::{ApiContext, register_global, register_unit},
+    context::{ApiContext, register_globals, register_named_globals, register_units},
     globals::{bounded_integer, seconds},
     *,
 };
@@ -96,7 +96,8 @@ impl SelectionLobby {
     }
 
     fn picked(&self, state: &State, row: SelectionPlayer) -> Option<HeroId> {
-        seat_index(state, row.slot)
+        state
+            .seat_index(row.slot)
             .and_then(|index| state.picks[index])
             .or(row.hero)
     }
@@ -108,10 +109,6 @@ impl SelectionLobby {
                     row.slot != state.seats[index].slot && self.picked(state, row) == Some(hero)
                 }))
     }
-}
-
-fn seat_index(state: &State, slot: SlotId) -> Option<usize> {
-    state.seats.iter().position(|seat| seat.slot == slot)
 }
 
 pub(super) fn select_hero(state: &mut State, id: i32, hero: Option<HeroId>) {
@@ -249,10 +246,10 @@ pub(super) fn selected_hero(state: &State, id: i32) -> Option<HeroId> {
 pub(super) fn selection_index(state: &State, id: i32) -> Option<usize> {
     if let Some(snapshot) = &state.snapshot {
         let slot = player(snapshot, id)?.slot;
-        return seat_index(state, slot);
+        return state.seat_index(slot);
     }
     if let Some(lobby) = &state.selection_lobby {
-        return seat_index(state, lobby.player(id)?.slot);
+        return state.seat_index(lobby.player(id)?.slot);
     }
     let base = match state.team {
         Team::Radiant => 0,
@@ -282,47 +279,39 @@ pub(super) fn selection_index(state: &State, id: i32) -> Option<usize> {
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "GetTeamPlayers", team_players)?;
-    register_global(lua, context, "IsTeamPlayer", is_team_player)?;
-    register_global(
+    register_globals(
         lua,
         context,
-        "IsPlayerInHeroSelectionControl",
-        selection_control,
+        &[
+            ("GetTeamPlayers", team_players),
+            ("IsTeamPlayer", is_team_player),
+            ("IsPlayerInHeroSelectionControl", selection_control),
+            ("GetOpposingTeam", opposing_team),
+            ("GetHeroLastSeenInfo", last_seen),
+        ],
     )?;
-    register_global(lua, context, "GetOpposingTeam", opposing_team)?;
-    register_global(lua, context, "GetHeroLastSeenInfo", last_seen)?;
-    register_unit(lua, context, "GetPlayerID", player_id)?;
-    register_unit(lua, context, "IsBot", unit_is_bot)?;
-    for name in [
-        "GetTeamForPlayer",
-        "IsPlayerBot",
-        "GetHeroLevel",
-        "GetHeroDeaths",
-        "GetHeroKills",
-        "IsHeroAlive",
-    ] {
-        let owned = context.clone();
-        global(lua, &context.state, name, move |vm, args| {
-            player_read(&owned, vm, args, name)
-        })?;
-    }
-    Ok(())
-}
-
-pub(super) fn hero_assists(
-    context: &ApiContext,
-    vm: &mut Vm,
-    args: Args,
-) -> Result<usize, LuaError> {
-    player_read(context, vm, args, "GetHeroAssists")
+    register_units(
+        lua,
+        context,
+        &[("GetPlayerID", player_id), ("IsBot", unit_is_bot)],
+    )?;
+    register_named_globals(
+        lua,
+        context,
+        &[
+            "GetTeamForPlayer",
+            "IsPlayerBot",
+            "GetHeroLevel",
+            "GetHeroDeaths",
+            "GetHeroKills",
+            "IsHeroAlive",
+        ],
+        player_read,
+    )
 }
 
 fn roster<'a>(state: &'a State, vm: &mut Vm) -> Result<&'a Snapshot, LuaError> {
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + 3 * (snapshot.players.len() * snapshot.players.len()) as u64)?;
     Ok(snapshot)
 }
@@ -401,11 +390,11 @@ fn opposing_team(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize
     vm.results(&[Value::Number(team_number(other))])
 }
 
-fn player_read(
+pub(super) fn player_read(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
-    name: &str,
+    name: &'static str,
 ) -> Result<usize, LuaError> {
     let id = bounded_integer(vm, args, 0, 0, 9)?;
     let state = context.state.borrow();
@@ -420,7 +409,7 @@ fn player_read(
             .player(id)
             .ok_or_else(|| vm.error("player is not in the received roster"))?;
         let value = if name == "IsPlayerBot" {
-            Value::Boolean(declared_bot(&state, row.slot))
+            Value::Boolean(state.is_declared_bot(row.slot))
         } else {
             Value::Number(if id < 5 { 2.0 } else { 3.0 })
         };
@@ -436,7 +425,7 @@ fn player_read(
         "GetHeroKills" => Value::Number(f64::from(player.kills)),
         "GetHeroAssists" => Value::Number(f64::from(player.assists)),
         "IsHeroAlive" => Value::Boolean(player.respawn_left == 0),
-        "IsPlayerBot" => Value::Boolean(declared_bot(&state, player.slot)),
+        "IsPlayerBot" => Value::Boolean(state.is_declared_bot(player.slot)),
         _ => return Err(vm.error("unknown player query")),
     };
     vm.results(&[value])
@@ -446,10 +435,7 @@ fn player_id(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
     let snapshot = roster(&state, vm)?;
-    let slot = state
-        .player(id)
-        .map(|player| player.slot)
-        .or_else(|| state.unit(id).and_then(|unit| unit.owner));
+    let slot = state.owner_slot(id);
     if slot.is_none() && state.unit(id).is_none() {
         if state.workshop_layout {
             return vm.results(&[Value::Number(-1.0)]);
@@ -486,12 +472,10 @@ fn last_seen(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
     for (index, (tick, position)) in known.into_iter().enumerate() {
         let entry = vm.new_table()?;
         let location = context.vectors.location(vm, position)?;
-        let key = vm.new_string(b"location")?;
-        vm.raw_set(entry, key, location)?;
-        let key = vm.new_string(b"time_since_seen")?;
-        vm.raw_set(
+        vm.raw_set_field(entry, b"location", location)?;
+        vm.raw_set_field(
             entry,
-            key,
+            b"time_since_seen",
             Value::Number(seconds(snapshot.tick.saturating_sub(tick))),
         )?;
         vm.raw_set(
@@ -514,19 +498,8 @@ fn unit_is_bot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, L
             as u64
             + state.seats.len() as u64,
     )?;
-    let slot = state
-        .player(id)
-        .map(|player| player.slot)
-        .or_else(|| state.unit(id).and_then(|unit| unit.owner));
-    let bot = slot.is_some_and(|slot| declared_bot(&state, slot));
+    let bot = state
+        .owner_slot(id)
+        .is_some_and(|slot| state.is_declared_bot(slot));
     vm.results(&[Value::Boolean(bot)])
-}
-
-pub(super) fn declared_bot(state: &State, slot: SlotId) -> bool {
-    state.seats.iter().any(|seat| seat.slot == slot)
-        || state
-            .declared_bots
-            .get(usize::from(slot.0))
-            .copied()
-            .unwrap_or(false)
 }

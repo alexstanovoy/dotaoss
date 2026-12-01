@@ -1,17 +1,22 @@
 //! Three complete examples for API families: a global, a filtered getter and an action.
-use super::context::{ApiContext, register_global, register_unit};
+use super::context::{ApiContext, register_global, register_units};
 use crate::{BindingError, vector};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "GetBot", get_bot)?;
-    register_unit(lua, context, "GetHealth", get_health)?;
-    register_unit(lua, context, "GetLocation", get_location)?;
-    register_unit(lua, context, "GetOrigin", get_location)?;
-    register_unit(lua, context, "Action_MoveToLocation", move_to_location)?;
-    // This skips the bot pathfinder,
-    // while its ordinary move order still uses the unit's pathfinder.
-    register_unit(lua, context, "Action_MoveDirectly", move_directly)
+    // Action_MoveDirectly skips the bot pathfinder, while its ordinary move order still uses it.
+    register_units(
+        lua,
+        context,
+        &[
+            ("GetHealth", get_health),
+            ("GetLocation", get_location),
+            ("GetOrigin", get_location),
+            ("Action_MoveToLocation", move_to_location),
+            ("Action_MoveDirectly", move_directly),
+        ],
+    )
 }
 
 fn get_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -49,13 +54,7 @@ fn get_health(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lu
     let id = context.receiver(vm, args)?;
     let health = {
         let state = context.state.borrow();
-        let dead = state.snapshot.as_ref().is_some_and(|snapshot| {
-            snapshot
-                .players
-                .iter()
-                .any(|player| player.unit == Some(id) && player.respawn_left > 0)
-        });
-        if dead {
+        if state.is_dead_hero(id) {
             0
         } else {
             state.unit(id).map_or(0, |unit| unit.hp)

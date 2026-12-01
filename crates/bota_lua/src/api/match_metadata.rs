@@ -1,14 +1,20 @@
 //! Public match configuration and the team's own lane assignments.
 
-use super::context::{ApiContext, register_global, register_unit};
+use super::context::{ApiContext, register_globals, register_unit};
 use crate::BindingError;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 pub(crate) const SELECTION_TICKS: u32 = 75 * bota_core::rules::TICKS_PER_SECOND;
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_global(lua, context, "GetGameMode", game_mode)?;
-    register_global(lua, context, "GetHeroPickState", hero_pick_state)?;
+    register_globals(
+        lua,
+        context,
+        &[
+            ("GetGameMode", game_mode),
+            ("GetHeroPickState", hero_pick_state),
+        ],
+    )?;
     register_unit(lua, context, "GetAssignedLane", assigned_lane)
 }
 
@@ -49,10 +55,7 @@ fn hero_pick_state(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usi
 fn assigned_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(
         super::CALL_FUEL + 2 * snapshot.players.len() as u64 + snapshot.units.len() as u64,
     )?;

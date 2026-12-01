@@ -1,26 +1,25 @@
 //! Thin control-state adapters over the receiving client's unit sheet.
-use super::{context::ApiContext, *};
+use super::{
+    context::{ApiContext, register_named_units},
+    *,
+};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    let methods = context
-        .state
-        .borrow()
-        .unit_methods
-        .expect("installed unit methods");
-    for name in ["IsSilenced", "IsRooted", "IsDisarmed"] {
-        let owned = context.clone();
-        method(lua, &context.state, methods, name, move |vm, args| {
-            read(&owned, vm, args, name)
-        })?;
-    }
-    Ok(())
+    register_named_units(
+        lua,
+        context,
+        &["IsSilenced", "IsRooted", "IsDisarmed"],
+        read,
+    )
 }
-fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(8 + 2 * (snapshot.units.len() + snapshot.players.len()) as u64)?;
     if !state.askable(id) {
         state.decline(match name {
@@ -30,10 +29,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
         });
         return vm.results(&[Value::Boolean(false)]);
     }
-    let dead = state
-        .player(id)
-        .is_some_and(|player| player.respawn_left > 0);
-    let on = !dead
+    let on = !state.is_dead_hero(id)
         && state.unit(id).is_some_and(|unit| match name {
             "IsSilenced" => bota_client_core::unit_state::is_silenced(unit),
             "IsRooted" => bota_client_core::unit_state::is_rooted(unit),

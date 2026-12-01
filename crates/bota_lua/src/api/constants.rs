@@ -374,8 +374,17 @@ const CONSTANTS: &[(&str, f64)] = &[
     ("UNIT_LIST_NEUTRAL_CREEPS", 13.0),
     ("UNIT_LIST_THINKERS", 14.0),
 ];
+const WORKSHOP_CONSTANTS: &[(&str, f64)] = &[("ATTRIBUTE_ALL", 3.0), ("ATTRIBUTE_MAX", 4.0)];
+
 pub(super) fn install(lua: &mut Lua) -> Result<(), BindingError> {
     for &(name, value) in CONSTANTS {
+        lua.set_global(name, Value::Number(value))?;
+    }
+    Ok(())
+}
+
+pub(super) fn install_workshop_extensions(lua: &mut Lua) -> Result<(), BindingError> {
+    for &(name, value) in WORKSHOP_CONSTANTS {
         lua.set_global(name, Value::Number(value))?;
     }
     Ok(())

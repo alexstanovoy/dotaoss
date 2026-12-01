@@ -1,38 +1,54 @@
 //! Thin name/identity adapters over shared observation and catalogue queries.
-use super::{context::ApiContext, method, *};
+use super::{
+    context::{ApiContext, register_named_units, register_tagged_units, register_units},
+    globals::{boolean, clamped_radius_fixed, fixed_f64, push_unit_handles},
+    *,
+};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    let methods = context
-        .state
-        .borrow()
-        .unit_methods
-        .expect("installed methods");
-    super::context::register_unit(lua, context, "DistanceFromSecretShop", secret_distance)?;
-    super::context::register_unit(lua, context, "GetActualIncomingDamage", incoming_damage)?;
-    super::context::register_unit(lua, context, "GetBaseDamageVariance", variance)?;
-    super::context::register_unit(lua, context, "GetAttackTarget", attack_target)?;
-    super::context::register_unit(lua, context, "GetNearbyLaneCreeps", lane_creeps)?;
-    super::context::register_unit(lua, context, "GetNearbyNeutralCreeps", neutral_creeps)?;
-    super::context::register_unit(lua, context, "GetExtrapolatedLocation", extrapolated)?;
-    for name in [
-        "GetAbilityPoints",
-        "GetAttackProjectileSpeed",
-        "GetStashValue",
-    ] {
-        let owned = context.clone();
-        method(lua, &context.state, methods, name, move |vm, args| {
-            read(&owned, vm, args, name)
-        })?;
-    }
-    Ok(())
+    register_units(
+        lua,
+        context,
+        &[
+            ("DistanceFromSecretShop", secret_distance),
+            ("GetActualIncomingDamage", incoming_damage),
+            ("GetBaseDamageVariance", variance),
+            ("GetAttackTarget", attack_target),
+            ("GetExtrapolatedLocation", extrapolated),
+        ],
+    )?;
+    register_tagged_units(
+        lua,
+        context,
+        &[
+            ("GetNearbyLaneCreeps", bota_client_core::NearbyCreeps::Lane),
+            (
+                "GetNearbyNeutralCreeps",
+                bota_client_core::NearbyCreeps::Neutral,
+            ),
+        ],
+        creeps,
+    )?;
+    register_named_units(
+        lua,
+        context,
+        &[
+            "GetAbilityPoints",
+            "GetAttackProjectileSpeed",
+            "GetStashValue",
+        ],
+        read,
+    )
 }
-fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usize, LuaError> {
+fn read(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(
         16 + snapshot.units.len() as u64
             + snapshot.players.len() as u64
@@ -53,7 +69,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
     }
     let value = match name {
         "GetAbilityPoints" => points(&state, snapshot, id, known, player),
-        "GetStashValue" => stash(&state, player),
+        "GetStashValue" => stash(&state, id),
         "GetAttackProjectileSpeed" => {
             if state.askable(id) {
                 unit_data::base_definition(&state, id).map(|def| def.projectile_speed.unwrap_or(0))
@@ -69,10 +85,8 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
 
 /// The reference sums a teammate bot's stash and answers `-1` (with a logged error) for anyone
 /// else. A stash the seat was never told has no value: that is nil, not `-1` or zero.
-fn stash(state: &State, player: Option<&crate::state::Player>) -> Option<i32> {
-    let Some(player) = player.filter(|player| {
-        player.team == state.team && super::players::declared_bot(state, player.slot)
-    }) else {
+fn stash(state: &State, id: bota_proto::EntityId) -> Option<i32> {
+    let Some(player) = state.teammate_bot(id) else {
         state.decline("GetStashValue_not_a_bot_teammate");
         return Some(-1);
     };
@@ -86,10 +100,7 @@ fn stash(state: &State, player: Option<&crate::state::Player>) -> Option<i32> {
 fn attack_target(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(8 + snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
     if !state.askable(id) {
         state.decline("GetAttackTarget_target_not_seen");
@@ -104,10 +115,7 @@ fn extrapolated(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
     let id = context.receiver(vm, args)?;
     let delay = vector::number(vm, args, 1)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + snapshot.units.len() as u64)?;
     let position = state.visible_unit(id).and_then(|known| {
         bota_client_core::project_observed_position(known.unit.pos, known.velocity, delay)
@@ -119,65 +127,37 @@ fn extrapolated(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
     vm.results(&[value])
 }
 
-fn lane_creeps(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let enemies = match vm.arg(args, 2) {
-        Value::Boolean(value) => value,
-        _ => return Err(vm.arg_error(args, 2, "boolean expected")),
-    };
-    creeps(
-        context,
-        vm,
-        args,
-        bota_client_core::NearbyCreeps::Lane,
-        enemies,
-        [
-            "GetNearbyLaneCreeps_not_seen",
-            "GetNearbyLaneCreeps_not_a_bot",
-        ],
-    )
-}
-fn neutral_creeps(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    creeps(
-        context,
-        vm,
-        args,
-        bota_client_core::NearbyCreeps::Neutral,
-        false,
-        [
-            "GetNearbyNeutralCreeps_not_seen",
-            "GetNearbyNeutralCreeps_not_a_bot",
-        ],
-    )
-}
 /// The reference logs and answers an empty table unless the receiver is seen (`declined[0]`
 /// otherwise) and a bot-controlled hero (`declined[1]` otherwise).
-#[expect(
-    clippy::float_arithmetic,
-    reason = "finite API radius rounded down to fixed planar range"
-)]
 fn creeps(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
     kind: bota_client_core::NearbyCreeps,
-    enemies: bool,
-    declined: [&'static str; 2],
 ) -> Result<usize, LuaError> {
-    let id = context.receiver(vm, args)?;
-    let radius = vector::number(vm, args, 1)?.clamp(0.0, 1600.0);
-    let radius = bota_proto::Fixed {
-        raw: (radius * 65536.0).floor() as i32,
+    let (enemies, declined) = match kind {
+        bota_client_core::NearbyCreeps::Lane => (
+            boolean(vm, args, 2)?,
+            [
+                "GetNearbyLaneCreeps_not_seen",
+                "GetNearbyLaneCreeps_not_a_bot",
+            ],
+        ),
+        bota_client_core::NearbyCreeps::Neutral => (
+            false,
+            [
+                "GetNearbyNeutralCreeps_not_seen",
+                "GetNearbyNeutralCreeps_not_a_bot",
+            ],
+        ),
     };
-    let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let id = context.receiver(vm, args)?;
+    let radius = clamped_radius_fixed(vm, args, 1)?;
+    let mut state = context.state.borrow_mut();
+    let snapshot = state.snapshot(vm)?;
     let n = snapshot.units.len() as u64;
     vm.charge_fuel(16 + snapshot.players.len() as u64 + n * (1 + u64::from(n.max(1).ilog2())) / 2)?;
-    let bot = state.player(id).is_some_and(|player| {
-        player.team == state.team && super::players::declared_bot(&state, player.slot)
-    });
+    let bot = state.teammate_bot(id).is_some();
     let actor = state.known_unit(id);
     let refusal = match actor {
         Some(_) if !state.askable(id) => Some(declined[0]),
@@ -187,7 +167,6 @@ fn creeps(
     };
     let (Some(actor), None) = (actor, refusal) else {
         state.decline(refusal.expect("a refusal when there is no actor"));
-        drop(state);
         let table = vm.new_table()?;
         return vm.results(&[Value::Table(table)]);
     };
@@ -202,22 +181,13 @@ fn creeps(
         kind,
         enemies,
     );
-    drop(state);
-    let table = vm.new_table()?;
-    for (at, id) in ids.into_iter().enumerate() {
-        let value = context.unit_value(vm, Some(id))?;
-        vm.raw_set(table, Value::Number((at + 1) as f64), value)?;
-    }
-    vm.results(&[Value::Table(table)])
+    push_unit_handles(vm, &mut state, ids)
 }
 
 fn secret_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + snapshot.units.len() as u64)?;
     vm.charge_fuel(
         snapshot
@@ -229,15 +199,8 @@ fn secret_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     )?;
     let distance = if let Some(known) = state.visible_unit(id) {
         bota_core::distance_from_secret_shop(snapshot.map, known.unit.pos, known.unit.bound)
-    } else if let Some(player) = state
-        .player(id)
-        .filter(|player| player.team == state.team && player.respawn_left > 0)
-    {
+    } else if let Some((player, pos)) = state.dead_ally_pos(id) {
         vm.charge_fuel(snapshot.players.len() as u64)?;
-        let pos = player.last_seen.map_or_else(
-            || bota_core::fountain_pos(snapshot.map, state.team),
-            |(_, pos)| pos,
-        );
         let bound = player
             .statistics
             .map_or(bota_proto::Fixed::ZERO, |stats| stats.bound);
@@ -261,10 +224,7 @@ fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         _ => return Err(vm.arg_error(args, 2, "physical, magical or pure damage type expected")),
     };
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
     let body = state.known_unit(id).filter(|_| state.askable(id));
     let value = match body {
@@ -282,17 +242,10 @@ fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     vm.results(&[Value::Number(f64::from(value))])
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "the catalogue damage variance may be a half-integer"
-)]
 fn variance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(
         16 + snapshot.units.len() as u64
             + snapshot.players.len() as u64
@@ -308,9 +261,7 @@ fn variance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     let value = if state.askable(id) {
         unit_data::base_definition(&state, id)
             .map(bota_core::base_damage_variance)
-            .map_or(Value::Number(-1.0), |value| {
-                Value::Number(f64::from(value.raw) / 65536.0)
-            })
+            .map_or(Value::Number(-1.0), |value| Value::Number(fixed_f64(value)))
     } else {
         Value::Number(-1.0)
     };

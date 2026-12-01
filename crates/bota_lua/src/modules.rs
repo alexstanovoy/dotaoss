@@ -45,11 +45,6 @@ impl ModuleBank {
         self.prepare = true;
     }
 
-    #[cfg(feature = "native")]
-    pub(crate) fn prepare_sources(&mut self) {
-        self.prepare_workshop();
-    }
-
     /// Supplies trusted local model timing before scripts start. No script can change it.
     pub fn set_activity_profile(
         &mut self,
@@ -114,12 +109,9 @@ impl ModuleBank {
     pub(crate) fn insert_file(
         &mut self,
         root: &str,
-        relative: &str,
+        name: &ModuleName,
         source: &[u8],
     ) -> Result<(), BindingError> {
-        let name: ModuleName = relative
-            .parse()
-            .map_err(|_| BindingError::Configuration("invalid module name"))?;
         self.insert_key(format!("{root}/{name}"), source)
     }
 

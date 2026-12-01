@@ -5,17 +5,23 @@ use bota_proto::{BuybackView, EntityId, Order};
 
 use super::{
     CALL_FUEL,
-    context::{ApiContext, register_unit},
+    context::{ApiContext, register_units},
     globals::seconds,
     *,
 };
 use crate::state::State;
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_unit(lua, context, "GetBuybackCooldown", cooldown)?;
-    register_unit(lua, context, "GetBuybackCost", cost)?;
-    register_unit(lua, context, "HasBuyback", has)?;
-    register_unit(lua, context, "ActionImmediate_Buyback", buy_back)
+    register_units(
+        lua,
+        context,
+        &[
+            ("GetBuybackCooldown", cooldown),
+            ("GetBuybackCost", cost),
+            ("HasBuyback", has),
+            ("ActionImmediate_Buyback", buy_back),
+        ],
+    )
 }
 
 /// What a teammate hero's seat tells of its buyback, with the gold it holds after this turn's
@@ -29,10 +35,7 @@ struct Told {
 }
 
 fn told(state: &State, vm: &mut Vm, unit: EntityId) -> Result<Option<Told>, LuaError> {
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .ok_or_else(|| vm.error("a current view is required"))?;
+    let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(CALL_FUEL + snapshot.players.len() as u64)?;
     let Some(player) = snapshot
         .players
@@ -100,9 +103,7 @@ fn has(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError>
 fn buy_back(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let unit = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
-    if Some(unit) != state.own_id() {
-        return Err(vm.error("action requires the active bot"));
-    }
+    state.require_own(vm, unit)?;
     let asked = state
         .orders
         .iter()

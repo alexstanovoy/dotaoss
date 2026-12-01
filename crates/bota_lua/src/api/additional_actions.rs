@@ -1,14 +1,20 @@
 //! Ordinary inventory and queued movement requests; the server enforces legality.
 use super::{
-    context::{ApiContext, register_unit},
+    context::{ApiContext, register_units},
     globals::bounded_integer,
     *,
 };
 use bota_proto::{ItemSlot, Order, Target};
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_unit(lua, context, "ActionImmediate_SwapItems", swap)?;
-    register_unit(lua, context, "ActionQueue_MoveToLocation", queue_move)?;
-    register_unit(lua, context, "Action_MovePath", path)
+    register_units(
+        lua,
+        context,
+        &[
+            ("ActionImmediate_SwapItems", swap),
+            ("ActionQueue_MoveToLocation", queue_move),
+            ("Action_MovePath", path),
+        ],
+    )
 }
 fn swap(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
@@ -71,9 +77,7 @@ fn path(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     let orders = bota_client_core::movement_path_orders(&points)
         .ok_or_else(|| vm.error("movement path exceeds the waypoint limit"))?;
     let mut state = context.state.borrow_mut();
-    if Some(id) != state.own_id() {
-        return Err(vm.error("action requires the active bot"));
-    }
+    state.require_own(vm, id)?;
     let actions: Vec<_> = orders
         .into_iter()
         .map(|issued| bota_client_core::bot_actions::BotAction {
