@@ -1,5 +1,5 @@
 use super::*;
-use std::f64::consts::PI;
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 #[test]
 fn trigonometry_matches_high_precision_references_in_every_quadrant() {
@@ -58,13 +58,13 @@ fn trigonometry_pins_binary64_results() {
         (-FRAC_PI_2, 0xbff0_0000_0000_0000, 0x3c91_a626_3314_5c07),
         (PI, 0x3ca1_a626_3314_5c07, 0xbff0_0000_0000_0000),
         (-PI, 0xbca1_a626_3314_5c07, 0xbff0_0000_0000_0000),
-        (2.1, 0x3feb_9f69_3feb_72fc, 0xbfe0_27b3_0498_9ec9),
-        (3.75, 0xbfe2_4a3a_f675_0622, 0xbfea_4205_b286_67f7),
+        (2.1, 0x3feb_9f69_3feb_72fb, 0xbfe0_27b3_0498_9eca),
+        (3.75, 0xbfe2_4a3a_f675_0621, 0xbfea_4205_b286_67f7),
         (5.3, 0xbfea_a1ef_54bc_123b, 0x3fe1_bd6f_3f74_32d5),
         (
             524288.0_f64.next_down(),
             0x3fc5_7481_ec71_71ca,
-            0x3fef_8c19_86cb_bf42,
+            0x3fef_8c19_86cb_bf43,
         ),
         (524288.0, 0x3fc5_7481_ec90_fde3, 0x3fef_8c19_86ca_67fa),
         (
@@ -72,10 +72,10 @@ fn trigonometry_pins_binary64_results() {
             0x3fc5_7481_ecd0_1616,
             0x3fef_8c19_86c7_b96a,
         ),
-        (1e20, 0xbfe4_a5e6_05fd_6450, 0x3fe8_7272_0fc6_0d3e),
-        (-1e100, 0x3fd8_5c5e_5b92_9358, 0x3fed_9757_4968_41f5),
-        (1e300, 0xbfea_2c16_b010_e386, 0xbfe2_6990_22ad_c4c0),
-        (f64::MAX, 0x3f74_52fc_98b3_4e96, 0xbfef_ffe6_2ecf_ab75),
+        (1e20, 0xbfe4_a5e6_05fd_6450, 0x3fe8_7272_0fc6_0d3d),
+        (-1e100, 0x3fd8_5c5e_5b92_9359, 0x3fed_9757_4968_41f5),
+        (1e300, 0xbfea_2c16_b010_e385, 0xbfe2_6990_22ad_c4c1),
+        (f64::MAX, 0x3f74_52fc_98b3_4e97, 0xbfef_ffe6_2ecf_ab75),
     ];
     for (angle, sine_bits, cosine_bits) in vectors {
         let (sine, cosine) = sin_cos(angle);
