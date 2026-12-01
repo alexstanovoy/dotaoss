@@ -159,8 +159,7 @@ pub(crate) fn project_combat_log_entry(
                 // When Meepo dies, Source 2 emits a separate `DEATH` entry for each surviving
                 // clone with `attacker == target == npc_dota_hero_meepo` and
                 // `inflictor == "meepo_divided_we_stand"`. Emit only the true death entry.
-                if inflictor_name == Some("meepo_divided_we_stand")
-                    && attacker_name == target_name
+                if inflictor_name == Some("meepo_divided_we_stand") && attacker_name == target_name
                 {
                     return;
                 }
@@ -419,8 +418,22 @@ mod tests {
         assert_eq!(names.get(Some(2)), Some("meepo_divided_we_stand"));
 
         let hero_lookup = |k: &str| match k {
-            "npc_dota_hero_meepo" => Some((SlotId(0), EntityId { idx: 10, generation: 1 }, Team::Radiant)),
-            "npc_dota_hero_puck" => Some((SlotId(5), EntityId { idx: 20, generation: 1 }, Team::Dire)),
+            "npc_dota_hero_meepo" => Some((
+                SlotId(0),
+                EntityId {
+                    idx: 10,
+                    generation: 1,
+                },
+                Team::Radiant,
+            )),
+            "npc_dota_hero_puck" => Some((
+                SlotId(5),
+                EntityId {
+                    idx: 20,
+                    generation: 1,
+                },
+                Team::Dire,
+            )),
             _ => None,
         };
         let struct_lookup = |_: &str, _: Team| None;
@@ -441,7 +454,10 @@ mod tests {
         reinc.will_reincarnate = Some(true);
         let mut out = Vec::new();
         project_combat_log_entry(&reinc, &names, &ctx, &mut out);
-        assert!(out.is_empty(), "reincarnation must not emit EventKind::Died");
+        assert!(
+            out.is_empty(),
+            "reincarnation must not emit EventKind::Died"
+        );
 
         // 2. Meepo clone cascade (`meepo_divided_we_stand` self-kill) -> ignored.
         let mut clone_death = CombatLogEntry::decode(&[]).expect("empty entry");
@@ -450,7 +466,10 @@ mod tests {
         clone_death.target_name = Some(0);
         clone_death.inflictor_name = Some(2);
         project_combat_log_entry(&clone_death, &names, &ctx, &mut out);
-        assert!(out.is_empty(), "Meepo clone cascade must not emit EventKind::Died");
+        assert!(
+            out.is_empty(),
+            "Meepo clone cascade must not emit EventKind::Died"
+        );
 
         // 3. True enemy kill of Meepo -> emits exactly one `EventKind::Died`.
         let mut real_death = CombatLogEntry::decode(&[]).expect("empty entry");
@@ -462,8 +481,14 @@ mod tests {
         assert!(matches!(
             out[0],
             EventKind::Died {
-                unit: EntityId { idx: 10, generation: 1 },
-                killer: Some(EntityId { idx: 20, generation: 1 }),
+                unit: EntityId {
+                    idx: 10,
+                    generation: 1
+                },
+                killer: Some(EntityId {
+                    idx: 20,
+                    generation: 1
+                }),
                 denied: false,
                 ..
             }

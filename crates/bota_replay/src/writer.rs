@@ -309,7 +309,9 @@ impl ReplayWriter {
         }
         let Some((head, payload)) = msg_record_frame(frame) else {
             let len = frame.len();
-            eprintln!("bota_replay: the replay stops here (a frame of {len} bytes holds no record)");
+            eprintln!(
+                "bota_replay: the replay stops here (a frame of {len} bytes holds no record)"
+            );
             self.close_at_cap();
             return WriteStep::Rejected;
         };
@@ -764,14 +766,10 @@ mod tests {
 
     #[test]
     fn pre_write_frame_error_closes_stream_cleanly_without_recording_rejected_snapshot() {
-        let brp = std::env::temp_dir().join(format!(
-            "bota-replay-bad-frame-{}.brp",
-            std::process::id()
-        ));
-        let meta = std::env::temp_dir().join(format!(
-            "bota-replay-bad-frame-{}.meta",
-            std::process::id()
-        ));
+        let brp =
+            std::env::temp_dir().join(format!("bota-replay-bad-frame-{}.brp", std::process::id()));
+        let meta =
+            std::env::temp_dir().join(format!("bota-replay-bad-frame-{}.meta", std::process::id()));
         let mut writer =
             ReplayWriter::open(Some(&brp), None, Some(&meta), true).expect("open writer");
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
@@ -803,8 +801,14 @@ mod tests {
                 .iter()
                 .any(|r| matches!(r, crate::meta::MetaRecord::Sample { tick: 1, .. }))
         };
-        assert!(!has_sample(&trailer_meta), "rejected snapshot must not appear in trailer");
-        assert!(!has_sample(&sidecar_meta), "rejected snapshot must not appear in sidecar meta");
+        assert!(
+            !has_sample(&trailer_meta),
+            "rejected snapshot must not appear in trailer"
+        );
+        assert!(
+            !has_sample(&sidecar_meta),
+            "rejected snapshot must not appear in sidecar meta"
+        );
 
         let _ = std::fs::remove_file(&brp);
         let _ = std::fs::remove_file(&meta);

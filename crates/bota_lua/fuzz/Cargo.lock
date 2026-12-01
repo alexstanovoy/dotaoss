@@ -117,7 +117,7 @@ dependencies = [
  "bota_client_core",
  "bota_core",
  "bota_proto",
- "luagee",
+ "luagee 0.1.5",
  "serde",
  "serde_json",
 ]
@@ -132,7 +132,7 @@ dependencies = [
  "bota_proto",
  "bota_server",
  "libfuzzer-sys",
- "luagee",
+ "luagee 0.1.5 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
@@ -151,6 +151,7 @@ dependencies = [
  "bota_core",
  "bota_proto",
  "serde",
+ "zstd",
 ]
 
 [[package]]
@@ -174,7 +175,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
- "zstd",
 ]
 
 [[package]]
@@ -470,6 +470,10 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "luagee"
+version = "0.1.5"
 
 [[package]]
 name = "luagee"

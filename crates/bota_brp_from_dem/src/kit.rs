@@ -866,75 +866,11 @@ pub(crate) fn read_hero_kit(
         ));
     }
 
-    let mut abilities: Vec<AbilityView>;
-    let mut ability_entity_to_slot: Vec<(u32, u8)>;
+    let abilities: Vec<AbilityView>;
+    let ability_entity_to_slot: Vec<(u32, u8)>;
 
     if hero_id == HeroId::KEZ {
-        // Match `bota_server`'s 6-slot Kez discipline HUD (`[Q, W, E, SWITCH_DISCIPLINE, EMPTY, R]`)
-        // where Katana (`[ECHO_SLASH, GRAPPLING_CLAW, KAZURAI_KATANA, RAPTOR_DANCE]`) and Sai
-        // (`[FALCON_RUSH, TALON_TOSS, SHODO_SAI, RAVENS_VEIL]`) share HUD slots `[0, 1, 2, 5]`.
-        use bota_core::heroes::kez::{DISCIPLINE_HUD, KATANA, SAI, SWITCH_HUD};
-        let sai_active = raw_visible
-            .iter()
-            .any(|&(_, s2_hidden, ab)| !s2_hidden && SAI.contains(&ab.id));
-        let active_set = if sai_active { SAI } else { KATANA };
-        let other_set = if sai_active { KATANA } else { SAI };
-        let mut hud_slots: [Option<AbilityView>; 6] = [None; 6];
-        ability_entity_to_slot = Vec::with_capacity(10);
-        for (i, &hud_pos) in DISCIPLINE_HUD.iter().enumerate() {
-            let active_id = active_set[i];
-            let other_id = other_set[i];
-            if let Some(&(ent_idx, _, view)) =
-                raw_visible.iter().find(|&&(_, _, ab)| ab.id == active_id)
-            {
-                hud_slots[usize::from(hud_pos)] = Some(view);
-                ability_entity_to_slot.push((ent_idx, hud_pos));
-            }
-            if let Some(&(ent_idx, _, _)) =
-                raw_visible.iter().find(|&&(_, _, ab)| ab.id == other_id)
-            {
-                ability_entity_to_slot.push((ent_idx, hud_pos));
-            }
-        }
-        if let Some(&(ent_idx, _, view)) = raw_visible
-            .iter()
-            .find(|&&(_, _, ab)| ab.id == AbilityId::SWITCH_DISCIPLINE)
-        {
-            hud_slots[usize::from(SWITCH_HUD)] = Some(view);
-            ability_entity_to_slot.push((ent_idx, SWITCH_HUD));
-        }
-        if let Some(&(ent_idx, _, _)) = raw_visible
-            .iter()
-            .find(|&&(_, _, ab)| ab.id == AbilityId::SHODO_SAI_PARRY_CANCEL)
-        {
-            ability_entity_to_slot.push((ent_idx, DISCIPLINE_HUD[2]));
-        }
-        let empty_view = AbilityView {
-            id: AbilityId::EMPTY,
-            level: 0,
-            max_level: 0,
-            cooldown_left: 0,
-            mana_cost: 0,
-            range: 0,
-            aim: bota_proto::Aim::Own,
-            passive: true,
-            on: false,
-            can_level: false,
-            learnable: None,
-            charges: 0,
-            charge_restore_left: 0,
-        };
-        abilities = hud_slots
-            .into_iter()
-            .map(|s| s.unwrap_or(empty_view))
-            .collect();
-        for (sub_ent, parent_id) in hidden_sub_entities {
-            if let Some(parent_slot) = abilities.iter().position(|a| {
-                a.id == parent_id || bota_core::learn_group(a.id) == bota_core::learn_group(parent_id)
-            }) {
-                ability_entity_to_slot.push((sub_ent, parent_slot as u8));
-            }
-        }
+        (abilities, ability_entity_to_slot) = layout_kez_hud(&raw_visible, &hidden_sub_entities);
     } else {
         // Align visible abilities strictly to `bota_core::hero_def(hero_id).abilities` order first
         // so slot indices match `bota_server` across all 127 heroes (putting Q/W/E/R, innates, and
@@ -974,20 +910,22 @@ pub(crate) fn read_hero_kit(
             }
         }
 
-        abilities = Vec::with_capacity(ordered.len());
-        ability_entity_to_slot = Vec::with_capacity(ordered.len() + hidden_sub_entities.len());
+        let mut out_abilities = Vec::with_capacity(ordered.len());
+        let mut out_entity_to_slot = Vec::with_capacity(ordered.len() + hidden_sub_entities.len());
         for (ent_idx, _, view) in ordered {
-            let slot_idx = abilities.len() as u8;
-            ability_entity_to_slot.push((ent_idx, slot_idx));
-            abilities.push(view);
+            let slot_idx = out_abilities.len() as u8;
+            out_entity_to_slot.push((ent_idx, slot_idx));
+            out_abilities.push(view);
         }
         // Bind hidden cancel/contextual sub-ability entities to their parent ability slot so cancel
         // and stance-swap orders map cleanly (matching `bota_server`).
         for (sub_ent, parent_id) in hidden_sub_entities {
-            if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
-                ability_entity_to_slot.push((sub_ent, parent_slot as u8));
+            if let Some(parent_slot) = out_abilities.iter().position(|a| a.id == parent_id) {
+                out_entity_to_slot.push((sub_ent, parent_slot as u8));
             }
         }
+        abilities = out_abilities;
+        ability_entity_to_slot = out_entity_to_slot;
     }
 
     // Read item slots 0..18:
@@ -1823,4 +1761,169 @@ fn neutral_tier_of(artifact: ItemId) -> Option<u8> {
         }
     }
     None
+}
+
+/// Projects Kez's 6-slot discipline HUD (`[Q, W, E, SWITCH_DISCIPLINE, EMPTY, R]`) matching
+/// `bota_server`, including replacing slot 2 (`SHODO_SAI`) with `SHODO_SAI_PARRY_CANCEL` while
+/// Shodo Sai Parry is active.
+fn layout_kez_hud(
+    raw_visible: &[(u32, bool, AbilityView)],
+    hidden_sub_entities: &[(u32, AbilityId)],
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    use bota_core::heroes::kez::{DISCIPLINE_HUD, KATANA, SAI, SWITCH_HUD};
+
+    let sai_active = raw_visible.iter().any(|&(_, s2_hidden, ab)| {
+        !s2_hidden && (SAI.contains(&ab.id) || ab.id == AbilityId::SHODO_SAI_PARRY_CANCEL)
+    });
+    let active_set = if sai_active { SAI } else { KATANA };
+    let other_set = if sai_active { KATANA } else { SAI };
+    let mut hud_slots: [Option<AbilityView>; 6] = [None; 6];
+    let mut ability_entity_to_slot = Vec::with_capacity(10);
+
+    for (i, &hud_pos) in DISCIPLINE_HUD.iter().enumerate() {
+        let active_id = active_set[i];
+        let other_id = other_set[i];
+        if let Some(&(ent_idx, _, view)) =
+            raw_visible.iter().find(|&&(_, _, ab)| ab.id == active_id)
+        {
+            hud_slots[usize::from(hud_pos)] = Some(view);
+            ability_entity_to_slot.push((ent_idx, hud_pos));
+        }
+        if let Some(&(ent_idx, _, _)) = raw_visible.iter().find(|&&(_, _, ab)| ab.id == other_id) {
+            ability_entity_to_slot.push((ent_idx, hud_pos));
+        }
+    }
+    if let Some(&(ent_idx, _, view)) = raw_visible
+        .iter()
+        .find(|&&(_, _, ab)| ab.id == AbilityId::SWITCH_DISCIPLINE)
+    {
+        hud_slots[usize::from(SWITCH_HUD)] = Some(view);
+        ability_entity_to_slot.push((ent_idx, SWITCH_HUD));
+    }
+    if let Some(&(ent_idx, s2_hidden, view)) = raw_visible
+        .iter()
+        .find(|&&(_, _, ab)| ab.id == AbilityId::SHODO_SAI_PARRY_CANCEL)
+    {
+        let parry_slot = DISCIPLINE_HUD[2];
+        if sai_active && (!s2_hidden || hud_slots[usize::from(parry_slot)].is_none()) {
+            hud_slots[usize::from(parry_slot)] = Some(view);
+        }
+        ability_entity_to_slot.push((ent_idx, parry_slot));
+    }
+
+    let empty_view = AbilityView {
+        id: AbilityId::EMPTY,
+        level: 0,
+        max_level: 0,
+        cooldown_left: 0,
+        mana_cost: 0,
+        range: 0,
+        aim: bota_proto::Aim::Own,
+        passive: true,
+        on: false,
+        can_level: false,
+        learnable: None,
+        charges: 0,
+        charge_restore_left: 0,
+    };
+    let abilities: Vec<AbilityView> = hud_slots
+        .into_iter()
+        .map(|s| s.unwrap_or(empty_view))
+        .collect();
+    for &(sub_ent, parent_id) in hidden_sub_entities {
+        if let Some(parent_slot) = abilities.iter().position(|a| {
+            a.id == parent_id || bota_core::learn_group(a.id) == bota_core::learn_group(parent_id)
+        }) {
+            ability_entity_to_slot.push((sub_ent, parent_slot as u8));
+        }
+    }
+    (abilities, ability_entity_to_slot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stub_ability(id: AbilityId) -> AbilityView {
+        AbilityView {
+            id,
+            level: 1,
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: 0,
+            range: 0,
+            aim: bota_proto::Aim::Own,
+            passive: false,
+            on: false,
+            can_level: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+        }
+    }
+
+    #[test]
+    fn kez_hud_projects_shodo_sai_parry_cancel_in_slot_2_during_active_parry() {
+        // Active Shodo Sai Parry in Source 2 hides `SHODO_SAI` and unhides `SHODO_SAI_PARRY_CANCEL`.
+        let raw_parry = vec![
+            (10, true, stub_ability(AbilityId::ECHO_SLASH)),
+            (11, true, stub_ability(AbilityId::GRAPPLING_CLAW)),
+            (12, true, stub_ability(AbilityId::KAZURAI_KATANA)),
+            (13, false, stub_ability(AbilityId::SWITCH_DISCIPLINE)),
+            (14, true, stub_ability(AbilityId::RAPTOR_DANCE)),
+            (15, false, stub_ability(AbilityId::FALCON_RUSH)),
+            (16, false, stub_ability(AbilityId::TALON_TOSS)),
+            (17, false, stub_ability(AbilityId::SHODO_SAI_PARRY_CANCEL)),
+            (18, false, stub_ability(AbilityId::RAVENS_VEIL)),
+        ];
+        let (hud, map) = layout_kez_hud(&raw_parry, &[]);
+        let ids: Vec<AbilityId> = hud.iter().map(|a| a.id).collect();
+        assert_eq!(
+            ids,
+            vec![
+                AbilityId::FALCON_RUSH,
+                AbilityId::TALON_TOSS,
+                AbilityId::SHODO_SAI_PARRY_CANCEL,
+                AbilityId::SWITCH_DISCIPLINE,
+                AbilityId::EMPTY,
+                AbilityId::RAVENS_VEIL,
+            ]
+        );
+        assert!(
+            map.contains(&(17, 2)),
+            "SHODO_SAI_PARRY_CANCEL entity must bind to HUD slot 2"
+        );
+        assert!(
+            map.contains(&(12, 2)),
+            "Katana counterpart must remain bound to HUD slot 2"
+        );
+
+        // Once parry ends, `SHODO_SAI` returns to slot 2 and `SHODO_SAI_PARRY_CANCEL` is hidden.
+        let raw_sai = vec![
+            (10, true, stub_ability(AbilityId::ECHO_SLASH)),
+            (11, true, stub_ability(AbilityId::GRAPPLING_CLAW)),
+            (12, true, stub_ability(AbilityId::KAZURAI_KATANA)),
+            (13, false, stub_ability(AbilityId::SWITCH_DISCIPLINE)),
+            (14, true, stub_ability(AbilityId::RAPTOR_DANCE)),
+            (15, false, stub_ability(AbilityId::FALCON_RUSH)),
+            (16, false, stub_ability(AbilityId::TALON_TOSS)),
+            (19, false, stub_ability(AbilityId::SHODO_SAI)),
+            (18, false, stub_ability(AbilityId::RAVENS_VEIL)),
+        ];
+        let (hud_after, map_after) = layout_kez_hud(&raw_sai, &[(17, AbilityId::SHODO_SAI)]);
+        let ids_after: Vec<AbilityId> = hud_after.iter().map(|a| a.id).collect();
+        assert_eq!(
+            ids_after,
+            vec![
+                AbilityId::FALCON_RUSH,
+                AbilityId::TALON_TOSS,
+                AbilityId::SHODO_SAI,
+                AbilityId::SWITCH_DISCIPLINE,
+                AbilityId::EMPTY,
+                AbilityId::RAVENS_VEIL,
+            ]
+        );
+        assert!(map_after.contains(&(19, 2)));
+        assert!(map_after.contains(&(17, 2)));
+    }
 }

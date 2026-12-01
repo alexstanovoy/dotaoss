@@ -229,9 +229,7 @@ impl ProjectileTracker {
         }
         let idx = entindex as u32;
         let should_keep = |p: &ActiveProjectile| {
-            !(p.disjointable
-                && p.target_ent_idx == Some(idx)
-                && (!attacks_only || p.is_attack))
+            !(p.disjointable && p.target_ent_idx == Some(idx) && (!attacks_only || p.is_attack))
         };
         self.tracking_by_handle.retain(|_, p| should_keep(p));
         self.unhandled.retain(should_keep);
@@ -688,11 +686,7 @@ mod tests {
         );
 
         let destroy_lin = dotadem::message::dota::DestroyLinearProjectile { handle: Some(5) };
-        tracker.on_linear(
-            &LinearProjectile::Destroy(destroy_lin),
-            10.0,
-            &|_| None,
-        );
+        tracker.on_linear(&LinearProjectile::Destroy(destroy_lin), 10.0, &|_| None);
         assert!(tracker.linear_by_handle.is_empty());
         assert_eq!(tracker.tracking_by_handle.len(), 1);
 
@@ -702,12 +696,11 @@ mod tests {
         by_src.insert(11u32, (units[1].id, (1500.0, 0.0), 1usize));
         let loot = FxHashMap::default();
 
-        let views = tracker.step_and_project(10.0, 1.0 / 30.0, &by_src, &units, &loot, &|_| {
-            SeenBy {
+        let views =
+            tracker.step_and_project(10.0, 1.0 / 30.0, &by_src, &units, &loot, &|_| SeenBy {
                 radiant: false,
                 dire: true,
-            }
-        });
+            });
         assert_eq!(views.len(), 1);
         assert_eq!(
             views[0].model, None,

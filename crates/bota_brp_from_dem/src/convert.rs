@@ -735,6 +735,8 @@ fn is_known_summon_class(class: &str) -> bool {
             | "CDOTA_Unit_Undying_Tombstone"
             | "CDOTA_BaseNPC_Tinker_Turret"
             | "CDOTA_Unit_ZeusCloud"
+            | "CDOTA_Unit_IngisFatuus"
+            | "CDOTA_Unit_IgnisFatuus"
             | "CDOTA_Unit_Underlord_Portal"
             | "CDOTA_Unit_Tidehunter_Anchor"
             | "CDOTA_Unit_Elder_Titan_AncestralSpirit"
@@ -4623,6 +4625,22 @@ mod tests {
             classify_class_name("CDOTA_Unit_Hero_Beastmaster_Thunderhide"),
             ClassKind::Summon
         );
-        assert!(is_known_summon_class("CDOTA_Unit_Hero_Beastmaster_Thunderhide"));
+        assert!(is_known_summon_class(
+            "CDOTA_Unit_Hero_Beastmaster_Thunderhide"
+        ));
+    }
+
+    #[test]
+    fn kotl_will_o_wisp_ingis_fatuus_is_known_summon_class() {
+        assert_eq!(
+            classify_class_name("CDOTA_Unit_IngisFatuus"),
+            ClassKind::Summon
+        );
+        assert_eq!(
+            classify_class_name("CDOTA_Unit_IgnisFatuus"),
+            ClassKind::Summon
+        );
+        assert!(is_known_summon_class("CDOTA_Unit_IngisFatuus"));
+        assert!(is_known_summon_class("CDOTA_Unit_IgnisFatuus"));
     }
 }

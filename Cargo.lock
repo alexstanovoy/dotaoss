@@ -254,6 +254,7 @@ dependencies = [
  "clap",
  "clap_builder",
  "digest",
+ "either",
  "foldhash",
  "futures-util",
  "getrandom 0.4.3",

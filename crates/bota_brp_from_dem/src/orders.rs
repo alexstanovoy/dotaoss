@@ -305,8 +305,12 @@ impl OrderDecoder {
                     pos.map(|toward| Order::MoveDirection { toward })
                 }
                 unit_orders::CAST_POSITION => {
-                    let pending_end =
-                        self.take_matching_vector(slot, actor_src, msg.ability_id, msg.sequence_number);
+                    let pending_end = self.take_matching_vector(
+                        slot,
+                        actor_src,
+                        msg.ability_id,
+                        msg.sequence_number,
+                    );
                     let target = match (pos, pending_end) {
                         (Some(start), Some(end)) => Target::Vector { start, end },
                         (Some(p), None) => Target::Pos(p),
@@ -315,8 +319,12 @@ impl OrderDecoder {
                     resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
                 }
                 unit_orders::CAST_TARGET => {
-                    let pending_end =
-                        self.take_matching_vector(slot, actor_src, msg.ability_id, msg.sequence_number);
+                    let pending_end = self.take_matching_vector(
+                        slot,
+                        actor_src,
+                        msg.ability_id,
+                        msg.sequence_number,
+                    );
                     let target = match (target_entity, pending_end, pos) {
                         (Some(unit), Some(end), _) => Target::VectorUnit { unit, end },
                         (Some(unit), None, _) => Target::Unit(unit),

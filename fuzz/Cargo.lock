@@ -142,6 +142,7 @@ dependencies = [
  "bota_core",
  "bota_proto",
  "serde",
+ "zstd",
 ]
 
 [[package]]
@@ -165,7 +166,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
- "zstd",
 ]
 
 [[package]]
