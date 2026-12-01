@@ -163,7 +163,11 @@ impl World {
         let with = Inflictor::Item(item);
         // What the user carries lengthens the reach the use is checked against, as it lengthened
         // the walk in.
-        let reach = self.reach_of(user, def.cast_range);
+        let reach = if def.effect.ignores_cast_range_bonus() {
+            def.cast_range
+        } else {
+            self.reach_of(user, def.cast_range)
+        };
         match def.effect {
             UseSpec::Toggle => {
                 if let Some(stack) = self

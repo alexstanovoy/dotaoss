@@ -48,7 +48,8 @@ impl Radius {
     }
 }
 
-/// Prefer [`Radius::aoe`] or [`Radius::fixed`]: a bare number is taken as [`Radius::aoe`].
+/// Deprecated: prefer [`Radius::aoe`] or [`Radius::fixed`]; a bare number is taken as
+/// [`Radius::aoe`] until remaining callers migrate (`rustc` denies `#[deprecated]` on trait impls).
 impl From<i32> for Radius {
     fn from(radius: i32) -> Self {
         Self::aoe(radius)
@@ -90,6 +91,8 @@ pub struct AreaQuery {
     pub sight: Sight,
     /// Restricts which normally eligible unit kinds can be picked.
     pub kinds: UnitTargets,
+    /// Whether invulnerable (non-banished) units are admitted.
+    pub admits_invulnerable: bool,
 }
 
 impl AreaQuery {
@@ -120,6 +123,7 @@ impl AreaQuery {
             pierce,
             sight: Sight::Ignore,
             kinds: AREA_KINDS,
+            admits_invulnerable: false,
         }
     }
 
@@ -132,6 +136,14 @@ impl AreaQuery {
     pub const fn seen_by(self, team: Team) -> Self {
         Self {
             sight: Sight::Require(team),
+            ..self
+        }
+    }
+
+    /// Also admits invulnerable (non-banished) units.
+    pub const fn including_invulnerable(self) -> Self {
+        Self {
+            admits_invulnerable: true,
             ..self
         }
     }
@@ -213,6 +225,13 @@ impl World {
         )
     }
 
+    pub(crate) fn resolve_radius(&self, caster: Entity, radius: Radius) -> Fixed {
+        match radius {
+            Radius::Raw(raw) => self.widened_of(caster, raw),
+            Radius::Widened(widened) => bota_core::rules::units(widened),
+        }
+    }
+
     /// An area of `caster`'s side, its radius widened by the caster's AoE bonus if [`Radius`]
     /// says it is still to be.
     pub(super) fn area_query(
@@ -223,10 +242,7 @@ impl World {
         radius: Radius,
         pierce: Pierce,
     ) -> Option<AreaQuery> {
-        let reach = match radius {
-            Radius::Raw(raw) => self.widened_of(caster, raw),
-            Radius::Widened(widened) => bota_core::rules::units(widened),
-        };
+        let reach = self.resolve_radius(caster, radius);
         let side = *self.team.get(caster)?;
         Some(AreaQuery::of(allegiance, side, center, reach, pierce))
     }
@@ -351,29 +367,37 @@ impl World {
                     .is_some_and(|&kind| query.admits_kind(kind)))
             && match query.sight {
                 Sight::Ignore => true,
-                Sight::Require(team) => self.can_see(team, entity),
+                Sight::Require(team) => self.target_visible_to_side(entity, team),
             }
     }
 
     fn admits_allegiance(&self, query: AreaQuery, entity: Entity) -> bool {
-        let pierces = query.pierce == Pierce::Bkb;
-        let enemy = || self.valid_spell_hit_enemy(query.side, entity, pierces);
-        let ally = || self.valid_spell_hit_ally(query.side, entity, pierces);
-        match query.allegiance {
-            Allegiance::Enemies => enemy(),
-            Allegiance::Allies => ally(),
-            Allegiance::Both => enemy() || ally(),
-        }
-    }
-
-    /// [`World::valid_spell_hit_enemy`] for one of `side`'s own: living, in the world, not
-    /// invulnerable, and of a kind area spells strike.
-    fn valid_spell_hit_ally(&self, side: Team, entity: Entity, pierces_bkb: bool) -> bool {
-        self.team.get(entity) == Some(&side)
-            && self.kind.get(entity).is_some_and(|&kind| {
+        let Some(&unit_side) = self.team.get(entity) else {
+            return false;
+        };
+        let side_ok = match query.allegiance {
+            Allegiance::Enemies => unit_side != query.side,
+            Allegiance::Allies => unit_side == query.side,
+            Allegiance::Both => true,
+        };
+        if !side_ok
+            || !self.kind.get(entity).is_some_and(|&kind| {
                 kind_def(kind).struck_by_area_spells && kind_def(kind).selectable
             })
-            && !self.is_spell_blocked(entity, pierces_bkb)
+        {
+            return false;
+        }
+        let pierces = query.pierce == Pierce::Bkb;
+        if !query.admits_invulnerable {
+            return !self.is_spell_blocked(entity, pierces);
+        }
+        self.alive(entity)
+            && self.stats.get(entity).is_some_and(|s| {
+                !s.out_of_world
+                    && (pierces
+                        || !s.spell_immune
+                        || self.kind.get(entity) != Some(&UnitKind::Courier))
+            })
     }
 }
 

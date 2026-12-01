@@ -475,18 +475,6 @@ impl World {
             })
             .collect();
         for v in enemies {
-            let is_invis = self.stats.get(v).is_some_and(|s| s.hides)
-                || self.modifiers.get(v).is_some_and(|m| {
-                    m.active().any(|h| {
-                        matches!(
-                            h.kind,
-                            ModifierKind::RuneInvisibility
-                                | ModifierKind::RuneDisguise
-                                | ModifierKind::SmokeOfDeceit { .. }
-                        )
-                    })
-                });
-            let unseen_invis = !self.can_see(side, v) && is_invis;
             if let Some(vpos) = self.pos(v) {
                 self.add_fow_viewer_with_truesight(
                     side,
@@ -496,7 +484,7 @@ impl World {
                     sight_dur,
                 );
             }
-            if !unseen_invis && !self.is_spell_blocked(v, false) {
+            if !self.is_spell_blocked(v, false) {
                 self.apply_static_field(caster, v);
                 self.push_spell_hit(
                     Some(caster),

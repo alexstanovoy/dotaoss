@@ -480,7 +480,9 @@ impl Fnv {
 
     const fn support(self, value: crate::AreaSupport) -> Fnv {
         digest_struct!(self, value, crate::AreaSupport {
-            int [radius, health, mana], dispel_self: flag, u64 [reaches, lockout_margin, lockout_scope],
+            int [radius, health, mana],
+            dispel_self: flag, widens_radius: flag, affects_invulnerable: flag,
+            u64 [reaches, lockout_margin, lockout_scope],
             opt lockout |h, idx| h.u64(idx as u64),
             grants => |h| fnv_slice!(h, grants, |h, g| h.u64(*g as u64)),
             slice 0xDD => self_grants |h, g| h.u64(*g as u64),

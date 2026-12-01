@@ -400,10 +400,9 @@ fn scepter_nimbus_and_shard_lightning_hands_and_thundergods_wrath() {
     f.world.fill_pools(f.hero);
     f.cast(0, 5, Target::None);
     f.step(15);
-    assert_eq!(
-        f.hp(f.foe),
-        invis_hp,
-        "unseen invisible enemy hero must take 0 damage from Thundergod's Wrath"
+    assert!(
+        f.hp(f.foe) < invis_hp,
+        "Dota 7.42a: invisible enemy hero must take damage from Thundergod's Wrath"
     );
     assert!(
         f.world.can_see(Team::Radiant, f.foe),

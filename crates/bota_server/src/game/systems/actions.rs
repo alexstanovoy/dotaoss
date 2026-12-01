@@ -542,7 +542,11 @@ impl World {
                     || (matches!(def.aim, Some(Aim::Unit | Aim::Tree | Aim::Point))
                         && !def.behavior.has(Behavior::OVERSHOOT))
                 {
-                    self.reach_of(entity, def.cast_range)
+                    if def.effect.ignores_cast_range_bonus() && !at_an_ally {
+                        def.cast_range
+                    } else {
+                        self.reach_of(entity, def.cast_range)
+                    }
                 } else {
                     0
                 }

@@ -2183,6 +2183,11 @@ pub struct Recovery {
 }
 
 impl UseSpec {
+    /// Whether this use's cast range is fixed (not lengthened by cast range bonuses such as Aether Lens).
+    pub const fn ignores_cast_range_bonus(self) -> bool {
+        matches!(self, Self::Ward { .. } | Self::Dispense)
+    }
+
     /// Map exclusions are independent of range, terrain and current inventory.
     pub fn placement_allowed(self, map: &crate::MapDef, at: bota_proto::Vec2) -> bool {
         match self {

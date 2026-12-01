@@ -20,7 +20,11 @@ impl World {
             self.dispel(user, Dispel::Debuffs, DispelPower::Basic);
             self.ensure_stats(user);
         }
-        let reach = self.widened_of(user, support.radius);
+        let reach = if support.widens_radius {
+            self.widened_of(user, support.radius)
+        } else {
+            rules::units(support.radius)
+        };
         let rate = self
             .stats
             .get(user)
@@ -34,7 +38,14 @@ impl World {
             self.bodies_within(at, reach)
         };
         for target in targets {
-            if !self.support_reaches(user, target, support.reaches, (at, reach), side) {
+            if !self.support_reaches(
+                user,
+                target,
+                support.reaches,
+                support.affects_invulnerable,
+                (at, reach),
+                side,
+            ) {
                 continue;
             }
             let locked = self.support_locked(target, def, support);
@@ -51,6 +62,7 @@ impl World {
         user: Entity,
         target: Entity,
         reaches: bota_core::Reach,
+        affects_invulnerable: bool,
         (at, radius): (bota_proto::Vec2, bota_proto::Fixed),
         side: bota_proto::Team,
     ) -> bool {
@@ -59,10 +71,9 @@ impl World {
             && self.alive(target)
             && self.reach_takes(reaches, target)
             && (reaches == bota_core::Reach::Bearer
-                || self
-                    .stats
-                    .get(target)
-                    .is_some_and(|stats| !stats.invulnerable))
+                || self.stats.get(target).is_some_and(|stats| {
+                    !stats.out_of_world && (affects_invulnerable || !stats.invulnerable)
+                }))
             && self.pos(target).is_some_and(|pos| pos.within(at, radius))
     }
 

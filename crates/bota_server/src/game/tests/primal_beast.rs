@@ -84,8 +84,9 @@ fn colossal_innate_grants_slow_resist_and_aoe_bonus_respects_break() {
         "Colossal grants 0.75% slow resistance per 100 max health"
     );
     assert!(
-        st.aoe_bonus > 0,
-        "Colossal must grant AoE bonus scaling with max HP (got {})",
+        st.aoe_pct > 0 && st.aoe_bonus == 0,
+        "Colossal must grant % AoE bonus scaling with max HP, not flat (got pct={} flat={})",
+        st.aoe_pct,
         st.aoe_bonus
     );
 

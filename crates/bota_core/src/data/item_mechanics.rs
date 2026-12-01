@@ -1520,6 +1520,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
             lockout_margin: rules::TICKS_PER_SECOND,
             reaches: Reach::CombatantsAndBuildings,
+            affects_invulnerable: true,
             ..AreaSupport::recovery(int(&ITEM_PIPE, "barrier_radius"), 0, 0)
         }),
         ..from(&ITEM_PIPE)
@@ -2018,6 +2019,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         immediate: true,
         effect: UseSpec::Support(AreaSupport {
             grants: &[0],
+            widens_radius: false,
             ..AreaSupport::recovery(int(&ITEM_KOBOLD_CUP, "buff_radius"), 0, 0)
         }),
         ..neutral_from(&ITEM_KOBOLD_CUP)

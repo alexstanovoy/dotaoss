@@ -277,6 +277,10 @@ pub struct AreaSupport {
     pub dispel_self: bool,
     pub reaches: Reach,
     pub lockout_scope: SupportLockout,
+    /// Whether caster AoE bonuses widen `radius` (`false` for Kobold Cup's `buff_radius`).
+    pub widens_radius: bool,
+    /// Whether the active still reaches invulnerable (non-banished) allies (`true` for Pipe).
+    pub affects_invulnerable: bool,
 }
 
 impl AreaSupport {
@@ -292,6 +296,8 @@ impl AreaSupport {
             dispel_self: false,
             reaches: Reach::Combatants,
             lockout_scope: SupportLockout::All,
+            widens_radius: true,
+            affects_invulnerable: false,
         }
     }
 }

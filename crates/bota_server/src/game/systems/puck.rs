@@ -257,7 +257,7 @@ impl World {
             return false;
         };
         let d = &PUCK_WANING_RIFT_V;
-        let max_dist = self.lv_int(caster, &d.max_distance, lvl);
+        let max_dist = self.reach_of(caster, self.lv_int(caster, &d.max_distance, lvl));
         let radius = self.lv_int(caster, &d.radius, lvl);
         let dmg = self.lv_int(caster, &d.damage, lvl);
         let silence_ticks = self.lv_ticks(caster, &d.silence_duration, lvl);

@@ -2851,7 +2851,7 @@ fn stacked_attributes(
         sums.pace.slow_keep_bp =
             sums.pace.slow_keep_bp * (rules::NOMINAL_BP - sr_bp) / rules::NOMINAL_BP;
         now.slow_resist_bp = rules::NOMINAL_BP - sums.pace.slow_keep_bp;
-        now.aoe_bonus += i32::from(stacks) / 2;
+        now.aoe_pct += i32::from(stacks) / 2;
     }
     let delta = per_stack.scaled(stacks);
     add_attributes(&mut now.attributes, delta);
