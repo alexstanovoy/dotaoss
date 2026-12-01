@@ -23,6 +23,13 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     )?;
     register_unit(lua, context, "WasRecentlyDamagedByHero", hero)
 }
+
+pub(super) fn install_workshop_extensions(
+    lua: &mut Lua,
+    context: &ApiContext,
+) -> Result<(), BindingError> {
+    register_unit(lua, context, "WasRecentlyDamagedByPlayer", by_player)
+}
 fn recent(
     context: &ApiContext,
     vm: &mut Vm,
@@ -79,7 +86,7 @@ fn hero(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     });
     vm.results(&[Value::Boolean(answer)])
 }
-pub(super) fn by_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+fn by_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let pid = super::globals::bounded_integer(vm, args, 1, -1, 63)?;
     let seconds = vector::number(vm, args, 2)?;

@@ -310,6 +310,13 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     )
 }
 
+pub(super) fn install_workshop_extensions(
+    lua: &mut Lua,
+    context: &ApiContext,
+) -> Result<(), BindingError> {
+    register_named_globals(lua, context, &["GetHeroAssists"], player_read)
+}
+
 fn roster<'a>(state: &'a State, vm: &mut Vm) -> Result<&'a Snapshot, LuaError> {
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + 3 * (snapshot.players.len() * snapshot.players.len()) as u64)?;
@@ -390,7 +397,7 @@ fn opposing_team(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize
     vm.results(&[Value::Number(team_number(other))])
 }
 
-pub(super) fn player_read(
+fn player_read(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
@@ -436,11 +443,12 @@ fn player_id(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
     let state = context.state.borrow();
     let snapshot = roster(&state, vm)?;
     let slot = state.owner_slot(id);
-    if slot.is_none() && state.unit(id).is_none() {
-        if state.workshop_layout {
-            return vm.results(&[Value::Number(-1.0)]);
-        }
-        return Err(vm.error("unit is no longer known"));
+    if !state.or_stale_unit(
+        vm,
+        (slot.is_some() || state.unit(id).is_some()).then_some(true),
+        false,
+    )? {
+        return vm.results(&[Value::Number(-1.0)]);
     }
     let result = slot
         .and_then(|slot| engine_id(snapshot, slot))

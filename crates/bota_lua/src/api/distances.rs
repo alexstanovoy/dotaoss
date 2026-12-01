@@ -1,9 +1,13 @@
-//! Planar distance queries over the same received positions as GetLocation.
+//! Planar distance and facing queries over the same received positions as GetLocation.
 
-use super::context::{ApiContext, register_tagged_globals, register_unit};
-use crate::{BindingError, vector};
 use bota_proto::{EntityId, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
+
+use super::{
+    context::{ApiContext, register_global, register_tagged_globals, register_units},
+    globals::distance,
+};
+use crate::{BindingError, vector};
 
 #[derive(Clone, Copy)]
 enum Query {
@@ -11,6 +15,7 @@ enum Query {
     LocationSquared,
     UnitsSquared,
 }
+
 enum Destination {
     Point(Vec2),
     Unit(EntityId),
@@ -27,7 +32,17 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         ],
         query,
     )?;
-    register_unit(lua, context, "IsFacingLocation", facing_location)
+    register_global(lua, context, "GetUnitToUnitDistance", unit_distance)?;
+    register_units(
+        lua,
+        context,
+        &[
+            ("IsFacingLocation", facing_location),
+            ("DistanceFromFountain", fountain_distance),
+            ("DistanceFromSecretShop", secret_distance),
+            ("DistanceFromSideShop", side_distance),
+        ],
+    )
 }
 
 #[expect(
@@ -84,25 +99,18 @@ fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<u
     };
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(8 + lookups * (unit_lookup + snapshot.players.len() as u64))?;
-    let position_of = |id| {
-        if state.workshop_layout {
-            state.askable(id).then(|| state.position(id)).flatten()
-        } else {
-            state.position(id)
-        }
-    };
-    let a = match position_of(id) {
-        Some(position) => position,
-        None if state.workshop_layout => return vm.results(&[Value::Number(0.0)]),
-        None => return Err(vm.error("unit is no longer known")),
+    let Some(a) = state.or_stale_unit(vm, state.askable_position(id).map(Some), None)? else {
+        return vm.results(&[Value::Number(0.0)]);
     };
     let b = match destination {
         Destination::Point(point) => point,
-        Destination::Unit(id) => match position_of(id) {
-            Some(position) => position,
-            None if state.workshop_layout => return vm.results(&[Value::Number(0.0)]),
-            None => return Err(vm.error("unit is no longer known")),
-        },
+        Destination::Unit(id) => {
+            let Some(pos) = state.or_stale_unit(vm, state.askable_position(id).map(Some), None)?
+            else {
+                return vm.results(&[Value::Number(0.0)]);
+            };
+            pos
+        }
     };
     let distance = squared(a, b);
     vm.results(&[Value::Number(if matches!(kind, Query::Location) {
@@ -112,9 +120,89 @@ fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<u
     })])
 }
 
+/// Preserves exact `isqrt64 / 65536.0` rounding and strict non-Workshop `unit()` check.
+fn unit_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
+    vm.charge_fuel(1 + 2 * crate::state::HANDLE_FUEL)?;
+    let first_id = state.id(vm.arg(args, 0));
+    let second_id = state.id(vm.arg(args, 1));
+    let (Some(first_id), Some(second_id)) = (first_id, second_id) else {
+        return Err(vm.error("two unit handles expected"));
+    };
+    let pos = |id| {
+        if state.workshop_layout {
+            state.askable(id).then(|| state.position(id)).flatten()
+        } else {
+            state.unit(id).map(|unit| unit.pos)
+        }
+    };
+    let value = match (pos(first_id), pos(second_id)) {
+        (Some(a), Some(b)) => distance(a, b),
+        _ if state.workshop_layout => 0.0,
+        _ => return Err(vm.error("two unit handles expected")),
+    };
+    vm.results(&[Value::Number(value)])
+}
+
+fn fountain_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let observed = state
+        .unit(id)
+        .map(|unit| (unit.pos, unit.team))
+        .or_else(|| {
+            state
+                .dead_ally_pos(id)
+                .map(|(player, pos)| (pos, player.team))
+        });
+    let (pos, team) = state.or_stale_unit(vm, observed, (vector::origin(), state.team))?;
+    vm.results(&[Value::Number(distance(
+        pos,
+        bota_core::fountain_pos(snapshot.map, team),
+    ))])
+}
+
+fn secret_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(16 + snapshot.units.len() as u64)?;
+    vm.charge_fuel(
+        snapshot
+            .map
+            .secret_shops
+            .iter()
+            .map(|shop| shop.corners.len() as u64)
+            .sum(),
+    )?;
+    let distance = if let Some(known) = state.visible_unit(id) {
+        bota_core::distance_from_secret_shop(snapshot.map, known.unit.pos, known.unit.bound)
+    } else if let Some((player, pos)) = state.dead_ally_pos(id) {
+        vm.charge_fuel(snapshot.players.len() as u64)?;
+        let bound = player
+            .statistics
+            .map_or(bota_proto::Fixed::ZERO, |stats| stats.bound);
+        bota_core::distance_from_secret_shop(snapshot.map, pos, bound)
+    } else {
+        None
+    };
+    vm.results(&[distance.map_or(Value::Nil, |value| Value::Number(f64::from(value)))])
+}
+
+fn side_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let state = context.state.borrow();
+    state.or_stale_unit(vm, state.position(id).is_some().then_some(()), ())?;
+    // An absent shop's integer distance.
+    vm.results(&[Value::Number(f64::from(i32::MIN))])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn squared_distance_widens_both_raw_axes_before_subtraction_and_summing() {
         let high = Vec2 {

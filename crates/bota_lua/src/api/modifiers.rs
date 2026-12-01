@@ -87,16 +87,12 @@ fn read(
                 .effects
                 .get(index as usize)
                 .ok_or_else(|| vm.error("modifier index is not present"))?;
-            match name {
-                "GetModifierName" => {
-                    let definition = bota_core::effect_def(effect.id)
-                        .ok_or_else(|| vm.error("modifier definition is not known"))?;
-                    vm.new_string(definition.key.as_bytes())?
-                }
-                "GetModifierRemainingDuration" => {
-                    Value::Number(effect.ticks_left.map_or(-1.0, seconds))
-                }
-                _ => Value::Number(f64::from(effect.stacks.unwrap_or(0))),
+            if name == "GetModifierName" {
+                let definition = bota_core::effect_def(effect.id)
+                    .ok_or_else(|| vm.error("modifier definition is not known"))?;
+                vm.new_string(definition.key.as_bytes())?
+            } else {
+                Value::Number(effect.ticks_left.map_or(-1.0, seconds))
             }
         }
         _ => return Err(vm.error("unknown modifier query")),
@@ -112,9 +108,7 @@ fn read_dead_ally(
     name: &str,
 ) -> Result<usize, LuaError> {
     let dead_ally = state.is_dead_ally(id);
-    if !dead_ally && !state.workshop_layout {
-        return Err(vm.error("unit is no longer known"));
-    }
+    state.or_stale_unit(vm, dead_ally.then_some(()), ())?;
     vm.charge_fuel(16)?;
     let value = match name {
         "HasModifier" | "GetModifierByName" => {
@@ -132,7 +126,7 @@ fn read_dead_ally(
         "IsIllusion" | "IsStunned" | "IsInvisible" | "IsCastingAbility" | "IsCreep" | "IsTower" => {
             Value::Boolean(false)
         }
-        "GetModifierName" | "GetModifierRemainingDuration" | "GetModifierStackCount" => {
+        "GetModifierName" | "GetModifierRemainingDuration" => {
             let _ = bounded_integer(vm, args, 1, 0, bota_proto::MAX_EFFECTS_PER_UNIT as i32 - 1)?;
             if dead_ally || !state.workshop_layout {
                 return Err(vm.error("modifier index is not present"));

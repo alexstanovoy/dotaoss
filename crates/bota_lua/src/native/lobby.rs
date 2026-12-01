@@ -8,7 +8,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 const FRAME: Duration = Duration::from_millis(67);
-pub(super) const MAX_FRAMES: u32 = crate::api::match_metadata::SELECTION_TICKS / 2;
+pub(super) const MAX_FRAMES: u32 = crate::api::world::SELECTION_TICKS / 2;
 const LOBBY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Continues a seated connection with the match-start message already read by the draft.

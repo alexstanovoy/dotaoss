@@ -14,22 +14,12 @@ fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
     let snapshot = state.snapshot(vm)?;
     let originals = snapshot.statics.trees();
     vm.charge_fuel(8 + snapshot.units.len() as u64)?;
-    if !state.tracked(id) {
-        if state.workshop_layout {
-            let table = vm.new_table()?;
-            return vm.results(&[Value::Table(table)]);
-        }
-        return Err(vm.error("unit is no longer known"));
-    }
-    if !state.askable(id) {
+    if state.tracked(id) && !state.askable(id) {
         return vm.results(&[Value::Nil]);
     }
-    let Some(position) = state.position(id) else {
-        if state.workshop_layout {
-            let table = vm.new_table()?;
-            return vm.results(&[Value::Table(table)]);
-        }
-        return Err(vm.error("unit is no longer known"));
+    let Some(position) = state.or_stale_unit(vm, state.position(id).map(Some), None)? else {
+        let table = vm.new_table()?;
+        return vm.results(&[Value::Table(table)]);
     };
     let radius = Fixed::from_int(radius);
     let search = bota_client_core::TreeQuery::search_work(originals.len());

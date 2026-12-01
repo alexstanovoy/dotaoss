@@ -1,28 +1,31 @@
-//! Bounded circle queries over visible protocol positions.
+//! Bounded circle and segment projection queries over visible protocol positions.
 
 #![allow(
     clippy::float_arithmetic,
-    reason = "circle intersection candidates are rounded to protocol coordinates before evaluation"
+    reason = "circle intersection candidates and line projections use finite binary64 coordinates"
 )]
 
-use bota_proto::{Fixed, Vec2};
-use luagee::LuaError;
+use bota_proto::{Fixed, UnitKind, Vec2};
+use luagee::{Args, Lua, LuaError, Value, Vm};
 
-pub(super) fn project(
-    position: Vec2,
-    velocity: Option<bota_client_core::VelocityEstimate>,
-    delay: f64,
-) -> Option<Vec2> {
-    bota_client_core::project_observed_position(position, velocity, delay)
+use super::{
+    context::{ApiContext, register_global, register_unit},
+    globals::{boolean, distance, fixed_f64, integer},
+};
+use crate::{
+    BindingError,
+    vector::{self, Vectors},
+};
+
+pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
+    register_unit(lua, context, "FindAoELocation", aoe)?;
+    register_global(lua, context, "PointToLineDistance", point_to_line)
 }
 
 type Point = [f64; 2];
 
 fn point(value: Vec2) -> Point {
-    [
-        super::globals::fixed_f64(value.x),
-        super::globals::fixed_f64(value.y),
-    ]
+    [fixed_f64(value.x), fixed_f64(value.y)]
 }
 
 fn fixed(value: Point) -> Option<Vec2> {
@@ -101,7 +104,7 @@ impl CircleSearch<'_> {
     }
 }
 
-pub(super) fn best_circle(
+fn best_circle(
     base: Vec2,
     range: f64,
     radius: f64,
@@ -148,4 +151,107 @@ pub(super) fn best_circle(
         }
     }
     Ok(search.best)
+}
+
+fn aoe_result(
+    vm: &mut Vm,
+    vectors: Vectors,
+    count: usize,
+    target: Option<Vec2>,
+) -> Result<usize, LuaError> {
+    let table = vm.new_table()?;
+    vm.raw_set_field(table, b"count", Value::Number(count as f64))?;
+    let loc = match target {
+        Some(target) => vectors.location(vm, target)?,
+        None => vectors.value(vm, [0.0; 3])?,
+    };
+    vm.raw_set_field(table, b"targetloc", loc)?;
+    vm.results(&[Value::Table(table)])
+}
+
+fn aoe(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let own = context.receiver(vm, args)?;
+    let enemies = boolean(vm, args, 1)?;
+    let heroes = boolean(vm, args, 2)?;
+    let base = vector::position(vm, vm.arg(args, 3))?;
+    let range = vector::number(vm, args, 4)?.clamp(0.0, 32767.0);
+    let radius = vector::number(vm, args, 5)?.clamp(0.0, 1600.0);
+    let delay = vector::number(vm, args, 6)?.max(0.0);
+    let health = integer(vm, args, 7)?;
+    let state = context.state.borrow();
+    let Some(unit) = state.or_stale_unit(vm, state.unit(own).map(Some), None)? else {
+        return aoe_result(vm, context.vectors, 0, None);
+    };
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(1 + snapshot.units.len() as u64 / 4)?;
+    let mut points = Vec::with_capacity(snapshot.units.len());
+    for known in &snapshot.units {
+        let other = &known.unit;
+        let kind = if heroes {
+            other.kind == UnitKind::Hero
+        } else {
+            bota_core::kind_def(other.kind).creep
+        };
+        if !known.visible
+            || other.id == own
+            || other.hp <= 0
+            || (other.team != unit.team) != enemies
+            || !kind
+            || (health > 0 && i64::from(other.hp) > health)
+        {
+            continue;
+        }
+        let position = bota_client_core::project_observed_position(
+            known.last_visible.1,
+            known.velocity,
+            delay,
+        )
+        .ok_or_else(|| vm.error("predicted location is outside protocol coordinates"))?;
+        if distance(base, position) <= range + radius {
+            points.push(position);
+        }
+    }
+    let (target, count) = best_circle(base, range, radius, &points, &mut |fuel| {
+        vm.charge_fuel(fuel)
+    })?;
+    aoe_result(vm, context.vectors, count, Some(target))
+}
+
+fn point_to_line(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(32)?;
+    let a = vector::read(vm, vm.arg(args, 0))?;
+    let b = vector::read(vm, vm.arg(args, 1))?;
+    let p = vector::read(vm, vm.arg(args, 2))?;
+    let delta = [b[0] - a[0], b[1] - a[1]];
+    let toward = [p[0] - a[0], p[1] - a[1]];
+    let squared = delta[0] * delta[0] + delta[1] * delta[1];
+    let along = if squared > 0.0 {
+        (delta[0] * toward[0] + delta[1] * toward[1]) / squared
+    } else {
+        0.0
+    };
+    let fraction = along.clamp(0.0, 1.0);
+    let point = std::array::from_fn(|index| a[index] + (b[index] - a[index]) * fraction);
+    let distance = crate::math::hypot(p[0] - point[0], p[1] - point[1]);
+    if !along.is_finite() || !distance.is_finite() {
+        return Err(vm.error("point projection is not finite"));
+    }
+    let point = context.vectors.value(vm, point)?;
+    vm.pin(point)?;
+    let result = (|| {
+        let table = vm.new_table()?;
+        for (name, value) in [
+            (
+                b"within".as_slice(),
+                Value::Boolean((0.0..=1.0).contains(&along)),
+            ),
+            (b"distance", Value::Number(distance)),
+            (b"point", point),
+        ] {
+            vm.raw_set_field(table, name, value)?;
+        }
+        vm.results(&[Value::Table(table)])
+    })();
+    vm.unpin(point)?;
+    result
 }

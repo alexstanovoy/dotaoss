@@ -1,30 +1,91 @@
-//! Lane fronts are derived from the client's own observations, never hidden units.
+//! Lane geometry and lane fronts derived from the client's own observations, never hidden units.
 #![expect(
     clippy::float_arithmetic,
     reason = "the API returns normalized geometry of the configured lane"
 )]
-use super::{
-    context::{ApiContext, register_globals},
-    globals::{boolean, bounded_integer, fixed_f64},
-};
-use crate::BindingError;
+
 use bota_proto::{Team, UnitKind, Vec2};
 use luagee::{Args, Lua, LuaError, Value, Vm};
+
+use super::{
+    context::{ApiContext, register_globals},
+    globals::{boolean, bounded_integer, distance, fixed_f64, integer},
+};
+use crate::{BindingError, state::Snapshot, vector};
+
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_globals(
         lua,
         context,
         &[
+            ("GetLocationAlongLane", location_along_lane),
             ("GetAmountAlongLane", amount_along_lane),
             ("GetLaneFrontAmount", front_amount),
             ("GetLaneFrontLocation", front_location),
         ],
     )
 }
+
+// Engine lane enums are TOP=1, MID=2, BOT=3; core geometry is indexed MID, TOP, BOT.
+pub(super) fn lane_id(lane: i64) -> Option<u8> {
+    match lane {
+        1 => Some(bota_core::rules::LANE_TOP),
+        2 => Some(bota_core::rules::LANE_MID),
+        3 => Some(bota_core::rules::LANE_BOT),
+        _ => None,
+    }
+}
+
+fn lane_length(line: &[Vec2]) -> f64 {
+    line.windows(2)
+        .map(|points| distance(points[0], points[1]))
+        .sum()
+}
+
+fn lane_position(line: &[Vec2], mut remaining: f64) -> Vec2 {
+    for points in line.windows(2) {
+        let length = distance(points[0], points[1]);
+        if remaining <= length && length > 0.0 {
+            return interpolate(points[0], points[1], remaining.max(0.0) / length);
+        }
+        remaining -= length;
+    }
+    *line.last().expect("a lane has endpoints")
+}
+
+fn interpolate(a: Vec2, b: Vec2, fraction: f64) -> Vec2 {
+    let component = |a: i32, b: i32| bota_proto::Fixed {
+        raw: (f64::from(a) + (f64::from(b) - f64::from(a)) * fraction).round_ties_even() as i32,
+    };
+    Vec2 {
+        x: component(a.x.raw, b.x.raw),
+        y: component(a.y.raw, b.y.raw),
+    }
+}
+
+fn location_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
+    let lane = integer(vm, args, 0)?;
+    let amount = vector::number(vm, args, 1)?.clamp(0.0, 1.0);
+    let snapshot = state.snapshot(vm)?;
+    let lane = lane_id(lane)
+        .filter(|&lane| lane < snapshot.map.lanes)
+        .ok_or_else(|| vm.error("lane is not on this map"))?;
+    vm.charge_fuel(128)?;
+    let line = bota_core::lane_polyline(snapshot.map, lane);
+    let progress = if state.team == Team::Dire {
+        1.0 - amount
+    } else {
+        amount
+    };
+    let result = lane_position(&line, lane_length(&line) * progress);
+    let value = context.vectors.location(vm, result)?;
+    vm.results(&[value])
+}
+
 fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let lane = super::queries::lane_id(i64::from(bounded_integer(vm, args, 0, 1, 3)?))
-        .expect("checked lane");
-    let position = crate::vector::position(vm, vm.arg(args, 1))?;
+    let lane = lane_id(i64::from(bounded_integer(vm, args, 0, 1, 3)?)).expect("checked lane");
+    let position = vector::position(vm, vm.arg(args, 1))?;
     let state = context.state.borrow();
     let map = state.snapshot(vm)?.map;
     if lane >= map.lanes {
@@ -44,14 +105,17 @@ fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
     vm.raw_set_field(result, b"distance", Value::Number(distance.sqrt()))?;
     vm.results(&[Value::Table(result)])
 }
+
 fn front_amount(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let ignore_towers = boolean(vm, args, 2)?;
     front(context, vm, args, ignore_towers, None)
 }
+
 fn front_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let offset = crate::vector::number(vm, args, 2)?;
+    let offset = vector::number(vm, args, 2)?;
     front(context, vm, args, false, Some(offset))
 }
+
 fn front(
     context: &ApiContext,
     vm: &mut Vm,
@@ -64,8 +128,7 @@ fn front(
     } else {
         Team::Dire
     };
-    let lane = super::queries::lane_id(i64::from(bounded_integer(vm, args, 1, 1, 3)?))
-        .expect("checked lane");
+    let lane = lane_id(i64::from(bounded_integer(vm, args, 1, 1, 3)?)).expect("checked lane");
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     if lane >= snapshot.map.lanes {
@@ -104,7 +167,7 @@ struct Front {
 
 fn cached_front(
     vm: &mut Vm,
-    snapshot: &crate::state::Snapshot,
+    snapshot: &Snapshot,
     viewer: Team,
     team: Team,
     lane: u8,
@@ -203,12 +266,12 @@ fn offset_position(line: &[Vec2], front: f64, offset: f64, viewer: Team) -> Vec2
     } else {
         offset
     };
-    let length = super::queries::lane_length(line);
-    super::queries::lane_position(line, (amount * length + delta).clamp(0.0, length))
+    let length = lane_length(line);
+    lane_position(line, (amount * length + delta).clamp(0.0, length))
 }
 
 fn extreme(
-    snapshot: &crate::state::Snapshot,
+    snapshot: &Snapshot,
     viewer: Team,
     team: Team,
     lane: u8,
@@ -263,6 +326,7 @@ fn belongs_to_lane(
             (distance.total_cmp(&other_distance).then(lane.cmp(other))).is_lt()
         })
 }
+
 fn work(
     line_segments: usize,
     total_segments: usize,
@@ -276,9 +340,11 @@ fn work(
         + creeps as u64 * (4 + 2 * total_segments as u64)
         + towers_seen as u64 * (4 + 2 * line_segments as u64 + towers_map as u64)
 }
+
 fn point(position: Vec2) -> [f64; 2] {
     [fixed_f64(position.x), fixed_f64(position.y)]
 }
+
 fn along(line: &[Vec2], position: Vec2) -> (f64, f64) {
     let position = point(position);
     let mut total = 0.0;

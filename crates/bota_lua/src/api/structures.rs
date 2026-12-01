@@ -1,20 +1,87 @@
 //! Building identities resolved from public map positions and received sight.
 
+use bota_proto::{EntityId, Team, UnitKind, Vec2};
+use luagee::{Args, Lua, LuaError, Value, Vm};
+
 use super::{
-    context::{ApiContext, register_tagged_globals},
-    globals::bounded_integer,
+    context::{ApiContext, register_global, register_tagged_globals},
+    globals::{bounded_integer, integer},
+    lanes::lane_id,
 };
-use crate::BindingError;
-use bota_proto::{Team, UnitKind};
-use luagee::{Args, Lua, LuaError, Vm};
+use crate::{BindingError, state::Snapshot};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
+    register_global(lua, context, "GetTower", get_tower)?;
     register_tagged_globals(
         lua,
         context,
         &[("GetBarracks", true), ("GetAncient", false)],
         building,
     )
+}
+
+fn living_structure(
+    snapshot: &Snapshot,
+    kind: UnitKind,
+    team: Team,
+    position: Option<Vec2>,
+) -> Option<EntityId> {
+    let position = position?;
+    snapshot
+        .units
+        .iter()
+        .find(|known| {
+            known.visible
+                && known.unit.kind == kind
+                && known.unit.team == team
+                && known.unit.pos == position
+                && known.unit.hp > 0
+        })
+        .map(|known| known.unit.id)
+}
+
+fn get_tower(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let team = match integer(vm, args, 0)? {
+        2 => Team::Radiant,
+        3 => Team::Dire,
+        _ => return vm.results(&[Value::Nil]),
+    };
+    let tower = integer(vm, args, 1)?;
+    let mut state = context.state.borrow_mut();
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(1 + snapshot.units.len() as u64 / 8)?;
+    let towers = if team == Team::Radiant {
+        snapshot.map.radiant_towers
+    } else {
+        snapshot.map.dire_towers
+    };
+    let id = living_structure(
+        snapshot,
+        UnitKind::Tower,
+        team,
+        tower_position(towers, tower),
+    );
+    let value = state.handle(vm, id)?;
+    vm.results(&[value])
+}
+
+fn tower_position(towers: &[(u8, u8, Vec2)], tower: i64) -> Option<Vec2> {
+    match tower {
+        0..=8 => {
+            let lane = lane_id(tower / 3 + 1)?;
+            let tier = u8::try_from(tower % 3 + 1).ok()?;
+            towers
+                .iter()
+                .find(|&&(l, t, _)| l == lane && t == tier)
+                .map(|&(_, _, position)| position)
+        }
+        9..=10 => towers
+            .iter()
+            .filter(|&&(_, tier, _)| tier == 4)
+            .nth(usize::try_from(tower - 9).ok()?)
+            .map(|&(_, _, position)| position),
+        _ => None,
+    }
 }
 
 fn building(
@@ -60,19 +127,7 @@ fn building(
             (UnitKind::Barracks, position)
         }
     };
-    let id = position.and_then(|position| {
-        snapshot
-            .units
-            .iter()
-            .find(|known| {
-                known.visible
-                    && known.unit.kind == kind
-                    && known.unit.team == team
-                    && known.unit.pos == position
-                    && known.unit.hp > 0
-            })
-            .map(|known| known.unit.id)
-    });
+    let id = living_structure(snapshot, kind, team, position);
     let value = state.handle(vm, id)?;
     vm.results(&[value])
 }

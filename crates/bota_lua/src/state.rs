@@ -768,6 +768,30 @@ impl State {
         })
     }
 
+    /// Position of a unit, gating out non-askable (FoW-hidden enemy) bodies in Workshop mode.
+    pub fn askable_position(&self, id: EntityId) -> Option<bota_proto::Vec2> {
+        if self.workshop_layout {
+            self.askable(id).then(|| self.position(id)).flatten()
+        } else {
+            self.position(id)
+        }
+    }
+
+    /// Resolves an observed value for a unit handle, returning `fallback` in Workshop mode or
+    /// raising `"unit is no longer known"` in strict mode when absent.
+    pub fn or_stale_unit<T>(
+        &self,
+        vm: &mut Vm,
+        value: Option<T>,
+        fallback: T,
+    ) -> Result<T, LuaError> {
+        match value {
+            Some(value) => Ok(value),
+            None if self.workshop_layout => Ok(fallback),
+            None => Err(vm.error("unit is no longer known")),
+        }
+    }
+
     pub fn hero(&self, id: EntityId) -> Option<HeroId> {
         self.player(id)
             .map(|player| player.hero)

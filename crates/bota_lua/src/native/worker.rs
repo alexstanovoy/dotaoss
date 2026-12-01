@@ -571,7 +571,7 @@ fn offline_picks(
             .map_err(setup)?;
         selection_step = 2;
     }
-    for frame in 0..crate::api::match_metadata::SELECTION_TICKS / 2 {
+    for frame in 0..crate::api::world::SELECTION_TICKS / 2 {
         if input
             .is_some_and(|input| matches!(input.try_recv(), Err(mpsc::TryRecvError::Disconnected)))
         {

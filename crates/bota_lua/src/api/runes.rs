@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use crate::state::Snapshot;
-use bota_proto::{RuneKind, Vec2};
+use bota_proto::{Order, RuneKind, Target, Vec2};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_globals(
@@ -143,8 +143,7 @@ fn status_of_empty(
     if let Some(visible) = state.rune_visible.get(index).copied().flatten() {
         return Ok(if visible { 2.0 } else { 0.0 });
     }
-    if state.sight.is_some() && super::catalogue_queries::location_visible(vm, state, snapshot, at)?
-    {
+    if state.sight.is_some() && super::world::location_visible(vm, state, snapshot, at)? {
         Ok(2.0)
     } else {
         Ok(0.0)

@@ -1,6 +1,6 @@
 use bota_client_core::AbilityEvalContext;
 use bota_client_core::order_legality::{UnknownReason, Verdict};
-use bota_proto::{AbilityId, AbilitySlot, EntityId, ItemId, ItemSlot, TalentSlot};
+use bota_proto::{AbilityId, AbilitySlot, EntityId, ItemId, ItemSlot, Order, TalentSlot, Target};
 
 use super::context::{ApiContext, register_named_abilities, register_named_units, register_units};
 use super::globals::{integer, seconds, string_bytes, string_id};
@@ -342,6 +342,31 @@ pub(super) fn identity(state: &State, value: Value) -> Option<Identity> {
         .abilities
         .value(value)
         .or_else(|| state.ability_identities.value(value))
+}
+
+/// Resolves an ability/item handle that must be live and satisfy `owned`.
+/// In Workshop mode, a stale handle that still satisfies `owned` returns `Ok(None)`;
+/// wrong-owner handles raise `wrong_owner` when valid or `"stale ability handle"` when stale.
+pub(super) fn resolve_owned_handle(
+    state: &State,
+    vm: &mut Vm,
+    value: Value,
+    missing: impl FnOnce(&mut Vm) -> LuaError,
+    owned: impl FnOnce(Identity) -> bool,
+    wrong_owner: &str,
+) -> Result<Option<Identity>, LuaError> {
+    let identity = identity(state, value).ok_or_else(|| missing(vm))?;
+    let is_owned = owned(identity);
+    if !valid(state, identity) {
+        if state.workshop_layout && is_owned {
+            return Ok(None);
+        }
+        return Err(vm.error("stale ability handle"));
+    }
+    if !is_owned {
+        return Err(vm.error(wrong_owner));
+    }
+    Ok(Some(identity))
 }
 
 pub(super) fn handle(
@@ -727,10 +752,7 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
         return Ok(Value::Nil);
     }
     if !state.askable(id) {
-        if state.tracked(id) || state.workshop_layout {
-            return Ok(Value::Nil);
-        }
-        return Err(vm.error("unit is no longer known"));
+        return state.or_stale_unit(vm, state.tracked(id).then_some(Value::Nil), Value::Nil);
     }
     let Some(unit) = state.visible_unit(id).map(|known| &known.unit) else {
         return Ok(Value::Nil);

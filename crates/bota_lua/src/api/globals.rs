@@ -120,12 +120,10 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
             "GetSelectedHeroName",
             "SelectHero",
             "GetTeamMember",
-            "GetUnitToUnitDistance",
             "GetItemCost",
         ],
         read_global,
-    )?;
-    register_named_globals(lua, context, &["Clamp", "RemapValClamped"], utility)
+    )
 }
 
 fn read_global(
@@ -144,7 +142,7 @@ fn read_global(
             let (tick, horn) = if let Some(snapshot) = &state.snapshot {
                 (snapshot.tick, snapshot.horn)
             } else if state.selecting && state.selection_lobby.is_some() {
-                (state.selection_tick, super::match_metadata::SELECTION_TICKS)
+                (state.selection_tick, super::world::SELECTION_TICKS)
             } else {
                 return Err(vm.error("a current view is required"));
             };
@@ -172,26 +170,6 @@ fn read_global(
             return Ok(0);
         }
         "GetTeamMember" => team_member(vm, args, &mut state)?,
-        "GetUnitToUnitDistance" => {
-            vm.charge_fuel(1 + 2 * crate::state::HANDLE_FUEL)?;
-            let first_id = state.id(vm.arg(args, 0));
-            let second_id = state.id(vm.arg(args, 1));
-            let (Some(first_id), Some(second_id)) = (first_id, second_id) else {
-                return Err(vm.error("two unit handles expected"));
-            };
-            let pos = |id| {
-                if state.workshop_layout {
-                    state.askable(id).then(|| state.position(id)).flatten()
-                } else {
-                    state.unit(id).map(|unit| unit.pos)
-                }
-            };
-            Value::Number(match (pos(first_id), pos(second_id)) {
-                (Some(a), Some(b)) => distance(a, b),
-                _ if state.workshop_layout => 0.0,
-                _ => return Err(vm.error("two unit handles expected")),
-            })
-        }
         _ => unreachable!("registered global"),
     };
     vm.results(&[value])
@@ -229,33 +207,4 @@ fn item_cost(vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
         .and_then(bota_core::item_def)
         .map_or(0, |item| item.cost);
     vm.results(&[Value::Number(f64::from(cost))])
-}
-
-fn utility(
-    _context: &ApiContext,
-    vm: &mut Vm,
-    args: Args,
-    name: &'static str,
-) -> Result<usize, LuaError> {
-    let x = vector::number(vm, args, 0)?;
-    let a = vector::number(vm, args, 1)?;
-    let b = vector::number(vm, args, 2)?;
-    let value = if name == "Clamp" {
-        if a > b {
-            return Err(vm.error("Clamp minimum exceeds maximum"));
-        }
-        x.clamp(a, b)
-    } else {
-        let c = vector::number(vm, args, 3)?;
-        let d = vector::number(vm, args, 4)?;
-        if a == b {
-            if x >= b { d } else { c }
-        } else {
-            c + ((x - a) / (b - a)).clamp(0.0, 1.0) * (d - c)
-        }
-    };
-    if !value.is_finite() {
-        return Err(vm.error("numeric result is not finite"));
-    }
-    vm.results(&[Value::Number(value)])
 }

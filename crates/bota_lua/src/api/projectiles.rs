@@ -1,17 +1,26 @@
-//! Incoming homing missiles from the current filtered snapshot.
+//! Incoming homing missiles and linear projectiles from the current filtered snapshot.
+
+use bota_proto::{EntityId, Inflictor, ItemSlot, ProjectileView};
+use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use super::{
     abilities,
-    context::{ApiContext, register_unit},
+    context::{ApiContext, register_global, register_unit},
     players,
 };
 use crate::{BindingError, state::State};
-use bota_proto::{EntityId, Inflictor, ItemSlot, ProjectileView};
-use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_unit(lua, context, "GetIncomingTrackingProjectiles", incoming)
 }
+
+pub(super) fn install_workshop_extensions(
+    lua: &mut Lua,
+    context: &ApiContext,
+) -> Result<(), BindingError> {
+    register_global(lua, context, "GetLinearProjectiles", linear_projectiles)
+}
+
 fn incoming(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let mut state = context.state.borrow_mut();
@@ -21,12 +30,9 @@ fn incoming(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             + 2 * snapshot.players.len() as u64
             + 2 * snapshot.projectiles.len() as u64,
     )?;
-    if !state.tracked(id) {
-        if state.workshop_layout {
-            let table = vm.new_table()?;
-            return vm.results(&[Value::Table(table)]);
-        }
-        return Err(vm.error("unit is no longer known"));
+    if !state.or_stale_unit(vm, state.tracked(id).then_some(true), false)? {
+        let table = vm.new_table()?;
+        return vm.results(&[Value::Table(table)]);
     }
     if state.visible_unit(id).is_none() {
         return vm.results(&[Value::Nil]);
@@ -45,6 +51,7 @@ fn incoming(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     }
     vm.results(&[Value::Table(table)])
 }
+
 fn row(
     context: &ApiContext,
     vm: &mut Vm,
@@ -79,6 +86,7 @@ fn row(
     vm.raw_set_field(table, b"is_dodgeable", Value::Boolean(missile.disjointable))?;
     Ok(table)
 }
+
 fn inflictor_identity(
     vm: &mut Vm,
     state: &State,
@@ -101,4 +109,38 @@ fn inflictor_identity(
             })
         })),
     }
+}
+
+fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(16 + snapshot.projectiles.len() as u64)?;
+    let rows: Vec<_> = snapshot
+        .projectiles
+        .iter()
+        .filter(|proj| proj.target.is_none())
+        .copied()
+        .collect();
+    drop(state);
+    vm.charge_fuel(8 * rows.len() as u64)?;
+    let table = vm.new_table()?;
+    let loc_key = vm.new_string(b"location")?;
+    let vel_key = vm.new_string(b"velocity")?;
+    let rad_key = vm.new_string(b"radius")?;
+    let pid_key = vm.new_string(b"playerid")?;
+    for (index, proj) in rows.iter().enumerate() {
+        let entry = vm.new_table()?;
+        let loc = context.vectors.location(vm, proj.pos)?;
+        let vel = context.vectors.value(vm, [0.0; 3])?;
+        vm.raw_set(entry, loc_key, loc)?;
+        vm.raw_set(entry, vel_key, vel)?;
+        vm.raw_set(entry, rad_key, Value::Number(100.0))?;
+        vm.raw_set(entry, pid_key, Value::Number(-1.0))?;
+        vm.raw_set(
+            table,
+            Value::Number((index + 1) as f64),
+            Value::Table(entry),
+        )?;
+    }
+    vm.results(&[Value::Table(table)])
 }

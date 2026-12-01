@@ -1,0 +1,516 @@
+//! World geometry, visibility, clock, catalogue, match metadata, glyph, camps, and ground loot.
+
+use bota_core::{CampKind, StorageClass};
+use bota_proto::{Order, Vec2};
+use luagee::{Args, Lua, LuaError, Value, Vm};
+
+use super::{
+    abilities::{self, Identity},
+    context::{ApiContext, register_globals, register_units},
+    globals::{bounded_integer, dota_time, exact_integer, seconds, string},
+    players,
+};
+use crate::{
+    BindingError,
+    state::{Snapshot, State},
+    vector,
+};
+
+pub(crate) const SELECTION_TICKS: u32 = 75 * bota_core::rules::TICKS_PER_SECOND;
+
+/// Points of a circle's rim tested besides its centre in `IsRadiusVisible`.
+const RIM_POINTS: usize = 8;
+
+pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
+    register_globals(
+        lua,
+        context,
+        &[
+            ("GetShopLocation", shop_location),
+            ("GetGameState", game_state),
+            ("IsItemPurchasedFromSideShop", side_item),
+            ("IsItemPurchasedFromSecretShop", secret_item),
+            ("GetWorldBounds", bounds),
+            ("IsRadiusVisible", radius_visible),
+            ("IsLocationPassable", passable),
+            ("IsLocationVisible", visible),
+            ("GetHeightLevel", height),
+            ("GetTimeOfDay", time_of_day),
+            ("GetItemComponents", components),
+            ("GetItemStockCount", stock),
+            ("GetGlyphCooldown", glyph_cooldown),
+            ("GetGameMode", game_mode),
+            ("GetHeroPickState", hero_pick_state),
+        ],
+    )?;
+    register_units(
+        lua,
+        context,
+        &[
+            ("GetItemSlotType", slot_type),
+            ("ActionImmediate_Glyph", activate_glyph),
+            ("GetAssignedLane", assigned_lane),
+        ],
+    )
+}
+
+pub(super) fn install_workshop_extensions(
+    lua: &mut Lua,
+    context: &ApiContext,
+) -> Result<(), BindingError> {
+    register_globals(
+        lua,
+        context,
+        &[
+            ("GetDroppedItemList", dropped_items),
+            ("GetNeutralSpawners", neutral_spawners),
+            ("GetRoshanKillTime", roshan_kill_time),
+        ],
+    )
+}
+
+fn shop_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let team = bounded_integer(vm, args, 0, 2, 3)?;
+    let shop = bounded_integer(vm, args, 1, 0, 5)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let position = match shop {
+        0 => Some(snapshot.map.fountains[usize::from(team == 3)]),
+        // Live Dota 7.42a: SHOP_SECRET (2) is the East/Dire secret shop (+4886, -1208) and
+        // SHOP_SECRET2 (5) is the West/Radiant secret shop (-5080, +1948), while map_data stores
+        // Radiant-side at index 0 and Dire-side at index 1.
+        2 => snapshot
+            .map
+            .secret_shops
+            .get(1)
+            .or_else(|| snapshot.map.secret_shops.first())
+            .map(|shop| shop.pos),
+        5 => snapshot.map.secret_shops.first().map(|shop| shop.pos),
+        _ => None,
+    };
+    let value = if let Some(position) = position {
+        context.vectors.location(vm, position)?
+    } else {
+        context.vectors.value(vm, [0.0; 3])?
+    };
+    vm.results(&[value])
+}
+
+fn game_state(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let state = context.state.borrow();
+    let value = if let Some(snapshot) = &state.snapshot {
+        match snapshot.ended {
+            Some(bota_client_core::SessionEnd::Completed) => 6,
+            Some(bota_client_core::SessionEnd::Aborted) => 7,
+            None => {
+                if snapshot.game_tick < snapshot.horn {
+                    4
+                } else {
+                    5
+                }
+            }
+        }
+    } else if state.selecting {
+        2
+    } else if state.selection_finished {
+        3
+    } else {
+        0
+    };
+    vm.results(&[Value::Number(f64::from(value))])
+}
+
+fn side_item(_context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let _key = string(vm, args, 0)?;
+    vm.results(&[Value::Boolean(false)])
+}
+
+fn secret_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let length = vm.bytes(vm.arg(args, 0)).map_or(0, <[u8]>::len);
+    vm.charge_fuel(super::CALL_FUEL + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
+    let item = crate::catalogue_keys::item_by_key(string(vm, args, 0)?);
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let value = !snapshot.rules().universal_shop
+        && item
+            .and_then(bota_core::item_def)
+            .is_some_and(|item| item.secret_shop);
+    vm.results(&[Value::Boolean(value)])
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "the world bounds use the Lua map coordinate origin"
+)]
+fn bounds(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(32)?;
+    let state = context.state.borrow();
+    let statics = &state.snapshot(vm)?.statics;
+    let extent = bota_client_core::map_maximum_raw(statics.metadata().terrain_cells);
+    let maximum = extent as f64 / 65536.0 - 9216.0;
+    let table = vm.new_table()?;
+    for (index, value) in [-9216.0, -9216.0, maximum, maximum].into_iter().enumerate() {
+        vm.raw_set(
+            table,
+            Value::Number((index + 1) as f64),
+            Value::Number(value),
+        )?;
+    }
+    vm.results(&[Value::Table(table)])
+}
+
+/// Whether the seat sees a whole circle: its centre and [`RIM_POINTS`] evenly spaced points of
+/// its rim, each as `IsLocationVisible` sees it. A sampling of the disc, not an exact cover.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "the rim points are placed in Lua map coordinates"
+)]
+fn radius_visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let [x, y, _] = vector::read(vm, vm.arg(args, 0))?;
+    let radius = vector::number(vm, args, 1)?.max(0.0);
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let mut seen = true;
+    for point in 0..=RIM_POINTS {
+        let (dx, dy) = if point == 0 {
+            (0.0, 0.0)
+        } else {
+            let angle = std::f64::consts::TAU * point as f64 / RIM_POINTS as f64;
+            let (sine, cosine) = crate::math::sin_cos(angle);
+            (radius * cosine, radius * sine)
+        };
+        let at = vector::world_position(vm, x + dx, y + dy)?;
+        if !location_visible(vm, &state, snapshot, at)? {
+            seen = false;
+            break;
+        }
+    }
+    vm.results(&[Value::Boolean(seen)])
+}
+
+fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let at = vector::position(vm, vm.arg(args, 0))?;
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let statics = &snapshot.statics;
+    let result = statics
+        .cell_of(at)
+        .and_then(|(x, y)| {
+            statics
+                .terrain()
+                .get(y * statics.metadata().terrain_cells as usize + x)
+        })
+        .is_some_and(|&cell| bota_core::cell_is_walkable(cell));
+    vm.results(&[Value::Boolean(result)])
+}
+
+fn visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let at = vector::position(vm, vm.arg(args, 0))?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let result = location_visible(vm, &state, snapshot, at)?;
+    vm.results(&[Value::Boolean(result)])
+}
+
+pub(super) fn location_visible(
+    vm: &mut Vm,
+    state: &State,
+    snapshot: &Snapshot,
+    at: Vec2,
+) -> Result<bool, LuaError> {
+    if state.sight_prepared && state.sight.is_some() {
+        vm.charge_fuel(16)?;
+        if let Some(seen) = state.sight_bit_at(snapshot, at) {
+            return Ok(seen);
+        }
+    }
+    let grid = bota_core::rules::GRID_CELLS as u64;
+    let blockers = bota_core::active_base_blockers(snapshot.map, &snapshot.rules()).len();
+    vm.charge_fuel(
+        16 + snapshot.felled_trees.len() as u64
+            + snapshot.planted_trees.len() as u64
+            + (snapshot.units.len() + blockers) as u64 * (grid + 1),
+    )?;
+    Ok(state
+        .sight
+        .as_ref()
+        .ok_or_else(|| vm.error("visibility grid is unavailable"))?
+        .sees_units(
+            snapshot
+                .units
+                .iter()
+                .filter(|known| known.visible)
+                .map(|known| &known.unit),
+            state.team,
+            at,
+        ))
+}
+
+fn height(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(8)?;
+    let position = vector::position(vm, vm.arg(args, 0))?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    vm.results(&[Value::Number(f64::from(
+        snapshot.statics.ground_tier(position),
+    ))])
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "the API's clock is a normalized fraction"
+)]
+fn time_of_day(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(8)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let (phase, cycle) = bota_core::day_phase(
+        snapshot.day_tick,
+        bota_core::rules::Schedule::of(snapshot.horn),
+    );
+    vm.results(&[Value::Number(f64::from((phase as f32) / (cycle as f32)))])
+}
+
+fn components(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let length = vm.bytes(vm.arg(args, 0)).map_or(0, <[u8]>::len);
+    vm.charge_fuel(8 + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
+    let key = string(vm, args, 0)?;
+    let catalogue = context
+        .state
+        .borrow()
+        .snapshot
+        .as_ref()
+        .map_or(bota_core::Catalogue::FULL, |snapshot| snapshot.catalogue);
+    let item = crate::catalogue_keys::item_by_key(key).and_then(|id| catalogue.item(id));
+    let result = vm.new_table()?;
+    let mut index = 0;
+    for recipe in item.into_iter().flat_map(bota_core::ItemDef::recipes) {
+        vm.charge_fuel(16 + 8 * recipe.parts.len() as u64)?;
+        if !recipe
+            .parts
+            .iter()
+            .all(|&part| catalogue.item(part).is_some())
+        {
+            continue;
+        }
+        let parts = vm.new_table()?;
+        for (part_index, &part) in recipe.parts.iter().enumerate() {
+            let name = catalogue.item(part).expect("catalogue component").key;
+            let value = vm.new_string(name.as_bytes())?;
+            vm.raw_set(parts, Value::Number((part_index + 1) as f64), value)?;
+        }
+        index += 1;
+        vm.raw_set(result, Value::Number(f64::from(index)), Value::Table(parts))?;
+    }
+    vm.results(&[Value::Table(result)])
+}
+
+fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let length = vm.bytes(vm.arg(args, 0)).map_or(0, <[u8]>::len);
+    vm.charge_fuel(8 + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
+    let key = string(vm, args, 0)?;
+    let item = crate::catalogue_keys::item_by_key(key);
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(snapshot.stock.len() as u64)?;
+    let count =
+        item.and_then(|item| bota_client_core::item_stock(&snapshot.stock, state.team, item));
+    let value = count.map_or(
+        if state.workshop_layout {
+            Value::Number(0.0)
+        } else {
+            Value::Nil
+        },
+        |count| Value::Number(f64::from(count)),
+    );
+    vm.results(&[value])
+}
+
+fn slot_type(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(8)?;
+    let id = context.receiver(vm, args)?;
+    let state = context.state.borrow();
+    vm.charge_fuel(
+        state
+            .snapshot
+            .as_ref()
+            .map_or(0, |snapshot| snapshot.units.len()) as u64,
+    )?;
+    let inventory =
+        state.unit(id).is_some_and(|unit| !unit.items.is_empty()) || state.player(id).is_some();
+    let slot = exact_integer(vm, args, 1)?;
+    let value = i32::try_from(slot)
+        .ok()
+        .and_then(bota_core::storage_class)
+        .map_or(-1, |class| match class {
+            StorageClass::Inventory => 0,
+            StorageClass::Backpack => 1,
+            StorageClass::Stash => 2,
+            StorageClass::Dedicated => -1,
+        });
+    vm.results(&[Value::Number(f64::from(if inventory { value } else { -1 }))])
+}
+
+fn glyph_cooldown(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let state = context.state.borrow();
+    let ticks = state
+        .snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.glyph_cooldown)
+        .ok_or_else(|| vm.error("glyph cooldown is not observed"))?;
+    vm.results(&[Value::Number(seconds(ticks))])
+}
+
+fn activate_glyph(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let id = context.receiver(vm, args)?;
+    context.issue_hero(vm, id, Order::Glyph)?;
+    Ok(0)
+}
+
+fn game_mode(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let state = context.state.borrow();
+    let (map, preset) = state
+        .snapshot
+        .as_ref()
+        .map(|snapshot| (snapshot.map.id, snapshot.rules().preset))
+        .or_else(|| {
+            state
+                .selection_lobby
+                .as_ref()
+                .map(|lobby| (lobby.map, lobby.rules))
+        })
+        .ok_or_else(|| vm.error("a current view is required"))?;
+    let mode = match (map, preset) {
+        (bota_core::DOTA_ID, bota_proto::RulePreset::Default) => 1.0,
+        (_, bota_proto::RulePreset::SoloMid) => 21.0,
+        _ => {
+            return Err(vm.error("the configured map has no engine game-mode mapping"));
+        }
+    };
+    vm.results(&[Value::Number(mode)])
+}
+
+fn hero_pick_state(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let state = context.state.borrow();
+    let all_pick = state.selecting
+        && state.selection_lobby.as_ref().is_some_and(|lobby| {
+            lobby.map == bota_core::DOTA_ID && lobby.rules == bota_proto::RulePreset::Default
+        });
+    vm.results(&[Value::Number(f64::from(u8::from(all_pick)))])
+}
+
+fn assigned_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(
+        super::CALL_FUEL + 2 * snapshot.players.len() as u64 + snapshot.units.len() as u64,
+    )?;
+    let player = state.player(id);
+    if !state.or_stale_unit(
+        vm,
+        (player.is_some() || state.unit(id).is_some()).then_some(true),
+        false,
+    )? {
+        return vm.results(&[Value::Number(0.0)]);
+    }
+    let lane = player.map_or(0, |player| {
+        if snapshot.rules().preset == bota_proto::RulePreset::SoloMid {
+            return 2;
+        }
+        if player.team != state.team || snapshot.map.id != bota_core::DOTA_ID {
+            return 0;
+        }
+        players::engine_id(snapshot, player.slot)
+            .map_or(0, |id| state.assigned_lanes[id as usize % 5])
+    });
+    vm.results(&[Value::Number(f64::from(lane))])
+}
+
+fn dropped_items(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    let mut state = context.state.borrow_mut();
+    let loot = state.snapshot(vm)?.loot.clone();
+    vm.charge_fuel(16 + 8 * loot.len() as u64)?;
+    let table = vm.new_table()?;
+    let item_key = vm.new_string(b"item")?;
+    let loc_key = vm.new_string(b"location")?;
+    for (index, drop) in loot.iter().enumerate() {
+        let entry = vm.new_table()?;
+        let item_val = abilities::handle(
+            vm,
+            &mut state,
+            Some(Identity::GroundItem {
+                id: drop.id,
+                item: drop.item,
+            }),
+        )?;
+        let loc_val = context.vectors.location(vm, drop.pos)?;
+        vm.raw_set(entry, item_key, item_val)?;
+        vm.raw_set(entry, loc_key, loc_val)?;
+        vm.raw_set(
+            table,
+            Value::Number((index + 1) as f64),
+            Value::Table(entry),
+        )?;
+    }
+    vm.results(&[Value::Table(table)])
+}
+
+fn neutral_spawners(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let camps = snapshot.map.camps;
+    let fountains = snapshot.map.fountains;
+    drop(state);
+    vm.charge_fuel(16 + 8 * camps.len() as u64)?;
+    let table = vm.new_table()?;
+    let loc_key = vm.new_string(b"location")?;
+    let type_key = vm.new_string(b"type")?;
+    let team_key = vm.new_string(b"team")?;
+    for (index, camp) in camps.iter().enumerate() {
+        let entry = vm.new_table()?;
+        let loc_val = context.vectors.location(vm, camp.pos)?;
+        let kind = match camp.kind {
+            CampKind::Small => &b"small"[..],
+            CampKind::Medium => b"medium",
+            CampKind::Large => b"large",
+            CampKind::Ancient => b"ancient",
+        };
+        let kind_val = vm.new_string(kind)?;
+        let side =
+            if camp.pos.distance_squared(fountains[0]) <= camp.pos.distance_squared(fountains[1]) {
+                2.0
+            } else {
+                3.0
+            };
+        vm.raw_set(entry, loc_key, loc_val)?;
+        vm.raw_set(entry, type_key, kind_val)?;
+        vm.raw_set(entry, team_key, Value::Number(side))?;
+        vm.raw_set(
+            table,
+            Value::Number((index + 1) as f64),
+            Value::Table(entry),
+        )?;
+    }
+    vm.results(&[Value::Table(table)])
+}
+
+fn roshan_kill_time(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let kill_time = snapshot
+        .lairs
+        .first()
+        .and_then(|lair| lair.fell_at)
+        .map_or(-1000.0, |tick| dota_time(tick, snapshot.horn));
+    vm.results(&[Value::Number(kill_time)])
+}

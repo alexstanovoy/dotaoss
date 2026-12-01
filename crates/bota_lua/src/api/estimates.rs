@@ -79,10 +79,7 @@ fn estimate_body<'a>(
     if state.askable(id) {
         return Ok(state.unit(id));
     }
-    if state.tracked(id) || state.workshop_layout {
-        return Ok(None);
-    }
-    Err(vm.error("unit is no longer known"))
+    state.or_stale_unit(vm, state.tracked(id).then_some(None), None)
 }
 
 fn attack_damage(

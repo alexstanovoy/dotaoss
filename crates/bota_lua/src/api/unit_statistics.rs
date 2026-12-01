@@ -69,20 +69,17 @@ fn read(
             .map_or(0, |snapshot| snapshot.units.len()) as u64
             / 8,
     )?;
-    let Some(unit) = state
+    let stats = state
         .unit(id)
         .map(crate::state::UnitStatistics::from)
-        .or_else(|| state.player(id).and_then(|player| player.statistics))
-    else {
-        if state.workshop_layout {
-            let fallback = if name == "GetPrimaryAttribute" {
-                -1.0
-            } else {
-                0.0
-            };
-            return vm.results(&[Value::Number(fallback)]);
-        }
-        return Err(vm.error("unit is no longer known"));
+        .or_else(|| state.player(id).and_then(|player| player.statistics));
+    let Some(unit) = state.or_stale_unit(vm, stats.map(Some), None)? else {
+        let fallback = if name == "GetPrimaryAttribute" {
+            -1.0
+        } else {
+            0.0
+        };
+        return vm.results(&[Value::Number(fallback)]);
     };
     let value = match name {
         "GetMana" => f64::from(unit.mana),
@@ -94,7 +91,7 @@ fn read(
         "GetAttackRange" => f64::from(unit.attack_range.to_int()),
         "GetSecondsPerAttack" => millis_f64(unit.attack_time),
         "GetAttackPoint" => millis_f64(
-            super::unit_data::base_definition(&state, id)
+            super::unit_reads::base_definition(&state, id)
                 .ok_or_else(|| vm.error("unit base attack data is not known"))?
                 .attack_point,
         ),

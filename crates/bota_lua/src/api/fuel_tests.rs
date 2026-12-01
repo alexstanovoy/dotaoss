@@ -4,7 +4,7 @@ use crate::{
     Keys, Limits,
     state::{HANDLE_FUEL, Snapshot},
 };
-use bota_proto::{EffectId, EffectView, HeroId, SlotId};
+use bota_proto::{EffectId, EffectView, HeroId, Order, SlotId};
 
 use crate::test_support as support;
 

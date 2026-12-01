@@ -24,11 +24,8 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, cycle: bool) -> Result<us
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel((2 * snapshot.units.len() + 2 * snapshot.players.len()) as u64)?;
-    if !state.tracked(id) {
-        if state.workshop_layout {
-            return vm.results(&[Value::Number(-1.0)]);
-        }
-        return Err(vm.error("unit is no longer known"));
+    if !state.or_stale_unit(vm, state.tracked(id).then_some(true), false)? {
+        return vm.results(&[Value::Number(-1.0)]);
     }
     let Some(known) = state.visible_unit(id) else {
         return vm.results(&[Value::Number(-1.0)]);

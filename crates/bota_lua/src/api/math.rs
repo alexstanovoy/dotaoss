@@ -1,8 +1,9 @@
-//! Small numeric globals with checked engine-float operands.
+//! Small numeric and seeded random globals with checked engine-float operands.
 
-use super::context::{ApiContext, register_tagged_globals};
-use crate::{BindingError, vector};
 use luagee::{Args, Lua, LuaError, Value, Vm};
+
+use super::context::{ApiContext, register_named_globals, register_tagged_globals};
+use crate::{BindingError, vector};
 
 #[derive(Clone, Copy)]
 enum RandomKind {
@@ -14,6 +15,7 @@ enum RandomKind {
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_tagged_globals(lua, context, &[("Min", true), ("Max", false)], extrema)?;
+    register_named_globals(lua, context, &["Clamp", "RemapValClamped"], utility)?;
     install_random(lua, context)
 }
 
@@ -114,4 +116,37 @@ fn extrema(
         right
     };
     vm.results(&[Value::Number(picked)])
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "finite script utility clamp and linear remapping"
+)]
+fn utility(
+    _context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
+    let x = vector::number(vm, args, 0)?;
+    let a = vector::number(vm, args, 1)?;
+    let b = vector::number(vm, args, 2)?;
+    let value = if name == "Clamp" {
+        if a > b {
+            return Err(vm.error("Clamp minimum exceeds maximum"));
+        }
+        x.clamp(a, b)
+    } else {
+        let c = vector::number(vm, args, 3)?;
+        let d = vector::number(vm, args, 4)?;
+        if a == b {
+            if x >= b { d } else { c }
+        } else {
+            c + ((x - a) / (b - a)).clamp(0.0, 1.0) * (d - c)
+        }
+    };
+    if !value.is_finite() {
+        return Err(vm.error("numeric result is not finite"));
+    }
+    vm.results(&[Value::Number(value)])
 }

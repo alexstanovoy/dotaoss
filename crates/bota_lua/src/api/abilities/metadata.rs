@@ -182,20 +182,17 @@ fn toggle_autocast(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         .as_ref()
         .map_or(0, |snapshot| snapshot.units.len() + snapshot.players.len());
     vm.charge_fuel(16 + crate::state::HANDLE_FUEL + scans as u64)?;
-    let identity = super::identity(&state, vm.arg(args, 0))
-        .ok_or_else(|| vm.arg_error(args, 0, "ability handle expected"))?;
-    if !super::valid(&state, identity) {
-        if state.workshop_layout
-            && !matches!(identity, Identity::GroundItem { .. })
-            && Some(identity.owner()) == state.own_id()
-        {
-            return Ok(0);
-        }
-        return Err(vm.error("stale ability handle"));
-    }
-    if matches!(identity, Identity::GroundItem { .. }) || Some(identity.owner()) != state.own_id() {
-        return Err(vm.error("action requires the active bot"));
-    }
+    let Some(identity) = super::resolve_owned_handle(
+        &state,
+        vm,
+        vm.arg(args, 0),
+        |vm| vm.arg_error(args, 0, "ability handle expected"),
+        |id| !matches!(id, Identity::GroundItem { .. }) && Some(id.owner()) == state.own_id(),
+        "action requires the active bot",
+    )?
+    else {
+        return Ok(0);
+    };
     if let Some(slot) = identity.active_slot(&state) {
         state.order(vm, IssuedOrder::hero(Order::ToggleAuto { slot }))?;
     }
