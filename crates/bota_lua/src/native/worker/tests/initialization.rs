@@ -85,9 +85,9 @@ fn ticks_spent_initializing_a_heavy_pack_do_not_retire_the_team() {
     let (entered, waiting) = mpsc::channel();
     let (release, blocked) = mpsc::channel();
     let worker = thread::Builder::new()
-        .stack_size(16 << 20)
+        .stack_size(crate::native::WORKER_STACK_SIZE)
         .spawn(move || {
-            let (mut lua, _) = build(config, heavy_pack(), Some(&input)).expect("setup");
+            let (mut lua, _) = build(config, heavy_pack(), Some(&input), None).expect("setup");
             ready.send(lua.initialization_signal()).expect("ready");
             let mut held = false;
             run_with_reply_hook(&mut lua, input, output, |reply| {
@@ -149,9 +149,10 @@ fn a_turn_that_starts_initializing_during_a_wait_does_not_count_toward_retiremen
     let (entered, waiting) = mpsc::channel();
     let (release, blocked) = mpsc::channel::<()>();
     let worker = thread::Builder::new()
-        .stack_size(16 << 20)
+        .stack_size(crate::native::WORKER_STACK_SIZE)
         .spawn(move || {
-            let (mut lua, _) = build(radiant_config(), heavy_pack(), Some(&input)).expect("setup");
+            let (mut lua, _) =
+                build(radiant_config(), heavy_pack(), Some(&input), None).expect("setup");
             ready.send(lua.initialization_signal()).expect("ready");
             // The first request stays queued until the caller is waiting on it.
             gate.recv_timeout(HANG_GUARD).expect("released");

@@ -2,8 +2,9 @@ use bota_client_core::{Net, Seated, greet};
 use bota_lua::{
     BotSeat, SCRIPT_LIMITS,
     native::{
-        HeroSelection, NativeConfig, NativeTeam, TeamOutcome, load_modules, play_team_recorded,
-        prepare_team_lobby, random_keys,
+        HeroSelection, NativeConfig, NativeTeam, TeamOutcome,
+        cli::{self, escape_diagnostic as diagnostic},
+        load_modules, play_team_recorded, prepare_team_lobby, random_keys,
     },
 };
 use bota_proto::{HeroId, MapId, Role, RulePreset, SeatKey, Team};
@@ -31,6 +32,28 @@ struct Options {
     recording: Option<PathBuf>,
     seat: u8,
 }
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            scripts: PathBuf::new(),
+            runtime: None,
+            address: "127.0.0.1:4455".to_owned(),
+            team: Team::Radiant,
+            map: None,
+            rules: None,
+            hero: HeroId::SHADOW_FIEND,
+            think_ms: 33,
+            hero_selection: HeroSelection::Pack,
+            hash_keys: None,
+            rng_seed: None,
+            summary: None,
+            replay: None,
+            replay_team: false,
+            recording: None,
+            seat: 0,
+        }
+    }
+}
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -40,40 +63,33 @@ fn main() -> ExitCode {
         }
     }
 }
-fn diagnostic(error: &dyn std::error::Error) -> String {
-    error.to_string().escape_debug().to_string()
-}
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args_os()
-        .skip(1)
-        .eq([std::ffi::OsString::from("--help")])
-    {
-        println!(
-            "bota_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map dota|demo] [--rules default|solo_mid|hero_demo] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs under 0.1 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable."
-        );
-        return Ok(());
+    let args: Vec<_> = std::env::args_os().skip(1).take(33).collect();
+    match args.as_slice() {
+        [flag] if flag == "--help" => {
+            println!(
+                "bota_botscript --scripts DIR [--hash-keys A,B --rng-seed N] [--summary-json PATH] [--record-views PATH | --replay-in PATH --seat N --replay-scope seat|team] [--selection pack|fixed] [--map dota|demo] [--rules default|solo_mid|hero_demo] [--team radiant|dire] [--address HOST:PORT] [--think-ms N] [--runtime-scripts DIR] [--hero KEY]\nDefault: hash keys and random seed come from OS entropy (printed at startup) and each turn is bounded by fuel and a wall deadline (--think-ms), so two runs of a match can differ.\nSupply both --hash-keys and --rng-seed for a reproducible fuel-only run without wall deadlines: the same pack, binary, keys, seed and game give the same orders. One of them alone changes nothing about the deadline.\nSummary measurement costs under 0.1 microseconds per API call and may change live discard timing; measured and unmeasured strength results are not comparable."
+            );
+            return Ok(());
+        }
+        [flag] if flag == "--api-catalogue" => {
+            print!("{}", bota_lua::LuaTeam::api_catalogue()?);
+            return Ok(());
+        }
+        _ => {}
     }
-
-    if std::env::args_os()
-        .skip(1)
-        .eq([std::ffi::OsString::from("--api-catalogue")])
-    {
-        print!("{}", bota_lua::LuaTeam::api_catalogue()?);
-        return Ok(());
-    }
-    let options = options()?;
-    let mut keys = if let (Some(hash), Some(random)) = (options.hash_keys, options.rng_seed) {
-        bota_lua::Keys { hash, random }
-    } else {
-        random_keys()?
+    let options = options_from(args)?;
+    let keys = match (options.hash_keys, options.rng_seed) {
+        (Some(hash), Some(random)) => bota_lua::Keys { hash, random },
+        (hash, random) => {
+            let fresh = random_keys()?;
+            bota_lua::Keys {
+                hash: hash.unwrap_or(fresh.hash),
+                random: random.unwrap_or(fresh.random),
+            }
+        }
     };
-    if let Some(hash) = options.hash_keys {
-        keys.hash = hash;
-    }
-    if let Some(random) = options.rng_seed {
-        keys.random = random;
-    }
     println!(
         "script_keys hash_keys={},{} rng_seed={}",
         keys.hash[0], keys.hash[1], keys.random
@@ -211,57 +227,56 @@ fn join(options: &Options) -> Result<Vec<(Net, Seated)>, Box<dyn std::error::Err
         .collect()
 }
 
-fn options() -> Result<Options, Box<dyn std::error::Error>> {
-    options_from(std::env::args_os().skip(1).take(33).collect())
-}
 fn options_from(args: Vec<std::ffi::OsString>) -> Result<Options, Box<dyn std::error::Error>> {
     if args.len() > 32 || !args.len().is_multiple_of(2) {
         return Err("usage: bota_botscript --scripts DIR [--runtime-scripts DIR] [--address HOST:PORT] [--team radiant|dire] [--hero KEY] [--selection pack|fixed] [--think-ms N]".into());
     }
-    let mut options = defaults();
-    for pair in args.as_chunks::<2>().0 {
-        if observation_option(&mut options, &pair[0], &pair[1])? {
-            continue;
-        }
-        match pair[0].to_str().ok_or("invalid option")? {
-            "--selection" => {
-                options.hero_selection = match pair[1].to_str() {
-                    Some("fixed") => HeroSelection::Fixed,
-                    Some("pack") => HeroSelection::Pack,
-                    _ => return Err("invalid hero selection policy".into()),
-                }
-            }
-            "--scripts" => options.scripts = PathBuf::from(&pair[1]),
-            "--runtime-scripts" => options.runtime = Some(PathBuf::from(&pair[1])),
-            "--address" => options.address = pair[1].to_str().ok_or("invalid address")?.to_owned(),
+    let mut options = Options::default();
+    for [key, value] in args.as_chunks::<2>().0 {
+        let text = |err: &'static str| value.to_str().ok_or(err);
+        match key.to_str().ok_or("invalid option")? {
+            "--scripts" => options.scripts = PathBuf::from(value),
+            "--runtime-scripts" => options.runtime = Some(PathBuf::from(value)),
+            "--summary-json" => options.summary = Some(PathBuf::from(value)),
+            "--record-views" => options.recording = Some(PathBuf::from(value)),
+            "--replay-in" => options.replay = Some(PathBuf::from(value)),
+            "--address" => options.address = text("invalid address")?.to_owned(),
             "--team" => {
-                options.team = match pair[1].to_str() {
+                options.team = match value.to_str() {
                     Some("radiant" | "0") => Team::Radiant,
                     Some("dire" | "1") => Team::Dire,
                     _ => return Err("invalid team".into()),
                 }
             }
-            "--map" => {
-                let raw = pair[1].to_str().ok_or("invalid --map")?;
-                options.map = Some(
-                    bota_core::parse_map_name(raw)
-                        .map_err(|err| format!("invalid --map {raw:?}: {err}"))?,
-                );
+            "--selection" => {
+                options.hero_selection =
+                    cli::parse_selection(text("invalid hero selection policy")?)
+                        .map_err(|_| "invalid hero selection policy")?;
             }
-            "--rules" => {
-                let raw = pair[1].to_str().ok_or("invalid --rules")?;
-                options.rules = Some(
-                    RulePreset::parse(raw)
-                        .map_err(|err| format!("invalid --rules {raw:?}: {err}"))?,
-                );
-            }
+            "--map" => options.map = Some(cli::parse_map(text("invalid --map")?)?),
+            "--rules" => options.rules = Some(cli::parse_rules(text("invalid --rules")?, true)?),
             "--hero" => {
-                options.hero = pair[1]
-                    .to_str()
-                    .and_then(bota_core::hero_by_key)
-                    .ok_or("unregistered hero")?
+                options.hero =
+                    cli::parse_hero(text("unregistered hero")?).map_err(|_| "unregistered hero")?;
             }
-            "--think-ms" => options.think_ms = pair[1].to_str().ok_or("invalid budget")?.parse()?,
+            "--think-ms" => options.think_ms = text("invalid budget")?.parse()?,
+            "--hash-keys" => {
+                options.hash_keys = Some(cli::parse_hash_keys(text("invalid hash keys")?)?);
+            }
+            "--rng-seed" => options.rng_seed = Some(text("invalid RNG seed")?.parse()?),
+            "--replay-scope" => {
+                options.replay_team = match value.to_str() {
+                    Some("seat") => false,
+                    Some("team") => true,
+                    _ => return Err("invalid replay scope".into()),
+                }
+            }
+            "--seat" => {
+                options.seat = text("invalid seat")?.parse()?;
+                if options.seat >= 10 {
+                    return Err("invalid seat".into());
+                }
+            }
             _ => return Err("unknown option".into()),
         }
     }
@@ -283,61 +298,6 @@ fn options_from(args: Vec<std::ffi::OsString>) -> Result<Options, Box<dyn std::e
         return Err("--scripts is required".into());
     }
     Ok(options)
-}
-fn defaults() -> Options {
-    Options {
-        scripts: PathBuf::new(),
-        runtime: None,
-        address: "127.0.0.1:4455".to_owned(),
-        team: Team::Radiant,
-        map: None,
-        rules: None,
-        hero: HeroId::SHADOW_FIEND,
-        think_ms: 33,
-        hero_selection: HeroSelection::Pack,
-        hash_keys: None,
-        rng_seed: None,
-        summary: None,
-        replay: None,
-        replay_team: false,
-        recording: None,
-        seat: 0,
-    }
-}
-fn observation_option(
-    options: &mut Options,
-    key: &std::ffi::OsStr,
-    value: &std::ffi::OsStr,
-) -> Result<bool, Box<dyn std::error::Error>> {
-    let pair = [key, value];
-    match key.to_str().ok_or("invalid option")? {
-        "--hash-keys" => {
-            let text = pair[1].to_str().ok_or("invalid hash keys")?;
-            let (a, b) = text.split_once(',').ok_or("hash keys must be A,B")?;
-            options.hash_keys = Some([a.parse()?, b.parse()?]);
-        }
-        "--rng-seed" => {
-            options.rng_seed = Some(pair[1].to_str().ok_or("invalid RNG seed")?.parse()?)
-        }
-        "--summary-json" => options.summary = Some(PathBuf::from(&pair[1])),
-        "--record-views" => options.recording = Some(PathBuf::from(&pair[1])),
-        "--replay-in" => options.replay = Some(PathBuf::from(&pair[1])),
-        "--replay-scope" => {
-            options.replay_team = match pair[1].to_str() {
-                Some("seat") => false,
-                Some("team") => true,
-                _ => return Err("invalid replay scope".into()),
-            }
-        }
-        "--seat" => {
-            options.seat = pair[1].to_str().ok_or("invalid seat")?.parse()?;
-            if options.seat >= 10 {
-                return Err("invalid seat".into());
-            }
-        }
-        _ => return Ok(false),
-    }
-    Ok(true)
 }
 fn credentials(team: Team) -> Result<Vec<Credential>, Box<dyn std::error::Error>> {
     let text = match std::env::var("BOTA_SEATS") {

@@ -105,10 +105,13 @@ fn prepare_connections<T: Transport>(
     connections: Vec<(T, Seated)>,
     worker: &NativeTeam,
 ) -> io::Result<Vec<Connection<T>>> {
-    if connections.len() != worker.seats().len() || connections.is_empty() {
-        return Err(io::Error::other("connections do not match Lua seats"));
-    }
-    let connections: Vec<_> = connections
+    super::validate_seat_slots(
+        &connections,
+        worker.seats(),
+        "connections do not match Lua seats",
+        "connections name duplicate or foreign seats",
+    )?;
+    Ok(connections
         .into_iter()
         .map(|(transport, seated)| Connection {
             transport,
@@ -118,22 +121,7 @@ fn prepare_connections<T: Transport>(
             rejections: 0,
             unsent: 0,
         })
-        .collect();
-    for (index, connection) in connections.iter().enumerate() {
-        if !worker
-            .seats()
-            .iter()
-            .any(|seat| seat.slot == connection.seated.slot)
-            || connections[..index]
-                .iter()
-                .any(|other| other.seated.slot == connection.seated.slot)
-        {
-            return Err(io::Error::other(
-                "connections name duplicate or foreign seats",
-            ));
-        }
-    }
-    Ok(connections)
+        .collect())
 }
 
 fn newest_session<T>(connections: &[Connection<T>]) -> io::Result<&ClientSession> {

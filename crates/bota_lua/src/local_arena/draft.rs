@@ -8,7 +8,11 @@ use super::{Result, TEAMS, binding, options::Options};
 use crate::{
     BotSeat, Keys, LuaTeam, ModuleBank,
     modules::Sources,
-    native::{HeroSelection, lobby::MAX_FRAMES, worker::draft_frame},
+    native::{
+        HeroSelection,
+        lobby::MAX_FRAMES,
+        worker::{draft_frame, replay_draft_frames},
+    },
 };
 
 pub(super) struct Pack {
@@ -57,14 +61,7 @@ impl Pack {
     pub(super) fn gameplay(&self, options: &Options) -> Result<LuaTeam> {
         let mut lua = self.lua(options)?;
         if !self.frames.is_empty() {
-            lua.prepare_selection().map_err(binding)?;
-            for (frame, state) in self.frames.iter().enumerate() {
-                lua.refresh_selection_lobby(options.map, options.rules, &observed(state))
-                    .map_err(binding)?;
-                draft_frame(&mut lua, frame as u32 * 2)?;
-            }
-            lua.finish_selection(crate::Picks::Recorded)
-                .map_err(binding)?;
+            replay_draft_frames(&mut lua, options.map, options.rules, &self.frames)?;
         }
         lua.load_pack().map_err(binding)?;
         Ok(lua)

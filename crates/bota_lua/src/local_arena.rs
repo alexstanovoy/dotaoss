@@ -35,7 +35,6 @@ use summary::{Measurements, Summary};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const TEAMS: [Team; 2] = [Team::Radiant, Team::Dire];
-const STACK_SIZE: usize = 16 << 20;
 
 /// Runs the local arena command with arguments after the executable name.
 pub fn run(args: impl Iterator<Item = OsString>) -> Result<()> {
@@ -52,7 +51,7 @@ pub fn run(args: impl Iterator<Item = OsString>) -> Result<()> {
     let result = thread::scope(|scope| {
         thread::Builder::new()
             .name("bota-arena".to_owned())
-            .stack_size(STACK_SIZE)
+            .stack_size(super::WORKER_STACK_SIZE)
             .spawn_scoped(scope, || load_and_play(&options))?
             .join()
             .map_err(|_| "the arena match thread panicked")?

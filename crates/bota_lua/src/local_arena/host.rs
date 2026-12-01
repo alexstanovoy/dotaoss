@@ -11,8 +11,8 @@ use bota_client_core::{ClientSession, MatchStatic, SessionOptions, SharedTeamVie
 use bota_proto::{Line, OutgoingOrder, Pick, ServerMsg, Team, WorldView};
 use bota_server::local::LocalMessage;
 
-use super::{Result, STACK_SIZE, TEAMS, binding, draft::Pack, options::Options};
-use crate::{LocalSeatTick, LuaTeam, statistics::cpu_now};
+use super::{Result, TEAMS, binding, draft::Pack, options::Options};
+use crate::{LocalSeatTick, LuaTeam, native::WORKER_STACK_SIZE, statistics::cpu_now};
 
 pub(super) struct Input {
     pub streams: Vec<Vec<LocalMessage>>,
@@ -238,7 +238,7 @@ impl Worker {
         let (started, ready) = sync_channel(1);
         Builder::new()
             .name(name.to_owned())
-            .stack_size(STACK_SIZE)
+            .stack_size(WORKER_STACK_SIZE)
             .spawn_scoped(scope, move || {
                 let mut host = match create() {
                     Ok(host) => host,

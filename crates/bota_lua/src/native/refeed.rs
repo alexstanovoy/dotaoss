@@ -190,12 +190,8 @@ impl Refeed {
             ))
         };
         let modules = self.modules.take().expect("first start");
-        let (host, seats) = if let Some(draft) = draft {
-            super::worker::build_recorded(config, modules, &draft)
-        } else {
-            super::worker::build(config, modules, None)
-        }
-        .map_err(failed)?;
+        let (host, seats) =
+            super::worker::build(config, modules, None, draft.as_ref()).map_err(failed)?;
         if seats.iter().any(|seat| {
             !info.picks.iter().any(|recorded| {
                 recorded.slot == seat.slot

@@ -39,18 +39,12 @@ pub fn prepare_team_lobby(
     rules: Option<bota_proto::RulePreset>,
 ) -> io::Result<(Vec<(LobbyLink, Seated)>, NativeTeam)> {
     validate_config(&config).map_err(io::Error::other)?;
-    if connections.is_empty()
-        || config.seats.len() != connections.len()
-        || connections.iter().enumerate().any(|(index, (_, seated))| {
-            seated.slot.0 >= 10
-                || !config.seats.iter().any(|seat| seat.slot == seated.slot)
-                || connections[..index]
-                    .iter()
-                    .any(|(_, other)| other.slot == seated.slot)
-        })
-    {
-        return Err(io::Error::other("lobby connections do not match Lua seats"));
-    }
+    super::validate_seat_slots(
+        &connections,
+        &config.seats,
+        "lobby connections do not match Lua seats",
+        "lobby connections do not match Lua seats",
+    )?;
     let sources = modules
         .freeze(config.limits)
         .map_err(setup)
@@ -63,7 +57,7 @@ pub fn prepare_team_lobby(
         let connections = &mut connections;
         std::thread::Builder::new()
             .name("lua_draft".to_owned())
-            .stack_size(16 << 20)
+            .stack_size(super::WORKER_STACK_SIZE)
             .spawn_scoped(scope, move || {
                 let _permit = WorkerPermit::acquire().map_err(io::Error::other)?;
                 let lua = (config.hero_selection == HeroSelection::Pack)
@@ -296,19 +290,14 @@ impl LiveDraft {
         if let Some(lua) = &mut self.lua
             && self.frames < MAX_FRAMES
         {
-            let (map, rules) = match (map, rules) {
-                (Some(map), Some(rules)) => (map, rules),
-                (Some(map), None) => (map, bota_proto::RulePreset::Default),
-                (None, Some(rules)) => (bota_core::DOTA_ID, rules),
-                (None, None) => (
-                    bota_core::DOTA_ID,
-                    if self.lobby.slots.len() > 2 {
-                        bota_proto::RulePreset::Default
-                    } else {
-                        bota_proto::RulePreset::SoloMid
-                    },
-                ),
-            };
+            let (map, rules) = (
+                map.unwrap_or(bota_core::DOTA_ID),
+                rules.unwrap_or(if map.is_none() && self.lobby.slots.len() <= 2 {
+                    bota_proto::RulePreset::SoloMid
+                } else {
+                    bota_proto::RulePreset::Default
+                }),
+            );
             lua.refresh_selection_lobby(map, rules, &self.lobby)
                 .map_err(setup)
                 .map_err(io::Error::other)?;

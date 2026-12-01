@@ -1,6 +1,8 @@
 //! Native execution and source loading. The core binding uses neither threads nor filesystem access.
 
 use std::path::Path;
+#[doc(hidden)]
+pub mod cli;
 mod lobby;
 #[cfg(feature = "local-arena")]
 #[path = "local_arena.rs"]
@@ -18,8 +20,31 @@ pub use worker::{
     NativeConfig, NativeError, NativeTeam,
 };
 
-use crate::{BindingError, Limits, ModuleBank};
-use bota_client_core::{ClientSession, IssuedOrder};
+use crate::{BindingError, BotSeat, Limits, ModuleBank};
+use bota_client_core::{ClientSession, IssuedOrder, Seated};
+
+const WORKER_STACK_SIZE: usize = 16 << 20;
+
+fn validate_seat_slots<T>(
+    connections: &[(T, Seated)],
+    seats: &[BotSeat],
+    length_error: &str,
+    slot_error: &str,
+) -> std::io::Result<()> {
+    if connections.is_empty() || connections.len() != seats.len() {
+        return Err(std::io::Error::other(length_error));
+    }
+    if connections.iter().enumerate().any(|(index, (_, seated))| {
+        seated.slot.0 >= 10
+            || !seats.iter().any(|seat| seat.slot == seated.slot)
+            || connections[..index]
+                .iter()
+                .any(|(_, other)| other.slot == seated.slot)
+    }) {
+        return Err(std::io::Error::other(slot_error));
+    }
+    Ok(())
+}
 
 /// What a seat does with an order its script issued. Every host filters through this one rule, so a live match, its
 /// re-feed and a local arena keep the same request ledger and predictions.

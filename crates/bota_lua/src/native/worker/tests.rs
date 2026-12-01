@@ -37,10 +37,10 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
     );
     config.hero_selection = HeroSelection::Fixed;
     let worker = thread::Builder::new()
-        .stack_size(16 << 20)
+        .stack_size(crate::native::WORKER_STACK_SIZE)
         .spawn(move || {
             let (mut lua, _) =
-                build(config, support::courier_modules(false), Some(&input)).expect("setup");
+                build(config, support::courier_modules(false), Some(&input), None).expect("setup");
             ready.send(()).expect("ready");
             let mut held = false;
             run_with_reply_hook(&mut lua, input, output, |reply| {
@@ -295,9 +295,9 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
         support::DEFAULT_KEYS,
     );
     let worker = thread::Builder::new()
-        .stack_size(16 << 20)
+        .stack_size(crate::native::WORKER_STACK_SIZE)
         .spawn(move || {
-            let (mut lua, _) = build(config, modules, Some(&input)).expect("worker setup");
+            let (mut lua, _) = build(config, modules, Some(&input), None).expect("worker setup");
             ready.send(()).expect("ready");
             let mut held = false;
             run_with_reply_hook(&mut lua, input, output, |reply| {

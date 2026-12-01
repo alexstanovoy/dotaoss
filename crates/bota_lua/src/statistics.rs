@@ -24,7 +24,15 @@ impl Default for Histogram {
 }
 impl Serialize for Histogram {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serde_json::json!({"buckets":self.buckets.as_slice(),"count":self.count,"min":self.min,"median":self.percentile(50),"p99":self.percentile(99),"max":self.max}).serialize(serializer)
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("Histogram", 6)?;
+        state.serialize_field("buckets", self.buckets.as_slice())?;
+        state.serialize_field("count", &self.count)?;
+        state.serialize_field("max", &self.max)?;
+        state.serialize_field("median", &self.percentile(50))?;
+        state.serialize_field("min", &self.min)?;
+        state.serialize_field("p99", &self.percentile(99))?;
+        state.end()
     }
 }
 impl Histogram {
@@ -149,23 +157,7 @@ pub(crate) fn instrument(
     let Some(stats) = REGISTERING.with(|cell| cell.borrow().clone()) else {
         return function;
     };
-    let index = {
-        let mut data = stats.borrow_mut();
-        if name.len() > MAX_API_NAME_BYTES {
-            0
-        } else if let Some(index) = data.api.iter().position(|entry| entry.name == name) {
-            index
-        } else if data.api.len() < MAX_API_NAMES {
-            data.api.push(ApiCounter {
-                name,
-                calls: 0,
-                cpu_ns: 0,
-            });
-            data.api.len() - 1
-        } else {
-            0
-        }
-    };
+    let index = api_slot(&mut stats.borrow_mut().api, name);
     Rc::new(move |vm, args| {
         let (handles_before, outer) = {
             let mut data = stats.borrow_mut();
@@ -189,54 +181,67 @@ pub(crate) fn instrument(
         result
     })
 }
-pub(crate) fn collector() -> SharedStatistics {
-    Rc::new(RefCell::new(TurnStatistics {
-        api: vec![ApiCounter {
+fn api_slot(api: &mut Vec<ApiCounter>, name: &'static str) -> usize {
+    if api.is_empty() {
+        api.push(ApiCounter {
             name: "other",
             calls: 0,
             cpu_ns: 0,
-        }],
-        ..Default::default()
-    }))
+        });
+    }
+    if name.len() > MAX_API_NAME_BYTES {
+        0
+    } else if let Some(index) = api.iter().position(|entry| entry.name == name) {
+        index
+    } else if api.len() < MAX_API_NAMES {
+        api.push(ApiCounter {
+            name,
+            calls: 0,
+            cpu_ns: 0,
+        });
+        api.len() - 1
+    } else {
+        0
+    }
+}
+pub(crate) fn collector() -> SharedStatistics {
+    let mut stats = TurnStatistics::default();
+    api_slot(&mut stats.api, "other");
+    Rc::new(RefCell::new(stats))
 }
 #[cfg(test)]
 thread_local! { static INJECTED_CPU: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) }; }
-pub(crate) fn cpu_now() -> u64 {
+fn clock_now(monotonic: bool) -> u64 {
     #[cfg(test)]
     if let Some(now) = INJECTED_CPU.with(std::cell::Cell::get) {
         return now;
     }
     #[cfg(all(feature = "native", target_os = "linux"))]
     {
-        let time = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+        let id = if monotonic {
+            rustix::time::ClockId::Monotonic
+        } else {
+            rustix::time::ClockId::ThreadCPUTime
+        };
+        let time = rustix::time::clock_gettime(id);
         (time.tv_sec as u64)
             .saturating_mul(1_000_000_000)
             .saturating_add(time.tv_nsec as u64)
     }
     #[cfg(not(all(feature = "native", target_os = "linux")))]
     {
+        let _ = monotonic;
         0
     }
+}
+pub(crate) fn cpu_now() -> u64 {
+    clock_now(false)
 }
 /// The monotonic clock of the per-call timers. The thread's CPU clock is a system call on Linux,
 /// as dear as a cheap API call itself; this one is read in user space. A turn's call and handle
 /// times are brought back to CPU time by [`TurnStatistics::scale_to_cpu_time`].
 pub(crate) fn wall_now() -> u64 {
-    #[cfg(test)]
-    if let Some(now) = INJECTED_CPU.with(std::cell::Cell::get) {
-        return now;
-    }
-    #[cfg(all(feature = "native", target_os = "linux"))]
-    {
-        let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-        (time.tv_sec as u64)
-            .saturating_mul(1_000_000_000)
-            .saturating_add(time.tv_nsec as u64)
-    }
-    #[cfg(not(all(feature = "native", target_os = "linux")))]
-    {
-        0
-    }
+    clock_now(true)
 }
 
 pub(crate) struct HandleTimer(Option<(SharedStatistics, u64)>);
@@ -344,31 +349,9 @@ impl RunStatistics {
                 .saturating_sub(api)
                 .saturating_sub(data.handles_ns),
         );
-        if self.api.is_empty() {
-            self.api.push(ApiCounter {
-                name: "other",
-                calls: 0,
-                cpu_ns: 0,
-            });
-        }
+        api_slot(&mut self.api, "other");
         for entry in &data.api {
-            let name = if entry.name.len() > MAX_API_NAME_BYTES {
-                "other"
-            } else {
-                entry.name
-            };
-            let at = if let Some(at) = self.api.iter().position(|old| old.name == name) {
-                at
-            } else if self.api.len() < MAX_API_NAMES {
-                self.api.push(ApiCounter {
-                    name,
-                    calls: 0,
-                    cpu_ns: 0,
-                });
-                self.api.len() - 1
-            } else {
-                0
-            };
+            let at = api_slot(&mut self.api, entry.name);
             let old = &mut self.api[at];
             old.calls = old.calls.saturating_add(entry.calls);
             old.cpu_ns = old.cpu_ns.saturating_add(entry.cpu_ns);
@@ -382,9 +365,13 @@ impl RunStatistics {
         result: serde_json::Value,
     ) -> std::io::Result<()> {
         use std::io::Write;
-        let hist = |value: &Histogram| serde_json::json!({"buckets":value.buckets.as_slice(),"count":value.count,"min":value.min,"median":value.percentile(50),"p99":value.percentile(99),"max":value.max});
-        let data = serde_json::json!({"hash_keys":keys.hash,"rng_seed":keys.random,"result":result,"statistics":self,
-            "percentiles":{"fuel":hist(&self.fuel),"cpu_ns":hist(&self.cpu_ns)}});
+        let data = serde_json::json!({
+            "hash_keys": keys.hash,
+            "rng_seed": keys.random,
+            "result": result,
+            "statistics": self,
+            "percentiles": {"fuel": &self.fuel, "cpu_ns": &self.cpu_ns},
+        });
         crate::native::AtomicOutput::write_atomic(path, |file| {
             serde_json::to_writer(&mut *file, &data)?;
             file.write_all(b"\n")
@@ -527,6 +514,16 @@ mod tests {
         let text = serde_json::to_string(&stats).unwrap();
         assert!(text.contains("\\u0000"));
         assert_eq!(stats.first_error.as_deref(), Some("\"\\\n\0"));
+        let expected_hist = serde_json::to_string(&serde_json::json!({
+            "buckets": stats.fuel.buckets.as_slice(),
+            "count": stats.fuel.count,
+            "min": stats.fuel.min,
+            "median": stats.fuel.percentile(50),
+            "p99": stats.fuel.percentile(99),
+            "max": stats.fuel.max,
+        }))
+        .unwrap();
+        assert_eq!(serde_json::to_string(&stats.fuel).unwrap(), expected_hist);
     }
 }
 
