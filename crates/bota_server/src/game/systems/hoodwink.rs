@@ -424,7 +424,8 @@ impl World {
         let scale_bp = ((i64::from(pct) * i64::from(rules::NOMINAL_BP)) / 100)
             .clamp(0, i64::from(u16::MAX)) as u16;
         let mut spec = InstantAttackSpec::with_procs(caster, victim);
-        spec.bonus_flat_damage = bonus;
+        spec.roll_damage = true;
+        spec.post_scale_bonus_damage = bonus;
         spec.damage_scale_bp = scale_bp;
         spec.can_miss = false;
         spec.true_strike = true;

@@ -239,13 +239,12 @@ impl World {
             self.area_targets(AreaQuery::enemies(side, at, rad, Pierce::Bkb).seen_by(side));
         targets.retain(|&e| e != pri && !self.attack_immune(e));
         let spd = Fixed::from_int(r::FLAK_CANNON_PROJECTILE_SPEED);
-        let pot = ItemPotency::from_percent(r::FLAK_CANNON_EFFECTIVENESS_PCT as u8);
         for extra in targets {
             self.perform_instant_attack(super::strike::InstantAttackSpec {
                 damage_override: Some(dmg),
-                item_potency: Some(pot),
                 projectile_speed: Some(spd),
-                ..super::strike::InstantAttackSpec::plain(atk, extra)
+                no_lifesteal: true,
+                ..super::strike::InstantAttackSpec::with_procs(atk, extra)
             });
         }
     }

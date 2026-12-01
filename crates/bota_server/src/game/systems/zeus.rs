@@ -411,6 +411,7 @@ impl World {
     }
 
     pub(crate) fn on_attack_landed_lightning_hands(&mut self, attacker: Entity, target: Entity) {
+        self.apply_static_field(attacker, target);
         if !self.alive(attacker)
             || self.wears_illusion(attacker)
             || self.is_passive_broken(attacker, AbilityId::LIGHTNING_HANDS)

@@ -323,6 +323,12 @@ impl World {
             self.set_order(unit, UnitOrder::Move { pos: spot });
             return false;
         }
+        if self.disarmed(unit) {
+            return false;
+        }
+        self.consume_invis_on_attack(unit);
+        self.reveal_from_attack(unit);
+        self.note_invis_broken(unit);
         self.rune.remove(rune);
         self.despawn(rune);
         let side = self.team.get(unit).copied().unwrap_or(Team::Neutral);

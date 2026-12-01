@@ -2013,15 +2013,23 @@ impl<'a, 'data> Derivation<'a, 'data> {
             now.move_speed = Fixed::from_int(super_bloom_value(&OVERGROWTH_V.movement_speed));
         }
         super::lycan::apply_lycan_form(now, working(), night, pace_scale_bp);
-        // Dead in the Water clamps movement speed when dragging the anchor past chain length.
+        // Dead in the Water anchor drag and Silver Edge Break movement speed caps.
         for held in working() {
-            if let ModifierKind::DeadInTheWater {
-                max_speed,
-                dragging: true,
-                ..
-            } = held.kind
-            {
-                now.move_speed = now.move_speed.min(Fixed::from_int(max_speed));
+            match held.kind {
+                ModifierKind::DeadInTheWater {
+                    max_speed,
+                    dragging: true,
+                    ..
+                } => {
+                    now.move_speed = now.move_speed.min(Fixed::from_int(max_speed));
+                }
+                ModifierKind::SilverEdgeBreak => {
+                    let cap = item_def(bota_proto::ItemId::SILVER_EDGE)
+                        .map_or(200, |d| d.value_int("max_movement_speed"))
+                        .max(1);
+                    now.move_speed = now.move_speed.min(Fixed::from_int(cap));
+                }
+                _ => {}
             }
         }
     }
@@ -4165,12 +4173,12 @@ impl ModifierFold<'_> {
             } => {
                 if fade_left == 0 {
                     now.hides = true;
+                    if phased {
+                        now.phased = true;
+                    }
                 }
                 if move_pct != 0 {
                     sums.pace.change(move_pct);
-                }
-                if phased {
-                    now.phased = true;
                 }
             }
             ModifierKind::DustRevealed { slow_pct } => {
