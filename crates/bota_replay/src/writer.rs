@@ -95,6 +95,16 @@ struct Meta {
     file: Option<PathBuf>,
 }
 
+/// Outcome of attempting to write one record into the Zstandard stream.
+enum WriteStep {
+    /// Stream was already closed, or just closed cleanly at a size cap before this record.
+    Closed,
+    /// Record was fed to the encoder (or failed on an I/O write/flush).
+    Written(Result<(), String>),
+    /// Record failed encoding/framing before touching the encoder; stream was closed cleanly.
+    Rejected,
+}
+
 /// What a replay's trailer may take at most, set aside under a size cap.
 pub const TRAILER_RESERVE: u64 =
     (MAX_META_BYTES + END_RESERVE_BYTES + crate::trailer::OVERHEAD) as u64;
@@ -246,54 +256,67 @@ impl ReplayWriter {
 
     /// Appends one record.
     pub fn record(&mut self, record: &ReplayRecord) {
-        let written = self.write(record);
-        if let Some(meta) = self.meta.as_mut() {
+        let step = self.write(record);
+        if !matches!(step, WriteStep::Rejected)
+            && let Some(meta) = self.meta.as_mut()
+        {
             meta.recorder.push(record);
         }
-        self.after(written);
+        if let WriteStep::Written(written) = step {
+            self.after_write(written);
+        }
     }
 
     /// Appends a snapshot: the frame it was encoded to, written without encoding it again (the
     /// bytes [`ReplayWriter::record`] would write for it), and the view the recorder reads.
     pub fn record_snapshot(&mut self, view: &WorldView, frame: &[u8]) {
-        let written = self.record_msg_frame(frame);
-        if let Some(meta) = self.meta.as_mut() {
+        let step = self.record_msg_frame(frame);
+        if !matches!(step, WriteStep::Rejected)
+            && let Some(meta) = self.meta.as_mut()
+        {
             meta.recorder.view(view);
         }
-        self.after(written);
-    }
-
-    /// Ends a record: the recorder has taken it in, so a stream closed at its size cap now
-    /// carries it in its trailer, as the stream does. A record refused at the cap closed the
-    /// stream before the recorder took it in, and is in no trailer.
-    fn after(&mut self, written: Option<Result<(), String>>) {
-        if let Some(written) = written {
+        if let WriteStep::Written(written) = step {
             self.after_write(written);
         }
     }
 
-    /// Writes a record into the open stream; what writing it gave, or none when the stream is
-    /// closed or the record closed it at the cap.
-    fn write(&mut self, record: &ReplayRecord) -> Option<Result<(), String>> {
-        self.out.as_ref()?;
+    /// Writes a record into the open stream; closes the stream cleanly if encoding fails before
+    /// touching the encoder, or when the record would exceed a size cap.
+    fn write(&mut self, record: &ReplayRecord) -> WriteStep {
+        if self.out.is_none() {
+            return WriteStep::Closed;
+        }
         let frame = match encode_frame_to_vec(record) {
             Ok(frame) => frame,
-            Err(error) => return Some(Err(error.to_string())),
+            Err(error) => {
+                eprintln!("bota_replay: the replay stops here ({error})");
+                self.close_at_cap();
+                return WriteStep::Rejected;
+            }
         };
-        self.write_parts(&[&frame])
+        match self.write_parts(&[&frame]) {
+            Some(res) => WriteStep::Written(res),
+            None => WriteStep::Closed,
+        }
     }
 
     /// Writes the [`ReplayRecord::Msg`] carrying the server message an encoded frame holds,
     /// without encoding the message again; as [`ReplayWriter::write`].
-    fn record_msg_frame(&mut self, frame: &[u8]) -> Option<Result<(), String>> {
-        self.out.as_ref()?;
+    fn record_msg_frame(&mut self, frame: &[u8]) -> WriteStep {
+        if self.out.is_none() {
+            return WriteStep::Closed;
+        }
         let Some((head, payload)) = msg_record_frame(frame) else {
-            return Some(Err(format!(
-                "a frame of {} bytes holds no record",
-                frame.len()
-            )));
+            let len = frame.len();
+            eprintln!("bota_replay: the replay stops here (a frame of {len} bytes holds no record)");
+            self.close_at_cap();
+            return WriteStep::Rejected;
         };
-        self.write_parts(&[&head, payload])
+        match self.write_parts(&[&head, payload]) {
+            Some(res) => WriteStep::Written(res),
+            None => WriteStep::Closed,
+        }
     }
 
     /// Writes `parts` into the open Zstandard stream if they stay strictly within both the
@@ -737,5 +760,53 @@ mod tests {
         let recorded = [&head[..], payload].concat();
         let fresh = encode_frame_to_vec(&ReplayRecord::Msg(msg)).expect("a record encodes");
         assert_eq!(recorded, fresh);
+    }
+
+    #[test]
+    fn pre_write_frame_error_closes_stream_cleanly_without_recording_rejected_snapshot() {
+        let brp = std::env::temp_dir().join(format!(
+            "bota-replay-bad-frame-{}.brp",
+            std::process::id()
+        ));
+        let meta = std::env::temp_dir().join(format!(
+            "bota-replay-bad-frame-{}.meta",
+            std::process::id()
+        ));
+        let mut writer =
+            ReplayWriter::open(Some(&brp), None, Some(&meta), true).expect("open writer");
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: match_info(),
+        }));
+        // A truncated frame fails `msg_record_frame` before touching the Zstd encoder.
+        let view = WorldView {
+            tick: 1,
+            ..Default::default()
+        };
+        writer.record_snapshot(&view, &[0u8; 2]);
+        assert!(writer.is_truncated());
+        assert!(writer.out.is_none());
+        let stats = writer.finish_with_stats();
+        assert!(stats.truncated);
+
+        // Prior records MUST decompress cleanly to EOF and the prefix trailer MUST be valid.
+        let unpacked = unpack_zstd_prefix(&brp);
+        assert!(!unpacked.is_empty(), "valid prefix must remain readable");
+        let trailer = crate::trailer::find(&mut File::open(&brp).expect("open brp"))
+            .expect("trailer scan")
+            .expect("prefix trailer must be preserved");
+        let trailer_meta = crate::meta::decode(&trailer).expect("decode trailer");
+        let sidecar_bytes = std::fs::read(&meta).expect("read sidecar meta");
+        let sidecar_meta = crate::meta::decode(&sidecar_bytes).expect("decode sidecar");
+
+        let has_sample = |m: &crate::meta::Meta| {
+            m.records
+                .iter()
+                .any(|r| matches!(r, crate::meta::MetaRecord::Sample { tick: 1, .. }))
+        };
+        assert!(!has_sample(&trailer_meta), "rejected snapshot must not appear in trailer");
+        assert!(!has_sample(&sidecar_meta), "rejected snapshot must not appear in sidecar meta");
+
+        let _ = std::fs::remove_file(&brp);
+        let _ = std::fs::remove_file(&meta);
     }
 }
