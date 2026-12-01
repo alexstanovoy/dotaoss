@@ -662,18 +662,18 @@ fn echo_sabre_melee_double_strike_and_slow_vs_ranged_noop() {
     run(&mut melee_world, rules::FOUNTAIN_HEAL_LINGER_TICKS + 1);
     let m_victim = foe_hero(&mut melee_world, Vec2::from_ints(9120, 9216));
     melee_world.step();
-    // Echo Sabre also applies -100 attack speed slow alongside 100% movement slow.
+    // Echo Sabre grants ECHO_SABRE_HASTE (+490 AS) for a rapid follow-up swing and applies
+    // 100% movement slow on landed hits (never on missed swings).
     let m_victim_as_before = melee_world.stats.get(m_victim).expect("stats").attack_speed;
     let m_hits = step_until_attack_lands(&mut melee_world, melee_hero, m_victim);
-    melee_world.step();
-    assert_eq!(
-        m_hits.len(),
-        2,
-        "melee hero deals 2 hits in one swing with Echo Sabre"
+    assert_eq!(m_hits.len(), 1, "first Echo Sabre swing lands cleanly");
+    assert!(
+        has_effect(&melee_world, melee_hero, EffectId::ECHO_SABRE_HASTE),
+        "melee hero gains ECHO_SABRE_HASTE (+490 AS) after first Echo Strike"
     );
     assert!(
         has_effect(&melee_world, m_victim, EffectId::ECHO_SABRE_SLOW),
-        "melee hero applies Echo Sabre 100% slow"
+        "melee hero applies Echo Sabre 100% slow on landed hit"
     );
     // Echo Strike names a movement slow alone [LOC item_echo_sabre]; it once took 100 attack
     // speed as well.
@@ -688,6 +688,28 @@ fn echo_sabre_melee_double_strike_and_slow_vs_ranged_noop() {
             .cooldown
             > 0,
         "melee hero puts Echo Sabre on 5s cooldown"
+    );
+    // Rapid follow-up strike lands well under a normal attack period (~1.4s = 42 ticks).
+    let mut second_hit = false;
+    for _ in 0..25 {
+        let evs = melee_world.step();
+        if evs.iter().any(|e| {
+            matches!(
+                e.kind(),
+                EventKind::Damaged {
+                    target,
+                    kind: DamageKind::Physical,
+                    ..
+                } if target == wire_id(m_victim)
+            )
+        }) {
+            second_hit = true;
+            break;
+        }
+    }
+    assert!(
+        second_hit,
+        "ECHO_SABRE_HASTE (+490 AS) must deliver rapid follow-up strike within 25 ticks"
     );
     assert_eq!(
         item_def(ItemId::ECHO_SABRE).expect("echo").disassemble,
