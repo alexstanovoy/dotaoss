@@ -145,3 +145,71 @@ fn nonfinite_inputs_have_pinned_nan_and_infinity_behavior() {
         0x7ff0_0000_0000_0000
     );
 }
+
+#[test]
+fn dekker_hypot_matches_fma_reference_bit_for_bit() {
+    fn fma_hypot(a: f64, b: f64) -> f64 {
+        let (a, b) = (a.abs(), b.abs());
+        let (large, small) = if a < b { (b, a) } else { (a, b) };
+        if small == 0.0 || small <= large * power_of_two(-27) {
+            return large;
+        }
+        let (scale, restore) = if large >= power_of_two(450) {
+            (power_of_two(-600), power_of_two(600))
+        } else if large < power_of_two(-450) {
+            (power_of_two(600), power_of_two(-600))
+        } else {
+            (1.0, 1.0)
+        };
+        let (large, small) = (large * scale, small * scale);
+        let (large_square, small_square) = (large * large, small * small);
+        let sum = large_square + small_square;
+        let sum_error = (large_square - sum) + small_square;
+        let sq_error = large.mul_add(large, -large_square) + small.mul_add(small, -small_square);
+        let root = sum.sqrt();
+        let residual = root.mul_add(-root, sum) + (sum_error + sq_error);
+        (root + residual / (2.0 * root)) * restore
+    }
+
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next_u64 = || {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        state.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    };
+    let mut samples = vec![
+        (1.0_f64, 1.0_f64),
+        (1.0_f64.next_down(), 1.0_f64.next_up()),
+        (power_of_two(-450), power_of_two(-477).next_up()),
+        (power_of_two(-450).next_down(), power_of_two(-477)),
+        (power_of_two(450), power_of_two(423).next_up()),
+        (power_of_two(450).next_down(), power_of_two(423)),
+        (f64::MIN_POSITIVE, f64::MIN_POSITIVE),
+        (f64::MIN_POSITIVE, f64::MIN_POSITIVE.next_up()),
+        (f64::MAX, f64::MAX * power_of_two(-26)),
+        (0.7, -1.3),
+        (1.23456e150, 9.87654e150),
+    ];
+    for exp in [
+        -1020_i32, -451, -450, -449, -100, -1, 0, 1, 100, 449, 450, 451, 1020,
+    ] {
+        for _ in 0..64 {
+            let frac_a = next_u64() & ((1_u64 << 52) - 1);
+            let frac_b = next_u64() & ((1_u64 << 52) - 1);
+            let delta = (next_u64() % 28) as i32;
+            let exp_a = (1023 + exp) as u64;
+            let exp_b = (1023 + (exp - delta).max(-1022)) as u64;
+            let a = f64::from_bits((exp_a << 52) | frac_a);
+            let b = f64::from_bits((exp_b << 52) | frac_b);
+            samples.push((a, b));
+        }
+    }
+    for (a, b) in samples {
+        assert_eq!(
+            hypot(a, b).to_bits(),
+            fma_hypot(a, b).to_bits(),
+            "hypot({a:e}, {b:e}) bits diverged from FMA"
+        );
+    }
+}

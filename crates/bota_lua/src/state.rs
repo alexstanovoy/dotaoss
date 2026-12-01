@@ -555,6 +555,7 @@ pub(crate) struct State {
     pub assigned_lanes: [u8; 5],
     pub picks: Vec<Option<HeroId>>,
     pub purchases: Option<super::api::shop::Projection>,
+    pub get_bot_called: std::cell::Cell<bool>,
 }
 
 impl State {
@@ -597,6 +598,7 @@ impl State {
             assigned_lanes: [0; 5],
             picks: vec![None; seats.len()],
             purchases: None,
+            get_bot_called: std::cell::Cell::new(false),
         }
     }
 

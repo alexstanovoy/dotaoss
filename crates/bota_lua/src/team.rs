@@ -441,7 +441,8 @@ impl LuaTeam {
             .vm()
             .userdata(modules.clone(), None, modules.retained_bytes)?;
         self.lua.pin(root)?;
-        self.module_scope.install(&mut self.lua, modules.clone())?;
+        self.module_scope
+            .install(&mut self.lua, modules.clone(), self.state.clone())?;
         if modules.prepare {
             self.lua.begin_tick();
             api::install_workshop_extensions(&mut self.lua, self.state.clone())?;

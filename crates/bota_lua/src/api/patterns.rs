@@ -35,7 +35,11 @@ fn get_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
 
 fn get_bot(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
-    let id = context.state.borrow().own_id();
+    let id = {
+        let state = context.state.borrow();
+        state.get_bot_called.set(true);
+        state.own_id()
+    };
     let value = context.unit_value(vm, id)?;
     vm.results(&[value])
 }

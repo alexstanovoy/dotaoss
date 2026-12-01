@@ -1,10 +1,10 @@
 //! The immutable native source bank is compiled once at setup. Module execution remains metered.
 
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
 use luagee::{Args, Error, Lua, LuaError, TableId, Value, Vm};
 
-use crate::BindingError;
+use crate::{BindingError, api::Shared};
 
 use super::{Sources, unscoped};
 
@@ -15,30 +15,22 @@ pub(super) struct Prepared {
     loaded: TableId,
     loader: Value,
     team_modules: TableId,
-    captured_bot: Rc<Cell<bool>>,
+    state: Shared,
 }
 
 impl Prepared {
-    pub(super) fn new(lua: &mut Lua, sources: &Sources) -> Result<Self, BindingError> {
+    pub(super) fn new(
+        lua: &mut Lua,
+        sources: &Sources,
+        state: Shared,
+    ) -> Result<Self, BindingError> {
         let chunks = lua.vm().new_table()?;
         lua.pin(Value::Table(chunks))?;
         let Value::Table(package) = lua.global("package")? else {
             return Err(BindingError::Configuration("package table is unavailable"));
         };
-        let preload = lua.string(b"preload")?;
-        let Value::Table(preload) = lua.vm().raw_get(package, preload)? else {
-            return Err(BindingError::Configuration(
-                "module preload table is unavailable",
-            ));
-        };
-        lua.pin(Value::Table(preload))?;
-        let loaded = lua.string(b"loaded")?;
-        let Value::Table(loaded) = lua.vm().raw_get(package, loaded)? else {
-            return Err(BindingError::Configuration(
-                "module loaded table is unavailable",
-            ));
-        };
-        lua.pin(Value::Table(loaded))?;
+        let preload = package_subtable(lua, package, b"preload")?;
+        let loaded = package_subtable(lua, package, b"loaded")?;
         for (key, source) in &sources.sources {
             prepare(lua, chunks, key, source)?;
         }
@@ -57,14 +49,13 @@ impl Prepared {
         lua.pin(loader)?;
         let team_modules = lua.vm().new_table()?;
         lua.pin(Value::Table(team_modules))?;
-        let captured_bot = track_get_bot(lua)?;
         Ok(Self {
             chunks,
             preload,
             loaded,
             loader,
             team_modules,
-            captured_bot,
+            state,
         })
     }
 
@@ -90,16 +81,21 @@ impl Prepared {
         }
         vm.raw_set(self.preload, path, self.loader)?;
         if team_module == Value::Boolean(false) {
-            self.captured_bot.set(true);
+            self.state.borrow().get_bot_called.set(true);
             return vm.call(raw, &[path]);
         }
         if vm.raw_get(self.loaded, path)? != Value::Nil {
             return vm.call(raw, &[path]);
         }
-        let parent_captured = self.captured_bot.replace(false);
+        // Team hooks commonly publish state through a utility module. A module loaded
+        // by one of those hooks is reusable by seats unless it read a current bot.
+        let parent_captured = self.state.borrow().get_bot_called.replace(false);
         let result = vm.call(raw, &[path]);
-        let captured = self.captured_bot.get();
-        self.captured_bot.set(parent_captured || captured);
+        let captured = self.state.borrow().get_bot_called.get();
+        self.state
+            .borrow()
+            .get_bot_called
+            .set(parent_captured || captured);
         if result.is_ok() {
             if !captured && path != canonical {
                 let value = vm.raw_get(self.loaded, path)?;
@@ -113,38 +109,27 @@ impl Prepared {
     }
 }
 
-// Team hooks commonly publish state through a utility module. A module loaded
-// by one of those hooks is reusable by seats unless it read a current bot.
-fn track_get_bot(lua: &mut Lua) -> Result<Rc<Cell<bool>>, BindingError> {
-    let function = lua.global("GetBot")?;
-    lua.pin(function)?;
-    let captured = Rc::new(Cell::new(false));
-    let tracked = captured.clone();
-    let get_bot = lua.function(
-        "GetBot",
-        Rc::new(move |vm, _| {
-            tracked.set(true);
-            let values = vm.call(function, &[])?;
-            vm.results(&values)
-        }),
-    )?;
-    lua.set_global("GetBot", get_bot)?;
-    Ok(captured)
+fn package_subtable(lua: &mut Lua, package: TableId, name: &[u8]) -> Result<TableId, BindingError> {
+    let key = lua.string(name)?;
+    let Value::Table(table) = lua.vm().raw_get(package, key)? else {
+        return Err(BindingError::Configuration(
+            "package subtable is unavailable",
+        ));
+    };
+    lua.pin(Value::Table(table))?;
+    Ok(table)
 }
 
 fn prepare(lua: &mut Lua, chunks: TableId, name: &str, bytes: &[u8]) -> Result<(), BindingError> {
-    const PREFIX: &[u8] = b"return function(...) ";
-    const SUFFIX: &[u8] = b"\nend";
-    let source = [PREFIX, bytes, SUFFIX].concat();
-    let factory = match lua.load(name, &source) {
-        Ok(factory) => factory,
+    let chunk = match lua.load(name, bytes) {
+        Ok(chunk) => chunk,
         Err(Error::Syntax { message, .. }) => lua.string(message.as_bytes())?,
         Err(error) => return Err(error.into()),
     };
-    lua.pin(factory)?;
+    lua.pin(chunk)?;
     let key = lua.string(name.as_bytes())?;
-    lua.vm().raw_set(chunks, key, factory)?;
-    lua.unpin(factory)?;
+    lua.vm().raw_set(chunks, key, chunk)?;
+    lua.unpin(chunk)?;
     Ok(())
 }
 
@@ -161,26 +146,21 @@ fn dispatch(vm: &mut Vm, args: Args, chunks: TableId) -> Result<usize, LuaError>
     };
     let path = unscoped(path).as_bytes().to_vec();
     vm.charge_fuel(8 + path.len() as u64 / 8)?;
-    let key = vm.new_string(&path)?;
-    let chunk = vm.raw_get(chunks, key)?;
+    let chunk = vm.raw_get_field(chunks, &path)?;
     let result = execute(vm, chunk, &[argument])?;
     vm.results(&result)
 }
 
-fn execute(vm: &mut Vm, factory: Value, args: &[Value]) -> Result<Vec<Value>, LuaError> {
-    if !matches!(factory, Value::Function(_)) {
-        let length = vm.bytes(factory).map_or(0, <[u8]>::len);
+fn execute(vm: &mut Vm, chunk: Value, args: &[Value]) -> Result<Vec<Value>, LuaError> {
+    if !matches!(chunk, Value::Function(_)) {
+        let length = vm.bytes(chunk).map_or(0, <[u8]>::len);
         vm.charge_fuel(1 + length as u64 / 8)?;
         let message = vm
-            .bytes(factory)
+            .bytes(chunk)
             .unwrap_or(b"prepared module not found")
             .to_vec();
         return Err(vm.error(message));
     }
-    let function = vm
-        .call(factory, &[])?
-        .first()
-        .copied()
-        .ok_or_else(|| vm.error("module factory returned no chunk"))?;
+    let function = vm.instantiate_chunk(chunk)?;
     vm.call(function, args)
 }

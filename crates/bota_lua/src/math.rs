@@ -156,6 +156,16 @@ pub(crate) fn sin_cos(angle: f64) -> (f64, f64) {
     )
 }
 
+/// Exact rounding error `x * x - square` for `square = x * x` using Dekker splitting
+/// (pure IEEE-754 binary64 without platform FMA or `libm::fma`), valid for `2^-477 <= |x| < 2^451`.
+fn square_error(x: f64, square: f64) -> f64 {
+    const SPLIT: f64 = ((1_u64 << 27) + 1) as f64;
+    let scaled = SPLIT * x;
+    let high = scaled - (scaled - x);
+    let low = x - high;
+    ((high * high - square) + 2.0 * high * low) + low * low
+}
+
 pub(crate) fn hypot(a: f64, b: f64) -> f64 {
     let (a, b) = (a.abs(), b.abs());
     if a.is_infinite() || b.is_infinite() {
@@ -193,9 +203,10 @@ pub(crate) fn hypot(a: f64, b: f64) -> f64 {
     let (large_square, small_square) = (large * large, small * small);
     let sum = large_square + small_square;
     let sum_error = (large_square - sum) + small_square;
-    let square_error = large.mul_add(large, -large_square) + small.mul_add(small, -small_square);
+    let sq_error = square_error(large, large_square) + square_error(small, small_square);
     let root = sum.sqrt();
-    let residual = root.mul_add(-root, sum) + (sum_error + square_error);
+    let root_square = root * root;
+    let residual = ((sum - root_square) - square_error(root, root_square)) + (sum_error + sq_error);
     (root + residual / (2.0 * root)) * restore
 }
 

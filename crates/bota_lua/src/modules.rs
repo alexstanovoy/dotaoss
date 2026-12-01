@@ -47,7 +47,7 @@ impl ModuleBank {
 
     #[cfg(feature = "native")]
     pub(crate) fn prepare_sources(&mut self) {
-        self.prepare = true;
+        self.prepare_workshop();
     }
 
     /// Supplies trusted local model timing before scripts start. No script can change it.
@@ -107,7 +107,7 @@ impl ModuleBank {
         let name: ModuleName = name
             .parse()
             .map_err(|_| BindingError::Configuration("invalid module name"))?;
-        self.insert_key(key(&name), source)
+        self.insert_key(key_str(&name.to_string()), source)
     }
 
     #[cfg(feature = "native")]
@@ -227,10 +227,6 @@ fn unscoped(path: &str) -> &str {
     }
 }
 
-fn key(module: &ModuleName) -> String {
-    key_str(&module.to_string())
-}
-
 fn key_str(name: &str) -> String {
     if name.starts_with("bots/") || name.starts_with("game/") {
         name.to_owned()
@@ -249,9 +245,14 @@ impl ModuleScope {
         self.0.set(slot.map(|slot| slot.0));
     }
 
-    pub(crate) fn install(&self, lua: &mut Lua, sources: Arc<Sources>) -> Result<(), BindingError> {
+    pub(crate) fn install(
+        &self,
+        lua: &mut Lua,
+        sources: Arc<Sources>,
+        state: crate::api::Shared,
+    ) -> Result<(), BindingError> {
         let prepared = if sources.prepare {
-            Some(prepared::Prepared::new(lua, &sources)?)
+            Some(prepared::Prepared::new(lua, &sources, state)?)
         } else {
             lua.set_loader(MemoryLoader(sources));
             None
@@ -293,44 +294,111 @@ impl ModuleScope {
             return Err(vm.arg_error(args, 0, "invalid module name"));
         };
         let text = text.strip_suffix(".lua").unwrap_or(text);
-        let name = match text.parse::<ModuleName>() {
-            Ok(name) => name,
-            Err(error) => return Err(vm.error(format!("bad module name: {error}"))),
-        };
-        if cached && matches!(text, "_G" | "package") {
+        let builtin = cached && matches!(text, "_G" | "package");
+        let name: ModuleName = text
+            .parse()
+            .map_err(|error| vm.error(format!("bad module name: {error}")))?;
+        if builtin {
             let result = vm.call(raw, &[original])?;
             return vm.results(&result);
         }
-        let normalized = if cached {
-            name.to_string().replace('.', "/")
-        } else {
-            name.to_string()
-        };
-        let normalized = normalized
-            .parse::<ModuleName>()
-            .map_err(|error| vm.error(format!("bad module name: {error}")))?;
-        let normalized = normalized.to_string();
+        let mut normalized = name.to_string();
+        if cached && normalized.contains('.') {
+            normalized = normalized
+                .replace('.', "/")
+                .parse::<ModuleName>()
+                .map_err(|error| vm.error(format!("bad module name: {error}")))?
+                .to_string();
+        }
         let shared = normalized.starts_with("team/") || normalized.starts_with("game/");
         let canonical = normalized
             .strip_prefix("team/")
             .map_or_else(|| key_str(&normalized), |name| format!("bots/{name}"));
         let old = self.0.get();
-        let path = if let Some(slot) = old.filter(|_| !shared && cached) {
-            format!("_seat{slot}/{canonical}")
-        } else {
-            canonical
+        let scoped_path = old
+            .filter(|_| !shared && cached)
+            .map(|slot| format!("_seat{slot}/{canonical}"));
+        let path = vm.new_string(scoped_path.as_deref().unwrap_or(&canonical).as_bytes())?;
+        let canonical = match prepared {
+            Some(_) if scoped_path.is_some() => Some(vm.new_string(canonical.as_bytes())?),
+            Some(_) => Some(path),
+            None => None,
         };
-        let canonical = vm.new_string(unscoped(&path).as_bytes())?;
-        let path = vm.new_string(path.as_bytes())?;
         if shared {
             self.0.set(None);
         }
-        let result = if let Some(prepared) = prepared {
-            prepared.load(vm, raw, cached, canonical, path)
-        } else {
-            vm.call(raw, &[path])
+        let result = match (prepared, canonical) {
+            (Some(prepared), Some(canonical)) => prepared.load(vm, raw, cached, canonical, path),
+            _ => vm.call(raw, &[path]),
         };
         self.0.set(old);
         vm.results(&result?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bota_proto::{HeroId, SlotId, Team};
+    use luagee::{GcStress, Limits};
+
+    use crate::{BotSeat, LuaTeam, ModuleBank, ScriptKind, test_support as support};
+
+    #[test]
+    fn prepared_modules_isolate_setfenv_between_seats_and_preserve_syntax_errors() {
+        for stress in [GcStress::Incremental, GcStress::Full] {
+            let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
+            let seats = [0, 2].map(|slot| BotSeat {
+                slot: SlotId(slot),
+                hero: HeroId::SHADOW_FIEND,
+            });
+            let mut bank = ModuleBank::new(Limits::DEFAULT);
+            bank.prepare_workshop();
+            bank.insert(
+                "env_isolated",
+                br#"
+                local bot = GetBot()
+                local env = setmetatable({ tag = bot:GetPlayerID() }, { __index = _G })
+                setfenv(1, env)
+                local function read() return tag end
+                return { read = read, name = ... }
+                "#,
+            )
+            .expect("env module");
+            bank.insert("broken_syntax", b"function (")
+                .expect("syntax error module");
+            let mut lua = LuaTeam::new(
+                Team::Radiant,
+                &seats,
+                Limits::DEFAULT,
+                support::DEFAULT_KEYS,
+            )
+            .expect("team");
+            lua.set_modules(bank).expect("modules");
+            for seat in seats {
+                lua.add_script(
+                    seat.slot,
+                    ScriptKind::Takeover,
+                    "seat_check",
+                    br#"
+                    local m = require('env_isolated')
+                    local d = dofile('env_isolated')
+                    function Think()
+                        local id = GetBot():GetPlayerID()
+                        assert(m.read() == id, 'require env leaked across seats')
+                        assert(d.read() == id, 'dofile env leaked across seats')
+                        assert(type(m.name) == 'string', 'chunk vararg missing')
+                        local ok = pcall(require, 'broken_syntax')
+                        assert(not ok, 'syntax error must fail require')
+                        local ok2 = pcall(dofile, 'broken_syntax')
+                        assert(not ok2, 'syntax error must fail dofile')
+                    end
+                    "#,
+                )
+                .expect("script");
+            }
+            lua.set_gc_stress(stress);
+            let turn = lua.think(&sessions[0]).expect("turn");
+            assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        }
     }
 }
