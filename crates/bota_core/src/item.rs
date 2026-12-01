@@ -834,6 +834,9 @@ pub struct ItemDef {
     /// Rules declared by this row for carrying and destroying the item.
     pub limits: crate::ItemLimits,
     pub pickup: PickupEligibility,
+    /// Whether an illusion carrying this item triggers its passive/on-attack runtime effects
+    /// (e.g. Vile Phial Toxic Tincture; false for Specialist's Array).
+    pub works_on_illusions: bool,
     /// Picking up or destroying it is public information for both sides.
     pub public_loot: bool,
     /// Placement is a public map event, including its location.
@@ -1084,6 +1087,8 @@ pub struct OnAttack {
     /// Effect shown by the separate magic resistance reduction debuff.
     pub magic_resist_cut_effect: Option<bota_proto::EffectId>,
     pub magic_resist_cut_uses_potency: bool,
+    /// Whether illusions apply the separate magic resistance reduction debuff (Parasma Magic Corruption).
+    pub magic_resist_cut_by_illusions: bool,
     /// Mana burned per landed attack (Diffusal Blade, Disperser).
     pub mana_burn: i32,
     pub mana_burn_uses_potency: bool,
@@ -1128,6 +1133,7 @@ impl OnAttack {
         magic_resist_cut_ticks: 0,
         magic_resist_cut_effect: None,
         magic_resist_cut_uses_potency: false,
+        magic_resist_cut_by_illusions: false,
         mana_burn: 0,
         mana_burn_uses_potency: false,
         damage_per_burn_milli: 0,
@@ -1584,6 +1590,7 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     modifiers: &[],
     limits: crate::ItemLimits::UNRESTRICTED,
     pickup: PickupEligibility::InventoryCarrier,
+    works_on_illusions: false,
     public_loot: false,
     public_placement: false,
     cooldown_in_inventory: false,

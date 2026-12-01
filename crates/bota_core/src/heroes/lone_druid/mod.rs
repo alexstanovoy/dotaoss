@@ -20,6 +20,7 @@ pub const LONE_DRUID: UnitDef = unit_from_hero_data(&data::NPC_DOTA_HERO_LONE_DR
 /// The script has no attack backswing, so the rest of the 1.5 s attack time is used.
 pub const SPIRIT_BEAR_UNIT: UnitDef = UnitDef {
     kind: UnitKind::CreepNeutral,
+    creep_hero: true,
     attributes: Attributes::ZERO,
     primary: None,
     max_hp: data::LONE_DRUID_SPIRIT_BEAR_V.bear_hp.first().int(),
@@ -309,10 +310,13 @@ const EFFECTS: &[EffectDef] = &[
         EffectId::LONE_DRUID_SPIRIT_LINK_SPEED.0,
         "modifier_lone_druid_spirit_link",
     ),
-    buff(
-        EffectId::LONE_DRUID_TRUE_FORM.0,
-        "modifier_lone_druid_true_form",
-    ),
+    EffectDef {
+        inherited_by_illusions: true,
+        ..buff(
+            EffectId::LONE_DRUID_TRUE_FORM.0,
+            "modifier_lone_druid_true_form",
+        )
+    },
     buff(
         EffectId::SPIRIT_BEAR_RETURN.0,
         "modifier_lone_druid_spirit_bear_return",

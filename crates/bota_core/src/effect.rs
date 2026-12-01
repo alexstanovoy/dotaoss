@@ -39,6 +39,8 @@ pub struct EffectDef {
     /// Whether a hero keeps it through death, as Dota keeps a modifier that is
     /// not removed on death: what it has gathered.
     pub kept_through_death: bool,
+    /// Whether an illusion spawned from a wearer inherits this modifier (e.g. Armlet Unholy Strength).
+    pub inherited_by_illusions: bool,
     /// Whether no client is ever told of it, as Dota hides a modifier: its
     /// worth shows only in the stats of whatever wears it.
     pub hidden: bool,
@@ -85,6 +87,7 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
         dispellable: false,
         strong_dispellable: false,
         kept_through_death: false,
+        inherited_by_illusions: false,
         hidden: false,
         per_source: false,
         stack: StackPolicy::Replace,
@@ -128,6 +131,14 @@ pub(crate) const fn dispellable_debuff(id: u16, key: &'static str) -> EffectDef 
     }
 }
 
+/// A debuff only a strong dispel takes off.
+pub(crate) const fn strong_debuff(id: u16, key: &'static str) -> EffectDef {
+    EffectDef {
+        strong_dispellable: true,
+        ..debuff(id, key)
+    }
+}
+
 /// A buff a basic dispel takes off.
 pub(crate) const fn fleeting(id: u16, key: &'static str) -> EffectDef {
     EffectDef {
@@ -146,10 +157,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(1, "modifier_flask_healing"),
     fleeting(2, "modifier_clarity_potion"),
     buff(3, "modifier_fountain_aura_buff"),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(4, "modifier_stunned")
-    },
+    strong_debuff(4, "modifier_stunned"),
     debuff(5, "bota_slowed"),
     debuff(6, "bota_burning"),
     fleeting(7, "modifier_courier_burst"),
@@ -158,18 +166,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(13, "modifier_tower_armor_bonus"),
     buff(14, "modifier_flagbearer_creep_aura_effect"),
     dispellable_debuff(21, "modifier_item_blood_grenade_debuff"),
-    EffectDef {
-        dispellable: true,
-        ..debuff(22, "modifier_rooted")
-    },
-    EffectDef {
-        dispellable: true,
-        ..debuff(23, "modifier_disarmed")
-    },
-    EffectDef {
-        dispellable: true,
-        ..debuff(24, "modifier_break")
-    },
+    dispellable_debuff(22, "modifier_rooted"),
+    dispellable_debuff(23, "modifier_disarmed"),
+    dispellable_debuff(24, "modifier_break"),
     debuff(25, "modifier_kobold_disarm"),
     buff(26, "modifier_kobold_taskmaster_speed_aura_bonus"),
     dispellable_debuff(27, "modifier_gnoll_assassin_envenomed_weapon_poison"),
@@ -194,10 +193,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(46, "modifier_big_thunder_lizard_frenzy"),
     buff(47, "modifier_frostbitten_golem_time_warp_aura_bonus"),
     buff(48, "modifier_spawnlord_aura_bonus"),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(49, "modifier_spawnlord_master_stomp")
-    },
+    strong_debuff(49, "modifier_spawnlord_master_stomp"),
     dispellable_debuff(50, "modifier_spawnlord_master_freeze_root"),
     buff(51, "modifier_frogmen_riverborn_aura_bonus"),
     buff(52, "modifier_hill_troll_rally"),
@@ -243,30 +239,18 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(78, "modifier_blight_stone_buff"),
     dispellable_debuff(79, "modifier_item_orb_of_venom_slow"),
     dispellable_debuff(80, "modifier_orb_of_frost_debuff"),
-    EffectDef {
-        dispellable: true,
-        ..buff(81, "modifier_aegis_regen")
-    },
+    fleeting(81, "modifier_aegis_regen"),
     buff(82, "modifier_roshan_devotion"),
     hidden(83, "modifier_roshan_inherent_buffs"),
     hidden(84, "modifier_roshan_devotion_aura"),
     hidden(85, "modifier_roshan_spell_block"),
-    EffectDef {
-        dispellable: true,
-        ..debuff(86, "modifier_roshan_slam")
-    },
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(87, "modifier_bashed")
-    },
+    dispellable_debuff(86, "modifier_roshan_slam"),
+    strong_debuff(87, "modifier_bashed"),
     hidden(88, "modifier_roshan_revengeroar_windup"),
     hidden(89, "modifier_roshan_revengeroar_aura"),
     debuff(90, "modifier_roshan_revengeroar_disarm"),
     debuff(91, "modifier_roshan_revengeroar"),
-    EffectDef {
-        dispellable: true,
-        ..debuff(92, "modifier_silence")
-    },
+    dispellable_debuff(92, "modifier_silence"),
     debuff(93, "modifier_roshan_grab"),
     debuff(94, "modifier_roshan_grab_thrown"),
     buff(95, "modifier_roshan_moving"),
@@ -319,14 +303,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     hidden(122, "bota_spell_immunity"),
     debuff(123, "modifier_item_crellas_crozier_debuff"),
     buff(124, "modifier_item_crellas_crozier_active"),
-    EffectDef {
-        dispellable: true,
-        ..debuff(125, "modifier_item_crellas_crozier_movespeed_debuff")
-    },
-    EffectDef {
-        dispellable: true,
-        ..buff(126, "modifier_item_crellas_crozier_movespeed_buff")
-    },
+    dispellable_debuff(125, "modifier_item_crellas_crozier_movespeed_debuff"),
+    fleeting(126, "modifier_item_crellas_crozier_movespeed_buff"),
     dispellable_debuff(127, "modifier_odobenus_blight_debuff"),
     debuff(128, "modifier_eimermole_miners"),
     debuff(129, "modifier_ogre_seal_pup_disapproval"),
@@ -359,19 +337,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(181, "modifier_item_crimson_guard_nostack"),
     fleeting(182, "modifier_item_pavise_shield"),
     fleeting(183, "modifier_item_solar_crest_armor_addition"),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(184, "modifier_heavens_halberd_debuff")
-    },
+    strong_debuff(184, "modifier_heavens_halberd_debuff"),
     dispellable_debuff(185, "modifier_rod_of_atos_debuff"),
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(crate::SCYTHE_HEX_EFFECT.0, "modifier_sheepstick_debuff")
-    },
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(187, "modifier_abyssal_blade_stun")
-    },
+    strong_debuff(crate::SCYTHE_HEX_EFFECT.0, "modifier_sheepstick_debuff"),
+    strong_debuff(187, "modifier_abyssal_blade_stun"),
     dispellable_debuff(188, "modifier_orchid_malevolence_debuff"),
     dispellable_debuff(189, "modifier_bloodthorn_debuff"),
     dispellable_debuff(190, "modifier_item_ethereal_blade_slow"),
@@ -424,7 +393,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(226, "modifier_item_essence_distiller_damage"),
     fleeting(227, "modifier_item_consecrated_wraps_barrier"),
     buff(228, "modifier_manta_phase"),
-    buff(229, "modifier_item_armlet_unholy_strength"),
+    EffectDef {
+        inherited_by_illusions: true,
+        ..buff(229, "modifier_item_armlet_unholy_strength")
+    },
     fleeting(230, "modifier_item_aeon_disk_buff"),
     buff(231, "modifier_dominated"),
     dispellable_debuff(232, "modifier_meteor_hammer_burn"),

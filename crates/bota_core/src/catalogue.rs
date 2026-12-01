@@ -532,6 +532,7 @@ impl Fnv {
             magic_resist_cut_ticks,
             magic_resist_cut_effect,
             magic_resist_cut_uses_potency,
+            magic_resist_cut_by_illusions,
             mana_burn,
             mana_burn_uses_potency,
             damage_per_burn_milli,
@@ -548,7 +549,7 @@ impl Fnv {
             flag by_illusions, flag armor_uses_potency, flag melee_slow_uses_potency,
             flag ranged_slow_uses_potency, flag restoration_uses_potency,
         ]);
-        digest_if_any!(h, 0xD2, [
+        let h = digest_if_any!(h, 0xD2, [
             int attack_slow, int ranged_attack_slow, flag attack_slow_uses_potency,
             int spell_amp_debuff_pct, flag spell_amp_debuff_uses_potency,
             int int_dps_milli, int max_hp_dps_milli, flag lethal_dps, flag physical_dps,
@@ -557,7 +558,8 @@ impl Fnv {
             flag magic_resist_cut_uses_potency, int mana_burn,
             flag mana_burn_uses_potency, int damage_per_burn_milli,
             int kill_stack_damage, int assist_stack_damage, int max_stack_damage,
-        ])
+        ]);
+        digest_if_any!(h, 0xD3, [flag magic_resist_cut_by_illusions])
     }
 
     /// What a use does, each kind under a tag of its own.
@@ -726,6 +728,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         tempest_clonable => |h| if tempest_clonable { h } else { h.u64(0xA9) },
         when 0xAA => cooldown_in_inventory,
         pickup => |h| if matches!(pickup, crate::PickupEligibility::RealHero) { h.u64(0xAD).u64(1) } else { h },
+        when 0x10F => works_on_illusions,
         when 0xAC => public_placement,
         when 0xA8 => public_loot,
         nz 0xA5 => pickup_lifetime,
@@ -768,9 +771,9 @@ mod digest_pin_tests {
                 .digest),
             [
                 0x5722_df16_14e5_164a,
-                0x7e8c_d57e_90de_dd9c,
-                0xf6bd_e7f5_a602_1d37,
-                0xa72d_2ea0_ef58_976d,
+                0x0772_51aa_4509_ba33,
+                0x142b_3598_f5f1_65bc,
+                0x71e9_2554_70c6_3e86,
             ]
         );
     }

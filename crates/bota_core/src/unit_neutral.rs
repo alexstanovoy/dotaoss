@@ -12,7 +12,7 @@
 //! [`ROSTERS`](crate::ROSTERS)'.
 //!
 //! The npc files carry no backswing, so `attack_backswing` is Liquipedia's *Attack Animation*
-//! table (see the importer's overrides). `Level` is not read: a neutral's `base_level` stays 1.
+//! table (see the importer's overrides). `Level` is populated onto [`UnitDef::base_level`].
 //!
 //! A new kind that needs no new mechanic is one variant appended to
 //! [`NeutralKind`] (its id on the wire, never renumbered), one entry appended
@@ -21,11 +21,11 @@
 use bota_proto::{Fixed, NeutralId, UnitKind};
 
 use crate::neutral_data as script;
-use crate::table::placed_by_id;
 use crate::unit::{BARE_UNIT, NO_GROWTH};
 use crate::{Dec, GoldRange, Growth, NeutralAbility, UnitDef, rules, turn_rate_brads};
 
 use NeutralAbility as A;
+use NeutralKind as K;
 
 /// One kind of neutral creep, by the game's unit name. Its place is its
 /// [`NeutralId`]: append-only.
@@ -468,6 +468,7 @@ const fn unit_def(data: &NeutralUnitData) -> UnitDef {
         (0, 0)
     };
     UnitDef {
+        base_level: data.creep_level,
         max_hp: data.health,
         hp_regen: regen(data.health_regen),
         max_mana: data.mana,
@@ -541,342 +542,149 @@ const fn neutral(
     }
 }
 
-/// Every kind, each carrying its kind; [`NEUTRALS`] places them by it.
-const NEUTRAL_ROWS: &[NeutralDef] = &[
-    neutral(
-        NeutralKind::Kobold,
-        &script::NPC_DOTA_NEUTRAL_KOBOLD,
-        &[A::ProspectingAura],
-    ),
-    neutral(
-        NeutralKind::KoboldTunneler,
-        &script::NPC_DOTA_NEUTRAL_KOBOLD_TUNNELER,
-        &[A::StealWeaponCast],
-    ),
-    neutral(
-        NeutralKind::KoboldTaskmaster,
-        &script::NPC_DOTA_NEUTRAL_KOBOLD_TASKMASTER,
-        &[A::SpeedAura],
-    ),
-    neutral(
-        NeutralKind::ForestTrollBerserker,
-        &script::NPC_DOTA_NEUTRAL_FOREST_TROLL_BERSERKER,
-        &[A::Piercing],
-    ),
-    neutral(
-        NeutralKind::ForestTrollHighPriest,
-        &script::NPC_DOTA_NEUTRAL_FOREST_TROLL_HIGH_PRIEST,
+const ROSHAN_DEF: NeutralDef = NeutralDef {
+    kind: K::Roshan,
+    unit: "npc_dota_roshan",
+    creep_level: 30,
+    abilities: &[
+        A::RevengeRoar,
+        A::RoshanSlam,
+        A::Bash,
+        A::SpellBlock,
+        A::GrabAndThrow,
+        A::StrengthOfTheImmortal,
+        A::Devotion,
+    ],
+    growth: Some(crate::NeutralGrowth {
+        ability: NeutralAbility::StrengthOfTheImmortal,
+        clock: crate::GrowthClock {
+            first_after_horn: 60 * rules::TICKS_PER_SECOND,
+            period: 60 * rules::TICKS_PER_SECOND,
+            cap: u32::MAX,
+        },
+    }),
+    home: &crate::ROSHAN_HOME,
+    offered: true,
+    def: crate::ROSHAN,
+};
+
+/// Every kind in wire order with its abilities; stats come in lockstep from `script::UNIT_ROWS`.
+const NEUTRAL_SPECS: &[(NeutralKind, &[NeutralAbility])] = &[
+    (K::Kobold, &[A::ProspectingAura]),
+    (K::KoboldTunneler, &[A::StealWeaponCast]),
+    (K::KoboldTaskmaster, &[A::SpeedAura]),
+    (K::ForestTrollBerserker, &[A::Piercing]),
+    (
+        K::ForestTrollHighPriest,
         &[A::Heal, A::HealAmplificationAura, A::Piercing],
     ),
-    neutral(
-        NeutralKind::GnollAssassin,
-        &script::NPC_DOTA_NEUTRAL_GNOLL_ASSASSIN,
-        &[A::EnvenomedWeapon, A::Piercing],
-    ),
-    neutral(
-        NeutralKind::FelBeast,
-        &script::NPC_DOTA_NEUTRAL_FEL_BEAST,
-        &[A::Vex],
-    ),
-    neutral(
-        NeutralKind::Ghost,
-        &script::NPC_DOTA_NEUTRAL_GHOST,
-        &[A::FrostAttack, A::Piercing],
-    ),
-    neutral(
-        NeutralKind::HarpyScout,
-        &script::NPC_DOTA_NEUTRAL_HARPY_SCOUT,
-        &[A::TakeOff, A::Piercing],
-    ),
-    neutral(
-        NeutralKind::HarpyStorm,
-        &script::NPC_DOTA_NEUTRAL_HARPY_STORM,
-        &[A::ChainLightning, A::Piercing],
-    ),
-    neutral(
-        NeutralKind::CentaurOutrunner,
-        &script::NPC_DOTA_NEUTRAL_CENTAUR_OUTRUNNER,
-        &[A::CloakAura],
-    ),
-    neutral(
-        NeutralKind::CentaurKhan,
-        &script::NPC_DOTA_NEUTRAL_CENTAUR_KHAN,
-        &[A::WarStomp],
-    ),
-    neutral(
-        NeutralKind::GiantWolf,
-        &script::NPC_DOTA_NEUTRAL_GIANT_WOLF,
-        &[A::Intimidate],
-    ),
-    neutral(
-        NeutralKind::AlphaWolf,
-        &script::NPC_DOTA_NEUTRAL_ALPHA_WOLF,
-        &[A::CriticalStrike, A::PackleadersAura],
-    ),
-    neutral(
-        NeutralKind::SatyrTrickster,
-        &script::NPC_DOTA_NEUTRAL_SATYR_TRICKSTER,
-        &[A::Purge],
-    ),
-    neutral(
-        NeutralKind::SatyrSoulstealer,
-        &script::NPC_DOTA_NEUTRAL_SATYR_SOULSTEALER,
-        &[A::ManaBurn, A::ManaAura],
-    ),
-    neutral(
-        NeutralKind::SatyrHellcaller,
-        &script::NPC_DOTA_NEUTRAL_SATYR_HELLCALLER,
-        &[A::Shockwave, A::UnholyAura],
-    ),
-    neutral(
-        NeutralKind::OgreMauler,
-        &script::NPC_DOTA_NEUTRAL_OGRE_MAULER,
-        &[A::OgreSmash],
-    ),
-    neutral(
-        NeutralKind::OgreMagi,
-        &script::NPC_DOTA_NEUTRAL_OGRE_MAGI,
-        &[A::IceArmor],
-    ),
-    neutral(
-        NeutralKind::MudGolem,
-        &script::NPC_DOTA_NEUTRAL_MUD_GOLEM,
-        &[A::HurlBigBoulder, A::ShardSplit],
-    ),
-    neutral(
-        NeutralKind::MudGolemSplit,
-        &script::NPC_DOTA_NEUTRAL_MUD_GOLEM_SPLIT,
-        &[A::HurlBoulder],
-    ),
-    neutral(
-        NeutralKind::PolarFurbolgChampion,
-        &script::NPC_DOTA_NEUTRAL_POLAR_FURBOLG_CHAMPION,
+    (K::GnollAssassin, &[A::EnvenomedWeapon, A::Piercing]),
+    (K::FelBeast, &[A::Vex]),
+    (K::Ghost, &[A::FrostAttack, A::Piercing]),
+    (K::HarpyScout, &[A::TakeOff, A::Piercing]),
+    (K::HarpyStorm, &[A::ChainLightning, A::Piercing]),
+    (K::CentaurOutrunner, &[A::CloakAura]),
+    (K::CentaurKhan, &[A::WarStomp]),
+    (K::GiantWolf, &[A::Intimidate]),
+    (K::AlphaWolf, &[A::CriticalStrike, A::PackleadersAura]),
+    (K::SatyrTrickster, &[A::Purge]),
+    (K::SatyrSoulstealer, &[A::ManaBurn, A::ManaAura]),
+    (K::SatyrHellcaller, &[A::Shockwave, A::UnholyAura]),
+    (K::OgreMauler, &[A::OgreSmash]),
+    (K::OgreMagi, &[A::IceArmor]),
+    (K::MudGolem, &[A::HurlBigBoulder, A::ShardSplit]),
+    (K::MudGolemSplit, &[A::HurlBoulder]),
+    (
+        K::PolarFurbolgChampion,
         &[A::SwiftnessAura, A::DeathThroeRush],
     ),
-    neutral(
-        NeutralKind::PolarFurbolgUrsaWarrior,
-        &script::NPC_DOTA_NEUTRAL_POLAR_FURBOLG_URSA_WARRIOR,
+    (
+        K::PolarFurbolgUrsaWarrior,
         &[A::ThunderClap, A::DeathThroePower],
     ),
-    neutral(
-        NeutralKind::Wildkin,
-        &script::NPC_DOTA_NEUTRAL_WILDKIN,
-        &[A::Tornado],
-    ),
-    neutral(
-        NeutralKind::EnragedWildkin,
-        &script::NPC_DOTA_NEUTRAL_ENRAGED_WILDKIN,
-        &[A::Hurricane, A::ToughnessAura],
-    ),
-    neutral(
-        NeutralKind::DarkTroll,
-        &script::NPC_DOTA_NEUTRAL_DARK_TROLL,
-        &[A::Ensnare, A::Piercing],
-    ),
-    neutral(
-        NeutralKind::DarkTrollWarlord,
-        &script::NPC_DOTA_NEUTRAL_DARK_TROLL_WARLORD,
-        &[A::RaiseDead],
-    ),
-    neutral(
-        NeutralKind::WarpineRaider,
-        &script::NPC_DOTA_NEUTRAL_WARPINE_RAIDER,
-        &[A::SnowballShot],
-    ),
-    neutral(
-        NeutralKind::BlackDrake,
-        &script::NPC_DOTA_NEUTRAL_BLACK_DRAKE,
-        &[A::MagicAmplificationAura],
-    ),
-    neutral(
-        NeutralKind::BlackDragon,
-        &script::NPC_DOTA_NEUTRAL_BLACK_DRAGON,
+    (K::Wildkin, &[A::Tornado]),
+    (K::EnragedWildkin, &[A::Hurricane, A::ToughnessAura]),
+    (K::DarkTroll, &[A::Ensnare, A::Piercing]),
+    (K::DarkTrollWarlord, &[A::RaiseDead]),
+    (K::WarpineRaider, &[A::SnowballShot]),
+    (K::BlackDrake, &[A::MagicAmplificationAura]),
+    (
+        K::BlackDragon,
         &[A::SearingSwoop, A::SplashAttack, A::DragonhideAura],
     ),
-    neutral(
-        NeutralKind::RockGolem,
-        &script::NPC_DOTA_NEUTRAL_ROCK_GOLEM,
-        &[A::WeakeningAura],
-    ),
-    neutral(
-        NeutralKind::GraniteGolem,
-        &script::NPC_DOTA_NEUTRAL_GRANITE_GOLEM,
-        &[A::GraniteAura],
-    ),
-    neutral(
-        NeutralKind::SmallThunderLizard,
-        &script::NPC_DOTA_NEUTRAL_SMALL_THUNDER_LIZARD,
-        &[A::WarDrumsAura],
-    ),
-    neutral(
-        NeutralKind::BigThunderLizard,
-        &script::NPC_DOTA_NEUTRAL_BIG_THUNDER_LIZARD,
-        &[A::Slam, A::Frenzy],
-    ),
-    neutral(
-        NeutralKind::FrostbittenGolem,
-        &script::NPC_DOTA_NEUTRAL_FROSTBITTEN_GOLEM,
-        &[A::TimeWarpAura],
-    ),
-    neutral(
-        NeutralKind::IceShaman,
-        &script::NPC_DOTA_NEUTRAL_ICE_SHAMAN,
-        &[A::IcefireBomb],
-    ),
-    neutral(
-        NeutralKind::ProwlerAcolyte,
-        &script::NPC_DOTA_NEUTRAL_PROWLER_ACOLYTE,
-        &[A::ProwlerAura],
-    ),
-    neutral(
-        NeutralKind::ProwlerShaman,
-        &script::NPC_DOTA_NEUTRAL_PROWLER_SHAMAN,
-        &[A::Desecrate, A::Petrify],
-    ),
-    neutral(
-        NeutralKind::Tadpole,
-        &script::NPC_DOTA_NEUTRAL_TADPOLE,
-        &[A::RiverbornAura],
-    ),
-    neutral(
-        NeutralKind::Froglet,
-        &script::NPC_DOTA_NEUTRAL_FROGLET,
-        &[A::ArmOfTheDeep, A::RiverbornAura],
-    ),
-    neutral(
-        NeutralKind::GrownFrog,
-        &script::NPC_DOTA_NEUTRAL_GROWN_FROG,
-        &[A::TendrilsOfTheDeep, A::RiverbornAura],
-    ),
-    neutral(
-        NeutralKind::AncientFrog,
-        &script::NPC_DOTA_NEUTRAL_ANCIENT_FROG,
+    (K::RockGolem, &[A::WeakeningAura]),
+    (K::GraniteGolem, &[A::GraniteAura]),
+    (K::SmallThunderLizard, &[A::WarDrumsAura]),
+    (K::BigThunderLizard, &[A::Slam, A::Frenzy]),
+    (K::FrostbittenGolem, &[A::TimeWarpAura]),
+    (K::IceShaman, &[A::IcefireBomb]),
+    (K::ProwlerAcolyte, &[A::ProwlerAura]),
+    (K::ProwlerShaman, &[A::Desecrate, A::Petrify]),
+    (K::Tadpole, &[A::RiverbornAura]),
+    (K::Froglet, &[A::ArmOfTheDeep, A::RiverbornAura]),
+    (K::GrownFrog, &[A::TendrilsOfTheDeep, A::RiverbornAura]),
+    (
+        K::AncientFrog,
         &[A::CongregationsOfTheDeep, A::RiverbornAura],
     ),
-    neutral(
-        NeutralKind::FrogletMage,
-        &script::NPC_DOTA_NEUTRAL_FROGLET_MAGE,
-        &[A::WaterBubbleSmall, A::RiverbornAura],
-    ),
-    neutral(
-        NeutralKind::GrownFrogMage,
-        &script::NPC_DOTA_NEUTRAL_GROWN_FROG_MAGE,
-        &[A::WaterBubbleMedium, A::RiverbornAura],
-    ),
-    neutral(
-        NeutralKind::AncientFrogMage,
-        &script::NPC_DOTA_NEUTRAL_ANCIENT_FROG_MAGE,
-        &[A::WaterBubbleLarge, A::RiverbornAura],
-    ),
-    neutral(
-        NeutralKind::SkeletonWarrior,
-        &script::NPC_DOTA_DARK_TROLL_WARLORD_SKELETON_WARRIOR,
-        &[A::Rally],
-    ),
-    NeutralDef {
-        growth: None,
-        ..neutral(
-            NeutralKind::WildkinTornado,
-            &script::NPC_DOTA_ENRAGED_WILDKIN_TORNADO,
-            &[A::Tempest],
-        )
-    },
-    NeutralDef {
-        kind: NeutralKind::Roshan,
-
-        unit: "npc_dota_roshan",
-        creep_level: 30,
-        abilities: &[
-            A::RevengeRoar,
-            A::RoshanSlam,
-            A::Bash,
-            A::SpellBlock,
-            A::GrabAndThrow,
-            A::StrengthOfTheImmortal,
-            A::Devotion,
-        ],
-        growth: Some(crate::NeutralGrowth {
-            ability: NeutralAbility::StrengthOfTheImmortal,
-            clock: crate::GrowthClock {
-                first_after_horn: 60 * rules::TICKS_PER_SECOND,
-                period: 60 * rules::TICKS_PER_SECOND,
-                cap: u32::MAX,
-            },
-        }),
-        home: &crate::ROSHAN_HOME,
-        offered: true,
-        def: crate::ROSHAN,
-    },
-    neutral(
-        NeutralKind::Radigull,
-        &script::NPC_DOTA_NEUTRAL_RADIGULL,
-        &[A::Eggstremism],
-    ),
-    neutral(
-        NeutralKind::OdobenusFootman,
-        &script::NPC_DOTA_NEUTRAL_ODOBENUS_FOOTMAN,
-        &[A::OdobenusBlight],
-    ),
-    neutral(
-        NeutralKind::OdobenusFrostmage,
-        &script::NPC_DOTA_NEUTRAL_ODOBENUS_FROSTMAGE,
-        &[A::SnowballShot],
-    ),
-    neutral(
-        NeutralKind::Eimermole,
-        &script::NPC_DOTA_NEUTRAL_EIMERMOLE,
-        &[A::MinersAura],
-    ),
-    neutral(
-        NeutralKind::EimermoleForeman,
-        &script::NPC_DOTA_NEUTRAL_EIMERMOLE_FOREMAN,
-        &[A::MinersSlam],
-    ),
-    neutral(
-        NeutralKind::OgreSeal,
-        &script::NPC_DOTA_NEUTRAL_OGRE_SEAL,
-        &[A::SealFlop],
-    ),
-    neutral(
-        NeutralKind::OgreSealPup,
-        &script::NPC_DOTA_NEUTRAL_OGRE_SEAL_PUP,
-        &[A::SealDisapprovalAura],
-    ),
-    neutral(
-        NeutralKind::KoboldTunnelerGold,
-        &script::NPC_DOTA_NEUTRAL_KOBOLD_TUNNELER_GOLD,
-        &[A::StealWeaponCast, A::GoldUpgrade],
-    ),
-    neutral(
-        NeutralKind::GnollAssassinGold,
-        &script::NPC_DOTA_NEUTRAL_GNOLL_ASSASSIN_GOLD,
+    (K::FrogletMage, &[A::WaterBubbleSmall, A::RiverbornAura]),
+    (K::GrownFrogMage, &[A::WaterBubbleMedium, A::RiverbornAura]),
+    (K::AncientFrogMage, &[A::WaterBubbleLarge, A::RiverbornAura]),
+    (K::SkeletonWarrior, &[A::Rally]),
+    (K::WildkinTornado, &[A::Tempest]),
+    (K::Roshan, ROSHAN_DEF.abilities),
+    (K::Radigull, &[A::Eggstremism]),
+    (K::OdobenusFootman, &[A::OdobenusBlight]),
+    (K::OdobenusFrostmage, &[A::SnowballShot]),
+    (K::Eimermole, &[A::MinersAura]),
+    (K::EimermoleForeman, &[A::MinersSlam]),
+    (K::OgreSeal, &[A::SealFlop]),
+    (K::OgreSealPup, &[A::SealDisapprovalAura]),
+    (K::KoboldTunnelerGold, &[A::StealWeaponCast, A::GoldUpgrade]),
+    (
+        K::GnollAssassinGold,
         &[A::EnvenomedWeapon, A::Piercing, A::GoldUpgrade],
     ),
-    neutral(
-        NeutralKind::AlphaWolfGold,
-        &script::NPC_DOTA_NEUTRAL_ALPHA_WOLF_GOLD,
+    (
+        K::AlphaWolfGold,
         &[A::CriticalStrike, A::PackleadersAura, A::GoldUpgrade],
     ),
-    neutral(
-        NeutralKind::MudGolemGold,
-        &script::NPC_DOTA_NEUTRAL_MUD_GOLEM_GOLD,
+    (
+        K::MudGolemGold,
         &[A::HurlBigBoulder, A::ShardSplit, A::GoldUpgrade],
     ),
-    neutral(
-        NeutralKind::EnragedWildkinGold,
-        &script::NPC_DOTA_NEUTRAL_ENRAGED_WILDKIN_GOLD,
+    (
+        K::EnragedWildkinGold,
         &[A::Hurricane, A::ToughnessAura, A::GoldUpgrade],
     ),
-    neutral(
-        NeutralKind::PolarFurbolgChampionGold,
-        &script::NPC_DOTA_NEUTRAL_POLAR_FURBOLG_CHAMPION_GOLD,
+    (
+        K::PolarFurbolgChampionGold,
         &[A::SwiftnessAura, A::DeathThroeRush, A::GoldUpgrade],
     ),
 ];
 
 /// How many neutral ids the protocol has ever handed out.
-pub const NEUTRAL_COUNT: usize = NEUTRAL_ROWS.len();
+pub const NEUTRAL_COUNT: usize = NEUTRAL_SPECS.len();
 
 /// Every kind, indexed by [`NeutralKind`]: its [`NeutralId`].
-pub static NEUTRALS: [NeutralDef; NEUTRAL_COUNT] =
-    placed_by_id!(NEUTRAL_ROWS, NEUTRAL_COUNT, |row| row.kind as usize);
+pub static NEUTRALS: [NeutralDef; NEUTRAL_COUNT] = {
+    let mut table = [ROSHAN_DEF; NEUTRAL_COUNT];
+    let mut at = 0;
+    let mut row = 0;
+    while at < NEUTRAL_COUNT {
+        let (kind, abilities) = NEUTRAL_SPECS[at];
+        assert!(kind as usize == at, "neutral specs must stay in wire order");
+        table[at] = if kind as u8 == K::Roshan as u8 {
+            ROSHAN_DEF
+        } else {
+            let mut def = neutral(kind, script::UNIT_ROWS[row], abilities);
+            if kind as u8 == K::WildkinTornado as u8 {
+                def.growth = None;
+            }
+            row += 1;
+            def
+        };
+        at += 1;
+    }
+    table
+};

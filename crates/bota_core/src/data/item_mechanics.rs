@@ -265,6 +265,34 @@ const fn bracer_kin(d: &ItemData, which: Attribute, five: &str, two: &str) -> At
     points_with(which, int(d, five), int(d, two))
 }
 
+const fn attrs(d: &ItemData, s: &str, a: &str, i: &str) -> Attributes {
+    Attributes {
+        strength: if s.is_empty() {
+            Fixed::ZERO
+        } else {
+            Fixed::from_int(int(d, s))
+        },
+        agility: if a.is_empty() {
+            Fixed::ZERO
+        } else {
+            Fixed::from_int(int(d, a))
+        },
+        intelligence: if i.is_empty() {
+            Fixed::ZERO
+        } else {
+            Fixed::from_int(int(d, i))
+        },
+    }
+}
+
+const fn attrs_all(d: &ItemData) -> Attributes {
+    attrs(d, "bonus_strength", "bonus_agility", "bonus_intellect")
+}
+
+const fn stat_buff(effect: u16, stat: Stat, amount: i32) -> ItemModifier {
+    ItemModifier::buff(EffectId(effect), Buff::of(stat, [amount; 4]))
+}
+
 /// Every item, each its script's row and what bota does with it.
 pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
@@ -1155,11 +1183,12 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_KAYA_AND_SANGE, "bonus_strength")),
-                agility: Fixed::ZERO,
-                intelligence: Fixed::from_int(int(&ITEM_KAYA_AND_SANGE, "bonus_intellect")),
-            },
+            attributes: attrs(
+                &ITEM_KAYA_AND_SANGE,
+                "bonus_strength",
+                "",
+                "bonus_intellect",
+            ),
             slow_resist_bp: bp(&ITEM_KAYA_AND_SANGE, "slow_resistance"),
             restoration_amp_bp: bp(&ITEM_KAYA_AND_SANGE, "hp_regen_amp"),
             spell_amp_pct: int(&ITEM_KAYA_AND_SANGE, "spell_amp"),
@@ -1202,11 +1231,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // (`base_attack_range_melee`), the best of several counting.
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_DRAGON_LANCE, "bonus_strength")),
-                agility: Fixed::from_int(int(&ITEM_DRAGON_LANCE, "bonus_agility")),
-                intelligence: Fixed::ZERO,
-            },
+            attributes: attrs(&ITEM_DRAGON_LANCE, "bonus_strength", "bonus_agility", ""),
             melee_range: int(&ITEM_DRAGON_LANCE, "base_attack_range_melee"),
             ranged_range: int(&ITEM_DRAGON_LANCE, "base_attack_range"),
             ..NOTHING
@@ -1321,12 +1346,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             hp_regen: regen(&ITEM_HEADDRESS, "health_regen"),
             ..NOTHING
         },
-        modifiers: &[ItemModifier::buff(
-            EffectId(101),
-            Buff::of(
-                Stat::HpRegen,
-                [ITEM_HEADDRESS.first("aura_health_regen").hundredths() / 10; 4],
-            ),
+        modifiers: &[stat_buff(
+            101,
+            Stat::HpRegen,
+            ITEM_HEADDRESS.first("aura_health_regen").hundredths() / 10,
         )],
         auras: &[ItemAura {
             reaches: Reach::PlayerCombatants,
@@ -1340,12 +1363,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_RING_OF_BASILIUS, "mana_regen"),
             ..NOTHING
         },
-        modifiers: &[ItemModifier::buff(
-            EffectId(102),
-            Buff::of(
-                Stat::ManaRegen,
-                [ITEM_RING_OF_BASILIUS.first("aura_mana_regen").hundredths(); 4],
-            ),
+        modifiers: &[stat_buff(
+            102,
+            Stat::ManaRegen,
+            ITEM_RING_OF_BASILIUS.first("aura_mana_regen").hundredths(),
         )],
         auras: &[ItemAura::allies(
             0,
@@ -1361,10 +1382,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[ItemModifier {
             superseded_by: &[ASSAULT_ARMOR_AURA, VLADMIR_AURA, RISTULS_AURA],
-            ..ItemModifier::buff(
-                EffectId(103),
-                Buff::of(Stat::Armor, [int(&ITEM_BUCKLER, "bonus_aoe_armor"); 4]),
-            )
+            ..stat_buff(103, Stat::Armor, int(&ITEM_BUCKLER, "bonus_aoe_armor"))
         }],
         auras: &[ItemAura::allies(0, int(&ITEM_BUCKLER, "bonus_aoe_radius"))],
         ..from(&ITEM_BUCKLER)
@@ -1376,12 +1394,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         modifiers: &[
-            ItemModifier::buff(
-                EffectId(104),
-                Buff::of(
-                    Stat::HpRegen,
-                    [ITEM_MEKANSM.first("aura_health_regen").hundredths() / 10; 4],
-                ),
+            stat_buff(
+                104,
+                Stat::HpRegen,
+                ITEM_MEKANSM.first("aura_health_regen").hundredths() / 10,
             ),
             ItemModifier {
                 lockout_family: Some(EffectId(105)),
@@ -1411,12 +1427,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_ARCANE_BOOTS, "mana_regen"),
             ..NOTHING
         },
-        modifiers: &[ItemModifier::buff(
-            EffectId(102),
-            Buff::of(
-                Stat::ManaRegen,
-                [ITEM_ARCANE_BOOTS.first("aura_mana_regen").hundredths(); 4],
-            ),
+        modifiers: &[stat_buff(
+            102,
+            Stat::ManaRegen,
+            ITEM_ARCANE_BOOTS.first("aura_mana_regen").hundredths(),
         )],
         auras: &[ItemAura::allies(0, int(&ITEM_ARCANE_BOOTS, "aura_radius"))],
         aim: Some(Aim::Own),
@@ -1431,11 +1445,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     from(&ITEM_RECIPE_ARCANE_BOOTS),
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_ANCIENT_JANGGO, "bonus_str")),
-                intelligence: Fixed::from_int(int(&ITEM_ANCIENT_JANGGO, "bonus_int")),
-                agility: Fixed::ZERO,
-            },
+            attributes: attrs(&ITEM_ANCIENT_JANGGO, "bonus_str", "", "bonus_int"),
             ..NOTHING
         },
         modifiers: &[
@@ -1551,16 +1561,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             // aura, to be offered again.
             ItemModifier {
                 ticks: 1,
-                ..ItemModifier::buff(
-                    EffectId(112),
-                    Buff::of(
-                        Stat::HpRegen,
-                        [(GREAVES_741_LOW_HEALTH_REGEN_HUNDREDTHS
-                            - ITEM_GUARDIAN_GREAVES
-                                .first("aura_health_regen")
-                                .hundredths())
-                            / 10; 4],
-                    ),
+                ..stat_buff(
+                    112,
+                    Stat::HpRegen,
+                    (GREAVES_741_LOW_HEALTH_REGEN_HUNDREDTHS
+                        - ITEM_GUARDIAN_GREAVES
+                            .first("aura_health_regen")
+                            .hundredths())
+                        / 10,
                 )
             },
             ItemModifier {
@@ -1608,10 +1616,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ),
             ItemModifier {
                 pierces_immunity: true,
-                ..ItemModifier::buff(
-                    EffectId(114),
-                    Buff::of(Stat::Armor, [int(&ITEM_ASSAULT, "aura_negative_armor"); 4]),
-                )
+                ..stat_buff(114, Stat::Armor, int(&ITEM_ASSAULT, "aura_negative_armor"))
             },
         ],
         auras: &[
@@ -1683,22 +1688,18 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             // 7.41: Freezing Aura pierces debuff immunity, with no restoration reduction.
             ItemModifier {
                 pierces_immunity: true,
-                ..ItemModifier::buff(
-                    EffectId(117),
-                    Buff::of(
-                        Stat::AttackSpeed,
-                        [int(&ITEM_SHIVAS_GUARD, "aura_attack_speed"); 4],
-                    ),
+                ..stat_buff(
+                    117,
+                    Stat::AttackSpeed,
+                    int(&ITEM_SHIVAS_GUARD, "aura_attack_speed"),
                 )
             },
             ItemModifier {
                 ticks: ticks(&ITEM_SHIVAS_GUARD, "blast_debuff_duration"),
-                ..ItemModifier::buff(
-                    EffectId(118),
-                    Buff::of(
-                        Stat::MovePct,
-                        [int(&ITEM_SHIVAS_GUARD, "blast_movement_speed"); 4],
-                    ),
+                ..stat_buff(
+                    118,
+                    Stat::MovePct,
+                    int(&ITEM_SHIVAS_GUARD, "blast_movement_speed"),
                 )
             },
         ],
@@ -1735,11 +1736,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_BOOTS_OF_BEARING, "bonus_str")),
-                agility: Fixed::ZERO,
-                intelligence: Fixed::from_int(int(&ITEM_BOOTS_OF_BEARING, "bonus_int")),
-            },
+            attributes: attrs(&ITEM_BOOTS_OF_BEARING, "bonus_str", "", "bonus_int"),
             move_speed: int(&ITEM_BOOTS_OF_BEARING, "bonus_movement_speed"),
             hp_regen: regen(&ITEM_BOOTS_OF_BEARING, "bonus_health_regen"),
             ..NOTHING
@@ -1823,23 +1820,19 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ItemModifier {
                 ticks: ticks(&ITEM_CRELLAS_CROZIER, "stack_duration"),
                 stacking: true,
-                ..ItemModifier::buff(
-                    EffectId(125),
-                    Buff::of(
-                        Stat::MovePct,
-                        [-int(&ITEM_CRELLAS_CROZIER, "movespeed_steal_pct"); 4],
-                    ),
+                ..stat_buff(
+                    125,
+                    Stat::MovePct,
+                    -int(&ITEM_CRELLAS_CROZIER, "movespeed_steal_pct"),
                 )
             },
             ItemModifier {
                 ticks: ticks(&ITEM_CRELLAS_CROZIER, "stack_duration"),
                 stacking: true,
-                ..ItemModifier::buff(
-                    EffectId(126),
-                    Buff::of(
-                        Stat::MovePct,
-                        [int(&ITEM_CRELLAS_CROZIER, "movespeed_steal_pct"); 4],
-                    ),
+                ..stat_buff(
+                    126,
+                    Stat::MovePct,
+                    int(&ITEM_CRELLAS_CROZIER, "movespeed_steal_pct"),
                 )
             },
         ],
@@ -2011,10 +2004,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         // Janggo's grant: a timed buff laid on every allied unit about the user, the user too.
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_KOBOLD_CUP, "buff_duration"),
-            ..ItemModifier::buff(
-                EffectId(134),
-                Buff::of(Stat::MovePct, [int(&ITEM_KOBOLD_CUP, "movespeed_pct"); 4]),
-            )
+            ..stat_buff(134, Stat::MovePct, int(&ITEM_KOBOLD_CUP, "movespeed_pct"))
         }],
         aim: Some(Aim::Own),
         immediate: true,
@@ -2108,12 +2098,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_JIDI_POLLEN_BAG, "debuff_duration"),
             basic_dispel: true,
-            ..ItemModifier::buff(
-                EffectId(190),
-                Buff::of(
-                    Stat::RestorationCutPct,
-                    [int(&ITEM_JIDI_POLLEN_BAG, "health_regen_loss"); 4],
-                ),
+            ..stat_buff(
+                190,
+                Stat::RestorationCutPct,
+                int(&ITEM_JIDI_POLLEN_BAG, "health_regen_loss"),
             )
         }],
         aim: Some(Aim::Own),
@@ -2268,15 +2256,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     ItemDef {
+        works_on_illusions: true,
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_VILE_PHIAL, "poison_duration"),
             basic_dispel: true,
-            ..ItemModifier::buff(
-                EffectId(178),
-                Buff::of(
-                    Stat::RestorationCutPct,
-                    [int(&ITEM_VILE_PHIAL, "heal_reduce"); 4],
-                ),
+            ..stat_buff(
+                178,
+                Stat::RestorationCutPct,
+                int(&ITEM_VILE_PHIAL, "heal_reduce"),
             )
         }],
         ..neutral_from(&ITEM_VILE_PHIAL)
@@ -2353,21 +2340,17 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         modifiers: &[
-            ItemModifier::buff(
-                EffectId(124),
-                Buff::of(
-                    Stat::CastRangeBonus,
-                    [int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"); 4],
-                ),
+            stat_buff(
+                124,
+                Stat::CastRangeBonus,
+                int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"),
             ),
             ItemModifier {
                 stacking: true,
-                ..ItemModifier::buff(
-                    EffectId(124),
-                    Buff::of(
-                        Stat::MaxHpPct,
-                        [-int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"); 4],
-                    ),
+                ..stat_buff(
+                    124,
+                    Stat::MaxHpPct,
+                    -int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"),
                 )
             },
         ],
@@ -2529,12 +2512,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_SATANIC, "unholy_duration"),
-            ..ItemModifier::buff(
-                EffectId(172),
-                Buff::of(
-                    Stat::LifestealPct,
-                    [int(&ITEM_SATANIC, "unholy_lifesteal_percent"); 4],
-                ),
+            ..stat_buff(
+                172,
+                Stat::LifestealPct,
+                int(&ITEM_SATANIC, "unholy_lifesteal_percent"),
             )
         }],
         aim: Some(Aim::Own),
@@ -2610,12 +2591,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_BLADE_MAIL, "duration"),
-            ..ItemModifier::buff(
-                EffectId(174),
-                Buff::of(
-                    Stat::DamageReturnPct,
-                    [int(&ITEM_BLADE_MAIL, "active_reflection_pct"); 4],
-                ),
+            ..stat_buff(
+                174,
+                Stat::DamageReturnPct,
+                int(&ITEM_BLADE_MAIL, "active_reflection_pct"),
             )
         }],
         aim: Some(Aim::Own),
@@ -2729,12 +2708,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             buff_family: Some(SPELL_WEAKNESS),
             priority: 1,
             basic_dispel: true,
-            ..ItemModifier::buff(
-                EffectId(178),
-                Buff::of(
-                    Stat::SpellAmpTakenPct,
-                    [int(&ITEM_VEIL_OF_DISCORD, "spell_amp"); 4],
-                ),
+            ..stat_buff(
+                178,
+                Stat::SpellAmpTakenPct,
+                int(&ITEM_VEIL_OF_DISCORD, "spell_amp"),
             )
         }],
         aim: Some(Aim::Own),
@@ -2821,12 +2798,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..CRIMSON_GUARD
         }),
         modifiers: &[
-            ItemModifier::buff(
-                EffectId(103),
-                Buff::of(
-                    Stat::Armor,
-                    [int(&ITEM_CRIMSON_GUARD, "bonus_aoe_armor"); 4],
-                ),
+            stat_buff(
+                103,
+                Stat::Armor,
+                int(&ITEM_CRIMSON_GUARD, "bonus_aoe_armor"),
             ),
             ItemModifier {
                 ticks: ticks(&ITEM_CRIMSON_GUARD, "duration"),
@@ -3219,11 +3194,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     from(&ITEM_RECIPE_ETHEREAL_BLADE),
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_ETHEREAL_BLADE, "bonus_strength")),
-                agility: Fixed::from_int(int(&ITEM_ETHEREAL_BLADE, "bonus_agility")),
-                intelligence: Fixed::from_int(int(&ITEM_ETHEREAL_BLADE, "bonus_intellect")),
-            },
+            attributes: attrs_all(&ITEM_ETHEREAL_BLADE),
             ..NOTHING
         },
         modifiers: &[
@@ -3236,12 +3207,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ItemModifier {
                 ticks: ticks(&ITEM_ETHEREAL_BLADE, "duration"),
                 basic_dispel: true,
-                ..ItemModifier::buff(
-                    EffectId(190),
-                    Buff::of(
-                        Stat::MovePct,
-                        [int(&ITEM_ETHEREAL_BLADE, "blast_movement_slow"); 4],
-                    ),
+                ..stat_buff(
+                    190,
+                    Stat::MovePct,
+                    int(&ITEM_ETHEREAL_BLADE, "blast_movement_slow"),
                 )
             },
             ItemModifier {
@@ -3280,10 +3249,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_NULLIFIER, "mute_duration"),
             pierces_immunity: false,
             continuous_dispel: true,
-            ..ItemModifier::buff(
-                EffectId(191),
-                Buff::of(Stat::MovePct, [-int(&ITEM_NULLIFIER, "slow_pct"); 4]),
-            )
+            ..stat_buff(191, Stat::MovePct, -int(&ITEM_NULLIFIER, "slow_pct"))
         }],
         aim: Some(Aim::Unit),
         effect: UseSpec::TargetEffect(TargetEffectSpec {
@@ -3470,7 +3436,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             magic_resist_cut_pct: int(&ITEM_DEVASTATOR, "active_mres_reduction"),
             magic_resist_cut_ticks: ticks(&ITEM_DEVASTATOR, "reduction_duration"),
             magic_resist_cut_effect: Some(EffectId::DEVASTATOR_MAGIC_RESIST),
-            magic_resist_cut_uses_potency: ITEM_DEVASTATOR.potent("active_mres_reduction"),
+            magic_resist_cut_uses_potency: false,
+            magic_resist_cut_by_illusions: true,
             affects: Affects::EnemyUnits,
             pierces_immunity: pierces_immunity(&ITEM_DEVASTATOR),
             by_illusions: false,
@@ -3503,11 +3470,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     from(&ITEM_RECIPE_DIFFUSAL_BLADE),
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::ZERO,
-                agility: Fixed::from_int(int(&ITEM_DIFFUSAL_BLADE, "bonus_agility")),
-                intelligence: Fixed::from_int(int(&ITEM_DIFFUSAL_BLADE, "bonus_intellect")),
-            },
+            attributes: attrs(&ITEM_DIFFUSAL_BLADE, "", "bonus_agility", "bonus_intellect"),
             ..NOTHING
         },
         aim: Some(Aim::Unit),
@@ -3535,11 +3498,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     from(&ITEM_RECIPE_DISPERSER),
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::ZERO,
-                agility: Fixed::from_int(int(&ITEM_DISPERSER, "bonus_agility")),
-                intelligence: Fixed::from_int(int(&ITEM_DISPERSER, "bonus_intellect")),
-            },
+            attributes: attrs(&ITEM_DISPERSER, "", "bonus_agility", "bonus_intellect"),
             ..NOTHING
         },
         aim: Some(Aim::Unit),
@@ -3660,11 +3619,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_HURRICANE_PIKE, "bonus_strength")),
-                agility: Fixed::from_int(int(&ITEM_HURRICANE_PIKE, "bonus_agility")),
-                intelligence: Fixed::from_int(int(&ITEM_HURRICANE_PIKE, "bonus_intellect")),
-            },
+            attributes: attrs_all(&ITEM_HURRICANE_PIKE),
             hp: int(&ITEM_HURRICANE_PIKE, "bonus_health"),
             ranged_range: int(&ITEM_HURRICANE_PIKE, "base_attack_range"),
             ..NOTHING
@@ -3684,11 +3639,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_HARPOON, "bonus_strength")),
-                agility: Fixed::from_int(int(&ITEM_HARPOON, "bonus_agility")),
-                intelligence: Fixed::ZERO,
-            },
+            attributes: attrs(&ITEM_HARPOON, "bonus_strength", "bonus_agility", ""),
             damage: int(&ITEM_HARPOON, "bonus_damage"),
             melee_range: int(&ITEM_HARPOON, "base_attack_range_melee"),
             mana_regen: regen(&ITEM_HARPOON, "bonus_mana_regen"),
@@ -3712,11 +3663,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_CADUCEUS, "bonus_strength")),
-                agility: Fixed::from_int(int(&ITEM_CADUCEUS, "bonus_agility")),
-                intelligence: Fixed::from_int(int(&ITEM_CADUCEUS, "bonus_intellect")),
-            },
+            attributes: attrs_all(&ITEM_CADUCEUS),
             hp: int(&ITEM_CADUCEUS, "bonus_health"),
             hp_regen: regen(&ITEM_CADUCEUS, "bonus_health_regen"),
             mana_regen: regen(&ITEM_CADUCEUS, "bonus_mana_regen"),
@@ -4133,11 +4080,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         aim: Some(Aim::Own),
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_MANTA, "bonus_strength")),
-                agility: Fixed::from_int(int(&ITEM_MANTA, "bonus_agility")),
-                intelligence: Fixed::from_int(int(&ITEM_MANTA, "bonus_intellect")),
-            },
+            attributes: attrs_all(&ITEM_MANTA),
             attack_speed: int(&ITEM_MANTA, "bonus_attack_speed"),
             move_speed_pct: int(&ITEM_MANTA, "bonus_movement_speed"),
             ..NOTHING
@@ -4228,11 +4171,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         aim: Some(Aim::Point),
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_METEOR_HAMMER, "bonus_strength")),
-                agility: Fixed::from_int(int(&ITEM_METEOR_HAMMER, "bonus_agility")),
-                intelligence: Fixed::from_int(int(&ITEM_METEOR_HAMMER, "bonus_intellect")),
-            },
+            attributes: attrs_all(&ITEM_METEOR_HAMMER),
             spell_amp_pct: int(&ITEM_METEOR_HAMMER, "spell_amp"),
             mana_regen_amp_pct: int(&ITEM_METEOR_HAMMER, "mana_regen_multiplier"),
             ..NOTHING
@@ -4246,11 +4185,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         aim: Some(Aim::Point),
         carried: Carried {
-            attributes: Attributes {
-                strength: Fixed::from_int(int(&ITEM_STARFORGE, "bonus_strength")),
-                agility: Fixed::from_int(int(&ITEM_STARFORGE, "bonus_agility")),
-                intelligence: Fixed::from_int(int(&ITEM_STARFORGE, "bonus_intellect")),
-            },
+            attributes: attrs_all(&ITEM_STARFORGE),
             spell_amp_pct: int(&ITEM_STARFORGE, "spell_amp"),
             mana_regen_amp_pct: int(&ITEM_STARFORGE, "mana_regen_multiplier"),
             ..NOTHING
@@ -4542,11 +4477,7 @@ const CRIMSON_GUARD: Carried = Carried {
 /// What an Abyssal Blade carries besides its bash.
 const ABYSSAL_BLADE: Carried = Carried {
     damage: int(&ITEM_ABYSSAL_BLADE, "bonus_damage"),
-    attributes: Attributes {
-        strength: Fixed::from_int(int(&ITEM_ABYSSAL_BLADE, "bonus_strength")),
-        agility: Fixed::from_int(int(&ITEM_ABYSSAL_BLADE, "bonus_agility")),
-        intelligence: Fixed::ZERO,
-    },
+    attributes: attrs(&ITEM_ABYSSAL_BLADE, "bonus_strength", "bonus_agility", ""),
     melee_range: int(&ITEM_ABYSSAL_BLADE, "base_attack_range_melee"),
     ..NOTHING
 };
@@ -4573,11 +4504,7 @@ const fn dagon(d: &ItemData, level: usize) -> ItemDef {
 }
 
 const HYDRAS_BREATH: Carried = Carried {
-    attributes: Attributes {
-        strength: Fixed::from_int(int(&ITEM_HYDRAS_BREATH, "strength")),
-        agility: Fixed::from_int(int(&ITEM_HYDRAS_BREATH, "agility")),
-        intelligence: Fixed::ZERO,
-    },
+    attributes: attrs(&ITEM_HYDRAS_BREATH, "strength", "agility", ""),
     damage: int(&ITEM_HYDRAS_BREATH, "damage"),
     ranged_range: int(&ITEM_HYDRAS_BREATH, "base_attack_range"),
     ..NOTHING
@@ -4615,11 +4542,7 @@ const _: () = {
 const fn sange_and_yasha(move_speed_key: &str) -> Carried {
     let d = &ITEM_SANGE_AND_YASHA;
     Carried {
-        attributes: Attributes {
-            strength: Fixed::from_int(int(d, "bonus_strength")),
-            agility: Fixed::from_int(int(d, "bonus_agility")),
-            intelligence: Fixed::ZERO,
-        },
+        attributes: attrs(d, "bonus_strength", "bonus_agility", ""),
         attack_speed: int(d, "bonus_attack_speed"),
         move_speed_pct: int(d, move_speed_key),
         status_resist_bp: bp(d, "status_resistance"),
@@ -4633,11 +4556,7 @@ const fn sange_and_yasha(move_speed_key: &str) -> Carried {
 const fn yasha_and_kaya(move_speed_key: &str) -> Carried {
     let d = &ITEM_YASHA_AND_KAYA;
     Carried {
-        attributes: Attributes {
-            strength: Fixed::ZERO,
-            agility: Fixed::from_int(int(d, "bonus_agility")),
-            intelligence: Fixed::from_int(int(d, "bonus_intellect")),
-        },
+        attributes: attrs(d, "", "bonus_agility", "bonus_intellect"),
         attack_speed: int(d, "bonus_attack_speed"),
         move_speed_pct: int(d, move_speed_key),
         spell_amp_pct: int(d, "spell_amp"),

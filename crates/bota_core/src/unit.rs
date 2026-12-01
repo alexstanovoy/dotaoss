@@ -335,6 +335,7 @@ pub(crate) const BARE_UNIT: UnitDef = UnitDef {
 /// A melee lane creep.
 pub const MELEE_CREEP: UnitDef = UnitDef {
     kind: UnitKind::CreepMelee,
+    base_level: crate::creep_data::GOODGUYS_MELEE.first("Level").int() as u8,
     tier: Some(CreepTier::Normal),
     max_hp: rules::MELEE_CREEP_HP,
     damage: rules::MELEE_CREEP_ATTACK_DAMAGE,
@@ -414,12 +415,16 @@ pub const MEGA_FLAGBEARER_CREEP: UnitDef = UnitDef {
 };
 
 /// A ranged lane creep.
-///
-/// Normal ranged creeps retain the older level 1 / mana 0 approximation here, while the
-/// installed normal, super and mega rows all say 5 / 500. Upgraded forms below use those
-/// rows; correcting Normal is separate so this feature preserves the solo_mid pins.
 pub const RANGED_CREEP: UnitDef = UnitDef {
     kind: UnitKind::CreepRanged,
+    base_level: crate::creep_data::GOODGUYS_RANGED.first("Level").int() as u8,
+    max_mana: crate::creep_data::GOODGUYS_RANGED.first("StatusMana").int(),
+    mana_regen: Fixed::from_ratio(
+        crate::creep_data::GOODGUYS_RANGED
+            .first("StatusManaRegen")
+            .0,
+        1000 * rules::TICKS_PER_SECOND as i32,
+    ),
     max_hp: rules::RANGED_CREEP_HP,
     damage: rules::RANGED_CREEP_ATTACK_DAMAGE,
     damage_spread: rules::RANGED_CREEP_DAMAGE_SPREAD,
@@ -481,18 +486,6 @@ pub const MEGA_MELEE_CREEP: UnitDef = UnitDef {
 
 pub const SUPER_RANGED_CREEP: UnitDef = UnitDef {
     tier: Some(CreepTier::Super),
-    base_level: crate::creep_data::GOODGUYS_RANGED_UPGRADED
-        .first("Level")
-        .int() as u8,
-    max_mana: crate::creep_data::GOODGUYS_RANGED_UPGRADED
-        .first("StatusMana")
-        .int(),
-    mana_regen: Fixed::from_ratio(
-        crate::creep_data::GOODGUYS_RANGED_UPGRADED
-            .first("StatusManaRegen")
-            .0,
-        1000 * rules::TICKS_PER_SECOND as i32,
-    ),
     max_hp: rules::SUPER_RANGED_HP,
     damage: rules::SUPER_RANGED_ATTACK_DAMAGE,
     damage_spread: rules::SUPER_RANGED_DAMAGE_SPREAD,
@@ -524,6 +517,7 @@ pub const MEGA_RANGED_CREEP: UnitDef = UnitDef {
 /// A siege creep. Takes no upgrades.
 pub const SIEGE_CREEP: UnitDef = UnitDef {
     kind: UnitKind::CreepSiege,
+    base_level: crate::creep_data::GOODGUYS_SIEGE.first("Level").int() as u8,
     max_hp: rules::SIEGE_CREEP_HP,
     damage: rules::SIEGE_CREEP_ATTACK_DAMAGE,
     damage_spread: rules::SIEGE_CREEP_DAMAGE_SPREAD,
@@ -741,6 +735,7 @@ pub fn fountain_of(team: Team) -> &'static UnitDef {
 pub const COURIER: UnitDef = UnitDef {
     pit_blind: true,
     blocks_camp: false,
+    ancient: true,
     kind: UnitKind::Courier,
     porter: true,
     unbounded_pace: true,

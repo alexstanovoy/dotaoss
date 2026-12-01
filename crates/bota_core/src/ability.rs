@@ -58,7 +58,9 @@ impl TargetFilter {
         let mut bits = 0;
         let mut at = 0;
         while at < UNIT_KINDS.len() {
-            if UNIT_KINDS[at].struck_by_area_spells {
+            if UNIT_KINDS[at].struck_by_area_spells
+                || UNIT_KINDS[at].kind as u8 == UnitKind::Courier as u8
+            {
                 bits |= 1 << UNIT_KINDS[at].kind as u32;
             }
             at += 1;

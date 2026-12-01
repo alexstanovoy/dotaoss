@@ -221,8 +221,10 @@ pub const UNIT_KINDS: [KindDef; 21] = [
         hit_count: Some(rules::COURIER_HITS),
         target_class: TargetClass::Courier,
         npc: Some("npc_dota_courier"),
-
+        leaves_a_death: false,
+        struck_by_area_spells: false,
         death_announced: true,
+        killer_announced: true,
         ..PLAIN
     },
     // Dota announces no filler building's fall.
