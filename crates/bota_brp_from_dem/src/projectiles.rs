@@ -35,6 +35,7 @@ struct ActiveProjectile {
     vy: f64,
     speed: f64,
     linear: bool,
+    is_attack: bool,
     remaining_dist: f64,
     expire_secs: f32,
     team: Team,
@@ -46,16 +47,24 @@ struct ActiveProjectile {
 }
 
 /// Tracks active tracking and linear projectiles across ticks.
+///
+/// Tracking and linear projectiles use independent handle namespaces in Source 2 and are
+/// stored in separate maps so a `DestroyLinearProjectile` never collides with a tracking handle.
 #[derive(Default)]
 pub(crate) struct ProjectileTracker {
     next_id: u32,
-    by_handle: BTreeMap<i32, ActiveProjectile>,
+    tracking_by_handle: BTreeMap<i32, ActiveProjectile>,
+    linear_by_handle: BTreeMap<i32, ActiveProjectile>,
     unhandled: Vec<ActiveProjectile>,
 }
 
 impl ProjectileTracker {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    fn active_len(&self) -> usize {
+        self.tracking_by_handle.len() + self.linear_by_handle.len() + self.unhandled.len()
     }
 
     fn alloc_id(&mut self) -> EntityId {
@@ -72,7 +81,7 @@ impl ProjectileTracker {
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
     ) {
-        if self.by_handle.len() + self.unhandled.len() >= MAX_ACTIVE_TRACKED {
+        if self.active_len() >= MAX_ACTIVE_TRACKED {
             return;
         }
         match msg {
@@ -129,6 +138,7 @@ impl ProjectileTracker {
             vy: 0.0,
             speed,
             linear: false,
+            is_attack,
             remaining_dist: 0.0,
             expire_secs,
             team,
@@ -139,7 +149,7 @@ impl ProjectileTracker {
             disjointable: p.dodgeable.unwrap_or(false),
         };
         if let Some(handle) = p.handle.filter(|&h| h != 0) {
-            self.by_handle.insert(handle, proj);
+            self.tracking_by_handle.insert(handle, proj);
         } else {
             self.unhandled.push(proj);
         }
@@ -178,6 +188,7 @@ impl ProjectileTracker {
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
             .or_else(|| target_idx.and_then(unit_pos_team).map(|(pos, _)| pos));
         let speed = f64::from(p.move_speed.unwrap_or(900).clamp(1, 10_000));
+        let is_attack = p.is_attack.unwrap_or(false);
         #[allow(clippy::float_arithmetic, reason = "projectile fallback expiry time")]
         let expire_secs = p
             .expire_time
@@ -191,6 +202,7 @@ impl ProjectileTracker {
             vy: 0.0,
             speed,
             linear: false,
+            is_attack,
             remaining_dist: 0.0,
             expire_secs,
             team,
@@ -201,14 +213,14 @@ impl ProjectileTracker {
             disjointable: p.dodgeable.unwrap_or(false),
         };
         if let Some(handle) = p.handle.filter(|&h| h != 0) {
-            self.by_handle.insert(handle, proj);
+            self.tracking_by_handle.insert(handle, proj);
         } else {
             self.unhandled.push(proj);
         }
     }
 
     pub(crate) fn on_destroy_tracking(&mut self, handle: i32) {
-        self.by_handle.remove(&handle);
+        self.tracking_by_handle.remove(&handle);
     }
 
     pub(crate) fn on_dodge(&mut self, entindex: i32, attacks_only: bool) {
@@ -219,9 +231,9 @@ impl ProjectileTracker {
         let should_keep = |p: &ActiveProjectile| {
             !(p.disjointable
                 && p.target_ent_idx == Some(idx)
-                && (!attacks_only || p.inflictor.is_none()))
+                && (!attacks_only || p.is_attack))
         };
-        self.by_handle.retain(|_, p| should_keep(p));
+        self.tracking_by_handle.retain(|_, p| should_keep(p));
         self.unhandled.retain(should_keep);
     }
 
@@ -235,7 +247,7 @@ impl ProjectileTracker {
             LinearProjectile::Create(c) => self.insert_linear(c, now_secs, unit_pos_team),
             LinearProjectile::Destroy(d) => {
                 if let Some(h) = d.handle {
-                    self.by_handle.remove(&h);
+                    self.linear_by_handle.remove(&h);
                 }
             }
             LinearProjectile::UpdateCpData(_) => {}
@@ -248,7 +260,7 @@ impl ProjectileTracker {
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
     ) {
-        if self.by_handle.len() + self.unhandled.len() >= MAX_ACTIVE_TRACKED {
+        if self.active_len() >= MAX_ACTIVE_TRACKED {
             return;
         }
         let Some(origin) = c.origin().ok().flatten() else {
@@ -267,20 +279,30 @@ impl ProjectileTracker {
         let team = source_idx
             .and_then(unit_pos_team)
             .map_or(Team::Neutral, |(_, t)| t);
-        let dist = f64::from(c.distance.unwrap_or(1500.0).clamp(1.0, 20_000.0));
+        let dist = f64::from(c.distance.unwrap_or(1500.0).clamp(1.0, 25_000.0));
         #[allow(
             clippy::float_arithmetic,
-            reason = "linear projectile lifetime estimate"
+            reason = "linear projectile lifetime estimate from distance and velocity"
         )]
-        let expire_secs = now_secs + 6.0;
+        let (speed, expire_secs) = {
+            let v_mag = (vx * vx + vy * vy).sqrt();
+            let eff_speed = if v_mag.is_finite() && v_mag > 1.0 {
+                v_mag
+            } else {
+                f64::from(c.max_speed.unwrap_or(1000.0)).max(100.0)
+            };
+            let ttl = (dist / eff_speed + 1.0).clamp(2.0, 30.0) as f32;
+            (eff_speed, now_secs + ttl)
+        };
         let proj = ActiveProjectile {
             id: self.alloc_id(),
             x: f64::from(ox),
             y: f64::from(oy),
             vx,
             vy,
-            speed: f64::from(c.max_speed.unwrap_or(1000.0)),
+            speed,
             linear: true,
+            is_attack: false,
             remaining_dist: dist,
             expire_secs,
             team,
@@ -291,7 +313,7 @@ impl ProjectileTracker {
             disjointable: false,
         };
         if let Some(handle) = c.handle.filter(|&h| h != 0) {
-            self.by_handle.insert(handle, proj);
+            self.linear_by_handle.insert(handle, proj);
         } else {
             self.unhandled.push(proj);
         }
@@ -340,12 +362,17 @@ impl ProjectileTracker {
             }
         };
 
-        self.by_handle.retain(|_, p| advance(p));
+        self.tracking_by_handle.retain(|_, p| advance(p));
+        self.linear_by_handle.retain(|_, p| advance(p));
         self.unhandled.retain_mut(|p| advance(p));
 
-        let mut out =
-            Vec::with_capacity((self.by_handle.len() + self.unhandled.len()).min(MAX_PROJECTILES));
-        for p in self.by_handle.values().chain(self.unhandled.iter()) {
+        let mut out = Vec::with_capacity(self.active_len().min(MAX_PROJECTILES));
+        for p in self
+            .tracking_by_handle
+            .values()
+            .chain(self.linear_by_handle.values())
+            .chain(self.unhandled.iter())
+        {
             let source_unit = p
                 .source_ent_idx
                 .and_then(|idx| units_by_src_idx.get(&idx))
@@ -356,20 +383,19 @@ impl ProjectileTracker {
                     .get(&idx)
                     .map(|&(eid, _, _)| eid)
                     .or_else(|| {
-                        p.inflictor
-                            .is_none()
+                        p.is_attack
                             .then(|| loot_by_src_idx.get(&idx).copied())
                             .flatten()
                     })
             });
 
-            // `model` MUST be `None` if `inflictor.is_some()` and MUST satisfy
-            // `matches!(model, ProjectileModel::Neutral(_)) == (team == Team::Neutral)` and
-            // `bota_core::projectile_model(unit.kind, unit.hero, unit.neutral) == Some(model)`.
-            // Dominated neutral creeps belong to Radiant/Dire while carrying `unit.neutral`, so
-            // omit `model` for them to uphold the protocol invariant cleanly.
-            let (team, model) = if p.inflictor.is_some() {
-                (p.team, None)
+            // `model` is emitted strictly for basic attack projectiles (`p.is_attack && inflictor.is_none()`)
+            // and MUST satisfy `matches!(model, ProjectileModel::Neutral(_)) == (team == Team::Neutral)`
+            // and `bota_core::projectile_model(unit.kind, unit.hero, unit.neutral) == Some(model)`.
+            // Linear spells and non-attack tracking projectiles always emit `model: None`.
+            let (team, model) = if !p.is_attack || p.inflictor.is_some() {
+                let team = source_unit.map_or(p.team, |(_, u)| u.team);
+                (team, None)
             } else if let Some((_, u)) = source_unit {
                 let m = bota_core::projectile_model(u.kind, u.hero, u.neutral).filter(|m| {
                     matches!(m, ProjectileModel::Neutral(_)) == (u.team == Team::Neutral)
@@ -391,20 +417,12 @@ impl ProjectileTracker {
 
             let pos = source2_to_projectile_vec2(p.x, p.y);
             let pos_seen = point_seen(pos);
-            let src_seen = source_unit.and_then(|(_, u)| u.seen_by);
-            let tgt_seen = p
-                .target_ent_idx
-                .and_then(|idx| units_by_src_idx.get(&idx))
-                .and_then(|&(_, _, u_idx)| units[u_idx].seen_by);
+            // Match `bota_server::World::seen_by_sides`: a projectile is visible to its own side
+            // or to an opponent whose vision currently covers the projectile's position (never
+            // leaking fogged skillshots or tracking missiles purely because their target is an ally).
             let seen_by = SeenBy {
-                radiant: team == Team::Radiant
-                    || pos_seen.radiant
-                    || src_seen.is_some_and(|s| s.radiant)
-                    || tgt_seen.is_some_and(|s| s.radiant),
-                dire: team == Team::Dire
-                    || pos_seen.dire
-                    || src_seen.is_some_and(|s| s.dire)
-                    || tgt_seen.is_some_and(|s| s.dire),
+                radiant: team == Team::Radiant || pos_seen.radiant,
+                dire: team == Team::Dire || pos_seen.dire,
             };
 
             out.push(ProjectileView {
@@ -499,7 +517,7 @@ mod tests {
     fn dominated_neutral_attack_omits_neutral_projectile_model() {
         let mut tracker = ProjectileTracker::new();
         // Seed an attack projectile from a dominated neutral creep (team = Radiant, neutral = Some).
-        tracker.by_handle.insert(
+        tracker.tracking_by_handle.insert(
             42,
             ActiveProjectile {
                 id: EntityId {
@@ -512,6 +530,7 @@ mod tests {
                 vy: 0.0,
                 speed: 900.0,
                 linear: false,
+                is_attack: true,
                 remaining_dist: 0.0,
                 expire_secs: 100.0,
                 team: Team::Radiant,
@@ -544,7 +563,7 @@ mod tests {
     #[test]
     fn linear_projectile_uses_point_seen_callback_for_fow() {
         let mut tracker = ProjectileTracker::new();
-        tracker.by_handle.insert(
+        tracker.linear_by_handle.insert(
             7,
             ActiveProjectile {
                 id: EntityId {
@@ -557,6 +576,7 @@ mod tests {
                 vy: 0.0,
                 speed: 300.0,
                 linear: true,
+                is_attack: false,
                 remaining_dist: 1000.0,
                 expire_secs: 100.0,
                 team: Team::Dire,
@@ -582,6 +602,124 @@ mod tests {
                 radiant: false,
                 dire: true,
             })
+        );
+    }
+
+    #[test]
+    fn linear_spells_omit_attack_model_keep_separate_handles_and_hide_in_fog() {
+        let mut tracker = ProjectileTracker::new();
+        let mut caster = dummy_neutral_unit(
+            EntityId {
+                idx: 10,
+                generation: 1,
+            },
+            Team::Dire,
+        );
+        caster.kind = UnitKind::Hero;
+        caster.hero = Some(bota_proto::HeroId::MIRANA);
+        caster.neutral = None;
+        caster.seen_by = Some(SeenBy {
+            radiant: false,
+            dire: true,
+        });
+        let mut ally_target = dummy_neutral_unit(
+            EntityId {
+                idx: 11,
+                generation: 1,
+            },
+            Team::Radiant,
+        );
+        ally_target.kind = UnitKind::Hero;
+        ally_target.hero = Some(bota_proto::HeroId::AXE);
+        ally_target.neutral = None;
+        ally_target.seen_by = Some(SeenBy {
+            radiant: true,
+            dire: true,
+        });
+
+        // Both tracking and linear share numeric handle 5; destroying linear 5 must not erase tracking 5.
+        tracker.tracking_by_handle.insert(
+            5,
+            ActiveProjectile {
+                id: EntityId {
+                    idx: 100_000,
+                    generation: 1,
+                },
+                x: 0.0,
+                y: 0.0,
+                vx: 0.0,
+                vy: 0.0,
+                speed: 900.0,
+                linear: false,
+                is_attack: false,
+                remaining_dist: 0.0,
+                expire_secs: 100.0,
+                team: Team::Dire,
+                source_ent_idx: Some(10),
+                target_ent_idx: Some(11),
+                target_pos: Some((1500.0, 0.0)),
+                inflictor: None,
+                disjointable: true,
+            },
+        );
+        tracker.linear_by_handle.insert(
+            5,
+            ActiveProjectile {
+                id: EntityId {
+                    idx: 100_001,
+                    generation: 1,
+                },
+                x: 0.0,
+                y: 0.0,
+                vx: 850.0,
+                vy: 0.0,
+                speed: 850.0,
+                linear: true,
+                is_attack: false,
+                remaining_dist: 3000.0,
+                expire_secs: 100.0,
+                team: Team::Dire,
+                source_ent_idx: Some(10),
+                target_ent_idx: None,
+                target_pos: None,
+                inflictor: None,
+                disjointable: false,
+            },
+        );
+
+        let destroy_lin = dotadem::message::dota::DestroyLinearProjectile { handle: Some(5) };
+        tracker.on_linear(
+            &LinearProjectile::Destroy(destroy_lin),
+            10.0,
+            &|_| None,
+        );
+        assert!(tracker.linear_by_handle.is_empty());
+        assert_eq!(tracker.tracking_by_handle.len(), 1);
+
+        let units = vec![caster, ally_target];
+        let mut by_src = FxHashMap::default();
+        by_src.insert(10u32, (units[0].id, (0.0, 0.0), 0usize));
+        by_src.insert(11u32, (units[1].id, (1500.0, 0.0), 1usize));
+        let loot = FxHashMap::default();
+
+        let views = tracker.step_and_project(10.0, 1.0 / 30.0, &by_src, &units, &loot, &|_| {
+            SeenBy {
+                radiant: false,
+                dire: true,
+            }
+        });
+        assert_eq!(views.len(), 1);
+        assert_eq!(
+            views[0].model, None,
+            "non-attack projectile must not carry an auto-attack ProjectileModel"
+        );
+        assert_eq!(
+            views[0].seen_by,
+            Some(SeenBy {
+                radiant: false,
+                dire: true,
+            }),
+            "fogged enemy projectile targeting an ally must stay hidden from Radiant until seen"
         );
     }
 }

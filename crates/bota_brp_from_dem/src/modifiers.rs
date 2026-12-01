@@ -44,6 +44,7 @@ pub(crate) struct LiveModifier {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ActiveTeleportMod {
     pub parent_index: u32,
+    pub parent_handle: u32,
     pub destination_s2: (f64, f64),
     pub creation_time: f32,
     pub duration: f32,
@@ -249,6 +250,7 @@ impl ModifierTracker {
             };
             out.push(ActiveTeleportMod {
                 parent_index: m.parent_index,
+                parent_handle: m.parent_handle,
                 destination_s2: dest,
                 creation_time: m.creation_time,
                 duration: dur,
@@ -333,7 +335,6 @@ impl ModifierTracker {
         let mut unmapped = 0u64;
         // Deduplicate & sort deterministically by (EffectId, mod_index, serial_num).
         let mut ordered: BTreeMap<(u16, i32, i32), EffectView> = BTreeMap::new();
-        let mut has_illusion = false;
 
         for m in self.for_entity(parent_index, parent_handle) {
             if m.is_expired(now_secs) {
@@ -349,9 +350,6 @@ impl ModifierTracker {
                 continue;
             };
             mapped += 1;
-            if effect_id == EffectId::ILLUSION {
-                has_illusion = true;
-            }
             let (ticks_left, ticks_total) =
                 match modifier_ticks(m.creation_time, m.duration, now_secs) {
                     Some((left, total)) => (Some(left), Some(total)),
@@ -375,9 +373,10 @@ impl ModifierTracker {
 
         let mut out: Vec<EffectView> = ordered.into_values().take(MAX_EFFECTS_PER_UNIT).collect();
 
-        // Ensure illusion bodies always carry `EffectId::ILLUSION` so client validation
-        // distinguishes them from the real hero body (`AmbiguousOwnHero`).
-        if force_illusion && !has_illusion {
+        // Ensure illusion bodies always carry `EffectId::ILLUSION` (even if the real modifier was
+        // truncated past `MAX_EFFECTS_PER_UNIT`) so client validation distinguishes them from the
+        // real hero body (`AmbiguousOwnHero`).
+        if force_illusion && !out.iter().any(|e| e.id == EffectId::ILLUSION) {
             if out.len() >= MAX_EFFECTS_PER_UNIT {
                 out.pop();
             }

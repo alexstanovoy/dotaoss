@@ -688,9 +688,12 @@ fn classify_class_name(class: &str) -> ClassKind {
         "CDOTA_Item_Physical" => ClassKind::GroundItem,
         "CDOTA_Item_Rune" => ClassKind::Rune,
         "CDOTA_TempTree" => ClassKind::TempTree,
-        _ if class.starts_with("CDOTA_Unit_Hero_") => {
-            ClassKind::Hero(catalogue().hero_by_name(class))
-        }
+        _ if class.starts_with("CDOTA_Unit_Hero_") => match catalogue().hero_by_name(class) {
+            Some(hid) => ClassKind::Hero(Some(hid)),
+            // Non-hero summons whose Source 2 class happens to start with `CDOTA_Unit_Hero_`
+            // (e.g. `CDOTA_Unit_Hero_Beastmaster_Boar`, `_Hawk`, `_Thunderhide`).
+            None => ClassKind::Summon,
+        },
         _ if class.starts_with("CDOTA_BaseNPC_")
             || class.starts_with("CDOTA_Unit_")
             || class.starts_with("CDOTA_NPC_") =>
@@ -757,6 +760,7 @@ fn is_known_summon_class(class: &str) -> bool {
         || class.contains("Turret")
         || class.contains("Hawk")
         || class.contains("Boar")
+        || class.contains("Thunderhide")
         || class.contains("Bear")
         || class.contains("Treant")
         || class.contains("Eidolon")
@@ -909,10 +913,6 @@ struct TeamDataPaths {
     handle: Option<Handle>,
     visible_words: Vec<Option<FieldPath>>,
     world_tree_words: Vec<Option<FieldPath>>,
-    next_power_rune_spawn_idx: Option<FieldPath>,
-    next_power_rune_type: Option<FieldPath>,
-    roshan_phase: Option<FieldPath>,
-    roshan_phase_end: Option<FieldPath>,
     reliable_gold: Vec<Option<FieldPath>>,
     unreliable_gold: Vec<Option<FieldPath>>,
     total_earned_gold: Vec<Option<FieldPath>>,
@@ -939,25 +939,6 @@ impl TeamDataPaths {
         self.world_tree_words =
             indexed::<WORLD_TREE_WORDS>(entities, cls, "m_bWorldTreeState", "").to_vec();
         if with_team_vec {
-            let [
-                next_power_rune_spawn_idx,
-                next_power_rune_type,
-                roshan_phase,
-                roshan_phase_end,
-            ] = paths(
-                entities,
-                cls,
-                [
-                    "m_nNextPowerRuneSpawnIndex",
-                    "m_nNextPowerRuneType",
-                    "m_eRoshanPhase",
-                    "m_flRoshanPhaseEndTime",
-                ],
-            );
-            self.next_power_rune_spawn_idx = next_power_rune_spawn_idx;
-            self.next_power_rune_type = next_power_rune_type;
-            self.roshan_phase = roshan_phase;
-            self.roshan_phase_end = roshan_phase_end;
             self.reliable_gold =
                 indexed::<TEAM_DATA_SLOTS>(entities, cls, "m_vecDataTeam", "m_iReliableGold")
                     .to_vec();
@@ -1172,7 +1153,10 @@ struct Converter {
     // Remember which items have passed through a hero's backpack (`(slot, item_ent_idx) -> true`).
     backpack_seen_items: FxHashMap<(SlotId, u32), bool>,
     // Remember active teleports from the previous tick to emit `EventKind::Teleported` diffs.
-    prev_teleports: FxHashMap<SlotId, TeleportView>,
+    prev_teleports: BTreeMap<SlotId, TeleportView>,
+    // Remember when each hero died (Source 2 GameTime_t) so `Kit::sellable_slots` marks items
+    // purchased after death as refundable while dead (matching `bota_server::sale_while_down`).
+    hero_died_at_secs: FxHashMap<SlotId, f32>,
     // Remember Roshan drop items carried by each seat to emit `EventKind::ItemTaken` if omitted.
     prev_roshan_drops: FxHashMap<SlotId, BTreeSet<ItemId>>,
     // Live terrain + forest `SightBlock` for honest FoW on runes, loot, and projectiles.
@@ -1243,7 +1227,8 @@ impl Converter {
             prev_ability_layout: FxHashMap::default(),
             bottle_rune_since: FxHashMap::default(),
             backpack_seen_items: FxHashMap::default(),
-            prev_teleports: FxHashMap::default(),
+            prev_teleports: BTreeMap::new(),
+            hero_died_at_secs: FxHashMap::default(),
             prev_roshan_drops: FxHashMap::default(),
             sight_block: dota_map_data().initial_sight_block.clone(),
             prev_sight_felled: Vec::new(),
@@ -2000,6 +1985,7 @@ impl Converter {
         self.prev_hero_level.clear();
         self.prev_neutral.clear();
         self.prev_teleports.clear();
+        self.hero_died_at_secs.clear();
         self.prev_roshan_drops.clear();
         self.prev_felled_trees.clear();
         self.prev_sight_felled.clear();
@@ -2353,8 +2339,10 @@ impl Converter {
                 let dead = life_state != 0 || respawn_secs > 0;
                 hero_is_dead.insert(seat.slot, dead);
                 if dead {
+                    self.hero_died_at_secs.entry(seat.slot).or_insert(now_secs);
                     continue;
                 }
+                self.hero_died_at_secs.remove(&seat.slot);
             } else if is_courier {
                 let respawn_time = read_f32(ent, layout.courier_respawn.as_ref()).unwrap_or(0.0);
                 let respawn_ticks = deadline_to_ticks_left(respawn_time, now_secs);
@@ -2426,6 +2414,7 @@ impl Converter {
                     seat_respawn_penalty.insert(seat.slot, secs_to_ticks(pen_secs));
                 }
                 hero_upgrades.insert(seat.slot, (mod_flags.upgrades, mod_flags.scepter_active));
+                let died_at = self.hero_died_at_secs.get(&seat.slot).copied();
                 let kit_snap = read_hero_kit(
                     ent,
                     seat.hero,
@@ -2433,6 +2422,7 @@ impl Converter {
                     hero_level,
                     ab_pts,
                     true,
+                    died_at,
                     &layout.abilities,
                     &layout.items,
                     entities,
@@ -2473,7 +2463,7 @@ impl Converter {
                         abilities: kit_snap.abilities,
                         items: kit_snap.items,
                         town_portal: kit_snap.town_portal,
-                        sellable_slots: 0,
+                        sellable_slots: kit_snap.sellable_slots,
                         reincarnating: mod_flags.reincarnating || s2_reincarnating,
                     },
                 );
@@ -2615,7 +2605,10 @@ impl Converter {
                         if let Some(nid) = catalogue().neutral_by_key(base_key) {
                             neutral_opt = Some(nid);
                             self.stats.neutrals_mapped += 1;
-                        } else {
+                        } else if team == Team::Neutral {
+                            // Only count actual neutral-team creeps as unmapped neutrals;
+                            // hero summons like Lycan wolves (`npc_dota_lycan_wolf*`) reuse
+                            // `CDOTA_BaseNPC_Creep_Neutral` on Radiant/Dire.
                             self.stats.neutrals_unmapped += 1;
                         }
                     }
@@ -2723,6 +2716,7 @@ impl Converter {
                     level.clamp(1, 30),
                     ab_pts,
                     true,
+                    None,
                     &layout.abilities,
                     &layout.items,
                     entities,
@@ -2776,6 +2770,7 @@ impl Converter {
                     level.clamp(1, 30),
                     0,
                     false,
+                    None,
                     &layout.abilities,
                     &layout.items,
                     entities,
@@ -3409,6 +3404,7 @@ impl Converter {
         // Active teleports (`modifier_teleporting`) + `EventKind::Teleported` diffs.
         let teleports = self.build_teleports(
             now_secs,
+            entities,
             tables,
             &primary_hero_by_ent,
             &visible_handle_set,
@@ -3622,13 +3618,12 @@ impl Converter {
         // Talents sorted by SlotId.
         let talents: Vec<bota_proto::TalentView> = hero_talents.into_values().collect();
 
-        // Prognosticate predictions (next power rune & Roshan respawn) from team data entities.
-        let predicted_power_rune = self.read_predicted_power_rune(rad_ent, dire_ent);
-        let predicted_respawn_at = if self.roshan_fell_at.is_some() {
-            self.read_predicted_roshan_respawn(rad_ent, dire_ent, bota_tick, now_secs)
-        } else {
-            None
-        };
+        // Match `bota_server::World::view_full()`: spectator snapshots (`viewer: None`) never
+        // expose Oracle's side-private Prognosticate predictions (`predicted_power_rune` /
+        // `predicted_respawn_at`), and Source 2's `m_eRoshanPhase` / `m_flRoshanPhaseEndTime`
+        // tracks the general Roshan respawn window rather than Prognosticate.
+        let predicted_power_rune = None;
+        let predicted_respawn_at = None;
 
         // Roshan LairView (index 0 on DOTA map).
         let lairs = vec![LairView {
@@ -3806,6 +3801,7 @@ impl Converter {
     fn build_teleports(
         &self,
         now_secs: f32,
+        entities: &Entities,
         tables: &StringTables,
         primary_hero_by_ent: &FxHashMap<u32, SeatInfo>,
         visible_handle_set: &FxHashMap<u32, EntityId>,
@@ -3820,6 +3816,12 @@ impl Converter {
             let Some(&seat) = primary_hero_by_ent.get(&tp.parent_index) else {
                 continue;
             };
+            if entities
+                .get(tp.parent_index)
+                .is_none_or(|e| e.handle().raw() != tp.parent_handle)
+            {
+                continue;
+            }
             let dest = source2_to_vec2(tp.destination_s2.0, tp.destination_s2.1);
             let (ticks_left, ticks_total) =
                 match modifier_ticks(tp.creation_time, tp.duration, now_secs) {
@@ -4062,44 +4064,6 @@ impl Converter {
         }
     }
 
-    fn read_predicted_power_rune(
-        &self,
-        rad_ent: Option<&Entity>,
-        dire_ent: Option<&Entity>,
-    ) -> Option<Vec2> {
-        let check = |td_paths: &TeamDataPaths, td_ent: Option<&Entity>| -> Option<Vec2> {
-            let td = td_ent?;
-            let rtype = read_i32(td, td_paths.next_power_rune_type.as_ref())?;
-            let ridx = read_i32(td, td_paths.next_power_rune_spawn_idx.as_ref())?;
-            if rtype < 0 || !(0..=1).contains(&ridx) {
-                return None;
-            }
-            bota_core::DOTA_RUNE_SPOTS
-                .get(ridx as usize)
-                .map(|spot| spot.at)
-        };
-        check(&self.radiant_data, rad_ent).or_else(|| check(&self.dire_data, dire_ent))
-    }
-
-    fn read_predicted_roshan_respawn(
-        &self,
-        rad_ent: Option<&Entity>,
-        dire_ent: Option<&Entity>,
-        bota_tick: u32,
-        now_secs: f32,
-    ) -> Option<u32> {
-        let check = |td_paths: &TeamDataPaths, td_ent: Option<&Entity>| -> Option<u32> {
-            let td = td_ent?;
-            let phase = read_u32(td, td_paths.roshan_phase.as_ref()).unwrap_or(0);
-            let end_time = read_f32(td, td_paths.roshan_phase_end.as_ref())?;
-            if phase == 0 || !end_time.is_finite() || end_time <= now_secs {
-                return None;
-            }
-            Some(bota_tick.saturating_add(deadline_to_ticks_left(end_time, now_secs)))
-        };
-        check(&self.radiant_data, rad_ent).or_else(|| check(&self.dire_data, dire_ent))
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn compute_unit_seen_by(
         &self,
@@ -4310,13 +4274,22 @@ impl Converter {
                     cd_path: Option<&FieldPath>,
                     ch_path: Option<&FieldPath>,
                     end_path: Option<&FieldPath>| {
-            let ready_after =
+            let recharge_left =
                 read_f32(gr_ent, cd_path).map_or(0, |t| deadline_to_ticks_left(t, now_secs));
             let active_for =
                 read_f32(gr_ent, end_path).map_or(0, |t| deadline_to_ticks_left(t, now_secs));
             let charges = read_i32(gr_ent, ch_path)
                 .unwrap_or(1)
                 .clamp(0, i32::from(u8::MAX)) as u8;
+            // Match `bota_server::game::components::glyph::Glyph::ready_after`:
+            // while at least one charge is held, the next use only waits for the 7-second
+            // between-use lockout (`active_for`), NOT the 6-minute second-charge recharge timer
+            // (`m_fGoodGlyphCooldown`). When `charges == 0`, it waits for the recharge timer.
+            let ready_after = if charges > 0 {
+                active_for
+            } else {
+                active_for.max(recharge_left)
+            };
             GlyphView {
                 team,
                 ready_in: 0,
@@ -4625,5 +4598,31 @@ fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
         Some(UnitKind::Filler)
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn beastmaster_summon_hero_prefixed_classes_classify_as_summons_not_heroes() {
+        assert_eq!(
+            classify_class_name("CDOTA_Unit_Hero_Beastmaster"),
+            ClassKind::Hero(Some(HeroId::BEASTMASTER))
+        );
+        assert_eq!(
+            classify_class_name("CDOTA_Unit_Hero_Beastmaster_Boar"),
+            ClassKind::Summon
+        );
+        assert_eq!(
+            classify_class_name("CDOTA_Unit_Hero_Beastmaster_Hawk"),
+            ClassKind::Summon
+        );
+        assert_eq!(
+            classify_class_name("CDOTA_Unit_Hero_Beastmaster_Thunderhide"),
+            ClassKind::Summon
+        );
+        assert!(is_known_summon_class("CDOTA_Unit_Hero_Beastmaster_Thunderhide"));
     }
 }

@@ -230,6 +230,7 @@ pub(crate) struct HeroKitSnapshot {
     pub items: Vec<Option<ItemView>>,
     pub stash: Vec<Option<ItemView>>,
     pub town_portal: Option<ItemView>,
+    pub sellable_slots: u32,
     pub neutral: Option<NeutralSlotSnapshot>,
     pub talents: TalentView,
     pub backpack: Option<BackpackView>,
@@ -309,6 +310,24 @@ pub(crate) fn read_item_view(
     let mana_cost = read_i32(item_entity, item_paths.mana_cost.as_ref()).unwrap_or(def.mana_cost);
 
     let raw_charges = read_i32(item_entity, item_paths.current_charges.as_ref()).unwrap_or(0);
+    let dispenser = if id == ItemId::WARD_DISPENSER {
+        // In Source 2 `CDOTA_Item_Ward_Dispenser`, `m_iCurrentCharges` ALWAYS holds observer
+        // count and `m_iSecondaryCharges` ALWAYS holds sentry count regardless of `m_bToggleState`.
+        let observers = raw_charges.clamp(0, i32::from(u8::MAX)) as u8;
+        let sentries = read_i32(item_entity, item_paths.secondary_charges.as_ref())
+            .unwrap_or(0)
+            .clamp(0, i32::from(u8::MAX)) as u8;
+        let sentry_active =
+            read_bool(item_entity, item_paths.toggle_state.as_ref()).unwrap_or(false);
+        Some(DispenserView {
+            observers,
+            sentries,
+            sentry_active,
+        })
+    } else {
+        None
+    };
+
     let has_charges = def.charges > 0
         || def.max_charges > 0
         || def.stack_limit > 0
@@ -316,7 +335,32 @@ pub(crate) fn read_item_view(
         || id == ItemId::BOTTLE
         || id == ItemId::WARD_DISPENSER
         || raw_charges > 0;
-    let charges = has_charges.then_some(raw_charges.clamp(0, i32::from(u8::MAX)) as u8);
+    let charges = if let Some(d) = dispenser {
+        // Match `bota_server::game::config::item::item_view`: active ward kind's charges.
+        Some(if d.sentry_active {
+            d.sentries
+        } else {
+            d.observers
+        })
+    } else if has_charges {
+        // Single-use consumables given synthetic `charges: 1` in `bota_core` (Iron Branch,
+        // Roshan's Banner, Gris-Gris, Moon Shard) have `m_iCurrentCharges == 0` in Source 2.
+        let synthetic_single_charge = raw_charges == 0
+            && def.charges > 0
+            && def.max_charges == 0
+            && def.stack_limit == 0
+            && def.cast_charges == 0
+            && def.death_charge.is_none()
+            && id != ItemId::BOTTLE;
+        let count = if synthetic_single_charge {
+            def.charges
+        } else {
+            raw_charges.clamp(0, i32::from(u8::MAX)) as u8
+        };
+        Some(count)
+    } else {
+        None
+    };
 
     let mode = if id == ItemId::POWER_TREADS {
         match read_i32(item_entity, item_paths.treads_stat.as_ref()).unwrap_or(0) {
@@ -327,27 +371,6 @@ pub(crate) fn read_item_view(
         }
     } else {
         def.mode
-    };
-
-    let dispenser = if id == ItemId::WARD_DISPENSER {
-        let primary = raw_charges.clamp(0, i32::from(u8::MAX)) as u8;
-        let secondary = read_i32(item_entity, item_paths.secondary_charges.as_ref())
-            .unwrap_or(0)
-            .clamp(0, i32::from(u8::MAX)) as u8;
-        let sentry_active =
-            read_bool(item_entity, item_paths.toggle_state.as_ref()).unwrap_or(false);
-        let (observers, sentries) = if sentry_active {
-            (secondary, primary)
-        } else {
-            (primary, secondary)
-        };
-        Some(DispenserView {
-            observers,
-            sentries,
-            sentry_active,
-        })
-    } else {
-        None
     };
 
     let rune = if id == ItemId::BOTTLE {
@@ -500,7 +523,6 @@ fn is_non_learnable_sub_or_extra(id: AbilityId) -> bool {
                 | AbilityId::KUNKKA_RETURN
                 | AbilityId::RETURN_CHAKRAM
                 | AbilityId::NIGHTMARE_END
-                | AbilityId::TINY_TOSS_TREE
                 | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
                 | AbilityId::PRIMAL_SPRING_EARLY
                 | AbilityId::UNTRANSFORM
@@ -554,6 +576,7 @@ fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
         AbilityId::TINY_TOSS_TREE => Some(AbilityId::TINY_TREE_GRAB),
         AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => Some(AbilityId::HOODWINK_SHARPSHOOTER),
         AbilityId::REEL_IN_AD => Some(AbilityId::REEL_IN),
+        AbilityId::SHODO_SAI_PARRY_CANCEL => Some(AbilityId::SHODO_SAI),
         _ => None,
     }
 }
@@ -608,7 +631,9 @@ fn bota_server_shows_hero_slot(
     in_expected && bota_core::ability_def(ab_id).is_none_or(|d| !d.hidden)
 }
 
-/// Computes `AbilityView::learnable` matching `bota_server::AbilityBook::can_raise`.
+/// Computes `AbilityView::learnable` matching `bota_server::AbilityBook::can_raise`, resolving
+/// stance/replacement counterparts (e.g. Kez Sai discipline, Tiny Toss Tree) through
+/// `bota_core::learn_group`.
 pub(crate) fn compute_ability_learnable(
     ab_id: AbilityId,
     level: u8,
@@ -623,7 +648,8 @@ pub(crate) fn compute_ability_learnable(
     if is_non_learnable_sub_or_extra(ab_id) {
         return false;
     }
-    let Some(def) = bota_core::ability_def(ab_id) else {
+    let learn_id = bota_core::learn_group(ab_id);
+    let Some(def) = bota_core::ability_def(learn_id) else {
         return false;
     };
     !def.hidden
@@ -669,6 +695,7 @@ pub(crate) fn read_hero_kit(
     hero_level: u8,
     ability_points: i32,
     can_learn_directly: bool,
+    died_at_secs: Option<f32>,
     ability_handle_paths: &[Option<FieldPath>],
     item_handle_paths: &[Option<FieldPath>],
     entities: &Entities,
@@ -839,56 +866,127 @@ pub(crate) fn read_hero_kit(
         ));
     }
 
-    // Align visible abilities strictly to `bota_core::hero_def(hero_id).abilities` order first
-    // so slot indices match `bota_server` across all 127 heroes (putting Q/W/E/R, innates, and
-    // Shard/Scepter slots in canonical order and appending stolen/invoked/morphed extras after).
-    let mut used = vec![false; raw_visible.len()];
-    let mut ordered: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(raw_visible.len());
+    let mut abilities: Vec<AbilityView>;
+    let mut ability_entity_to_slot: Vec<(u32, u8)>;
 
-    for &exp_id in expected_order {
-        if let Some(pos) = raw_visible
+    if hero_id == HeroId::KEZ {
+        // Match `bota_server`'s 6-slot Kez discipline HUD (`[Q, W, E, SWITCH_DISCIPLINE, EMPTY, R]`)
+        // where Katana (`[ECHO_SLASH, GRAPPLING_CLAW, KAZURAI_KATANA, RAPTOR_DANCE]`) and Sai
+        // (`[FALCON_RUSH, TALON_TOSS, SHODO_SAI, RAVENS_VEIL]`) share HUD slots `[0, 1, 2, 5]`.
+        use bota_core::heroes::kez::{DISCIPLINE_HUD, KATANA, SAI, SWITCH_HUD};
+        let sai_active = raw_visible
             .iter()
-            .enumerate()
-            .position(|(i, (_, _, ab))| !used[i] && ab.id == exp_id)
-        {
-            used[pos] = true;
-            ordered.push(raw_visible[pos]);
+            .any(|&(_, s2_hidden, ab)| !s2_hidden && SAI.contains(&ab.id));
+        let active_set = if sai_active { SAI } else { KATANA };
+        let other_set = if sai_active { KATANA } else { SAI };
+        let mut hud_slots: [Option<AbilityView>; 6] = [None; 6];
+        ability_entity_to_slot = Vec::with_capacity(10);
+        for (i, &hud_pos) in DISCIPLINE_HUD.iter().enumerate() {
+            let active_id = active_set[i];
+            let other_id = other_set[i];
+            if let Some(&(ent_idx, _, view)) =
+                raw_visible.iter().find(|&&(_, _, ab)| ab.id == active_id)
+            {
+                hud_slots[usize::from(hud_pos)] = Some(view);
+                ability_entity_to_slot.push((ent_idx, hud_pos));
+            }
+            if let Some(&(ent_idx, _, _)) =
+                raw_visible.iter().find(|&&(_, _, ab)| ab.id == other_id)
+            {
+                ability_entity_to_slot.push((ent_idx, hud_pos));
+            }
         }
-    }
-    for (i, entry) in raw_visible.into_iter().enumerate() {
-        if !used[i] {
-            ordered.push(entry);
-        }
-    }
-
-    // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities (e.g. Kez dual stances, Invoker
-    // invoked spells, Rubick stolen spells), trim Source 2 `m_bHidden` inactive/ungranted slots
-    // first, then passive innates, before ever dropping an actively shown ability!
-    while ordered.len() > MAX_ABILITY_SLOTS {
-        if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
-            ordered.remove(pos);
-        } else if let Some(pos) = ordered
+        if let Some(&(ent_idx, _, view)) = raw_visible
             .iter()
-            .rposition(|&(_, _, ab)| bota_core::is_hero_innate(ab.id) && ab.passive)
+            .find(|&&(_, _, ab)| ab.id == AbilityId::SWITCH_DISCIPLINE)
         {
-            ordered.remove(pos);
-        } else {
-            ordered.pop();
+            hud_slots[usize::from(SWITCH_HUD)] = Some(view);
+            ability_entity_to_slot.push((ent_idx, SWITCH_HUD));
         }
-    }
+        if let Some(&(ent_idx, _, _)) = raw_visible
+            .iter()
+            .find(|&&(_, _, ab)| ab.id == AbilityId::SHODO_SAI_PARRY_CANCEL)
+        {
+            ability_entity_to_slot.push((ent_idx, DISCIPLINE_HUD[2]));
+        }
+        let empty_view = AbilityView {
+            id: AbilityId::EMPTY,
+            level: 0,
+            max_level: 0,
+            cooldown_left: 0,
+            mana_cost: 0,
+            range: 0,
+            aim: bota_proto::Aim::Own,
+            passive: true,
+            on: false,
+            can_level: false,
+            learnable: None,
+            charges: 0,
+            charge_restore_left: 0,
+        };
+        abilities = hud_slots
+            .into_iter()
+            .map(|s| s.unwrap_or(empty_view))
+            .collect();
+        for (sub_ent, parent_id) in hidden_sub_entities {
+            if let Some(parent_slot) = abilities.iter().position(|a| {
+                a.id == parent_id || bota_core::learn_group(a.id) == bota_core::learn_group(parent_id)
+            }) {
+                ability_entity_to_slot.push((sub_ent, parent_slot as u8));
+            }
+        }
+    } else {
+        // Align visible abilities strictly to `bota_core::hero_def(hero_id).abilities` order first
+        // so slot indices match `bota_server` across all 127 heroes (putting Q/W/E/R, innates, and
+        // Shard/Scepter slots in canonical order and appending stolen/invoked/morphed extras after).
+        let mut used = vec![false; raw_visible.len()];
+        let mut ordered: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(raw_visible.len());
 
-    let mut abilities = Vec::with_capacity(ordered.len());
-    let mut ability_entity_to_slot = Vec::with_capacity(ordered.len() + hidden_sub_entities.len());
-    for (ent_idx, _, view) in ordered {
-        let slot_idx = abilities.len() as u8;
-        ability_entity_to_slot.push((ent_idx, slot_idx));
-        abilities.push(view);
-    }
-    // Bind hidden cancel/contextual sub-ability entities to their parent ability slot so cancel
-    // and stance-swap orders map cleanly (matching `bota_server`).
-    for (sub_ent, parent_id) in hidden_sub_entities {
-        if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
-            ability_entity_to_slot.push((sub_ent, parent_slot as u8));
+        for &exp_id in expected_order {
+            if let Some(pos) = raw_visible
+                .iter()
+                .enumerate()
+                .position(|(i, (_, _, ab))| !used[i] && ab.id == exp_id)
+            {
+                used[pos] = true;
+                ordered.push(raw_visible[pos]);
+            }
+        }
+        for (i, entry) in raw_visible.into_iter().enumerate() {
+            if !used[i] {
+                ordered.push(entry);
+            }
+        }
+
+        // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities (e.g. Invoker invoked
+        // spells, Rubick stolen spells), trim Source 2 `m_bHidden` inactive/ungranted slots first,
+        // then passive innates, before ever dropping an actively shown ability!
+        while ordered.len() > MAX_ABILITY_SLOTS {
+            if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
+                ordered.remove(pos);
+            } else if let Some(pos) = ordered
+                .iter()
+                .rposition(|&(_, _, ab)| bota_core::is_hero_innate(ab.id) && ab.passive)
+            {
+                ordered.remove(pos);
+            } else {
+                ordered.pop();
+            }
+        }
+
+        abilities = Vec::with_capacity(ordered.len());
+        ability_entity_to_slot = Vec::with_capacity(ordered.len() + hidden_sub_entities.len());
+        for (ent_idx, _, view) in ordered {
+            let slot_idx = abilities.len() as u8;
+            ability_entity_to_slot.push((ent_idx, slot_idx));
+            abilities.push(view);
+        }
+        // Bind hidden cancel/contextual sub-ability entities to their parent ability slot so cancel
+        // and stance-swap orders map cleanly (matching `bota_server`).
+        for (sub_ent, parent_id) in hidden_sub_entities {
+            if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
+                ability_entity_to_slot.push((sub_ent, parent_slot as u8));
+            }
         }
     }
 
@@ -909,6 +1007,7 @@ pub(crate) fn read_hero_kit(
     let mut items_unmapped = 0u64;
     let mut backpack_used_bits = 0u16;
     let mut backpack_grace = [0u8; BACKPACK_SLOTS];
+    let mut sellable_slots = 0u32;
 
     for (slot_idx, path_opt) in item_handle_paths.iter().enumerate() {
         let Some(path) = path_opt.as_ref() else {
@@ -937,6 +1036,22 @@ pub(crate) fn read_hero_kit(
         items_mapped += 1;
         if slot_idx <= 16 {
             item_entity_to_slot.push((item_ent.index(), slot_idx as u8, view.id));
+        }
+        // Items bought after the hero fell (in bag, stash, or TP slot) may be sold while dead.
+        if let Some(died_at) = died_at_secs
+            && slot_idx <= rules::TOWN_PORTAL_SLOT
+            && view.owner == slot
+            && view.rune.is_none()
+            && bota_core::item_def(view.id).is_some_and(|d| d.cost > 0)
+            && let Some(pt) = read_f32(item_ent, item_paths.purchase_time.as_ref())
+        {
+            #[allow(
+                clippy::float_arithmetic,
+                reason = "comparing Source 2 item purchase timestamp against hero death time"
+            )]
+            if pt >= died_at - 0.1 {
+                sellable_slots |= 1u32 << slot_idx;
+            }
         }
         if (INVENTORY_SLOTS..HERO_ITEM_SLOTS).contains(&slot_idx) {
             backpack_seen_items.insert((slot, item_ent.index()), true);
@@ -1013,6 +1128,7 @@ pub(crate) fn read_hero_kit(
         items,
         stash,
         town_portal,
+        sellable_slots,
         neutral,
         talents,
         backpack,

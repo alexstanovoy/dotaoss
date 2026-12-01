@@ -606,4 +606,52 @@ mod tests {
         );
         assert_eq!(ill_stats.true_sight_radius, Fixed::ZERO);
     }
+
+    #[test]
+    fn kez_sai_and_tiny_toss_tree_resolve_learnable_via_learn_group() {
+        use bota_proto::AbilityId;
+        // Kez Sai abilities carry `hidden: true` in `bota_core`, but share learn groups with Katana.
+        assert!(kit::compute_ability_learnable(
+            AbilityId::FALCON_RUSH,
+            0,
+            4,
+            1,
+            1,
+            true
+        ));
+        assert!(kit::compute_ability_learnable(
+            AbilityId::RAVENS_VEIL,
+            0,
+            3,
+            6,
+            1,
+            true
+        ));
+        assert!(!kit::compute_ability_learnable(
+            AbilityId::RAVENS_VEIL,
+            0,
+            3,
+            5,
+            1,
+            true
+        ));
+        // Tiny Toss Tree replaces Tree Grab while holding a tree and levels the shared group.
+        assert!(kit::compute_ability_learnable(
+            AbilityId::TINY_TOSS_TREE,
+            1,
+            4,
+            3,
+            1,
+            true
+        ));
+    }
+
+    #[test]
+    fn projectile_coords_clamp_within_client_margin() {
+        let clamped_lo = fields::source2_to_projectile_vec2(-100_000.0, -100_000.0);
+        let clamped_hi = fields::source2_to_projectile_vec2(100_000.0, 100_000.0);
+        let map_size = bota_core::rules::GRID_CELLS as i32 * bota_core::rules::GRID_CELL_SIZE;
+        assert_eq!(clamped_lo.x.raw, -2_048 * 65536);
+        assert_eq!(clamped_hi.x.raw, (map_size + 2_048) * 65536 - 1);
+    }
 }

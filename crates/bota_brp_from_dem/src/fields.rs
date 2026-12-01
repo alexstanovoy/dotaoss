@@ -23,7 +23,7 @@ const TICKS_PER_SECOND_F: f64 = 30.0;
 /// Maximum valid raw coordinate inside the 288-cell bota map (`18432 * 65536 - 1`).
 const MAP_MAX_RAW: i32 = (rules::GRID_CELLS as i32 * rules::GRID_CELL_SIZE) * 65536 - 1;
 /// Projectile margin outside the map edge (matches `bota_client_core::limits::PROJECTILE_MAP_MARGIN`).
-const PROJECTILE_MARGIN_RAW: i32 = 4_096 * 65536;
+const PROJECTILE_MARGIN_RAW: i32 = 2_048 * 65536;
 
 /// Converts a finite Source 2 `f32` to `bota_proto::Fixed` (Q16.16), clamping safely.
 #[inline]
