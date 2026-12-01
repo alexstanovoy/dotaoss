@@ -7,7 +7,9 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
-use crate::game::{GroundWave, ManaDrainState, WavePayload, WaveShape, World};
+use crate::game::{
+    AreaQuery, GroundWave, ManaDrainState, Pierce, WavePayload, WaveShape, World,
+};
 
 /// Tan(15°) in milli-units for Lion's L20 30° Earth Spike cone (`±15°`).
 const EARTH_SPIKE_CONE_TAN_MILLI: i32 = 268;
@@ -164,9 +166,14 @@ impl World {
             .talented(caster, rules::HEX_RADIUS_VALUE, level)
             .trunc();
         let mut victims = if aoe > 0 {
-            self.area_enemies(center, side, self.widened_of(caster, aoe), false)
+            self.area_targets(AreaQuery::enemies(
+                side,
+                center,
+                self.widened_of(caster, aoe),
+                Pierce::NoBkb,
+            ))
         } else {
-            vec![on]
+            self.area_targets_from([on])
         };
         if !victims.contains(&on) {
             victims.push(on);
@@ -216,7 +223,9 @@ impl World {
         if !ally && extra > 0 {
             let search = rules::units(rules::MANA_DRAIN_SHARD_SEARCH_RADIUS);
             let mut extras: Vec<_> = self
-                .area_enemies(center, side, search, false)
+                .area_targets(
+                    AreaQuery::enemies(side, center, search, Pierce::NoBkb).seen_by(side),
+                )
                 .into_iter()
                 .filter(|&e| {
                     e != on
@@ -470,22 +479,23 @@ impl World {
             .and_then(|s| self.team.get(s).copied())
             .or_else(|| self.team.get(primary).map(|t| t.enemy()))
             .unwrap_or(Team::Neutral);
-        let mut struck = if splash_radius > 0 {
-            let r = source.map_or(rules::units(splash_radius), |s| {
-                self.widened_of(s, splash_radius)
-            });
-            let mut list = self.area_enemies(center, side, r, false);
-            list.retain(|&e| e != primary);
-            list
-        } else {
-            Vec::new()
-        };
         let dodged = self
             .stats
             .get(primary)
             .is_some_and(|s| s.invulnerable || s.out_of_world || (s.hides && s.true_sight_immune));
+        let mut struck = self.area_scratch.take();
         if !dodged {
-            struck.insert(0, primary);
+            struck.push(primary);
+        }
+        if splash_radius > 0 {
+            let r = source.map_or(rules::units(splash_radius), |s| {
+                self.widened_of(s, splash_radius)
+            });
+            for e in self.area_targets(AreaQuery::enemies(side, center, r, Pierce::NoBkb)) {
+                if e != primary {
+                    struck.push(e);
+                }
+            }
         }
         let ab = AbilityId::FINGER_OF_DEATH;
         for victim in struck {

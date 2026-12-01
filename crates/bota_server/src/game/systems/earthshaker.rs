@@ -7,7 +7,10 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
-use crate::game::{Fissure, Hit, MAX_ACTIVE_FISSURES, TrackingPayload, TrackingProjectile, World};
+use crate::game::{
+    AreaQuery, Fissure, Hit, MAX_ACTIVE_FISSURES, Pierce, Radius, TrackingPayload,
+    TrackingProjectile, World,
+};
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 
@@ -217,7 +220,7 @@ impl World {
         let stun = bota_core::ability_rank_value(&rules::AFTERSHOCK_STUN_TICKS, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        let direct = self.area_enemies(at, side, radius, false);
+        let direct = self.area_targets(AreaQuery::enemies(side, at, radius, Pierce::NoBkb));
         for v in direct.iter().copied() {
             self.es_hit(caster, AbilityId::AFTERSHOCK, v, dmg, amp);
             self.es_stun(
@@ -286,21 +289,22 @@ impl World {
         };
         self.trigger_aftershock(caster);
 
-        let dmg_r = self.widened_of(caster, rules::ECHO_SLAM_DAMAGE_RANGE);
-        let search_r = self.widened_of(caster, rules::ECHO_SLAM_SEARCH_RANGE);
-        let echo_r = self.widened_of(caster, rules::ECHO_SLAM_ECHO_RANGE);
         let initial = rules::ECHO_SLAM_INITIAL_DAMAGE[level];
         let echo_dmg = self
             .talented(caster, rules::ECHO_SLAM_ECHO_DAMAGE_VALUE, level)
             .int();
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        for victim in self.area_enemies(at, side, dmg_r, false) {
+        for victim in
+            self.enemy_area_targets(caster, at, Radius::aoe(rules::ECHO_SLAM_DAMAGE_RANGE), false)
+        {
             self.es_hit(caster, AbilityId::ECHO_SLAM, victim, initial, amp);
         }
 
         let mut spawned = 0usize;
-        for emitter in self.area_enemies(at, side, search_r, false) {
+        for emitter in
+            self.enemy_area_targets(caster, at, Radius::aoe(rules::ECHO_SLAM_SEARCH_RANGE), false)
+        {
             let Some(epos) = self.pos(emitter) else {
                 continue;
             };
@@ -309,7 +313,9 @@ impl World {
             } else {
                 1
             };
-            for target in self.area_enemies(epos, side, echo_r, false) {
+            for target in
+                self.enemy_area_targets(caster, epos, Radius::aoe(rules::ECHO_SLAM_ECHO_RANGE), false)
+            {
                 if target == emitter {
                     continue;
                 }
@@ -388,12 +394,12 @@ impl World {
         let aoe = self.aoe_bonus_of(killer);
 
         let mut struck = Vec::new();
-        for other in self.area_enemies(
-            vpos,
+        for other in self.area_targets(AreaQuery::enemies(
             kside,
+            vpos,
             rules::units(rules::SLUGGER_INITIAL_RADIUS),
-            false,
-        ) {
+            Pierce::NoBkb,
+        )) {
             if other != victim {
                 struck.push(other);
                 self.es_hit(killer, AbilityId::SLUGGER, other, damage, amp);

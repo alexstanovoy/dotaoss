@@ -8,9 +8,9 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    CooldownAdjust, DiabolicEdict, Dispel, DispelPower, LightningStormChain, MAX_EDICTS,
-    MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, PulseNovaState, Purpose, RemovalReason, SplitEarthPulse,
-    World, level_of,
+    AreaQuery, CooldownAdjust, DiabolicEdict, Dispel, DispelPower, LightningStormChain, MAX_EDICTS,
+    MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, Pierce, PulseNovaState, Purpose, RemovalReason,
+    SplitEarthPulse, World, level_of,
 };
 use bota_core::heroes::leshrac::data::{
     LESHRAC_DIABOLIC_EDICT_V as DIABOLIC_EDICT_V,
@@ -475,8 +475,12 @@ impl World {
                 kept.push(chain);
                 continue;
             }
+            let reach = self.widened_of(chain.owner, chain.radius);
             let next = self
-                .enemy_area_targets(chain.owner, chain.at, chain.radius, true)
+                .area_targets(
+                    AreaQuery::enemies(chain.team, chain.at, reach, Pierce::Bkb)
+                        .seen_by(chain.team),
+                )
                 .into_iter()
                 .filter(|e| !chain.struck.contains(e))
                 .min_by_key(|&e| {

@@ -303,34 +303,21 @@ impl World {
         radius: i32,
         include_self: bool,
     ) -> Vec<Entity> {
-        let Some(side) = self.team.get(caster).copied() else {
+        let Some(query) = self.area_query(
+            caster,
+            crate::game::Allegiance::Allies,
+            center,
+            crate::game::Radius::aoe(radius),
+            crate::game::Pierce::NoBkb,
+        ) else {
             return Vec::new();
         };
-        let reach = self.widened_of(caster, radius);
-        self.entities
-            .iter()
-            .filter(|&ally| {
-                if !include_self && ally == caster {
-                    return false;
-                }
-                let hull = self.hull.get(ally).map_or(Fixed::ZERO, |h| h.bound);
-                self.alive(ally)
-                    && self.team.get(ally) == Some(&side)
-                    && self.kind.get(ally).is_some_and(|&k| {
-                        k == bota_proto::UnitKind::Hero
-                            || (kind_def(k).struck_by_area_spells
-                                && kind_def(k).selectable
-                                && k != bota_proto::UnitKind::Courier)
-                    })
-                    && self
-                        .stats
-                        .get(ally)
-                        .is_some_and(|s| !s.out_of_world && !s.invulnerable)
-                    && self
-                        .pos(ally)
-                        .is_some_and(|p| p.within(center, reach + hull))
-            })
-            .collect()
+        let mut allies = self.area_targets(query);
+        allies.retain(|&ally| {
+            (include_self || ally != caster)
+                && self.kind.get(ally) != Some(&bota_proto::UnitKind::Courier)
+        });
+        allies.to_vec()
     }
 
     /// Deterministic entity-order spatial query returning all valid enemies inside an expanding

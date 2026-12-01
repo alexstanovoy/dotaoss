@@ -12,8 +12,8 @@ use bota_proto::{
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
 use crate::game::{
-    CooldownAdjust, DpSpirit, GroundWave, Hit, Landed, Purpose, WavePayload, World,
-    crypt_swarm_wave,
+    AreaQuery, CooldownAdjust, DpSpirit, GroundWave, Hit, Landed, Pierce, Purpose, WavePayload,
+    World, crypt_swarm_wave,
 };
 
 const HIT_DIST: Fixed = r::units(48);
@@ -221,7 +221,12 @@ impl World {
         };
         for orb in self.death_prophet.advance_silence_orbs(r::units(spd)) {
             let (o, d) = (Some(orb.owner), Some(orb.duration_ticks));
-            for v in self.area_enemies(orb.target_pos, orb.team, r::units(orb.radius), false) {
+            for v in self.area_targets(AreaQuery::enemies(
+                orb.team,
+                orb.target_pos,
+                r::units(orb.radius),
+                Pierce::NoBkb,
+            )) {
                 self.apply_ability_mod(v, k, o, Ab::SILENCE, d);
             }
         }

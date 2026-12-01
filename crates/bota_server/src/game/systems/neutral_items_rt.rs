@@ -13,8 +13,8 @@ use bota_proto::{
 
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::{
-    Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, PseudoRandom, Purpose,
-    Push, PushPhase, RemovalReason, World, wire_id,
+    AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, Pierce,
+    PseudoRandom, Purpose, Push, PushPhase, Radius, RemovalReason, World, wire_id,
 };
 
 use super::hitting::DamageSourceClass;
@@ -982,13 +982,13 @@ impl World {
     }
 
     fn use_jidi_pollen_bag(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
-        let (at, side) = (self.pos(user)?, *self.team.get(user)?);
-        let radius = self.widened_of(user, def.value_int("debuff_radius"));
+        let at = self.pos(user)?;
+        let radius = Radius::aoe(def.value_int("debuff_radius"));
         let duration = def.value_ticks("debuff_duration").max(1);
         let interval = def.value_ticks("damage_interval").max(1);
         let hp_pct = self.neutral_value(user, def, "hp_damage");
         let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
-        let enemies = self.area_enemies(at, side, radius, false);
+        let enemies = self.enemy_area_targets(user, at, radius, false);
         if enemies.is_empty() {
             return Some(());
         }
@@ -1207,7 +1207,7 @@ impl World {
         let Some(def) = item_def(item) else {
             return false;
         };
-        let Some((at, side)) = self.neutral_point(user, target, reach) else {
+        let Some((at, _)) = self.neutral_point(user, target, reach) else {
             return false;
         };
         let radius = def.value_int("radius");
@@ -1215,7 +1215,7 @@ impl World {
             self.dispel(ally, Dispel::Debuffs, DispelPower::Basic);
         }
         // An instant dispel of an enemy's buffs is no modifier, and Debuff Immunity turns it away.
-        for enemy in self.area_enemies(at, side, self.widened_of(user, radius), false) {
+        for enemy in self.enemy_area_targets(user, at, Radius::aoe(radius), false) {
             if !self.blocks_instant_effect(enemy, false) {
                 self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
             }
@@ -1530,7 +1530,8 @@ impl World {
             pct: def.value_int("slow"),
         };
         let duration = def.value_ticks("slow_duration").max(1);
-        let foes = self.area_enemies(at, side, reach, false);
+        let foes =
+            self.area_targets(AreaQuery::enemies(side, at, reach, Pierce::NoBkb).seen_by(side));
         let amp_bp = self.outgoing_spell_amp_bp(Some(source), DamageKind::Magical);
         for &foe in foes.iter().take(count) {
             self.neutral_magic_hit(source, def.id, foe, damage, amp_bp);
@@ -1544,12 +1545,12 @@ impl World {
     /// movement and attack speed by `slow` for `slow_duration`. Reflected damage grants no
     /// lifesteal and is not reflected again.
     fn rattlecage_burst(&mut self, source: Entity, def: &ItemDef) {
-        let (Some(at), Some(side)) = (self.pos(source), self.team.get(source).copied()) else {
+        let Some(at) = self.pos(source) else {
             return;
         };
-        let reach = self.widened_of(source, def.value_int("radius"));
         let count = def.value_int("target_count").max(1) as usize;
-        let mut foes = self.area_enemies(at, side, reach, false);
+        let mut foes =
+            self.enemy_area_targets(source, at, Radius::aoe(def.value_int("radius")), false);
         let mut roll = self
             .rng
             .for_unit_at_tick(Purpose::Rattlecage, wire_id(source), self.tick);
@@ -1608,11 +1609,7 @@ impl World {
             } else {
                 next.push((carrier, now + interval));
             }
-            let (Some(at), Some(&side), Some(st)) = (
-                self.pos(carrier),
-                self.team.get(carrier),
-                self.stats.get(carrier),
-            ) else {
+            let (Some(at), Some(st)) = (self.pos(carrier), self.stats.get(carrier)) else {
                 continue;
             };
             let str_val = st.attributes.strength.to_int().max(0);
@@ -1623,10 +1620,8 @@ impl World {
             if dmg <= 0 {
                 continue;
             }
-            let reach = self.widened_of(carrier, radius);
             let amp_bp = self.outgoing_spell_amp_bp(Some(carrier), DamageKind::Magical);
-            let foes = self.area_enemies(at, side, reach, false);
-            for foe in foes {
+            for foe in self.enemy_area_targets(carrier, at, Radius::aoe(radius), false) {
                 self.neutral_magic_hit(carrier, GIANTS_RING, foe, dmg, amp_bp);
             }
         }
@@ -1787,11 +1782,13 @@ impl World {
         let share = |amount: i32| (i64::from(amount.max(0)) * splash_pct / 100) as i32;
         let (attack_splash, magic_splash) = (share(dealt), share(bonus));
         if (attack_splash > 0 || magic_splash > 0)
-            && let (Some(at), Some(side)) = (self.pos(victim), self.team.get(attacker).copied())
+            && let Some(at) = self.pos(victim)
         {
-            let reach = self.widened_of(attacker, splash_radius);
-            let foes = self.area_enemies(at, side, reach, false);
-            for foe in foes.into_iter().filter(|&foe| foe != victim) {
+            for foe in self
+                .enemy_area_targets(attacker, at, Radius::aoe(splash_radius), false)
+                .into_iter()
+                .filter(|&foe| foe != victim)
+            {
                 if attack_splash > 0 {
                     self.push_splash_hit(
                         Some(attacker),
@@ -2039,15 +2036,14 @@ impl World {
         if !DamageAccum::add(entries, caster, amount, def, self.tick, reset, cooldown) {
             return;
         }
-        let (Some(at), Some(side)) = (self.pos(target), self.team.get(caster).copied()) else {
+        let Some(at) = self.pos(target) else {
             return;
         };
-        let reach = self.widened_of(caster, def.value_int("damage_aoe"));
         let hero_dmg = self.neutral_value(caster, def, "damage");
         let creep_dmg = self.neutral_value(caster, def, "damage_creep");
         let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let foes = self.area_enemies(at, side, reach, false);
-        for foe in foes {
+        for foe in self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false)
+        {
             let dmg = if self.kind.get(foe) == Some(&UnitKind::Hero) {
                 hero_dmg
             } else {

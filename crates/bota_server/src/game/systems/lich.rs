@@ -8,8 +8,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 
 use crate::engine::Entity;
 use crate::game::{
-    ActionPhase, ActionState, CooldownAdjust, Def, Event, Purpose, TrackingPayload,
-    TrackingProjectile, World, wire_id,
+    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Def, Event, Pierce, Purpose,
+    TrackingPayload, TrackingProjectile, World, wire_id,
 };
 use bota_core::heroes::lich::data::{
     LICH_CHAIN_FROST_V, LICH_DEATH_CHARGE_V, LICH_FROST_NOVA_V, LICH_FROST_SHIELD_V,
@@ -624,11 +624,10 @@ impl World {
             return;
         }
         let reach = self.widened_of(proj.owner, jump_range);
-        let enemies: Vec<Entity> = self
-            .area_enemies(at, source_team, reach, false)
-            .into_iter()
-            .filter(|&e| e != proj.target && self.shows(source_team, e))
-            .collect();
+        let mut enemies = self.area_targets(
+            AreaQuery::enemies(source_team, at, reach, Pierce::NoBkb).seen_by(source_team),
+        );
+        enemies.retain(|&e| e != proj.target);
         let next_target = if !enemies.is_empty() {
             let pick = self
                 .rng

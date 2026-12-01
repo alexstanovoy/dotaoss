@@ -10,7 +10,9 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{CooldownAdjust, Event, Hit, Purpose, SmokeCloud, TricksChannel, World};
+use crate::game::{
+    AreaQuery, CooldownAdjust, Event, Hit, Pierce, Purpose, SmokeCloud, TricksChannel, World,
+};
 
 impl World {
     pub(in crate::game) fn cloak_fade(level: u8) -> u16 {
@@ -68,7 +70,7 @@ impl World {
             block_targeting: c.block_targeting,
         };
         let linger = Some(SMOKE_SCREEN_LINGER_TICKS);
-        for e in self.area_enemies(c.pos, c.team, c.radius, false) {
+        for e in self.area_targets(AreaQuery::enemies(c.team, c.pos, c.radius, Pierce::NoBkb)) {
             self.apply_ability_stat_mod(e, kind, Some(c.owner), Ab::SMOKE_SCREEN, linger);
         }
     }
@@ -279,11 +281,10 @@ impl World {
         self.riki.tricks[i].attacks_left -= 1;
         self.riki.tricks[i].next_attack_tick =
             self.tick.saturating_add(u32::from(ch.interval_ticks));
-        let mut cands: Vec<Entity> = self
-            .area_enemies(ch.center, ch.team, ch.radius, true)
-            .into_iter()
-            .filter(|&e| self.shows(ch.team, e) && !self.attack_immune(e))
-            .collect();
+        let mut cands = self.area_targets(
+            AreaQuery::enemies(ch.team, ch.center, ch.radius, Pierce::Bkb).seen_by(ch.team),
+        );
+        cands.retain(|&e| !self.attack_immune(e));
         let base = self.stats.get(caster).map_or(0, |s| s.damage);
         let dmg = bota_core::tricks_of_the_trade_damage(ch.fixed_damage, base, ch.base_dmg_pct);
         for _ in 0..cands.len().min(TRICKS_OF_THE_TRADE_INTERVAL_TARGETS) {

@@ -13,8 +13,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    ActionPhase, ActionState, CooldownAdjust, Hit, PseudoRandom, Purpose, ShrapnelZone,
-    TrackingPayload as TP, TrackingProjectile, World, sniper_push, wire_id,
+    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Hit, Pierce, PseudoRandom, Purpose,
+    ShrapnelZone, TrackingPayload as TP, TrackingProjectile, World, sniper_push, wire_id,
 };
 
 /// Headshot's chance stream, kept from when its PRD source sat at a fixed far place.
@@ -262,7 +262,12 @@ impl World {
             control: Control::Disarm,
             effect: E::DISARMED,
         };
-        for v in self.area_enemies(at, source_team, r::units(radius), false) {
+        for v in self.area_targets(AreaQuery::enemies(
+            source_team,
+            at,
+            r::units(radius),
+            Pierce::NoBkb,
+        )) {
             self.hit(src, v, damage, D::Magical, amp);
             self.put_sb(v, src, E::CONCUSSIVE_GRENADE_SLOW, &slow, dur);
             self.apply_ability_mod(v, disarm, Some(src.0), src.1, dur);
@@ -507,7 +512,12 @@ impl World {
             zone.next_tick_at = zone.next_tick_at.saturating_add(r::TICKS_PER_SECOND);
         }
         let (slow, src) = ([(S::MovePct, -zone.slow_pct)], (zone.owner, A::SHRAPNEL));
-        for victim in self.area_enemies(zone.center, zone.team, r::units(zone.radius), false) {
+        for victim in self.area_targets(AreaQuery::enemies(
+            zone.team,
+            zone.center,
+            r::units(zone.radius),
+            Pierce::NoBkb,
+        )) {
             self.put_sb(
                 victim,
                 src,

@@ -7,8 +7,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Hit, LandingBody, Modifier, TrackingPayload as Tp, TrackingProjectile as Proj, World,
-    disabled_in,
+    AreaQuery, Hit, LandingBody, Modifier, Pierce, Radius, TrackingPayload as Tp,
+    TrackingProjectile as Proj, World, disabled_in,
 };
 
 impl World {
@@ -43,25 +43,19 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.necro_heal(caster, caster, heal);
 
-        let mut list: Vec<(Entity, Vec2, bool)> = self
-            .area_enemies(origin, side, reach, false)
-            .into_iter()
-            .filter_map(|e| Some((e, self.pos(e)?, false)))
-            .collect();
-        for u in self.entities.iter() {
-            let ok = u != caster
-                && self.alive(u)
-                && self.team.get(u) == Some(&side)
-                && !self.stats.get(u).is_some_and(|s| s.invulnerable)
-                && self.kind.get(u).is_some_and(|&k| {
-                    k == UnitKind::Hero
-                        || (kind_def(k).struck_by_area_spells && k != UnitKind::Courier)
-                });
-            if ok && let Some(pos) = self.pos(u).filter(|p| p.within(origin, reach)) {
-                list.push((u, pos, true));
-            }
-        }
-        for (target, last_pos, ally) in list {
+        let enemies = self
+            .area_targets(AreaQuery::enemies(side, origin, reach, Pierce::NoBkb).seen_by(side));
+        let allies = self.area_targets(AreaQuery::allies(side, origin, reach, Pierce::NoBkb));
+        let targets = enemies.into_iter().map(|t| (t, false)).chain(
+            allies
+                .into_iter()
+                .filter(|&u| u != caster && self.kind.get(u) != Some(&UnitKind::Courier))
+                .map(|t| (t, true)),
+        );
+        for (target, ally) in targets {
+            let Some(last_pos) = self.pos(target) else {
+                continue;
+            };
             let payload = Tp::DeathPulse {
                 damage: if ally { 0 } else { dmg },
                 heal: if ally { heal } else { 0 },
@@ -364,7 +358,7 @@ impl World {
             if !self.can_emit_aura(unit) || self.is_death_seeker_hidden(unit) {
                 continue;
             }
-            let (Some(at), Some(side)) = (self.pos(unit), self.team.get(unit).copied()) else {
+            let Some(at) = self.pos(unit) else {
                 continue;
             };
             if let Some((slow, rad)) = self.modifiers.get(unit).and_then(|m| {
@@ -382,20 +376,18 @@ impl World {
                     buff: Buff::of(Stat::MovePct, [-i32::from(slow); 4]),
                     undispellable: false,
                 };
-                for foe in self.area_enemies(at, side, self.widened_of(unit, rad), false) {
-                    if !self.is_spell_blocked(foe, false) {
-                        self.apply_ability_mod(foe, kind, Some(unit), Ab::GHOST_SHROUD, Some(2));
-                    }
+                for foe in self.enemy_area_targets(unit, at, Radius::aoe(rad), false) {
+                    self.apply_ability_mod(foe, kind, Some(unit), Ab::GHOST_SHROUD, Some(2));
                 }
             }
             let hs = self.carried_level(unit, Ab::HEARTSTOPPER_AURA);
             if hs > 0 {
-                self.apply_heartstopper_aura(unit, at, side, usize::from(hs - 1));
+                self.apply_heartstopper_aura(unit, at, usize::from(hs - 1));
             }
         }
     }
 
-    fn apply_heartstopper_aura(&mut self, unit: Entity, at: Vec2, side: Team, idx: usize) {
+    fn apply_heartstopper_aura(&mut self, unit: Entity, at: Vec2, idx: usize) {
         let decay = bota_core::ability_rank_value(&r::HEARTSTOPPER_DECAY_MILLI_PCT, idx);
         let cut = self
             .talented(unit, r::HEARTSTOPPER_HEAL_REDUCTION_VALUE, idx)
@@ -405,9 +397,8 @@ impl World {
             .int();
         let raw = self.stats.get(unit).map_or(0, |s| s.hp_regen.raw);
         let bonus = bota_core::heartstopper_scepter_dps_milli(raw, scepter);
-        let reach = self.widened_of(unit, r::HEARTSTOPPER_RADIUS);
         let inf = Some(Inflictor::Ability(Ab::HEARTSTOPPER_AURA));
-        for foe in self.area_enemies(at, side, reach, true) {
+        for foe in self.enemy_area_targets(unit, at, Radius::aoe(r::HEARTSTOPPER_RADIUS), true) {
             if self.def.get(foe).is_some_and(|d| d.0.ancient) {
                 continue;
             }

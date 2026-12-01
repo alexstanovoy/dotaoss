@@ -145,6 +145,14 @@ impl AreaTargets {
             .entities
             .retain(keep);
     }
+
+    pub(crate) fn swap_remove(&mut self, index: usize) -> Entity {
+        self.buffer
+            .as_mut()
+            .expect("checked-out area buffer")
+            .entities
+            .swap_remove(index)
+    }
 }
 
 impl Drop for AreaTargets {

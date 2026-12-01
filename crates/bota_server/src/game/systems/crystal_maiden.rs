@@ -8,9 +8,10 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
+use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    ActionPhase, ActionState, CooldownAdjust, CrystalCloneHop, Def, Level, Modifier, Purpose,
-    World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
+    ActionPhase, ActionState, AreaQuery, CooldownAdjust, CrystalCloneHop, Def, Level, Modifier,
+    Pierce, Purpose, World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
 };
 
 impl World {
@@ -56,16 +57,16 @@ impl World {
         ab: Ab,
         dmg: i32,
         amp: i32,
-    ) -> Vec<Entity> {
+    ) -> AreaTargets {
         let Some(side) = self.team.get(cm).copied() else {
-            return Vec::new();
+            return self.area_scratch.take();
         };
-        let enemies = self.area_enemies(at, side, rad, false);
+        let enemies = self.area_targets(AreaQuery::enemies(side, at, rad, Pierce::NoBkb));
         for &v in &enemies {
             self.push_spell_hit(Some(cm), ab, v, dmg, Dk::Magical, amp);
         }
-        for e in self.entities.iter().collect::<Vec<_>>() {
-            if self.is_own_clone(cm, e) && self.pos(e).is_some_and(|p| p.within(at, rad)) {
+        for e in self.positioned_within(at, rad) {
+            if self.is_own_clone(cm, e) {
                 self.push_spell_hit(Some(cm), ab, e, dmg, Dk::Magical, amp);
             }
         }
@@ -332,12 +333,12 @@ impl World {
         idx: usize,
         scepter: bool,
     ) {
-        let enemies = self.area_enemies(
-            at,
+        let enemies = self.area_targets(AreaQuery::enemies(
             side,
+            at,
             self.widened_of(cm, r::FREEZING_FIELD_RADIUS),
-            false,
-        );
+            Pierce::NoBkb,
+        ));
         let slow = [
             (Stat::MovePct, r::FREEZING_FIELD_MOVE_SLOW_PCT),
             (Stat::AttackSpeed, r::FREEZING_FIELD_ATTACK_SLOW[idx]),
@@ -409,7 +410,8 @@ impl World {
             matches!(h.kind, Mk::CrystalCloneStatue { .. })
         });
         if let (Some(at), Some(side)) = (self.pos(clone), self.team.get(cm).copied()) {
-            for v in self.area_enemies(at, side, r::units(radius), false) {
+            for v in self.area_targets(AreaQuery::enemies(side, at, r::units(radius), Pierce::NoBkb))
+            {
                 self.apply_frostbite(cm, v, usize::from(fb));
             }
         }

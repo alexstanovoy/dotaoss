@@ -5,7 +5,7 @@ use bota_core::{ModifierKind, Talent, facing_gap, facing_towards, kind_def, rule
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
-use crate::game::{CooldownAdjust, World};
+use crate::game::{CooldownAdjust, Radius, World};
 
 /// Quarter-turn in brads (`90°` out of `65536 = 360°`).
 const QUARTER_TURN_BRADS: u16 = 16_384;
@@ -18,11 +18,10 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+        let Some(at) = self.pos(caster) else {
             return false;
         };
-        let radius = self.widened_of(
-            caster,
+        let radius = Radius::aoe(
             self.talented(caster, rules::BERSERKERS_CALL_RADIUS_VALUE, level)
                 .trunc(),
         );
@@ -43,7 +42,7 @@ impl World {
         );
         let shard = self.has_shard(caster);
         let bh_level = self.carried_level(caster, AbilityId::BATTLE_HUNGER);
-        for victim in self.area_enemies(at, side, radius, true) {
+        for victim in self.enemy_area_targets(caster, at, radius, true) {
             self.apply_taunt(
                 caster,
                 victim,
@@ -263,15 +262,15 @@ impl World {
             ready_tick: self.tick.saturating_add(cd),
         };
         self.apply_ability_mod(axe, reset, Some(axe), AbilityId::COUNTER_HELIX, None);
-        let (Some(at), Some(side)) = (self.pos(axe), self.team.get(axe).copied()) else {
+        let Some(at) = self.pos(axe) else {
             return;
         };
-        let radius = self.widened_of(axe, rules::COUNTER_HELIX_RADIUS);
         let damage = self
             .talented(axe, rules::COUNTER_HELIX_DAMAGE_VALUE, idx)
             .trunc();
         let amp = self.outgoing_spell_amp_bp(Some(axe), DamageKind::Pure);
-        for enemy in self.area_enemies(at, side, radius, true) {
+        for enemy in self.enemy_area_targets(axe, at, Radius::aoe(rules::COUNTER_HELIX_RADIUS), true)
+        {
             self.push_piercing_spell_hit(
                 Some(axe),
                 AbilityId::COUNTER_HELIX,

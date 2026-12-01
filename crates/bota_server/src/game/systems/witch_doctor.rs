@@ -6,8 +6,8 @@ use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, Target, Team, 
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, CaskBounce, CooldownAdjust, DeathWard, GoldPool, Hit, Missed,
-    Modifier, Purpose, TrackingPayload, TrackingProjectile, World,
+    AbilityBook, AbilityState, AreaQuery, CaskBounce, CooldownAdjust, DeathWard, GoldPool, Hit,
+    Missed, Modifier, Pierce, Purpose, TrackingPayload, TrackingProjectile, World,
 };
 
 const THIRD_MS_PER_TICK: u16 = 100;
@@ -611,7 +611,7 @@ impl World {
             .trunc();
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let dps = bota_core::ability_rank_value(&rules::MALEDICT_DPS, level);
-        for victim in self.area_enemies(center, side, radius, false) {
+        for victim in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::NoBkb)) {
             if self.is_non_illusion_hero(victim) {
                 let kind = ModifierKind::Maledict {
                     dps,
@@ -755,9 +755,12 @@ impl World {
                 continue;
             };
             let next = self
-                .area_enemies(from, side, rules::units(spread_radius), false)
+                .area_targets(
+                    AreaQuery::enemies(side, from, rules::units(spread_radius), Pierce::NoBkb)
+                        .seen_by(side),
+                )
                 .into_iter()
-                .filter(|&e| e != victim && self.is_non_illusion_hero(e) && self.shows(side, e))
+                .filter(|&e| e != victim && self.is_non_illusion_hero(e))
                 .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| dist_sq(p, from)));
             let Some((target, to)) = next.and_then(|t| Some((t, self.pos(t)?))) else {
                 continue;
@@ -1157,9 +1160,12 @@ impl World {
                 continue;
             };
             let next = self
-                .area_enemies(b.pos, b.team, rules::units(bounce_range), false)
+                .area_targets(
+                    AreaQuery::enemies(b.team, b.pos, rules::units(bounce_range), Pierce::NoBkb)
+                        .seen_by(b.team),
+                )
                 .into_iter()
-                .filter(|&e| e != b.from_target && self.shows(b.team, e))
+                .filter(|&e| e != b.from_target)
                 .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| dist_sq(p, b.pos)));
             if let Some((target, to)) = next.and_then(|t| Some((t, self.pos(t)?))) {
                 let mut payload = b.payload;

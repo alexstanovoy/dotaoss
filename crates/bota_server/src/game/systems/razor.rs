@@ -5,7 +5,9 @@ use bota_core::{AbilityValue, Buff, ModifierKind, Stat, isqrt64, kind_def, rules
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
-use crate::game::{DelayedPlasmaField, Hit, PlasmaFieldRing, Purpose, StaticLink, World};
+use crate::game::{
+    AreaQuery, DelayedPlasmaField, Hit, Pierce, PlasmaFieldRing, Purpose, StaticLink, World,
+};
 
 #[inline]
 fn dist_sq(a: Vec2, b: Vec2) -> i64 {
@@ -183,8 +185,12 @@ impl World {
         let (Some(at), Some(side)) = (self.pos(rz), self.team.get(rz).copied()) else {
             return;
         };
-        let mut foes =
-            self.area_enemies(at, side, self.widened_of(rz, r::STORM_SURGE_RADIUS), false);
+        let mut foes = self.area_targets(AreaQuery::enemies(
+            side,
+            at,
+            self.widened_of(rz, r::STORM_SURGE_RADIUS),
+            Pierce::NoBkb,
+        ));
         foes.sort_by_key(|&e| {
             (
                 e != src,
@@ -195,7 +201,7 @@ impl World {
         foes.truncate(r::STORM_SURGE_TARGET_COUNT);
         if shard && self.rz_int(rz, r::STORM_SURGE_SHARD_HIT_STORM_VALUE, idx) > 0 {
             let sr = self.widened_of(rz, r::EYE_OF_THE_STORM_RADIUS);
-            for e in self.area_enemies(at, side, sr, false) {
+            for e in self.area_targets(AreaQuery::enemies(side, at, sr, Pierce::NoBkb)) {
                 if !foes.contains(&e) {
                     foes.push(e);
                 }
@@ -255,7 +261,12 @@ impl World {
             let out = ring.elapsed_ticks <= half;
             let outer = (if out { cur } else { ring.max_radius }) + r::PLASMA_FIELD_RING_WIDTH;
             let sr = r::units(outer + 64);
-            for foe in world.area_enemies(ring.last_pos, ring.team, sr, false) {
+            for foe in world.area_targets(AreaQuery::enemies(
+                ring.team,
+                ring.last_pos,
+                sr,
+                Pierce::NoBkb,
+            )) {
                 let Some(fp) = world.pos(foe) else { continue };
                 let dist = (isqrt64(dist_sq(ring.last_pos, fp).max(0)) >> Fixed::FRAC_BITS) as i32;
                 let hull = world.hull.get(foe).map_or(0, |h| h.bound.to_int());

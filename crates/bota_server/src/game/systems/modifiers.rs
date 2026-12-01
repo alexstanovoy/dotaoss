@@ -1582,32 +1582,6 @@ impl World {
         Some((on, ally))
     }
 
-    /// Collects living enemy heroes and basic units within `radius` (+ victim hull) of `center`.
-    pub(crate) fn area_enemies(
-        &self,
-        center: bota_proto::Vec2,
-        caster_side: Team,
-        radius: Fixed,
-        pierces_immunity: bool,
-    ) -> Vec<Entity> {
-        self.entities
-            .iter()
-            .filter(|&other| {
-                let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
-                self.alive(other)
-                    && self.team.get(other).is_some_and(|&t| t != caster_side)
-                    && self
-                        .kind
-                        .get(other)
-                        .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-                    && !self.is_spell_blocked(other, pierces_immunity)
-                    && self
-                        .pos(other)
-                        .is_some_and(|p| p.within(center, radius + hull))
-            })
-            .collect()
-    }
-
     /// Spends up to `amount` of a unit's own mana and answers what it paid: never more than the
     /// pool holds. Temporary mana goes first, so what was paid comes off any Soul Ring grant
     /// and the grant's lapse takes back only what is left of it. Every voluntary cost and

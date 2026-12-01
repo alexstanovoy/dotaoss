@@ -9,8 +9,8 @@ use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, UnitKind
 
 use crate::engine::Entity;
 use crate::game::{
-    HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight, TrackingPayload,
-    TrackingProjectile, ViperState, World,
+    AreaQuery, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight,
+    Pierce, TrackingPayload, TrackingProjectile, ViperState, World,
 };
 
 impl World {
@@ -394,7 +394,12 @@ impl World {
             if owner_in && !vipers_in.contains(&pool.owner) {
                 vipers_in.push(pool.owner);
             }
-            for on in world.area_enemies(pool.pos, pool.team, rad, false) {
+            for on in world.area_targets(AreaQuery::enemies(
+                pool.team,
+                pool.pos,
+                rad,
+                Pierce::NoBkb,
+            )) {
                 if affected.contains(&on) {
                     continue;
                 }
@@ -449,7 +454,12 @@ impl World {
             let cs = self.carried_level(d.owner, AbilityId::CORROSIVE_SKIN);
             if cs > 0 {
                 let dur = r::NOSE_DIVE_EFFECT_DURATION_TICKS;
-                for enemy in self.area_enemies(d.target, d.team, r::units(d.radius), false) {
+                for enemy in self.area_targets(AreaQuery::enemies(
+                    d.team,
+                    d.target,
+                    r::units(d.radius),
+                    Pierce::NoBkb,
+                )) {
                     self.apply_corrosive_skin(d.owner, enemy, usize::from(cs - 1), dur);
                 }
             }

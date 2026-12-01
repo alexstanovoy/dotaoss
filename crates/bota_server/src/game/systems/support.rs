@@ -3,7 +3,7 @@
 use bota_core::{AreaSupport, ItemDef, ModifierKind, cooldown_after, effect_def, rules};
 use bota_proto::{Inflictor, ItemId};
 
-use crate::game::{Dispel, DispelPower, Entity, Modifier, World};
+use crate::game::{Dispel, DispelPower, Entity, Modifier, Radius, World};
 
 impl World {
     pub(crate) fn support_allies(
@@ -326,8 +326,12 @@ impl World {
             }
             _ => user_pos,
         };
-        let radius = self.widened_of(user, spec.radius);
-        let enemies = self.area_enemies(center, side, radius, spec.pierces_immunity);
+        let enemies = self.enemy_area_targets(
+            user,
+            center,
+            Radius::aoe(spec.radius),
+            spec.pierces_immunity,
+        );
         if let Some(speed) = spec.projectile_speed {
             for enemy in enemies {
                 if let Some(to) = self.pos(enemy) {

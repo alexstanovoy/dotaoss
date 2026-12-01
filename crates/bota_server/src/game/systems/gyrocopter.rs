@@ -10,8 +10,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    CallDownStrike, HomingMissile, Landed, Purpose, Stats, TrackingPayload, TrackingProjectile,
-    World,
+    AreaQuery, CallDownStrike, HomingMissile, Landed, Pierce, Purpose, Stats, TrackingPayload,
+    TrackingProjectile, World,
 };
 
 const MAX_AFTERBURNER: usize = 256;
@@ -83,11 +83,9 @@ impl World {
         let Some(side) = (dmg > 0).then(|| self.team.get(src).copied()).flatten() else {
             return;
         };
-        let vis: Vec<_> = self
-            .area_enemies(at, side, r::units(rad), false)
-            .into_iter()
-            .filter(|&e| self.shows(side, e))
-            .collect();
+        let vis = self.area_targets(
+            AreaQuery::enemies(side, at, r::units(rad), Pierce::NoBkb).seen_by(side),
+        );
         if vis.is_empty() {
             return;
         }
@@ -238,11 +236,9 @@ impl World {
             return;
         };
         let rad = self.widened_of(atk, r::FLAK_CANNON_RADIUS);
-        let targets: Vec<_> = self
-            .area_enemies(at, side, rad, true)
-            .into_iter()
-            .filter(|&e| e != pri && self.shows(side, e) && !self.attack_immune(e))
-            .collect();
+        let mut targets =
+            self.area_targets(AreaQuery::enemies(side, at, rad, Pierce::Bkb).seen_by(side));
+        targets.retain(|&e| e != pri && !self.attack_immune(e));
         let spd = Fixed::from_int(r::FLAK_CANNON_PROJECTILE_SPEED);
         let pot = ItemPotency::from_percent(r::FLAK_CANNON_EFFECTIVENESS_PCT as u8);
         for extra in targets {
@@ -389,7 +385,12 @@ impl World {
                 return true;
             }
             let dur = Some(r::CALL_DOWN_SLOW_TICKS);
-            for v in world.area_enemies(s.pos, s.team, r::units(s.radius), false) {
+            for v in world.area_targets(AreaQuery::enemies(
+                s.team,
+                s.pos,
+                r::units(s.radius),
+                Pierce::NoBkb,
+            )) {
                 world.ghit(s.owner, Ab::CALL_DOWN, v, s.damage, s.damage_amp_bp);
                 world.gmod(v, slow, s.owner, Ab::CALL_DOWN, dur);
             }

@@ -14,8 +14,8 @@ use bota_proto::{
 
 use super::hero_harness::{cast_for, give_item, hp_of, order_for, spawn_seated, stats_of};
 use crate::game::{
-    AppliedModifier, AppliedModifiers, AppliedOrigin, Dispel, DispelPower, Entity, Hit, Modifier,
-    UnitOrder, World, wire_id,
+    AppliedModifier, AppliedModifiers, AppliedOrigin, AreaQuery, Dispel, DispelPower, Entity, Hit,
+    Modifier, Pierce, UnitOrder, World, wire_id,
 };
 
 fn set_level(world: &mut World, hero: Entity, slot: usize, level: u8) {
@@ -417,18 +417,28 @@ fn combat_motion_buffers_aoe_hulls_and_hero_projectile_fixes() {
     assert_eq!(rules::ECHO_SLAM_PROJECTILE_SPEED, 650);
     assert_eq!(rules::SONIC_WAVE_SPEED, 1012);
 
-    // AoE hull radius: hero (hull=24) at R + 20 is hit by area_enemies; at R + 30 is missed.
+    // AoE hull radius: hero (hull=24) at R + 20 is hit by AreaQuery; at R + 30 is missed.
     let (world, caster, foe) = arena_heroes(HeroId::AXE, HeroId::SVEN, 320);
     let center = world.pos(caster).expect("caster");
-    let hit = world.area_enemies(center, Team::Radiant, rules::units(300), false);
+    let hit = world.area_targets(AreaQuery::enemies(
+        Team::Radiant,
+        center,
+        rules::units(300),
+        Pierce::NoBkb,
+    ));
     assert!(
         hit.contains(&foe),
-        "area_enemies includes +24u victim hull (dist=320 <= 300+24)"
+        "AreaQuery includes +24u victim hull (dist=320 <= 300+24)"
     );
-    let miss = world.area_enemies(center, Team::Radiant, rules::units(290), false);
+    let miss = world.area_targets(AreaQuery::enemies(
+        Team::Radiant,
+        center,
+        rules::units(290),
+        Pierce::NoBkb,
+    ));
     assert!(
         !miss.contains(&foe),
-        "area_enemies misses beyond R + hull (dist=320 > 290+24)"
+        "AreaQuery misses beyond R + hull (dist=320 > 290+24)"
     );
 
     // Witch Doctor Death Ward shots are disjointable (Death Ward is slot 4).

@@ -6,7 +6,8 @@ use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Targe
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::Entity;
 use crate::game::{
-    GroundWave, Hit, TrackingPayload, TrackingProjectile, WavePayload, WaveShape, World,
+    AreaQuery, GroundWave, Hit, Pierce, TrackingPayload, TrackingProjectile, WavePayload,
+    WaveShape, World,
 };
 
 impl World {
@@ -89,7 +90,9 @@ impl World {
         }
         if base_aoe > 0 {
             let radius = self.widened_of(caster, base_aoe);
-            for other in self.area_enemies(target_pos, side, radius, true) {
+            for other in self.area_targets(
+                AreaQuery::enemies(side, target_pos, radius, Pierce::Bkb).seen_by(side),
+            ) {
                 if Some(other) != primary_unit
                     && self.can_see_of(caster, other)
                     && self.spell_reaches(AbilityId::SHADOW_STRIKE, other)
@@ -296,7 +299,7 @@ impl World {
             control: Control::Silence,
             effect: EffectId::SILENCED,
         };
-        for victim in self.area_enemies(center, side, radius, false) {
+        for victim in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::NoBkb)) {
             self.push_spell_hit(Some(caster), ab, victim, damage, DamageKind::Magical, amp);
             if silence_ticks > 0 {
                 self.apply_ability_mod(victim, sil, Some(caster), ab, Some(silence_ticks));
@@ -331,7 +334,7 @@ impl World {
             .talented(caster, rules::SCREAM_OF_PAIN_DAMAGE_VALUE, level)
             .int();
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        for target in self.area_enemies(center, side, radius, true) {
+        for target in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::Bkb)) {
             if let Some(last_pos) = self.pos(target) {
                 let proj = TrackingProjectile {
                     owner: caster,

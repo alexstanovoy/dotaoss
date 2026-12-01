@@ -9,8 +9,8 @@ use bota_core::{
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2};
 
 use crate::game::{
-    AeonProcCount, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
-    MantaSplit, Modifier, PendingMeteor, StaticChargeDraws, UnitOrder, World, wire_id,
+    AeonProcCount, AreaQuery, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
+    MantaSplit, Modifier, PendingMeteor, Pierce, StaticChargeDraws, UnitOrder, World, wire_id,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -901,31 +901,24 @@ impl World {
         let Some(center) = self.pos(holder) else {
             return;
         };
-        let max_strikes = def.value_int("static_strikes").max(1) as usize;
+        let max_extra = def.value_int("static_strikes").max(1) as usize;
         let damage = def.value_int("static_damage");
         let radius = rules::units(def.value_int("static_radius"));
-        let mut enemies: Vec<(Entity, i64)> = self
-            .item_foes_at(holder_side, center, radius)
-            .filter_map(|e| {
-                let kind = self.kind.get(e).copied()?;
-                if !kind_def(kind).struck_by_area_spells {
-                    return None;
-                }
-                let stats = self.stats.get(e)?;
-                if stats.invulnerable || stats.out_of_world {
-                    return None;
-                }
-                let pos = self.pos(e)?;
-                // Prioritize the triggering attacker first, then nearest enemies.
-                let key = if e == attacker {
-                    -1
-                } else {
-                    dist_sq(center, pos)
-                };
-                Some((e, key))
-            })
-            .collect();
-        enemies.sort_by_key(|&(_, d)| d);
+        let mut enemies = self.area_targets(
+            AreaQuery::enemies(holder_side, center, radius, Pierce::NoBkb).seen_by(holder_side),
+        );
+        enemies.sort_by_key(|&e| {
+            if e == attacker {
+                -1
+            } else {
+                self.pos(e).map_or(i64::MAX, |pos| dist_sq(center, pos))
+            }
+        });
+        let max_strikes = if enemies.first() == Some(&attacker) {
+            max_extra + 1
+        } else {
+            max_extra
+        };
         let caster = self
             .modifiers
             .get(holder)
@@ -937,7 +930,7 @@ impl World {
             .flatten()
             .unwrap_or(holder);
         let amp = self.item_magic_amp(caster);
-        for (target, _) in enemies.into_iter().take(max_strikes) {
+        for target in enemies.into_iter().take(max_strikes) {
             self.push_item_magic_hit(caster, ItemId::MJOLLNIR, target, damage, amp);
         }
     }

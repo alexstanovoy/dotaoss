@@ -7,7 +7,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    CooldownAdjust, DepthShroudCloud, Dispel, DispelPower, Landed, SlarkState, World,
+    AreaQuery, CooldownAdjust, DepthShroudCloud, Dispel, DispelPower, Landed, Pierce, SlarkState,
+    World,
 };
 
 impl World {
@@ -329,7 +330,12 @@ impl World {
             self.dispel(c, Dispel::Debuffs, DispelPower::Strong);
             if let (Some(at), Some(side)) = (self.pos(c), self.team.get(c).copied()) {
                 let ab = AbilityId::DARK_PACT;
-                for v in self.area_enemies(at, side, Fixed::from_int(i32::from(rad)), false) {
+                for v in self.area_targets(AreaQuery::enemies(
+                    side,
+                    at,
+                    Fixed::from_int(i32::from(rad)),
+                    Pierce::NoBkb,
+                )) {
                     if self.spell_can_hit(ab, v) {
                         self.push_spell_hit(
                             Some(c),

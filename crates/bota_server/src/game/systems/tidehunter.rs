@@ -9,9 +9,10 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    DeadInTheWaterLink, Dispel, DispelPower, GroundWave, GushPayload, Hit, InstantAttackSpec,
-    Landed, LeviathanFish, Modifier, TrackingPayload, TrackingProjectile, WavePayload, WaveShape,
-    World, accumulate_kraken_damage, is_tide_debuff_inflictor, set_anchor_dragging,
+    AreaQuery, DeadInTheWaterLink, Dispel, DispelPower, GroundWave, GushPayload, Hit,
+    InstantAttackSpec, Landed, LeviathanFish, Modifier, Pierce, TrackingPayload,
+    TrackingProjectile, WavePayload, WaveShape, World, accumulate_kraken_damage,
+    is_tide_debuff_inflictor, set_anchor_dragging,
 };
 
 use super::ground_wave::unit_dir_milli;
@@ -230,7 +231,7 @@ impl World {
             .trunc();
         let amp = self.outgoing_damage_amp_bp(Some(c), Dmg::Physical);
         let dur = Some(r::ANCHOR_SMASH_DURATION_TICKS);
-        for v in self.area_enemies(at, side, rad, true) {
+        for v in self.area_targets(AreaQuery::enemies(side, at, rad, Pierce::Bkb)) {
             if self.kind.get(v) == Some(&UnitKind::Roshan) {
                 continue;
             }
