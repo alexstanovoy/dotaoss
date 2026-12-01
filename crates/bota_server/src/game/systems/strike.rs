@@ -16,9 +16,14 @@ use crate::game::{
 
 use super::actions::Swing;
 use super::modifiers::resisted_ticks;
+use bota_core::heroes::brewmaster::data::BREWMASTER_DRUNKEN_BRAWLER_V;
+use bota_core::heroes::chaos_knight::data::CHAOS_KNIGHT_CHAOS_STRIKE_V as CHAOS_STRIKE_V;
+use bota_core::heroes::dawnbreaker::data::DAWNBREAKER_LUMINOSITY_V as LUMINOSITY_V;
 use bota_core::heroes::juggernaut::data::JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V;
 use bota_core::heroes::legion_commander::data::LEGION_COMMANDER_MOMENT_OF_COURAGE_V;
 use bota_core::heroes::lina::data::LINA_SLOW_BURN_V as SLOW_BURN_V;
+use bota_core::heroes::lycan::data::LYCAN_SHAPESHIFT_V;
+use bota_core::heroes::phantom_assassin::data::PHANTOM_ASSASSIN_COUP_DE_GRACE_V as COUP_V;
 use bota_core::heroes::wraith_king::data::SKELETON_KING_MORTAL_STRIKE_V as MORTAL_STRIKE_V;
 
 /// Parameters for an instant or auxiliary attack routed through [`World::perform_instant_attack`].
@@ -42,6 +47,8 @@ pub(crate) struct InstantAttackSpec {
     pub roll_damage: bool,
     /// Flat bonus damage added to the base damage before scaling, crit, and attack-class scaling.
     pub bonus_flat_damage: i32,
+    /// Flat bonus damage added AFTER `damage_scale_bp` and BEFORE crit (e.g. Hoodwink Acorn Shot).
+    pub post_scale_bonus_damage: i32,
     /// Damage multiplier in basis points (`rules::NOMINAL_BP` = 10_000 = 100%).
     pub damage_scale_bp: u16,
     /// Optional guaranteed minimum critical strike percentage (e.g., God's Rebuke `160..345%`).
@@ -62,6 +69,8 @@ pub(crate) struct InstantAttackSpec {
     /// Whether this instant attack comes from Phantom Assassin's Stifling Dagger (uses
     /// `dagger_crit_chance` for Coup de Grace).
     pub is_dagger: bool,
+    /// Suppresses attack lifesteal on this instant attack (e.g. Flak Cannon secondary shots).
+    pub no_lifesteal: bool,
     /// Optional attack-carried [`HitEffect`] (e.g. `HitEffect::DoubleTrouble` to ignore Damage Block).
     pub hit_effect: HitEffect,
 }
@@ -79,6 +88,7 @@ impl InstantAttackSpec {
             damage_override: None,
             roll_damage: false,
             bonus_flat_damage: 0,
+            post_scale_bonus_damage: 0,
             damage_scale_bp: rules::NOMINAL_BP as u16,
             min_crit_pct: 0,
             item_potency: None,
@@ -88,6 +98,7 @@ impl InstantAttackSpec {
             spell_inflictor: None,
             reveal_attacker: false,
             is_dagger: false,
+            no_lifesteal: false,
             hit_effect: HitEffect::None,
         }
     }
@@ -97,6 +108,7 @@ impl InstantAttackSpec {
     pub(crate) const fn plain(attacker: Entity, target: Entity) -> Self {
         Self {
             proc_modifiers: false,
+            no_lifesteal: true,
             ..Self::with_procs(attacker, target)
         }
     }
@@ -206,15 +218,81 @@ struct Source {
     strike: Strike,
 }
 
+struct SourceList {
+    buf: [Option<Source>; 24],
+    len: u8,
+}
+
+impl SourceList {
+    const fn new() -> Self {
+        Self {
+            buf: [None; 24],
+            len: 0,
+        }
+    }
+    fn push(&mut self, source: Source) {
+        if usize::from(self.len) < self.buf.len() {
+            self.buf[usize::from(self.len)] = Some(source);
+            self.len += 1;
+        }
+    }
+    fn iter(&self) -> impl Iterator<Item = Source> + '_ {
+        self.buf[..usize::from(self.len)].iter().flatten().copied()
+    }
+    fn get(&self, idx: u8) -> Source {
+        self.buf[usize::from(idx)].expect("valid source index")
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CritOrigin {
+    Source(u8, i32, i32, bool),
+    Guaranteed(i32),
+    HeroPrd(usize, u8, i32),
+    DrunkenBrawler,
+    CoupDeGrace,
+    ChaosStrike,
+    Luminosity,
+}
+
+/// Zero-allocation stack pool of `(strength, place, origin)` crit candidates for one attack.
+struct CritPool {
+    buf: [Option<(i32, usize, CritOrigin)>; 16],
+    len: u8,
+}
+
+impl CritPool {
+    const fn new() -> Self {
+        Self {
+            buf: [None; 16],
+            len: 0,
+        }
+    }
+    fn push(&mut self, strength: i32, place: usize, origin: CritOrigin) {
+        if usize::from(self.len) < self.buf.len() {
+            self.buf[usize::from(self.len)] = Some((strength, place, origin));
+            self.len += 1;
+        }
+    }
+    fn sorted_mut(&mut self) -> &mut [Option<(i32, usize, CritOrigin)>] {
+        let slice = &mut self.buf[..usize::from(self.len)];
+        slice.sort_unstable_by_key(|c| {
+            let (strength, place, _) = c.expect("filled");
+            (std::cmp::Reverse(strength), place)
+        });
+        slice
+    }
+}
+
 /// Of several strikes of one kind that do not stack, the one that counts: the largest `worth`,
 /// then the first place.
 fn strongest(
-    sources: &[Source],
+    sources: &SourceList,
     worth: impl Fn(Strike, u8) -> Option<i32>,
 ) -> Option<(Source, i32)> {
     sources
         .iter()
-        .filter_map(|source| Some((*source, worth(source.strike, source.origin.level())?)))
+        .filter_map(|source| Some((source, worth(source.strike, source.origin.level())?)))
         .min_by_key(|(source, worth)| (std::cmp::Reverse(*worth), source.origin.place()))
 }
 
@@ -346,6 +424,27 @@ impl World {
         }
     }
 
+    /// Bonus attack damage against enemy creeps (Quelling Blade / Battle Fury); never applies on
+    /// allied creep denies.
+    pub(super) fn creep_bonus_damage(
+        &self,
+        attacker: Entity,
+        target: Entity,
+        stats: &Stats,
+    ) -> i32 {
+        if self.foes(attacker, target)
+            && self
+                .kind
+                .get(target)
+                .copied()
+                .is_some_and(|kind| bota_core::kind_def(kind).creep)
+        {
+            stats.damage_to_creeps
+        } else {
+            0
+        }
+    }
+
     fn instant_base_damage(
         &mut self,
         spec: InstantAttackSpec,
@@ -355,14 +454,8 @@ impl World {
         let raw_base = match spec.damage_override {
             Some(dmg) => dmg,
             None => {
-                let creep_bonus = if spec.spell_inflictor.is_none()
-                    && self
-                        .kind
-                        .get(spec.target)
-                        .copied()
-                        .is_some_and(|kind| bota_core::kind_def(kind).creep)
-                {
-                    stats.damage_to_creeps
+                let creep_bonus = if spec.spell_inflictor.is_none() {
+                    self.creep_bonus_damage(spec.attacker, spec.target, stats)
                 } else {
                     0
                 };
@@ -387,7 +480,6 @@ impl World {
         let mut base_damage = raw_base.saturating_add(spec.bonus_flat_damage);
         if spec.spell_inflictor.is_none() && !soldier {
             base_damage = base_damage
-                .saturating_add(self.fury_swipes_bonus_damage(spec.attacker, spec.target))
                 .saturating_add(self.incapacitating_bite_damage(spec.attacker, spec.target))
                 .saturating_add(self.feast_bonus_damage(spec.attacker, spec.target));
         }
@@ -395,7 +487,7 @@ impl World {
             base_damage = (i64::from(base_damage) * i64::from(spec.damage_scale_bp)
                 / i64::from(rules::NOMINAL_BP)) as i32;
         }
-        base_damage
+        base_damage.saturating_add(spec.post_scale_bonus_damage)
     }
 
     fn instant_swing(
@@ -418,19 +510,36 @@ impl World {
             spec.hit_effect
         };
         let potency = self.instant_attack_potency(spec, effect);
-        let boost =
-            self.boost_with_potency(spec.attacker, spec.target, stats, spec.is_dagger, potency);
-        let mut riders = Self::instant_attack_riders(&boost, stats, base_damage, class_pct);
-        self.phase_shift_attack_rider(spec.attacker, spec.target, stats, &mut riders);
+        let boost = self.boost_with_potency(
+            spec.attacker,
+            spec.target,
+            stats,
+            spec.is_dagger,
+            potency,
+            i32::from(spec.min_crit_pct),
+        );
+        let riders = self.attack_riders(
+            spec.attacker,
+            spec.target,
+            stats,
+            (base_damage, class_pct),
+            &boost,
+            None,
+        );
         let mut laid = self.laid_by(spec.attacker, spec.target, potency);
         let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
-        let pierced = self.roll_pierces(spec.attacker, spec.target, stats, class_pct, potency);
-        let (crit_pct, critical) = Self::instant_attack_crit(spec, &boost);
+        let pierced = self.roll_pierces(spec.attacker, spec.target, stats, potency);
+        let (crit_pct, critical) = (boost.crit_pct, boost.critical);
         let tidebringer =
             self.instant_tidebringer(spec, (base_damage, crit_pct, class_pct), soldier);
+        let post_crit_cleavable = if soldier {
+            0
+        } else {
+            self.fury_swipes_bonus_damage(spec.attacker, spec.target)
+        };
         let (damage, effect) = self.class_attack_damage(
             spec.target,
-            base_damage * crit_pct / 100,
+            base_damage * crit_pct / 100 + boost.marksmanship_bonus + post_crit_cleavable,
             class_pct,
             effect,
             &mut laid,
@@ -460,7 +569,7 @@ impl World {
             effect,
             laid,
             riders,
-            no_lifesteal: soldier,
+            no_lifesteal: soldier || spec.no_lifesteal,
             chaos_strike: boost.chaos_strike,
             vendetta: None,
             tidebringer,
@@ -527,18 +636,22 @@ impl World {
         }
     }
 
-    fn instant_attack_riders(
-        boost: &Boost,
+    pub(super) fn attack_riders(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
         stats: &Stats,
-        base_damage: i32,
-        class_pct: i32,
+        (damage, class_pct): (i32, i32),
+        boost: &Boost,
+        shadow_realm: Option<(i32, i32)>,
     ) -> Riders {
         let mut riders = Riders::NONE;
+        riders.shadow_realm = shadow_realm;
         if let Some((pct, item)) = boost.phantom {
             riders.add(Rider {
                 inflictor: Inflictor::Item(item),
                 kind: RiderKind::Magic {
-                    damage: base_damage * pct / 100 * class_pct / 100,
+                    damage: damage * pct / 100 * class_pct / 100,
                     amp_bp: stats.attack_rider_amp_bp(DamageKind::Magical),
                 },
             });
@@ -549,29 +662,8 @@ impl World {
                 kind: RiderKind::Chain,
             });
         }
+        self.phase_shift_attack_rider(attacker, on, stats, &mut riders);
         riders
-    }
-
-    fn instant_attack_crit(spec: InstantAttackSpec, boost: &Boost) -> (i32, bool) {
-        if i32::from(spec.min_crit_pct) >= boost.crit_pct && spec.min_crit_pct > 0 {
-            (i32::from(spec.min_crit_pct), true)
-        } else {
-            (boost.crit_pct, boost.critical)
-        }
-    }
-
-    /// The strikes and chances a unit's own passives hold, by slot: none
-    /// for a unit that is not a neutral, and none while it is broken.
-    fn passives(&self, entity: Entity) -> Vec<(usize, NeutralAbility, u8)> {
-        if self.neutral.get(entity).is_none() || self.broken(entity) {
-            return Vec::new();
-        }
-        let Some(book) = self.abilities.get(entity) else {
-            return Vec::new();
-        };
-        book.active_entries()
-            .filter_map(|(at, state)| Some((at, NeutralAbility::of(state.id)?, state.level)))
-            .collect()
     }
 
     /// What a swing is worth in damage class: a neutral with the Piercing
@@ -662,22 +754,27 @@ impl World {
     /// The strikes a unit holds, by place: its own passives (a neutral's, unless broken), then
     /// those of the items it carries ([`carried_strikes`]), a ranged attacker's as an item gives
     /// them to one, and an illusion's only those it goes through ([`Strike::by_illusions`]).
-    fn sources(&self, entity: Entity) -> Vec<Source> {
-        let mut sources: Vec<Source> = self
-            .passives(entity)
-            .into_iter()
-            .filter_map(|(slot, ability, level)| match *ability.spell() {
-                Spell::Strike(strike) => Some(Source {
-                    origin: Origin::Ability {
-                        slot,
-                        ability,
-                        level,
-                    },
-                    strike,
-                }),
-                _ => None,
-            })
-            .collect();
+    fn sources(&self, entity: Entity) -> SourceList {
+        let mut sources = SourceList::new();
+        if self.neutral.get(entity).is_some()
+            && !self.broken(entity)
+            && let Some(book) = self.abilities.get(entity)
+        {
+            for (slot, state) in book.active_entries() {
+                if let Some(ability) = NeutralAbility::of(state.id)
+                    && let Spell::Strike(strike) = *ability.spell()
+                {
+                    sources.push(Source {
+                        origin: Origin::Ability {
+                            slot,
+                            ability,
+                            level: state.level,
+                        },
+                        strike,
+                    });
+                }
+            }
+        }
         let ranged = self
             .stats
             .get(entity)
@@ -725,7 +822,86 @@ impl World {
         self.rolls_with_odds(by, on, origin, odds)
     }
 
+    /// Reconciles item-instance PRD entries whenever items with active PRD state change slots.
+    pub(super) fn sync_item_prd(&mut self, entity: Entity) {
+        if self.prd.get(entity).is_none_or(|b| !b.has_item_prd()) {
+            return;
+        }
+        let mut cur = [0u32; CARRIED_STRIKE_SLOTS];
+        if let Some(bag) = self.inventory.get(entity) {
+            for (slot, uid) in cur.iter_mut().take(rules::INVENTORY_SLOTS).enumerate() {
+                *uid = bag
+                    .slots
+                    .get(slot)
+                    .and_then(|s| s.as_ref())
+                    .map_or(0, |s| s.uid);
+            }
+            cur[rules::INVENTORY_SLOTS] = bag.neutral.as_ref().map_or(0, |n| n.artifact.uid);
+        }
+        let Some(bank) = self.prd.get_mut(entity).filter(|b| b.slot_uids != cur) else {
+            return;
+        };
+        for (slot, &old_uid) in bank.slot_uids.iter().enumerate() {
+            if old_uid == 0 {
+                continue;
+            }
+            let base = ITEM_PLACE + slot * MAX_ITEM_STRIKES;
+            let crits = std::array::from_fn(|i| bank.crit.replace(base + i, None));
+            let pierce = bank.pierce.replace(slot, None);
+            if crits.iter().any(Option::is_some) || pierce.is_some() {
+                bank.detached_items.retain(|(u, _, _)| *u != old_uid);
+                if bank.detached_items.len() >= 16 {
+                    bank.detached_items.remove(0);
+                }
+                bank.detached_items.push((old_uid, crits, pierce));
+            }
+        }
+        for (slot, &uid) in cur.iter().enumerate() {
+            if let Some(pos) = (uid != 0)
+                .then(|| bank.detached_items.iter().position(|(u, _, _)| *u == uid))
+                .flatten()
+            {
+                let (_, crits, pierce) = bank.detached_items.swap_remove(pos);
+                let base = ITEM_PLACE + slot * MAX_ITEM_STRIKES;
+                for (i, entry) in crits.into_iter().enumerate() {
+                    bank.crit.replace(base + i, entry);
+                }
+                bank.pierce.replace(slot, pierce);
+            }
+        }
+        bank.slot_uids = cur;
+    }
+
+    /// Assigns a monotonic instance UID to the carried item in `slot` if needed and binds its slot.
+    pub(super) fn bind_item_prd_slot(&mut self, entity: Entity, slot: usize) {
+        self.sync_item_prd(entity);
+        let existing = self
+            .inventory
+            .get(entity)
+            .and_then(|bag| bag.carried_stack(slot))
+            .map_or(0, |s| s.uid);
+        let bank = self.prd.get_or_insert_with(entity, Default::default);
+        let uid = if existing != 0 {
+            existing
+        } else {
+            bank.next_item_uid = bank.next_item_uid.wrapping_add(1).max(1);
+            let next = bank.next_item_uid;
+            if let Some(s) = self
+                .inventory
+                .get_mut(entity)
+                .and_then(|b| b.carried_stack_mut(slot))
+            {
+                s.uid = next;
+            }
+            next
+        };
+        bank.slot_uids[carried_prd_slot(slot)] = uid;
+    }
+
     fn rolls_with_odds(&mut self, by: Entity, on: Entity, origin: Origin, odds: Odds) -> bool {
+        if let Origin::Item { slot, .. } = origin {
+            self.bind_item_prd_slot(by, slot);
+        }
         let odds = self.fortune_proc_odds(by, on, odds);
         let place = origin.place();
         let rng = &self.rng;
@@ -876,10 +1052,18 @@ impl World {
     /// place), and stop at the first that hits: one that did not roll keeps
     /// its run. A critical strike landed as magic ranks by the share of the
     /// swing the struck takes in all.
-    pub(super) fn boost_of(&mut self, attacker: Entity, on: Entity, stats: &Stats) -> Boost {
-        self.boost_of_attack(attacker, on, stats, false)
+    pub(super) fn boost_of_forced(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        forced_crit: i32,
+    ) -> Boost {
+        let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
+        self.boost_with_potency(attacker, on, stats, false, potency, forced_crit)
     }
 
+    #[cfg(test)]
     pub(crate) fn boost_of_attack(
         &mut self,
         attacker: Entity,
@@ -888,7 +1072,7 @@ impl World {
         is_dagger: bool,
     ) -> Boost {
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
-        self.boost_with_potency(attacker, on, stats, is_dagger, potency)
+        self.boost_with_potency(attacker, on, stats, is_dagger, potency, 0)
     }
 
     fn boost_with_potency(
@@ -898,6 +1082,7 @@ impl World {
         stats: &Stats,
         is_dagger: bool,
         potency: ItemPotency,
+        forced_crit: i32,
     ) -> Boost {
         let mut boost = Boost {
             crit_pct: 100,
@@ -921,167 +1106,264 @@ impl World {
             boost.accurate = source.roll(odds);
         }
         let sources = self.sources(attacker);
-        self.roll_source_crit(attacker, on, &sources, &mut boost);
-        self.roll_slow_burn_crit(attacker, on, &mut boost);
-        self.roll_hero_crit(attacker, on, &mut boost);
-        self.apply_coup_de_grace(attacker, on, is_dagger, &mut boost);
-        self.apply_chaos_strike(attacker, on, &mut boost);
+        self.resolve_crits(attacker, on, &sources, is_dagger, forced_crit, &mut boost);
         self.lose_armageddon_speed(attacker);
         self.apply_marksmanship(attacker, on, &mut boost);
-        self.apply_luminosity_crit(attacker, on, &mut boost);
-        self.apply_shapeshift_crit(attacker, &mut boost);
         boost.proc = self.conditional_proc(attacker, on, &sources, potency);
         boost.chain = self.roll_chain(attacker, on, &sources, potency);
         boost.split = self.roll_split(attacker, on, &sources);
         boost
     }
-    fn roll_source_crit(
-        &mut self,
+
+    fn collect_crits(
+        &self,
         attacker: Entity,
         on: Entity,
-        sources: &[Source],
-        boost: &mut Boost,
-    ) {
-        let mut crits: Vec<(i32, Source, i32, i32, bool)> = sources
-            .iter()
-            .filter(|source| {
-                self.aimed_at(attacker, on, source.strike.rolls_at())
-                    && self.strike_ready(attacker, on, **source)
-            })
-            .filter_map(|source| match source.strike {
-                Strike::Crit {
-                    chance_pct,
-                    mult_pct,
-                    magic,
-                    ..
-                } => {
-                    let mult = at_level(&mult_pct, source.origin.level());
-                    let strength = if magic { 100 + mult } else { mult };
-                    Some((strength, *source, chance_pct, mult, magic))
-                }
-                _ => None,
-            })
-            .collect();
-        // The strongest first; of two as strong, the earlier place.
-        crits.sort_by_key(|&(strength, source, ..)| {
-            (std::cmp::Reverse(strength), source.origin.place())
-        });
-        for (_, source, chance_pct, mult, magic) in crits {
-            if self.rolls(attacker, on, source.origin, chance_pct) {
-                if let Origin::Item { item, .. } = source.origin
-                    && bota_core::item_def(item).is_some_and(|def| def.cooldown > 0)
-                {
-                    self.start_wait(attacker, on, source);
-                }
-                match source.origin {
-                    Origin::Item { item, .. } if magic => boost.phantom = Some((mult, item)),
-                    _ => {
-                        boost.crit_pct = mult;
-                        boost.critical = true;
-                    }
-                }
-                break;
+        sources: &SourceList,
+        forced_crit: i32,
+    ) -> (CritPool, bool) {
+        use bota_proto::EffectId as Ef;
+        let mut pool = CritPool::new();
+        if forced_crit > 0 {
+            pool.push(forced_crit, 0, CritOrigin::Guaranteed(forced_crit));
+        }
+        for (idx, source) in sources.iter().enumerate() {
+            if let Strike::Crit {
+                chance_pct,
+                mult_pct,
+                magic,
+                ..
+            } = source.strike
+                && self.aimed_at(attacker, on, source.strike.rolls_at())
+                && self.strike_ready(attacker, on, source)
+            {
+                let mult = at_level(&mult_pct, source.origin.level());
+                pool.push(
+                    if magic { 100 + mult } else { mult },
+                    source.origin.place(),
+                    CritOrigin::Source(idx as u8, chance_pct, mult, magic),
+                );
             }
         }
-    }
-
-    fn roll_slow_burn_crit(&self, attacker: Entity, on: Entity, boost: &mut Boost) {
-        // Lina's Slow Burn L25L crit (non-breakable per VPK 6989, requires active non-suppressed
-        // Slow Burn debuff from `attacker` on `on`).
-        if self.foes(attacker, on)
-            && self.carried_level(attacker, bota_proto::AbilityId::SLOW_BURN) > 0
+        let foes = self.foes(attacker, on);
+        let proc_target = self.proc_target(attacker, on);
+        if foes
+            && self.carried_level(attacker, AbilityId::SLOW_BURN) > 0
             && self.modifiers.get(on).is_some_and(|m| {
                 let immune = crate::game::has_debuff_immunity(m);
                 m.active().any(|h| {
-                    h.kind.effect_id() == bota_proto::EffectId::LINA_SLOW_BURN
+                    h.kind.effect_id() == Ef::LINA_SLOW_BURN
                         && h.source == Some(attacker)
                         && !crate::game::modifier_suppressed_by_immunity(h, immune)
                 })
             })
         {
             let mult = self.lv_int(attacker, &SLOW_BURN_V.target_crit_multiplier, 0);
-            if mult > 100 && mult > boost.crit_pct {
-                boost.crit_pct = mult;
-                boost.critical = true;
+            if mult > 100 {
+                pool.push(mult, 0, CritOrigin::Guaranteed(mult));
             }
         }
+        if proc_target
+            && let Some(ss_lvl) = self.modifiers.get(attacker).and_then(|m| {
+                m.active().find_map(|h| {
+                    matches!(
+                        h.kind.effect_id(),
+                        Ef::SHAPESHIFT | Ef::SHAPESHIFT_SPEED | Ef::WOLF_BITE
+                    )
+                    .then_some(h.cached_radius.unwrap_or(0).max(0) as usize)
+                })
+            })
+        {
+            let chance = LYCAN_SHAPESHIFT_V
+                .crit_chance
+                .at(ss_lvl)
+                .int()
+                .clamp(0, 100) as u8;
+            let mult = LYCAN_SHAPESHIFT_V.crit_multiplier.at(ss_lvl).int();
+            if chance > 0 && mult > 100 {
+                pool.push(mult, 7, CritOrigin::HeroPrd(7, chance, mult));
+            }
+        }
+        let mut pa_has_mark = false;
+        if !self.broken(attacker)
+            && foes
+            && let Some(book) = self.abilities.get(attacker)
+        {
+            let illusion = self.wears_illusion(attacker);
+            let owner = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
+            for (slot, s) in book.active_entries().filter(|(_, s)| s.level > 0) {
+                let lvl = usize::from(s.level - 1);
+                match s.id {
+                    AbilityId::MORTAL_STRIKE if !illusion && s.cooldown == 0 => {
+                        let m = self.lv_int(attacker, &MORTAL_STRIKE_V.crit_mult, lvl);
+                        pool.push(m, slot, CritOrigin::Guaranteed(m));
+                    }
+                    AbilityId::BLADE_DANCE => {
+                        let ch = self.lv_int(attacker, &BLADE_DANCE_V.blade_dance_crit_chance, lvl);
+                        let m = self.lv_int(attacker, &BLADE_DANCE_V.blade_dance_crit_mult, lvl);
+                        pool.push(
+                            m,
+                            slot,
+                            CritOrigin::HeroPrd(slot, ch.clamp(0, 100) as u8, m),
+                        );
+                    }
+                    AbilityId::DRUNKEN_BRAWLER
+                        if matches!(self.brawler_stance(attacker), Some((2, _))) =>
+                    {
+                        let m = self.lv_int(
+                            attacker,
+                            &BREWMASTER_DRUNKEN_BRAWLER_V.crit_multiplier,
+                            lvl,
+                        );
+                        pool.push(m, slot, CritOrigin::DrunkenBrawler);
+                    }
+                    AbilityId::MOMENT_OF_COURAGE
+                        if !illusion
+                            && self.wears_effect(attacker, Ef::MOMENT_OF_COURAGE_LIFESTEAL) =>
+                    {
+                        let m = self.lv_int(
+                            attacker,
+                            &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.crit_mult,
+                            lvl,
+                        );
+                        if m > 100 {
+                            pool.push(m, slot, CritOrigin::Guaranteed(m));
+                        }
+                    }
+                    AbilityId::COUP_DE_GRACE
+                        if proc_target && self.has_effect(attacker, Ef::MARK_OF_DEATH) =>
+                    {
+                        pa_has_mark = true;
+                        pool.push(
+                            self.lv_int(owner, &COUP_V.crit_bonus, lvl),
+                            3,
+                            CritOrigin::CoupDeGrace,
+                        );
+                    }
+                    AbilityId::CHAOS_STRIKE if proc_target => {
+                        pool.push(
+                            self.lv_int(owner, &CHAOS_STRIKE_V.crit_max, lvl),
+                            4,
+                            CritOrigin::ChaosStrike,
+                        );
+                    }
+                    AbilityId::LUMINOSITY if !illusion => {
+                        let needed = self
+                            .lv_int(attacker, &LUMINOSITY_V.attack_count, lvl)
+                            .max(1) as u16;
+                        let stacks = self.modifiers.get(attacker).and_then(|m| {
+                            m.active().find_map(|h| match h.kind {
+                                ModifierKind::Stacks {
+                                    effect: Ef::LUMINOSITY_BUFF,
+                                    stacks,
+                                    ..
+                                } => Some(stacks),
+                                _ => None,
+                            })
+                        });
+                        if stacks.unwrap_or(0) >= needed {
+                            pool.push(
+                                self.lv_int(attacker, &LUMINOSITY_V.bonus_damage, lvl),
+                                5,
+                                CritOrigin::Luminosity,
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        (pool, pa_has_mark)
     }
 
-    fn roll_hero_crit(&mut self, attacker: Entity, on: Entity, boost: &mut Boost) {
-        // Hero passive critical strikes: Wraith King's Mortal Strike (cooldown-based) and
-        // Juggernaut's Blade Dance (PRD-based).
-        if !self.broken(attacker) && self.foes(attacker, on) {
-            if !self.wears_illusion(attacker)
-                && let Some(level) = self.abilities.get(attacker).and_then(|b| {
-                    b.active_entries()
-                        .find(|(_, s)| {
-                            s.id == bota_proto::AbilityId::MORTAL_STRIKE
-                                && s.level > 0
-                                && s.cooldown == 0
-                        })
-                        .map(|(_, s)| s.level)
-                })
-            {
-                let mult =
-                    self.lv_int(attacker, &MORTAL_STRIKE_V.crit_mult, usize::from(level - 1));
-                if mult > boost.crit_pct {
-                    boost.crit_pct = mult;
-                }
-                boost.critical = true;
-            }
-            self.roll_blade_dance(attacker, on, boost);
-            if let Some(mult) = self.drunken_brawler_crit(attacker, on) {
-                boost.crit_pct = boost.crit_pct.max(mult);
-                boost.critical = true;
-            }
-            if !self.wears_illusion(attacker)
-                && self.modifiers.get(attacker).is_some_and(|m| {
-                    m.active().any(|h| {
-                        h.kind.effect_id() == bota_proto::EffectId::MOMENT_OF_COURAGE_LIFESTEAL
-                    })
-                })
-            {
-                let moc_lvl =
-                    self.carried_level(attacker, bota_proto::AbilityId::MOMENT_OF_COURAGE);
-                if moc_lvl > 0 {
-                    let mult = self.lv_int(
-                        attacker,
-                        &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.crit_mult,
-                        usize::from(moc_lvl - 1),
-                    );
-                    if mult > 100 {
-                        if mult > boost.crit_pct {
-                            boost.crit_pct = mult;
+    fn resolve_crits(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        sources: &SourceList,
+        is_dagger: bool,
+        forced_crit: i32,
+        boost: &mut Boost,
+    ) {
+        let (mut pool, pa_has_mark) = self.collect_crits(attacker, on, sources, forced_crit);
+        let mut pa_consumed = false;
+        for entry in pool.sorted_mut() {
+            let (_, _, origin) = entry.expect("filled");
+            let won = match origin {
+                CritOrigin::Source(idx, chance_pct, mult, magic) => {
+                    let source = sources.get(idx);
+                    if self.rolls(attacker, on, source.origin, chance_pct) {
+                        if let Origin::Item { item, .. } = source.origin
+                            && bota_core::item_def(item).is_some_and(|def| def.cooldown > 0)
+                        {
+                            self.start_wait(attacker, on, source);
                         }
-                        boost.critical = true;
+                        if let Origin::Item { item, .. } = source.origin
+                            && magic
+                        {
+                            boost.phantom = Some((mult, item));
+                        } else {
+                            boost.crit_pct = mult;
+                            boost.critical = true;
+                        }
+                        true
+                    } else {
+                        false
                     }
                 }
+                CritOrigin::Guaranteed(mult) => {
+                    boost.crit_pct = mult;
+                    boost.critical = true;
+                    true
+                }
+                CritOrigin::HeroPrd(slot, chance, mult) => {
+                    let odds = self.fortune_proc_odds(attacker, on, Odds::percent(chance));
+                    let rng = &self.rng;
+                    let bank = self.prd.get_or_insert_with(attacker, Default::default);
+                    let prd = bank.crit.at(slot, || {
+                        PseudoRandom::new(rng.for_unit(
+                            Purpose::Crit,
+                            wire_id(attacker),
+                            slot as u8,
+                        ))
+                    });
+                    if prd.roll(odds) {
+                        boost.crit_pct = mult;
+                        boost.critical = true;
+                        true
+                    } else {
+                        false
+                    }
+                }
+                CritOrigin::DrunkenBrawler => {
+                    if let Some(mult) = self.drunken_brawler_crit(attacker, on) {
+                        boost.crit_pct = mult;
+                        boost.critical = true;
+                        true
+                    } else {
+                        false
+                    }
+                }
+                CritOrigin::CoupDeGrace => {
+                    self.apply_coup_de_grace(attacker, on, is_dagger, boost);
+                    pa_consumed = true;
+                    boost.critical
+                }
+                CritOrigin::ChaosStrike => {
+                    self.apply_chaos_strike(attacker, on, boost);
+                    boost.critical
+                }
+                CritOrigin::Luminosity => {
+                    self.apply_luminosity_crit(attacker, on, boost);
+                    boost.critical
+                }
+            };
+            if won {
+                break;
             }
         }
-    }
-
-    fn roll_blade_dance(&mut self, attacker: Entity, on: Entity, boost: &mut Boost) {
-        if let Some((slot_idx, level)) = self.abilities.get(attacker).and_then(|b| {
-            b.active_entries()
-                .find(|(_, s)| s.id == bota_proto::AbilityId::BLADE_DANCE && s.level > 0)
-                .map(|(i, s)| (i, s.level))
-        }) {
-            let lvl = usize::from(level - 1);
-            let chance = self.lv_int(attacker, &BLADE_DANCE_V.blade_dance_crit_chance, lvl);
-            let mult = self.lv_int(attacker, &BLADE_DANCE_V.blade_dance_crit_mult, lvl);
-            let odds = Odds::percent(u8::try_from(chance.clamp(0, 100)).unwrap_or(0));
-            let odds = self.fortune_proc_odds(attacker, on, odds);
-            let rng = &self.rng;
-            let bank = self.prd.get_or_insert_with(attacker, Default::default);
-            let prd = bank.crit.at(slot_idx, || {
-                PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(attacker), slot_idx as u8))
-            });
-            if prd.roll(odds) {
-                if mult > boost.crit_pct {
-                    boost.crit_pct = mult;
-                }
-                boost.critical = true;
-            }
+        if !pa_consumed && !pa_has_mark {
+            self.apply_coup_de_grace(attacker, on, is_dagger, boost);
         }
     }
 
@@ -1093,7 +1375,7 @@ impl World {
         &mut self,
         attacker: Entity,
         on: Entity,
-        sources: &[Source],
+        sources: &SourceList,
         potency: ItemPotency,
     ) -> Option<crate::game::AttackProc> {
         if self.wears_illusion(attacker) {
@@ -1161,7 +1443,7 @@ impl World {
         &mut self,
         attacker: Entity,
         on: Entity,
-        sources: &[Source],
+        sources: &SourceList,
         potency: ItemPotency,
     ) -> Option<ItemId> {
         let (source, _) = strongest(sources, |strike, _| match strike {
@@ -1193,8 +1475,18 @@ impl World {
         &mut self,
         attacker: Entity,
         on: Entity,
-        sources: &[Source],
+        sources: &SourceList,
     ) -> Option<SplitShot> {
+        if self.modifiers.get(attacker).is_some_and(|m| {
+            m.active().any(|h| {
+                matches!(
+                    h.kind.effect_id(),
+                    bota_proto::EffectId::FLAK_CANNON | bota_proto::EffectId::MEDUSA_SPLIT_SHOT
+                )
+            })
+        }) {
+            return None;
+        }
         let (source, _) = strongest(sources, |strike, _| match strike {
             Strike::Split { count, .. } => Some(i32::from(count)),
             _ => None,
@@ -1400,8 +1692,15 @@ impl World {
                 }
                 continue;
             }
-            // Physical lifesteal requires DamageKind::Physical; flat on-attack heal (Possessed
-            // Mask) triggers even when attack damage is fully absorbed by a barrier.
+            // Mist Coil's attack, Kez's Echo Slash, and Void Spirit's Astral Step never cleave.
+            let allow_cleave = blow.effect != HitEffect::MistCoilAttack
+                && !matches!(
+                    blow.inflictor,
+                    Some(Inflictor::Ability(
+                        AbilityId::ECHO_SLASH | AbilityId::ASTRAL_STEP
+                    ))
+                );
+            self.on_attack_landed_echo_sabre(by, on);
             self.lifesteal(by, on, blow.stolen, blow.kind);
             self.apply_attack_heal(by, on, blow.dealt);
             self.on_mortal_strike_landed(by, on, blow);
@@ -1411,7 +1710,9 @@ impl World {
             self.on_chaos_strike_landed(by, on, blow);
             self.on_attack_landed_alchemist(by, on);
             self.on_attack_landed_windrunner(by);
-            self.empower_cleave_on_attack(by, on, blow);
+            if allow_cleave {
+                self.empower_cleave_on_attack(by, on, blow);
+            }
             if let Some(vendetta) = blow.vendetta {
                 self.on_vendetta_attack_landed(by, on, vendetta);
             }
@@ -1472,9 +1773,6 @@ impl World {
                     self.let_loose_chain(by, item, blow.target, blow.at);
                 }
             }
-            // Mist Coil's attack and Kez's Echo Slash never cleave.
-            let allow_cleave = blow.effect != HitEffect::MistCoilAttack
-                && blow.inflictor != Some(Inflictor::Ability(AbilityId::ECHO_SLASH));
             if allow_cleave && !self.broken(by) && !self.wears_illusion(by) {
                 let cleave_level = self.carried_level(by, bota_proto::AbilityId::GREAT_CLEAVE);
                 if cleave_level > 0 {
@@ -1530,7 +1828,7 @@ impl World {
                     }
                 }
             }
-            for source in self.sources(by) {
+            for source in self.sources(by).iter() {
                 match (source.strike, source.origin) {
                     (Strike::Splash { radius, pct }, _) => {
                         self.splash(by, Some(source.origin.inflictor()), blow, (radius, pct));

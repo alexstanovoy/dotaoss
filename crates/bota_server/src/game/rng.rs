@@ -379,6 +379,15 @@ impl Rolls {
         self.0.get_mut(place).and_then(Option::as_mut)
     }
 
+    /// Replaces the entry at `place` with `entry`, returning the previous entry if any.
+    pub fn replace(&mut self, place: usize, entry: Option<PseudoRandom>) -> Option<PseudoRandom> {
+        if self.0.len() <= place {
+            entry.as_ref()?;
+            self.0.resize_with(place + 1, || None);
+        }
+        std::mem::replace(&mut self.0[place], entry)
+    }
+
     /// Every source opened, by place.
     pub fn sources(&self) -> &[Option<PseudoRandom>] {
         &self.0
@@ -444,6 +453,22 @@ pub struct PrdBank {
     pub blind: Option<PseudoRandom>,
     /// Additional per-source damage block PRD sequences (source index 1+).
     pub extra_blocks: Rolls,
+    /// Next per-entity item instance UID assigned lazily on first item PRD roll.
+    pub next_item_uid: u32,
+    /// Item instance UIDs currently bound to each carried slot (`0..INVENTORY_SLOTS` + neutral).
+    pub slot_uids: [u32; bota_core::rules::INVENTORY_SLOTS + 1],
+    /// Detached item PRD states (e.g. backpacked items) keyed by instance UID.
+    pub detached_items: Vec<(
+        u32,
+        [Option<PseudoRandom>; bota_core::MAX_ITEM_STRIKES],
+        Option<PseudoRandom>,
+    )>,
+}
+
+impl PrdBank {
+    pub fn has_item_prd(&self) -> bool {
+        self.next_item_uid != 0
+    }
 }
 
 impl StateHash for PrdBank {
@@ -472,6 +497,17 @@ impl StateHash for PrdBank {
         if !self.extra_blocks.sources().is_empty() {
             fnv.u8(0x37);
             self.extra_blocks.state_hash(fnv);
+        }
+        if self.next_item_uid != 0 {
+            fnv.u8(0x38);
+            self.next_item_uid.state_hash(fnv);
+            self.slot_uids.state_hash(fnv);
+            self.detached_items.len().state_hash(fnv);
+            for (uid, crits, pierce) in &self.detached_items {
+                uid.state_hash(fnv);
+                crits.state_hash(fnv);
+                pierce.state_hash(fnv);
+            }
         }
     }
 }
@@ -526,6 +562,9 @@ mod specimens {
                 uphill: Specimen::high(),
                 blind: Specimen::high(),
                 extra_blocks: Specimen::high(),
+                next_item_uid: 1,
+                slot_uids: [1, 0, 0, 0, 0, 0, 0],
+                detached_items: Vec::new(),
             }
         }
     }

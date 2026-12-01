@@ -19,8 +19,8 @@ use bota_proto::{
 
 use crate::game::{
     Action, ActionPhase, ActionState, Category, Entity, Event, Hit, HitEffect, Laid, PendingCast,
-    Projectile, PseudoRandom, Purpose, RefusedOrder, Rider, RiderKind, Riders, Stats,
-    VendettaStrike, World, ability_hooks, wire_id,
+    Projectile, PseudoRandom, Purpose, RefusedOrder, Riders, Stats, VendettaStrike, World,
+    ability_hooks, wire_id,
 };
 use bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
 use bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT_V;
@@ -76,6 +76,8 @@ struct SwingSetup {
     vendetta: Option<VendettaStrike>,
     shadow_realm: Option<(i32, i32)>,
     potency: ItemPotency,
+    backstab_bonus: i32,
+    backstab_true_strike: bool,
 }
 
 struct MainSwing {
@@ -785,6 +787,7 @@ impl World {
         self.disjoint_newly_hidden();
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
+            self.sync_item_prd(entity);
             self.run_action(entity);
         }
         self.recycle_entity_snapshot(entities);
@@ -1083,8 +1086,7 @@ impl World {
                     || (action.orb.is_none()
                         && self.target.get(entity).is_none()
                         && self.static_link_target(entity) != Some(target))
-                    || ((action.orb.is_some() || self.jetpack_flying(entity))
-                        && self.disarmed(entity))
+                    || self.disarmed(entity)
                     || action
                         .orb
                         .is_some_and(|slot| self.manual_orb_silenced(entity, slot))
@@ -1701,22 +1703,19 @@ impl World {
                 }),
             PendingCast::Ability { slot, .. } => {
                 let id = self.ability_in(entity, slot);
-                matches!(
-                    id,
-                    AbilityId::JUXTAPOSE
-                        | AbilityId::TRACK
-                        | AbilityId::FRIENDLY_SHADOW
-                        | AbilityId::SHADOW_WALK
-                        | AbilityId::SKELETON_WALK
-                        | AbilityId::SWITCH_STANCE
-                        | AbilityId::GHOST_WALK
-                        | AbilityId::QUAS
-                        | AbilityId::WEX
-                        | AbilityId::EXORT
-                        | AbilityId::INVOKE
-                        | AbilityId::SWITCH_DISCIPLINE
-                        | AbilityId::RAVENS_VEIL
-                )
+                ability_def(id)
+                    .and_then(|def| bota_core::ability_data(def.key))
+                    .is_some_and(|d| d.behavior.has(Behavior::IGNORE_INVISIBLE))
+                    || matches!(
+                        id,
+                        AbilityId::JUXTAPOSE
+                            | AbilityId::TRACK
+                            | AbilityId::FRIENDLY_SHADOW
+                            | AbilityId::SHADOW_WALK
+                            | AbilityId::SKELETON_WALK
+                            | AbilityId::GHOST_WALK
+                            | AbilityId::RAVENS_VEIL
+                    )
             }
         };
         let went = match what {
@@ -1818,9 +1817,14 @@ impl World {
                 } else {
                     base
                 };
+                let backswing = if id == AbilityId::ASTRAL_STEP && def.backswing == 0 {
+                    400
+                } else {
+                    def.backswing
+                };
                 (
                     self.base_ability_cast_point(entity, id, def.point),
-                    def.backswing,
+                    backswing,
                     duration,
                 )
             }
@@ -2122,6 +2126,7 @@ impl World {
             target_told_to: self.who_may_name(Some(on)),
         });
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
+        let backstab_true_strike = invis_strike.is_some_and(|(_, break_ticks, _)| break_ticks > 0);
         let backstab_bonus = self.apply_item_backstab(attacker, on, invis_strike, potency);
         let setup = SwingSetup {
             forced_effect,
@@ -2131,40 +2136,25 @@ impl World {
             vendetta: vendetta_strike,
             shadow_realm,
             potency,
+            backstab_bonus,
+            backstab_true_strike,
         };
-        let damage = self.roll_swing_damage(attacker, on, stats, backstab_bonus);
+        let damage = self.roll_swing_damage(attacker, on, stats);
         let main = self.prepare_main_swing(attacker, on, stats, damage, &setup);
         self.release_main_swing(attacker, on, stats, main);
     }
 
-    fn roll_swing_damage(
-        &mut self,
-        attacker: Entity,
-        on: Entity,
-        stats: &Stats,
-        backstab_bonus: i32,
-    ) -> i32 {
-        // What is carried against creeps is worth nothing against anything else.
+    fn roll_swing_damage(&mut self, attacker: Entity, on: Entity, stats: &Stats) -> i32 {
+        // What is carried against creeps is worth nothing against anything else (or allied denies).
         let forest_pct = self.spirit_of_the_forest_pct(attacker, on);
         let mut damage = stats.damage
             + stats.base_attack_damage * forest_pct / 100
-            + backstab_bonus
             + self.roll_damage(
                 stats.damage_spread + stats.base_attack_spread * forest_pct / 100,
                 stats.roll_count,
             )
-            + if self
-                .kind
-                .get(on)
-                .copied()
-                .is_some_and(|kind| kind_def(kind).creep)
-            {
-                stats.damage_to_creeps
-            } else {
-                0
-            }
+            + self.creep_bonus_damage(attacker, on, stats)
             + self.keen_scope_bonus(attacker, on)
-            + self.fury_swipes_bonus_damage(attacker, on)
             + self.incapacitating_bite_damage(attacker, on)
             + self.feast_bonus_damage(attacker, on);
         damage = if stats.projectile_speed.is_some()
@@ -2199,26 +2189,26 @@ impl World {
         }
         let mut damage = self.skeleton_attack_damage(attacker, on, damage);
         let class_pct = self.class_pct_of(attacker, on);
-        let mut boost = self.boost_of(attacker, on, stats);
         let mut walrus_effect: Option<HitEffect> = None;
+        let mut walrus_crit = 0;
         if setup.forced_effect.is_none()
             && shredder_effect.is_none()
             && let Some((wp_bonus, wp_crit, wp_air)) = self.maybe_trigger_walrus_punch(attacker, on)
         {
             damage += wp_bonus;
-            if wp_crit > boost.crit_pct {
-                boost.crit_pct = wp_crit;
-            }
-            boost.critical = true;
-            boost.accurate = true;
+            walrus_crit = wp_crit;
             walrus_effect = Some(HitEffect::WalrusPunch { air_ticks: wp_air });
         }
-        let riders = self.main_swing_riders(
+        let mut boost = self.boost_of_forced(attacker, on, stats, walrus_crit);
+        if walrus_effect.is_some() {
+            boost.accurate = true;
+        }
+        let riders = self.attack_riders(
             attacker,
             on,
             stats,
             (damage, class_pct),
-            boost,
+            &boost,
             setup.shadow_realm,
         );
         let (swing, damage, effect) = self.make_main_swing(
@@ -2244,38 +2234,6 @@ impl World {
             split: boost.split,
             accurate: boost.accurate,
         }
-    }
-
-    fn main_swing_riders(
-        &mut self,
-        attacker: Entity,
-        on: Entity,
-        stats: &Stats,
-        (damage, class_pct): (i32, i32),
-        boost: super::strike::Boost,
-        shadow_realm: Option<(i32, i32)>,
-    ) -> Riders {
-        let mut riders = Riders::NONE;
-        riders.shadow_realm = shadow_realm;
-        // A critical strike landed as magic deals its share of the swing on top, amplified as
-        // the magic riding with a swing is.
-        if let Some((pct, item)) = boost.phantom {
-            riders.add(Rider {
-                inflictor: Inflictor::Item(item),
-                kind: RiderKind::Magic {
-                    damage: damage * pct / 100 * class_pct / 100,
-                    amp_bp: stats.attack_rider_amp_bp(DamageKind::Magical),
-                },
-            });
-        }
-        if let Some(item) = boost.chain {
-            riders.add(Rider {
-                inflictor: Inflictor::Item(item),
-                kind: RiderKind::Chain,
-            });
-        }
-        self.phase_shift_attack_rider(attacker, on, stats, &mut riders);
-        riders
     }
 
     fn make_main_swing(
@@ -2307,7 +2265,13 @@ impl World {
             .forced_tidebringer
             .or_else(|| self.prepare_tidebringer(attacker, on, false))
             .map(|tide| tide.scaled(damage + split_base, boost.crit_pct, class_pct));
-        let raw_damage = (damage + split_base) * boost.crit_pct / 100 + boost.marksmanship_bonus;
+        // Fury Swipes rides post-crit (does not crit, still cleaves & lifesteals);
+        // Shadow Blade / Silver Edge backstab also does not multiply with crit.
+        let post_crit_cleavable = self.fury_swipes_bonus_damage(attacker, on);
+        let raw_damage = (damage + split_base) * boost.crit_pct / 100
+            + boost.marksmanship_bonus
+            + post_crit_cleavable
+            + setup.backstab_bonus;
         let hit_effect = wind_walk_effect(effect, setup.wind_walk_stun_ticks);
         let (classed_damage, damage_effect) =
             self.class_attack_damage(on, raw_damage, class_pct, hit_effect, &mut laid);
@@ -2330,10 +2294,11 @@ impl World {
             accurate: boost.accurate
                 || boost.chain.is_some()
                 || laid_true_strike
+                || setup.backstab_true_strike
                 || self.normal_punch_ready(attacker, on)
                 || setup.vendetta.is_some()
                 || setup.meld_effect.is_some(),
-            pierced: self.roll_pierces(attacker, on, stats, class_pct, potency),
+            pierced: self.roll_pierces(attacker, on, stats, potency),
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             // The magic riding with a swing (a pierce's) takes spell amplification as a spell's.
             // Pierce stocks a separate base value for illusions.
@@ -2393,14 +2358,8 @@ impl World {
         match stats.projectile_speed {
             None => {
                 let extra_swing = swing.clone();
-                let echo_second = self.trigger_echo_strike(attacker, on);
+                self.trigger_echo_strike(attacker, on);
                 self.strike_home(attacker, on, main.swing);
-                if echo_second {
-                    self.perform_instant_attack(super::strike::InstantAttackSpec {
-                        roll_damage: true,
-                        ..super::strike::InstantAttackSpec::with_procs(attacker, on)
-                    });
-                }
                 self.fire_lil_shredder_extra_targets(
                     attacker,
                     on,
@@ -2916,17 +2875,16 @@ impl World {
             .unwrap_or(0)
     }
 
-    /// The pierces that land on a swing at `on`, each with the magical
-    /// damage it adds by the swing's damage class and the item that pierced:
-    /// every pierce the attacker carries ([`carried_pierces`]) rolls on a
-    /// pseudo-random sequence of its own, its item's slot's, and a
-    /// structure is never pierced.
+    /// The pierces that land on a swing at `on`, each with the magical damage it adds and the
+    /// item that pierced: every pierce the attacker carries ([`carried_pierces`]) rolls on a
+    /// pseudo-random sequence of its own. A structure is never pierced, and magical pierce damage
+    /// is never scaled by the physical attack/armor class matrix (e.g. vs Siege creeps), while
+    /// still proccing on allied creep denies per Dota 7.42a.
     pub(super) fn roll_pierces(
         &mut self,
         attacker: Entity,
         on: Entity,
         stats: &Stats,
-        class_pct: i32,
         potency: ItemPotency,
     ) -> Vec<(i32, ItemId)> {
         let structure = self
@@ -2954,13 +2912,14 @@ impl World {
                 .for_value(pierce.chance_uses_potency)
                 .odds(pierce.chance);
             let chance = self.fortune_proc_odds(attacker, on, chance);
+            self.bind_item_prd_slot(attacker, at);
             let rng = &self.rng;
             let bank = self.prd.get_or_insert_with(attacker, Default::default);
             let source = bank.pierce.at(at, || {
                 PseudoRandom::new(rng.for_unit(Purpose::Pierce, wire_id(attacker), at as u8))
             });
             if source.roll(chance) {
-                landed.push((damage * class_pct / 100, pierce.item));
+                landed.push((damage, pierce.item));
             }
         }
         landed

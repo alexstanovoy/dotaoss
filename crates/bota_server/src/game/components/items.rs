@@ -117,6 +117,10 @@ pub struct ItemStack {
     /// Ticks remaining until the next charge restores (Hand of Midas, Holy Locket, Consecrated Wraps).
     #[state_hash(ext = 0xB5)]
     pub recharge_left: u16,
+    /// Monotonic per-carrier instance identity assigned on first PRD roll so slot swaps
+    /// preserve this item's pseudo-random streak (`ECON-15`).
+    #[state_hash(ext = 0xB6)]
+    pub uid: u32,
 }
 
 impl ItemStack {
@@ -175,6 +179,7 @@ impl ItemStack {
             active: true,
             passive_wait: 0,
             recharge_left: 0,
+            uid: 0,
         })
     }
 
@@ -212,6 +217,7 @@ impl ItemStack {
             active: true,
             passive_wait: 0,
             recharge_left: 0,
+            uid: 0,
         }
     }
 
@@ -309,6 +315,7 @@ impl ItemStack {
             locked: false,
             disassemble_until: 0,
             recharge_left: 0,
+            uid: 0,
             ..*self
         };
         if self.id == ItemId::WARD_DISPENSER {

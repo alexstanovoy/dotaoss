@@ -4,7 +4,8 @@
 
 use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 use bota_core::{
-    BlinkLand, ForceKind, InvisSpec, ModifierKind, SpellCastProc, SpellShieldSpec, item_def, rules,
+    BlinkLand, Dispel as CoreDispel, ForceKind, InvisSpec, ModFlags, ModifierKind, SpellCastProc,
+    SpellShieldSpec, StatDelta, item_def, rules,
 };
 use bota_proto::{EffectId, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2};
 
@@ -778,16 +779,28 @@ impl World {
     }
 
     /// Passive Echo Strike (Echo Sabre / Harpoon): on a melee real hero's attack,
-    /// applies the slow and returns `true` if a bonus immediate strike should land.
-    pub(crate) fn trigger_echo_strike(&mut self, attacker: Entity, target: Entity) -> bool {
+    /// grants `ECHO_SABRE_HASTE` (+490 AS) for the follow-up strike and starts cooldown.
+    /// The movement slow is applied only in [`Self::on_attack_landed_echo_sabre`] when an attack lands.
+    pub(crate) fn trigger_echo_strike(&mut self, attacker: Entity, target: Entity) {
+        if let Some(mods) = self.modifiers.get_mut(attacker)
+            && let Some(haste) = mods
+                .0
+                .iter_mut()
+                .find(|m| m.kind.effect_id() == EffectId::ECHO_SABRE_HASTE)
+        {
+            // Keep active through this tick's `land_strikes` so the follow-up hit can apply slow,
+            // then expire at the start of the next tick before another attack cycle advances.
+            haste.ticks_left = Some(1);
+            return;
+        }
         if !self.is_non_illusion_hero(attacker)
             || self
                 .stats
                 .get(attacker)
                 .is_none_or(|s| s.projectile_speed.is_some())
-            || !self.living_unit(target)
+            || !self.proc_target(attacker, target)
         {
-            return false;
+            return;
         }
         if self
             .item_wave_c
@@ -795,13 +808,13 @@ impl World {
             .iter()
             .any(|&(e, cd)| e == attacker && cd > 0)
         {
-            return false;
+            return;
         }
         let Some((item, spec)) = self
             .proc_items(attacker)
             .find_map(|def| def.echo_strike.map(|spec| (def.id, spec)))
         else {
-            return false;
+            return;
         };
         let cd = self.cooldown_after_rate(attacker, spec.cooldown_ticks);
         if let Some(entry) = self
@@ -815,6 +828,39 @@ impl World {
             self.item_wave_c.echo_cooldowns.push((attacker, cd));
         }
         self.mirror_passive_item_cooldown(attacker, cd, |def| def.echo_strike.is_some());
+        let haste = ModifierKind::StatMod {
+            effect: EffectId::ECHO_SABRE_HASTE,
+            dispel: CoreDispel::No,
+            stackable: false,
+            delta: StatDelta {
+                attack_speed: 490,
+                ..StatDelta::ZERO
+            },
+            flags: ModFlags::NONE,
+        };
+        self.put_item_modifier(attacker, item, attacker, haste, 45);
+        self.ensure_stats(attacker);
+    }
+
+    /// Applies Echo Sabre / Harpoon movement slow strictly on landed attacks (never on missed swings).
+    pub(crate) fn on_attack_landed_echo_sabre(&mut self, attacker: Entity, target: Entity) {
+        let item = self.modifiers.get(attacker).and_then(|mods| {
+            mods.active().find_map(|m| {
+                (m.kind.effect_id() == EffectId::ECHO_SABRE_HASTE)
+                    .then_some(m.inflictor)
+                    .flatten()
+                    .and_then(|inf| match inf {
+                        Inflictor::Item(id) => Some(id),
+                        Inflictor::Ability(_) => None,
+                    })
+            })
+        });
+        let Some(item) = item else {
+            return;
+        };
+        let Some(spec) = item_def(item).and_then(|def| def.echo_strike) else {
+            return;
+        };
         if !self.is_spell_blocked(target, false) {
             let kind = ModifierKind::EchoSabreSlow {
                 slow_pct: spec.slow_pct,
@@ -823,7 +869,6 @@ impl World {
             self.put_item_modifier(attacker, item, target, kind, spec.slow_ticks);
             self.ensure_stats(target);
         }
-        true
     }
 
     /// Passive Phylactery / Caduceus proc when a unit-targeted ability is cast on `target`.

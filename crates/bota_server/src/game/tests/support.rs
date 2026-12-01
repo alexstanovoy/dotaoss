@@ -817,6 +817,7 @@ pub(crate) fn fresh_stack(item: ItemId, charges: u8) -> ItemStack {
         rune: None,
         backpack: Default::default(),
         recharge_left: 0,
+        uid: 0,
     }
 }
 
@@ -980,6 +981,7 @@ pub(crate) fn a_stack_of(item: ItemId, owner: u8) -> ItemStack {
         rune: None,
         backpack: Default::default(),
         recharge_left: 0,
+        uid: 0,
     }
 }
 

@@ -12,8 +12,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, Hit, Modifier, PseudoRandom, Purpose, RemovalReason, StatBonus,
-    Stats, World, wire_id,
+    AbilityBook, AbilityState, Hit, Modifier, Purpose, RemovalReason, StatBonus, Stats, World,
+    wire_id,
 };
 use bota_core::heroes::lycan::data::{
     LYCAN_FERAL_IMPULSE_V, LYCAN_HOWL_V, LYCAN_PACK_HUNTER_V, LYCAN_SHAPESHIFT_V,
@@ -84,42 +84,6 @@ pub(super) fn apply_lycan_form<'a>(
 }
 
 impl World {
-    pub(super) fn apply_shapeshift_crit(
-        &mut self,
-        attacker: Entity,
-        boost: &mut super::strike::Boost,
-    ) {
-        if let Some(ss_lvl) = self.modifiers.get(attacker).and_then(|m| {
-            m.active().find_map(|h| {
-                matches!(
-                    h.kind.effect_id(),
-                    bota_proto::EffectId::SHAPESHIFT
-                        | bota_proto::EffectId::SHAPESHIFT_SPEED
-                        | bota_proto::EffectId::WOLF_BITE
-                )
-                .then_some(h.cached_radius.unwrap_or(0).max(0) as usize)
-            })
-        }) {
-            let ss_data = &LYCAN_SHAPESHIFT_V;
-            let chance = ss_data.crit_chance.at(ss_lvl).int().clamp(0, 100) as u8;
-            let mult = ss_data.crit_multiplier.at(ss_lvl).int();
-            if chance > 0 && mult > 100 {
-                let odds = Odds::percent(chance);
-                let rng = &self.rng;
-                let bank = self.prd.get_or_insert_with(attacker, Default::default);
-                let prd = bank.crit.at(7, || {
-                    PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(attacker), 7))
-                });
-                if prd.roll(odds) {
-                    if mult > boost.crit_pct {
-                        boost.crit_pct = mult;
-                    }
-                    boost.critical = true;
-                }
-            }
-        }
-    }
-
     fn lycan_heal_with_restoration(
         &mut self,
         source: Entity,
