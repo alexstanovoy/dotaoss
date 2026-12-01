@@ -9,9 +9,10 @@
 //!   (Decay, Duel, Track, Magic Stick, ...) treat as a hero;
 //! - [`World::upgrade_holder`]: the seat whose consumed Aghanim's and Moon Shard a body carries.
 
+use bota_core::kind_def;
 use bota_proto::{SlotId, UnitKind};
 
-use crate::game::{Entity, HeroBodyRole, Seat, World};
+use crate::game::{Def, Entity, HeroBodyRole, Seat, World};
 
 /// Which of a seat's bodies [`World::seat_bodies`] yields.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,6 +68,49 @@ impl World {
         self.is_hero(entity) && !self.wears_illusion(entity)
     }
 
+    /// Whether `entity` is Lone Druid's Spirit Bear.
+    #[inline]
+    pub fn is_spirit_bear(&self, entity: Entity) -> bool {
+        matches!(
+            self.hero_body_role.get(entity),
+            Some(HeroBodyRole::SpiritBear { .. })
+        )
+    }
+
+    /// Dota's `IsRealHero`: non-illusion hero bodies plus Lone Druid's Spirit Bear.
+    #[inline]
+    pub fn is_real_hero(&self, entity: Entity) -> bool {
+        self.is_non_illusion_hero(entity) || self.is_spirit_bear(entity)
+    }
+
+    /// Dota's `IsConsideredHero`: hero bodies (including illusions) and creep-heroes.
+    #[inline]
+    pub fn is_considered_hero(&self, entity: Entity) -> bool {
+        self.is_hero(entity) || self.is_creep_hero(entity)
+    }
+
+    /// Whether `entity` is controlled by a player seat (hero, illusion, Spirit Bear, Tempest
+    /// Double, Meepo clone, player summons, dominated/persuaded creeps).
+    #[inline]
+    pub fn is_player_controlled(&self, entity: Entity) -> bool {
+        self.owner.contains(entity)
+    }
+
+    /// Whether `entity` carries the `IsAncient` unit flag (Ancient neutrals, Roshan, Couriers).
+    #[inline]
+    pub fn is_ancient(&self, entity: Entity) -> bool {
+        self.def.get(entity).is_some_and(|Def(def)| def.ancient)
+    }
+
+    /// Whether `entity` is a hero/basic unit struck by area spells (not a building, ward, banner,
+    /// or courier).
+    #[inline]
+    pub fn struck_by_area_spells(&self, entity: Entity) -> bool {
+        self.kind
+            .get(entity)
+            .is_some_and(|&kind| kind_def(kind).struck_by_area_spells)
+    }
+
     /// The seat whose consumed upgrades `body` carries: its own for the main hero, its main's for
     /// a Tempest Double or a Meepo clone, and its caster's for a Scepter Vengeance illusion.
     pub(crate) fn upgrade_holder(&self, body: Entity) -> Option<SlotId> {
@@ -84,25 +128,59 @@ impl World {
     /// Doubles, Meepo clones, Spirit Bear, Brewlings and the illusions it controls.
     /// This can include a dead `seat.unit`. Check liveness when needed.
     pub(crate) fn seat_bodies(&self, seat: SlotId, filter: BodyFilter) -> Vec<Entity> {
-        let main = self.seat(seat).and_then(|held| held.unit);
-        let mut bodies: Vec<Entity> = main.filter(|_| filter.main).into_iter().collect();
-        let second = self.hero_body_role.iter().filter(|&(body, role)| {
-            Some(body) != main
-                && !matches!(role, HeroBodyRole::MainHero | HeroBodyRole::Illusion { .. })
-                && filter.admits(Some(*role))
-                && self.owner_seat_of(body) == Some(seat)
-        });
-        bodies.extend(second.map(|(body, _)| body));
-        if filter.illusions {
-            let illusions = self
-                .illusion
-                .iter()
-                .filter(|(_, illusion)| self.owner_seat_of(illusion.owner()) == Some(seat));
-            bodies.extend(illusions.map(|(body, _)| body));
-        }
-        bodies.sort_unstable_by_key(|body| body.index().0);
-        bodies.dedup();
+        let mut bodies = Vec::new();
+        self.push_seat_bodies(
+            seat,
+            self.seat(seat).and_then(|s| s.unit),
+            filter,
+            &mut bodies,
+        );
         bodies
+    }
+
+    fn push_seat_bodies(
+        &self,
+        seat: SlotId,
+        main: Option<Entity>,
+        filter: BodyFilter,
+        out: &mut Vec<Entity>,
+    ) {
+        let start = out.len();
+        if filter.main
+            && let Some(main) = main
+        {
+            out.push(main);
+        }
+        if !self.hero_body_role.is_empty() {
+            for (body, role) in self.hero_body_role.iter() {
+                if Some(body) != main
+                    && !matches!(role, HeroBodyRole::MainHero | HeroBodyRole::Illusion { .. })
+                    && filter.admits(Some(*role))
+                    && self.owner_seat_of(body) == Some(seat)
+                {
+                    out.push(body);
+                }
+            }
+        }
+        if filter.illusions {
+            for (body, illusion) in self.illusion.iter() {
+                if self.owner_seat_of(illusion.owner()) == Some(seat) {
+                    out.push(body);
+                }
+            }
+        }
+        if out.len() - start > 1 {
+            let slice = &mut out[start..];
+            slice.sort_unstable_by_key(|body| body.index().0);
+            let mut write = 1;
+            for read in 1..slice.len() {
+                if slice[read] != slice[write - 1] {
+                    slice[write] = slice[read];
+                    write += 1;
+                }
+            }
+            out.truncate(start + write);
+        }
     }
 
     /// Every seat's kit-carrying hero bodies ([`BodyFilter::KIT_CARRIERS`]), seat by seat: what
@@ -117,35 +195,8 @@ impl World {
     /// heap allocations.
     pub(crate) fn kit_carrying_heroes_into(&self, out: &mut Vec<Entity>) {
         out.clear();
-        let has_roles = !self.hero_body_role.is_empty();
         for seat in &self.seats {
-            let start = out.len();
-            if let Some(main) = seat.unit {
-                out.push(main);
-            }
-            if has_roles {
-                for (body, role) in self.hero_body_role.iter() {
-                    if Some(body) != seat.unit
-                        && !matches!(role, HeroBodyRole::MainHero | HeroBodyRole::Illusion { .. })
-                        && BodyFilter::KIT_CARRIERS.admits(Some(*role))
-                        && self.owner_seat_of(body) == Some(seat.slot)
-                    {
-                        out.push(body);
-                    }
-                }
-                if out.len() - start > 1 {
-                    let slice = &mut out[start..];
-                    slice.sort_unstable_by_key(|body| body.index().0);
-                    let mut write = 1;
-                    for read in 1..slice.len() {
-                        if slice[read] != slice[write - 1] {
-                            slice[write] = slice[read];
-                            write += 1;
-                        }
-                    }
-                    out.truncate(start + write);
-                }
-            }
+            self.push_seat_bodies(seat.slot, seat.unit, BodyFilter::KIT_CARRIERS, out);
         }
     }
 
@@ -193,14 +244,7 @@ impl World {
 }
 
 fn is_creep_kind(kind: UnitKind) -> bool {
-    matches!(
-        kind,
-        UnitKind::CreepMelee
-            | UnitKind::CreepFlagbearer
-            | UnitKind::CreepRanged
-            | UnitKind::CreepSiege
-            | UnitKind::CreepNeutral
-    )
+    kind_def(kind).lane_creep || kind == UnitKind::CreepNeutral
 }
 
 /// The seat whose consumed upgrades a hero body carries by its role alone: its own seat for a

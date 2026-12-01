@@ -632,12 +632,14 @@ impl World {
         }
     }
 
-    /// Returns the equipped artifact ID for a non-illusion carrier.
+    /// Returns the equipped artifact ID when the carrier is allowed to trigger it (non-illusions,
+    /// plus illusions for artifacts declaring [`ItemDef::works_on_illusions`]).
     fn equipped_neutral_artifact(&self, entity: Entity) -> Option<ItemId> {
-        if self.wears_illusion(entity) {
+        let id = self.neutral_artifact(entity)?.id;
+        if self.wears_illusion(entity) && !item_def(id).is_some_and(|def| def.works_on_illusions) {
             return None;
         }
-        self.neutral_artifact(entity).map(|item| item.id)
+        Some(id)
     }
 
     /// Dispatches `UseSpec::NeutralActive`. A shielded cast still counts as a successful use.
@@ -1248,7 +1250,7 @@ impl World {
         if !self.clearance.stands_clear(at) {
             at = from.pos;
         }
-        let spawned = self.spawn_illusion(IllusionSpec {
+        let spawned = self.spawn_strong_illusion(IllusionSpec {
             owner: user,
             template_unit: user,
             pos: at,
@@ -1259,7 +1261,7 @@ impl World {
             inflictor: Some(Inflictor::Item(RIFTSHADOW_PRISM)),
             lifetime: IllusionLifetime::TimedLife(duration_ticks),
             bounty_override: None,
-            copy_hp_mana: true,
+            copy_hp_mana: false,
         });
         if spawned.is_none()
             && let Some(pool) = self.health.get_mut(user)

@@ -274,9 +274,8 @@ impl World {
             book.slots
                 .push(wolf_ability(AbilityId::LYCAN_WOLF_HIGHTAIL));
         }
-        if !book.slots.is_empty() {
-            self.abilities.insert(wolf, book);
-        }
+        book.slots.push(wolf_ability(AbilityId::TWIN_GATE_WARP));
+        self.abilities.insert(wolf, book);
         self.restore_lycan_wolf_invisibility(wolf);
     }
 

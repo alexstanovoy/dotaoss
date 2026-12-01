@@ -1122,6 +1122,11 @@ impl World {
         self.visibility.remove(target);
         self.set_team(target, side);
         self.owner.insert(target, slot);
+        self.dispel(
+            target,
+            crate::game::Dispel::Debuffs,
+            crate::game::DispelPower::Basic,
+        );
         self.march.remove(target);
         self.lane.remove(target);
         self.lane_ai.remove(target);

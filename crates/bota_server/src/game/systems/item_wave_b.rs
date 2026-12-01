@@ -2,7 +2,7 @@
 //! periodic `OnAttack` damage (Mage Slayer, Witch Blade, Parasma, Hydra's Breath), Mana Break,
 //! decaying purge slow/haste steps, and Desolator Soul Stealer kill/assist stacks.
 
-use bota_core::{ItemDef, ItemPotency, ModifierKind, OnAttack, UseSpec, item_def, kind_def, rules};
+use bota_core::{ItemDef, ItemPotency, ModifierKind, OnAttack, UseSpec, item_def, rules};
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, Target, UnitKind};
 
 use crate::game::{Dispel, DispelPower, Entity, Hit, Landed, Mana, Modifier, Table, World};
@@ -114,17 +114,14 @@ impl World {
         let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
             return false;
         };
-        let (Some(side), Some(target_side), Some(unit_kind)) = (
-            self.team.get(user).copied(),
-            self.team.get(on).copied(),
-            self.kind.get(on).copied(),
-        ) else {
+        let (Some(side), Some(target_side)) =
+            (self.team.get(user).copied(), self.team.get(on).copied())
+        else {
             return false;
         };
         if target_side == side
             || (!self.unrestricted_cast_target() && !self.can_see_of(user, on))
-            || unit_kind == UnitKind::Courier
-            || !kind_def(unit_kind).struck_by_area_spells
+            || !self.struck_by_area_spells(on)
             || self.is_spell_blocked(on, false)
             || (!self.unrestricted_cast_target()
                 && !self.within_reach(user, on, rules::units(reach)))
@@ -207,11 +204,9 @@ impl World {
         let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
             return false;
         };
-        let (Some(side), Some(target_side), Some(unit_kind)) = (
-            self.team.get(user).copied(),
-            self.team.get(on).copied(),
-            self.kind.get(on).copied(),
-        ) else {
+        let (Some(side), Some(target_side)) =
+            (self.team.get(user).copied(), self.team.get(on).copied())
+        else {
             return false;
         };
         if !self.item_wave_c.reflecting
@@ -220,10 +215,7 @@ impl World {
             return false;
         }
         if target_side == side {
-            if !params.allow_ally
-                || unit_kind == UnitKind::Courier
-                || !kind_def(unit_kind).struck_by_area_spells
-            {
+            if !params.allow_ally || !self.struck_by_area_spells(on) {
                 return false;
             }
             self.suppress_ally(user, on, item, params);
@@ -232,10 +224,7 @@ impl World {
             }
             return true;
         }
-        if unit_kind == UnitKind::Courier
-            || !kind_def(unit_kind).struck_by_area_spells
-            || self.is_spell_blocked(on, false)
-        {
+        if !self.struck_by_area_spells(on) || self.is_spell_blocked(on, false) {
             return false;
         }
         if self.check_item_spell_shield(user, on, item) {
@@ -265,10 +254,7 @@ impl World {
             other != on
                 && self.alive(other)
                 && self.team.get(other).is_some_and(|&t| sided(t))
-                && self
-                    .kind
-                    .get(other)
-                    .is_some_and(|&k| k != UnitKind::Courier && kind_def(k).struck_by_area_spells)
+                && self.struck_by_area_spells(other)
                 && (!enemies || !self.is_spell_blocked(other, false))
                 && self.pos(other).is_some_and(|p| p.within(center, radius))
         }));

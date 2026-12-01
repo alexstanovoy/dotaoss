@@ -1194,9 +1194,7 @@ impl HitCx<'_> {
         } = blow.effect
             && blow.attack
             && foe
-            && target_kind.is_some_and(|k| {
-                !kind_def(k).structure && !matches!(k, UnitKind::Ward | UnitKind::Courier)
-            })
+            && target_kind.is_some_and(|k| kind_def(k).struck_by_area_spells)
         {
             self.lay_meld(
                 blow,
@@ -1325,9 +1323,7 @@ impl HitCx<'_> {
         if blow.attack
             && !blow.removal
             && foe
-            && target_kind.is_some_and(|k| {
-                !kind_def(k).structure && !matches!(k, UnitKind::Ward | UnitKind::Courier)
-            })
+            && target_kind.is_some_and(|k| kind_def(k).struck_by_area_spells)
             && let Some(src) = blow.source
             && let Some(atk_magic) = stats
                 .get(src)
@@ -1649,6 +1645,18 @@ impl HitCx<'_> {
             && blow
                 .source
                 .is_some_and(|src| self.kind.get(src) == Some(&UnitKind::Hero));
+        let source_is_illusion = blow.striker == Some(bota_core::Striker::Illusion)
+            || blow.source.is_some_and(|src| {
+                self.illusion.contains(src)
+                    || self
+                        .modifiers
+                        .get(src)
+                        .is_some_and(super::econ::wears_illusion)
+            });
+        let target_is_structure = self
+            .kind
+            .get(blow.target)
+            .is_some_and(|&k| kind_def(k).structure);
         let (taken, pre_barrier, non_illusion, fire_shield) = damage_taken::<AMPLIFIED>(
             (*blow, shred_source),
             stat,
@@ -1664,7 +1672,7 @@ impl HitCx<'_> {
             wild_axes,
             self.bodyguard_barriers,
             self.illusion.get(blow.target).map(|il| il.taken_bp),
-            hero_attacker,
+            (hero_attacker, source_is_illusion, target_is_structure),
             self.triggers,
         );
         if self.emit_damage_triggers(*blow, fire_shield, carapace, taken) {
@@ -2658,7 +2666,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     wild_axes_amp_tenths: i32,
     bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
     illusion_taken_bp: Option<i32>,
-    hero_attacker: bool,
+    (hero_attacker, source_is_illusion, target_is_structure): (bool, bool, bool),
     triggers: &mut Vec<HitTrigger>,
 ) -> (Damage, Damage, Damage, Option<Entity>) {
     if blow.effect == HitEffect::PendulumRepayment {
@@ -2674,10 +2682,20 @@ fn damage_taken<const AMPLIFIED: bool>(
     );
     if stat.glyph {
         taken = Damage::ZERO;
-    } else if protected && blow.attack && blow.striker == Some(bota_core::Striker::Illusion) {
-        taken = taken.percent(rules::BACKDOOR_ILLUSION_ATTACK_DAMAGE_PCT);
-    } else if protected {
-        taken = taken.percent(rules::BACKDOOR_DAMAGE_PCT);
+    } else {
+        // COMB-01: illusions deal 40% (-60% penalty) attack damage to structures.
+        if blow.attack && source_is_illusion && target_is_structure {
+            taken = taken.percent(40);
+        }
+        // OBJ-14: Backdoor Protection reduces all illusion damage by 75% (25% dealt).
+        if protected {
+            let pct = if source_is_illusion {
+                rules::BACKDOOR_ILLUSION_ATTACK_DAMAGE_PCT
+            } else {
+                rules::BACKDOOR_DAMAGE_PCT
+            };
+            taken = taken.percent(pct);
+        }
     }
     if blow.kind == DamageKind::Magical {
         taken = guard.block(taken, amount, stat.cooldown_rate_bp);

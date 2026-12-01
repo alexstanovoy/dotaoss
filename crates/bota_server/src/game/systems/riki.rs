@@ -379,12 +379,14 @@ impl World {
 
     pub(crate) fn award_cloak_and_dagger_xp(
         &mut self,
-        fallen: usize,
+        fallen: Option<usize>,
         earners: Team,
         killer: Option<usize>,
         events: &mut Vec<Event>,
     ) {
-        let assisters = self.seats[fallen].assisted_by(self.tick, None);
+        let assisters = fallen
+            .map(|idx| self.seats[idx].assisted_by(self.tick, None))
+            .unwrap_or_default();
         for i in 0..self.seats.len() {
             let Some(hero) = (self.seats[i].team == earners)
                 .then(|| self.seats[i].unit)

@@ -64,36 +64,20 @@ impl World {
             if self.is_non_illusion_hero(mark) {
                 heroes_hit = heroes_hit.saturating_add(1);
             }
-            self.hits.push_back(Hit {
-                proc: None,
-                blockable_source_team: None,
-                source: Some(caster),
-                inflictor: Some(Inflictor::Ability(which)),
-                target: mark,
-                amount,
-                kind: DamageKind::Magical,
-                damage_amp_bp,
-                attack: false,
-                spell: true,
-                striker: None,
-                pierces: false,
-                uphill: false,
-                effect: HitEffect::Shadowraze {
+            self.hits.push_back(
+                Hit::spell(
+                    Some(caster),
+                    Some(Inflictor::Ability(which)),
+                    mark,
+                    amount,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                )
+                .with_effect(HitEffect::Shadowraze {
                     stack_damage,
                     slow_pct,
-                },
-                laid: crate::game::Laid::NONE,
-                removal: false,
-                spares: false,
-                reflected: false,
-                pierces_immunity: false,
-                riders: crate::game::Riders::NONE,
-                category: crate::game::Category::Plain,
-                no_lifesteal: false,
-                chaos_strike: false,
-                vendetta: None,
-                tidebringer: None,
-            });
+                }),
+            );
             if swings {
                 self.raze_strikes((caster, which), mark);
             }
@@ -368,42 +352,27 @@ impl World {
             RequiemPhase::Returning { heal_pct } if arriving => (heal_pct, None),
             RequiemPhase::Returning { heal_pct } => (heal_pct, Some(line_entity)),
         };
-        self.hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
-            source: Some(line.owner),
-            inflictor: Some(Inflictor::Ability(AbilityId::REQUIEM)),
-            target: other,
-            amount: line.damage,
-            kind: DamageKind::Magical,
-            damage_amp_bp: line.damage_amp_bp,
-            attack: false,
-            spell: true,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: if line.frightens {
-                HitEffect::Requiem {
-                    level: line.level,
-                    fear: line.fear,
-                    heal_pct,
-                    line: returning_line,
-                }
-            } else {
-                HitEffect::None
-            },
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
-        });
+        let effect = if line.frightens {
+            HitEffect::Requiem {
+                level: line.level,
+                fear: line.fear,
+                heal_pct,
+                line: returning_line,
+            }
+        } else {
+            HitEffect::None
+        };
+        self.hits.push_back(
+            Hit::spell(
+                Some(line.owner),
+                Some(Inflictor::Ability(AbilityId::REQUIEM)),
+                other,
+                line.damage,
+                DamageKind::Magical,
+                line.damage_amp_bp,
+            )
+            .with_effect(effect),
+        );
     }
 
     /// Whether a raze or a requiem line of one side, from what and with
@@ -414,11 +383,7 @@ impl World {
     pub(super) fn burns(&self, (from, with): (Entity, AbilityId), other: Entity) -> bool {
         self.hostile_unseen(from, other)
             && self.spell_reaches(with, other)
-            && self
-                .kind
-                .get(other)
-                .copied()
-                .is_some_and(|kind| kind_def(kind).struck_by_area_spells)
+            && self.struck_by_area_spells(other)
     }
 
     /// Takes a line of a requiem out of the world.

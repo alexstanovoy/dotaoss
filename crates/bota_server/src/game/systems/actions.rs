@@ -2542,7 +2542,8 @@ impl World {
             // An illusion's attack counts as a creep's.
             Some(kind) if !self.wears_illusion(attacker) => {
                 let kind = if self.kind.get(on) == Some(&UnitKind::Courier)
-                    && matches!(kind_def(*kind).attack_class, bota_core::AttackClass::Hero)
+                    && (self.is_real_hero(attacker)
+                        || matches!(kind_def(*kind).attack_class, bota_core::AttackClass::Hero))
                 {
                     UnitKind::Hero
                 } else {
@@ -2590,7 +2591,7 @@ impl World {
             };
             if attack.magic_resist_cut_pct > 0
                 && attack.magic_resist_cut_effect.is_some()
-                && (!illusion || attack.by_illusions)
+                && (!illusion || attack.by_illusions || attack.magic_resist_cut_by_illusions)
                 && attack.affects.takes(foe, target_kind)
             {
                 laid.mr_item = Some(id);

@@ -711,7 +711,10 @@ impl World {
         for blow in felt {
             let by_a_player = blow.amount > 0
                 && blow.source != Some(blow.target)
-                && blow.source.is_some_and(|source| self.is_hero(source));
+                && blow.source.is_some_and(|source| {
+                    self.is_player_controlled(source)
+                        || self.kind.get(source) == Some(&UnitKind::Roshan)
+                });
             if !by_a_player {
                 continue;
             }

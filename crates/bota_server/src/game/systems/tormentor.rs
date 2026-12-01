@@ -7,9 +7,9 @@ use bota_core::{
     TORMENTOR_ALLEVIATION_LINGER_TICKS, TORMENTOR_ALLEVIATION_RADIUS,
     TORMENTOR_REFLECT_ILLUSION_MULT, TORMENTOR_REFLECT_RADIUS, TORMENTOR_RELOCATE_DELAY_TICKS,
     TORMENTOR_RESPAWN_TICKS, TORMENTOR_SHINING_ACTIVE_TICKS, TORMENTOR_SHINING_INTERVAL_TICKS,
-    TORMENTOR_SHINING_RADIUS, TORMENTOR_SPAWN_AFTER_HORN, kind_def, rules, time_of_day,
-    tormentor_intervals, tormentor_kill_gold, tormentor_reflect_permille,
-    tormentor_shield_cap_fixed, tormentor_shield_regen_per_sec, tormentor_shining_pulse_pool,
+    TORMENTOR_SHINING_RADIUS, TORMENTOR_SPAWN_AFTER_HORN, rules, time_of_day, tormentor_intervals,
+    tormentor_kill_gold, tormentor_reflect_permille, tormentor_shield_cap_fixed,
+    tormentor_shield_regen_per_sec, tormentor_shining_pulse_pool,
 };
 use bota_proto::{
     AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, ItemId, ObjectiveKind, SlotId,
@@ -358,12 +358,7 @@ impl World {
             .filter(|&other| {
                 other != unit
                     && self.tormentor_unit_in_reach(center, reach, other)
-                    && self.kind.get(other).is_some_and(|&k| {
-                        let def = kind_def(k);
-                        def.struck_by_area_spells
-                            && !def.structure
-                            && !matches!(k, UnitKind::Ward | UnitKind::Banner | UnitKind::Courier)
-                    })
+                    && self.struck_by_area_spells(other)
             })
             .collect();
         if targets.is_empty() {
@@ -408,19 +403,18 @@ impl World {
 
     fn apply_alleviation_at(&mut self, center: Vec2) {
         let reach = rules::units(TORMENTOR_ALLEVIATION_RADIUS);
-        let heroes: Vec<Entity> = self
+        let targets: Vec<Entity> = self
             .entities
             .iter()
             .filter(|&u| {
-                self.kind.get(u) == Some(&UnitKind::Hero)
-                    && self.tormentor_unit_in_reach(center, reach, u)
+                self.struck_by_area_spells(u) && self.tormentor_unit_in_reach(center, reach, u)
             })
             .collect();
         let inf = Some(Inflictor::Ability(AbilityId::MINIBOSS_ALLEVIATION));
-        for hero in heroes {
-            let had = self.has_effect(hero, EffectId::MINIBOSS_ALLEVIATION_ACTIVE);
+        for target in targets {
+            let had = self.has_effect(target, EffectId::MINIBOSS_ALLEVIATION_ACTIVE);
             self.put_modifier(
-                hero,
+                target,
                 Modifier::new(
                     ModifierKind::StatMod {
                         effect: EffectId::MINIBOSS_ALLEVIATION_ACTIVE,
@@ -435,7 +429,7 @@ impl World {
                 ),
             );
             if !had {
-                self.ensure_stats(hero);
+                self.ensure_stats(target);
             }
         }
     }

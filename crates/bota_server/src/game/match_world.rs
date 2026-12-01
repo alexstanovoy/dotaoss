@@ -972,9 +972,8 @@ impl World {
     ) -> Result<(), RejectReason> {
         self.check_body_command(unit, order)?;
         match order {
-            Order::Move { target } | Order::Attack { target } => {
-                self.check_navigation(unit, seat, target)
-            }
+            Order::Move { target } => self.check_navigation(unit, seat, target, false),
+            Order::Attack { target } => self.check_navigation(unit, seat, target, true),
             Order::Cast { slot, target } => self.check_cast(unit, seat, *slot, target),
             Order::Buy { item } => self.check_buy(seat, *item),
             Order::CraftNeutral {
@@ -1011,12 +1010,16 @@ impl World {
         unit: Entity,
         seat: &Seat,
         target: &Target,
+        attack: bool,
     ) -> Result<(), RejectReason> {
         if matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }) {
             return Err(RejectReason::WrongTargetKind);
         }
         if let Target::Unit(named) = *target {
-            self.seen_by(seat, named)?;
+            let mark = self.seen_by(seat, named)?;
+            if attack && self.is_teammate_loot(unit, mark) {
+                return Err(RejectReason::WrongTargetKind);
+            }
             if let Some(slot) = self.interaction_at(unit, named) {
                 return self.check_interaction(unit, seat, slot, target);
             }

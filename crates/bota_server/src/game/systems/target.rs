@@ -361,6 +361,7 @@ impl World {
             || !self.can_see_of(attacker, on)
             || (self.attack_immune(on) && !self.can_attack_ethereal(attacker))
             || self.is_escape_boxed(on)
+            || self.is_teammate_loot(attacker, on)
         {
             return false;
         }

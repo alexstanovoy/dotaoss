@@ -1988,6 +1988,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             ]);
             let dealt_bp = illusion.dealt_bp
                 + super::spectre::illusion_damage_bonus(self.cx.abilities.get(illusion.owner()));
+            // Dota 7.40+ (COMB-07): illusions have fixed 800 day / 400 night vision.
+            self.now.vision = Fixed::from_int(if self.cx.night { 400 } else { 800 });
             if let Some(vision) = super::spectre::spectre_illusion_vision(self.modifiers) {
                 self.now.vision = vision;
             }
@@ -3116,7 +3118,7 @@ fn add_carried(
     now.aoe_pct = carried.aoe_pct;
     now.cast_range_bonus = carried.cast_range_bonus;
     now.bonus_gpm = kept(illusion, carried.bonus_gpm);
-    now.bonus_potency_pct = kept(illusion, carried.bonus_potency_pct);
+    now.bonus_potency_pct = carried.bonus_potency_pct;
     now.debuff_amp_pct = now.debuff_amp_pct.saturating_add(carried.debuff_amp_pct);
     now.attack_magic_damage = kept(illusion, carried.attack_magic_damage);
     now.knockback_resist_bp =
@@ -3364,25 +3366,13 @@ fn fold_modifier(
                     sums,
                     &buff,
                     level,
-                    Wearer {
-                        illusion: false,
-                        ..wearer
-                    },
+                    wearer,
                     template.is_some_and(|t| t.debuff_immune),
                 );
             }
             if let Some(template) = template {
                 if let Some(delta) = template.delta {
-                    add_stat_delta(
-                        now,
-                        sums,
-                        delta,
-                        bota_core::ModFlags::NONE,
-                        Wearer {
-                            illusion: false,
-                            ..wearer
-                        },
-                    );
+                    add_stat_delta(now, sums, delta, bota_core::ModFlags::NONE, wearer);
                 }
                 apply_presence_flags(now, sums, template.flags);
                 if template.active_damage_block.is_some() && amount > 0 {
@@ -3847,7 +3837,7 @@ fn fold_modifier(
                 now.move_speed = now
                     .move_speed
                     .max(Fixed::from_int(def.value_int("speed_base")));
-                sums.bonus_damage += def.value_int("creep_bonus_damage");
+                now.damage += def.value_int("creep_bonus_damage");
                 now.armor += Fixed::from_int(def.value_int("creep_bonus_armor"));
                 now.hp_regen += Fixed::from_ratio(
                     def.value_int("creep_bonus_hp_regen"),
@@ -4163,7 +4153,7 @@ fn add_buff(
         }
     };
     add_magic_resist_pct(now, kept(wearer.illusion, raw_resist), immunity);
-    sums.damage_pct += kept(wearer.illusion, of(Stat::DamagePct));
+    sums.damage_pct += of(Stat::DamagePct);
     sums.bonus_damage += kept(wearer.illusion, of(Stat::Damage));
     let outgoing = of(Stat::OutgoingPct) * rules::NOMINAL_BP / 100;
     now.physical_amp_bp += outgoing;
@@ -4241,7 +4231,7 @@ fn add_stat_delta(
         sums.bonus_damage += kept(wearer.illusion, i32::from(delta.damage));
     }
     if delta.damage_pct != 0 {
-        sums.damage_pct += kept(wearer.illusion, i32::from(delta.damage_pct));
+        sums.damage_pct += i32::from(delta.damage_pct);
     }
     if delta.armor_tenths != 0 {
         now.armor += kept(

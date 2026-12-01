@@ -425,6 +425,18 @@ impl World {
         }
     }
 
+    /// Whether `on` is a ground item owned by a teammate of `attacker` (not `attacker` itself).
+    pub(crate) fn is_teammate_loot(&self, attacker: Entity, on: Entity) -> bool {
+        let Some(Loot(stack, _)) = self.loot.get(on) else {
+            return false;
+        };
+        let Some(owner_seat) = self.seat(stack.owner) else {
+            return false;
+        };
+        self.team.get(attacker) == Some(&owner_seat.team)
+            && self.owner_seat_of(attacker) != Some(stack.owner)
+    }
+
     /// The stack in one of a unit's own bag slots, read in place.
     pub(crate) fn held_in_bag(&self, unit: Entity, slot: usize) -> Option<ItemStack> {
         self.inventory

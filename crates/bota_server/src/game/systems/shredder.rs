@@ -341,7 +341,7 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let add = if self.is_hero(attacker) {
+        let add = if self.is_non_illusion_hero(attacker) {
             self.lv_int(
                 target,
                 &SHREDDER_REACTIVE_ARMOR_V.stacks_per_hero_attack,
@@ -674,10 +674,7 @@ impl World {
                 self.alive(enemy)
                     && self.foes(chain.caster, enemy)
                     && !chain.hit.contains(&enemy)
-                    && self
-                        .kind
-                        .get(enemy)
-                        .is_some_and(|&kind| kind_def(kind).struck_by_area_spells)
+                    && self.struck_by_area_spells(enemy)
                     && self
                         .pos(enemy)
                         .is_some_and(|pos| segment_distance_squared(pos, from, to) <= pad2)
@@ -1094,10 +1091,7 @@ impl World {
                 self.alive(e)
                     && self.foes(saw.caster, e)
                     && !saw.hit.contains(&e)
-                    && self
-                        .kind
-                        .get(e)
-                        .is_some_and(|&k| kind_def(k).struck_by_area_spells)
+                    && self.struck_by_area_spells(e)
                     && self
                         .pos(e)
                         .is_some_and(|p| segment_distance_squared(p, prev, next) <= pad2)

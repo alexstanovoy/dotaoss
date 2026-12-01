@@ -280,6 +280,7 @@ impl World {
                     bag: None,
                     stashed_at: 0,
                     talents: Talents::default(),
+                    bkb_uses: 0,
                 });
                 Talents::default()
             }
@@ -1002,6 +1003,9 @@ fn bear_book(learned: Talents) -> AbilityBook {
             slot(AbilityId::SAVAGE_ROAR_BEAR, 0),
             slot(AbilityId::SPIRIT_BEAR_DEMOLISH, 1),
             slot(AbilityId::SPIRIT_BEAR_SPIRIT_LINK, 0),
+            slot(AbilityId::CAPTURE, 1),
+            slot(AbilityId::LAMP_USE, 1),
+            slot(AbilityId::TWIN_GATE_WARP, 1),
         ],
         talent_keys: Some(&SPIRIT_BEAR_TALENTS),
         talents: learned,

@@ -1,7 +1,7 @@
 //! Silencer (`npc_dota_hero_silencer`) abilities: Arcane Curse, Glaives of Wisdom,
 //! Last Word, Brain Drain (innate), and Global Silence.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
+use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use crate::game::carriers::Carrier;
@@ -162,10 +162,7 @@ impl World {
             || !self.can_see_of(caster, on)
             || self.attack_immune(on)
             || !self.open_to_attack_from(caster, on)
-            || !self
-                .kind
-                .get(on)
-                .is_some_and(|&k| kind_def(k).struck_by_area_spells)
+            || !self.struck_by_area_spells(on)
         {
             return false;
         }
@@ -205,10 +202,7 @@ impl World {
             || self.silenced(by)
             || !self.foes(by, on)
             || !self.ability_auto_cast(by, ab)
-            || !self
-                .kind
-                .get(on)
-                .is_some_and(|&k| kind_def(k).struck_by_area_spells)
+            || !self.struck_by_area_spells(on)
         {
             return HitEffect::None;
         }
@@ -301,7 +295,7 @@ impl World {
     }
 
     fn steal_glaives_intelligence(&mut self, by: Entity, on: Entity, level: usize) {
-        if !self.is_hero(on) || self.wears_illusion(by) {
+        if !self.is_non_illusion_hero(on) || self.wears_illusion(by) {
             return;
         }
         let steal = self.lv_int(by, &SILENCER_GLAIVES_OF_WISDOM_V.int_steal, level);
@@ -492,13 +486,11 @@ impl World {
             .entities
             .iter()
             .filter_map(|e| {
-                if !self.alive(e) || !self.foes(caster, e) || self.is_out_of_world(e) {
-                    return None;
-                }
-                let k = *self.kind.get(e)?;
-                kind_def(k)
-                    .struck_by_area_spells
-                    .then_some((e, self.is_hero(e)))
+                (self.alive(e)
+                    && self.foes(caster, e)
+                    && !self.is_out_of_world(e)
+                    && self.struck_by_area_spells(e))
+                .then_some((e, self.is_hero(e)))
             })
             .collect();
         for (enemy, is_hero) in enemies {

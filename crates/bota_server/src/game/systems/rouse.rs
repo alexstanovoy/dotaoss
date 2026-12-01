@@ -135,7 +135,7 @@ impl World {
     fn call_of(&self, side: Team, mark: Entity) -> Option<Call> {
         let their_side = self.team.get(mark).copied()?;
         if their_side == side {
-            return Some(Call::Off);
+            return self.struck_by_area_spells(mark).then_some(Call::Off);
         }
         if self.kind.get(mark) == Some(&UnitKind::Hero) {
             return Some(Call::On);

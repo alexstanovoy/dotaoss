@@ -892,6 +892,7 @@ impl World {
         if let Some(slot) = self.owner.get(owner).copied() {
             self.owner.insert(entity, slot);
         }
+        self.give_summon_gate_warp(entity, def);
         if let Some(hits) = fixed_hits.filter(|&h| h > 0) {
             let target_hp = i32::from(hits) * bota_core::QUARTERS_A_PIP;
             self.stat_bonus.insert(
@@ -939,10 +940,32 @@ impl World {
         if let Some(slot) = self.owner.get(owner).copied() {
             self.owner.insert(entity, slot);
         }
+        self.give_summon_gate_warp(entity, def);
         self.give_timed_life(entity, ticks, (Some(owner), Some(Inflictor::Item(item))));
         self.ensure_stats(entity);
         self.fill_pools(entity);
         entity
+    }
+
+    /// Grants hidden `TWIN_GATE_WARP` to mobile, player-controlled summons (`OBJ-09`).
+    fn give_summon_gate_warp(&mut self, entity: Entity, def: &'static UnitDef) {
+        if def.move_speed == 0
+            || !self.owner.contains(entity)
+            || bota_core::kind_def(def.kind).fixed
+        {
+            return;
+        }
+        let book = self
+            .abilities
+            .get_or_insert_with(entity, AbilityBook::default);
+        if !book.slots.iter().any(|s| s.id == AbilityId::TWIN_GATE_WARP) {
+            book.slots.push(AbilityState {
+                id: AbilityId::TWIN_GATE_WARP,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            });
+        }
     }
 
     /// Puts one unit of any kind on the map with what its numbers call for:

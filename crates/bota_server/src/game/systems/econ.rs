@@ -235,7 +235,9 @@ impl World {
         let killer_seat = fallen_seat.and(striker_seat);
         self.grant_xp_around(at, earners, xp, killer_seat, events);
         if let Some(fallen_seat) = fallen_seat {
-            self.award_cloak_and_dagger_xp(fallen_seat, earners, killer_seat, events);
+            self.award_cloak_and_dagger_xp(Some(fallen_seat), earners, killer_seat, events);
+        } else if self.kind.get(fallen) == Some(&UnitKind::Courier) {
+            self.award_cloak_and_dagger_xp(None, earners, striker_seat, events);
         }
         (paid, awards)
     }
@@ -292,6 +294,7 @@ impl World {
             striker_seat,
             denied,
             worths.is_some(),
+            self.kind.get(fallen) != Some(&UnitKind::Courier),
             bounty.gold,
         );
         if striker_seat.is_none()
@@ -318,7 +321,7 @@ impl World {
         if let Some(bh_before) = bh_before {
             self.award_bounty_hunter_kill_bonuses(fallen, at, &bh_before);
         }
-        if !denied && bounty.bonus > 0 {
+        if !denied && bounty.bonus > 0 && striker_seat.is_some() {
             let (bonus, breakdown) =
                 self.report_flag_bonus(at, other_side(side), bounty.bonus, striker_seat);
             paid += bonus;
@@ -547,6 +550,7 @@ impl World {
         striker_seat: Option<usize>,
         denied: bool,
         fallen_was_hero: bool,
+        counts_last_hit: bool,
         gold: GoldRange,
     ) -> i32 {
         let Some(index) = striker_seat else {
@@ -558,7 +562,7 @@ impl World {
         }
         if fallen_was_hero {
             self.seats[index].streak += 1;
-        } else {
+        } else if counts_last_hit {
             self.seats[index].last_hits += 1;
         }
         // Weighted Dice roll a creep's bounty again and keep the better roll.
@@ -763,7 +767,7 @@ impl World {
             });
         }
         let kind = source.kind?;
-        if !kind_def(kind).lane_creep && kind != UnitKind::Tower {
+        if !kind_def(kind).lane_creep && !matches!(kind, UnitKind::Tower | UnitKind::Fountain) {
             return None;
         }
         let mut damagers = self.seats[victim].hurt_by.iter().filter(|held| {
@@ -791,7 +795,7 @@ impl World {
                 (0..self.seats.len())
                     .filter(|&index| self.seats[index].team == side)
                     .collect(),
-                false,
+                kind == UnitKind::Fountain,
             ),
         };
         earners.retain(|&index| self.seats[index].team == side);

@@ -31,12 +31,18 @@ pub struct BearSlot {
     /// the one record of them, which every body of the bear's wears.
     #[state_hash(ext = 0x01)]
     pub talents: Talents,
+    /// Spirit Bear's own Black King Bar duration-tier counter, independent of the druid's.
+    #[state_hash(ext = 0x02)]
+    pub bkb_uses: u8,
 }
 
 impl BearSlot {
     /// Whether the slot still stands for anything: a body, a bag or a learned talent.
     pub fn holds_anything(&self) -> bool {
-        self.bear.is_some() || self.bag.is_some() || self.talents != Talents::default()
+        self.bear.is_some()
+            || self.bag.is_some()
+            || self.talents != Talents::default()
+            || self.bkb_uses > 0
     }
 }
 

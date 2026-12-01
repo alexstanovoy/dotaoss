@@ -141,7 +141,7 @@ impl World {
                 inflictor: Some(Inflictor::Item(ItemId::MANTA)),
                 lifetime: IllusionLifetime::OnIllusion(duration_ticks),
                 bounty_override: None,
-                copy_hp_mana: false,
+                copy_hp_mana: true,
             }) {
                 self.item_wave_e.manta_illusions.push(MantaIllusion {
                     owner: hero,
@@ -333,9 +333,7 @@ impl World {
     pub(crate) fn cast_transmute(&mut self, user: Entity, target: Target, reach: i32) -> bool {
         let Some(on) = self.item_enemy_creep(user, target, reach, |_, on| {
             // Oracle B17: Midas takes no creep a player controls, a dominated or persuaded one.
-            !self.is_ancient_neutral(on)
-                && self.owner_seat_of(on).is_none()
-                && !self.is_dominated(on)
+            !self.is_ancient(on) && self.owner_seat_of(on).is_none() && !self.is_dominated(on)
         }) else {
             return false;
         };
@@ -367,10 +365,6 @@ impl World {
                 self.events.extend(events);
             }
         }
-    }
-
-    fn is_ancient_neutral(&self, entity: Entity) -> bool {
-        self.def.get(entity).is_some_and(|d| d.0.ancient)
     }
 
     pub(crate) fn helm_target(&self, user: Entity, target: Target, reach: i32) -> Option<Entity> {
@@ -445,7 +439,7 @@ impl World {
         (kind_def(kind).creep
             && !matches!(kind, UnitKind::Roshan | UnitKind::Tormentor)
             && !self.is_crystal_clone_entity(on)
-            && !self.item_excluded_creep_hero(on)
+            && !self.is_creep_hero(on)
             && !self
                 .stats
                 .get(on)
@@ -453,10 +447,6 @@ impl World {
             && eligible(kind, on)
             && self.item_in_reach(user, on, reach))
         .then_some(on)
-    }
-
-    fn item_excluded_creep_hero(&self, unit: Entity) -> bool {
-        self.is_creep_hero(unit)
     }
 
     pub(crate) fn travel_boots_tier(&self, user: Entity) -> u8 {
@@ -834,10 +824,7 @@ impl World {
         };
         if !self.alive(victim)
             || self.team.get(source) == Some(&victim_team)
-            || !self
-                .kind
-                .get(victim)
-                .is_some_and(|&k| !kind_def(k).structure && kind_def(k).struck_by_area_spells)
+            || !self.struck_by_area_spells(victim)
             || self.illusion.get(source).is_some()
         {
             return;
@@ -1042,6 +1029,9 @@ impl World {
         let Some((item, ramp_ticks)) = self.unholy_strength(entity) else {
             return false;
         };
+        if !self.stats.contains(entity) {
+            return false;
+        }
         let still_held = self.alive(entity)
             && self
                 .active_item_stacks(entity)

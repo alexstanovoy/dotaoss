@@ -50,16 +50,16 @@ pub(crate) struct IllusionSpec {
 
 fn inherits_illusion_modifier(effect: bota_proto::EffectId) -> bool {
     use bota_proto::EffectId;
-    matches!(
-        effect,
-        EffectId::ELDER_DRAGON_FORM
-            | EffectId::TROLL_MELEE_STANCE
-            | EffectId::METAMORPHOSIS
-            | EffectId::CHEMICAL_RAGE
-            | EffectId::SHAPESHIFT
-            | EffectId::LONE_DRUID_TRUE_FORM
-            | EffectId::WOLF_BITE
-    ) || effect_def(effect).is_some_and(|def| def.kept_through_death)
+    effect_def(effect).is_some_and(|def| def.kept_through_death || def.inherited_by_illusions)
+        || matches!(
+            effect,
+            EffectId::ELDER_DRAGON_FORM
+                | EffectId::TROLL_MELEE_STANCE
+                | EffectId::METAMORPHOSIS
+                | EffectId::CHEMICAL_RAGE
+                | EffectId::SHAPESHIFT
+                | EffectId::WOLF_BITE
+        )
 }
 
 impl World {
@@ -94,8 +94,17 @@ impl World {
 
     /// Spawns a single hero illusion from `spec`: snapshots level, abilities, inventory (stripping
     /// bottled runes), and death-persisted modifiers, configures `Illusion`, `Bounty`, and lifetime
-    /// modifiers, and optionally copies current HP/mana.
+    /// modifiers, and optionally copies current HP/mana percentage.
     pub(crate) fn spawn_illusion(&mut self, spec: IllusionSpec) -> Option<Entity> {
+        self.spawn_illusion_with(spec, false)
+    }
+
+    /// Spawns a Strong Illusion (survives instant-kill Hex/Dagon/etc.) from `spec`.
+    pub(crate) fn spawn_strong_illusion(&mut self, spec: IllusionSpec) -> Option<Entity> {
+        self.spawn_illusion_with(spec, true)
+    }
+
+    fn spawn_illusion_with(&mut self, spec: IllusionSpec, strong: bool) -> Option<Entity> {
         let (team, slot, kind) = (
             self.team.get(spec.owner).copied()?,
             self.owner.get(spec.owner).copied()?,
@@ -103,7 +112,7 @@ impl World {
         );
         let illusion = self.spawn_hero(team, spec.pos, slot, kind);
         let level = self.copy_illusion_sheet(illusion, spec.template_unit);
-        self.set_up_illusion(illusion, level, spec);
+        self.set_up_illusion(illusion, level, spec, strong);
         Some(illusion)
     }
 
@@ -140,7 +149,13 @@ impl World {
         level
     }
 
-    fn set_up_illusion(&mut self, illusion: Entity, level: crate::game::Level, spec: IllusionSpec) {
+    fn set_up_illusion(
+        &mut self,
+        illusion: Entity,
+        level: crate::game::Level,
+        spec: IllusionSpec,
+        strong: bool,
+    ) {
         if let Some(transform) = self.transform.get_mut(illusion) {
             transform.facing = spec.facing;
         }
@@ -154,7 +169,7 @@ impl World {
                 dealt_bp: spec.dealt_bp,
                 taken_bp: spec.taken_bp,
                 item_potency: spec.item_potency,
-                strong: false,
+                strong,
             },
         );
         let (gold, xp) = spec.bounty_override.unwrap_or_else(|| {
@@ -216,19 +231,40 @@ impl World {
     }
 
     fn copy_illusion_vitals(&mut self, illusion: Entity, template: Entity) {
+        self.ensure_stats(template);
         self.ensure_stats(illusion);
+        let src_stats = self.stats.get(template).copied();
         let ill_stats = self.stats.get(illusion).copied();
+        let scale_pool = |cur: Fixed, src_max: Fixed, dst_max: Fixed, floor: Fixed| -> Fixed {
+            if src_max > Fixed::ZERO && dst_max > Fixed::ZERO {
+                let raw = (i64::from(cur.raw) * i64::from(dst_max.raw) / i64::from(src_max.raw))
+                    .clamp(0, i64::from(i32::MAX)) as i32;
+                Fixed { raw }.clamp(floor, dst_max)
+            } else {
+                cur.min(dst_max)
+            }
+        };
         if let (Some(src_hp), Some(dst_hp)) = (
             self.health.get(template).copied(),
             self.health.get_mut(illusion),
         ) {
-            dst_hp.hp = ill_stats.map_or(src_hp.hp, |s| src_hp.hp.min(s.max_hp));
+            dst_hp.hp = match (src_stats, ill_stats) {
+                (Some(s), Some(i)) if src_hp.hp > Fixed::ZERO => {
+                    scale_pool(src_hp.hp, s.max_hp, i.max_hp, Fixed::ONE)
+                }
+                (_, Some(i)) => src_hp.hp.min(i.max_hp),
+                _ => src_hp.hp,
+            };
         }
         if let (Some(src_mp), Some(dst_mp)) = (
             self.mana.get(template).copied(),
             self.mana.get_mut(illusion),
         ) {
-            dst_mp.mana = ill_stats.map_or(src_mp.mana, |s| src_mp.mana.min(s.max_mana));
+            dst_mp.mana = match (src_stats, ill_stats) {
+                (Some(s), Some(i)) => scale_pool(src_mp.mana, s.max_mana, i.max_mana, Fixed::ZERO),
+                (_, Some(i)) => src_mp.mana.min(i.max_mana),
+                _ => src_mp.mana,
+            };
         }
     }
 

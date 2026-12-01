@@ -3,15 +3,14 @@
 
 use bota_core::{ModifierKind as Mk, Stat, facing_towards, kind_def, point_ahead, rules as r};
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
 use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    ActionPhase, ActionState, AreaQuery, CooldownAdjust, CrystalCloneHop, Def, Level, Modifier,
-    Pierce, Purpose, World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
+    ActionPhase, ActionState, AreaQuery, CooldownAdjust, CrystalCloneHop, Level, Modifier, Pierce,
+    Purpose, World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
 };
 
 impl World {
@@ -134,8 +133,7 @@ impl World {
             .talented(cm, r::FROSTBITE_DURATION_VALUE, lvl)
             .secs()
             .ticks();
-        let creep = self.kind.get(on).is_some_and(|&k| kind_def(k).creep)
-            && !self.def.get(on).is_some_and(|Def(d)| d.ancient);
+        let creep = self.kind.get(on).is_some_and(|&k| kind_def(k).creep) && !self.is_ancient(on);
         let td = bota_core::frostbite_tick_damage(creep);
         let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
         self.put_cm(
@@ -522,7 +520,7 @@ impl World {
             .iter()
             .filter(|&a| {
                 self.alive(a)
-                    && self.kind.get(a) == Some(&UnitKind::Hero)
+                    && self.reach_takes(bota_core::Reach::Combatants, a)
                     && !self.stats.get(a).is_some_and(|s| s.invulnerable)
             })
             .collect();

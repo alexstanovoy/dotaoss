@@ -120,16 +120,32 @@ impl World {
     }
 
     /// How long a granted template lasts: by its user's count of uses for tiered durations
-    /// (which this use raises), lengthened by artifact potency where its mark says so.
+    /// (Tempest Double reads its main hero's tier without incrementing; Spirit Bear tracks its
+    /// own counter; main hero reads and increments its seat counter), lengthened by artifact
+    /// potency where its mark says so.
     fn granted_ticks(&mut self, user: Entity, template: bota_core::ItemModifier) -> u32 {
         if !template.duration_tiers.is_empty() {
-            let tier = if let Some(seat_idx) = self.seat_of(user) {
-                let uses = self.seats[seat_idx].bkb_uses;
-                self.seats[seat_idx].bkb_uses = uses.saturating_add(1);
-                usize::from(uses).min(template.duration_tiers.len() - 1)
-            } else {
-                0
+            let uses = match self.hero_body_role.get(user).copied() {
+                Some(crate::game::HeroBodyRole::TempestDouble { main, .. }) => {
+                    self.seat_of(main).map_or(0, |idx| self.seats[idx].bkb_uses)
+                }
+                Some(crate::game::HeroBodyRole::SpiritBear { main, .. }) => self
+                    .lone_druid
+                    .bears
+                    .iter_mut()
+                    .find(|slot| slot.druid == main)
+                    .map_or(0, |slot| {
+                        let uses = slot.bkb_uses;
+                        slot.bkb_uses = uses.saturating_add(1);
+                        uses
+                    }),
+                _ => self.seat_of(user).map_or(0, |seat_idx| {
+                    let uses = self.seats[seat_idx].bkb_uses;
+                    self.seats[seat_idx].bkb_uses = uses.saturating_add(1);
+                    uses
+                }),
             };
+            let tier = usize::from(uses).min(template.duration_tiers.len() - 1);
             template.duration_tiers[tier]
         } else if template.potent_ticks {
             template.ticks * self.neutral_potency_mult(user).max(0) as u32 / 100
