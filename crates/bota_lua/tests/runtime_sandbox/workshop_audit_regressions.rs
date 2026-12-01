@@ -367,3 +367,120 @@ fn per_seat_fuel_fairness_prevents_runaway_seat_zero_from_starving_teammates() {
         );
     }
 }
+
+#[test]
+fn workshop_courier_supports_dire_player_ids_legacy_zero_and_stable_dead_slots() {
+    let roster = [
+        (Team::Radiant, HeroId::SHADOW_FIEND),
+        (Team::Dire, HeroId::AXE),
+        (Team::Radiant, HeroId::LINA),
+        (Team::Dire, HeroId::PUDGE),
+        (Team::Radiant, HeroId::SVEN),
+        (Team::Dire, HeroId::LION),
+        (Team::Radiant, HeroId::SNIPER),
+        (Team::Dire, HeroId::VIPER),
+        (Team::Radiant, HeroId::LUNA),
+        (Team::Dire, HeroId::DROW_RANGER),
+    ];
+    let (_, opening) = support::opening_heroes(&roster, vec![], MapId(0));
+    let heroes: Vec<_> = roster.iter().map(|&(_, hero)| hero).collect();
+    let mut sessions = support::sessions(opening, &heroes);
+    let dire_seats: Vec<_> = roster
+        .iter()
+        .enumerate()
+        .filter(|(_, (team, _))| *team == Team::Dire)
+        .map(|(slot, &(_, hero))| BotSeat {
+            slot: SlotId(slot as u8),
+            hero,
+        })
+        .collect();
+    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    modules.prepare_workshop();
+    modules
+        .insert(
+            "bot_generic",
+            br#"
+            function Think()
+                local bot = GetBot()
+                local pid = bot:GetPlayerID()
+                assert(pid >= 5 and pid <= 9, "Dire engine player IDs are 5..9")
+                assert(GetNumCouriers() == 5)
+                -- 7.23+ pattern: GetCourier(bot:GetPlayerID()) works on Dire 5..9.
+                local byPid = GetCourier(pid)
+                assert(byPid ~= nil and byPid:GetPlayerID() == pid)
+                -- Out-of-range / other-team indices still return nil.
+                assert(GetCourier(-1) == nil and GetCourier(10) == nil)
+                -- Non-zero teammate courier is still refused.
+                local other = GetCourier(pid == 6 and 2 or 1)
+                assert(other ~= nil and other:GetPlayerID() ~= pid)
+                assert(not bot:ActionImmediate_Courier(other, COURIER_ACTION_TAKE_AND_TRANSFER_ITEMS))
+                -- Legacy pre-7.23 pattern: GetCourier(0) routes safely to this seat's own courier.
+                local legacy = GetCourier(0)
+                assert(legacy ~= nil)
+                assert(bot:ActionImmediate_Courier(legacy, COURIER_ACTION_TAKE_AND_TRANSFER_ITEMS))
+            end
+            "#,
+        )
+        .expect("bot_generic");
+    let mut lua = LuaTeam::new(Team::Dire, &dire_seats, Limits::DEFAULT, KEYS).expect("team");
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+    // Session index 1 is a Dire client session (SlotId(1)).
+    let turn = lua.think(&sessions[1]).expect("turn");
+    support::assert_ran_clean(&turn);
+    let view = sessions[1].current().expect("view");
+    let expected_couriers: Vec<_> = dire_seats
+        .iter()
+        .map(|seat| {
+            view.units
+                .iter()
+                .find(|u| {
+                    u.kind == UnitKind::Courier
+                        && u.team == Team::Dire
+                        && u.owner == Some(seat.slot)
+                })
+                .expect("seat courier")
+                .id
+        })
+        .collect();
+    for (index, bot) in turn.bots.iter().enumerate() {
+        assert_eq!(
+            bot.orders.len(),
+            1,
+            "Dire seat {index} must emit exactly one courier order"
+        );
+        assert_eq!(
+            bot.orders[0].unit,
+            Some(expected_couriers[index]),
+            "legacy GetCourier(0) must drive seat {index}'s own courier, never seat 0's courier"
+        );
+    }
+
+    // Kill/hide seat 0's courier: GetNumCouriers must stay 5 and GetCourier(1..4) must not shift.
+    let mut next_view = view.clone();
+    next_view.tick += 1;
+    let first_id = expected_couriers[0];
+    next_view.units.retain(|u| u.id != first_id);
+    support::ingest_tick(&mut sessions[1], next_view, Vec::new());
+    let mut modules_dead = ModuleBank::new(Limits::DEFAULT);
+    modules_dead.prepare_workshop();
+    modules_dead
+        .insert(
+            "bot_generic",
+            br#"
+            function Think()
+                assert(GetNumCouriers() == 5, "fallen courier stays in stable roster")
+                local c0 = GetCourier(0)
+                local c1 = GetCourier(1)
+                assert(c0 ~= nil and GetCourierState(c0) == COURIER_STATE_DEAD)
+                assert(c1 ~= nil and c1:GetPlayerID() == 6)
+            end
+            "#,
+        )
+        .expect("dead check");
+    let mut lua2 = LuaTeam::new(Team::Dire, &dire_seats, Limits::DEFAULT, KEYS).expect("team");
+    lua2.set_modules(modules_dead).expect("modules");
+    lua2.load_pack().expect("pack");
+    let dead_turn = lua2.think(&sessions[1]).expect("dead turn");
+    support::assert_ran_clean(&dead_turn);
+}

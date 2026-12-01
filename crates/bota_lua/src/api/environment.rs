@@ -51,9 +51,20 @@ fn courier_action(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     };
     let tick = snapshot.tick;
     vm.charge_fuel(32 + 5 * (snapshot.units.len() + snapshot.players.len()) as u64)?;
-    if state.own_id() != Some(hero) || state.controller_body(courier) != Some(1) {
+    if state.own_id() != Some(hero) {
         return vm.results(&[Value::Boolean(false)]);
     }
+    let courier = if state.controller_body(courier) == Some(1) {
+        courier
+    } else if state.workshop_layout
+        && team_courier(snapshot, state.team, 0) == Some(courier)
+        && let Some(own_courier) = own_living_courier(&state, snapshot)
+    {
+        // Legacy pre-7.23 packs pass GetCourier(0) from every seat; route strictly to this seat's own courier.
+        own_courier
+    } else {
+        return vm.results(&[Value::Boolean(false)]);
+    };
     let Some(order) = resolve_courier_order(&state, snapshot, courier, action) else {
         return vm.results(&[Value::Boolean(false)]);
     };
@@ -157,13 +168,7 @@ fn courier_count(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
-    let count = snapshot
-        .units
-        .iter()
-        .filter(|known| {
-            known.visible && known.unit.kind == UnitKind::Courier && known.unit.team == state.team
-        })
-        .count();
+    let count = team_courier_list(snapshot, state.team).len();
     vm.results(&[Value::Number(count as f64)])
 }
 fn courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
@@ -176,20 +181,75 @@ fn courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaEr
     vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
     let id = usize::try_from(index)
         .ok()
-        .and_then(|index| {
+        .and_then(|at| team_courier(snapshot, state.team, at))
+        .or_else(|| {
+            if !state.workshop_layout {
+                return None;
+            }
+            let engine = i32::try_from(index).ok()?;
+            let owner = snapshot.players.iter().find_map(|player| {
+                (player.team == state.team
+                    && super::players::engine_id(snapshot, player.slot) == Some(engine))
+                .then_some(player.slot)
+            })?;
             snapshot
                 .units
                 .iter()
-                .filter(|known| {
-                    known.visible
-                        && known.unit.kind == UnitKind::Courier
+                .find(|known| {
+                    known.unit.kind == UnitKind::Courier
                         && known.unit.team == state.team
+                        && known.unit.owner == Some(owner)
                 })
-                .nth(index)
-        })
-        .map(|known| known.unit.id);
+                .map(|known| known.unit.id)
+        });
     let value = state.handle(vm, id)?;
     vm.results(&[value])
+}
+
+/// Own-side couriers in stable team roster slot order, including fallen bodies so indices do not shift.
+fn team_courier_list(
+    snapshot: &crate::state::Snapshot,
+    team: bota_proto::Team,
+) -> Vec<(u8, bota_proto::EntityId)> {
+    let mut couriers: Vec<(u8, bota_proto::EntityId)> = snapshot
+        .units
+        .iter()
+        .filter(|known| known.unit.kind == UnitKind::Courier && known.unit.team == team)
+        .map(|known| {
+            let slot_key = known.unit.owner.map_or(u8::MAX, |slot| slot.0);
+            (slot_key, known.unit.id)
+        })
+        .collect();
+    couriers.sort_unstable();
+    couriers
+}
+
+fn team_courier(
+    snapshot: &crate::state::Snapshot,
+    team: bota_proto::Team,
+    index: usize,
+) -> Option<bota_proto::EntityId> {
+    team_courier_list(snapshot, team)
+        .get(index)
+        .map(|&(_, id)| id)
+}
+
+fn own_living_courier(
+    state: &crate::state::State,
+    snapshot: &crate::state::Snapshot,
+) -> Option<bota_proto::EntityId> {
+    snapshot
+        .units
+        .iter()
+        .find(|known| {
+            known.visible
+                && known.unit.hp > 0
+                && known.unit.kind == UnitKind::Courier
+                && known.unit.team == state.team
+                && known.unit.owner == Some(state.current_slot)
+                && state.controller_body(known.unit.id) == Some(1)
+        })
+        .map(|known| known.unit.id)
 }
 fn game_state(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
