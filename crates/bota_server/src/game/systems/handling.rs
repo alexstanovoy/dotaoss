@@ -242,6 +242,12 @@ impl World {
         if !self.walk_into_reach(unit, spot, reach) {
             return false;
         }
+        if stack.id == bota_proto::ItemId::MADSTONE_BUNDLE {
+            self.loot.remove(loot);
+            self.despawn(loot);
+            self.pickup_madstone_bundle(unit, stack.level);
+            return true;
+        }
         let received = self.as_received_by(
             unit,
             ItemStack {

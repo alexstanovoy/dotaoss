@@ -16,11 +16,12 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Dispel, DispelPower, Entity, Errand, InstantAttackSpec, Landed, Landing, Push, PushPhase,
-    RemovalReason, World,
+    CooldownAdjust, Dispel, DispelPower, Entity, Errand, InstantAttackSpec, Landed, Landing, Push,
+    PushPhase, RemovalReason, World,
 };
 use bota_core::heroes::marci::data::{
-    MARCI_BODYGUARD_V, MARCI_COMPANION_RUN_V, MARCI_GRAPPLE_V, MARCI_UNLEASH_V,
+    MARCI_BODYGUARD_V, MARCI_COMPANION_RUN_V, MARCI_GRAPPLE_V, MARCI_SPECIAL_DELIVERY_V,
+    MARCI_UNLEASH_V,
 };
 
 const MAX_MARCI_RECORDS: usize = 16;
@@ -409,16 +410,14 @@ impl World {
 
     /// Innate — Special Delivery: instantly summons Marci's living courier to her position,
     /// pulling items from stash first if the courier started in the fountain.
-    pub(crate) fn cast_marci_special_delivery(&mut self, marci: Entity) -> bool {
-        let Some(pos) = self.alive(marci).then(|| self.pos(marci)).flatten() else {
-            return false;
-        };
-        let Some(seat_idx) = self.seats.iter().position(|s| s.unit == Some(marci)) else {
-            return false;
-        };
-        let Some(courier) = self.seats[seat_idx].courier.filter(|&c| self.alive(c)) else {
-            return false;
-        };
+    pub(crate) fn cast_marci_special_delivery(
+        &mut self,
+        marci: Entity,
+        _lvl: usize,
+    ) -> Option<CooldownAdjust> {
+        let pos = self.alive(marci).then(|| self.pos(marci)).flatten()?;
+        let seat_idx = self.seats.iter().position(|s| s.unit == Some(marci))?;
+        let courier = self.seats[seat_idx].courier.filter(|&c| self.alive(c))?;
         if self.at_shop(courier) {
             self.transfer_courier_stash(seat_idx, courier);
         }
@@ -429,7 +428,8 @@ impl World {
         self.forget_walk(courier);
         self.set_order(courier, crate::game::UnitOrder::Stand);
         self.errand.insert(courier, Errand::Whistled);
-        true
+        let base = self.lv_ticks(marci, &MARCI_SPECIAL_DELIVERY_V.ability_cooldown, 0);
+        Some(CooldownAdjust::Set(self.cooldown_after_rate(marci, base)))
     }
 
     /// R — Unleash: grants Fury attack speed bursts, bonus MS, and AoE slowing pulses on each

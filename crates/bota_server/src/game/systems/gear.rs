@@ -491,7 +491,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
         .neutral
         .as_ref()
         .filter(|n| n.artifact.id == ENCHANTERS_BAUBLE && !illusion)
-        .map(|n| (n.artifact.level, n.enchantment.level));
+        .map(|n| n.artifact.level);
     let stonefeather = inventory
         .neutral
         .as_ref()
@@ -507,6 +507,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
                     .as_ref()
                     .is_some_and(|n| stack.id == n.enchantment.id))
         });
+    let mut soul_stealer_damage = 0i32;
     let mut total = bota_core::carried_bonus_with(
         inventory
             .slots
@@ -515,7 +516,14 @@ pub(super) fn carried_bonus_with_inventory_potency(
             .flatten()
             .filter(|stack| stack.mute == 0)
             .filter(|stack| !item_muted_for_foreign_owner(holder, stack))
-            .inspect(|stack| observe_stack(stack))
+            .inspect(|stack| {
+                observe_stack(stack);
+                if let Some(def) = item_def(stack.id)
+                    && def.carried.kill_stack_cap > 0
+                {
+                    soul_stealer_damage += i32::from(stack.charges).min(def.carried.kill_stack_cap);
+                }
+            })
             .chain(neutral)
             .map(|stack| CarriedItem {
                 id: stack.id,
@@ -533,8 +541,32 @@ pub(super) fn carried_bonus_with_inventory_potency(
             }
         },
     );
+    total.damage += soul_stealer_damage;
     tweak_neutral_carried(&mut total, inventory, ranged, stonefeather, bauble, potency);
     total
+}
+
+/// Places an innate item (Edda / Gris-Gris) into the dedicated neutral slot (`tier: 0`) if
+/// vacant, otherwise into the first free main inventory slot.
+pub(super) fn place_innate_neutral(bag: &mut Inventory, stack: ItemStack) -> bool {
+    if bag.neutral.is_none() {
+        bag.neutral = Some(crate::game::NeutralSlot {
+            artifact: stack,
+            enchantment: stack,
+            tier: 0,
+        });
+        true
+    } else if let Some(slot) = bag
+        .slots
+        .iter_mut()
+        .take(rules::INVENTORY_SLOTS)
+        .find(|s| s.is_none())
+    {
+        *slot = Some(stack);
+        true
+    } else {
+        false
+    }
 }
 
 pub(crate) fn item_muted_for_foreign_owner(holder: Option<SlotId>, stack: &ItemStack) -> bool {
@@ -571,7 +603,7 @@ fn tweak_neutral_carried(
     inventory: &Inventory,
     ranged: bool,
     stonefeather: Option<bool>,
-    bauble: Option<(u8, u8)>,
+    bauble: Option<u8>,
     potency: i32,
 ) {
     use super::neutral_items_rt::{scale_enchantment_carried, stonefeather_bonus};
@@ -582,11 +614,11 @@ fn tweak_neutral_carried(
         total.knockback_resist_bp =
             bota_core::resist_both(total.knockback_resist_bp, sf.knockback_resist_bp);
     }
-    if let (Some((art_lvl, ench_lvl)), Some(n)) = (bauble, inventory.neutral.as_ref())
+    if let (Some(art_lvl), Some(n)) = (bauble, inventory.neutral.as_ref())
         && let Some(def) = item_def(n.enchantment.id)
     {
         let raw = *def.carried_at(ranged, n.enchantment.level);
-        let scaled = scale_enchantment_carried(raw, art_lvl, ench_lvl, potency);
+        let scaled = scale_enchantment_carried(raw, art_lvl, potency);
         merge_scaled_enchantment(total, scaled);
     }
 }
@@ -1159,15 +1191,16 @@ impl World {
             Spends::One => stack.charges.saturating_sub(1),
             Spends::All => 0,
         };
-        // Rechargeable items and the dedicated neutral slot retain their stacks.
-        if stack.charges == 0
-            && def.cast_charges == 0
-            && !def.kept_empty
-            && let Some(held) = bag.slot_mut(slot)
-        {
-            *held = None;
-            if def.permanent.is_some() {
-                self.ensure_stats(holder);
+        // Rechargeable items retain empty stacks; spent consumables leave their slot (including
+        // innate items in the dedicated neutral slot such as Gris-Gris).
+        if stack.charges == 0 && def.cast_charges == 0 && !def.kept_empty {
+            if let Some(held) = bag.slot_mut(slot) {
+                *held = None;
+                if def.permanent.is_some() {
+                    self.ensure_stats(holder);
+                }
+            } else if slot == bota_proto::NEUTRAL_SLOT && def.spends == Spends::One {
+                bag.neutral = None;
             }
         }
         self.sync_mirrored_inventories();
@@ -1278,7 +1311,7 @@ impl World {
         let (Some(stats), Some(pool)) = (self.stats.get(on), self.mana.get(on)) else {
             return false;
         };
-        stats.max_mana > Fixed::ZERO && pool.mana >= Fixed::ZERO && pool.mana < stats.max_mana
+        stats.max_mana > Fixed::ZERO && pool.mana >= Fixed::ZERO
     }
 
     /// Restores up to `amount` mana immediately, to the user or, `reach` away at most, the

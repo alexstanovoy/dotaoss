@@ -620,6 +620,19 @@ impl AbilityBook {
         self.can_raise_with_points(slot, hero_level, || self.points_spent())
     }
 
+    /// Total skill points earned at `hero_level`, including Invoker's bonus points at 6/12/18.
+    pub fn ability_points_at(&self, hero_level: u8) -> u8 {
+        let bonus = if self.slots.iter().any(|s| s.id == AbilityId::INVOKE) {
+            bota_core::bonus_ability_point_levels(bota_proto::HeroId::INVOKER)
+                .iter()
+                .filter(|&&at| hero_level >= at)
+                .count() as u8
+        } else {
+            0
+        };
+        hero_level.saturating_add(bonus)
+    }
+
     pub(crate) fn can_raise_with_points(
         &self,
         slot: usize,
@@ -635,13 +648,22 @@ impl AbilityBook {
         let Some(def) = ability_def(ability.id) else {
             return false;
         };
+        let points = self.ability_points_at(hero_level);
+        let floor_level = if matches!(
+            ability.id,
+            AbilityId::QUAS | AbilityId::WEX | AbilityId::EXORT
+        ) {
+            points
+        } else {
+            hero_level
+        };
         !def.hidden
             && def.granted_at.is_none()
             && !def.granted_by_shard
             && !def.granted_by_scepter
             && ability.level < self.max_level(ability.id)
-            && points_spent() < hero_level
-            && hero_level
+            && points_spent() < points
+            && floor_level
                 >= level_floor(
                     def,
                     ability.level.saturating_sub(self.edda_level(ability.id)),
@@ -713,7 +735,7 @@ impl AbilityBook {
     pub fn can_learn_attribute_bonus(&self, hero_level: u8) -> bool {
         self.has_tree()
             && self.attribute_bonus < rules::ATTRIBUTE_BONUS_MAX_LEVEL
-            && self.points_spent() < hero_level
+            && self.points_spent() < self.ability_points_at(hero_level)
             && hero_level >= attribute_bonus_floor(self.attribute_bonus)
     }
 

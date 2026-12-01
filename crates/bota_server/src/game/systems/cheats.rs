@@ -884,12 +884,10 @@ impl World {
         self.reset_ability_book(unit, slot, hero);
         let mut bag = Inventory::of_hero(slot, self.tick);
         if self.has_ability_or_innate(unit, bota_proto::AbilityId::GRIS_GRIS) {
-            bag.slots[0] = Some(crate::game::ItemStack::granted(
-                bota_proto::ItemId::GRISGRIS,
-                slot,
-                self.tick,
-                1,
-            ));
+            super::gear::place_innate_neutral(
+                &mut bag,
+                crate::game::ItemStack::granted(bota_proto::ItemId::GRISGRIS, slot, self.tick, 1),
+            );
         }
         self.inventory.insert(unit, bag);
         let worn = def

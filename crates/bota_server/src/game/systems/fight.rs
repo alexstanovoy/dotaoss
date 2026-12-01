@@ -231,7 +231,7 @@ impl World {
                     .map(|camp| {
                         (
                             camp,
-                            killer.and_then(|killer| self.camp_kill_credit(killer)),
+                            killer.and_then(|killer| self.camp_kill_credit(killer, fallen.pos)),
                         )
                     });
                 (fallen, killer, told, camp)
@@ -909,7 +909,7 @@ impl World {
             self.clear_caster_tornados(unit);
         }
         if let Some(camp) = camp.filter(|_| self.neutral_crafting.enabled) {
-            let credit = self.camp_kill_credit(self.killer(controller));
+            let credit = self.camp_kill_credit(self.killer(controller), self.pos(unit));
             self.award_cleared_camps(&[(camp, credit)]);
         }
     }

@@ -436,7 +436,7 @@ impl World {
                 bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
                     + self.burrow_cast_range_bonus(entity, id)
             }
-            Ab::DRAGON_TAIL => self.dragon_tail_cast_range(entity),
+            Ab::DRAGON_TAIL | Ab::FIREBALL => self.dragon_form_cast_range(entity, id),
             Ab::TREE_DANCE => {
                 let jump = &MONKEY_KING_TREE_DANCE_V;
                 let distance = if self.is_tree_perched(entity) {
@@ -451,13 +451,15 @@ impl World {
         Some(range)
     }
 
-    /// Dragon Tail's reach: its base, lengthened in Elder Dragon Form.
-    fn dragon_tail_cast_range(&self, entity: Entity) -> i32 {
-        let base = bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_DRAGON_TAIL
-            .cast_range
-            .first()
-            .copied()
-            .unwrap_or(150);
+    /// Zero-based learned rank of `id` on `entity`, or `None` when unlearned (level 0).
+    pub(crate) fn learned_index(&self, entity: Entity, id: bota_proto::AbilityId) -> Option<usize> {
+        let level = self.carried_level(entity, id);
+        (level > 0).then(|| usize::from(level - 1))
+    }
+
+    /// Dragon Tail and Fireball's reach: base cast range, lengthened in Elder Dragon Form (+350).
+    fn dragon_form_cast_range(&self, entity: Entity, id: bota_proto::AbilityId) -> i32 {
+        let base = bota_core::ability_range_for(id, self.effective_upgrades_of(entity), false);
         if !self.has_elder_dragon_form(entity) {
             return base;
         }
@@ -505,10 +507,10 @@ impl World {
                     bota_proto::AbilityId::LIQUID_FIRE | bota_proto::AbilityId::LIQUID_ICE
                 ) {
                     self.jakiro_orb_reach(entity, range)
-                } else if matches!(
-                    id,
-                    AbilityId::CHILLING_TOUCH | AbilityId::ARCANE_ORB | AbilityId::SEARING_ARROWS
-                ) {
+                } else if ability_def(id)
+                    .and_then(|def| bota_core::ability_data(def.key))
+                    .is_some_and(|data| data.behavior.has(Behavior::ATTACK))
+                {
                     range
                 } else {
                     self.reach_of(entity, range)

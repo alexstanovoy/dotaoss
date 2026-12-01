@@ -78,8 +78,6 @@ fn bubble_soak(hit_points: i32, left: i32) -> i32 {
 
 // Every runtime list is bounded per owner, so one carrier's volume never evicts another's state.
 
-/// Seeds of Serenity zones one caster keeps at once; a newer one replaces its oldest.
-pub const MAX_SEEDS_ZONES: usize = 64;
 /// Fallen Sky drops one caster has pending at once; a newer one replaces its oldest.
 pub const MAX_FALLEN_SKIES: usize = 64;
 /// Neutral damage over time one target suffers at once: one per item, a fresh one replacing it.
@@ -109,17 +107,6 @@ macro_rules! neutral_row {
 }
 
 neutral_row! {
-    /// Ground healing aura zone created by Seeds of Serenity. `regen` is the health
-    /// regeneration a second it grants, its caster's snapshot at the cast.
-    pub struct SeedsZone {
-        pub owner: Entity,
-        pub team: Team,
-        pub at: Vec2,
-        pub radius: i32,
-        pub regen: Fixed,
-        pub ticks_left: u32,
-    }
-
     /// Passive recharging barrier for Safety Bubble, `left` in hundredths of a hit point
     /// ([`BUBBLE_SCALE`]).
     pub struct SafetyBubbleState {
@@ -254,8 +241,9 @@ impl PulseClock {
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct NeutralItemsState {
-    pub seeds_zones: Vec<SeedsZone>,
     pub safety_bubbles: Vec<SafetyBubbleState>,
+    /// Block of Cheese Savory Shield idle-recharge timers (`(entity, restore_at)`).
+    pub cheese_barriers: Vec<(Entity, u32)>,
     pub spellslingers: Vec<SpellslingerBuff>,
     pub pendulums: Vec<PendulumPool>,
     pub vile_counters: Vec<VilePhialCounter>,
@@ -321,7 +309,7 @@ impl DamageAccum {
         now: u32,
         reset_ticks: u32,
         cooldown: u32,
-    ) -> bool {
+    ) -> u32 {
         let entry = if let Some(entry) = entries.iter_mut().find(|e| e.entity == entity) {
             entry
         } else {
@@ -337,13 +325,14 @@ impl DamageAccum {
         entry.reset_at = now + reset_ticks;
         let threshold = def.value_int("damage_threshold").max(1);
         if entry.accum < threshold || (cooldown != 0 && now < entry.ready_at) {
-            return false;
+            return 0;
         }
-        entry.accum -= threshold;
+        let procs = (entry.accum / threshold).min(64) as u32;
+        entry.accum %= threshold;
         if cooldown != 0 {
             entry.ready_at = now + cooldown;
         }
-        true
+        procs
     }
 }
 
@@ -414,6 +403,15 @@ impl NeutralItemsState {
     fn safety_bubble_mut(&mut self, entity: Entity) -> Option<&mut SafetyBubbleState> {
         self.safety_bubbles.iter_mut().find(|b| b.entity == entity)
     }
+
+    /// Registers or refreshes Block of Cheese Savory Shield's idle-recharge entry.
+    pub(crate) fn arm_cheese_barrier(&mut self, entity: Entity, now: u32) {
+        if let Some((_, at)) = self.cheese_barriers.iter_mut().find(|(e, _)| *e == entity) {
+            *at = now;
+        } else {
+            self.cheese_barriers.push((entity, now));
+        }
+    }
 }
 
 impl StateHash for NeutralItemsState {
@@ -422,8 +420,11 @@ impl StateHash for NeutralItemsState {
             return;
         }
         fnv.u8(0xEA);
-        hash_entries(&self.seeds_zones, fnv);
         hash_entries(&self.safety_bubbles, fnv);
+        if !self.cheese_barriers.is_empty() {
+            fnv.u8(0xC2);
+            hash_entries(&self.cheese_barriers, fnv);
+        }
         hash_entries(&self.spellslingers, fnv);
         hash_entries(&self.pendulums, fnv);
         hash_entries(&self.vile_counters, fnv);
@@ -473,7 +474,6 @@ pub(crate) fn stonefeather_bonus(active: bool, potency: i32) -> bota_core::Carri
 pub(crate) fn scale_enchantment_carried(
     c: bota_core::Carried,
     artifact_level: u8,
-    ench_level: u8,
     potency: i32,
 ) -> bota_core::Carried {
     let Some(def) = item_def(ENCHANTERS_BAUBLE) else {
@@ -485,9 +485,8 @@ pub(crate) fn scale_enchantment_carried(
         def.value_int("enchantment_bonus_growth"),
         potency,
     );
-    let steps = i32::from(ench_level.max(1).saturating_sub(1))
-        .max(i32::from(artifact_level.saturating_sub(1)));
-    amplify_enchantment(c, 100 + base + growth * steps.min(1))
+    let steps = i32::from(artifact_level.saturating_sub(1));
+    amplify_enchantment(c, 100 + base + growth * steps)
 }
 
 fn amplify_enchantment(c: bota_core::Carried, mult: i32) -> bota_core::Carried {
@@ -554,7 +553,7 @@ fn amplify_enchantment(c: bota_core::Carried, mult: i32) -> bota_core::Carried {
 impl World {
     /// Clears per-entity (and optional per-slot) neutral artifact runtime state.
     /// When `keep_persistent` is true (normal hero death), preserves `broken_regalia`,
-    /// `curio_boost`, `red_ledger_marks`, and `seeds_zones` while purging active combat
+    /// `curio_boost`, and `red_ledger_marks` while purging active combat
     /// transients so immediate buyback cannot inherit stale DoTs, pendulums, or drops.
     pub(crate) fn clear_neutral_items_rt_for(
         &mut self,
@@ -564,6 +563,7 @@ impl World {
     ) {
         let rt = &mut self.neutral_items_rt;
         rt.safety_bubbles.retain(|b| b.entity != entity);
+        rt.cheese_barriers.retain(|&(e, _)| e != entity);
         rt.spellslingers.retain(|s| s.entity != entity);
         rt.pendulums.retain(|p| p.entity != entity);
         rt.vile_counters
@@ -576,7 +576,6 @@ impl World {
         rt.flicker_struck.retain(|&(e, _)| e != entity);
         if !keep_persistent {
             rt.broken_regalia.retain(|&e| e != entity);
-            rt.seeds_zones.retain(|z| z.owner != entity);
             rt.red_ledger_marks.retain(|&(_, target)| target != entity);
             if let Some(s) = slot {
                 self.clear_neutral_items_rt_slot(s);
@@ -805,6 +804,8 @@ impl World {
         from.within(at, rules::units(reach)).then_some((at, team))
     }
 
+    /// Seeds of Serenity: ground aura zone (`EffectId::SEEDS_OF_SERENITY_AURA`) granting
+    /// `aura_health_regen + aura_health_regen_pct%` of the caster's HP/s at cast time.
     fn use_seeds_of_serenity(
         &mut self,
         user: Entity,
@@ -812,28 +813,47 @@ impl World {
         target: Target,
         reach: i32,
     ) -> Option<()> {
-        let (at, team) = self.neutral_point(user, target, reach)?;
-        let radius = self.widened_of(user, def.value_int("radius")).to_int();
-        let duration = def.value_ticks("duration").max(1);
-        // Build 6997: "%aura_health_regen% + %aura_health_regen_pct%%% of the caster's health
-        // regeneration at the time of casting".
-        let caster_regen = self.stats.get(user).map_or(Fixed::ZERO, |s| s.hp_regen);
-        let pct = self.neutral_value(user, def, "aura_health_regen_pct");
-        let entry = SeedsZone {
+        let (center, team) = self.neutral_point(user, target, reach)?;
+        let caster_per_tick = self.stats.get(user).map_or(Fixed::ZERO, |s| s.hp_regen);
+        let caster_100 =
+            ((i64::from(caster_per_tick.raw) * i64::from(rules::TICKS_PER_SECOND) * 100)
+                >> Fixed::FRAC_BITS) as i32;
+        let total = self.neutral_value(user, def, "aura_health_regen") * 100
+            + (i64::from(caster_100)
+                * i64::from(self.neutral_value(user, def, "aura_health_regen_pct"))
+                / 100) as i32;
+        self.spawn_ground_zone(crate::game::GroundZone {
             owner: user,
             team,
-            at,
-            radius,
-            regen: Fixed::from_int(self.neutral_value(user, def, "aura_health_regen"))
-                + caster_regen * Fixed::from_ratio(pct, 100),
-            ticks_left: duration,
-        };
-        push_owned(
-            &mut self.neutral_items_rt.seeds_zones,
-            MAX_SEEDS_ZONES,
-            entry,
-            |zone| zone.owner,
-        );
+            ability: bota_proto::AbilityId(0),
+            center,
+            radius: def.value_int("radius"),
+            remaining_ticks: def.value_ticks("duration").max(1),
+            interval_ticks: 1,
+            next_tick_in: 1,
+            damage: 0,
+            damage_kind: DamageKind::Magical,
+            damage_amp_bp: rules::NOMINAL_BP,
+            is_heal: false,
+            affect_enemies: false,
+            affect_allies: true,
+            pierces_bkb: true,
+            heroes_only: false,
+            modifier: Some(ModifierKind::StatMod {
+                effect: EffectId::SEEDS_OF_SERENITY_AURA,
+                dispel: bota_core::Dispel::No,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    hp_regen_tenths: (total / 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+                        as i16,
+                    hp_regen_hundredths: (total % 10) as i16,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::NONE,
+            }),
+            modifier_ticks: rules::TICKS_PER_SECOND / 2,
+            vision_radius: 0,
+        });
         Some(())
     }
 
@@ -1271,11 +1291,12 @@ impl World {
         spawned.map(drop)
     }
 
-    /// Greater Demonic Summoning: the carrier's Warriors and Archers in a row before it, each
-    /// for `summon_duration`, which Dormant Curio and artifact potency lengthen.
+    /// Greater Demonic Summoning: kills previous summons from this item, then spawns the
+    /// carrier's Warriors and Archers in a row before it for `summon_duration`.
     fn use_book_of_the_dead(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
         let from = *self.transform.get(user)?;
         self.owner.get(user)?;
+        self.kill_previous_item_summons(user, def.id);
         let ticks = self.neutral_ticks(user, def, "summon_duration").max(1);
         let ahead = point_ahead(from.pos, from.facing, rules::units(150));
         for (index, body) in DEMONIC_SUMMONS.into_iter().enumerate() {
@@ -1290,10 +1311,29 @@ impl World {
         Some(())
     }
 
+    /// Kills any living timed summons previously created by `owner` using `item`.
+    fn kill_previous_item_summons(&mut self, owner: Entity, item: ItemId) {
+        let inflictor = Some(Inflictor::Item(item));
+        let mut old = self.take_entity_snapshot();
+        old.retain(|&unit| {
+            self.alive(unit)
+                && self.modifiers.get(unit).is_some_and(|mods| {
+                    mods.active().any(|held| {
+                        matches!(held.kind, ModifierKind::TimedLife)
+                            && held.source == Some(owner)
+                            && held.inflictor == inflictor
+                    })
+                })
+        });
+        for &unit in &old {
+            self.kill_by_hp_removal_from(None, unit);
+        }
+        self.recycle_entity_snapshot(old);
+    }
+
     pub(crate) fn tick_neutral_items_rt(&mut self) {
-        self.tick_seeds_zones();
         let carriers = self.ticking_carriers();
-        self.tick_safety_bubbles(&carriers);
+        self.tick_regen_barriers(&carriers);
         self.tick_spellslingers();
         self.tick_pendulums();
         self.tick_neutral_dots();
@@ -1323,35 +1363,6 @@ impl World {
         entries(&mut self.neutral_items_rt).extend(added);
     }
 
-    fn tick_seeds_zones(&mut self) {
-        let mut allies = Vec::new();
-        self.retain_neutral(
-            |rt| &mut rt.seeds_zones,
-            |world, z| {
-                let reach = rules::units(z.radius);
-                allies.extend(world.neutral_area(z.at, reach, |world, unit| {
-                    world.team.get(unit) == Some(&z.team) && !world.structure(unit)
-                }));
-                let heal = z.regen * Fixed::from_ratio(1, rules::TICKS_PER_SECOND as i32);
-                for unit in allies.drain(..) {
-                    if heal > Fixed::ZERO {
-                        super::restoration::heal_from(
-                            Some(z.owner),
-                            unit,
-                            heal,
-                            None,
-                            &world.stats,
-                            &mut world.health,
-                            &mut world.modifiers,
-                        );
-                    }
-                }
-                z.ticks_left = z.ticks_left.saturating_sub(1);
-                z.ticks_left > 0
-            },
-        );
-    }
-
     /// What a carrier's Safety Bubble holds when full, in hundredths of a hit point: its
     /// `shield`, raised by Dormant Curio (125 to 162.5) and the carrier's artifact potency.
     fn safety_bubble_capacity(&self, carrier: Entity, def: &ItemDef) -> i32 {
@@ -1362,32 +1373,57 @@ impl World {
         )
     }
 
-    /// Refills the bubbles of `carriers` that wear one (an illusion's included: its own bag's).
-    fn tick_safety_bubbles(&mut self, carriers: &[Entity]) {
-        let Some(def) = item_def(SAFETY_BUBBLE) else {
-            return;
-        };
-        let wearers: Vec<Entity> = carriers
-            .iter()
-            .copied()
-            .filter(|&unit| {
-                self.neutral_artifact(unit)
-                    .is_some_and(|item| item.id == SAFETY_BUBBLE)
-            })
-            .collect();
+    /// Unified idle-recharging barriers: Safety Bubble (instant refill after `restore_time`)
+    /// and Block of Cheese Savory Shield (`+regen` HP/s after `idle` without enemy damage).
+    fn tick_regen_barriers(&mut self, carriers: &[Entity]) {
         let now = self.tick;
-        for &carrier in &wearers {
-            let capacity = self.safety_bubble_capacity(carrier, def);
-            let entry = self
-                .neutral_items_rt
-                .ensure_safety_bubble(carrier, capacity, now);
-            if entry.left < capacity && now >= entry.restore_at {
-                entry.left = capacity;
+        if let Some(def) = item_def(SAFETY_BUBBLE) {
+            for &carrier in carriers {
+                if self
+                    .neutral_artifact(carrier)
+                    .is_some_and(|i| i.id == SAFETY_BUBBLE)
+                {
+                    let cap = self.safety_bubble_capacity(carrier, def);
+                    let entry = self
+                        .neutral_items_rt
+                        .ensure_safety_bubble(carrier, cap, now);
+                    if entry.left < cap && now >= entry.restore_at {
+                        entry.left = cap;
+                    }
+                }
             }
+            let inv = &self.inventory;
+            self.neutral_items_rt.safety_bubbles.retain(|b| {
+                carriers.contains(&b.entity)
+                    && inv
+                        .get(b.entity)
+                        .and_then(|g| g.neutral)
+                        .is_some_and(|n| n.artifact.id == SAFETY_BUBBLE)
+            });
         }
-        self.neutral_items_rt
-            .safety_bubbles
-            .retain(|b| wearers.contains(&b.entity));
+        if !self.neutral_items_rt.cheese_barriers.is_empty()
+            && let Some(def) = item_def(ItemId::ROYALE_WITH_CHEESE)
+        {
+            let cap = def.value_int("shield").max(0);
+            let step = (def.value_int("regen").max(0) / rules::TICKS_PER_SECOND as i32).max(1);
+            let mods = &mut self.modifiers;
+            self.neutral_items_rt.cheese_barriers.retain(|&(e, at)| {
+                let Some(rem) = mods.get_mut(e).and_then(|m| {
+                    m.0.iter_mut().find_map(|h| match &mut h.kind {
+                        ModifierKind::Barrier {
+                            effect, remaining, ..
+                        } if *effect == EffectId::ROYALE_WITH_CHEESE_SHIELD => Some(remaining),
+                        _ => None,
+                    })
+                }) else {
+                    return false;
+                };
+                if *rem < cap && now >= at {
+                    *rem = (*rem + step).min(cap);
+                }
+                true
+            });
+        }
     }
 
     fn tick_spellslingers(&mut self) {
@@ -1714,20 +1750,6 @@ impl World {
         self.ensure_stats(caster);
     }
 
-    fn neutral_area<'world>(
-        &'world self,
-        at: Vec2,
-        reach: Fixed,
-        eligible: impl Fn(&Self, Entity) -> bool + 'world,
-    ) -> impl Iterator<Item = Entity> + 'world {
-        self.entities.iter().filter(move |&unit| {
-            self.alive(unit)
-                && self.neutral_combat_target(unit)
-                && eligible(self, unit)
-                && self.pos(unit).is_some_and(|pos| pos.within(at, reach))
-        })
-    }
-
     fn neutral_combat_target(&self, unit: Entity) -> bool {
         self.kind
             .get(unit)
@@ -1974,12 +1996,22 @@ impl World {
             if blow.removal || blow.amount <= 0 {
                 continue;
             }
-            // Safety Bubble: damage from enemies, and only theirs, holds off its restoration.
-            if self.enemy_damage(blow.source, blow.target)
-                && let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
-                && let Some(def) = item_def(SAFETY_BUBBLE)
-            {
-                b.restore_at = self.tick + def.value_ticks("restore_time").max(1);
+            // Safety Bubble & Block of Cheese: enemy damage delays idle barrier restoration.
+            if self.enemy_damage(blow.source, blow.target) {
+                if let Some(b) = self.neutral_items_rt.safety_bubble_mut(blow.target)
+                    && let Some(def) = item_def(SAFETY_BUBBLE)
+                {
+                    b.restore_at = self.tick + def.value_ticks("restore_time").max(1);
+                }
+                if let Some((_, at)) = self
+                    .neutral_items_rt
+                    .cheese_barriers
+                    .iter_mut()
+                    .find(|(e, _)| *e == blow.target)
+                    && let Some(def) = item_def(ItemId::ROYALE_WITH_CHEESE)
+                {
+                    *at = self.tick + def.value_ticks("idle").max(1);
+                }
             }
             if blow.reflected {
                 continue;
@@ -2027,7 +2059,8 @@ impl World {
         };
         let reset = def.value_ticks("damage_reset_interval").max(1);
         let entries = &mut self.neutral_items_rt.rattlecages;
-        if DamageAccum::add(entries, victim, amount, def, self.tick, reset, 0) {
+        let procs = DamageAccum::add(entries, victim, amount, def, self.tick, reset, 0);
+        for _ in 0..procs {
             self.rattlecage_burst(victim, def);
         }
     }
@@ -2039,7 +2072,8 @@ impl World {
         let reset = def.value_ticks("duration").max(1);
         let cooldown = def.value_ticks("cooldown").max(1);
         let entries = &mut self.neutral_items_rt.catalysts;
-        if !DamageAccum::add(entries, caster, amount, def, self.tick, reset, cooldown) {
+        let procs = DamageAccum::add(entries, caster, amount, def, self.tick, reset, cooldown);
+        if procs == 0 {
             return;
         }
         let Some(at) = self.pos(target) else {
@@ -2048,15 +2082,20 @@ impl World {
         let hero_dmg = self.neutral_value(caster, def, "damage");
         let creep_dmg = self.neutral_value(caster, def, "damage_creep");
         let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        for foe in
-            self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false)
-        {
-            let dmg = if self.kind.get(foe) == Some(&UnitKind::Hero) {
-                hero_dmg
-            } else {
-                creep_dmg
-            };
-            self.neutral_magic_hit(caster, CONJURERS_CATALYST, foe, dmg, amp_bp);
+        let foes =
+            self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false);
+        for _ in 0..procs {
+            for &foe in &foes {
+                if foe == target {
+                    continue;
+                }
+                let dmg = if self.kind.get(foe) == Some(&UnitKind::Hero) {
+                    hero_dmg
+                } else {
+                    creep_dmg
+                };
+                self.neutral_magic_hit(caster, CONJURERS_CATALYST, foe, dmg, amp_bp);
+            }
         }
     }
 

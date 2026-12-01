@@ -2260,6 +2260,8 @@ impl World {
         if matches!(
             ability.id,
             AbilityId::ARCANE_ORB
+                | AbilityId::DRAGON_TAIL
+                | AbilityId::FIREBALL
                 | AbilityId::ENFEEBLE
                 | AbilityId::BRAIN_SAP
                 | AbilityId::NIGHTMARE

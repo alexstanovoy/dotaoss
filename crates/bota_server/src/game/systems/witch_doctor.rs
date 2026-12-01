@@ -874,9 +874,12 @@ impl World {
     }
 
     /// Casts Shard-granted Voodoo Switcheroo: hides & makes WD invulnerable for `2.5s` while
-    /// spawning a `-45` AS Death Ward at his position (uses L1 stats if Death Ward is unlearned).
+    /// spawning a `-45` AS Death Ward at his position. Does nothing if Death Ward is unlearned.
     pub(crate) fn cast_voodoo_switcheroo(&mut self, caster: Entity) -> bool {
-        if !self.alive(caster) || !self.has_shard(caster) {
+        if !self.alive(caster)
+            || !self.has_shard(caster)
+            || self.learned_index(caster, AbilityId::DEATH_WARD).is_none()
+        {
             return false;
         }
         let Some(pos) = self.pos(caster) else {
@@ -1114,9 +1117,11 @@ impl World {
     }
 
     fn carries_grisgris(&self, hero: Entity) -> bool {
-        self.inventory
-            .get(hero)
-            .is_some_and(|bag| bag.slots.iter().flatten().any(|s| s.id == ItemId::GRISGRIS))
+        self.inventory.get(hero).is_some_and(|bag| {
+            bag.neutral
+                .is_some_and(|n| n.artifact.id == ItemId::GRISGRIS)
+                || bag.slots.iter().flatten().any(|s| s.id == ItemId::GRISGRIS)
+        })
     }
 
     fn heal_entity(&mut self, source: Option<Entity>, entity: Entity, amount: Fixed) {

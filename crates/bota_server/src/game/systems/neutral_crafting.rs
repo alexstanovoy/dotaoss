@@ -3,7 +3,7 @@
 
 use bota_core::{
     camp_madstone_award, craft_neutral_refusal, draw_neutral_offer, hero_def, madstone_cap,
-    neutral_craft_cost, neutral_game_seconds, neutral_tier_unlocked, next_neutral_tier,
+    neutral_craft_cost, neutral_game_seconds, next_neutral_tier, rules,
 };
 use bota_proto::{EventKind, ItemId, NeutralCraftingView, RejectReason, SlotId, Team};
 
@@ -32,6 +32,7 @@ fn nth_seat(among: SeatMask, nth: u32) -> usize {
 pub(super) struct CampKillCredit {
     team: Team,
     seat: Option<usize>,
+    pos: Option<bota_proto::Vec2>,
 }
 
 impl World {
@@ -70,7 +71,8 @@ impl World {
         self.ensure_neutral_offers();
     }
 
-    /// Materializes deterministic neutral offers for every seat whose next tier is unlocked.
+    /// Materializes deterministic neutral offers for every seat's next tier (pre-generated from
+    /// match start including pregame, Dota 7.42a).
     pub(crate) fn ensure_neutral_offers(&mut self) {
         if !self.neutral_crafting.enabled {
             return;
@@ -80,15 +82,11 @@ impl World {
                 .seats
                 .resize(self.seats.len(), NeutralCraftingSeat::default());
         }
-        let seconds = neutral_game_seconds(self.clock(), self.schedule());
         for index in 0..self.seats.len() {
             let seat_nc = self.neutral_crafting.seats[index];
             let Some(tier) = next_neutral_tier(seat_nc.crafted_tier) else {
                 continue;
             };
-            if !neutral_tier_unlocked(tier, seconds) {
-                continue;
-            }
             if seat_nc.offer.is_some_and(|offer| offer.tier == tier) {
                 continue;
             }
@@ -97,6 +95,7 @@ impl World {
                 .unit
                 .and_then(|hero| self.inventory.get(hero))
                 .and_then(|bag| bag.neutral)
+                .filter(|slot| slot.tier > 0)
                 .map(|slot| slot.artifact.id);
             let craft_step =
                 u32::from(seat_nc.crafted_tier).saturating_add(u32::from(seat_nc.recrafts));
@@ -108,13 +107,17 @@ impl World {
         }
     }
 
-    pub(super) fn camp_kill_credit(&self, killer: Killer) -> Option<CampKillCredit> {
+    pub(super) fn camp_kill_credit(
+        &self,
+        killer: Killer,
+        pos: Option<bota_proto::Vec2>,
+    ) -> Option<CampKillCredit> {
         let team = killer.team.filter(|&team| team != Team::Neutral)?;
         let seat = self.seat_of(killer.entity).or_else(|| {
             let slot = killer.owner?;
             self.seats.iter().position(|seat| seat.slot == slot)
         });
-        Some(CampKillCredit { team, seat })
+        Some(CampKillCredit { team, seat, pos })
     }
 
     /// Awards Madstone at most once per cleared neutral camp after a tick's falls have all been
@@ -129,6 +132,7 @@ impl World {
             let Some(CampKillCredit {
                 seat: Some(seat),
                 team,
+                pos,
             }) = credit
             else {
                 continue;
@@ -140,8 +144,43 @@ impl World {
                 continue;
             }
             awarded[usize::from(*camp)] = true;
-            self.distribute_madstone(*camp, camp_def.kind, *seat, *team, seconds);
+            let at = pos.unwrap_or(camp_def.pos);
+            if self.camp_auto_awards_madstone(at, *team) {
+                self.distribute_madstone(*camp, camp_def.kind, *seat, *team, seconds);
+            } else {
+                let mut bundle =
+                    ItemStack::granted(ItemId::MADSTONE_BUNDLE, SlotId(u8::MAX), self.tick, 1);
+                bundle.level = *camp;
+                bundle.life = 20 * rules::TICKS_PER_SECOND;
+                self.lay_loot(bundle, at);
+            }
         }
+    }
+
+    /// Auto-grants Madstone on camp clear only when an allied hero stands within 1200u and no
+    /// enemy hero contests within 800u; otherwise a physical `item_madstone_bundle` drops.
+    fn camp_auto_awards_madstone(&self, at: bota_proto::Vec2, team: Team) -> bool {
+        let enemy = super::fight::other_side(team);
+        let mut ally_near = false;
+        for unit in self.entities.iter() {
+            if !self.alive(unit) || !self.is_hero(unit) {
+                continue;
+            }
+            let (Some(pos), Some(side)) = (self.pos(unit), self.team.get(unit).copied()) else {
+                continue;
+            };
+            if side == team && pos.within(at, rules::units(1200)) {
+                ally_near = true;
+            } else if side == enemy && pos.within(at, rules::units(800)) {
+                return false;
+            }
+        }
+        ally_near
+    }
+
+    /// Consumes a picked-up physical `item_madstone_bundle` and distributes its Madstone.
+    pub(super) fn pickup_madstone_bundle(&mut self, picker: Entity, camp: u8) {
+        self.award_transmute_madstone(picker, Some(camp));
     }
 
     fn camp_has_members(&self, camp: u8) -> bool {
@@ -154,16 +193,17 @@ impl World {
         })
     }
 
-    /// Settles a transmuted neutral's bundle after its death effects. The ordinary
-    /// death path already paid when the camp was cleared.
+    /// Settles a transmuted neutral's bundle after its death effects (in Dota 7.41+, Midas on
+    /// the last creep of a camp grants BOTH the Transmute bundle and the camp-clear bundle).
     pub(super) fn award_transmute_madstone(&mut self, caster: Entity, camp: Option<u8>) {
-        if !self.neutral_crafting.enabled || camp.is_some_and(|camp| !self.camp_has_members(camp)) {
+        if !self.neutral_crafting.enabled {
             return;
         }
         let Some(CampKillCredit {
             team,
             seat: Some(seat),
-        }) = self.camp_kill_credit(self.killer(caster))
+            ..
+        }) = self.camp_kill_credit(self.killer(caster), None)
         else {
             return;
         };
@@ -367,12 +407,23 @@ impl World {
         nc_mut.offer = None;
         nc_mut.crafted_at = Some(tick);
         if let Some(bag) = self.inventory.get_mut(hero) {
-            let previous_artifact = bag.neutral.map(|slot| slot.artifact.id);
+            let previous = bag.neutral.filter(|slot| slot.tier > 0);
+            if let Some(innate) = bag.neutral.filter(|slot| slot.tier == 0)
+                && let Some(free) = bag.slots.iter_mut().find(|slot| slot.is_none())
+            {
+                *free = Some(innate.artifact);
+            }
+            let previous_artifact = previous.map(|slot| slot.artifact.id);
             if artifact_id != DIVINE_REGALIA || previous_artifact != Some(artifact_id) {
                 self.neutral_items_rt.broken_regalia.retain(|&e| e != hero);
             }
             let mut art_stack = ItemStack::granted(artifact_id, slot, self.tick, 0);
-            art_stack.level = offer.tier;
+            art_stack.level = match previous {
+                Some(prev) if prev.artifact.id == artifact_id => {
+                    prev.artifact.level.saturating_add(1)
+                }
+                _ => 1,
+            };
             let mut ench_stack = ItemStack::granted(ench.item, slot, self.tick, 0);
             ench_stack.level = ench.level;
             if self.neutral_items_rt.broken_regalia.contains(&hero) {
@@ -384,13 +435,15 @@ impl World {
                 enchantment: ench_stack,
                 tier: offer.tier,
             });
-            self.neutral_items_rt
-                .curio_boost
-                .retain(|&(owner, _)| owner != slot);
-            if previous_artifact == Some(DORMANT_CURIO) && artifact_id != DORMANT_CURIO {
-                let bonus =
-                    bota_core::item_def(DORMANT_CURIO).map_or(30, |d| d.value_int("item_potency"));
-                self.neutral_items_rt.curio_boost.push((slot, bonus));
+            if previous_artifact != Some(artifact_id) {
+                self.neutral_items_rt
+                    .curio_boost
+                    .retain(|&(owner, _)| owner != slot);
+                if previous_artifact == Some(DORMANT_CURIO) && artifact_id != DORMANT_CURIO {
+                    let bonus = bota_core::item_def(DORMANT_CURIO)
+                        .map_or(30, |d| d.value_int("item_potency"));
+                    self.neutral_items_rt.curio_boost.push((slot, bonus));
+                }
             }
             self.invalidate_curio_carriers(slot);
             self.ensure_stats(hero);
@@ -492,7 +545,11 @@ impl World {
     }
 
     fn equipped_key(&self, body: Entity) -> Option<NeutralEquippedKey> {
-        let equipped = self.inventory.get(body).and_then(|bag| bag.neutral)?;
+        let equipped = self
+            .inventory
+            .get(body)
+            .and_then(|bag| bag.neutral)
+            .filter(|slot| slot.tier > 0)?;
         Some(NeutralEquippedKey {
             artifact: equipped.artifact.id,
             enchantment: equipped.enchantment.id,
@@ -563,7 +620,12 @@ impl World {
     }
 
     fn slot_state_key(&self, body: Entity, own: bool) -> Option<NeutralSlotStateKey> {
-        let stack = self.inventory.get(body)?.neutral?.artifact;
+        let stack = self
+            .inventory
+            .get(body)?
+            .neutral
+            .filter(|slot| slot.tier > 0)?
+            .artifact;
         let (ready_at, mana_cost) = if own {
             let ready = if stack.cooldown > 0 {
                 self.tick.saturating_add(stack.cooldown)

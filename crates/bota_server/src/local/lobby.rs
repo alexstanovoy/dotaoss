@@ -110,7 +110,7 @@ impl LocalLobby {
             rules: bota_core::rules_for(self.map, self.rules),
             catalogue: Catalogue::FULL,
             economy_events: Vec::new(),
-            neutral_items: false,
+            neutral_items: MatchConfig::default_neutral_items(self.map, self.rules),
             death_limit_override: None,
             fixed_respawn_override: None,
         };

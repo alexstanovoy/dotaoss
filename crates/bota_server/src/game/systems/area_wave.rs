@@ -32,6 +32,9 @@ impl World {
             struck: Default::default(),
         };
         self.strike_wave(&mut wave, spec, Fixed::ZERO);
+        if spec.vision_radius > 0 && spec.vision_ticks > 0 {
+            self.add_fow_viewer(side, at, spec.vision_radius, spec.vision_ticks);
+        }
         let entity = self.spawn();
         self.area_wave.insert(entity, wave);
         true

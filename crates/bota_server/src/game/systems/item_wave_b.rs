@@ -369,13 +369,14 @@ impl World {
         }
     }
 
-    /// Grants Desolator Soul Stealer stacks when an enemy hero dies while wearing Corruption.
+    /// Grants Desolator Soul Stealer stacks on the Corruption caster's `ItemStack::charges`
+    /// when an enemy hero dies while wearing Corruption (never to a non-attacking killer).
     pub(super) fn on_hero_death_item_wave_b(
         &mut self,
         fall: &crate::game::FallenBody,
-        credited_hero: Option<Entity>,
-        killer: Option<Entity>,
-        assists_mask: u16,
+        _credited_hero: Option<Entity>,
+        _killer: Option<Entity>,
+        _assists_mask: u16,
     ) {
         if !self.is_primary_hero(fall.root) {
             return;
@@ -384,7 +385,7 @@ impl World {
         let Some(fallen_side) = self.team.get(fallen).copied() else {
             return;
         };
-        let Some((debuff_item, debuff_source, laid)) =
+        let Some((debuff_item, Some(debuff_source), laid)) =
             self.modifiers.get(fallen).and_then(|mods| {
                 mods.active().find_map(|held| match held.kind {
                     ModifierKind::Laid { item, .. } => {
@@ -398,62 +399,39 @@ impl World {
         else {
             return;
         };
-        let carriers: Vec<(Entity, i32)> = self
-            .seats
-            .iter()
-            .filter_map(|seat| {
-                let hero = seat.unit?;
-                if self.team.get(hero).copied() == Some(fallen_side) || self.wears_illusion(hero) {
-                    return None;
-                }
-                let carries = self
-                    .active_item_stacks(hero)
-                    .any(|(_, stack)| stack.id == debuff_item);
-                if !carries {
-                    return None;
-                }
-                let debuff_owner =
-                    debuff_source.map(|src| self.illusion.get(src).map_or(src, |i| i.owner()));
-                let is_killer = credited_hero == Some(hero) || killer == Some(hero);
-                let assisted = (seat.slot.0 < 16
-                    && (assists_mask & (1u16 << u32::from(seat.slot.0))) != 0)
-                    || debuff_owner == Some(hero);
-                let gain = if is_killer {
-                    laid.kill_stack_damage
-                } else if assisted {
-                    laid.assist_stack_damage
-                } else {
-                    0
-                };
-                (gain > 0).then_some((hero, gain))
-            })
-            .collect();
-        for (hero, gain) in carriers {
-            self.add_desolator_souls(hero, gain, laid.max_stack_damage, debuff_item);
+        let hero = self
+            .illusion
+            .get(debuff_source)
+            .map_or(debuff_source, |i| i.owner());
+        if self.team.get(hero).copied() == Some(fallen_side) || self.wears_illusion(hero) {
+            return;
         }
-    }
-
-    /// Adds `gain` Soul Stealer damage to `hero`, up to `cap`.
-    fn add_desolator_souls(&mut self, hero: Entity, gain: i32, cap: i32, debuff_item: ItemId) {
-        let current = self.modifiers.get(hero).map_or(0, |mods| {
-            mods.active()
-                .find_map(|held| match held.kind {
-                    ModifierKind::DesolatorSouls { damage } => Some(damage),
-                    _ => None,
+        let gain = u8::try_from(laid.kill_stack_damage.max(0)).unwrap_or(0);
+        let cap = u8::try_from(laid.max_stack_damage.clamp(0, i32::from(u8::MAX))).unwrap_or(0);
+        if gain == 0 || cap == 0 {
+            return;
+        }
+        let holder = self.owner.get(hero).copied();
+        let updated = self.inventory.get_mut(hero).is_some_and(|bag| {
+            bag.slots
+                .iter_mut()
+                .take(rules::INVENTORY_SLOTS)
+                .flatten()
+                .find(|stack| {
+                    stack.id == debuff_item
+                        && stack.mute == 0
+                        && !super::gear::item_muted_for_foreign_owner(holder, stack)
                 })
-                .unwrap_or(0)
+                .is_some_and(|stack| {
+                    let next = stack.charges.saturating_add(gain).min(cap);
+                    let grew = next > stack.charges;
+                    stack.charges = next;
+                    grew
+                })
         });
-        let next = (current + gain).min(cap);
-        if next > current {
-            self.put_stat_modifier(
-                hero,
-                Modifier::new(
-                    ModifierKind::DesolatorSouls { damage: next },
-                    Some(hero),
-                    Some(Inflictor::Item(debuff_item)),
-                    None,
-                ),
-            );
+        if updated {
+            self.inventory.mark_changed(hero);
+            self.ensure_stats(hero);
         }
     }
 }

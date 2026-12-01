@@ -3579,9 +3579,6 @@ fn fold_modifier(
                 now.spell_amp_debuff_bp = now.spell_amp_debuff_bp.max(spell_cut.max(0));
             }
         }
-        ModifierKind::DesolatorSouls { damage } if sums.kill_stack_cap > 0 => {
-            sums.bonus_damage += kept(wearer.illusion, damage.clamp(0, sums.kill_stack_cap));
-        }
         ModifierKind::LaidMagicResist { item, potency } => {
             if let Some(cut) = item_def(item)
                 .and_then(|def| def.on_attack)

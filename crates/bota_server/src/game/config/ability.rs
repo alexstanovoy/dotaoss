@@ -1512,7 +1512,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::MARCI_DISPOSE, cast_marci_dispose),
     cast_targeted!(AbilityId::MARCI_REBOUND, cast_marci_rebound),
     cast_targeted!(AbilityId::MARCI_BODYGUARD, cast_marci_bodyguard),
-    cast_self!(no_level: AbilityId::MARCI_SPECIAL_DELIVERY, cast_marci_special_delivery),
+    cast_adjust!(self: AbilityId::MARCI_SPECIAL_DELIVERY, cast_marci_special_delivery),
     cast_self!(AbilityId::MARCI_UNLEASH, cast_marci_unleash),
     cast_targeted!(AbilityId::STROKE_OF_FATE, cast_stroke_of_fate),
     cast_targeted!(AbilityId::PHANTOMS_EMBRACE, cast_phantoms_embrace),

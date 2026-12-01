@@ -276,8 +276,8 @@ pub use muerta::MuertaState;
 pub(crate) use naga_siren::MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER;
 pub use naga_siren::NagaSirenState;
 pub use neutral_items_rt::{
-    MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SEEDS_ZONES, MAX_SPELLSLINGERS,
-    MAX_VILE_COUNTERS, NeutralItemsState,
+    MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SPELLSLINGERS, MAX_VILE_COUNTERS,
+    NeutralItemsState,
 };
 pub use nyx_assassin::{CarapaceTrigger, NyxAssassinState};
 pub use obsidian_destroyer::*;

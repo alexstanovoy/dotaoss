@@ -823,7 +823,7 @@ impl World {
         for hero in granted {
             if let Some(slot) = self.edda_slot(hero)
                 && let Some(bag) = self.inventory.get_mut(hero)
-                && let Some(stack) = bag.slots[slot].as_mut()
+                && let Some(stack) = bag.usable_stack_mut(slot)
             {
                 stack.cooldown = cooldown;
             }
@@ -855,25 +855,27 @@ impl World {
             return;
         };
         let cooldown = self.edda_cooldown_left();
-        let Some(slot) = self.inventory.get_mut(hero).and_then(|bag| {
-            bag.slots
-                .iter_mut()
-                .take(rules::INVENTORY_SLOTS)
-                .find(|slot| slot.is_none())
-        }) else {
-            return;
-        };
         let mut stack = ItemStack::granted(ItemId::ELDWURMS_EDDA, owner, self.tick, 0);
         stack.cooldown = cooldown;
-        *slot = Some(stack);
-        self.winter_wyvern.edda_granted.push(hero);
+        if self
+            .inventory
+            .get_mut(hero)
+            .is_some_and(|bag| super::gear::place_innate_neutral(bag, stack))
+        {
+            self.winter_wyvern.edda_granted.push(hero);
+        }
     }
 
     fn edda_slot(&self, hero: Entity) -> Option<usize> {
         let holder = self.owner.get(hero).copied();
-        self.inventory
-            .get(hero)?
-            .slots
+        let bag = self.inventory.get(hero)?;
+        if bag.neutral.is_some_and(|n| {
+            n.artifact.id == ItemId::ELDWURMS_EDDA
+                && !super::gear::item_muted_for_foreign_owner(holder, &n.artifact)
+        }) {
+            return Some(bota_proto::NEUTRAL_SLOT);
+        }
+        bag.slots
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .position(|slot| {
@@ -899,7 +901,7 @@ impl World {
         if self
             .inventory
             .get(hero)
-            .and_then(|bag| bag.slots[item_slot])
+            .and_then(|bag| bag.usable_stack(item_slot))
             .is_some_and(|item| item.cooldown > 0)
         {
             return Err(RejectReason::OnCooldown);
@@ -936,7 +938,11 @@ impl World {
             }
         }
         if let Some(bag) = self.inventory.get_mut(hero) {
-            bag.slots[item_slot] = None;
+            if item_slot == bota_proto::NEUTRAL_SLOT {
+                bag.neutral = None;
+            } else {
+                bag.slots[item_slot] = None;
+            }
         }
         self.apply_ability_mod(
             hero,

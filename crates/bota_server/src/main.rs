@@ -249,9 +249,12 @@ struct Args {
     /// Heroes take damage but never die: no hero-death ending, for last-hit practice.
     #[arg(long)]
     immortal_heroes: bool,
-    /// Enable Dota 7.42 neutral item crafting and Madstone (off by default).
+    /// Enable Dota 7.42 neutral item crafting and Madstone (on by default for standard Dota).
     #[arg(long)]
     neutral_items: bool,
+    /// Disable Dota 7.42 neutral item crafting and Madstone even on standard Dota.
+    #[arg(long, conflicts_with = "neutral_items")]
+    no_neutral_items: bool,
     /// Enable Dota 7.42 Ability Draft mode (off by default).
     #[arg(long)]
     ability_draft: bool,
@@ -680,7 +683,9 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         lobby_cheats: args.lobby_cheats,
         immortal_structures: args.immortal_structures,
         immortal_heroes: args.immortal_heroes,
-        neutral_items: args.neutral_items,
+        neutral_items: args.neutral_items
+            || (!args.no_neutral_items
+                && bota_server::game::MatchConfig::default_neutral_items(args.map, args.rules)),
         objectives: args.objectives,
         runes: args.runes,
         dummy_seat: args.dummy_seat,

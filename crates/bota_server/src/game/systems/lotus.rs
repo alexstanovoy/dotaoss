@@ -225,6 +225,27 @@ impl World {
         }
         let (hp, mana) = self.refill_pools(user, on, restore.0, restore.1);
         self.tell_refilled(on, hp, mana, Some((user, with)));
+        if with == Inflictor::Item(bota_proto::ItemId::ROYALE_WITH_CHEESE)
+            && let Some(def) = bota_core::item_def(bota_proto::ItemId::ROYALE_WITH_CHEESE)
+        {
+            let duration =
+                def.value_int("duration").max(1) as u32 * 60 * bota_core::rules::TICKS_PER_SECOND;
+            self.put_modifier(
+                on,
+                crate::game::Modifier::new(
+                    bota_core::ModifierKind::Barrier {
+                        effect: bota_proto::EffectId::ROYALE_WITH_CHEESE_SHIELD,
+                        dispel: bota_core::Dispel::No,
+                        kind: bota_core::BarrierKind::All,
+                        remaining: def.value_int("shield").max(0),
+                    },
+                    Some(user),
+                    Some(with),
+                    Some(duration),
+                ),
+            );
+            self.neutral_items_rt.arm_cheese_barrier(on, self.tick);
+        }
         true
     }
 
