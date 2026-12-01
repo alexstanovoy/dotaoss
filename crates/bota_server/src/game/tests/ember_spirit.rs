@@ -380,12 +380,23 @@ fn flame_guard_magical_barrier_burn_and_talents() {
     let after_resist = |raw| bota_core::mitigate(raw, DamageKind::Magical, Fixed::ZERO, resist);
     f.world.health.get_mut(f.hero).unwrap().hp = fixed_hp;
     deal_magic_to_ember(&mut f, 200);
-    assert_eq!(f.hp(f.hero), fixed_hp - Fixed::from_int(after_resist(60)));
-    assert_eq!(flame_guard_capacity(&f), Some(325));
+    // Dota 7.33+ (COMB-03): Flame Guard absorbs 70% of post-MR magical damage.
+    let post_mr_200 =
+        bota_core::Damage::whole(200).mitigate(DamageKind::Magical, Fixed::ZERO, resist);
+    let absorbed_200 = post_mr_200.percent(70).ceil();
+    assert_eq!(
+        f.hp(f.hero),
+        fixed_hp - Fixed::from_int(post_mr_200.subtract(post_mr_200.percent(70)).floor())
+    );
+    assert_eq!(flame_guard_capacity(&f), Some(465 - absorbed_200));
 
     f.world.health.get_mut(f.hero).unwrap().hp = fixed_hp;
-    deal_magic_to_ember(&mut f, 500);
-    assert_eq!(f.hp(f.hero), fixed_hp - Fixed::from_int(after_resist(175)));
+    deal_magic_to_ember(&mut f, 800);
+    let post_mr_800 = after_resist(800);
+    assert_eq!(
+        f.hp(f.hero),
+        fixed_hp - Fixed::from_int(post_mr_800 - (465 - absorbed_200))
+    );
     assert_eq!(flame_guard_capacity(&f), None);
 
     let foe_resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;

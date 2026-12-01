@@ -192,11 +192,13 @@ fn single_stage_barriers_absorb_post_damage_taken_bp_identically() {
 
         let hp_after = world.health.get(hero).expect("hp").hp.to_int();
         let left_after = read_left(&world, hero);
-        let expected_mitigated = mitigate(200, DamageKind::Magical, st.armor, st.magic_resist_bp);
+        let expected_mitigated = mitigate(200, DamageKind::Magical, st.armor, st.magic_resist_bp)
+            * st.damage_taken_bp
+            / bota_core::rules::NOMINAL_BP;
         assert_eq!(
             left_before - left_after,
             expected_mitigated,
-            "barrier must absorb pre-damage_taken_bp mitigated damage ({expected_mitigated})"
+            "barrier must absorb post-damage_taken_bp mitigated damage ({expected_mitigated})"
         );
         (left_before - left_after, hp_before - hp_after)
     };

@@ -431,6 +431,10 @@ fn reactive_armor_stacks_on_evasion_blind_and_uphill_misses() {
     for (evasion, blind, uphill) in [(100, 0, false), (0, -100, false), (0, 0, true)] {
         let mut f = HeroTestFixture::new(HeroId::SHREDDER, 200);
         f.set_level_and_skills(f.hero, 1, [0, 0, 1, 0, 0, 0, 1]);
+        f.world.put_modifier(
+            f.foe,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+        );
         for (unit, evasion_pct) in [(f.hero, evasion), (f.foe, blind)] {
             f.world.put_modifier(
                 unit,
