@@ -525,19 +525,35 @@ fn solar_crest_and_glimmer_keep_buffs_after_barrier_breaks() {
         .find(|d| d.key == "item_solar_crest")
         .expect("item_solar_crest")
         .id;
-    let solar_mod_idx = item_def(solar_id)
-        .expect("solar crest def")
+    let solar_def = item_def(solar_id).expect("solar crest def");
+    let solar_buff_idx = solar_def
         .modifiers
         .iter()
-        .position(|m| m.barrier.is_some() && m.buff != Buff::EMPTY)
-        .expect("solar crest barrier+buff modifier") as u8;
+        .position(|m| m.barrier.is_none() && m.delta.is_some())
+        .expect("solar crest buff modifier") as u8;
+    let solar_barrier_idx = solar_def
+        .modifiers
+        .iter()
+        .position(|m| m.barrier.is_some())
+        .expect("solar crest barrier modifier") as u8;
 
     put_on(
         &mut world,
         hero,
         ModifierKind::ItemBuff {
             item: solar_id,
-            index: solar_mod_idx,
+            index: solar_buff_idx,
+            amount: 0,
+            since: 0,
+        },
+        300,
+    );
+    put_on(
+        &mut world,
+        hero,
+        ModifierKind::ItemBuff {
+            item: solar_id,
+            index: solar_barrier_idx,
             amount: 50,
             since: 0,
         },
@@ -575,14 +591,26 @@ fn solar_crest_and_glimmer_keep_buffs_after_barrier_breaks() {
     world.step();
 
     let mods = world.modifiers.get(hero).expect("mods");
-    let solar_amount = mods.active().find_map(|h| match h.kind {
-        ModifierKind::ItemBuff { item, amount, .. } if item == solar_id => Some(amount),
+    let solar_barrier_left = mods.active().find_map(|h| match h.kind {
+        ModifierKind::ItemBuff {
+            item,
+            index,
+            amount,
+            ..
+        } if item == solar_id && index == solar_barrier_idx => Some(amount),
         _ => None,
     });
     assert_eq!(
-        solar_amount,
-        Some(0),
-        "Solar Crest modifier must stay active with amount == 0 after its barrier breaks"
+        solar_barrier_left, None,
+        "Solar Crest physical barrier modifier must be removed once depleted"
+    );
+    assert!(
+        mods.active().any(|h| matches!(
+            h.kind,
+            ModifierKind::ItemBuff { item, index, .. }
+                if item == solar_id && index == solar_buff_idx
+        )),
+        "Solar Crest stat buff modifier must stay active after its barrier breaks"
     );
 
     let glimmer_barrier = mods.active().find_map(|h| match h.kind {

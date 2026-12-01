@@ -16,40 +16,24 @@ fn auras_and_shadowraze_project_distinct_ids_and_round_trip_together() {
     let (mut world, caster, target) = fixture();
     world.modifiers.insert(target, Modifiers::default());
     let modifiers = world.modifiers.get_mut(target).unwrap();
-    modifiers.put(Modifier {
-        kind: ModifierKind::Guarded {
+    modifiers.put(Modifier::new(
+        ModifierKind::Guarded {
             armor: 3,
             hp_per_second: 100,
         },
-        source: None,
-        inflictor: None,
-        ticks_left: Some(15),
-        ticks_total: Some(15),
-        breakable: false,
-        cached_radius: None,
-        allegiance: None,
-        pierces_immunity: false,
-        move_speed_bp: 0,
-        echo_stomp_sleep: None,
-        runtime: None,
-    });
-    modifiers.put(Modifier {
-        kind: ModifierKind::Inspired {
+        None,
+        None,
+        Some(15),
+    ));
+    modifiers.put(Modifier::new(
+        ModifierKind::Inspired {
             hp_per_second: 300,
             magic_resist_pct: 0,
         },
-        source: None,
-        inflictor: None,
-        ticks_left: Some(14),
-        ticks_total: Some(14),
-        breakable: false,
-        cached_radius: None,
-        allegiance: None,
-        pierces_immunity: false,
-        move_speed_bp: 0,
-        echo_stomp_sleep: None,
-        runtime: None,
-    });
+        None,
+        None,
+        Some(14),
+    ));
     modifiers.stack_raze(caster, RAZE);
     modifiers.stack_raze(caster, RAZE);
     let expected = vec![
@@ -100,40 +84,24 @@ fn expired_auras_are_not_projected_or_counted_as_shadowraze() {
     world.modifiers.insert(
         target,
         Modifiers(vec![
-            Modifier {
-                kind: ModifierKind::Guarded {
+            Modifier::new(
+                ModifierKind::Guarded {
                     armor: 3,
                     hp_per_second: 100,
                 },
-                source: None,
-                inflictor: None,
-                ticks_left: Some(1),
-                ticks_total: Some(1),
-                breakable: false,
-                cached_radius: None,
-                allegiance: None,
-                pierces_immunity: false,
-                move_speed_bp: 0,
-                echo_stomp_sleep: None,
-                runtime: None,
-            },
-            Modifier {
-                kind: ModifierKind::Inspired {
+                None,
+                None,
+                Some(1),
+            ),
+            Modifier::new(
+                ModifierKind::Inspired {
                     hp_per_second: 300,
                     magic_resist_pct: 0,
                 },
-                source: None,
-                inflictor: None,
-                ticks_left: Some(1),
-                ticks_total: Some(1),
-                breakable: false,
-                cached_radius: None,
-                allegiance: None,
-                pierces_immunity: false,
-                move_speed_bp: 0,
-                echo_stomp_sleep: None,
-                runtime: None,
-            },
+                None,
+                None,
+                Some(1),
+            ),
         ]),
     );
     world

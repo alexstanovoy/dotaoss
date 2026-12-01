@@ -268,8 +268,13 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_scepter_cap_and_death_talen
     );
     fx.step(1);
     assert!(
+        !fx.has_effect(fx.foe, EffectId::STUNNED),
+        "Chaotic Offering has a 0.5s meteor landing delay before stunning"
+    );
+    fx.step(15);
+    assert!(
         fx.has_effect(fx.foe, EffectId::STUNNED),
-        "Chaotic Offering stun must pierce BKB"
+        "Chaotic Offering stun must pierce BKB after the 0.5s delay"
     );
 
     let golem = fx
@@ -339,6 +344,7 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_scepter_cap_and_death_talen
             Target::Pos(foe_pos),
         ));
     }
+    fx.step(16);
     let golem_count = fx
         .world
         .timed_summons
@@ -538,7 +544,8 @@ fn warlock_golem_last_hit_credits_warlock_gold_and_cs() {
         AbilitySlot(CHAOTIC_OFFERING),
         Target::Pos(f.mid + Vec2::from_ints(200, 0))
     ));
-    f.step(5);
+    // Chaotic Offering meteor lands after its 0.5s (15-tick) stun_delay.
+    f.step(20);
     let golem = f
         .world
         .timed_summons

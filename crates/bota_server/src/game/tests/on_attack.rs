@@ -654,6 +654,7 @@ fn the_poison_removes_health_and_never_the_last_point() {
             &world,
             mark,
             ModifierKind::Mending {
+                effect: bota_proto::EffectId::MENDING,
                 per_tick: Fixed::ZERO,
                 breaks: false,
             }

@@ -548,9 +548,7 @@ fn artifact07_ash_legion_shield_slows_only_its_user() {
     give(&mut world, RADIANT, neutral_use(Target::None));
     run_ticks(&mut world, 2);
     let lost = hero_before - world.stats.get(hero).expect("stats").move_speed;
-    let expected = Fixed {
-        raw: hero_before.raw * value(shield, "slow") / 100,
-    };
+    let expected = Fixed::from_int(value(shield, "slow"));
     assert!(
         (lost - expected).raw.abs() <= 64,
         "lost {lost:?} of {expected:?}"
@@ -558,6 +556,22 @@ fn artifact07_ash_legion_shield_slows_only_its_user() {
     assert_eq!(
         world.stats.get(near_owned).expect("stats").move_speed,
         creep_before
+    );
+    // Breaking the barrier removes the combined Ash Legion Shield modifier and its flat slow.
+    cheat(
+        &mut world,
+        RADIANT,
+        Cheat::Damage {
+            target: Target::None,
+            amount: 500,
+            kind: bota_proto::DamageKind::Physical,
+        },
+    );
+    run_ticks(&mut world, 1);
+    assert_eq!(
+        world.stats.get(hero).expect("stats").move_speed,
+        hero_before,
+        "breaking the barrier must clear the user's flat move speed penalty"
     );
 }
 

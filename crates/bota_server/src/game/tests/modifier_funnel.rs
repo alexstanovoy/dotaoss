@@ -58,18 +58,28 @@ fn soul_ring_enemy_basic_dispel_deducts_temp_mana() {
         "Soul Ring grants +170 temp mana (100 -> {mp_after_use})"
     );
 
+    // Dota 7.42a: Soul Ring Sacrifice buff is undispellable by enemy basic dispel.
     fx.world.dispel(fx.hero, Dispel::Buffs, DispelPower::Basic);
     assert!(
-        !has_effect(&fx, fx.hero, EffectId(192)),
-        "Enemy basic dispel must remove Soul Ring buff"
+        has_effect(&fx, fx.hero, EffectId(192)),
+        "Enemy basic dispel must NOT remove Soul Ring buff"
     );
-    let mp_after_dispel = fx.world.mana.get(fx.hero).expect("mana").mana.to_int();
+    // Natural removal / teardown still deducts full 170 unspent temp_mana through the funnel.
+    fx.world
+        .remove_modifiers_where(fx.hero, crate::game::RemovalReason::Expired, |h| {
+            h.kind.effect_id() == EffectId(192)
+        });
     assert!(
-        (mp_after_dispel - (mp_after_use - 170)).abs() <= 1,
-        "Dispelling Soul Ring must deduct full 170 unspent temp_mana ({mp_after_use} -> {mp_after_dispel})"
+        !has_effect(&fx, fx.hero, EffectId(192)),
+        "Expiring Soul Ring must remove its buff"
+    );
+    let mp_after_expire = fx.world.mana.get(fx.hero).expect("mana").mana.to_int();
+    assert!(
+        (mp_after_expire - (mp_after_use - 170)).abs() <= 1,
+        "Expiring Soul Ring must deduct full 170 unspent temp_mana ({mp_after_use} -> {mp_after_expire})"
     );
 
-    // Case 2: Partial mana spent before dispel — only remaining temp_mana is deducted.
+    // Case 2: Partial mana spent before removal — only remaining temp_mana is deducted.
     fx.world.mana.get_mut(fx.hero).expect("mana").mana = Fixed::from_int(100);
     fx.world.put_modifier(
         fx.hero,
@@ -93,12 +103,15 @@ fn soul_ring_enemy_basic_dispel_deducts_temp_mana() {
     fx.world.mana.get_mut(fx.hero).expect("mana").mana -= Fixed::from_int(50);
     assert_eq!(fx.world.mana.get(fx.hero).expect("mana").mana.to_int(), 220);
 
-    fx.world.dispel(fx.hero, Dispel::Buffs, DispelPower::Basic);
+    fx.world
+        .remove_modifiers_where(fx.hero, crate::game::RemovalReason::Expired, |h| {
+            h.kind.effect_id() == EffectId(192)
+        });
     assert!(!has_effect(&fx, fx.hero, EffectId(192)));
     assert_eq!(
         fx.world.mana.get(fx.hero).expect("mana").mana.to_int(),
         100,
-        "Dispelling Soul Ring after spending 50 mana must deduct only remaining 120 temp_mana"
+        "Expiring Soul Ring after spending 50 mana must deduct only remaining 120 temp_mana"
     );
 }
 

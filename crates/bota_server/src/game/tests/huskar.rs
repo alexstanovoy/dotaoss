@@ -552,8 +552,8 @@ fn leaping(f: &HeroTestFixture) -> bool {
 }
 
 fn stun(f: &mut HeroTestFixture, pierces_immunity: bool) {
-    let mut stun = Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(60));
-    stun.pierces_immunity = pierces_immunity;
+    let stun = Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(60))
+        .with_pierces_immunity(pierces_immunity);
     f.world.put_modifier(f.hero, stun);
     f.world.refresh_stats();
 }

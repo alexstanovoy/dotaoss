@@ -207,6 +207,7 @@ fn a_healing_salve_mends_thirty_a_second_for_thirteen_seconds() {
             world,
             hero,
             ModifierKind::Mending {
+                effect: bota_proto::EffectId::MENDING,
                 per_tick: Fixed::ZERO,
                 breaks: false,
             },

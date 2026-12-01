@@ -3266,11 +3266,16 @@ fn boots_of_bearing_endurance_slow_immunity_is_removed_by_basic_dispel() {
     let axe_seen = m.hero_id_as_seen_by(1, 0);
     m.use_item(1, "item_nullifier", Target::Unit(axe_seen));
     m.advance(20);
+    // Exclude passive Swiftness aura (`EffectId(119)`, undispellable, reports 15-tick aura linger).
     let remaining_bob_effects: Vec<EffectId> = m
         .hero(0)
         .effects
         .iter()
-        .filter(|e| e.inflictor == Some(Inflictor::Item(bob)) && e.ticks_left.is_some())
+        .filter(|e| {
+            e.inflictor == Some(Inflictor::Item(bob))
+                && e.id != EffectId(119)
+                && e.ticks_left.is_some()
+        })
         .map(|e| e.id)
         .collect();
     assert!(
@@ -8758,7 +8763,7 @@ fn ringmaster_the_box_is_removable_by_basic_enemy_dispel() {
         &[
             (Team::Radiant, HeroId::RINGMASTER),
             (Team::Radiant, HeroId::AXE),
-            (Team::Dire, HeroId::LION),
+            (Team::Dire, HeroId::ORACLE),
         ],
         false,
         true,
@@ -8766,8 +8771,7 @@ fn ringmaster_the_box_is_removable_by_basic_enemy_dispel() {
     );
     m.prep(0, RIVER, 14, true);
     m.prep(1, RIVER + Vec2::from_ints(120, 0), 14, false);
-    m.prep(2, RIVER + Vec2::from_ints(300, 0), 14, false);
-    m.give(2, "item_nullifier");
+    m.prep(2, RIVER + Vec2::from_ints(300, 0), 14, true);
 
     let box_slot = ability_slot(m.hero(0), "ringmaster_the_box");
     let axe = m.handle_of_seat(0, 1);
@@ -8788,16 +8792,26 @@ fn ringmaster_the_box_is_removable_by_basic_enemy_dispel() {
         m.hero(1).effects
     );
 
-    let nullifier = item_slot(m.hero(2), "item_nullifier");
-    let axe_from_dire = m.handle_of_seat(2, 1);
+    // Escape Act makes the boxed hero untargetable by direct unit-target casts, so deliver
+    // a basic enemy AoE dispel via Oracle's Fortune's End on adjacent Ringmaster (120u away).
+    let fortunes_end = ability_slot(m.hero(2), "oracle_fortunes_end");
+    let rm_from_dire = m.handle_of_seat(2, 0);
     m.order(
         2,
-        Order::Use {
-            slot: nullifier,
-            target: Target::Unit(axe_from_dire),
+        Order::Cast {
+            slot: fortunes_end,
+            target: Target::Unit(rm_from_dire),
         },
     );
-    m.advance(20);
+    m.advance(12);
+    // Release channel immediately so the AoE dispel projectile flies and hits Ringmaster + boxed Axe.
+    m.order(
+        2,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    m.advance(25);
 
     let box_still_on = m
         .hero(1)
@@ -8806,7 +8820,7 @@ fn ringmaster_the_box_is_removable_by_basic_enemy_dispel() {
         .any(|e| e.id == EffectId::RINGMASTER_ESCAPE_ACT);
     assert!(
         !box_still_on,
-        "Dota 7.42a: Ringmaster Escape Act must be removable by basic enemy dispel (Nullifier)"
+        "Dota 7.42a: Ringmaster Escape Act must be removable by basic enemy dispel (Fortune's End AoE)"
     );
 }
 

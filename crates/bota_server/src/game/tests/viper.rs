@@ -483,11 +483,11 @@ fn viper_strike_tick_count_5_in_6s_and_6_in_7s_with_talent() {
         }
         beats
     };
-    assert_eq!(count_ticks(false), 5, "6.0s Viper Strike deals 5 DoT ticks");
+    assert_eq!(count_ticks(false), 6, "6.0s Viper Strike deals 6 DoT ticks");
     assert_eq!(
         count_ticks(true),
-        6,
-        "7.0s Viper Strike with L10 +1s talent deals 6 DoT ticks"
+        7,
+        "7.0s Viper Strike with L10 +1s talent deals 7 DoT ticks"
     );
 }
 

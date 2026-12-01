@@ -245,18 +245,8 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
     world.put_modifier(
         foe,
         Modifier {
-            kind: ModifierKind::RuneInvisibility,
-            source: Some(foe),
-            inflictor: None,
-            ticks_left: Some(200),
             ticks_total: Some(400),
-            breakable: false,
-            cached_radius: None,
-            allegiance: None,
-            pierces_immunity: false,
-            move_speed_bp: 0,
-            echo_stomp_sleep: None,
-            runtime: None,
+            ..Modifier::new(ModifierKind::RuneInvisibility, Some(foe), None, Some(200))
         },
     );
     // Wait — Mana Drain can't target already-invis units, so cast before invis fades, then verify it reveals!
@@ -275,18 +265,8 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
     world.put_modifier(
         foe,
         Modifier {
-            kind: ModifierKind::RuneInvisibility,
-            source: Some(foe),
-            inflictor: None,
-            ticks_left: Some(200),
             ticks_total: Some(400),
-            breakable: false,
-            cached_radius: None,
-            allegiance: None,
-            pierces_immunity: false,
-            move_speed_bp: 0,
-            echo_stomp_sleep: None,
-            runtime: None,
+            ..Modifier::new(ModifierKind::RuneInvisibility, Some(foe), None, Some(200))
         },
     );
     world.refresh_stats();

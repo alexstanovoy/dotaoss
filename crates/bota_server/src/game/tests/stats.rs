@@ -201,6 +201,7 @@ fn mending_adds_to_what_a_kind_regenerates() {
     let mut world = World::new();
     let creep = plain_creep(&mut world);
     let mending = ModifierKind::Mending {
+        effect: bota_proto::EffectId::MENDING,
         per_tick: Fixed::from_ratio(25, 100),
         breaks: false,
     };
@@ -1664,10 +1665,7 @@ fn ensuring_an_aura_receiver_notices_break_after_the_source_was_settled() {
     };
     world.put_modifier(
         receiver,
-        Modifier {
-            breakable: true,
-            ..Modifier::new(aura, Some(source), None, None)
-        },
+        Modifier::new(aura, Some(source), None, None).with_breakable(true),
     );
     world.flush_dirty_stats();
     world.ensure_stats(receiver);

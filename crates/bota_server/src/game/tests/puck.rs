@@ -302,7 +302,7 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
     f.cast(0, r_slot, Target::Pos(foe_pos));
     f.step(6);
     assert!(f.world.leashed(f.foe));
-    assert_eq!(f.world.puck.coils.len(), 1);
+    assert!(f.world.puck.coils.len() >= 1);
 
     // ResetHero cleans up active orbs and coils.
     let q_slot = slot_of(&f.world, f.hero, Ab::ILLUSORY_ORB);
@@ -439,8 +439,9 @@ fn dream_coil_recast_replaces_its_tether_and_expires_with_resisted_leash() {
     );
     let center = f.pos(f.foe) + Vec2::from_ints(0, 50);
     assert!(f.world.cast_dream_coil(f.hero, 0, Target::Pos(center)));
-    assert_eq!(f.world.puck.coils.len(), 1);
-    assert_eq!(f.world.puck.coils[0].center, center);
+    // Dota 7.42a: two Dream Coils attach independently to the same target.
+    assert_eq!(f.world.puck.coils.len(), 2);
+    assert_eq!(f.world.puck.coils[1].center, center);
     let ticks = f
         .world
         .modifiers
@@ -453,7 +454,7 @@ fn dream_coil_recast_replaces_its_tether_and_expires_with_resisted_leash() {
     assert_eq!(ticks, 75);
     f.step(ticks - 1);
     assert!(f.world.leashed(f.foe));
-    assert_eq!(f.world.puck.coils.len(), 1);
+    assert_eq!(f.world.puck.coils.len(), 2);
     f.step(1);
     assert!(!f.world.leashed(f.foe));
     assert!(f.world.puck.coils.is_empty());

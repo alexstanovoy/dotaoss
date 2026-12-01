@@ -287,6 +287,7 @@ fn an_aether_lens_lets_a_salve_reach_an_ally_without_walking_in() {
         advance_validated(&mut world, Some(hero), order);
         run(&mut world, 3);
         let mending = ModifierKind::Mending {
+            effect: bota_proto::EffectId::MENDING,
             per_tick: bota_proto::Fixed::ZERO,
             breaks: false,
         };

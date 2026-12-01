@@ -69,10 +69,15 @@ fn a_salve_and_a_tango_mend_alike_and_each_names_its_own_item() {
             Some(Some(Inflictor::Item(item))),
             "the mending names it"
         );
+        let expected_effect = if item == ItemId::TANGO {
+            EffectId::TANGO_HEAL
+        } else {
+            EffectId::MENDING
+        };
         let mend = shown(&world, Some(Team::Radiant), hero)
             .effects
             .into_iter()
-            .find(|effect| effect.id == EffectId::MENDING)
+            .find(|effect| effect.id == expected_effect)
             .expect("the mend shows");
         assert_eq!(mend.inflictor, Some(Inflictor::Item(item)), "{item:?}");
         assert_eq!(mend.caster, Some(wire_id(hero)), "drunk by its bearer");
@@ -82,7 +87,7 @@ fn a_salve_and_a_tango_mend_alike_and_each_names_its_own_item() {
         let mend = shown(&world, Some(Team::Radiant), hero)
             .effects
             .into_iter()
-            .find(|effect| effect.id == EffectId::MENDING)
+            .find(|effect| effect.id == expected_effect)
             .expect("the mend runs on");
         assert_eq!(
             mend.ticks_left.map(|left| left + 1),
@@ -186,8 +191,9 @@ fn a_tango_eats_a_tree_and_without_one_eats_nothing() {
             &world,
             hero,
             ModifierKind::Mending {
+                effect: EffectId::TANGO_HEAL,
                 per_tick: Fixed::ZERO,
-                breaks: false
+                breaks: false,
             }
         ),
         "the one who ate it mends"
@@ -488,6 +494,7 @@ fn drink_up(world: &mut World, hero: Entity) {
 /// Whether a unit mends health and whether it mends mana right now.
 fn drinks(world: &World, unit: Entity) -> (bool, bool) {
     let health = ModifierKind::Mending {
+        effect: EffectId::MENDING,
         per_tick: Fixed::ZERO,
         breaks: false,
     };
