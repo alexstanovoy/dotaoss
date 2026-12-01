@@ -851,16 +851,18 @@ impl World {
         portal.dps_tick = r::TICKS_PER_SECOND as u16;
     }
 
-    pub(crate) fn teardown_underlord(&mut self, entity: Entity) {
+    pub(crate) fn teardown_underlord(&mut self, entity: Entity, full: bool) {
+        self.underlord.atrophy_stacks.retain(|s| s.owner != entity);
         self.underlord
             .firestorms
-            .retain(|f| f.owner != entity && f.follow != Some(entity));
-        self.underlord.atrophy_stacks.retain(|s| s.owner != entity);
-        self.underlord.pits.retain(|p| p.owner != entity);
+            .retain(|f| f.follow != Some(entity) && (!full || f.owner != entity));
         self.close_owned_fiends_gates(entity);
+        if full {
+            self.underlord.pits.retain(|p| p.owner != entity);
+        }
     }
 
-    pub(crate) fn clear_wave_hero_modifiers(&mut self, entity: Entity) {
+    pub(crate) fn clear_wave_hero_modifiers(&mut self, entity: Entity, full: bool) {
         if self.kind.get(entity) != Some(&UnitKind::Hero) {
             return;
         }
@@ -868,21 +870,22 @@ impl World {
         for unit in live.iter().copied() {
             self.remove_modifiers_where(unit, RemovalReason::Teardown, |held| {
                 held.source == Some(entity)
-                    && matches!(
+                    && (matches!(
                         held.kind.effect_id(),
                         Ef::ENCHANT_SLOW
                             | Ef::NATURES_ATTENDANTS
                             | Ef::LITTLE_FRIENDS
                             | Ef::LITTLE_FRIENDS_ROOT
                             | Ef::UNTOUCHABLE_SLOW
-                            | Ef::FIRESTORM_BURN
-                            | Ef::PIT_OF_MALICE_ROOT
-                            | Ef::PIT_OF_MALICE_SLOW
                             | Ef::ATROPHY_AURA_DEBUFF
                             | Ef::ATROPHY_AURA_DAMAGE
                             | Ef::RAID_BOSS_BUFF
                             | Ef::RAID_BOSS_BARRIER
-                    )
+                    ) || (full
+                        && matches!(
+                            held.kind.effect_id(),
+                            Ef::FIRESTORM_BURN | Ef::PIT_OF_MALICE_ROOT | Ef::PIT_OF_MALICE_SLOW
+                        )))
             });
         }
         self.recycle_entity_snapshot(live);

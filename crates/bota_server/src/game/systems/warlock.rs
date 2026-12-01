@@ -293,21 +293,57 @@ impl World {
             .retain(|z| !(z.owner == caster && z.ability == AbilityId::UPHEAVAL));
     }
 
-    /// R — Chaotic Offering: BKB-piercing AoE stun and summons bounded Warlock Golem(s)
-    /// (2 Golems with Aghanim's Scepter).
+    /// R — Chaotic Offering: schedules a 0.5s meteor landing delay before applying the
+    /// BKB-piercing AoE stun and summoning bounded Warlock Golem(s) (2 with Scepter).
     pub(crate) fn cast_chaotic_offering(
         &mut self,
         caster: Entity,
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((_, aim, _)) =
+        let Some((_, aim, team)) =
             self.validate_point_cast(caster, AbilityId::CHAOTIC_OFFERING, target, None)
         else {
             return false;
         };
         let aoe = self.lv_int(caster, &WARLOCK_RAIN_OF_CHAOS_V.aoe, level);
         let stun_ticks = self.lv_ticks(caster, &WARLOCK_RAIN_OF_CHAOS_V.stun_duration, level);
+        let delay_ticks = self
+            .lv_ticks(caster, &WARLOCK_RAIN_OF_CHAOS_V.stun_delay, level)
+            .max(1);
+        let delay_u16 = delay_ticks.min(u32::from(u16::MAX)) as u16;
+        self.spawn_ground_zone(GroundZone {
+            owner: caster,
+            team,
+            ability: AbilityId::CHAOTIC_OFFERING,
+            center: aim,
+            radius: aoe,
+            remaining_ticks: delay_ticks,
+            interval_ticks: delay_u16,
+            next_tick_in: delay_u16,
+            damage: level as i32,
+            damage_kind: DamageKind::Magical,
+            damage_amp_bp: rules::NOMINAL_BP,
+            is_heal: false,
+            affect_enemies: false,
+            affect_allies: false,
+            pierces_bkb: true,
+            heroes_only: false,
+            modifier: None,
+            modifier_ticks: stun_ticks,
+            vision_radius: 0,
+        });
+        true
+    }
+
+    pub(crate) fn land_chaotic_offering(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        aim: Vec2,
+        aoe: i32,
+        stun_ticks: u32,
+    ) {
         for enemy in self.enemy_area_targets(caster, aim, aoe, true) {
             self.apply_ability_stat_mod(
                 enemy,
@@ -336,7 +372,6 @@ impl World {
             });
             self.spawn_warlock_golem(caster, level, pos, scepter);
         }
-        true
     }
 
     fn spawn_warlock_golem(

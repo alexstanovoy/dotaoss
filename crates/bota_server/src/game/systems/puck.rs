@@ -466,15 +466,6 @@ impl World {
     }
 
     fn add_dream_coil(&mut self, coil: DreamCoilTether, duration: u32) {
-        if let Some(index) = self
-            .puck
-            .coils
-            .iter()
-            .position(|old| old.target == coil.target)
-        {
-            let old = self.puck.coils.remove(index);
-            self.remove_coil_modifier(old, RemovalReason::Replaced);
-        }
         if self.puck.coils.len() == MAX_DREAM_COILS {
             let old = self.puck.coils.remove(0);
             self.remove_coil_modifier(old, RemovalReason::Consumed);
@@ -484,7 +475,7 @@ impl World {
             Mk::StatMod {
                 effect: Ef::DREAM_COIL,
                 dispel: CoreDispel::No,
-                stackable: false,
+                stackable: true,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::LEASHED,
             },
@@ -498,9 +489,14 @@ impl World {
     }
 
     pub(super) fn on_dream_coil_removed(&mut self, unit: Entity, modifier: &crate::game::Modifier) {
-        self.puck
+        if let Some(index) = self
+            .puck
             .coils
-            .retain(|coil| coil.target != unit || !coil.owns_modifier(modifier));
+            .iter()
+            .position(|coil| coil.target == unit && coil.owns_modifier(modifier))
+        {
+            self.puck.coils.remove(index);
+        }
     }
 
     fn has_coil_modifier(&self, coil: DreamCoilTether) -> bool {
@@ -510,7 +506,16 @@ impl World {
     }
 
     fn remove_coil_modifier(&mut self, coil: DreamCoilTether, reason: RemovalReason) {
-        if self.remove_modifiers_where(coil.target, reason, |held| coil.owns_modifier(held)) > 0 {
+        let mut removed = false;
+        if self.remove_modifiers_where(coil.target, reason, |held| {
+            if !removed && coil.owns_modifier(held) {
+                removed = true;
+                true
+            } else {
+                false
+            }
+        }) > 0
+        {
             self.ensure_stats(coil.target);
         }
     }

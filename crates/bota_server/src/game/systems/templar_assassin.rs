@@ -898,7 +898,7 @@ pub(super) fn meld_armor(reduction: i16) -> Mk {
     Mk::StatMod {
         effect: Ef::MELD_ARMOR,
         dispel: CoreDispel::No,
-        stackable: false,
+        stackable: true,
         delta: StatDelta {
             armor_tenths: -reduction.saturating_mul(10),
             ..StatDelta::ZERO

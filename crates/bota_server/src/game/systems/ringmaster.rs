@@ -406,7 +406,7 @@ impl World {
             ally,
             ModifierKind::StatMod {
                 effect: EffectId::RINGMASTER_ESCAPE_ACT,
-                dispel: Dispel::No,
+                dispel: Dispel::Basic,
                 delta: StatDelta {
                     move_speed_pct: ms_pct as i16,
                     magic_resist_pct: mr_pct as i16,

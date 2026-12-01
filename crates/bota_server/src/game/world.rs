@@ -61,6 +61,20 @@ pub(super) struct AncientFall {
     pub(super) first: Option<(u32, Team)>,
 }
 
+/// Artificial night expiry tick for Night Stalker's Dark Ascension.
+/// Emits zero bytes to [`StateHash`](crate::engine::StateHash) when `0`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
+pub struct DarkAscensionNight(pub u32);
+
+impl crate::engine::StateHash for DarkAscensionNight {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        if self.0 != 0 {
+            fnv.u8(0xD4);
+            self.0.state_hash(fnv);
+        }
+    }
+}
+
 world_tables! {
     /// Everything a match is made of.
     ///
@@ -477,6 +491,9 @@ world_tables! {
         /// Tormentor lifecycle, Unyielding Shield, The Shining, and post-death Alleviation state.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub tormentor: crate::game::TormentorState = crate::game::TormentorState::default();
+        /// Tick until which Night Stalker's Dark Ascension forces artificial night (survives death).
+        /// Zero by default, contributing zero bytes to the world fingerprint when unset.
+        pub dark_ascension_until: DarkAscensionNight = DarkAscensionNight(0);
     }
 
     body {
@@ -1058,9 +1075,15 @@ impl World {
         let full = matches!(reason, TeardownReason::Reset | TeardownReason::Despawn);
         let reset = reason == TeardownReason::Reset;
 
+        if reset
+            && (self.has_ability_slot(entity, bota_proto::AbilityId::DARK_ASCENSION)
+                || self.wears_effect(entity, bota_proto::EffectId::DARK_ASCENSION))
+        {
+            self.dark_ascension_until = DarkAscensionNight(0);
+        }
         self.teardown_active_combat_effects(entity, reason, full, reset);
         self.teardown_hero_runtime(entity, full, reset);
-        self.clear_wave_hero_modifiers(entity);
+        self.clear_wave_hero_modifiers(entity, full);
         if self
             .push
             .get(entity)
@@ -1234,7 +1257,7 @@ impl World {
         self.teardown_batrider(entity, full);
         self.teardown_treant(entity, full);
         self.teardown_enchantress(entity, full);
-        self.teardown_underlord(entity);
+        self.teardown_underlord(entity, full);
     }
 
     fn teardown_persistent_hero_effects(&mut self, entity: Entity, reset: bool) {
@@ -1915,14 +1938,7 @@ impl World {
         if self.dawnbreaker.forces_day(self.tick) {
             tod.night = false;
         } else if !tod.night {
-            tod.night = self.has_eclipse_night()
-                || self.modifiers.iter().any(|(entity, modifiers)| {
-                    modifiers
-                        .active()
-                        .any(|held| held.kind.effect_id() == bota_proto::EffectId::DARK_ASCENSION)
-                        && self.entities.contains(entity)
-                        && self.alive(entity)
-                });
+            tod.night = self.has_eclipse_night() || self.tick < self.dark_ascension_until.0;
         }
         tod
     }

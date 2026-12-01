@@ -1272,11 +1272,15 @@ impl World {
     }
 
     /// Who may be told which unit dealt something: its own side and each
-    /// side that sees it as it happens. Everyone when no unit dealt it.
+    /// side that sees it as it happens. Everyone when no unit dealt it or
+    /// when a dead seated hero's lingering spell deals damage.
     pub fn who_may_name(&self, dealer: Option<Entity>) -> EventVisibility {
         let Some(dealer) = dealer else {
             return EventVisibility::Everyone;
         };
+        if !self.alive(dealer) && self.seat_of(dealer).is_some() {
+            return EventVisibility::Everyone;
+        }
         EventVisibility::of(
             self.sees_now(Team::Radiant, dealer),
             self.sees_now(Team::Dire, dealer),

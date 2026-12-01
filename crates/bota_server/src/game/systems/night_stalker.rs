@@ -247,6 +247,10 @@ impl World {
             return false;
         }
         let dur = self.lv_ticks(caster, &NIGHT_STALKER_DARKNESS_V.duration, level);
+        self.dark_ascension_until.0 = self
+            .dark_ascension_until
+            .0
+            .max(self.tick.saturating_add(dur));
         let bonus_dmg = self.lv_int(caster, &NIGHT_STALKER_DARKNESS_V.bonus_damage, level);
         self.apply_ability_mod(
             caster,
