@@ -78,6 +78,8 @@ pub struct StatDelta {
     pub outgoing_damage_pct: i16,
     /// Health restoration / healing amplification delta in percentage points (negative reduces healing).
     pub heal_amp_pct: i16,
+    /// Percentage amplification of base HP regeneration before restoration modifiers (e.g. Mars Dauntless).
+    pub hp_regen_amp_pct: i16,
     /// Percentage movement speed delta finer than [`StatDelta::move_speed_pct`], in basis points
     /// (`+60` = `+0.6%`): Wex's steps of 0.6%.
     pub move_speed_bp: i16,
@@ -108,6 +110,7 @@ impl StatDelta {
         incoming_damage_bp: 0,
         outgoing_damage_pct: 0,
         heal_amp_pct: 0,
+        hp_regen_amp_pct: 0,
         move_speed_bp: 0,
     };
 
@@ -147,6 +150,7 @@ impl StatDelta {
             incoming_damage_bp: self.incoming_damage_bp.saturating_mul(stacks as i32),
             outgoing_damage_pct: scale_i16(self.outgoing_damage_pct, stacks),
             heal_amp_pct: scale_i16(self.heal_amp_pct, stacks),
+            hp_regen_amp_pct: scale_i16(self.hp_regen_amp_pct, stacks),
             move_speed_bp: scale_i16(self.move_speed_bp, stacks),
         }
     }

@@ -164,6 +164,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             incoming_damage_bp: 0,
             outgoing_damage_pct: 10,
             heal_amp_pct: 20,
+            hp_regen_amp_pct: 0,
             move_speed_bp: 0,
         },
         flags: ModFlags::PHASED

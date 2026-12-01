@@ -2586,6 +2586,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let book = self.book;
         let wearer = self.intermediate.wearer;
         let regen = &mut self.intermediate.regen;
+        if self.sums.hp_regen_amp_pct != 0 && regen.hp > Fixed::ZERO {
+            regen.hp = scaled(regen.hp, (100 + self.sums.hp_regen_amp_pct).max(0));
+        }
         // Health Restoration takes its share of what is regenerated, never of
         // a loss.
         let health = super::restoration::gain(regen.hp, now);
@@ -3254,6 +3257,7 @@ struct Sums {
     /// Absolute restoration block (Ice Blast, Wraith Delay).
     restoration_blocked: bool,
     restoration_redirect_pct: i32,
+    hp_regen_amp_pct: i32,
     mana_regen_amp_pct: i32,
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
     laid_slow_bp: i32,
@@ -3283,6 +3287,7 @@ impl Sums {
             restoration_neg_bp: 0,
             restoration_blocked: false,
             restoration_redirect_pct: 0,
+            hp_regen_amp_pct: 0,
             mana_regen_amp_pct: 0,
             laid_slow_bp: 0,
             laid_attack_slow: 0,
@@ -4880,6 +4885,9 @@ fn add_damage_and_healing_delta(now: &mut Stats, sums: &mut Sums, delta: bota_co
     sums.outgoing_attack_pct += i32::from(delta.outgoing_damage_pct);
     if delta.heal_amp_pct != 0 {
         sums.add_restoration_mod(i32::from(delta.heal_amp_pct) * rules::NOMINAL_BP / 100);
+    }
+    if delta.hp_regen_amp_pct != 0 {
+        sums.hp_regen_amp_pct += i32::from(delta.hp_regen_amp_pct);
     }
 }
 

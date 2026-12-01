@@ -973,84 +973,58 @@ impl World {
     /// Innate — Dauntless: grants bonus HP regeneration when outnumbered by enemy heroes within
     /// 900 radius (`health_regen_per_enemy`% bonus regen per excess enemy hero). Suspended while Broken.
     fn tick_mars_dauntless(&mut self) {
-        let carriers: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                self.alive(e) && !self.wears_illusion(e) && self.carried_level(e, Ab::DAUNTLESS) > 0
-            })
-            .collect();
-        for unit in carriers {
-            if self.broken(unit) {
-                self.remove_stat_modifiers_where(unit, RemovalReason::Teardown, |h| {
-                    h.kind.effect_id() == Ef::MARS_DAUNTLESS
-                });
+        let carriers = self.snapshot_carrier(Carrier::Ability(Ab::DAUNTLESS), false);
+        for &unit in &carriers {
+            if !self.alive(unit)
+                || self.wears_illusion(unit)
+                || self.carried_level(unit, Ab::DAUNTLESS) == 0
+            {
                 continue;
             }
-            let Some(pos) = self.pos(unit) else {
-                continue;
-            };
-            let radius = self.lv_int(unit, &DAUNTLESS_V.radius, 0);
-            let enemies = self
-                .enemy_area_targets(unit, pos, radius, true)
-                .into_iter()
-                .filter(|&e| self.is_non_illusion_hero(e))
-                .count();
-            let allies = self
-                .allies_in_radius(unit, pos, radius, true)
-                .into_iter()
-                .filter(|&e| self.is_non_illusion_hero(e))
-                .count();
-            let excess = enemies.saturating_sub(allies);
+            let excess = (!self.broken(unit))
+                .then(|| self.pos(unit))
+                .flatten()
+                .map_or(0, |pos| {
+                    let radius = self.lv_int(unit, &DAUNTLESS_V.radius, 0);
+                    let enemies = self
+                        .enemy_area_targets(unit, pos, radius, true)
+                        .into_iter()
+                        .filter(|&e| self.is_non_illusion_hero(e))
+                        .count();
+                    let allies = self
+                        .allies_in_radius(unit, pos, radius, true)
+                        .into_iter()
+                        .filter(|&e| self.is_non_illusion_hero(e))
+                        .count();
+                    enemies.saturating_sub(allies)
+                });
             if excess == 0 {
                 self.remove_stat_modifiers_where(unit, RemovalReason::Teardown, |h| {
                     h.kind.effect_id() == Ef::MARS_DAUNTLESS
                 });
                 continue;
             }
-            self.apply_dauntless_regen(unit, excess);
-        }
-    }
-
-    fn apply_dauntless_regen(&mut self, unit: Entity, excess: usize) {
-        let pct_per_enemy = self.lv_int(unit, &DAUNTLESS_V.health_regen_per_enemy, 0);
-        let cur_dauntless = self
-            .modifiers
-            .get(unit)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::StatMod {
-                        effect: Ef::MARS_DAUNTLESS,
-                        delta,
-                        ..
-                    } => Some(i32::from(delta.hp_regen_tenths)),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
-        let total_regen_tenths = self.stats.get(unit).map_or(0, |s| {
-            ((i64::from(s.hp_regen.raw) * i64::from(rules::TICKS_PER_SECOND) * 10)
-                >> Fixed::FRAC_BITS) as i32
-        });
-        let base_tenths = (total_regen_tenths - cur_dauntless).max(10);
-        let bonus_tenths = (i64::from(base_tenths) * i64::from(pct_per_enemy) * excess as i64 / 100)
-            .clamp(1, i64::from(i16::MAX)) as i16;
-        self.apply_ability_stat_mod(
-            unit,
-            Mk::StatMod {
-                effect: Ef::MARS_DAUNTLESS,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
-                    hp_regen_tenths: bonus_tenths,
-                    ..StatDelta::ZERO
+            let amp_pct = (i64::from(self.lv_int(unit, &DAUNTLESS_V.health_regen_per_enemy, 0))
+                * excess as i64)
+                .clamp(0, i64::from(i16::MAX)) as i16;
+            self.apply_ability_stat_mod(
+                unit,
+                Mk::StatMod {
+                    effect: Ef::MARS_DAUNTLESS,
+                    dispel: CoreDispel::No,
+                    stackable: false,
+                    delta: StatDelta {
+                        hp_regen_amp_pct: amp_pct,
+                        ..StatDelta::ZERO
+                    },
+                    flags: ModFlags::NONE,
                 },
-                flags: ModFlags::NONE,
-            },
-            Some(unit),
-            Ab::DAUNTLESS,
-            None,
-        );
+                Some(unit),
+                Ab::DAUNTLESS,
+                None,
+            );
+        }
+        self.recycle_entity_snapshot(carriers);
     }
 
     pub(crate) fn push_unit_away(
