@@ -818,10 +818,15 @@ impl World {
     }
 
     /// Dota 7.42 Starforge passive Frostfire Burn: applies a distinct 3.0s 60 DPS + 15% slow
-    /// debuff (`ModifierKind::StarforgeFrostfireBurn`) when a stun inflicted by an unmuted
-    /// Starforge holder expires or is removed from an enemy non-structure unit.
-    pub(crate) fn on_stun_ended_starforge(&mut self, victim: Entity, stun_source: Option<Entity>) {
-        let Some(source) = stun_source else {
+    /// debuff (`ModifierKind::StarforgeFrostfireBurn`) when a hard disable (Stun, Hex, Cyclone,
+    /// Fear, Taunt, Sleep, or Banish) inflicted by an unmuted Starforge holder ends on an enemy
+    /// non-structure unit.
+    pub(crate) fn on_hard_disable_ended_starforge(
+        &mut self,
+        victim: Entity,
+        disable_source: Option<Entity>,
+    ) {
+        let Some(source) = disable_source else {
             return;
         };
         let Some(victim_team) = self.team.get(victim).copied() else {
@@ -833,10 +838,6 @@ impl World {
                 .kind
                 .get(victim)
                 .is_some_and(|&k| !kind_def(k).structure && kind_def(k).struck_by_area_spells)
-            || self
-                .stats
-                .get(victim)
-                .is_some_and(|s| s.out_of_world || s.invulnerable)
             || self.illusion.get(source).is_some()
         {
             return;
@@ -844,6 +845,14 @@ impl World {
         if !self
             .active_item_stacks(source)
             .any(|(_, stack)| stack.id == ItemId::STARFORGE)
+        {
+            return;
+        }
+        self.ensure_stats(victim);
+        if self
+            .stats
+            .get(victim)
+            .is_some_and(|s| s.out_of_world || s.invulnerable)
         {
             return;
         }

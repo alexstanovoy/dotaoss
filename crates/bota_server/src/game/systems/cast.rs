@@ -536,10 +536,7 @@ impl World {
         if let Some(reason) = self.ability_specific_refusal(entity, ability.id) {
             return Some(reason);
         }
-        let scepter_enrage = (ability.id == AbilityId::URSA_ENRAGE && self.has_scepter(entity))
-            || (ability.id == AbilityId::BATTLE_TRANCE
-                && self.can_cast_battle_trance_while_stunned(entity));
-        let shard_refraction = self.can_cast_refraction_while_disabled(entity, ability.id);
+        let ignores_disable = self.cast_ignores_disable(entity, ability.id);
         let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability.id);
         if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {
             return Some(RejectReason::NotCastable);
@@ -567,10 +564,10 @@ impl World {
                     self.cast_wait(entity, ability, def)
                 },
                 held: self.held(entity)
-                    && !scepter_enrage
-                    && !shard_refraction
+                    && !ignores_disable
                     && !self.can_smash_while_petrified(entity, ability.id),
-                feared: self.feared(entity) || (self.taunted(entity) && !oo_in_duel),
+                feared: (self.feared(entity) && !ignores_disable)
+                    || (self.taunted(entity) && !oo_in_duel && !ignores_disable),
                 rooted: self.rooted(entity) || self.leashed(entity),
             },
         )

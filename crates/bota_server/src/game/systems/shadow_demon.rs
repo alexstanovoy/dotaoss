@@ -251,7 +251,8 @@ impl World {
             Some(caster),
             Some(Inflictor::Ability(Ab::DISRUPTION)),
             Some(duration),
-        );
+        )
+        .with_ignore_sr(true);
         let allegiance = self.spell_target_allegiance(caster, on);
         let hostile = allegiance == crate::game::ModifierAllegiance::Hostile;
         if hostile {
@@ -369,13 +370,9 @@ impl World {
     }
 
     fn disseminate_active(&self, link: DisseminateLink) -> bool {
-        let immune = self.foes(link.caster, link.target) && self.is_debuff_immune(link.target);
-        self.modifiers.get(link.target).is_some_and(|mods| {
-            mods.active().any(|held| {
-                held.kind.effect_id() == Ef::SHADOW_DEMON_DISSEMINATE
-                    && held.source == Some(link.caster)
-                    && !crate::game::modifier_suppressed_by_immunity(held, immune)
-            })
+        self.working_modifiers(link.target).any(|held| {
+            held.kind.effect_id() == Ef::SHADOW_DEMON_DISSEMINATE
+                && held.source == Some(link.caster)
         })
     }
 

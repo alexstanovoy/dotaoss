@@ -325,13 +325,9 @@ impl World {
         if cut_pct > 0 && reach > 0 {
             reach = (i64::from(reach) * i64::from(100 - cut_pct) / 100) as i32;
         }
-        let warped = self.modifiers.get(entity).is_some_and(|m| {
-            let immune = crate::game::has_debuff_immunity(m);
-            m.active().any(|h| {
-                !crate::game::modifier_suppressed_by_immunity(h, immune)
-                    && h.kind.effect_id() == bota_proto::EffectId::TINKER_WARP_GRENADE
-            })
-        });
+        let warped = self
+            .working_modifiers(entity)
+            .any(|h| h.kind.effect_id() == bota_proto::EffectId::TINKER_WARP_GRENADE);
         if warped {
             let red = TINKER_WARP_GRENADE_V
                 .range_reduction
@@ -1655,18 +1651,12 @@ impl World {
             self.order_cast(entity, immediate);
             return;
         }
-        let ignores_stun = match immediate {
+        let ignores_disable = match immediate {
             PendingCast::Ability { slot, .. } => self
                 .abilities
                 .get(entity)
                 .and_then(|b| b.slots.get(usize::from(slot.0)))
-                .is_some_and(|s| {
-                    bota_core::ability_def(s.id).is_some_and(|d| d.cast_while_stunned)
-                        || (s.id == bota_proto::AbilityId::URSA_ENRAGE && self.has_scepter(entity))
-                        || self.can_cast_refraction_while_disabled(entity, s.id)
-                        || (s.id == AbilityId::BATTLE_TRANCE
-                            && self.can_cast_battle_trance_while_stunned(entity))
-                }),
+                .is_some_and(|s| self.cast_ignores_disable(entity, s.id)),
             PendingCast::Item { .. } => false,
         };
         if self.is_supernova_passenger(entity)
@@ -1675,7 +1665,8 @@ impl World {
         {
             return;
         }
-        if !self.taunted(entity) && (ignores_stun || (!self.held(entity) && !self.feared(entity))) {
+        if ignores_disable || (!self.taunted(entity) && !self.held(entity) && !self.feared(entity))
+        {
             self.begin(entity, immediate);
         }
     }

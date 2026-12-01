@@ -749,7 +749,7 @@ impl World {
         use crate::game::HitEffect;
         if self.wears_illusion(by)
             || self.silenced(by)
-            || self.broken(by)
+            || self.is_passive_broken(by, Ab::LEECH_SEED)
             || !self.foes(by, on)
             || !self.leech_seed_target(on)
         {

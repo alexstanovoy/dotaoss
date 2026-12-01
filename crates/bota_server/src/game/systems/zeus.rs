@@ -22,7 +22,7 @@ impl World {
     pub(crate) fn apply_static_field(&mut self, caster: Entity, target: Entity) {
         if !self.alive(caster)
             || self.wears_illusion(caster)
-            || self.broken(caster)
+            || self.is_passive_broken(caster, AbilityId::STATIC_FIELD)
             || !self.has_ability_or_innate(caster, AbilityId::STATIC_FIELD)
             || !self.alive(target)
             || self.is_spell_blocked(target, false)
@@ -411,18 +411,21 @@ impl World {
     }
 
     pub(crate) fn on_attack_landed_lightning_hands(&mut self, attacker: Entity, target: Entity) {
-        if !self.alive(attacker) || self.broken(attacker) || !self.alive(target) {
+        if !self.alive(attacker)
+            || self.wears_illusion(attacker)
+            || self.is_passive_broken(attacker, AbilityId::LIGHTNING_HANDS)
+            || !self.alive(target)
+        {
             return;
         }
-        let real = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
-        if !self.wears_effect(real, EffectId::ZEUS_LIGHTNING_HANDS)
+        if !self.wears_effect(attacker, EffectId::ZEUS_LIGHTNING_HANDS)
             || !self.kind.get(target).is_some_and(|&k| {
                 !kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier
             })
         {
             return;
         }
-        let raw_arc = self.carried_level(real, AbilityId::ARC_LIGHTNING);
+        let raw_arc = self.carried_level(attacker, AbilityId::ARC_LIGHTNING);
         let arc_lvl = if raw_arc == 0 && self.drafted_kits.enabled {
             1
         } else {
@@ -432,19 +435,20 @@ impl World {
             return;
         }
         let idx = usize::from(arc_lvl - 1);
-        let base_dmg = self.lv_int(real, &ZUUS_ARC_LIGHTNING_V.arc_damage, idx);
-        let pct = self.lv_int(real, &ZUUS_LIGHTNING_HANDS_V.arc_lightning_damage_pct, 0);
-        let mut dmg = base_dmg * pct / 100;
-        if self.wears_illusion(attacker) {
-            dmg = dmg * 20 / 100;
-        }
+        let base_dmg = self.lv_int(attacker, &ZUUS_ARC_LIGHTNING_V.arc_damage, idx);
+        let pct = self.lv_int(
+            attacker,
+            &ZUUS_LIGHTNING_HANDS_V.arc_lightning_damage_pct,
+            0,
+        );
+        let dmg = base_dmg * pct / 100;
         if dmg <= 0 {
             return;
         }
-        let jumps = self.lv_int(real, &ZUUS_ARC_LIGHTNING_V.jump_count, idx);
-        let rad = self.lv_int(real, &ZUUS_ARC_LIGHTNING_V.radius, idx);
+        let jumps = self.lv_int(attacker, &ZUUS_ARC_LIGHTNING_V.jump_count, idx);
+        let rad = self.lv_int(attacker, &ZUUS_ARC_LIGHTNING_V.radius, idx);
         let delay = self
-            .lv_ticks(real, &ZUUS_ARC_LIGHTNING_V.jump_delay, idx)
+            .lv_ticks(attacker, &ZUUS_ARC_LIGHTNING_V.jump_delay, idx)
             .max(1);
         let leaps = (jumps - 1).clamp(0, 255) as u8;
         self.launch_arc_chain(attacker, target, dmg, leaps, rad, delay);

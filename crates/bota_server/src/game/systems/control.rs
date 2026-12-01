@@ -80,6 +80,16 @@ impl World {
         )
     }
 
+    /// Whether `unit` may cast `id` while disabled (stunned, feared, or taunted), e.g.
+    /// Ursa Scepter Enrage, Templar Assassin Shard Refraction, Troll Warlord L25 Battle Trance,
+    /// or `cast_while_stunned` abilities (Abaddon Borrowed Time, sub-abilities, Roshan Roar).
+    pub(crate) fn cast_ignores_disable(&self, unit: Entity, id: AbilityId) -> bool {
+        ability_def(id).is_some_and(|d| d.cast_while_stunned)
+            || (id == AbilityId::URSA_ENRAGE && self.has_scepter(unit))
+            || self.can_cast_refraction_while_disabled(unit, id)
+            || (id == AbilityId::BATTLE_TRANCE && self.can_cast_battle_trance_while_stunned(unit))
+    }
+
     pub(super) fn cast_control_allows(
         &self,
         unit: Entity,
@@ -91,9 +101,10 @@ impl World {
         if Self::is_map_interaction(id) {
             return control.allows(Act::Interact);
         }
-        if def.cast_while_stunned {
+        if self.cast_ignores_disable(unit, id) {
             control.held = false;
             control.feared = false;
+            control.taunted = false;
         }
         if self.can_cast_overwhelming_odds_in_duel(unit, id) {
             control.taunted = false;
@@ -103,11 +114,7 @@ impl World {
         if def.cast_while_silenced {
             control.silenced = false;
         }
-        if (id == AbilityId::URSA_ENRAGE && self.has_scepter(unit))
-            || self.can_cast_refraction_while_disabled(unit, id)
-            || self.can_cast_battle_trance_while_stunned(unit) && id == AbilityId::BATTLE_TRANCE
-            || self.can_smash_while_petrified(unit, id)
-        {
+        if self.can_smash_while_petrified(unit, id) {
             control.held = false;
         }
         control.allows(Act::Cast)

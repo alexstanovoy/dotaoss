@@ -701,7 +701,7 @@ impl World {
 
     fn try_shed_cloak_layer(&mut self, blow: &Landed) {
         if !self.is_non_illusion_hero(blow.target)
-            || self.broken(blow.target)
+            || self.is_passive_broken(blow.target, AbilityId::GRAVEKEEPERS_CLOAK)
             || !self.is_positive_hostile_harm(blow)
         {
             return;
@@ -859,7 +859,7 @@ impl World {
     fn tick_cloak_recoveries(&mut self) {
         let recoveries = std::mem::take(&mut self.visage.cloak_recoveries);
         for mut recovery in recoveries {
-            if !self.broken(recovery.owner) {
+            if !self.is_passive_broken(recovery.owner, AbilityId::GRAVEKEEPERS_CLOAK) {
                 recovery.remaining_ticks = recovery.remaining_ticks.saturating_sub(1);
             }
             if recovery.remaining_ticks > 0 {
@@ -921,7 +921,6 @@ impl World {
                         Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
                         None,
                     )
-                    .with_breakable(true)
                 },
             );
         } else if layers == 0 && cur_cached.is_some() {

@@ -337,7 +337,8 @@ impl World {
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                 Some(prison_ticks),
-            ),
+            )
+            .with_ignore_sr(true),
             self.spell_target_allegiance(caster, on),
         );
         self.ensure_stats(on);

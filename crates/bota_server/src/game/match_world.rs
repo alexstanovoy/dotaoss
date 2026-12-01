@@ -1043,10 +1043,14 @@ impl World {
     }
 
     fn check_body_command(&self, unit: Entity, order: &Order) -> Result<(), RejectReason> {
-        let oo_in_duel = matches!(
+        let ignores_taunt = matches!(
             order,
             Order::Cast { slot, .. }
-                if self.can_cast_overwhelming_odds_in_duel(unit, self.ability_in(unit, *slot))
+                if {
+                    let id = self.ability_in(unit, *slot);
+                    self.can_cast_overwhelming_odds_in_duel(unit, id)
+                        || self.cast_ignores_disable(unit, id)
+                }
         );
         let consume_in_infest = matches!(
             order,
@@ -1056,7 +1060,7 @@ impl World {
         );
         let action = Act::of(order);
         let taunt = ActionControl {
-            taunted: self.taunted(unit) && !oo_in_duel,
+            taunted: self.taunted(unit) && !ignores_taunt,
             ..ActionControl::default()
         };
         if !taunt.allows(action) {
