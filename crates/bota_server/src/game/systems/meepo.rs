@@ -18,7 +18,7 @@ use crate::game::{
 };
 
 /// Where Divided We Stand's clones step out, around the main Meepo.
-const CLONE_OFFSETS: [(i32, i32); 3] = [(150, 0), (-150, 0), (0, 150)];
+const CLONE_OFFSETS: [(i32, i32); 4] = [(150, 0), (-150, 0), (0, 150), (0, -150)];
 
 /// The linked-death group a seat's Meepos share, keyed by its slot.
 const MEEPO_GROUP: u32 = 0x4d45_0000;

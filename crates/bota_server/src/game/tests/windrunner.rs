@@ -241,7 +241,17 @@ fn gale_force_shard_pushes_non_bkb_enemies_and_respects_bkb() {
     let start_pos = f.pos(f.foe);
 
     let d = slot_of(&f.world, f.hero, AbilityId::GALE_FORCE);
-    f.cast(0, d, Target::Pos(start_pos));
+    f.cast(
+        0,
+        d,
+        Target::Vector {
+            start: start_pos,
+            end: Vec2 {
+                x: start_pos.x + rules::units(200),
+                y: start_pos.y,
+            },
+        },
+    );
     f.step(30);
     let pushed_pos = f.pos(f.foe);
     assert!(
@@ -257,7 +267,17 @@ fn gale_force_shard_pushes_non_bkb_enemies_and_respects_bkb() {
     give_bkb_buff(&mut f_bkb.world, f_bkb.foe);
     let bkb_start = f_bkb.pos(f_bkb.foe);
     let d_bkb = slot_of(&f_bkb.world, f_bkb.hero, AbilityId::GALE_FORCE);
-    f_bkb.cast(0, d_bkb, Target::Pos(bkb_start));
+    f_bkb.cast(
+        0,
+        d_bkb,
+        Target::Vector {
+            start: bkb_start,
+            end: Vec2 {
+                x: bkb_start.x + rules::units(200),
+                y: bkb_start.y,
+            },
+        },
+    );
     f_bkb.step(30);
     let bkb_end = f_bkb.pos(f_bkb.foe);
     assert!(

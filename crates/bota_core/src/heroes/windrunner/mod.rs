@@ -24,7 +24,8 @@ pub const WINDRUN: AbilityDef = ability_from_data(AbilityId::WINDRUN, &data::WIN
 pub const GALE_FORCE: AbilityDef =
     ability_from_data(AbilityId::GALE_FORCE, &data::WINDRUNNER_GALE_FORCE)
         .with_shard(true)
-        .with_hidden(false);
+        .with_hidden(false)
+        .with_aim(bota_proto::Aim::Vector);
 
 pub const FOCUSFIRE_CANCEL: AbilityDef = ability_from_data(
     AbilityId::FOCUSFIRE_CANCEL,

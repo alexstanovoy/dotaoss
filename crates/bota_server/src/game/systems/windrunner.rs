@@ -508,8 +508,12 @@ impl World {
         if !self.has_shard(caster) {
             return false;
         }
+        let aim = match target {
+            Target::Vector { start, .. } => Target::Pos(start),
+            _ => target,
+        };
         let Some((origin, center, team)) =
-            self.validate_point_cast(caster, Ab::GALE_FORCE, target, None)
+            self.validate_point_cast(caster, Ab::GALE_FORCE, aim, None)
         else {
             return false;
         };
@@ -517,7 +521,10 @@ impl World {
             .transform
             .get(caster)
             .map_or(bota_proto::Angle { brads: 0 }, |t| t.facing);
-        let (dir_x_milli, dir_y_milli, _) = unit_dir_milli(origin, center, fallback);
+        let (dir_x_milli, dir_y_milli, _) = match target {
+            Target::Vector { start, end } if end != start => unit_dir_milli(start, end, fallback),
+            _ => unit_dir_milli(origin, center, fallback),
+        };
         let radius = self.lv_aoe(caster, &WINDRUNNER_GALE_FORCE_V.radius, lvl);
         let wind_strength = self.lv_int(caster, &WINDRUNNER_GALE_FORCE_V.wind_strength, lvl);
         let push_per_tick = (wind_strength / rules::TICKS_PER_SECOND as i32).max(1);

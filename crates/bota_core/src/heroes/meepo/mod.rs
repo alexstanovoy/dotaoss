@@ -27,6 +27,7 @@ pub const GEOMANCY: crate::AbilityDef =
 /// Passive without a Shard; with one it picks up a Meepo or an allied creep within reach.
 pub const DIVIDED_WE_STAND: crate::AbilityDef =
     ability_from_data(AbilityId::DIVIDED_WE_STAND, &data::MEEPO_DIVIDED_WE_STAND)
+        .with_max_level(4)
         .with_passive(false)
         .with_aim(bota_proto::Aim::Unit)
         .with_range(SHARD_PICK_UP_RANGE)
@@ -35,9 +36,9 @@ pub const DIVIDED_WE_STAND: crate::AbilityDef =
 /// Divided We Stand's Shard cast range (`AbilityCastRange` `special_bonus_shard` 250).
 pub const SHARD_PICK_UP_RANGE: i32 = 250;
 
-/// Divided We Stand's learn levels, `RequiredLevel 4` and `LevelsBetweenUpgrades 7`:
-/// levels 4, 11 and 18.
-pub const DIVIDED_WE_STAND_LEARNING: (AbilityId, u8, u8) = (AbilityId::DIVIDED_WE_STAND, 4, 7);
+/// Divided We Stand's learn levels in Dota 7.42a (`required_level 3`, `levels_between_upgrades 7`,
+/// `max_level 4`): hero levels 3, 10, 17, and 24.
+pub const DIVIDED_WE_STAND_LEARNING: (AbilityId, u8, u8) = (AbilityId::DIVIDED_WE_STAND, 3, 7);
 
 /// The Shard's Fling, ranked by Divided We Stand.
 pub const FLING_RELEASE: crate::AbilityDef =

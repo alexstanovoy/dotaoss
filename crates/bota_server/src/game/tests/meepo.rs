@@ -401,13 +401,23 @@ fn a_thrown_meepo_hurts_and_slows_and_an_unthrown_one_is_set_down_after_its_hold
 }
 
 #[test]
-fn divided_we_stand_is_learned_at_four_eleven_and_eighteen() {
+fn divided_we_stand_is_learned_at_three_ten_seventeen_and_twenty_four() {
     let def = bota_core::ability_def(AbilityId::DIVIDED_WE_STAND).unwrap();
-    let floors: Vec<u8> = (0..3)
+    assert_eq!(def.max_level, 4);
+    let floors: Vec<u8> = (0..4)
         .map(|rank| bota_core::level_floor(def, rank))
         .collect();
-    assert_eq!(floors, [4, 11, 18]);
-    for (level, rank, open) in [(3, 0, false), (4, 0, true), (10, 1, false), (11, 1, true)] {
+    assert_eq!(floors, [3, 10, 17, 24]);
+    for (level, rank, open) in [
+        (2, 0, false),
+        (3, 0, true),
+        (9, 1, false),
+        (10, 1, true),
+        (16, 2, false),
+        (17, 2, true),
+        (23, 3, false),
+        (24, 3, true),
+    ] {
         let mut f = HeroTestFixture::new(HeroId::MEEPO, 3000);
         f.set_level_and_skills(f.hero, level, [0, 0, 0, 0, 1, rank, 0]);
         let book = f.world.abilities.get(f.hero).unwrap();
@@ -490,7 +500,7 @@ fn meepo_seat_session(
         .collect();
     local.step(&[&orders, &[]]).expect("setup");
     let main = local.hero_of(0).expect("Meepo");
-    assert_eq!(clones(local.world(), main).len(), 3, "a clone a rank");
+    assert_eq!(clones(local.world(), main).len(), 4, "a clone a rank");
     let statics = MatchStatic::new(&config.info()).expect("statics");
     let mut session =
         ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
@@ -518,7 +528,7 @@ fn the_seat_s_client_takes_meepo_s_clones_beside_its_one_hero() {
         .iter()
         .filter(|unit| unit.hero == Some(HeroId::MEEPO))
         .count();
-    assert_eq!(meepos, 4);
+    assert_eq!(meepos, 5);
 }
 
 #[test]

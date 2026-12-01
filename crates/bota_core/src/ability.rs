@@ -596,14 +596,17 @@ const LEARN_SCHEDULES: &[(AbilityId, u8, u8)] = &[crate::heroes::meepo::DIVIDED_
 
 /// Abilities whose holder fields clone bodies of its own hero: heroes of its seat that are no
 /// illusions and hold the ability as the main does (Divided We Stand's Meepos, Arc Warden's
-/// Tempest Double).
-const CLONE_BODY_ABILITIES: &[AbilityId] =
-    &[AbilityId::DIVIDED_WE_STAND, AbilityId::TEMPEST_DOUBLE];
+/// Tempest Double, Dazzle's Nothl Projection soul).
+const CLONE_BODY_ABILITIES: &[AbilityId] = &[
+    AbilityId::DIVIDED_WE_STAND,
+    AbilityId::TEMPEST_DOUBLE,
+    AbilityId::NOTHL_PROJECTION,
+];
 
 /// Whether a hero holding `id` may stand beside clone bodies of itself, so a seat's view may
 /// show more than one of its hero.
 pub fn fields_clone_bodies(id: AbilityId) -> bool {
-    CLONE_BODY_ABILITIES.contains(&id)
+    CLONE_BODY_ABILITIES.contains(&learn_group(id))
 }
 
 /// Abilities carried by a non-hero unit whose own bag counts as a hero-grade physical inventory

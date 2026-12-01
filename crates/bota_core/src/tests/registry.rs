@@ -92,3 +92,57 @@ fn replaced_neutral_spells_keep_their_old_wire_identity() {
         AbilityId(19)
     );
 }
+
+#[test]
+fn dazzle_nothl_projection_and_end_are_clone_body_abilities() {
+    use bota_proto::AbilityId;
+
+    assert!(crate::fields_clone_bodies(AbilityId::DIVIDED_WE_STAND));
+    assert!(crate::fields_clone_bodies(AbilityId::TEMPEST_DOUBLE));
+    assert!(
+        crate::fields_clone_bodies(AbilityId::NOTHL_PROJECTION),
+        "Dazzle Nothl Projection soul is a controllable clone body, not an illusion"
+    );
+    assert!(
+        crate::fields_clone_bodies(AbilityId::NOTHL_PROJECTION_END),
+        "Dazzle soul HUD carries NOTHL_PROJECTION_END in place of NOTHL_PROJECTION"
+    );
+}
+
+#[test]
+fn meepo_divided_we_stand_learns_at_3_10_17_24_with_max_level_4() {
+    use bota_proto::AbilityId;
+
+    let def = crate::ability_def(AbilityId::DIVIDED_WE_STAND).expect("Divided We Stand");
+    assert_eq!(
+        def.max_level, 4,
+        "Dota 7.42a Divided We Stand has 4 ranks (tooltip_clones 1 2 3 4)"
+    );
+    let floors: Vec<u8> = (0..def.max_level)
+        .map(|rank| crate::level_floor(def, rank))
+        .collect();
+    assert_eq!(
+        floors,
+        vec![3, 10, 17, 24],
+        "Dota 7.42a Divided We Stand learns at hero levels 3, 10, 17, 24"
+    );
+}
+
+#[test]
+fn windrunner_gale_force_uses_vector_aim() {
+    use bota_proto::{AbilityId, Aim, Target, Vec2};
+
+    let def = crate::ability_def(AbilityId::GALE_FORCE).expect("Gale Force");
+    assert_eq!(
+        def.aim,
+        Aim::Vector,
+        "Dota 7.42a Gale Force uses DOTA_ABILITY_BEHAVIOR_VECTOR_TARGETING"
+    );
+    assert!(crate::ability_aimed_right(
+        def,
+        &Target::Vector {
+            start: Vec2::from_ints(100, 100),
+            end: Vec2::from_ints(300, 100),
+        }
+    ));
+}
