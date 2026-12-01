@@ -1222,7 +1222,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop
 
 [[route]]
 paths = ["crates/bota_server/tests/common/**"]
-groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism", "admitted_builds"]
+groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism", "admitted_builds", "parity_742a"]
 
 [[route]]
 paths = ["crates/bota_server/tests/proxy/**"]
@@ -1346,6 +1346,12 @@ name = "server_profile"
 about = "the tick's phase timing, which only the phase-profile feature builds"
 paths = ["crates/bota_server/src/profile/**"]
 tests = [{ crate = "bota_server", features = ["phase-profile"], target = "lib", filters = ["profile::"] }]
+
+[[group]]
+name = "parity_742a"
+about = "Dota 7.42a end-to-end parity suite (177 unique LocalMatch tests across heroes and items)"
+paths = ["crates/bota_server/tests/parity_742a.rs"]
+tests = [{ crate = "bota_server", target = "test:parity_742a" }]
 
 [[route]]
 paths = ["crates/bota_server/src/game/systems/reincarnation.rs"]
