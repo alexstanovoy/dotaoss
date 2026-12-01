@@ -173,10 +173,17 @@ impl World {
         def: &bota_core::AbilityDef,
         target: Target,
     ) -> bool {
-        def.refuses_debuff_immune
-            && self
-                .unit_aimed_at(target)
-                .is_some_and(|on| self.blocks_instant_effect(on, false))
+        self.unit_aimed_at(target).is_some_and(|on| {
+            (def.refuses_debuff_immune && self.blocks_instant_effect(on, false))
+                || (def.id == AbilityId::FORTUNES_END
+                    && self.stats.get(on).is_some_and(|s| {
+                        bota_core::ability_blocked_by_invulnerability(
+                            def.id,
+                            s.invulnerable,
+                            s.song_sleep_only,
+                        )
+                    }))
+        })
     }
 
     pub(crate) fn pending_refuses_immune_target(
@@ -233,7 +240,29 @@ impl World {
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
         let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
         let reflectable = self.reflectable_cast(entity, ability.id, def, target);
+        // Phase 1: Pre-effect Nether Ward zap — spend mana and resolve ward hits before the
+        // spell effect fires; if the zap kills the caster, put on cooldown and abort (`C21`).
+        let mut pre_paid_mana = None;
+        if cost > 0 && !self.has_blood_magic(entity) && self.has_enemy_nether_ward_in_range(entity)
+        {
+            pre_paid_mana = Some(self.spend_mana(entity, Fixed::from_int(cost)));
+            self.on_ability_mana_spent_glacial_guard(entity, cost);
+            self.on_mana_spent_nether_ward(entity, cost);
+            self.on_mana_spent_largo(entity, cost);
+            if !self.alive(entity) {
+                self.set_ability_cooldown(entity, at, ability.id, Some(cooldown));
+                self.tell_ability_triggered(entity, ability.id);
+                return CastOutcome::Applied;
+            }
+        }
         let adjust = if blocked {
+            if ability.id == AbilityId::ARC_LIGHTNING {
+                self.bounce_blocked_arc_lightning(
+                    entity,
+                    usize::from(ability.level.saturating_sub(1)),
+                    target,
+                );
+            }
             self.spend_blocked_cast(entity, ability)
         } else {
             self.apply_redirectable_cast(entity, ability, target, redirected)
@@ -251,7 +280,15 @@ impl World {
         if !def.toggle {
             self.record_oblivion_cast(entity, ability.id);
         }
-        let paid = self.pay_for_ability(entity, at, ability.id, cost, cooldown, target);
+        let paid = self.pay_for_ability(
+            entity,
+            at,
+            ability.id,
+            cost,
+            cooldown,
+            target,
+            pre_paid_mana,
+        );
         self.record_warp_payment(entity, ability.id, paid);
         self.on_visible_cast(entity, ability.id, def);
         if !blocked {
@@ -265,7 +302,9 @@ impl World {
         }
         if !self.ability_is_toggle(entity, ability.id) {
             self.on_ability_cast_warpath(entity);
-            self.trigger_spell_cast_proc(entity, ability.id, target);
+            if !blocked {
+                self.trigger_spell_cast_proc(entity, ability.id, target);
+            }
             if reflectable {
                 self.reflect_cast_shield(entity, ability.id, ability.level, target);
             }
@@ -364,6 +403,7 @@ impl World {
             cost,
             Some(cooldown),
             Target::Unit(crate::game::wire_id(victim)),
+            None,
         );
         Some(crate::game::HitEffect::Impetus {
             level: held.level - 1,
@@ -397,7 +437,7 @@ impl World {
     /// Whether a unit-targeted cast of `ability` may be turned back by a spell reflect (Lotus
     /// Orb, Counterspell): not those the 6997 tooltips say "Does not trigger spell reflect"
     /// of, Death Seeker, Spell Steal and Void with Aghanim's Shard.
-    fn triggers_spell_reflect(&self, caster: Entity, ability: AbilityId) -> bool {
+    pub(crate) fn triggers_spell_reflect(&self, caster: Entity, ability: AbilityId) -> bool {
         !UNREFLECTED.contains(&ability) && !(ability == AbilityId::VOID && self.has_shard(caster))
     }
 
@@ -408,7 +448,7 @@ impl World {
         def: &bota_core::AbilityDef,
         target: Target,
     ) -> bool {
-        if !matches!(target, Target::Unit(_))
+        if !matches!(target, Target::Unit(_) | Target::VectorUnit { .. })
             || def.block != bota_core::BlockTiming::Cast
             || !self.triggers_spell_reflect(caster, ability)
         {
@@ -430,11 +470,7 @@ impl World {
         level: u8,
         target: Target,
     ) {
-        let target = match target {
-            Target::VectorUnit { unit, .. } => Target::Unit(unit),
-            other => other,
-        };
-        if matches!(target, Target::Unit(_))
+        if matches!(target, Target::Unit(_) | Target::VectorUnit { .. })
             && self.triggers_spell_reflect(caster, ability)
             && ability_def(ability).is_some_and(|def| def.block == bota_core::BlockTiming::Cast)
         {
@@ -448,6 +484,7 @@ impl World {
     }
 
     /// Pays a cast's cost and runs what a cast sets off; answers the mana it actually paid.
+    #[allow(clippy::too_many_arguments)]
     fn pay_for_ability(
         &mut self,
         entity: Entity,
@@ -456,6 +493,7 @@ impl World {
         cost: i32,
         cooldown: Option<u32>,
         target: Target,
+        pre_paid_mana: Option<Fixed>,
     ) -> Fixed {
         if ability != AbilityId::MISCHIEF {
             self.end_mischief(entity);
@@ -479,28 +517,42 @@ impl World {
             self.on_spell_cast_equilibrium(entity, ability);
             self.on_ability_cast_marci(entity, ability);
         }
-        let paid_in_blood = self.pay_blood_magic_cost(entity, cost);
-        let mut paid = Fixed::ZERO;
-        if !paid_in_blood {
-            paid = self.spend_mana(entity, Fixed::from_int(cost));
+        let (paid_in_blood, paid) = if let Some(already_paid) = pre_paid_mana {
+            (false, already_paid)
+        } else if self.pay_blood_magic_cost(entity, cost) {
+            (true, Fixed::ZERO)
+        } else {
+            let spent = self.spend_mana(entity, Fixed::from_int(cost));
             if cost > 0 {
                 self.on_ability_mana_spent_glacial_guard(entity, cost);
                 self.on_mana_spent_nether_ward(entity, cost);
                 self.on_mana_spent_largo(entity, cost);
             }
-        }
-        // Spellslinger recovers a share of the mana used: none when Blood Magic paid the cost
-        // in health. Dezun Bloodrite's health is a share of the mana cost, paid or not
-        // [LOC item_spellslinger, item_dezun_bloodrite].
-        let mana_spent = if paid_in_blood && self.carries_artifact(entity, SPELLSLINGER) {
-            0
-        } else {
-            cost
+            (false, spent)
         };
-        self.on_spell_cast_neutral(entity, mana_spent, target);
-        if let Some(cooldown) = cooldown
-            && let Some(book) = self.abilities.get_mut(entity)
-        {
+        let is_attack_ability = ability_def(ability)
+            .and_then(|def| bota_core::ability_data(def.key))
+            .is_some_and(|data| data.behavior.has(bota_core::Behavior::ATTACK));
+        if !is_attack_ability {
+            self.on_cast_committed_neutral(entity, cost, paid_in_blood, target);
+        }
+        self.set_ability_cooldown(entity, at, ability, cooldown);
+        self.on_ability_cast_rubick(entity, at, ability);
+        self.tell_ability_triggered(entity, ability);
+        paid
+    }
+
+    fn set_ability_cooldown(
+        &mut self,
+        entity: Entity,
+        at: usize,
+        ability: AbilityId,
+        cooldown: Option<u32>,
+    ) {
+        let Some(cooldown) = cooldown else {
+            return;
+        };
+        if let Some(book) = self.abilities.get_mut(entity) {
             if let Some(held) = book.slots.get_mut(at) {
                 held.cooldown = cooldown;
             }
@@ -512,12 +564,7 @@ impl World {
                 }
             }
         }
-        if let Some(cooldown) = cooldown {
-            self.share_savage_roar_cooldown(entity, ability, cooldown);
-        }
-        self.on_ability_cast_rubick(entity, at, ability);
-        self.tell_ability_triggered(entity, ability);
-        paid
+        self.share_savage_roar_cooldown(entity, ability, cooldown);
     }
 
     /// What keeps an ability in a slot from going off at all right now,
@@ -765,18 +812,5 @@ impl World {
         book.slot(index)
             .filter(|_| book.is_entry_active(index))
             .copied()
-    }
-}
-
-/// Spellslinger (`item_spellslinger`).
-const SPELLSLINGER: bota_proto::ItemId = bota_proto::ItemId(192);
-
-impl World {
-    /// Whether `unit` has `artifact` equipped in its neutral slot.
-    fn carries_artifact(&self, unit: Entity, artifact: bota_proto::ItemId) -> bool {
-        self.inventory
-            .get(unit)
-            .and_then(|bag| bag.neutral.as_ref())
-            .is_some_and(|slot| slot.artifact.id == artifact)
     }
 }

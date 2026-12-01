@@ -150,10 +150,6 @@ impl World {
             return false;
         };
         let on = uc.target;
-        let reflecting = self.item_wave_c.reflecting;
-        if !self.resolve_unit_spell_target(caster, on, Ab::MANA_VOID, reflecting) {
-            return true;
-        }
         let stun_ticks = self.lv_ticks(caster, &MV_V.mana_void_ministun, lvl);
         if stun_ticks > 0 {
             let stun = Mk::Control {

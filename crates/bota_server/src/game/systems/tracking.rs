@@ -25,6 +25,9 @@ impl World {
             self.naga_siren.nets.push((proj.owner, missile));
         }
         self.tracking.insert(missile, proj);
+        if self.item_wave_c.reflecting {
+            self.record_reflected_missile(missile);
+        }
         missile
     }
 
@@ -100,14 +103,7 @@ impl World {
                 } else if matches!(proj.payload, TrackingPayload::DeathSeeker { .. }) {
                     self.release_death_seeker(proj.owner, proj.last_pos);
                 }
-                if let TrackingPayload::Assassinate { .. } = proj.payload {
-                    self.clear_assassinate_mark(proj.owner, proj.target);
-                }
-                self.naga_siren
-                    .nets
-                    .retain(|&(_, missile)| missile != entity);
-                self.tracking.remove(entity);
-                self.discard(entity);
+                self.cleanup_tracking_missile(entity, proj);
                 continue;
             };
 
@@ -148,14 +144,7 @@ impl World {
 
             if next == proj.last_pos {
                 self.resolve_tracking_impact(entity, proj);
-                if let TrackingPayload::Assassinate { .. } = proj.payload {
-                    self.clear_assassinate_mark(proj.owner, proj.target);
-                }
-                self.naga_siren
-                    .nets
-                    .retain(|&(_, missile)| missile != entity);
-                self.tracking.remove(entity);
-                self.discard(entity);
+                self.cleanup_tracking_missile(entity, proj);
             } else {
                 self.tracking.insert(entity, proj);
             }
@@ -211,17 +200,21 @@ impl World {
             {
                 self.release_stormbolt_sven(proj.owner, at, None);
             }
-            if let TrackingPayload::Assassinate { .. } = proj.payload {
-                self.clear_assassinate_mark(proj.owner, proj.target);
-            }
-            self.naga_siren
-                .nets
-                .retain(|&(_, missile)| missile != entity);
-            self.tracking.remove(entity);
-            self.discard(entity);
+            self.cleanup_tracking_missile(entity, proj);
         }
         self.recycle_entity_snapshot(entities);
         dodged_spells
+    }
+
+    fn cleanup_tracking_missile(&mut self, entity: Entity, proj: TrackingProjectile) {
+        if let TrackingPayload::Assassinate { .. } = proj.payload {
+            self.clear_assassinate_mark(proj.owner, proj.target);
+        }
+        self.naga_siren
+            .nets
+            .retain(|&(_, missile)| missile != entity);
+        self.tracking.remove(entity);
+        self.discard(entity);
     }
 
     fn resolve_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
@@ -394,6 +387,7 @@ impl World {
         if blockable && self.alive(proj.target) && !excluded {
             if !reflected
                 && !self.item_wave_c.reflecting
+                && self.triggers_spell_reflect(proj.owner, ability)
                 && self.alive(proj.owner)
                 && self
                     .team
@@ -459,134 +453,73 @@ impl World {
             self.item_wave_c.reflect_debuff_amp_pct = reflect_amp_pct;
         }
 
-        if matches!(
-            ability,
-            bota_proto::AbilityId::STIFLING_DAGGER
-                | bota_proto::AbilityId::DEAD_SHOT
-                | bota_proto::AbilityId::SPECTRAL_SLUG
-                | bota_proto::AbilityId::BERSERK_POTION
-        ) {
-            match ability {
-                bota_proto::AbilityId::STIFLING_DAGGER => self.stifling_dagger_impact(proj),
-                bota_proto::AbilityId::DEAD_SHOT => self.dead_shot_impact(missile, proj),
-                bota_proto::AbilityId::SPECTRAL_SLUG => self.spectral_slug_impact(proj),
-                bota_proto::AbilityId::BERSERK_POTION => self.berserk_potion_impact(proj),
-                _ => {}
-            }
-            if reflect_amp_pct != 0 {
-                self.item_wave_c.reflecting = false;
-                self.item_wave_c.reflect_debuff_amp_pct = 0;
-            }
-            return;
-        }
-        if ability == bota_proto::AbilityId::CHAOS_BOLT {
-            self.chaos_bolt_impact(proj);
-            if reflect_amp_pct != 0 {
-                self.item_wave_c.reflecting = false;
-                self.item_wave_c.reflect_debuff_amp_pct = 0;
-            }
-            return;
-        }
-        if ability == bota_proto::AbilityId::IGNITE {
-            self.ignite_impact(proj);
-            if reflect_amp_pct != 0 {
-                self.item_wave_c.reflecting = false;
-                self.item_wave_c.reflect_debuff_amp_pct = 0;
-            }
-            return;
-        }
-        if ability == bota_proto::AbilityId::NOXIOUS_PLAGUE {
-            self.noxious_plague_impact(proj);
-            if reflect_amp_pct != 0 {
-                self.item_wave_c.reflecting = false;
-                self.item_wave_c.reflect_debuff_amp_pct = 0;
-            }
-            return;
-        }
-        if ability == bota_proto::AbilityId::MIST_COIL {
-            self.mist_coil_impact(proj);
-            if reflect_amp_pct != 0 {
-                self.item_wave_c.reflecting = false;
-                self.item_wave_c.reflect_debuff_amp_pct = 0;
-            }
-            return;
-        }
-        if ability == bota_proto::AbilityId::MAGIC_MISSILE {
-            self.magic_missile_impact(proj);
-            if reflect_amp_pct != 0 {
-                self.item_wave_c.reflecting = false;
-                self.item_wave_c.reflect_debuff_amp_pct = 0;
-            }
-            return;
-        }
-        if ability == bota_proto::AbilityId::VISCOUS_NASAL_GOO {
-            self.viscous_nasal_goo_impact(proj);
-            if reflect_amp_pct != 0 {
-                self.item_wave_c.reflecting = false;
-                self.item_wave_c.reflect_debuff_amp_pct = 0;
-            }
-            return;
-        }
-
-        if ability == bota_proto::AbilityId::ENSNARE {
-            if let Some(modifier) = modifier {
-                self.on_ensnare_impact(proj.owner, proj.target, modifier, modifier_ticks);
-            }
-            if reflect_amp_pct != 0 {
-                self.item_wave_c.reflecting = false;
-                self.item_wave_c.reflect_debuff_amp_pct = 0;
-            }
-            return;
-        }
-        let victims = self.spell_hit_victims(proj, source_team, aoe_radius, pierces_bkb);
-
-        for victim in victims {
-            if damage > 0 && ability == bota_proto::AbilityId::TALON_TOSS {
-                // A fixed damage attack with True Strike, landed before the silence.
-                self.perform_instant_attack(super::strike::InstantAttackSpec {
-                    true_strike: true,
-                    damage_override: Some(damage),
-                    attack_ability: Some(ability),
-                    ..super::strike::InstantAttackSpec::with_procs(proj.owner, victim)
-                });
-            } else if damage > 0 {
-                let mut hit = crate::game::Hit::spell(
-                    Some(proj.owner),
-                    Some(with),
-                    victim,
-                    damage,
-                    damage_kind,
-                    damage_amp_bp,
-                );
-                if pierces_bkb {
-                    hit = hit.with_pierces_immunity(true);
+        match ability {
+            bota_proto::AbilityId::STIFLING_DAGGER => self.stifling_dagger_impact(proj),
+            bota_proto::AbilityId::DEAD_SHOT => self.dead_shot_impact(missile, proj),
+            bota_proto::AbilityId::SPECTRAL_SLUG => self.spectral_slug_impact(proj),
+            bota_proto::AbilityId::BERSERK_POTION => self.berserk_potion_impact(proj),
+            bota_proto::AbilityId::CHAOS_BOLT => self.chaos_bolt_impact(proj),
+            bota_proto::AbilityId::IGNITE => self.ignite_impact(proj),
+            bota_proto::AbilityId::NOXIOUS_PLAGUE => self.noxious_plague_impact(proj),
+            bota_proto::AbilityId::MIST_COIL => self.mist_coil_impact(proj),
+            bota_proto::AbilityId::MAGIC_MISSILE => self.magic_missile_impact(proj),
+            bota_proto::AbilityId::VISCOUS_NASAL_GOO => self.viscous_nasal_goo_impact(proj),
+            bota_proto::AbilityId::ENSNARE => {
+                if let Some(modifier) = modifier {
+                    self.on_ensnare_impact(proj.owner, proj.target, modifier, modifier_ticks);
                 }
-                self.hits.push_back(hit);
             }
-            if stun_ticks > 0 {
-                self.apply_ability_mod(
-                    victim,
-                    bota_core::ModifierKind::Stunned,
-                    Some(proj.owner),
-                    ability,
-                    Some(u32::from(stun_ticks)),
-                );
-            }
-            if let Some(mut mod_kind) = modifier {
-                if let bota_core::ModifierKind::Periodic { ref mut since, .. } = mod_kind {
-                    *since = self.tick;
+            _ => {
+                let victims = self.spell_hit_victims(proj, source_team, aoe_radius, pierces_bkb);
+                for victim in victims {
+                    if damage > 0 && ability == bota_proto::AbilityId::TALON_TOSS {
+                        // A fixed damage attack with True Strike, landed before the silence.
+                        self.perform_instant_attack(super::strike::InstantAttackSpec {
+                            true_strike: true,
+                            damage_override: Some(damage),
+                            attack_ability: Some(ability),
+                            ..super::strike::InstantAttackSpec::with_procs(proj.owner, victim)
+                        });
+                    } else if damage > 0 {
+                        let mut hit = crate::game::Hit::spell(
+                            Some(proj.owner),
+                            Some(with),
+                            victim,
+                            damage,
+                            damage_kind,
+                            damage_amp_bp,
+                        );
+                        if pierces_bkb {
+                            hit = hit.with_pierces_immunity(true);
+                        }
+                        self.hits.push_back(hit);
+                    }
+                    if stun_ticks > 0 {
+                        self.apply_ability_mod(
+                            victim,
+                            bota_core::ModifierKind::Stunned,
+                            Some(proj.owner),
+                            ability,
+                            Some(u32::from(stun_ticks)),
+                        );
+                    }
+                    if let Some(mut mod_kind) = modifier {
+                        if let bota_core::ModifierKind::Periodic { ref mut since, .. } = mod_kind {
+                            *since = self.tick;
+                        }
+                        let dur = (modifier_ticks > 0).then_some(modifier_ticks);
+                        self.apply_ability_mod(victim, mod_kind, Some(proj.owner), ability, dur);
+                    }
+                    if stun_ticks > 0 || modifier.is_some() {
+                        self.ensure_stats(victim);
+                    }
+                    if ability == bota_proto::AbilityId::POISON_TOUCH {
+                        self.on_dazzle_poison_touch_impact(proj.owner, victim);
+                    }
+                    if let Some(summon) = lance_summon {
+                        self.on_spirit_lance_impact(proj.owner, victim, proj.last_pos, summon);
+                    }
                 }
-                let dur = (modifier_ticks > 0).then_some(modifier_ticks);
-                self.apply_ability_mod(victim, mod_kind, Some(proj.owner), ability, dur);
-            }
-            if stun_ticks > 0 || modifier.is_some() {
-                self.ensure_stats(victim);
-            }
-            if ability == bota_proto::AbilityId::POISON_TOUCH {
-                self.on_dazzle_poison_touch_impact(proj.owner, victim);
-            }
-            if let Some(summon) = lance_summon {
-                self.on_spirit_lance_impact(proj.owner, victim, proj.last_pos, summon);
             }
         }
         if reflect_amp_pct != 0 {

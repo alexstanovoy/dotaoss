@@ -322,15 +322,16 @@ impl World {
         if self.alive(t) && !self.stats.get(t).is_some_and(|s| s.invulnerable) {
             let ally = self.team.get(proj.owner) == self.team.get(t);
             let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
-            if !ally && !reflected {
-                self.reflect_ability_if_echo_shell(
+            if !ally
+                && self.resolve_projectile_spell_shield(
+                    missile,
                     proj.owner,
+                    t,
                     ab,
-                    1,
-                    Target::Unit(crate::game::wire_id(t)),
-                );
-            }
-            if !ally && self.try_spell_block(t, source_team) {
+                    source_team,
+                    reflected,
+                )
+            {
                 return;
             }
             if ally || !self.is_spell_blocked(t, false) {

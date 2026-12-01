@@ -248,7 +248,14 @@ impl World {
         );
         if !self.alive(p.target)
             || self.is_spell_blocked(p.target, true)
-            || self.try_spell_block(p.target, source_team)
+            || self.resolve_projectile_spell_shield(
+                missile,
+                p.owner,
+                p.target,
+                ab,
+                source_team,
+                false,
+            )
         {
             return;
         }

@@ -401,7 +401,9 @@ impl World {
         let (o, t, src) = (p.owner, p.target, (p.owner, A::ASSASSINATE));
         self.clear_assassinate_mark(o, t);
         self.emit_projectile_landed(m, Inflictor::Ability(A::ASSASSINATE), o, t, p.last_pos);
-        if !self.alive(t) || self.try_spell_block(t, source_team) || self.is_spell_blocked(t, false)
+        if !self.alive(t)
+            || self.is_spell_blocked(t, false)
+            || self.resolve_projectile_spell_shield(m, o, t, A::ASSASSINATE, source_team, false)
         {
             return;
         }

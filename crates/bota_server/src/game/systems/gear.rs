@@ -795,8 +795,16 @@ impl World {
             .map_or_else(bota_proto::HeroUpgrades::default, |seat| seat.upgrades)
     }
 
+    fn reflect_upgrade_owner(&self, hero: Entity) -> Entity {
+        match self.item_wave_c.reflect_source {
+            Some((reflector, original)) if reflector == hero => original,
+            _ => hero,
+        }
+    }
+
     /// Whether the hero has a Scepter effect: the consumed blessing, or the item in an active slot.
     pub(crate) fn has_scepter(&self, hero: Entity) -> bool {
+        let hero = self.reflect_upgrade_owner(hero);
         let holder = self.owner.get(hero).copied();
         self.upgrades_of(hero).scepter_blessing
             || self.inventory.get(hero).is_some_and(|bag| {
@@ -823,7 +831,7 @@ impl World {
 
     /// Whether the hero has consumed an Aghanim's Shard.
     pub(crate) fn has_shard(&self, hero: Entity) -> bool {
-        self.upgrades_of(hero).shard
+        self.upgrades_of(self.reflect_upgrade_owner(hero)).shard
     }
 
     /// Grants the upgrade to the hero's seat; false when the hero has no seat or the seat already holds it.
@@ -1077,7 +1085,8 @@ impl World {
             return false;
         }
         self.end_mischief(entity);
-        self.pay_for_use(entity, slot, &stack, def, cost);
+        self.expose_caster(entity, target);
+        self.pay_for_use(entity, slot, &stack, def, cost, target);
         self.on_item_cast_ogre_magi(entity, stack.id, target);
         if stack.rune.is_none() && !def.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE) {
             self.break_vendetta(entity);
@@ -1100,8 +1109,9 @@ impl World {
         used: &ItemStack,
         def: &ItemDef,
         cost: i32,
+        target: Target,
     ) {
-        self.pay_item_pools(entity, cost, def.health_cost);
+        self.pay_item_pools(entity, cost, def.health_cost, target);
         let cooldown = self.item_cooldown(entity, used.id);
         let waits_as = def.wait_key.unwrap_or(used.id);
         if def.shared_wait {
@@ -1165,12 +1175,14 @@ impl World {
         self.sync_mirrored_inventories();
     }
 
-    fn pay_item_pools(&mut self, entity: Entity, cost: i32, health_cost: i32) {
-        if cost > 0 && !self.pay_blood_magic_cost(entity, cost) {
+    fn pay_item_pools(&mut self, entity: Entity, cost: i32, health_cost: i32, target: Target) {
+        let paid_in_blood = cost > 0 && self.pay_blood_magic_cost(entity, cost);
+        if cost > 0 && !paid_in_blood {
             self.spend_mana(entity, Fixed::from_int(cost));
             self.on_mana_spent_nether_ward(entity, cost);
             self.on_mana_spent_largo(entity, cost);
         }
+        self.on_cast_committed_neutral(entity, cost, paid_in_blood, target);
         if health_cost > 0
             && let Some(pool) = self.health.get_mut(entity)
         {

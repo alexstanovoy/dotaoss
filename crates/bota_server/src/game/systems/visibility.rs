@@ -839,7 +839,7 @@ impl World {
     /// Shows a caster to the side of the unit its spell went off at, when
     /// that unit stands within [`rules::CAST_REVEAL_RANGE`] of it.
     pub fn expose_caster(&mut self, caster: Entity, target: Target) {
-        let Target::Unit(id) = target else {
+        let (Target::Unit(id) | Target::VectorUnit { unit: id, .. }) = target else {
             return;
         };
         let Some(mark) = self.of_wire(id) else {

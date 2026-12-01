@@ -135,12 +135,17 @@ pub struct ItemWaveCState {
     /// Debuff duration bonus (%) a reflected tracking missile carries from the shield that sent
     /// it back: an active Counterspell's, never a Lotus Orb's.
     pub(crate) reflected_debuff_amps: Vec<(Entity, i16)>,
+    /// In-flight tracking missiles spawned by a spell reflection (never reflected a second time).
+    pub(crate) reflected_missiles: Vec<Entity>,
     /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
     pub reflecting: bool,
     /// True only while an Echo Shell or Counterspell ability copy runs.
     pub echo_cast: bool,
     /// Scoped reflected debuff duration amplification (%) active during `reflecting`.
     pub reflect_debuff_amp_pct: i16,
+    /// While `echo_cast` runs, `(reflector, original_caster)` so `has_scepter`/`has_shard`
+    /// inherit the original caster's upgrades (Dota 7.38+).
+    pub reflect_source: Option<(Entity, Entity)>,
 }
 
 impl StateHash for ItemWaveCState {
@@ -148,7 +153,10 @@ impl StateHash for ItemWaveCState {
         // `reflecting` is a synchronous call-stack re-entrancy guard, always false at
         // tick/hash boundaries, so it is never serialized into persistent state hash.
         debug_assert!(
-            !self.reflecting && !self.echo_cast && self.reflect_debuff_amp_pct == 0,
+            !self.reflecting
+                && !self.echo_cast
+                && self.reflect_debuff_amp_pct == 0
+                && self.reflect_source.is_none(),
             "reflecting re-entrancy guard must be false at state_hash boundary"
         );
         if !self.attack_proc_waits.is_empty() {
@@ -270,6 +278,13 @@ impl ItemWaveCState {
                 fnv.i32(i32::from(pct));
             }
         }
+        if !self.reflected_missiles.is_empty() {
+            fnv.u8(0x76);
+            fnv.u32(self.reflected_missiles.len() as u32);
+            for &missile in &self.reflected_missiles {
+                missile.state_hash(fnv);
+            }
+        }
         if !self.temp_mana_fractions.is_empty() {
             fnv.u8(0x74);
             fnv.u32(self.temp_mana_fractions.len() as u32);
@@ -338,9 +353,11 @@ impl crate::engine::Specimen for ItemWaveCState {
             cast_last_seen: vec![(crate::engine::Specimen::high(), Vec2::from_ints(100, 200))],
             temp_mana_fractions: vec![(crate::engine::Specimen::high(), Fixed::from_ratio(1, 3))],
             reflected_debuff_amps: vec![(crate::engine::Specimen::high(), 25)],
+            reflected_missiles: vec![crate::engine::Specimen::high()],
             reflecting: false,
             echo_cast: false,
             reflect_debuff_amp_pct: 0,
+            reflect_source: None,
         }
     }
 }
@@ -1182,6 +1199,9 @@ impl World {
         target: Entity,
         item: ItemId,
     ) -> bool {
+        if bota_core::is_neutral_item(item) {
+            return false;
+        }
         let Some(from) = self.team.get(caster).copied() else {
             return false;
         };
@@ -1193,6 +1213,23 @@ impl World {
             self.item_wave_c.reflecting = false;
         }
         self.absorb_linkens(target, from)
+    }
+
+    /// Unified Lotus Orb reflection + Linken's Sphere / Spell Block check for impact-timed
+    /// ability projectiles. Tracks reflected missiles in [`ItemWaveCState::reflected_missiles`]
+    /// so custom payload variants without a `reflected` field still reflect at most once.
+    pub(crate) fn resolve_projectile_spell_shield(
+        &mut self,
+        missile: Entity,
+        caster: Entity,
+        target: Entity,
+        ability_id: bota_proto::AbilityId,
+        source_team: Team,
+        payload_reflected: bool,
+    ) -> bool {
+        let reflected = payload_reflected | self.take_reflected_missile(missile);
+        let level = self.carried_level(caster, ability_id).max(1);
+        self.check_ability_spell_shield(caster, target, ability_id, level, source_team, reflected)
     }
 
     /// Checks Lotus Orb reflection and Linken's Sphere / Spell Block for a `BlockTiming::Impact`
@@ -1227,10 +1264,10 @@ impl World {
         level: u8,
         target: Target,
     ) {
-        let Some(on) = self
-            .item_unit_target(target)
-            .filter(|&unit| self.alive(unit))
-        else {
+        if !self.triggers_spell_reflect(caster, ability_id) {
+            return;
+        }
+        let Some(on) = self.unit_aimed_at(target).filter(|&unit| self.alive(unit)) else {
             return;
         };
         if !self.echo_shell_reflects(on) || self.team.get(caster) == self.team.get(on) {
@@ -1238,23 +1275,28 @@ impl World {
         }
         let counterspell = self.has_effect(on, EffectId::COUNTERSPELL);
         let bonus_debuff_amp = self.reflected_debuff_amp_of(on);
-        let oracle_spell = matches!(
-            ability_id,
-            bota_proto::AbilityId::FORTUNES_END
-                | bota_proto::AbilityId::FATES_EDICT
-                | bota_proto::AbilityId::PURIFYING_FLAMES
-        );
-        let absorbed = oracle_spell
+        let block_on_cast = bota_core::ability_def(ability_id)
+            .is_some_and(|def| def.block == bota_core::BlockTiming::Cast);
+        let absorbed = block_on_cast
             && self
                 .team
                 .get(on)
                 .copied()
                 .is_some_and(|side| self.try_spell_block(caster, side));
         if !absorbed {
+            let back = self.reflected_target(caster, on, ability_id, target);
             self.item_wave_c.reflecting = true;
             self.item_wave_c.echo_cast = true;
             self.item_wave_c.reflect_debuff_amp_pct = bonus_debuff_amp;
-            self.apply_reflected_ability(caster, on, ability_id, level);
+            self.item_wave_c.reflect_source = Some((on, caster));
+            self.apply_reflected_ability(caster, on, ability_id, level, back);
+            self.item_wave_c.reflect_source = None;
+        } else if ability_id == bota_proto::AbilityId::ARC_LIGHTNING {
+            self.bounce_blocked_arc_lightning(
+                on,
+                usize::from(level.saturating_sub(1)),
+                Target::Unit(wire_id(caster)),
+            );
         }
         self.item_wave_c.reflecting = false;
         self.item_wave_c.echo_cast = false;
@@ -1262,6 +1304,52 @@ impl World {
         if counterspell {
             self.on_counterspell_reflect(on, caster);
         }
+    }
+
+    fn reflected_target(
+        &self,
+        caster: Entity,
+        on: Entity,
+        ability_id: bota_proto::AbilityId,
+        target: Target,
+    ) -> Target {
+        if let Target::VectorUnit { end, .. } = target
+            && bota_core::ability_def(ability_id)
+                .is_some_and(|def| def.aim == bota_proto::Aim::Vector)
+            && let (Some(caster_pos), Some(on_pos)) = (self.pos(caster), self.pos(on))
+        {
+            let reflected_end = bota_core::clamp_to_map(Vec2 {
+                x: caster_pos.x + (on_pos.x - end.x),
+                y: caster_pos.y + (on_pos.y - end.y),
+            });
+            return Target::VectorUnit {
+                unit: wire_id(caster),
+                end: reflected_end,
+            };
+        }
+        Target::Unit(wire_id(caster))
+    }
+
+    /// Marks `missile` as spawned by a spell reflection, pruning expired missiles.
+    pub(crate) fn record_reflected_missile(&mut self, missile: Entity) {
+        let tracking = &self.tracking;
+        let missiles = &mut self.item_wave_c.reflected_missiles;
+        missiles.retain(|&held| tracking.get(held).is_some());
+        if !missiles.contains(&missile) {
+            missiles.push(missile);
+        }
+    }
+
+    /// Returns `true` and consumes the marker if `missile` was spawned by a reflection.
+    pub(crate) fn take_reflected_missile(&mut self, missile: Entity) -> bool {
+        let missiles = &mut self.item_wave_c.reflected_missiles;
+        missiles
+            .iter()
+            .position(|&held| held == missile)
+            .is_some_and(|at| {
+                missiles.swap_remove(at);
+                true
+            })
     }
 
     /// The debuff duration bonus (%) a spell `reflector` sends back carries: its Counterspell's
@@ -1310,13 +1398,9 @@ impl World {
         on: Entity,
         ability_id: bota_proto::AbilityId,
         level: u8,
+        back: Target,
     ) {
-        let back = Target::Unit(wire_id(caster));
-        if ability_id == bota_proto::AbilityId::DARK_PORTRAIT {
-            self.grimstroke.reflected_dark_portrait = self.has_scepter(caster);
-            self.cast_reflected_hero_ability(on, ability_id, level, back);
-            self.grimstroke.reflected_dark_portrait = false;
-        } else if ability_id == bota_proto::AbilityId::SUNDER {
+        if ability_id == bota_proto::AbilityId::SUNDER {
             let minimum = self.sunder_minimum(caster, usize::from(level.saturating_sub(1)));
             self.cast_sunder_with_minimum(on, back, minimum);
         } else if let Some(neutral) = bota_core::NeutralAbility::of(ability_id) {
@@ -1328,52 +1412,78 @@ impl World {
         } else if ability_id == bota_proto::AbilityId::SOLAR_BIND {
             self.reflect_solar_bind(on, caster, level);
         } else {
-            self.cast_reflected_hero_ability(on, ability_id, level, back);
+            self.cast_reflected_hero_ability(caster, on, ability_id, level, back);
         }
     }
 
     fn cast_reflected_hero_ability(
         &mut self,
+        caster: Entity,
         on: Entity,
         ability_id: bota_proto::AbilityId,
         level: u8,
         back: Target,
     ) {
-        if let Some(hooks) = crate::game::ability_hooks(ability_id) {
-            // Temporarily grant the reflected ability at `level` if `on` does not have it,
-            // run the hook, and restore/remove the exact slot by `ability_id` so mutations
-            // to `book.slots` during the reflected cast can never corrupt the ability book.
-            let prev_level = self.abilities.get(on).and_then(|book| {
-                book.slots
+        let Some(hooks) = crate::game::ability_hooks(ability_id) else {
+            return;
+        };
+        // Inherit the original caster's talents (Dota 7.38+) alongside Scepter/Shard via
+        // `reflect_source`, and temporarily grant `ability_id` at `level` on `on`'s book.
+        let caster_talents = self.abilities.get(caster).map(|book| {
+            let keys = if book.has_tree() {
+                book.talent_keys
+            } else {
+                self.seats
                     .iter()
-                    .find(|s| s.id == ability_id)
-                    .map(|s| s.level)
-            });
-            let mut added_temp = false;
-            if let Some(book) = self.abilities.get_mut(on) {
-                if let Some(slot) = book.slots.iter_mut().find(|s| s.id == ability_id) {
-                    slot.level = level;
-                } else {
-                    book.slots.push(crate::game::AbilityState {
-                        id: ability_id,
-                        level,
-                        cooldown: 0,
-                        auto_cast: false,
-                    });
-                    added_temp = true;
-                }
+                    .find(|seat| seat.unit == Some(caster))
+                    .and_then(|seat| bota_core::hero_talent_keys(seat.hero))
+            };
+            (book.tree, keys, book.talents)
+        });
+        let prev_talents = self
+            .abilities
+            .get(on)
+            .map(|book| (book.tree, book.talent_keys, book.talents));
+        let prev_level = self.abilities.get(on).and_then(|book| {
+            book.slots
+                .iter()
+                .find(|s| s.id == ability_id)
+                .map(|s| s.level)
+        });
+        let mut added_temp = false;
+        if let Some(book) = self.abilities.get_mut(on) {
+            if let Some((tree, keys, talents)) = caster_talents {
+                book.tree = tree;
+                book.talent_keys = keys;
+                book.talents = talents;
             }
-            let _ = (hooks.on_cast)(self, on, back);
-            if let Some(book) = self.abilities.get_mut(on) {
-                if added_temp {
-                    if let Some(pos) = book.slots.iter().rposition(|s| s.id == ability_id) {
-                        book.slots.remove(pos);
-                    }
-                } else if let Some(old) = prev_level
-                    && let Some(slot) = book.slots.iter_mut().find(|s| s.id == ability_id)
-                {
-                    slot.level = old;
+            if let Some(slot) = book.slots.iter_mut().find(|s| s.id == ability_id) {
+                slot.level = level;
+            } else {
+                book.slots.push(crate::game::AbilityState {
+                    id: ability_id,
+                    level,
+                    cooldown: 0,
+                    auto_cast: false,
+                });
+                added_temp = true;
+            }
+        }
+        let _ = (hooks.on_cast)(self, on, back);
+        if let Some(book) = self.abilities.get_mut(on) {
+            if let Some((tree, keys, talents)) = prev_talents {
+                book.tree = tree;
+                book.talent_keys = keys;
+                book.talents = talents;
+            }
+            if added_temp {
+                if let Some(pos) = book.slots.iter().rposition(|s| s.id == ability_id) {
+                    book.slots.remove(pos);
                 }
+            } else if let Some(old) = prev_level
+                && let Some(slot) = book.slots.iter_mut().find(|s| s.id == ability_id)
+            {
+                slot.level = old;
             }
         }
     }

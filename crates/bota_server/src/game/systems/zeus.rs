@@ -86,11 +86,53 @@ impl World {
         else {
             return false;
         };
-        if self.item_wave_c.reflecting
-            && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::ARC_LIGHTNING, true)
-        {
-            return true;
+        let (dmg, leaps, rad, delay) = self.arc_lightning_params(caster, lvl);
+        self.launch_arc_chain(caster, uc.target, dmg, leaps, rad, delay);
+        true
+    }
+
+    /// BlockBehavior::SkipPrimaryAndBounce: when Arc Lightning is blocked by Linken's Sphere
+    /// on the primary target, skip primary damage/Static Field but still bounce to secondary foes.
+    pub(crate) fn bounce_blocked_arc_lightning(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        target: Target,
+    ) {
+        let Some(first) = self.unit_aimed_at(target).filter(|&u| self.alive(u)) else {
+            return;
+        };
+        let (Some(side), Some(at)) = (self.team.get(caster).copied(), self.pos(first)) else {
+            return;
+        };
+        let (dmg, leaps, rad, delay) = self.arc_lightning_params(caster, lvl);
+        if leaps == 0 {
+            return;
         }
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let marker = self.spawn_placed(at, bota_proto::Angle::default(), side);
+        let reach = self.widened_of(caster, rad);
+        self.chain.insert(
+            marker,
+            crate::game::Chain {
+                source: caster,
+                inflictor: bota_proto::Inflictor::Ability(AbilityId::ARC_LIGHTNING),
+                at,
+                struck: vec![first],
+                leaps_left: leaps,
+                damage: dmg,
+                keep_pct: 100,
+                radius: reach,
+                delay,
+                wait: delay,
+                life: ChainLife::Outlives,
+                damage_kind: DamageKind::Magical,
+                damage_amp_bp: Some(amp),
+            },
+        );
+    }
+
+    fn arc_lightning_params(&self, caster: Entity, lvl: usize) -> (i32, u8, i32, u32) {
         let dmg = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.arc_damage, lvl);
         let jumps = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.jump_count, lvl);
         let rad = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.radius, lvl);
@@ -98,8 +140,7 @@ impl World {
             .lv_ticks(caster, &ZUUS_ARC_LIGHTNING_V.jump_delay, lvl)
             .max(1);
         let leaps = (jumps - 1).clamp(0, 255) as u8;
-        self.launch_arc_chain(caster, uc.target, dmg, leaps, rad, delay);
-        true
+        (dmg, leaps, rad, delay)
     }
 
     pub(crate) fn strike_lightning_bolt(
@@ -201,7 +242,7 @@ impl World {
         }
     }
 
-    /// E — Heavenly Jump: disjoints, leaps forward over `0.5s`, grants flying vision, shocks nearest enemies.
+    /// E — Heavenly Jump: leaps forward over `0.5s`, grants flying vision, shocks nearest enemies.
     pub(crate) fn cast_heavenly_jump(
         &mut self,
         caster: Entity,
@@ -214,7 +255,6 @@ impl World {
         let (pos, side) = (self.pos(caster)?, *self.team.get(caster)?);
         let cd = self.consume_ability_charge(caster, AbilityId::HEAVENLY_JUMP)?;
 
-        self.disjoint(caster);
         let hop_dist = self.lv_int(caster, &jump.hop_distance, lvl);
         let hop_ticks = self.lv_ticks(caster, &jump.hop_duration, lvl).max(1);
         let hop_mod = ModifierKind::StatMod {
@@ -436,23 +476,16 @@ impl World {
             return;
         }
         let idx = usize::from(arc_lvl - 1);
-        let base_dmg = self.lv_int(attacker, &ZUUS_ARC_LIGHTNING_V.arc_damage, idx);
+        let (base_dmg, leaps, rad, delay) = self.arc_lightning_params(attacker, idx);
         let pct = self.lv_int(
             attacker,
             &ZUUS_LIGHTNING_HANDS_V.arc_lightning_damage_pct,
             0,
         );
         let dmg = base_dmg * pct / 100;
-        if dmg <= 0 {
-            return;
+        if dmg > 0 {
+            self.launch_arc_chain(attacker, target, dmg, leaps, rad, delay);
         }
-        let jumps = self.lv_int(attacker, &ZUUS_ARC_LIGHTNING_V.jump_count, idx);
-        let rad = self.lv_int(attacker, &ZUUS_ARC_LIGHTNING_V.radius, idx);
-        let delay = self
-            .lv_ticks(attacker, &ZUUS_ARC_LIGHTNING_V.jump_delay, idx)
-            .max(1);
-        let leaps = (jumps - 1).clamp(0, 255) as u8;
-        self.launch_arc_chain(attacker, target, dmg, leaps, rad, delay);
     }
 
     /// R — Thundergod's Wrath: global Magical damage and True Sight on all enemy heroes.

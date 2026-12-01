@@ -184,7 +184,12 @@ impl World {
             || rift_blocked_by_bkb
             || self.stats.get(on).is_none_or(|s| {
                 !self.can_target_disrupted(ability, on)
-                    && (s.out_of_world || (s.invulnerable && ability != AbilityId::FORTUNES_END))
+                    && (s.out_of_world
+                        || bota_core::ability_blocked_by_invulnerability(
+                            ability,
+                            s.invulnerable,
+                            s.song_sleep_only,
+                        ))
             })
             || (!self.grimstroke.duplicating_soulbind
                 && !self.within_reach(
