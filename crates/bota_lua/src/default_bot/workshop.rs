@@ -4,7 +4,7 @@ use bota_core::rules::{LANE_BOT, LANE_MID, LANE_TOP, TICKS_PER_SECOND};
 use bota_proto::{Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
 use luagee::{LuaError, Value, Vm};
 
-use crate::state::{Lane, Snapshot, State};
+use crate::state::{Lane, LaneDesires, Snapshot, State};
 
 const BLOCKED: u16 =
     StatusFlags::STUNNED | StatusFlags::FEARED | StatusFlags::CASTING | StatusFlags::CHANNELLING;
@@ -12,6 +12,55 @@ const TOWER_DANGER_RANGE: i32 = 850;
 const TOWER_CREEP_SUPPORT_RANGE: i32 = 850;
 const PUSH_LANE_START_SECS: u32 = 360;
 const PUSH_GROUP_START_SECS: u32 = 720;
+
+/// Native 5v5 lane push/defend baseline exposed to Workshop scripts when `team_desires.lua`
+/// is absent.
+pub(crate) fn baseline_lane_desires(
+    snapshot: &Snapshot,
+    team: Team,
+) -> Option<(LaneDesires, LaneDesires)> {
+    if snapshot.map.id != bota_core::DOTA_ID
+        || snapshot.rules().preset != bota_proto::RulePreset::Default
+        || snapshot.game_tick < snapshot.horn
+    {
+        return None;
+    }
+    let elapsed_secs = snapshot.game_tick.saturating_sub(snapshot.horn) / TICKS_PER_SECOND;
+    let rally = rally_push_lane(snapshot, team);
+    let push_for = |lane: u8| {
+        if elapsed_secs < PUSH_LANE_START_SECS {
+            0.10
+        } else if elapsed_secs < PUSH_GROUP_START_SECS {
+            if lane == rally { 0.45 } else { 0.35 }
+        } else if lane == rally {
+            0.75
+        } else {
+            0.50
+        }
+    };
+    let ancient = ancient_threatened(snapshot, team).is_some();
+    let defend_for = |lane: u8| {
+        if lane == LANE_MID && ancient {
+            0.90
+        } else if threatened_structure(snapshot, team, lane).is_some() {
+            0.70
+        } else {
+            0.0
+        }
+    };
+    Some((
+        LaneDesires::from_engine_order([
+            push_for(LANE_TOP),
+            push_for(LANE_MID),
+            push_for(LANE_BOT),
+        ]),
+        LaneDesires::from_engine_order([
+            defend_for(LANE_TOP),
+            defend_for(LANE_MID),
+            defend_for(LANE_BOT),
+        ]),
+    ))
+}
 
 pub(super) fn callback(
     vm: &mut Vm,

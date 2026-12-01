@@ -111,15 +111,19 @@ fn read_global(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result
         "GetTeamMember" => team_member(vm, args, state)?,
         "GetUnitToUnitDistance" => {
             vm.charge_fuel(1 + 2 * crate::state::HANDLE_FUEL)?;
-            let first = state
-                .id(vm.arg(args, 0))
-                .and_then(|id| state.unit(id))
-                .map(|unit| unit.pos);
-            let second = state
-                .id(vm.arg(args, 1))
-                .and_then(|id| state.unit(id))
-                .map(|unit| unit.pos);
-            Value::Number(match (first, second) {
+            let first_id = state.id(vm.arg(args, 0));
+            let second_id = state.id(vm.arg(args, 1));
+            let (Some(first_id), Some(second_id)) = (first_id, second_id) else {
+                return Err(vm.error("two unit handles expected"));
+            };
+            let pos = |id| {
+                state.unit(id).map(|unit| unit.pos).or_else(|| {
+                    state
+                        .workshop_layout
+                        .then(|| state.position(id).unwrap_or_else(vector::origin))
+                })
+            };
+            Value::Number(match (pos(first_id), pos(second_id)) {
                 (Some(a), Some(b)) => distance(a, b),
                 _ => return Err(vm.error("two unit handles expected")),
             })

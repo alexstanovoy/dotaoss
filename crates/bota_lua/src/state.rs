@@ -495,6 +495,8 @@ impl LaneDesires {
 pub(crate) struct TeamDesires {
     pub push: Option<LaneDesires>,
     pub defend: Option<LaneDesires>,
+    pub baseline_push: Option<LaneDesires>,
+    pub baseline_defend: Option<LaneDesires>,
     pub farm: Option<LaneDesires>,
     pub roshan: f64,
 }

@@ -453,6 +453,9 @@ fn player_id(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
         .map(|player| player.slot)
         .or_else(|| state.unit(id).and_then(|unit| unit.owner));
     if slot.is_none() && state.unit(id).is_none() {
+        if state.workshop_layout {
+            return vm.results(&[Value::Number(-1.0)]);
+        }
         return Err(vm.error("unit is no longer known"));
     }
     let result = slot

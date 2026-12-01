@@ -12,6 +12,7 @@ pub(crate) use auxiliary::{AuxiliaryHook, install as install_auxiliary};
 pub(crate) use laning::Movement as LaningMovement;
 #[cfg(test)]
 pub(crate) use laning::goal_on_line;
+pub(crate) use workshop::baseline_lane_desires;
 
 use crate::{
     BindingError,

@@ -430,12 +430,12 @@ fn read_ability(vm: &mut Vm, args: Args, state: &State, name: &str) -> Result<us
     }
     let view = view(state, identity);
     let value = match name {
-        "IsTrained" | "IsTalent" | "IsUltimate" => training(vm, identity, view, name)?,
+        "IsTrained" | "IsTalent" | "IsUltimate" => training(vm, state, identity, view, name)?,
         "GetManaCost"
         | "GetCooldownTimeRemaining"
         | "IsCooldownReady"
         | "GetCurrentCharges"
-        | "GetChargeRestoreTimeRemaining" => read_timing(vm, view, name)?,
+        | "GetChargeRestoreTimeRemaining" => read_timing(vm, state, view, name)?,
         "IsNull" => Value::Boolean(view.is_none()),
         "GetName" => vm.new_string(view.as_ref().map_or("", |view| view.key).as_bytes())?,
         "GetLevel" => Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.level))),
@@ -535,11 +535,20 @@ fn statistic_scan_passes(key: Option<&[u8]>) -> u64 {
 
 fn training(
     vm: &mut Vm,
+    state: &State,
     identity: Identity,
     view: Option<View>,
     name: &str,
 ) -> Result<Value, LuaError> {
-    let view = view.ok_or_else(|| vm.error("ability is no longer known"))?;
+    let Some(view) = view else {
+        if state.workshop_layout {
+            return Ok(Value::Boolean(match name {
+                "IsTalent" => matches!(identity, Identity::Talent { .. }),
+                _ => false,
+            }));
+        }
+        return Err(vm.error("ability is no longer known"));
+    };
     Ok(Value::Boolean(match name {
         "IsTrained" => view.level > 0,
         "IsTalent" => matches!(identity, Identity::Talent { .. }),
@@ -554,8 +563,22 @@ fn training(
     }))
 }
 
-fn read_timing(vm: &mut Vm, view: Option<View>, name: &str) -> Result<Value, LuaError> {
-    let view = view.ok_or_else(|| vm.error("ability is no longer known"))?;
+fn read_timing(
+    vm: &mut Vm,
+    state: &State,
+    view: Option<View>,
+    name: &str,
+) -> Result<Value, LuaError> {
+    let Some(view) = view else {
+        if state.workshop_layout {
+            return Ok(if name == "IsCooldownReady" {
+                Value::Boolean(false)
+            } else {
+                Value::Number(0.0)
+            });
+        }
+        return Err(vm.error("ability is no longer known"));
+    };
     Ok(match name {
         "GetManaCost" => Value::Number(f64::from(view.mana_cost)),
         "GetCurrentCharges" => Value::Number(f64::from(view.charges)),
@@ -686,7 +709,7 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
         return Ok(Value::Nil);
     }
     if !state.askable(id) {
-        if state.tracked(id) {
+        if state.tracked(id) || state.workshop_layout {
             return Ok(Value::Nil);
         }
         return Err(vm.error("unit is no longer known"));

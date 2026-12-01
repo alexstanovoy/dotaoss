@@ -484,3 +484,355 @@ fn workshop_courier_supports_dire_player_ids_legacy_zero_and_stable_dead_slots()
     let dead_turn = lua2.think(&sessions[1]).expect("dead turn");
     support::assert_ran_clean(&dead_turn);
 }
+
+#[test]
+fn workshop_constants_expose_missing_dota2_and_legacy_modes() {
+    let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], MapId(0));
+    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    modules.prepare_workshop();
+    modules
+        .insert(
+            "bots/bot_nevermore",
+            br#"
+            function Think()
+                assert(BOT_MODE_GANK == BOT_MODE_ROAM)
+                assert(BOT_MODE_COMPANION == 23)
+                assert(BOT_MODE_TUTORIAL_BOSS == 24)
+                assert(BOT_MODE_MINION == 25)
+                assert(BOT_MODE_OUTPOST == 26)
+                assert(BOT_MODE_BOT_CHALLENGE_ENDGAME == 27)
+                assert(BOT_MODE_WATCHER == 28)
+                assert(BOT_MODE_WISDOM_SHRINE == 29)
+                assert(BOT_MODE_LOTUS_POOL == 30)
+                assert(BOT_MODE_DEWARD == 31)
+                assert(DAMAGE_TYPE_NONE == 0)
+                assert(DAMAGE_TYPE_HP_REMOVAL == 8)
+                assert(DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE == ABILITY_BEHAVIOR_NOT_LEARNABLE)
+                assert(DOTA_ABILITY_BEHAVIOR_IGNORE_CHANNEL == ABILITY_BEHAVIOR_IGNORE_CHANNEL)
+            end
+            "#,
+        )
+        .expect("script");
+    let mut lua = LuaTeam::new_measured(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        Limits::DEFAULT,
+        KEYS,
+        true,
+    )
+    .expect("team");
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+    let turn = lua.think(&sessions[0]).expect("turn");
+    support::assert_ran_clean(&turn);
+    let stats = turn.statistics.expect("measured statistics");
+    assert!(
+        stats.undefined_api_reads.names.is_empty(),
+        "unexpected undefined API reads: {:?}",
+        stats.undefined_api_reads.names
+    );
+}
+
+#[test]
+fn workshop_stale_unit_and_ability_handles_fall_back_safely_while_forged_handles_error() {
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let buy = sessions[0]
+        .issue(bota_client_core::IssuedOrder::hero(Order::Buy {
+            item: bota_proto::ItemId::IRON_BRANCH,
+        }))
+        .expect("buy");
+    for (session, stream) in sessions
+        .iter_mut()
+        .zip(local.step(&[&[buy], &[]]).expect("step buy"))
+    {
+        support::fold(session, stream);
+    }
+
+    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    modules.prepare_workshop();
+    modules
+        .insert(
+            "bots/bot_nevermore",
+            br#"
+            local phase = 0
+            local stale_unit = nil
+            local stale_item = nil
+            function Think()
+                phase = phase + 1
+                local bot = GetBot()
+                if phase == 1 then
+                    stale_item = bot:GetItemInSlot(0)
+                    assert(stale_item ~= nil, "expected branch in slot 0")
+                    stale_unit = GetTower(TEAM_DIRE, TOWER_MID_1)
+                    assert(stale_unit ~= nil, "expected visible enemy tower")
+                    return
+                end
+                -- Stale item/ability handle: actions silently no-op, reads return safe values.
+                assert(stale_item:IsNull() == true)
+                assert(stale_item:IsTrained() == false)
+                assert(stale_item:GetManaCost() == 0)
+                assert(stale_item:IsCooldownReady() == false)
+                assert(stale_item:GetCurrentCharges() == 0)
+                bot:Action_UseAbility(stale_item)
+                bot:ActionImmediate_SellItem(stale_item)
+                bot:Action_DropItem(stale_item, Vector(0, 0, 0))
+                stale_item:ToggleAutoCast()
+
+                -- Stale unit handle: queries return Dota 2 zero/empty/-1/false/nil defaults.
+                local loc = stale_unit:GetLocation()
+                assert(loc.x == 0 and loc.y == 0 and loc.z == 0)
+                assert(GetUnitToLocationDistance(stale_unit, Vector(0, 0, 0)) == 0)
+                assert(GetUnitToLocationDistanceSqr(stale_unit, Vector(0, 0, 0)) == 0)
+                assert(GetUnitToUnitDistance(bot, stale_unit) >= 0)
+                assert(GetUnitToUnitDistanceSqr(bot, stale_unit) >= 0)
+                assert(#stale_unit:GetNearbyHeroes(800, true, BOT_MODE_NONE) == 0)
+                assert(stale_unit:DistanceFromFountain() >= 0)
+                assert(stale_unit:DistanceFromSideShop() < 0)
+                local aoe = stale_unit:FindAoELocation(true, true, Vector(0, 0, 0), 500, 200, 0, 0)
+                assert(aoe.count == 0 and aoe.targetloc.x == 0 and aoe.targetloc.y == 0)
+                assert(stale_unit:FindItemSlot("item_branches") == -1)
+                assert(stale_unit:GetAbilityPoints() == 0)
+                assert(stale_unit:GetStashValue() == -1)
+                assert(stale_unit:GetAttackProjectileSpeed() == -1)
+                assert(stale_unit:GetBaseDamageVariance() == -1)
+                assert(stale_unit:GetMana() == 0)
+                assert(stale_unit:GetPrimaryAttribute() == -1)
+                assert(stale_unit:HasModifier("modifier_stunned") == false)
+                assert(stale_unit:NumModifiers() == 0)
+                assert(stale_unit:GetPlayerID() == -1)
+                assert(stale_unit:GetAssignedLane() == LANE_NONE)
+                assert(stale_unit:GetAnimActivity() == -1)
+                assert(#stale_unit:GetIncomingTrackingProjectiles() == 0)
+                assert(#stale_unit:GetNearbyTrees(400) == 0)
+                assert(stale_unit:GetCurrentActiveAbility() == nil)
+                assert(bot:GetEstimatedDamageToTarget(true, stale_unit, 1.0, DAMAGE_TYPE_ALL) == 0)
+
+                -- Forged non-handle arguments must still fail strict type checks.
+                assert(not pcall(bot.Action_UseAbility, bot, {}))
+                assert(not pcall(bot.ActionImmediate_SellItem, bot, {}))
+                assert(not pcall(GetUnitToUnitDistance, bot, {}))
+                assert(not pcall(GetUnitToLocationDistance, {}, Vector(0, 0, 0)))
+            end
+            "#,
+        )
+        .expect("script");
+
+    let mut lua = LuaTeam::new(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        Limits::DEFAULT,
+        KEYS,
+    )
+    .expect("team");
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+
+    // Phase 1: capture live handles.
+    let t1 = lua.think(&sessions[0]).expect("phase 1");
+    support::assert_ran_clean(&t1);
+
+    // Invalidate both handles: swap item out of slot 0 and drop the enemy tower from the view.
+    let swap = sessions[0]
+        .issue(bota_client_core::IssuedOrder::hero(Order::Swap {
+            from: bota_proto::ItemSlot(0),
+            to: bota_proto::ItemSlot(1),
+        }))
+        .expect("swap");
+    for (session, stream) in sessions
+        .iter_mut()
+        .zip(local.step(&[&[swap], &[]]).expect("step swap"))
+    {
+        support::fold(session, stream);
+    }
+    let mut next_view = sessions[0].current().expect("view").clone();
+    next_view.tick += 481;
+    let dire_tower = next_view
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Tower && u.team == Team::Dire)
+        .expect("dire tower")
+        .id;
+    next_view.units.retain(|u| u.id != dire_tower);
+    support::ingest_tick(&mut sessions[0], next_view, Vec::new());
+
+    // Phase 2: exercise every stale query/action without callback failure.
+    let t2 = lua.think(&sessions[0]).expect("phase 2");
+    support::assert_ran_clean(&t2);
+    assert!(
+        t2.bots[0].orders.is_empty(),
+        "stale item actions must silently no-op"
+    );
+}
+
+#[test]
+fn workshop_native_baseline_lane_desires_activate_without_team_desires_and_yield_to_script() {
+    let (_, mut sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], MapId(0));
+
+    // 1. Without team_desires.lua: 0.0 pre-horn, >0.0 post-horn.
+    let mut modules_baseline = ModuleBank::new(Limits::DEFAULT);
+    modules_baseline.prepare_workshop();
+    modules_baseline
+        .insert(
+            "bots/bot_nevermore",
+            br#"
+            function Think()
+                if DotaTime() < 0 then
+                    for lane = 1, 3 do
+                        assert(GetPushLaneDesire(lane) == 0, "pre-horn push must stay 0")
+                        assert(GetDefendLaneDesire(lane) == 0, "pre-horn defend must stay 0")
+                    end
+                else
+                    for lane = 1, 3 do
+                        local p = GetPushLaneDesire(lane)
+                        assert(p > 0 and p <= 1, "post-horn baseline push must be in (0, 1], got " .. tostring(p))
+                    end
+                end
+            end
+            "#,
+        )
+        .expect("script");
+    let mut lua = LuaTeam::new(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        Limits::DEFAULT,
+        KEYS,
+    )
+    .expect("team");
+    lua.set_modules(modules_baseline).expect("modules");
+    lua.load_pack().expect("pack");
+
+    // Pre-horn check.
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("pre-horn"));
+
+    // Advance past the horn (90s pregame = 2700 ticks).
+    let mut post_horn = sessions[0].current().expect("view").clone();
+    post_horn.tick = sessions[0].statics().metadata().rules.pregame_ticks + 30;
+    support::ingest_tick(&mut sessions[0], post_horn, Vec::new());
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("post-horn baseline"));
+
+    // 2. With explicit team_desires.lua: script values completely replace baseline.
+    let mut modules_explicit = ModuleBank::new(Limits::DEFAULT);
+    modules_explicit.prepare_workshop();
+    modules_explicit
+        .insert(
+            "bots/team_desires",
+            br#"
+            function UpdatePushLaneDesires() return { 0.125, 0.25, 0.375 } end
+            function UpdateDefendLaneDesires() return { 0.5, 0.0, 0.25 } end
+            "#,
+        )
+        .expect("team_desires");
+    modules_explicit
+        .insert(
+            "bots/bot_nevermore",
+            br#"
+            function Think()
+                assert(GetPushLaneDesire(LANE_TOP) == 0.125)
+                assert(GetPushLaneDesire(LANE_MID) == 0.25)
+                assert(GetPushLaneDesire(LANE_BOT) == 0.375)
+                assert(GetDefendLaneDesire(LANE_TOP) == 0.5)
+                assert(GetDefendLaneDesire(LANE_MID) == 0.0)
+                assert(GetDefendLaneDesire(LANE_BOT) == 0.25)
+            end
+            "#,
+        )
+        .expect("bot");
+    let mut lua_explicit = LuaTeam::new(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        Limits::DEFAULT,
+        KEYS,
+    )
+    .expect("team");
+    lua_explicit.set_modules(modules_explicit).expect("modules");
+    lua_explicit.load_pack().expect("pack");
+    support::assert_ran_clean(&lua_explicit.think(&sessions[0]).expect("explicit desires"));
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn slow_workshop_draft_completes_picks_at_65_seconds_within_75_second_window() {
+    let seats: Vec<_> = (0..5)
+        .map(|slot| BotSeat {
+            slot: SlotId(slot),
+            hero: HeroId::SHADOW_FIEND,
+        })
+        .collect();
+    let lobby_slots = (0..10u8)
+        .map(|slot| bota_proto::LobbySlot {
+            slot: SlotId(slot),
+            team: if slot < 5 { Team::Radiant } else { Team::Dire },
+            name: format!("bot-{slot}"),
+            role: Some(bota_proto::Role::Bot),
+            hero: None,
+            ready: false,
+        })
+        .collect();
+    let lobby = bota_client_core::Lobby {
+        me: None,
+        slot: None,
+        tick_rate: 30,
+        mode: None,
+        slots: lobby_slots,
+        same_heroes: false,
+        heroes: bota_core::HEROES.iter().map(|hero| hero.id).collect(),
+        pick: bota_proto::PickPhase::Selecting { left_ms: 75_000 },
+        catalogue: None,
+    };
+
+    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    modules.prepare_workshop();
+    modules
+        .insert(
+            "bots/hero_selection",
+            br#"
+            local picks = {
+                "npc_dota_hero_lina",
+                "npc_dota_hero_sven",
+                "npc_dota_hero_axe",
+                "npc_dota_hero_pudge",
+                "npc_dota_hero_lion",
+            }
+            function Think()
+                if GameTime() < 65.0 then return end
+                for i, id in ipairs(GetTeamPlayers(GetTeam())) do
+                    if GetSelectedHeroName(id) == "" then
+                        SelectHero(id, picks[i])
+                    end
+                end
+            end
+            "#,
+        )
+        .expect("hero_selection");
+
+    let mut config = bota_lua::native::NativeConfig::new(Team::Radiant, seats, KEYS);
+    config.hero_selection = bota_lua::native::HeroSelection::Pack;
+    config.selection_lobby = Some((MapId(0), RulePreset::Default, lobby));
+    config.think_timeout = std::time::Duration::from_secs(10);
+
+    let team = bota_lua::native::NativeTeam::new(config, modules).expect("draft completes");
+    let chosen: Vec<_> = team.seats().iter().map(|seat| seat.hero).collect();
+    assert_eq!(
+        chosen,
+        vec![
+            HeroId::LINA,
+            HeroId::SVEN,
+            HeroId::AXE,
+            HeroId::PUDGE,
+            HeroId::LION,
+        ],
+        "slow Workshop draft picking at 65s must complete without fallback"
+    );
+}

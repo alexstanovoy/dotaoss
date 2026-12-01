@@ -397,11 +397,19 @@ fn run_action(
                 target: Target::Unit(target),
             }
         }
-        _ => cast_order(vm, args, state, id, name)?,
+        _ => {
+            let Some(order) = cast_order(vm, args, state, id, name)? else {
+                return Ok(0);
+            };
+            order
+        }
     };
-    let unit = state
-        .unit(id)
-        .ok_or_else(|| vm.error("unit is no longer known"))?;
+    let Some(unit) = state.unit(id) else {
+        if state.workshop_layout {
+            return Ok(0);
+        }
+        return Err(vm.error("unit is no longer known"));
+    };
     let mut action = bota_client_core::bot_actions::BotAction::ordinary(order, unit)
         .ok_or_else(|| vm.error("unsupported controller order"))?;
     action.once = once;
@@ -423,7 +431,7 @@ fn cast_order(
     state: &State,
     id: bota_proto::EntityId,
     name: &str,
-) -> Result<Order, LuaError> {
+) -> Result<Option<Order>, LuaError> {
     let scans = state
         .snapshot
         .as_ref()
@@ -432,6 +440,9 @@ fn cast_order(
     let ability = abilities::identity(state, vm.arg(args, 1))
         .ok_or_else(|| vm.error("ability handle expected"))?;
     if !abilities::valid(state, ability) {
+        if state.workshop_layout && ability.owner() == id {
+            return Ok(None);
+        }
         return Err(vm.error("stale ability handle"));
     }
     if ability.owner() != id {
@@ -440,6 +451,7 @@ fn cast_order(
     let target = ability_action_target(vm, state, args, name, ability)?;
     ability
         .order_in(state, target)
+        .map(Some)
         .ok_or_else(|| vm.error("ability has no cast slot"))
 }
 

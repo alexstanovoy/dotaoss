@@ -29,9 +29,12 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, pushing: bool) -> Result<
     vm.charge_fuel(2)?;
     let state = context.state.borrow();
     let desires = if pushing {
-        state.team_desires.push
+        state.team_desires.push.or(state.team_desires.baseline_push)
     } else {
-        state.team_desires.defend
+        state
+            .team_desires
+            .defend
+            .or(state.team_desires.baseline_defend)
     };
     vm.results(&[Value::Number(
         desires.map_or(0.0, |desires| desires.get(lane)),

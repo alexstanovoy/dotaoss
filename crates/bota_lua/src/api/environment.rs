@@ -155,7 +155,7 @@ fn side_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     let id = context.receiver(vm, args)?;
     vm.charge_fuel(super::CALL_FUEL)?;
     let state = context.state.borrow();
-    if state.position(id).is_none() {
+    if state.position(id).is_none() && !state.workshop_layout {
         return Err(vm.error("unit is no longer known"));
     }
     // An absent shop's integer distance.

@@ -45,6 +45,13 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
     let player = state.player(id);
     let known = state.known_unit(id);
     if known.is_none() && player.is_none() {
+        if state.workshop_layout {
+            let fallback = match name {
+                "GetAbilityPoints" => 0.0,
+                _ => -1.0,
+            };
+            return vm.results(&[Value::Number(fallback)]);
+        }
         return Err(vm.error("unit is no longer known"));
     }
     let value = match name {
@@ -290,6 +297,9 @@ fn variance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             + 64,
     )?;
     if !state.tracked(id) {
+        if state.workshop_layout {
+            return vm.results(&[Value::Number(-1.0)]);
+        }
         return Err(vm.error("unit is no longer known"));
     }
     let value = if state.askable(id) {

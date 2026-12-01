@@ -20,6 +20,10 @@ pub(crate) struct Vectors {
     metatable: TableId,
 }
 
+pub(crate) fn origin() -> Vec2 {
+    Vec2::from_ints(9216, 9216)
+}
+
 pub(crate) fn number(vm: &mut Vm, args: Args, index: usize) -> Result<f64, LuaError> {
     let number = vm.check_number(args, index)?;
     if !number.is_finite() {

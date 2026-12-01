@@ -48,6 +48,12 @@ fn toggle_autocast(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     let identity = abilities::identity(&state, vm.arg(args, 0))
         .ok_or_else(|| vm.arg_error(args, 0, "ability handle expected"))?;
     if !abilities::valid(&state, identity) {
+        if state.workshop_layout
+            && !matches!(identity, Identity::GroundItem { .. })
+            && Some(identity.owner()) == state.own_id()
+        {
+            return Ok(0);
+        }
         return Err(vm.error("stale ability handle"));
     }
     if matches!(identity, Identity::GroundItem { .. }) || Some(identity.owner()) != state.own_id() {

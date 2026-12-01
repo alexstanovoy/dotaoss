@@ -70,9 +70,10 @@ fn nearby(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usiz
         .ok_or_else(|| vm.error("a current view is required"))?;
     let length = snapshot.units.len() as u64;
     let Some(unit) = state.unit(own) else {
-        if state
-            .player(own)
-            .is_some_and(|player| player.team == state.team && player.respawn_left > 0)
+        if state.workshop_layout
+            || state
+                .player(own)
+                .is_some_and(|player| player.team == state.team && player.respawn_left > 0)
         {
             vm.charge_fuel(1 + length * (1 + u64::from(length.max(1).ilog2())) / 4)?;
             let table = vm.new_table()?;
@@ -217,6 +218,8 @@ fn fountain_distance(vm: &mut Vm, state: &State, args: Args) -> Result<usize, Lu
             |(_, pos)| pos,
         );
         (pos, player.team)
+    } else if state.workshop_layout {
+        (vector::origin(), state.team)
     } else {
         return Err(vm.error("unit is no longer known"));
     };
@@ -291,9 +294,18 @@ fn aoe(vm: &mut Vm, args: Args, state: &State, vectors: Vectors) -> Result<usize
     let radius = vector::number(vm, args, 5)?.clamp(0.0, 1600.0);
     let delay = vector::number(vm, args, 6)?.max(0.0);
     let health = integer(vm, args, 7)?;
-    let unit = state
-        .unit(own)
-        .ok_or_else(|| vm.error("unit is no longer known"))?;
+    let Some(unit) = state.unit(own) else {
+        if state.workshop_layout {
+            let table = vm.new_table()?;
+            let key = vm.new_string(b"count")?;
+            vm.raw_set(table, key, Value::Number(0.0))?;
+            let key = vm.new_string(b"targetloc")?;
+            let value = vectors.value(vm, [0.0; 3])?;
+            vm.raw_set(table, key, value)?;
+            return vm.results(&[Value::Table(table)]);
+        }
+        return Err(vm.error("unit is no longer known"));
+    };
     let snapshot = state
         .snapshot
         .as_ref()

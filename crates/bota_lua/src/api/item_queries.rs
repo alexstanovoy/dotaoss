@@ -32,6 +32,9 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
             player.team == state.team && (player.kit.is_some() || player.stash.is_some())
         });
     if !observed {
+        if state.workshop_layout {
+            return vm.results(&[Value::Number(-1.0)]);
+        }
         return Err(vm.error("unit inventory is not observed"));
     }
     let key = string(vm, args, 1)?;

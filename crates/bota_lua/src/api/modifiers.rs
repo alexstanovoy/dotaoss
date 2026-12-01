@@ -120,10 +120,10 @@ fn read_dead_ally(
     id: bota_proto::EntityId,
     name: &str,
 ) -> Result<usize, LuaError> {
-    if !state
+    let dead_ally = state
         .player(id)
-        .is_some_and(|player| player.team == state.team && player.respawn_left > 0)
-    {
+        .is_some_and(|player| player.team == state.team && player.respawn_left > 0);
+    if !dead_ally && !state.workshop_layout {
         return Err(vm.error("unit is no longer known"));
     }
     vm.charge_fuel(16)?;
@@ -143,9 +143,16 @@ fn read_dead_ally(
         "IsIllusion" | "IsStunned" | "IsInvisible" | "IsCastingAbility" | "IsCreep" | "IsTower" => {
             Value::Boolean(false)
         }
-        "GetModifierName" | "GetModifierRemainingDuration" => {
+        "GetModifierName" | "GetModifierRemainingDuration" | "GetModifierStackCount" => {
             let _ = bounded_integer(vm, args, 1, 0, bota_proto::MAX_EFFECTS_PER_UNIT as i32 - 1)?;
-            return Err(vm.error("modifier index is not present"));
+            if dead_ally || !state.workshop_layout {
+                return Err(vm.error("modifier index is not present"));
+            }
+            if name == "GetModifierName" {
+                vm.new_string(b"")?
+            } else {
+                Value::Number(0.0)
+            }
         }
         _ => return Err(vm.error("unknown modifier query")),
     };

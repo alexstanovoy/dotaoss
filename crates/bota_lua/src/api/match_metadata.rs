@@ -4,7 +4,7 @@ use super::context::{ApiContext, register_global, register_unit};
 use crate::BindingError;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
-pub(crate) const SELECTION_TICKS: u32 = 60 * bota_core::rules::TICKS_PER_SECOND;
+pub(crate) const SELECTION_TICKS: u32 = 75 * bota_core::rules::TICKS_PER_SECOND;
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_global(lua, context, "GetGameMode", game_mode)?;
@@ -58,6 +58,9 @@ fn assigned_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     )?;
     let player = state.player(id);
     if player.is_none() && state.unit(id).is_none() {
+        if state.workshop_layout {
+            return vm.results(&[Value::Number(0.0)]);
+        }
         return Err(vm.error("unit is no longer known"));
     }
     let lane = player.map_or(0, |player| {

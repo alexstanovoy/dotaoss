@@ -25,6 +25,10 @@ fn incoming(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             + 2 * snapshot.projectiles.len() as u64,
     )?;
     if !state.tracked(id) {
+        if state.workshop_layout {
+            let table = vm.new_table()?;
+            return vm.results(&[Value::Table(table)]);
+        }
         return Err(vm.error("unit is no longer known"));
     }
     if state.visible_unit(id).is_none() {

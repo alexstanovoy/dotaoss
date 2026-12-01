@@ -83,11 +83,21 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
             .map_or(0, |snapshot| snapshot.units.len()) as u64
             / 8,
     )?;
-    let unit = state
+    let Some(unit) = state
         .unit(id)
         .map(crate::state::UnitStatistics::from)
         .or_else(|| state.player(id).and_then(|player| player.statistics))
-        .ok_or_else(|| vm.error("unit is no longer known"))?;
+    else {
+        if state.workshop_layout {
+            let fallback = if name == "GetPrimaryAttribute" {
+                -1.0
+            } else {
+                0.0
+            };
+            return vm.results(&[Value::Number(fallback)]);
+        }
+        return Err(vm.error("unit is no longer known"));
+    };
     let value = match name {
         "GetMana" => f64::from(unit.mana),
         "GetMaxMana" => f64::from(unit.max_mana),

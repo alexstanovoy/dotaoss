@@ -1094,9 +1094,24 @@ impl LuaTeam {
             .iter()
             .position(|script| script.kind == ScriptKind::TeamDesires);
         let Some(index) = index else {
-            self.state.borrow_mut().team_desires = crate::state::TeamDesires::default();
+            let mut state = self.state.borrow_mut();
+            let mut desires = crate::state::TeamDesires::default();
+            if state.workshop_layout
+                && let Some(snapshot) = state.snapshot.as_ref()
+                && let Some((push, defend)) =
+                    crate::default_bot::baseline_lane_desires(snapshot, state.team)
+            {
+                desires.baseline_push = Some(push);
+                desires.baseline_defend = Some(defend);
+            }
+            state.team_desires = desires;
             return Ok(());
         };
+        {
+            let mut state = self.state.borrow_mut();
+            state.team_desires.baseline_push = None;
+            state.team_desires.baseline_defend = None;
+        }
         let mut first_error = self.call_hook(index, "TeamThink", &[]).err();
         let push = self.lane_desires(index, "UpdatePushLaneDesires");
         let defend = self.lane_desires(index, "UpdateDefendLaneDesires");

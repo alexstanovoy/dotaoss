@@ -493,15 +493,17 @@ fn offensive_power(unit: &bota_proto::UnitView) -> f64 {
 
 fn sell_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let slot = owned_item_slot(context, vm, args, id, 1)?;
-    context.issue_hero(vm, id, Order::Sell { slot })?;
+    if let Some(slot) = owned_item_slot(context, vm, args, id, 1)? {
+        context.issue_hero(vm, id, Order::Sell { slot })?;
+    }
     Ok(0)
 }
 
 fn disassemble_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let slot = owned_item_slot(context, vm, args, id, 1)?;
-    context.issue_hero(vm, id, Order::Disassemble { slot })?;
+    if let Some(slot) = owned_item_slot(context, vm, args, id, 1)? {
+        context.issue_hero(vm, id, Order::Disassemble { slot })?;
+    }
     Ok(0)
 }
 
@@ -511,16 +513,20 @@ fn owned_item_slot(
     args: Args,
     hero: bota_proto::EntityId,
     index: usize,
-) -> Result<bota_proto::ItemSlot, LuaError> {
+) -> Result<Option<bota_proto::ItemSlot>, LuaError> {
     let state = context.state.borrow();
     vm.charge_fuel(16 + crate::state::HANDLE_FUEL)?;
     let identity = abilities::identity(&state, vm.arg(args, index))
         .ok_or_else(|| vm.arg_error(args, index, "item handle expected"))?;
     if !abilities::valid(&state, identity) {
+        if state.workshop_layout && matches!(identity, Identity::Item { unit, .. } if unit == hero)
+        {
+            return Ok(None);
+        }
         return Err(vm.error("stale ability handle"));
     }
     match identity {
-        Identity::Item { unit, slot, .. } if unit == hero => Ok(slot),
+        Identity::Item { unit, slot, .. } if unit == hero => Ok(Some(slot)),
         _ => Err(vm.error("item belongs to another unit")),
     }
 }
@@ -574,6 +580,9 @@ fn drop_replace(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
     if Some(id) != state.own_id() {
         return Err(vm.error("action requires the active bot"));
     }
+    let Some(slot) = slot else {
+        return Ok(0);
+    };
     state.order(
         vm,
         IssuedOrder {
