@@ -1442,6 +1442,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::MINIBOSS_REFLECT,
             EffectId::MINIBOSS_ALLEVIATION_ACTIVE,
             EffectId::MINIBOSS_RADIANCE,
+            EffectId::TANGO_HEAL,
+            EffectId::BALMHOOK_PROTECTION,
+            EffectId::ROYALE_WITH_CHEESE_SHIELD,
+            EffectId::SEEDS_OF_SERENITY_AURA,
+            EffectId::ECHO_SABRE_HASTE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {

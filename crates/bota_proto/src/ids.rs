@@ -3915,6 +3915,16 @@ impl EffectId {
     pub const FLING_CARRIER: EffectId = EffectId(1038);
     /// A unit a Shard Meepo carries (`modifier_meepo_divided_we_stand_carried`).
     pub const FLING_CARRIED: EffectId = EffectId(1039);
+    /// Tango health regeneration (`modifier_tango_heal`).
+    pub const TANGO_HEAL: EffectId = EffectId(1040);
+    /// Balmhook ally protection barrier (`modifier_item_balmhook_protection`).
+    pub const BALMHOOK_PROTECTION: EffectId = EffectId(1041);
+    /// Block of Cheese barrier (`modifier_royale_with_cheese`).
+    pub const ROYALE_WITH_CHEESE_SHIELD: EffectId = EffectId(1042);
+    /// Seeds of Serenity active ground regeneration aura (`modifier_item_seeds_of_serenity_active`).
+    pub const SEEDS_OF_SERENITY_AURA: EffectId = EffectId(1043);
+    /// Echo Sabre double-strike attack speed burst (`modifier_temp_attack_speed_boosted`).
+    pub const ECHO_SABRE_HASTE: EffectId = EffectId(1044);
 }
 
 /// An index into a unit's ability slots, as listed in

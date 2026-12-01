@@ -379,6 +379,11 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(967, "modifier_miniboss_reflect"),
     buff(968, "modifier_miniboss_alleviation_active"),
     buff(969, "modifier_miniboss_radiance"),
+    buff(1040, "modifier_tango_heal"),
+    fleeting(1041, "modifier_item_balmhook_protection"),
+    buff(1042, "modifier_royale_with_cheese"),
+    buff(1043, "modifier_item_seeds_of_serenity_active"),
+    buff(1044, "modifier_temp_attack_speed_boosted"),
 ];
 
 const fn hero_effect_count() -> usize {
