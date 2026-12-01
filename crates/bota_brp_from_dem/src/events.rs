@@ -152,6 +152,18 @@ pub(crate) fn project_combat_log_entry(
 
             // Real hero death -> `EventKind::Died` (triggers `MetaRecord::Kill`).
             if let Some((_, victim_eid, victim_team)) = target_hero {
+                // Skip Aegis / Wraith King reincarnation triggers — not a real hero death.
+                if entry.will_reincarnate.unwrap_or(false) {
+                    return;
+                }
+                // When Meepo dies, Source 2 emits a separate `DEATH` entry for each surviving
+                // clone with `attacker == target == npc_dota_hero_meepo` and
+                // `inflictor == "meepo_divided_we_stand"`. Emit only the true death entry.
+                if inflictor_name == Some("meepo_divided_we_stand")
+                    && attacker_name == target_name
+                {
+                    return;
+                }
                 let denied = attacker_team == Some(victim_team);
                 let mut assists = 0u16;
                 for pid in entry.assist_players().filter_map(|r| r.ok()) {
@@ -302,4 +314,159 @@ pub(crate) fn project_combat_log_entry(
 #[allow(dead_code)]
 pub(crate) fn hero_key_of(id: HeroId) -> Option<&'static str> {
     bota_core::hero_def(id).map(|def| def.key)
+}
+
+#[cfg(test)]
+mod tests {
+    use dotadem::combat_log::CombatLogNames;
+    use dotadem::{Limits, StringTables};
+
+    use super::*;
+
+    fn test_tables_with_names(names: &[&str]) -> StringTables {
+        let mut tables = StringTables::new(Limits::default());
+        let payload = encode_create_string_table("CombatLogNames", names);
+        let msg = dotadem::Message::CreateStringTable(
+            dotadem::message::net::CreateStringTable::decode(&payload).expect("decode table"),
+        );
+        tables.apply_message(&msg, |_, _| {}).expect("apply table");
+        tables
+    }
+
+    fn encode_varint(mut v: u64, out: &mut Vec<u8>) {
+        loop {
+            let mut b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if v == 0 {
+                break;
+            }
+        }
+    }
+
+    fn encode_bytes_field(field: u32, bytes: &[u8], out: &mut Vec<u8>) {
+        encode_varint((u64::from(field) << 3) | 2, out);
+        encode_varint(bytes.len() as u64, out);
+        out.extend_from_slice(bytes);
+    }
+
+    fn encode_varint_field(field: u32, val: u64, out: &mut Vec<u8>) {
+        encode_varint(u64::from(field) << 3, out);
+        encode_varint(val, out);
+    }
+
+    fn encode_create_string_table(name: &str, entries: &[&str]) -> Vec<u8> {
+        // Minimal uncompressed CreateStringTable proto containing `entries` as keys.
+        let mut raw = Vec::new();
+        // Bitstream: entry_bits = 1 (incremental = false -> bit 0? Actually build via bit writer).
+        // Simpler: test via CombatLogEntry directly with a mocked empty StringTables? No, `names.get`
+        // needs a real CombatLogNames table. Use `dotadem::combat_log::CombatLogEntry::decode` +
+        // encode `CreateStringTable` with `string_data` bit stream:
+        let mut bits: Vec<bool> = Vec::new();
+        let push_bits = |bits: &mut Vec<bool>, val: u32, count: u32| {
+            for i in 0..count {
+                bits.push(((val >> i) & 1) != 0);
+            }
+        };
+        for key in entries {
+            bits.push(true); // incremental index
+            bits.push(true); // has key
+            bits.push(false); // no history reuse
+            for &b in key.as_bytes() {
+                push_bits(&mut bits, u32::from(b), 8);
+            }
+            push_bits(&mut bits, 0, 8); // NUL terminator
+            bits.push(false); // no value
+        }
+        let mut byte = 0u8;
+        for (i, bit) in bits.into_iter().enumerate() {
+            if bit {
+                byte |= 1 << (i % 8);
+            }
+            if i % 8 == 7 {
+                raw.push(byte);
+                byte = 0;
+            }
+        }
+        if !raw.is_empty() || byte != 0 {
+            raw.push(byte);
+        }
+        let mut out = Vec::new();
+        encode_bytes_field(1, name.as_bytes(), &mut out);
+        encode_varint_field(2, entries.len() as u64, &mut out); // num_entries
+        encode_varint_field(3, 0, &mut out); // user_data_fixed_size = false
+        encode_varint_field(4, 0, &mut out); // user_data_size
+        encode_varint_field(5, 0, &mut out); // user_data_size_bits
+        encode_varint_field(6, 0, &mut out); // flags
+        encode_bytes_field(7, &raw, &mut out); // string_data
+        encode_varint_field(8, 0, &mut out); // data_compressed = false
+        out
+    }
+
+    #[test]
+    fn reincarnation_and_meepo_clone_cascade_do_not_emit_fake_deaths() {
+        let tables = test_tables_with_names(&[
+            "npc_dota_hero_meepo",
+            "npc_dota_hero_puck",
+            "meepo_divided_we_stand",
+        ]);
+        let names = CombatLogNames::new(&tables);
+        assert_eq!(names.get(Some(0)), Some("npc_dota_hero_meepo"));
+        assert_eq!(names.get(Some(1)), Some("npc_dota_hero_puck"));
+        assert_eq!(names.get(Some(2)), Some("meepo_divided_we_stand"));
+
+        let hero_lookup = |k: &str| match k {
+            "npc_dota_hero_meepo" => Some((SlotId(0), EntityId { idx: 10, generation: 1 }, Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId(5), EntityId { idx: 20, generation: 1 }, Team::Dire)),
+            _ => None,
+        };
+        let struct_lookup = |_: &str, _: Team| None;
+        let slot_lookup = |_: i32| None;
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            structure_by_name_team: &struct_lookup,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &slot_lookup,
+        };
+
+        // 1. Reincarnation death (`will_reincarnate = true`) -> ignored.
+        let mut reinc = CombatLogEntry::decode(&[]).expect("empty entry");
+        reinc.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DEATH));
+        reinc.attacker_name = Some(1);
+        reinc.target_name = Some(0);
+        reinc.will_reincarnate = Some(true);
+        let mut out = Vec::new();
+        project_combat_log_entry(&reinc, &names, &ctx, &mut out);
+        assert!(out.is_empty(), "reincarnation must not emit EventKind::Died");
+
+        // 2. Meepo clone cascade (`meepo_divided_we_stand` self-kill) -> ignored.
+        let mut clone_death = CombatLogEntry::decode(&[]).expect("empty entry");
+        clone_death.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DEATH));
+        clone_death.attacker_name = Some(0);
+        clone_death.target_name = Some(0);
+        clone_death.inflictor_name = Some(2);
+        project_combat_log_entry(&clone_death, &names, &ctx, &mut out);
+        assert!(out.is_empty(), "Meepo clone cascade must not emit EventKind::Died");
+
+        // 3. True enemy kill of Meepo -> emits exactly one `EventKind::Died`.
+        let mut real_death = CombatLogEntry::decode(&[]).expect("empty entry");
+        real_death.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DEATH));
+        real_death.attacker_name = Some(1);
+        real_death.target_name = Some(0);
+        project_combat_log_entry(&real_death, &names, &ctx, &mut out);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(
+            out[0],
+            EventKind::Died {
+                unit: EntityId { idx: 10, generation: 1 },
+                killer: Some(EntityId { idx: 20, generation: 1 }),
+                denied: false,
+                ..
+            }
+        ));
+    }
 }

@@ -1800,10 +1800,8 @@ impl Converter {
         for ev in &events {
             match ev {
                 EventKind::StructureDestroyed { .. } => self.stats.structures_destroyed += 1,
-                EventKind::Died { credited_hero, .. } => {
-                    if credited_hero.is_some() {
-                        self.stats.hero_deaths += 1;
-                    }
+                EventKind::Died { .. } => {
+                    self.stats.hero_deaths += 1;
                 }
                 EventKind::BossFell { objective, .. } => {
                     self.stats.boss_falls += 1;
