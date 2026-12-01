@@ -1695,8 +1695,10 @@ impl World {
                 .and_then(|bag| bag.usable_stack(usize::from(slot.0)))
                 .is_some_and(|stack| {
                     stack.rune.is_some()
-                        || item_def(stack.id)
-                            .is_some_and(|def| def.behavior.has(Behavior::IGNORE_INVISIBLE))
+                        || item_def(stack.id).is_some_and(|def| {
+                            def.behavior.has(Behavior::IGNORE_INVISIBLE)
+                                || matches!(def.effect, bota_core::UseSpec::Invisibility(_))
+                        })
                 }),
             PendingCast::Ability { slot, .. } => {
                 let id = self.ability_in(entity, slot);

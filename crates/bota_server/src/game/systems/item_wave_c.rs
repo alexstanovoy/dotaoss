@@ -1352,6 +1352,18 @@ impl World {
         if !self.living_unit(on) || !self.item_ally_in_reach(user, on, reach) {
             return false;
         }
+        // Reveal prior invisibility before putting the new one so self-cast items do not strip themselves.
+        let encore_repeat = on != user
+            && self.modifiers.get(user).is_some_and(|mods| {
+                mods.0
+                    .iter()
+                    .any(|h| h.ticks_left == h.ticks_total && h.kind.effect_id() == spec.effect)
+            });
+        if !encore_repeat {
+            self.break_silent_as_the_grave(user);
+            self.reveal(user, false);
+            self.note_invis_broken(user);
+        }
         self.put_item_modifier(
             user,
             item,
