@@ -64,13 +64,10 @@ fn install_unit_queries(lua: &mut Lua, context: &ApiContext) -> Result<(), Bindi
         "GetNightTimeVisionRange",
         "GetBaseMovementSpeed",
     ] {
-        let context = context.clone();
-        method(
-            lua,
-            methods,
-            name,
-            Rc::new(move |vm, args| unit_read(&context, vm, args, name)),
-        )?;
+        let owned = context.clone();
+        method(lua, &context.state, methods, name, move |vm, args| {
+            unit_read(&owned, vm, args, name)
+        })?;
     }
     Ok(())
 }

@@ -18,14 +18,11 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         ("IsAncientCreep", UnitQuery::Ancient),
         ("GetCourierValue", UnitQuery::CourierValue),
     ] {
-        let context = context.clone();
+        let owned = context.clone();
         let methods = context.state.borrow().unit_methods.expect("unit methods");
-        method(
-            lua,
-            methods,
-            name,
-            Rc::new(move |vm, args| query.read(&context, vm, args)),
-        )?;
+        method(lua, &context.state, methods, name, move |vm, args| {
+            query.read(&owned, vm, args)
+        })?;
     }
     Ok(())
 }

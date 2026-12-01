@@ -14,12 +14,10 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         "GetRuneType",
         "GetRuneTimeSinceSeen",
     ] {
-        let context = context.clone();
-        global(
-            lua,
-            name,
-            Rc::new(move |vm, args| read(&context, vm, args, name)),
-        )?;
+        let owned = context.clone();
+        global(lua, &context.state, name, move |vm, args| {
+            read(&owned, vm, args, name)
+        })?;
     }
     context::register_unit(lua, context, "Action_PickUpRune", pick_up)
 }

@@ -19,11 +19,9 @@ fn install_random(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingErro
     lua.pin(random)?;
     for name in ["RandomInt", "RandomFloat", "RandomVector", "RollPercentage"] {
         let vectors = context.vectors;
-        super::global(
-            lua,
-            name,
-            std::rc::Rc::new(move |vm, args| random_value(vm, args, name, random, vectors)),
-        )?;
+        super::global(lua, &context.state, name, move |vm, args| {
+            random_value(vm, args, name, random, vectors)
+        })?;
     }
     Ok(())
 }

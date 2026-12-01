@@ -13,14 +13,11 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         "GetQueuedActionType",
         "NumQueuedActions",
     ] {
-        let context = context.clone();
+        let owned = context.clone();
         let methods = context.state.borrow().unit_methods.expect("unit methods");
-        super::method(
-            lua,
-            methods,
-            name,
-            std::rc::Rc::new(move |vm, args| read(&context, vm, args, name)),
-        )?;
+        super::method(lua, &context.state, methods, name, move |vm, args| {
+            read(&owned, vm, args, name)
+        })?;
     }
     register_unit(lua, context, "ActionQueue_AttackUnit", queue_attack)
 }

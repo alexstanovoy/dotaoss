@@ -104,8 +104,7 @@ impl<I: Copy + Eq + Hash + 'static> Identities<I> {
             registry: Rc::downgrade(&self.registry),
         });
         let witness = vm.userdata(identity.clone(), None, IDENTITY_STORAGE_BYTES)?;
-        let key = vm.new_string(b"__identity")?;
-        vm.raw_set(meta, key, witness)?;
+        vm.raw_set_field(meta, b"__identity", witness)?;
         let mut registry = self.registry.borrow_mut();
         registry.by_value.insert(value, Rc::downgrade(&identity));
         registry.by_table.insert(table, Rc::downgrade(&identity));
@@ -173,6 +172,32 @@ impl<I: Copy + Eq + Hash> Pinned<I> {
         debug_assert_eq!(self.by_table.len(), self.entries.len());
         retired
     }
+}
+
+/// Allocates, configures, witnesses, pins, and registers a new handle table.
+/// Order (`set_metatable` -> `remember` -> `pin` -> `push`) prevents fuel failure from publishing
+/// an unmetatabled handle.
+pub(crate) fn allocate_handle<I: Copy + Eq + Hash + 'static>(
+    vm: &mut Vm,
+    pinned: &mut Pinned<I>,
+    identities: &mut Identities<I>,
+    max_handles: usize,
+    limit_error: &'static str,
+    index_target: Value,
+    id: I,
+) -> Result<Value, LuaError> {
+    if pinned.len() >= max_handles {
+        return Err(vm.error(limit_error));
+    }
+    let table = vm.new_table()?;
+    let meta = vm.new_table()?;
+    vm.raw_set_field(meta, b"__index", index_target)?;
+    vm.raw_set_field(meta, b"__metatable", Value::Boolean(false))?;
+    vm.set_metatable(table, Some(meta))?;
+    identities.remember(vm, table, meta, id)?;
+    vm.pin(Value::Table(table))?;
+    pinned.push(id, table);
+    Ok(Value::Table(table))
 }
 
 #[cfg(test)]

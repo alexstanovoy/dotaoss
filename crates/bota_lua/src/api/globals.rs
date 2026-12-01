@@ -65,13 +65,11 @@ pub(super) fn install(lua: &mut Lua, state: Shared, _vectors: Vectors) -> Result
         "GetItemCost",
     ] {
         let capture = state.clone();
-        global(
-            lua,
-            name,
-            Rc::new(move |vm, args| read_global(vm, args, &mut capture.borrow_mut(), name)),
-        )?;
+        global(lua, &state, name, move |vm, args| {
+            read_global(vm, args, &mut capture.borrow_mut(), name)
+        })?;
     }
-    install_utilities(lua)
+    install_utilities(lua, &state)
 }
 
 fn read_global(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result<usize, LuaError> {
@@ -169,35 +167,31 @@ fn item_cost(vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.results(&[Value::Number(f64::from(cost))])
 }
 
-fn install_utilities(lua: &mut Lua) -> Result<(), BindingError> {
+fn install_utilities(lua: &mut Lua, state: &Shared) -> Result<(), BindingError> {
     for name in ["Clamp", "RemapValClamped"] {
-        global(
-            lua,
-            name,
-            Rc::new(move |vm, args| {
-                let x = vector::number(vm, args, 0)?;
-                let a = vector::number(vm, args, 1)?;
-                let b = vector::number(vm, args, 2)?;
-                let value = if name == "Clamp" {
-                    if a > b {
-                        return Err(vm.error("Clamp minimum exceeds maximum"));
-                    }
-                    x.clamp(a, b)
-                } else {
-                    let c = vector::number(vm, args, 3)?;
-                    let d = vector::number(vm, args, 4)?;
-                    if a == b {
-                        if x >= b { d } else { c }
-                    } else {
-                        c + ((x - a) / (b - a)).clamp(0.0, 1.0) * (d - c)
-                    }
-                };
-                if !value.is_finite() {
-                    return Err(vm.error("numeric result is not finite"));
+        global(lua, state, name, move |vm, args| {
+            let x = vector::number(vm, args, 0)?;
+            let a = vector::number(vm, args, 1)?;
+            let b = vector::number(vm, args, 2)?;
+            let value = if name == "Clamp" {
+                if a > b {
+                    return Err(vm.error("Clamp minimum exceeds maximum"));
                 }
-                vm.results(&[Value::Number(value)])
-            }),
-        )?;
+                x.clamp(a, b)
+            } else {
+                let c = vector::number(vm, args, 3)?;
+                let d = vector::number(vm, args, 4)?;
+                if a == b {
+                    if x >= b { d } else { c }
+                } else {
+                    c + ((x - a) / (b - a)).clamp(0.0, 1.0) * (d - c)
+                }
+            };
+            if !value.is_finite() {
+                return Err(vm.error("numeric result is not finite"));
+            }
+            vm.results(&[Value::Number(value)])
+        })?;
     }
     Ok(())
 }

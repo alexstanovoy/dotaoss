@@ -7,13 +7,10 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         .unit_methods
         .expect("installed unit methods");
     for name in ["IsSilenced", "IsRooted", "IsDisarmed"] {
-        let context = context.clone();
-        method(
-            lua,
-            methods,
-            name,
-            Rc::new(move |vm, args| read(&context, vm, args, name)),
-        )?;
+        let owned = context.clone();
+        method(lua, &context.state, methods, name, move |vm, args| {
+            read(&owned, vm, args, name)
+        })?;
     }
     Ok(())
 }

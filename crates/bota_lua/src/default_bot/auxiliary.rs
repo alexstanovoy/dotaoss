@@ -10,7 +10,6 @@ use bota_proto::{
     UnitKind, UnitView, Vec2,
 };
 use luagee::{Lua, Value};
-use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AuxiliaryHook {
@@ -36,46 +35,43 @@ impl AuxiliaryHook {
 }
 
 pub(crate) fn install(lua: &mut Lua, shared: Shared) -> Result<Value, BindingError> {
+    let statistics = shared.borrow().statistics.clone();
     Ok(lua.function(
         "default_auxiliary",
-        crate::statistics::instrument(
-            "other",
-            Rc::new(move |vm, args| {
-                let hook = AuxiliaryHook::from_number(vm.check_number(args, 0)?)
-                    .ok_or_else(|| vm.arg_error(args, 0, "known auxiliary hook expected"))?;
-                match hook {
-                    AuxiliaryHook::Purchase => return super::economy::purchase(vm, &shared),
-                    AuxiliaryHook::Courier => return super::courier::run(vm, &shared),
-                    _ => {}
+        crate::statistics::instrument(statistics.as_ref(), "other", move |vm, args| {
+            let hook = AuxiliaryHook::from_number(vm.check_number(args, 0)?)
+                .ok_or_else(|| vm.arg_error(args, 0, "known auxiliary hook expected"))?;
+            match hook {
+                AuxiliaryHook::Purchase => return super::economy::purchase(vm, &shared),
+                AuxiliaryHook::Courier => return super::courier::run(vm, &shared),
+                _ => {}
+            }
+            let mut state = shared.borrow_mut();
+            let Some((snapshot, own)) = hero_context(&state, hook == AuxiliaryHook::Level) else {
+                return Ok(0);
+            };
+            let book = state.ability_book(own.id).unwrap_or(&[]);
+            let work = match hook {
+                AuxiliaryHook::Level => {
+                    snapshot.units.len() + book.len() + snapshot.talents.len() * 8
                 }
-                let mut state = shared.borrow_mut();
-                let Some((snapshot, own)) = hero_context(&state, hook == AuxiliaryHook::Level)
-                else {
-                    return Ok(0);
-                };
-                let book = state.ability_book(own.id).unwrap_or(&[]);
-                let work = match hook {
-                    AuxiliaryHook::Level => {
-                        snapshot.units.len() + book.len() + snapshot.talents.len() * 8
-                    }
-                    AuxiliaryHook::Item => {
-                        snapshot.units.len() * (bota_proto::limits::INVENTORY_SLOTS + 1)
-                            + bota_proto::limits::INVENTORY_SLOTS * (own.effects.len() + 1)
-                    }
-                    _ => snapshot.units.len() * (book.len() + 3) + book.len(),
-                };
-                vm.charge_fuel(8 + work as u64 + state.orders.len() as u64)?;
-                let order = match hook {
-                    AuxiliaryHook::Level => learning(&state, snapshot, own),
-                    AuxiliaryHook::Item => super::items::use_item(&state, snapshot, own),
-                    _ => casting(&state, snapshot, own),
-                };
-                if let Some(order) = order {
-                    state.order(vm, IssuedOrder::hero(order))?;
+                AuxiliaryHook::Item => {
+                    snapshot.units.len() * (bota_proto::limits::INVENTORY_SLOTS + 1)
+                        + bota_proto::limits::INVENTORY_SLOTS * (own.effects.len() + 1)
                 }
-                Ok(0)
-            }),
-        ),
+                _ => snapshot.units.len() * (book.len() + 3) + book.len(),
+            };
+            vm.charge_fuel(8 + work as u64 + state.orders.len() as u64)?;
+            let order = match hook {
+                AuxiliaryHook::Level => learning(&state, snapshot, own),
+                AuxiliaryHook::Item => super::items::use_item(&state, snapshot, own),
+                _ => casting(&state, snapshot, own),
+            };
+            if let Some(order) = order {
+                state.order(vm, IssuedOrder::hero(order))?;
+            }
+            Ok(0)
+        }),
     )?)
 }
 

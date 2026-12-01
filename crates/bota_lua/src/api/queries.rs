@@ -23,12 +23,10 @@ pub(super) fn install(
 ) -> Result<(), BindingError> {
     install_nearby(lua, methods, state.clone())?;
     install_positions(lua, methods, state.clone(), vectors)?;
-    method(
-        lua,
-        methods,
-        "FindAoELocation",
-        Rc::new(move |vm, args| aoe(vm, args, &capture_state(&state), vectors)),
-    )?;
+    let capture = state.clone();
+    method(lua, &state, methods, "FindAoELocation", move |vm, args| {
+        aoe(vm, args, &capture_state(&capture), vectors)
+    })?;
     Ok(())
 }
 
@@ -45,12 +43,9 @@ fn install_nearby(lua: &mut Lua, methods: TableId, state: Shared) -> Result<(), 
         "GetNearbyBarracks",
     ] {
         let capture = state.clone();
-        method(
-            lua,
-            methods,
-            name,
-            Rc::new(move |vm, args| nearby(vm, args, &mut capture.borrow_mut(), name)),
-        )?;
+        method(lua, &state, methods, name, move |vm, args| {
+            nearby(vm, args, &mut capture.borrow_mut(), name)
+        })?;
     }
     Ok(())
 }
@@ -129,42 +124,38 @@ fn install_positions(
     let capture = state.clone();
     method(
         lua,
+        &state,
         methods,
         "DistanceFromFountain",
-        Rc::new(move |vm, args| fountain_distance(vm, &capture.borrow(), args)),
+        move |vm, args| fountain_distance(vm, &capture.borrow(), args),
     )?;
     let capture = state.clone();
-    global(
-        lua,
-        "GetTower",
-        Rc::new(move |vm, args| get_tower(vm, args, &mut capture.borrow_mut())),
-    )?;
-    global(
-        lua,
-        "GetLocationAlongLane",
-        Rc::new(move |vm, args| {
-            let state = state.borrow();
-            let lane = integer(vm, args, 0)?;
-            let amount = vector::number(vm, args, 1)?.clamp(0.0, 1.0);
-            let snapshot = state
-                .snapshot
-                .as_ref()
-                .ok_or_else(|| vm.error("a current view is required"))?;
-            let lane = lane_id(lane)
-                .filter(|&lane| lane < snapshot.map.lanes)
-                .ok_or_else(|| vm.error("lane is not on this map"))?;
-            vm.charge_fuel(128)?;
-            let line = bota_core::lane_polyline(snapshot.map, lane);
-            let progress = if state.team == Team::Dire {
-                1.0 - amount
-            } else {
-                amount
-            };
-            let result = lane_position(&line, lane_length(&line) * progress);
-            let value = vectors.location(vm, result)?;
-            vm.results(&[value])
-        }),
-    )?;
+    global(lua, &state, "GetTower", move |vm, args| {
+        get_tower(vm, args, &mut capture.borrow_mut())
+    })?;
+    let capture = state.clone();
+    global(lua, &state, "GetLocationAlongLane", move |vm, args| {
+        let state = capture.borrow();
+        let lane = integer(vm, args, 0)?;
+        let amount = vector::number(vm, args, 1)?.clamp(0.0, 1.0);
+        let snapshot = state
+            .snapshot
+            .as_ref()
+            .ok_or_else(|| vm.error("a current view is required"))?;
+        let lane = lane_id(lane)
+            .filter(|&lane| lane < snapshot.map.lanes)
+            .ok_or_else(|| vm.error("lane is not on this map"))?;
+        vm.charge_fuel(128)?;
+        let line = bota_core::lane_polyline(snapshot.map, lane);
+        let progress = if state.team == Team::Dire {
+            1.0 - amount
+        } else {
+            amount
+        };
+        let result = lane_position(&line, lane_length(&line) * progress);
+        let value = vectors.location(vm, result)?;
+        vm.results(&[value])
+    })?;
     Ok(())
 }
 

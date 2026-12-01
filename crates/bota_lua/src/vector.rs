@@ -5,12 +5,10 @@
     reason = "the script API uses finite binary64 coordinates"
 )]
 
-use std::rc::Rc;
-
 use bota_proto::{Fixed, Vec2};
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
-use crate::BindingError;
+use crate::{BindingError, statistics::SharedStatistics};
 
 #[derive(Clone, Copy)]
 struct Vector([f64; 3]);
@@ -86,17 +84,29 @@ pub(crate) fn world_position(vm: &mut Vm, x: f64, y: f64) -> Result<Vec2, LuaErr
 
 fn field(
     lua: &mut Lua,
+    statistics: Option<&SharedStatistics>,
     table: TableId,
     name: &'static str,
-    function: luagee::HostFunction,
+    function: impl Fn(&mut Vm, Args) -> Result<usize, LuaError> + 'static,
 ) -> Result<(), BindingError> {
-    let function = lua.function(name, crate::statistics::instrument("other", function))?;
+    let function = lua.function(
+        name,
+        crate::statistics::instrument(statistics, "other", function),
+    )?;
     let key = lua.string(name.as_bytes())?;
     lua.vm().raw_set(table, key, function)?;
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
+    install_measured(lua, None)
+}
+
+pub(crate) fn install_measured(
+    lua: &mut Lua,
+    statistics: Option<&SharedStatistics>,
+) -> Result<Vectors, BindingError> {
     let metatable = lua.vm().new_table()?;
     lua.pin(Value::Table(metatable))?;
     let vectors = Vectors { metatable };
@@ -104,133 +114,113 @@ pub(crate) fn install(lua: &mut Lua) -> Result<Vectors, BindingError> {
     lua.pin(Value::Table(methods))?;
     let constructor = lua.function(
         "Vector",
-        crate::statistics::instrument(
-            "Vector",
-            Rc::new(move |vm, args| {
-                let value = [
-                    component(vm, args, 0)?,
-                    component(vm, args, 1)?,
-                    component(vm, args, 2)?,
-                ];
-                let value = vectors.value(vm, value)?;
-                vm.results(&[value])
-            }),
-        ),
+        crate::statistics::instrument(statistics, "Vector", move |vm, args| {
+            let value = [
+                component(vm, args, 0)?,
+                component(vm, args, 1)?,
+                component(vm, args, 2)?,
+            ];
+            let value = vectors.value(vm, value)?;
+            vm.results(&[value])
+        }),
     )?;
     lua.set_global("Vector", constructor)?;
-    install_index(lua, metatable, methods)?;
-    install_binary_arithmetic(lua, metatable, vectors)?;
-    install_unary_methods(lua, metatable, vectors)?;
-    install_vector_methods(lua, methods, vectors)?;
+    install_index(lua, statistics, metatable, methods)?;
+    install_binary_arithmetic(lua, statistics, metatable, vectors)?;
+    install_unary_methods(lua, statistics, metatable, vectors)?;
+    install_vector_methods(lua, statistics, methods, vectors)?;
     let key = lua.string(b"__metatable")?;
     lua.vm().raw_set(metatable, key, Value::Boolean(false))?;
     Ok(vectors)
 }
 
-fn install_index(lua: &mut Lua, metatable: TableId, methods: TableId) -> Result<(), BindingError> {
-    field(
-        lua,
-        metatable,
-        "__index",
-        Rc::new(move |vm, args| {
-            let [x, y, z] = read(vm, vm.arg(args, 0))?;
-            let key = vm.arg(args, 1);
-            let value = match key {
-                Value::Number(1.0) => Value::Number(x),
-                Value::Number(2.0) => Value::Number(y),
-                Value::Number(3.0) => Value::Number(z),
-                _ => match vm.bytes(key) {
-                    Some(b"x") => Value::Number(x),
-                    Some(b"y") => Value::Number(y),
-                    Some(b"z") => Value::Number(z),
-                    _ => vm.raw_get(methods, key)?,
-                },
-            };
-            vm.results(&[value])
-        }),
-    )
+fn install_index(
+    lua: &mut Lua,
+    statistics: Option<&SharedStatistics>,
+    metatable: TableId,
+    methods: TableId,
+) -> Result<(), BindingError> {
+    field(lua, statistics, metatable, "__index", move |vm, args| {
+        let [x, y, z] = read(vm, vm.arg(args, 0))?;
+        let key = vm.arg(args, 1);
+        let value = match key {
+            Value::Number(1.0) => Value::Number(x),
+            Value::Number(2.0) => Value::Number(y),
+            Value::Number(3.0) => Value::Number(z),
+            _ => match vm.bytes(key) {
+                Some(b"x") => Value::Number(x),
+                Some(b"y") => Value::Number(y),
+                Some(b"z") => Value::Number(z),
+                _ => vm.raw_get(methods, key)?,
+            },
+        };
+        vm.results(&[value])
+    })
 }
 
 fn install_binary_arithmetic(
     lua: &mut Lua,
+    statistics: Option<&SharedStatistics>,
     metatable: TableId,
     vectors: Vectors,
 ) -> Result<(), BindingError> {
     for (name, operation) in [("__add", 0), ("__sub", 1), ("__mul", 2), ("__div", 3)] {
-        field(
-            lua,
-            metatable,
-            name,
-            Rc::new(move |vm, args| {
-                let left = vm.arg(args, 0);
-                let right = vm.arg(args, 1);
-                let unpack = |vm: &mut Vm, value| match value {
-                    Value::Number(n) if n.is_finite() => Ok([n; 3]),
-                    _ => read(vm, value),
-                };
-                let (a, b) = match operation {
-                    0 | 1 => (read(vm, left)?, read(vm, right)?),
-                    2 => (unpack(vm, left)?, unpack(vm, right)?),
-                    _ => {
-                        let left = read(vm, left)?;
-                        let right = number(vm, args, 1)?;
-                        (left, [right; 3])
-                    }
-                };
-                let value = std::array::from_fn(|i| match operation {
-                    0 => a[i] + b[i],
-                    1 => a[i] - b[i],
-                    2 => a[i] * b[i],
-                    _ => a[i] / b[i],
-                });
-                let value = vectors.value(vm, value)?;
-                vm.results(&[value])
-            }),
-        )?;
+        field(lua, statistics, metatable, name, move |vm, args| {
+            let left = vm.arg(args, 0);
+            let right = vm.arg(args, 1);
+            let unpack = |vm: &mut Vm, value| match value {
+                Value::Number(n) if n.is_finite() => Ok([n; 3]),
+                _ => read(vm, value),
+            };
+            let (a, b) = match operation {
+                0 | 1 => (read(vm, left)?, read(vm, right)?),
+                2 => (unpack(vm, left)?, unpack(vm, right)?),
+                _ => {
+                    let left = read(vm, left)?;
+                    let right = number(vm, args, 1)?;
+                    (left, [right; 3])
+                }
+            };
+            let value = std::array::from_fn(|i| match operation {
+                0 => a[i] + b[i],
+                1 => a[i] - b[i],
+                2 => a[i] * b[i],
+                _ => a[i] / b[i],
+            });
+            let value = vectors.value(vm, value)?;
+            vm.results(&[value])
+        })?;
     }
     Ok(())
 }
 
 fn install_unary_methods(
     lua: &mut Lua,
+    statistics: Option<&SharedStatistics>,
     metatable: TableId,
     vectors: Vectors,
 ) -> Result<(), BindingError> {
-    field(
-        lua,
-        metatable,
-        "__unm",
-        Rc::new(move |vm, args| {
-            let a = read(vm, vm.arg(args, 0))?;
-            let value = vectors.value(vm, a.map(|n| -n))?;
-            vm.results(&[value])
-        }),
-    )?;
-    field(
-        lua,
-        metatable,
-        "__eq",
-        Rc::new(|vm, args| {
-            let a = read(vm, vm.arg(args, 0))?;
-            let b = read(vm, vm.arg(args, 1))?;
-            vm.results(&[Value::Boolean(a == b)])
-        }),
-    )?;
-    field(
-        lua,
-        metatable,
-        "__tostring",
-        Rc::new(|vm, args| {
-            let [x, y, z] = read(vm, vm.arg(args, 0))?;
-            let value = vm.new_string(format!("Vector [{x} {y} {z}]").as_bytes())?;
-            vm.results(&[value])
-        }),
-    )?;
+    field(lua, statistics, metatable, "__unm", move |vm, args| {
+        let a = read(vm, vm.arg(args, 0))?;
+        let value = vectors.value(vm, a.map(|n| -n))?;
+        vm.results(&[value])
+    })?;
+    field(lua, statistics, metatable, "__eq", |vm, args| {
+        let a = read(vm, vm.arg(args, 0))?;
+        let b = read(vm, vm.arg(args, 1))?;
+        vm.results(&[Value::Boolean(a == b)])
+    })?;
+    field(lua, statistics, metatable, "__tostring", |vm, args| {
+        let [x, y, z] = read(vm, vm.arg(args, 0))?;
+        let value = vm.new_string(format!("Vector [{x} {y} {z}]").as_bytes())?;
+        vm.results(&[value])
+    })?;
     Ok(())
 }
 
 fn install_vector_methods(
     lua: &mut Lua,
+    statistics: Option<&SharedStatistics>,
     methods: TableId,
     vectors: Vectors,
 ) -> Result<(), BindingError> {
@@ -242,12 +232,9 @@ fn install_vector_methods(
         ("Cross", 4),
         ("Lerp", 5),
     ] {
-        field(
-            lua,
-            methods,
-            name,
-            Rc::new(move |vm, args| vector_method(vm, args, vectors, operation)),
-        )?;
+        field(lua, statistics, methods, name, move |vm, args| {
+            vector_method(vm, args, vectors, operation)
+        })?;
     }
     Ok(())
 }

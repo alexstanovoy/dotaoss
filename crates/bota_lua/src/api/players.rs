@@ -302,12 +302,10 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         "GetHeroKills",
         "IsHeroAlive",
     ] {
-        let context = context.clone();
-        global(
-            lua,
-            name,
-            Rc::new(move |vm, args| player_read(&context, vm, args, name)),
-        )?;
+        let owned = context.clone();
+        global(lua, &context.state, name, move |vm, args| {
+            player_read(&owned, vm, args, name)
+        })?;
     }
     Ok(())
 }

@@ -1,11 +1,11 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_proto::{HeroId, MapId, SlotId, Team};
-use luagee::{Args, Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
+use luagee::{Error, Keys, Limit, Limits, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{
     BindingError, api,
@@ -26,7 +26,6 @@ const MODE_INTERVAL: u32 = 9;
 const WARNING_INTERVAL: u32 = 30;
 /// The longest wait before a source whose load failed is loaded again: 30 seconds.
 const MAX_LOAD_RETRY_TICKS: u32 = 900;
-const HOST_LOOKUP_FUEL: u64 = 64;
 /// Maximum configurable fuel budget for one-time script chunk initialization.
 pub const MAX_INITIALIZATION_FUEL: u64 = 10_000_000;
 
@@ -168,12 +167,6 @@ struct ActiveMode {
     script: Option<usize>,
 }
 
-struct FuelDrain {
-    function: Value,
-    overhead: u64,
-    charge: Rc<Cell<u64>>,
-}
-
 /// One team's interpreter. It consumes filtered sessions and returns ordinary orders, without I/O or threads.
 /// Call it once per increasing simulation tick; the native worker supplies wall-time enforcement.
 pub struct LuaTeam {
@@ -185,22 +178,17 @@ pub struct LuaTeam {
     limits: Limits,
     initialization_fuel: u64,
     separate_initialization: bool,
-    vm_tick_fuel: u64,
     tick_fuel: u64,
     seat_fuel: Option<u64>,
-    fuel_drain: Option<FuelDrain>,
     source_bytes: usize,
     last_tick: Option<u32>,
     last_selection_tick: Option<u32>,
-    set_environment: Value,
-    get_environment: Value,
     modules: Option<Arc<crate::modules::Sources>>,
     module_root: Option<Value>,
     module_scope: crate::modules::ModuleScope,
     incoming_chat: Option<chat::Inbox>,
     default_mode: Value,
     default_auxiliary: Value,
-    lane_desire_reader: Value,
     hook_activity: HookActivity,
     collect_callback_errors: bool,
     callback_errors: Vec<(SlotId, Error)>,
@@ -213,6 +201,23 @@ pub struct LuaTeam {
 }
 
 impl LuaTeam {
+    fn set_lobby(
+        &mut self,
+        map: MapId,
+        rules: bota_proto::RulePreset,
+        lobby: &bota_client_core::Lobby,
+        reset_picks: bool,
+    ) -> Result<(), BindingError> {
+        let mut state = self.state.borrow_mut();
+        state.selection_lobby = Some(crate::api::players::SelectionLobby::new(
+            map, rules, lobby, &state,
+        )?);
+        if reset_picks {
+            state.picks.fill(None);
+        }
+        Ok(())
+    }
+
     /// Supplies the public lobby roster for pack selection before any callbacks run.
     pub fn set_selection_lobby(
         &mut self,
@@ -225,11 +230,7 @@ impl LuaTeam {
                 "the selection lobby must be set before execution",
             ));
         }
-        let mut state = self.state.borrow_mut();
-        state.selection_lobby = Some(crate::api::players::SelectionLobby::new(
-            map, rules, lobby, &state,
-        )?);
-        Ok(())
+        self.set_lobby(map, rules, lobby, false)
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -239,12 +240,7 @@ impl LuaTeam {
         rules: bota_proto::RulePreset,
         lobby: &bota_client_core::Lobby,
     ) -> Result<(), BindingError> {
-        let mut state = self.state.borrow_mut();
-        state.selection_lobby = Some(crate::api::players::SelectionLobby::new(
-            map, rules, lobby, &state,
-        )?);
-        state.picks.fill(None);
-        Ok(())
+        self.set_lobby(map, rules, lobby, true)
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -378,16 +374,7 @@ impl LuaTeam {
         validate_seats(team, seats)?;
         // Platform math would make a script's orders depend on the host's libm, so no embedder may select it.
         let limits = limits.with_math_mode(crate::MathMode::Deterministic);
-        let managed_fuel = separate_initialization || seats.len() > 1;
-        let (vm_limits, vm_tick_fuel) = vm_fuel_limits(
-            limits,
-            managed_fuel.then_some(if separate_initialization {
-                initialization_fuel
-            } else {
-                limits.fuel_per_tick
-            }),
-        );
-        let mut lua = Lua::new(vm_limits, keys)?;
+        let mut lua = Lua::new(limits, keys)?;
         let state = Rc::new(RefCell::new(State::new(team, seats)));
         let storage = lua
             .vm()
@@ -395,17 +382,9 @@ impl LuaTeam {
         lua.pin(storage)?;
         let statistics = measured.then(crate::statistics::collector);
         state.borrow_mut().statistics = statistics.clone();
-        install_team_globals(&mut lua, state.clone(), statistics.clone())?;
-        let (default_mode, default_auxiliary, lane_desire_reader) =
-            install_host_helpers(&mut lua, state.clone(), statistics)?;
-        let fuel_drain = managed_fuel
-            .then(|| install_fuel_drain(&mut lua, vm_tick_fuel))
-            .transpose()?;
+        install_team_globals(&mut lua, state.clone(), statistics.as_ref())?;
+        let (default_mode, default_auxiliary) = install_host_helpers(&mut lua, state.clone())?;
         api::undefined_reads::install(&mut lua, state.clone())?;
-        let set_environment = lua.global("setfenv")?;
-        let get_environment = lua.global("getfenv")?;
-        lua.pin(set_environment)?;
-        lua.pin(get_environment)?;
         // Trace the installed catalogue at setup so its first collection is outside the first Think.
         lua.collect()?;
         Ok(Self {
@@ -417,22 +396,17 @@ impl LuaTeam {
             limits,
             initialization_fuel,
             separate_initialization,
-            vm_tick_fuel,
             tick_fuel: limits.fuel_per_tick,
             seat_fuel: None,
-            fuel_drain,
             source_bytes: 0,
             last_tick: None,
             last_selection_tick: None,
-            set_environment,
-            get_environment,
             modules: None,
             module_root: None,
             module_scope: crate::modules::ModuleScope::default(),
             incoming_chat: None,
             default_mode,
             default_auxiliary,
-            lane_desire_reader,
             hook_activity: HookActivity::default(),
             collect_callback_errors: false,
             callback_errors: Vec::with_capacity(MAX_CALLBACK_FAILURES),
@@ -508,11 +482,7 @@ impl LuaTeam {
             ));
         }
         let shared = matches!(kind, ScriptKind::TeamDesires | ScriptKind::HeroSelection);
-        if self
-            .scripts
-            .iter()
-            .any(|script| script.kind == kind && (shared || script.slot == slot))
-        {
+        if self.script_index((!shared).then_some(slot), kind).is_some() {
             return Err(BindingError::Configuration("duplicate script override"));
         }
         if self.scripts.len() >= MAX_SCRIPTS
@@ -543,20 +513,15 @@ impl LuaTeam {
             self.lua.pin(Value::Table(environment))?;
             roots.push(Value::Table(environment));
             let metatable = self.lua.vm().new_table()?;
-            let key = self.lua.string(b"__index")?;
             let globals = self.lua.globals();
             self.lua
                 .vm()
-                .raw_set(metatable, key, Value::Table(globals))?;
+                .raw_set_field(metatable, b"__index", Value::Table(globals))?;
             self.lua.vm().set_metatable(environment, Some(metatable))?;
             let name = self.lua.string(name.as_bytes())?;
             self.lua.pin(name)?;
             roots.push(name);
-            if self.last_tick.is_none() {
-                self.lua.begin_tick();
-            }
-            self.lua
-                .call(self.set_environment, &[function, Value::Table(environment)])?;
+            self.lua.set_env(function, environment)?;
             Ok(Script {
                 slot,
                 kind,
@@ -672,14 +637,11 @@ impl LuaTeam {
         let activity_before = self.hook_activity;
         self.last_tick = Some(tick);
         self.replace_snapshot(snapshot)?;
-        self.begin_host_tick()?;
+        self.begin_host_tick();
         let seats = self.state.borrow().seats.clone();
         self.state.borrow_mut().current_slot = seats[0].slot;
         self.module_scope.set(None);
-        self.state.borrow_mut().orders.clear();
-        self.state.borrow_mut().chat.clear();
-        let _ = self.complete_once(0);
-        self.state.borrow_mut().flush_actions(0, true);
+        self.prepare_seat_turn(0);
         self.callback_errors.clear();
         self.failed_initializations.fill(false);
         for (failed, script) in self.failed_initializations.iter_mut().zip(&self.scripts) {
@@ -714,10 +676,7 @@ impl LuaTeam {
             self.state.borrow_mut().current_slot = seat.slot;
             self.module_scope.set(Some(seat.slot));
             if index != 0 {
-                self.state.borrow_mut().orders.clear();
-                self.state.borrow_mut().chat.clear();
-                let _ = self.complete_once(index);
-                self.state.borrow_mut().flush_actions(index, true);
+                self.prepare_seat_turn(index);
             }
             for error in self.deliver_chat(&chat) {
                 self.record_callback_error(error);
@@ -819,11 +778,8 @@ impl LuaTeam {
             ));
         }
         self.last_selection_tick = Some(tick);
-        self.begin_host_tick()?;
-        let index = self
-            .scripts
-            .iter()
-            .position(|script| script.kind == ScriptKind::HeroSelection);
+        self.begin_host_tick();
+        let index = self.script_index(None, ScriptKind::HeroSelection);
         {
             let mut state = self.state.borrow_mut();
             state.selecting = true;
@@ -882,17 +838,12 @@ impl LuaTeam {
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     pub(crate) fn selection_initialized(&self) -> bool {
-        self.scripts
-            .iter()
-            .any(|script| script.kind == ScriptKind::HeroSelection && script.initialized)
+        self.script_index(None, ScriptKind::HeroSelection)
+            .is_some_and(|index| self.scripts[index].initialized)
     }
 
     pub(crate) fn prepare_selection(&mut self) -> Result<(), BindingError> {
-        if !self
-            .scripts
-            .iter()
-            .any(|script| script.kind == ScriptKind::HeroSelection)
-        {
+        if self.script_index(None, ScriptKind::HeroSelection).is_none() {
             let slot = self.state.borrow().seats[0].slot;
             self.add_pack_file(slot, ScriptKind::HeroSelection, "hero_selection")?;
         }
@@ -919,10 +870,9 @@ impl LuaTeam {
                     self.add_pack_file(seat.slot, kind, &format!("{prefix}_generic"))?;
                 }
             }
-            if !self
-                .scripts
-                .iter()
-                .any(|script| script.slot == seat.slot && script.kind == ScriptKind::Takeover)
+            if self
+                .script_index(Some(seat.slot), ScriptKind::Takeover)
+                .is_none()
             {
                 self.load_modes(seat.slot)?;
             }
@@ -945,11 +895,7 @@ impl LuaTeam {
             .expect("hero prefix");
         for (index, mode) in BOT_MODES.iter().enumerate() {
             let kind = ScriptKind::Mode((index + 1) as u8);
-            if self
-                .scripts
-                .iter()
-                .any(|script| script.slot == slot && script.kind == kind)
-            {
+            if self.script_index(Some(slot), kind).is_some() {
                 continue;
             }
             if !self.add_pack_file(slot, kind, &format!("mode_{mode}_{hero}"))? {
@@ -995,15 +941,12 @@ impl LuaTeam {
         let seat = self.state.borrow().bot_index();
         self.state.borrow_mut().flush_actions(seat, false);
         let values = values?;
-        let environment = if let Some(Value::Table(table)) = values.first() {
-            *table
-        } else {
-            let get_env = self.get_environment;
-            let values = self.call_script(get_env, &[function])?;
-            match values.first() {
-                Some(Value::Table(table)) => *table,
-                _ => return Err(runtime_error("script environment is not a table")),
-            }
+        let environment = match values.first() {
+            Some(Value::Table(table)) => *table,
+            _ => self
+                .lua
+                .env(function)
+                .ok_or_else(|| runtime_error("script environment is not a table"))?,
         };
         if environment != self.scripts[index].environment {
             self.lua.pin(Value::Table(environment))?;
@@ -1075,9 +1018,11 @@ impl LuaTeam {
     ) -> Result<Vec<Value>, Error> {
         self.initialize(index)?;
         let environment = self.scripts[index].environment;
-        let vm = self.lua.vm();
-        let key = vm.new_string(hook.as_bytes()).map_err(callback_error)?;
-        let function = vm.raw_get(environment, key).map_err(callback_error)?;
+        let function = self
+            .lua
+            .vm()
+            .raw_get_field(environment, hook.as_bytes())
+            .map_err(callback_error)?;
         if function == Value::Nil {
             return Ok(Vec::new());
         }
@@ -1091,41 +1036,30 @@ impl LuaTeam {
     fn run_team(&mut self) -> Result<(), Error> {
         let baselines = {
             let state = self.state.borrow();
-            if state.workshop_layout {
-                state.snapshot.as_ref().and_then(|snapshot| {
-                    crate::default_bot::baseline_lane_desires(snapshot, state.team)
+            state
+                .workshop_layout
+                .then(|| {
+                    state.snapshot.as_ref().and_then(|snapshot| {
+                        crate::default_bot::baseline_lane_desires(snapshot, state.team)
+                    })
                 })
-            } else {
-                None
-            }
+                .flatten()
         };
-        let index = self
-            .scripts
-            .iter()
-            .position(|script| script.kind == ScriptKind::TeamDesires);
-        let Some(index) = index else {
-            let mut state = self.state.borrow_mut();
-            let mut desires = crate::state::TeamDesires::default();
-            if let Some((push, defend, farm)) = baselines {
-                desires.baseline_push = Some(push);
-                desires.baseline_defend = Some(defend);
-                desires.baseline_farm = Some(farm);
-            }
-            state.team_desires = desires;
-            return Ok(());
-        };
+        let index = self.script_index(None, ScriptKind::TeamDesires);
         {
             let mut state = self.state.borrow_mut();
-            if let Some((push, defend, farm)) = baselines {
-                state.team_desires.baseline_push = Some(push);
-                state.team_desires.baseline_defend = Some(defend);
-                state.team_desires.baseline_farm = Some(farm);
-            } else {
-                state.team_desires.baseline_push = None;
-                state.team_desires.baseline_defend = None;
-                state.team_desires.baseline_farm = None;
+            if index.is_none() {
+                state.team_desires = crate::state::TeamDesires::default();
             }
+            let (push, defend, farm) =
+                baselines.map_or((None, None, None), |(p, d, f)| (Some(p), Some(d), Some(f)));
+            state.team_desires.baseline_push = push;
+            state.team_desires.baseline_defend = defend;
+            state.team_desires.baseline_farm = farm;
         }
+        let Some(index) = index else {
+            return Ok(());
+        };
         let mut first_error = self.call_hook(index, "TeamThink", &[]).err();
         let push = self.lane_desires(index, "UpdatePushLaneDesires");
         let defend = self.lane_desires(index, "UpdateDefendLaneDesires");
@@ -1174,17 +1108,13 @@ impl LuaTeam {
         values: &[Value],
     ) -> Result<(f64, Option<bota_proto::EntityId>), Error> {
         let (raw_desire, raw_target) = match values.first() {
-            Some(&Value::Table(table)) => {
-                let vm = self.lua.vm();
-                vm.charge_fuel(4).map_err(callback_error)?;
-                let desire = vm
-                    .raw_get(table, Value::Number(1.0))
-                    .map_err(callback_error)?;
-                let target = vm
-                    .raw_get(table, Value::Number(2.0))
-                    .map_err(callback_error)?;
-                (desire, target)
-            }
+            Some(&Value::Table(table)) => self.with_budget(|vm| {
+                vm.charge_fuel(4)?;
+                Ok((
+                    vm.raw_get(table, Value::Number(1.0))?,
+                    vm.raw_get(table, Value::Number(2.0))?,
+                ))
+            })?,
             Some(&first) => (first, values.get(1).copied().unwrap_or(Value::Nil)),
             None => (Value::Nil, Value::Nil),
         };
@@ -1201,11 +1131,7 @@ impl LuaTeam {
     }
 
     fn assign_lanes(&mut self) -> Result<(), Error> {
-        let Some(index) = self
-            .scripts
-            .iter()
-            .position(|script| script.kind == ScriptKind::HeroSelection)
-        else {
+        let Some(index) = self.script_index(None, ScriptKind::HeroSelection) else {
             return Ok(());
         };
         let values = self.call_hook(index, "UpdateLaneAssignments", &[])?;
@@ -1218,25 +1144,24 @@ impl LuaTeam {
                 ));
             }
         };
-        let vm = self.lua.vm();
-        vm.charge_fuel(32).map_err(callback_error)?;
-        let mut lanes = [0; 5];
-        for (index, lane) in lanes.iter_mut().enumerate() {
-            *lane = match vm
-                .raw_get(table, Value::Number((index + 1) as f64))
-                .map_err(callback_error)?
-            {
-                Value::Nil | Value::Number(0.0) => 0,
-                Value::Number(1.0) => 1,
-                Value::Number(2.0) => 2,
-                Value::Number(3.0) => 3,
-                _ => {
-                    return Err(runtime_error(
-                        "UpdateLaneAssignments lanes must be integers in 0..3",
-                    ));
-                }
-            };
-        }
+        let lanes = self.with_budget(|vm| {
+            vm.charge_fuel(32)?;
+            let mut lanes = [0; 5];
+            for (index, lane) in lanes.iter_mut().enumerate() {
+                *lane = match vm.raw_get(table, Value::Number((index + 1) as f64))? {
+                    Value::Nil | Value::Number(0.0) => 0,
+                    Value::Number(1.0) => 1,
+                    Value::Number(2.0) => 2,
+                    Value::Number(3.0) => 3,
+                    _ => {
+                        return Err(
+                            vm.error("UpdateLaneAssignments lanes must be integers in 0..3")
+                        );
+                    }
+                };
+            }
+            Ok(lanes)
+        })?;
         self.state.borrow_mut().assigned_lanes = lanes;
         Ok(())
     }
@@ -1261,23 +1186,12 @@ impl LuaTeam {
         let Some(&value) = values.first().filter(|&&value| value != Value::Nil) else {
             return Ok(None);
         };
-        let reader = self.lane_desire_reader;
-        let decoded = self.call_script(reader, &[value])?;
-        match decoded.as_slice() {
-            [Value::Number(top), Value::Number(mid), Value::Number(bot)] => {
-                Ok(Some(crate::state::LaneDesires::from_engine_order([
-                    *top, *mid, *bot,
-                ])))
-            }
-            _ => Err(runtime_error("invalid host lane-desire decoder result")),
-        }
+        self.with_budget(|vm| decode_lane_desires(vm, value))
+            .map(Some)
     }
 
     fn run_seat(&mut self, seat: usize, slot: SlotId, tick: u32) -> Result<(), Error> {
-        let takeover = self
-            .scripts
-            .iter()
-            .position(|script| script.slot == slot && script.kind == ScriptKind::Takeover);
+        let takeover = self.script_index(Some(slot), ScriptKind::Takeover);
         let workshop = self.state.borrow().workshop_layout;
         let full_takeover = match takeover {
             Some(index) => self.has_hook_or(index, "Think", !workshop)?,
@@ -1294,10 +1208,7 @@ impl LuaTeam {
                 self.record_callback_error(error);
             }
         }
-        let usage = self
-            .scripts
-            .iter()
-            .position(|script| script.slot == slot && script.kind == ScriptKind::AbilityItemUsage);
+        let usage = self.script_index(Some(slot), ScriptKind::AbilityItemUsage);
         let mut default_item = false;
         for (hook, default) in [
             (
@@ -1331,10 +1242,7 @@ impl LuaTeam {
         if default_item {
             self.call_auxiliary(crate::default_bot::AuxiliaryHook::Item)?;
         }
-        let purchase = self
-            .scripts
-            .iter()
-            .position(|script| script.slot == slot && script.kind == ScriptKind::ItemPurchase);
+        let purchase = self.script_index(Some(slot), ScriptKind::ItemPurchase);
         if let Some(index) = purchase
             && self.has_hook(index, "ItemPurchaseThink")?
         {
@@ -1367,9 +1275,7 @@ impl LuaTeam {
             let mut best = None;
             let mut desire = 0.0;
             for mode in 1..=BOT_MODES.len() as u8 {
-                let index = self.scripts.iter().position(|script| {
-                    script.slot == slot && script.kind == ScriptKind::Mode(mode)
-                });
+                let index = self.script_index(Some(slot), ScriptKind::Mode(mode));
                 let values = if let Some(index) = index {
                     match self.call_hook(index, "GetDesire", &[]) {
                         Ok(values) => values,
@@ -1423,53 +1329,33 @@ impl LuaTeam {
         })
     }
 
-    fn begin_host_tick(&mut self) -> Result<(), Error> {
+    fn script_index(&self, slot: Option<SlotId>, kind: ScriptKind) -> Option<usize> {
+        self.scripts
+            .iter()
+            .position(|script| script.kind == kind && slot.is_none_or(|slot| script.slot == slot))
+    }
+
+    fn prepare_seat_turn(&mut self, index: usize) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.orders.clear();
+            state.chat.clear();
+        }
+        let _ = self.complete_once(index);
+        self.state.borrow_mut().flush_actions(index, true);
+    }
+
+    fn begin_host_tick(&mut self) {
         self.tick_fuel = self.limits.fuel_per_tick;
         self.seat_fuel = None;
-        if self.fuel_drain.is_some() {
-            self.set_vm_budget(self.limits.fuel_per_call.min(self.tick_fuel))?;
-        } else {
-            self.lua.begin_tick();
-        }
-        Ok(())
+        self.lua.begin_tick();
     }
 
     fn tick_fuel_spent(&self) -> u64 {
-        if self.fuel_drain.is_some() {
-            self.limits.fuel_per_tick.saturating_sub(self.tick_fuel)
-        } else {
-            self.limits
-                .fuel_per_tick
-                .saturating_sub(self.lua.tick_fuel_left())
-        }
+        self.limits.fuel_per_tick.saturating_sub(self.tick_fuel)
     }
 
-    fn set_vm_budget(&mut self, budget: u64) -> Result<(), Error> {
-        let drain = self
-            .fuel_drain
-            .as_ref()
-            .expect("separate initialization budget");
-        self.lua.begin_tick();
-        drain
-            .charge
-            .set(self.vm_tick_fuel - budget - drain.overhead);
-        match self.lua.call(drain.function, &[]) {
-            Err(Error::Limit(Limit::FuelPerCall)) => {}
-            Err(other) => return Err(other),
-            Ok(_) => unreachable!("fuel_drain always exits before post-call gc_point"),
-        }
-        assert_eq!(self.lua.tick_fuel_left(), budget, "VM fuel drain");
-        Ok(())
-    }
-
-    pub(super) fn call_script(
-        &mut self,
-        function: Value,
-        args: &[Value],
-    ) -> Result<Vec<Value>, Error> {
-        if self.fuel_drain.is_none() {
-            return self.lua.call(function, args);
-        }
+    fn call_budget(&self) -> (u64, Limit) {
         let available = self
             .seat_fuel
             .map_or(self.tick_fuel, |seat| seat.min(self.tick_fuel));
@@ -1478,30 +1364,27 @@ impl LuaTeam {
         } else {
             Limit::FuelPerTick
         };
-        let budget = self.limits.fuel_per_call.min(available);
-        if budget == 0 {
-            return Err(Error::Limit(limit));
-        }
-        self.set_vm_budget(budget)?;
-        let result = self.lua.call(function, args);
-        let spent = budget - self.lua.tick_fuel_left();
-        self.tick_fuel -= spent;
+        (self.limits.fuel_per_call.min(available), limit)
+    }
+
+    fn spend_fuel(&mut self, spent: u64) {
+        self.tick_fuel = self.tick_fuel.saturating_sub(spent);
         if let Some(seat) = &mut self.seat_fuel {
             *seat = seat.saturating_sub(spent);
         }
-        let remaining = self
-            .seat_fuel
-            .map_or(self.tick_fuel, |seat| seat.min(self.tick_fuel));
-        self.set_vm_budget(
-            self.limits
-                .fuel_per_call
-                .min(remaining)
-                .max(HOST_LOOKUP_FUEL),
-        )?;
-        match result {
-            Err(Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick)) => Err(Error::Limit(limit)),
-            other => other,
-        }
+    }
+
+    pub(super) fn call_script(
+        &mut self,
+        function: Value,
+        args: &[Value],
+    ) -> Result<Vec<Value>, Error> {
+        let (budget, limit) = self.call_budget();
+        let (result, spent) = self
+            .lua
+            .call_with_budget(function, args, budget, limit, true);
+        self.spend_fuel(spent);
+        result
     }
 
     fn call_init(&mut self, function: Value, args: &[Value]) -> Result<Vec<Value>, Error> {
@@ -1509,20 +1392,25 @@ impl LuaTeam {
             return Err(Error::Limit(Limit::FuelPerCall));
         }
         self.initializing.store(true, Ordering::Release);
-        self.set_vm_budget(self.initialization_fuel)?;
-        let result = self.lua.call(function, args);
-        self.set_vm_budget(
-            self.limits
-                .fuel_per_call
-                .min(self.tick_fuel)
-                .max(HOST_LOOKUP_FUEL),
-        )?;
-        match result {
-            Err(Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick)) => {
-                Err(Error::Limit(Limit::FuelPerCall))
-            }
-            other => other,
-        }
+        self.lua
+            .call_with_budget(
+                function,
+                args,
+                self.initialization_fuel,
+                Limit::FuelPerCall,
+                false,
+            )
+            .0
+    }
+
+    fn with_budget<T>(
+        &mut self,
+        f: impl FnOnce(&mut Vm) -> Result<T, LuaError>,
+    ) -> Result<T, Error> {
+        let (budget, limit) = self.call_budget();
+        let (result, spent) = self.lua.with_budget(budget, limit, f);
+        self.spend_fuel(spent);
+        result
     }
 
     /// A source whose load failed is not loaded again this tick, and then waits twice as long as
@@ -1563,11 +1451,10 @@ impl LuaTeam {
             return Ok(on_init_failure);
         }
         let environment = self.scripts[index].environment;
-        let key = self.lua.string(hook.as_bytes())?;
         Ok(self
             .lua
             .vm()
-            .raw_get(environment, key)
+            .raw_get_field(environment, hook.as_bytes())
             .map_err(callback_error)?
             != Value::Nil)
     }
@@ -1608,10 +1495,7 @@ impl LuaTeam {
         slot: SlotId,
         takeover: Option<usize>,
     ) -> Result<Option<usize>, Error> {
-        let dedicated = self
-            .scripts
-            .iter()
-            .position(|script| script.slot == slot && script.kind == ScriptKind::Minion);
+        let dedicated = self.script_index(Some(slot), ScriptKind::Minion);
         for index in [dedicated, takeover].into_iter().flatten() {
             if self.has_hook_or(index, "MinionThink", false)? {
                 return Ok(Some(index));
@@ -1676,100 +1560,30 @@ impl LuaTeam {
     }
 }
 
-fn vm_fuel_limits(limits: Limits, initialization_fuel: Option<u64>) -> (Limits, u64) {
-    let Some(initialization_fuel) = initialization_fuel else {
-        return (limits, limits.fuel_per_tick);
-    };
-    let vm_tick_fuel = limits
-        .fuel_per_tick
-        .max(initialization_fuel)
-        .max(HOST_LOOKUP_FUEL)
-        .saturating_add(16);
-    (
-        // The drain may need nearly a full VM tick. The host sets each script's actual budget.
-        limits
-            .with_fuel_per_call(vm_tick_fuel)
-            .with_fuel_per_tick(vm_tick_fuel),
-        vm_tick_fuel,
-    )
-}
-
 fn install_team_globals(
     lua: &mut Lua,
     state: Rc<RefCell<State>>,
-    statistics: Option<crate::statistics::SharedStatistics>,
+    statistics: Option<&crate::statistics::SharedStatistics>,
 ) -> Result<(), BindingError> {
-    let vectors = crate::statistics::registering(statistics.clone(), || vector::install(lua))?;
+    let vectors = vector::install_measured(lua, statistics)?;
     for (index, name) in BOT_MODES.iter().enumerate() {
         lua.set_global(
             &format!("BOT_MODE_{}", name.to_ascii_uppercase()),
             Value::Number((index + 1) as f64),
         )?;
     }
-    crate::statistics::registering(statistics, || api::install(lua, state, vectors))
+    api::install(lua, state, vectors)
 }
 
 fn install_host_helpers(
     lua: &mut Lua,
     state: Rc<RefCell<State>>,
-    statistics: Option<crate::statistics::SharedStatistics>,
-) -> Result<(Value, Value, Value), BindingError> {
-    let default_mode = crate::statistics::registering(statistics.clone(), || {
-        crate::default_bot::install(lua, state.clone())
-    })?;
+) -> Result<(Value, Value), BindingError> {
+    let default_mode = crate::default_bot::install(lua, state.clone())?;
     lua.pin(default_mode)?;
-    let default_auxiliary = crate::statistics::registering(statistics.clone(), || {
-        crate::default_bot::install_auxiliary(lua, state)
-    })?;
+    let default_auxiliary = crate::default_bot::install_auxiliary(lua, state)?;
     lua.pin(default_auxiliary)?;
-    let lane_desire_reader = install_lane_desire_reader(lua, statistics)?;
-    Ok((default_mode, default_auxiliary, lane_desire_reader))
-}
-
-fn install_fuel_drain(lua: &mut Lua, vm_tick_fuel: u64) -> Result<FuelDrain, BindingError> {
-    let charge = Rc::new(Cell::new(0));
-    let call_charge = charge.clone();
-    let function = lua.function(
-        "fuel_drain",
-        Rc::new(move |vm, _| {
-            vm.charge_fuel(call_charge.get())?;
-            // Exit before `Lua::call`'s post-call `gc_point()` check so resetting fuel never
-            // bills or triggers garbage collection on behalf of a script that left `memory > cap`.
-            Err(LuaError::Limit(Limit::FuelPerCall))
-        }),
-    )?;
-    lua.pin(function)?;
-    lua.begin_tick();
-    match lua.call(function, &[]) {
-        Err(Error::Limit(Limit::FuelPerCall)) => {}
-        Err(other) => return Err(other.into()),
-        Ok(_) => unreachable!("fuel_drain always exits before post-call gc_point"),
-    }
-    let overhead = vm_tick_fuel - lua.tick_fuel_left();
-    Ok(FuelDrain {
-        function,
-        overhead,
-        charge,
-    })
-}
-
-fn install_lane_desire_reader(
-    lua: &mut Lua,
-    statistics: Option<crate::statistics::SharedStatistics>,
-) -> Result<Value, BindingError> {
-    let raw_next = lua.global("next")?;
-    lua.pin(raw_next)?;
-    let reader = crate::statistics::registering(statistics, || {
-        lua.function(
-            "team_lane_desires",
-            crate::statistics::instrument(
-                "other",
-                Rc::new(move |vm, args| lane_desire_values(vm, args, raw_next)),
-            ),
-        )
-    })?;
-    lua.pin(reader)?;
-    Ok(reader)
+    Ok((default_mode, default_auxiliary))
 }
 
 fn validate_seats(team: Team, seats: &[BotSeat]) -> Result<(), BindingError> {
@@ -1868,35 +1682,37 @@ fn runtime_error(message: &str) -> Error {
     }
 }
 
-fn lane_desire_values(vm: &mut Vm, args: Args, raw_next: Value) -> Result<usize, LuaError> {
-    let Value::Table(table) = vm.arg(args, 0) else {
+fn decode_lane_desires(vm: &mut Vm, value: Value) -> Result<crate::state::LaneDesires, LuaError> {
+    vm.charge_fuel(1)?;
+    let Value::Table(table) = value else {
         return Err(vm.error(
             "team lane desires must be a table of three finite numbers between zero and one",
         ));
     };
-    let mut values = [Value::Nil; 3];
+    let mut values = [0.0; 3];
     for (index, output) in values.iter_mut().enumerate() {
-        let value = vm.raw_get(table, Value::Number((index + 1) as f64))?;
-        if !matches!(value, Value::Number(number) if number.is_finite() && (0.0..=1.0).contains(&number))
-        {
+        let Value::Number(number) = vm.raw_get(table, Value::Number((index + 1) as f64))? else {
+            return Err(vm.error(
+                "team lane desires must be a table of three finite numbers between zero and one",
+            ));
+        };
+        if !number.is_finite() || !(0.0..=1.0).contains(&number) {
             return Err(vm.error(
                 "team lane desires must be a table of three finite numbers between zero and one",
             ));
         }
-        *output = match value {
-            Value::Number(0.0) => Value::Number(0.0),
-            _ => value,
-        };
+        *output = if number == 0.0 { 0.0 } else { number };
     }
     let mut key = Value::Nil;
     for count in 0..=3 {
-        let entry = vm.call(raw_next, &[Value::Table(table), key])?;
-        key = entry.first().copied().unwrap_or(Value::Nil);
-        if key == Value::Nil && count == 3 {
-            return vm.results(&values);
-        }
-        if key == Value::Nil || count == 3 {
-            return Err(vm.error("team lane desires must have exactly three array entries"));
+        match vm.raw_next(table, key)? {
+            None if count == 3 => {
+                return Ok(crate::state::LaneDesires::from_engine_order(values));
+            }
+            Some((next_key, _)) if count < 3 => key = next_key,
+            _ => {
+                return Err(vm.error("team lane desires must have exactly three array entries"));
+            }
         }
     }
     unreachable!("the fourth raw iteration always returns")

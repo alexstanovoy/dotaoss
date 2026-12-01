@@ -339,7 +339,7 @@ pub(super) fn handle(
     if let Some(table) = state.abilities.table(identity) {
         return Ok(Value::Table(table));
     }
-    if state.abilities.len() >= 8192 {
+    if state.abilities.len() >= crate::state::MAX_HANDLES {
         return Err(vm.error("ability handle limit exceeded"));
     }
     if let Some(table) = state.ability_identities.table(vm, identity)? {
@@ -347,25 +347,18 @@ pub(super) fn handle(
         state.abilities.push(identity, table);
         return Ok(Value::Table(table));
     }
-    let table = vm.new_table()?;
-    let meta = vm.new_table()?;
-    let key = vm.new_string(b"__index")?;
-    vm.raw_set(
-        meta,
-        key,
-        state
-            .ability_index
-            .unwrap_or_else(|| state.ability_methods.map_or(Value::Nil, Value::Table)),
-    )?;
-    let key = vm.new_string(b"__metatable")?;
-    vm.raw_set(meta, key, Value::Boolean(false))?;
-    vm.set_metatable(table, Some(meta))?;
-    state
-        .ability_identities
-        .remember(vm, table, meta, identity)?;
-    vm.pin(Value::Table(table))?;
-    state.abilities.push(identity, table);
-    Ok(Value::Table(table))
+    let index = state
+        .ability_index
+        .unwrap_or_else(|| state.ability_methods.map_or(Value::Nil, Value::Table));
+    crate::handles::allocate_handle(
+        vm,
+        &mut state.abilities,
+        &mut state.ability_identities,
+        crate::state::MAX_HANDLES,
+        "ability handle limit exceeded",
+        index,
+        identity,
+    )
 }
 
 pub(crate) fn install_workshop_index(lua: &mut Lua, state: &Shared) -> Result<(), BindingError> {
@@ -407,12 +400,9 @@ pub(super) fn install(lua: &mut Lua, units: TableId, state: Shared) -> Result<()
         "IsUltimate",
     ] {
         let capture = state.clone();
-        method(
-            lua,
-            methods,
-            name,
-            Rc::new(move |vm, args| read_ability(vm, args, &capture.borrow(), name)),
-        )?;
+        method(lua, &state, methods, name, move |vm, args| {
+            read_ability(vm, args, &capture.borrow(), name)
+        })?;
     }
     install_lookup(lua, units, state.clone())?;
     install_immediate(lua, units, state)
@@ -658,46 +648,40 @@ fn install_lookup(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), Bi
         "GetCurrentActiveAbility",
     ] {
         let capture = state.clone();
-        method(
-            lua,
-            units,
-            name,
-            Rc::new(move |vm, args| {
-                let mut state = capture.borrow_mut();
-                let id = super::identity(vm, &state, args)?;
-                if name == "GetCurrentActiveAbility" {
-                    let value = current_active(vm, &mut state, id)?;
-                    return vm.results(&[value]);
+        method(lua, &state, units, name, move |vm, args| {
+            let mut state = capture.borrow_mut();
+            let id = super::identity(vm, &state, args)?;
+            if name == "GetCurrentActiveAbility" {
+                let value = current_active(vm, &mut state, id)?;
+                return vm.results(&[value]);
+            }
+            let identity = match name {
+                "GetAbilityByName" => lookup_ability_arg(vm, args, &state, id)?,
+                "GetAbilityInSlot" => {
+                    let index = super::globals::bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
+                    vm.charge_fuel(
+                        8 + state
+                            .snapshot
+                            .as_ref()
+                            .map_or(0, |view| view.players.len() + view.units.len())
+                            as u64,
+                    )?;
+                    in_slot(vm, &state, id, index)?
                 }
-                let identity = match name {
-                    "GetAbilityByName" => lookup_ability_arg(vm, args, &state, id)?,
-                    "GetAbilityInSlot" => {
-                        let index =
-                            super::globals::bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
-                        vm.charge_fuel(
-                            8 + state
-                                .snapshot
-                                .as_ref()
-                                .map_or(0, |view| view.players.len() + view.units.len())
-                                as u64,
-                        )?;
-                        in_slot(vm, &state, id, index)?
-                    }
-                    _ => {
-                        let index = integer(vm, args, 1)?;
-                        u8::try_from(index).ok().and_then(|index| {
-                            state.item(id, ItemSlot(index)).map(|item| Identity::Item {
-                                unit: id,
-                                slot: ItemSlot(index),
-                                id: item.id,
-                            })
+                _ => {
+                    let index = integer(vm, args, 1)?;
+                    u8::try_from(index).ok().and_then(|index| {
+                        state.item(id, ItemSlot(index)).map(|item| Identity::Item {
+                            unit: id,
+                            slot: ItemSlot(index),
+                            id: item.id,
                         })
-                    }
-                };
-                let value = handle(vm, &mut state, identity)?;
-                vm.results(&[value])
-            }),
-        )?;
+                    })
+                }
+            };
+            let value = handle(vm, &mut state, identity)?;
+            vm.results(&[value])
+        })?;
     }
     Ok(())
 }
@@ -858,30 +842,23 @@ fn lookup_talent(
 fn install_immediate(lua: &mut Lua, units: TableId, state: Shared) -> Result<(), BindingError> {
     for name in ["ActionImmediate_LevelAbility", "Action_LevelAbility"] {
         let capture = state.clone();
-        method(
-            lua,
-            units,
-            name,
-            Rc::new(move |vm, args| {
-                let mut state = capture.borrow_mut();
-                let id = super::identity(vm, &state, args)?;
-                vm.charge_fuel(state.snapshot.as_ref().map_or(0, |view| view.players.len()) as u64)?;
-                if Some(id) != state.own_id() {
-                    return Err(vm.error("action requires the active bot"));
-                }
-                let order = match lookup_ability_arg(vm, args, &state, id)? {
-                    Some(Identity::Ability { slot, .. }) => Some(Order::Learn { slot }),
-                    Some(Identity::Talent { slot, .. }) => {
-                        Some(Order::LearnTalent { talent: slot })
-                    }
-                    _ => None,
-                };
-                if let Some(order) = order {
-                    state.order(vm, bota_client_core::IssuedOrder::hero(order))?;
-                }
-                Ok(0)
-            }),
-        )?;
+        method(lua, &state, units, name, move |vm, args| {
+            let mut state = capture.borrow_mut();
+            let id = super::identity(vm, &state, args)?;
+            vm.charge_fuel(state.snapshot.as_ref().map_or(0, |view| view.players.len()) as u64)?;
+            if Some(id) != state.own_id() {
+                return Err(vm.error("action requires the active bot"));
+            }
+            let order = match lookup_ability_arg(vm, args, &state, id)? {
+                Some(Identity::Ability { slot, .. }) => Some(Order::Learn { slot }),
+                Some(Identity::Talent { slot, .. }) => Some(Order::LearnTalent { talent: slot }),
+                _ => None,
+            };
+            if let Some(order) = order {
+                state.order(vm, bota_client_core::IssuedOrder::hero(order))?;
+            }
+            Ok(0)
+        })?;
     }
     Ok(())
 }

@@ -135,27 +135,16 @@ pub struct TurnStatistics {
     pub declined_api_calls: UndefinedApiReads,
 }
 pub(crate) type SharedStatistics = Rc<RefCell<TurnStatistics>>;
-thread_local! {
-    static REGISTERING: RefCell<Option<SharedStatistics>> = const { RefCell::new(None) };
-}
-pub(crate) fn registering<T>(stats: Option<SharedStatistics>, install: impl FnOnce() -> T) -> T {
-    struct Reset(Option<SharedStatistics>);
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            REGISTERING.with(|cell| {
-                cell.replace(self.0.take());
-            });
-        }
-    }
-    let _reset = Reset(REGISTERING.with(|cell| cell.replace(stats)));
-    install()
-}
-pub(crate) fn instrument(
+pub(crate) fn instrument<F>(
+    statistics: Option<&SharedStatistics>,
     name: &'static str,
-    function: luagee::HostFunction,
-) -> luagee::HostFunction {
-    let Some(stats) = REGISTERING.with(|cell| cell.borrow().clone()) else {
-        return function;
+    function: F,
+) -> luagee::HostFunction
+where
+    F: Fn(&mut luagee::Vm, luagee::Args) -> Result<usize, luagee::LuaError> + 'static,
+{
+    let Some(stats) = statistics.cloned() else {
+        return Rc::new(function);
     };
     let index = api_slot(&mut stats.borrow_mut().api, name);
     Rc::new(move |vm, args| {
@@ -409,14 +398,9 @@ mod tests {
     #[test]
     fn api_timers_use_the_injected_thread_cpu_clock() {
         let stats = collector();
-        let callback = registering(Some(stats.clone()), || {
-            instrument(
-                "GetTeam",
-                Rc::new(|vm, _| {
-                    INJECTED_CPU.with(|clock| clock.set(Some(170)));
-                    vm.results(&[])
-                }),
-            )
+        let callback = instrument(Some(&stats), "GetTeam", |vm, _| {
+            INJECTED_CPU.with(|clock| clock.set(Some(170)));
+            vm.results(&[])
         });
         let mut lua = luagee::Lua::new(
             crate::SCRIPT_LIMITS,
@@ -441,17 +425,12 @@ mod tests {
         INJECTED_CPU.with(|clock| clock.set(Some(20)));
         drop(outer);
         let capture = stats.clone();
-        let callback = registering(Some(stats.clone()), || {
-            instrument(
-                "GetBot",
-                Rc::new(move |vm, _| {
-                    let inner = HandleTimer::new(&Some(capture.clone()));
-                    INJECTED_CPU.with(|clock| clock.set(Some(50)));
-                    drop(inner);
-                    INJECTED_CPU.with(|clock| clock.set(Some(60)));
-                    vm.results(&[])
-                }),
-            )
+        let callback = instrument(Some(&stats), "GetBot", move |vm, _| {
+            let inner = HandleTimer::new(&Some(capture.clone()));
+            INJECTED_CPU.with(|clock| clock.set(Some(50)));
+            drop(inner);
+            INJECTED_CPU.with(|clock| clock.set(Some(60)));
+            vm.results(&[])
         });
         let mut lua = luagee::Lua::new(
             crate::SCRIPT_LIMITS,
@@ -486,9 +465,7 @@ mod tests {
     fn oversized_api_names_use_the_fixed_other_bucket() {
         let stats = collector();
         let name = Box::leak("x".repeat(513).into_boxed_str());
-        let _callback = registering(Some(stats.clone()), || {
-            instrument(name, Rc::new(|vm, _| vm.results(&[])))
-        });
+        let _callback = instrument(Some(&stats), name, |vm, _| vm.results(&[]));
         assert_eq!(stats.borrow().api.len(), 1);
         assert_eq!(stats.borrow().api[0].name, "other");
     }

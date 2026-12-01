@@ -30,7 +30,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         "GetPrimaryAttribute",
         "GetAttributeValue",
     ] {
-        let context = context.clone();
+        let owned = context.clone();
         let methods = context
             .state
             .borrow()
@@ -38,12 +38,9 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
             .ok_or(BindingError::Configuration(
                 "unit methods are not initialized",
             ))?;
-        method(
-            lua,
-            methods,
-            name,
-            Rc::new(move |vm, args| read(&context, vm, args, name)),
-        )?;
+        method(lua, &context.state, methods, name, move |vm, args| {
+            read(&owned, vm, args, name)
+        })?;
     }
     Ok(())
 }

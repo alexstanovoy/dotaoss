@@ -7,16 +7,16 @@ use bota_lua::{BotSeat, Limits, LuaTeam, ScriptKind};
 use bota_proto::{HeroId, SlotId, Team};
 
 /// The least fuel per tick on the first `Think` of an empty `Think`.
-const FIRST_EMPTY_THINK: u64 = 16;
+const FIRST_EMPTY_THINK: u64 = 14;
 /// A hundred additions in a loop: no global, no allocation.
-const FIRST_HUNDRED_ADDITIONS: u64 = 221;
+const FIRST_HUNDRED_ADDITIONS: u64 = 219;
 /// 100 reads of a name the game does not define, then one move order.
-const FIRST_HUNDRED_MISSES: u64 = 721;
+const FIRST_HUNDRED_MISSES: u64 = 716;
 /// 100 reads of a defined name, then one move order.
-const FIRST_HUNDRED_HITS: u64 = 721;
+const FIRST_HUNDRED_HITS: u64 = 716;
 /// The least fuel per tick for the ticks 2 to 6 of the additions script.
 const STEADY_HUNDRED_ADDITIONS: u64 = 207;
-const STEADY_EMPTY_THINK: u64 = 13;
+const STEADY_EMPTY_THINK: u64 = 11;
 const STEADY_HUNDRED_READS: u64 = 668;
 
 const EMPTY: &[u8] = b"function Think() end";

@@ -15,7 +15,7 @@ pub(crate) const CONTROLLED_BODIES: usize = 2 + MINION_BODIES;
 /// Phantom Lancer illusions, and multi-summon zoo lineups without overflowing controllers.
 pub(crate) const MINION_BODIES: usize = 32;
 const FIRST_MINION_BODY: usize = 2;
-const MAX_HANDLES: usize = 8192;
+pub(crate) const MAX_HANDLES: usize = 8192;
 /// Resolving a handle or a tracked unit is an indexed lookup: its price does not grow with the
 /// handles pinned or the units tracked.
 pub(crate) const HANDLE_FUEL: u64 = 1;
@@ -397,33 +397,25 @@ fn attack_facts(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<At
     facts
 }
 
+#[derive(Default)]
 pub(crate) struct BotState {
-    pub last_chat: Option<u32>,
     pub target: Option<EntityId>,
     pub next_purchase: i32,
     pub mode: u8,
     pub desire: f64,
-    pub pending_once: Option<PendingOnce>,
-    pub native_courier: Option<NativeCourierCommand>,
-    pub courier_command: Option<(u8, u32)>,
-    pub native_laning: Option<crate::default_bot::LaningMovement>,
-    pub actions: [bota_client_core::bot_actions::BotActions; CONTROLLED_BODIES],
+    pub continuations: HostCheckpoint,
 }
 
-impl Default for BotState {
-    fn default() -> Self {
-        Self {
-            last_chat: None,
-            target: None,
-            next_purchase: 0,
-            mode: 0,
-            desire: 0.0,
-            pending_once: None,
-            native_courier: None,
-            courier_command: None,
-            native_laning: None,
-            actions: std::array::from_fn(|_| bota_client_core::bot_actions::BotActions::default()),
-        }
+impl std::ops::Deref for BotState {
+    type Target = HostCheckpoint;
+    fn deref(&self) -> &Self::Target {
+        &self.continuations
+    }
+}
+
+impl std::ops::DerefMut for BotState {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.continuations
     }
 }
 
@@ -435,35 +427,36 @@ pub(crate) struct NativeCourierCommand {
 }
 
 /// Only a discarded native reply rewinds host continuations; Lua-visible state does not.
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 #[derive(Clone, Copy)]
 pub(crate) struct HostCheckpoint {
-    last_chat: Option<u32>,
-    pending_once: Option<PendingOnce>,
-    native_courier: Option<NativeCourierCommand>,
-    courier_command: Option<(u8, u32)>,
-    native_laning: Option<crate::default_bot::LaningMovement>,
-    actions: [bota_client_core::bot_actions::BotActions; CONTROLLED_BODIES],
+    pub last_chat: Option<u32>,
+    pub pending_once: Option<PendingOnce>,
+    pub native_courier: Option<NativeCourierCommand>,
+    pub courier_command: Option<(u8, u32)>,
+    pub native_laning: Option<crate::default_bot::LaningMovement>,
+    pub actions: [bota_client_core::bot_actions::BotActions; CONTROLLED_BODIES],
 }
+
+impl Default for HostCheckpoint {
+    fn default() -> Self {
+        Self {
+            last_chat: None,
+            pending_once: None,
+            native_courier: None,
+            courier_command: None,
+            native_laning: None,
+            actions: std::array::from_fn(|_| bota_client_core::bot_actions::BotActions::default()),
+        }
+    }
+}
+
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 impl BotState {
     pub fn checkpoint(&self) -> HostCheckpoint {
-        HostCheckpoint {
-            last_chat: self.last_chat,
-            pending_once: self.pending_once,
-            native_courier: self.native_courier,
-            courier_command: self.courier_command,
-            native_laning: self.native_laning,
-            actions: self.actions,
-        }
+        self.continuations
     }
     pub fn restore(&mut self, checkpoint: HostCheckpoint) {
-        self.last_chat = checkpoint.last_chat;
-        self.pending_once = checkpoint.pending_once;
-        self.native_courier = checkpoint.native_courier;
-        self.courier_command = checkpoint.courier_command;
-        self.native_laning = checkpoint.native_laning;
-        self.actions = checkpoint.actions;
+        self.continuations = checkpoint;
     }
 }
 
@@ -780,24 +773,16 @@ impl State {
         if !tracked {
             return Ok(Value::Nil);
         }
-        if self.units.len() >= MAX_HANDLES {
-            return Err(vm.error("unit handle limit exceeded"));
-        }
-        let table = vm.new_table()?;
-        let meta = vm.new_table()?;
-        let key = vm.new_string(b"__index")?;
-        vm.raw_set(
-            meta,
-            key,
-            self.unit_methods.map_or(Value::Nil, Value::Table),
-        )?;
-        let key = vm.new_string(b"__metatable")?;
-        vm.raw_set(meta, key, Value::Boolean(false))?;
-        vm.set_metatable(table, Some(meta))?;
-        self.unit_identities.remember(vm, table, meta, id)?;
-        vm.pin(Value::Table(table))?;
-        self.units.push(id, table);
-        Ok(Value::Table(table))
+        let methods = self.unit_methods.map_or(Value::Nil, Value::Table);
+        crate::handles::allocate_handle(
+            vm,
+            &mut self.units,
+            &mut self.unit_identities,
+            MAX_HANDLES,
+            "unit handle limit exceeded",
+            methods,
+            id,
+        )
     }
 
     pub fn tracked(&self, id: EntityId) -> bool {
@@ -849,14 +834,7 @@ impl State {
             .unit
             .map_or(Some(0), |unit| self.controller_body(unit));
         if replaces_action && let Some(body) = body {
-            match body {
-                0 => {
-                    self.bots[index].pending_once = None;
-                    self.bots[index].native_laning = None;
-                }
-                1 => self.bots[index].native_courier = None,
-                _ => {}
-            }
+            self.reset_body_continuations(index, body, true);
             let action = source
                 .and_then(|source| self.unit(source))
                 .and_then(|unit| {
@@ -1064,9 +1042,7 @@ impl State {
         // One roster lookup, a controller copy plus its possible shift/clear, and
         // one constant-time insertion per requested entry. The roster is not rescanned per slot.
         vm.charge_fuel(16 + units as u64 + 2 * BOT_ACTION_CAPACITY as u64 + actions.len() as u64)?;
-        let body = self.controller_body(id).ok_or_else(|| {
-            vm.error("action requires the active bot, its visible living courier or another unit it drives")
-        })?;
+        let body = self.controller_body_or_err(vm, id)?;
         if actions.len() > BOT_ACTION_CAPACITY {
             return Err(vm.error("bot action queue limit exceeded"));
         }
@@ -1087,13 +1063,7 @@ impl State {
             return Err(vm.error("order limit exceeded"));
         }
         self.bots[index].actions[body] = next;
-        if body == 0 && mode != BotActionMode::Queue {
-            self.bots[index].pending_once = None;
-            self.bots[index].native_laning = None;
-        }
-        if body == 1 {
-            self.bots[index].native_courier = None;
-        }
+        self.reset_body_continuations(index, body, mode != BotActionMode::Queue);
         Ok(())
     }
     pub(crate) fn clear_actions(
@@ -1109,9 +1079,7 @@ impl State {
                     .as_ref()
                     .map_or(0, |snapshot| snapshot.units.len()) as u64,
         )?;
-        let body = self.controller_body(id).ok_or_else(|| {
-            vm.error("action requires the active bot, its visible living courier or another unit it drives")
-        })?;
+        let body = self.controller_body_or_err(vm, id)?;
         let index = self.bot_index();
         let mut next = self.bots[index].actions[body];
         next.bind(Some(id));
@@ -1122,13 +1090,7 @@ impl State {
             return Err(vm.error("order limit exceeded"));
         }
         self.bots[index].actions[body] = next;
-        if body == 0 {
-            self.bots[index].pending_once = None;
-            self.bots[index].native_laning = None;
-        }
-        if body == 1 {
-            self.bots[index].native_courier = None;
-        }
+        self.reset_body_continuations(index, body, true);
         if let Some(order) = order {
             self.orders.push(IssuedOrder {
                 unit: if body == 0 { None } else { Some(id) },
@@ -1137,6 +1099,23 @@ impl State {
             });
         }
         Ok(())
+    }
+    fn controller_body_or_err(&self, vm: &mut Vm, id: EntityId) -> Result<usize, LuaError> {
+        self.controller_body(id).ok_or_else(|| {
+            vm.error(
+                "action requires the active bot, its visible living courier or another unit it drives",
+            )
+        })
+    }
+    fn reset_body_continuations(&mut self, index: usize, body: usize, clear_hero: bool) {
+        match body {
+            0 if clear_hero => {
+                self.bots[index].pending_once = None;
+                self.bots[index].native_laning = None;
+            }
+            1 => self.bots[index].native_courier = None,
+            _ => {}
+        }
     }
     /// Controller publications a bot still owes besides the one of `body`.
     fn pending_beside(&self, index: usize, body: usize) -> usize {

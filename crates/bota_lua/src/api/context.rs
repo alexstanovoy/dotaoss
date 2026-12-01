@@ -54,12 +54,10 @@ pub(crate) fn register_global(
     name: &'static str,
     callback: ApiCallback,
 ) -> Result<(), BindingError> {
-    let context = context.clone();
-    global(
-        lua,
-        name,
-        std::rc::Rc::new(move |vm, args| callback(&context, vm, args)),
-    )
+    let owned = context.clone();
+    global(lua, &context.state, name, move |vm, args| {
+        callback(&owned, vm, args)
+    })
 }
 
 pub(crate) fn register_unit(
@@ -86,11 +84,8 @@ pub(crate) fn register_method(
     name: &'static str,
     callback: ApiCallback,
 ) -> Result<(), BindingError> {
-    let context = context.clone();
-    method(
-        lua,
-        table,
-        name,
-        std::rc::Rc::new(move |vm, args| callback(&context, vm, args)),
-    )
+    let owned = context.clone();
+    method(lua, &context.state, table, name, move |vm, args| {
+        callback(&owned, vm, args)
+    })
 }
