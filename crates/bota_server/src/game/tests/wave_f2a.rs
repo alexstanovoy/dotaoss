@@ -570,10 +570,11 @@ fn status_resistance_negative_sr_debuff_amp_and_rot_exclusion() {
 fn roshan_respawn_decay_floors_converge_to_180_300() {
     assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(1), [480, 660]);
     assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(4), [300, 480]);
-    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(5), [240, 420]);
-    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(6), [180, 360]);
-    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(7), [180, 300]);
-    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(8), [180, 300]);
+    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(5), [300, 420]);
+    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(6), [300, 360]);
+    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(7), [300, 300]);
+    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(8), [240, 300]);
+    assert_eq!(bota_core::ROSHAN_LAIR.respawn_bounds(9), [180, 300]);
 }
 
 #[test]

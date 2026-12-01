@@ -257,6 +257,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         AbilityId::LAMP_USE,
         AbilityHooks {
             on_cast: |world, caster, target| plain(world.lamp_begins(caster, target)),
+            on_during: World::lamp_goes_on,
             on_complete: World::lamp_completes,
             ..INERT
         },

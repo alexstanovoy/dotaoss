@@ -290,6 +290,39 @@ impl World {
             && self.lit_for(watcher) != self.team.get(caster).copied()
     }
 
+    /// One tick of a lamp's channel: breaks off if the Watcher goes out or is already lit
+    /// for the caster's side.
+    pub(crate) fn lamp_goes_on(&mut self, caster: Entity, target: Target) -> bool {
+        let Some(watcher) = self.channel_mark(target) else {
+            return false;
+        };
+        !self.wears(watcher, ModifierKind::LampOff)
+            && self.lit_for(watcher) != self.team.get(caster).copied()
+    }
+
+    /// Cancels every competing `ability_lamp_use` channel targeting `watcher` on a state change.
+    fn cancel_lamp_channels(&mut self, watcher: Entity, except: Entity) {
+        let named = wire_id(watcher);
+        let competing: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&unit| {
+                unit != except
+                    && matches!(
+                        self.action.get(unit).map(|action| action.state),
+                        Some(ActionState::CastAbility {
+                            target: Target::Unit(at),
+                            slot,
+                            phase: ActionPhase::Before { .. } | ActionPhase::During { .. },
+                        }) if at == named && self.ability_in(unit, slot) == AbilityId::LAMP_USE
+                    )
+            })
+            .collect();
+        for unit in competing {
+            self.cancel_action(unit);
+        }
+    }
+
     /// A lamp's channel ran its whole length: a Watcher at rest is lit for
     /// the caster's side for [`LAMP_LIT_TICKS`]; one lit for the other side
     /// is put out for [`LAMP_OFF_TICKS`], and is at rest again after.
@@ -312,6 +345,7 @@ impl World {
                     Modifier::new(ModifierKind::LampOff, None, inflictor, Some(LAMP_OFF_TICKS)),
                 );
                 self.watcher_lightings.remove(watcher);
+                self.cancel_lamp_channels(watcher, caster);
             }
             None => {
                 self.put_modifier(
@@ -324,6 +358,7 @@ impl World {
                     until: self.tick.saturating_add(LAMP_LIT_TICKS),
                 };
                 self.watcher_lightings.insert(watcher, lighting);
+                self.cancel_lamp_channels(watcher, caster);
             }
         }
     }

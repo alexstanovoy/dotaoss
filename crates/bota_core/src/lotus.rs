@@ -33,13 +33,18 @@ pub const POOL_GROWTH: Cadence = Cadence {
     first: 3 * 60 * TICKS_PER_SECOND,
     period: 180 * TICKS_PER_SECOND,
 };
-/// The tick pools start growing Great Healing Lotuses: 35:00, "after Tier 4
-/// neutral items are available" [PN 7.38; LIQ Lotus Pool]. The lotuses
-/// lying in a pool then are rounded up and combined into greater ones.
-pub const GREAT_AFTER_HORN: u32 = 35 * 60 * TICKS_PER_SECOND;
-/// The tick pools start growing Greater Healing Lotuses: 50:00, with Tier 4
-/// neutral items in Dota 7.42.
-pub const GREATER_AFTER_HORN: u32 = 50 * 60 * TICKS_PER_SECOND;
+/// The tick pools start growing Great Healing Lotuses: when Tier 4 neutral items
+/// unlock (50:00 in 7.42a's 4-tier neutral schedule `0/15/30/50`) [PN 7.38; LIQ Lotus Pool].
+/// The lotuses lying in a pool then are rounded up and combined into greater ones.
+pub const GREAT_AFTER_HORN: u32 =
+    crate::neutral_item_data::NEUTRAL_CRAFTING.tiers[3].start_seconds * TICKS_PER_SECOND;
+/// The tick pools start growing Greater Healing Lotuses: Tier 5 neutral items when present,
+/// otherwise the unlimited crafting mark (65:00 in 4-tier 7.42a).
+pub const GREATER_AFTER_HORN: u32 = if crate::neutral_item_data::NEUTRAL_CRAFTING.tiers.len() > 4 {
+    crate::neutral_item_data::NEUTRAL_CRAFTING.tiers[4].start_seconds * TICKS_PER_SECOND
+} else {
+    crate::neutral_item_data::NEUTRAL_CRAFTING.unlimited_after_seconds * TICKS_PER_SECOND
+};
 
 /// Ticks a hero plucks the first lotus of a row: `first_lotus_pickup_time` 1.5
 /// [A].

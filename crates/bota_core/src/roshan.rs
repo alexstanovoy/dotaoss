@@ -105,8 +105,8 @@ pub const ROSHAN_LAIR: LairDef = LairDef {
     respawn_decay: Some(crate::lair::RespawnDecay {
         per_fall: crate::wave_data::ROSHAN_RESPAWN_DECAY_SECONDS,
         floors: [
-            ROSHAN_LATE_BOUND_FLOOR_SECONDS,
             crate::wave_data::ROSHAN_BASE_FLOOR_SECONDS,
+            ROSHAN_LATE_BOUND_FLOOR_SECONDS,
         ],
     }),
     drops: &ROSHAN_DROPS,

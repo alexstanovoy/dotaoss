@@ -178,22 +178,22 @@ fn great_lotuses_grow_from_35_00_and_greater_from_50_00_rounding_up_what_a_pool_
     let mut world = pool_match(&radiant_and_dire());
     let pool = pool_at(&world, 0);
     fill(&mut world, pool, LotusTier::Healing, 4);
-    step_at(&mut world, at_minute(35));
-    assert_eq!(
-        held(&world, pool),
-        (LotusTier::Great, 2),
-        "four healing lotuses round up to two great ones"
-    );
-    let events = step_at(&mut world, at_minute(36));
-    assert_eq!(grown(&events), vec![LotusTier::Great; 2]);
-    assert_eq!(held(&world, pool), (LotusTier::Great, 3));
     step_at(&mut world, at_minute(50));
     assert_eq!(
         held(&world, pool),
-        (LotusTier::Greater, 2),
-        "three great ones round up to two greater ones at 50:00"
+        (LotusTier::Great, 2),
+        "four healing lotuses round up to two great ones at 50:00"
     );
     let events = step_at(&mut world, at_minute(51));
+    assert_eq!(grown(&events), vec![LotusTier::Great; 2]);
+    assert_eq!(held(&world, pool), (LotusTier::Great, 3));
+    step_at(&mut world, at_minute(65));
+    assert_eq!(
+        held(&world, pool),
+        (LotusTier::Greater, 2),
+        "three great ones round up to two greater ones at 65:00"
+    );
+    let events = step_at(&mut world, at_minute(66));
     assert_eq!(grown(&events), vec![LotusTier::Greater; 2]);
     assert_eq!(held(&world, pool), (LotusTier::Greater, 3));
 }

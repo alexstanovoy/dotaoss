@@ -799,37 +799,22 @@ fn an_enemy_in_the_shrine_runs_its_countdown_back() {
         Some(Team::Radiant)
     );
     place(&mut world, dire, at + Vec2::from_ints(0, 200));
-    run(&mut world, half / 2);
+    let contest = half / 4;
+    run(&mut world, contest);
+    let after_contest = half - 2 * contest;
     assert_eq!(
         world.zone.get(shrine).map(|zone| zone.progress),
-        Some(half - half / 2),
-        "contested, it runs back"
+        Some(after_contest),
+        "contested, it regresses at double rate"
     );
     place(&mut world, radiant, map_of(MapId(0)).fountains[0]);
-    let remaining = half - half / 2;
-    for progress in (0..remaining).rev() {
-        let events = world.step();
-        assert!(
-            gathered(&events).is_none(),
-            "a rewinding shrine pays nobody"
-        );
-        let zone = world.zone.get(shrine).expect("the shrine countdown");
-        assert_eq!(
-            zone.progress, progress,
-            "the first side's progress keeps rewinding"
-        );
-        assert_eq!(zone.side, (progress > 0).then_some(Team::Radiant));
-        assert_eq!(
-            world.seats[1].xp, world.seats[0].xp,
-            "both sides receive only passive XP before rewinding"
-        );
-    }
     let (ticks, events) =
         until(&mut world, 3 * SHRINE_COUNTDOWN_TICKS, is_gathered).expect("gathered");
     assert_eq!(gathered(&events).map(|(team, ..)| team), Some(Team::Dire));
     assert_eq!(
-        ticks, SHRINE_COUNTDOWN_TICKS,
-        "after rewinding, Dire gathers for its full three seconds"
+        ticks,
+        SHRINE_COUNTDOWN_TICKS - after_contest,
+        "unowned progress continues directly for Dire without rewinding to zero"
     );
     assert_eq!(world.seats[1].xp - world.seats[0].xp, 200);
 }

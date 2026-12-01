@@ -2,7 +2,9 @@
 //! other, both gates glowing while it runs; broken off, it gives its mana
 //! back.
 
-use bota_core::{ModifierKind, TWIN_GATE, TwinGateDef, WARP_RANGE, facing_towards, rules};
+use bota_core::{
+    ModifierKind, TWIN_GATE, TwinGateDef, WARP_RANGE, WARP_STOP_DISTANCE, facing_towards, rules,
+};
 use bota_proto::{AbilityId, EventKind, Fixed, Target, Team, Vec2};
 
 use crate::game::{Entity, Event, EventVisibility, Modifier, TwinGate, Warp, World, wire_id};
@@ -102,7 +104,12 @@ impl World {
         if self.fiends_gate_at(warp.gate).is_some() {
             return self.fiends_gate_in_reach(caster, warp.gate);
         }
-        self.warp_gates(target).is_some()
+        let Some((gate, _)) = self.warp_gates(target) else {
+            return false;
+        };
+        self.pos(caster)
+            .zip(self.pos(gate))
+            .is_some_and(|(from, at)| from.within(at, rules::units(WARP_STOP_DISTANCE)))
     }
 
     /// A warp's channel was broken off: it does nothing but give its mana

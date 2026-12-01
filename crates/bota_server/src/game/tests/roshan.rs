@@ -3225,10 +3225,10 @@ fn roshan_uses_each_exact_respawn_window_through_the_ninth_fall() {
         [420, 600],
         [360, 540],
         [300, 480],
-        [240, 420],
-        [180, 360],
-        [180, 300],
-        [180, 300],
+        [300, 420],
+        [300, 360],
+        [300, 300],
+        [240, 300],
         [180, 300],
     ];
     for (index, [earliest, latest]) in windows.into_iter().enumerate() {

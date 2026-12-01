@@ -181,6 +181,7 @@ pub const LAMP_USE: AbilityDef = AbilityDef {
     granted_at: Some(1),
     hidden: true,
     targets: TargetFilter::of(&[UnitKind::Watcher], true),
+    cast_while_silenced: true,
     // Objective interactions charge no Magic Stick (ValveSoftware/Dota2-Gameplay issue 32850).
     procs_magic_stick: false,
     ..BARE_ABILITY
@@ -258,6 +259,8 @@ pub const TWIN_GATE_VISION: i32 = 500;
 /// How near a unit must stand to channel a warp: `AbilityCastRange` 200
 /// [A:273].
 pub const WARP_RANGE: i32 = 200;
+/// Maximum center-to-center distance from the Twin Gate before a warp channel cancels (`stop_distance` 500).
+pub const WARP_STOP_DISTANCE: i32 = 500;
 /// Ticks a warp channels: `AbilityChannelTime` 4.0 [A:267]; 3 s at 7.33,
 /// "Increased channel time for Twin Gates by 1 second" [PN 7.33b].
 pub const WARP_CHANNEL_TICKS: u32 = 4 * rules::TICKS_PER_SECOND;
@@ -373,6 +376,7 @@ pub const TWIN_GATE_WARP: AbilityDef = AbilityDef {
     every_unit: true,
     dont_cancel_channel: true,
     teleport: true,
+    cast_while_silenced: true,
     procs_magic_stick: false,
     targets: TargetFilter::of(&[UnitKind::TwinGate], false),
     ..BARE_ABILITY

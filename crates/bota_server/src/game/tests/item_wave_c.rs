@@ -1816,16 +1816,24 @@ fn h4_illusion_rune_is_in_power_rotation_and_spawns_two_75s_illusions() {
 fn h5_lotus_pool_upgrades_to_greater_at_50_00() {
     use bota_proto::LotusTier;
     assert_eq!(
-        bota_core::GREATER_AFTER_HORN,
+        bota_core::GREAT_AFTER_HORN,
         50 * 60 * rules::TICKS_PER_SECOND
+    );
+    assert_eq!(
+        bota_core::GREATER_AFTER_HORN,
+        65 * 60 * rules::TICKS_PER_SECOND
     );
     let schedule = bota_core::rules::Schedule::of(rules::DOTA_PREGAME_TICKS);
     assert_eq!(
         bota_core::grown_at(schedule.horn + 49 * 60 * rules::TICKS_PER_SECOND, schedule),
-        LotusTier::Great
+        LotusTier::Healing
     );
     assert_eq!(
         bota_core::grown_at(schedule.horn + 50 * 60 * rules::TICKS_PER_SECOND, schedule),
+        LotusTier::Great
+    );
+    assert_eq!(
+        bota_core::grown_at(schedule.horn + 65 * 60 * rules::TICKS_PER_SECOND, schedule),
         LotusTier::Greater
     );
 }

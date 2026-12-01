@@ -82,16 +82,15 @@ impl World {
             [false, true] => Some(Team::Dire),
             _ => None,
         };
-        match zone.side {
-            None => {
-                if alone.is_some() {
-                    zone.side = alone;
-                    zone.progress = 1;
-                }
+        let contested = present == [true, true];
+        match alone {
+            Some(side) => {
+                zone.side = Some(side);
+                zone.progress = (zone.progress + 1).min(zone.ticks);
             }
-            Some(side) if alone == Some(side) => zone.progress += 1,
-            Some(_) => {
-                zone.progress -= 1;
+            None => {
+                let rate = if contested { 2 } else { 1 };
+                zone.progress = zone.progress.saturating_sub(rate);
                 if zone.progress == 0 {
                     zone.side = None;
                 }
