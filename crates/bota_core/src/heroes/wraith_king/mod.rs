@@ -97,10 +97,13 @@ const EFFECTS: &[EffectDef] = &[
             "modifier_skeleton_king_hellfire_blast_skeleton_buff",
         )
     },
-    dispellable_debuff(
-        EffectId::MORTAL_STRIKE_CURSE.0,
-        "modifier_skeleton_king_curse",
-    ),
+    EffectDef {
+        ignore_status_resistance: true,
+        ..dispellable_debuff(
+            EffectId::MORTAL_STRIKE_CURSE.0,
+            "modifier_skeleton_king_curse",
+        )
+    },
     dispellable_debuff(
         EffectId::REINCARNATE_SLOW.0,
         "modifier_skeleton_king_reincarnate_slow",

@@ -28,7 +28,10 @@ pub const HERO: HeroEntry = HeroEntry {
     effects: &[
         buff(166, "modifier_voodoo_restoration_aura"),
         buff(167, "modifier_voodoo_restoration_heal"),
-        debuff(168, "modifier_maledict"),
+        EffectDef {
+            ignore_status_resistance: true,
+            ..debuff(168, "modifier_maledict")
+        },
         buff(169, "modifier_witchdoctor_voodoo_switcheroo"),
         EffectDef {
             kept_through_death: true,

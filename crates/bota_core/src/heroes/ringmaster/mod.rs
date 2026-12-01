@@ -106,7 +106,7 @@ pub const EFFECTS: &[EffectDef] = &[
         EffectId::RINGMASTER_WHIP_CHANNEL.0,
         "modifier_ringmaster_tame_the_beasts",
     ),
-    buff(
+    fleeting(
         EffectId::RINGMASTER_ESCAPE_ACT.0,
         "modifier_ringmaster_the_box_buff",
     ),

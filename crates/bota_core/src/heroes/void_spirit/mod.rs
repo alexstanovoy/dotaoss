@@ -68,10 +68,13 @@ const EFFECTS: &[EffectDef] = &[
         EffectId::RESONANT_PULSE_SILENCE.0,
         "modifier_void_spirit_resonant_pulse_silence",
     ),
-    dispellable_debuff(
-        EffectId::ASTRAL_STEP_DEBUFF.0,
-        "modifier_void_spirit_astral_step_debuff",
-    ),
+    EffectDef {
+        stack: crate::StackPolicy::Multiple,
+        ..dispellable_debuff(
+            EffectId::ASTRAL_STEP_DEBUFF.0,
+            "modifier_void_spirit_astral_step_debuff",
+        )
+    },
 ];
 
 pub const HERO: HeroEntry = HeroEntry {

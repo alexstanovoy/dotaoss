@@ -17,6 +17,33 @@ pub fn control_effect(control: Control) -> EffectId {
     }
 }
 
+/// Periodic tick cadence for DoT/HoT modifiers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TickSchedule {
+    /// Fires at `I, 2I, ..., N*I` (`N` beats), including the boundary beat on `RemovalReason::Expired`.
+    #[default]
+    AfterInterval = 0,
+    /// Fires at `0, I, ..., (N-1)*I` (`N` beats); omits the boundary beat on `RemovalReason::Expired`.
+    ImmediateNoFinal = 1,
+    /// Fires at `0, I, ..., N*I` (`N+1` beats), including both impact and expiry boundary beats.
+    ImmediateAndFinal = 2,
+}
+
+impl TickSchedule {
+    pub const fn fires_final(self) -> bool {
+        matches!(self, Self::AfterInterval | Self::ImmediateAndFinal)
+    }
+
+    pub const fn from_bits(bits: u8) -> Self {
+        match bits {
+            1 => Self::ImmediateNoFinal,
+            2 => Self::ImmediateAndFinal,
+            _ => Self::AfterInterval,
+        }
+    }
+}
+
 /// Which damage kinds a [`ModifierKind::Barrier`] absorbs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarrierKind {
@@ -228,6 +255,7 @@ macro_rules! with_modifier_kinds {
             1 =>
             /// Health mends faster.
             Mending {
+                effect: EffectId,
                 per_tick: Fixed,
                 breaks: bool,
             },
@@ -1350,7 +1378,7 @@ impl ModifierKind {
                 _ => panic!("not an aura spell"),
             },
             ModifierKind::Recovery { .. } => EffectId::AEGIS_REGENERATION,
-            ModifierKind::Mending { .. } => EffectId::MENDING,
+            ModifierKind::Mending { effect, .. } => effect,
             ModifierKind::Clarity { .. } => EffectId::CLARITY,
             ModifierKind::Fountain { .. } => EffectId::FOUNTAIN,
             ModifierKind::Stunned => EffectId::STUNNED,
@@ -1597,6 +1625,68 @@ impl ModifierKind {
         }
     }
 
+    /// Periodic tick cadence for DoT/HoT modifiers.
+    pub const fn tick_schedule(self) -> TickSchedule {
+        match self {
+            ModifierKind::ViperStrike { .. } => TickSchedule::ImmediateNoFinal,
+            ModifierKind::BloodslingerDebuff { .. } | ModifierKind::BloodGrenade { .. } => {
+                TickSchedule::ImmediateAndFinal
+            }
+            _ => TickSchedule::AfterInterval,
+        }
+    }
+
+    /// Whether `tick_modifiers` needs to inspect this modifier on each tick.
+    /// Passive stat/control/aura/barrier/counter modifiers return `false`, avoiding
+    /// copying them into the per-tick scratch buffer.
+    pub const fn needs_tick(self) -> bool {
+        match self {
+            ModifierKind::ItemBuff { .. } => match crate::item_modifier(self) {
+                Some(t) => {
+                    t.pulse.is_some()
+                        || t.collection_period.is_some()
+                        || t.movement_steal.is_some()
+                        || t.continuous_dispel
+                        || t.damage_burn_end_pct > 0
+                }
+                None => false,
+            },
+            ModifierKind::EarthSpikeStun { damage, .. }
+            | ModifierKind::RavageStun { damage, .. } => damage > 0,
+            ModifierKind::MeteorBurn { .. }
+            | ModifierKind::StarforgeFrostfireBurn { .. }
+            | ModifierKind::FingerOfDeathDelay { .. }
+            | ModifierKind::ShadowStrike { .. }
+            | ModifierKind::BattleHunger { .. }
+            | ModifierKind::VoodooRestorationAura { .. }
+            | ModifierKind::VoodooRestorationHeal { .. }
+            | ModifierKind::Maledict { .. }
+            | ModifierKind::RocketBarrage { .. }
+            | ModifierKind::Taunted { .. }
+            | ModifierKind::SonicWaveDamage { .. }
+            | ModifierKind::SonicWaveKnockback { .. }
+            | ModifierKind::Burning { .. }
+            | ModifierKind::Rot { .. }
+            | ModifierKind::HeartstopperAura { .. }
+            | ModifierKind::ReapersScythe { .. }
+            | ModifierKind::Spell { .. }
+            | ModifierKind::Dismembered { .. }
+            | ModifierKind::Swallowed { .. }
+            | ModifierKind::Laid { .. }
+            | ModifierKind::BloodGrenade { .. }
+            | ModifierKind::SoulDamage { .. }
+            | ModifierKind::BloodslingerDebuff { .. }
+            | ModifierKind::ViperPoisonAttack { .. }
+            | ModifierKind::CorrosiveSkinSlow { .. }
+            | ModifierKind::ViperStrike { .. }
+            | ModifierKind::Frostbite { .. }
+            | ModifierKind::FreezingField { .. }
+            | ModifierKind::CrystalCloneStatue { .. }
+            | ModifierKind::Periodic { .. } => true,
+            _ => false,
+        }
+    }
+
     /// Whether wearing it keeps a unit from hiding: it is seen though it would be invisible,
     /// as a dismember's hold or enemy Mana Drain reveals what it holds.
     pub const fn reveals(self) -> bool {
@@ -1608,7 +1698,15 @@ impl ModifierKind {
                 true_sight_and_vision: true,
                 ..
             }
-            | ModifierKind::Frostbite { .. } => true,
+            | ModifierKind::Frostbite { .. }
+            | ModifierKind::Control {
+                effect: EffectId::EARTHBIND,
+                ..
+            } => true,
+            ModifierKind::ItemBuff { .. } => match crate::item_modifier(self) {
+                Some(t) => t.flags.has(ModFlags::REVEALED),
+                None => false,
+            },
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
                 flags.has(ModFlags::REVEALED)
             }
@@ -1873,7 +1971,10 @@ impl ModifierKind {
                 let template = crate::item_modifier(self);
                 let slow = self
                     .stat_buff()
-                    .is_some_and(|(buff, level)| buff.get(crate::Stat::MovePct, level) < 0);
+                    .is_some_and(|(buff, level)| buff.get(crate::Stat::MovePct, level) < 0)
+                    || template.and_then(|t| t.delta).is_some_and(|d| {
+                        d.move_speed < 0 || d.move_speed_pct < 0 || d.move_speed_bp < 0
+                    });
                 let burns = template.is_some_and(|t| t.pulse.is_some());
                 let immune = template.is_some_and(|t| t.debuff_immune);
                 let stunned = template.is_some_and(|t| t.control == Some(Control::Stun));

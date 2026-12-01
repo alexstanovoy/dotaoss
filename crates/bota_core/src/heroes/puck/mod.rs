@@ -43,7 +43,10 @@ pub const HERO_DEF: HeroDef = HeroDef {
 
 const EFFECTS: &[EffectDef] = &[
     buff(EffectId::PHASE_SHIFT.0, "modifier_puck_phase_shift"),
-    debuff(EffectId::DREAM_COIL.0, "modifier_puck_coiled"),
+    EffectDef {
+        stack: crate::StackPolicy::Multiple,
+        ..debuff(EffectId::DREAM_COIL.0, "modifier_puck_coiled")
+    },
     debuff(
         EffectId::DREAM_COIL_BREAK_STUN.0,
         "modifier_puck_coil_break_stun",

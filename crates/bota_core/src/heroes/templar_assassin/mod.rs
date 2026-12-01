@@ -73,19 +73,25 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 const EFFECTS: &[EffectDef] = &[
-    buff(
-        EffectId::REFRACTION_ABSORB.0,
-        "modifier_templar_assassin_refraction_absorb",
-    ),
+    EffectDef {
+        stack: crate::StackPolicy::Multiple,
+        ..buff(
+            EffectId::REFRACTION_ABSORB.0,
+            "modifier_templar_assassin_refraction_absorb",
+        )
+    },
     buff(
         EffectId::REFRACTION_DAMAGE.0,
         "modifier_templar_assassin_refraction_damage",
     ),
     buff(EffectId::MELD.0, "modifier_templar_assassin_meld"),
-    debuff(
-        EffectId::MELD_ARMOR.0,
-        "modifier_templar_assassin_meld_armor",
-    ),
+    EffectDef {
+        stack: crate::StackPolicy::Multiple,
+        ..debuff(
+            EffectId::MELD_ARMOR.0,
+            "modifier_templar_assassin_meld_armor",
+        )
+    },
     buff(
         EffectId::PSIONIC_TRAP_UNIT.0,
         "modifier_templar_assassin_trap",

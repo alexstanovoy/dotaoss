@@ -66,7 +66,10 @@ const ABILITIES: &[AbilityDef] = &[
 const EFFECTS: &[EffectDef] = &[
     buff(EffectId::LINA_FIERY_SOUL.0, "modifier_lina_fiery_soul"),
     buff(EffectId::LINA_FLAME_CLOAK.0, "modifier_lina_flame_cloak"),
-    dispellable_debuff(EffectId::LINA_SLOW_BURN.0, "modifier_lina_slow_burn"),
+    EffectDef {
+        stack: crate::StackPolicy::Multiple,
+        ..dispellable_debuff(EffectId::LINA_SLOW_BURN.0, "modifier_lina_slow_burn")
+    },
     debuff(EffectId::LINA_LAGUNA_BLADE.0, "modifier_lina_laguna_blade"),
     buff(
         EffectId::LINA_SUPER_CHARGED.0,

@@ -28,6 +28,7 @@ pub const HERO: HeroEntry = HeroEntry {
         dispellable_debuff(153, "modifier_queenofpain_shadow_strike"),
         EffectDef {
             dispellable: false,
+            stack: crate::StackPolicy::Multiple,
             ..debuff(154, "modifier_queenofpain_sonic_wave_damage")
         },
         EffectDef {

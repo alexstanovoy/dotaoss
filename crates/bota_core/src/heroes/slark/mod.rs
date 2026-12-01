@@ -29,11 +29,21 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(278, "modifier_slark_dark_pact"),
         buff(279, "modifier_slark_pounce"),
         debuff(280, "modifier_slark_pounce_leash"),
-        dispellable_debuff(281, "modifier_slark_saltwater_shiv_effect"),
-        buff(282, "modifier_slark_saltwater_shiv_buff"),
-        buff(283, "modifier_slark_essence_shift_buff"),
+        EffectDef {
+            stack: crate::StackPolicy::Multiple,
+            ..dispellable_debuff(281, "modifier_slark_saltwater_shiv_effect")
+        },
+        EffectDef {
+            stack: crate::StackPolicy::Multiple,
+            ..buff(282, "modifier_slark_saltwater_shiv_buff")
+        },
+        EffectDef {
+            stack: crate::StackPolicy::Multiple,
+            ..buff(283, "modifier_slark_essence_shift_buff")
+        },
         EffectDef {
             kept_through_death: true,
+            stack: crate::StackPolicy::Multiple,
             ..debuff(284, "modifier_slark_essence_shift_debuff_counter")
         },
         gathered(285, "modifier_slark_essence_shift_permanent_buff"),

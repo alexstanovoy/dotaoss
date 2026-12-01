@@ -5,6 +5,20 @@ use bota_proto::EffectId;
 
 use crate::heroes::REGISTERED_HEROES;
 
+/// How newly applied instances of an effect interact with existing active instances on a target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StackPolicy {
+    /// New instance replaces any existing instance of the same effect/kind.
+    #[default]
+    Replace,
+    /// New instance replaces only an existing instance from the same source.
+    PerSource,
+    /// Every instance coexists independently with its own duration.
+    Multiple,
+    /// Replaces any active instance belonging to the same lockout family id.
+    LockoutFamily(u8),
+}
+
 /// One entry of the effect list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffectDef {
@@ -30,6 +44,14 @@ pub struct EffectDef {
     pub hidden: bool,
     /// Independent lifetimes for each aura or world source.
     pub per_source: bool,
+    /// Declarative stacking policy on re-application.
+    pub stack: StackPolicy,
+    /// Whether buff duration amplification and status resistance leave its duration fixed.
+    pub fixed_duration: bool,
+    /// Whether target status resistance and caster debuff amp ignore its duration.
+    pub ignore_status_resistance: bool,
+    /// Whether its allegiance (Friendly vs Hostile) is derived from caster-vs-target relation.
+    pub dynamic_allegiance: bool,
     /// Whether only the side of whatever wears it is told of it, as Dota
     /// tells the other side nothing of `modifier_illusion`.
     pub own_side_only: bool,
@@ -41,6 +63,16 @@ pub struct EffectDef {
     /// through the fog, but not this, as Dota draws a particle in the fog
     /// only for whoever sees its spot.
     pub sighted_only: bool,
+}
+
+impl EffectDef {
+    /// Effective stacking policy, folding legacy `per_source: true` into [`StackPolicy::PerSource`].
+    pub const fn stack_policy(&self) -> StackPolicy {
+        match self.stack {
+            StackPolicy::Replace if self.per_source => StackPolicy::PerSource,
+            other => other,
+        }
+    }
 }
 
 pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
@@ -55,6 +87,10 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
         kept_through_death: false,
         hidden: false,
         per_source: false,
+        stack: StackPolicy::Replace,
+        fixed_duration: false,
+        ignore_status_resistance: false,
+        dynamic_allegiance: false,
         own_side_only: false,
         ends_its_wearer: false,
         sighted_only: false,
@@ -186,7 +222,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(63, "modifier_courier_flying"),
     buff(64, "modifier_fountain_invulnerability"),
     hidden(65, "modifier_fountain_passive"),
-    debuff(66, "modifier_fountain_fury_swipes_damage_increase"),
+    EffectDef {
+        ignore_status_resistance: true,
+        ..debuff(66, "modifier_fountain_fury_swipes_damage_increase")
+    },
     buff(67, "modifier_lamp_on"),
     buff(68, "modifier_lamp_off"),
     buff(69, "modifier_watch_tower_invulnerable"),
@@ -194,10 +233,13 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(71, "modifier_rune_haste"),
     fleeting(72, "modifier_rune_doubledamage"),
     fleeting(73, "modifier_rune_arcane"),
-    fleeting(74, "modifier_rune_regen"),
+    EffectDef {
+        stack: StackPolicy::Multiple,
+        ..fleeting(74, "modifier_rune_regen")
+    },
     fleeting(75, "modifier_rune_invis"),
     fleeting(76, "modifier_rune_shield"),
-    fleeting(77, "modifier_bottle_regeneration"),
+    buff(77, "modifier_bottle_regeneration"),
     dispellable_debuff(78, "modifier_blight_stone_buff"),
     dispellable_debuff(79, "modifier_item_orb_of_venom_slow"),
     dispellable_debuff(80, "modifier_orb_of_frost_debuff"),
@@ -300,10 +342,13 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     debuff(136, "bota_item_ash_legion_shield_slow"),
     dispellable_debuff(171, "modifier_item_orb_of_corrosion_debuff"),
     buff(172, "modifier_item_satanic_unholy"),
-    buff(
-        crate::ITEM_DEBUFF_IMMUNITY_EFFECT.0,
-        "modifier_black_king_bar_immune",
-    ),
+    EffectDef {
+        fixed_duration: true,
+        ..buff(
+            crate::ITEM_DEBUFF_IMMUNITY_EFFECT.0,
+            "modifier_black_king_bar_immune",
+        )
+    },
     buff(174, "modifier_item_blade_mail_reflect"),
     buff(175, "modifier_item_bloodstone_active"),
     debuff(176, "modifier_item_bloodstone_aura"),
@@ -331,7 +376,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(189, "modifier_bloodthorn_debuff"),
     dispellable_debuff(190, "modifier_item_ethereal_blade_slow"),
     debuff(191, "modifier_item_nullifier_mute"),
-    fleeting(192, "modifier_item_soul_ring_buff"),
+    buff(192, "modifier_item_soul_ring_buff"),
     debuff(193, "modifier_item_skadi_slow"),
     dispellable_debuff(194, "modifier_desolator_buff"),
     gathered(195, "modifier_item_desolator_soul_stealer"),
@@ -346,15 +391,26 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(204, "modifier_item_swift_blink_buff"),
     dispellable_debuff(205, "modifier_item_overwhelming_blink_debuff"),
     fleeting(206, "modifier_item_hurricane_pike_range"),
-    fleeting(207, "modifier_eul_cyclone"),
-    fleeting(208, "modifier_wind_waker"),
+    EffectDef {
+        dynamic_allegiance: true,
+        fixed_duration: true,
+        ..fleeting(207, "modifier_eul_cyclone")
+    },
+    EffectDef {
+        dynamic_allegiance: true,
+        fixed_duration: true,
+        ..fleeting(208, "modifier_wind_waker")
+    },
     buff(209, "modifier_item_sphere_target"),
     buff(210, "modifier_item_lotus_orb_active"),
-    buff(211, "modifier_item_shadow_amulet_fade"),
+    fleeting(211, "modifier_item_shadow_amulet_fade"),
     fleeting(212, "modifier_item_glimmer_cape_fade"),
     buff(213, "modifier_item_invisibility_edge_windwalk"),
     buff(214, "modifier_item_silver_edge_windwalk"),
-    dispellable_debuff(215, "modifier_item_dustofappearance"),
+    EffectDef {
+        ignore_status_resistance: true,
+        ..dispellable_debuff(215, "modifier_item_dustofappearance")
+    },
     dispellable_debuff(216, "modifier_item_caduceus_slow"),
     fleeting(217, "modifier_item_caduceus_haste"),
     fleeting(218, "modifier_item_urn_heal"),

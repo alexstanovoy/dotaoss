@@ -79,10 +79,13 @@ pub const EFFECTS: &[EffectDef] = &[
         EffectId::LARGO_CROAK_OF_GENIUS_BUFF.0,
         "modifier_largo_croak_of_genius_buff",
     ),
-    dispellable_debuff(
-        EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF.0,
-        "modifier_largo_croak_of_genius_debuff",
-    ),
+    EffectDef {
+        stack: crate::StackPolicy::Multiple,
+        ..dispellable_debuff(
+            EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF.0,
+            "modifier_largo_croak_of_genius_debuff",
+        )
+    },
     buff(
         EffectId::LARGO_AMPHIBIAN_RHAPSODY.0,
         "modifier_largo_amphibian_rhapsody_self",

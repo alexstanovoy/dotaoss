@@ -145,6 +145,16 @@ pub struct ItemModifier {
     pub superseded_by: &'static [EffectId],
     /// While active, this buff takes precedence over any buff of these effects.
     pub supersedes: &'static [EffectId],
+    /// Optional compact stat delta (supports fractional armor tenths and move speed basis points).
+    pub delta: Option<crate::StatDelta>,
+    /// Declarative modifier flags (e.g. `PHASED`, `REVEALED`, `UNSLOWABLE`).
+    pub flags: crate::ModFlags,
+    /// Initial ticks during which this modifier grants slow immunity (`ModFlags::UNSLOWABLE`), e.g. Boots of Bearing.
+    pub unslowable_ticks: u32,
+    /// Whether buff duration amplification and status resistance leave its duration fixed (e.g. BKB Avatar).
+    pub fixed_duration: bool,
+    /// Whether the modifier only grants its effect while its source item stays active in inventory (e.g. Bloodstone).
+    pub requires_active_item: bool,
 }
 
 impl ItemModifier {
@@ -178,6 +188,11 @@ impl ItemModifier {
             buff_family: None,
             superseded_by: &[],
             supersedes: &[],
+            delta: None,
+            flags: crate::ModFlags::NONE,
+            unslowable_ticks: 0,
+            fixed_duration: false,
+            requires_active_item: false,
         }
     }
 

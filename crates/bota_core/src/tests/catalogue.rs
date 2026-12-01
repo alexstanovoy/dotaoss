@@ -126,7 +126,7 @@ fn the_current_prefix_before_roshan_items_has_a_pinned_digest() {
         // `IsTempestDoubleClonable` marks on the consumables, wards and Bottle of this prefix move
         // it too, as do the 1.00s standalone ward placement cooldowns (Observer, Sentry) and
         // item stacking/freshness rules, native targeting flags, and starred recipe requirements.
-        digest: 0x7110_749f_35e7_fc3f,
+        digest: 0x52f4_07c5_0ecf_6ee0,
     };
     assert_eq!(
         crate::Catalogue::first(prefix.items)

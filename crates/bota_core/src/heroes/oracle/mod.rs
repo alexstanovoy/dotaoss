@@ -89,6 +89,7 @@ const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         dispellable: true,
+        stack: crate::StackPolicy::Multiple,
         ..buff(
             EffectId::ORACLE_PURIFYING_FLAMES.0,
             "modifier_oracle_purifying_flames",

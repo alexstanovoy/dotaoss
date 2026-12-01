@@ -475,6 +475,16 @@ impl Fnv {
             opt collection_period |h, p| h.u64(p as u64),
             opt pulse |h, crate::DamagePulse { damage, illusion_damage, kind, period }|
                 digest_fields!(h, int damage, int illusion_damage, u64 kind, u64 period),
+            some 0x109 => delta |h, d| h
+                .int(d.move_speed as i64)
+                .int(d.move_speed_pct as i64)
+                .int(d.attack_speed as i64)
+                .int(d.armor_tenths as i64)
+                .int(d.move_speed_bp as i64),
+            flags => |h| if flags.0 == 0 { h } else { h.u64(0x10A).u64(flags.0 as u64) },
+            nz 0x10B => unslowable_ticks,
+            when 0x10C => fixed_duration,
+            when 0x10D => requires_active_item,
         })
     }
 
@@ -755,10 +765,10 @@ mod digest_pin_tests {
                 .prefix()
                 .digest),
             [
-                0xd142_d58b_d1cb_f2b5,
-                0xdbb3_9f05_93b6_7850,
-                0x1ae1_c3f5_4a33_2ed3,
-                0x6dc1_d4d0_de06_3770,
+                0x5722_df16_14e5_164a,
+                0x42de_dd54_1624_6bf9,
+                0xfd8f_7429_6989_881e,
+                0x5fef_06a7_a26f_5485,
             ]
         );
     }

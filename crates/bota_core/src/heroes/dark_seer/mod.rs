@@ -62,10 +62,13 @@ const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..debuff(EffectId::DARK_SEER_VACUUM.0, "modifier_dark_seer_vacuum")
     },
-    dispellable_debuff(
-        EffectId::DARK_SEER_ION_SHELL.0,
-        "modifier_dark_seer_ion_shell",
-    ),
+    EffectDef {
+        dynamic_allegiance: true,
+        ..dispellable_debuff(
+            EffectId::DARK_SEER_ION_SHELL.0,
+            "modifier_dark_seer_ion_shell",
+        )
+    },
     fleeting(EffectId::DARK_SEER_SURGE.0, "modifier_dark_seer_surge"),
     dispellable_debuff(
         EffectId::DARK_SEER_SURGE_TRAIL.0,

@@ -31,7 +31,10 @@ pub const HERO: HeroEntry = HeroEntry {
         buff(294, "modifier_razor_static_link_buff"),
         debuff(295, "modifier_razor_static_link_debuff"),
         dispellable_debuff(296, "modifier_razor_storm_surge_slow"),
-        buff(297, "modifier_razor_eye_of_the_storm"),
+        EffectDef {
+            stack: crate::StackPolicy::Multiple,
+            ..buff(297, "modifier_razor_eye_of_the_storm")
+        },
         debuff(298, "modifier_razor_eye_of_the_storm_armor"),
         EffectDef {
             kept_through_death: true,

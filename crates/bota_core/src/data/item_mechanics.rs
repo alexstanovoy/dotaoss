@@ -11,10 +11,10 @@ use crate::{
     Bloodslinger, Buff, Carried, ChargeBarrier, Control, DamageBlock, DamagePulse, DeathCharge,
     Dec, Dispel, Drink, EchoStrike, EffectDamage, ForceKind, Grenade, HeroUpgrade, HolyLocket,
     Immunity, InvisSpec, ItemAura, ItemBarrier, ItemData, ItemDef, ItemModifier, ItemTargetTeam,
-    LOTUS_TAKE_RANGE, MagicBlock, Mend, MovementSteal, NOTHING, Odds, OnAttack, PLAIN,
+    LOTUS_TAKE_RANGE, MagicBlock, Mend, ModFlags, MovementSteal, NOTHING, Odds, OnAttack, PLAIN,
     PermanentItem, Pool, ProcTargets, ProximityCooldown, Reach, Recipe, RestorationAura, Scroll,
-    SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, Stock, Strike, TargetEffectSpec,
-    UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
+    SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, StatDelta, Stock, Strike,
+    TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
 };
 
 const ASSAULT_ARMOR_AURA: EffectId = EffectId(113);
@@ -689,8 +689,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             impact_damage: int(&ITEM_BLOOD_GRENADE, "impact_damage"),
             damage_per_second: int(&ITEM_BLOOD_GRENADE, "damage_over_time"),
             slow_pct: -int(&ITEM_BLOOD_GRENADE, "movespeed_slow"),
-            // And the tick of its last beat, so that beat lands before it lifts.
-            debuff_ticks: ticks(&ITEM_BLOOD_GRENADE, "debuff_duration") + 1,
+            debuff_ticks: ticks(&ITEM_BLOOD_GRENADE, "debuff_duration"),
         }),
         ..from(&ITEM_BLOOD_GRENADE)
     },
@@ -1766,6 +1765,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_BOOTS_OF_BEARING, "duration"),
                 priority: 1, // Upgraded Endurance family rank.
                 buff_family: Some(EffectId(107)),
+                unslowable_ticks: ticks(&ITEM_BOOTS_OF_BEARING, "bonus_ms_duration"),
                 ..ItemModifier::buff(
                     EffectId(120),
                     Buff::two(
@@ -1776,17 +1776,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     ),
                 )
             },
-            ItemModifier {
-                ticks: ticks(&ITEM_BOOTS_OF_BEARING, "bonus_ms_duration"),
-                ..ItemModifier::buff(EffectId(121), Buff::of(Stat::SlowResistPct, [100; 4]))
-            },
         ],
         auras: &[ItemAura::allies(0, int(&ITEM_BOOTS_OF_BEARING, "radius"))],
         aim: Some(Aim::Own),
         immediate: true,
         ignores_channel: true,
         effect: UseSpec::Support(AreaSupport {
-            grants: &[1, 2],
+            grants: &[1],
             ..AreaSupport::recovery(int(&ITEM_BOOTS_OF_BEARING, "radius"), 0, 0)
         }),
         ..from(&ITEM_BOOTS_OF_BEARING)
@@ -1942,10 +1938,15 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
             ItemModifier {
                 ticks: ticks(&ITEM_ASH_LEGION_SHIELD, "duration"),
-                ..ItemModifier::buff(
-                    EffectId(136),
-                    Buff::of(Stat::MovePct, [-int(&ITEM_ASH_LEGION_SHIELD, "slow"); 4]),
-                )
+                barrier: Some(ItemBarrier {
+                    kind: DamageKind::Physical,
+                    amount: int(&ITEM_ASH_LEGION_SHIELD, "block_amount"),
+                }),
+                delta: Some(StatDelta {
+                    move_speed: -int(&ITEM_ASH_LEGION_SHIELD, "slow") as i16,
+                    ..StatDelta::ZERO
+                }),
+                ..ItemModifier::buff(EffectId(135), Buff::many(&[]))
             },
         ],
         aim: Some(Aim::Own),
@@ -2211,6 +2212,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_IDOL_OF_SCREEAUK, "duration"),
             potent_ticks: int(&ITEM_IDOL_OF_SCREEAUK, "apply_curio_bonus_duration") != 0,
             basic_dispel: true,
+            flags: ModFlags::PHASED,
             ..ItemModifier::buff(
                 EffectId(182),
                 Buff::many(&[
@@ -2308,6 +2310,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_MINOTAUR_HORN, "duration"),
             potent_ticks: int(&ITEM_MINOTAUR_HORN, "apply_curio_bonus_duration") != 0,
             debuff_immune: true,
+            fixed_duration: true,
             ..ItemModifier::buff(
                 crate::ITEM_DEBUFF_IMMUNITY_EFFECT,
                 Buff::of(
@@ -2576,6 +2579,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 val_at(&ITEM_BLACK_KING_BAR, "duration", 2).secs().ticks(),
             ],
             debuff_immune: true,
+            fixed_duration: true,
             ..ItemModifier::buff(
                 crate::ITEM_DEBUFF_IMMUNITY_EFFECT,
                 Buff::of(
@@ -2648,6 +2652,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             },
             ItemModifier {
                 ticks: ticks(&ITEM_BLOODSTONE, "buff_duration"),
+                requires_active_item: true,
                 ..ItemModifier::buff(
                     EffectId(175),
                     // 70% spell lifesteal while active in all [LOC
@@ -2902,57 +2907,39 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ItemModifier {
                 ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
                 basic_dispel: true,
-                barrier: Some(ItemBarrier {
-                    kind: DamageKind::Physical,
-                    amount: int(&ITEM_SOLAR_CREST, "absorb_amount"),
+                delta: Some(StatDelta {
+                    move_speed_pct: int(&ITEM_SOLAR_CREST, "target_movement_speed") as i16,
+                    attack_speed: int(&ITEM_SOLAR_CREST, "target_attack_speed") as i16,
+                    armor_tenths: (int(&ITEM_SOLAR_CREST, "target_armor") * 10) as i16,
+                    ..StatDelta::ZERO
                 }),
-                ..ItemModifier::buff(
-                    EffectId(183),
-                    Buff::many(&[
-                        (
-                            Stat::MovePct,
-                            [int(&ITEM_SOLAR_CREST, "target_movement_speed"); 4],
-                        ),
-                        (
-                            Stat::AttackSpeed,
-                            [int(&ITEM_SOLAR_CREST, "target_attack_speed"); 4],
-                        ),
-                        (Stat::Armor, [int(&ITEM_SOLAR_CREST, "target_armor"); 4]),
-                    ]),
-                )
+                ..ItemModifier::buff(EffectId(183), Buff::many(&[]))
+            },
+            ItemModifier {
+                ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
+                basic_dispel: true,
+                delta: Some(StatDelta {
+                    move_speed_bp: (int(&ITEM_SOLAR_CREST, "target_movement_speed")
+                        * int(&ITEM_SOLAR_CREST, "self_efficacy"))
+                        as i16,
+                    attack_speed: (int(&ITEM_SOLAR_CREST, "target_attack_speed")
+                        * int(&ITEM_SOLAR_CREST, "self_efficacy")
+                        / 100) as i16,
+                    armor_tenths: (int(&ITEM_SOLAR_CREST, "target_armor")
+                        * int(&ITEM_SOLAR_CREST, "self_efficacy")
+                        / 10) as i16,
+                    ..StatDelta::ZERO
+                }),
+                ..ItemModifier::buff(EffectId(183), Buff::many(&[]))
             },
             ItemModifier {
                 ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
                 basic_dispel: true,
                 barrier: Some(ItemBarrier {
                     kind: DamageKind::Physical,
-                    amount: int(&ITEM_SOLAR_CREST, "absorb_amount")
-                        * int(&ITEM_SOLAR_CREST, "self_efficacy")
-                        / 100,
+                    amount: int(&ITEM_SOLAR_CREST, "absorb_amount"),
                 }),
-                ..ItemModifier::buff(
-                    EffectId(183),
-                    Buff::many(&[
-                        (
-                            Stat::MovePct,
-                            [int(&ITEM_SOLAR_CREST, "target_movement_speed")
-                                * int(&ITEM_SOLAR_CREST, "self_efficacy")
-                                / 100; 4],
-                        ),
-                        (
-                            Stat::AttackSpeed,
-                            [int(&ITEM_SOLAR_CREST, "target_attack_speed")
-                                * int(&ITEM_SOLAR_CREST, "self_efficacy")
-                                / 100; 4],
-                        ),
-                        (
-                            Stat::Armor,
-                            [int(&ITEM_SOLAR_CREST, "target_armor")
-                                * int(&ITEM_SOLAR_CREST, "self_efficacy")
-                                / 100; 4],
-                        ),
-                    ]),
-                )
+                ..ItemModifier::buff(EffectId(182), Buff::many(&[]))
             },
         ],
         aim: Some(Aim::Unit),
@@ -2963,8 +2950,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             projectile_speed: None,
             disjointable: false,
             enemy_grants: &[],
-            ally_grants: &[0],
-            self_grants: &[1],
+            ally_grants: &[0, 2],
+            self_grants: &[1, 2],
             enemy_damage: None,
         }),
         ..from(&ITEM_SOLAR_CREST)
@@ -3077,6 +3064,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_GUNGIR, "duration"),
             basic_dispel: true,
             control: Some(Control::Root),
+            flags: ModFlags::REVEALED,
             ..ItemModifier::buff(EffectId(185), Buff::many(&[]))
         }],
         aim: Some(Aim::Point),

@@ -35,9 +35,15 @@ pub const HERO: HeroEntry = HeroEntry {
         },
         debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect"),
         debuff(244, "modifier_necrolyte_heartstopper_aura_effect"),
-        debuff(245, "modifier_necrolyte_reapers_scythe"),
+        EffectDef {
+            ignore_status_resistance: true,
+            ..debuff(245, "modifier_necrolyte_reapers_scythe")
+        },
         gathered(246, "modifier_necrolyte_reapers_scythe_kill_counter"),
-        buff(247, "modifier_necrolyte_sadist_counter"),
+        EffectDef {
+            stack: crate::StackPolicy::Multiple,
+            ..buff(247, "modifier_necrolyte_sadist_counter")
+        },
         buff(248, "modifier_necrolyte_death_seeker"),
     ],
     data: &data::NPC_DOTA_HERO_NECROLYTE,
