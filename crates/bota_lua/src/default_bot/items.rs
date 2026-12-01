@@ -1,25 +1,16 @@
-use super::{distance, enemy, mode_is};
+use super::{enemy, is_blocked, mode_is, pending_cast_or_use};
 use crate::state::{Snapshot, State};
-use bota_proto::{Aim, Inflictor, ItemSlot, Order, StatusFlags, Target, UnitKind, UnitView};
+use bota_proto::{Aim, Fixed, Inflictor, ItemSlot, Order, Target, UnitKind, UnitView};
 
 pub(super) fn use_item(state: &State, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
     use bota_core::{Pool, UseSpec};
-    if own.statuses.bits
-        & (StatusFlags::STUNNED
-            | StatusFlags::FEARED
-            | StatusFlags::CASTING
-            | StatusFlags::CHANNELLING)
-        != 0
-        || state.orders.iter().any(|order| {
-            order.unit.is_none() && matches!(order.order, Order::Cast { .. } | Order::Use { .. })
-        })
-    {
+    if is_blocked(own) || pending_cast_or_use(state) {
         return None;
     }
     let hp = (i64::from(own.max_hp) - i64::from(own.hp)).max(0);
     let mana = (i64::from(own.max_mana) - i64::from(own.mana)).max(0);
     let threatened = enemy(snapshot, own, UnitKind::Hero)
-        .is_some_and(|unit| distance(own.pos, unit.pos) <= i128::from(1000 * 65536i64).pow(2));
+        .is_some_and(|unit| own.pos.within(unit.pos, Fixed::from_int(1000)));
     for slot in 0..bota_proto::limits::INVENTORY_SLOTS {
         let Some(item) = state.item(own.id, ItemSlot(u8::try_from(slot).ok()?)) else {
             continue;

@@ -1,7 +1,7 @@
-use super::{COMMAND_RETRY_TICKS, distance, supported};
+use super::{COMMAND_RETRY_TICKS, is_blocked, supported};
 use crate::{api::Shared, state::NativeCourierCommand};
 use bota_client_core::IssuedOrder;
-use bota_proto::{AbilityId, AbilitySlot, Order, StatusFlags, Target, UnitKind};
+use bota_proto::{AbilityId, AbilitySlot, Fixed, Order, Target, UnitKind};
 use luagee::{LuaError, Vm};
 
 pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
@@ -39,13 +39,7 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
         state.bots[index].native_courier = None;
         return Ok(0);
     };
-    if courier.statuses.bits
-        & (StatusFlags::STUNNED
-            | StatusFlags::FEARED
-            | StatusFlags::CASTING
-            | StatusFlags::CHANNELLING)
-        != 0
-    {
+    if is_blocked(courier) {
         return Ok(0);
     }
     if state
@@ -66,11 +60,8 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
         .as_ref()
         .is_some_and(|items| items.iter().any(Option::is_some));
     let home = bota_core::fountain_pos(snapshot.map, state.team);
-    let home_range = i128::from(i64::from(bota_core::rules::COURIER_STASH_RANGE) * 65536);
-    if !carrying
-        && (!stash || !space || hero.is_none())
-        && distance(courier.pos, home) <= home_range * home_range
-    {
+    let home_range = Fixed::from_int(bota_core::rules::COURIER_STASH_RANGE);
+    if !carrying && (!stash || !space || hero.is_none()) && courier.pos.within(home, home_range) {
         let index = state.bot_index();
         state.bots[index].native_courier = None;
         return Ok(0);
@@ -118,15 +109,17 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
             && known.unit.team != state.team
             && known.unit.kind == UnitKind::Hero
             && known.unit.hp > 0
-            && distance(courier.pos, known.unit.pos) <= i128::from(1000 * 65536i64).pow(2)
+            && courier.pos.within(known.unit.pos, Fixed::from_int(1000))
     });
     let travelling = if action == AbilityId::DELIVER {
         hero.is_some_and(|hero| {
-            distance(courier.pos, hero.pos)
-                > i128::from(i64::from(bota_core::rules::COURIER_HANDOFF_RANGE) * 65536).pow(2)
+            !courier.pos.within(
+                hero.pos,
+                Fixed::from_int(bota_core::rules::COURIER_HANDOFF_RANGE),
+            )
         })
     } else {
-        distance(courier.pos, home) > home_range * home_range
+        !courier.pos.within(home, home_range)
     };
     let boost = if travelling {
         ready(AbilityId::BURST)

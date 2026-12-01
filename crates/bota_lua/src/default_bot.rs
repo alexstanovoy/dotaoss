@@ -8,6 +8,8 @@ mod items;
 mod laning;
 mod workshop;
 const COMMAND_RETRY_TICKS: u32 = bota_core::rules::TICKS_PER_SECOND;
+pub(super) const BLOCKED_STATUS: u16 =
+    StatusFlags::STUNNED | StatusFlags::FEARED | StatusFlags::CASTING | StatusFlags::CHANNELLING;
 pub(crate) use auxiliary::{AuxiliaryHook, install as install_auxiliary};
 pub(crate) use laning::Movement as LaningMovement;
 #[cfg(test)]
@@ -17,7 +19,7 @@ pub(crate) use workshop::baseline_lane_desires;
 use crate::{
     BindingError,
     api::Shared,
-    state::{PendingOnce, Snapshot, State},
+    state::{KnownUnit, PendingOnce, Snapshot, State},
     team::BOT_MODES,
 };
 use bota_client_core::IssuedOrder;
@@ -44,22 +46,6 @@ pub(crate) fn install(lua: &mut Lua, state: Shared) -> Result<Value, BindingErro
     )?)
 }
 
-fn context(state: &State) -> Option<(&Snapshot, &UnitView)> {
-    let snapshot = state.snapshot.as_ref()?;
-    if !supported(snapshot) {
-        return None;
-    }
-    let own = state.unit(state.own_id()?)?;
-    (own.hp > 0
-        && own.max_hp > 0
-        && own.kind == UnitKind::Hero
-        && own.hero == Some(HeroId::SHADOW_FIEND)
-        && own.team == state.team
-        && own.owner == Some(state.current_slot)
-        && state.player(own.id)?.respawn_left == 0)
-        .then_some((snapshot, own))
-}
-
 pub(super) fn workshop_full_map(state: &State) -> bool {
     state.workshop_layout
         && state.snapshot.as_ref().is_some_and(|view| {
@@ -68,30 +54,42 @@ pub(super) fn workshop_full_map(state: &State) -> bool {
         })
 }
 
-pub(super) fn workshop_context(state: &State) -> Option<(&Snapshot, &UnitView)> {
-    if !workshop_full_map(state) {
+pub(super) fn hero_context(state: &State, allow_workshop: bool) -> Option<(&Snapshot, &UnitView)> {
+    let snapshot = state.snapshot.as_ref()?;
+    let workshop = allow_workshop && workshop_full_map(state);
+    if !workshop && !supported(snapshot) {
         return None;
     }
-    let snapshot = state.snapshot.as_ref()?;
     let own = state.unit(state.own_id()?)?;
     (own.hp > 0
         && own.max_hp > 0
         && own.kind == UnitKind::Hero
+        && (workshop || own.hero == Some(HeroId::SHADOW_FIEND))
         && own.team == state.team
         && own.owner == Some(state.current_slot)
         && state.player(own.id)?.respawn_left == 0)
         .then_some((snapshot, own))
 }
 
-fn busy(state: &State, own: &UnitView) -> bool {
-    !state.orders.is_empty()
-        || !own.queue.is_empty()
-        || own.statuses.bits
-            & (StatusFlags::STUNNED
-                | StatusFlags::FEARED
-                | StatusFlags::CASTING
-                | StatusFlags::CHANNELLING)
-            != 0
+pub(super) fn is_blocked(unit: &UnitView) -> bool {
+    unit.statuses.bits & BLOCKED_STATUS != 0
+}
+
+pub(super) fn pending_cast_or_use(state: &State) -> bool {
+    state.orders.iter().any(|order| {
+        order.unit.is_none() && matches!(order.order, Order::Cast { .. } | Order::Use { .. })
+    })
+}
+
+pub(super) fn busy(state: &State, own: &UnitView) -> bool {
+    !state.orders.is_empty() || !own.queue.is_empty() || is_blocked(own)
+}
+
+pub(super) fn is_allied_lane_creep(known: &KnownUnit, team: Team) -> bool {
+    known.visible
+        && known.unit.team == team
+        && known.unit.hp > 0
+        && bota_core::kind_def(known.unit.kind).lane_creep
 }
 
 fn supported(snapshot: &Snapshot) -> bool {
@@ -124,7 +122,7 @@ fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<
     if !matches!(mode, "laning" | "attack" | "retreat" | "farm") {
         return vm.results(&[Value::Number(0.0)]);
     }
-    let Some((snapshot, own)) = context(&state) else {
+    let Some((snapshot, own)) = hero_context(&state, false) else {
         return vm.results(&[Value::Number(0.0)]);
     };
     let pregame = thinking && mode == "laning" && snapshot.game_tick < snapshot.horn;
@@ -218,7 +216,7 @@ fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str) -> f64
         }
         "attack"
             if enemy(snapshot, own, UnitKind::Hero).is_some_and(|target| {
-                distance(own.pos, target.pos) <= i128::from(900 * 65536i64).pow(2)
+                own.pos.within(target.pos, Fixed::from_int(900))
                     && i64::from(own.hp) * i64::from(target.max_hp)
                         >= i64::from(target.hp) * i64::from(own.max_hp)
             }) =>
@@ -226,9 +224,8 @@ fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str) -> f64
             0.6
         }
         "farm"
-            if enemy(snapshot, own, UnitKind::CreepNeutral).is_some_and(|target| {
-                distance(own.pos, target.pos) <= i128::from(900 * 65536i64).pow(2)
-            }) =>
+            if enemy(snapshot, own, UnitKind::CreepNeutral)
+                .is_some_and(|target| own.pos.within(target.pos, Fixed::from_int(900))) =>
         {
             0.4
         }
@@ -243,10 +240,6 @@ fn projected_hit(own: &UnitView, target: &UnitView) -> Result<i32, ()> {
     crate::numeric::physical_damage(amount, target.armor).ok_or(())
 }
 
-fn deniable_observation(target: &UnitView) -> bool {
-    bota_core::is_deniable(target.kind, target.hp, target.max_hp)
-}
-
 fn last_hit<'a>(snapshot: &'a Snapshot, own: &UnitView) -> Result<Option<&'a UnitView>, ()> {
     let mut best: Option<&UnitView> = None;
     for known in &snapshot.units {
@@ -254,13 +247,7 @@ fn last_hit<'a>(snapshot: &'a Snapshot, own: &UnitView) -> Result<Option<&'a Uni
         if !known.visible
             || target.hp <= 0
             || target.statuses.bits & StatusFlags::INVULNERABLE != 0
-            || !matches!(
-                target.kind,
-                UnitKind::CreepMelee
-                    | UnitKind::CreepFlagbearer
-                    | UnitKind::CreepRanged
-                    | UnitKind::CreepSiege
-            )
+            || !bota_core::kind_def(target.kind).lane_creep
         {
             continue;
         }
@@ -271,7 +258,10 @@ fn last_hit<'a>(snapshot: &'a Snapshot, own: &UnitView) -> Result<Option<&'a Uni
             continue;
         }
         let hit = projected_hit(own, target)?;
-        if target.hp > hit || (target.team == own.team && !deniable_observation(target)) {
+        if target.hp > hit
+            || (target.team == own.team
+                && !bota_core::is_deniable(target.kind, target.hp, target.max_hp))
+        {
             continue;
         }
         let rank = |unit: &UnitView| (unit.team == own.team, unit.hp, unit.id);
@@ -315,27 +305,11 @@ fn decision(snapshot: &Snapshot, own: &UnitView, mode: &str) -> Result<(Order, b
 fn lane_goal(snapshot: &Snapshot, own: &UnitView) -> Vec2 {
     let mid = bota_core::rules::MAP_SIZE / 2;
     let middle = Vec2::from_ints(mid, mid);
-    let other = if own.team == Team::Radiant {
-        Team::Dire
-    } else {
-        Team::Radiant
-    };
-    let enemy_base = bota_core::fountain_pos(snapshot.map, other);
+    let enemy_base = bota_core::fountain_pos(snapshot.map, own.team.enemy());
     let front = snapshot
         .units
         .iter()
-        .filter(|known| {
-            known.visible
-                && known.unit.team == own.team
-                && known.unit.hp > 0
-                && matches!(
-                    known.unit.kind,
-                    UnitKind::CreepMelee
-                        | UnitKind::CreepFlagbearer
-                        | UnitKind::CreepRanged
-                        | UnitKind::CreepSiege
-                )
-        })
+        .filter(|known| is_allied_lane_creep(known, own.team))
         .map(|known| bota_core::clamp_to_map(known.unit.pos))
         .min_by_key(|point| distance(*point, enemy_base));
     let Some(front) =

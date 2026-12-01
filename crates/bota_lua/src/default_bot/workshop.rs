@@ -1,17 +1,109 @@
 //! Full-map native mode execution for Workshop packs that delegate modes to the default bot.
 use bota_client_core::IssuedOrder;
 use bota_core::rules::{LANE_BOT, LANE_MID, LANE_TOP, TICKS_PER_SECOND};
-use bota_proto::{Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
+use bota_proto::{EntityId, Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
 use luagee::{LuaError, Value, Vm};
 
-use crate::state::{Lane, LaneDesires, Snapshot, State};
+use crate::state::{KnownUnit, Lane, LaneDesires, Snapshot, State};
 
-const BLOCKED: u16 =
-    StatusFlags::STUNNED | StatusFlags::FEARED | StatusFlags::CASTING | StatusFlags::CHANNELLING;
 const TOWER_DANGER_RANGE: i32 = 850;
 const TOWER_CREEP_SUPPORT_RANGE: i32 = 850;
 const PUSH_LANE_START_SECS: u32 = 360;
 const PUSH_GROUP_START_SECS: u32 = 720;
+
+#[derive(Clone, Copy)]
+enum WorkshopMode {
+    Laning,
+    Retreat,
+    Attack,
+    Push(u8, Lane),
+    Defend(u8, Lane),
+}
+
+impl WorkshopMode {
+    fn parse(mode: &str) -> Option<Self> {
+        Some(match mode {
+            "laning" => Self::Laning,
+            "retreat" => Self::Retreat,
+            "attack" => Self::Attack,
+            "push_tower_top" => Self::Push(LANE_TOP, Lane::Top),
+            "push_tower_mid" => Self::Push(LANE_MID, Lane::Mid),
+            "push_tower_bot" => Self::Push(LANE_BOT, Lane::Bot),
+            "defend_tower_top" => Self::Defend(LANE_TOP, Lane::Top),
+            "defend_tower_mid" => Self::Defend(LANE_MID, Lane::Mid),
+            "defend_tower_bot" => Self::Defend(LANE_BOT, Lane::Bot),
+            _ => return None,
+        })
+    }
+}
+
+enum Action {
+    None,
+    Move(Vec2),
+    Hero(Order),
+}
+
+fn attack_unit(target: EntityId) -> Action {
+    Action::Hero(Order::Attack {
+        target: Target::Unit(target),
+    })
+}
+
+fn hp_pct(unit: &UnitView) -> i64 {
+    i64::from(unit.hp).saturating_mul(100) / i64::from(unit.max_hp.max(1))
+}
+
+fn team_towers(snapshot: &Snapshot, team: Team) -> &'static [(u8, u8, Vec2)] {
+    if team == Team::Dire {
+        snapshot.map.dire_towers
+    } else {
+        snapshot.map.radiant_towers
+    }
+}
+
+fn is_visible_enemy(known: &KnownUnit, team: Team) -> bool {
+    known.visible
+        && known.unit.team != team
+        && known.unit.team != Team::Neutral
+        && known.unit.hp > 0
+}
+
+fn is_attackable_enemy(known: &KnownUnit, team: Team, center: Vec2, radius: Fixed) -> bool {
+    is_visible_enemy(known, team)
+        && known.unit.statuses.bits & StatusFlags::INVULNERABLE == 0
+        && center.within(known.unit.pos, radius)
+}
+
+fn is_lane_threat(kind: UnitKind) -> bool {
+    kind == UnitKind::Hero || bota_core::kind_def(kind).lane_creep
+}
+
+fn living_structure_at(
+    snapshot: &Snapshot,
+    team: Team,
+    kind: UnitKind,
+    at: Option<Vec2>,
+) -> Option<EntityId> {
+    snapshot
+        .units
+        .iter()
+        .find(|known| {
+            known.visible
+                && known.unit.team == team
+                && known.unit.kind == kind
+                && known.unit.hp > 0
+                && at.is_none_or(|pos| known.unit.pos == pos)
+        })
+        .map(|known| known.unit.id)
+}
+
+fn enemy_threat_near(snapshot: &Snapshot, team: Team, point: Vec2, radius: Fixed) -> bool {
+    snapshot.units.iter().any(|known| {
+        is_visible_enemy(known, team)
+            && is_lane_threat(known.unit.kind)
+            && point.within(known.unit.pos, radius)
+    })
+}
 
 /// Native 5v5 lane push/defend/farm baseline exposed to Workshop scripts when corresponding
 /// `team_desires.lua` hooks are absent.
@@ -69,31 +161,27 @@ pub(super) fn callback(
     mode: &str,
     thinking: bool,
 ) -> Result<usize, LuaError> {
-    let supported = matches!(
-        mode,
-        "laning"
-            | "retreat"
-            | "attack"
-            | "push_tower_top"
-            | "push_tower_mid"
-            | "push_tower_bot"
-            | "defend_tower_top"
-            | "defend_tower_mid"
-            | "defend_tower_bot"
-    );
+    let parsed = WorkshopMode::parse(mode);
     vm.charge_fuel(8)?;
-    if !supported {
+    let Some(mode) = parsed else {
         return vm.results(&[Value::Number(0.0)]);
-    }
-    let Some(snapshot) = &state.snapshot else {
-        return if thinking {
+    };
+    let empty = |vm: &mut Vm| {
+        if thinking {
             Ok(0)
         } else {
             vm.results(&[Value::Number(0.0)])
-        };
+        }
+    };
+    let Some(snapshot) = &state.snapshot else {
+        return empty(vm);
     };
     if !thinking && snapshot.game_tick < snapshot.horn {
-        return vm.results(&[Value::Number(if mode == "laning" { 0.35 } else { 0.0 })]);
+        return vm.results(&[Value::Number(if matches!(mode, WorkshopMode::Laning) {
+            0.35
+        } else {
+            0.0
+        })]);
     }
     let units = snapshot.units.len() as u64;
     let players = snapshot.players.len() as u64;
@@ -109,57 +197,50 @@ pub(super) fn callback(
         .and_then(|id| state.unit(id))
         .filter(|unit| unit.hp > 0 && unit.max_hp > 0)
     else {
-        return if thinking {
-            Ok(0)
-        } else {
-            vm.results(&[Value::Number(0.0)])
-        };
+        return empty(vm);
     };
     let assigned = assigned_lane(state, snapshot);
     if !thinking {
-        let value = desire(state, snapshot, own, mode, assigned);
-        return vm.results(&[Value::Number(value)]);
+        return vm.results(&[Value::Number(desire(state, snapshot, own, mode, assigned))]);
     }
-    if !state.orders.is_empty() || !own.queue.is_empty() || own.statuses.bits & BLOCKED != 0 {
+    if super::busy(state, own) {
         return Ok(0);
     }
-    let own = own.clone();
-    match mode {
-        "retreat" => {
-            let home = bota_core::fountain_pos(snapshot.map, own.team);
-            let hp_pct = i64::from(own.hp).saturating_mul(100) / i64::from(own.max_hp.max(1));
-            let dest = if hp_pct < 40 {
-                home
-            } else {
-                bota_core::point_along(own.pos, home, Fixed::from_int(450))
-            };
-            move_to(vm, state, &own, dest)
+    let (own_id, own_pos, tick) = (own.id, own.pos, snapshot.tick);
+    match think(snapshot, own, mode, assigned) {
+        Action::None => Ok(0),
+        Action::Move(at) => {
+            let previous = state.bots[state.bot_index()].native_laning;
+            let action = super::laning::movement(previous, own_id, own_pos, at, tick);
+            super::laning::publish(vm, state, action)
         }
-        "attack" => think_attack(vm, state, &own),
-        "push_tower_top" => think_push(vm, state, &own, LANE_TOP),
-        "push_tower_mid" => think_push(vm, state, &own, LANE_MID),
-        "push_tower_bot" => think_push(vm, state, &own, LANE_BOT),
-        "defend_tower_top" => think_defend(vm, state, &own, LANE_TOP),
-        "defend_tower_mid" => think_defend(vm, state, &own, LANE_MID),
-        "defend_tower_bot" => think_defend(vm, state, &own, LANE_BOT),
-        _ => think_laning(vm, state, &own, assigned),
+        Action::Hero(order) => {
+            state.order(vm, IssuedOrder::hero(order))?;
+            Ok(0)
+        }
     }
 }
 
-fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str, assigned: u8) -> f64 {
+fn desire(
+    state: &State,
+    snapshot: &Snapshot,
+    own: &UnitView,
+    mode: WorkshopMode,
+    assigned: u8,
+) -> f64 {
     let post_horn = snapshot.game_tick >= snapshot.horn;
     let elapsed_secs = snapshot.game_tick.saturating_sub(snapshot.horn) / TICKS_PER_SECOND;
-    let hp_pct = i64::from(own.hp).saturating_mul(100) / i64::from(own.max_hp.max(1));
+    let own_hp_pct = hp_pct(own);
     match mode {
-        "laning" => 0.35,
-        "retreat" => {
+        WorkshopMode::Laning => 0.35,
+        WorkshopMode::Retreat => {
             if !post_horn {
                 0.0
-            } else if hp_pct < 32 {
+            } else if own_hp_pct < 32 {
                 0.92
-            } else if tower_aggro_unsafe(snapshot, own) && hp_pct < 85 {
+            } else if !point_safe_from_tower(snapshot, own, own.pos) && own_hp_pct < 85 {
                 0.88
-            } else if hp_pct < 48
+            } else if own_hp_pct < 48
                 && nearby_enemy_hero(snapshot, own, Fixed::from_int(700)).is_some()
             {
                 0.78
@@ -167,23 +248,20 @@ fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str, assign
                 0.0
             }
         }
-        "attack" => {
-            if !post_horn || hp_pct < 55 || tower_aggro_unsafe(snapshot, own) {
+        WorkshopMode::Attack => {
+            if !post_horn || own_hp_pct < 55 || !point_safe_from_tower(snapshot, own, own.pos) {
                 return 0.0;
             }
             let reach = own.attack_range.max(Fixed::from_int(650));
             let Some(target) = nearby_enemy_hero(snapshot, own, reach) else {
                 return 0.0;
             };
-            let target_pct =
-                i64::from(target.hp).saturating_mul(100) / i64::from(target.max_hp.max(1));
-            if target_pct < 35 { 0.62 } else { 0.48 }
+            if hp_pct(target) < 35 { 0.62 } else { 0.48 }
         }
-        "push_tower_top" | "push_tower_mid" | "push_tower_bot" => {
+        WorkshopMode::Push(lane, engine_lane) => {
             if !post_horn {
                 return 0.0;
             }
-            let (lane, engine_lane) = mode_lane(mode);
             if let Some(desires) = state.team_desires.push {
                 let capped = desires.get(engine_lane).clamp(0.0, 0.72);
                 if elapsed_secs < PUSH_LANE_START_SECS {
@@ -215,11 +293,10 @@ fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str, assign
                 0.0
             }
         }
-        "defend_tower_top" | "defend_tower_mid" | "defend_tower_bot" => {
+        WorkshopMode::Defend(lane, engine_lane) => {
             if !post_horn {
                 return 0.0;
             }
-            let (lane, engine_lane) = mode_lane(mode);
             if lane == LANE_MID && ancient_threatened(snapshot, own.team).is_some() {
                 return 0.85;
             }
@@ -239,87 +316,71 @@ fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str, assign
                 0.0
             }
         }
-        _ => 0.0,
     }
 }
 
-fn think_laning(
-    vm: &mut Vm,
-    state: &mut State,
-    own: &UnitView,
-    lane: u8,
-) -> Result<usize, LuaError> {
-    let snapshot = state.snapshot.as_ref().expect("active snapshot");
-    if snapshot.game_tick < snapshot.horn {
-        let at = own_tier_one(snapshot, lane, own.team);
-        return move_to(vm, state, own, at);
+fn think(snapshot: &Snapshot, own: &UnitView, mode: WorkshopMode, assigned: u8) -> Action {
+    if matches!(mode, WorkshopMode::Laning) && snapshot.game_tick < snapshot.horn {
+        return Action::Move(own_tier_one(snapshot, assigned, own.team));
     }
-    if tower_aggro_unsafe(snapshot, own) {
-        let home = bota_core::fountain_pos(snapshot.map, own.team);
-        return move_to(vm, state, own, home);
+    if matches!(
+        mode,
+        WorkshopMode::Laning | WorkshopMode::Attack | WorkshopMode::Push(..)
+    ) && !point_safe_from_tower(snapshot, own, own.pos)
+    {
+        return Action::Move(bota_core::fountain_pos(snapshot.map, own.team));
     }
-    let reach = own.attack_range.max(Fixed::from_int(550));
-    if let Some(target) = combat_target(snapshot, own, reach, true) {
-        return attack_unit(vm, state, target);
+    match mode {
+        WorkshopMode::Retreat => {
+            let home = bota_core::fountain_pos(snapshot.map, own.team);
+            Action::Move(if hp_pct(own) < 40 {
+                home
+            } else {
+                bota_core::point_along(own.pos, home, Fixed::from_int(450))
+            })
+        }
+        WorkshopMode::Laning => {
+            let reach = own.attack_range.max(Fixed::from_int(550));
+            combat_target(snapshot, own, reach, true).map_or_else(
+                || Action::Move(lane_wave_goal(snapshot, assigned, own.team)),
+                attack_unit,
+            )
+        }
+        WorkshopMode::Attack => {
+            let reach = own.attack_range.max(Fixed::from_int(750));
+            nearby_enemy_hero(snapshot, own, reach)
+                .map(|hero| hero.id)
+                .or_else(|| combat_target(snapshot, own, reach, true))
+                .map_or(Action::None, attack_unit)
+        }
+        WorkshopMode::Push(lane, _) => think_push(snapshot, own, lane),
+        WorkshopMode::Defend(lane, _) => think_defend(snapshot, own, lane),
     }
-    let at = lane_wave_goal(snapshot, lane, own.team);
-    move_to(vm, state, own, at)
 }
 
-fn think_attack(vm: &mut Vm, state: &mut State, own: &UnitView) -> Result<usize, LuaError> {
-    let snapshot = state.snapshot.as_ref().expect("active snapshot");
-    if tower_aggro_unsafe(snapshot, own) {
-        let home = bota_core::fountain_pos(snapshot.map, own.team);
-        return move_to(vm, state, own, home);
-    }
-    let reach = own.attack_range.max(Fixed::from_int(750));
-    if let Some(hero) = nearby_enemy_hero(snapshot, own, reach) {
-        return attack_unit(vm, state, hero.id);
-    }
-    if let Some(target) = combat_target(snapshot, own, reach, true) {
-        return attack_unit(vm, state, target);
-    }
-    Ok(0)
-}
-
-fn think_push(vm: &mut Vm, state: &mut State, own: &UnitView, lane: u8) -> Result<usize, LuaError> {
-    let snapshot = state.snapshot.as_ref().expect("active snapshot");
-    if tower_aggro_unsafe(snapshot, own) {
-        let home = bota_core::fountain_pos(snapshot.map, own.team);
-        return move_to(vm, state, own, home);
-    }
+fn think_push(snapshot: &Snapshot, own: &UnitView, lane: u8) -> Action {
     let (objective_id, objective_pos) = next_enemy_objective(snapshot, own.team, lane);
-    let safe_to_siege = objective_safe_to_siege(snapshot, own, objective_pos);
+    let safe_to_siege = point_safe_from_tower(snapshot, own, objective_pos);
     let reach = own.attack_range.max(Fixed::from_int(700));
     if let Some(target) = combat_target(snapshot, own, reach, safe_to_siege) {
-        return attack_unit(vm, state, target);
+        return attack_unit(target);
     }
     if safe_to_siege
         && let Some(id) = objective_id
         && own.pos.within(objective_pos, reach)
     {
-        return attack_unit(vm, state, id);
+        return attack_unit(id);
     }
     let dest = push_waypoint(snapshot, own, lane, objective_pos);
     if !safe_to_siege {
-        return move_to(vm, state, own, dest);
+        return Action::Move(dest);
     }
-    state.order(
-        vm,
-        IssuedOrder::hero(Order::Attack {
-            target: Target::Pos(dest),
-        }),
-    )?;
-    Ok(0)
+    Action::Hero(Order::Attack {
+        target: Target::Pos(dest),
+    })
 }
 
-fn think_defend(
-    vm: &mut Vm,
-    state: &mut State,
-    own: &UnitView,
-    lane: u8,
-) -> Result<usize, LuaError> {
-    let snapshot = state.snapshot.as_ref().expect("active snapshot");
+fn think_defend(snapshot: &Snapshot, own: &UnitView, lane: u8) -> Action {
     let defend_at = ancient_threatened(snapshot, own.team)
         .or_else(|| threatened_structure(snapshot, own.team, lane))
         .unwrap_or_else(|| own_tier_one(snapshot, lane, own.team));
@@ -327,44 +388,11 @@ fn think_defend(
     if let Some(target) = enemy_near_point(snapshot, own, defend_at, Fixed::from_int(1100))
         .or_else(|| combat_target(snapshot, own, reach, false))
     {
-        return attack_unit(vm, state, target);
+        return attack_unit(target);
     }
-    state.order(
-        vm,
-        IssuedOrder::hero(Order::Attack {
-            target: Target::Pos(defend_at),
-        }),
-    )?;
-    Ok(0)
-}
-
-fn attack_unit(
-    vm: &mut Vm,
-    state: &mut State,
-    target: bota_proto::EntityId,
-) -> Result<usize, LuaError> {
-    state.order(
-        vm,
-        IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(target),
-        }),
-    )?;
-    Ok(0)
-}
-
-fn move_to(vm: &mut Vm, state: &mut State, own: &UnitView, at: Vec2) -> Result<usize, LuaError> {
-    let tick = state.snapshot.as_ref().expect("active snapshot").tick;
-    let previous = state.bots[state.bot_index()].native_laning;
-    let action = super::laning::movement(previous, own.id, own.pos, at, tick);
-    super::laning::publish(vm, state, action)
-}
-
-fn mode_lane(mode: &str) -> (u8, Lane) {
-    match mode {
-        "push_tower_top" | "defend_tower_top" => (LANE_TOP, Lane::Top),
-        "push_tower_bot" | "defend_tower_bot" => (LANE_BOT, Lane::Bot),
-        _ => (LANE_MID, Lane::Mid),
-    }
+    Action::Hero(Order::Attack {
+        target: Target::Pos(defend_at),
+    })
 }
 
 fn assigned_lane(state: &State, snapshot: &Snapshot) -> u8 {
@@ -387,12 +415,7 @@ fn assigned_lane(state: &State, snapshot: &Snapshot) -> u8 {
 }
 
 fn own_tier_one(snapshot: &Snapshot, lane: u8, team: Team) -> Vec2 {
-    let towers = if team == Team::Dire {
-        snapshot.map.dire_towers
-    } else {
-        snapshot.map.radiant_towers
-    };
-    towers
+    team_towers(snapshot, team)
         .iter()
         .find(|&&(at, tier, _)| at == lane && tier == 1)
         .map_or(
@@ -401,17 +424,9 @@ fn own_tier_one(snapshot: &Snapshot, lane: u8, team: Team) -> Vec2 {
         )
 }
 
-fn enemy_towers_slice(snapshot: &Snapshot, team: Team) -> &'static [(u8, u8, Vec2)] {
-    if team == Team::Dire {
-        snapshot.map.radiant_towers
-    } else {
-        snapshot.map.dire_towers
-    }
-}
-
 fn rally_push_lane(snapshot: &Snapshot, team: Team) -> u8 {
     let enemy = team.enemy();
-    let towers = enemy_towers_slice(snapshot, team);
+    let towers = team_towers(snapshot, enemy);
     let mut standing = [0usize; 3];
     for known in &snapshot.units {
         if known.visible
@@ -434,55 +449,25 @@ fn rally_push_lane(snapshot: &Snapshot, team: Team) -> u8 {
 fn tower_has_creep_support(snapshot: &Snapshot, team: Team, tower_pos: Vec2) -> bool {
     let support = Fixed::from_int(TOWER_CREEP_SUPPORT_RANGE);
     snapshot.units.iter().any(|ally| {
-        ally.visible
-            && ally.unit.team == team
-            && ally.unit.hp > 0
-            && bota_core::kind_def(ally.unit.kind).lane_creep
-            && ally.unit.pos.within(tower_pos, support)
+        super::is_allied_lane_creep(ally, team) && ally.unit.pos.within(tower_pos, support)
     })
 }
 
-fn objective_safe_to_siege(snapshot: &Snapshot, own: &UnitView, objective_pos: Vec2) -> bool {
-    let hp_pct = i64::from(own.hp).saturating_mul(100) / i64::from(own.max_hp.max(1));
-    if own.hp >= 1600 && hp_pct >= 70 {
+fn point_safe_from_tower(snapshot: &Snapshot, own: &UnitView, point: Vec2) -> bool {
+    if own.hp >= 1600 && hp_pct(own) >= 70 {
         return true;
     }
     let danger = Fixed::from_int(TOWER_DANGER_RANGE);
-    let guarding_tower = snapshot.units.iter().find_map(|known| {
-        let tower = &known.unit;
-        (known.visible
-            && tower.team != own.team
-            && tower.team != Team::Neutral
-            && tower.kind == UnitKind::Tower
-            && tower.hp > 0
-            && objective_pos.within(tower.pos, danger))
-        .then_some(tower.pos)
-    });
-    match guarding_tower {
-        Some(tower_pos) => tower_has_creep_support(snapshot, own.team, tower_pos),
-        None => true,
-    }
-}
-
-fn tower_aggro_unsafe(snapshot: &Snapshot, own: &UnitView) -> bool {
-    let hp_pct = i64::from(own.hp).saturating_mul(100) / i64::from(own.max_hp.max(1));
-    if own.hp >= 1600 && hp_pct >= 70 {
-        return false;
-    }
-    let danger = Fixed::from_int(TOWER_DANGER_RANGE);
-    let Some(tower_pos) = snapshot.units.iter().find_map(|known| {
-        let tower = &known.unit;
-        (known.visible
-            && tower.team != own.team
-            && tower.team != Team::Neutral
-            && tower.kind == UnitKind::Tower
-            && tower.hp > 0
-            && own.pos.within(tower.pos, danger))
-        .then_some(tower.pos)
-    }) else {
-        return false;
-    };
-    !tower_has_creep_support(snapshot, own.team, tower_pos)
+    snapshot
+        .units
+        .iter()
+        .find_map(|known| {
+            (is_visible_enemy(known, own.team)
+                && known.unit.kind == UnitKind::Tower
+                && point.within(known.unit.pos, danger))
+            .then_some(known.unit.pos)
+        })
+        .is_none_or(|tower_pos| tower_has_creep_support(snapshot, own.team, tower_pos))
 }
 
 fn nearby_enemy_hero<'a>(
@@ -494,14 +479,8 @@ fn nearby_enemy_hero<'a>(
         .units
         .iter()
         .filter(|known| {
-            let unit = &known.unit;
-            known.visible
-                && unit.team != own.team
-                && unit.team != Team::Neutral
-                && unit.hp > 0
-                && unit.kind == UnitKind::Hero
-                && unit.statuses.bits & StatusFlags::INVULNERABLE == 0
-                && own.pos.within(unit.pos, reach)
+            is_attackable_enemy(known, own.team, own.pos, reach)
+                && known.unit.kind == UnitKind::Hero
         })
         .min_by_key(|known| (known.unit.hp, known.unit.id))
         .map(|known| &known.unit)
@@ -512,56 +491,32 @@ fn combat_target(
     own: &UnitView,
     reach: Fixed,
     include_structures: bool,
-) -> Option<bota_proto::EntityId> {
-    let creep = snapshot
-        .units
-        .iter()
-        .filter(|known| {
-            let unit = &known.unit;
-            known.visible
-                && unit.team != own.team
-                && unit.team != Team::Neutral
-                && unit.hp > 0
-                && bota_core::kind_def(unit.kind).lane_creep
-                && unit.statuses.bits & StatusFlags::INVULNERABLE == 0
-                && own.pos.within(unit.pos, reach)
-        })
-        .min_by_key(|known| (known.unit.hp, known.unit.id))
-        .map(|known| known.unit.id);
-    if creep.is_some() {
-        return creep;
-    }
-    if let Some(hero) = nearby_enemy_hero(snapshot, own, reach) {
-        return Some(hero.id);
-    }
-    if !include_structures {
-        return None;
-    }
+) -> Option<EntityId> {
     snapshot
         .units
         .iter()
-        .filter(|known| {
-            let unit = &known.unit;
-            known.visible
-                && unit.team != own.team
-                && unit.team != Team::Neutral
-                && unit.hp > 0
-                && matches!(
-                    unit.kind,
-                    UnitKind::Tower | UnitKind::Barracks | UnitKind::Ancient
-                )
-                && unit.statuses.bits & StatusFlags::INVULNERABLE == 0
-                && own.pos.within(unit.pos, reach)
-        })
-        .min_by_key(|known| {
-            let rank = match known.unit.kind {
-                UnitKind::Ancient => 0u8,
-                UnitKind::Tower => 1,
-                _ => 2,
+        .filter_map(|known| {
+            if !is_attackable_enemy(known, own.team, own.pos, reach) {
+                return None;
+            }
+            let rank = if bota_core::kind_def(known.unit.kind).lane_creep {
+                0u8
+            } else if known.unit.kind == UnitKind::Hero {
+                1
+            } else if include_structures {
+                match known.unit.kind {
+                    UnitKind::Ancient => 2,
+                    UnitKind::Tower => 3,
+                    UnitKind::Barracks => 4,
+                    _ => return None,
+                }
+            } else {
+                return None;
             };
-            (rank, known.unit.hp, known.unit.id)
+            Some((rank, known.unit.hp, known.unit.id))
         })
-        .map(|known| known.unit.id)
+        .min()
+        .map(|(_, _, id)| id)
 }
 
 fn enemy_near_point(
@@ -569,19 +524,12 @@ fn enemy_near_point(
     own: &UnitView,
     point: Vec2,
     radius: Fixed,
-) -> Option<bota_proto::EntityId> {
+) -> Option<EntityId> {
     snapshot
         .units
         .iter()
         .filter(|known| {
-            let unit = &known.unit;
-            known.visible
-                && unit.team != own.team
-                && unit.team != Team::Neutral
-                && unit.hp > 0
-                && (unit.kind == UnitKind::Hero || bota_core::kind_def(unit.kind).lane_creep)
-                && unit.statuses.bits & StatusFlags::INVULNERABLE == 0
-                && point.within(unit.pos, radius)
+            is_attackable_enemy(known, own.team, point, radius) && is_lane_threat(known.unit.kind)
         })
         .min_by_key(|known| {
             (
@@ -595,57 +543,18 @@ fn enemy_near_point(
 
 fn ancient_threatened(snapshot: &Snapshot, team: Team) -> Option<Vec2> {
     let at = snapshot.map.ancients[usize::from(team == Team::Dire)]?;
-    let threat = Fixed::from_int(1600);
-    snapshot
-        .units
-        .iter()
-        .any(|known| {
-            let unit = &known.unit;
-            known.visible
-                && unit.team != team
-                && unit.team != Team::Neutral
-                && unit.hp > 0
-                && (unit.kind == UnitKind::Hero || bota_core::kind_def(unit.kind).lane_creep)
-                && at.within(unit.pos, threat)
-        })
-        .then_some(at)
+    enemy_threat_near(snapshot, team, at, Fixed::from_int(1600)).then_some(at)
 }
 
 fn threatened_structure(snapshot: &Snapshot, team: Team, lane: u8) -> Option<Vec2> {
-    let towers = if team == Team::Dire {
-        snapshot.map.dire_towers
-    } else {
-        snapshot.map.radiant_towers
-    };
+    let towers = team_towers(snapshot, team);
     let threat = Fixed::from_int(1100);
-    for tier in 1..=3 {
-        let Some(&(_, _, pos)) = towers.iter().find(|&&(l, t, _)| l == lane && t == tier) else {
-            continue;
-        };
-        let alive = snapshot.units.iter().any(|known| {
-            known.visible
-                && known.unit.team == team
-                && known.unit.kind == UnitKind::Tower
-                && known.unit.hp > 0
-                && known.unit.pos == pos
-        });
-        if !alive {
-            continue;
-        }
-        let endangered = snapshot.units.iter().any(|known| {
-            let unit = &known.unit;
-            known.visible
-                && unit.team != team
-                && unit.team != Team::Neutral
-                && unit.hp > 0
-                && (unit.kind == UnitKind::Hero || bota_core::kind_def(unit.kind).lane_creep)
-                && pos.within(unit.pos, threat)
-        });
-        if endangered {
-            return Some(pos);
-        }
-    }
-    None
+    (1..=3).find_map(|tier| {
+        let &(_, _, pos) = towers.iter().find(|&&(l, t, _)| l == lane && t == tier)?;
+        (living_structure_at(snapshot, team, UnitKind::Tower, Some(pos)).is_some()
+            && enemy_threat_near(snapshot, team, pos, threat))
+        .then_some(pos)
+    })
 }
 
 fn within_segment(point: Vec2, a: Vec2, b: Vec2, radius: Fixed) -> bool {
@@ -685,16 +594,13 @@ fn furthest_allied_lane_creep(snapshot: &Snapshot, team: Team, lane: u8) -> Opti
         .units
         .iter()
         .filter(|known| {
-            let unit = &known.unit;
-            known.visible
-                && unit.team == team
-                && unit.hp > 0
-                && bota_core::kind_def(unit.kind).lane_creep
+            let pos = known.unit.pos;
+            super::is_allied_lane_creep(known, team)
                 && (line
                     .windows(2)
-                    .any(|seg| within_segment(unit.pos, seg[0], seg[1], band))
-                    || (line.len() == 1 && unit.pos.within(line[0], band))
-                    || unit.pos.within(enemy_ancient, base_band))
+                    .any(|seg| within_segment(pos, seg[0], seg[1], band))
+                    || (line.len() == 1 && pos.within(line[0], band))
+                    || pos.within(enemy_ancient, base_band))
         })
         .min_by_key(|known| {
             (
@@ -716,68 +622,37 @@ fn lane_wave_goal(snapshot: &Snapshot, lane: u8, team: Team) -> Vec2 {
         .unwrap_or_else(|| own_tier_one(snapshot, lane, team))
 }
 
-fn next_enemy_objective(
-    snapshot: &Snapshot,
-    team: Team,
-    lane: u8,
-) -> (Option<bota_proto::EntityId>, Vec2) {
+fn next_enemy_objective(snapshot: &Snapshot, team: Team, lane: u8) -> (Option<EntityId>, Vec2) {
     let enemy = team.enemy();
-    let towers = enemy_towers_slice(snapshot, team);
+    let towers = team_towers(snapshot, enemy);
     for tier in 1..=3 {
         if let Some(&(_, _, pos)) = towers.iter().find(|&&(l, t, _)| l == lane && t == tier)
-            && let Some(known) = snapshot.units.iter().find(|known| {
-                known.visible
-                    && known.unit.team == enemy
-                    && known.unit.kind == UnitKind::Tower
-                    && known.unit.hp > 0
-                    && known.unit.pos == pos
-            })
+            && let Some(id) = living_structure_at(snapshot, enemy, UnitKind::Tower, Some(pos))
         {
-            return (Some(known.unit.id), pos);
+            return (Some(id), pos);
         }
     }
     let enemy_idx = usize::from(enemy == Team::Dire);
     for &(l, _, pos) in snapshot.map.barracks[enemy_idx] {
-        if l != lane {
-            continue;
-        }
-        if let Some(known) = snapshot.units.iter().find(|known| {
-            known.visible
-                && known.unit.team == enemy
-                && known.unit.kind == UnitKind::Barracks
-                && known.unit.hp > 0
-                && known.unit.pos == pos
-        }) {
-            return (Some(known.unit.id), pos);
+        if l == lane
+            && let Some(id) = living_structure_at(snapshot, enemy, UnitKind::Barracks, Some(pos))
+        {
+            return (Some(id), pos);
         }
     }
     for &(_, tier, pos) in towers {
-        if tier != 4 {
-            continue;
-        }
-        if let Some(known) = snapshot.units.iter().find(|known| {
-            known.visible
-                && known.unit.team == enemy
-                && known.unit.kind == UnitKind::Tower
-                && known.unit.hp > 0
-                && known.unit.pos == pos
-        }) {
-            return (Some(known.unit.id), pos);
+        if tier == 4
+            && let Some(id) = living_structure_at(snapshot, enemy, UnitKind::Tower, Some(pos))
+        {
+            return (Some(id), pos);
         }
     }
     let ancient_pos = snapshot.map.ancients[enemy_idx]
         .unwrap_or_else(|| bota_core::fountain_pos(snapshot.map, enemy));
-    let ancient_id = snapshot
-        .units
-        .iter()
-        .find(|known| {
-            known.visible
-                && known.unit.team == enemy
-                && known.unit.kind == UnitKind::Ancient
-                && known.unit.hp > 0
-        })
-        .map(|known| known.unit.id);
-    (ancient_id, ancient_pos)
+    (
+        living_structure_at(snapshot, enemy, UnitKind::Ancient, None),
+        ancient_pos,
+    )
 }
 
 fn push_waypoint(snapshot: &Snapshot, own: &UnitView, lane: u8, objective: Vec2) -> Vec2 {

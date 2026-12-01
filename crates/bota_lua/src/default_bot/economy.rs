@@ -1,6 +1,6 @@
 //! An explicit baseline equipment policy; purchase rules remain in the shared binding.
 
-use super::context;
+use super::hero_context;
 use crate::{
     api::Shared,
     state::{Snapshot, State},
@@ -32,11 +32,7 @@ pub(super) fn purchase(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> 
     let call = {
         let mut state = shared.borrow_mut();
         let workshop = super::workshop_full_map(&state);
-        let Some((snapshot, own)) = (if workshop {
-            super::workshop_context(&state)
-        } else {
-            context(&state)
-        }) else {
+        let Some((snapshot, own)) = hero_context(&state, workshop) else {
             return Ok(0);
         };
         if state

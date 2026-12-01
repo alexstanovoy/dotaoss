@@ -1,6 +1,6 @@
 //! The ordinary, no-creep pregame movement slice. See native_laning.md for behaviour and coverage.
 
-use super::{COMMAND_RETRY_TICKS, distance};
+use super::COMMAND_RETRY_TICKS;
 use crate::state::{Snapshot, State};
 use bota_client_core::IssuedOrder;
 use bota_proto::{EntityId, Fixed, Order, Target, Team, UnitKind, UnitView, Vec2};
@@ -41,8 +41,7 @@ pub(super) fn movement(
     target: Vec2,
     tick: u32,
 ) -> Option<Movement> {
-    let tolerance = i128::from(MOVE_TOLERANCE.raw).pow(2);
-    if distance(position, target) <= tolerance {
+    if position.within(target, MOVE_TOLERANCE) {
         // Clear this controller's movement without cancelling unrelated actions.
         return previous
             .filter(|action| action.destination.is_some())
