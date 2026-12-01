@@ -445,7 +445,7 @@ impl World {
                 .of_wire(partner)
                 .is_none_or(|unit| self.source_stats_changed(unit, dirty));
         }
-        let reads_source = held.breakable
+        let reads_source = held.is_breakable()
             || matches!(held.kind, ModifierKind::BoneGuardSummon { .. })
             || matches!(
                 held.kind.effect_id(),

@@ -859,15 +859,13 @@ impl World {
             };
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(ally),
-                Modifier {
-                    breakable: true,
-                    ..Modifier::new(
-                        kind,
-                        Some(bearer),
-                        Some(Inflictor::Ability(AbilityId::INNER_BEAST)),
-                        Some(2),
-                    )
-                },
+                Modifier::new(
+                    kind,
+                    Some(bearer),
+                    Some(Inflictor::Ability(AbilityId::INNER_BEAST)),
+                    Some(2),
+                )
+                .with_breakable(true),
             );
         }
     }
@@ -1178,24 +1176,22 @@ fn add_drum_stack(hide: &mut ThunderhideClock, tick: u32) {
 }
 
 pub(super) fn drum_modifier(source: Entity, stacks: u16) -> Modifier {
-    Modifier {
-        breakable: true,
-        ..Modifier::new(
-            ModifierKind::Stacks {
-                effect: EffectId::THUNDERHIDE_DRUM,
-                dispel: Dispel::No,
-                stacks,
-                max_stacks: DRUM_MAX_STACKS,
-                per_stack: StatDelta {
-                    damage_pct: 1,
-                    ..StatDelta::ZERO
-                },
+    Modifier::new(
+        ModifierKind::Stacks {
+            effect: EffectId::THUNDERHIDE_DRUM,
+            dispel: Dispel::No,
+            stacks,
+            max_stacks: DRUM_MAX_STACKS,
+            per_stack: StatDelta {
+                damage_pct: 1,
+                ..StatDelta::ZERO
             },
-            Some(source),
-            Some(Inflictor::Ability(AbilityId::SUMMON_THUNDERHIDE)),
-            Some(rules::TICKS_PER_SECOND),
-        )
-    }
+        },
+        Some(source),
+        Some(Inflictor::Ability(AbilityId::SUMMON_THUNDERHIDE)),
+        Some(rules::TICKS_PER_SECOND),
+    )
+    .with_breakable(true)
 }
 
 pub(super) fn wild_axes_amp(

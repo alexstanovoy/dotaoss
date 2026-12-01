@@ -419,10 +419,7 @@ impl World {
             };
             self.put_modifier(
                 foe,
-                Modifier {
-                    breakable: true,
-                    ..Modifier::new(kind, Some(unit), inf, Some(2))
-                },
+                Modifier::new(kind, Some(unit), inf, Some(2)).with_breakable(true),
             );
         }
     }

@@ -906,7 +906,6 @@ impl World {
                 owner,
                 Modifier {
                     cached_radius: Some(desired),
-                    breakable: true,
                     ..Modifier::new(
                         ModifierKind::StatMod {
                             effect: EffectId::GRAVEKEEPERS_CLOAK,
@@ -922,6 +921,7 @@ impl World {
                         Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
                         None,
                     )
+                    .with_breakable(true)
                 },
             );
         } else if layers == 0 && cur_cached.is_some() {
@@ -956,7 +956,6 @@ impl World {
             familiar,
             Modifier {
                 cached_radius: Some(i32::from(reduction)),
-                breakable: true,
                 ..Modifier::new(
                     ModifierKind::StatMod {
                         effect: EffectId::GRAVEKEEPERS_CLOAK_AURA,
@@ -972,6 +971,7 @@ impl World {
                     Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
                     None,
                 )
+                .with_breakable(true)
             },
         );
     }

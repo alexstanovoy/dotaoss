@@ -263,21 +263,19 @@ impl World {
         } else {
             &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.pierces_magic_immunity
         };
-        Modifier {
-            pierces_immunity: self.lv_int(caster, pierces, index) > 0,
-            ..Modifier::new(
-                ModifierKind::StatMod {
-                    effect,
-                    dispel: Dispel::Basic,
-                    delta,
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
-                Some(caster),
-                Some(Inflictor::Ability(ability)),
-                Some(self.lv_ticks(caster, duration, index)),
-            )
-        }
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect,
+                dispel: Dispel::Basic,
+                delta,
+                flags: ModFlags::NONE,
+                stackable: false,
+            },
+            Some(caster),
+            Some(Inflictor::Ability(ability)),
+            Some(self.lv_ticks(caster, duration, index)),
+        )
+        .with_pierces_immunity(self.lv_int(caster, pierces, index) > 0)
     }
 
     fn store_whirling_axes(&mut self, cast: WhirlingAxes) {
@@ -329,7 +327,7 @@ impl World {
     }
 
     fn land_whirling_axe(&mut self, cast: &WhirlingAxes, enemy: Entity) {
-        if cast.dispel_enemy && !self.blocks_instant_effect(enemy, cast.debuff.pierces_immunity) {
+        if cast.dispel_enemy && !self.blocks_instant_effect(enemy, cast.debuff.pierces_immunity()) {
             self.dispel_enemy(enemy);
         }
         let hit = Hit::spell(
@@ -340,7 +338,7 @@ impl World {
             DamageKind::Magical,
             cast.damage_amp_bp,
         )
-        .with_pierces_immunity(cast.debuff.pierces_immunity);
+        .with_pierces_immunity(cast.debuff.pierces_immunity());
         self.hits.push_back(hit);
         self.put_stat_modifier(enemy, cast.debuff);
     }

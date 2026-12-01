@@ -248,9 +248,11 @@ impl World {
             self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.can_target_magic_immune, level) > 0;
         let does_break = self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.does_break, level) > 0;
         let flags = if does_break {
-            ModFlags::ROOTED.and(ModFlags::BROKEN)
-        } else {
             ModFlags::ROOTED
+                .and(ModFlags::REVEALED)
+                .and(ModFlags::BROKEN)
+        } else {
+            ModFlags::ROOTED.and(ModFlags::REVEALED)
         };
         let ensnare_mod = ModifierKind::StatMod {
             effect: EffectId::ENSNARE,

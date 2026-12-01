@@ -333,6 +333,7 @@ impl World {
             let per_tick = bota_core::mend_per_tick(total, ticks);
             let kind = if health {
                 bota_core::ModifierKind::Mending {
+                    effect: bota_proto::EffectId::MENDING,
                     per_tick,
                     breaks: false,
                 }

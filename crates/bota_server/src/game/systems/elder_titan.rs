@@ -772,13 +772,13 @@ impl World {
                 enemy,
                 Modifier {
                     cached_radius: Some(pct),
-                    breakable: self.kind.get(caster) == Some(&UnitKind::Hero),
                     ..Modifier::new(
                         kind,
                         Some(caster),
                         Some(Inflictor::Ability(AbilityId::NATURAL_ORDER)),
                         Some(NATURAL_ORDER_LINGER_TICKS),
                     )
+                    .with_breakable(self.kind.get(caster) == Some(&UnitKind::Hero))
                 },
             );
         }

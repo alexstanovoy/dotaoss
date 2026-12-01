@@ -2132,6 +2132,7 @@ impl World {
         }
         let per_tick = Fixed::from_ratio(regen_pct, 100 * rules::TICKS_PER_SECOND as i32);
         let kind = ModifierKind::Mending {
+            effect: EffectId::BALMHOOK_PROTECTION,
             per_tick,
             breaks: false,
         };

@@ -1,7 +1,10 @@
 //! What has been put on an entity: what it does, who put it on and with
 //! what, how long it holds.
 
-use bota_core::{ItemModifier, ModifierKind, NeutralAbility, item_def, rules, spell_effect};
+use bota_core::{
+    ItemModifier, ModifierKind, NeutralAbility, StackPolicy, TickSchedule, item_def, rules,
+    spell_effect,
+};
 use bota_proto::{AbilityId, Fixed, Inflictor};
 
 use crate::engine::{Entity, Table};
@@ -100,6 +103,57 @@ impl crate::engine::StateHash for ModifierRuntime {
     }
 }
 
+/// Compact bitflags packed into a single `u16` on [`Modifier`] so `size_of::<Modifier>() <= 264`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+pub struct ModifierFlags(pub u16);
+
+impl ModifierFlags {
+    pub const NONE: Self = Self(0);
+    pub const BREAKABLE: Self = Self(1 << 0);
+    pub const PIERCES_IMMUNITY: Self = Self(1 << 1);
+    pub const FIXED_DURATION: Self = Self(1 << 2);
+    pub const IGNORE_SR: Self = Self(1 << 3);
+    pub const REQUIRES_ACTIVE_ITEM: Self = Self(1 << 4);
+    pub const DYNAMIC_ALLEGIANCE: Self = Self(1 << 5);
+    const TICK_SCHEDULE_SHIFT: u32 = 6;
+    const TICK_SCHEDULE_MASK: u16 = 0b11 << Self::TICK_SCHEDULE_SHIFT;
+
+    #[inline]
+    pub const fn has(self, flag: Self) -> bool {
+        self.0 & flag.0 == flag.0
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn with(self, flag: Self) -> Self {
+        Self(self.0 | flag.0)
+    }
+
+    #[inline]
+    pub fn set(&mut self, flag: Self, on: bool) {
+        if on {
+            self.0 |= flag.0;
+        } else {
+            self.0 &= !flag.0;
+        }
+    }
+
+    #[inline]
+    pub const fn tick_schedule(self) -> TickSchedule {
+        TickSchedule::from_bits(
+            ((self.0 & Self::TICK_SCHEDULE_MASK) >> Self::TICK_SCHEDULE_SHIFT) as u8,
+        )
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn with_tick_schedule(self, schedule: TickSchedule) -> Self {
+        Self(
+            (self.0 & !Self::TICK_SCHEDULE_MASK) | ((schedule as u16) << Self::TICK_SCHEDULE_SHIFT),
+        )
+    }
+}
+
 /// One modifier on an entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Modifier {
@@ -117,14 +171,12 @@ pub struct Modifier {
     pub ticks_left: Option<u32>,
     /// Ticks it was put on for, or last renewed for: set as it is put on.
     pub ticks_total: Option<u32>,
-    /// Whether a Break on its source disables it while the break holds: what
-    /// a breakable aura put on ([`disabled_in`]).
-    pub breakable: bool,
+    /// Packed lifecycle flags (`BREAKABLE`, `PIERCES_IMMUNITY`, `FIXED_DURATION`, `IGNORE_SR`,
+    /// `REQUIRES_ACTIVE_ITEM`, `DYNAMIC_ALLEGIANCE`, and 2-bit `TickSchedule`).
+    pub flags: ModifierFlags,
     /// Resolved radius of a timed item callback, captured on creation or refresh.
     #[state_hash(ext = 0xB5)]
     pub cached_radius: Option<i32>,
-    #[state_hash(ext = 0x42)]
-    pub pierces_immunity: bool,
     #[state_hash(ext = 0x5A)]
     pub move_speed_bp: i16,
     #[state_hash(ext = 0x5A)]
@@ -133,7 +185,76 @@ pub struct Modifier {
     pub(crate) runtime: Option<ModifierRuntime>,
 }
 
+const _: () = assert!(std::mem::size_of::<Modifier>() <= 264);
+
 impl Modifier {
+    #[inline]
+    pub const fn is_breakable(&self) -> bool {
+        self.flags.has(ModifierFlags::BREAKABLE)
+    }
+
+    #[inline]
+    pub const fn pierces_immunity(&self) -> bool {
+        self.flags.has(ModifierFlags::PIERCES_IMMUNITY)
+    }
+
+    #[inline]
+    pub const fn fixed_duration(&self) -> bool {
+        self.flags.has(ModifierFlags::FIXED_DURATION)
+    }
+
+    #[inline]
+    pub const fn ignore_sr(&self) -> bool {
+        self.flags.has(ModifierFlags::IGNORE_SR)
+    }
+
+    #[inline]
+    pub const fn requires_active_item(&self) -> bool {
+        self.flags.has(ModifierFlags::REQUIRES_ACTIVE_ITEM)
+    }
+
+    #[inline]
+    pub const fn dynamic_allegiance(&self) -> bool {
+        self.flags.has(ModifierFlags::DYNAMIC_ALLEGIANCE)
+    }
+
+    #[inline]
+    pub const fn tick_schedule(&self) -> TickSchedule {
+        self.flags.tick_schedule()
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn with_breakable(mut self, on: bool) -> Self {
+        if on {
+            self.flags = self.flags.with(ModifierFlags::BREAKABLE);
+        } else {
+            self.flags = ModifierFlags(self.flags.0 & !ModifierFlags::BREAKABLE.0);
+        }
+        self
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn with_pierces_immunity(mut self, on: bool) -> Self {
+        if on {
+            self.flags = self.flags.with(ModifierFlags::PIERCES_IMMUNITY);
+        } else {
+            self.flags = ModifierFlags(self.flags.0 & !ModifierFlags::PIERCES_IMMUNITY.0);
+        }
+        self
+    }
+
+    #[inline]
+    pub fn set_breakable(&mut self, on: bool) {
+        self.flags.set(ModifierFlags::BREAKABLE, on);
+    }
+
+    #[inline]
+    pub fn set_pierces_immunity(&mut self, on: bool) {
+        self.flags.set(ModifierFlags::PIERCES_IMMUNITY, on);
+    }
+
     pub(crate) fn allegiance(&self) -> ModifierAllegiance {
         self.allegiance.unwrap_or_else(|| {
             if modifier_is_harmful(self.kind) {
@@ -163,7 +284,13 @@ impl Modifier {
                         | bota_proto::EffectId::FIREFLY,
                     ..
                 }
-        )
+        ) || checked_item_modifier(self.kind).is_some_and(|t| {
+            t.unslowable_ticks > 0
+                && self
+                    .ticks_total
+                    .zip(self.ticks_left)
+                    .is_some_and(|(total, left)| total.saturating_sub(left) == t.unslowable_ticks)
+        })
     }
 
     /// Gives a timed modifier `ticks` more time, and its full length as many:
@@ -196,6 +323,21 @@ impl Modifier {
         inflictor: Option<Inflictor>,
         ticks_left: Option<u32>,
     ) -> Modifier {
+        let item_mod = checked_item_modifier(kind);
+        let mut flags = ModifierFlags::NONE.with_tick_schedule(kind.tick_schedule());
+        if let Some(def) = bota_core::effect_def(kind.effect_id()) {
+            flags.set(ModifierFlags::FIXED_DURATION, def.fixed_duration);
+            flags.set(ModifierFlags::IGNORE_SR, def.ignore_status_resistance);
+            flags.set(ModifierFlags::DYNAMIC_ALLEGIANCE, def.dynamic_allegiance);
+        }
+        if let Some(t) = item_mod {
+            if t.fixed_duration {
+                flags = flags.with(ModifierFlags::FIXED_DURATION);
+            }
+            if t.requires_active_item {
+                flags = flags.with(ModifierFlags::REQUIRES_ACTIVE_ITEM);
+            }
+        }
         Modifier {
             kind,
             allegiance: None,
@@ -203,12 +345,11 @@ impl Modifier {
             inflictor,
             ticks_left,
             ticks_total: ticks_left,
-            breakable: false,
-            pierces_immunity: false,
+            flags,
             move_speed_bp: 0,
             echo_stomp_sleep: None,
             runtime: None,
-            cached_radius: checked_item_modifier(kind)
+            cached_radius: item_mod
                 .and_then(|template| template.movement_steal.map(|steal| steal.radius)),
         }
     }
@@ -334,7 +475,7 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
     ) {
         return true;
     }
-    if held.pierces_immunity || is_immunity_piercing_kind(held.kind) {
+    if held.pierces_immunity() || is_immunity_piercing_kind(held.kind) {
         return false;
     }
     match held.kind {
@@ -383,34 +524,67 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
 /// source of the aura, the buff or debuff is disabled for the duration"
 /// (Liquipedia, Break).
 pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
-    held.breakable
+    held.is_breakable()
         && held
             .source
             .is_some_and(|source| modifiers.get(source).is_some_and(has_break))
 }
 
-/// Whether putting `fresh` on takes `held` off: one of the same kind, save
-/// that a Shadowraze record leaves the other casters' standing ones, and that
-/// a neutral's spell replaces the one showing the same effect (the three
-/// Water Bubbles are one modifier), but only from its own source for a
-/// stacking aura or a strike. Handed Flux burns also keep their original caster identity.
-fn replaces_instance(fresh: &Modifier, held: &Modifier) -> bool {
-    let effect = bota_proto::EffectId::FLUX_DEBUFF;
-    if fresh.kind.effect_id() == effect && held.kind.effect_id() == effect {
-        return held.source == fresh.source && held.runtime == fresh.runtime;
+fn stack_policy(kind: ModifierKind) -> StackPolicy {
+    match kind {
+        ModifierKind::StatMod {
+            stackable: true, ..
+        }
+        | ModifierKind::BattleHunger {
+            stacks_independently: true,
+            ..
+        } => return StackPolicy::Multiple,
+        ModifierKind::BattleHunger { .. } | ModifierKind::PackHunterMark { .. } => {
+            return StackPolicy::PerSource;
+        }
+        ModifierKind::Spell { ability, .. } if ability.per_source() => {
+            return StackPolicy::PerSource;
+        }
+        _ => {}
     }
-    replaces(fresh, held)
+    bota_core::effect_def(kind.effect_id()).map_or(StackPolicy::Replace, |d| d.stack_policy())
 }
 
-fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
-    match (held.kind, fresh.kind) {
-        (ModifierKind::AstralStepMark { .. }, ModifierKind::AstralStepMark { .. }) => false,
-        (ModifierKind::PackHunterMark { .. }, ModifierKind::PackHunterMark { .. }) => {
-            held.source == fresh.source
+/// Whether putting `fresh` on takes `held` off, driven by declarative [`StackPolicy`]
+/// plus a small set of identity predicates where multiple variants or keys share a kind.
+fn replaces_instance(fresh: &Modifier, held: &Modifier) -> bool {
+    let same_kind = std::mem::discriminant(&held.kind) == std::mem::discriminant(&fresh.kind);
+    if !same_kind {
+        return false;
+    }
+    if let (
+        ModifierKind::ItemBuff {
+            item: had_item,
+            index: had_index,
+            ..
+        },
+        ModifierKind::ItemBuff { item, index, .. },
+    ) = (held.kind, fresh.kind)
+    {
+        let fresh_family = checked_item_modifier(fresh.kind).and_then(|t| t.lockout_family);
+        let held_family = checked_item_modifier(held.kind).and_then(|t| t.lockout_family);
+        if fresh_family.is_some() && fresh_family == held_family {
+            return true;
         }
+        let same_origin = (had_item == item && had_index == index)
+            || (!bota_core::is_neutral_item(had_item) && !bota_core::is_neutral_item(item));
+        if !same_origin {
+            return false;
+        }
+    }
+    let effect = fresh.kind.effect_id();
+    if effect == bota_proto::EffectId::FLUX_DEBUFF && held.kind.effect_id() == effect {
+        return held.source == fresh.source && held.runtime == fresh.runtime;
+    }
+    let same_identity = match (held.kind, fresh.kind) {
         // Keep unlanded Earth Spike knock-ups independent so overlapping casts both deal damage.
         (ModifierKind::EarthSpikeStun { damage, .. }, ModifierKind::EarthSpikeStun { .. }) => {
-            damage == 0
+            return damage == 0;
         }
         (
             ModifierKind::GlaivesTransfer {
@@ -424,9 +598,9 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
                 ..
             },
         ) => {
-            old_partner == partner
+            return old_partner == partner
                 && old_expiry == expires_at
-                && held.kind.effect_id() == fresh.kind.effect_id()
+                && held.kind.effect_id() == effect;
         }
         (
             ModifierKind::Periodic {
@@ -437,146 +611,43 @@ fn replaces(fresh: &Modifier, held: &Modifier) -> bool {
                 effect: bota_proto::EffectId::ARCANE_CURSE,
                 ..
             },
-        ) => held.inflictor == fresh.inflictor,
-        // Essence Shift and Saltwater Shiv stacks are independently timed.
-        (ModifierKind::EssenceShiftBuff { .. }, ModifierKind::EssenceShiftBuff { .. })
-        | (ModifierKind::EssenceShiftDebuff, ModifierKind::EssenceShiftDebuff) => false,
-        (ModifierKind::Periodic { effect: had, .. }, ModifierKind::Periodic { effect, .. })
-            if had == bota_proto::EffectId::ORACLE_PURIFYING_FLAMES && had == effect =>
-        {
-            false
+        ) => return held.inflictor == fresh.inflictor,
+        (ModifierKind::Shadowraze { .. }, ModifierKind::Shadowraze { .. }) => {
+            return held.ticks_left == Some(0) || held.source == fresh.source;
         }
-        (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
-            if matches!(
-                effect,
-                bota_proto::EffectId::SALTWATER_SHIV_DEBUFF
-                    | bota_proto::EffectId::SALTWATER_SHIV_BUFF
-            ) && had == effect =>
-        {
-            false
-        }
-        (ModifierKind::Journey { ability: had, .. }, ModifierKind::Journey { ability, .. }) => {
-            had == ability
-        }
-        (
+        (ModifierKind::Journey { ability: had, .. }, ModifierKind::Journey { ability, .. })
+        | (
             ModifierKind::DelayedSpell { ability: had, .. },
             ModifierKind::DelayedSpell { ability, .. },
         )
         | (
             ModifierKind::AuraEmitter { ability: had, .. },
             ModifierKind::AuraEmitter { ability, .. },
-        ) => had == ability,
-
+        ) => return had == ability,
+        (ModifierKind::Laid { item: had, .. }, ModifierKind::Laid { item, .. })
+        | (
+            ModifierKind::LaidMagicResist { item: had, .. },
+            ModifierKind::LaidMagicResist { item, .. },
+        ) => return had == item,
+        (ModifierKind::Spell { ability: had, .. }, ModifierKind::Spell { ability, .. }) => {
+            spell_effect(had) == spell_effect(ability)
+        }
         (
             ModifierKind::Control {
                 control: had,
                 effect: had_effect,
             },
             ModifierKind::Control { control, effect },
-        ) => {
-            had == control
-                && had_effect == effect
-                && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
-                    || held.source == fresh.source)
-        }
-        (ModifierKind::BonusArmor { effect: had, .. }, ModifierKind::BonusArmor { effect, .. }) => {
-            had == effect
-                && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
-                    || held.source == fresh.source)
-        }
-        (ModifierKind::Shadowraze { .. }, ModifierKind::Shadowraze { .. }) => {
-            held.ticks_left == Some(0) || held.source == fresh.source
-        }
-        (ModifierKind::Spell { ability: had, .. }, ModifierKind::Spell { ability, .. }) => {
-            spell_effect(had) == spell_effect(ability)
-                && (!ability.per_source() || held.source == fresh.source)
-        }
-        (
-            ModifierKind::ItemBuff {
-                item: had_item,
-                index: had_index,
-                ..
-            },
-            ModifierKind::ItemBuff { item, index, .. },
-        ) => {
-            let fresh_family =
-                checked_item_modifier(fresh.kind).and_then(|template| template.lockout_family);
-            let held_family =
-                checked_item_modifier(held.kind).and_then(|template| template.lockout_family);
-            if fresh_family.is_some() && fresh_family == held_family {
-                return true;
-            }
-            let effect = fresh.kind.effect_id();
-            let same_origin = (had_item == item && had_index == index)
-                || (!bota_core::is_neutral_item(had_item) && !bota_core::is_neutral_item(item));
-            held.kind.effect_id() == effect
-                && same_origin
-                && (!bota_core::effect_def(effect).is_some_and(|def| def.per_source)
-                    || held.source == fresh.source)
-        }
-        // What one item lays freshens its own; another item's stays.
-        (ModifierKind::Laid { item: had, .. }, ModifierKind::Laid { item, .. }) => had == item,
-        (
-            ModifierKind::LaidMagicResist { item: had, .. },
-            ModifierKind::LaidMagicResist { item, .. },
-        ) => had == item,
-        // Each Regeneration Rune taken is an instance of its own
-        // [LIQ Runes].
-        (ModifierKind::RuneRegeneration { .. }, ModifierKind::RuneRegeneration { .. }) => false,
-        // Each Sadist kill stack has its own independent duration.
-        (ModifierKind::SadistStack { .. }, ModifierKind::SadistStack { .. }) => false,
-        // Multiple Eye of the Storm clouds stack independently (e.g. via Refresher Orb).
-        (ModifierKind::EyeOfTheStorm { .. }, ModifierKind::EyeOfTheStorm { .. }) => false,
-        // Battle Hunger with Aghanim's Shard stacks independently; without Shard, recasting refreshes.
-        (
-            ModifierKind::BattleHunger { .. },
-            ModifierKind::BattleHunger {
-                stacks_independently,
-                ..
-            },
-        ) => !stacks_independently && held.source == fresh.source,
-        (ModifierKind::Taunted { effect: had }, ModifierKind::Taunted { effect }) => had == effect,
-        (
-            ModifierKind::StatMod { effect: had, .. },
-            ModifierKind::StatMod {
-                effect, stackable, ..
-            },
-        ) => {
-            !stackable
-                && had == effect
-                && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
-                    || held.source == fresh.source)
-        }
-        (ModifierKind::Periodic { effect: had, .. }, ModifierKind::Periodic { effect, .. }) => {
-            effect != bota_proto::EffectId::LINA_SLOW_BURN
-                && had == effect
-                && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
-                    || held.source == fresh.source)
-        }
-        // Each Refraction barrier has its own capacity and is spent independently.
-        (
-            ModifierKind::Barrier { .. },
-            ModifierKind::Barrier {
-                effect: bota_proto::EffectId::REFRACTION_ABSORB,
-                ..
-            },
-        ) => false,
-        // Each invisibility is its own: Glimmer Cape's barrier and secondary fade outlast a
-        // Shadow Amulet or Shadow Blade put on over it, and either keeps its backstab.
-        (ModifierKind::StatBuff { effect: had, .. }, ModifierKind::StatBuff { effect, .. })
-        | (ModifierKind::ItemInvis { effect: had, .. }, ModifierKind::ItemInvis { effect, .. })
-        | (ModifierKind::Barrier { effect: had, .. }, ModifierKind::Barrier { effect, .. })
-        | (ModifierKind::Counter { effect: had, .. }, ModifierKind::Counter { effect, .. })
-        | (ModifierKind::Stacks { effect: had, .. }, ModifierKind::Stacks { effect, .. }) => {
-            had == effect
-                && (!bota_core::effect_def(effect).is_some_and(|e| e.per_source)
-                    || held.source == fresh.source)
-        }
-        _ => {
-            std::mem::discriminant(&held.kind) == std::mem::discriminant(&fresh.kind)
-                && (!bota_core::effect_def(fresh.kind.effect_id()).is_some_and(|e| e.per_source)
-                    || held.source == fresh.source)
-        }
+        ) => had == control && had_effect == effect,
+        _ => held.kind.effect_id() == effect,
+    };
+    if !same_identity {
+        return false;
+    }
+    match stack_policy(fresh.kind) {
+        StackPolicy::Multiple => false,
+        StackPolicy::PerSource => held.source == fresh.source,
+        StackPolicy::Replace | StackPolicy::LockoutFamily(_) => true,
     }
 }
 
@@ -675,7 +746,7 @@ impl Modifiers {
         if matches!(
             fresh.kind,
             ModifierKind::ItemBuff { .. } | ModifierKind::Periodic { .. }
-        ) || fresh.kind.effect_id() == bota_proto::EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF
+        ) || stack_policy(fresh.kind) == StackPolicy::Multiple
             || fresh.clock_affects_stats()
         {
             return None;
@@ -707,15 +778,15 @@ impl Modifiers {
         {
             return None;
         }
-        if modifier.kind.effect_id() == bota_proto::EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF {
-            // Each reverberating hit has its own duration and can be dispelled.
-            modifier.ticks_total = modifier.ticks_left;
-            return self.admit(modifier);
-        }
         let previous = self
             .active()
             .find(|held| replaces_instance(&modifier, held));
         let prev_kind = previous.map(|held| held.kind);
+        let prev_tango_timer = if modifier.kind.effect_id() == bota_proto::EffectId::TANGO_HEAL {
+            previous.and_then(|held| held.ticks_left.map(|left| (left, held.ticks_total)))
+        } else {
+            None
+        };
         Self::keep_periodic_phase(&mut modifier, previous);
         if let ModifierKind::ItemBuff {
             item,
@@ -727,7 +798,8 @@ impl Modifiers {
             let template = *item_def(*item)?.modifiers.get(usize::from(*index))?;
             if (template.pulse.is_some()
                 || template.collection_period.is_some()
-                || template.movement_steal.is_some())
+                || template.movement_steal.is_some()
+                || template.damage_burn_end_pct > 0)
                 && let Some(ModifierKind::ItemBuff {
                     since: began,
                     amount: pending,
@@ -735,13 +807,22 @@ impl Modifiers {
                 }) = prev_kind
             {
                 *since = began;
-                if template.collection_period.is_some() {
+                if template.collection_period.is_some() || template.damage_burn_end_pct > 0 {
                     *amount = pending;
                 }
             }
         }
+        let (ticks_left, ticks_total) = match (prev_tango_timer, modifier.ticks_left) {
+            (Some((prev_left, prev_total)), Some(add)) => {
+                let left = prev_left.saturating_add(add);
+                let total = prev_total.map_or(left, |t| t.saturating_add(add)).max(left);
+                (Some(left), Some(total))
+            }
+            (_, ticks) => (ticks, ticks),
+        };
         let modifier = Modifier {
-            ticks_total: modifier.ticks_left,
+            ticks_left,
+            ticks_total,
             ..modifier
         };
         self.0.retain(|held| !replaces_instance(&modifier, held));
@@ -964,5 +1045,17 @@ impl Modifiers {
             inflictor,
             Some(ticks),
         ));
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn modifier_size_fits_budget() {
+        let size = std::mem::size_of::<Modifier>();
+        eprintln!("size_of::<Modifier>() = {size}");
+        assert!(size <= 264, "Modifier grew beyond 264 B: {size}");
     }
 }

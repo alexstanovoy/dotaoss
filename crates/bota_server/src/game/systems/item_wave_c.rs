@@ -1795,7 +1795,6 @@ impl World {
     fn tick_item_wave_c_damage(&mut self) {
         let entities = self.take_entity_snapshot();
         let mut dot_hits = Vec::new();
-        let mut drop_hits = Vec::new();
 
         for &entity in &entities {
             if !self.alive(entity) {
@@ -1825,17 +1824,6 @@ impl World {
                             dot_hits.push(hit(damage, *damage_amp_bp));
                         }
                     }
-                    ModifierKind::Cyclone {
-                        drop_damage,
-                        damage_amp_bp,
-                        ..
-                    } if *drop_damage > 0 && m.ticks_left == Some(1) => {
-                        // End the cyclone before refresh_stats so the drop damage
-                        // lands immediately as the target touches down.
-                        m.ticks_left = Some(0);
-                        stats_changed = true;
-                        drop_hits.push(hit(*drop_damage, *damage_amp_bp));
-                    }
                     _ => {}
                 }
             }
@@ -1845,21 +1833,9 @@ impl World {
         }
         self.recycle_entity_snapshot(entities);
 
-        for (source, inflictor, target, dmg, amp_bp) in dot_hits.into_iter().chain(drop_hits) {
-            match (inflictor, source) {
-                (Some(Inflictor::Item(item)), Some(caster)) => {
-                    self.push_item_magic_hit(caster, item, target, dmg, amp_bp);
-                }
-                // A spell's landing, as Storm Brewling's Cyclone: amplified as it was cast.
-                (Some(Inflictor::Ability(_)), _) => self.hits.push_back(crate::game::Hit::spell(
-                    source,
-                    inflictor,
-                    target,
-                    dmg,
-                    bota_proto::DamageKind::Magical,
-                    amp_bp,
-                )),
-                _ => {}
+        for (source, inflictor, target, dmg, amp_bp) in dot_hits {
+            if let (Some(Inflictor::Item(item)), Some(caster)) = (inflictor, source) {
+                self.push_item_magic_hit(caster, item, target, dmg, amp_bp);
             }
         }
     }

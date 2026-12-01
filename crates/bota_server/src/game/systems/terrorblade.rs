@@ -639,15 +639,13 @@ impl World {
                 };
                 self.renew_or_put_stat_modifier(
                     ill,
-                    Modifier {
-                        breakable: true,
-                        ..Modifier::new(
-                            aura,
-                            Some(caster),
-                            Some(Inflictor::Ability(Ab::DARK_UNITY)),
-                            Some(TB_AURA_LINGER_TICKS),
-                        )
-                    },
+                    Modifier::new(
+                        aura,
+                        Some(caster),
+                        Some(Inflictor::Ability(Ab::DARK_UNITY)),
+                        Some(TB_AURA_LINGER_TICKS),
+                    )
+                    .with_breakable(true),
                 );
             }
         }

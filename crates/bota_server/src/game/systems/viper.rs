@@ -153,7 +153,7 @@ impl World {
             since,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), DamageKind::Magical),
         };
-        let dur = Some(r::POISON_ATTACK_DURATION_TICKS + 1);
+        let dur = Some(r::POISON_ATTACK_DURATION_TICKS);
         self.put_viper_mod(on, kind, c, AbilityId::POISON_ATTACK, dur);
     }
 
@@ -260,6 +260,17 @@ impl World {
             damage_amp_bp,
         };
         self.put_viper_mod(p.target, kind, p.owner, ab, Some(duration_ticks));
+        // TickSchedule::ImmediateNoFinal: immediate beat at t=0, followed by beats at 1..N-1s.
+        if dps > 0 {
+            self.push_spell_hit(
+                Some(p.owner),
+                ab,
+                p.target,
+                dps,
+                DamageKind::Magical,
+                damage_amp_bp,
+            );
+        }
     }
 
     /// Casts Scepter Nose Dive (`D`): dives to point, releasing Nethertoxin & Corrosive Skin.
@@ -342,7 +353,7 @@ impl World {
             since,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(viper), DamageKind::Magical),
         };
-        self.put_viper_mod(on, kind, viper, AbilityId::CORROSIVE_SKIN, Some(dur + 1));
+        self.put_viper_mod(on, kind, viper, AbilityId::CORROSIVE_SKIN, Some(dur));
     }
 
     /// Periodic 1.0s DoT tick for Poison Attack, Corrosive Skin, and Viper Strike.

@@ -46,7 +46,7 @@ pub struct AuraScratch {
 impl World {
     /// A despawned source cannot resume its suppressed auras.
     pub(in crate::game) fn remove_broken_auras_from(&mut self, source: Entity) {
-        let from_source = |held: &Modifier| held.breakable && held.source == Some(source);
+        let from_source = |held: &Modifier| held.is_breakable() && held.source == Some(source);
         let receivers: Vec<_> = self
             .entities
             .iter()
@@ -382,15 +382,13 @@ impl World {
         target: Entity,
         kind: bota_core::ModifierKind,
     ) {
-        let fresh = Modifier {
-            breakable: source.aura.breakable,
-            ..Modifier::new(
-                kind,
-                Some(source.carrier),
-                source.inflictor,
-                Some(source.aura.linger),
-            )
-        };
+        let fresh = Modifier::new(
+            kind,
+            Some(source.carrier),
+            source.inflictor,
+            Some(source.aura.linger),
+        )
+        .with_breakable(source.aura.breakable);
         let outranked = self
             .modifiers
             .get(target)

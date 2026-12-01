@@ -96,12 +96,12 @@ impl World {
         if health > 0 || mana > 0 {
             self.tell_healed((user, with), target, health, mana);
         }
-        let own = if target == user {
+        let grants = if target == user && !support.self_grants.is_empty() {
             support.self_grants
         } else {
-            &[]
+            support.grants
         };
-        for &index in support.grants.iter().chain(own) {
+        for &index in grants {
             self.grant_modifier(user, target, (item, def), index);
         }
         if !locked && let Some(index) = support.lockout {

@@ -460,24 +460,22 @@ impl World {
                 .collect();
             for u in targets {
                 let dmg = if u == luna { self_dmg } else { ally_dmg };
-                let fresh = Modifier {
-                    breakable: true,
-                    ..Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::LUNAR_BLESSING,
-                            dispel: Dispel::No,
-                            delta: StatDelta {
-                                damage: dmg as i16,
-                                ..StatDelta::ZERO
-                            },
-                            flags: ModFlags::NONE,
-                            stackable: false,
+                let fresh = Modifier::new(
+                    ModifierKind::StatMod {
+                        effect: EffectId::LUNAR_BLESSING,
+                        dispel: Dispel::No,
+                        delta: StatDelta {
+                            damage: dmg as i16,
+                            ..StatDelta::ZERO
                         },
-                        Some(luna),
-                        Some(Inflictor::Ability(AbilityId::LUNAR_BLESSING)),
-                        Some(rules::AURA_LINGER_TICKS),
-                    )
-                };
+                        flags: ModFlags::NONE,
+                        stackable: false,
+                    },
+                    Some(luna),
+                    Some(Inflictor::Ability(AbilityId::LUNAR_BLESSING)),
+                    Some(rules::AURA_LINGER_TICKS),
+                )
+                .with_breakable(true);
                 self.apply_modifier(super::modifiers::ApplyCtx::fixed(u), fresh);
             }
         }

@@ -71,19 +71,7 @@ impl ApplyCtx {
 ///   nothing of damage over time (Dota 7.07 once kept the damage of slowing
 ///   damage-over-time debuffs whole); validate it before adding such effects.
 fn shortened_by_resistance(kind: ModifierKind) -> bool {
-    if matches!(
-        kind,
-        ModifierKind::Rotting { .. }
-            | ModifierKind::DustRevealed { .. }
-            | ModifierKind::FountainDamage { .. }
-            | ModifierKind::Periodic {
-                effect: bota_proto::EffectId::MORTAL_STRIKE_CURSE,
-                ..
-            }
-    ) {
-        return false;
-    }
-    true
+    !bota_core::effect_def(kind.effect_id()).is_some_and(|d| d.ignore_status_resistance)
 }
 
 /// What a periodic modifier whose `amount` is its whole damage pays on the beat at `elapsed`:
@@ -283,7 +271,35 @@ impl World {
         {
             self.put_modifier(unit, super::beastmaster::drum_modifier(source, stacks - 1));
         }
+        if reason == RemovalReason::Expired && removed.tick_schedule().fires_final() {
+            self.tick_expired_dot(unit, removed);
+        }
         match removed.kind {
+            ModifierKind::Cyclone {
+                drop_damage,
+                damage_amp_bp,
+                ..
+            } if drop_damage > 0
+                && matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled) =>
+            {
+                self.ensure_stats(unit);
+                match (removed.inflictor, removed.source) {
+                    (Some(Inflictor::Item(item)), Some(caster)) => {
+                        self.push_item_magic_hit(caster, item, unit, drop_damage, damage_amp_bp);
+                    }
+                    (Some(Inflictor::Ability(_)), _) => {
+                        self.hits.push_back(crate::game::Hit::spell(
+                            removed.source,
+                            removed.inflictor,
+                            unit,
+                            drop_damage,
+                            DamageKind::Magical,
+                            damage_amp_bp,
+                        ))
+                    }
+                    _ => {}
+                }
+            }
             ModifierKind::StatMod {
                 effect: bota_proto::EffectId::CURSED_CROWN,
                 ..
@@ -291,53 +307,12 @@ impl World {
                 self.on_cursed_crown_removed(unit, removed.source, reason);
             }
             ModifierKind::ShadowStrike {
-                tick_damage,
-                interval_ticks,
-                since,
-                scepter_scream,
-                damage_amp_bp,
+                scepter_scream: true,
                 ..
-            } => {
-                if reason == RemovalReason::Expired {
-                    let elapsed = self.tick.saturating_sub(since);
-                    let interval = u32::from(interval_ticks.max(1));
-                    if elapsed > 0 && elapsed.is_multiple_of(interval) {
-                        self.deal_periodic_spell_damage(
-                            removed.source,
-                            Some(Inflictor::Ability(AbilityId::SHADOW_STRIKE)),
-                            unit,
-                            tick_damage,
-                            DamageKind::Magical,
-                            damage_amp_bp,
-                            false,
-                        );
-                    }
-                }
-                if matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled)
-                    && scepter_scream
-                    && let Some(caster) = removed.source
-                {
-                    self.emit_scepter_shadow_strike_scream(caster, unit);
-                }
-            }
-            ModifierKind::BloodslingerDebuff {
-                dps,
-                since,
-                damage_amp_bp,
-                ..
-            } if reason == RemovalReason::Expired => {
-                let since_then = self.tick.saturating_sub(since);
-                if since_then > 0 && since_then.is_multiple_of(rules::TICKS_PER_SECOND) {
-                    self.deal_periodic_spell_damage(
-                        removed.source,
-                        removed.inflictor,
-                        unit,
-                        dps,
-                        DamageKind::Magical,
-                        damage_amp_bp,
-                        false,
-                    );
-                }
+            } if matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled)
+                && let Some(caster) = removed.source =>
+            {
+                self.emit_scepter_shadow_strike_scream(caster, unit);
             }
             ModifierKind::EarthSpikeStun {
                 damage,
@@ -374,28 +349,10 @@ impl World {
                 );
             }
             ModifierKind::Periodic {
-                effect,
-                interval_ticks,
-                amount,
-                kind,
-                is_heal,
-                lethal,
-                since,
+                effect: bota_proto::EffectId::COLD_EMBRACE,
                 ..
             } if reason == RemovalReason::Expired => {
-                self.fire_periodic_beat(
-                    unit,
-                    removed,
-                    interval_ticks,
-                    amount,
-                    kind,
-                    is_heal,
-                    lethal,
-                    since,
-                );
-                if effect == bota_proto::EffectId::COLD_EMBRACE {
-                    self.on_cold_embrace_expired(unit, removed);
-                }
+                self.on_cold_embrace_expired(unit, removed);
             }
             ModifierKind::BladeFury { .. } => {
                 self.dispel(
@@ -484,6 +441,149 @@ impl World {
                 self.on_aphotic_shield_removed(unit, reason);
             }
             _ => {}
+        }
+    }
+
+    fn tick_expired_dot(&mut self, unit: Entity, removed: &Modifier) {
+        match removed.kind {
+            ModifierKind::ShadowStrike { .. } => self.tick_shadow_strike(unit, *removed),
+            ModifierKind::BloodslingerDebuff { .. } => {
+                self.tick_bloodslinger_debuff(unit, *removed);
+            }
+            ModifierKind::BloodGrenade { .. } => self.tick_blood_grenade(unit, *removed),
+            ModifierKind::SoulDamage { .. } => self.tick_soul_damage(unit, *removed),
+            ModifierKind::ViperPoisonAttack { .. } | ModifierKind::CorrosiveSkinSlow { .. } => {
+                self.tick_viper_dot(unit, *removed);
+            }
+            ModifierKind::Periodic {
+                interval_ticks,
+                amount,
+                kind,
+                is_heal,
+                lethal,
+                since,
+                ..
+            } => {
+                self.fire_periodic_beat(
+                    unit,
+                    removed,
+                    interval_ticks,
+                    amount,
+                    kind,
+                    is_heal,
+                    lethal,
+                    since,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    fn tick_shadow_strike(&mut self, entity: Entity, modifier: Modifier) {
+        let ModifierKind::ShadowStrike {
+            tick_damage,
+            interval_ticks,
+            since,
+            damage_amp_bp,
+            ..
+        } = modifier.kind
+        else {
+            return;
+        };
+        let elapsed = self.tick.saturating_sub(since);
+        let interval = u32::from(interval_ticks.max(1));
+        if elapsed > 0 && elapsed.is_multiple_of(interval) {
+            self.deal_periodic_spell_damage(
+                modifier.source,
+                Some(Inflictor::Ability(AbilityId::SHADOW_STRIKE)),
+                entity,
+                tick_damage,
+                DamageKind::Magical,
+                damage_amp_bp,
+                false,
+            );
+        }
+    }
+
+    fn tick_bloodslinger_debuff(&mut self, entity: Entity, modifier: Modifier) {
+        let ModifierKind::BloodslingerDebuff {
+            dps,
+            since,
+            damage_amp_bp,
+            ..
+        } = modifier.kind
+        else {
+            return;
+        };
+        let since_then = self.tick.saturating_sub(since);
+        if since_then > 0 && since_then.is_multiple_of(rules::TICKS_PER_SECOND) {
+            self.deal_periodic_spell_damage(
+                modifier.source,
+                modifier.inflictor,
+                entity,
+                dps,
+                DamageKind::Magical,
+                damage_amp_bp,
+                false,
+            );
+        }
+    }
+
+    fn tick_blood_grenade(&mut self, entity: Entity, modifier: Modifier) {
+        let ModifierKind::BloodGrenade { since } = modifier.kind else {
+            return;
+        };
+        let Some(spec) = grenade_of(modifier.inflictor) else {
+            return;
+        };
+        let since_then = self.tick.saturating_sub(since);
+        if since_then > 0
+            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
+            && self.alive(entity)
+        {
+            self.push_hit(
+                modifier.source,
+                entity,
+                spec.damage_per_second,
+                DamageKind::Magical,
+                modifier.inflictor,
+            );
+        }
+    }
+
+    fn tick_soul_damage(&mut self, entity: Entity, modifier: Modifier) {
+        let ModifierKind::SoulDamage {
+            dps,
+            current_hp_pct,
+            since,
+            damage_amp_bp,
+            ..
+        } = modifier.kind
+        else {
+            return;
+        };
+        let since_then = self.tick.saturating_sub(since);
+        if since_then > 0
+            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
+            && self.alive(entity)
+        {
+            let pct_dmg = if current_hp_pct > 0 {
+                let cur_hp = self.health.get(entity).map_or(0, |h| h.hp.to_int().max(0));
+                (i64::from(cur_hp) * i64::from(current_hp_pct) / 100) as i32
+            } else {
+                0
+            };
+            let total = dps.saturating_add(pct_dmg);
+            if total > 0 {
+                self.push_hit_with_amp(
+                    modifier.source,
+                    entity,
+                    total,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                    modifier.inflictor,
+                );
+            }
         }
     }
 
@@ -991,7 +1091,7 @@ impl World {
 
     /// Applies a modifier with its normal timer and immunity rules.
     pub fn put_modifier(&mut self, target: Entity, modifier: Modifier) {
-        let immunity = if modifier.pierces_immunity {
+        let immunity = if modifier.pierces_immunity() {
             BkbRule::Pierce
         } else {
             BkbRule::Dormant
@@ -1015,7 +1115,7 @@ impl World {
     /// [`put_stat_modifier`](Self::put_stat_modifier) for an aura that puts the
     /// same modifier on every tick a unit stays in range.
     pub(crate) fn renew_or_put_stat_modifier(&mut self, target: Entity, modifier: Modifier) {
-        let immunity = if modifier.pierces_immunity {
+        let immunity = if modifier.pierces_immunity() {
             BkbRule::Pierce
         } else {
             BkbRule::Dormant
@@ -1044,7 +1144,7 @@ impl World {
                     return false;
                 }
             }
-            BkbRule::Pierce => fresh.pierces_immunity = true,
+            BkbRule::Pierce => fresh.set_pierces_immunity(true),
             BkbRule::Dormant => {}
         }
         if matches!(ctx.resistance, SrRule::Apply) {
@@ -1080,10 +1180,7 @@ impl World {
         {
             return;
         }
-        if modifier.allegiance.is_none()
-            && matches!(modifier.kind, ModifierKind::Cyclone { .. })
-            && matches!(modifier.inflictor, Some(Inflictor::Item(_)))
-        {
+        if modifier.allegiance.is_none() && modifier.dynamic_allegiance() {
             modifier.allegiance = Some(
                 if modifier.source.is_some_and(|source| self.foes(source, on)) {
                     ModifierAllegiance::Hostile
@@ -1101,7 +1198,7 @@ impl World {
                     return;
                 }
             }
-            BkbRule::Pierce => modifier.pierces_immunity = true,
+            BkbRule::Pierce => modifier.set_pierces_immunity(true),
             BkbRule::Dormant => {}
         }
         if matches!(ctx.resistance, SrRule::Apply) {
@@ -1111,9 +1208,7 @@ impl World {
     }
 
     pub(super) fn adjust_modifier_duration(&self, on: Entity, modifier: &mut Modifier) {
-        if matches!(modifier.kind, ModifierKind::Cyclone { .. })
-            && matches!(modifier.inflictor, Some(Inflictor::Item(_)))
-        {
+        if modifier.fixed_duration() {
             return;
         }
         if let Some(ticks) = modifier.ticks_left {
@@ -1131,7 +1226,10 @@ impl World {
                     }
                 }
             }
-            if !modifier.is_hostile() || !shortened_by_resistance(modifier.kind) {
+            if !modifier.is_hostile()
+                || modifier.ignore_sr()
+                || !shortened_by_resistance(modifier.kind)
+            {
                 modifier.ticks_left = Some(ticks);
                 return;
             }
@@ -1824,7 +1922,7 @@ impl World {
             let Some(on_it) = self.modifiers.get(entity) else {
                 continue;
             };
-            held.extend(on_it.active().copied());
+            held.extend(on_it.active().filter(|m| m.kind.needs_tick()).copied());
             for modifier in held.drain(..) {
                 match modifier.kind {
                     ModifierKind::ItemBuff { .. } => self.tick_item_interval(entity, modifier),
@@ -1873,26 +1971,8 @@ impl World {
                             grace_ticks,
                         );
                     }
-                    ModifierKind::ShadowStrike {
-                        tick_damage,
-                        interval_ticks,
-                        since,
-                        damage_amp_bp,
-                        ..
-                    } => {
-                        let elapsed = self.tick.saturating_sub(since);
-                        let interval = u32::from(interval_ticks.max(1));
-                        if elapsed > 0 && elapsed.is_multiple_of(interval) {
-                            self.deal_periodic_spell_damage(
-                                modifier.source,
-                                Some(Inflictor::Ability(AbilityId::SHADOW_STRIKE)),
-                                entity,
-                                tick_damage,
-                                DamageKind::Magical,
-                                damage_amp_bp,
-                                false,
-                            );
-                        }
+                    ModifierKind::ShadowStrike { .. } => {
+                        self.tick_shadow_strike(entity, modifier);
                     }
                     ModifierKind::BattleHunger {
                         tick_damage,
@@ -2165,74 +2245,14 @@ impl World {
                     ModifierKind::Laid { item, since, .. } => {
                         self.laid_beat(entity, modifier, item, since)
                     }
-                    ModifierKind::BloodGrenade { since } => {
-                        let Some(spec) = grenade_of(modifier.inflictor) else {
-                            continue;
-                        };
-                        let since_then = self.tick.saturating_sub(since);
-                        if since_then > 0
-                            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
-                            && self.alive(entity)
-                        {
-                            self.push_hit(
-                                modifier.source,
-                                entity,
-                                spec.damage_per_second,
-                                DamageKind::Magical,
-                                modifier.inflictor,
-                            );
-                        }
+                    ModifierKind::BloodGrenade { .. } => {
+                        self.tick_blood_grenade(entity, modifier);
                     }
-                    ModifierKind::SoulDamage {
-                        dps,
-                        current_hp_pct,
-                        since,
-                        damage_amp_bp,
-                        ..
-                    } => {
-                        let since_then = self.tick.saturating_sub(since);
-                        if since_then > 0
-                            && since_then.is_multiple_of(rules::TICKS_PER_SECOND)
-                            && self.alive(entity)
-                        {
-                            let pct_dmg = if current_hp_pct > 0 {
-                                let cur_hp =
-                                    self.health.get(entity).map_or(0, |h| h.hp.to_int().max(0));
-                                (i64::from(cur_hp) * i64::from(current_hp_pct) / 100) as i32
-                            } else {
-                                0
-                            };
-                            let total = dps.saturating_add(pct_dmg);
-                            if total > 0 {
-                                self.push_hit_with_amp(
-                                    modifier.source,
-                                    entity,
-                                    total,
-                                    DamageKind::Magical,
-                                    damage_amp_bp,
-                                    modifier.inflictor,
-                                );
-                            }
-                        }
+                    ModifierKind::SoulDamage { .. } => {
+                        self.tick_soul_damage(entity, modifier);
                     }
-                    ModifierKind::BloodslingerDebuff {
-                        dps,
-                        since,
-                        damage_amp_bp,
-                        ..
-                    } => {
-                        let since_then = self.tick.saturating_sub(since);
-                        if since_then > 0 && since_then.is_multiple_of(rules::TICKS_PER_SECOND) {
-                            self.deal_periodic_spell_damage(
-                                modifier.source,
-                                modifier.inflictor,
-                                entity,
-                                dps,
-                                DamageKind::Magical,
-                                damage_amp_bp,
-                                false,
-                            );
-                        }
+                    ModifierKind::BloodslingerDebuff { .. } => {
+                        self.tick_bloodslinger_debuff(entity, modifier);
                     }
                     ModifierKind::ViperPoisonAttack { .. }
                     | ModifierKind::CorrosiveSkinSlow { .. }

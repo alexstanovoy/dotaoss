@@ -725,7 +725,7 @@ impl World {
             Some(Inflictor::Ability(AbilityId::GALVANIZED)),
             None,
         );
-        m.breakable = true;
+        m.set_breakable(true);
         self.put_stat_modifier(unit, m);
     }
 

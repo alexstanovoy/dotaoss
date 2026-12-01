@@ -476,6 +476,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             cx.modifiers,
             modifiers,
             journey,
+            cx.inventory.get(entity),
+            holder_slot,
             debuff_immune,
             spell_immune,
         );
@@ -2891,6 +2893,8 @@ impl<'a> WorkingModifiers<'a> {
         table: &Table<Modifiers>,
         row: Option<&'a Modifiers>,
         journey: Option<&'a Modifier>,
+        bag: Option<&crate::game::Inventory>,
+        holder: Option<bota_proto::SlotId>,
         debuff_immune: bool,
         spell_immune: bool,
     ) -> Self {
@@ -2911,6 +2915,8 @@ impl<'a> WorkingModifiers<'a> {
             if disabled_in(table, held)
                 || modifier_suppressed_by_immunity(held, debuff_immune)
                 || !super::support::item_works(held.kind, spell_immune)
+                || (held.requires_active_item()
+                    && !active_item_present(bag, holder, held.inflictor))
                 || held.kind.seal_slow_suppressed(spell_immune)
                 || super::silencer::scepter_curse_overlapped(held, row)
                 || item_buff_outranked(held, row, spell_immune, table)
@@ -3056,7 +3062,13 @@ impl Pace {
                         held.kind,
                         ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
                             if flags.has(bota_core::ModFlags::UNSLOWABLE)
-                    )
+                    ) || crate::game::checked_item_modifier(held.kind).is_some_and(|t| {
+                        t.flags.has(bota_core::ModFlags::UNSLOWABLE)
+                            || (t.unslowable_ticks > 0
+                                && held.ticks_total.zip(held.ticks_left).is_some_and(
+                                    |(total, left)| total.saturating_sub(left) < t.unslowable_ticks,
+                                ))
+                    })
                 })
             }),
         }
@@ -3664,6 +3676,21 @@ impl ModifierFold<'_> {
                     );
                 }
                 if let Some(template) = template {
+                    if let Some(delta) = template.delta {
+                        add_stat_delta(
+                            now,
+                            sums,
+                            delta,
+                            bota_core::ModFlags::NONE,
+                            Wearer {
+                                illusion: false,
+                                ..wearer
+                            },
+                        );
+                    }
+                    if template.flags != bota_core::ModFlags::NONE {
+                        apply_presence_flags(now, sums, template.flags);
+                    }
                     if template.active_damage_block.is_some() && amount > 0 {
                         bota_core::push_damage_block(
                             &mut now.damage_blocks,
@@ -4615,6 +4642,27 @@ impl ModifierFold<'_> {
             bat.override_base = Some(1000);
         }
     }
+}
+
+fn active_item_present(
+    bag: Option<&crate::game::Inventory>,
+    holder: Option<bota_proto::SlotId>,
+    inflictor: Option<bota_proto::Inflictor>,
+) -> bool {
+    let Some(bota_proto::Inflictor::Item(item)) = inflictor else {
+        return true;
+    };
+    bag.is_some_and(|bag| {
+        bag.slots
+            .iter()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .any(|stack| {
+                stack.id == item
+                    && stack.mute == 0
+                    && !super::gear::item_muted_for_foreign_owner(holder, stack)
+            })
+    })
 }
 
 fn item_buff_outranked(

@@ -1561,7 +1561,15 @@ impl World {
             on,
             Modifier::new(
                 match pool {
-                    Pool::Health => ModifierKind::Mending { per_tick, breaks },
+                    Pool::Health => ModifierKind::Mending {
+                        effect: if eats_a_tree {
+                            bota_proto::EffectId::TANGO_HEAL
+                        } else {
+                            bota_proto::EffectId::MENDING
+                        },
+                        per_tick,
+                        breaks,
+                    },
                     Pool::Mana => ModifierKind::Clarity { per_tick, breaks },
                 },
                 Some(user),

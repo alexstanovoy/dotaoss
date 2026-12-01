@@ -577,7 +577,7 @@ impl World {
                             lethal: true,
                             since: now_tick,
                             delta: StatDelta::ZERO,
-                            flags: ModFlags::ROOTED,
+                            flags: ModFlags::ROOTED.and(ModFlags::REVEALED),
                         },
                         Some(g.owner),
                         Ab::GORGON_GRASP,

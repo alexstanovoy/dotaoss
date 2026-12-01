@@ -509,7 +509,7 @@ impl World {
                     Some(Inflictor::Ability(ability.id())),
                     None,
                 );
-                held.breakable = breakable;
+                held.set_breakable(breakable);
                 Some(held)
             })
             .collect();

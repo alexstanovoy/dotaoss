@@ -506,10 +506,8 @@ impl World {
                         &[(Stat::ManaRegen, regen)],
                         true,
                     );
-                    let m = Modifier {
-                        breakable: true,
-                        ..Modifier::new(kind, Some(cm), inf, Some(r::AURA_LINGER_TICKS))
-                    };
+                    let m = Modifier::new(kind, Some(cm), inf, Some(r::AURA_LINGER_TICKS))
+                        .with_breakable(true);
                     self.apply_modifier(super::modifiers::ApplyCtx::fixed(a), m);
                 }
             }

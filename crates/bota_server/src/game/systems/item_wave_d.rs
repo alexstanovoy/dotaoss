@@ -181,7 +181,7 @@ impl World {
                     since: self.tick,
                     damage_amp_bp: self.item_magic_amp(user),
                 },
-                spec.duration_ticks + 1,
+                spec.duration_ticks,
             )
         };
         self.put_item_modifier(user, item, mark, kind, duration);
