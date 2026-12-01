@@ -26,6 +26,7 @@ pub(crate) enum BkbRule {
     /// Refuse the effect if debuff immunity would currently suppress it.
     Respect,
     /// Mark this instance as piercing.
+    #[cfg_attr(not(test), allow(dead_code))]
     Pierce,
     /// Admit the effect with its normal immunity rules. Suppressed effects
     /// continue to count down and can take effect once immunity ends.
@@ -50,28 +51,73 @@ impl ApplyCtx {
     }
 }
 
-/// Whether a modifier is a disable or slow that status resistance shortens.
-/// Dota shortens roots, disarms and breaks like stuns. One rule by kind of
-/// debuff:
-///
-/// - A slow: its duration, whatever lays it (a neutral's spell, an item's
-///   attack passive, a hero's spell). Valve's Dota 7.34 patch notes: "Status
-///   Resistance no longer affects the impact of slows. About a half of
-///   existing slows in the game had both duration and impact reduced by
-///   Status Resistance, but now it affects only the duration of slows". The
-///   strength is slow resistance's.
-/// - Damage over time alone (a burn, Orb of Venom's poison since Dota 7.38's
-///   "Poison Attack no longer slows movement speed"): left whole. No patch
-///   note says status resistance shortens it.
-/// - A slow that also deals damage over time (a Blood Grenade, an enemy's
-///   rot, an attack passive laying both): this implementation keeps one effect
-///   with one duration, which the slow's rule shortens, and the beats past the
-///   shortened end do not land. Whether Dota keeps such an effect's total
-///   damage or its tick schedule is not settled here: the 7.34 note says
-///   nothing of damage over time (Dota 7.07 once kept the damage of slowing
-///   damage-over-time debuffs whole); validate it before adding such effects.
+/// Whether a modifier's duration is scaled by status resistance (false for Cyclone, Banish, and
+/// other effects with `ignore_status_resistance`). Periodic DoTs compress tick intervals when
+/// shortened so total ticks and total damage are preserved.
 fn shortened_by_resistance(kind: ModifierKind) -> bool {
-    !bota_core::effect_def(kind.effect_id()).is_some_and(|d| d.ignore_status_resistance)
+    !matches!(
+        kind.effect_id(),
+        EffectId::ASTRAL_IMPRISONMENT_PRISON | EffectId::SHADOW_DEMON_DISRUPTION
+    ) && !bota_core::effect_def(kind.effect_id()).is_some_and(|d| d.ignore_status_resistance)
+}
+
+fn is_hard_disable_kind(kind: ModifierKind) -> bool {
+    kind.controls(bota_core::Control::Stun)
+        || bota_core::control::is_taunt_effect(kind.effect_id())
+        || matches!(
+            kind,
+            ModifierKind::Hexed { .. } | ModifierKind::Cyclone { .. } | ModifierKind::Feared
+        )
+        || matches!(
+            kind,
+            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                if flags.has(bota_core::ModFlags::HEXED)
+                    || flags.has(bota_core::ModFlags::FEARED)
+                    || flags.has(bota_core::ModFlags::OUT_OF_WORLD)
+                    || flags.has(bota_core::ModFlags::VISIBLE_OUT_OF_WORLD)
+        )
+}
+
+fn scale_dot_period(interval: u16, base_ticks: u32, new_ticks: u32) -> u16 {
+    ((u64::from(interval) * u64::from(new_ticks)) / u64::from(base_ticks).max(1))
+        .clamp(1, u64::from(u16::MAX)) as u16
+}
+
+fn compress_dot_period(modifier: &mut Modifier, base_ticks: u32, new_ticks: u32) {
+    if super::hoodwink::pays_whole_total(modifier) {
+        return;
+    }
+    match &mut modifier.kind {
+        ModifierKind::Periodic {
+            effect,
+            interval_ticks,
+            is_heal: false,
+            ..
+        } if !matches!(
+            *effect,
+            EffectId::GORGON_GRASP_ROOT
+                | EffectId::ARCTIC_BURN_SLOW
+                | EffectId::ZEUS_CLOUD
+                | EffectId::LICH_FROST_SHIELD
+                | EffectId::LICH_ICE_SPIRE
+                | EffectId::DARK_SEER_ION_SHELL
+        ) =>
+        {
+            *interval_ticks = scale_dot_period(*interval_ticks, base_ticks, new_ticks);
+        }
+        ModifierKind::ShadowStrike { interval_ticks, .. } => {
+            *interval_ticks = scale_dot_period(*interval_ticks, base_ticks, new_ticks);
+        }
+        ModifierKind::ThunderStrike {
+            interval_ticks,
+            next_strike_in,
+            ..
+        } => {
+            *interval_ticks = scale_dot_period(*interval_ticks, base_ticks, new_ticks);
+            *next_strike_in = scale_dot_period(*next_strike_in, base_ticks, new_ticks);
+        }
+        _ => {}
+    }
 }
 
 /// What a periodic modifier whose `amount` is its whole damage pays on the beat at `elapsed`:
@@ -255,10 +301,10 @@ impl World {
             }
         }
         if reason != RemovalReason::Replaced
-            && removed.kind.controls(bota_core::Control::Stun)
-            && !self.controlled(unit, bota_core::Control::Stun)
+            && is_hard_disable_kind(removed.kind)
+            && !self.is_hard_disabled(unit)
         {
-            self.on_stun_ended_starforge(unit, removed.source);
+            self.on_hard_disable_ended_starforge(unit, removed.source);
         }
         if reason == RemovalReason::Expired
             && let ModifierKind::Stacks {
@@ -842,53 +888,47 @@ impl World {
         );
     }
 
-    pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
+    /// Active modifiers on `entity` not currently suppressed by its Debuff Immunity.
+    pub fn working_modifiers(&self, entity: Entity) -> impl Iterator<Item = &Modifier> {
         let immune = self.is_debuff_immune(entity);
-        self.modifiers.get(entity).is_some_and(|mods| {
-            mods.active().any(|m| {
-                !crate::game::modifier_suppressed_by_immunity(m, immune) && m.kind.controls(control)
-            })
-        })
+        self.modifiers
+            .get(entity)
+            .into_iter()
+            .flat_map(move |on_it| on_it.working(immune))
     }
-    /// Whether an entity is held: it neither walks, nor turns, nor swings,
-    /// nor casts until it lifts.
+
+    /// Whether `unit` is currently under any active, unsuppressed hard disable
+    /// (Stun, Hex, Cyclone, Fear, Taunt, Sleep, or Banish).
+    pub fn is_hard_disabled(&self, unit: Entity) -> bool {
+        self.working_modifiers(unit)
+            .any(|held| is_hard_disable_kind(held.kind))
+    }
+
+    pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
+        self.working_modifiers(entity)
+            .any(|m| m.kind.controls(control))
+    }
+
+    /// Whether an entity is silenced.
     pub fn silenced(&self, entity: Entity) -> bool {
         self.controlled(entity, bota_core::Control::Silence)
     }
 
     /// Whether an entity is hexed (unsuppressed by Debuff Immunity).
     pub fn hexed(&self, entity: Entity) -> bool {
-        let immune = self.is_debuff_immune(entity);
-        self.modifiers.get(entity).is_some_and(|mods| {
-            mods.active().any(|m| {
-                !crate::game::modifier_suppressed_by_immunity(m, immune)
-                    && (matches!(m.kind, ModifierKind::Hexed { .. })
-                        || matches!(
-                            m.kind,
-                            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                                if flags.has(bota_core::ModFlags::HEXED)
-                        ))
-            })
+        self.working_modifiers(entity).any(|m| {
+            matches!(m.kind, ModifierKind::Hexed { .. })
+                || matches!(
+                    m.kind,
+                    ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                        if flags.has(bota_core::ModFlags::HEXED)
+                )
         })
     }
 
     /// Whether an entity is leashed (blocks TP/Blink without cancelling non-TP channels).
     pub fn leashed(&self, entity: Entity) -> bool {
-        let immune = self.is_debuff_immune(entity);
-        self.modifiers.get(entity).is_some_and(|on_it| {
-            on_it.active().any(|held| {
-                !crate::game::modifier_suppressed_by_immunity(held, immune)
-                    && (matches!(
-                        held.kind,
-                        ModifierKind::PounceLeash { .. }
-                            | ModifierKind::ColdFeet { leashed: true, .. }
-                    ) || matches!(
-                        held.kind,
-                        ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                            if flags.has(bota_core::ModFlags::LEASHED)
-                    ))
-            })
-        })
+        self.working_modifiers(entity).any(Modifier::is_leashed)
     }
 
     pub fn held(&self, entity: Entity) -> bool {
@@ -962,24 +1002,20 @@ impl World {
 
     /// Whether an entity wears an active, unsuppressed modifier of a kind `state` holds for.
     fn wears_state(&self, entity: Entity, state: fn(ModifierKind) -> bool) -> bool {
-        let immune = self.is_debuff_immune(entity);
-        self.modifiers.get(entity).is_some_and(|on_it| {
-            on_it.active().any(|held| {
-                !crate::game::modifier_suppressed_by_immunity(held, immune) && state(held.kind)
-            })
-        })
+        self.working_modifiers(entity).any(|held| state(held.kind))
     }
 
-    /// Whether an entity is broken: its own passives do nothing. What the
-    /// auras a Break silences put on stays on and does nothing
-    /// ([`World::disabled`]); the blows it lays strikes on and the throes of
-    /// its death stop; a building's aura and what others put on it work as
-    /// before.
     /// Whether `entity` is broken (passives disabled).
     pub fn broken(&self, entity: Entity) -> bool {
         self.modifiers
             .get(entity)
             .is_some_and(crate::game::has_break)
+    }
+
+    /// Whether `unit` is currently Broken and `ability` is breakable per its [`bota_core::AbilityDef`].
+    #[must_use]
+    pub fn is_passive_broken(&self, unit: Entity, ability: AbilityId) -> bool {
+        self.broken(unit) && bota_core::ability_def(ability).is_some_and(|def| def.breakable)
     }
 
     /// Whether a modifier on a unit is disabled: [`disabled_in`].
@@ -990,17 +1026,13 @@ impl World {
     /// Whether an entity is feared: it runs from whoever put the fear on,
     /// and neither swings nor casts until it lifts.
     pub fn feared(&self, entity: Entity) -> bool {
-        let immune = self.is_debuff_immune(entity);
-        self.modifiers.get(entity).is_some_and(|on_it| {
-            on_it.active().any(|held| {
-                !crate::game::modifier_suppressed_by_immunity(held, immune)
-                    && (held.kind == ModifierKind::Feared
-                        || matches!(
-                            held.kind,
-                            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                                if flags.has(bota_core::ModFlags::FEARED)
-                        ))
-            })
+        self.working_modifiers(entity).any(|held| {
+            held.kind == ModifierKind::Feared
+                || matches!(
+                    held.kind,
+                    ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                        if flags.has(bota_core::ModFlags::FEARED)
+                )
         })
     }
 
@@ -1014,15 +1046,13 @@ impl World {
 
     /// Whoever a feared entity runs from, while that one is still known.
     pub fn flees_from(&self, entity: Entity) -> Option<Entity> {
-        let immune = self.is_debuff_immune(entity);
-        self.modifiers.get(entity)?.active().find_map(|held| {
-            (!crate::game::modifier_suppressed_by_immunity(held, immune)
-                && (held.kind == ModifierKind::Feared
-                    || matches!(
-                        held.kind,
-                        ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                            if flags.has(bota_core::ModFlags::FEARED)
-                    )))
+        self.working_modifiers(entity).find_map(|held| {
+            (held.kind == ModifierKind::Feared
+                || matches!(
+                    held.kind,
+                    ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+                        if flags.has(bota_core::ModFlags::FEARED)
+                ))
             .then_some(held.source)?
         })
     }
@@ -1091,16 +1121,11 @@ impl World {
 
     /// Applies a modifier with its normal timer and immunity rules.
     pub fn put_modifier(&mut self, target: Entity, modifier: Modifier) {
-        let immunity = if modifier.pierces_immunity() {
-            BkbRule::Pierce
-        } else {
-            BkbRule::Dormant
-        };
         self.apply_modifier(
             ApplyCtx {
                 target,
                 resistance: SrRule::Apply,
-                immunity,
+                immunity: BkbRule::Dormant,
             },
             modifier,
         );
@@ -1115,18 +1140,42 @@ impl World {
     /// [`put_stat_modifier`](Self::put_stat_modifier) for an aura that puts the
     /// same modifier on every tick a unit stays in range.
     pub(crate) fn renew_or_put_stat_modifier(&mut self, target: Entity, modifier: Modifier) {
-        let immunity = if modifier.pierces_immunity() {
-            BkbRule::Pierce
-        } else {
-            BkbRule::Dormant
-        };
         let ctx = ApplyCtx {
             target,
             resistance: SrRule::Apply,
-            immunity,
+            immunity: BkbRule::Dormant,
         };
         if !self.renew_held_modifier(ctx, modifier) {
             self.put_stat_modifier(target, modifier);
+        }
+    }
+
+    fn resolve_admission(&self, ctx: ApplyCtx, modifier: &mut Modifier) -> bool {
+        let on = ctx.target;
+        match ctx.immunity {
+            BkbRule::Respect
+                if crate::game::modifier_suppressed_by_immunity(
+                    modifier,
+                    self.is_debuff_immune(on),
+                ) =>
+            {
+                return false;
+            }
+            BkbRule::Pierce => modifier.set_pierces_immunity(true),
+            BkbRule::Respect | BkbRule::Dormant => {}
+        }
+        if matches!(ctx.resistance, SrRule::Apply) {
+            self.adjust_modifier_duration(on, modifier);
+        }
+        true
+    }
+
+    fn note_effective_modifier_hostility(&mut self, on: Entity, held: &Modifier) {
+        if held.is_hostile()
+            && !disabled_in(&self.modifiers, held)
+            && !crate::game::modifier_suppressed_by_immunity(held, self.is_debuff_immune(on))
+        {
+            self.note_hurt_by(held.source, on);
         }
     }
 
@@ -1138,19 +1187,9 @@ impl World {
     /// caller applies `fresh` as usual.
     pub(super) fn renew_held_modifier(&mut self, ctx: ApplyCtx, mut fresh: Modifier) -> bool {
         let on = ctx.target;
-        match ctx.immunity {
-            BkbRule::Respect => {
-                if crate::game::modifier_suppressed_by_immunity(&fresh, self.is_debuff_immune(on)) {
-                    return false;
-                }
-            }
-            BkbRule::Pierce => fresh.set_pierces_immunity(true),
-            BkbRule::Dormant => {}
+        if !self.resolve_admission(ctx, &mut fresh) {
+            return false;
         }
-        if matches!(ctx.resistance, SrRule::Apply) {
-            self.adjust_modifier_duration(on, &mut fresh);
-        }
-        // Only the timer moves, as `Modifiers::put` would set it.
         let Some(held) = self
             .modifiers
             .get_mut_untracked(on)
@@ -1161,13 +1200,7 @@ impl World {
         held.ticks_left = fresh.ticks_left;
         held.ticks_total = fresh.ticks_left;
         let held = *held;
-        // What `store_modifier` does besides storing.
-        if held.is_hostile()
-            && !disabled_in(&self.modifiers, &held)
-            && !crate::game::modifier_suppressed_by_immunity(&held, self.is_debuff_immune(on))
-        {
-            self.note_hurt_by(held.source, on);
-        }
+        self.note_effective_modifier_hostility(on, &held);
         self.record_mark_sight(on, &held);
         true
     }
@@ -1189,20 +1222,8 @@ impl World {
                 },
             );
         }
-        match ctx.immunity {
-            BkbRule::Respect => {
-                if crate::game::modifier_suppressed_by_immunity(
-                    &modifier,
-                    self.is_debuff_immune(on),
-                ) {
-                    return;
-                }
-            }
-            BkbRule::Pierce => modifier.set_pierces_immunity(true),
-            BkbRule::Dormant => {}
-        }
-        if matches!(ctx.resistance, SrRule::Apply) {
-            self.adjust_modifier_duration(on, &mut modifier);
+        if !self.resolve_admission(ctx, &mut modifier) {
+            return;
         }
         self.store_modifier(on, modifier);
     }
@@ -1254,6 +1275,9 @@ impl World {
                         .clamp(1, u64::from(u32::MAX)) as u32;
                 }
             }
+            if adjusted < ticks {
+                compress_dot_period(modifier, ticks, adjusted);
+            }
             modifier.ticks_left = Some(adjusted);
         }
     }
@@ -1269,12 +1293,7 @@ impl World {
                     .to_int(),
             );
         }
-        if modifier.is_hostile()
-            && !disabled_in(&self.modifiers, &modifier)
-            && !crate::game::modifier_suppressed_by_immunity(&modifier, self.is_debuff_immune(on))
-        {
-            self.note_hurt_by(modifier.source, on);
-        }
+        self.note_effective_modifier_hostility(on, &modifier);
         self.record_mark_sight(on, &modifier);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);

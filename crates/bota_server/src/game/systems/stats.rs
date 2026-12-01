@@ -2929,9 +2929,16 @@ impl<'a> WorkingModifiers<'a> {
         };
         let mut tails = [0; EFFECT_BUCKETS];
         let mut resistance = [ResistanceSources::new(); 3];
-        for held in row.into_iter().flat_map(Modifiers::active).chain(journey) {
+        for held in row
+            .into_iter()
+            .flat_map(|on_it| on_it.working(debuff_immune))
+            .chain(
+                journey
+                    .into_iter()
+                    .filter(|held| !modifier_suppressed_by_immunity(held, debuff_immune)),
+            )
+        {
             if disabled_in(table, held)
-                || modifier_suppressed_by_immunity(held, debuff_immune)
                 || !super::support::item_works(held.kind, spell_immune)
                 || (held.requires_active_item()
                     && !active_item_present(bag, holder, held.inflictor))

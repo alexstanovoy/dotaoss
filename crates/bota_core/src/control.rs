@@ -120,7 +120,9 @@ pub const fn is_taunt_effect(effect: EffectId) -> bool {
 pub const fn proves_leash(effect: EffectId, immune: bool) -> bool {
     match effect {
         EffectId::SOULBIND => true,
-        EffectId::POUNCE_LEASH | EffectId::DREAM_COIL => !immune,
+        EffectId::POUNCE_LEASH | EffectId::DREAM_COIL | EffectId::TIDEHUNTER_DEAD_IN_THE_WATER => {
+            !immune
+        }
         _ => false,
     }
 }
@@ -370,6 +372,8 @@ mod tests {
             (EffectId::DREAM_COIL, true, false),
             (EffectId::POUNCE_LEASH, false, true),
             (EffectId::POUNCE_LEASH, true, false),
+            (EffectId::TIDEHUNTER_DEAD_IN_THE_WATER, false, true),
+            (EffectId::TIDEHUNTER_DEAD_IN_THE_WATER, true, false),
             (EffectId::DUEL, false, false),
         ] {
             assert_eq!(

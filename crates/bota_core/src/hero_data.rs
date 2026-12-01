@@ -799,12 +799,11 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         CastRange::Base
     };
 
-    let pierces = if matches!(data.pierces_immunity, Some(true))
-        || data.target_flags.has(TargetFlags::MAGIC_IMMUNE_ENEMIES)
-    {
-        Pierces::Yes
-    } else {
-        Pierces::No
+    let pierces = match data.pierces_immunity {
+        Some(true) => Pierces::Yes,
+        Some(false) => Pierces::No,
+        None if data.target_flags.has(TargetFlags::MAGIC_IMMUNE_ENEMIES) => Pierces::Yes,
+        None => Pierces::No,
     };
 
     let mana: &'static [i32] = if is_passive && data.mana.len() == 1 && data.mana[0] == 0 {

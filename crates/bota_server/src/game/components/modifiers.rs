@@ -117,6 +117,7 @@ impl ModifierFlags {
     pub const DYNAMIC_ALLEGIANCE: Self = Self(1 << 5);
     const TICK_SCHEDULE_SHIFT: u32 = 6;
     const TICK_SCHEDULE_MASK: u16 = 0b11 << Self::TICK_SCHEDULE_SHIFT;
+    pub const LEASHED: Self = Self(1 << 8);
 
     #[inline]
     pub const fn has(self, flag: Self) -> bool {
@@ -130,12 +131,18 @@ impl ModifierFlags {
     }
 
     #[inline]
-    pub fn set(&mut self, flag: Self, on: bool) {
+    #[must_use]
+    pub const fn with_set(self, flag: Self, on: bool) -> Self {
         if on {
-            self.0 |= flag.0;
+            Self(self.0 | flag.0)
         } else {
-            self.0 &= !flag.0;
+            Self(self.0 & !flag.0)
         }
+    }
+
+    #[inline]
+    pub fn set(&mut self, flag: Self, on: bool) {
+        *self = self.with_set(flag, on);
     }
 
     #[inline]
@@ -224,24 +231,28 @@ impl Modifier {
     }
 
     #[inline]
+    pub const fn is_leashed(&self) -> bool {
+        self.flags.has(ModifierFlags::LEASHED)
+    }
+
+    #[inline]
+    #[must_use]
+    pub const fn with_ignore_sr(mut self, on: bool) -> Self {
+        self.flags = self.flags.with_set(ModifierFlags::IGNORE_SR, on);
+        self
+    }
+
+    #[inline]
     #[must_use]
     pub const fn with_breakable(mut self, on: bool) -> Self {
-        if on {
-            self.flags = self.flags.with(ModifierFlags::BREAKABLE);
-        } else {
-            self.flags = ModifierFlags(self.flags.0 & !ModifierFlags::BREAKABLE.0);
-        }
+        self.flags = self.flags.with_set(ModifierFlags::BREAKABLE, on);
         self
     }
 
     #[inline]
     #[must_use]
     pub const fn with_pierces_immunity(mut self, on: bool) -> Self {
-        if on {
-            self.flags = self.flags.with(ModifierFlags::PIERCES_IMMUNITY);
-        } else {
-            self.flags = ModifierFlags(self.flags.0 & !ModifierFlags::PIERCES_IMMUNITY.0);
-        }
+        self.flags = self.flags.with_set(ModifierFlags::PIERCES_IMMUNITY, on);
         self
     }
 
@@ -338,6 +349,11 @@ impl Modifier {
                 flags = flags.with(ModifierFlags::REQUIRES_ACTIVE_ITEM);
             }
         }
+        flags.set(
+            ModifierFlags::PIERCES_IMMUNITY,
+            default_pierces_immunity(kind, inflictor, item_mod),
+        );
+        flags.set(ModifierFlags::LEASHED, kind_leashes(kind));
         Modifier {
             kind,
             allegiance: None,
@@ -384,9 +400,7 @@ pub(crate) fn has_break(on_it: &Modifiers) -> bool {
 }
 
 pub(crate) fn break_with_immunity(on_it: &Modifiers, immune: bool) -> bool {
-    on_it
-        .active()
-        .any(|held| held.kind.breaks() && !modifier_suppressed_by_immunity(held, immune))
+    on_it.working(immune).any(|held| held.kind.breaks())
 }
 
 pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
@@ -405,105 +419,100 @@ pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
     }
 }
 
-fn inflictor_suppressed_by_immunity(inflictor: Option<bota_proto::Inflictor>) -> bool {
-    match inflictor {
-        Some(bota_proto::Inflictor::Ability(ab)) => {
-            !bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
-        }
-        Some(bota_proto::Inflictor::Item(item)) => {
-            let pierces = bota_core::item_def(item).is_some_and(|def| {
-                matches!(
-                    def.effect,
-                    bota_core::UseSpec::TargetEffect(bota_core::TargetEffectSpec {
-                        pierces_immunity: true,
-                        ..
-                    }) | bota_core::UseSpec::AreaEffect(bota_core::AreaEffectSpec {
-                        pierces_immunity: true,
-                        ..
-                    })
-                ) || def
-                    .carried
-                    .strikes
-                    .iter()
-                    .any(|s| matches!(s, bota_core::Strike::Bash { .. }))
-            });
-            !pierces
-        }
-        None => true,
-    }
-}
-
-fn is_immunity_piercing_kind(kind: ModifierKind) -> bool {
+fn kind_leashes(kind: ModifierKind) -> bool {
     matches!(
         kind,
-        ModifierKind::Dismembered { .. }
-            | ModifierKind::SonicWaveDamage { .. }
-            | ModifierKind::SonicWaveKnockback { .. }
-            | ModifierKind::CounterHelixDamageReduction { .. }
-            | ModifierKind::IceBlast { .. }
-            | ModifierKind::ViperStrike { .. }
-            | ModifierKind::EssenceShiftDebuff
-            | ModifierKind::HeartstopperAura { .. }
-            | ModifierKind::StatBuff {
-                effect: bota_proto::EffectId::STATIC_LINK_DEBUFF,
-                ..
-            }
-            | ModifierKind::Stacks {
-                effect: bota_proto::EffectId::TOMBSTONE_ZOMBIE_DEATHLUST,
-                ..
-            }
-            | ModifierKind::StatMod {
-                effect: bota_proto::EffectId::MACROPYRE_ICE_SLOW,
-                ..
-            }
-            | ModifierKind::FountainDamage { .. }
+        ModifierKind::PounceLeash { .. }
+            | ModifierKind::ColdFeet { leashed: true, .. }
+            | ModifierKind::DeadInTheWater { .. }
+    ) || matches!(
+        kind,
+        ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
+            if flags.has(bota_core::ModFlags::LEASHED)
     )
 }
 
-/// Whether `held` is a non-piercing harmful debuff currently suppressed (dormant) by
-/// Dota 7.33+ Debuff Immunity. Its timer and Magical DoT ticks still run, and any
-/// remaining duration takes effect immediately when Debuff Immunity expires.
-pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> bool {
-    if !spell_immune || !held.is_hostile() {
-        return false;
-    }
-    if matches!(
-        held.kind.effect_id(),
-        bota_proto::EffectId::PRIMAL_ROAR_SLOW
-            | bota_proto::EffectId::WISP_TETHER_SLOW
-            | bota_proto::EffectId::STIFLING_DAGGER_SLOW
-    ) {
-        return true;
-    }
-    if held.pierces_immunity() || is_immunity_piercing_kind(held.kind) {
-        return false;
-    }
-    match held.kind {
-        ModifierKind::ItemBuff { .. } => {
-            !checked_item_modifier(held.kind).is_some_and(|t| t.pierces_immunity)
+fn inflictor_pierces_immunity(inflictor: Option<bota_proto::Inflictor>) -> bool {
+    match inflictor {
+        Some(bota_proto::Inflictor::Ability(ab)) => {
+            bota_core::ability_def(ab).is_some_and(|d| d.pierces != bota_core::Pierces::No)
         }
-        ModifierKind::Laid { item, .. } => !bota_core::item_def(item)
+        Some(bota_proto::Inflictor::Item(item)) => bota_core::item_def(item).is_some_and(|def| {
+            matches!(
+                def.effect,
+                bota_core::UseSpec::TargetEffect(bota_core::TargetEffectSpec {
+                    pierces_immunity: true,
+                    ..
+                }) | bota_core::UseSpec::AreaEffect(bota_core::AreaEffectSpec {
+                    pierces_immunity: true,
+                    ..
+                })
+            ) || def
+                .carried
+                .strikes
+                .iter()
+                .any(|s| matches!(s, bota_core::Strike::Bash { .. }))
+        }),
+        None => false,
+    }
+}
+
+fn default_pierces_immunity(
+    kind: ModifierKind,
+    inflictor: Option<bota_proto::Inflictor>,
+    item_mod: Option<ItemModifier>,
+) -> bool {
+    use bota_proto::EffectId as Ef;
+    if matches!(
+        kind.effect_id(),
+        Ef::PRIMAL_ROAR_SLOW | Ef::WISP_TETHER_SLOW | Ef::STIFLING_DAGGER_SLOW | Ef::ACID_SPRAY
+    ) {
+        return false;
+    }
+    match kind {
+        ModifierKind::Dismembered { .. }
+        | ModifierKind::SonicWaveDamage { .. }
+        | ModifierKind::SonicWaveKnockback { .. }
+        | ModifierKind::CounterHelixDamageReduction { .. }
+        | ModifierKind::IceBlast { .. }
+        | ModifierKind::ViperStrike { .. }
+        | ModifierKind::EssenceShiftDebuff
+        | ModifierKind::HeartstopperAura { .. }
+        | ModifierKind::StatBuff {
+            effect: Ef::STATIC_LINK_DEBUFF,
+            ..
+        }
+        | ModifierKind::Stacks {
+            effect: Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
+            ..
+        }
+        | ModifierKind::StatMod {
+            effect: Ef::MACROPYRE_ICE_SLOW,
+            ..
+        }
+        | ModifierKind::FountainDamage { .. } => true,
+        ModifierKind::ItemBuff { .. } => item_mod.is_some_and(|t| t.pierces_immunity),
+        ModifierKind::Laid { item, .. } => bota_core::item_def(item)
             .and_then(|d| d.on_attack)
             .is_some_and(|l| l.pierces_immunity),
         ModifierKind::StatMod {
-            effect: bota_proto::EffectId::ENSNARE,
+            effect: Ef::ENSNARE,
             flags,
             ..
-        } if flags.has(bota_core::ModFlags::BROKEN) => false,
+        } if flags.has(bota_core::ModFlags::BROKEN) => true,
         ModifierKind::StatMod {
-            effect: bota_proto::EffectId::WINTERS_CURSE_TAUNT,
+            effect: Ef::WINTERS_CURSE_TAUNT,
             ..
         }
         | ModifierKind::Periodic {
-            effect: bota_proto::EffectId::INFEST_DOT | bota_proto::EffectId::ARCANE_CURSE,
+            effect: Ef::INFEST_DOT | Ef::ARCANE_CURSE,
             ..
         }
-        | ModifierKind::LastWord { .. } => true,
-        ModifierKind::Taunted { effect } => !matches!(
-            effect,
-            bota_proto::EffectId::BERSERKERS_CALL | bota_proto::EffectId::HUSKAR_LIFE_BREAK_TAUNT
-        ),
-        ModifierKind::Spell { ability, .. } => !bota_core::ability_def(ability.id())
+        | ModifierKind::LastWord { .. } => false,
+        ModifierKind::Taunted { effect } => {
+            matches!(effect, Ef::BERSERKERS_CALL | Ef::HUSKAR_LIFE_BREAK_TAUNT)
+        }
+        ModifierKind::Spell { ability, .. } => bota_core::ability_def(ability.id())
             .is_some_and(|d| d.pierces != bota_core::Pierces::No),
         ModifierKind::Stunned
         | ModifierKind::Rooted
@@ -512,9 +521,18 @@ pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> b
         | ModifierKind::AstralStepMark { .. }
         | ModifierKind::StatMod { .. }
         | ModifierKind::Periodic { .. }
-        | ModifierKind::Stacks { .. } => inflictor_suppressed_by_immunity(held.inflictor),
-        _ => true,
+        | ModifierKind::Stacks { .. }
+        | ModifierKind::Counter { .. } => inflictor_pierces_immunity(inflictor),
+        _ => false,
     }
+}
+
+/// Whether `held` is a non-piercing harmful debuff currently suppressed (dormant) by
+/// Dota 7.33+ Debuff Immunity. Its timer and Magical DoT ticks still run, and any
+/// remaining duration takes effect immediately when Debuff Immunity expires.
+#[inline]
+pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> bool {
+    spell_immune && held.is_hostile() && !held.pierces_immunity()
 }
 
 /// Whether a modifier is disabled: a breakable aura put it on, and a Break
@@ -664,6 +682,13 @@ impl Modifiers {
     /// Every modifier that has not run out.
     pub fn active(&self) -> impl Iterator<Item = &Modifier> {
         self.0.iter().filter(|held| held.ticks_left != Some(0))
+    }
+
+    /// Every active modifier not currently suppressed by Debuff Immunity.
+    #[inline]
+    pub fn working(&self, immune: bool) -> impl Iterator<Item = &Modifier> {
+        self.active()
+            .filter(move |held| !modifier_suppressed_by_immunity(held, immune))
     }
 
     pub(crate) fn promise_ledger(&mut self) -> Option<&mut PromiseLedger> {
@@ -988,17 +1013,22 @@ impl Modifiers {
         })
     }
 
-    /// Active Shadowraze hits held for this exact caster generation; zero
-    /// when absent.
+    fn raze_stacks_in<'a>(mut iter: impl Iterator<Item = &'a Modifier>, caster: Entity) -> u8 {
+        iter.find_map(|held| match held.kind {
+            ModifierKind::Shadowraze { stacks, .. } if held.source == Some(caster) => Some(stacks),
+            _ => None,
+        })
+        .unwrap_or(0)
+    }
+
+    /// Active Shadowraze hits held for this exact caster generation; zero when absent.
     pub fn raze_stacks(&self, caster: Entity) -> u8 {
-        self.active()
-            .find_map(|held| match held.kind {
-                ModifierKind::Shadowraze { stacks, .. } if held.source == Some(caster) => {
-                    Some(stacks)
-                }
-                _ => None,
-            })
-            .unwrap_or(0)
+        Self::raze_stacks_in(self.active(), caster)
+    }
+
+    /// Active, unsuppressed Shadowraze stacks held for `caster` (zero while Debuff Immune).
+    pub fn working_raze_stacks(&self, caster: Entity) -> u8 {
+        Self::raze_stacks_in(self.working(has_debuff_immunity(self)), caster)
     }
 
     /// The fountain's shots stacked on the unit; zero for none.
