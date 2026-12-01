@@ -88,10 +88,9 @@ fn front(
     )?;
     let value = front.amount;
     let result = if let Some(offset) = offset {
-        context.vectors.location(
-            vm,
-            offset_position(&front.line, value, offset, state.team, team),
-        )?
+        context
+            .vectors
+            .location(vm, offset_position(&front.line, value, offset, state.team))?
     } else {
         Value::Number(f64::from(value.clamp(0.0, 1.0) as f32))
     };
@@ -197,13 +196,19 @@ fn cached_front(
     })
 }
 
-fn offset_position(line: &[Vec2], front: f64, offset: f64, viewer: Team, team: Team) -> Vec2 {
+fn offset_position(line: &[Vec2], front: f64, offset: f64, viewer: Team) -> Vec2 {
     let amount = if viewer == Team::Dire {
         1.0 - front
     } else {
         front
     };
-    let delta = if team == Team::Dire { -offset } else { offset };
+    // Live Dota 7.42a always orients `delta` along the caller's (`viewer`) lane direction
+    // (negative pulls toward own base, positive pushes toward enemy base), even for enemy fronts.
+    let delta = if viewer == Team::Dire {
+        -offset
+    } else {
+        offset
+    };
     let length = super::queries::lane_length(line);
     super::queries::lane_position(line, (amount * length + delta).clamp(0.0, length))
 }

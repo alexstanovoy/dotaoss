@@ -97,16 +97,23 @@ fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<u
     };
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(8 + lookups * (unit_lookup + snapshot.players.len() as u64))?;
-    let a = match state.position(id) {
+    let position_of = |id| {
+        if state.workshop_layout {
+            state.askable(id).then(|| state.position(id)).flatten()
+        } else {
+            state.position(id)
+        }
+    };
+    let a = match position_of(id) {
         Some(position) => position,
-        None if state.workshop_layout => vector::origin(),
+        None if state.workshop_layout => return vm.results(&[Value::Number(0.0)]),
         None => return Err(vm.error("unit is no longer known")),
     };
     let b = match destination {
         Destination::Point(point) => point,
-        Destination::Unit(id) => match state.position(id) {
+        Destination::Unit(id) => match position_of(id) {
             Some(position) => position,
-            None if state.workshop_layout => vector::origin(),
+            None if state.workshop_layout => return vm.results(&[Value::Number(0.0)]),
             None => return Err(vm.error("unit is no longer known")),
         },
     };

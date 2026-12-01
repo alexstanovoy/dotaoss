@@ -18,7 +18,12 @@ fn get_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
     vm.charge_fuel(super::CALL_FUEL)?;
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
-    let position = match state.position(id) {
+    let known_position = if state.workshop_layout {
+        state.askable(id).then(|| state.position(id)).flatten()
+    } else {
+        state.position(id)
+    };
+    let position = match known_position {
         Some(position) => position,
         None if state.workshop_layout => vector::origin(),
         None => return Err(vm.error("unit is no longer known")),

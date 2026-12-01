@@ -11,8 +11,9 @@ pub(crate) const MAX_ORDERS: usize = 64;
 /// Action controllers of a bot: its hero, its courier, and the other units it owns and
 /// controls (summons, illusions, dominated creeps), up to [`MINION_BODIES`] of them at once.
 pub(crate) const CONTROLLED_BODIES: usize = 2 + MINION_BODIES;
-/// Minions a bot may drive through persistent actions at once; more are given no controller.
-pub(crate) const MINION_BODIES: usize = 8;
+/// Minions a bot may drive through persistent actions at once; covers Broodmother spiderlings,
+/// Phantom Lancer illusions, and multi-summon zoo lineups without overflowing controllers.
+pub(crate) const MINION_BODIES: usize = 32;
 const FIRST_MINION_BODY: usize = 2;
 const MAX_HANDLES: usize = 8192;
 /// Resolving a handle or a tracked unit is an indexed lookup: its price does not grow with the
@@ -396,7 +397,6 @@ fn attack_facts(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<At
     facts
 }
 
-#[derive(Default)]
 pub(crate) struct BotState {
     pub last_chat: Option<u32>,
     pub target: Option<EntityId>,
@@ -408,6 +408,23 @@ pub(crate) struct BotState {
     pub courier_command: Option<(u8, u32)>,
     pub native_laning: Option<crate::default_bot::LaningMovement>,
     pub actions: [bota_client_core::bot_actions::BotActions; CONTROLLED_BODIES],
+}
+
+impl Default for BotState {
+    fn default() -> Self {
+        Self {
+            last_chat: None,
+            target: None,
+            next_purchase: 0,
+            mode: 0,
+            desire: 0.0,
+            pending_once: None,
+            native_courier: None,
+            courier_command: None,
+            native_laning: None,
+            actions: std::array::from_fn(|_| bota_client_core::bot_actions::BotActions::default()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -498,6 +515,9 @@ pub(crate) struct TeamDesires {
     pub baseline_push: Option<LaneDesires>,
     pub baseline_defend: Option<LaneDesires>,
     pub farm: Option<LaneDesires>,
+    pub baseline_farm: Option<LaneDesires>,
+    pub roam: f64,
+    pub roam_target: Option<EntityId>,
     pub roshan: f64,
 }
 
@@ -519,7 +539,9 @@ pub(crate) struct State {
     pub current_slot: SlotId,
     pub snapshot: Option<Snapshot>,
     pub sight: Option<bota_client_core::SightGround>,
-    pub sight_lit: Option<Vec<u64>>,
+    pub sight_prepared: bool,
+    pub sight_lit: std::cell::RefCell<Option<Vec<u64>>>,
+    pub sight_lit_ready: std::cell::Cell<bool>,
     pub orders: Vec<IssuedOrder>,
     pub chat: Vec<bota_proto::Line>,
     pub chat_callbacks: Option<TableId>,
@@ -559,7 +581,9 @@ impl State {
             current_slot: seats[0].slot,
             snapshot: None,
             sight: None,
-            sight_lit: None,
+            sight_prepared: false,
+            sight_lit: std::cell::RefCell::new(None),
+            sight_lit_ready: std::cell::Cell::new(false),
             orders: Vec::with_capacity(MAX_ORDERS),
             chat: Vec::new(),
             chat_callbacks: None,
@@ -597,10 +621,24 @@ impl State {
             &snapshot.felled_trees,
             &snapshot.planted_trees,
         );
-        if let Some(sight) = &self.sight {
-            let lit = self
-                .sight_lit
-                .get_or_insert_with(|| vec![0u64; bota_client_core::SightGround::LIT_WORDS]);
+        self.sight_prepared = self.sight.is_some();
+        self.sight_lit_ready.set(false);
+        if self.sight.is_none() {
+            *self.sight_lit.borrow_mut() = None;
+        }
+    }
+
+    /// Lazily populates the 288x288 team sight bitgrid at most once per tick on the first
+    /// visibility query, avoiding per-tick full-map raycasts when no script queries visibility.
+    pub(crate) fn sight_bit_at(&self, snapshot: &Snapshot, at: bota_proto::Vec2) -> Option<bool> {
+        if !self.sight_prepared {
+            return None;
+        }
+        let sight = self.sight.as_ref()?;
+        let mut guard = self.sight_lit.borrow_mut();
+        if !self.sight_lit_ready.get() {
+            let lit =
+                guard.get_or_insert_with(|| vec![0u64; bota_client_core::SightGround::LIT_WORDS]);
             sight.lit_units(
                 snapshot
                     .units
@@ -610,9 +648,11 @@ impl State {
                 self.team,
                 lit,
             );
-        } else {
-            self.sight_lit = None;
+            self.sight_lit_ready.set(true);
         }
+        guard
+            .as_deref()
+            .map(|lit| bota_client_core::SightGround::bit_at(lit, at))
     }
 
     pub fn own_id(&self) -> Option<EntityId> {
@@ -925,13 +965,32 @@ impl State {
             && Some(known.unit.id) != hero
     }
 
-    /// The units a seat drives besides its hero, couriers first, then by entity.
+    /// The units a seat drives besides its hero:
+    /// - In Dota 2 Workshop packs (`workshop_layout`), couriers are NEVER passed to `MinionThink`
+    ///   (matching live Dota 7.42a); couriers are managed by `CourierUsageThink` / native courier.
+    /// - Non-courier minions are filtered to units that actually have a bound minion controller,
+    ///   so overflow summons above `MINION_BODIES` are never passed into `MinionThink` to fail.
     pub(crate) fn driven_units(&self, slot: SlotId) -> Vec<EntityId> {
+        let bot_index = self.seats.iter().position(|seat| seat.slot == slot);
+        let has_controller = |id: EntityId| {
+            bot_index.is_some_and(|index| {
+                self.bots[index].actions[FIRST_MINION_BODY..]
+                    .iter()
+                    .any(|controller| controller.owner() == Some(id))
+            })
+        };
         let mut units: Vec<_> = self
             .snapshot
             .iter()
             .flat_map(|snapshot| &snapshot.units)
-            .filter(|known| self.seat_drives(slot, known))
+            .filter(|known| {
+                self.seat_drives(slot, known)
+                    && if known.unit.kind == bota_proto::UnitKind::Courier {
+                        !self.workshop_layout
+                    } else {
+                        has_controller(known.unit.id)
+                    }
+            })
             .map(|known| {
                 (
                     known.unit.kind != bota_proto::UnitKind::Courier,

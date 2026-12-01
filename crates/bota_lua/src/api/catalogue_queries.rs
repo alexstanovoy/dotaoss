@@ -142,9 +142,11 @@ pub(super) fn location_visible(
     snapshot: &crate::state::Snapshot,
     at: bota_proto::Vec2,
 ) -> Result<bool, LuaError> {
-    if let Some(lit) = &state.sight_lit {
+    if state.sight_prepared && state.sight.is_some() {
         vm.charge_fuel(16)?;
-        return Ok(bota_client_core::SightGround::bit_at(lit, at));
+        if let Some(seen) = state.sight_bit_at(snapshot, at) {
+            return Ok(seen);
+        }
     }
     let grid = bota_core::rules::GRID_CELLS as u64;
     let blockers = bota_core::active_base_blockers(snapshot.map, &snapshot.rules()).len();

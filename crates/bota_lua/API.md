@@ -436,9 +436,9 @@ retain their existing explicit charges.
 
 | Query | Observations and cost above the interpreter's native-call price |
 |---|---|
-| `GetShopLocation(team, shop)` | Public configured map geometry. `SHOP_HOME=0`, `SHOP_SIDE=1`, `SHOP_SECRET=2`, second side/secret ids 4/5; absent shop returns `Vector(0,0,0)`. Secret ids select the two neutral shops, independently of team. Home selects the team's fountain. 8 fuel. |
+| `GetShopLocation(team, shop)` | Public configured map geometry. `SHOP_HOME=0`, `SHOP_SIDE=1`, `SHOP_SECRET=2` (east/Dire secret shop), second side/secret ids 4/5 (`SHOP_SECRET2=5`, west/Radiant secret shop); absent shop returns `Vector(0,0,0)`. Secret ids select the two neutral shops, independently of team. Home selects the team's fountain. 8 fuel. |
 | `DistanceFromSideShop()` | Current maps have no side shop: the installed integer-distance sentinel is -2147483648. A forgotten identity errors. Checked receiver plus 8 fuel. |
-| `GetNumCouriers()` / `GetCourier(index)` | Own side only; zero-based current courier roster, including fallen bodies. Out-of-range index returns nil; stable ordinary unit handles. 8 plus one per received/remembered body scanned, plus handle construction for a result. |
+| `GetNumCouriers()` / `GetCourier(index)` / `GetCourierForPlayer(playerId)` | Own side only; `GetCourier` uses zero-based team roster indices `0..GetNumCouriers()-1`, including fallen bodies, returning nil for out-of-range indices (`>= 5`) on both teams. `GetCourierForPlayer` looks up a teammate's courier by engine player ID (`0..4` Radiant, `5..9` Dire). |
 | `GetGameState()` | Init=0, selection=2, strategy=3, pregame=4, playing=5, completed=6, aborted=7. Uses received lifecycle facts and clock; the terminal snapshot may be processed once at the final tick. 8 fuel. |
 | `IsItemPurchasedFromSideShop(name)` | The current installed item data has no active SideShop flags, so false, including unknown names. 8 plus checked-string work. |
 
@@ -471,8 +471,10 @@ orientation. Allied fronts advance from 0 and enemy fronts from 1. On the
 full map each observed living creep can advance only its closest wave lane
 within 1000 units. Equal distances resolve in core lane order.
 `GetLaneFrontLocation(team, lane, delta)` includes the observed living
-lane towers and offsets the front toward the enemy end of the requested
-team's lane. Both queries prepay the observed-unit and segment work.
+lane towers and offsets the front in the viewing side's lane orientation
+(positive toward the enemy base, negative toward the viewer's base, even when
+querying the opposing team). Both queries prepay the observed-unit and segment
+work.
 
 `GetAbilityInSlot(index)` returns an authenticated handle for a received
 zero-based ability slot. Missing and negative slots return nil. Native Workshop
@@ -571,7 +573,7 @@ documented answer and a counted decline.
 |---|---|---|
 | `GetAbilityPoints` | Unspent ordinary points (shared rank groups count once; talents use separate points). Foreign bodies `-1`. A hero out of view is read from its player record, not from its retained last body. | Seat; the simulation's learn groups. |
 | `GetAttackProjectileSpeed`, `GetBaseDamageVariance` | Core body definition; variance is **half** the base max-minus-min interval and may be fractional (`0.5` multiplier). `-1` for a body that is neither the seat's own team's nor in view (not counted); a handle that is no longer known raises "unit is no longer known". | Reference (multiplier), seat. |
-| `GetActualIncomingDamage` | Damage after the receiver's armor or magic resistance, for physical (1), magical (2) or pure (4) type; any other type raises. A receiver that is neither the seat's team's nor in view answers `-1` and is counted (`GetActualIncomingDamage_target_not_seen`). | Reference (teammate-or-seen gate, `-1`), seat. |
+| `GetActualIncomingDamage` | Damage after the receiver's armor or magic resistance, for physical (1), magical (2), pure (4), none (0 → `0`), all (7 → unmitigated), or hp-removal (8 → unmitigated); any other type raises. A receiver that is neither the seat's team's nor in view answers `-1` and is counted (`GetActualIncomingDamage_target_not_seen`). | Reference (teammate-or-seen gate, `-1`), seat. |
 | `GetStashValue` | Sum of catalogue costs of the stash (charges ignored) of a teammate bot. Anyone else answers `-1` and is counted (`GetStashValue_not_a_bot_teammate`). A stash the seat was never told is `nil` (`GetStashValue_stash_not_received`). | Reference (*bot* gate, `-1`), seat. |
 | `GetItemStockCount` | Remaining public stock for the receiving team; unlimited `-1`. | Seat. |
 | `GetChannelTime` | Catalogue channel time; imported milliseconds keep sub-tick precision. This replaces the buff-duration read behind the existing `AbilityChannelTime` key. | Catalogue. |
@@ -775,15 +777,26 @@ An ability class extension on `CDOTABaseAbility_BotScript` receives the
 instance when its `__index` function handles an unknown ability field.
 Prepared Workshop packs also apply Dota 2 compatibility rules without relaxing
 sandbox or cross-seat security checks:
-- `GetCourier(index)` preserves stable zero-based indices `0..4` across courier
-  deaths and also accepts Dire engine player IDs `5..9` on Dire; legacy
-  `ActionImmediate_Courier(GetCourier(0), action)` routes strictly to the active
-  bot's own living courier (teammate non-zero and enemy couriers are still
+- `GetCourier(index)` preserves stable zero-based team indices `0..4` across
+  courier deaths (returning `nil` for `5..9` on both teams); `GetCourierForPlayer(pid)`
+  looks up a teammate's courier by engine player ID (`0..4` Radiant, `5..9` Dire);
+  legacy `ActionImmediate_Courier(GetCourier(0), action)` routes strictly to the
+  active bot's own living courier (teammate non-zero and enemy couriers are still
   refused).
-- Expired/stale unit and ability/item handles return safe Dota 2 defaults
-  (`Vector(0,0,0)`, `false`, `0`, `-1`, `nil`, `{}`) or no-op on own stale
-  ability actions instead of aborting the callback, while forged non-handle
-  arguments and cross-unit ownership errors remain strict.
+- `MinionThink(hMinionUnit)` receives only non-courier controllable minions
+  (summons, illusions, dominated creeps, wards, up to 32 active minion controllers
+  per seat) and never receives the seat's courier; defining `MinionThink` leaves
+  native `CourierUsageThink` active unless overridden.
+- Enemy units hidden in Fog of War immediately report `IsNull() == true` and
+  `IsAlive() == false`; `GetUnitToUnitDistance*` and `GetUnitToLocationDistance*`
+  return `0` on stale or unseen handles (matching live Dota 2). Other stale reads
+  return safe defaults (`Vector(0,0,0)`, `false`, `0`, `-1`, `nil`, `{}`) and
+  own stale ability actions silently no-op, while forged non-handle arguments
+  and cross-unit ownership errors remain strict.
+- Partial `team_desires.lua` overrides only the hooks it defines while keeping
+  independent native baselines for omitted push/defend/farm hooks (`GetFarmLaneDesire`
+  defaults to `0.25` post-horn); `UpdateRoamDesire` feeds `GetRoamDesire()` and
+  `GetRoamTarget()`.
 - A failing `bot_generic`/`bot_<hero>` initializer does not enable false full
   takeover, so delegated mode scripts continue executing.
 - Draft selection allows up to 75 seconds (`SELECTION_TICKS = 2250` ticks) for
@@ -804,7 +817,7 @@ sandbox or cross-seat security checks:
 | `GetDifficulty()`, `GetLastAttackTime()` | Fixed Unfair scripting difficulty and the last observed attack launch in GameTime seconds (−1 when unavailable). |
 | `GetNetWorth()`, `GetCourierValue()` | Exact received allied net worth. A currently visible enemy hero exposes the catalogue value of its observed items only, with hidden enemy value zero. Courier value totals currently observed cargo for the courier handle or the allied hero's courier. |
 | `IsHexed()`, `IsMuted()`, `IsNightmared()`, `IsAncientCreep()` | Current observed effect or neutral kind checks. Mute recognizes exposed hex and Nullifier mute modifiers. |
-| `GetCastPoint()`, `GetBehavior()`, `GetToggleState()` | Catalogue cast point in seconds, Workshop behavior bitmask, and the current observed toggle bit. |
+| `GetCastPoint()`, `GetBehavior()`, `GetToggleState()`, `IsToggle()` | Catalogue cast point in seconds, Workshop behavior bitmask, current observed toggle bit, and toggle-behavior flag. |
 | `ActionQueue_UseAbility*`, `ActionQueue_MoveToLocation` | Queue operations through the same checked controller as ordinary casts, item uses and moves, including entity, location and tree targeting. |
 | `GetMaxLevel`, `GetSpecialValueFloat`, `IsPassive`, `IsHidden`, `GetAutoCastState`, `IsChanneling`, `GetDamageType` | Catalogue ability metadata and currently observed cast state. |
 | `GetAOERadius`, `GetCooldown`, `GetDuration`, `GetHeroLevelRequiredToUpgrade`, `GetTargetTeam`, `GetTargetType`, `GetTargetFlags`, `IsActivated`, `IsItem`, `ToggleAutoCast` | Stage 3 Workshop ability/item catalogue queries (including talent/ultimate upgrade floors and AoE evaluation) and autocast toggling on the active bot. |
@@ -814,7 +827,7 @@ sandbox or cross-seat security checks:
 | `GetLinearProjectiles` | Observed locations of untargeted projectiles. Each entry uses placeholder values for `velocity` (zero vector), `radius` (100), and `playerid` (-1). |
 | `IsAttackImmune`, `IsBlind`, `IsDominated`, `GetSpellAmp`, `GetOffensivePower`, `GetMagicResist`, `GetCurrentVisionRange`, `GetDayTimeVisionRange`, `GetNightTimeVisionRange`, `GetBaseMovementSpeed`, `WasRecentlyDamagedByPlayer`, `GetMostRecentPing` | Observed combat/stat reads, unit definition vision/speed, teammate-bot player damage history, and empty ping sentinel. Own dead heroes answer spatial/modifier queries safely from remembered own-hero facts while unseen foreign units remain hidden. |
 | `ActionImmediate_SellItem`, `ActionImmediate_DisassembleItem`, `ActionImmediate_Ping`, `Action_PickUpItem`, `ActionQueue_PickUpItem`, `Action_DropItem`, `Action_MoveToUnit`, `ActionQueue_AttackMove`, `ActionQueue_Delay`, `ActionPush_UseAbility*` | Checked item, loot, movement, queue and push-cast controller requests. |
-| `IsItemPurchasedFromSecretShop`, `GetShrine`, `IsCMBannedHero`, `IsCMPickedHero`, `GetCMCaptain`, `GetCMPhaseTimeRemaining`, `GetFarmLaneDesire`, `DebugDrawCircle`, `DebugDrawLine`, `DebugDrawText`, `RollPercentage` | Catalogue shop requirement, absent retired shrine, All Pick CM defaults, validated `UpdateFarmLaneDesires` lane desire, headless debug-draw no-ops, and a percentage roll on the seeded Lua random stream. |
+| `IsItemPurchasedFromSecretShop`, `GetShrine`, `IsCMBannedHero`, `IsCMPickedHero`, `GetCMCaptain`, `GetCMPhaseTimeRemaining`, `GetFarmLaneDesire`, `GetRoamDesire`, `GetRoamTarget`, `DebugDrawCircle`, `DebugDrawLine`, `DebugDrawText`, `RollPercentage` | Catalogue shop requirement, absent retired shrine, All Pick CM defaults, validated `UpdateFarmLaneDesires` / `UpdateRoamDesire` team desires (with independent native baselines), headless debug-draw no-ops, and a percentage roll on the seeded Lua random stream. |
 
 When a file-backed full-map pack delegates mode or auxiliary hooks, the host
 provides 5v5 native Workshop execution across `laning`, `retreat`, `attack`,

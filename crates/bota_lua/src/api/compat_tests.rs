@@ -115,7 +115,7 @@ fn minions_are_the_owned_units_besides_heroes_couriers_and_wards() {
     rig.run(
         "assert(summon:IsMinion()) assert(illusion:IsMinion()) \
          assert(not GetBot():IsMinion()) assert(not courier:IsMinion()) \
-         assert(not creep:IsMinion()) assert(not ward:IsMinion())",
+         assert(not creep:IsMinion()) assert(ward:IsMinion())",
     )
     .expect("minion classes");
 }

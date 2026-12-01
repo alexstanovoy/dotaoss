@@ -37,8 +37,12 @@ pub(crate) fn observe(state: &mut State, snapshot: &Snapshot) {
         if snapshot.runes.iter().any(|rune| rune.pos == spot.at) {
             state.rune_seen[index] = Some(snapshot.tick);
         }
-        state.rune_visible[index] = if let Some(lit) = &state.sight_lit {
-            Some(bota_client_core::SightGround::bit_at(lit, spot.at))
+        state.rune_visible[index] = if state.sight_lit_ready.get() {
+            state
+                .sight_lit
+                .borrow()
+                .as_deref()
+                .map(|lit| bota_client_core::SightGround::bit_at(lit, spot.at))
         } else {
             state.sight.as_ref().map(|sight| {
                 sight.sees_units(

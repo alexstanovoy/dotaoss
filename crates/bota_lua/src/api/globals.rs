@@ -117,14 +117,15 @@ fn read_global(vm: &mut Vm, args: Args, state: &mut State, name: &str) -> Result
                 return Err(vm.error("two unit handles expected"));
             };
             let pos = |id| {
-                state.unit(id).map(|unit| unit.pos).or_else(|| {
-                    state
-                        .workshop_layout
-                        .then(|| state.position(id).unwrap_or_else(vector::origin))
-                })
+                if state.workshop_layout {
+                    state.askable(id).then(|| state.position(id)).flatten()
+                } else {
+                    state.unit(id).map(|unit| unit.pos)
+                }
             };
             Value::Number(match (pos(first_id), pos(second_id)) {
                 (Some(a), Some(b)) => distance(a, b),
+                _ if state.workshop_layout => 0.0,
                 _ => return Err(vm.error("two unit handles expected")),
             })
         }

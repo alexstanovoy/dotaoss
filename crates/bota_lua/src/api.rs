@@ -291,16 +291,25 @@ fn install_unit_reads(lua: &mut Lua, methods: TableId, state: Shared) -> Result<
                         };
                         Value::Boolean(unit.is_some_and(|unit| unit.statuses.bits & flag != 0))
                     }
-                    "IsNull" => Value::Boolean(
+                    "IsNull" => Value::Boolean(if state.workshop_layout {
+                        !state.askable(id)
+                    } else {
                         unit.is_none()
                             && !snapshot.is_some_and(|snapshot| {
                                 snapshot
                                     .players
                                     .iter()
                                     .any(|player| player.unit == Some(id))
-                            }),
-                    ),
-                    "IsAlive" => Value::Boolean(!dead && unit.is_some_and(|unit| unit.hp > 0)),
+                            })
+                    }),
+                    "IsAlive" => Value::Boolean(if state.workshop_layout {
+                        !dead
+                            && state
+                                .visible_unit(id)
+                                .is_some_and(|known| known.unit.hp > 0)
+                    } else {
+                        !dead && unit.is_some_and(|unit| unit.hp > 0)
+                    }),
                     "GetMaxHealth" => Value::Number(f64::from(max_health(&state, id, unit))),
                     "GetLevel" => Value::Number(state.player(id).map_or_else(
                         || unit.map_or(0.0, |unit| f64::from(unit.level)),
@@ -369,8 +378,13 @@ fn run_action(
     mode: bota_client_core::bot_actions::BotActionMode,
 ) -> Result<usize, LuaError> {
     let id = identity(vm, state, args)?;
-    // The hero and the minions it drives take every action; its courier attacks and clears.
-    let allow_courier = matches!(name, "AttackMove" | "AttackUnit" | "ClearActions");
+    // The hero and the minions it drives take every action; in Workshop packs couriers cannot
+    // attack (matching Dota 2), while legacy non-Workshop embeddings allow courier attack/clear.
+    let allow_courier = if state.workshop_layout {
+        name == "ClearActions"
+    } else {
+        matches!(name, "AttackMove" | "AttackUnit" | "ClearActions")
+    };
     let allowed = match state.controller_body(id) {
         Some(1) => allow_courier,
         Some(_) => true,

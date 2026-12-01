@@ -255,10 +255,12 @@ fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     let id = context.receiver(vm, args)?;
     let amount =
         vector::number(vm, args, 1)?.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
-    let kind = match super::globals::exact_integer(vm, args, 2)? {
-        1 => bota_proto::DamageKind::Physical,
-        2 => bota_proto::DamageKind::Magical,
-        4 => bota_proto::DamageKind::Pure,
+    let damage_type = super::globals::exact_integer(vm, args, 2)?;
+    let kind = match damage_type {
+        0 | 7 | 8 => None,
+        1 => Some(bota_proto::DamageKind::Physical),
+        2 => Some(bota_proto::DamageKind::Magical),
+        4 => Some(bota_proto::DamageKind::Pure),
         _ => return Err(vm.arg_error(args, 2, "physical, magical or pure damage type expected")),
     };
     let state = context.state.borrow();
@@ -269,8 +271,12 @@ fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     vm.charge_fuel(16 + snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
     let body = state.known_unit(id).filter(|_| state.askable(id));
     let value = match body {
-        Some(known) => bota_client_core::observed_incoming_damage(&known.unit, amount, kind)
-            .ok_or_else(|| vm.error("received damage statistics exceed projection range"))?,
+        Some(known) => match kind {
+            Some(kind) => bota_client_core::observed_incoming_damage(&known.unit, amount, kind)
+                .ok_or_else(|| vm.error("received damage statistics exceed projection range"))?,
+            None if damage_type == 0 => 0,
+            None => amount.max(0),
+        },
         None => {
             state.decline("GetActualIncomingDamage_target_not_seen");
             -1

@@ -13,12 +13,12 @@ const TOWER_CREEP_SUPPORT_RANGE: i32 = 850;
 const PUSH_LANE_START_SECS: u32 = 360;
 const PUSH_GROUP_START_SECS: u32 = 720;
 
-/// Native 5v5 lane push/defend baseline exposed to Workshop scripts when `team_desires.lua`
-/// is absent.
+/// Native 5v5 lane push/defend/farm baseline exposed to Workshop scripts when corresponding
+/// `team_desires.lua` hooks are absent.
 pub(crate) fn baseline_lane_desires(
     snapshot: &Snapshot,
     team: Team,
-) -> Option<(LaneDesires, LaneDesires)> {
+) -> Option<(LaneDesires, LaneDesires, LaneDesires)> {
     if snapshot.map.id != bota_core::DOTA_ID
         || snapshot.rules().preset != bota_proto::RulePreset::Default
         || snapshot.game_tick < snapshot.horn
@@ -59,6 +59,7 @@ pub(crate) fn baseline_lane_desires(
             defend_for(LANE_MID),
             defend_for(LANE_BOT),
         ]),
+        LaneDesires::from_engine_order([0.25, 0.25, 0.25]),
     ))
 }
 
@@ -184,15 +185,23 @@ fn desire(state: &State, snapshot: &Snapshot, own: &UnitView, mode: &str, assign
             }
             let (lane, engine_lane) = mode_lane(mode);
             if let Some(desires) = state.team_desires.push {
-                let capped = desires.get(engine_lane).clamp(0.0, 0.80);
+                let capped = desires.get(engine_lane).clamp(0.0, 0.72);
+                if elapsed_secs < PUSH_LANE_START_SECS {
+                    let (_, objective_pos) = next_enemy_objective(snapshot, own.team, lane);
+                    let wave_ready = furthest_allied_lane_creep(snapshot, own.team, lane)
+                        .is_some_and(|creep| {
+                            creep.within(objective_pos, Fixed::from_int(TOWER_CREEP_SUPPORT_RANGE))
+                        });
+                    return if lane == assigned && wave_ready {
+                        capped
+                    } else {
+                        0.0
+                    };
+                }
                 if lane == assigned || elapsed_secs >= PUSH_GROUP_START_SECS {
                     return capped;
                 }
-                return if capped >= 0.75 && elapsed_secs >= PUSH_LANE_START_SECS {
-                    0.50
-                } else {
-                    0.0
-                };
+                return if capped >= 0.70 { 0.50 } else { 0.0 };
             }
             if elapsed_secs < PUSH_LANE_START_SECS {
                 0.0
@@ -279,17 +288,22 @@ fn think_push(vm: &mut Vm, state: &mut State, own: &UnitView, lane: u8) -> Resul
         let home = bota_core::fountain_pos(snapshot.map, own.team);
         return move_to(vm, state, own, home);
     }
+    let (objective_id, objective_pos) = next_enemy_objective(snapshot, own.team, lane);
+    let safe_to_siege = objective_safe_to_siege(snapshot, own, objective_pos);
     let reach = own.attack_range.max(Fixed::from_int(700));
-    if let Some(target) = combat_target(snapshot, own, reach, true) {
+    if let Some(target) = combat_target(snapshot, own, reach, safe_to_siege) {
         return attack_unit(vm, state, target);
     }
-    let (objective_id, objective_pos) = next_enemy_objective(snapshot, own.team, lane);
-    if let Some(id) = objective_id
+    if safe_to_siege
+        && let Some(id) = objective_id
         && own.pos.within(objective_pos, reach)
     {
         return attack_unit(vm, state, id);
     }
-    let dest = push_waypoint(snapshot, own.team, lane, objective_pos);
+    let dest = push_waypoint(snapshot, own, lane, objective_pos);
+    if !safe_to_siege {
+        return move_to(vm, state, own, dest);
+    }
     state.order(
         vm,
         IssuedOrder::hero(Order::Attack {
@@ -417,13 +431,45 @@ fn rally_push_lane(snapshot: &Snapshot, team: Team) -> u8 {
         .unwrap_or(LANE_MID)
 }
 
+fn tower_has_creep_support(snapshot: &Snapshot, team: Team, tower_pos: Vec2) -> bool {
+    let support = Fixed::from_int(TOWER_CREEP_SUPPORT_RANGE);
+    snapshot.units.iter().any(|ally| {
+        ally.visible
+            && ally.unit.team == team
+            && ally.unit.hp > 0
+            && bota_core::kind_def(ally.unit.kind).lane_creep
+            && ally.unit.pos.within(tower_pos, support)
+    })
+}
+
+fn objective_safe_to_siege(snapshot: &Snapshot, own: &UnitView, objective_pos: Vec2) -> bool {
+    let hp_pct = i64::from(own.hp).saturating_mul(100) / i64::from(own.max_hp.max(1));
+    if own.hp >= 1600 && hp_pct >= 70 {
+        return true;
+    }
+    let danger = Fixed::from_int(TOWER_DANGER_RANGE);
+    let guarding_tower = snapshot.units.iter().find_map(|known| {
+        let tower = &known.unit;
+        (known.visible
+            && tower.team != own.team
+            && tower.team != Team::Neutral
+            && tower.kind == UnitKind::Tower
+            && tower.hp > 0
+            && objective_pos.within(tower.pos, danger))
+        .then_some(tower.pos)
+    });
+    match guarding_tower {
+        Some(tower_pos) => tower_has_creep_support(snapshot, own.team, tower_pos),
+        None => true,
+    }
+}
+
 fn tower_aggro_unsafe(snapshot: &Snapshot, own: &UnitView) -> bool {
     let hp_pct = i64::from(own.hp).saturating_mul(100) / i64::from(own.max_hp.max(1));
     if own.hp >= 1600 && hp_pct >= 70 {
         return false;
     }
     let danger = Fixed::from_int(TOWER_DANGER_RANGE);
-    let support = Fixed::from_int(TOWER_CREEP_SUPPORT_RANGE);
     let Some(tower_pos) = snapshot.units.iter().find_map(|known| {
         let tower = &known.unit;
         (known.visible
@@ -436,13 +482,7 @@ fn tower_aggro_unsafe(snapshot: &Snapshot, own: &UnitView) -> bool {
     }) else {
         return false;
     };
-    !snapshot.units.iter().any(|ally| {
-        ally.visible
-            && ally.unit.team == own.team
-            && ally.unit.hp > 0
-            && bota_core::kind_def(ally.unit.kind).lane_creep
-            && ally.unit.pos.within(tower_pos, support)
-    })
+    !tower_has_creep_support(snapshot, own.team, tower_pos)
 }
 
 fn nearby_enemy_hero<'a>(
@@ -608,6 +648,33 @@ fn threatened_structure(snapshot: &Snapshot, team: Team, lane: u8) -> Option<Vec
     None
 }
 
+fn within_segment(point: Vec2, a: Vec2, b: Vec2, radius: Fixed) -> bool {
+    let abx = i128::from(b.x.raw) - i128::from(a.x.raw);
+    let aby = i128::from(b.y.raw) - i128::from(a.y.raw);
+    let ab_len2 = abx * abx + aby * aby;
+    if ab_len2 == 0 {
+        return point.within(a, radius);
+    }
+    let apx = i128::from(point.x.raw) - i128::from(a.x.raw);
+    let apy = i128::from(point.y.raw) - i128::from(a.y.raw);
+    let dot = apx * abx + apy * aby;
+    if dot <= 0 {
+        return point.within(a, radius);
+    }
+    if dot >= ab_len2 {
+        return point.within(b, radius);
+    }
+    let closest = Vec2 {
+        x: Fixed {
+            raw: (i128::from(a.x.raw) + (abx * dot) / ab_len2) as i32,
+        },
+        y: Fixed {
+            raw: (i128::from(a.y.raw) + (aby * dot) / ab_len2) as i32,
+        },
+    };
+    point.within(closest, radius)
+}
+
 fn furthest_allied_lane_creep(snapshot: &Snapshot, team: Team, lane: u8) -> Option<Vec2> {
     let line = bota_core::lane_polyline(snapshot.map, lane);
     let enemy_ancient = snapshot.map.ancients[usize::from(team == Team::Radiant)]
@@ -623,7 +690,10 @@ fn furthest_allied_lane_creep(snapshot: &Snapshot, team: Team, lane: u8) -> Opti
                 && unit.team == team
                 && unit.hp > 0
                 && bota_core::kind_def(unit.kind).lane_creep
-                && (line.iter().any(|&wp| unit.pos.within(wp, band))
+                && (line
+                    .windows(2)
+                    .any(|seg| within_segment(unit.pos, seg[0], seg[1], band))
+                    || (line.len() == 1 && unit.pos.within(line[0], band))
                     || unit.pos.within(enemy_ancient, base_band))
         })
         .min_by_key(|known| {
@@ -710,15 +780,18 @@ fn next_enemy_objective(
     (ancient_id, ancient_pos)
 }
 
-fn push_waypoint(snapshot: &Snapshot, team: Team, lane: u8, objective: Vec2) -> Vec2 {
-    let home = bota_core::fountain_pos(snapshot.map, team);
-    if let Some(creep) = furthest_allied_lane_creep(snapshot, team, lane) {
-        // Walk with the live creep wave; when the wave reaches the objective, push right onto it.
-        if creep.within(objective, Fixed::from_int(900)) {
-            return objective;
+fn push_waypoint(snapshot: &Snapshot, own: &UnitView, lane: u8, objective: Vec2) -> Vec2 {
+    let home = bota_core::fountain_pos(snapshot.map, own.team);
+    if let Some(creep) = furthest_allied_lane_creep(snapshot, own.team, lane) {
+        // When the allied wave is tanking the objective, stand at safe attack range instead of
+        // walking onto the tower center.
+        if creep.within(objective, Fixed::from_int(TOWER_CREEP_SUPPORT_RANGE)) {
+            let standoff = (own.attack_range.raw / 65536 - 40).clamp(180, 550);
+            return bota_core::point_along(objective, home, Fixed::from_int(standoff));
         }
-        return bota_core::point_along(creep, objective, Fixed::from_int(120));
+        // Walk behind the live creep wave so creeps absorb tower and enemy creep aggro first.
+        return bota_core::point_along(creep, home, Fixed::from_int(180));
     }
-    // No visible allied wave in this lane yet: stage outside enemy tower range.
-    bota_core::point_along(objective, home, Fixed::from_int(1100))
+    // No visible allied wave in this lane yet: stage safely outside enemy tower range.
+    bota_core::point_along(objective, home, Fixed::from_int(1150))
 }

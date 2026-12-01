@@ -1089,6 +1089,16 @@ impl LuaTeam {
     }
 
     fn run_team(&mut self) -> Result<(), Error> {
+        let baselines = {
+            let state = self.state.borrow();
+            if state.workshop_layout {
+                state.snapshot.as_ref().and_then(|snapshot| {
+                    crate::default_bot::baseline_lane_desires(snapshot, state.team)
+                })
+            } else {
+                None
+            }
+        };
         let index = self
             .scripts
             .iter()
@@ -1096,21 +1106,25 @@ impl LuaTeam {
         let Some(index) = index else {
             let mut state = self.state.borrow_mut();
             let mut desires = crate::state::TeamDesires::default();
-            if state.workshop_layout
-                && let Some(snapshot) = state.snapshot.as_ref()
-                && let Some((push, defend)) =
-                    crate::default_bot::baseline_lane_desires(snapshot, state.team)
-            {
+            if let Some((push, defend, farm)) = baselines {
                 desires.baseline_push = Some(push);
                 desires.baseline_defend = Some(defend);
+                desires.baseline_farm = Some(farm);
             }
             state.team_desires = desires;
             return Ok(());
         };
         {
             let mut state = self.state.borrow_mut();
-            state.team_desires.baseline_push = None;
-            state.team_desires.baseline_defend = None;
+            if let Some((push, defend, farm)) = baselines {
+                state.team_desires.baseline_push = Some(push);
+                state.team_desires.baseline_defend = Some(defend);
+                state.team_desires.baseline_farm = Some(farm);
+            } else {
+                state.team_desires.baseline_push = None;
+                state.team_desires.baseline_defend = None;
+                state.team_desires.baseline_farm = None;
+            }
         }
         let mut first_error = self.call_hook(index, "TeamThink", &[]).err();
         let push = self.lane_desires(index, "UpdatePushLaneDesires");
@@ -1131,8 +1145,16 @@ impl LuaTeam {
             Ok(farm) => self.state.borrow_mut().team_desires.farm = farm,
             Err(error) => self.record_team_error(&mut first_error, error),
         }
-        if let Err(error) = self.call_hook(index, "UpdateRoamDesire", &[]) {
-            self.record_team_error(&mut first_error, error);
+        match self.call_hook(index, "UpdateRoamDesire", &[]) {
+            Ok(values) => match self.decode_roam_desire(&values) {
+                Ok((desire, target)) => {
+                    let mut state = self.state.borrow_mut();
+                    state.team_desires.roam = desire;
+                    state.team_desires.roam_target = target;
+                }
+                Err(error) => self.record_team_error(&mut first_error, error),
+            },
+            Err(error) => self.record_team_error(&mut first_error, error),
         }
         match self.call_hook(index, "UpdateRoshanDesire", &[]) {
             Ok(values) => {
@@ -1145,6 +1167,37 @@ impl LuaTeam {
             Err(error) => self.record_team_error(&mut first_error, error),
         }
         first_error.map_or(Ok(()), Err)
+    }
+
+    fn decode_roam_desire(
+        &mut self,
+        values: &[Value],
+    ) -> Result<(f64, Option<bota_proto::EntityId>), Error> {
+        let (raw_desire, raw_target) = match values.first() {
+            Some(&Value::Table(table)) => {
+                let vm = self.lua.vm();
+                vm.charge_fuel(4).map_err(callback_error)?;
+                let desire = vm
+                    .raw_get(table, Value::Number(1.0))
+                    .map_err(callback_error)?;
+                let target = vm
+                    .raw_get(table, Value::Number(2.0))
+                    .map_err(callback_error)?;
+                (desire, target)
+            }
+            Some(&first) => (first, values.get(1).copied().unwrap_or(Value::Nil)),
+            None => (Value::Nil, Value::Nil),
+        };
+        let desire = match raw_desire {
+            Value::Number(value) if value.is_finite() => {
+                let clamped = value.clamp(0.0, 1.0);
+                if clamped == 0.0 { 0.0 } else { clamped }
+            }
+            _ => 0.0,
+        };
+        let state = self.state.borrow();
+        let target = state.id(raw_target).filter(|&id| state.tracked(id));
+        Ok((desire, target))
     }
 
     fn assign_lanes(&mut self) -> Result<(), Error> {
@@ -1267,7 +1320,7 @@ impl LuaTeam {
             {
                 self.call_hook(index, hook, &[])?;
             } else if !full_takeover
-                && !(hook == "CourierUsageThink" && minion.is_some())
+                && !(hook == "CourierUsageThink" && !workshop && minion.is_some())
                 && let Some(default) = default
             {
                 self.call_auxiliary(default)?;

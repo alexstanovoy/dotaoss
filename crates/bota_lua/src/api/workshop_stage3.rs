@@ -32,6 +32,8 @@ fn install_globals(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingErr
     register_global(lua, context, "GetLinearProjectiles", linear_projectiles)?;
     register_global(lua, context, "GetIncomingTeleports", empty_table_global)?;
     register_global(lua, context, "GetFarmLaneDesire", farm_lane_desire)?;
+    register_global(lua, context, "GetRoamDesire", roam_desire)?;
+    register_global(lua, context, "GetRoamTarget", roam_target)?;
     register_global(lua, context, "GetCMCaptain", minus_one_global)?;
     register_global(lua, context, "GetCMPhaseTimeRemaining", zero_global)?;
     register_global(lua, context, "IsCMPickedHero", cm_picked)?;
@@ -276,15 +278,34 @@ fn farm_lane_desire(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usi
     let engine = bounded_integer(vm, args, 0, 0, 4)?;
     let value = crate::state::Lane::from_engine(engine)
         .and_then(|lane| {
-            context
-                .state
-                .borrow()
-                .team_desires
+            let desires = context.state.borrow().team_desires;
+            desires
                 .farm
+                .or(desires.baseline_farm)
                 .map(|desires| desires.get(lane))
         })
         .unwrap_or(0.0);
     vm.results(&[Value::Number(value)])
+}
+
+fn roam_desire(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    vm.results(&[Value::Number(context.state.borrow().team_desires.roam)])
+}
+
+fn roam_target(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    let mut state = context.state.borrow_mut();
+    let snapshot = state
+        .snapshot
+        .as_ref()
+        .ok_or_else(|| vm.error("a current view is required"))?;
+    vm.charge_fuel(super::CALL_FUEL + (snapshot.units.len() + snapshot.players.len()) as u64)?;
+    let target = state
+        .team_desires
+        .roam_target
+        .filter(|&id| state.askable(id));
+    let value = state.handle(vm, target)?;
+    vm.results(&[value])
 }
 
 fn zero_global(_: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
@@ -356,6 +377,7 @@ fn nearby_fillers(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         let table = vm.new_table()?;
         return vm.results(&[Value::Table(table)]);
     };
+    let receiver_team = state.unit(id).map_or(state.team, |u| u.team);
     let ids: Vec<_> = snapshot
         .units
         .iter()
@@ -368,7 +390,7 @@ fn nearby_fillers(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
                     known.unit.kind,
                     UnitKind::Tower | UnitKind::Barracks | UnitKind::Ancient
                 )
-                && (known.unit.team != state.team) == enemies
+                && (known.unit.team != receiver_team) == enemies
                 && pos.within(known.unit.pos, fixed_r)
         })
         .map(|known| known.unit.id)

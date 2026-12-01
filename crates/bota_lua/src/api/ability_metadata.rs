@@ -17,6 +17,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
         "GetCastPoint",
         "GetBehavior",
         "GetToggleState",
+        "IsToggle",
         "GetMaxLevel",
         "IsPassive",
         "IsHidden",
@@ -115,6 +116,7 @@ fn read_value(
         ))),
         "GetDamageType" => Value::Number(damage_type(identity)),
         "GetToggleState" => Value::Boolean(active.is_some_and(|ability| ability.on)),
+        "IsToggle" => Value::Boolean(behavior(identity) & 512 != 0),
         "GetAutoCastState" => Value::Boolean(active.is_some_and(|ability| {
             ability.on && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast)
         })),

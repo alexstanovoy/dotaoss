@@ -89,7 +89,7 @@ fn shrine(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
 
 fn secret_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let length = vm.bytes(vm.arg(args, 0)).map_or(0, <[u8]>::len);
-    vm.charge_fuel(super::CALL_FUEL + length as u64 + bota_core::ITEMS.len() as u64)?;
+    vm.charge_fuel(super::CALL_FUEL + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
     let item = crate::catalogue_keys::item_by_key(string(vm, args, 0)?);
     let state = context.state.borrow();
     let snapshot = state
@@ -194,8 +194,9 @@ fn is_courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lu
     unit_check(context, vm, args, |unit| unit.kind == UnitKind::Courier)
 }
 
-/// A unit a player controls besides its hero: an illusion, a summon, a dominated creep. Neither
-/// couriers nor wards are, and no unit without an owner seat is.
+/// A unit a player controls besides its hero: an illusion, a summon, a dominated creep, or an
+/// owned ward (live Dota 7.42a reports `IsMinion() == true` for observer wards too). Couriers
+/// and structures are not minions, and no unit without an owner seat is.
 fn is_minion(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     unit_check(context, vm, args, |unit| {
         let illusion = unit
@@ -203,7 +204,7 @@ fn is_minion(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
             .iter()
             .any(|effect| effect.id == EffectId::ILLUSION);
         unit.owner.is_some()
-            && !matches!(unit.kind, UnitKind::Courier | UnitKind::Ward)
+            && unit.kind != UnitKind::Courier
             && !bota_core::kind_def(unit.kind).structure
             && (unit.kind != UnitKind::Hero || illusion)
     })

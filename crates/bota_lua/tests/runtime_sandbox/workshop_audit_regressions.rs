@@ -405,11 +405,13 @@ fn workshop_courier_supports_dire_player_ids_legacy_zero_and_stable_dead_slots()
                 local pid = bot:GetPlayerID()
                 assert(pid >= 5 and pid <= 9, "Dire engine player IDs are 5..9")
                 assert(GetNumCouriers() == 5)
-                -- 7.23+ pattern: GetCourier(bot:GetPlayerID()) works on Dire 5..9.
-                local byPid = GetCourier(pid)
+                -- Live Dota 7.42a contract: GetCourier(5..9) is nil on Dire; player-ID lookup uses GetCourierForPlayer.
+                assert(GetCourier(pid) == nil, "GetCourier(5..9) must return nil on Dire")
+                local byPid = GetCourierForPlayer(pid)
                 assert(byPid ~= nil and byPid:GetPlayerID() == pid)
                 -- Out-of-range / other-team indices still return nil.
                 assert(GetCourier(-1) == nil and GetCourier(10) == nil)
+                assert(GetCourierForPlayer(0) == nil and GetCourierForPlayer(-1) == nil)
                 -- Non-zero teammate courier is still refused.
                 local other = GetCourier(pid == 6 and 2 or 1)
                 assert(other ~= nil and other:GetPlayerID() ~= pid)
@@ -495,7 +497,7 @@ fn workshop_constants_expose_missing_dota2_and_legacy_modes() {
             "bots/bot_nevermore",
             br#"
             function Think()
-                assert(BOT_MODE_GANK == BOT_MODE_ROAM)
+                assert(GLYPH_COOLDOWN == 360)
                 assert(BOT_MODE_COMPANION == 23)
                 assert(BOT_MODE_TUTORIAL_BOSS == 24)
                 assert(BOT_MODE_MINION == 25)
@@ -586,8 +588,8 @@ fn workshop_stale_unit_and_ability_handles_fall_back_safely_while_forged_handles
                 assert(loc.x == 0 and loc.y == 0 and loc.z == 0)
                 assert(GetUnitToLocationDistance(stale_unit, Vector(0, 0, 0)) == 0)
                 assert(GetUnitToLocationDistanceSqr(stale_unit, Vector(0, 0, 0)) == 0)
-                assert(GetUnitToUnitDistance(bot, stale_unit) >= 0)
-                assert(GetUnitToUnitDistanceSqr(bot, stale_unit) >= 0)
+                assert(GetUnitToUnitDistance(bot, stale_unit) == 0)
+                assert(GetUnitToUnitDistanceSqr(bot, stale_unit) == 0)
                 assert(#stale_unit:GetNearbyHeroes(800, true, BOT_MODE_NONE) == 0)
                 assert(stale_unit:DistanceFromFountain() >= 0)
                 assert(stale_unit:DistanceFromSideShop() < 0)
@@ -686,11 +688,13 @@ fn workshop_native_baseline_lane_desires_activate_without_team_desires_and_yield
                     for lane = 1, 3 do
                         assert(GetPushLaneDesire(lane) == 0, "pre-horn push must stay 0")
                         assert(GetDefendLaneDesire(lane) == 0, "pre-horn defend must stay 0")
+                        assert(GetFarmLaneDesire(lane) == 0, "pre-horn farm must stay 0")
                     end
                 else
                     for lane = 1, 3 do
                         local p = GetPushLaneDesire(lane)
                         assert(p > 0 and p <= 1, "post-horn baseline push must be in (0, 1], got " .. tostring(p))
+                        assert(GetFarmLaneDesire(lane) == 0.25, "post-horn baseline farm must be 0.25")
                     end
                 end
             end
