@@ -51,29 +51,50 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     let build_cost = if state.purchases.is_none() {
-        64 + snapshot.units.len() as u64
-            + snapshot.players.len() as u64 * 16
-            + snapshot.stock.len() as u64 * 2
+        let team_players = snapshot
+            .players
+            .iter()
+            .filter(|player| player.team == snapshot.team)
+            .count() as u64;
+        64 + team_players * (snapshot.units.len() as u64 + 32) + snapshot.stock.len() as u64 * 2
     } else {
         0
     };
+    // Price recipe expansion, berth planning, and stock scan upfront on every branch.
     vm.charge_fuel(
-        64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL + snapshot.stock.len() as u64 * 2 + build_cost,
+        256 + crate::catalogue_keys::ITEM_LOOKUP_FUEL
+            + snapshot.stock.len() as u64 * 2
+            + build_cost,
     )?;
     let key = string(vm, args, 1)?;
     let item = crate::catalogue_keys::item_by_key(key);
     let Some(item) = item else {
         return vm.results(&[Value::Number(f64::from(Purchase::InvalidName as i16))]);
     };
-    let mut projected = state
-        .purchases
-        .clone()
-        .unwrap_or_else(|| Projection::observed(snapshot));
-    let result = projected.buy(snapshot, unit, item);
-    if matches!(result, Purchase::Success) {
-        state.order(vm, IssuedOrder::hero(Order::Buy { item }))?;
-        state.purchases = Some(projected);
+    if state.purchases.is_none() {
+        let observed = Projection::observed(snapshot);
+        state.purchases = Some(observed);
     }
+    let snapshot = state
+        .snapshot
+        .as_ref()
+        .expect("checked snapshot remains present");
+    let planned = state
+        .purchases
+        .as_ref()
+        .expect("initialized projection")
+        .plan_buy(snapshot, unit, item);
+    let result = match planned {
+        Err(code) => code,
+        Ok(plan) => {
+            state.order(vm, IssuedOrder::hero(Order::Buy { item }))?;
+            state
+                .purchases
+                .as_mut()
+                .expect("initialized projection")
+                .commit_buy(unit, plan)
+        }
+    };
     vm.results(&[Value::Number(f64::from(result as i16))])
 }
 

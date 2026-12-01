@@ -250,7 +250,7 @@ impl Inventory {
     }
 }
 
-struct Plan {
+pub(super) struct Plan {
     parts: Vec<ItemId>,
     berths: Vec<Berth>,
     cost: i32,
@@ -284,21 +284,24 @@ impl Projection {
             .map(|inventory| inventory.gold)
     }
 
-    pub(super) fn buy(&mut self, snapshot: &Snapshot, unit: EntityId, item: ItemId) -> Purchase {
+    /// Validates a purchase without cloning the team projection or mutating any state.
+    pub(super) fn plan_buy(
+        &self,
+        snapshot: &Snapshot,
+        unit: EntityId,
+        item: ItemId,
+    ) -> Result<Plan, Purchase> {
         if snapshot.catalogue.sold(item).is_none() {
-            return Purchase::Disallowed;
+            return Err(Purchase::Disallowed);
         }
         let Some(inventory) = self
             .inventories
-            .iter_mut()
+            .iter()
             .find(|inventory| inventory.unit == unit)
         else {
-            return Purchase::Disallowed;
+            return Err(Purchase::Disallowed);
         };
-        let plan = match inventory.plan(snapshot, item) {
-            Ok(plan) => plan,
-            Err(result) => return result,
-        };
+        let plan = inventory.plan(snapshot, item)?;
         let team = self.team;
         let shelf = |stock: &StockView, part: ItemId| stock.team == team && stock.item == part;
         // Each bought component takes one from its own shelf, as the world sells them.
@@ -309,12 +312,28 @@ impl Projection {
                 .map(|stock| stock.left)
         };
         if !bota_core::purchase_stock_available(&plan.parts, left) {
-            return Purchase::OutOfStock;
+            return Err(Purchase::OutOfStock);
         }
+        Ok(plan)
+    }
+
+    /// Applies an already-validated plan in place for `unit` and decrements team stock.
+    pub(super) fn commit_buy(&mut self, unit: EntityId, plan: Plan) -> Purchase {
+        let Some(inventory) = self
+            .inventories
+            .iter_mut()
+            .find(|inventory| inventory.unit == unit)
+        else {
+            return Purchase::Disallowed;
+        };
         let parts = plan.parts.clone();
-        if inventory.apply(plan).is_none() {
+        let mut staged = inventory.clone();
+        if staged.apply(plan).is_none() {
             return Purchase::Disallowed;
         }
+        *inventory = staged;
+        let team = self.team;
+        let shelf = |stock: &StockView, part: ItemId| stock.team == team && stock.item == part;
         for part in parts {
             if let Some(stock) = self.stock.iter_mut().find(|stock| shelf(stock, part)) {
                 stock.left -= 1;
