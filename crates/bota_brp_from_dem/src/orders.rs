@@ -18,24 +18,37 @@ use crate::stats::OrderCoverage;
 /// references.
 pub(crate) struct OrderContext<'a> {
     pub slot_of_controller: &'a dyn Fn(i32) -> Option<SlotId>,
+    pub is_non_roster_controller: &'a dyn Fn(i32) -> bool,
     pub hero_of_slot: &'a dyn Fn(SlotId) -> Option<(u32, HeroId)>,
     pub entity_id_of_index: &'a dyn Fn(u32) -> Option<EntityId>,
-    pub ability_slot_of_entity: &'a dyn Fn(SlotId, u32) -> Option<AbilitySlot>,
+    pub ability_slot_of_entity: &'a dyn Fn(SlotId, Option<u32>, u32) -> Option<(AbilitySlot, bool)>,
     pub ability_key_of_entity: &'a dyn Fn(u32) -> Option<&'a str>,
-    pub item_slot_of_entity: &'a dyn Fn(SlotId, u32) -> Option<(ItemSlot, ItemId)>,
+    pub item_slot_of_entity: &'a dyn Fn(SlotId, Option<u32>, u32) -> Option<(ItemSlot, ItemId)>,
+    pub secret_shop_pos: &'a dyn Fn(SlotId, bool) -> Vec2,
 }
 
 /// Stateful order decoder handling two-step vector targeting (`VECTOR_TARGET_POSITION` followed by
-/// `CAST_POSITION` / `CAST_TARGET`).
+/// `CAST_POSITION` / `CAST_TARGET`) and scan tracking for `EventKind::Scan`.
 #[derive(Default)]
 pub(crate) struct OrderDecoder {
     pending_vector: FxHashMap<(SlotId, Option<u32>), Vec2>,
     tick_orders: Vec<SlotOrder>,
+    tick_scans: Vec<(SlotId, Vec2)>,
 }
 
 impl OrderDecoder {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether no orders are currently buffered for the active tick.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.tick_orders.is_empty()
+    }
+
+    /// Drains any `RADAR` (Scan) orders issued during the active tick for `EventKind::Scan`.
+    pub(crate) fn drain_scans(&mut self) -> Vec<(SlotId, Vec2)> {
+        std::mem::take(&mut self.tick_scans)
     }
 
     /// Consumes all orders accumulated during the current tick, sorted deterministically by
@@ -48,6 +61,20 @@ impl OrderDecoder {
         out.sort_by_key(|o| o.slot);
         out.truncate(MAX_ORDERS_TOLD);
         out
+    }
+
+    /// Appends a synthesized seat order (e.g., `Order::LearnTalent` / `Order::LearnAttributeBonus`
+    /// detected from exact entity level transitions) if an identical order was not already decoded
+    /// on this tick.
+    pub(crate) fn push_synthetic(&mut self, slot: SlotId, order: Order) {
+        if self
+            .tick_orders
+            .iter()
+            .any(|o| o.slot == slot && o.order == order)
+        {
+            return;
+        }
+        self.push(slot, None, order, false);
     }
 
     /// Decodes one `CDOTAUserMsg_SpectatorPlayerUnitOrders` message and records coverage counts.
@@ -67,7 +94,11 @@ impl OrderDecoder {
             return;
         };
         let Some(slot) = (ctx.slot_of_controller)(entindex) else {
-            coverage.record_unmapped("unknown_controller_slot");
+            if (ctx.is_non_roster_controller)(entindex) {
+                coverage.record_ignored("NON_ROSTER_CONTROLLER");
+            } else {
+                coverage.record_unmapped("unknown_controller_slot");
+            }
             return;
         };
 
@@ -137,6 +168,7 @@ impl OrderDecoder {
             unit_orders::RADAR => {
                 if let Some(at) = pos {
                     self.push(slot, None, Order::Scan { at }, false);
+                    self.tick_scans.push((slot, at));
                     coverage.record_mapped("RADAR");
                 } else {
                     coverage.record_unmapped("RADAR:no_pos");
@@ -162,6 +194,7 @@ impl OrderDecoder {
         };
 
         let mut emitted_any = false;
+        let mut ignored_helper_ability = false;
         for actor_src in actors {
             let bota_unit = match actor_src {
                 None => None,
@@ -216,7 +249,7 @@ impl OrderDecoder {
                         (None, Some(p)) => Target::Pos(p),
                         _ => Target::None,
                     };
-                    resolve_cast_or_use(msg.ability_id, slot, target, false, ctx)
+                    resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
                 }
                 unit_orders::CAST_TARGET => {
                     let pending = self
@@ -230,7 +263,7 @@ impl OrderDecoder {
                         (None, None, Some(p)) => Target::Pos(p),
                         _ => Target::None,
                     };
-                    resolve_cast_or_use(msg.ability_id, slot, target, false, ctx)
+                    resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
                 }
                 unit_orders::CAST_TARGET_TREE => {
                     let tree_pos = msg
@@ -239,27 +272,96 @@ impl OrderDecoder {
                         .and_then(trm_tree_pos)
                         .or(pos);
                     let target = tree_pos.map_or(Target::None, Target::Pos);
-                    resolve_cast_or_use(msg.ability_id, slot, target, false, ctx)
+                    resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
                 }
                 unit_orders::CAST_NO_TARGET | unit_orders::CAST_RUNE => {
-                    resolve_cast_or_use(msg.ability_id, slot, Target::None, false, ctx)
+                    if let Some(idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
+                        && let Some(key) = (ctx.ability_key_of_entity)(idx)
+                    {
+                        match key {
+                            "courier_go_to_secretshop" => Some(Order::Move {
+                                target: Target::Pos((ctx.secret_shop_pos)(slot, false)),
+                            }),
+                            "courier_go_to_enemy_secretshop" => Some(Order::Move {
+                                target: Target::Pos((ctx.secret_shop_pos)(slot, true)),
+                            }),
+                            "plus_high_five"
+                            | "plus_guild_banner"
+                            | "courier_autodeliver"
+                            | "courier_queue_pickup_from_stash"
+                            | "courier_dequeue_pickup_from_stash" => {
+                                ignored_helper_ability = true;
+                                None
+                            }
+                            _ => resolve_cast_or_use(
+                                msg.ability_id,
+                                slot,
+                                actor_src,
+                                Target::None,
+                                false,
+                                ctx,
+                            ),
+                        }
+                    } else {
+                        resolve_cast_or_use(
+                            msg.ability_id,
+                            slot,
+                            actor_src,
+                            Target::None,
+                            false,
+                            ctx,
+                        )
+                    }
                 }
                 unit_orders::CAST_TOGGLE => {
-                    resolve_cast_or_use(msg.ability_id, slot, Target::None, true, ctx)
+                    resolve_cast_or_use(msg.ability_id, slot, actor_src, Target::None, true, ctx)
                 }
-                unit_orders::CAST_TOGGLE_AUTO | unit_orders::CAST_TOGGLE_ALT => msg
-                    .ability_id
-                    .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.ability_slot_of_entity)(slot, idx))
-                    .map(|ab_slot| Order::ToggleAuto { slot: ab_slot }),
-                unit_orders::TRAIN_ABILITY => {
-                    resolve_train(msg.ability_id, slot, hero_info.map(|(_, h)| h), ctx)
+                unit_orders::CAST_TOGGLE_AUTO | unit_orders::CAST_TOGGLE_ALT => {
+                    let ab_ent = msg.ability_id.and_then(|a| u32::try_from(a).ok());
+                    ab_ent.and_then(|idx| {
+                        if let Some((ab_slot, _)) =
+                            (ctx.ability_slot_of_entity)(slot, actor_src, idx)
+                        {
+                            Some(Order::ToggleAuto { slot: ab_slot })
+                        } else if let Some((item_slot, item_id)) =
+                            (ctx.item_slot_of_entity)(slot, actor_src, idx)
+                        {
+                            if item_id == ItemId::WARD_DISPENSER {
+                                Some(Order::SwitchWard { slot: item_slot })
+                            } else {
+                                Some(Order::Use {
+                                    slot: item_slot,
+                                    target: Target::None,
+                                })
+                            }
+                        } else if (ctx.ability_key_of_entity)(idx).is_some_and(|k| {
+                            matches!(
+                                k,
+                                "courier_autodeliver"
+                                    | "courier_transfer_items_to_other_player"
+                                    | "plus_high_five"
+                                    | "plus_guild_banner"
+                            )
+                        }) {
+                            ignored_helper_ability = true;
+                            None
+                        } else {
+                            None
+                        }
+                    })
                 }
+                unit_orders::TRAIN_ABILITY => resolve_train(
+                    msg.ability_id,
+                    slot,
+                    actor_src,
+                    hero_info.map(|(_, h)| h),
+                    ctx,
+                ),
                 unit_orders::DROP_ITEM | unit_orders::DROP_ITEM_AT_FOUNTAIN => {
                     let item_slot = msg
                         .ability_id
                         .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, idx))
+                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                         .map(|(s, _)| s);
                     item_slot.map(|s| Order::Put {
                         slot: s,
@@ -270,7 +372,7 @@ impl OrderDecoder {
                     let item_slot = msg
                         .ability_id
                         .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, idx))
+                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                         .map(|(s, _)| s);
                     item_slot.map(|s| Order::Put {
                         slot: s,
@@ -288,22 +390,22 @@ impl OrderDecoder {
                 unit_orders::SELL_ITEM | unit_orders::SET_ITEM_MARK_FOR_SELL => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, idx))
+                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                     .map(|(s, _)| Order::Sell { slot: s }),
                 unit_orders::DISASSEMBLE_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, idx))
+                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                     .map(|(s, _)| Order::Disassemble { slot: s }),
                 unit_orders::MOVE_ITEM => {
                     let from = msg
                         .ability_id
                         .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, idx))
+                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                         .map(|(s, _)| s);
-                    let to = msg
-                        .target_index
-                        .and_then(|t| u8::try_from(t).ok())
+                    // In proto3, target_index == 0 (first inventory slot) is omitted as `None`.
+                    let to = u8::try_from(msg.target_index.unwrap_or(0))
+                        .ok()
                         .filter(|&s| bota_core::valid_item_slot(usize::from(s)))
                         .map(ItemSlot);
                     from.zip(to).map(|(from, to)| Order::Swap { from, to })
@@ -311,7 +413,7 @@ impl OrderDecoder {
                 unit_orders::SET_ITEM_COMBINE_LOCK => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, idx))
+                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                     .map(|(s, _)| Order::SetCombineLock {
                         slot: s,
                         locked: msg.target_index.unwrap_or(1) != 0,
@@ -319,7 +421,7 @@ impl OrderDecoder {
                 unit_orders::EJECT_ITEM_FROM_STASH => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, idx))
+                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                     .map(|(s, _)| Order::Put {
                         slot: s,
                         target: Target::None,
@@ -327,7 +429,7 @@ impl OrderDecoder {
                 unit_orders::CONSUME_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, idx))
+                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                     .map(|(s, _)| Order::Use {
                         slot: s,
                         target: Target::None,
@@ -352,6 +454,8 @@ impl OrderDecoder {
 
         if emitted_any {
             coverage.record_mapped(opcode_name(opcode));
+        } else if ignored_helper_ability {
+            coverage.record_ignored(opcode_name(opcode));
         } else {
             coverage.record_unmapped(opcode_name(opcode));
         }
@@ -372,12 +476,13 @@ impl OrderDecoder {
 fn resolve_cast_or_use(
     ability_ent: Option<i32>,
     slot: SlotId,
+    actor_src: Option<u32>,
     target: Target,
     is_toggle: bool,
     ctx: &OrderContext<'_>,
 ) -> Option<Order> {
     let idx = u32::try_from(ability_ent?).ok()?;
-    if let Some((item_slot, item_id)) = (ctx.item_slot_of_entity)(slot, idx) {
+    if let Some((item_slot, item_id)) = (ctx.item_slot_of_entity)(slot, actor_src, idx) {
         if item_id == ItemId::WARD_DISPENSER && (is_toggle || matches!(target, Target::None)) {
             return Some(Order::SwitchWard { slot: item_slot });
         }
@@ -386,16 +491,21 @@ fn resolve_cast_or_use(
             target,
         });
     }
-    let ab_slot = (ctx.ability_slot_of_entity)(slot, idx)?;
+    let (ab_slot, force_no_target) = (ctx.ability_slot_of_entity)(slot, actor_src, idx)?;
     Some(Order::Cast {
         slot: ab_slot,
-        target,
+        target: if force_no_target {
+            Target::None
+        } else {
+            target
+        },
     })
 }
 
 fn resolve_train(
     ability_ent: Option<i32>,
     slot: SlotId,
+    actor_src: Option<u32>,
     hero: Option<HeroId>,
     ctx: &OrderContext<'_>,
 ) -> Option<Order> {
@@ -416,7 +526,7 @@ fn resolve_train(
             return None;
         }
     }
-    let ab_slot = (ctx.ability_slot_of_entity)(slot, idx)?;
+    let (ab_slot, _) = (ctx.ability_slot_of_entity)(slot, actor_src, idx)?;
     Some(Order::Learn { slot: ab_slot })
 }
 
@@ -448,8 +558,8 @@ fn opcode_name(opcode: i32) -> &'static str {
         unit_orders::BUYBACK => "BUYBACK",
         unit_orders::GLYPH => "GLYPH",
         unit_orders::EJECT_ITEM_FROM_STASH => "EJECT_ITEM_FROM_STASH",
+        unit_orders::CAST_TOGGLE_ALT => "CAST_TOGGLE_ALT",
         unit_orders::CAST_RUNE => "CAST_RUNE",
-        unit_orders::PING_ABILITY => "PING_ABILITY",
         unit_orders::MOVE_TO_DIRECTION => "MOVE_TO_DIRECTION",
         unit_orders::PATROL => "PATROL",
         unit_orders::VECTOR_TARGET_POSITION => "VECTOR_TARGET_POSITION",
@@ -460,12 +570,139 @@ fn opcode_name(opcode: i32) -> &'static str {
         unit_orders::CAST_RIVER_PAINT => "CAST_RIVER_PAINT",
         unit_orders::PREGAME_ADJUST_ITEM_ASSIGNMENT => "PREGAME_ADJUST_ITEM_ASSIGNMENT",
         unit_orders::DROP_ITEM_AT_FOUNTAIN => "DROP_ITEM_AT_FOUNTAIN",
-        unit_orders::TAKE_ITEM_FROM_NEUTRAL_ITEM_STASH => "TAKE_ITEM_FROM_NEUTRAL_ITEM_STASH",
-        unit_orders::MOVE_RELATIVE => "MOVE_RELATIVE",
-        unit_orders::CAST_TOGGLE_ALT => "CAST_TOGGLE_ALT",
         unit_orders::CONSUME_ITEM => "CONSUME_ITEM",
         unit_orders::SET_ITEM_MARK_FOR_SELL => "SET_ITEM_MARK_FOR_SELL",
+        unit_orders::PING_ABILITY => "PING_ABILITY",
         unit_orders::INTERACT => "INTERACT",
-        _ => "UNKNOWN",
+        unit_orders::MOVE_RELATIVE => "MOVE_RELATIVE",
+        _ => "OTHER",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotadem::message::dota::SpectatorUnitOrders;
+
+    #[test]
+    fn move_item_proto3_default_target_zero_maps_to_slot_zero() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let secret = Vec2::from_ints(4136, 11164);
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let non_roster = |_: i32| false;
+        let hero_of = |_: SlotId| Some((100, HeroId::AXE));
+        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let ab_slot = |_: SlotId, _: Option<u32>, _: u32| None;
+        let ab_key = |_: u32| None;
+        let it_slot = |_: SlotId, _: Option<u32>, ent: u32| {
+            (ent == 500).then_some((ItemSlot(6), ItemId::BLINK_DAGGER))
+        };
+        let secret_fn = |_: SlotId, _: bool| secret;
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &non_roster,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &eid_of,
+            ability_slot_of_entity: &ab_slot,
+            ability_key_of_entity: &ab_key,
+            item_slot_of_entity: &it_slot,
+            secret_shop_pos: &secret_fn,
+        };
+
+        let mut msg = SpectatorUnitOrders::decode(&[]).expect("empty proto");
+        msg.entindex = Some(2);
+        msg.order_type = Some(unit_orders::MOVE_ITEM);
+        msg.ability_id = Some(500);
+        // Proto3 omits target_index == 0 as `None` on the wire!
+        msg.target_index = None;
+        dec.on_message(&msg, &ctx, &mut cov);
+
+        let out = dec.drain_tick();
+        assert_eq!(out.len(), 1);
+        assert_eq!(
+            out[0].order,
+            Order::Swap {
+                from: ItemSlot(6),
+                to: ItemSlot(0)
+            }
+        );
+        assert_eq!(cov.unmapped_total, 0);
+    }
+
+    #[test]
+    fn courier_deliver_and_secret_shop_and_synthetic_talent_orders_map_cleanly() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let secret = Vec2::from_ints(4136, 11164);
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let non_roster = |_: i32| false;
+        let hero_of = |_: SlotId| Some((100, HeroId::AXE));
+        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let ab_slot = |_: SlotId, actor: Option<u32>, ent: u32| {
+            (actor == Some(200) && ent == 600).then_some((AbilitySlot(2), true))
+        };
+        let ab_key = |ent: u32| match ent {
+            601 => Some("courier_go_to_secretshop"),
+            _ => None,
+        };
+        let it_slot = |_: SlotId, _: Option<u32>, ent: u32| {
+            (ent == 700).then_some((ItemSlot(1), ItemId::WARD_DISPENSER))
+        };
+        let secret_fn = |_: SlotId, _: bool| secret;
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &non_roster,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &eid_of,
+            ability_slot_of_entity: &ab_slot,
+            ability_key_of_entity: &ab_key,
+            item_slot_of_entity: &it_slot,
+            secret_shop_pos: &secret_fn,
+        };
+
+        // `courier_go_to_secretshop` -> `Order::Move` to secret shop position.
+        let mut msg_shop = SpectatorUnitOrders::decode(&[]).expect("empty proto");
+        msg_shop.entindex = Some(2);
+        msg_shop.order_type = Some(unit_orders::CAST_NO_TARGET);
+        msg_shop.ability_id = Some(601);
+        dec.on_message(&msg_shop, &ctx, &mut cov);
+
+        // `CAST_TOGGLE_ALT` on Ward Dispenser -> `Order::SwitchWard`.
+        let mut msg_ward = SpectatorUnitOrders::decode(&[]).expect("empty proto");
+        msg_ward.entindex = Some(2);
+        msg_ward.order_type = Some(unit_orders::CAST_TOGGLE_ALT);
+        msg_ward.ability_id = Some(700);
+        dec.on_message(&msg_ward, &ctx, &mut cov);
+
+        // Synthetic talent order dedupes cleanly.
+        dec.push_synthetic(
+            SlotId(0),
+            Order::LearnTalent {
+                talent: TalentSlot(0),
+            },
+        );
+        dec.push_synthetic(
+            SlotId(0),
+            Order::LearnTalent {
+                talent: TalentSlot(0),
+            },
+        );
+
+        let out = dec.drain_tick();
+        assert_eq!(out.len(), 3);
+        assert_eq!(
+            out[0].order,
+            Order::Move {
+                target: Target::Pos(secret)
+            }
+        );
+        assert_eq!(out[1].order, Order::SwitchWard { slot: ItemSlot(1) });
+        assert_eq!(
+            out[2].order,
+            Order::LearnTalent {
+                talent: TalentSlot(0)
+            }
+        );
     }
 }

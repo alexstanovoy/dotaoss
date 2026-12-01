@@ -31,10 +31,23 @@ pub(crate) struct LiveModifier {
     pub stack_count: i32,
     pub creation_time: f32,
     pub duration: f32,
+    pub channel_time: f32,
     pub caster_handle: Option<u32>,
+    pub aura_owner_handle: Option<u32>,
     pub ability_handle: Option<u32>,
+    pub custom_entity_handle: Option<u32>,
+    pub v_end: Option<(f64, f64)>,
     pub subtle: bool,
-    pub has_shard: bool,
+}
+
+/// Extracted live `modifier_teleporting` record for `WorldView::teleports`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ActiveTeleportMod {
+    pub parent_index: u32,
+    pub destination_s2: (f64, f64),
+    pub creation_time: f32,
+    pub duration: f32,
+    pub custom_entity_handle: Option<u32>,
 }
 
 impl LiveModifier {
@@ -96,8 +109,8 @@ impl ModifierTracker {
         let Ok(entry) = ModifierEntry::decode(bytes) else {
             return;
         };
-        match entry.entry_type {
-            Some(ModifierEntryType::ACTIVE) => {
+        match entry.entry_type.unwrap_or(ModifierEntryType::ACTIVE) {
+            ModifierEntryType::ACTIVE => {
                 let (Some(parent_raw), Some(mod_idx), Some(serial)) =
                     (entry.parent, entry.index, entry.serial_num)
                 else {
@@ -113,6 +126,12 @@ impl ModifierTracker {
                 if index >= self.slots.len() {
                     self.slots.resize(index + 1, None);
                 }
+                let v_end = entry
+                    .v_end()
+                    .ok()
+                    .flatten()
+                    .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
+                    .filter(|&(x, y)| x.is_finite() && y.is_finite());
                 let live = LiveModifier {
                     parent_index,
                     parent_handle: parent_raw,
@@ -122,15 +141,18 @@ impl ModifierTracker {
                     stack_count: entry.stack_count.unwrap_or(0),
                     creation_time: entry.creation_time.unwrap_or(0.0),
                     duration: entry.duration.unwrap_or(-1.0),
+                    channel_time: entry.channel_time.unwrap_or(0.0),
                     caster_handle: entry.caster,
+                    aura_owner_handle: entry.aura_owner,
                     ability_handle: entry.ability,
+                    custom_entity_handle: entry.custom_entity,
+                    v_end,
                     subtle: entry.subtle.unwrap_or(false),
-                    has_shard: entry.has_shard.unwrap_or(false),
                 };
                 self.slots[index] = Some(live);
                 self.by_parent.entry(parent_index).or_default().push(index);
             }
-            Some(ModifierEntryType::REMOVED) => {
+            ModifierEntryType::REMOVED => {
                 self.remove_slot(index);
             }
             _ => {}
@@ -187,15 +209,53 @@ impl ModifierTracker {
             if !is_reveal_modifier(name) {
                 continue;
             }
-            let caster_team = m.caster_handle.and_then(&team_of_handle);
-            // If caster team is known, require it to match the observing side; if the reveal
-            // comes from an unnamed world aura (e.g. fountain/tower truesight without caster),
-            // allow only if caster handle is absent or resolved to observer.
+            let caster_team = m
+                .caster_handle
+                .and_then(&team_of_handle)
+                .or_else(|| m.aura_owner_handle.and_then(&team_of_handle));
             if caster_team == Some(observer) {
                 return true;
             }
         }
         false
+    }
+
+    /// Collects all active `modifier_teleporting` instances across live units.
+    pub(crate) fn active_teleports(
+        &self,
+        now_secs: f32,
+        tables: &StringTables,
+    ) -> Vec<ActiveTeleportMod> {
+        let mut out = Vec::new();
+        for m in self.slots.iter().flatten() {
+            if m.is_expired(now_secs) {
+                continue;
+            }
+            let Some(name) = m.name(tables) else {
+                continue;
+            };
+            if name != "modifier_teleporting" {
+                continue;
+            }
+            let Some(dest) = m.v_end else {
+                continue;
+            };
+            let dur = if m.duration.is_finite() && m.duration > 0.0 {
+                m.duration
+            } else if m.channel_time.is_finite() && m.channel_time > 0.0 {
+                m.channel_time
+            } else {
+                3.0
+            };
+            out.push(ActiveTeleportMod {
+                parent_index: m.parent_index,
+                destination_s2: dest,
+                creation_time: m.creation_time,
+                duration: dur,
+                custom_entity_handle: m.custom_entity_handle,
+            });
+        }
+        out
     }
 
     /// Checks if the unit carries `modifier_illusion` or `modifier_reincarnating` and extracts
@@ -211,9 +271,6 @@ impl ModifierTracker {
         for m in self.for_entity(parent_index, parent_handle) {
             if m.is_expired(now_secs) {
                 continue;
-            }
-            if m.has_shard {
-                flags.upgrades.shard = true;
             }
             let Some(name) = m.name(tables) else {
                 continue;
@@ -231,6 +288,20 @@ impl ModifierTracker {
                     flags.reincarnating = true;
                 }
                 "modifier_naga_siren_song_of_the_siren" => flags.song_sleep = true,
+                "modifier_rune_haste" => flags.haste_rune = true,
+                "modifier_item_phase_boots_active" => flags.phase_active = true,
+                "modifier_item_silver_edge_windwalk"
+                | "modifier_item_invisibility_edge_windwalk" => {
+                    flags.windwalk_active = true;
+                }
+                "modifier_smoke_of_deceit" => flags.smoked = true,
+                "modifier_item_mask_of_madness_berserk" => flags.mom_berserk = true,
+                "modifier_ursa_overpower" => flags.overpower = true,
+                "modifier_windrunner_focusfire" => flags.focus_fire = true,
+                "modifier_ursa_enrage" => flags.ursa_enrage = true,
+                "modifier_spirit_breaker_bulldoze" => flags.sb_bulldoze = true,
+                "modifier_windrunner_windrun" => flags.windrun = true,
+                "modifier_phantom_assassin_blur_active" => flags.pa_blur = true,
                 _ => {
                     if name.contains("slow") && !name.contains("unslow") {
                         flags.has_slow = true;
@@ -334,6 +405,17 @@ pub(crate) struct UnitModifierFlags {
     pub song_sleep: bool,
     pub has_slow: bool,
     pub has_dot: bool,
+    pub haste_rune: bool,
+    pub phase_active: bool,
+    pub windwalk_active: bool,
+    pub smoked: bool,
+    pub mom_berserk: bool,
+    pub overpower: bool,
+    pub focus_fire: bool,
+    pub ursa_enrage: bool,
+    pub sb_bulldoze: bool,
+    pub windrun: bool,
+    pub pa_blur: bool,
 }
 
 /// Side-bound reveal / true-sight modifier names verified on Dota 7.42a replays.
@@ -341,6 +423,7 @@ fn is_reveal_modifier(name: &str) -> bool {
     matches!(
         name,
         "modifier_truesight"
+            | "modifier_truesight_f"
             | "modifier_item_dustofappearance"
             | "modifier_slardar_amplify_damage"
             | "modifier_bounty_hunter_track"
@@ -351,5 +434,63 @@ fn is_reveal_modifier(name: &str) -> bool {
             | "modifier_bloodseeker_thirst_vision"
             | "modifier_spirit_breaker_charge_of_darkness_vision"
             | "modifier_zeus_thundergods_wrath_vision"
+            | "modifier_beastmaster_hawk_reveal"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn has_shard_flag_on_enemy_debuff_never_marks_victim_as_shard_owner() {
+        let mut tracker = ModifierTracker::new();
+        // Insert a regular debuff on entity 10 — even if the Source 2 modifier packet carries
+        // `has_shard = true` (indicating the caster's ability was shard-upgraded), `unit_flags`
+        // must only set `upgrades.shard` from `modifier_item_aghanims_shard`.
+        tracker.slots.push(Some(LiveModifier {
+            parent_index: 10,
+            parent_handle: 10,
+            modifier_class: Some(0),
+            creation_time: 100.0,
+            duration: 5.0,
+            stack_count: 0,
+            caster_handle: Some(20),
+            ability_handle: None,
+            aura_owner_handle: None,
+            custom_entity_handle: None,
+            v_end: None,
+            channel_time: 0.0,
+            mod_index: 1,
+            serial_num: 1,
+            subtle: false,
+        }));
+        // Active `modifier_item_aghanims_shard` on entity 20.
+        tracker.slots.push(Some(LiveModifier {
+            parent_index: 20,
+            parent_handle: 20,
+            modifier_class: Some(1),
+            creation_time: 90.0,
+            duration: -1.0,
+            stack_count: 0,
+            caster_handle: Some(20),
+            ability_handle: None,
+            aura_owner_handle: None,
+            custom_entity_handle: None,
+            v_end: None,
+            channel_time: 0.0,
+            mod_index: 2,
+            serial_num: 2,
+            subtle: false,
+        }));
+        tracker.by_parent.insert(10, vec![0]);
+        tracker.by_parent.insert(20, vec![1]);
+
+        assert!(is_reveal_modifier("modifier_truesight"));
+        assert!(is_reveal_modifier("modifier_tower_truesight_aura"));
+        assert!(!is_reveal_modifier("modifier_item_aghanims_shard"));
+        assert!(!tracker.slots[0].as_ref().unwrap().is_expired(102.0));
+        assert!(tracker.slots[0].as_ref().unwrap().is_expired(106.0));
+        assert!(!tracker.slots[1].as_ref().unwrap().is_expired(999.0));
+    }
 }

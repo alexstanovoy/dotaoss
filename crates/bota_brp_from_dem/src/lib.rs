@@ -355,4 +355,255 @@ mod tests {
         assert_eq!(fields::pct_to_fixed(25.0), Fixed { raw: 16384 });
         assert_eq!(fields::pct_to_fixed(f32::INFINITY), Fixed::ZERO);
     }
+
+    #[test]
+    fn resolve_horn_time_preserves_smooth_pregame_clock() {
+        let pregame_ticks = 2700;
+        let horn = fields::resolve_horn_time(0.0, 219.633, 129.633, 4, pregame_ticks);
+        assert!((horn - 219.633).abs() < 1e-3);
+        assert_eq!(fields::game_time_to_tick(129.633, horn, pregame_ticks), 0);
+        assert_eq!(
+            fields::game_time_to_tick(174.633, horn, pregame_ticks),
+            1350
+        );
+        assert_eq!(
+            fields::game_time_to_tick(219.633, horn, pregame_ticks),
+            2700
+        );
+
+        let horn_fb = fields::resolve_horn_time(0.0, 0.0, 129.633, 4, pregame_ticks);
+        assert!((horn_fb - 219.633).abs() < 1e-3);
+
+        let horn_live = fields::resolve_horn_time(219.667, 219.633, 129.633, 5, pregame_ticks);
+        assert!((horn_live - 219.667).abs() < 1e-3);
+    }
+
+    #[test]
+    fn item_timers_compute_disassembly_aegis_and_bottle_windows() {
+        assert_eq!(fields::disassembly_window_left(100.0, 104.0), 180);
+        assert_eq!(fields::disassembly_window_left(100.0, 110.5), 0);
+        assert_eq!(fields::disassembly_window_left(0.0, 10.0), 0);
+
+        assert_eq!(fields::aegis_expires_in(200.0, 200.0), Some(9000));
+        assert_eq!(fields::aegis_expires_in(200.0, 490.0), Some(300));
+        assert_eq!(fields::aegis_expires_in(200.0, 505.0), None);
+
+        assert_eq!(fields::bottle_rune_ticks_left(300.0, 300.0), 2700);
+        assert_eq!(fields::bottle_rune_ticks_left(300.0, 330.0), 1800);
+        assert_eq!(fields::bottle_rune_ticks_left(300.0, 400.0), 1);
+    }
+
+    #[test]
+    fn catalogue_aliases_resolve_to_valid_bota_core_ids() {
+        let cat = catalogue::catalogue();
+        assert_eq!(
+            cat.item_by_key("item_divine_regalia_broken"),
+            cat.item_by_key("item_divine_regalia")
+        );
+        assert_eq!(
+            cat.ability_by_key("courier_take_stash_and_transfer_items"),
+            Some(bota_proto::AbilityId::DELIVER)
+        );
+        assert_eq!(
+            cat.ability_by_key("courier_return_stash_items"),
+            Some(bota_proto::AbilityId::RETURN_ITEMS)
+        );
+        assert_eq!(
+            cat.effect_by_key("modifier_tower_aura_bonus"),
+            cat.effect_by_key("modifier_tower_armor_bonus")
+        );
+        assert_eq!(
+            cat.effect_by_key("modifier_orb_of_corrosion_debuff"),
+            cat.effect_by_key("modifier_item_orb_of_corrosion_debuff")
+        );
+        assert_eq!(
+            cat.effect_by_key("modifier_templar_assassin_inner_peace_passive"),
+            cat.effect_by_key("modifier_templar_assassin_inner_peace")
+        );
+    }
+
+    #[test]
+    fn ability_learnable_matches_bota_core_rules_including_passives_and_floors() {
+        // Passive basic ability (Anti-Mage Mana Break) is learnable at level 1 with 1 skill point.
+        assert!(kit::compute_ability_learnable(
+            bota_proto::AbilityId::MANA_BREAK,
+            0,
+            4,
+            1,
+            1,
+            true
+        ));
+        // Second rank requires hero level 3.
+        assert!(!kit::compute_ability_learnable(
+            bota_proto::AbilityId::MANA_BREAK,
+            1,
+            4,
+            2,
+            1,
+            true
+        ));
+        assert!(kit::compute_ability_learnable(
+            bota_proto::AbilityId::MANA_BREAK,
+            1,
+            4,
+            3,
+            1,
+            true
+        ));
+        // Ultimate requires hero level 6.
+        assert!(!kit::compute_ability_learnable(
+            bota_proto::AbilityId::MANA_VOID,
+            0,
+            3,
+            5,
+            1,
+            true
+        ));
+        assert!(kit::compute_ability_learnable(
+            bota_proto::AbilityId::MANA_VOID,
+            0,
+            3,
+            6,
+            1,
+            true
+        ));
+        // Illusions / clones cannot directly spend skill points.
+        assert!(!kit::compute_ability_learnable(
+            bota_proto::AbilityId::MANA_BREAK,
+            0,
+            4,
+            1,
+            1,
+            false
+        ));
+        // Linked non-learnable sub-abilities (e.g. Morphling Strength Shift) are never learnable.
+        assert!(!kit::compute_ability_learnable(
+            bota_proto::AbilityId::ATTRIBUTE_SHIFT_STR,
+            0,
+            4,
+            6,
+            1,
+            true
+        ));
+    }
+
+    #[test]
+    fn talent_eligibility_matches_tier_floors_and_attribute_bonus() {
+        use bota_proto::{HeroId, TalentSlot, Talents};
+
+        let (m9, a9) =
+            kit::compute_talent_eligibility(HeroId::AXE, Talents::default(), 0, 9, 1, true);
+        assert_eq!(m9, Talents::default());
+        assert!(a9, "attribute bonus rank 1 opens by level 2");
+
+        let (m10, _) =
+            kit::compute_talent_eligibility(HeroId::AXE, Talents::default(), 0, 10, 0, true);
+        assert!(m10.has(TalentSlot(0)) && m10.has(TalentSlot(1)));
+        assert!(!m10.has(TalentSlot(2)));
+
+        let learned0 = Talents::default().with(TalentSlot(0));
+        let (m10_after, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 10, 0, true);
+        assert_eq!(m10_after, Talents::default());
+
+        let (m27, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 27, 0, true);
+        assert!(
+            m27.has(TalentSlot(1)),
+            "level 27 unlocks remaining tier-0 talent"
+        );
+    }
+
+    #[test]
+    fn derived_hero_stats_match_bota_core_combat_formulas() {
+        use bota_proto::{Attributes, HeroId, HeroUpgrades, ItemId, ItemView, SlotId};
+
+        let attrs = Attributes {
+            strength: Fixed::from_int(25),
+            agility: Fixed::from_int(30),
+            intelligence: Fixed::from_int(20),
+        };
+        let gem = ItemView {
+            id: ItemId::GEM_OF_TRUE_SIGHT,
+            charges: None,
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 0,
+            range: 0,
+            aim: None,
+            for_sale: false,
+            owner: SlotId(0),
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        };
+        let boots = ItemView {
+            id: catalogue::catalogue()
+                .item_by_key("item_boots")
+                .expect("item_boots"),
+            ..gem
+        };
+        let items = vec![Some(boots), Some(gem), None, None, None, None];
+        let upgrades = HeroUpgrades {
+            moon_shard: true,
+            ..HeroUpgrades::default()
+        };
+        let stats = kit::compute_hero_derived_stats(
+            HeroId::ANTIMAGE,
+            false,
+            false,
+            true,
+            attrs,
+            Some(1.0),
+            Some(25.0),
+            310,
+            800,
+            Some(1.4),
+            &items,
+            None,
+            None,
+            upgrades,
+            modifiers::UnitModifierFlags::default(),
+            &[],
+        );
+        // Armor = base(1) + bota_core::agility_armor(30).
+        assert_eq!(
+            stats.armor,
+            Fixed::from_int(1) + bota_core::agility_armor(attrs)
+        );
+        // Attack speed = base(100) + agi(30) + moon_shard(60) = 190.
+        assert_eq!(stats.attack_speed, 190);
+        // Magic resist = 1 - (1 - 0.25) * (1 - 0.02) = 26.5% > 25%.
+        assert!(stats.magic_resist > Fixed::from_ratio(25, 100));
+        // Move speed includes Anti-Mage base (315) + Boots of Speed (+45).
+        assert_eq!(stats.move_speed, Fixed::from_int(360));
+        // Night vision includes consumed Moon Shard (+200).
+        assert_eq!(stats.vision_radius, Fixed::from_int(1000));
+        // Active Gem grants 900 true sight radius on real hero.
+        assert_eq!(stats.true_sight_radius, Fixed::from_int(900));
+
+        // Gem must NOT grant true sight on an illusion.
+        let ill_stats = kit::compute_hero_derived_stats(
+            HeroId::ANTIMAGE,
+            false,
+            true,
+            true,
+            attrs,
+            Some(1.0),
+            Some(25.0),
+            310,
+            800,
+            Some(1.4),
+            &items,
+            None,
+            None,
+            HeroUpgrades::default(),
+            modifiers::UnitModifierFlags::default(),
+            &[],
+        );
+        assert_eq!(ill_stats.true_sight_radius, Fixed::ZERO);
+    }
 }

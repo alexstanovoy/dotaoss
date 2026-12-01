@@ -139,7 +139,61 @@ pub(crate) fn secs_to_ticks(secs: f32) -> u32 {
     ticks.clamp(0.0, f64::from(u32::MAX)) as u32
 }
 
-/// Converts Source 2 `m_fGameTime` and `m_flGameStartTime` to a bota game tick, where
+/// Resolves the authoritative 0:00 horn `GameTime_t` across both `DOTA_STATE_PRE_GAME` (4) and
+/// `DOTA_STATE_GAME_IN_PROGRESS` (5).
+///
+/// During pregame, Source 2 leaves `m_flGameStartTime` at `0.0` until the horn approaches while
+/// `m_flStateTransitionTime` (and `m_flPreGameStartTime + pregame_secs`) already hold the exact
+/// horn timestamp from the very first pregame tick.
+#[inline]
+pub(crate) fn resolve_horn_time(
+    game_start_time: f32,
+    state_transition_time: f32,
+    pregame_start_time: f32,
+    game_state: i32,
+    pregame_ticks: u32,
+) -> f32 {
+    if game_start_time.is_finite() && game_start_time > 0.0 {
+        game_start_time
+    } else if game_state == 4 && state_transition_time.is_finite() && state_transition_time > 0.0 {
+        state_transition_time
+    } else if pregame_start_time.is_finite() && pregame_start_time > 0.0 {
+        pregame_start_time + (pregame_ticks as f32 / 30.0)
+    } else {
+        0.0
+    }
+}
+
+/// Computes remaining 10-second disassembly window ticks from `m_flAssembledTime`.
+#[inline]
+pub(crate) fn disassembly_window_left(assembled_time: f32, now_secs: f32) -> u32 {
+    if !assembled_time.is_finite() || assembled_time <= 0.0 {
+        return 0;
+    }
+    deadline_to_ticks_left(assembled_time + 10.0, now_secs)
+}
+
+/// Computes remaining ticks until an Aegis of the Immortal expires (5 minutes / 300 s from pickup).
+#[inline]
+pub(crate) fn aegis_expires_in(purchase_time: f32, now_secs: f32) -> Option<u32> {
+    if !purchase_time.is_finite() || purchase_time <= 0.0 || !now_secs.is_finite() {
+        return None;
+    }
+    let left = deadline_to_ticks_left(purchase_time + 300.0, now_secs);
+    (left > 0).then_some(left)
+}
+
+/// Computes remaining ticks for a Bottle stored rune (90 seconds from bottling time).
+#[inline]
+pub(crate) fn bottle_rune_ticks_left(stored_at_secs: f32, now_secs: f32) -> u32 {
+    let max_ticks = 90 * rules::TICKS_PER_SECOND;
+    if !stored_at_secs.is_finite() || !now_secs.is_finite() {
+        return max_ticks;
+    }
+    deadline_to_ticks_left(stored_at_secs + 90.0, now_secs).clamp(1, max_ticks)
+}
+
+/// Converts Source 2 `m_fGameTime` and `horn_time` to a bota game tick, where
 /// `pregame_ticks` (2700 = 90s) is the 0:00 horn.
 #[inline]
 pub(crate) fn game_time_to_tick(game_time: f32, horn_time: f32, pregame_ticks: u32) -> u32 {

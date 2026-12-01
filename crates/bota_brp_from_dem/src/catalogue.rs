@@ -47,16 +47,31 @@ impl CatalogueIndex {
                 items_by_key.insert(item.key, item.id);
             }
         }
+        for &(alias, canonical) in ITEM_KEY_ALIASES {
+            if let Some(&id) = items_by_key.get(canonical) {
+                items_by_key.insert(alias, id);
+            }
+        }
 
         let mut abilities_by_key = FxHashMap::default();
         for ability in &bota_core::ABILITIES {
             abilities_by_key.insert(ability.key, ability.id);
+        }
+        for &(alias, canonical) in ABILITY_KEY_ALIASES {
+            if let Some(&id) = abilities_by_key.get(canonical) {
+                abilities_by_key.insert(alias, id);
+            }
         }
 
         let mut effects_by_key = FxHashMap::default();
         for effect in &bota_core::EFFECTS {
             if !effect.retired && !effect.hidden {
                 effects_by_key.insert(effect.key, effect.id);
+            }
+        }
+        for &(alias, canonical) in EFFECT_KEY_ALIASES {
+            if let Some(&id) = effects_by_key.get(canonical) {
+                effects_by_key.insert(alias, id);
             }
         }
 
@@ -203,4 +218,189 @@ const HERO_CLASS_ALIASES: &[(&str, &str)] = &[
     ("TreantProtector", "npc_dota_hero_treant"),
     ("Centaur", "npc_dota_hero_centaur"),
     ("CentaurWarrunner", "npc_dota_hero_centaur"),
+];
+
+/// Source 2 item keys that correspond to an active canonical `bota_core::ITEMS` entry.
+const ITEM_KEY_ALIASES: &[(&str, &str)] = &[
+    ("item_divine_regalia_broken", "item_divine_regalia"),
+    ("item_foragers_mana", "item_foragers_kit"),
+    ("item_foragers_health", "item_foragers_kit"),
+    ("item_foragers_stats", "item_foragers_kit"),
+];
+
+/// Source 2 ability keys that alias a canonical `bota_core::ABILITIES` entry.
+const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[
+    // Courier abilities mapped to `bota_core::COURIER_ABILITIES`.
+    (
+        "courier_take_stash_and_transfer_items",
+        "courier_transfer_items",
+    ),
+    ("courier_return_stash_items", "courier_return_to_base"),
+    (
+        "courier_transfer_items_to_other_player",
+        "courier_transfer_items",
+    ),
+];
+
+/// Source 2 modifier keys whose Dota 7.42a runtime names differ from `bota_core::EFFECTS` keys.
+const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
+    (
+        "modifier_item_ring_of_basilius_effect",
+        "modifier_item_ring_of_basilius_aura",
+    ),
+    ("modifier_tower_aura_bonus", "modifier_tower_armor_bonus"),
+    (
+        "modifier_orb_of_corrosion_debuff",
+        "modifier_item_orb_of_corrosion_debuff",
+    ),
+    (
+        "modifier_disperser_movespeed_buff",
+        "modifier_item_disperser_movespeed_buff",
+    ),
+    (
+        "modifier_item_assault_positive",
+        "modifier_item_assault_positive_armor",
+    ),
+    (
+        "modifier_item_assault_positive_aura",
+        "modifier_item_assault_positive_armor",
+    ),
+    (
+        "modifier_item_meteor_hammer_burn",
+        "modifier_meteor_hammer_burn",
+    ),
+    (
+        "modifier_holy_locket_active_buff",
+        "modifier_item_holy_locket_buff",
+    ),
+    (
+        "modifier_item_consecrated_wraps_auto_barrier",
+        "modifier_item_consecrated_wraps_barrier",
+    ),
+    (
+        "modifier_witch_doctor_voodoo_switcheroo",
+        "modifier_witchdoctor_voodoo_switcheroo",
+    ),
+    (
+        "modifier_phantomlancer_dopplewalk_phase",
+        "modifier_phantom_lancer_doppelwalk_phase",
+    ),
+    (
+        "modifier_disruptor_thunderstrike_slow",
+        "modifier_disruptor_thunder_strike_slow",
+    ),
+    (
+        "modifier_abaddon_mist_coil_effect",
+        "modifier_abaddon_mist_coil_ally_buff",
+    ),
+    (
+        "modifier_chen_divine_favor_armor_buff",
+        "modifier_chen_divine_favor_armor",
+    ),
+    ("modifier_chen_hand_of_god_hot", "modifier_chen_hand_of_god"),
+    (
+        "modifier_drow_ranger_trueshot",
+        "modifier_drow_ranger_trueshot_aura",
+    ),
+    (
+        "modifier_earthshaker_fissure_shard",
+        "modifier_earthshaker_fissure_shard_pathing",
+    ),
+    (
+        "modifier_earthshaker_slugger_intrinsic",
+        "modifier_earthshaker_slugger",
+    ),
+    (
+        "modifier_elder_titan_ancestral_spirit_invincibility",
+        "modifier_elder_titan_ancestral_spirit_immunity",
+    ),
+    (
+        "modifier_templar_assassin_inner_peace_passive",
+        "modifier_templar_assassin_inner_peace",
+    ),
+    (
+        "modifier_item_eldwurms_edda",
+        "modifier_winter_wyvern_eldwurms_edda",
+    ),
+    (
+        "modifier_innate_riki_backstab",
+        "modifier_riki_innate_backstab",
+    ),
+    (
+        "modifier_slark_saltwater_shiv_effect",
+        "modifier_slark_saltwater_shiv_buff",
+    ),
+    (
+        "modifier_brewmaster_primal_split_fire_phase",
+        "modifier_brewmaster_fire_phase",
+    ),
+    (
+        "modifier_brewmaster_drunken_brawler_passive",
+        "modifier_brewmaster_drunken_brawler",
+    ),
+    (
+        "modifier_brewmaster_liquid_courage_passive",
+        "modifier_brewmaster_liquid_courage",
+    ),
+    (
+        "modifier_arc_warden_magnetic_field_evasion",
+        "modifier_arc_warden_magnetic_field",
+    ),
+    (
+        "modifier_arc_warden_magnetic_field_attack_speed",
+        "modifier_arc_warden_magnetic_field",
+    ),
+    (
+        "modifier_underlord_portal_buff",
+        "modifier_underlord_portal_barrier",
+    ),
+    (
+        "modifier_earth_spirit_stone_caller_innate",
+        "modifier_earth_spirit_stone_caller_buff",
+    ),
+    (
+        "modifier_kez_echo_slash_slow",
+        "modifier_kez_echo_slash_tag_slow",
+    ),
+    (
+        "modifier_kez_grappling_claw_slow",
+        "modifier_kez_grappling_claw_debuff",
+    ),
+    (
+        "modifier_kez_katana_bleed",
+        "modifier_kez_kazurai_katana_bleed",
+    ),
+    (
+        "modifier_kez_raptor_dance_immune",
+        "modifier_kez_raptor_dance",
+    ),
+    ("modifier_kez_sai", "modifier_kez_sai_stance"),
+    (
+        "modifier_kez_switch_weapons_flutter_katana",
+        "modifier_kez_switch_weapons_katana_bonus",
+    ),
+    (
+        "modifier_lycan_summon_wolves_invisibility",
+        "modifier_lycan_summon_wolves_invis",
+    ),
+    (
+        "modifier_largo_amphibian_rhapsody_self",
+        "modifier_largo_amphibian_rhapsody_ambient_buff",
+    ),
+    (
+        "modifier_marci_bodyguarded",
+        "modifier_marci_bodyguard_barrier",
+    ),
+    (
+        "modifier_beastmaster_thunderhide_drum_aura",
+        "modifier_big_thunder_lizard_wardrums_aura",
+    ),
+    (
+        "modifier_hill_troll_rally_stack",
+        "modifier_hill_troll_rally",
+    ),
+    (
+        "modifier_odobenus_blight",
+        "modifier_odobenus_blight_debuff",
+    ),
 ];

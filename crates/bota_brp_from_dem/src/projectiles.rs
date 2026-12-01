@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 
 use bota_proto::limits::MAX_PROJECTILES;
-use bota_proto::{EntityId, Inflictor, ProjectileView, SeenBy, Team, UnitView};
+use bota_proto::{
+    EntityId, Inflictor, ProjectileModel, ProjectileView, SeenBy, Team, UnitView, Vec2,
+};
 use dotadem::Handle;
 use dotadem::message::dota::{
     CreateLinearProjectile, LinearProjectile, Projectile, ProjectileLoc, TrackingProjectile,
@@ -304,6 +306,7 @@ impl ProjectileTracker {
         units_by_src_idx: &FxHashMap<u32, (EntityId, (f64, f64), usize)>,
         units: &[UnitView],
         loot_by_src_idx: &FxHashMap<u32, EntityId>,
+        point_seen: &dyn Fn(Vec2) -> SeenBy,
     ) -> Vec<ProjectileView> {
         let advance = |p: &mut ActiveProjectile| -> bool {
             if now_secs > p.expire_secs {
@@ -360,13 +363,17 @@ impl ProjectileTracker {
                     })
             });
 
-            // `model` MUST be `None` if `inflictor.is_some()` and MUST equal
-            // `bota_core::projectile_model(unit.kind, unit.hero, unit.neutral)` when `source` is
-            // present and `inflictor.is_none()`.
+            // `model` MUST be `None` if `inflictor.is_some()` and MUST satisfy
+            // `matches!(model, ProjectileModel::Neutral(_)) == (team == Team::Neutral)` and
+            // `bota_core::projectile_model(unit.kind, unit.hero, unit.neutral) == Some(model)`.
+            // Dominated neutral creeps belong to Radiant/Dire while carrying `unit.neutral`, so
+            // omit `model` for them to uphold the protocol invariant cleanly.
             let (team, model) = if p.inflictor.is_some() {
                 (p.team, None)
             } else if let Some((_, u)) = source_unit {
-                let m = bota_core::projectile_model(u.kind, u.hero, u.neutral);
+                let m = bota_core::projectile_model(u.kind, u.hero, u.neutral).filter(|m| {
+                    matches!(m, ProjectileModel::Neutral(_)) == (u.team == Team::Neutral)
+                });
                 (u.team, m)
             } else {
                 (p.team, None)
@@ -382,6 +389,8 @@ impl ProjectileTracker {
                 bota_proto::Angle { brads: 0 }
             };
 
+            let pos = source2_to_projectile_vec2(p.x, p.y);
+            let pos_seen = point_seen(pos);
             let src_seen = source_unit.and_then(|(_, u)| u.seen_by);
             let tgt_seen = p
                 .target_ent_idx
@@ -389,16 +398,18 @@ impl ProjectileTracker {
                 .and_then(|&(_, _, u_idx)| units[u_idx].seen_by);
             let seen_by = SeenBy {
                 radiant: team == Team::Radiant
+                    || pos_seen.radiant
                     || src_seen.is_some_and(|s| s.radiant)
                     || tgt_seen.is_some_and(|s| s.radiant),
                 dire: team == Team::Dire
+                    || pos_seen.dire
                     || src_seen.is_some_and(|s| s.dire)
                     || tgt_seen.is_some_and(|s| s.dire),
             };
 
             out.push(ProjectileView {
                 id: p.id,
-                pos: source2_to_projectile_vec2(p.x, p.y),
+                pos,
                 facing,
                 team,
                 ability: None,
@@ -415,5 +426,162 @@ impl ProjectileTracker {
         out.dedup_by_key(|p| p.id);
         out.truncate(MAX_PROJECTILES);
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::{Angle, Attributes, Fixed, NeutralId, StatusFlags, UnitKind};
+
+    fn dummy_neutral_unit(id: EntityId, team: Team) -> UnitView {
+        UnitView {
+            id,
+            kind: UnitKind::CreepNeutral,
+            team,
+            pos: Vec2::from_ints(9216, 9216),
+            facing: Angle::default(),
+            hp: 500,
+            max_hp: 500,
+            mana: 0,
+            max_mana: 0,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 30,
+            attack_range: Fixed::from_int(500),
+            attack_time: 1500,
+            attack_point: 300,
+            attack_speed: 100,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            collision: Fixed::from_int(16),
+            bound: Fixed::from_int(16),
+            vision_radius: Fixed::from_int(600),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: None,
+            owner: None,
+            level: 3,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            attack_damage_min: 28,
+            attack_damage_max: 32,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            town_portal: None,
+            neutral: Some(NeutralId(0)),
+            cast: None,
+            queue: Vec::new(),
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            seen_by: Some(SeenBy {
+                radiant: true,
+                dire: false,
+            }),
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            attack_speed_fraction: 0,
+            ability_layout_epoch: 0,
+            active_item: None,
+        }
+    }
+
+    #[test]
+    fn dominated_neutral_attack_omits_neutral_projectile_model() {
+        let mut tracker = ProjectileTracker::new();
+        // Seed an attack projectile from a dominated neutral creep (team = Radiant, neutral = Some).
+        tracker.by_handle.insert(
+            42,
+            ActiveProjectile {
+                id: EntityId {
+                    idx: 1,
+                    generation: 1,
+                },
+                x: 0.0,
+                y: 0.0,
+                vx: 0.0,
+                vy: 0.0,
+                speed: 900.0,
+                linear: false,
+                remaining_dist: 0.0,
+                expire_secs: 100.0,
+                team: Team::Radiant,
+                source_ent_idx: Some(77),
+                target_ent_idx: None,
+                target_pos: Some((500.0, 0.0)),
+                inflictor: None,
+                disjointable: true,
+            },
+        );
+        let eid = EntityId {
+            idx: 77,
+            generation: 1,
+        };
+        let units = vec![dummy_neutral_unit(eid, Team::Radiant)];
+        let mut by_src = FxHashMap::default();
+        by_src.insert(77u32, (eid, (0.0, 0.0), 0usize));
+        let loot = FxHashMap::default();
+        let views = tracker.step_and_project(10.0, 1.0 / 30.0, &by_src, &units, &loot, &|_| {
+            SeenBy::default()
+        });
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].team, Team::Radiant);
+        assert_eq!(
+            views[0].model, None,
+            "dominated neutral on Radiant must never emit ProjectileModel::Neutral"
+        );
+    }
+
+    #[test]
+    fn linear_projectile_uses_point_seen_callback_for_fow() {
+        let mut tracker = ProjectileTracker::new();
+        tracker.by_handle.insert(
+            7,
+            ActiveProjectile {
+                id: EntityId {
+                    idx: 2,
+                    generation: 1,
+                },
+                x: 0.0,
+                y: 0.0,
+                vx: 300.0,
+                vy: 0.0,
+                speed: 300.0,
+                linear: true,
+                remaining_dist: 1000.0,
+                expire_secs: 100.0,
+                team: Team::Dire,
+                source_ent_idx: None,
+                target_ent_idx: None,
+                target_pos: None,
+                inflictor: None,
+                disjointable: false,
+            },
+        );
+        let units = Vec::new();
+        let by_src = FxHashMap::default();
+        let loot = FxHashMap::default();
+        let hidden =
+            tracker.step_and_project(10.0, 1.0 / 30.0, &by_src, &units, &loot, &|_| SeenBy {
+                radiant: false,
+                dire: false,
+            });
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(
+            hidden[0].seen_by,
+            Some(SeenBy {
+                radiant: false,
+                dire: true,
+            })
+        );
     }
 }

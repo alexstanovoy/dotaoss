@@ -1,10 +1,15 @@
-//! Hero & courier abilities, talents, items, backpack/stash/TP/neutral slots, and cast/channel
-//! state extraction from Source 2 entity tables.
+//! Hero, courier, Spirit Bear, and controllable summon abilities, talents, items,
+//! backpack/stash/TP/neutral slots, cast/channel state, and derived combat stats from Source 2
+//! entity tables.
 
-use bota_core::rules;
-use bota_proto::limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS, MAX_ABILITY_SLOTS, STASH_SLOTS};
+use bota_core::{CarriedItem, DisassembleRule, StatTalent, rules};
+use bota_proto::limits::{
+    BACKPACK_SLOTS, COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS, INVENTORY_SLOTS, MAX_ABILITY_SLOTS,
+    STASH_SLOTS,
+};
 use bota_proto::{
-    AbilityView, Attribute, CastView, ChannelView, Disassembly, DispenserView, HeroId, ItemId,
+    AbilityId, AbilityView, Attribute, Attributes, BackpackView, CastView, ChannelView,
+    Disassembly, DispenserView, EffectId, EffectView, Fixed, HeroId, HeroUpgrades, ItemId,
     ItemView, RuneKind, SlotId, StoredRune, TalentSlot, TalentView, Talents,
 };
 use dotadem::{Entities, Entity, FieldPath, StringTables};
@@ -12,9 +17,11 @@ use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
 use crate::fields::{
-    deadline_to_ticks_left, entity_name, paths, read_bool, read_f32, read_i32, read_player_id,
-    read_u32, secs_to_ticks,
+    aegis_expires_in, bottle_rune_ticks_left, deadline_to_ticks_left, disassembly_window_left,
+    entity_name, f32_to_fixed, paths, read_bool, read_f32, read_i32, read_player_id, read_u32,
+    secs_to_ticks,
 };
+use crate::modifiers::UnitModifierFlags;
 
 /// Cached field paths for an item entity class (`CDOTA_Item_*`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -33,6 +40,7 @@ pub(crate) struct ItemPaths {
     pub disassemblable: Option<FieldPath>,
     pub never_disassemble: Option<FieldPath>,
     pub assembled_time: Option<FieldPath>,
+    pub purchase_time: Option<FieldPath>,
     pub enable_time: Option<FieldPath>,
     pub mute_duration: Option<FieldPath>,
     pub player_owner: Option<FieldPath>,
@@ -55,6 +63,7 @@ impl ItemPaths {
             disassemblable,
             never_disassemble,
             assembled_time,
+            purchase_time,
             enable_time,
             mute_duration,
             player_owner,
@@ -76,6 +85,7 @@ impl ItemPaths {
                 "m_bDisassemblable",
                 "m_bNeverDisassemble",
                 "m_flAssembledTime",
+                "m_flPurchaseTime",
                 "m_flEnableTime",
                 "m_flAbilityMuteDuration",
                 "m_iPlayerOwnerID",
@@ -96,6 +106,7 @@ impl ItemPaths {
             disassemblable,
             never_disassemble,
             assembled_time,
+            purchase_time,
             enable_time,
             mute_duration,
             player_owner,
@@ -221,8 +232,22 @@ pub(crate) struct HeroKitSnapshot {
     pub town_portal: Option<ItemView>,
     pub neutral: Option<NeutralSlotSnapshot>,
     pub talents: TalentView,
+    pub backpack: Option<BackpackView>,
     pub active_cast: Option<CastView>,
     pub active_channel: Option<ChannelView>,
+    pub ability_entity_to_slot: Vec<(u32, u8)>,
+    pub item_entity_to_slot: Vec<(u32, u8, ItemId)>,
+    pub items_mapped: u64,
+    pub items_unmapped: u64,
+    pub abilities_mapped: u64,
+    pub abilities_unmapped: u64,
+}
+
+/// Extracted abilities and items for a courier or controllable non-hero unit (Spirit Bear,
+/// summons, dominated neutrals).
+pub(crate) struct UnitKitSnapshot {
+    pub abilities: Vec<AbilityView>,
+    pub items: Vec<Option<ItemView>>,
     pub ability_entity_to_slot: Vec<(u32, u8)>,
     pub item_entity_to_slot: Vec<(u32, u8, ItemId)>,
     pub items_mapped: u64,
@@ -267,6 +292,7 @@ pub(crate) fn read_item_view(
     default_owner: SlotId,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
+    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
 ) -> Option<ItemView> {
     let id = resolve_item_id(item_entity, item_paths, entities, tables)?;
     let def = bota_core::item_def(id)?;
@@ -325,13 +351,25 @@ pub(crate) fn read_item_view(
     };
 
     let rune = if id == ItemId::BOTTLE {
-        read_i32(item_entity, item_paths.stored_rune.as_ref())
-            .and_then(rune_from_dota)
-            .map(|kind| StoredRune {
+        if let Some(kind) =
+            read_i32(item_entity, item_paths.stored_rune.as_ref()).and_then(rune_from_dota)
+        {
+            let ent_idx = item_entity.index();
+            let stored_at = match bottle_rune_since.get(&ent_idx).copied() {
+                Some((prev_kind, since)) if prev_kind == kind => since,
+                _ => {
+                    bottle_rune_since.insert(ent_idx, (kind, now_secs));
+                    now_secs
+                }
+            };
+            Some(StoredRune {
                 kind,
-                // Dota 7.42 bottled rune duration is 90 seconds (2700 ticks at 30 Hz).
-                ticks_left: 90 * rules::TICKS_PER_SECOND,
+                ticks_left: bottle_rune_ticks_left(stored_at, now_secs),
             })
+        } else {
+            bottle_rune_since.remove(&item_entity.index());
+            None
+        }
     } else {
         None
     };
@@ -343,6 +381,12 @@ pub(crate) fn read_item_view(
     let locked = Some(read_bool(item_entity, item_paths.combine_locked.as_ref()).unwrap_or(false));
 
     let disassembly = compute_disassembly(item_entity, item_paths, def, now_secs);
+    let expires_in = if id == ItemId::AEGIS {
+        read_f32(item_entity, item_paths.purchase_time.as_ref())
+            .and_then(|pt| aegis_expires_in(pt, now_secs))
+    } else {
+        None
+    };
 
     Some(ItemView {
         id,
@@ -360,7 +404,7 @@ pub(crate) fn read_item_view(
         locked,
         disassembly,
         rune,
-        expires_in: None,
+        expires_in,
         level,
     })
 }
@@ -371,7 +415,7 @@ fn compute_disassembly(
     def: &bota_core::ItemDef,
     now_secs: f32,
 ) -> Option<Disassembly> {
-    if def.components.is_empty() {
+    if def.components.is_empty() || def.disassemble == DisassembleRule::Never {
         return None;
     }
     if read_bool(item_entity, item_paths.never_disassemble.as_ref()).unwrap_or(false) {
@@ -380,20 +424,9 @@ fn compute_disassembly(
     if !read_bool(item_entity, item_paths.disassemblable.as_ref()).unwrap_or(false) {
         return None;
     }
-    if let Some(assembled) = read_f32(item_entity, item_paths.assembled_time.as_ref())
-        && assembled > 0.0
-    {
-        #[allow(
-            clippy::float_arithmetic,
-            reason = "computing 10-second disassembly window deadline"
-        )]
-        let deadline = assembled + 10.0;
-        let left = deadline_to_ticks_left(deadline, now_secs);
-        if left > 0 {
-            return Some(Disassembly::Window { ticks_left: left });
-        }
-    }
-    Some(Disassembly::Always)
+    let window_left = read_f32(item_entity, item_paths.assembled_time.as_ref())
+        .map_or(0, |assembled| disassembly_window_left(assembled, now_secs));
+    bota_core::disassembly(def.id, window_left)
 }
 
 /// Converts Dota 2 `DOTA_RUNE_*` integer to `bota_proto::RuneKind`.
@@ -412,14 +445,230 @@ pub(crate) fn rune_from_dota(raw: i32) -> Option<RuneKind> {
     }
 }
 
-/// Reads a hero's complete ability list, talent tree, inventory, backpack, stash, TP, and neutral
-/// item state.
+/// Whether an internal Source 2 ability key is a non-HUD placeholder, cosmetic, or hidden map
+/// interaction ability that never belongs in `UnitView::abilities`.
+fn is_internal_or_cosmetic_ability(key: &str) -> bool {
+    matches!(
+        key,
+        "generic_hidden"
+            | "dota_empty_ability"
+            | "ability_base"
+            | "ability_lamp_use"
+            | "ability_capture"
+            | "ability_pluck_lotus"
+            | "twin_gate_portal_warp"
+            | "plus_high_five"
+            | "plus_guild_banner"
+            | "invoker_empty1"
+            | "invoker_empty2"
+            | "rubick_empty1"
+            | "rubick_empty2"
+            | "rubick_hidden1"
+            | "rubick_hidden2"
+            | "rubick_hidden3"
+            | "rubick_hidden4"
+            | "rubick_hidden5"
+            | "doom_bringer_empty1"
+            | "doom_bringer_empty2"
+            | "skeleton_king_bone_guard_damage_tracker"
+            | "gyrocopter_side_gunner"
+            | "miniboss_inherent_buffs"
+            | "neutral_spell_immunity"
+            | "backdoor_protection"
+            | "backdoor_protection_in_base"
+            | "creep_siege"
+            | "creep_irresolute"
+            | "flagbearer_creep_aura_effect"
+            | "undying_tombstone_zombie_deathstrike"
+            | "abyssal_underlord_portal_warp"
+    ) || key.starts_with("seasonal_")
+        || key.starts_with("plus_")
+}
+
+/// Returns whether an ability slot cannot be raised by spending a regular hero skill point
+/// (matching `bota_server`'s `AbilityBook::can_raise` + `is_non_learnable_extra_ability`).
+fn is_non_learnable_sub_or_extra(id: AbilityId) -> bool {
+    bota_core::is_hero_innate(id)
+        || bota_core::NeutralAbility::of(id).is_some()
+        || matches!(
+            id,
+            AbilityId::ATTRIBUTE_SHIFT_STR
+                | AbilityId::SONG_OF_THE_SIREN_CANCEL
+                | AbilityId::FREEZING_FIELD_STOP
+                | AbilityId::NOTHL_PROJECTION_END
+                | AbilityId::ICE_BLAST_RELEASE
+                | AbilityId::KUNKKA_RETURN
+                | AbilityId::RETURN_CHAKRAM
+                | AbilityId::NIGHTMARE_END
+                | AbilityId::TINY_TOSS_TREE
+                | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+                | AbilityId::PRIMAL_SPRING_EARLY
+                | AbilityId::UNTRANSFORM
+                | AbilityId::TRANSFIGURATION
+                | AbilityId::WHIRLING_AXES_MELEE
+                | AbilityId::REEL_IN_AD
+                | AbilityId::REACTIVE_TAZER_STOP
+                | AbilityId::FOCUSED_DETONATE
+                | AbilityId::ILLUMINATE_END
+                | AbilityId::SOLAR_BIND
+                | AbilityId::MOVE_SPIRIT
+                | AbilityId::RETURN_SPIRIT
+                | AbilityId::TAME_THE_BEASTS_CRACK
+                | AbilityId::LARGO_SONG_FIGHT_SONG
+                | AbilityId::LARGO_SONG_DOUBLE_TIME
+                | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+                | AbilityId::WISP_TETHER_BREAK
+                | AbilityId::SIDE_GUNNER
+                | AbilityId::ONSLAUGHT_RELEASE
+                | AbilityId::CONVERGE
+                | AbilityId::SPIT_CREEP
+        )
+}
+
+/// Maps a hidden cancel / contextual replacement sub-ability back to its shared slot's parent
+/// ability on the hero bar (matching `bota_server`'s `contextual_ability` / `contextual_replacement`).
+fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
+    match id {
+        AbilityId::RETURN_CHAKRAM => Some(AbilityId::CHAKRAM),
+        AbilityId::SONG_OF_THE_SIREN_CANCEL => Some(AbilityId::SONG_OF_THE_SIREN),
+        AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
+        AbilityId::NOTHL_PROJECTION_END => Some(AbilityId::NOTHL_PROJECTION),
+        AbilityId::NIGHTMARE_END => Some(AbilityId::NIGHTMARE),
+        AbilityId::ICE_BLAST_RELEASE => Some(AbilityId::ICE_BLAST),
+        AbilityId::KUNKKA_RETURN => Some(AbilityId::X_MARKS_THE_SPOT),
+        AbilityId::ILLUMINATE_END => Some(AbilityId::ILLUMINATE),
+        AbilityId::PRIMAL_SPRING_EARLY => Some(AbilityId::PRIMAL_SPRING),
+        AbilityId::UNTRANSFORM => Some(AbilityId::MISCHIEF),
+        AbilityId::TRANSFIGURATION => Some(AbilityId::WUKONGS_COMMAND),
+        AbilityId::WHIRLING_AXES_MELEE => Some(AbilityId::WHIRLING_AXES_RANGED),
+        AbilityId::REACTIVE_TAZER_STOP => Some(AbilityId::REACTIVE_TAZER),
+        AbilityId::FOCUSED_DETONATE => Some(AbilityId::MUTUALLY_ASSURED_DESTRUCTION),
+        AbilityId::RETURN_SPIRIT => Some(AbilityId::ANCESTRAL_SPIRIT),
+        AbilityId::TAME_THE_BEASTS_CRACK => Some(AbilityId::TAME_THE_BEASTS),
+        AbilityId::LARGO_SONG_FIGHT_SONG => Some(AbilityId::CATCHY_LICK),
+        AbilityId::LARGO_SONG_DOUBLE_TIME => Some(AbilityId::FROGSTOMP),
+        AbilityId::LARGO_SONG_GOOD_VIBRATIONS => Some(AbilityId::CROAK_OF_GENIUS),
+        AbilityId::WISP_TETHER_BREAK => Some(AbilityId::WISP_TETHER),
+        AbilityId::ONSLAUGHT_RELEASE => Some(AbilityId::ONSLAUGHT),
+        AbilityId::CONVERGE => Some(AbilityId::CELESTIAL_HAMMER),
+        AbilityId::TINY_TOSS_TREE => Some(AbilityId::TINY_TREE_GRAB),
+        AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => Some(AbilityId::HOODWINK_SHARPSHOOTER),
+        AbilityId::REEL_IN_AD => Some(AbilityId::REEL_IN),
+        _ => None,
+    }
+}
+
+/// Whether `bota_server` displays this ability slot on a hero's ability bar (`slot_shown_for_mode`
+/// + `explicit_hud` for stance/toggle/stolen-spell heroes).
+fn bota_server_shows_hero_slot(
+    ab_id: AbilityId,
+    level: u8,
+    s2_hidden: bool,
+    in_expected: bool,
+) -> bool {
+    // Pure contextual-replacement sub-abilities share their parent ability's slot in `bota_server`.
+    if matches!(
+        ab_id,
+        AbilityId::RETURN_CHAKRAM
+            | AbilityId::SONG_OF_THE_SIREN_CANCEL
+            | AbilityId::REEL_IN_AD
+            | AbilityId::PRIMAL_SPRING_EARLY
+            | AbilityId::UNTRANSFORM
+            | AbilityId::WHIRLING_AXES_MELEE
+            | AbilityId::TRANSFIGURATION
+            | AbilityId::REACTIVE_TAZER_STOP
+            | AbilityId::FOCUSED_DETONATE
+            | AbilityId::ILLUMINATE_END
+            | AbilityId::RETURN_SPIRIT
+            | AbilityId::TAME_THE_BEASTS_CRACK
+            | AbilityId::LARGO_SONG_FIGHT_SONG
+            | AbilityId::LARGO_SONG_DOUBLE_TIME
+            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+            | AbilityId::WISP_TETHER_BREAK
+    ) {
+        return false;
+    }
+    if matches!(
+        ab_id,
+        AbilityId::TINY_TOSS_TREE | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
+    ) {
+        return !s2_hidden && level > 0;
+    }
+    if ab_id == AbilityId::SPOTLIGHT && level == 0 {
+        return false;
+    }
+    // Any ability actively shown on Source 2's HUD (`!s2_hidden`) is kept (covering explicit-HUD
+    // abilities like Morphling `ATTRIBUTE_SHIFT_STR`, Invoker invoked spells, Rubick stolen spells,
+    // Kez active stance, etc.).
+    if !s2_hidden {
+        return true;
+    }
+    // For Source 2 `m_bHidden` abilities, keep canonical hero-bar slots that `bota_server` shows
+    // (innates and ungranted Shard/Scepter slots) so `AbilitySlot(k)` aligns 1:1 with `bota_server`.
+    in_expected && bota_core::ability_def(ab_id).is_none_or(|d| !d.hidden)
+}
+
+/// Computes `AbilityView::learnable` matching `bota_server::AbilityBook::can_raise`.
+pub(crate) fn compute_ability_learnable(
+    ab_id: AbilityId,
+    level: u8,
+    max_level: u8,
+    hero_level: u8,
+    ability_points: i32,
+    can_learn_directly: bool,
+) -> bool {
+    if !can_learn_directly || ability_points <= 0 || level >= max_level {
+        return false;
+    }
+    if is_non_learnable_sub_or_extra(ab_id) {
+        return false;
+    }
+    let Some(def) = bota_core::ability_def(ab_id) else {
+        return false;
+    };
+    !def.hidden
+        && def.granted_at.is_none()
+        && !def.granted_by_shard
+        && !def.granted_by_scepter
+        && hero_level >= bota_core::level_floor(def, level)
+}
+
+/// Computes `TalentView::may_learn` and `may_learn_attribute_bonus` matching `bota_server`.
+pub(crate) fn compute_talent_eligibility(
+    hero_id: HeroId,
+    learned: Talents,
+    attribute_bonus: u8,
+    hero_level: u8,
+    ability_points: i32,
+    can_learn_directly: bool,
+) -> (Talents, bool) {
+    let has_tree = bota_core::hero_talent_keys(hero_id).is_some();
+    if !can_learn_directly || !has_tree {
+        return (Talents::default(), false);
+    }
+    let mut may_learn = Talents::default();
+    for idx in 0..TalentSlot::COUNT {
+        let ts = TalentSlot(idx);
+        if !learned.has(ts) && hero_level >= bota_core::talent_floor(ts, learned) {
+            may_learn = may_learn.with(ts);
+        }
+    }
+    let may_learn_attr = attribute_bonus < rules::ATTRIBUTE_BONUS_MAX_LEVEL
+        && ability_points > 0
+        && hero_level >= bota_core::attribute_bonus_floor(attribute_bonus);
+    (may_learn, may_learn_attr)
+}
+
+/// Reads a hero's complete ability list (aligned to `bota_core::hero_def(hero_id).abilities`),
+/// talent tree, inventory, backpack, stash, TP, and neutral item state.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn read_hero_kit(
     hero_entity: &Entity,
     hero_id: HeroId,
     slot: SlotId,
+    hero_level: u8,
     ability_points: i32,
+    can_learn_directly: bool,
     ability_handle_paths: &[Option<FieldPath>],
     item_handle_paths: &[Option<FieldPath>],
     entities: &Entities,
@@ -427,13 +676,16 @@ pub(crate) fn read_hero_kit(
     cache: &mut KitFieldCache,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
+    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+    backpack_seen_items: &mut FxHashMap<(SlotId, u32), bool>,
 ) -> HeroKitSnapshot {
     let cat = catalogue();
+    let expected_order = bota_core::hero_def(hero_id).map_or(&[][..], |d| d.abilities);
     let talent_keys = bota_core::hero_talent_keys(hero_id);
     let mut learned_talents = Talents::default();
     let mut attribute_bonus = 0u8;
-    let mut abilities = Vec::with_capacity(MAX_ABILITY_SLOTS);
-    let mut ability_entity_to_slot = Vec::new();
+    let mut raw_visible: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(MAX_ABILITY_SLOTS + 8);
+    let mut hidden_sub_entities: Vec<(u32, AbilityId)> = Vec::new();
     let mut active_cast: Option<CastView> = None;
     let mut active_channel: Option<ChannelView> = None;
     let mut abilities_mapped = 0u64;
@@ -446,12 +698,9 @@ pub(crate) fn read_hero_kit(
         let Some(handle) = hero_entity.handle_at(path).filter(|h| h.is_valid()) else {
             continue;
         };
-        let Some(ab_ent) = entities.get(handle.index()) else {
+        let Some(ab_ent) = entities.by_handle(handle) else {
             continue;
         };
-        if ab_ent.handle() != handle {
-            continue;
-        }
         let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
         let Some(key) = resolve_ability_key(ab_ent, &ab_paths, tables) else {
             continue;
@@ -461,7 +710,7 @@ pub(crate) fn read_hero_kit(
             .min(u32::from(u8::MAX)) as u8;
 
         if key == "special_bonus_attributes" {
-            attribute_bonus = level.min(7);
+            attribute_bonus = level.min(rules::ATTRIBUTE_BONUS_MAX_LEVEL);
             continue;
         }
         if key.starts_with("special_bonus_") {
@@ -474,14 +723,7 @@ pub(crate) fn read_hero_kit(
             continue;
         }
 
-        // Skip internal/placeholder abilities.
-        if key == "generic_hidden"
-            || key == "dota_empty_ability"
-            || key == "ability_base"
-            || key.starts_with("seasonal_")
-            || key == "plus_high_five"
-            || key == "plus_guild_banner"
-        {
+        if is_internal_or_cosmetic_ability(key) {
             continue;
         }
 
@@ -490,16 +732,20 @@ pub(crate) fn read_hero_kit(
             continue;
         };
         abilities_mapped += 1;
-        if abilities.len() >= MAX_ABILITY_SLOTS {
-            continue;
-        }
-        let hidden = read_bool(ab_ent, ab_paths.hidden.as_ref()).unwrap_or(false);
-        if hidden && level == 0 {
+
+        let s2_hidden = read_bool(ab_ent, ab_paths.hidden.as_ref()).unwrap_or(false);
+        let in_expected = expected_order.contains(&ab_id);
+        if !bota_server_shows_hero_slot(ab_id, level, s2_hidden, in_expected) {
+            if let Some(parent) = hidden_sub_ability_parent(ab_id) {
+                hidden_sub_entities.push((ab_ent.index(), parent));
+            }
             continue;
         }
 
         let ab_def = bota_core::ability_def(ab_id);
-        let max_level = ab_def.map_or(4, |d| d.max_level);
+        let base_max = ab_def.map_or(4, |d| d.max_level);
+        // Eldwurm's Edda can raise a basic ability to level 5 (`base_max + 1`).
+        let max_level = base_max.max(level);
         let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
         let mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or_else(|| {
             ab_def
@@ -520,7 +766,14 @@ pub(crate) fn read_hero_kit(
             .min(u32::from(u8::MAX)) as u8;
         let charge_restore_left =
             read_f32(ab_ent, ab_paths.charge_restore.as_ref()).map_or(0, secs_to_ticks);
-        let learnable = Some(ability_points > 0 && level < max_level && !passive);
+        let learnable = Some(compute_ability_learnable(
+            ab_id,
+            level,
+            max_level,
+            hero_level,
+            ability_points,
+            can_learn_directly,
+        ));
 
         // Check active cast point and channel strictly within ClientSession bounds.
         if active_cast.is_none() && read_bool(ab_ent, ab_paths.in_phase.as_ref()).unwrap_or(false) {
@@ -565,27 +818,83 @@ pub(crate) fn read_hero_kit(
             }
         }
 
+        raw_visible.push((
+            ab_ent.index(),
+            s2_hidden,
+            AbilityView {
+                id: ab_id,
+                level,
+                max_level,
+                cooldown_left,
+                mana_cost,
+                range,
+                aim,
+                passive,
+                on,
+                can_level: false,
+                learnable,
+                charges,
+                charge_restore_left,
+            },
+        ));
+    }
+
+    // Align visible abilities strictly to `bota_core::hero_def(hero_id).abilities` order first
+    // so slot indices match `bota_server` across all 127 heroes (putting Q/W/E/R, innates, and
+    // Shard/Scepter slots in canonical order and appending stolen/invoked/morphed extras after).
+    let mut used = vec![false; raw_visible.len()];
+    let mut ordered: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(raw_visible.len());
+
+    for &exp_id in expected_order {
+        if let Some(pos) = raw_visible
+            .iter()
+            .enumerate()
+            .position(|(i, (_, _, ab))| !used[i] && ab.id == exp_id)
+        {
+            used[pos] = true;
+            ordered.push(raw_visible[pos]);
+        }
+    }
+    for (i, entry) in raw_visible.into_iter().enumerate() {
+        if !used[i] {
+            ordered.push(entry);
+        }
+    }
+
+    // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities (e.g. Kez dual stances, Invoker
+    // invoked spells, Rubick stolen spells), trim Source 2 `m_bHidden` inactive/ungranted slots
+    // first, then passive innates, before ever dropping an actively shown ability!
+    while ordered.len() > MAX_ABILITY_SLOTS {
+        if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
+            ordered.remove(pos);
+        } else if let Some(pos) = ordered
+            .iter()
+            .rposition(|&(_, _, ab)| bota_core::is_hero_innate(ab.id) && ab.passive)
+        {
+            ordered.remove(pos);
+        } else {
+            ordered.pop();
+        }
+    }
+
+    let mut abilities = Vec::with_capacity(ordered.len());
+    let mut ability_entity_to_slot = Vec::with_capacity(ordered.len() + hidden_sub_entities.len());
+    for (ent_idx, _, view) in ordered {
         let slot_idx = abilities.len() as u8;
-        ability_entity_to_slot.push((ab_ent.index(), slot_idx));
-        abilities.push(AbilityView {
-            id: ab_id,
-            level,
-            max_level,
-            cooldown_left,
-            mana_cost,
-            range,
-            aim,
-            passive,
-            on,
-            can_level: false,
-            learnable,
-            charges,
-            charge_restore_left,
-        });
+        ability_entity_to_slot.push((ent_idx, slot_idx));
+        abilities.push(view);
+    }
+    // Bind hidden cancel/contextual sub-ability entities to their parent ability slot so cancel
+    // and stance-swap orders map cleanly (matching `bota_server`).
+    for (sub_ent, parent_id) in hidden_sub_entities {
+        if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
+            ability_entity_to_slot.push((sub_ent, parent_slot as u8));
+        }
     }
 
     // Read item slots 0..18:
-    //   0..9   -> inventory (6) + backpack (3)
+    //   0..6   -> active inventory (6)
+    //   6..9   -> backpack (3)
     //   9..15  -> stash (6)
     //   15     -> town_portal
     //   16     -> neutral artifact
@@ -598,6 +907,8 @@ pub(crate) fn read_hero_kit(
     let mut item_entity_to_slot = Vec::new();
     let mut items_mapped = 0u64;
     let mut items_unmapped = 0u64;
+    let mut backpack_used_bits = 0u16;
+    let mut backpack_grace = [0u8; BACKPACK_SLOTS];
 
     for (slot_idx, path_opt) in item_handle_paths.iter().enumerate() {
         let Some(path) = path_opt.as_ref() else {
@@ -606,12 +917,9 @@ pub(crate) fn read_hero_kit(
         let Some(handle) = hero_entity.handle_at(path).filter(|h| h.is_valid()) else {
             continue;
         };
-        let Some(item_ent) = entities.get(handle.index()) else {
+        let Some(item_ent) = entities.by_handle(handle) else {
             continue;
         };
-        if item_ent.handle() != handle {
-            continue;
-        }
         let item_paths = cache.item_paths(entities, item_ent.class_id());
         let Some(view) = read_item_view(
             item_ent,
@@ -621,6 +929,7 @@ pub(crate) fn read_hero_kit(
             slot,
             now_secs,
             player_id_to_slot,
+            bottle_rune_since,
         ) else {
             items_unmapped += 1;
             continue;
@@ -628,6 +937,21 @@ pub(crate) fn read_hero_kit(
         items_mapped += 1;
         if slot_idx <= 16 {
             item_entity_to_slot.push((item_ent.index(), slot_idx as u8, view.id));
+        }
+        if (INVENTORY_SLOTS..HERO_ITEM_SLOTS).contains(&slot_idx) {
+            backpack_seen_items.insert((slot, item_ent.index()), true);
+            let bp_idx = slot_idx - INVENTORY_SLOTS;
+            if view.mute_left > 0 {
+                backpack_grace[bp_idx] = view.mute_left.min(u32::from(u8::MAX)) as u8;
+            }
+        }
+        if slot_idx < rules::TOWN_PORTAL_SLOT
+            && backpack_seen_items
+                .get(&(slot, item_ent.index()))
+                .copied()
+                .unwrap_or(false)
+        {
+            backpack_used_bits |= 1u16 << slot_idx;
         }
         match slot_idx {
             0..HERO_ITEM_SLOTS => items[slot_idx] = Some(view),
@@ -644,6 +968,13 @@ pub(crate) fn read_hero_kit(
         }
     }
 
+    let backpack = (backpack_used_bits != 0 || backpack_grace.iter().any(|&g| g > 0)).then_some(
+        BackpackView {
+            used: backpack_used_bits,
+            grace_left: backpack_grace,
+        },
+    );
+
     let neutral = neutral_artifact.map(|(artifact, cooldown_left, mana_cost, active)| {
         let (enchantment, enchantment_level) = neutral_enchant.unwrap_or((artifact, 1));
         let tier = neutral_tier_of(artifact).unwrap_or(1);
@@ -658,14 +989,23 @@ pub(crate) fn read_hero_kit(
         }
     });
 
+    let (may_learn, may_learn_attr) = compute_talent_eligibility(
+        hero_id,
+        learned_talents,
+        attribute_bonus,
+        hero_level,
+        ability_points,
+        can_learn_directly,
+    );
+
     let talents = TalentView {
         slot,
         learned: learned_talents,
         learnable: Talents::default(),
         attribute_bonus,
         attribute_bonus_learnable: false,
-        may_learn: Some(Talents::default()),
-        may_learn_attribute_bonus: Some(false),
+        may_learn: Some(may_learn),
+        may_learn_attribute_bonus: Some(may_learn_attr),
     };
 
     HeroKitSnapshot {
@@ -675,6 +1015,7 @@ pub(crate) fn read_hero_kit(
         town_portal,
         neutral,
         talents,
+        backpack,
         active_cast,
         active_channel,
         ability_entity_to_slot,
@@ -686,21 +1027,131 @@ pub(crate) fn read_hero_kit(
     }
 }
 
-/// Reads a courier's 6 item slots (`m_hItems.0000..0005`).
+/// Reads a courier's abilities (aligned to `bota_core::COURIER_ABILITIES`) and 6 item slots,
+/// returning entity-to-slot mappings so courier orders resolve accurately.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn read_courier_items(
+pub(crate) fn read_courier_kit(
     courier_entity: &Entity,
     owner: SlotId,
+    ability_handle_paths: &[Option<FieldPath>],
     item_handle_paths: &[Option<FieldPath>],
     entities: &Entities,
     tables: &StringTables,
     cache: &mut KitFieldCache,
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
-) -> (Vec<Option<ItemView>>, u64, u64) {
+    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+) -> UnitKitSnapshot {
+    let cat = catalogue();
+    let mut by_canonical: FxHashMap<AbilityId, (u32, AbilityView)> = FxHashMap::default();
+    let mut extra_aliases: Vec<(u32, AbilityId)> = Vec::new();
+    let mut abilities_mapped = 0u64;
+    let mut abilities_unmapped = 0u64;
+
+    for path_opt in ability_handle_paths {
+        let Some(path) = path_opt.as_ref() else {
+            continue;
+        };
+        let Some(handle) = courier_entity.handle_at(path).filter(|h| h.is_valid()) else {
+            continue;
+        };
+        let Some(ab_ent) = entities.by_handle(handle) else {
+            continue;
+        };
+        let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
+        let Some(key) = resolve_ability_key(ab_ent, &ab_paths, tables) else {
+            continue;
+        };
+        if matches!(
+            key,
+            "courier_go_to_secretshop"
+                | "courier_go_to_enemy_secretshop"
+                | "courier_autodeliver"
+                | "courier_go_to_sideshop"
+                | "courier_go_to_sideshop2"
+                | "courier_morph"
+                | "courier_queue_pickup_from_stash"
+                | "courier_dequeue_pickup_from_stash"
+                | "courier_transfer_items_to_other_player"
+        ) || is_internal_or_cosmetic_ability(key)
+        {
+            continue;
+        }
+        let Some(ab_id) = cat.ability_by_key(key) else {
+            abilities_unmapped += 1;
+            continue;
+        };
+        abilities_mapped += 1;
+        if !bota_core::COURIER_ABILITIES.contains(&ab_id) {
+            continue;
+        }
+
+        // Alias entities (e.g. `courier_take_stash_and_transfer_items` -> `DELIVER`,
+        // `courier_return_stash_items` -> `RETURN_ITEMS`) bind to the canonical courier slot.
+        let is_canonical_key = bota_core::ability_def(ab_id).is_some_and(|d| d.key == key);
+        if !is_canonical_key {
+            extra_aliases.push((ab_ent.index(), ab_id));
+            if by_canonical.contains_key(&ab_id) {
+                continue;
+            }
+        }
+
+        let level = read_u32(ab_ent, ab_paths.level.as_ref())
+            .unwrap_or(1)
+            .clamp(0, u32::from(u8::MAX)) as u8;
+        let ab_def = bota_core::ability_def(ab_id);
+        let max_level = ab_def.map_or(1, |d| d.max_level).max(level);
+        let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
+        let mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or(0);
+        let range = ab_def.map_or(0, |d| d.range);
+        let aim = ab_def.map_or(bota_proto::Aim::Own, |d| d.aim);
+        let passive = ab_def.is_some_and(|d| d.passive);
+        let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false);
+
+        by_canonical.insert(
+            ab_id,
+            (
+                ab_ent.index(),
+                AbilityView {
+                    id: ab_id,
+                    level,
+                    max_level,
+                    cooldown_left,
+                    mana_cost,
+                    range,
+                    aim,
+                    passive,
+                    on,
+                    can_level: false,
+                    learnable: Some(false),
+                    charges: 0,
+                    charge_restore_left: 0,
+                },
+            ),
+        );
+    }
+
+    let mut abilities = Vec::with_capacity(bota_core::COURIER_ABILITIES.len());
+    let mut ability_entity_to_slot = Vec::new();
+    let mut slot_of_canonical: FxHashMap<AbilityId, u8> = FxHashMap::default();
+    for &cid in &bota_core::COURIER_ABILITIES {
+        if let Some((ent_idx, view)) = by_canonical.remove(&cid) {
+            let slot_idx = abilities.len() as u8;
+            slot_of_canonical.insert(cid, slot_idx);
+            ability_entity_to_slot.push((ent_idx, slot_idx));
+            abilities.push(view);
+        }
+    }
+    for (ent_idx, cid) in extra_aliases {
+        if let Some(&slot_idx) = slot_of_canonical.get(&cid) {
+            ability_entity_to_slot.push((ent_idx, slot_idx));
+        }
+    }
+
     let mut items = vec![None; COURIER_ITEM_SLOTS];
-    let mut mapped = 0u64;
-    let mut unmapped = 0u64;
+    let mut item_entity_to_slot = Vec::new();
+    let mut items_mapped = 0u64;
+    let mut items_unmapped = 0u64;
     for (slot_idx, path_opt) in item_handle_paths
         .iter()
         .take(COURIER_ITEM_SLOTS)
@@ -712,12 +1163,9 @@ pub(crate) fn read_courier_items(
         let Some(handle) = courier_entity.handle_at(path).filter(|h| h.is_valid()) else {
             continue;
         };
-        let Some(item_ent) = entities.get(handle.index()) else {
+        let Some(item_ent) = entities.by_handle(handle) else {
             continue;
         };
-        if item_ent.handle() != handle {
-            continue;
-        }
         let item_paths = cache.item_paths(entities, item_ent.class_id());
         if let Some(view) = read_item_view(
             item_ent,
@@ -727,14 +1175,527 @@ pub(crate) fn read_courier_items(
             owner,
             now_secs,
             player_id_to_slot,
+            bottle_rune_since,
         ) {
+            item_entity_to_slot.push((item_ent.index(), slot_idx as u8, view.id));
             items[slot_idx] = Some(view);
-            mapped += 1;
+            items_mapped += 1;
         } else {
-            unmapped += 1;
+            items_unmapped += 1;
         }
     }
-    (items, mapped, unmapped)
+
+    UnitKitSnapshot {
+        abilities,
+        items,
+        ability_entity_to_slot,
+        item_entity_to_slot,
+        items_mapped,
+        items_unmapped,
+        abilities_mapped,
+        abilities_unmapped,
+    }
+}
+
+/// Reads abilities (and optionally hero-grade 9-slot inventory, e.g. Spirit Bear) for controllable
+/// non-hero units (Spirit Bear, Visage Familiars, Brewmaster Primal Spirits, Warlock Golems,
+/// dominated neutral creeps, etc.).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn read_controllable_unit_kit(
+    unit_entity: &Entity,
+    owner: Option<SlotId>,
+    read_items: bool,
+    ability_handle_paths: &[Option<FieldPath>],
+    item_handle_paths: &[Option<FieldPath>],
+    entities: &Entities,
+    tables: &StringTables,
+    cache: &mut KitFieldCache,
+    now_secs: f32,
+    player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
+    bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
+) -> UnitKitSnapshot {
+    let cat = catalogue();
+    let mut abilities = Vec::new();
+    let mut ability_entity_to_slot = Vec::new();
+    let mut abilities_mapped = 0u64;
+    let mut abilities_unmapped = 0u64;
+
+    for path_opt in ability_handle_paths {
+        if abilities.len() >= MAX_ABILITY_SLOTS {
+            break;
+        }
+        let Some(path) = path_opt.as_ref() else {
+            continue;
+        };
+        let Some(handle) = unit_entity.handle_at(path).filter(|h| h.is_valid()) else {
+            continue;
+        };
+        let Some(ab_ent) = entities.by_handle(handle) else {
+            continue;
+        };
+        let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
+        let Some(key) = resolve_ability_key(ab_ent, &ab_paths, tables) else {
+            continue;
+        };
+        if key.starts_with("special_bonus_") || is_internal_or_cosmetic_ability(key) {
+            continue;
+        }
+        let Some(ab_id) = cat.ability_by_key(key) else {
+            abilities_unmapped += 1;
+            continue;
+        };
+        abilities_mapped += 1;
+        if read_bool(ab_ent, ab_paths.hidden.as_ref()).unwrap_or(false) {
+            continue;
+        }
+        let level = read_u32(ab_ent, ab_paths.level.as_ref())
+            .unwrap_or(1)
+            .min(u32::from(u8::MAX)) as u8;
+        let ab_def = bota_core::ability_def(ab_id);
+        let max_level = ab_def.map_or(4, |d| d.max_level).max(level);
+        let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
+        let mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or(0);
+        let range = ab_def.map_or(0, |d| d.range);
+        let aim = ab_def.map_or(bota_proto::Aim::Own, |d| d.aim);
+        let passive = ab_def.is_some_and(|d| d.passive);
+        let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false)
+            || read_bool(ab_ent, ab_paths.autocast_state.as_ref()).unwrap_or(false);
+        let charges = read_u32(ab_ent, ab_paths.charges.as_ref())
+            .unwrap_or(0)
+            .min(u32::from(u8::MAX)) as u8;
+        let charge_restore_left =
+            read_f32(ab_ent, ab_paths.charge_restore.as_ref()).map_or(0, secs_to_ticks);
+
+        let slot_idx = abilities.len() as u8;
+        ability_entity_to_slot.push((ab_ent.index(), slot_idx));
+        abilities.push(AbilityView {
+            id: ab_id,
+            level,
+            max_level,
+            cooldown_left,
+            mana_cost,
+            range,
+            aim,
+            passive,
+            on,
+            can_level: false,
+            learnable: Some(false),
+            charges,
+            charge_restore_left,
+        });
+    }
+
+    let mut items = Vec::new();
+    let mut item_entity_to_slot = Vec::new();
+    let mut items_mapped = 0u64;
+    let mut items_unmapped = 0u64;
+    if read_items {
+        items.resize(HERO_ITEM_SLOTS, None);
+        let default_owner = owner.unwrap_or(SlotId(0));
+        for (slot_idx, path_opt) in item_handle_paths.iter().take(HERO_ITEM_SLOTS).enumerate() {
+            let Some(path) = path_opt.as_ref() else {
+                continue;
+            };
+            let Some(handle) = unit_entity.handle_at(path).filter(|h| h.is_valid()) else {
+                continue;
+            };
+            let Some(item_ent) = entities.by_handle(handle) else {
+                continue;
+            };
+            let item_paths = cache.item_paths(entities, item_ent.class_id());
+            if let Some(view) = read_item_view(
+                item_ent,
+                &item_paths,
+                entities,
+                tables,
+                default_owner,
+                now_secs,
+                player_id_to_slot,
+                bottle_rune_since,
+            ) {
+                item_entity_to_slot.push((item_ent.index(), slot_idx as u8, view.id));
+                items[slot_idx] = Some(view);
+                items_mapped += 1;
+            } else {
+                items_unmapped += 1;
+            }
+        }
+    }
+
+    UnitKitSnapshot {
+        abilities,
+        items,
+        ability_entity_to_slot,
+        item_entity_to_slot,
+        items_mapped,
+        items_unmapped,
+        abilities_mapped,
+        abilities_unmapped,
+    }
+}
+
+/// Derived hero combat stats aligned with `bota_core` / `bota_server` formulas.
+///
+/// Source 2 replays network static base armor (`m_flPhysicalArmorValue`), static base magic
+/// resistance (`m_flMagicalResistanceValue`), static base move speed (`m_iMoveSpeed`), and omit
+/// attack speed, status resistance, and evasion altogether. Computing them from live Source 2
+/// attributes, active inventory + neutral items, learned stat talents, consumed Moon Shard, and
+/// active effects eliminates train/serve skew against `bota_server`.
+pub(crate) struct DerivedHeroStats {
+    pub armor: Fixed,
+    pub attack_speed: i32,
+    pub attack_speed_fraction: u16,
+    pub attack_time: u32,
+    pub attack_point: u32,
+    pub magic_resist: Fixed,
+    pub status_resist: Fixed,
+    pub evasion: Fixed,
+    pub move_speed: Fixed,
+    pub vision_radius: Fixed,
+    pub true_sight_radius: Fixed,
+    pub cast_rates: Option<(i32, i32)>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compute_hero_derived_stats(
+    hero_id: HeroId,
+    is_ranged: bool,
+    is_illusion: bool,
+    is_night: bool,
+    attributes: Attributes,
+    base_armor_s2: Option<f32>,
+    base_mr_pct_s2: Option<f32>,
+    base_ms_s2: i32,
+    base_vision_s2: i32,
+    bat_s2: Option<f32>,
+    items: &[Option<ItemView>],
+    neutral: Option<NeutralSlotSnapshot>,
+    talents: Option<Talents>,
+    upgrades: HeroUpgrades,
+    mod_flags: UnitModifierFlags,
+    effects: &[EffectView],
+) -> DerivedHeroStats {
+    let hero_def = bota_core::hero_def(hero_id);
+    let unit_def = hero_def.map(|d| d.unit);
+
+    // Collect active non-muted inventory slots (0..6) plus neutral artifact & enchantment.
+    let mut carried_vec: Vec<CarriedItem> = Vec::with_capacity(INVENTORY_SLOTS + 2);
+    let mut has_active_gem = false;
+    for item in items.iter().take(INVENTORY_SLOTS).flatten() {
+        if item.mute_left > 0 {
+            continue;
+        }
+        if item.id == ItemId::GEM_OF_TRUE_SIGHT && !is_illusion && item.cooldown_left == 0 {
+            has_active_gem = true;
+        }
+        carried_vec.push(CarriedItem {
+            id: item.id,
+            level: item.level,
+            charges: item.charges.unwrap_or(0),
+            passive: true,
+            mode: item.mode,
+        });
+    }
+    if let Some(n) = neutral {
+        carried_vec.push(CarriedItem {
+            id: n.artifact,
+            level: 1,
+            charges: 0,
+            passive: true,
+            mode: None,
+        });
+        if n.enchantment != n.artifact {
+            carried_vec.push(CarriedItem {
+                id: n.enchantment,
+                level: n.enchantment_level.max(1),
+                charges: 0,
+                passive: true,
+                mode: None,
+            });
+        }
+    }
+    let carried = bota_core::carried_bonus(carried_vec.into_iter(), is_ranged);
+
+    // Sum learned generic stat talents (`special_bonus_*`).
+    let mut tal_armor = 0i32;
+    let mut tal_as = 0i32;
+    let mut tal_ms = 0i32;
+    let mut tal_mr_pct = 0i32;
+    let mut tal_sr_pct = 0i32;
+    let mut tal_evasion_pct = 0i32;
+    let mut tal_night_vision = 0i32;
+    let mut tal_cdr_pct = 0i32;
+    let mut tal_mana_cut_pct = 0i32;
+    if let (Some(learned), Some(keys)) = (talents, bota_core::hero_talent_keys(hero_id)) {
+        for (idx, &key) in keys.iter().enumerate() {
+            if !learned.has(TalentSlot(idx as u8)) {
+                continue;
+            }
+            if let Some(st) = bota_core::stat_talent(key) {
+                match st {
+                    StatTalent::Armor(v) => tal_armor += v,
+                    StatTalent::AttackSpeed(v) => tal_as += v,
+                    StatTalent::MovementSpeed(v) => tal_ms += v,
+                    StatTalent::MagicResistance(v) => tal_mr_pct += v,
+                    StatTalent::StatusResistance(v) => tal_sr_pct += v,
+                    StatTalent::Evasion(v) => tal_evasion_pct += v,
+                    StatTalent::NightVision(v) => tal_night_vision += v,
+                    StatTalent::CooldownReduction(v) => tal_cdr_pct += v,
+                    StatTalent::ManaReduction(v) => tal_mana_cut_pct += v,
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    // Active effect contributions (auras & common combat buffs/debuffs).
+    let mut eff_armor = Fixed::ZERO;
+    let mut eff_as = 0i32;
+    let mut eff_ms_pct = 0i32;
+    let mut eff_mr_bp = 0i32;
+    let mut eff_sr_bp = 0i32;
+    let mut eff_evasion = bota_core::Odds::NEVER;
+    let mut eff_cdr_bp = 0i32;
+    let mut eff_mana_cut_bp = 0i32;
+    let mut uncapped_as = false;
+
+    for e in effects {
+        match bota_core::effect_def(e.id).map(|d| d.key) {
+            Some("modifier_tower_armor_bonus") => eff_armor += Fixed::from_int(3),
+            Some("modifier_item_buckler_effect") => eff_armor += Fixed::from_int(2),
+            Some("modifier_item_assault_positive_armor") => {
+                eff_armor += Fixed::from_int(5);
+                eff_as += 30;
+            }
+            Some("modifier_item_assault_negative_armor") => eff_armor -= Fixed::from_int(5),
+            Some("modifier_item_vladmir_aura") => eff_armor += Fixed::from_int(3),
+            Some("modifier_item_pipe_aura") => {
+                eff_mr_bp = bota_core::resist_both(eff_mr_bp, 1_000);
+            }
+            Some(
+                "modifier_item_ancient_janggo_active" | "modifier_item_boots_of_bearing_active",
+            ) => {
+                eff_as += 45;
+                eff_ms_pct += 13;
+            }
+            Some("modifier_item_phase_boots_active") => {
+                eff_ms_pct += if is_ranged { 10 } else { 20 }
+            }
+            Some("modifier_rune_arcane") => {
+                eff_cdr_bp =
+                    bota_core::diminishing_both(eff_cdr_bp, bota_core::ARCANE_COOLDOWN_CUT_BP);
+                eff_mana_cut_bp =
+                    bota_core::diminishing_both(eff_mana_cut_bp, bota_core::ARCANE_MANA_CUT_BP);
+            }
+            Some("modifier_smoke_of_deceit") => eff_ms_pct += 15,
+            Some("modifier_item_crimson_guard_extra") => eff_armor += Fixed::from_int(2),
+            Some("modifier_item_solar_crest_armor_addition") => eff_armor += Fixed::from_int(7),
+            Some("modifier_desolator_buff") => eff_armor -= Fixed::from_int(6),
+            Some("modifier_blight_stone_buff") => eff_armor -= Fixed::from_int(2),
+            _ => {}
+        }
+    }
+    if mod_flags.phase_active && !effects.iter().any(|e| e.id == EffectId::PHASED) {
+        eff_ms_pct += if is_ranged { 10 } else { 20 };
+    }
+    if mod_flags.windwalk_active {
+        eff_ms_pct += 20;
+    }
+    if mod_flags.mom_berserk {
+        eff_as += 110;
+        eff_armor -= Fixed::from_int(8);
+        eff_ms_pct += 12;
+    }
+    if mod_flags.overpower {
+        eff_as += 400;
+        uncapped_as = true;
+    }
+    if mod_flags.focus_fire {
+        eff_as += 400;
+        uncapped_as = true;
+    }
+    if mod_flags.ursa_enrage {
+        eff_sr_bp = bota_core::diminishing_both(eff_sr_bp, 5_000);
+    }
+    if mod_flags.sb_bulldoze {
+        eff_sr_bp = bota_core::diminishing_both(eff_sr_bp, 5_000);
+        eff_ms_pct += 20;
+    }
+    if mod_flags.windrun {
+        eff_evasion = eff_evasion.or(bota_core::Odds::percent(100));
+        eff_ms_pct += 60;
+    }
+    if mod_flags.pa_blur {
+        eff_evasion = eff_evasion.or(bota_core::Odds::percent(50));
+    }
+
+    // 1. Armor: base + agility + items + talents + effects.
+    let base_armor = base_armor_s2
+        .map(f32_to_fixed)
+        .unwrap_or_else(|| unit_def.map_or(Fixed::ZERO, |u| Fixed::from_int(u.armor)));
+    let armor = base_armor
+        + bota_core::agility_armor(attributes)
+        + carried.armor
+        + Fixed::from_int(tal_armor)
+        + eff_armor;
+
+    // 2. Attack Speed & Attack Timings (Q16.16 matching `bota_server`).
+    let base_as = unit_def.map_or(rules::BASE_ATTACK_SPEED, |u| u.attack_speed);
+    let agi_as = bota_core::agility_attack_speed(attributes);
+    let base_and_agi = Fixed::from_int(base_as) + agi_as;
+    let base_pct_bonus = if carried.base_attack_speed_pct != 0 {
+        Fixed {
+            raw: (i64::from(base_and_agi.raw) * i64::from(carried.base_attack_speed_pct) / 100)
+                as i32,
+        }
+    } else {
+        Fixed::ZERO
+    };
+    let moon_as = if upgrades.moon_shard {
+        bota_core::MOON_SHARD_CONSUMED_AS
+    } else {
+        0
+    };
+    let raw_as = base_and_agi
+        + base_pct_bonus
+        + Fixed::from_int(carried.attack_speed + moon_as + tal_as + eff_as);
+    let max_as_cap = if uncapped_as {
+        Fixed::from_int(1_000)
+    } else {
+        Fixed::from_int(rules::MAX_ATTACK_SPEED)
+    };
+    let clamped_as = Fixed {
+        raw: raw_as
+            .raw
+            .clamp(Fixed::from_int(rules::MIN_ATTACK_SPEED).raw, max_as_cap.raw),
+    };
+    let attack_speed = clamped_as.to_int();
+    let attack_speed_fraction = (clamped_as.raw & 0xffff) as u16;
+    let bat_ms = bat_s2
+        .filter(|v| v.is_finite() && *v > 0.05)
+        .map(|v| crate::fields::secs_to_ticks(v) * 1000 / rules::TICKS_PER_SECOND)
+        .filter(|&ms| ms >= 100)
+        .unwrap_or_else(|| unit_def.map_or(1_700, |u| u.attack_time));
+    let base_pt_ms = unit_def.map_or(350, |u| u.attack_point);
+    let attack_time = bota_core::attack_duration(bat_ms, clamped_as);
+    let attack_point = bota_core::attack_duration(base_pt_ms, clamped_as).clamp(1, attack_time);
+
+    // 3. Magic Resist: base * INT * carried items * talents * effects.
+    let base_mr_bp = base_mr_pct_s2
+        .map(|p| f32_to_fixed(p).to_int().saturating_mul(100))
+        .unwrap_or_else(|| unit_def.map_or(2_500, |u| u.magic_resist_pct * 100))
+        .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
+    let int_mr_bp = bota_core::intelligence_magic_resist_bp(attributes).clamp(0, rules::NOMINAL_BP);
+    let mut mr_bp = bota_core::resist_both(base_mr_bp, int_mr_bp);
+    if carried.magic_resist_bp != 0 {
+        mr_bp = bota_core::resist_both(
+            mr_bp,
+            carried
+                .magic_resist_bp
+                .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
+        );
+    }
+    if tal_mr_pct != 0 {
+        mr_bp = bota_core::resist_both(
+            mr_bp,
+            (tal_mr_pct * 100).clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
+        );
+    }
+    if eff_mr_bp != 0 {
+        mr_bp = bota_core::resist_both(
+            mr_bp,
+            eff_mr_bp.clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
+        );
+    }
+    let magic_resist = Fixed::from_ratio(mr_bp, rules::NOMINAL_BP);
+
+    // 4. Status Resist: diminishing stacking from items + talents + effects.
+    let mut sr_bp = carried.status_resist_bp;
+    if tal_sr_pct > 0 {
+        sr_bp = bota_core::diminishing_both(sr_bp, tal_sr_pct * 100);
+    }
+    if eff_sr_bp > 0 {
+        sr_bp = bota_core::diminishing_both(sr_bp, eff_sr_bp);
+    }
+    let status_resist = Fixed::from_ratio(sr_bp.clamp(0, rules::NOMINAL_BP), rules::NOMINAL_BP);
+
+    // 5. Evasion: multiplicative stacking via `bota_core::Odds::or`.
+    let mut evasion_odds = carried.evasion.or(eff_evasion);
+    if tal_evasion_pct > 0 {
+        evasion_odds =
+            evasion_odds.or(bota_core::Odds::percent(tal_evasion_pct.clamp(0, 100) as u8));
+    }
+    let evasion = evasion_odds.fraction();
+
+    // 6. Move Speed: base + boots + lace + flat + talent, scaled by % bonuses, clamped.
+    let ms_flat = base_ms_s2
+        .max(unit_def.map_or(280, |u| u.move_speed))
+        .saturating_add(carried.move_speed)
+        .saturating_add(carried.lace_speed)
+        .saturating_add(carried.flat_move_speed)
+        .saturating_add(tal_ms);
+    let total_ms_pct = carried.move_speed_pct.saturating_add(eff_ms_pct);
+    let scaled_ms = (i64::from(ms_flat) * i64::from(100 + total_ms_pct) / 100) as i32;
+    let final_ms = if mod_flags.haste_rune {
+        scaled_ms.max(rules::MAX_MOVE_SPEED)
+    } else {
+        scaled_ms.clamp(rules::MIN_MOVE_SPEED, rules::MAX_MOVE_SPEED)
+    };
+    let move_speed = Fixed::from_int(final_ms);
+
+    // 7. Vision & True Sight Radius.
+    let night_bonus = if is_night {
+        carried.night_vision
+            + tal_night_vision
+            + if upgrades.moon_shard {
+                bota_core::MOON_SHARD_CONSUMED_NIGHT_VISION
+            } else {
+                0
+            }
+    } else {
+        0
+    };
+    let vision_radius = Fixed::from_int(base_vision_s2.saturating_add(night_bonus).max(0));
+    let true_sight_radius = Fixed::from_int(if has_active_gem { 900 } else { 0 });
+
+    // 8. Cast Rates `(cooldown_rate_bp, mana_cost_rate_bp)` when non-nominal.
+    let mut cd_cut_bp = carried.cooldown_cut_bp;
+    if tal_cdr_pct > 0 {
+        cd_cut_bp = bota_core::diminishing_both(cd_cut_bp, tal_cdr_pct * 100);
+    }
+    if eff_cdr_bp > 0 {
+        cd_cut_bp = bota_core::diminishing_both(cd_cut_bp, eff_cdr_bp);
+    }
+    let mut mana_cut_bp = carried.mana_cost_cut_bp;
+    if tal_mana_cut_pct > 0 {
+        mana_cut_bp = bota_core::diminishing_both(mana_cut_bp, tal_mana_cut_pct * 100);
+    }
+    if eff_mana_cut_bp > 0 {
+        mana_cut_bp = bota_core::diminishing_both(mana_cut_bp, eff_mana_cut_bp);
+    }
+    let cd_rate_bp = rules::NOMINAL_BP
+        .saturating_sub(cd_cut_bp)
+        .clamp(2_500, 40_000);
+    let mana_rate_bp = rules::NOMINAL_BP
+        .saturating_sub(mana_cut_bp)
+        .clamp(2_500, 40_000);
+    let cast_rates = (cd_rate_bp != rules::NOMINAL_BP || mana_rate_bp != rules::NOMINAL_BP)
+        .then_some((cd_rate_bp, mana_rate_bp));
+
+    DerivedHeroStats {
+        armor,
+        attack_speed,
+        attack_speed_fraction,
+        attack_time,
+        attack_point,
+        magic_resist,
+        status_resist,
+        evasion,
+        move_speed,
+        vision_radius,
+        true_sight_radius,
+        cast_rates,
+    }
 }
 
 fn neutral_tier_of(artifact: ItemId) -> Option<u8> {
