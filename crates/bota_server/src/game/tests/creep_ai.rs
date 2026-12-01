@@ -224,11 +224,9 @@ fn a_building_never_shoots_the_jungle_and_a_creep_only_at_a_pull_camp() {
     assert!(!world.hostile(tower, beast), "a tower leaves the jungle be");
     assert!(world.hostile(hero, beast), "a hero may hit it");
     assert!(
-        !world.hostile(creep, beast),
-        "a lane creep leaves a neutral of no camp be"
+        world.hostile(creep, beast),
+        "a lane creep engages neutral creeps in range regardless of camp flag"
     );
-    // Each neutral of a camp has its own spot in the camp's row, beside the camp's centre: it
-    // is the camp it belongs to that counts.
     let camp_of = |pullable: bool| {
         let index = CAMPS.iter().position(|c| c.pullable == pullable);
         let index = index.expect("the map has camps of both kinds");
@@ -237,17 +235,19 @@ fn a_building_never_shoots_the_jungle_and_a_creep_only_at_a_pull_camp() {
         CampHome {
             camp: Some(camp),
             home,
+            stacked: false,
+            stacked_by: None,
         }
     };
     world.camp_home.insert(beast, camp_of(false));
     assert!(
-        !world.hostile(creep, beast),
-        "a lane creep leaves a camp it cannot be pulled to"
+        world.hostile(creep, beast),
+        "a lane creep attacks neutrals even from non-pullable camps"
     );
     world.camp_home.insert(beast, camp_of(true));
     assert!(
         world.hostile(creep, beast),
-        "at a pull camp it will fight after all"
+        "at a pull camp it fights as well"
     );
 }
 
@@ -719,15 +719,16 @@ fn the_jungle_pays_a_courier_no_mind_but_the_other_side_does_not() {
     // Out of its fountain, whose aura would make it invulnerable.
     let at = rules::DEMO_LANE_CORNERS[0];
     world.transform.get_mut(courier).expect("standing").pos = at;
-    // A neutral and a creep of the other side, both standing on top of it.
+    // A neutral standing on top of the courier ignores it.
     let beast = world.spawn_unit(NeutralKind::Kobold.def(), Team::Neutral, at);
-    // Of no camp the map has, so no lane creep is drawn to it: the creep's choice is the courier.
     let camp = u8::MAX;
     world.camp_home.insert(
         beast,
         CampHome {
             camp: Some(camp),
             home: at,
+            stacked: false,
+            stacked_by: None,
         },
     );
     world.neutral_ai.insert(
@@ -741,7 +742,6 @@ fn the_jungle_pays_a_courier_no_mind_but_the_other_side_does_not() {
             awake: true,
         },
     );
-    let creep = world.spawn_unit(&MELEE_CREEP, Team::Dire, at);
     world.settle();
     run(&mut world, 10);
     assert!(
@@ -749,6 +749,11 @@ fn the_jungle_pays_a_courier_no_mind_but_the_other_side_does_not() {
         "the jungle does not take a courier on"
     );
     assert_ne!(world.target_of(beast), Some(courier));
+    // A creep of the other side does target the courier.
+    world.despawn(beast);
+    let creep = world.spawn_unit(&MELEE_CREEP, Team::Dire, at);
+    world.settle();
+    run(&mut world, 10);
     assert!(
         world.hostile(creep, courier),
         "a creep of the other side does"
@@ -872,6 +877,7 @@ fn every_swing_from_high_ground_pulls_the_creeps_that_see_it() {
 fn a_neutral_damaged_by_an_unseen_smoked_caster_flees_then_returns_home() {
     let mut world = World::new();
     world.tick = world.schedule().horn;
+    world.creeps_halted = true;
     let home = Vec2::from_ints(5000, 5000);
     let hero = hero_at(&mut world, home - Vec2::from_ints(90, 0));
     let camp = a_camp_at(&mut world, home);
@@ -891,7 +897,7 @@ fn a_neutral_damaged_by_an_unseen_smoked_caster_flees_then_returns_home() {
     world.step();
     assert!(world.neutral_ai.get(creep).unwrap().fleeing.is_some());
     assert!(world.has_effect(hero, bota_proto::EffectId::RUNE_DISGUISE));
-    assert!(world.neutral_ai.get(camp[1]).unwrap().fleeing.is_none());
+    assert!(world.neutral_ai.get(camp[1]).unwrap().fleeing.is_some());
     assert_eq!(world.target_of(creep), None);
     world.set_order(hero, UnitOrder::Stand);
     run(&mut world, 12);

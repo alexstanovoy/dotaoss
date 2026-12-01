@@ -182,6 +182,15 @@ impl World {
         {
             return false;
         }
+        if self.kind.get(target) == Some(&UnitKind::Hero)
+            && self
+                .lane_ai
+                .get(seeker)
+                .is_some_and(|ai| ai.first_wave && !ai.aggro_unlocked)
+            && self.clock() < self.schedule().free_aggro()
+        {
+            return false;
+        }
         if mine == Team::Neutral
             && self.kind.get(target) == Some(&UnitKind::Courier)
             && self
@@ -198,13 +207,9 @@ impl World {
             }
             if seeker_kind.is_some_and(|kind| kind_def(kind).lane_creep) {
                 return self
-                    .camp_home
+                    .kind
                     .get(target)
-                    .and_then(|home| {
-                        home.camp
-                            .and_then(|camp| self.map.camps.get(usize::from(camp)))
-                    })
-                    .is_some_and(|camp| camp.pullable);
+                    .is_some_and(|&kind| kind == UnitKind::CreepNeutral);
             }
         }
         true
@@ -319,9 +324,18 @@ impl World {
                         Some(UnitOrder::Attack { target, .. }) => Some(target),
                         _ => self.target_of(other),
                     };
+                    let tower_on_ally_hero = self.kind.get(other) == Some(&UnitKind::Tower)
+                        && victim.is_some_and(|v| {
+                            self.team.get(v) == Some(&side)
+                                && self.kind.get(v) == Some(&UnitKind::Hero)
+                        });
                     let aggression = match victim {
                         Some(victim) if victim == seeker => 0,
-                        Some(victim) if self.team.get(victim) == Some(&side) => 1,
+                        Some(victim)
+                            if self.team.get(victim) == Some(&side) && !tower_on_ally_hero =>
+                        {
+                            1
+                        }
                         _ => 2,
                     };
                     ((class, aggression, distance), other)
@@ -427,10 +441,15 @@ impl World {
         if self.is_reflection(attacker) && self.reflection_target(attacker) != Some(on) {
             return false;
         }
-        self.team
-            .get(attacker)
-            .copied()
-            .is_some_and(|side| self.can_see(side, on))
+        self.team.get(attacker).copied().is_some_and(|side| {
+            self.can_see(side, on)
+                || (self.all_vision
+                    && side != Team::Neutral
+                    && self
+                        .visibility
+                        .get(on)
+                        .is_some_and(|seen| seen.by(Team::Radiant) || seen.by(Team::Dire)))
+        })
     }
 }
 

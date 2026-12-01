@@ -1258,7 +1258,11 @@ impl World {
         action.orb = orb;
         action.attack_cooldown = cycle.saturating_sub(carry);
         self.end_mischief(entity);
-        self.begin_attack_hooks(entity, target);
+        if orb.is_none() {
+            self.begin_attack_hooks(entity, target);
+        } else {
+            self.on_attack_start_enchantress(entity, target);
+        }
     }
 
     fn pending_manual_orb(&self, entity: Entity) -> Option<(bota_proto::AbilitySlot, PendingCast)> {
@@ -1917,7 +1921,8 @@ impl World {
             }
         }
         if self.owner.contains(entity) {
-            bota_core::controlled_neutral_cast_point(ability).unwrap_or(ordinary)
+            bota_core::controlled_neutral_cast_point(ability)
+                .map_or(ordinary, |ticks| ticks * 1000 / rules::TICKS_PER_SECOND)
         } else {
             ordinary
         }

@@ -243,6 +243,9 @@ pub const NEUTRAL_SHORT_WINDOW: u32 = 3 * TICKS_PER_SECOND;
 pub const NEUTRAL_REAGGRO_BLOCK: u32 = 3 * TICKS_PER_SECOND;
 /// Being this close to its spawn spot ends a neutral's walk home.
 pub const NEUTRAL_RETURN: i32 = 100;
+/// Vertical Z-ceiling of a neutral camp spawn box, in world units: grounded units and low Z-hops
+/// below this height still block the camp, while high vertical lifts (Toss/Torrent/Cyclone) clear it.
+pub const CAMP_SPAWN_BOX_Z_CEILING: i32 = 384;
 /// Ticks between neutral upgrades; the same cadence as creep waves: the `neutral_upgrade`
 /// ability's `increase_time`.
 pub const NEUTRAL_UPGRADE_PERIOD_TICKS: u32 = crate::neutral_data::NEUTRAL_UPGRADE
@@ -494,8 +497,8 @@ pub const RANGED_UPGRADE_XP: i32 = 8;
 pub const WAVE_SPAWN_SPACING: i32 = 2 * MELEE_CREEP_COLLISION + STEER_MARGIN;
 /// World units the ranged rank trails the front one (live 7.42 ranged spawners sit 288-347u behind melee).
 pub const WAVE_SPAWN_RANK: i32 = 310;
-/// Last 1-based wave to receive the early-game side-lane speed phase (waves 1..=16: 0:00 through 7:30 inclusive; ends at 8:00).
-pub const EARLY_CREEP_SPEED_LAST_WAVE: u32 = 16;
+/// Last 1-based wave to receive the early-game side-lane speed phase (waves 1..=15: 0:00 through 7:00 inclusive; ends strictly before 7:30).
+pub const EARLY_CREEP_SPEED_LAST_WAVE: u32 = 15;
 /// Duration of the early-game side-lane creep haste/slow on spawn: 3.00 s (90 ticks).
 pub const EARLY_CREEP_SPEED_TICKS: u32 = 3 * TICKS_PER_SECOND;
 /// Move-speed bonus on early-game safe-lane creeps (Radiant Bot, Dire Top): +30% (422 u/s).
@@ -694,7 +697,7 @@ pub const MELEE_CREEP_COLLISION: i32 = 36;
 /// Melee creep bound radius, the Dota regular hull.
 pub const MELEE_CREEP_BOUND: i32 = 16;
 /// Milliseconds from a melee creep's attack start to the hit.
-pub const MELEE_CREEP_ATTACK_POINT: u32 = 466;
+pub const MELEE_CREEP_ATTACK_POINT: u32 = 467;
 /// Milliseconds a melee creep recovers after the hit (Liquipedia, *Attack
 /// Animation*: 0.467 + 0.533).
 pub const MELEE_CREEP_ATTACK_BACKSWING: u32 = 533;
@@ -1052,9 +1055,11 @@ pub const ANCIENT_VISION: i32 = 2600;
 
 /// Fountain health. It is never lost: the fountain is invulnerable.
 pub const FOUNTAIN_HP: i32 = 500;
-/// Fountain attack damage, the midpoint of `dota_fountain`'s 290 to 310
-/// (`npc_units.txt`, 7.41f).
-pub const FOUNTAIN_ATTACK_DAMAGE: i32 = 300;
+/// Fountain attack damage minimum of `dota_fountain`'s 290 to 310
+/// (`npc_units.txt`, 7.42a).
+pub const FOUNTAIN_ATTACK_DAMAGE: i32 = 290;
+/// Spread added to [`FOUNTAIN_ATTACK_DAMAGE`] (`290..=310`).
+pub const FOUNTAIN_DAMAGE_SPREAD: i32 = 20;
 /// Fountain attack and acquisition range: `dota_fountain`'s 1200.
 pub const FOUNTAIN_ATTACK_RANGE: i32 = 1200;
 /// Milliseconds between fountain attack starts: `dota_fountain`'s
@@ -1141,7 +1146,7 @@ pub const HERO_AGGRO_RANGE: i32 = 500;
 pub const FREE_AGGRO_AFTER_FIRST_WAVE: u32 = 5 * 60 * TICKS_PER_SECOND;
 /// How close to its own tier-one tower a lane creep may be aggroed before
 /// [`Schedule::free_aggro`].
-pub const EARLY_AGGRO_TOWER_RANGE: i32 = 1500;
+pub const EARLY_AGGRO_TOWER_RANGE: i32 = 1550;
 /// A lane creep stops chasing a target that turns up further than this from
 /// where it stood a tick before: a teleport, not a walk (Liquipedia, *Lane
 /// Creeps*).

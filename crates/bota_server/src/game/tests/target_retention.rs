@@ -77,6 +77,8 @@ fn active_retention_lock_precedes_better_class_replacement() {
             keep_until: world.tick + 1,
             roused_by: None,
             roused_at_own: false,
+            first_wave: false,
+            aggro_unlocked: false,
         },
     );
     let before = world.hash();

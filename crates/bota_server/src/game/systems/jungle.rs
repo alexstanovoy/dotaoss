@@ -18,10 +18,43 @@ impl World {
     /// A camp with a unit standing in its box puts nothing out.
     pub fn fill_camps(&mut self) {
         self.raise_neutrals();
+        self.evolve_flooded_camps();
         if self.creeps_halted || !neutral_spawn_due(self.clock(), self.schedule()) {
             return;
         }
         self.fill_camps_now();
+    }
+
+    /// Evolves existing unstacked idle flooded camps on their 5-minute game-clock marks,
+    /// independently of `creeps_halted` (just like `raise_neutrals`).
+    fn evolve_flooded_camps(&mut self) {
+        let upgrades = jungle_upgrades(self.clock(), self.schedule());
+        let mut evolved = false;
+        for (index, camp) in self.map.camps.iter().enumerate() {
+            let index = u8::try_from(index).expect("a map holds fewer than 256 camps");
+            if !camp.flooded || !self.evolves_now(camp) {
+                continue;
+            }
+            let has_own = self.entities.iter().any(|beast| {
+                self.alive(beast)
+                    && self
+                        .camp_home
+                        .get(beast)
+                        .is_some_and(|home| home.camp == Some(index))
+            });
+            if !has_own {
+                continue;
+            }
+            self.clear_flooded(index, camp.spawn_box);
+            if !self.anything_in(camp.spawn_box) {
+                let creeps = self.flooded_spawn(index, camp);
+                self.stand_camp(index, camp.pos, &creeps, upgrades, false, None);
+                evolved = true;
+            }
+        }
+        if evolved {
+            self.settle();
+        }
     }
 
     /// Fills every camp with nothing in its spawn box, now.
@@ -35,11 +68,19 @@ impl World {
             if self.anything_in(camp.spawn_box) {
                 continue;
             }
+            let (stacked, stacked_by) = self.camp_stack_info(index);
             if camp.flooded {
                 let creeps = self.flooded_spawn(index, camp);
-                self.stand_camp(index, camp.pos, &creeps, upgrades);
+                self.stand_camp(index, camp.pos, &creeps, upgrades, stacked, stacked_by);
             } else if let Some(roster) = self.draw_roster(index, camp) {
-                self.stand_camp(index, camp.pos, roster.creeps, upgrades);
+                self.stand_camp(
+                    index,
+                    camp.pos,
+                    roster.creeps,
+                    upgrades,
+                    stacked,
+                    stacked_by,
+                );
             }
         }
         self.settle();
@@ -69,24 +110,78 @@ impl World {
         Some(roster)
     }
 
+    /// Detects whether `camp` already has living neutral creeps standing outside its spawn box
+    /// (making this spawn a stack) and identifies the player seat that pulled/stacked them.
+    fn camp_stack_info(&self, camp: u8) -> (bool, Option<bota_proto::SlotId>) {
+        let existing: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&beast| {
+                self.alive(beast)
+                    && self
+                        .camp_home
+                        .get(beast)
+                        .is_some_and(|home| home.camp == Some(camp))
+            })
+            .collect();
+        if existing.is_empty() {
+            return (false, None);
+        }
+        for &beast in &existing {
+            for candidate in [
+                self.neutral_ai.get(beast).and_then(|ai| ai.roused_by),
+                self.target_of(beast),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if let Some(slot) = self.owner_seat_of(candidate) {
+                    return (true, Some(slot));
+                }
+            }
+        }
+        for unit in self.entities.iter() {
+            if let Some(UnitOrder::Attack { target, .. }) = self.orders.get(unit).map(|o| o.current)
+                && existing.contains(&target)
+                && let Some(slot) = self.owner_seat_of(unit)
+            {
+                return (true, Some(slot));
+            }
+        }
+        (true, None)
+    }
+
     /// Stands creeps in a row across a camp's spot.
-    fn stand_camp(&mut self, camp: u8, pos: Vec2, creeps: &[NeutralKind], upgrades: u32) {
+    fn stand_camp(
+        &mut self,
+        camp: u8,
+        pos: Vec2,
+        creeps: &[NeutralKind],
+        upgrades: u32,
+        stacked: bool,
+        stacked_by: Option<bota_proto::SlotId>,
+    ) {
         for (slot, kind) in creeps.iter().enumerate() {
             let across = (slot as i32 - (creeps.len() as i32 - 1) / 2) * rules::CAMP_SPAWN_SPACING;
-            self.spawn_neutral(*kind, pos + Vec2::from_ints(across, 0), camp, upgrades);
+            let beast = self.spawn_neutral(*kind, pos + Vec2::from_ints(across, 0), camp, upgrades);
+            if stacked && let Some(home) = self.camp_home.get_mut(beast) {
+                home.stacked = true;
+                home.stacked_by = stacked_by;
+            }
         }
     }
 
     /// Whether this tick evolves a flooded camp.
     fn evolves_now(&self, camp: &CampDef) -> bool {
-        self.tick > 0
-            && flooded_evolutions(camp, self.tick, self.schedule())
-                != flooded_evolutions(camp, self.tick - 1, self.schedule())
+        let clock = self.clock();
+        clock > 0
+            && flooded_evolutions(camp, clock, self.schedule())
+                != flooded_evolutions(camp, clock - 1, self.schedule())
     }
 
     /// Takes a flooded camp's creeps off the map for its evolution, unless
-    /// one of them is awake or walking home, or anything but its own stands
-    /// in its box: then the evolved creeps wait for its next fill.
+    /// the camp is stacked, one of them is awake or walking home, or anything
+    /// but its own stands in its box: then the evolved creeps wait for its next fill.
     fn clear_flooded(&mut self, camp: u8, spawn_box: SpawnBox) {
         let own: Vec<Entity> = self
             .entities
@@ -97,6 +192,10 @@ impl World {
                     .is_some_and(|home| home.camp == Some(camp))
             })
             .collect();
+        let stacked = own.len() > FLOODED_CREEPS
+            || own
+                .iter()
+                .any(|&beast| self.camp_home.get(beast).is_some_and(|h| h.stacked));
         let held = own.iter().any(|beast| {
             self.neutral_ai
                 .get(*beast)
@@ -105,7 +204,7 @@ impl World {
         let blocked = self.entities.iter().any(|other| {
             !own.contains(&other) && self.alive(other) && self.blocks_camp(other, spawn_box)
         });
-        if held || blocked {
+        if stacked || held || blocked {
             return;
         }
         for beast in own {
@@ -117,7 +216,7 @@ impl World {
     /// evolved, save that a creep evolved part way through a size is not
     /// put out again while the one already out still stands.
     fn flooded_spawn(&self, camp: u8, def: &CampDef) -> [NeutralKind; FLOODED_CREEPS] {
-        let done = flooded_evolutions(def, self.tick, self.schedule());
+        let done = flooded_evolutions(def, self.clock(), self.schedule());
         let mut creeps = flooded_creeps(def, done);
         let whole = flooded_creeps(def, done - done % FLOODED_CREEPS as u32);
         let mut standing: Vec<NeutralKind> = self
@@ -185,14 +284,13 @@ impl World {
             && self
                 .stats
                 .get(entity)
-                .is_none_or(|stats| !stats.out_of_world && !stats.invulnerable && !stats.cyclone)
+                .is_none_or(|stats| !stats.out_of_world && !stats.cyclone)
             && !self.is_psionic_trap(entity)
             && !self.is_tossed(entity)
             && !self.has_effect(entity, bota_proto::EffectId::TORRENT_STUN)
-            && self
-                .push
-                .get(entity)
-                .is_none_or(|push| push.height(self.tick).raw == 0)
+            && self.push.get(entity).is_none_or(|push| {
+                push.height(self.tick) < rules::units(rules::CAMP_SPAWN_BOX_Z_CEILING)
+            })
     }
 
     /// Runs down every neutral's patience and sends home the ones led too far.
@@ -221,7 +319,10 @@ impl World {
                 .neutral
                 .get(entity)
                 .map_or(&bota_core::JUNGLE_HOME, |kind| kind.neutral().home);
-            if let Some(order) = self.neutral_retreat_order(&mut ai, policy, at, home.home) {
+            let camp_home_ready = self.camp_all_home(entity, home.camp);
+            if let Some(order) =
+                self.neutral_retreat_order(&mut ai, policy, at, home.home, camp_home_ready)
+            {
                 self.set_order(entity, order);
                 self.neutral_ai.insert(entity, ai);
                 continue;
@@ -252,12 +353,46 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
+    /// Whether every other living creep of `camp` is back within its guard distance and not
+    /// retreating or fleeing. Full leash resets only when the entire camp is home.
+    fn camp_all_home(&self, self_entity: Entity, camp: Option<u8>) -> bool {
+        let Some(camp) = camp else {
+            return true;
+        };
+        for beast in self.entities.iter() {
+            if beast == self_entity || !self.alive(beast) {
+                continue;
+            }
+            let Some(home) = self.camp_home.get(beast) else {
+                continue;
+            };
+            if home.camp != Some(camp) {
+                continue;
+            }
+            let Some(ai) = self.neutral_ai.get(beast) else {
+                continue;
+            };
+            let policy = self
+                .neutral
+                .get(beast)
+                .map_or(&bota_core::JUNGLE_HOME, |kind| kind.neutral().home);
+            let in_guard = self
+                .pos(beast)
+                .is_some_and(|pos| pos.within(home.home, rules::units(policy.guard)));
+            if ai.going_home || ai.fleeing.is_some() || !in_guard {
+                return false;
+            }
+        }
+        true
+    }
+
     fn neutral_retreat_order(
         &self,
         ai: &mut NeutralAi,
         policy: &bota_core::HomeDef,
         at: Vec2,
         home: Vec2,
+        camp_home_ready: bool,
     ) -> Option<UnitOrder> {
         let back = rules::units(policy.back);
         ai.reaggro_block = ai.reaggro_block.saturating_sub(1);
@@ -265,13 +400,19 @@ impl World {
             ai.awake = false;
             if at.within(home, back) {
                 ai.going_home = false;
-                ai.leash_left = policy.window;
+                if camp_home_ready {
+                    ai.leash_left = policy.window;
+                } else {
+                    ai.leash_left = ai.leash_left.max(policy.short_window);
+                }
                 return Some(UnitOrder::Idle);
             }
             return Some(UnitOrder::Move { pos: home });
         }
         if at.within(home, rules::units(policy.guard)) {
-            ai.leash_left = policy.window;
+            if camp_home_ready {
+                ai.leash_left = policy.window;
+            }
         } else {
             ai.leash_left = ai.leash_left.saturating_sub(1);
             if ai.leash_left == 0 {
@@ -355,12 +496,14 @@ impl World {
                 .neutral
                 .get(blow.target)
                 .map_or(&bota_core::JUNGLE_HOME, |kind| kind.neutral().home);
-            if self.modifiers.get(by).is_some_and(|mods| {
-                mods.active()
-                    .any(|m| matches!(m.kind, bota_core::ModifierKind::SmokeOfDeceit { .. }))
-            }) {
+            let hidden_attacker = self.stats.get(by).is_some_and(|s| s.hides)
+                || self.modifiers.get(by).is_some_and(|mods| {
+                    mods.active()
+                        .any(|m| matches!(m.kind, bota_core::ModifierKind::SmokeOfDeceit { .. }))
+                });
+            if hidden_attacker {
                 if blow.amount > 0 && !blow.removal && self.foes(by, blow.target) {
-                    self.flee_smoked_attacker(blow.target, here, there, policy);
+                    self.flee_camp_from_unseen(blow.target, here, there, policy);
                 }
                 continue;
             }
@@ -383,7 +526,7 @@ impl World {
                 if ai.reaggro_block > 0 || ai.fleeing.is_some() || !self.alive(beast) {
                     continue;
                 }
-                if ai.going_home {
+                if ai.going_home || ai.leash_left == 0 {
                     ai.going_home = false;
                     ai.leash_left = self
                         .neutral
@@ -395,6 +538,33 @@ impl World {
                 ai.awake = true;
                 self.neutral_ai.insert(beast, ai);
             }
+        }
+    }
+
+    fn flee_camp_from_unseen(
+        &mut self,
+        struck: Entity,
+        here: Vec2,
+        attacker: Vec2,
+        policy: &bota_core::HomeDef,
+    ) {
+        let spread = rules::units(policy.aggro_spread);
+        let fleeing: Vec<(Entity, Vec2)> = self
+            .entities
+            .iter()
+            .filter_map(|beast| {
+                let at = self.pos(beast)?;
+                let home = self.camp_home.get(beast)?;
+                let near = beast == struck || (home.camp.is_some() && at.within(here, spread));
+                near.then_some((beast, at))
+            })
+            .collect();
+        for (creep, at) in fleeing {
+            let creep_policy = self
+                .neutral
+                .get(creep)
+                .map_or(policy, |kind| kind.neutral().home);
+            self.flee_smoked_attacker(creep, at, attacker, creep_policy);
         }
     }
 

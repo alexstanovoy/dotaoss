@@ -966,20 +966,20 @@ fn greater_horn_is_unsellable_and_isolates_wave_rng_when_spawning_super_creeps()
             ..
         }
     )));
-    let supers: Vec<Entity> = world
+    let megas: Vec<Entity> = world
         .entities
         .iter()
         .filter(|&e| {
             world.team.get(e) == Some(&Team::Radiant)
-                && world.creep_tier.get(e) == Some(&CreepTier::Super)
+                && world.creep_tier.get(e) == Some(&CreepTier::Mega)
         })
         .collect();
-    assert_eq!(supers.len(), 15);
-    for &e in &supers {
+    assert_eq!(megas.len(), 15);
+    for &e in &megas {
         let hp = world.stats.get(e).unwrap().max_hp.to_int();
         match world.kind.get(e).copied().unwrap() {
-            UnitKind::CreepMelee | UnitKind::CreepFlagbearer => assert_eq!(hp, 700),
-            UnitKind::CreepRanged => assert_eq!(hp, 475),
+            UnitKind::CreepMelee | UnitKind::CreepFlagbearer => assert_eq!(hp, 1270),
+            UnitKind::CreepRanged => assert_eq!(hp, 1015),
             UnitKind::CreepSiege => assert_eq!(hp, 935),
             other => panic!("unexpected unit kind {other:?}"),
         }
@@ -1005,21 +1005,9 @@ fn greater_horn_requires_all_six_enemy_barracks_down_before_spawning_mega_waves(
     }
     world.step();
 
+    // 7.42a: Greater Horn of Battle always spawns Mega creeps even with enemy barracks standing.
     let horn1 = ItemStack::granted(ItemId::HORN_OF_BATTLE_GREATER, slot_id, world.tick, 1);
     world.inventory.get_mut(sven).unwrap().slots[6] = Some(horn1);
-    world.settle();
-    assert!(world.use_item(sven, 6, Target::None, &mut Vec::new()));
-    assert!(
-        world
-            .entities
-            .iter()
-            .all(|e| world.creep_tier.get(e) != Some(&CreepTier::Mega))
-    );
-
-    world.kill_by_hp_removal(sven, dire_racks[5]);
-    world.step();
-    let horn2 = ItemStack::granted(ItemId::HORN_OF_BATTLE_GREATER, slot_id, world.tick, 1);
-    world.inventory.get_mut(sven).unwrap().slots[6] = Some(horn2);
     world.settle();
     assert!(world.use_item(sven, 6, Target::None, &mut Vec::new()));
     let megas: Vec<Entity> = world

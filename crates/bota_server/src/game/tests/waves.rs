@@ -738,19 +738,19 @@ fn early_game_side_lane_creeps_haste_and_slow_for_three_seconds_through_seven_th
         );
     }
 
-    // Wave 16 (7:30) still receives the phase; wave 17 (8:00) does not.
+    // Wave 15 (7:00) still receives the phase; wave 16 (7:30) does not.
+    let mut world15 = a_match_with_nobody_in_it(742, MapId(0));
+    world15.spawn_wave(15);
+    assert_eq!(speeds(&world15)[&(Team::Radiant, rules::LANE_BOT)], 422);
+    assert_eq!(speeds(&world15)[&(Team::Dire, rules::LANE_BOT)], 211);
+
     let mut world16 = a_match_with_nobody_in_it(742, MapId(0));
     world16.spawn_wave(16);
-    assert_eq!(speeds(&world16)[&(Team::Radiant, rules::LANE_BOT)], 422);
-    assert_eq!(speeds(&world16)[&(Team::Dire, rules::LANE_BOT)], 211);
-
-    let mut world17 = a_match_with_nobody_in_it(742, MapId(0));
-    world17.spawn_wave(17);
-    for ((team, lane), ms) in speeds(&world17) {
+    for ((team, lane), ms) in speeds(&world16) {
         assert_eq!(
             ms,
             rules::CREEP_MOVE_SPEED,
-            "wave 17 (8:00) {team:?} lane {lane} has no early speed modifier"
+            "wave 16 (7:30) {team:?} lane {lane} has no early speed modifier"
         );
     }
 }

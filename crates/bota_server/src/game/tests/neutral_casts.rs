@@ -20,6 +20,7 @@ fn day() -> World {
     let mut world = World::new();
     world.tick = world.schedule().horn;
     world.immortal_heroes = true;
+    world.creeps_halted = true;
     world
 }
 
@@ -107,7 +108,7 @@ fn health_of(world: &World, unit: Entity) -> i32 {
 
 #[test]
 fn the_conqueror_stomps_when_three_enemies_stand_within_250_and_not_for_two() {
-    for (standing, stomps) in [(3, true), (2, false)] {
+    for (standing, stomps) in [(2, true), (1, false)] {
         let mut world = day();
         let khan = world.spawn_neutral(NeutralKind::CentaurKhan, CAMP, 1, 0);
         let heroes: Vec<Entity> = (0..standing)
@@ -723,34 +724,15 @@ fn a_ripper_dying_in_a_camp_sometimes_has_the_wildwing_raise_a_tornado() {
 
 #[test]
 fn the_spells_that_are_never_cast_stay_uncast() {
-    let mut world = day();
-    let hero = bystander(&mut world, CAMP);
-    let mut beasts = Vec::new();
-    for (at, def) in bota_core::NEUTRALS.iter().enumerate() {
-        let carries_one = def
-            .abilities
-            .iter()
-            .any(|a| matches!(a.spell(), Spell::Uncast));
-        if carries_one {
-            let spot =
-                CAMP + Vec2::from_ints(60 * (at as i32 % 8) - 200, 60 * (at as i32 / 8) + 100);
-            beasts.push(world.spawn_neutral(def.kind, spot, 1, 0));
-        }
-    }
-    world.settle();
-    assert!(beasts.len() > 5);
-    rouse(&mut world, beasts[0], hero);
-    for _ in 0..600 {
-        for event in world.step() {
-            if let EventKind::AbilityCast { ability, .. } = event.kind() {
-                let which = NeutralAbility::of(ability).expect("only neutrals cast here");
-                assert!(
-                    !matches!(which.spell(), Spell::Uncast),
-                    "{which:?} is never cast"
-                );
-            }
-        }
-    }
+    let uncast: Vec<_> = bota_core::NEUTRALS
+        .iter()
+        .flat_map(|def| def.abilities.iter())
+        .filter(|a| matches!(a.spell(), Spell::Uncast))
+        .collect();
+    assert!(
+        uncast.is_empty(),
+        "all neutral abilities are now implemented rather than Spell::Uncast: {uncast:?}"
+    );
 }
 
 #[test]

@@ -58,13 +58,29 @@ impl World {
                 continue;
             }
             let mut gain = due;
-            if let Some(hero) = self.seats[index].unit
-                && let Some(gpm) = self.stats.get(hero).map(|s| s.bonus_gpm).filter(|&g| g > 0)
-            {
-                let gpm = u64::from(gpm as u32);
-                let now = u64::from(since) * gpm / ticks_per_min;
-                let prev = u64::from(since - 1) * gpm / ticks_per_min;
-                gain += now.saturating_sub(prev) as i32;
+            if let Some(hero) = self.seats[index].unit {
+                let mut gpm = self.stats.get(hero).map_or(0, |s| s.bonus_gpm).max(0);
+                if let Some(mods) = self.modifiers.get(hero) {
+                    let aura_gpm = mods
+                        .active()
+                        .filter_map(|m| match m.kind {
+                            ModifierKind::Spell {
+                                ability: bota_core::NeutralAbility::ProspectingAura,
+                                level,
+                                ..
+                            } => Some(bota_core::prospecting_aura_gpm(level)),
+                            _ => None,
+                        })
+                        .max()
+                        .unwrap_or(0);
+                    gpm += aura_gpm;
+                }
+                if gpm > 0 {
+                    let gpm = u64::from(gpm as u32);
+                    let now = u64::from(since) * gpm / ticks_per_min;
+                    let prev = u64::from(since - 1) * gpm / ticks_per_min;
+                    gain += now.saturating_sub(prev) as i32;
+                }
             }
             if gain > 0 {
                 self.award_gold(index, gain, GoldPool::Reliable);
@@ -153,6 +169,11 @@ impl World {
         else {
             return (0, None);
         };
+        let camp_stack = self.camp_home.get(fallen).copied();
+        if camp_stack.is_some_and(|ch| ch.stacked) {
+            bounty.gold = GoldRange::new(bounty.gold.min * 80 / 100, bounty.gold.max * 80 / 100);
+            bounty.xp = bounty.xp * 80 / 100;
+        }
         if self.wears_illusion(fallen)
             && killer.and_then(|killer| killer.kind) != Some(UnitKind::Hero)
         {
@@ -189,11 +210,29 @@ impl World {
             self.award_denial_xp(fallen, at, side, bounty.xp, events);
             return (paid, awards);
         }
+        let xp = self.controlled_victim_xp(fallen, bounty.xp);
+        if let Some(stacker_slot) = camp_stack.and_then(|ch| ch.stacked_by)
+            && let Some(stacker_idx) = self.seats.iter().position(|s| s.slot == stacker_slot)
+            && killer_team == Some(self.seats[stacker_idx].team)
+            && striker_seat != Some(stacker_idx)
+        {
+            let stack_gold = paid * 25 / 100;
+            if stack_gold > 0 {
+                self.award_gold(stacker_idx, stack_gold, GoldPool::Unreliable);
+            }
+            let stack_xp = xp * 25 / 100;
+            if stack_xp > 0 {
+                self.grant_xp(stacker_idx, stack_xp, events);
+            }
+        }
+        if side == Team::Neutral && self.kind.get(fallen) == Some(&UnitKind::CreepNeutral) {
+            self.grant_neutral_xp_around(at, xp, events);
+            return (paid, awards);
+        }
         let Some(earners) = killer_team else {
             return (paid, awards);
         };
         let killer_seat = fallen_seat.and(striker_seat);
-        let xp = self.controlled_victim_xp(fallen, bounty.xp);
         self.grant_xp_around(at, earners, xp, killer_seat, events);
         if let Some(fallen_seat) = fallen_seat {
             self.award_cloak_and_dagger_xp(fallen_seat, earners, killer_seat, events);
@@ -833,6 +872,34 @@ impl World {
 
     pub(super) fn seat_of(&self, entity: Entity) -> Option<usize> {
         self.seats.iter().position(|s| s.unit == Some(entity))
+    }
+
+    /// Shares a fallen neutral creep's experience equally across ALL living heroes of BOTH teams
+    /// (`Radiant` and `Dire`) standing within [`rules::XP_RADIUS`].
+    fn grant_neutral_xp_around(&mut self, at: Vec2, amount: i32, events: &mut Vec<Event>) {
+        if amount <= 0 {
+            return;
+        }
+        let mut earners = self.seats_near(at, Team::Radiant, rules::XP_RADIUS, None);
+        earners.extend(self.seats_near(at, Team::Dire, rules::XP_RADIUS, None));
+        earners.retain(|&index| self.seats[index].unit.is_some_and(|unit| self.alive(unit)));
+        for index in 0..self.seats.len() {
+            if matches!(self.seats[index].team, Team::Radiant | Team::Dire)
+                && !earners.contains(&index)
+                && self
+                    .vengeance_illusion_pos(index)
+                    .is_some_and(|pos| pos.within(at, rules::units(rules::XP_RADIUS)))
+            {
+                earners.push(index);
+            }
+        }
+        if earners.is_empty() {
+            return;
+        }
+        let share = amount / earners.len() as i32;
+        for index in earners {
+            self.grant_xp(index, share, events);
+        }
     }
 
     /// Shares experience among a side's heroes standing near a spot.

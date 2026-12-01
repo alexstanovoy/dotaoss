@@ -736,6 +736,36 @@ pub enum Act {
         burn_ms: FourLevels,
         interval_ms: i32,
     },
+    /// Heals the targeted ally for `health` HP.
+    Heal {
+        health: FourLevels,
+    },
+    /// Burns `base + int * int_milli / 1000` mana from an enemy and deals equal magical damage.
+    ManaBurn {
+        base: FourLevels,
+        int_milli: FourLevels,
+    },
+    /// Grants `armor` bonus armor to an ally for `ms`.
+    IceArmor {
+        armor: FourLevels,
+        ms: i32,
+    },
+    /// Applies a magical burn of `dps` per second for `ms` (`building_pct`% against structures).
+    Burn {
+        dps: FourLevels,
+        ms: i32,
+        building_pct: i32,
+    },
+    /// Launches a vexing curse that disarms the enemy for `ms`.
+    Vex {
+        speed: FourLevels,
+        ms: i32,
+    },
+    /// Toggles flying movement with `move_penalty_pct`% move speed slow and `mana_per_sec` drain.
+    TakeOff {
+        move_penalty_pct: FourLevels,
+        mana_per_sec: i32,
+    },
 }
 
 /// What spikes do to the enemies they cross, besides their damage.
@@ -1330,7 +1360,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         17,
         script::KOBOLD_TUNNELER_PROSPECTING,
         ProspectingAura,
-        Spell::Idle
+        allies(D, Buff::EMPTY, 134)
     ),
     passive_ab!(18, script::NEUTRAL_UPGRADE, NeutralUpgrade, Spell::Upgrade),
     ab!(
@@ -1364,18 +1394,29 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         })
     ),
     passive_ab!(22, script::CREEP_PIERCING, Piercing, Spell::Piercing),
-    uncast_ab!(
+    cast_ab!(
         23,
         script::FOREST_TROLL_HIGH_PRIEST_HEAL,
         Heal,
         Aim::Unit,
-        false
+        false,
+        Act::Heal {
+            health: D.lv("health"),
+        },
+        When::Think(CastRule {
+            among: Among::Allies(Within::CastRange),
+            needs: &[],
+            marks: &[Mark::HurtBelow { pct: 100 }],
+            pick: Pick::LeastHealthPct,
+        })
     ),
-    passive_ab!(
+    allies_aura!(
         24,
         script::FOREST_TROLL_HIGH_PRIEST_HEAL_AMP_AURA,
         HealAmplificationAura,
-        Spell::Idle
+        222,
+        RestorationAmpPct,
+        "heal_amp"
     ),
     passive_ab!(
         25,
@@ -1389,7 +1430,18 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             dps: D.lv("damage_per_second"),
         })
     ),
-    uncast_ab!(26, script::FEL_BEAST_HAUNT, Vex, Aim::Unit, true),
+    cast_ab!(
+        26,
+        script::FEL_BEAST_HAUNT,
+        Vex,
+        Aim::Unit,
+        true,
+        Act::Vex {
+            speed: D.lv("projectile_speed"),
+            ms: D.ms("duration"),
+        },
+        When::Manual
+    ),
     passive_ab!(
         27,
         script::GHOST_FROST_ATTACK,
@@ -1402,7 +1454,18 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             dps: all(0),
         })
     ),
-    uncast_ab!(28, script::HARPY_SCOUT_TAKE_OFF, TakeOff, Aim::Own, false),
+    cast_ab!(
+        28,
+        script::HARPY_SCOUT_TAKE_OFF,
+        TakeOff,
+        Aim::Own,
+        false,
+        Act::TakeOff {
+            move_penalty_pct: D.lv("move_speed_penalty"),
+            mana_per_sec: D.int("cost_per_second"),
+        },
+        When::Manual
+    ),
     cast_ab!(
         29,
         script::HARPY_STORM_CHAIN_LIGHTNING,
@@ -1456,7 +1519,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         },
         When::Think(CastRule::on_itself(&[Need::Crowd {
             radius: 250,
-            at_least: 3,
+            at_least: 2,
             heroes: 0,
             on_it: false,
         }]))
@@ -1524,12 +1587,22 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             pick: Pick::Nearest,
         })
     ),
-    uncast_ab!(
+    cast_ab!(
         36,
         script::SATYR_SOULSTEALER_MANA_BURN,
         ManaBurn,
         Aim::Unit,
-        true
+        true,
+        Act::ManaBurn {
+            base: D.lv("burn_amount"),
+            int_milli: D.lv_per("int_multiplier", 1000),
+        },
+        When::Think(CastRule {
+            among: Among::Foes(Within::CastRange),
+            needs: &[],
+            marks: &[Mark::Hero],
+            pick: Pick::Nearest,
+        })
     ),
     passive_ab!(
         37,
@@ -1574,12 +1647,22 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                     marks: &[],
                     pick: Pick::Nearest,
                 }), shared: hold(OGRE_SMASH)),
-    uncast_ab!(
+    cast_ab!(
         41,
         script::OGRE_MAGI_FROST_ARMOR,
         IceArmor,
         Aim::Unit,
-        false
+        false,
+        Act::IceArmor {
+            armor: D.lv("armor_bonus"),
+            ms: D.ms("duration"),
+        },
+        When::Think(CastRule {
+            among: Among::Allies(Within::CastRange),
+            needs: &[],
+            marks: &[],
+            pick: Pick::Nearest,
+        })
     ),
     cast_ab!(42, script::MUD_GOLEM_HURL_BOULDER, HurlBoulder, Aim::Unit, true, Act::Bolt {
                     speed: D.int("speed"),
@@ -1888,12 +1971,23 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         CooldownPct,
         "bonus_cdr"
     ),
-    uncast_ab!(
+    cast_ab!(
         64,
         script::ICE_SHAMAN_INCENDIARY_BOMB,
         IcefireBomb,
         Aim::Unit,
-        true
+        true,
+        Act::Burn {
+            dps: D.lv("burn_damage"),
+            ms: D.ms("duration"),
+            building_pct: D.int("building_damage_pct"),
+        },
+        When::Think(CastRule {
+            among: Among::Foes(Within::CastRange),
+            needs: &[],
+            marks: &[Mark::HurtBelow { pct: 90 }],
+            pick: Pick::Nearest,
+        })
     ),
     passive_ab!(
         65,
@@ -2384,8 +2478,13 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 slow_ms: D.ms("slow_duration"),
                 effect: EffectId(130),
             },
-            // The wild acquisition condition is still unknown.
-            when: When::Manual,
+            // Wild Eimermole Foreman slams foes within pulse reach.
+            when: When::Think(CastRule {
+                among: Among::Foes(Within::Radius(D.int("radius"))),
+                needs: &[],
+                marks: &[],
+                pick: Pick::Nearest,
+            }),
             shared: None,
             chance: D.chance(),
         }
@@ -2409,8 +2508,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 slow_ms: D.ms("slow_duration"),
                 effect: EffectId(132),
             },
-            // The wild acquisition condition is still unknown.
-            when: When::Manual,
+            when: When::Think(CastRule::on_itself(&[Need::Fighting])),
             shared: None,
             chance: D.chance(),
         }
@@ -2573,20 +2671,27 @@ pub fn ability_cast_view_ticks(id: AbilityId) -> u32 {
     ordinary.max(delayed)
 }
 
-/// Override for an ability cast by a player-controlled neutral, in milliseconds.
+/// Override for an ability cast by a player-controlled neutral, in simulation ticks.
 pub fn controlled_neutral_cast_point(id: AbilityId) -> Option<u32> {
     match NeutralAbility::of(id)? {
-        NeutralAbility::OgreSmash => Some(
-            u32::try_from(script::OGRE_BRUISER_OGRE_SMASH.ms("player_cast_point"))
-                .expect("a nonnegative cast point"),
-        ),
+        NeutralAbility::OgreSmash => Some(ticks_of_ms(
+            script::OGRE_BRUISER_OGRE_SMASH.ms("player_cast_point"),
+        )),
         // Dota 7.42: "Cast Point increased from 0.3s to 0.6s when cast by a neutral creep".
-        NeutralAbility::SearingSwoop => Some(
-            u32::try_from(script::BOTA_BLACK_DRAGON_SEARING_SWOOP.ms("player_cast_point"))
-                .expect("a nonnegative cast point"),
-        ),
+        NeutralAbility::SearingSwoop => Some(ticks_of_ms(
+            script::BOTA_BLACK_DRAGON_SEARING_SWOOP.ms("player_cast_point"),
+        )),
+        // Dota 7.42: Ogre Seal Flop has 0.6s wild cast point and 0.3s (9-tick) player cast point.
+        NeutralAbility::SealFlop => {
+            Some(ticks_of_ms(script::OGRE_SEAL_FLOP.ms("player_cast_point")))
+        }
         _ => None,
     }
+}
+
+/// Gold-per-minute bonus granted by Kobold Foreman's Prospecting Aura at `level`.
+pub const fn prospecting_aura_gpm(level: u8) -> i32 {
+    at_level(&script::KOBOLD_TUNNELER_PROSPECTING.lv("gpm_aura"), level)
 }
 
 pub const fn migration_of(ability: NeutralAbility) -> Option<&'static crate::Migration> {

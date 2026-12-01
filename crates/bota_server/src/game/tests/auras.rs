@@ -200,6 +200,7 @@ fn a_broken_flagbearers_inspiration_stays_on_its_creeps_doing_nothing_and_a_towe
     // status icon in the HUD, they show 0" (Liquipedia, Break). A tower's
     // aura is the building's, no ability.
     let mut world = World::new();
+    world.tick = world.schedule().horn + 3 * rules::WAVE_UPGRADE_PERIOD * rules::WAVE_PERIOD_TICKS;
     let at = |x| Vec2::from_ints(x, 5000);
     let flag = world.spawn_creep(&FLAGBEARER_CREEP, Team::Radiant, at(5000), 0, 3);
     let creep = world.spawn_unit(&MELEE_CREEP, Team::Radiant, at(5300));
@@ -330,12 +331,14 @@ fn of_two_towers_the_stronger_protection_holds() {
 
 #[test]
 fn of_two_flagbearers_the_one_lending_more_magic_resistance_holds() {
-    // The one that spawned three intervals in lends 12 %; the fresh one,
-    // later in the slots, would lend nothing.
+    // At three upgrade intervals in (22:30), an unbroken flagbearer lends 12 % while a broken one
+    // later in the slots lends 0 %; the stronger inspiration holds.
     let mut world = World::new();
+    world.tick = world.schedule().horn + 3 * rules::WAVE_UPGRADE_PERIOD * rules::WAVE_PERIOD_TICKS;
     let at = |x| Vec2::from_ints(x, 5000);
     world.spawn_creep(&FLAGBEARER_CREEP, Team::Radiant, at(5000), 0, 3);
-    world.spawn_creep(&FLAGBEARER_CREEP, Team::Radiant, at(5600), 0, 0);
+    let broken_flag = world.spawn_creep(&FLAGBEARER_CREEP, Team::Radiant, at(5600), 0, 0);
+    put_on(&mut world, broken_flag, ModifierKind::Broken, 60);
     let creep = world.spawn_unit(&MELEE_CREEP, Team::Radiant, at(5300));
     world.settle();
     world.step();
@@ -348,10 +351,12 @@ fn of_two_flagbearers_the_one_lending_more_magic_resistance_holds() {
 
 #[test]
 fn a_flagbearer_spawned_later_lends_its_creeps_more_magic_resistance() {
-    // Three upgrade intervals in, the inspiration is worth 12 %, and it
-    // multiplies with what the creep already shrugs off.
+    // Three upgrade intervals in, the inspiration is worth 12 % from the current game clock, and
+    // it multiplies with what the creep already shrugs off.
     for (steps, pct) in [(0, 0), (3, 12), (40, 60)] {
         let mut world = World::new();
+        world.tick =
+            world.schedule().horn + steps * rules::WAVE_UPGRADE_PERIOD * rules::WAVE_PERIOD_TICKS;
         let flag = world.spawn_creep(
             &FLAGBEARER_CREEP,
             Team::Radiant,

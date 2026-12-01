@@ -475,6 +475,8 @@ pub(crate) fn thinking_creep_of(world: &mut World, team: Team, at: Vec2) -> Enti
             keep_until: 0,
             roused_by: None,
             roused_at_own: false,
+            first_wave: false,
+            aggro_unlocked: false,
         },
     );
     creep
@@ -832,6 +834,8 @@ pub(crate) fn a_camp_at(world: &mut World, at: Vec2) -> Vec<Entity> {
             CampHome {
                 camp: Some(1),
                 home: at,
+                stacked: false,
+                stacked_by: None,
             },
         );
         world.neutral_ai.insert(

@@ -34,7 +34,7 @@ impl World {
                 let flag_slot = self.flag_slot(plan.melee);
                 let tiers = self.wave_creep_tiers(team, lane);
                 let early_speed = early_creep_speed_modifier(wave, team, lane);
-                self.spawn_lane_wave(team, lane, &plan, flag_slot, tiers, early_speed);
+                self.spawn_lane_wave(team, lane, &plan, flag_slot, tiers, early_speed, wave == 1);
             }
         }
         self.settle();
@@ -57,12 +57,7 @@ impl World {
         let mut plan = wave_plan(latest_wave(self.clock(), self.schedule()).unwrap_or(1));
         plan.flagbearer = true;
         plan.siege = plan.siege.max(1);
-        let tier = if self.all_enemy_barracks_down(team) {
-            CreepTier::Mega
-        } else {
-            CreepTier::Super
-        };
-        let tiers = [tier; 3];
+        let tiers = [CreepTier::Mega; 3];
         let user_wire = crate::game::wire_id(user);
         let lanes = self.rules.wave_lanes;
         for wave_idx in 0..mega_waves {
@@ -75,13 +70,41 @@ impl World {
                         .for_greater_horn(user_wire, self.tick, step)
                         .below(plan.melee)
                 };
-                self.spawn_lane_wave(team, lane, &plan, flag_slot, tiers, None);
+                self.spawn_lane_wave(team, lane, &plan, flag_slot, tiers, None, false);
+            }
+        }
+        let horn_id = bota_proto::ItemId::HORN_OF_BATTLE_GREATER;
+        let shared_cd =
+            bota_core::item_def(horn_id).map_or(30 * rules::TICKS_PER_SECOND, |d| d.cooldown);
+        for seat in &mut self.seats {
+            if seat.team != team {
+                continue;
+            }
+            for stack in seat.stash.every_stack_mut() {
+                if stack.id == horn_id {
+                    stack.cooldown = stack.cooldown.max(shared_cd);
+                }
+            }
+        }
+        let allied_bags: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| self.team.get(e) == Some(&team) && self.inventory.contains(e))
+            .collect();
+        for holder in allied_bags {
+            if let Some(bag) = self.inventory.get_mut(holder) {
+                for stack in bag.every_stack_mut() {
+                    if stack.id == horn_id {
+                        stack.cooldown = stack.cooldown.max(shared_cd);
+                    }
+                }
             }
         }
         self.settle();
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn spawn_lane_wave(
         &mut self,
         team: Team,
@@ -90,6 +113,7 @@ impl World {
         flag_slot: u32,
         tiers: [CreepTier; 3],
         early_speed: Option<ModifierKind>,
+        first_wave: bool,
     ) {
         let at = creep_spawn_pos(self.map, team, lane);
         let forward = {
@@ -106,6 +130,9 @@ impl World {
                 continue;
             };
             let creep = self.spawn_creep_with_next(def, team, pos, lane, plan.upgrades, 0);
+            if first_wave && let Some(ai) = self.lane_ai.get_mut(creep) {
+                ai.first_wave = true;
+            }
             if let Some(kind) = early_speed {
                 self.put_modifier(
                     creep,
@@ -257,6 +284,13 @@ impl World {
                 .filter(|target| self.alive(*target))
                 .and_then(|target| self.pos(target));
             let ai = self.lane_ai.get(entity).copied();
+            if self.clock() < self.schedule().free_aggro()
+                && ai.is_some_and(|ai| !ai.aggro_unlocked)
+                && self.aggroable_yet(entity)
+                && let Some(slot) = self.lane_ai.get_mut(entity)
+            {
+                slot.aggro_unlocked = true;
+            }
             let has_off_lane_chase = chasing.is_some() || ai.and_then(|ai| ai.last_seen).is_some();
             let going = chasing.or_else(|| ai.and_then(|ai| ai.last_seen));
             let going = match going {

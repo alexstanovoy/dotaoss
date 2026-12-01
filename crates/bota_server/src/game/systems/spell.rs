@@ -71,11 +71,186 @@ impl World {
                 self.start_leap(cast.caster, cast.ability, cast.level, leaps - 1)
             }
             Act::Swoop { .. } => self.start_searing_swoop(cast, act, target),
+            Act::Heal { health } => self.neutral_heal(cast, health, target),
+            Act::ManaBurn { base, int_milli } => {
+                self.neutral_mana_burn(cast, base, int_milli, target)
+            }
+            Act::IceArmor { armor, ms } => self.neutral_ice_armor(cast, armor, ms, target),
+            Act::Burn {
+                dps,
+                ms,
+                building_pct,
+            } => self.neutral_burn(cast, dps, ms, building_pct, target),
+            Act::Vex { ms, .. } => self.neutral_vex(cast, ms, target),
+            Act::TakeOff {
+                move_penalty_pct, ..
+            } => self.neutral_take_off(cast, move_penalty_pct),
         };
         if went && let Some(shared) = shared {
             self.hold_others(caster, shared);
         }
         went
+    }
+
+    fn neutral_heal(&mut self, cast: Cast, health: bota_core::FourLevels, target: Target) -> bool {
+        let on = self.unit_aimed_at(target).unwrap_or(cast.caster);
+        if self.team.get(on) != self.team.get(cast.caster) {
+            return false;
+        }
+        let amount = at_level(&health, cast.level);
+        if amount <= 0 {
+            return false;
+        }
+        let (healed, _) = self.refill_pools(cast.caster, on, amount, 0);
+        if healed > 0 {
+            self.tell_refilled(on, healed, 0, cast.inflictor().map(|w| (cast.caster, w)));
+        }
+        true
+    }
+
+    fn neutral_mana_burn(
+        &mut self,
+        cast: Cast,
+        base: bota_core::FourLevels,
+        int_milli: bota_core::FourLevels,
+        target: Target,
+    ) -> bool {
+        let Some(on) = self.foe_aimed_at(cast, target) else {
+            return false;
+        };
+        if !self.spell_reaches(cast.ability.id(), on) {
+            return true;
+        }
+        let intel = self
+            .stats
+            .get(on)
+            .map_or(0, |s| s.attributes.intelligence.to_int());
+        let want = at_level(&base, cast.level)
+            + (i64::from(intel) * i64::from(at_level(&int_milli, cast.level)) / 1000) as i32;
+        let burned = if let Some(mana) = self.mana.get_mut(on) {
+            let have = mana.mana.to_int().max(0);
+            let take = want.max(0).min(have);
+            mana.mana =
+                (mana.mana - bota_proto::Fixed::from_int(take)).max(bota_proto::Fixed::ZERO);
+            take
+        } else {
+            0
+        };
+        if burned > 0 {
+            self.push_hit(
+                Some(cast.caster),
+                on,
+                burned,
+                DamageKind::Magical,
+                cast.inflictor(),
+            );
+        }
+        true
+    }
+
+    fn neutral_ice_armor(
+        &mut self,
+        cast: Cast,
+        armor: bota_core::FourLevels,
+        ms: i32,
+        target: Target,
+    ) -> bool {
+        let on = self.unit_aimed_at(target).unwrap_or(cast.caster);
+        if self.team.get(on) != self.team.get(cast.caster) {
+            return false;
+        }
+        let bonus = bota_proto::Fixed::from_int(at_level(&armor, cast.level));
+        let kind = ModifierKind::BonusArmor {
+            armor: bonus,
+            effect: EffectId(13),
+        };
+        self.put_modifier(
+            on,
+            Modifier::new(
+                kind,
+                Some(cast.caster),
+                cast.inflictor(),
+                Some(ticks_of_ms(ms)),
+            ),
+        );
+        true
+    }
+
+    fn neutral_burn(
+        &mut self,
+        cast: Cast,
+        dps: bota_core::FourLevels,
+        ms: i32,
+        building_pct: i32,
+        target: Target,
+    ) -> bool {
+        let Some(on) = self.foe_aimed_at(cast, target) else {
+            return false;
+        };
+        if !self.spell_reaches(cast.ability.id(), on) {
+            return true;
+        }
+        let raw_dps = at_level(&dps, cast.level);
+        let is_building = self
+            .kind
+            .get(on)
+            .is_some_and(|k| bota_core::kind_def(*k).structure);
+        let eff_dps = if is_building {
+            raw_dps * building_pct / 100
+        } else {
+            raw_dps
+        };
+        if eff_dps > 0 {
+            let amount =
+                (eff_dps * rules::BURN_PERIOD_TICKS as i32 / rules::TICKS_PER_SECOND as i32).max(1);
+            self.put_modifier(
+                on,
+                Modifier::new(
+                    ModifierKind::Burning {
+                        amount,
+                        kind: DamageKind::Magical,
+                        lethal: true,
+                    },
+                    Some(cast.caster),
+                    cast.inflictor(),
+                    Some(ticks_of_ms(ms)),
+                ),
+            );
+        }
+        true
+    }
+
+    fn neutral_vex(&mut self, cast: Cast, ms: i32, target: Target) -> bool {
+        let Some(on) = self.foe_aimed_at(cast, target) else {
+            return false;
+        };
+        if !self.spell_reaches(cast.ability.id(), on) {
+            return true;
+        }
+        self.put_modifier(
+            on,
+            Modifier::new(
+                ModifierKind::Disarmed,
+                Some(cast.caster),
+                cast.inflictor(),
+                Some(ticks_of_ms(ms)),
+            ),
+        );
+        true
+    }
+
+    fn neutral_take_off(&mut self, cast: Cast, move_penalty_pct: bota_core::FourLevels) -> bool {
+        let pct = at_level(&move_penalty_pct, cast.level);
+        let slow = ModifierKind::Slowed { pct };
+        if self.wears(cast.caster, slow) {
+            self.take_modifier(cast.caster, slow, Some(cast.caster));
+        } else {
+            self.put_modifier(
+                cast.caster,
+                Modifier::new(slow, Some(cast.caster), cast.inflictor(), None),
+            );
+        }
+        true
     }
 
     fn lay_radigull_eggs(&mut self, cast: Cast, eggs: Eggs, target: Target) -> bool {

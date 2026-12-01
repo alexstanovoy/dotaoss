@@ -1,6 +1,6 @@
 //! What a creep keeps about the fight it is in and the ground it holds.
 
-use bota_proto::Vec2;
+use bota_proto::{SlotId, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
@@ -21,6 +21,10 @@ pub struct LaneAi {
     /// Whether that order was aimed at one of the orderer's own, which puts
     /// the orderer last rather than first.
     pub roused_at_own: bool,
+    /// Whether this creep spawned in wave 1 (ignores hero aggro near T1 until meeting creeps).
+    pub first_wave: bool,
+    /// Latch: once unlocked for early aggro, stays aggroable.
+    pub aggro_unlocked: bool,
 }
 
 /// Which camp a neutral belongs to and where in it it stands.
@@ -29,6 +33,10 @@ pub struct CampHome {
     pub camp: Option<u8>,
     /// The spot it walks back to.
     pub home: Vec2,
+    /// Whether this neutral spawned as part of a stacked camp (-20% killer gold/XP).
+    pub stacked: bool,
+    /// Player seat that stacked this camp (+25% bonus gold/XP when an ally clears it).
+    pub stacked_by: Option<SlotId>,
 }
 
 /// What a neutral keeps about being drawn away from its camp.

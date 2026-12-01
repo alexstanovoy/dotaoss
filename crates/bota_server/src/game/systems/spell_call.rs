@@ -79,13 +79,7 @@ impl World {
     ) {
         if side == bota_proto::Team::Neutral {
             if let Some(home) = home {
-                self.camp_home.insert(
-                    unit,
-                    CampHome {
-                        camp: home.camp,
-                        home: home.home,
-                    },
-                );
+                self.camp_home.insert(unit, home);
             }
             if let Some(ai) = self.neutral_ai.get_mut(unit) {
                 ai.awake = true;

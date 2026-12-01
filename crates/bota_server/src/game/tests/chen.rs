@@ -177,9 +177,13 @@ fn a_persuaded_centaur_pays_its_creep_gold_and_withholds_chen_s_xp_share() {
         f.world.kill_by_hp_removal(f.foe, centaur);
         let paid = unreliable(&f.world, 1) - gold;
         assert!((49..=54).contains(&paid), "{paid}");
-        assert_eq!(f.world.seats[0].xp, chen_xp);
         if persuaded {
+            assert_eq!(f.world.seats[0].xp, chen_xp);
             // Oracle B17: Tiny 0 -> 45 XP of the Centaur's 90 with Chen beside it, Chen 0 -> 0.
+            assert_eq!(f.world.seats[1].xp, 45);
+        } else {
+            // 7.42a: wild neutral creep death splits XP across both teams within 1500u (90 / 2 = 45 each).
+            assert_eq!(f.world.seats[0].xp, chen_xp + 45);
             assert_eq!(f.world.seats[1].xp, 45);
         }
     }

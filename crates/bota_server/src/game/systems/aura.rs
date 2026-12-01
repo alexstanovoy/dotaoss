@@ -437,9 +437,9 @@ impl World {
                 self.owner.get(target).is_some()
                     && kind.is_some_and(|kind| kind == UnitKind::Hero || kind_def(kind).creep)
             }
-            Reach::Units => {
-                kind.is_some_and(|kind| kind != UnitKind::Hero && !kind_def(kind).fixed)
-            }
+            Reach::Units => kind.is_some_and(|kind| {
+                kind != UnitKind::Hero && kind != UnitKind::Courier && !kind_def(kind).fixed
+            }),
             Reach::Living => self.living_unit(target),
         }
     }

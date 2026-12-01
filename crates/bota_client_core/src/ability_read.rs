@@ -505,6 +505,12 @@ fn cast_damage(
         Act::Pulses { damage, .. } => hit(f64::from(at_level(&damage, level)), DamageKind::Magical),
         Act::Leap { damage, .. } => hit(f64::from(damage), DamageKind::Magical),
         swoop @ Act::Swoop { .. } => continuous(swoop_burn(swoop, level, seconds)),
+        Act::Burn { dps, ms, .. } => {
+            let secs = seconds.min(f64::from(ms) / 1000.0);
+            continuous(f64::from(at_level(&dps, level)) * secs)
+        }
+        Act::ManaBurn { base, .. } => hit(f64::from(at_level(&base, level)), DamageKind::Magical),
+        Act::Heal { .. } | Act::IceArmor { .. } | Act::Vex { .. } | Act::TakeOff { .. } => None,
         Act::Ricochet { damage, .. } => {
             hit(f64::from(at_level(&damage, level)), DamageKind::Magical)
         }
@@ -969,6 +975,40 @@ fn act_value(act: Act, key: &str, level: u8) -> Option<Dec> {
             _ => None,
         },
         swoop @ Act::Swoop { .. } => swoop_value(swoop, key, level),
+        Act::Heal { health } => (key == "health").then_some(integer(at_level(&health, level))),
+        Act::ManaBurn { base, int_milli } => match key {
+            "burn_amount" => Some(integer(at_level(&base, level))),
+            "int_multiplier" => Some(Dec(at_level(&int_milli, level))),
+            _ => None,
+        },
+        Act::IceArmor { armor, ms } => match key {
+            "armor_bonus" => Some(integer(at_level(&armor, level))),
+            "duration" => Some(Dec(ms)),
+            _ => None,
+        },
+        Act::Burn {
+            dps,
+            ms,
+            building_pct,
+        } => match key {
+            "burn_damage" => Some(integer(at_level(&dps, level))),
+            "duration" => Some(Dec(ms)),
+            "building_damage_pct" => Some(integer(building_pct)),
+            _ => None,
+        },
+        Act::Vex { speed, ms } => match key {
+            "projectile_speed" => Some(integer(at_level(&speed, level))),
+            "duration" => Some(Dec(ms)),
+            _ => None,
+        },
+        Act::TakeOff {
+            move_penalty_pct,
+            mana_per_sec,
+        } => match key {
+            "move_speed_penalty" => Some(integer(at_level(&move_penalty_pct, level))),
+            "cost_per_second" => Some(integer(mana_per_sec)),
+            _ => None,
+        },
         Act::Roar(spec) => match key {
             "radius" => Some(integer(spec.radius)),
             "damage" => Some(integer(spec.damage)),

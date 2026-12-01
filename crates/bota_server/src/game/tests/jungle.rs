@@ -570,14 +570,15 @@ fn berserkers_of_range_450_lose_a_pull_struck_from_far_and_range_500_keeps_it() 
             "range 450, struck at {reach}"
         );
     }
-    // 853d1797 restored build-6997 trees: the changed route moves this scene's
-    // 450-vs-500 range boundary from 2700 to 2800; this is not a Dota leash constant.
+    // 853d1797 restored build-6997 trees (boundary 2700 -> 2800); 7.42a whole-camp leash reset
+    // (CREEP-18) and 467ms melee attack point (CREEP-17) move this scene's 450-vs-500 range
+    // boundary from 2800 to 3050; this is not a Dota leash constant.
     assert_ne!(
-        pull(&short, 2800, true),
+        pull(&short, 3050, true),
         all,
-        "range 450 loses the full pull at 2800"
+        "range 450 loses the full pull at 3050"
     );
-    for reach in [1100, 1500, 1900, 2300, 2700, 2800] {
+    for reach in [1100, 1500, 1900, 2300, 2700, 2800, 3050] {
         assert_eq!(pull(&old, reach, true), all, "range 500, struck at {reach}");
     }
 }
@@ -1047,16 +1048,16 @@ fn camps_spawn_with_banished_invulnerable_cycloned_or_airborne_occupants() {
     use crate::game::{Push, PushPhase};
     use bota_core::ModifierKind;
 
-    let cases: [(&str, Blocker); 4] = [
-        ("banished", |world, at| {
+    let cases: [(&str, bool, Blocker); 5] = [
+        ("banished", false, |world, at| {
             let unit = hero_at(world, at);
             put_on(world, unit, ModifierKind::MantaPhase, 60);
         }),
-        ("invulnerable", |world, at| {
+        ("grounded invulnerable", true, |world, at| {
             let unit = hero_at(world, at);
             put_on(world, unit, ModifierKind::Shielded, 60);
         }),
-        ("cycloned", |world, at| {
+        ("cycloned", false, |world, at| {
             let unit = hero_at(world, at);
             put_on(
                 world,
@@ -1070,7 +1071,7 @@ fn camps_spawn_with_banished_invulnerable_cycloned_or_airborne_occupants() {
                 60,
             );
         }),
-        ("airborne", |world, at| {
+        ("low z-hop", true, |world, at| {
             let unit = hero_at(world, at);
             world.push.insert(
                 unit,
@@ -1094,17 +1095,45 @@ fn camps_spawn_with_banished_invulnerable_cycloned_or_airborne_occupants() {
                 },
             );
         }),
+        ("high airborne", false, |world, at| {
+            let unit = hero_at(world, at);
+            world.push.insert(
+                unit,
+                Push {
+                    source: unit,
+                    inflictor: bota_proto::Inflictor::Ability(bota_proto::AbilityId::TINY_TOSS),
+                    team: Team::Radiant,
+                    aim: at,
+                    speed: Fixed::ZERO,
+                    clear: at,
+                    effect: None,
+                    phase: PushPhase::Arc {
+                        from: at,
+                        started: world.tick - 15,
+                        duration: 30,
+                        height: 1200,
+                        tree_radius: 0,
+                        landing: None,
+                    },
+                    kind: crate::game::PushKind::Carry,
+                },
+            );
+        }),
     ];
-    for (kind, put) in cases {
+    for (kind, blocks, put) in cases {
         let mut world = World::on_map(map_of(MapId(0)));
         world.tick = world.schedule().first_neutral();
         put(&mut world, inside());
         world.settle();
         world.fill_camps();
-        assert!(
-            beasts_of(&world, CAMP) > 0,
-            "{kind} leaves the camp free to spawn"
-        );
+        if blocks {
+            assert_eq!(beasts_of(&world, CAMP), 0, "{kind} blocks the camp");
+        } else {
+            assert!(
+                beasts_of(&world, CAMP) > 0,
+                "{kind} leaves the camp free to spawn"
+            );
+        }
     }
 }
 

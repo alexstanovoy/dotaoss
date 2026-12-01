@@ -221,16 +221,18 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
         .filter(|&lost| lost > 0)
         .collect();
     assert!(shots.len() >= 10, "{shots:?}");
-    let stacked: Vec<i32> = (1..=shots.len() as i32)
-        .map(|stacks| rules::FOUNTAIN_ATTACK_DAMAGE + stacks * rules::FOUNTAIN_STACK_DAMAGE)
-        .collect();
-    assert_eq!(
-        shots, stacked,
-        "each shot 3 more than the last, the first too"
-    );
-    let quarters: Vec<i32> = stacked
+    for (idx, &shot) in shots.iter().enumerate() {
+        let stacks = idx as i32 + 1;
+        let lo = rules::FOUNTAIN_ATTACK_DAMAGE + stacks * rules::FOUNTAIN_STACK_DAMAGE;
+        let hi = lo + rules::FOUNTAIN_DAMAGE_SPREAD;
+        assert!(
+            (lo..=hi).contains(&shot),
+            "shot {stacks}: {shot} must be within {lo}..={hi} (290..=310 + 3*stacks)"
+        );
+    }
+    let quarters: Vec<i32> = shots
         .iter()
-        .map(|dealt| dealt * rules::FOUNTAIN_SPLASH_PCT / 100)
+        .map(|&dealt| dealt * rules::FOUNTAIN_SPLASH_PCT / 100)
         .collect();
     assert_eq!(
         splashes,

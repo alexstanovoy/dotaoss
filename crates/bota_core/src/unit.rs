@@ -367,7 +367,11 @@ pub const MELEE_CREEP: UnitDef = UnitDef {
 /// resistance it grows into with the upgrade intervals it spawned after:
 /// Dota's `flagbearer_creep_aura_effect`, a passive a Break silences.
 const FLAGBEARER_AURAS: [Aura; 1] = [Aura {
-    growth_clock: None,
+    growth_clock: Some(crate::GrowthClock {
+        first_after_horn: rules::WAVE_UPGRADE_PERIOD * rules::WAVE_PERIOD_TICKS,
+        period: rules::WAVE_UPGRADE_PERIOD * rules::WAVE_PERIOD_TICKS,
+        cap: rules::FLAGBEARER_AURA_MAGIC_RESIST_CAP,
+    }),
     whom: Whom::Allies,
     reaches: Reach::Units,
     radius: rules::FLAGBEARER_AURA_RADIUS,
@@ -700,6 +704,7 @@ pub const FOUNTAIN: UnitDef = UnitDef {
     max_hp: rules::FOUNTAIN_HP,
     auras: &FOUNTAIN_AURAS,
     damage: rules::FOUNTAIN_ATTACK_DAMAGE,
+    damage_spread: rules::FOUNTAIN_DAMAGE_SPREAD,
     attack_range: rules::FOUNTAIN_ATTACK_RANGE,
     acquisition: rules::FOUNTAIN_ATTACK_RANGE,
     attack_time: rules::FOUNTAIN_ATTACK_TIME,

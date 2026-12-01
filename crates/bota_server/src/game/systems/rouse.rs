@@ -99,6 +99,7 @@ impl World {
     pub fn rouse_by_swing(&mut self, swinger: Entity, mark: Entity) {
         if self.kind.get(swinger) != Some(&UnitKind::Hero)
             || self.kind.get(mark) != Some(&UnitKind::Hero)
+            || self.team.get(swinger) == self.team.get(mark)
             || self.orders.get(swinger).is_some_and(|o| o.cooldown > 0)
         {
             return;
@@ -222,6 +223,10 @@ impl World {
         if self.clock() >= self.schedule().free_aggro() {
             return true;
         }
+        if self.lane_ai.get(creep).is_some_and(|ai| ai.aggro_unlocked) {
+            return true;
+        }
+        let allow_t1 = !self.lane_ai.get(creep).is_some_and(|ai| ai.first_wave);
         let (Some(side), Some(at), Some(reach)) = (
             self.team.get(creep).copied(),
             self.pos(creep),
@@ -239,6 +244,14 @@ impl World {
             pos: self.pos(other),
             alive: self.alive(other),
         });
-        bota_core::aggroable_yet(self.tick, self.schedule(), side, at, reach, neighbours)
+        bota_core::aggroable_yet_with_tower(
+            self.clock(),
+            self.schedule(),
+            side,
+            at,
+            reach,
+            allow_t1,
+            neighbours,
+        )
     }
 }

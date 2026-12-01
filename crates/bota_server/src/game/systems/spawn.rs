@@ -447,6 +447,8 @@ impl World {
                 keep_until: 0,
                 roused_by: None,
                 roused_at_own: false,
+                first_wave: false,
+                aggro_unlocked: false,
             },
         );
         entity
@@ -516,7 +518,15 @@ impl World {
         for held in intrinsics {
             self.put_modifier(entity, held);
         }
-        self.camp_home.insert(entity, CampHome { camp, home: pos });
+        self.camp_home.insert(
+            entity,
+            CampHome {
+                camp,
+                home: pos,
+                stacked: false,
+                stacked_by: None,
+            },
+        );
         self.neutral_ai.insert(
             entity,
             NeutralAi {

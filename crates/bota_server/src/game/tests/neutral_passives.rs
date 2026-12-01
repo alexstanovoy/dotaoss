@@ -18,6 +18,7 @@ fn day() -> World {
     let mut world = World::new();
     world.tick = world.schedule().horn;
     world.immortal_heroes = true;
+    world.creeps_halted = true;
     world
 }
 

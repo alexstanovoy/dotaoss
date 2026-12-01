@@ -128,7 +128,22 @@ pub fn aggroable_yet(
     reach: Fixed,
     neighbours: impl Iterator<Item = Neighbour>,
 ) -> bool {
-    if tick >= schedule.free_aggro() {
+    aggroable_yet_with_tower(tick, schedule, side, at, reach, true, neighbours)
+}
+
+/// Same as [`aggroable_yet`], controlling whether proximity to the creep's own tier-one tower
+/// unlocks early aggro (`false` for wave-1 creeps, which ignore hero aggro near T1 until meeting
+/// enemy lane creeps or neutrals).
+pub fn aggroable_yet_with_tower(
+    clock: u32,
+    schedule: rules::Schedule,
+    side: Team,
+    at: Vec2,
+    reach: Fixed,
+    allow_t1: bool,
+    neighbours: impl Iterator<Item = Neighbour>,
+) -> bool {
+    if clock >= schedule.free_aggro() {
         return true;
     }
     let near_home = rules::units(rules::EARLY_AGGRO_TOWER_RANGE);
@@ -146,10 +161,12 @@ pub fn aggroable_yet(
         if busy {
             return true;
         }
-        at_home |= other.kind == Some(UnitKind::Tower)
-            && other.team == Some(side)
-            && other.tier == Some(1)
-            && other.pos.is_some_and(|pos| at.within(pos, near_home));
+        if allow_t1 {
+            at_home |= other.kind == Some(UnitKind::Tower)
+                && other.team == Some(side)
+                && other.tier == Some(1)
+                && other.pos.is_some_and(|pos| at.within(pos, near_home));
+        }
     }
     at_home
 }
