@@ -445,7 +445,8 @@ fn disruption_waits_for_debuff_immunity_and_uses_one_resisted_expiry() {
         .unwrap()
         .ticks_left
         .unwrap();
-    assert_eq!(duration, 41);
+    // Banish ignores Status Resistance (COMB-14): full 2.75s = 83 ticks despite 50% SR.
+    assert_eq!(duration, 83);
     f.step(19);
     assert!(!f.world.is_out_of_world(f.foe));
     f.step(1);

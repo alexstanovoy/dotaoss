@@ -1110,3 +1110,30 @@ fn grappling_claw_and_talon_toss_reach_farther_with_each_rank() {
         assert_eq!(fx.world.cast_talon_toss(fx.hero, rank, target), reaches);
     }
 }
+
+#[test]
+fn grappling_claw_still_targets_bkb_enemy_while_slow_is_suppressed() {
+    let mut fx = kez(500);
+    fx.world.put_modifier(
+        fx.foe,
+        crate::game::Modifier::new(ModifierKind::SpellImmunity, Some(fx.foe), None, Some(180)),
+    );
+    fx.world.refresh_stats();
+    let ms_before = stats_of(&fx.world, fx.foe).move_speed;
+    let start = fx.pos(fx.hero);
+    let target = on_foe(&fx);
+    assert!(
+        fx.world.cast_grappling_claw(fx.hero, 3, target),
+        "Grappling Claw must remain castable on a Debuff Immune enemy hero"
+    );
+    fx.step(20);
+    assert!(
+        fx.pos(fx.hero).x > start.x + bota_proto::Fixed::from_int(150),
+        "Kez must still grapple toward the Debuff Immune enemy"
+    );
+    assert_eq!(
+        stats_of(&fx.world, fx.foe).move_speed,
+        ms_before,
+        "Grappling Claw slow (SPELL_IMMUNITY_ENEMIES_NO) must be suppressed during BKB"
+    );
+}

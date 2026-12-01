@@ -821,3 +821,73 @@ fn dormant_shadow_strike_under_bkb_does_not_allow_deny_or_qop_as_bonus() {
         "dormant Shadow Strike under BKB must NOT grant QoP AS bonus"
     );
 }
+
+#[test]
+fn periodic_dot_compresses_tick_period_under_status_resistance_to_preserve_total_damage() {
+    let run_dot = |status_resist: i32| {
+        let (mut world, caster, victim) = arena_heroes(HeroId::LION, HeroId::AXE, 300);
+        world.put_modifier(
+            caster,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+        );
+        world.put_modifier(
+            victim,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(300)),
+        );
+        if status_resist != 0 {
+            let mut mods = AppliedModifiers::default();
+            mods.push(AppliedModifier {
+                spec: ModifierSpec {
+                    status_resist,
+                    ..ModifierSpec::NOMINAL
+                },
+                ticks_left: Some(300),
+                origin: AppliedOrigin::Setup,
+            });
+            world.applied.insert(victim, mods);
+        }
+        world.settle();
+        world.put_modifier(
+            victim,
+            Modifier::new(
+                ModifierKind::Periodic {
+                    effect: bota_proto::EffectId::VENOMANCER_VENOMOUS_GALE,
+                    dispel: bota_core::Dispel::Basic,
+                    interval_ticks: 30,
+                    amount: 50,
+                    kind: bota_proto::DamageKind::Pure,
+                    is_heal: false,
+                    lethal: true,
+                    since: world.tick,
+                    delta: bota_core::StatDelta::ZERO,
+                    flags: bota_core::ModFlags::NONE,
+                },
+                Some(caster),
+                None,
+                Some(120),
+            ),
+        );
+        let mut total_dmg = 0;
+        for _ in 0..130 {
+            for ev in world.step() {
+                if let crate::game::Event::Fact {
+                    kind: bota_proto::EventKind::Damaged { target, amount, .. },
+                    ..
+                } = ev
+                    && target == crate::game::wire_id(victim)
+                {
+                    total_dmg += amount;
+                }
+            }
+        }
+        total_dmg
+    };
+
+    let base_dmg = run_dot(0);
+    let resisted_dmg = run_dot(5000);
+    assert_eq!(base_dmg, 200, "4 beats x 50 Pure = 200 total damage");
+    assert_eq!(
+        resisted_dmg, base_dmg,
+        "COMB-14: 50% SR must compress DoT tick period (30t -> 15t over 60t) and preserve full 200 damage"
+    );
+}

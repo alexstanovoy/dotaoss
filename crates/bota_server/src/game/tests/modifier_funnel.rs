@@ -673,7 +673,12 @@ fn dual_target_control_uses_cast_allegiance_for_resistance() {
             duration(Team::Radiant, true),
             duration(Team::Radiant, false)
         );
-        assert!(duration(Team::Dire, true) < duration(Team::Dire, false));
+        if matches!(ability, Ab::ASTRAL_IMPRISONMENT | Ab::DISRUPTION) {
+            // Banish ignores Status Resistance (COMB-14) while still marking enemy casts Hostile.
+            assert_eq!(duration(Team::Dire, true), duration(Team::Dire, false));
+        } else {
+            assert!(duration(Team::Dire, true) < duration(Team::Dire, false));
+        }
     }
 }
 

@@ -504,3 +504,47 @@ fn manual_liquid_fire_and_ice_require_a_ready_attack() {
         assert_eq!(f.world.mana.get(f.hero).unwrap().mana, mana);
     }
 }
+
+#[test]
+fn liquid_fire_targets_bkb_enemy_and_enemy_tower() {
+    let mut f = jak_arena(250);
+    set_jak_skills(&mut f, 7, 0, 0, 4, 0);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(180)),
+    );
+    f.world.refresh_stats();
+    let lf_slot = bota_proto::AbilitySlot(slot_of(&f.world, f.hero, AbilityId::LIQUID_FIRE));
+    assert!(
+        f.world
+            .begin_ability(f.hero, lf_slot, Target::Unit(wire_id(f.foe))),
+        "Liquid Fire must remain castable on a Debuff Immune enemy hero"
+    );
+    f.step(20);
+    assert!(
+        f.world.has_effect(f.foe, EffectId::LIQUID_FIRE_BURN),
+        "Liquid Fire burn applies dormantly on BKB enemy"
+    );
+
+    // Liquid Fire must also remain castable on enemy towers and apply burn damage.
+    let mut ft = jak_arena(250);
+    set_jak_skills(&mut ft, 7, 0, 0, 4, 0);
+    let lf_slot_t = bota_proto::AbilitySlot(slot_of(&ft.world, ft.hero, AbilityId::LIQUID_FIRE));
+    let tpos = ft.pos(ft.hero) + Vec2::from_ints(250, 0);
+    let tower = ft
+        .world
+        .spawn_unit(bota_core::tower_def(1), Team::Dire, tpos);
+    ft.world.set_order(ft.hero, UnitOrder::Stand);
+    ft.step(1);
+    let hp_before = ft.hp(tower);
+    assert!(
+        ft.world
+            .begin_ability(ft.hero, lf_slot_t, Target::Unit(wire_id(tower))),
+        "Liquid Fire must remain castable on an enemy tower"
+    );
+    ft.step(40);
+    assert!(
+        ft.world.has_effect(tower, EffectId::LIQUID_FIRE_BURN) && ft.hp(tower) < hp_before,
+        "Liquid Fire must burn and damage enemy towers"
+    );
+}

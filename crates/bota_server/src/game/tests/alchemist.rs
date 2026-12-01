@@ -47,7 +47,7 @@ fn acid_spray_physical_dot_armor_reduction_and_pierces_bkb() {
         f.hero,
         Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
     );
-    // Give foe Debuff Immunity to confirm Acid Spray pierces BKB.
+    // Give foe Debuff Immunity: Acid Spray Physical DoT pierces BKB, armor reduction does not.
     f.world.put_modifier(
         f.foe,
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
@@ -61,15 +61,24 @@ fn acid_spray_physical_dot_armor_reduction_and_pierces_bkb() {
     f.step(35);
     assert!(
         f.world.has_effect(f.foe, EffectId::ACID_SPRAY),
-        "Acid Spray armor debuff must pierce BKB"
+        "Acid Spray debuff stays dormant on BKB'd enemy"
     );
-    assert!(
-        stats_of(&f.world, f.foe).armor < armor_before,
-        "Acid Spray must reduce enemy armor"
+    assert_eq!(
+        stats_of(&f.world, f.foe).armor,
+        armor_before,
+        "Dota 7.42a: Acid Spray armor reduction must NOT pierce Debuff Immunity"
     );
     assert!(
         f.hp(f.foe) < hp_before,
         "Acid Spray Physical DoT must damage BKB'd enemy"
+    );
+    // Once Debuff Immunity expires, Acid Spray armor reduction applies.
+    f.world
+        .take_modifier(f.foe, ModifierKind::SpellImmunity, Some(f.foe));
+    f.world.refresh_stats();
+    assert!(
+        stats_of(&f.world, f.foe).armor < armor_before,
+        "Acid Spray must reduce enemy armor once Debuff Immunity ends"
     );
 }
 

@@ -177,7 +177,7 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
         "L25R talent must recover Cloak layer in 2s"
     );
 
-    // Break disables protection and layer loss while the recovery clock pauses.
+    // Break preserves damage reduction of existing Cloak layers while disabling new layer recovery.
     fx.world.apply_ability_mod(
         fx.hero,
         ModifierKind::StatMod {
@@ -197,7 +197,10 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
         .push_hit(Some(fx.foe), fx.hero, 200, DamageKind::Pure, None);
     fx.step(1);
     let taken_brk = hp_brk - fx.hp(fx.hero).to_int();
-    assert!((199..=200).contains(&taken_brk));
+    assert!(
+        taken_brk <= 50,
+        "Dota 7.42a: Break must preserve damage reduction of existing Cloak layers (took {taken_brk})"
+    );
     assert!(fx.world.visage.cloak_recoveries.is_empty());
 }
 
