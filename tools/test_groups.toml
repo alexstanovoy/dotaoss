@@ -98,7 +98,14 @@ tests = [{ crate = "bota_lua", features = ["local-arena"] }]
 [[group]]
 name = "client_core"
 about = "what clients share: sessions, sockets, replay files, the UI model"
-tests = [{ crate = "bota_client_core" }]
+paths = [
+    "crates/bota_client_core/Cargo.toml",
+    "crates/bota_client_core/src/**",
+]
+tests = [
+    { crate = "bota_client_core", target = "lib" },
+    { crate = "bota_client_core", target = "doc" },
+]
 
 [[group]]
 name = "gym"
@@ -334,6 +341,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::core_rules::",
     "game::components::tests::validation::",
     "game::components::tests::protocol::",
+    "game::components::modifiers::size_tests::",
 ] }, { crate = "bota_derive" }]
 
 [[group]]
@@ -1349,9 +1357,17 @@ tests = [{ crate = "bota_server", features = ["phase-profile"], target = "lib", 
 
 [[group]]
 name = "parity_742a"
-about = "Dota 7.42a end-to-end parity suite (177 unique LocalMatch tests across heroes and items)"
-paths = ["crates/bota_server/tests/parity_742a.rs"]
-tests = [{ crate = "bota_server", target = "test:parity_742a" }]
+about = "Dota 7.42a end-to-end parity suites (heroes/items + core mechanics audit, server + client)"
+paths = [
+    "crates/bota_server/tests/parity_742a.rs",
+    "crates/bota_server/tests/parity_742a_core.rs",
+    "crates/bota_client_core/tests/parity_742a_core_client.rs",
+]
+tests = [
+    { crate = "bota_server", target = "test:parity_742a" },
+    { crate = "bota_server", target = "test:parity_742a_core" },
+    { crate = "bota_client_core", features = ["ui"], target = "test:parity_742a_core_client" },
+]
 
 [[route]]
 paths = ["crates/bota_server/src/game/systems/reincarnation.rs"]
