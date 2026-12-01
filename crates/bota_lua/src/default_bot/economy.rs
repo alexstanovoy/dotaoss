@@ -17,12 +17,26 @@ const GOALS: &[(&str, u16)] = &[
     ("item_power_treads", 1),
     ("item_dragon_lance", 1),
 ];
+const WORKSHOP_GOALS: &[(&str, u16)] = &[
+    ("item_branches", 2),
+    ("item_boots", 1),
+    ("item_power_treads", 1),
+    ("item_lesser_crit", 1),
+    ("item_desolator", 1),
+    ("item_yasha", 1),
+    ("item_blade_mail", 1),
+];
 const RECIPE_WORK: usize = 1024;
 
 pub(super) fn purchase(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
     let call = {
         let mut state = shared.borrow_mut();
-        let Some((snapshot, own)) = context(&state) else {
+        let workshop = super::workshop_full_map(&state);
+        let Some((snapshot, own)) = (if workshop {
+            super::workshop_context(&state)
+        } else {
+            context(&state)
+        }) else {
             return Ok(0);
         };
         if state
@@ -36,8 +50,13 @@ pub(super) fn purchase(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> 
         {
             return Ok(0);
         }
-        vm.charge_fuel(64 + snapshot.units.len() as u64 * 18)?;
-        let Some(item) = goal(vm, &state, snapshot, own.id)? else {
+        vm.charge_fuel(if workshop {
+            64 + snapshot.units.len() as u64 * 2
+        } else {
+            64 + snapshot.units.len() as u64 * 18
+        })?;
+        let goals = if workshop { WORKSHOP_GOALS } else { GOALS };
+        let Some(item) = goal(vm, &state, snapshot, own.id, goals)? else {
             return Ok(0);
         };
         let unit = own.id;
@@ -63,6 +82,7 @@ fn goal(
     state: &State,
     snapshot: &Snapshot,
     unit: bota_proto::EntityId,
+    goals: &[(&str, u16)],
 ) -> Result<Option<ItemId>, LuaError> {
     let mut held = Vec::with_capacity(24);
     for slot in 0..16 {
@@ -89,7 +109,7 @@ fn goal(
         );
     }
     let mut work = RECIPE_WORK;
-    for &(key, needed) in GOALS {
+    for &(key, needed) in goals {
         let Some(id) = crate::catalogue_keys::item_by_key(key.as_bytes()) else {
             continue;
         };

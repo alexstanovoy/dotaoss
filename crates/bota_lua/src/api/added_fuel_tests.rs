@@ -422,7 +422,7 @@ mod pins {
         let mut rig = Rig::new(|_, _| {});
         rig.run("me = GetBot(); ab = me:GetAbilityByName('nevermore_shadowraze1'); pt = Vector(0, 0, 0); path = {pt, pt, pt}")
             .expect("setup");
-        let (n, p, ability_lookup, stock, corners, felled, planted, blockers) = {
+        let (n, p, ability_lookup, stock, corners) = {
             let state = rig.state.borrow();
             let snapshot = state.snapshot.as_ref().unwrap();
             (
@@ -436,9 +436,6 @@ mod pins {
                     .iter()
                     .map(|shop| shop.corners.len() as u64)
                     .sum::<u64>(),
-                snapshot.felled_trees.len() as u64,
-                snapshot.planted_trees.len() as u64,
-                bota_core::active_base_blockers(snapshot.map, &snapshot.rules()).len() as u64,
             )
         };
         let receiver = crate::state::HANDLE_FUEL;
@@ -446,7 +443,6 @@ mod pins {
         let ab = global(&mut rig, "ab");
         let pt = global(&mut rig, "pt");
         let path = global(&mut rig, "path");
-        let grid = bota_core::rules::GRID_CELLS as u64;
 
         // The price of making a Vector, and of an empty result table, are the interpreter's.
         let vector = {
@@ -477,16 +473,17 @@ mod pins {
             spent(&mut rig, function, &[])
         };
         let key = rig.lua.string(b"item_branches").unwrap();
-        let ability_work = 16 + bota_core::ABILITIES.len() as u64 + ability_lookup + n + p;
+        let unit_lookup = 1 + u64::from(n.max(1).ilog2());
+        let ability_work = 16 + ability_lookup + unit_lookup + p;
         let scan = 16 + n + p;
-        let creeps = receiver + 16 + p + n * (8 + u64::from(n.max(1).ilog2())) + table;
+        let creeps = receiver + 16 + p + n * (1 + u64::from(n.max(1).ilog2())) / 2 + table;
         let seconds = Value::Number(5.0);
         let cases: Vec<(&str, Value, Vec<Value>, u64)> = vec![
             (
                 "GetItemStockCount",
                 global(&mut rig, "GetItemStockCount"),
                 vec![key],
-                8 + 13 + bota_core::ITEMS.len() as u64 + 1 + stock,
+                8 + 13 + crate::catalogue_keys::ITEM_LOOKUP_FUEL + 1 + stock,
             ),
             (
                 "GetChannelTime",
@@ -588,8 +585,8 @@ mod pins {
             rig.state.borrow_mut().orders.clear();
         }
 
-        // The received forest is prepared outside script execution, as in LuaTeam.
-        // Every visibility call still pays its bounded unit/ray scan in full.
+        // The received visibility bitgrid is prepared outside script execution, as in LuaTeam.
+        // Every visibility query then performs an O(1) cell lookup in that bitgrid.
         {
             let mut state = rig.state.borrow_mut();
             let snapshot = state.snapshot.take().unwrap();
@@ -597,7 +594,7 @@ mod pins {
             state.snapshot = Some(snapshot);
         }
         let visible = global(&mut rig, "IsLocationVisible");
-        let scan = 16 + felled + planted + (n + blockers) * (grid + 1);
+        let scan = 16;
         assert_exact(
             &mut rig,
             "IsLocationVisible (prepared)",
@@ -828,10 +825,11 @@ mod pins {
                 .unwrap();
             spent(&mut rig, function, &[])
         };
-        let ability_work = 16 + bota_core::ABILITIES.len() as u64 + ability_lookup + n + p;
+        let unit_lookup = 1 + u64::from(n.max(1).ilog2());
+        let ability_work = 16 + ability_lookup + unit_lookup + p;
         let scan = 16 + n + p;
         let shared = receiver + scan + t + 64;
-        let creeps = receiver + 16 + p + n * (8 + u64::from(n.max(1).ilog2())) + table;
+        let creeps = receiver + 16 + p + n * (1 + u64::from(n.max(1).ilog2())) / 2 + table;
         let mut cases = damage_and_item_declines(&mut rig, receiver, n, p, ability_work).to_vec();
         cases.extend(history_and_stash_declines(&mut rig, receiver, scan, shared));
         cases.extend(nearby_creep_declines(&mut rig, creeps));
@@ -886,7 +884,6 @@ fn solo_mid_side_lane_front_does_not_pay_mid_lane_fuel() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let snapshot = Snapshot::capture(&sessions[0]).unwrap();
     let units = snapshot.units.len() as u64;
-    let towers = snapshot.map.radiant_towers.len() as u64;
     for (lua_lane, core_lane) in [
         (1.0_f64, bota_core::rules::LANE_TOP),
         (3.0_f64, bota_core::rules::LANE_BOT),
@@ -916,7 +913,7 @@ fn solo_mid_side_lane_front_does_not_pay_mid_lane_fuel() {
         let segments = bota_core::lane_polyline(snapshot.map, core_lane)
             .len()
             .saturating_sub(1) as u64;
-        let expected_single_lane = 128 + 32 + 8 * segments + units * (4 + 8 * segments + towers);
+        let expected_single_lane = 128 + 32 + 2 * units + 4 * segments;
         assert_eq!(
             spent, expected_single_lane,
             "Solo Mid lane {core_lane} must not pay mid-lane other_lanes fuel"

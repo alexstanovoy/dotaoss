@@ -314,15 +314,15 @@ fn ability_metadata_queries_charge_their_explicit_minimum() {
 
 #[test]
 fn named_item_slot_search_pays_for_its_bounded_storage_scan() {
-    assert_budget("FindItemSlot", 222);
+    assert_budget("FindItemSlot", 39);
 }
 
 #[test]
 fn distance_queries_pay_for_each_observed_position_lookup() {
     for (name, host_work) in [
-        ("GetUnitToLocationDistance", 25),
-        ("GetUnitToLocationDistanceSqr", 25),
-        ("GetUnitToUnitDistanceSqr", 26),
+        ("GetUnitToLocationDistance", 13),
+        ("GetUnitToLocationDistanceSqr", 13),
+        ("GetUnitToUnitDistanceSqr", 18),
     ] {
         assert_budget(name, host_work);
     }
@@ -474,9 +474,7 @@ fn environment_queries_pay_exact_native_and_host_prices() {
         + candidates * (4 + u64::from(felled.max(1).ilog2()));
     let segments =
         bota_core::lane_polyline(sessions[0].map(), bota_core::rules::LANE_MID).len() - 1;
-    let towers = sessions[0].map().radiant_towers.len();
-    let front_price =
-        128 + 32 + 8 * segments as u64 + units * (4 + 8 * segments as u64 + towers as u64);
+    let front_price = 128 + 32 + 2 * units + 4 * segments as u64;
     for (name, work) in [
         ("GetShopLocation", 12),
         ("GetGameState", 8),
@@ -898,21 +896,32 @@ fn pin_workshop_calls(rig: &mut Rig, methods: bool, cases: &[(&str, &[Value], u6
 #[test]
 fn workshop_global_queries_and_random_draws_pay_their_full_price() {
     let mut rig = Rig::new(|_, _| {});
-    let (units, players, segments, towers) = {
+    let (units, players, segments, towers, towers_seen) = {
         let state = rig.state.borrow();
         let view = state.snapshot.as_ref().unwrap();
+        let towers_seen = view
+            .units
+            .iter()
+            .filter(|known| {
+                known.visible
+                    && known.unit.hp > 0
+                    && known.unit.team == Team::Radiant
+                    && known.unit.kind == bota_proto::UnitKind::Tower
+            })
+            .count() as u64;
         (
             view.units.len() as u64,
             view.players.len() as u64,
             bota_core::lane_polyline(view.map, bota_core::rules::LANE_MID).len() as u64 - 1,
             view.map.radiant_towers.len() as u64,
+            towers_seen,
         )
     };
     let key = rig.lua.string(b"item_branches").unwrap();
     let zero = Value::Number(0.0);
     let two = Value::Number(2.0);
-    let front = 128 + 32 + 8 * segments + units * (4 + 8 * segments + towers);
-    let item = 8 + 13 + bota_core::ITEM_COUNT as u64 + 1 + 4;
+    let front = 128 + 32 + 2 * units + 4 * segments + towers_seen * (4 + 2 * segments + towers);
+    let item = 8 + 13 + crate::catalogue_keys::ITEM_LOOKUP_FUEL + 1 + 4;
     // Vm::call charges the nested call and one dispatch unit.
     let nested = support::bare_native_call_fuel() + 1;
     pin_workshop_calls(
@@ -968,7 +977,7 @@ fn workshop_unit_queries_and_the_courier_command_pay_before_access() {
             (
                 "IsFacingLocation",
                 &[bot, position, two],
-                receiver + 32 + units,
+                receiver + 16 + 1 + u64::from(units.max(1).ilog2()),
             ),
             (
                 "ActionImmediate_Courier",

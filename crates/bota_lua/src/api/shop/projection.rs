@@ -129,7 +129,7 @@ struct Inventory {
 impl Inventory {
     fn observed(snapshot: &Snapshot, player: &Player) -> Option<Self> {
         let unit = player.unit?;
-        let hero = snapshot.units.iter().find(|known| known.unit.id == unit);
+        let hero = snapshot.known_unit(unit);
         let courier = snapshot.units.iter().find(|known| {
             known.unit.kind == UnitKind::Courier && known.unit.owner == Some(player.slot)
         });

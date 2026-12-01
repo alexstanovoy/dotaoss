@@ -241,3 +241,129 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
         retreat_turn.bots[0].orders
     );
 }
+
+#[test]
+fn visibility_bitgrid_makes_location_and_radius_visibility_o1_within_tight_call_budget() {
+    let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], MapId(0));
+    let limits = Limits::DEFAULT
+        .with_fuel_per_call(50_000)
+        .with_fuel_per_tick(100_000);
+    let mut lua = LuaTeam::new_with_initialization_fuel(
+        Team::Radiant,
+        &[BotSeat {
+            slot: SlotId(0),
+            hero: HeroId::SHADOW_FIEND,
+        }],
+        limits,
+        limits.fuel_per_call,
+        KEYS,
+        true,
+    )
+    .expect("team");
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "visibility_o1",
+        br#"
+        function Think()
+            local me = GetBot():GetLocation()
+            local enemyFountain = GetShopLocation(TEAM_DIRE, SHOP_HOME)
+            for i = 1, 20 do
+                assert(IsLocationVisible(me))
+                assert(not IsLocationVisible(enemyFountain))
+            end
+            for i = 1, 5 do
+                assert(IsRadiusVisible(me, 200))
+                assert(not IsRadiusVisible(enemyFountain, 200))
+            end
+        end
+        "#,
+    )
+    .expect("script");
+    let turn = lua.think(&sessions[0]).expect("turn");
+    support::assert_ran_clean(&turn);
+    let fuel = turn.statistics.expect("statistics").fuel;
+    assert!(
+        fuel < 15_000,
+        "40 IsLocationVisible + 10 IsRadiusVisible calls must stay cheap via bitgrid, spent {fuel}"
+    );
+}
+
+#[test]
+fn per_seat_fuel_fairness_prevents_runaway_seat_zero_from_starving_teammates() {
+    let roster = [
+        (Team::Radiant, HeroId::SHADOW_FIEND),
+        (Team::Dire, HeroId::AXE),
+        (Team::Radiant, HeroId::LINA),
+        (Team::Dire, HeroId::PUDGE),
+        (Team::Radiant, HeroId::SVEN),
+        (Team::Dire, HeroId::LION),
+        (Team::Radiant, HeroId::SNIPER),
+        (Team::Dire, HeroId::VIPER),
+        (Team::Radiant, HeroId::LUNA),
+        (Team::Dire, HeroId::DROW_RANGER),
+    ];
+    let (_, opening) = support::opening_heroes(&roster, vec![], MapId(0));
+    let heroes: Vec<_> = roster.iter().map(|&(_, hero)| hero).collect();
+    let sessions = support::sessions(opening, &heroes);
+    let seats: Vec<_> = roster
+        .iter()
+        .enumerate()
+        .filter(|(_, (team, _))| *team == Team::Radiant)
+        .map(|(slot, &(_, hero))| BotSeat {
+            slot: SlotId(slot as u8),
+            hero,
+        })
+        .collect();
+    let limits = Limits::DEFAULT
+        .with_fuel_per_call(250_000)
+        .with_fuel_per_tick(800_000);
+    let mut lua =
+        LuaTeam::new_with_initialization_fuel(Team::Radiant, &seats, limits, 1_000_000, KEYS, true)
+            .expect("team");
+    // Seat 0 tries to burn 4 x 250k = 1M fuel across four hooks (> 800k team tick cap).
+    lua.add_script(
+        seats[0].slot,
+        ScriptKind::Takeover,
+        "hog_think",
+        b"function Think() while true do end end",
+    )
+    .expect("hog think");
+    lua.add_script(
+        seats[0].slot,
+        ScriptKind::AbilityItemUsage,
+        "hog_usage",
+        b"function AbilityUsageThink() while true do end end function ItemUsageThink() while true do end end",
+    )
+    .expect("hog usage");
+    lua.add_script(
+        seats[0].slot,
+        ScriptKind::ItemPurchase,
+        "hog_buy",
+        b"function ItemPurchaseThink() while true do end end",
+    )
+    .expect("hog buy");
+    for seat in &seats[1..] {
+        lua.add_script(
+            seat.slot,
+            ScriptKind::Takeover,
+            "ally",
+            b"function Think() GetBot():Action_MoveToLocation(Vector(0, 0, 0)) end",
+        )
+        .expect("ally");
+    }
+    let turn = lua.think(&sessions[0]).expect("turn");
+    assert!(
+        turn.bots[0].orders.is_empty(),
+        "runaway seat 0 must fail within its seat share"
+    );
+    for (index, bot) in turn.bots.iter().enumerate().skip(1) {
+        assert!(
+            bot.orders
+                .iter()
+                .any(|order| matches!(order.order, Order::Move { .. })),
+            "teammate seat {index} must still run and issue orders despite runaway seat 0: {:?}",
+            turn.failures
+        );
+    }
+}

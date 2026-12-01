@@ -28,12 +28,8 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
-    vm.charge_fuel(
-        16 + bota_core::ABILITIES.len() as u64
-            + crate::state::HANDLE_FUEL
-            + snapshot.units.len() as u64
-            + snapshot.players.len() as u64,
-    )?;
+    let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
+    vm.charge_fuel(16 + crate::state::HANDLE_FUEL + unit_lookup + snapshot.players.len() as u64)?;
     let identity = abilities::identity(&state, vm.arg(args, 0))
         .ok_or_else(|| vm.arg_error(args, 0, "ability or item handle expected"))?;
     let value = match name {

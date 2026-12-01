@@ -44,7 +44,8 @@ fn facing_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
-    vm.charge_fuel(32 + snapshot.units.len() as u64)?;
+    let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
+    vm.charge_fuel(16 + unit_lookup)?;
     let Some(known) = state.visible_unit(id).filter(|known| known.unit.hp > 0) else {
         return vm.results(&[Value::Boolean(false)]);
     };
@@ -89,7 +90,13 @@ fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<u
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
-    vm.charge_fuel(16 + 2 * snapshot.units.len() as u64 + 2 * snapshot.players.len() as u64)?;
+    let lookups = if matches!(kind, Query::UnitsSquared) {
+        2
+    } else {
+        1
+    };
+    let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
+    vm.charge_fuel(8 + lookups * (unit_lookup + snapshot.players.len() as u64))?;
     let a = state
         .position(id)
         .ok_or_else(|| vm.error("unit is no longer known"))?;

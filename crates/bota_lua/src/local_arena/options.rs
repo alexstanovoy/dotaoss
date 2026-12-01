@@ -17,7 +17,7 @@ pub(super) const HELP: &str = "bota_arena --radiant-scripts DIR --dire-scripts D
   --max-ticks N                 Final simulation tick including pregame (default 83700)
   --no-duplicate-heroes        Enforce unique picks across the lobby
   --fuel-per-call N             Callback fuel (default 250000, max 4000000)
-  --fuel-per-tick N             Per-team turn fuel (default 800000, max 12800000)
+  --fuel-per-tick N             Per-team turn fuel (default 2000000, max 12800000)
   --init-fuel N                 Script initialization fuel (default 4000000, max 16000000)
   --parallel-teams              Run both Lua teams on dedicated workers
   --summary-json PATH           Write JSON atomically (default stdout)
@@ -53,7 +53,7 @@ impl Default for Options {
             selection: HeroSelection::Pack,
             limits: SCRIPT_LIMITS
                 .with_fuel_per_call(250_000)
-                .with_fuel_per_tick(800_000),
+                .with_fuel_per_tick(2_000_000),
             initialization_fuel: crate::native::DEFAULT_INITIALIZATION_FUEL,
             parallel: false,
             summary: None,

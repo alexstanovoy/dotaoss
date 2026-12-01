@@ -151,13 +151,32 @@ fn cached_front(
     } else {
         snapshot.map.dire_towers
     };
+    let line_segments = line.len().saturating_sub(1);
+    let total_segments = line_segments
+        + other_lines
+            .iter()
+            .map(|(_, line)| line.len().saturating_sub(1))
+            .sum::<usize>();
+    let mut matching_creeps = 0usize;
+    let mut matching_towers = 0usize;
+    let has_wave_lane = snapshot.rules().wave_lanes.has_lane(lane);
+    for known in &snapshot.units {
+        let unit = &known.unit;
+        if !known.visible || unit.hp <= 0 || unit.team != team {
+            continue;
+        }
+        if has_wave_lane && bota_core::kind_def(unit.kind).lane_creep {
+            matching_creeps += 1;
+        } else if !ignore_towers && unit.kind == UnitKind::Tower {
+            matching_towers += 1;
+        }
+    }
     let work = work(
-        line.len().saturating_sub(1)
-            + other_lines
-                .iter()
-                .map(|(_, line)| line.len().saturating_sub(1))
-                .sum::<usize>(),
+        line_segments,
+        total_segments,
         snapshot.units.len(),
+        matching_creeps,
+        matching_towers,
         towers.len(),
     );
     vm.charge_fuel(work)?;
@@ -245,8 +264,18 @@ fn belongs_to_lane(
             (distance.total_cmp(&other_distance).then(lane.cmp(other))).is_lt()
         })
 }
-fn work(segments: usize, units: usize, towers: usize) -> u64 {
-    32 + 8 * segments as u64 + units as u64 * (4 + 8 * segments as u64 + towers as u64)
+fn work(
+    line_segments: usize,
+    total_segments: usize,
+    units: usize,
+    creeps: usize,
+    towers_seen: usize,
+    towers_map: usize,
+) -> u64 {
+    32 + 2 * units as u64
+        + 4 * total_segments as u64
+        + creeps as u64 * (4 + 2 * total_segments as u64)
+        + towers_seen as u64 * (4 + 2 * line_segments as u64 + towers_map as u64)
 }
 fn point(position: Vec2) -> [f64; 2] {
     [

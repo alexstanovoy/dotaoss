@@ -17,7 +17,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 
 fn components(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let length = vm.bytes(vm.arg(args, 0)).map_or(0, |key| key.len());
-    vm.charge_fuel(8 + length as u64 + bota_core::ITEM_COUNT as u64)?;
+    vm.charge_fuel(8 + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
     let key = string(vm, args, 0)?;
     let catalogue = context
         .state
@@ -103,7 +103,7 @@ fn slot_type(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
 }
 fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let length = vm.bytes(vm.arg(args, 0)).map_or(0, |key| key.len());
-    vm.charge_fuel(8 + length as u64 + bota_core::ITEMS.len() as u64)?;
+    vm.charge_fuel(8 + length as u64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL)?;
     let key = string(vm, args, 0)?;
     let item = crate::catalogue_keys::item_by_key(key);
     let state = context.state.borrow();
@@ -142,6 +142,10 @@ pub(super) fn location_visible(
     snapshot: &crate::state::Snapshot,
     at: bota_proto::Vec2,
 ) -> Result<bool, LuaError> {
+    if let Some(lit) = &state.sight_lit {
+        vm.charge_fuel(16)?;
+        return Ok(bota_client_core::SightGround::bit_at(lit, at));
+    }
     let grid = bota_core::rules::GRID_CELLS as u64;
     let blockers = bota_core::active_base_blockers(snapshot.map, &snapshot.rules()).len();
     vm.charge_fuel(

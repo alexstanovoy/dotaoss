@@ -23,9 +23,12 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     let slots = u64::from(ItemSlot::NEUTRAL.0) + 1;
-    vm.charge_fuel(16 + slots * (snapshot.units.len() as u64 + snapshot.players.len() as u64 + 8))?;
-    let observed = state.unit(id).is_some()
-        || state.player(id).is_some_and(|player| {
+    let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
+    vm.charge_fuel(16 + unit_lookup + snapshot.players.len() as u64 + slots)?;
+    let unit = state.unit(id);
+    let player = state.player(id);
+    let observed = unit.is_some()
+        || player.is_some_and(|player| {
             player.team == state.team && (player.kit.is_some() || player.stash.is_some())
         });
     if !observed {
@@ -33,8 +36,7 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     }
     let key = string(vm, args, 1)?;
     let found = (0..=ItemSlot::NEUTRAL.0).find(|&slot| {
-        state
-            .item(id, ItemSlot(slot))
+        crate::state::State::item_on(player, unit, ItemSlot(slot))
             .and_then(|item| bota_core::item_def(item.id))
             .is_some_and(|definition| definition.key.as_bytes() == key)
     });

@@ -170,7 +170,7 @@ fn creeps(
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
     let n = snapshot.units.len() as u64;
-    vm.charge_fuel(16 + snapshot.players.len() as u64 + n * (8 + u64::from(n.max(1).ilog2())))?;
+    vm.charge_fuel(16 + snapshot.players.len() as u64 + n * (1 + u64::from(n.max(1).ilog2())) / 2)?;
     let bot = state.player(id).is_some_and(|player| {
         player.team == state.team && super::players::declared_bot(&state, player.slot)
     });

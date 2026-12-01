@@ -50,11 +50,15 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         .snapshot
         .as_ref()
         .ok_or_else(|| vm.error("a current view is required"))?;
+    let build_cost = if state.purchases.is_none() {
+        64 + snapshot.units.len() as u64
+            + snapshot.players.len() as u64 * 16
+            + snapshot.stock.len() as u64 * 2
+    } else {
+        0
+    };
     vm.charge_fuel(
-        704 + 4 * bota_core::ITEM_COUNT as u64
-            + snapshot.units.len() as u64 * (snapshot.players.len() as u64 + 4)
-            + snapshot.stock.len() as u64 * 4
-            + snapshot.players.len() as u64 * 256,
+        64 + crate::catalogue_keys::ITEM_LOOKUP_FUEL + snapshot.stock.len() as u64 * 2 + build_cost,
     )?;
     let key = string(vm, args, 1)?;
     let item = crate::catalogue_keys::item_by_key(key);

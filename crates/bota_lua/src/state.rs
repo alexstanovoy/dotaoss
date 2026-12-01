@@ -517,6 +517,7 @@ pub(crate) struct State {
     pub current_slot: SlotId,
     pub snapshot: Option<Snapshot>,
     pub sight: Option<bota_client_core::SightGround>,
+    pub sight_lit: Option<Vec<u64>>,
     pub orders: Vec<IssuedOrder>,
     pub chat: Vec<bota_proto::Line>,
     pub chat_callbacks: Option<TableId>,
@@ -556,6 +557,7 @@ impl State {
             current_slot: seats[0].slot,
             snapshot: None,
             sight: None,
+            sight_lit: None,
             orders: Vec::with_capacity(MAX_ORDERS),
             chat: Vec::new(),
             chat_callbacks: None,
@@ -593,6 +595,22 @@ impl State {
             &snapshot.felled_trees,
             &snapshot.planted_trees,
         );
+        if let Some(sight) = &self.sight {
+            let lit = self
+                .sight_lit
+                .get_or_insert_with(|| vec![0u64; bota_client_core::SightGround::LIT_WORDS]);
+            sight.lit_units(
+                snapshot
+                    .units
+                    .iter()
+                    .filter(|known| known.visible)
+                    .map(|known| &known.unit),
+                self.team,
+                lit,
+            );
+        } else {
+            self.sight_lit = None;
+        }
     }
 
     pub fn own_id(&self) -> Option<EntityId> {
@@ -668,9 +686,15 @@ impl State {
     }
 
     pub fn item(&self, id: EntityId, slot: ItemSlot) -> Option<&ItemView> {
-        let player = self.player(id);
+        Self::item_on(self.player(id), self.unit(id), slot)
+    }
+
+    pub fn item_on<'a>(
+        player: Option<&'a Player>,
+        unit: Option<&'a UnitView>,
+        slot: ItemSlot,
+    ) -> Option<&'a ItemView> {
         let kit = player.and_then(|player| player.kit.as_ref());
-        let unit = self.unit(id);
         match usize::from(slot.0) {
             index @ 0..=8 => kit
                 .map(|kit| kit.items.as_slice())

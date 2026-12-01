@@ -184,8 +184,10 @@ pub struct LuaTeam {
     diagnostics: Vec<String>,
     limits: Limits,
     initialization_fuel: u64,
+    separate_initialization: bool,
     vm_tick_fuel: u64,
     tick_fuel: u64,
+    seat_fuel: Option<u64>,
     fuel_drain: Option<FuelDrain>,
     source_bytes: usize,
     last_tick: Option<u32>,
@@ -376,9 +378,14 @@ impl LuaTeam {
         validate_seats(team, seats)?;
         // Platform math would make a script's orders depend on the host's libm, so no embedder may select it.
         let limits = limits.with_math_mode(crate::MathMode::Deterministic);
+        let managed_fuel = separate_initialization || seats.len() > 1;
         let (vm_limits, vm_tick_fuel) = vm_fuel_limits(
             limits,
-            separate_initialization.then_some(initialization_fuel),
+            managed_fuel.then_some(if separate_initialization {
+                initialization_fuel
+            } else {
+                limits.fuel_per_tick
+            }),
         );
         let mut lua = Lua::new(vm_limits, keys)?;
         let state = Rc::new(RefCell::new(State::new(team, seats)));
@@ -391,7 +398,7 @@ impl LuaTeam {
         install_team_globals(&mut lua, state.clone(), statistics.clone())?;
         let (default_mode, default_auxiliary, lane_desire_reader) =
             install_host_helpers(&mut lua, state.clone(), statistics)?;
-        let fuel_drain = separate_initialization
+        let fuel_drain = managed_fuel
             .then(|| install_fuel_drain(&mut lua, vm_tick_fuel))
             .transpose()?;
         api::undefined_reads::install(&mut lua, state.clone())?;
@@ -409,8 +416,10 @@ impl LuaTeam {
             diagnostics: Vec::new(),
             limits,
             initialization_fuel,
+            separate_initialization,
             vm_tick_fuel,
             tick_fuel: limits.fuel_per_tick,
+            seat_fuel: None,
             fuel_drain,
             source_bytes: 0,
             last_tick: None,
@@ -677,15 +686,31 @@ impl LuaTeam {
             *failed = script.load_retry_at > tick;
         }
         self.collect_callback_errors = true;
+        if seats.len() > 1 {
+            // Reserve at least an equal share for the team's seats so team hooks cannot starve them.
+            let team_share = self.limits.fuel_per_tick / (seats.len() as u64 + 1);
+            self.seat_fuel = Some(team_share);
+        }
         if assign_lanes && let Err(error) = self.assign_lanes() {
             self.record_callback_error(error);
         }
         if let Err(error) = self.run_team() {
             self.record_callback_error(error);
         }
+        self.seat_fuel = None;
+        let reserve_per_seat = if seats.len() > 1 {
+            self.tick_fuel / seats.len() as u64
+        } else {
+            0
+        };
         let mut result = TeamTurn::default();
         let chat = self.take_chat();
         for (index, seat) in seats.iter().enumerate() {
+            if seats.len() > 1 {
+                let later = (seats.len() - 1 - index) as u64;
+                let floor = later.saturating_mul(reserve_per_seat);
+                self.seat_fuel = Some(self.tick_fuel.saturating_sub(floor));
+            }
             self.state.borrow_mut().current_slot = seat.slot;
             self.module_scope.set(Some(seat.slot));
             if index != 0 {
@@ -713,6 +738,7 @@ impl LuaTeam {
                 orders: std::mem::take(&mut state.orders),
             });
         }
+        self.seat_fuel = None;
         self.module_scope.set(None);
         self.collect_callback_errors = false;
         let mut errors = std::mem::take(&mut self.callback_errors);
@@ -959,7 +985,7 @@ impl LuaTeam {
         self.hook_activity.initializations = self.hook_activity.initializations.saturating_add(1);
         let function = self.scripts[index].function;
         let name = self.scripts[index].name;
-        let values = if !self.scripts[index].init_budget_used && self.fuel_drain.is_some() {
+        let values = if !self.scripts[index].init_budget_used && self.separate_initialization {
             self.scripts[index].init_budget_used = true;
             self.call_init(function, &[name])
         } else {
@@ -1331,6 +1357,7 @@ impl LuaTeam {
 
     fn begin_host_tick(&mut self) -> Result<(), Error> {
         self.tick_fuel = self.limits.fuel_per_tick;
+        self.seat_fuel = None;
         if self.fuel_drain.is_some() {
             self.set_vm_budget(self.limits.fuel_per_call.min(self.tick_fuel))?;
         } else {
@@ -1375,22 +1402,32 @@ impl LuaTeam {
         if self.fuel_drain.is_none() {
             return self.lua.call(function, args);
         }
-        let limit = if self.limits.fuel_per_call <= self.tick_fuel {
+        let available = self
+            .seat_fuel
+            .map_or(self.tick_fuel, |seat| seat.min(self.tick_fuel));
+        let limit = if self.limits.fuel_per_call <= available {
             Limit::FuelPerCall
         } else {
             Limit::FuelPerTick
         };
-        let budget = self.limits.fuel_per_call.min(self.tick_fuel);
+        let budget = self.limits.fuel_per_call.min(available);
         if budget == 0 {
             return Err(Error::Limit(limit));
         }
         self.set_vm_budget(budget)?;
         let result = self.lua.call(function, args);
-        self.tick_fuel -= budget - self.lua.tick_fuel_left();
+        let spent = budget - self.lua.tick_fuel_left();
+        self.tick_fuel -= spent;
+        if let Some(seat) = &mut self.seat_fuel {
+            *seat = seat.saturating_sub(spent);
+        }
+        let remaining = self
+            .seat_fuel
+            .map_or(self.tick_fuel, |seat| seat.min(self.tick_fuel));
         self.set_vm_budget(
             self.limits
                 .fuel_per_call
-                .min(self.tick_fuel)
+                .min(remaining)
                 .max(HOST_LOOKUP_FUEL),
         )?;
         match result {

@@ -90,16 +90,16 @@ impl Rig {
 
     /// The seat stops seeing the body, as when it walks into the fog; scripts keep their handles.
     pub(super) fn hide(&mut self, idx: u32) {
-        self.state
-            .borrow_mut()
-            .snapshot
-            .as_mut()
-            .expect("snapshot")
+        let mut state = self.state.borrow_mut();
+        let mut snapshot = state.snapshot.take().expect("snapshot");
+        snapshot
             .units
             .iter_mut()
             .find(|known| known.unit.id.idx == idx)
             .expect("told body")
             .visible = false;
+        state.prepare_sight(&snapshot);
+        state.snapshot = Some(snapshot);
     }
 
     fn orders(&self) -> usize {

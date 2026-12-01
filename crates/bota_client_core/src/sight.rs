@@ -107,6 +107,59 @@ impl SightGround {
         self.felled == felled && self.planted == planted
     }
 
+    /// Number of 64-bit words needed to store one visibility bit per map cell.
+    pub const LIT_WORDS: usize = rules::GRID_CELLS * rules::GRID_CELLS / 64;
+
+    /// Marks in `lit`, one bit per cell row-major from the south-west, every cell `team` sees
+    /// through the given visible units and map vision grants. Leaves `lit` unchanged if its length
+    /// is not [`Self::LIT_WORDS`].
+    pub fn lit_units<'a>(
+        &self,
+        units: impl Iterator<Item = &'a bota_proto::UnitView> + 'a,
+        team: Team,
+        lit: &mut [u64],
+    ) {
+        if lit.len() != Self::LIT_WORDS {
+            return;
+        }
+        lit.fill(0);
+        let meta = self.statics.metadata();
+        let last = rules::GRID_CELLS - 1;
+        for (at, radius) in unit_viewers(units, team, bota_core::map_of(meta.map), &meta.rules) {
+            let Some((cx, cy)) = CellGrid::cell_of(at) else {
+                continue;
+            };
+            let reach = (radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
+            let tier = self.statics.ground_tier(at);
+            for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
+                let row = y * rules::GRID_CELLS;
+                for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
+                    let index = row + x;
+                    let word = &mut lit[index >> 6];
+                    let mask = 1u64 << (index & 63);
+                    if *word & mask == 0
+                        && self.sees_from(at, radius, tier, CellGrid::cell_center((x, y)))
+                    {
+                        *word |= mask;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Reads one point from a visibility bitgrid filled by [`Self::lit_units`].
+    #[must_use]
+    pub fn bit_at(lit: &[u64], at: Vec2) -> bool {
+        if lit.len() != Self::LIT_WORDS {
+            return false;
+        }
+        let Some((cx, cy)) = CellGrid::cell_of(at) else {
+            return false;
+        };
+        let index = cy * rules::GRID_CELLS + cx;
+        lit[index >> 6] & (1u64 << (index & 63)) != 0
+    }
+
     /// Marks in `lit`, one entry per cell row-major from the south-west,
     /// every cell `team` sees through units and grants in `view`. Leaves `lit` as it is
     /// when it is not one entry per cell.
