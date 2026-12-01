@@ -1,0 +1,555 @@
+//! Catalogue metadata, bitmasks, toggle/phase observations, autocast, and named item slot lookup.
+
+use bota_client_core::{AbilityEvalContext, IssuedOrder};
+use bota_core::{Behavior, TargetFlags, TargetTeam, UnitTargets};
+use bota_proto::{Aim, Attribute, ItemId, ItemSlot, Order};
+use luagee::{Args, Lua, LuaError, Value, Vm};
+
+use super::Identity;
+use crate::{
+    BindingError,
+    api::{
+        context::{ApiContext, register_abilities, register_named_abilities, register_unit},
+        globals::{millis_f64, seconds, string},
+    },
+    state::{Snapshot, State},
+};
+
+pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
+    register_named_abilities(
+        lua,
+        context,
+        &["GetChannelTime", "IsInAbilityPhase", "GetPowerTreadsStat"],
+        read_extra,
+    )?;
+    register_named_abilities(
+        lua,
+        context,
+        &[
+            "GetCastPoint",
+            "GetBehavior",
+            "GetToggleState",
+            "IsToggle",
+            "GetMaxLevel",
+            "IsPassive",
+            "IsHidden",
+            "GetAutoCastState",
+            "IsChanneling",
+            "GetSpecialValueFloat",
+            "GetDamageType",
+        ],
+        read_metadata,
+    )?;
+    register_unit(lua, context, "FindItemSlot", find_item_slot)
+}
+
+pub(super) fn install_workshop_extensions(
+    lua: &mut Lua,
+    context: &ApiContext,
+) -> Result<(), BindingError> {
+    register_abilities(lua, context, &[("ToggleAutoCast", toggle_autocast)])?;
+    register_named_abilities(
+        lua,
+        context,
+        &[
+            "GetAOERadius",
+            "GetCooldown",
+            "GetDuration",
+            "GetHeroLevelRequiredToUpgrade",
+            "GetTargetTeam",
+            "GetTargetType",
+            "GetTargetFlags",
+            "IsActivated",
+            "IsItem",
+        ],
+        read_metadata,
+    )
+}
+
+fn read_extra(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
+    vm.charge_fuel(16 + crate::state::HANDLE_FUEL + unit_lookup + snapshot.players.len() as u64)?;
+    let identity = super::identity(&state, vm.arg(args, 0))
+        .ok_or_else(|| vm.arg_error(args, 0, "ability or item handle expected"))?;
+    let value = match name {
+        "GetChannelTime" => channel(&state, identity),
+        "IsInAbilityPhase" => phase(&state, identity),
+        "GetPowerTreadsStat" => treads(&state, identity),
+        _ => unreachable!(),
+    };
+    vm.results(&[value])
+}
+
+fn channel(state: &State, identity: Identity) -> Value {
+    let time = if let Some(id) = identity.ability_id() {
+        let level = match identity {
+            Identity::Innate { .. } => 1,
+            _ => identity.active_entry(state).map_or(0, |a| a.level),
+        };
+        bota_core::ability_channel_time(id, level)
+    } else if let Some(id) = identity.item_id() {
+        bota_core::item_channel_time(id)
+    } else {
+        Some(bota_core::Ms(0))
+    };
+    time.map_or(Value::Nil, |time| Value::Number(millis_f64(time.0)))
+}
+
+fn phase(state: &State, identity: Identity) -> Value {
+    if matches!(identity, Identity::GroundItem { .. }) || state.is_dead_hero(identity.owner()) {
+        return Value::Boolean(false);
+    }
+    let phase = state.visible_unit(identity.owner()).and_then(|known| {
+        if let Some(id) = identity.ability_id() {
+            Some(bota_client_core::spell_in_cast_point(&known.unit, id))
+        } else if matches!(identity, Identity::Item { .. }) {
+            bota_client_core::item_in_cast_point(&known.unit)
+        } else {
+            Some(false)
+        }
+    });
+    phase.map_or(Value::Nil, Value::Boolean)
+}
+
+fn treads(state: &State, identity: Identity) -> Value {
+    let Identity::Item { unit, slot, id } = identity else {
+        return Value::Number(-1.0);
+    };
+    if id != ItemId::POWER_TREADS {
+        return Value::Number(-1.0);
+    }
+    if !state.askable(unit) {
+        state.decline("GetPowerTreadsStat_item_not_seen");
+        return Value::Number(-1.0);
+    }
+    let mode = state
+        .item(unit, slot)
+        .filter(|item| item.id == id)
+        .and_then(|item| item.mode);
+    let Some(mode) = mode else {
+        state.decline("GetPowerTreadsStat_mode_not_received");
+        return Value::Nil;
+    };
+    Value::Number(f64::from(match mode {
+        Attribute::Strength => 0,
+        Attribute::Agility => 1,
+        Attribute::Intelligence => 2,
+    }))
+}
+
+fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let id = context.receiver(vm, args)?;
+    if !matches!(vm.arg(args, 1), Value::String(_)) {
+        return Err(vm.arg_error(args, 1, "item name expected"));
+    }
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    let slots = u64::from(ItemSlot::NEUTRAL.0) + 1;
+    let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
+    vm.charge_fuel(16 + unit_lookup + snapshot.players.len() as u64 + slots)?;
+    let unit = state.unit(id);
+    let player = state.player(id);
+    let observed = unit.is_some()
+        || player.is_some_and(|player| {
+            player.team == state.team && (player.kit.is_some() || player.stash.is_some())
+        });
+    if !observed {
+        if state.workshop_layout {
+            return vm.results(&[Value::Number(-1.0)]);
+        }
+        return Err(vm.error("unit inventory is not observed"));
+    }
+    let key = string(vm, args, 1)?;
+    let found = (0..=ItemSlot::NEUTRAL.0).find(|&slot| {
+        State::item_on(player, unit, ItemSlot(slot))
+            .and_then(|item| bota_core::item_def(item.id))
+            .is_some_and(|definition| definition.key.as_bytes() == key)
+    });
+    vm.results(&[Value::Number(found.map_or(-1.0, f64::from))])
+}
+
+fn toggle_autocast(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let mut state = context.state.borrow_mut();
+    let scans = state
+        .snapshot
+        .as_ref()
+        .map_or(0, |snapshot| snapshot.units.len() + snapshot.players.len());
+    vm.charge_fuel(16 + crate::state::HANDLE_FUEL + scans as u64)?;
+    let identity = super::identity(&state, vm.arg(args, 0))
+        .ok_or_else(|| vm.arg_error(args, 0, "ability handle expected"))?;
+    if !super::valid(&state, identity) {
+        if state.workshop_layout
+            && !matches!(identity, Identity::GroundItem { .. })
+            && Some(identity.owner()) == state.own_id()
+        {
+            return Ok(0);
+        }
+        return Err(vm.error("stale ability handle"));
+    }
+    if matches!(identity, Identity::GroundItem { .. }) || Some(identity.owner()) != state.own_id() {
+        return Err(vm.error("action requires the active bot"));
+    }
+    if let Some(slot) = identity.active_slot(&state) {
+        state.order(vm, IssuedOrder::hero(Order::ToggleAuto { slot }))?;
+    }
+    Ok(0)
+}
+
+fn read_metadata(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    name: &'static str,
+) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(
+        64 + crate::state::HANDLE_FUEL + (snapshot.units.len() + snapshot.players.len()) as u64,
+    )?;
+    let identity = super::identity(&state, vm.arg(args, 0))
+        .ok_or_else(|| vm.arg_error(args, 0, "ability or item handle expected"))?;
+    let seen = matches!(identity, Identity::GroundItem { .. }) || state.askable(identity.owner());
+    let Some(view) = seen.then(|| super::view(&state, identity)).flatten() else {
+        let is_boolean = matches!(
+            name,
+            "GetToggleState"
+                | "IsToggle"
+                | "IsPassive"
+                | "IsHidden"
+                | "GetAutoCastState"
+                | "IsChanneling"
+                | "IsActivated"
+                | "IsItem"
+        );
+        return vm.results(&[if is_boolean {
+            Value::Boolean(false)
+        } else {
+            Value::Number(0.0)
+        }]);
+    };
+    let active = identity.active_entry(&state);
+    let raw_level = view.level;
+    let clamped_level = raw_level.max(1);
+    let metadata_level = if active.is_some() {
+        raw_level
+    } else {
+        clamped_level
+    };
+    let active_linked_sub = active.is_some()
+        && matches!(
+            identity,
+            Identity::Ability { id, .. } | Identity::SubAbility { id, .. }
+                if bota_core::is_linked_sub_ability(id)
+                    && bota_core::ability_def(id).is_some_and(|def| !def.hidden)
+        );
+    let value = match name {
+        "GetSpecialValueFloat" => Value::Number(millis_f64(super::special(
+            identity,
+            metadata_level,
+            string(vm, args, 1)?,
+            &super::owner_context(&state, identity.owner()),
+        ))),
+        "GetDamageType" => Value::Number(damage_type(identity)),
+        "GetToggleState" => Value::Boolean(active.is_some_and(|ability| ability.on)),
+        "IsToggle" => Value::Boolean(behavior(identity) & 512 != 0),
+        "GetAutoCastState" => Value::Boolean(active.is_some_and(|ability| {
+            ability.on && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast)
+        })),
+        "GetMaxLevel" => Value::Number(f64::from(active.map_or(1, |ability| ability.max_level))),
+        "IsPassive" => Value::Boolean(
+            active.map_or_else(|| behavior(identity) & 2 != 0, |ability| ability.passive),
+        ),
+        "IsHidden" => {
+            Value::Boolean(view.hidden || (!active_linked_sub && behavior(identity) & 1 != 0))
+        }
+        "IsChanneling" => Value::Boolean(is_channeling(&state, identity)),
+        "GetCastPoint" => Value::Number(cast_point(identity, metadata_level)),
+        "GetBehavior" => {
+            let mut bits = behavior(identity);
+            if active_linked_sub {
+                bits &= !1;
+            }
+            Value::Number(f64::from(bits))
+        }
+        "GetAOERadius" => Value::Number(f64::from(aoe_radius(&state, identity, clamped_level))),
+        "GetCooldown" => Value::Number(cooldown_seconds(identity, clamped_level)),
+        "GetDuration" => Value::Number(duration_seconds(identity, clamped_level)),
+        "GetHeroLevelRequiredToUpgrade" => Value::Number(f64::from(required_hero_level(
+            &state, snapshot, identity, raw_level,
+        ))),
+        "GetTargetTeam" => Value::Number(f64::from(target_team(identity))),
+        "GetTargetType" => Value::Number(f64::from(target_type(identity))),
+        "GetTargetFlags" => Value::Number(f64::from(target_flags(identity))),
+        "IsActivated" => Value::Boolean(!view.hidden),
+        "IsItem" => Value::Boolean(identity.item_id().is_some()),
+        _ => unreachable!(),
+    };
+    vm.results(&[value])
+}
+
+fn is_channeling(state: &State, identity: Identity) -> bool {
+    identity.ability_id().is_some_and(|id| {
+        state.unit(identity.owner()).is_some_and(|unit| {
+            unit.statuses.bits & bota_proto::StatusFlags::CHANNELLING != 0
+                && unit.channel.is_some_and(|channel| channel.ability == id)
+        })
+    })
+}
+
+fn ability_data(identity: Identity) -> Option<&'static bota_core::AbilityData> {
+    identity
+        .ability_id()
+        .and_then(bota_core::ability_def)
+        .and_then(|def| bota_core::ability_data(def.key))
+}
+
+fn damage_type(identity: Identity) -> f64 {
+    let damage = identity
+        .ability_id()
+        .and_then(bota_core::ability_def)
+        .and_then(|def| {
+            def.damage
+                .or_else(|| bota_core::ability_data(def.key).and_then(|data| data.damage))
+        });
+    match damage {
+        Some(bota_proto::DamageKind::Physical) => 1.0,
+        Some(bota_proto::DamageKind::Magical) => 2.0,
+        Some(bota_proto::DamageKind::Pure) => 4.0,
+        _ => 0.0,
+    }
+}
+
+fn cast_point(identity: Identity, level: u8) -> f64 {
+    let milliseconds = if let Some(id) = identity.ability_id() {
+        bota_core::ability_def(id).map_or(0, |def| {
+            bota_core::ability_data(def.key)
+                .and_then(|data| {
+                    data.cast_point
+                        .get(usize::from(level.saturating_sub(1)))
+                        .or(data.cast_point.last())
+                })
+                .map_or(def.point, |time| time.0)
+        })
+    } else if let Some(id) = identity.item_id() {
+        bota_core::item_def(id).map_or(0, |def| def.point)
+    } else {
+        0
+    };
+    millis_f64(milliseconds)
+}
+
+fn behavior(identity: Identity) -> u32 {
+    if let Some(id) = identity.ability_id() {
+        bota_core::ability_def(id).map_or(0, |def| {
+            let imported =
+                bota_core::ability_data(def.key).map_or(Behavior::NONE, |data| data.behavior);
+            let aim = if def.passive {
+                Behavior::PASSIVE
+            } else {
+                aim_flags(def.aim)
+            };
+            let mut flags = imported.and(aim);
+            for (enabled, flag) in [
+                (def.toggle, Behavior::TOGGLE),
+                (def.immediate, Behavior::IMMEDIATE),
+                (def.hidden, Behavior::HIDDEN),
+                (def.point_or_unit, Behavior::UNIT_TARGET),
+                (def.root_disables, Behavior::ROOT_DISABLES),
+            ] {
+                if enabled {
+                    flags = flags.and(flag);
+                }
+            }
+            workshop_bits(flags)
+        })
+    } else if let Some(id) = identity.item_id() {
+        bota_core::item_def(id).map_or(0, |def| {
+            let aim = def.aim.map_or(Behavior::PASSIVE, aim_flags);
+            256 | workshop_bits(def.behavior.and(aim))
+        })
+    } else {
+        2
+    }
+}
+
+fn aim_flags(aim: Aim) -> Behavior {
+    match aim {
+        Aim::Own => Behavior::NO_TARGET,
+        Aim::Point => Behavior::POINT,
+        Aim::Unit | Aim::Tree | Aim::Building => Behavior::UNIT_TARGET,
+        Aim::Vector => Behavior::POINT.and(Behavior::VECTOR_TARGETING),
+    }
+}
+
+fn map_bits<F: Copy>(pairs: &[(F, u32)], has: impl Fn(F) -> bool) -> u32 {
+    pairs
+        .iter()
+        .filter(|&&(flag, _)| has(flag))
+        .fold(0, |mask, &(_, bit)| mask | bit)
+}
+
+fn workshop_bits(flags: Behavior) -> u32 {
+    map_bits(
+        &[
+            (Behavior::HIDDEN, 1),
+            (Behavior::PASSIVE, 2),
+            (Behavior::NO_TARGET, 4),
+            (Behavior::UNIT_TARGET, 8),
+            (Behavior::POINT, 16),
+            (Behavior::AOE, 32),
+            (Behavior::NOT_LEARNABLE, 64),
+            (Behavior::CHANNELLED, 128),
+            (Behavior::TOGGLE, 512),
+            (Behavior::DIRECTIONAL, 1024),
+            (Behavior::IMMEDIATE, 2048),
+            (Behavior::AUTOCAST, 4096),
+            (Behavior::OPTIONAL_UNIT_TARGET, 8192),
+            (Behavior::AURA, 65536),
+            (Behavior::ATTACK, 131072),
+            (Behavior::DONT_RESUME_MOVEMENT, 262144),
+            (Behavior::ROOT_DISABLES, 524288),
+            (Behavior::UNRESTRICTED, 1048576),
+            (Behavior::IGNORE_PSEUDO_QUEUE, 2097152),
+            (Behavior::IGNORE_CHANNEL, 4194304),
+            (Behavior::DONT_CANCEL_MOVEMENT, 8388608),
+            (Behavior::DONT_ALERT_TARGET, 16777216),
+            (Behavior::DONT_RESUME_ATTACK, 33554432),
+            (Behavior::NORMAL_WHEN_STOLEN, 67108864),
+            (Behavior::IGNORE_BACKSWING, 134217728),
+            (Behavior::RUNE_TARGET, 268435456),
+            (Behavior::DONT_CANCEL_CHANNEL, 536870912),
+            (Behavior::VECTOR_TARGETING, 1073741824),
+        ],
+        |flag| flags.has(flag),
+    )
+}
+
+fn required_hero_level(
+    state: &State,
+    snapshot: &Snapshot,
+    identity: Identity,
+    raw_level: u8,
+) -> u8 {
+    match identity {
+        Identity::Ability { unit, id, .. } | Identity::SubAbility { unit, id } => {
+            let group = bota_core::learn_group(id);
+            let Some(def) = bota_core::ability_def(group) else {
+                return 200;
+            };
+            let current = state
+                .ability_book(unit)
+                .and_then(|book| book.iter().find(|entry| entry.id == group))
+                .map_or(raw_level, |entry| entry.level);
+            if current >= def.max_level {
+                200
+            } else {
+                bota_core::level_floor(def, current).min(200)
+            }
+        }
+        Identity::Talent { unit, slot } => {
+            let learned = state
+                .player(unit)
+                .and_then(|player| snapshot.talents.iter().find(|row| row.slot == player.slot))
+                .map_or_else(bota_proto::Talents::default, |row| row.learned);
+            bota_core::talent_floor(slot, learned)
+        }
+        Identity::Innate { .. } | Identity::Item { .. } | Identity::GroundItem { .. } => 200,
+    }
+}
+
+fn aoe_radius(state: &State, identity: Identity, level: u8) -> i32 {
+    let context = super::owner_context(state, identity.owner());
+    if let Some(id) = identity.ability_id() {
+        return bota_client_core::ability_area_radius(id, level, &context);
+    }
+    for key in [&b"radius"[..], b"area_of_effect", b"aoe_radius"] {
+        let value = super::special(identity, level, key, &context) / 1000;
+        if value > 0 {
+            return value;
+        }
+    }
+    0
+}
+
+fn cooldown_seconds(identity: Identity, level: u8) -> f64 {
+    let ticks = if let Some(id) = identity.ability_id() {
+        bota_core::ability_cooldown(id, level)
+    } else if let Some(id) = identity.item_id() {
+        bota_core::item_def(id).map_or(0, |def| def.cooldown)
+    } else {
+        0
+    };
+    seconds(ticks)
+}
+
+fn duration_seconds(identity: Identity, level: u8) -> f64 {
+    for key in [
+        &b"duration"[..],
+        b"AbilityDuration",
+        b"stun_duration",
+        b"buff_duration",
+        b"debuff_duration",
+        b"slow_duration",
+    ] {
+        let raw = super::special(identity, level, key, &AbilityEvalContext::default());
+        if raw > 0 {
+            return millis_f64(raw);
+        }
+    }
+    0.0
+}
+
+fn target_team(identity: Identity) -> u32 {
+    match ability_data(identity).and_then(|data| data.target_team) {
+        Some(TargetTeam::Friendly) => 1,
+        Some(TargetTeam::Enemy) => 2,
+        Some(TargetTeam::Both | TargetTeam::Custom) => 3,
+        None => 0,
+    }
+}
+
+fn target_type(identity: Identity) -> u32 {
+    ability_data(identity).map_or(0, |data| {
+        map_bits(
+            &[
+                (UnitTargets::HERO, 1),
+                (UnitTargets::CREEP, 2),
+                (UnitTargets::BUILDING, 4),
+                (UnitTargets::COURIER, 16),
+                (UnitTargets::OTHER, 32),
+                (UnitTargets::TREE, 64),
+            ],
+            |flag| data.target_types.has(flag),
+        )
+    })
+}
+
+fn target_flags(identity: Identity) -> u32 {
+    ability_data(identity).map_or(0, |data| {
+        map_bits(
+            &[
+                (TargetFlags::DEAD, 8),
+                (TargetFlags::MAGIC_IMMUNE_ENEMIES, 16),
+                (TargetFlags::NOT_MAGIC_IMMUNE_ALLIES, 32),
+                (TargetFlags::INVULNERABLE, 64),
+                (TargetFlags::FOW_VISIBLE, 128),
+                (TargetFlags::NO_INVIS, 256),
+                (TargetFlags::NOT_ANCIENTS, 512),
+                (TargetFlags::NOT_SUMMONED, 4096),
+                (TargetFlags::NOT_ILLUSIONS, 8192),
+                (TargetFlags::NOT_ATTACK_IMMUNE, 16384),
+                (TargetFlags::CHECK_DISABLE_HELP, 65536),
+                (TargetFlags::NOT_CREEP_HERO, 131072),
+                (TargetFlags::OUT_OF_WORLD, 262144),
+            ],
+            |flag| data.target_flags.has(flag),
+        )
+    })
+}

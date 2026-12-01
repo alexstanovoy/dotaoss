@@ -20,9 +20,6 @@ mod fuel_tests;
 mod guard_tests;
 
 pub(crate) mod abilities;
-mod ability_extras;
-mod ability_metadata;
-mod ability_stage3;
 mod activities;
 mod additional_actions;
 mod bot_controller;
@@ -39,7 +36,6 @@ mod estimates;
 mod geometry;
 mod globals;
 mod glyph;
-mod item_queries;
 mod lane_desires;
 mod lane_front;
 pub(crate) mod match_metadata;
@@ -93,13 +89,10 @@ pub(crate) fn install(lua: &mut Lua, state: Shared, vectors: Vectors) -> Result<
     )?;
     install_queries(lua, &context)?;
     abilities::install(lua, &context)?;
-    ability_extras::install(lua, &context)?;
-    ability_metadata::install(lua, &context)?;
     workshop_queries::install(lua, &context)?;
     workshop_compat::install(lua, &context)?;
     runes::install(lua, &context)?;
     shop::install(lua, &context)?;
-    item_queries::install(lua, &context)?;
     glyph::install(lua, &context)?;
     buyback::install(lua, &context)?;
     install_unit_reads(lua, &context)?;
@@ -131,7 +124,7 @@ pub(crate) fn install_workshop_extensions(
     let vectors = state.borrow().vectors.expect("vectors");
     let context = context::ApiContext::new(state, vectors);
     constants::install_workshop_extensions(lua)?;
-    ability_stage3::install(lua, &context)?;
+    abilities::install_workshop_extensions(lua, &context)?;
     workshop_stage3::install(lua, &context)?;
     context::register_named_units(
         lua,

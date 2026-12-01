@@ -1,12 +1,13 @@
-use bota_proto::{AbilityId, AbilitySlot, EntityId, ItemId, ItemSlot, TalentSlot};
-
 use bota_client_core::AbilityEvalContext;
 use bota_client_core::order_legality::{UnknownReason, Verdict};
+use bota_proto::{AbilityId, AbilitySlot, EntityId, ItemId, ItemSlot, TalentSlot};
 
 use super::context::{ApiContext, register_named_abilities, register_named_units, register_units};
 use super::globals::{integer, seconds, string_bytes, string_id};
 use super::*;
 use crate::catalogue_keys::{ABILITY_LOOKUP_FUEL, ability_by_key};
+
+mod metadata;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Identity {
@@ -39,33 +40,58 @@ pub(crate) enum Identity {
 }
 
 impl Identity {
+    pub(super) fn ability_id(self) -> Option<AbilityId> {
+        match self {
+            Self::Ability { id, .. } | Self::SubAbility { id, .. } | Self::Innate { id, .. } => {
+                Some(id)
+            }
+            Self::Talent { .. } | Self::Item { .. } | Self::GroundItem { .. } => None,
+        }
+    }
+
+    pub(super) fn item_id(self) -> Option<ItemId> {
+        match self {
+            Self::Item { id, .. } | Self::GroundItem { item: id, .. } => Some(id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn active_entry(self, state: &State) -> Option<&bota_proto::AbilityView> {
+        let book = state.ability_book(self.owner())?;
+        match self {
+            Self::Ability { slot, id, .. } => book
+                .get(usize::from(slot.0))
+                .filter(|entry| entry.id == id)
+                .or_else(|| book.iter().find(|entry| entry.id == id)),
+            Self::SubAbility { id, .. } => book.iter().find(|entry| entry.id == id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn active_slot(self, state: &State) -> Option<AbilitySlot> {
+        let book = state.ability_book(self.owner())?;
+        match self {
+            Self::Ability { slot, id, .. }
+                if book
+                    .get(usize::from(slot.0))
+                    .is_some_and(|entry| entry.id == id) =>
+            {
+                Some(slot)
+            }
+            Self::Ability { id, .. } | Self::SubAbility { id, .. } => {
+                let pos = book.iter().position(|entry| entry.id == id)?;
+                u8::try_from(pos).ok().map(AbilitySlot)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn order_in(self, state: &State, target: Target) -> Option<Order> {
         match self {
-            Self::Ability { unit, slot, id } => {
-                let book = state.ability_book(unit)?;
-                let active_slot = if book
-                    .get(usize::from(slot.0))
-                    .is_some_and(|entry| entry.id == id)
-                {
-                    slot
-                } else {
-                    AbilitySlot(u8::try_from(book.iter().position(|entry| entry.id == id)?).ok()?)
-                };
-                Some(Order::Cast {
-                    slot: active_slot,
-                    target,
-                })
-            }
-            Self::SubAbility { unit, id } => {
-                let pos = state
-                    .ability_book(unit)?
-                    .iter()
-                    .position(|entry| entry.id == id)?;
-                Some(Order::Cast {
-                    slot: AbilitySlot(u8::try_from(pos).ok()?),
-                    target,
-                })
-            }
+            Self::Ability { .. } | Self::SubAbility { .. } => Some(Order::Cast {
+                slot: self.active_slot(state)?,
+                target,
+            }),
             Self::Item { slot, .. } => Some(Order::Use { slot, target }),
             Self::Innate { .. } | Self::Talent { .. } | Self::GroundItem { .. } => None,
         }
@@ -96,7 +122,7 @@ pub(super) struct View {
     pub hidden: bool,
 }
 
-pub(super) fn hero_owns_ability(state: &State, unit: EntityId, target: AbilityId) -> bool {
+fn hero_owns_ability(state: &State, unit: EntityId, target: AbilityId) -> bool {
     let hero = state.hero(unit).and_then(bota_core::hero_def);
     hero.is_some_and(|hero| hero_has_ability(hero, target))
         || state
@@ -151,11 +177,8 @@ pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
     match identity {
         Identity::Talent { unit, slot } => talent_view(state, unit, slot, alive),
         Identity::Innate { id, .. } => innate_view(state, identity.owner(), id),
-        Identity::Ability { slot, id, .. } => {
-            ability_view(state, identity.owner(), Some(slot), id, unit, alive)
-        }
-        Identity::SubAbility { id, .. } => {
-            ability_view(state, identity.owner(), None, id, unit, alive)
+        Identity::Ability { id, .. } | Identity::SubAbility { id, .. } => {
+            ability_view(state, identity, id, unit, alive)
         }
         Identity::Item { slot, id, .. } => {
             item_view(state, identity.owner(), slot, id, unit, alive)
@@ -216,18 +239,15 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
 
 fn ability_view(
     state: &State,
-    owner: EntityId,
-    slot: Option<AbilitySlot>,
+    identity: Identity,
     id: AbilityId,
     unit: Option<&bota_proto::UnitView>,
     alive: bool,
 ) -> Option<View> {
+    let owner = identity.owner();
     let definition = bota_core::ability_def(id)?;
     let book = state.ability_book(owner)?;
-    let live = slot
-        .and_then(|slot| book.get(usize::from(slot.0)).filter(|entry| entry.id == id))
-        .or_else(|| book.iter().find(|entry| entry.id == id));
-    if let Some(ability) = live {
+    if let Some(ability) = identity.active_entry(state) {
         return Some(View {
             key: definition.key,
             level: ability.level,
@@ -366,7 +386,7 @@ pub(crate) fn install_workshop_index(lua: &mut Lua, state: &Shared) -> Result<()
         .expect("requirements registered");
     let compiler = lua.load(
         "ability_index",
-        include_bytes!("../runtime/ability_index.lua"),
+        include_bytes!("../../runtime/ability_index.lua"),
     )?;
     let index = lua.call(compiler, &[Value::Table(methods)])?[0];
     lua.pin(index)?;
@@ -420,7 +440,15 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
             ("ActionImmediate_LevelAbility", level_ability),
             ("Action_LevelAbility", level_ability),
         ],
-    )
+    )?;
+    metadata::install(lua, context)
+}
+
+pub(super) fn install_workshop_extensions(
+    lua: &mut Lua,
+    context: &ApiContext,
+) -> Result<(), BindingError> {
+    metadata::install_workshop_extensions(lua, context)
 }
 
 fn read_ability(
@@ -485,28 +513,24 @@ fn read_statistic(
             _ => 6 * players + 6 * unit_search,
         })?;
     }
-    let metadata = match identity {
-        Identity::Ability { id, .. }
-        | Identity::SubAbility { id, .. }
-        | Identity::Innate { id, .. } => {
-            if matches!(
-                identity,
-                Identity::Ability { .. } | Identity::SubAbility { .. }
-            ) {
-                let owner = identity.owner();
-                let book = state.ability_book(owner).unwrap_or_default();
-                let hero = state.hero(owner).and_then(bota_core::hero_def);
-                vm.charge_fuel(
-                    3 * book.len() as u64 + hero.map_or(0, |hero| 2 * hero.abilities.len()) as u64,
-                )?;
-            }
-            bota_core::ability_def(id).and_then(|def| bota_core::ability_data(def.key))
+    let metadata = if let Some(id) = identity.ability_id() {
+        if matches!(
+            identity,
+            Identity::Ability { .. } | Identity::SubAbility { .. }
+        ) {
+            let owner = identity.owner();
+            let book = state.ability_book(owner).unwrap_or_default();
+            let hero = state.hero(owner).and_then(bota_core::hero_def);
+            vm.charge_fuel(
+                3 * book.len() as u64 + hero.map_or(0, |hero| 2 * hero.abilities.len()) as u64,
+            )?;
         }
-        Identity::Item { id, .. } | Identity::GroundItem { item: id, .. } => {
-            vm.charge_fuel(bota_core::item_def(id).map_or(0, |item| item.values.len()) as u64)?;
-            None
-        }
-        Identity::Talent { .. } => None,
+        bota_core::ability_def(id).and_then(|def| bota_core::ability_data(def.key))
+    } else if let Some(id) = identity.item_id() {
+        vm.charge_fuel(bota_core::item_def(id).map_or(0, |item| item.values.len()) as u64)?;
+        None
+    } else {
+        None
     };
     if let Some(data) = metadata {
         let scans = statistic_scan_passes(key.map(|key| string_bytes(vm, key)));
@@ -563,14 +587,10 @@ fn training(
     Ok(Value::Boolean(match name {
         "IsTrained" => view.level > 0,
         "IsTalent" => matches!(identity, Identity::Talent { .. }),
-        _ => match identity {
-            Identity::Ability { id, .. }
-            | Identity::SubAbility { id, .. }
-            | Identity::Innate { id, .. } => {
-                bota_core::ability_def(id).is_some_and(|definition| definition.ultimate)
-            }
-            Identity::Talent { .. } | Identity::Item { .. } | Identity::GroundItem { .. } => false,
-        },
+        _ => identity
+            .ability_id()
+            .and_then(bota_core::ability_def)
+            .is_some_and(|definition| definition.ultimate),
     }))
 }
 
@@ -870,14 +890,12 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
 }
 
 fn ability_damage(identity: Identity, level: u8) -> i32 {
-    match identity {
-        Identity::Ability { id, .. }
-        | Identity::SubAbility { id, .. }
-        | Identity::Innate { id, .. } => bota_client_core::ability_base_damage(id, level),
-        Identity::Item { .. } | Identity::GroundItem { .. } => {
-            special(identity, level, b"damage", &AbilityEvalContext::default())
-        }
-        Identity::Talent { .. } => 0,
+    if let Some(id) = identity.ability_id() {
+        bota_client_core::ability_base_damage(id, level)
+    } else if identity.item_id().is_some() {
+        special(identity, level, b"damage", &AbilityEvalContext::default())
+    } else {
+        0
     }
 }
 
@@ -917,23 +935,19 @@ pub(super) fn special(
     let Ok(key) = std::str::from_utf8(key) else {
         return 0;
     };
-    let value = match identity {
-        Identity::Talent { .. } => None,
-        Identity::Item { id, .. } | Identity::GroundItem { item: id, .. } => {
-            bota_core::item_def(id)
-                .and_then(|item| item.value(key))
-                .and_then(|values| {
-                    values
-                        .get(usize::from(level.saturating_sub(1)))
-                        .or_else(|| values.last())
-                })
-                .copied()
-        }
-        Identity::Ability { id, .. }
-        | Identity::SubAbility { id, .. }
-        | Identity::Innate { id, .. } => {
-            bota_client_core::ability_value_with(id, level, key, context)
-        }
+    let value = if let Some(id) = identity.ability_id() {
+        bota_client_core::ability_value_with(id, level, key, context)
+    } else if let Some(id) = identity.item_id() {
+        bota_core::item_def(id)
+            .and_then(|item| item.value(key))
+            .and_then(|values| {
+                values
+                    .get(usize::from(level.saturating_sub(1)))
+                    .or_else(|| values.last())
+            })
+            .copied()
+    } else {
+        None
     };
     value.map_or(0, |value| value.0)
 }
