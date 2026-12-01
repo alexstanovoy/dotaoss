@@ -425,7 +425,7 @@ impl StateHash for PseudoRandom {
 /// [`Table`](crate::engine::Table) so despawned entities never leak PRD state across slot reuse.
 #[derive(Clone, Debug, Default)]
 pub struct PrdBank {
-    /// Evasion sequence (including uphill miss).
+    /// Target evasion PRD sequence (excludes uphill miss and attacker blind).
     pub evasion: Option<PseudoRandom>,
     /// Accuracy sequence.
     pub accuracy: Option<PseudoRandom>,
@@ -433,11 +433,17 @@ pub struct PrdBank {
     pub pierce: Rolls,
     /// Critical strike and item/ability attack-proc sequences, by place.
     pub crit: Rolls,
-    /// Incoming physical damage block sequence.
+    /// Primary incoming physical damage block PRD sequence (source index 0).
     pub block: Option<PseudoRandom>,
     pub lucky_shot: Option<PseudoRandom>,
     /// A melee hero's own damage block sequence, apart from its items' and buffs'.
     pub innate_block: Option<PseudoRandom>,
+    /// True-RNG stream for uphill miss rolls (25%, non-PRD).
+    pub uphill: Option<Stream>,
+    /// Attacker-side blind sequence, independent of target evasion PRD.
+    pub blind: Option<PseudoRandom>,
+    /// Additional per-source damage block PRD sequences (source index 1+).
+    pub extra_blocks: Rolls,
 }
 
 impl StateHash for PrdBank {
@@ -454,6 +460,18 @@ impl StateHash for PrdBank {
         if let Some(innate_block) = &self.innate_block {
             fnv.u8(0x34);
             innate_block.state_hash(fnv);
+        }
+        if let Some(uphill) = &self.uphill {
+            fnv.u8(0x35);
+            uphill.state_hash(fnv);
+        }
+        if let Some(blind) = &self.blind {
+            fnv.u8(0x36);
+            blind.state_hash(fnv);
+        }
+        if !self.extra_blocks.sources().is_empty() {
+            fnv.u8(0x37);
+            self.extra_blocks.state_hash(fnv);
         }
     }
 }
@@ -505,6 +523,9 @@ mod specimens {
                 block: Specimen::high(),
                 lucky_shot: Specimen::high(),
                 innate_block: Specimen::high(),
+                uphill: Specimen::high(),
+                blind: Specimen::high(),
+                extra_blocks: Specimen::high(),
             }
         }
     }

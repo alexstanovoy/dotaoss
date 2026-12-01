@@ -1,6 +1,6 @@
 //! A blow on its way to being felt.
 
-use bota_core::{ItemPotency, rules};
+use bota_core::{DamageFlags, ItemPotency, rules};
 use bota_proto::{DamageKind, Inflictor, ItemId};
 
 use crate::engine::{Fnv, Specimen, StateHash};
@@ -121,10 +121,76 @@ impl Hit {
         }
     }
 
-    pub const fn with_reactive(mut self) -> Self {
-        self.reflected = true;
-        self.no_lifesteal = true;
+    pub const fn with_reactive(self) -> Self {
+        self.with_flags(
+            DamageFlags::REFLECTION
+                .union(DamageFlags::NO_LIFESTEAL)
+                .union(DamageFlags::NO_SPELL_LIFESTEAL),
+        )
+    }
+
+    /// Canonical non-lethal health cost (`HEALTH_COST | NON_LETHAL | NO_SPELL_AMPLIFICATION |
+    /// NO_SPELL_LIFESTEAL | IGNORES_BARRIERS`), mitigated by `kind` (e.g. MR for Magical).
+    pub const fn health_cost(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+    ) -> Self {
+        let mut hit = Self::spell(source, inflictor, target, amount, kind, rules::NOMINAL_BP)
+            .with_flags(
+                DamageFlags::HEALTH_COST
+                    .union(DamageFlags::NON_LETHAL)
+                    .union(DamageFlags::NO_SPELL_AMPLIFICATION)
+                    .union(DamageFlags::NO_SPELL_LIFESTEAL)
+                    .union(DamageFlags::IGNORES_BARRIERS),
+            );
+        hit.spell = false;
+        hit
+    }
+
+    pub const fn with_flags(mut self, flags: DamageFlags) -> Self {
+        self.laid.damage_flags |= flags.bits();
+        if flags.contains(DamageFlags::HPLOSS) {
+            self.removal = true;
+        }
+        if flags.contains(DamageFlags::REFLECTION) {
+            self.reflected = true;
+        }
+        if flags.contains(DamageFlags::NON_LETHAL) {
+            self.spares = true;
+        }
+        if flags.contains(DamageFlags::NO_LIFESTEAL) {
+            self.no_lifesteal = true;
+        }
         self
+    }
+
+    /// Unified orthogonal damage flags, merging `DamageFlags` bits with legacy bool fields.
+    pub const fn flags(self) -> DamageFlags {
+        let mut bits = self.laid.damage_flags;
+        if self.removal {
+            bits |= DamageFlags::HPLOSS.bits();
+        }
+        if self.reflected {
+            bits |= DamageFlags::REFLECTION.bits();
+        }
+        if self.spares {
+            bits |= DamageFlags::NON_LETHAL.bits();
+        }
+        if self.no_lifesteal {
+            bits |= DamageFlags::NO_LIFESTEAL.bits();
+        }
+        DamageFlags(bits)
+    }
+
+    const fn set_flag(&mut self, flag: DamageFlags, on: bool) {
+        if on {
+            self.laid.damage_flags |= flag.bits();
+        } else {
+            self.laid.damage_flags &= !flag.bits();
+        }
     }
 
     pub const fn with_effect(mut self, effect: HitEffect) -> Self {
@@ -139,21 +205,25 @@ impl Hit {
 
     pub const fn with_removal(mut self, removal: bool) -> Self {
         self.removal = removal;
+        self.set_flag(DamageFlags::HPLOSS, removal);
         self
     }
 
     pub const fn with_reflected(mut self, reflected: bool) -> Self {
         self.reflected = reflected;
+        self.set_flag(DamageFlags::REFLECTION, reflected);
         self
     }
 
     pub const fn with_spares(mut self, spares: bool) -> Self {
         self.spares = spares;
+        self.set_flag(DamageFlags::NON_LETHAL, spares);
         self
     }
 
     pub const fn with_no_lifesteal(mut self, no_lifesteal: bool) -> Self {
         self.no_lifesteal = no_lifesteal;
+        self.set_flag(DamageFlags::NO_LIFESTEAL, no_lifesteal);
         self
     }
 
@@ -163,12 +233,16 @@ impl Hit {
     }
 }
 
+const EMPTY_LAID_ITEM: u16 = u16::MAX;
+
 /// The items whose passive an attack's blow lays on the struck (Dota's
 /// attack modifiers), each item once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct Laid {
-    items: [Option<ItemId>; rules::INVENTORY_SLOTS],
+    items: [u16; rules::INVENTORY_SLOTS],
     pub potency: ItemPotency,
+    /// Packed [`DamageFlags`] carried by the enclosing [`Hit`].
+    pub(crate) damage_flags: u16,
     /// Separate non-cooldown-gated magic resistance reduction item laid on this attack (Parasma).
     pub mr_item: Option<ItemId>,
     /// Captured class coefficient when a structure attack carries another effect.
@@ -181,8 +255,9 @@ impl Laid {
 
     pub const fn new(potency: ItemPotency) -> Self {
         Self {
-            items: [None; rules::INVENTORY_SLOTS],
+            items: [EMPTY_LAID_ITEM; rules::INVENTORY_SLOTS],
             potency,
+            damage_flags: 0,
             mr_item: None,
             structure_class_pct: None,
         }
@@ -190,16 +265,20 @@ impl Laid {
 
     /// The items, in the order they were added.
     pub fn items(&self) -> impl Iterator<Item = ItemId> + '_ {
-        self.items.iter().flatten().copied()
+        self.items
+            .iter()
+            .copied()
+            .filter(|&raw| raw != EMPTY_LAID_ITEM)
+            .map(ItemId)
     }
 
     /// Adds `item` unless it is in already; past an inventory's worth, none.
     pub fn add(&mut self, item: ItemId) {
-        if self.items.contains(&Some(item)) {
+        if item.0 == EMPTY_LAID_ITEM || self.items.contains(&item.0) {
             return;
         }
-        if let Some(free) = self.items.iter_mut().find(|slot| slot.is_none()) {
-            *free = Some(item);
+        if let Some(free) = self.items.iter_mut().find(|slot| **slot == EMPTY_LAID_ITEM) {
+            *free = item.0;
         }
     }
 }
@@ -216,7 +295,7 @@ impl StateHash for Laid {
         for item in self.items() {
             item.0.state_hash(fnv);
         }
-        if self.items[0].is_some() && self.potency != ItemPotency::FULL {
+        if self.items[0] != EMPTY_LAID_ITEM && self.potency != ItemPotency::FULL {
             u16::MAX.state_hash(fnv);
             self.potency.state_hash(fnv);
         }
@@ -227,6 +306,10 @@ impl StateHash for Laid {
         if let Some(class_pct) = self.structure_class_pct {
             (u16::MAX - 2).state_hash(fnv);
             class_pct.state_hash(fnv);
+        }
+        if self.damage_flags != 0 {
+            (u16::MAX - 3).state_hash(fnv);
+            self.damage_flags.state_hash(fnv);
         }
     }
 }

@@ -2367,6 +2367,16 @@ impl World {
                     caster,
                     attacker,
                 } => self.launch_fire_shield_retaliation(target, caster, attacker),
+                HitTrigger::BarrierAbsorbed {
+                    target,
+                    effect,
+                    absorbed,
+                    source,
+                } => {
+                    if effect == bota_proto::EffectId::APHOTIC_SHIELD {
+                        self.on_aphotic_shield_absorbed(target, absorbed, source);
+                    }
+                }
             }
         }
         self.sync_aphotic_shields_after_hits();

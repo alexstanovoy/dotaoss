@@ -415,6 +415,15 @@ impl World {
         }
     }
 
+    /// Hook invoked from [`super::hitting::HitTrigger::BarrierAbsorbed`] (implemented in M05).
+    pub(crate) fn on_aphotic_shield_absorbed(
+        &mut self,
+        _target: Entity,
+        _absorbed: i32,
+        _source: Option<Entity>,
+    ) {
+    }
+
     /// E — Curse of Avernus (`abaddon_frostmourne`): on-attack passive applying slow + Magical
     /// DoT (works on buildings with 0 DoT) and granting bonus attack speed to any ally attacking
     /// a cursed target (1.5x for the curse's owner).

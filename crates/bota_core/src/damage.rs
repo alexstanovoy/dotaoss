@@ -5,6 +5,42 @@ use bota_proto::{DamageKind, Fixed};
 
 use crate::rules;
 
+/// Orthogonal Dota 2 damage flags (`DOTA_DAMAGE_FLAG_*`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct DamageFlags(pub u16);
+
+impl DamageFlags {
+    pub const NONE: Self = Self(0);
+    pub const HPLOSS: Self = Self(1 << 0);
+    pub const REFLECTION: Self = Self(1 << 1);
+    pub const NO_SPELL_AMPLIFICATION: Self = Self(1 << 2);
+    pub const NO_SPELL_LIFESTEAL: Self = Self(1 << 3);
+    pub const NON_LETHAL: Self = Self(1 << 4);
+    pub const IGNORES_BARRIERS: Self = Self(1 << 5);
+    pub const HEALTH_COST: Self = Self(1 << 6);
+    pub const NO_LIFESTEAL: Self = Self(1 << 7);
+
+    #[inline]
+    pub const fn bits(self) -> u16 {
+        self.0
+    }
+
+    #[inline]
+    pub const fn contains(self, other: Self) -> bool {
+        (self.0 & other.0) == other.0
+    }
+
+    #[inline]
+    pub const fn intersects(self, other: Self) -> bool {
+        (self.0 & other.0) != 0
+    }
+
+    #[inline]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
 /// Damage after the outgoing amplification captured when the blow was made.
 #[inline]
 pub fn amplify(amount: i32, bp: i32) -> i32 {
