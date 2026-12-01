@@ -6,10 +6,11 @@ use luagee::{LuaError, Vm};
 
 pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
     let mut state = shared.borrow_mut();
+    let workshop = super::workshop_full_map(&state);
     let Some(snapshot) = state
         .snapshot
         .as_ref()
-        .filter(|snapshot| supported(snapshot))
+        .filter(|snapshot| workshop || supported(snapshot))
     else {
         return Ok(0);
     };

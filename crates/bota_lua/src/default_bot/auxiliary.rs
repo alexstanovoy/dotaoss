@@ -38,7 +38,11 @@ pub(crate) fn install(lua: &mut Lua, shared: Shared) -> Result<Value, BindingErr
                     return super::courier::run(vm, &shared);
                 }
                 let mut state = shared.borrow_mut();
-                let Some((snapshot, own)) = context(&state) else {
+                let Some((snapshot, own)) = (if phase == 1.0 {
+                    context(&state).or_else(|| super::workshop_context(&state))
+                } else {
+                    context(&state)
+                }) else {
                     return Ok(0);
                 };
                 let book = state.ability_book(own.id).unwrap_or(&[]);

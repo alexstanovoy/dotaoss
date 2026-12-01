@@ -34,3 +34,4 @@ mod observation_invariance;
 mod pack_callback_contract;
 mod scheduling;
 mod stage3_workshop;
+mod workshop_audit_regressions;

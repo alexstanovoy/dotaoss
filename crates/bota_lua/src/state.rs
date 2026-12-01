@@ -495,6 +495,7 @@ impl LaneDesires {
 pub(crate) struct TeamDesires {
     pub push: Option<LaneDesires>,
     pub defend: Option<LaneDesires>,
+    pub farm: Option<LaneDesires>,
     pub roshan: f64,
 }
 
@@ -505,6 +506,7 @@ pub(crate) struct State {
     pub next_planted_tree_id: u32,
     pub workshop_layout: bool,
     pub rune_seen: [Option<u32>; 6],
+    pub rune_visible: [Option<bool>; 6],
 
     pub statistics: Option<crate::statistics::SharedStatistics>,
 
@@ -547,6 +549,7 @@ impl State {
             next_planted_tree_id: 0,
             workshop_layout: false,
             rune_seen: [None; 6],
+            rune_visible: [None; 6],
             seats: seats.to_vec(),
             declared_bots: [false; 10],
             team_desires: TeamDesires::default(),

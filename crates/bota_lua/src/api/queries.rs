@@ -154,7 +154,12 @@ fn install_positions(
                 .ok_or_else(|| vm.error("lane is not on this map"))?;
             vm.charge_fuel(128)?;
             let line = bota_core::lane_polyline(snapshot.map, lane);
-            let result = lane_position(&line, lane_length(&line) * amount);
+            let progress = if state.team == Team::Dire {
+                1.0 - amount
+            } else {
+                amount
+            };
+            let result = lane_position(&line, lane_length(&line) * progress);
             let value = vectors.location(vm, result)?;
             vm.results(&[value])
         }),

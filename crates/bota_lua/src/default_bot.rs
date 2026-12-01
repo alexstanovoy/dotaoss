@@ -59,6 +59,29 @@ fn context(state: &State) -> Option<(&Snapshot, &UnitView)> {
         .then_some((snapshot, own))
 }
 
+pub(super) fn workshop_full_map(state: &State) -> bool {
+    state.workshop_layout
+        && state.snapshot.as_ref().is_some_and(|view| {
+            view.map.id == bota_core::DOTA_ID
+                && view.rules().preset == bota_proto::RulePreset::Default
+        })
+}
+
+pub(super) fn workshop_context(state: &State) -> Option<(&Snapshot, &UnitView)> {
+    if !workshop_full_map(state) {
+        return None;
+    }
+    let snapshot = state.snapshot.as_ref()?;
+    let own = state.unit(state.own_id()?)?;
+    (own.hp > 0
+        && own.max_hp > 0
+        && own.kind == UnitKind::Hero
+        && own.team == state.team
+        && own.owner == Some(state.current_slot)
+        && state.player(own.id)?.respawn_left == 0)
+        .then_some((snapshot, own))
+}
+
 fn busy(state: &State, own: &UnitView) -> bool {
     !state.orders.is_empty()
         || !own.queue.is_empty()
@@ -93,17 +116,12 @@ fn supported(snapshot: &Snapshot) -> bool {
 }
 
 fn callback(vm: &mut Vm, shared: &Shared, mode: &str, thinking: bool) -> Result<usize, LuaError> {
+    let mut state = shared.borrow_mut();
+    if workshop_full_map(&state) {
+        return workshop::callback(vm, &mut state, mode, thinking);
+    }
     if !matches!(mode, "laning" | "attack" | "retreat" | "farm") {
         return vm.results(&[Value::Number(0.0)]);
-    }
-    let mut state = shared.borrow_mut();
-    if state.workshop_layout
-        && state.snapshot.as_ref().is_some_and(|view| {
-            view.map.id == bota_core::DOTA_ID
-                && view.rules().preset == bota_proto::RulePreset::Default
-        })
-    {
-        return workshop::lane(vm, &mut state, mode, thinking);
     }
     let Some((snapshot, own)) = context(&state) else {
         return vm.results(&[Value::Number(0.0)]);

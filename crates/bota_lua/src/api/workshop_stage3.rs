@@ -271,10 +271,20 @@ fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
     vm.results(&[Value::Table(table)])
 }
 
-fn farm_lane_desire(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+fn farm_lane_desire(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
-    let _ = bounded_integer(vm, args, 0, 0, 4)?;
-    vm.results(&[Value::Number(0.0)])
+    let engine = bounded_integer(vm, args, 0, 0, 4)?;
+    let value = crate::state::Lane::from_engine(engine)
+        .and_then(|lane| {
+            context
+                .state
+                .borrow()
+                .team_desires
+                .farm
+                .map(|desires| desires.get(lane))
+        })
+        .unwrap_or(0.0);
+    vm.results(&[Value::Number(value)])
 }
 
 fn zero_global(_: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {

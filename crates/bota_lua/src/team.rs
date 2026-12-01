@@ -1086,10 +1086,12 @@ impl LuaTeam {
                 }
             }
         }
-        for hook in ["UpdateFarmLaneDesires", "UpdateRoamDesire"] {
-            if let Err(error) = self.call_hook(index, hook, &[]) {
-                self.record_team_error(&mut first_error, error);
-            }
+        match self.lane_desires(index, "UpdateFarmLaneDesires") {
+            Ok(farm) => self.state.borrow_mut().team_desires.farm = farm,
+            Err(error) => self.record_team_error(&mut first_error, error),
+        }
+        if let Err(error) = self.call_hook(index, "UpdateRoamDesire", &[]) {
+            self.record_team_error(&mut first_error, error);
         }
         match self.call_hook(index, "UpdateRoshanDesire", &[]) {
             Ok(values) => {
@@ -1182,8 +1184,9 @@ impl LuaTeam {
             .scripts
             .iter()
             .position(|script| script.slot == slot && script.kind == ScriptKind::Takeover);
+        let workshop = self.state.borrow().workshop_layout;
         let full_takeover = match takeover {
-            Some(index) => self.has_hook(index, "Think")?,
+            Some(index) => self.has_hook_or(index, "Think", !workshop)?,
             None => false,
         };
         let minion = self.minion_script(slot, takeover)?;
@@ -1434,8 +1437,17 @@ impl LuaTeam {
     }
 
     fn has_hook(&mut self, index: usize, hook: &str) -> Result<bool, Error> {
+        self.has_hook_or(index, hook, true)
+    }
+
+    fn has_hook_or(
+        &mut self,
+        index: usize,
+        hook: &str,
+        on_init_failure: bool,
+    ) -> Result<bool, Error> {
         if self.collect_callback_errors && self.failed_initializations[index] {
-            return Ok(true);
+            return Ok(on_init_failure);
         }
         if let Err(error) = self.initialize(index) {
             if !self.collect_callback_errors {
@@ -1443,7 +1455,7 @@ impl LuaTeam {
             }
             self.fail_load(index);
             self.record_callback_error(error);
-            return Ok(true);
+            return Ok(on_init_failure);
         }
         let environment = self.scripts[index].environment;
         let key = self.lua.string(hook.as_bytes())?;
@@ -1496,7 +1508,7 @@ impl LuaTeam {
             .iter()
             .position(|script| script.slot == slot && script.kind == ScriptKind::Minion);
         for index in [dedicated, takeover].into_iter().flatten() {
-            if self.has_hook(index, "MinionThink")? {
+            if self.has_hook_or(index, "MinionThink", false)? {
                 return Ok(Some(index));
             }
         }

@@ -25,6 +25,8 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
 }
 
 pub(crate) fn observe(state: &mut State, snapshot: &Snapshot) {
+    state.rune_visible = [None; 6];
+    let team = state.team;
     for (index, spot) in snapshot
         .map
         .rune_spots
@@ -35,6 +37,17 @@ pub(crate) fn observe(state: &mut State, snapshot: &Snapshot) {
         if snapshot.runes.iter().any(|rune| rune.pos == spot.at) {
             state.rune_seen[index] = Some(snapshot.tick);
         }
+        state.rune_visible[index] = state.sight.as_ref().map(|sight| {
+            sight.sees_units(
+                snapshot
+                    .units
+                    .iter()
+                    .filter(|known| known.visible)
+                    .map(|known| &known.unit),
+                team,
+                spot.at,
+            )
+        });
     }
 }
 
@@ -74,7 +87,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, name: &str) -> Result<usi
             } else if rune.is_some() {
                 Value::Number(1.0)
             } else {
-                Value::Number(status_of_empty(vm, &state, snapshot, location)?)
+                Value::Number(status_of_empty(vm, &state, snapshot, index, location)?)
             }
         }
         _ => unreachable!(),
@@ -116,11 +129,15 @@ fn status_of_empty(
     vm: &mut Vm,
     state: &State,
     snapshot: &Snapshot,
+    index: usize,
     location: Option<Vec2>,
 ) -> Result<f64, LuaError> {
     let Some(at) = location else {
         return Ok(2.0);
     };
+    if let Some(visible) = state.rune_visible.get(index).copied().flatten() {
+        return Ok(if visible { 2.0 } else { 0.0 });
+    }
     if state.sight.is_some() && super::catalogue_queries::location_visible(vm, state, snapshot, at)?
     {
         Ok(2.0)
