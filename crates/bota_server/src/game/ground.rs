@@ -1,6 +1,6 @@
 //! The ground: elevation tiers, water and terrain walkability.
 
-use bota_core::{CellGrid, cell_is_walkable, cell_is_water, cell_tier};
+use bota_core::{CellGrid, cell_blocks_flight, cell_is_walkable, cell_is_water, cell_tier};
 use bota_proto::Vec2;
 
 use crate::game::TERRAIN_CELLS;
@@ -45,6 +45,12 @@ impl Ground {
     /// Whether a position lies in river water.
     pub fn water(&self, pos: Vec2) -> bool {
         cell_is_water(self.cell(pos))
+    }
+
+    /// Whether a position is blocked to flying units (`dota.gnv` `0x04` perimeter or off-map).
+    pub fn blocks_flight(&self, pos: Vec2) -> bool {
+        CellGrid::cell_of(pos)
+            .is_none_or(|(cx, cy)| cell_blocks_flight(self.cells[cy * TERRAIN_CELLS + cx]))
     }
 
     /// Whether the terrain itself allows standing on a cell.

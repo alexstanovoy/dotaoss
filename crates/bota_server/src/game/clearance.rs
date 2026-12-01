@@ -34,6 +34,10 @@ pub struct Clearance {
     terrain: CellGrid,
     /// The room at every node with only the terrain standing.
     terrain_room: Vec<u8>,
+    /// The terrain plus standing tree GridNav cells (2x2 for map trees, 1x1 for planted trees).
+    blocked: CellGrid,
+    /// The room at every node with the terrain and standing trees.
+    blocked_room: Vec<u8>,
     /// The room at every node with everything standing, row-major.
     room: Vec<u8>,
     /// Every circle, centre and radius, in sorted order.
@@ -75,6 +79,8 @@ impl Clearance {
     /// A terrain and the room it leaves, with nothing standing on it.
     fn with_room(terrain: CellGrid, terrain_room: Vec<u8>) -> Clearance {
         Clearance {
+            blocked: terrain.clone(),
+            blocked_room: terrain_room.clone(),
             terrain,
             room: terrain_room.clone(),
             terrain_room,
@@ -99,7 +105,33 @@ impl Clearance {
     /// its buildings and its forest.
     pub fn of_map(map: &'static bota_core::MapDef) -> Clearance {
         BASES[map.index()]
-            .get_or_init(|| Clearance::build(terrain_cells(map), map_circles(map)))
+            .get_or_init(|| {
+                let terrain = terrain_cells(map);
+                let terrain_room = terrain_room_of(&terrain);
+                let mut blocked = terrain.clone();
+                for at in crate::game::tree_positions(map, crate::game::terrain_of(map)) {
+                    for (cx, cy) in bota_core::tree_cells(at) {
+                        blocked.close_cell(cx, cy);
+                    }
+                }
+                let blocked_room = terrain_room_of(&blocked);
+                let mut field = Clearance {
+                    terrain,
+                    terrain_room,
+                    blocked,
+                    room: blocked_room.clone(),
+                    blocked_room,
+                    circles: Vec::new(),
+                    bucket_start: vec![0; BUCKETS * BUCKETS + 1],
+                    bucket_items: Vec::new(),
+                    large_circles: Vec::new(),
+                    widest_small: 0,
+                    widest_large: 0,
+                    widest: 0,
+                };
+                field.set_circles(map_circles(map));
+                field
+            })
             .clone()
     }
 
@@ -194,11 +226,85 @@ impl Clearance {
         self.large_circles = large;
     }
 
+    /// Replaces the trees standing on the terrain with rooted (2x2 GridNav
+    /// cells, 128x128) and planted (1x1 GridNav cell, 64x64) footprints,
+    /// redoing the room only about cells that opened or closed.
+    pub fn set_trees(
+        &mut self,
+        rooted: impl IntoIterator<Item = Vec2>,
+        planted: impl IntoIterator<Item = Vec2>,
+    ) {
+        let mut next = self.terrain.clone();
+        for at in rooted {
+            for (cx, cy) in bota_core::tree_cells(at) {
+                next.close_cell(cx, cy);
+            }
+        }
+        for at in planted {
+            if let Some((cx, cy)) = CellGrid::cell_of(at) {
+                next.close_cell(cx, cy);
+            }
+        }
+        let diff = self.blocked.diff_cells(&next);
+        if diff.opened.is_empty() && diff.closed.is_empty() {
+            return;
+        }
+        self.blocked = next;
+        for (cx, cy) in diff.opened {
+            let (lo, hi) = cell_node_window(cx, cy);
+            self.recompute_blocked(lo, hi);
+            self.recompute(lo, hi);
+        }
+        for (cx, cy) in diff.closed {
+            let (lo, hi) = cell_node_window(cx, cy);
+            splat_cell(&mut self.blocked_room, cx, cy, lo, hi);
+            splat_cell(&mut self.room, cx, cy, lo, hi);
+        }
+    }
+
+    /// Recomputes `blocked_room` from scratch for every node of a window.
+    fn recompute_blocked(&mut self, lo: (usize, usize), hi: (usize, usize)) {
+        let cells = rules::GRID_CELLS as i32;
+        let span = CAP / rules::GRID_CELL_SIZE + 1;
+        for ny in lo.1..=hi.1 {
+            let py = ny as i32 * NODE;
+            let own_y = py / rules::GRID_CELL_SIZE;
+            let cy0 = (own_y - span).max(0);
+            let cy1 = (own_y + span).min(cells - 1);
+            for nx in lo.0..=hi.0 {
+                let px = nx as i32 * NODE;
+                let own_x = px / rules::GRID_CELL_SIZE;
+                let cx0 = (own_x - span).max(0);
+                let cx1 = (own_x + span).min(cells - 1);
+                let base = u32::from(self.terrain_room[ny * NODES + nx]);
+                let mut best = base * base;
+                for cy in cy0..=cy1 {
+                    let dy = span_gap(py, cy, cy);
+                    let dy2 = dy * dy;
+                    if dy2 >= best {
+                        continue;
+                    }
+                    for cx in cx0..=cx1 {
+                        if self.blocked.cell_open(cx as usize, cy as usize)
+                            || !self.terrain.cell_open(cx as usize, cy as usize)
+                        {
+                            continue;
+                        }
+                        let dx = span_gap(px, cx, cx);
+                        best = best.min(dx * dx + dy2);
+                    }
+                }
+                self.blocked_room[ny * NODES + nx] =
+                    isqrt64(i64::from(best)).min(i64::from(CAP)) as u8;
+            }
+        }
+    }
+
     /// Works the room out again from scratch for every node of a window.
     fn recompute(&mut self, lo: (usize, usize), hi: (usize, usize)) {
         for ny in lo.1..=hi.1 {
             for nx in lo.0..=hi.0 {
-                self.room[ny * NODES + nx] = self.terrain_room[ny * NODES + nx];
+                self.room[ny * NODES + nx] = self.blocked_room[ny * NODES + nx];
             }
         }
         let pad = rules::units(self.widest + CAP);
@@ -353,10 +459,10 @@ impl Clearance {
         self.terrain.open_at(pos)
     }
 
-    /// Whether a spot is open terrain outside every circle: where a thing
-    /// may be put down or come out.
+    /// Whether a spot is open terrain outside every tree and circle: where a
+    /// thing may be put down or come out.
     pub fn stands_clear(&self, pos: Vec2) -> bool {
-        if !self.walkable(pos) {
+        if !self.blocked.open_at(pos) {
             return false;
         }
         let pad = rules::units(self.widest);
@@ -455,7 +561,7 @@ impl Clearance {
         let need = radius.squared_raw();
         for cy in cy0..=cy1 {
             for cx in cx0..=cx1 {
-                if self.terrain.cell_open(cx as usize, cy as usize) {
+                if self.blocked.cell_open(cx as usize, cy as usize) {
                     continue;
                 }
                 let lo = Vec2::from_ints(cx * rules::GRID_CELL_SIZE, cy * rules::GRID_CELL_SIZE);
@@ -744,6 +850,32 @@ fn node_window(at: Vec2, reach: i32) -> ((usize, usize), (usize, usize)) {
     ((x0 as usize, y0 as usize), (x1 as usize, y1 as usize))
 }
 
+/// The nodes whose clearance can be affected by a GridNav cell `(cx, cy)`.
+fn cell_node_window(cx: usize, cy: usize) -> ((usize, usize), (usize, usize)) {
+    let last = NODES as i32 - 1;
+    let cell = rules::GRID_CELL_SIZE;
+    let x0 = ((cx as i32 * cell - CAP) / NODE).clamp(0, last) as usize;
+    let x1 = (((cx as i32 + 1) * cell + CAP) / NODE).clamp(0, last) as usize;
+    let y0 = ((cy as i32 * cell - CAP) / NODE).clamp(0, last) as usize;
+    let y1 = (((cy as i32 + 1) * cell + CAP) / NODE).clamp(0, last) as usize;
+    ((x0, y0), (x1, y1))
+}
+
+/// Lowers the room of every node of a window to its distance from a closed GridNav cell.
+fn splat_cell(room: &mut [u8], cx: usize, cy: usize, lo: (usize, usize), hi: (usize, usize)) {
+    let (cx, cy) = (cx as i32, cy as i32);
+    for ny in lo.1..=hi.1 {
+        let dy = span_gap(ny as i32 * NODE, cy, cy);
+        let dy2 = dy * dy;
+        for nx in lo.0..=hi.0 {
+            let dx = span_gap(nx as i32 * NODE, cx, cx);
+            let far = isqrt64(i64::from(dx * dx + dy2)).min(i64::from(CAP)) as u8;
+            let slot = &mut room[ny * NODES + nx];
+            *slot = (*slot).min(far);
+        }
+    }
+}
+
 /// Lowers the room of every node of a window to its distance from a circle.
 fn splat(room: &mut [u8], at: Vec2, radius: Fixed, lo: (usize, usize), hi: (usize, usize)) {
     let theirs = i64::from(radius.to_int());
@@ -891,8 +1023,7 @@ fn terrain_cells(map: &bota_core::MapDef) -> CellGrid {
     cells
 }
 
-/// Every circle a map starts with: its buildings and its forest, at their
-/// collision sizes.
+/// Every circle a map starts with: its buildings, at their collision sizes.
 fn map_circles(map: &bota_core::MapDef) -> Vec<(Vec2, Fixed)> {
     let mut circles = Vec::new();
     for at in map.fountains {
@@ -914,9 +1045,6 @@ fn map_circles(map: &bota_core::MapDef) -> Vec<(Vec2, Fixed)> {
     }
     for &at in map.fillers[0].iter().chain(map.fillers[1]) {
         circles.push((at, rules::units(rules::FILLER_COLLISION)));
-    }
-    for at in crate::game::tree_positions(map, crate::game::terrain_of(map)) {
-        circles.push((at, rules::units(rules::TREE_RADIUS)));
     }
     circles
 }

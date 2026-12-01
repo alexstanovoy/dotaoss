@@ -122,6 +122,8 @@ pub struct StatsCx<'a> {
     pub(crate) morph_forms: &'a [crate::game::MorphForm],
     pub rattletrap: &'a crate::game::RattletrapState,
     pub transform: &'a Table<crate::game::Transform>,
+    pub ground: &'a crate::game::Ground,
+    pub water_streams: &'static [&'static [bota_core::StreamNode]],
     /// Whether it is night, which every unit sees by.
     pub night: bool,
     /// Heroes whose Divine Regalia broke on death (M4).
@@ -1920,6 +1922,22 @@ impl<'a, 'data> Derivation<'a, 'data> {
         } else {
             rules::MAX_MOVE_SPEED
         };
+        let stream_bonus = if !self.cx.water_streams.is_empty() && kind.move_speed > 0 {
+            self.cx
+                .transform
+                .get(self.entity)
+                .filter(|t| self.cx.ground.water(t.pos))
+                .and_then(|t| {
+                    bota_core::stream_dir(self.cx.water_streams, t.pos, true)
+                        .map(|dir| bota_core::wandering_waters_bonus_speed(t.facing, dir))
+                })
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        if stream_bonus > 0 {
+            now.move_speed += Fixed::from_int(stream_bonus);
+        }
         let rush_speed = self
             .working
             .effect(EffectId::PHANTOM_RUSH_BOOST)
@@ -1943,7 +1961,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     })
                     || (!wearer.broken && self.ranks.learned(AbilityId::THIRST).is_some()),
                 now.slow_resist_bp,
-                max_ms.max(tailwind_cap),
+                max_ms.max(tailwind_cap) + stream_bonus,
             ),
         };
     }

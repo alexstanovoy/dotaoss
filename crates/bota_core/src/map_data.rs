@@ -6,7 +6,7 @@
 //! Map package SHA-256: 7fc24ff13fcbe6840e5b9d76beb23f681368ecd2aa8b32a1e31e3cda959bd304/342c92bdfe0506d567822fc1e0c83dd2bdee1a675d9dd4c29b36eac209009179.
 //! Read from client 6997 (Nov 25 2026).
 
-use bota_proto::{Team, Vec2};
+use bota_proto::{Angle, Team, Vec2};
 
 use crate::base_blocker::blocker;
 use crate::camp::{camp, spawn_box};
@@ -15,7 +15,7 @@ use crate::rules::{LANE_BOT, LANE_MID, LANE_TOP};
 use crate::shop::point;
 use crate::{
     BaseBlockerDef, CampDef, CampKind, CourierSpots, HeroStart, OutpostDef, PitZone, RuneSpot,
-    RuneSpotKind, ShopZone, TwinGateDef,
+    RuneSpotKind, ShopZone, StreamNode, TwinGateDef,
 };
 
 /// The SHA-256 of the Dota map package every table of the Dota map was read from: the map a
@@ -91,6 +91,7 @@ pub const DIRE_HERO_STARTS: [HeroStart; 5] = [
 pub const RADIANT_COURIER_SPOTS: CourierSpots = CourierSpots {
     // info_courier_spawn_radiant [2699:28208]
     team: Vec2::from_ints(2280, 2816),
+    team_facing: Angle { brads: 8192 },
     slots: &[
         // info_courier_spawn_radiant_1 [2699:28222]
         Vec2::from_ints(1992, 2936),
@@ -103,12 +104,20 @@ pub const RADIANT_COURIER_SPOTS: CourierSpots = CourierSpots {
         // info_courier_spawn_radiant_5 [2699:28223]
         Vec2::from_ints(2528, 2600),
     ],
+    slot_facings: &[
+        Angle { brads: 8192 },
+        Angle { brads: 8192 },
+        Angle { brads: 8192 },
+        Angle { brads: 8192 },
+        Angle { brads: 8192 },
+    ],
 };
 
 /// Where Dire couriers stand up: by the player's slot in the side, else the side's spawn.
 pub const DIRE_COURIER_SPOTS: CourierSpots = CourierSpots {
     // info_courier_spawn_dire [3010:4302]
     team: Vec2::from_ints(15816, 15208),
+    team_facing: Angle { brads: 40960 },
     slots: &[
         // info_courier_spawn_dire_1 [3010:4275]
         Vec2::from_ints(16168, 15024),
@@ -120,6 +129,13 @@ pub const DIRE_COURIER_SPOTS: CourierSpots = CourierSpots {
         Vec2::from_ints(15720, 15280),
         // info_courier_spawn_dire_5 [3010:4279]
         Vec2::from_ints(15632, 15408),
+    ],
+    slot_facings: &[
+        Angle { brads: 40960 },
+        Angle { brads: 40960 },
+        Angle { brads: 40960 },
+        Angle { brads: 40960 },
+        Angle { brads: 40960 },
     ],
 };
 
@@ -271,11 +287,73 @@ pub const DIRE_CREEP_SPAWNS: [Vec2; 3] = [
     Vec2::from_ints(15488, 12864),
 ];
 
-/// Where the top lane bends: a hand-chosen corner ([`LANE_BENDS`] of the tool's overrides), not an entity.
-pub const TOP_CORNER: Vec2 = Vec2::from_ints(3260, 14580);
+/// The corners the Dota mid lane follows (`path_corner` chain, excluding first and last base endpoints).
+pub const DOTA_MID_CORNERS: [Vec2; 7] = [
+    // lane_mid_pathcorner_goodguys_9 [2699:25472]
+    Vec2::from_ints(6068, 6522),
+    // lane_mid_pathcorner_goodguys_2 [2699:25442]
+    Vec2::from_ints(8240, 8392),
+    // lane_mid_pathcorner_goodguys_3 [2699:25451]
+    Vec2::from_ints(8856, 8960),
+    // lane_mid_pathcorner_goodguys_4 [2699:25454]
+    Vec2::from_ints(9392, 9336),
+    // lane_mid_pathcorner_goodguys_5 [2699:25456]
+    Vec2::from_ints(10088, 9864),
+    // lane_mid_pathcorner_goodguys_8 [2699:25433]
+    Vec2::from_ints(11840, 11192),
+    // lane_mid_pathcorner_goodguys_6 [2699:25440]
+    Vec2::from_ints(13688, 13160),
+];
 
-/// Where the bottom lane bends: a hand-chosen corner ([`LANE_BENDS`] of the tool's overrides), not an entity.
-pub const BOT_CORNER: Vec2 = Vec2::from_ints(14890, 3480);
+/// The corners the Dota top lane follows (`path_corner` chain, excluding first and last base endpoints).
+pub const DOTA_TOP_CORNERS: [Vec2; 11] = [
+    // lane_top_pathcorner_goodguys_5 [2699:25476]
+    Vec2::from_ints(3136, 9600),
+    // lane_top_pathcorner_goodguys_6 [2699:25477]
+    Vec2::from_ints(2560, 10816),
+    // lane_top_pathcorner_goodguys_7 [2699:25478]
+    Vec2::from_ints(3008, 13440),
+    // lane_top_pathcorner_goodguys_2 [2699:25437]
+    Vec2::from_ints(3016, 14528),
+    // lane_top_pathcorner_goodguys_2b [2699:25461]
+    Vec2::from_ints(3424, 14680),
+    // lane_top_pathcorner_goodguys_2b2 [2699:27202]
+    Vec2::from_ints(4056, 14928),
+    // lane_top_pathcorner_goodguys_2b3 [2699:27203]
+    Vec2::from_ints(4728, 15040),
+    // lane_top_pathcorner_goodguys_2b4 [2699:27204]
+    Vec2::from_ints(5432, 15144),
+    // lane_top_pathcorner_goodguys_2b5 [2699:27205]
+    Vec2::from_ints(6424, 15264),
+    // lane_top_pathcorner_goodguys_2b1 [2699:25474]
+    Vec2::from_ints(7360, 15320),
+    // lane_top_pathcorner_goodguys_3 [2699:25438]
+    Vec2::from_ints(13072, 15000),
+];
+
+/// The corners the Dota bot lane follows (`path_corner` chain, excluding first and last base endpoints).
+pub const DOTA_BOT_CORNERS: [Vec2; 10] = [
+    // lane_bot_pathcorner_goodguys_6 [2699:25464]
+    Vec2::from_ints(9696, 2759),
+    // lane_bot_pathcorner_goodguys_8 [2699:27206]
+    Vec2::from_ints(11264, 2880),
+    // lane_bot_pathcorner_goodguys_9 [2699:27207]
+    Vec2::from_ints(12536, 3032),
+    // lane_bot_pathcorner_goodguys_10 [2699:27208]
+    Vec2::from_ints(13244, 3076),
+    // lane_bot_pathcorner_goodguys_2 [2699:25448]
+    Vec2::from_ints(13888, 3118),
+    // lane_bot_pathcorner_goodguys_11 [2699:27209]
+    Vec2::from_ints(14959, 3435),
+    // lane_bot_pathcorner_goodguys_5 [2699:25463]
+    Vec2::from_ints(15244, 3732),
+    // lane_bot_pathcorner_goodguys_12 [2699:27210]
+    Vec2::from_ints(15349, 4508),
+    // lane_bot_pathcorner_goodguys_7 [2699:25467]
+    Vec2::from_ints(15472, 5964),
+    // lane_bot_pathcorner_goodguys_3 [2699:25450]
+    Vec2::from_ints(15552, 12544),
+];
 
 /// Every camp, in the order of its spawner's map editor id: its `npc_dota_neutral_spawner` (`origin`, `NeutralType`, `AggroType` 1 for pullable, `MinSpawnType` and `MaxSpawnType` the rosters drawn from, 7 for a flooded camp's amphibians, `MaxUpgradeCount` the evolutions) and the box of its spawn volume, the `trigger_multiple` the spawner names: the volume's hull corners about its origin, least and greatest.
 pub const CAMPS: [CampDef; 28] = [
@@ -784,6 +862,654 @@ pub const DOTA_NO_WARDS: &[PitZone] = &[
     },
 ];
 
+/// Wandering Waters streams (`dota_movespeed_modifier_path` type 1), ordered downstream.
+pub const DOTA_WATER_STREAMS: &[&[StreamNode]] = &[
+    // dota_movespeed_modifier_path [2699:28834]
+    &[
+        StreamNode {
+            at: Vec2::from_ints(4833, 1704),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5205, 1659),
+            radius: 150,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5508, 1668),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5897, 1643),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(6118, 1688),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(6528, 1568),
+            radius: 260,
+        },
+        StreamNode {
+            at: Vec2::from_ints(6865, 1349),
+            radius: 224,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7232, 1404),
+            radius: 270,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7552, 1392),
+            radius: 260,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7904, 1408),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8288, 1152),
+            radius: 255,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8672, 1072),
+            radius: 224,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9024, 1136),
+            radius: 224,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9248, 1152),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9504, 1104),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9824, 1024),
+            radius: 288,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10240, 1040),
+            radius: 300,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10720, 1056),
+            radius: 300,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10960, 1048),
+            radius: 225,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11168, 1216),
+            radius: 150,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11560, 1592),
+            radius: 225,
+        },
+    ],
+    // dota_movespeed_modifier_path [2699:28847]
+    &[
+        StreamNode {
+            at: Vec2::from_ints(9088, 6208),
+            radius: 96,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8736, 5984),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8576, 5632),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8640, 5312),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8800, 4896),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9184, 4576),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9591, 4503),
+            radius: 340,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9952, 4384),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10372, 4100),
+            radius: 240,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10512, 3840),
+            radius: 280,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10432, 3616),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10496, 3264),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10496, 2880),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10496, 2400),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10656, 2184),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10976, 1760),
+            radius: 250,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11248, 1648),
+            radius: 250,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11448, 1664),
+            radius: 275,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11816, 1696),
+            radius: 300,
+        },
+        StreamNode {
+            at: Vec2::from_ints(12224, 1648),
+            radius: 300,
+        },
+        StreamNode {
+            at: Vec2::from_ints(12784, 1760),
+            radius: 400,
+        },
+        StreamNode {
+            at: Vec2::from_ints(13224, 1480),
+            radius: 256,
+        },
+    ],
+    // dota_movespeed_modifier_path [2699:28870]
+    &[
+        StreamNode {
+            at: Vec2::from_ints(12464, 760),
+            radius: 200,
+        },
+        StreamNode {
+            at: Vec2::from_ints(12768, 928),
+            radius: 200,
+        },
+        StreamNode {
+            at: Vec2::from_ints(13152, 1152),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(13440, 1440),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(14144, 1424),
+            radius: 288,
+        },
+        StreamNode {
+            at: Vec2::from_ints(14656, 1216),
+            radius: 275,
+        },
+        StreamNode {
+            at: Vec2::from_ints(15104, 1056),
+            radius: 128,
+        },
+    ],
+    // dota_movespeed_modifier_path [2699:28879]
+    &[
+        StreamNode {
+            at: Vec2::from_ints(13184, 16512),
+            radius: 96,
+        },
+        StreamNode {
+            at: Vec2::from_ints(12672, 16512),
+            radius: 225,
+        },
+        StreamNode {
+            at: Vec2::from_ints(12416, 16512),
+            radius: 225,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11776, 16512),
+            radius: 225,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11488, 16360),
+            radius: 224,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11200, 16256),
+            radius: 225,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10912, 16206),
+            radius: 250,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10648, 16256),
+            radius: 300,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10352, 16464),
+            radius: 288,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10064, 16496),
+            radius: 288,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9824, 16640),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9536, 16608),
+            radius: 280,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9152, 16704),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8832, 16768),
+            radius: 200,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8608, 16896),
+            radius: 360,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8384, 16896),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8160, 16928),
+            radius: 480,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7936, 16864),
+            radius: 512,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7384, 16848),
+            radius: 544,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7008, 16792),
+            radius: 544,
+        },
+    ],
+    // dota_movespeed_modifier_path [2699:28893]
+    &[
+        StreamNode {
+            at: Vec2::from_ints(9248, 11808),
+            radius: 128,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9504, 12128),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9568, 12352),
+            radius: 288,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9536, 12896),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9440, 13280),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9088, 13504),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8448, 13792),
+            radius: 448,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8160, 13792),
+            radius: 480,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7647, 13909),
+            radius: 384,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7459, 14273),
+            radius: 256,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7434, 14560),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7512, 14876),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7448, 15256),
+            radius: 288,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7448, 15744),
+            radius: 224,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7360, 15992),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7232, 16430),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7008, 16824),
+            radius: 500,
+        },
+        StreamNode {
+            at: Vec2::from_ints(6616, 16848),
+            radius: 350,
+        },
+        StreamNode {
+            at: Vec2::from_ints(6208, 16952),
+            radius: 480,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5792, 17008),
+            radius: 480,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5520, 17056),
+            radius: 400,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5344, 17024),
+            radius: 320,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5016, 16936),
+            radius: 400,
+        },
+        StreamNode {
+            at: Vec2::from_ints(4608, 16888),
+            radius: 400,
+        },
+        StreamNode {
+            at: Vec2::from_ints(4320, 16928),
+            radius: 288,
+        },
+        StreamNode {
+            at: Vec2::from_ints(4032, 17088),
+            radius: 192,
+        },
+        StreamNode {
+            at: Vec2::from_ints(3584, 17536),
+            radius: 128,
+        },
+    ],
+];
+
+/// Lane creep out-of-lane corridors (`dota_movespeed_modifier_path` type 2).
+pub const DOTA_LANE_CORRIDORS: &[&[StreamNode]] = &[
+    // dota_movespeed_modifier_path [2699:29319]
+    &[
+        StreamNode {
+            at: Vec2::from_ints(3328, 3200),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5312, 3072),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5536, 3072),
+            radius: 1200,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5664, 3072),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5952, 3072),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(6848, 3008),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9152, 2816),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9984, 2816),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10304, 2816),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10752, 2816),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10944, 2816),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11936, 2816),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(13912, 3576),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(14936, 4376),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(15680, 7008),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(15680, 10304),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(15680, 11456),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(15680, 11744),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(15680, 12000),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(15680, 14336),
+            radius: 1600,
+        },
+    ],
+    // dota_movespeed_modifier_path [2699:29347]
+    &[
+        StreamNode {
+            at: Vec2::from_ints(14784, 14976),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(12672, 14976),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(12192, 14976),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11552, 15136),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(10464, 15136),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9097, 15360),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7904, 15360),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7776, 15360),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7520, 15360),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7136, 15360),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(6976, 15360),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(6064, 15360),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(4368, 15048),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(3168, 13304),
+            radius: 1600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(3040, 12032),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(2848, 11124),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(2569, 7828),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(2624, 6368),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(2624, 6112),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(2688, 5504),
+            radius: 1400,
+        },
+        StreamNode {
+            at: Vec2::from_ints(2688, 3008),
+            radius: 1200,
+        },
+    ],
+    // dota_movespeed_modifier_path [2699:29356]
+    &[
+        StreamNode {
+            at: Vec2::from_ints(15264, 14560),
+            radius: 1000,
+        },
+        StreamNode {
+            at: Vec2::from_ints(14190, 13444),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(13440, 12896),
+            radius: 1000,
+        },
+        StreamNode {
+            at: Vec2::from_ints(13216, 12672),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(13088, 12544),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(11904, 11424),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9728, 9792),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9270, 9392),
+            radius: 1800,
+        },
+        StreamNode {
+            at: Vec2::from_ints(9093, 9196),
+            radius: 2000,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8800, 8928),
+            radius: 2000,
+        },
+        StreamNode {
+            at: Vec2::from_ints(8576, 8704),
+            radius: 2000,
+        },
+        StreamNode {
+            at: Vec2::from_ints(7968, 8032),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(5920, 6272),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(4960, 5312),
+            radius: 600,
+        },
+        StreamNode {
+            at: Vec2::from_ints(4768, 5120),
+            radius: 1200,
+        },
+        StreamNode {
+            at: Vec2::from_ints(3712, 4192),
+            radius: 1200,
+        },
+    ],
+];
+
 /// The volumes of the map's home shops (`trigger_shop` of shop type 0): a unit touching one reaches its stash.
 pub const DOTA_HOME_SHOPS: &[PitZone] = &[
     // trigger_shop [2699:9848]
@@ -848,14 +1574,18 @@ pub const DOTA_HOME_SHOPS: &[PitZone] = &[
 pub const DEMO_RADIANT_COURIER_SPOTS: CourierSpots = CourierSpots {
     // info_courier_spawn_radiant [6163]
     team: Vec2::from_ints(7408, 7616),
+    team_facing: Angle { brads: 8192 },
     slots: &[],
+    slot_facings: &[],
 };
 
 /// Where Dire couriers stand up: by the player's slot in the side, else the side's spawn.
 pub const DEMO_DIRE_COURIER_SPOTS: CourierSpots = CourierSpots {
     // info_courier_spawn_dire [6164]
     team: Vec2::from_ints(10416, 9856),
+    team_facing: Angle { brads: 40960 },
     slots: &[],
+    slot_facings: &[],
 };
 
 /// The volumes of the map's home shops (`trigger_shop` of shop type 0): a unit touching one reaches its stash.

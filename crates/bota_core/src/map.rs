@@ -157,10 +157,18 @@ pub struct MapDef {
     pub rune_spots: &'static [RuneSpot],
     /// The map's player starts in entity order, Radiant then Dire.
     pub hero_starts: [&'static [HeroStart]; 2],
+    /// Wandering Waters streams (`dota_movespeed_modifier_path` type 1).
+    pub water_streams: &'static [&'static [crate::StreamNode]],
+    /// Lane creep out-of-lane corridors (`dota_movespeed_modifier_path` type 2).
+    pub lane_corridors: &'static [&'static [crate::StreamNode]],
 }
 
-/// The Dota lanes bend once each on the way round the map; mid runs straight.
-const DOTA_CORNERS: &[&[Vec2]] = &[&[], &[rules::TOP_CORNER], &[rules::BOT_CORNER]];
+/// The Dota lanes follow their imported `path_corner` chains from `dota.vpk`.
+const DOTA_CORNERS: &[&[Vec2]] = &[
+    &rules::DOTA_MID_CORNERS,
+    &rules::DOTA_TOP_CORNERS,
+    &rules::DOTA_BOT_CORNERS,
+];
 
 /// The demo lane bends through its own path corners, straight from the map.
 const DEMO_CORNERS: &[&[Vec2]] = &[&rules::DEMO_LANE_CORNERS];
@@ -235,7 +243,7 @@ const DOTA: MapDef = MapDef {
     creep_spawns: [rules::RADIANT_CREEP_SPAWNS, rules::DIRE_CREEP_SPAWNS],
     lanes: 3,
     lane_corners: DOTA_CORNERS,
-    lane_through_towers: true,
+    lane_through_towers: false,
     camps: &crate::CAMPS,
     lairs: &[crate::ROSHAN_LAIR],
     boss_zones: &DOTA_BOSS_ZONES,
@@ -255,6 +263,8 @@ const DOTA: MapDef = MapDef {
         &crate::map_data::RADIANT_HERO_STARTS,
         &crate::map_data::DIRE_HERO_STARTS,
     ],
+    water_streams: crate::map_data::DOTA_WATER_STREAMS,
+    lane_corridors: crate::map_data::DOTA_LANE_CORRIDORS,
 };
 
 /// The hero demo map (`demo`): one short lane with a single tower a side, two
@@ -302,6 +312,8 @@ const DEMO: MapDef = MapDef {
         &crate::map_data::DEMO_RADIANT_HERO_STARTS,
         &crate::map_data::DEMO_DIRE_HERO_STARTS,
     ],
+    water_streams: &[],
+    lane_corridors: &[],
 };
 
 struct MapEntry {

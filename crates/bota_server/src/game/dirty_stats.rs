@@ -146,6 +146,11 @@ impl World {
                 .is_some_and(has_pre_rebase_pool_passive)
             || (self.dirty_stats.destroyed_towers != self.pugna.destroyed_towers
                 && self.abilities.get(entity).is_some_and(has_oblivion_savant))
+            || (!self.map.water_streams.is_empty()
+                && self
+                    .transform
+                    .get(entity)
+                    .is_some_and(|t| self.ground.water(t.pos)))
     }
 
     pub(super) fn settle_entity_stats(&mut self, entity: Entity) {
@@ -353,6 +358,13 @@ impl World {
                 mark(active, entity.index());
             }
         }
+        if !self.map.water_streams.is_empty() {
+            for (entity, t) in self.transform.iter() {
+                if self.ground.water(t.pos) {
+                    mark(active, entity.index());
+                }
+            }
+        }
         // A departing carrier still needs one pass to remove its old contribution.
         for slot in dirty.dynamic.ones().chain(active.ones()) {
             mark(&mut dirty.pending, slot);
@@ -518,6 +530,8 @@ impl World {
             morph_forms: &self.morphling.forms,
             rattletrap: &self.rattletrap,
             transform: &self.transform,
+            ground: &self.ground,
+            water_streams: self.map.water_streams,
             stats: &mut self.stats,
             health: &mut self.health,
             mana: &mut self.mana,

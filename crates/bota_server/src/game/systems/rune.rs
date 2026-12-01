@@ -666,8 +666,9 @@ impl World {
         else {
             return false;
         };
-        self.pos(unit)
-            .is_some_and(|pos| pos.within(*fountain, rules::units(rules::FOUNTAIN_HEAL_RADIUS)))
+        self.pos(unit).is_some_and(|pos| {
+            pos.within(*fountain, rules::units(rules::fountain_heal_radius(side)))
+        })
     }
 
     /// Runs the damping of the Regeneration Runes down, and ends the ones

@@ -22,14 +22,6 @@ const fn tier(column: u16, row: u16, step: u8) -> CellOverride {
 /// Terrain cells that need correction after collision sampling.
 pub const DOTA_CELLS: &[CellOverride] = &[];
 
-/// The corner each side lane bends through between its two tier-one towers, in bota's frame. bota's
-/// lanes are straight chords between landmarks, not Dota's own road (`path_corner` chains): one
-/// bend a side lane at the midpoint between the Radiant and Dire corner apexes measured in 7.42.
-/// Top: the apexes are (3171, 14437) and (3348, 14717).
-/// Bottom: the apexes are (14963, 3553) and (14822, 3406).
-pub const LANE_BENDS: [(&str, (i32, i32)); 2] =
-    [("TOP_CORNER", (3260, 14580)), ("BOT_CORNER", (14890, 3480))];
-
 /// Positions, in bota's frame, that the committed map has and the rule (Dota's position shifted by
 /// half the map, rounded to the nearest unit, a half to the even one) does not give, by the map
 /// editor id of the entity.

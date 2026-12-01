@@ -1,6 +1,6 @@
 //! Couriers: standing them up, sending them on errands, bringing them back.
 
-use bota_core::{ModifierKind, courier_home_pos, rules};
+use bota_core::{ModifierKind, courier_home_facing, courier_home_pos, rules};
 use bota_proto::{AbilityId, Inflictor};
 
 use crate::game::{Errand, Inventory, Modifier, UnitOrder, World};
@@ -31,6 +31,10 @@ impl World {
                 courier
             }
         };
+        let facing = courier_home_facing(self.map, side, self.seat_team_slot(seat));
+        if let Some(transform) = self.transform.get_mut(courier) {
+            transform.facing = facing;
+        }
         if self.courier_effective_level(seat) >= rules::COURIER_FLYING_LEVEL {
             self.put_flight(courier);
         }

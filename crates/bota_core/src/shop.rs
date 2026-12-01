@@ -2,7 +2,7 @@
 
 use bota_proto::{Fixed, ShopZoneView, Vec2};
 
-use crate::{MapDef, ShopAccess, at_base_shop, rules, segment_distance_squared};
+use crate::{MapDef, ShopAccess, rules, segment_distance_squared};
 
 /// A shopkeeper and the counter-clockwise footprint of its trigger volume.
 #[derive(Clone, Copy, Debug)]
@@ -114,7 +114,7 @@ pub fn at_secret_shop(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> bool 
 
 pub fn shop_access(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> ShopAccess {
     ShopAccess {
-        base: at_base_shop(map, pos),
+        base: reaches_stash(map, pos, bound),
         secret: at_secret_shop(map, pos, bound),
     }
 }
@@ -128,7 +128,17 @@ pub fn courier_shop_access(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> 
 }
 
 /// Home-shop contact gives inventory delivery and access to the buyer's stash.
+///
+/// Preserves map-wide shop range (e.g. Hero Demo `shop_range = 20_000`) when
+/// `shop_range` exceeds the default `rules::SHOP_RANGE`; otherwise uses the
+/// authored `trigger_shop` convex polygons (`DOTA_HOME_SHOPS` / `DEMO_HOME_SHOPS`).
 pub fn reaches_stash(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> bool {
+    if map.shop_range() > rules::SHOP_RANGE {
+        return map
+            .shop_fountains()
+            .into_iter()
+            .any(|fountain| pos.within(fountain, rules::units(map.shop_range())));
+    }
     let mut volumes = map.home_shop_corners().peekable();
     if volumes.peek().is_none() {
         return map
@@ -160,7 +170,7 @@ const _: () = {
 
 /// Every base and secret shop grants the backpack exemption.
 pub fn at_any_shop(map: &impl ShopGeometry, pos: Vec2, bound: Fixed) -> bool {
-    at_base_shop(map, pos) || at_secret_shop(map, pos, bound)
+    reaches_stash(map, pos, bound) || at_secret_shop(map, pos, bound)
 }
 
 /// Distance to the nearest secret shopkeeper, zero while the carrier touches a shop.

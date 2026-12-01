@@ -152,10 +152,10 @@ pub const BODY_INDEX_SLACK: i32 = 32;
 // `tools/import_map` into `map_data.rs`.
 
 pub use crate::map_data::{
-    BOT_CORNER, DIRE_ANCIENT_POS, DIRE_BARRACKS, DIRE_COURIER_SPOTS, DIRE_CREEP_SPAWNS,
-    DIRE_FILLERS, DIRE_FOUNTAIN_POS, DIRE_TOWERS, RADIANT_ANCIENT_POS, RADIANT_BARRACKS,
-    RADIANT_COURIER_SPOTS, RADIANT_CREEP_SPAWNS, RADIANT_FILLERS, RADIANT_FOUNTAIN_POS,
-    RADIANT_TOWERS, TOP_CORNER,
+    DIRE_ANCIENT_POS, DIRE_BARRACKS, DIRE_COURIER_SPOTS, DIRE_CREEP_SPAWNS, DIRE_FILLERS,
+    DIRE_FOUNTAIN_POS, DIRE_TOWERS, DOTA_BOT_CORNERS, DOTA_MID_CORNERS, DOTA_TOP_CORNERS,
+    RADIANT_ANCIENT_POS, RADIANT_BARRACKS, RADIANT_COURIER_SPOTS, RADIANT_CREEP_SPAWNS,
+    RADIANT_FILLERS, RADIANT_FOUNTAIN_POS, RADIANT_TOWERS,
 };
 
 /// How far from the fountain center a hero appears on a map that names no
@@ -1100,8 +1100,19 @@ pub const FOUNTAIN_HEAL_MANA_PCT: i32 = 6;
 /// Ticks the fountain's mending lingers on a unit that steps out: the
 /// aura's three seconds.
 pub const FOUNTAIN_HEAL_LINGER_TICKS: u32 = 3 * TICKS_PER_SECOND;
-/// Radius of the fountain heal area.
+/// Radius of the Radiant fountain Rejuvenation Aura.
 pub const FOUNTAIN_HEAL_RADIUS: i32 = 1200;
+/// Radius of the Dire fountain Rejuvenation Aura (7.41d+, live build 6997 verified: 1400u).
+pub const DIRE_FOUNTAIN_HEAL_RADIUS: i32 = 1400;
+
+/// Fountain Rejuvenation Aura radius for `team`.
+#[inline]
+pub const fn fountain_heal_radius(team: bota_proto::Team) -> i32 {
+    match team {
+        bota_proto::Team::Dire => DIRE_FOUNTAIN_HEAL_RADIUS,
+        _ => FOUNTAIN_HEAL_RADIUS,
+    }
+}
 
 // Combat.
 

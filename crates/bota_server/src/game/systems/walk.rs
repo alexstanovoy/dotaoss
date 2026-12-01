@@ -1497,7 +1497,8 @@ impl World {
     }
 
     /// What flies goes straight: closed ground and bodies are nothing to
-    /// it. It turns first, like everything else.
+    /// it, except map-edge flight blockers (`dota.gnv` `0x04`). It turns first,
+    /// like everything else.
     fn fly_toward(&mut self, entity: Entity, dest: Vec2, step: Fixed) {
         let (Some(at), Some(rate)) = (
             self.transform.get(entity).copied(),
@@ -1506,9 +1507,43 @@ impl World {
             return;
         };
         let from = at.pos;
+        let step_allowed = |candidate: Vec2| -> bool {
+            if !self.ground.blocks_flight(candidate) {
+                return true;
+            }
+            if !self.ground.blocks_flight(from) {
+                return false;
+            }
+            // Already inside a flight-blocked edge cell: only allow escaping back toward map center.
+            let center = Vec2::from_ints(rules::MAP_SIZE / 2, rules::MAP_SIZE / 2);
+            candidate.distance_squared(center) < from.distance_squared(center)
+        };
+        let resolve_flight_step = |raw: Vec2| -> Option<Vec2> {
+            let next = clamp_to_map(raw);
+            if step_allowed(next) {
+                return Some(next);
+            }
+            // Slide along map-edge flight blockers when one axis remains free.
+            let slide_x = Vec2 {
+                x: next.x,
+                y: from.y,
+            };
+            if slide_x != from && step_allowed(slide_x) {
+                return Some(slide_x);
+            }
+            let slide_y = Vec2 {
+                x: from.x,
+                y: next.y,
+            };
+            if slide_y != from && step_allowed(slide_y) {
+                return Some(slide_y);
+            }
+            None
+        };
         if self.is_bulwark_active(entity) || self.is_bristleback_scepter_active(entity) {
-            let next = clamp_to_map(move_towards(from, dest, step));
-            self.take_step(entity, from, next);
+            if let Some(next) = resolve_flight_step(move_towards(from, dest, step)) {
+                self.take_step(entity, from, next);
+            }
             return;
         }
         let wanted = facing_towards(from, dest);
@@ -1516,8 +1551,9 @@ impl World {
         if let Some(transform) = self.transform.get_mut(entity) {
             transform.facing = facing;
         }
-        if facing_gap(facing, wanted) <= rules::MOVE_ANGLE_BRADS {
-            let next = clamp_to_map(move_towards(from, dest, step));
+        if facing_gap(facing, wanted) <= rules::MOVE_ANGLE_BRADS
+            && let Some(next) = resolve_flight_step(move_towards(from, dest, step))
+        {
             self.take_step(entity, from, next);
         }
     }

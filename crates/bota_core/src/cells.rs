@@ -65,4 +65,39 @@ impl CellGrid {
             self.bits[idx / 64] &= !(1 << (idx % 64));
         }
     }
+
+    /// Returns `(opened, closed)` cell coordinates where `other` differs from `self`.
+    pub fn diff_cells(&self, other: &CellGrid) -> CellDiff {
+        let mut opened = Vec::new();
+        let mut closed = Vec::new();
+        for (word_idx, (&old, &new)) in self.bits.iter().zip(&other.bits).enumerate() {
+            let diff = old ^ new;
+            if diff == 0 {
+                continue;
+            }
+            let base = word_idx * 64;
+            let mut open_bits = diff & new;
+            while open_bits != 0 {
+                let bit = open_bits.trailing_zeros() as usize;
+                let idx = base + bit;
+                opened.push((idx % rules::GRID_CELLS, idx / rules::GRID_CELLS));
+                open_bits &= open_bits - 1;
+            }
+            let mut close_bits = diff & old;
+            while close_bits != 0 {
+                let bit = close_bits.trailing_zeros() as usize;
+                let idx = base + bit;
+                closed.push((idx % rules::GRID_CELLS, idx / rules::GRID_CELLS));
+                close_bits &= close_bits - 1;
+            }
+        }
+        CellDiff { opened, closed }
+    }
+}
+
+/// Cells that opened or closed between two [`CellGrid`] states.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CellDiff {
+    pub opened: Vec<(usize, usize)>,
+    pub closed: Vec<(usize, usize)>,
 }

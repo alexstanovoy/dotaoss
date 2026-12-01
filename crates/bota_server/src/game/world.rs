@@ -1598,7 +1598,7 @@ impl World {
         world.lay_sight_block();
         for (index, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             world.spawn_building(
-                &bota_core::FOUNTAIN,
+                bota_core::fountain_of(team),
                 team,
                 map.fountains[index],
                 Place::Fountain,
@@ -1685,11 +1685,12 @@ impl World {
             return;
         }
         self.laid_structures.clone_from(&structures);
-        let mut circles = structures.clone();
-        self.tree_clearance.set_circles(structures);
-        let tree_radius = bota_core::rules::units(bota_core::rules::TREE_RADIUS);
-        circles.extend(self.standing_trees().map(|at| (at, tree_radius)));
-        self.clearance.set_circles(circles);
+        self.tree_clearance.set_circles(structures.clone());
+        self.clearance.set_trees(
+            self.trees.rooted_standing(),
+            self.trees.planted().iter().map(|tree| tree.at),
+        );
+        self.clearance.set_circles(structures);
         self.lane_routes = None;
         let walkers = self.take_entity_snapshot();
         for entity in walkers.iter().copied() {
@@ -1773,13 +1774,6 @@ impl World {
                 .map(|index| trees.spots()[index]),
             planted().filter(|&at| near_change(at)),
         );
-    }
-
-    /// Every standing tree: the map's own, then the planted ones.
-    fn standing_trees(&self) -> impl Iterator<Item = bota_proto::Vec2> + '_ {
-        self.trees
-            .rooted_standing()
-            .chain(self.trees.planted().iter().map(|tree| tree.at))
     }
 
     /// Brings stats, pools and who sees what into line with what stands.

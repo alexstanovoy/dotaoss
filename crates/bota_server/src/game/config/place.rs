@@ -3,49 +3,17 @@
 //! Everything here follows from the map alone, so it is the same for every
 //! match played on it.
 
-use bota_core::{creep_spawn_pos, lane_polyline, lane_route, rules};
+use bota_core::{creep_spawn_pos, lane_route, rules};
 use bota_proto::{Team, Vec2};
 
 use crate::game::{Clearance, MapTerrain, Obstacles, Planner};
 
-/// Every tree on the map: its own forest, with the lane corridors the map
-/// asks for and both spawn pads kept clear.
-pub fn tree_positions(map: &bota_core::MapDef, terrain: &MapTerrain) -> Vec<Vec2> {
-    if map.id == bota_core::DOTA_ID {
-        return terrain
-            .trees
-            .iter()
-            .map(|&(x, y)| Vec2::from_ints(i32::from(x), i32::from(y)))
-            .collect();
-    }
-    let lane_clear = {
-        let r = i64::from(rules::units(terrain.lane_clear).raw);
-        r * r
-    };
-    let base_clear = rules::units(rules::TREE_BASE_CLEAR);
-    let lanes: Vec<Vec<Vec2>> = if lane_clear > 0 {
-        map.lanes().map(|lane| lane_polyline(map, lane)).collect()
-    } else {
-        Vec::new()
-    };
-    let off_lanes = |pos: Vec2| {
-        lanes.iter().all(|line| {
-            line.windows(2)
-                .map(|s| bota_core::segment_distance_squared(pos, s[0], s[1]))
-                .min()
-                .expect("a lane has at least one segment")
-                >= lane_clear
-        })
-    };
+/// Every tree on the map: its full authored forest from the map package.
+pub fn tree_positions(_map: &bota_core::MapDef, terrain: &MapTerrain) -> Vec<Vec2> {
     terrain
         .trees
         .iter()
         .map(|&(x, y)| Vec2::from_ints(i32::from(x), i32::from(y)))
-        .filter(|&pos| {
-            off_lanes(pos)
-                && !pos.within(map.fountains[0], base_clear)
-                && !pos.within(map.fountains[1], base_clear)
-        })
         .collect()
 }
 

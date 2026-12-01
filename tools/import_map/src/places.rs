@@ -8,7 +8,7 @@ use heatel::physics::Physics;
 use crate::entity::{Entity, named, of_class};
 use crate::frame::{MAP_SIZE, whole};
 use crate::install::{Map, int};
-use crate::overrides::{LANE_BENDS, POSITION_OVERRIDES};
+use crate::overrides::POSITION_OVERRIDES;
 
 /// Most hulls, parts and corners the volumes of one map may have.
 const MAX_HULLS: usize = 256;
@@ -35,9 +35,9 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
         &map.build,
     );
     out.push_str(
-        "\nuse bota_proto::{Team, Vec2};\n\nuse crate::rules::{LANE_BOT, LANE_MID, LANE_TOP};\nuse \
+        "\nuse bota_proto::{Angle, Team, Vec2};\n\nuse crate::rules::{LANE_BOT, LANE_MID, LANE_TOP};\nuse \
          crate::{CampDef, CampKind, CourierSpots, HeroStart, OutpostDef, PitZone, RuneSpot, RuneSpotKind, ShopZone, \
-         TwinGateDef, BaseBlockerDef};\nuse crate::base_blocker::blocker;\nuse crate::camp::{camp, spawn_box};\nuse \
+         StreamNode, TwinGateDef, BaseBlockerDef};\nuse crate::base_blocker::blocker;\nuse crate::camp::{camp, spawn_box};\nuse \
          crate::objective::twin_gate;\nuse crate::shop::point;\n",
     );
     out.push_str(&format!(
@@ -59,6 +59,7 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
     camps(&mut out, map, &mut volumes)?;
     objectives(&mut out, e)?;
     zones(&mut out, map, &mut volumes)?;
+    movespeed_paths(&mut out, e)?;
     home_shops(&mut out, map, &mut volumes, "DOTA_HOME_SHOPS")?;
     couriers_stand_in_a_home_shop(map, &mut volumes)?;
     hero_demo(&mut out, demo)?;
@@ -68,33 +69,55 @@ pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
 
 /// Where each side's couriers stand up and rise again, as the game looks them up: the courier
 /// spawn numbered by the player's slot in the side (`info_courier_spawn_<side>_<n>`, 1 to 5), else
-/// the side's own (`info_courier_spawn_<side>`).
+/// the side's own (`info_courier_spawn_<side>`), with map-authored spawn angles.
 fn courier_spots(out: &mut String, e: &[Value], prefix: &str) -> Result<(), String> {
-    for (side, name) in [("RADIANT", "radiant"), ("DIRE", "dire")] {
+    let yaw_brads = |yaw: f64| (whole(yaw.rem_euclid(360.0) / 360.0 * 65536.0) % 65536) as u16;
+    for (side, name, start_class) in [
+        ("RADIANT", "radiant", "info_player_start_goodguys"),
+        ("DIRE", "dire", "info_player_start_badguys"),
+    ] {
+        let fallback_yaw = of_class(e, start_class)
+            .next()
+            .map(|ent| ent.yaw())
+            .transpose()?
+            .unwrap_or(0.0);
+        let facing_of = |ent: Entity| -> Result<u16, String> {
+            let yaw = ent.yaw()?;
+            Ok(yaw_brads(if yaw == 0.0 { fallback_yaw } else { yaw }))
+        };
         let class = format!("info_courier_spawn_{name}");
         let mut found = of_class(e, &class);
         let team = found.next().ok_or(format!("no {class}"))?;
         if found.next().is_some() {
             return Err(format!("two {class}"));
         }
-        let _ = write!(
-            out,
-            "\n/// Where {} couriers stand up: by the player's slot in the side, else the side's spawn.\n\
-             pub const {prefix}{side}_COURIER_SPOTS: CourierSpots = CourierSpots {{\n{}team: {},\nslots: &[\n",
-            title(side),
-            cite(team),
-            point_of(team)?
-        );
+        let mut slot_spawns = Vec::new();
         for slot in 1..=5 {
             let class = format!("info_courier_spawn_{name}_{slot}");
-            let mut found = of_class(e, &class);
+            let mut found = e.iter().map(Entity).filter(|ent| ent.class() == class);
             let Some(spawn) = found.next() else {
                 break;
             };
             if found.next().is_some() {
                 return Err(format!("two {class}"));
             }
+            slot_spawns.push(spawn);
+        }
+        let _ = write!(
+            out,
+            "\n/// Where {} couriers stand up: by the player's slot in the side, else the side's spawn.\n\
+             pub const {prefix}{side}_COURIER_SPOTS: CourierSpots = CourierSpots {{\n{}team: {},\nteam_facing: Angle {{ brads: {} }},\nslots: &[\n",
+            title(side),
+            cite(team),
+            point_of(team)?,
+            facing_of(team)?
+        );
+        for &spawn in &slot_spawns {
             let _ = writeln!(out, "{}{},", cite(spawn), point_of(spawn)?);
+        }
+        out.push_str("],\nslot_facings: &[\n");
+        for &spawn in &slot_spawns {
+            let _ = writeln!(out, "Angle {{ brads: {} }},", facing_of(spawn)?);
         }
         out.push_str("],\n};\n");
     }
@@ -429,17 +452,133 @@ fn lanes(out: &mut String, e: &[Value]) -> Result<(), String> {
         }
         out.push_str("];\n");
     }
-    for (name, (x, y)) in LANE_BENDS {
-        let lane = if name.starts_with("TOP") {
-            "top"
-        } else {
-            "bottom"
+    for (lane, _) in LANES {
+        let mut corners = Vec::new();
+        let mut next = format!("lane_{lane}_pathcorner_goodguys_1");
+        while !next.is_empty() {
+            let corner = corner_named(e, &next)?;
+            corners.push(corner);
+            if corners.len() > 64 {
+                return Err(format!("lane {lane} has more than 64 corners"));
+            }
+            let target = corner.text("target");
+            let trimmed = target.strip_prefix("[PR#]").unwrap_or(target);
+            if trimmed == corner.name() {
+                break;
+            }
+            next = trimmed.to_owned();
+        }
+        let [_, inner @ .., _] = &corners[..] else {
+            return Err(format!("lane {lane} has fewer than two corners"));
         };
+        let upper = lane.to_ascii_uppercase();
         let _ = write!(
             out,
-            "\n/// Where the {lane} lane bends: a hand-chosen corner ([`LANE_BENDS`] of the tool's \
-             overrides), not an entity.\npub const {name}: Vec2 = Vec2::from_ints({x}, {y});\n"
+            "\n/// The corners the Dota {lane} lane follows (`path_corner` chain, excluding first and last base endpoints).\n\
+             pub const DOTA_{upper}_CORNERS: [Vec2; {}] = [\n",
+            inner.len()
         );
+        for corner in inner {
+            let _ = writeln!(out, "{}{},", cite(*corner), point_of(*corner)?);
+        }
+        out.push_str("];\n");
+    }
+    Ok(())
+}
+
+/// Imports `dota_movespeed_modifier_path` splines: Type 1 (Wandering Waters streams) and
+/// Type 2 (lane-creep out-of-lane corridors).
+fn movespeed_paths(out: &mut String, e: &[Value]) -> Result<(), String> {
+    let mut streams = Vec::new();
+    let mut corridors = Vec::new();
+    for path in by_id(of_class(e, "dota_movespeed_modifier_path"))? {
+        let ms_type = path
+            .text("pathNodeMoveSpeedTypes")
+            .split('"')
+            .nth(1)
+            .unwrap_or_default();
+        let [ox, oy, _] = path.at()?;
+        let (sin, cos) = path.yaw()?.to_radians().sin_cos();
+        let radii: Vec<f64> = path
+            .text("pathNodeRadiusScales")
+            .split(|c: char| c == '[' || c == ']' || c == ',' || c.is_whitespace())
+            .filter(|tok| !tok.is_empty())
+            .map(|tok| {
+                tok.parse::<f64>()
+                    .map_err(|_| format!("path {}: bad radius {tok:?}", path.id()))
+            })
+            .collect::<Result<_, _>>()?;
+        let mut nodes = Vec::new();
+        for block in path.text("pathNodes").split("[\n\t\t").skip(1) {
+            let nums: Vec<f64> = block
+                .split(|c: char| c == ',' || c.is_whitespace() || c == ']')
+                .filter(|tok| !tok.is_empty())
+                .take(3)
+                .map(|tok| {
+                    tok.parse::<f64>()
+                        .map_err(|_| format!("path {}: bad node coord {tok:?}", path.id()))
+                })
+                .collect::<Result<_, _>>()?;
+            if nums.len() < 2 {
+                return Err(format!("path {}: truncated pathNode", path.id()));
+            }
+            let wx = ox + nums[0] * cos - nums[1] * sin;
+            let wy = oy + nums[0] * sin + nums[1] * cos;
+            nodes.push((whole(wx), whole(wy)));
+        }
+        if nodes.len() != radii.len() || nodes.len() < 2 {
+            return Err(format!(
+                "path {}: {} nodes vs {} radii",
+                path.id(),
+                nodes.len(),
+                radii.len()
+            ));
+        }
+        let paired: Vec<(i64, i64, i64)> = nodes
+            .into_iter()
+            .zip(radii)
+            .map(|((x, y), r)| (x, y, whole(r)))
+            .collect();
+        match ms_type {
+            "1" => streams.push((path, paired)),
+            "2" => corridors.push((path, paired)),
+            other => return Err(format!("path {}: unknown MoveSpeedType {other:?}", path.id())),
+        }
+    }
+    if streams.is_empty() || corridors.is_empty() {
+        return Err(format!(
+            "expected water streams and lane corridors, got {} and {}",
+            streams.len(),
+            corridors.len()
+        ));
+    }
+    for (constant, doc, list) in [
+        (
+            "DOTA_WATER_STREAMS",
+            "Wandering Waters streams (`dota_movespeed_modifier_path` type 1), ordered downstream.",
+            streams,
+        ),
+        (
+            "DOTA_LANE_CORRIDORS",
+            "Lane creep out-of-lane corridors (`dota_movespeed_modifier_path` type 2).",
+            corridors,
+        ),
+    ] {
+        let _ = write!(
+            out,
+            "\n/// {doc}\npub const {constant}: &[&[StreamNode]] = &[\n"
+        );
+        for (entity, nodes) in list {
+            let _ = write!(out, "{}&[\n", cite(entity));
+            for (x, y, r) in nodes {
+                let _ = writeln!(
+                    out,
+                    "StreamNode {{ at: Vec2::from_ints({x}, {y}), radius: {r} }},"
+                );
+            }
+            out.push_str("],\n");
+        }
+        out.push_str("];\n");
     }
     Ok(())
 }

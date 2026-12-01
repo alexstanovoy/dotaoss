@@ -4,10 +4,23 @@ use bota_core::{SHADOW_FIEND, fountain_pos, rules};
 
 use crate::game::{BAG_SLOTS, Command, Entity, ItemStack, Seat, World, wire_id};
 use bota_proto::{
-    EventKind, Fixed, HeroId, ItemId, ItemSlot, Order, RejectReason, SlotId, Target, Team, Vec2,
+    EventKind, Fixed, HeroId, ItemId, ItemSlot, MapId, Order, RejectReason, SlotId, Target, Team,
+    Vec2,
 };
 
 use super::support::*;
+
+/// A hero starting at its Radiant fountain on the Dota map (`MapId(0)`), where
+/// the middle of the map lies outside both base `trigger_shop` polygons.
+fn dota_hero_with_gold(gold: i32) -> (World, Entity) {
+    let cfg = config_on(MapId(0));
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let hero = world.seats[0].unit.expect("stood up");
+    world.seats[0].gold = gold;
+    world.settle();
+    world.step();
+    (world, hero)
+}
 
 #[test]
 fn what_a_hero_bought_is_in_the_view_its_side_is_sent() {
@@ -101,7 +114,9 @@ fn the_backpack_takes_from_the_stash_too() {
 
 #[test]
 fn a_backpack_swap_projects_mute_until_the_exact_boundary() {
-    let (mut world, hero, boots) = a_hero_at_the_shop();
+    let (mut world, hero) = dota_hero_with_gold(0);
+    let boots = ItemId::BOOTS;
+    world.seats[0].stash.slots[0] = Some(a_stack_of(boots, 0));
     let pocket = rules::INVENTORY_SLOTS;
     assert!(
         world.move_item(SlotId(0), hero, BAG_SLOTS, pocket),
@@ -166,7 +181,7 @@ fn enemy_projection_redacts_item_mute_left() {
 
 #[test]
 fn the_stash_sells_from_anywhere_and_a_bag_far_out_only_marks() {
-    let (mut world, hero) = match_hero();
+    let (mut world, hero) = dota_hero_with_gold(600);
     let stack = a_stack_of(ItemId::BOOTS, 0);
     world.inventory.get_mut(hero).expect("has a bag").slots[0] = Some(stack);
     world.seats[0].stash.slots[0] = Some(stack);
@@ -240,7 +255,7 @@ fn composite_buy_order_pays_missing_cost_and_assembles_owned_parts() {
 #[test]
 fn composite_buy_order_requires_room_for_every_missing_part_before_assembly() {
     for remote in [false, true] {
-        let (mut world, hero) = a_hero_with_gold(505);
+        let (mut world, hero) = dota_hero_with_gold(505);
         if !remote {
             world
                 .inventory
@@ -255,7 +270,7 @@ fn composite_buy_order_requires_room_for_every_missing_part_before_assembly() {
             .slots
             .fill(Some(a_stack_of(ItemId::BOOTS, 0)));
         if remote {
-            world.transform.get_mut(hero).expect("standing").pos = rules::DEMO_LANE_CORNERS[0];
+            world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
         }
         let item = ItemId::WRAITH_BAND;
         world.seats[0].stash.slots[4] = None;
@@ -448,8 +463,8 @@ fn an_enemy_may_take_what_lies_on_the_ground_but_never_sell_it() {
 
 #[test]
 fn what_was_muted_stays_muted_across_the_ground() {
-    let (mut world, hero) = a_hero_with_gold(0);
-    world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
+    let (mut world, hero) = dota_hero_with_gold(0);
+    world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8700, 8800);
     world.inventory.get_mut(hero).expect("has a bag").slots[0] = Some(ItemStack {
         mute: 100,
         ..a_stack_of(ItemId::BOOTS, 0)
@@ -468,7 +483,7 @@ fn what_was_muted_stays_muted_across_the_ground() {
 
 #[test]
 fn selling_away_from_the_shop_marks_the_stack_and_a_second_ask_unmarks_it() {
-    let (mut world, hero) = a_hero_with_gold(0);
+    let (mut world, hero) = dota_hero_with_gold(0);
     hand_item(&mut world, hero, ItemId::BOOTS, 0);
     world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
     let before = world.seats[0].gold;
@@ -495,7 +510,7 @@ fn selling_away_from_the_shop_marks_the_stack_and_a_second_ask_unmarks_it() {
 
 #[test]
 fn a_marked_stack_sells_the_moment_it_reaches_the_shop() {
-    let (mut world, hero) = a_hero_with_gold(0);
+    let (mut world, hero) = dota_hero_with_gold(0);
     world.inventory.get_mut(hero).expect("has a bag").slots[0] = Some(a_stack_of(ItemId::BOOTS, 0));
     world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
     assert!(world.sell_item(SlotId(0), hero, 0), "marked");
@@ -511,10 +526,10 @@ fn a_marked_stack_sells_the_moment_it_reaches_the_shop() {
 
 #[test]
 fn a_courier_called_empty_still_collects_what_is_marked() {
-    let (mut world, hero) = a_hero_with_gold(0);
+    let (mut world, hero) = dota_hero_with_gold(0);
     let courier = the_courier(&world);
     world.inventory.get_mut(hero).expect("has a bag").slots[0] = Some(a_stack_of(ItemId::BOOTS, 0));
-    world.transform.get_mut(hero).expect("standing").pos = rules::DEMO_LANE_CORNERS[0];
+    world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(5000, 5000);
     assert!(world.sell_item(SlotId(0), hero, 0), "marked");
     let before = world.seats[0].gold;
     let half = price_of(ItemId::BOOTS) * rules::SELL_PCT / 100;
@@ -541,7 +556,7 @@ fn a_courier_called_empty_still_collects_what_is_marked() {
 
 #[test]
 fn a_marked_part_or_a_borrowed_part_builds_nothing() {
-    let (mut world, hero) = a_hero_with_gold(0);
+    let (mut world, hero) = dota_hero_with_gold(0);
     // Out of the shop's reach, or the marked part would sell before the
     // build ever looked at it.
     world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
@@ -672,8 +687,8 @@ enum Spare {
 
 /// A hero far from every shop holding `spares` copies of `part` in `place`.
 fn far_hero_holding(part: ItemId, spares: usize, place: Spare) -> (World, Entity) {
-    let (mut world, hero) = a_hero_with_gold(10_000);
-    world.transform.get_mut(hero).expect("standing").pos = rules::DEMO_LANE_CORNERS[0];
+    let (mut world, hero) = dota_hero_with_gold(10_000);
+    world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
     let courier = the_courier(&world);
     for at in 0..spares {
         let (carrier, slot) = match place {
@@ -1043,7 +1058,7 @@ fn a_marked_stash_stack_settles_into_the_unreliable_purse() {
 
 /// A hero in its shop holding a Gem of True Sight it just bought, at slot 0.
 fn a_fresh_gem() -> (World, Entity) {
-    let (mut world, hero) = a_hero_with_gold(0);
+    let (mut world, hero) = dota_hero_with_gold(0);
     let gem = ItemStack {
         bought_tick: world.tick,
         touched: false,

@@ -814,10 +814,8 @@ pub(super) fn assert_forest_laid_as_from_scratch(world: &mut crate::game::World)
             circles.push((at.pos, hull.collision));
         }
     }
-    let tree_radius = rules::units(rules::TREE_RADIUS);
-    let trees = world.trees.rooted_standing().chain(planted.iter().copied());
-    circles.extend(trees.map(|at| (at, tree_radius)));
     let mut ground = world.clearance.terrain_only();
+    ground.set_trees(world.trees.rooted_standing(), planted.iter().copied());
     ground.set_circles(circles);
     assert_eq!(world.clearance.circles(), ground.circles());
     for ny in 0..rules::WALK_CELLS {

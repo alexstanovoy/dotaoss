@@ -148,8 +148,13 @@ fn a_wave_walks_over_where_its_tower_stood_once_it_has_fallen() {
         "standing, the tower is walked round"
     );
     fell_at(&mut world, tower);
+    let spawn = bota_core::creep_spawn_pos(world.map, Team::Radiant, rules::LANE_MID);
+    let mut full_route = vec![spawn];
+    full_route.extend_from_slice(&world.walked_lanes()[0][0]);
     assert!(
-        world.walked_lanes()[0][0].contains(&tower),
+        full_route.windows(2).any(|seg| {
+            bota_core::segment_distance_squared(tower, seg[0], seg[1]) < footprint.squared_raw()
+        }),
         "fallen, the route runs over its ground"
     );
     for _ in 0..=world.schedule().first_wave() {
@@ -812,16 +817,20 @@ fn flagbearer_creeps_upgrade_to_super_and_mega_when_barracks_fall() {
 #[test]
 fn side_lane_corners_and_ranged_spawn_rank_stay_walkable_and_match_742_geometry() {
     let mut world = a_match_with_nobody_in_it(744, MapId(0));
-    assert!(
-        world.clearance.walkable(rules::TOP_CORNER),
-        "TOP_CORNER is walkable"
-    );
-    assert!(
-        world.clearance.walkable(rules::BOT_CORNER),
-        "BOT_CORNER is walkable"
-    );
-    assert_eq!(rules::TOP_CORNER, Vec2::from_ints(3260, 14580));
-    assert_eq!(rules::BOT_CORNER, Vec2::from_ints(14890, 3480));
+    for corner in rules::DOTA_TOP_CORNERS {
+        assert!(
+            world.clearance.walkable(corner),
+            "TOP path_corner {corner:?} is walkable"
+        );
+    }
+    for corner in rules::DOTA_BOT_CORNERS {
+        assert!(
+            world.clearance.walkable(corner),
+            "BOT path_corner {corner:?} is walkable"
+        );
+    }
+    assert!(rules::DOTA_TOP_CORNERS.len() >= 8);
+    assert!(rules::DOTA_BOT_CORNERS.len() >= 8);
     assert_eq!(rules::WAVE_SPAWN_RANK, 310);
 
     // Spawn a late-game wave (wave 71: 4 melee + 2 ranged) so both ranged slots are checked.
@@ -916,7 +925,7 @@ fn a_lane_creep_off_its_lane_slows_a_step_each_half_second_up_to_a_quarter() {
     let (mut world, creep) = a_wave_and_its_creep(rules::LANE_MID);
     assert_eq!(move_speed(&world, creep).to_int(), rules::CREEP_MOVE_SPEED);
     let in_lane = world.pos(creep).expect("standing");
-    let off_lane = Vec2::from_ints(7000, 9500);
+    let off_lane = Vec2::from_ints(6000, 9000);
     let mut held = 0;
     for (ticks, speed) in [
         (14, 32_500),
@@ -949,7 +958,7 @@ fn a_lane_creep_chasing_a_hero_off_its_lane_slows_as_one_chasing_nothing() {
     // Build 6997: a creep off its lane with only Axe in range, Axe its target, reads 60 stacks
     // and 276.25 at 6.5 s; the slow asks nothing of what it chases.
     let (mut world, creep) = a_wave_and_its_creep(rules::LANE_MID);
-    let off_lane = Vec2::from_ints(7000, 9500);
+    let off_lane = Vec2::from_ints(6000, 9000);
     let axe = seat_hero(
         &mut world,
         1,
@@ -1005,7 +1014,7 @@ fn a_wave_marching_from_its_base_never_counts_as_off_its_lane() {
 #[test]
 fn out_of_lane_slow_stacks_with_modifiers_and_respects_slow_resistance() {
     let (mut world, creep) = a_wave_and_its_creep(rules::LANE_MID);
-    let off_lane = Vec2::from_ints(7000, 9500);
+    let off_lane = Vec2::from_ints(6000, 9000);
     hold_at(&mut world, creep, off_lane, 300);
     assert_eq!(hundredths(move_speed(&world, creep)), 24_375);
 

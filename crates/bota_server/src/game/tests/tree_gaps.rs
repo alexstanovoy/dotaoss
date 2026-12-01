@@ -83,19 +83,13 @@ fn nearest(from: Vec2, way: &[Vec2], to: Vec2) -> i32 {
 fn a_tree_in_a_line() -> Gap {
     let map = map_of(MapId(0));
     let base = Clearance::of_map(map);
-    let radius = rules::units(rules::TREE_RADIUS);
     let room = hero_room();
     let collision = rules::units(rules::HERO_COLLISION);
     let mut best: Option<(i64, Gap)> = None;
-    for tree in tree_positions(map, terrain_of(map)) {
+    let trees = tree_positions(map, terrain_of(map));
+    for &tree in &trees {
         let mut open = base.clone();
-        open.set_circles(
-            base.circles()
-                .iter()
-                .copied()
-                .filter(|circle| *circle != (tree, radius))
-                .collect(),
-        );
+        open.set_trees(trees.iter().copied().filter(|&t| t != tree), []);
         for (dx, dy) in [
             (500, 0),
             (0, 500),
@@ -362,10 +356,14 @@ fn the_long_pather_reads_the_ground_as_it_now_stands() {
         through_by < 30 && through + GAIN <= round,
         "{through} {round}"
     );
-    // A field laid from scratch over the circles standing is the same.
-    let fresh = Clearance::build(
+    // A field laid from scratch over the trees and circles standing is the same.
+    let mut fresh = Clearance::build(
         world.clearance.terrain().clone(),
         world.clearance.circles().to_vec(),
+    );
+    fresh.set_trees(
+        world.trees.rooted_standing(),
+        world.trees.planted().iter().map(|t| t.at),
     );
     let ob = Obstacles {
         field: &fresh,

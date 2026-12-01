@@ -690,6 +690,11 @@ const FOUNTAIN_AURAS: [Aura; 1] = [Aura {
     }),
 }];
 
+const DIRE_FOUNTAIN_AURAS: [Aura; 1] = [Aura {
+    radius: rules::DIRE_FOUNTAIN_HEAL_RADIUS,
+    ..FOUNTAIN_AURAS[0]
+}];
+
 pub const FOUNTAIN: UnitDef = UnitDef {
     kind: UnitKind::Fountain,
     max_hp: rules::FOUNTAIN_HP,
@@ -710,6 +715,19 @@ pub const FOUNTAIN: UnitDef = UnitDef {
     innate: &[ModifierKind::FountainPassive],
     ..BARE_UNIT
 };
+
+pub const DIRE_FOUNTAIN: UnitDef = UnitDef {
+    auras: &DIRE_FOUNTAIN_AURAS,
+    ..FOUNTAIN
+};
+
+/// The fountain a side raises (Dire reaches 1400u per 7.41d+).
+pub fn fountain_of(team: Team) -> &'static UnitDef {
+    match team {
+        Team::Dire => &DIRE_FOUNTAIN,
+        Team::Radiant | Team::Neutral => &FOUNTAIN,
+    }
+}
 
 /// A courier (`npc_dota_courier`): it carries and does not fight. It walks
 /// and levels with its owner, and flies from [`rules::COURIER_FLYING_LEVEL`]

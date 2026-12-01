@@ -3,7 +3,7 @@
 //! Everything here follows from the map alone, so it is the same for every
 //! match played on it.
 
-use bota_proto::{Team, Vec2};
+use bota_proto::{Angle, Fixed, Team, Vec2};
 
 use crate::{HeroStart, MapDef, ShopGeometry, rules, segment_distance_squared};
 
@@ -42,9 +42,7 @@ pub fn at_home_shop(map: &impl ShopGeometry, team: Team, pos: Vec2) -> bool {
 /// Either base shop serves every player, including access to their own stash.
 #[inline]
 pub fn at_base_shop(map: &impl ShopGeometry, pos: Vec2) -> bool {
-    map.shop_fountains()
-        .iter()
-        .any(|fountain| pos.within(*fountain, rules::units(map.shop_range())))
+    crate::reaches_stash(map, pos, Fixed::ZERO)
 }
 
 /// The map's player starts for one team, in entity order.
@@ -94,8 +92,12 @@ pub fn fountain_landing_aim(map: &MapDef, team: Team) -> Vec2 {
 pub struct CourierSpots {
     /// The side's courier spawn, for a slot that has none of its own.
     pub team: Vec2,
+    /// The side's authored courier spawn facing angle.
+    pub team_facing: Angle,
     /// The spawns of the side's slots, the first slot's first.
     pub slots: &'static [Vec2],
+    /// The authored facing angle of each slot's courier spawn, matching `slots`.
+    pub slot_facings: &'static [Angle],
 }
 
 /// Where the courier of the side's `slot`-th player (from zero) stands up,
@@ -114,6 +116,21 @@ pub fn courier_home_pos(map: &MapDef, team: Team, slot: usize) -> Vec2 {
         .or_else(|| spots.slots.first())
         .copied()
         .unwrap_or(spots.team)
+}
+
+/// The map-authored facing angle for the courier of the side's `slot`-th player.
+pub fn courier_home_facing(map: &MapDef, team: Team, slot: usize) -> Angle {
+    let spots = match (map.courier_spots, team) {
+        (Some([radiant, _]), Team::Radiant) => radiant,
+        (Some([_, dire]), Team::Dire) => dire,
+        _ => return Angle::default(),
+    };
+    spots
+        .slot_facings
+        .get(slot)
+        .or_else(|| spots.slot_facings.first())
+        .copied()
+        .unwrap_or(spots.team_facing)
 }
 
 /// The tier of the tower of a team standing exactly at a position, if one

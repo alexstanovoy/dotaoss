@@ -314,6 +314,10 @@ impl World {
         ) else {
             return false;
         };
+        if !self.map.lane_corridors.is_empty() {
+            return !bota_core::point_in_stream_corridors(self.map.lane_corridors, at)
+                && !self.near_safelane_tier_one(at);
+        }
         let corridor_dist_sq = self.lane_route_distance_squared(team, lane.0, at);
         let corridor_sq = rules::units(rules::LANE_CREEP_CORRIDOR_RADIUS).squared_raw();
         corridor_dist_sq > corridor_sq && !self.near_safelane_tier_one(at)

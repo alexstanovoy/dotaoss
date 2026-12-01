@@ -12,6 +12,8 @@ use crate::overrides::CellOverride;
 pub const WALKABLE: u8 = 0x80;
 /// Bit of a cell's byte: river water covers it.
 pub const WATER: u8 = 0x40;
+/// Bit of a cell's byte: map-edge flight blocker (`dota.gnv` `0x04` on non-walkable cells or void).
+pub const FLIGHT_BLOCKED: u8 = 0x20;
 /// The bits of a cell's byte that hold its height step.
 pub const TIER: u8 = 0x1f;
 
@@ -53,7 +55,9 @@ pub fn cells(map: &Map, overrides: &[CellOverride]) -> Result<Vec<u8>, String> {
                 "cell ({column}, {row}) has ground but lies outside the navigation grid"
             ));
         }
-        let walkable = nav.walkable(x, y);
+        let flags = nav.flags(x, y);
+        let walkable = flags.is_some_and(|f| f & 0x01 != 0);
+        let flight_blocked = flags.map_or(true, |f| (f & 0x04 != 0) && (f & 0x01 == 0));
         // Ground below the map's lowest step (pits at its edges) counts as step 0, as the first
         // table had it; no ground at all under the centre (the void past the edge) too.
         let steps = top[index].map_or(0.0, |z| ((z - lowest) / step + 0.5).floor().max(0.0));
@@ -65,7 +69,8 @@ pub fn cells(map: &Map, overrides: &[CellOverride]) -> Result<Vec<u8>, String> {
         let tier = steps as u8;
         *cell = tier
             | if walkable { WALKABLE } else { 0 }
-            | if wet[index].is_some() { WATER } else { 0 };
+            | if wet[index].is_some() { WATER } else { 0 }
+            | if flight_blocked { FLIGHT_BLOCKED } else { 0 };
     }
     for o in overrides {
         let (column, row) = o.cell;
