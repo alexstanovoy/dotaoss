@@ -1831,6 +1831,16 @@ impl AbilityId {
     pub const DIVIDED_WE_STAND: AbilityId = AbilityId(902);
     /// Meepo's Shard Fling (`meepo_fling_release`): throws a nearby Meepo at a point, slowing and damaging there.
     pub const FLING_RELEASE: AbilityId = AbilityId(903);
+    /// A courier's Go to Secret Shop (`courier_go_to_secretshop`).
+    pub const COURIER_GO_TO_SECRET_SHOP: AbilityId = AbilityId(904);
+    /// A courier's Auto-Deliver toggle (`courier_autodeliver`).
+    pub const COURIER_AUTODELIVER: AbilityId = AbilityId(905);
+    /// A courier's Take Stash and Transfer Items (`courier_take_stash_and_transfer_items`).
+    pub const COURIER_TAKE_STASH_AND_TRANSFER: AbilityId = AbilityId(906);
+    /// A courier's Return Stash Items (`courier_return_stash_items`).
+    pub const COURIER_RETURN_STASH: AbilityId = AbilityId(907);
+    /// A courier's Transfer Items to Other Player (`courier_transfer_items_to_other_player`).
+    pub const COURIER_TRANSFER_TO_OTHER: AbilityId = AbilityId(908);
 }
 
 /// Selects one purchasable item.
@@ -2110,6 +2120,8 @@ impl ItemId {
     pub const ELDWURMS_EDDA: ItemId = ItemId(361);
     /// Greater Horn of Battle (`item_horn_of_battle_greater`), dropped by Tormentors.
     pub const HORN_OF_BATTLE_GREATER: ItemId = ItemId(362);
+    /// Madstone Bundle (`item_madstone_bundle`), dropped on clearing neutral camps.
+    pub const MADSTONE_BUNDLE: ItemId = ItemId(363);
 }
 
 /// What did something: the ability or the item a unit used, as Dota's combat

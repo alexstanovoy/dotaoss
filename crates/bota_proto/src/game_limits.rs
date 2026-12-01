@@ -44,8 +44,8 @@ pub const MAX_SHOP_ZONE_CORNERS: usize = 32;
 
 /// A hero's bag: the inventory and the backpack.
 pub const HERO_ITEM_SLOTS: usize = INVENTORY_SLOTS + BACKPACK_SLOTS;
-/// A courier's bag: an inventory, no backpack.
-pub const COURIER_ITEM_SLOTS: usize = INVENTORY_SLOTS;
+/// A courier's bag: six main cargo slots and three extra cargo slots (nine total).
+pub const COURIER_ITEM_SLOTS: usize = INVENTORY_SLOTS + BACKPACK_SLOTS;
 
 /// Enabled boss lairs retained by one match and snapshot.
 pub const MAX_LAIRS: usize = 8;

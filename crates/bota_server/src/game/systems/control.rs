@@ -201,6 +201,7 @@ pub const fn order_reach(order: &Order) -> Reach {
         | Order::ToggleAuto { .. }
         | Order::ConsumeEdda { .. }
         | Order::MoveDirection { .. }
+        | Order::Patrol { .. }
         | Order::Disassemble { .. }
         | Order::SetCombineLock { .. }
         | Order::CraftNeutral { .. } => Reach::Unit,

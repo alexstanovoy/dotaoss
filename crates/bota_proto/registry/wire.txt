@@ -1075,3 +1075,7 @@ field PlantedTreeView 1 pos: Vec2
 field PlantedTreeView 2 kind: TreeKind
 variant TreeKind 0 Ordinary
 variant TreeKind 1 Acorn
+
+# Patrol order (`PATH-10`), appended to Order.
+variant Order 23 Patrol {}
+field Order::Patrol 0 to: Vec2

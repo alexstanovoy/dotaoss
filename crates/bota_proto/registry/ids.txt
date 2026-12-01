@@ -2534,3 +2534,9 @@ effect 1041 live modifier_item_balmhook_protection
 effect 1042 live modifier_royale_with_cheese
 effect 1043 live modifier_item_seeds_of_serenity_active
 effect 1044 live modifier_temp_attack_speed_boosted
+ability 904 live courier_go_to_secretshop
+ability 905 live courier_autodeliver
+ability 906 live courier_take_stash_and_transfer_items
+ability 907 live courier_return_stash_items
+ability 908 live courier_transfer_items_to_other_player
+item 363 live item_madstone_bundle

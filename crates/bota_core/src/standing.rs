@@ -72,7 +72,8 @@ pub const fn order_queues(order: Order) -> bool {
         | Order::Use { .. }
         | Order::Put { .. }
         | Order::Take { .. }
-        | Order::MoveDirection { .. } => true,
+        | Order::MoveDirection { .. }
+        | Order::Patrol { .. } => true,
         Order::Buy { .. }
         | Order::Sell { .. }
         | Order::Swap { .. }

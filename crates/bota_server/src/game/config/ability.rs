@@ -1862,6 +1862,11 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::POOF, cast_poof),
     cast_self!(AbilityId::MEEPO_PETRIFY, cast_meepo_petrify),
     cast_targeted!(AbilityId::DIVIDED_WE_STAND, cast_divided_we_stand),
+    (AbilityId::COURIER_GO_TO_SECRET_SHOP, INERT),
+    (AbilityId::COURIER_AUTODELIVER, INERT),
+    (AbilityId::COURIER_TAKE_STASH_AND_TRANSFER, INERT),
+    (AbilityId::COURIER_RETURN_STASH, INERT),
+    (AbilityId::COURIER_TRANSFER_TO_OTHER, INERT),
     cast_targeted!(AbilityId::FLING_RELEASE, cast_fling_release),
 ];
 

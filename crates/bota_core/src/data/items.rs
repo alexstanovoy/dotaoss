@@ -6033,3 +6033,16 @@ pub(crate) const ITEM_HORN_OF_BATTLE_GREATER: ItemData = ItemData {
     values: &[("mega_waves", &[D::of("1")])],
     ..ItemData::DEFAULT
 };
+
+pub(crate) const ITEM_MADSTONE_BUNDLE: ItemData = ItemData {
+    id: ItemId(363),
+    key: "item_madstone_bundle",
+    behavior: B::PASSIVE,
+    purchasable: false,
+    limits: ItemLimits {
+        sellable: false,
+        ..ItemLimits::UNRESTRICTED
+    },
+    tempest_clonable: false,
+    ..ItemData::DEFAULT
+};

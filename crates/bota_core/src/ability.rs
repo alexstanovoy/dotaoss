@@ -429,6 +429,28 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
             &[rules::COURIER_SHIELD_COOLDOWN],
         )
     },
+    // Additional courier abilities reserved on wire for M09B (`COUR-07`).
+    courier(
+        AbilityId::COURIER_GO_TO_SECRET_SHOP,
+        "courier_go_to_secretshop",
+        &[0],
+    ),
+    courier(AbilityId::COURIER_AUTODELIVER, "courier_autodeliver", &[0]),
+    courier(
+        AbilityId::COURIER_TAKE_STASH_AND_TRANSFER,
+        "courier_take_stash_and_transfer_items",
+        &[0],
+    ),
+    courier(
+        AbilityId::COURIER_RETURN_STASH,
+        "courier_return_stash_items",
+        &[0],
+    ),
+    courier(
+        AbilityId::COURIER_TRANSFER_TO_OTHER,
+        "courier_transfer_items_to_other_player",
+        &[0],
+    ),
     // Retired: a Blood Grenade in flight named a pseudo-ability; it names
     // its item now. Its id is never handed out again.
     AbilityDef {

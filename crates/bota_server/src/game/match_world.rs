@@ -696,6 +696,7 @@ impl World {
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::Buy { .. }
+            | Order::Patrol { .. }
             | Order::Cheat { .. } => return,
         };
         self.set_order(unit, wanted);
@@ -999,6 +1000,7 @@ impl World {
                 .map_or(Ok(()), Err),
             Order::Use { slot, target } => self.check_use(unit, seat, usize::from(slot.0), target),
             Order::ConsumeEdda { slot } => self.check_consume_edda(unit, usize::from(slot.0)),
+            Order::Patrol { .. } => Err(RejectReason::NotCastable),
             _ if Act::of(order) == Act::Learn => self.check_learning(unit, order),
             _ => Ok(()),
         }

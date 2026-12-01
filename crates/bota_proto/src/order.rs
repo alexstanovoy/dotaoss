@@ -595,6 +595,12 @@ pub enum Order {
         /// Which basic ability slot to enhance.
         slot: AbilitySlot,
     },
+    /// Patrol between the unit's current position and `to` (`DOTA_UNIT_ORDER_PATROL`),
+    /// engaging enemies along the way.
+    Patrol {
+        /// Destination waypoint to patrol to and from.
+        to: Vec2,
+    },
 }
 
 impl Order {
@@ -621,6 +627,7 @@ impl Order {
                     | Cheat::Destroy { target },
             } => target,
             Order::MoveDirection { toward: spot }
+            | Order::Patrol { to: spot }
             | Order::Scan { at: spot }
             | Order::Cheat {
                 cheat:
@@ -762,7 +769,8 @@ impl Order {
             | Order::Scan { .. }
             | Order::CraftNeutral { .. }
             | Order::ToggleAuto { .. }
-            | Order::ConsumeEdda { .. } => return,
+            | Order::ConsumeEdda { .. }
+            | Order::Patrol { .. } => return,
         };
         if let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target {
             visit(id);

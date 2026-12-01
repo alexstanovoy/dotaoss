@@ -18,7 +18,7 @@ pub enum Act {
 impl Act {
     pub const fn of(order: &Order) -> Self {
         match order {
-            Order::Move { .. } | Order::MoveDirection { .. } => Self::Walk,
+            Order::Move { .. } | Order::MoveDirection { .. } | Order::Patrol { .. } => Self::Walk,
             Order::Attack { .. } => Self::Attack,
             Order::Cast { .. } => Self::Cast,
             Order::Use { .. } | Order::SwitchWard { .. } | Order::ConsumeEdda { .. } => Self::Item,

@@ -546,6 +546,36 @@ const NAMED: &[(IdSpace, u16, &str)] = &[
     (IdSpace::Ability, AbilityId::SHIELD.0, "courier_shield"),
     (
         IdSpace::Ability,
+        AbilityId::COURIER_GO_TO_SECRET_SHOP.0,
+        "courier_go_to_secretshop",
+    ),
+    (
+        IdSpace::Ability,
+        AbilityId::COURIER_AUTODELIVER.0,
+        "courier_autodeliver",
+    ),
+    (
+        IdSpace::Ability,
+        AbilityId::COURIER_TAKE_STASH_AND_TRANSFER.0,
+        "courier_take_stash_and_transfer_items",
+    ),
+    (
+        IdSpace::Ability,
+        AbilityId::COURIER_RETURN_STASH.0,
+        "courier_return_stash_items",
+    ),
+    (
+        IdSpace::Ability,
+        AbilityId::COURIER_TRANSFER_TO_OTHER.0,
+        "courier_transfer_items_to_other_player",
+    ),
+    (
+        IdSpace::Item,
+        ItemId::MADSTONE_BUNDLE.0,
+        "item_madstone_bundle",
+    ),
+    (
+        IdSpace::Ability,
         AbilityId::RAZE_NEAR.0,
         "nevermore_shadowraze1",
     ),

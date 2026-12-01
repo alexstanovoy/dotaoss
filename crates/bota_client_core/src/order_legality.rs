@@ -507,6 +507,7 @@ impl OrderContext<'_> {
             Order::Scan { .. } | Order::CraftNeutral { .. } => {
                 Verdict::Unknown(UnknownReason::HiddenState)
             }
+            Order::Patrol { .. } => Verdict::Illegal(RejectReason::NotCastable),
         };
         verdict.and(command_control(body, order))
     }

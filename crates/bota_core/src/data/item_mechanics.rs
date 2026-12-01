@@ -4303,6 +4303,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         ..from(&ITEM_HORN_OF_BATTLE_GREATER)
     },
+    from(&ITEM_MADSTONE_BUNDLE),
 ];
 
 const fn berserkers_sabatons(move_speed_key: &str) -> Carried {
