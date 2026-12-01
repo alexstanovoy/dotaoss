@@ -443,6 +443,7 @@ impl World {
     }
 
     fn apply_lunar_blessing(&mut self, lunas: Vec<(Entity, Team, Vec2)>) {
+        let global = self.time_of_day().night;
         for (luna, side, from) in lunas {
             let reach = rules::units(self.lv_aoe(luna, &LUNA_LUNAR_BLESSING_V.radius, 0));
             let ally_dmg = self.lv_int(luna, &LUNA_LUNAR_BLESSING_V.bonus_damage, 0);
@@ -455,7 +456,7 @@ impl World {
                         && self.team.get(u) == Some(&side)
                         && self.is_hero(u)
                         && self.stats.get(u).is_none_or(|s| !s.invulnerable)
-                        && self.pos(u).is_some_and(|at| at.within(from, reach))
+                        && (global || self.pos(u).is_some_and(|at| at.within(from, reach)))
                 })
                 .collect();
             for u in targets {

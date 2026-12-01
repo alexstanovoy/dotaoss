@@ -4871,13 +4871,6 @@ fn apply_wave_modifiers<'a>(
             _ => {}
         }
     }
-    if abilities.get(entity).is_some_and(|book| {
-        book.slots
-            .iter()
-            .any(|slot| slot.id == bota_proto::AbilityId::SUMMON_WOLVES)
-    }) {
-        bat.lycan_cuts += usize::from(lycan_bat_talent(abilities.get(entity)));
-    }
     now.song_sleep_only = asleep && !now.invulnerable && !now.out_of_world;
     now.invulnerable |= asleep;
 }

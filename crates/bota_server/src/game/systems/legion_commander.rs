@@ -314,7 +314,7 @@ impl World {
 
     /// Innate Outfight Them!: whenever a unit carrying `OUTFIGHT_THEM` or an allied real hero
     /// within 1200u casts a non-toggle Magic-Stick-proccing ability, grants an independently
-    /// stacking 6s armor buff to the bearer (100%) and nearby allied heroes within 1200u (50%).
+    /// stacking 6s armor buff to the casting hero only (100% for the bearer, 50% for allies).
     pub(crate) fn on_ability_cast_legion_commander(&mut self, caster: Entity, ability: Ab) {
         if !self.alive(caster)
             || self.wears_illusion(caster)
@@ -327,40 +327,39 @@ impl World {
         else {
             return;
         };
-        let bearers: Vec<(Entity, Vec2)> = self
+        let bearers: Vec<Entity> = self
             .entities
             .iter()
-            .filter_map(|u| {
-                if self.alive(u)
+            .filter(|&u| {
+                self.alive(u)
                     && self.team.get(u) == Some(&cast_team)
                     && !self.broken(u)
                     && !self.wears_illusion(u)
                     && self.carried_level(u, Ab::OUTFIGHT_THEM) > 0
-                {
-                    let pos = self.pos(u)?;
-                    let radius = self.lv_int(u, &LEGION_COMMANDER_OUTFIGHT_THEM_V.radius, 0);
-                    pos.within(cast_pos, rules::units(radius))
-                        .then_some((u, pos))
-                } else {
-                    None
-                }
+                    && self.pos(u).is_some_and(|pos| {
+                        let radius = self.lv_int(u, &LEGION_COMMANDER_OUTFIGHT_THEM_V.radius, 0);
+                        pos.within(cast_pos, rules::units(radius))
+                    })
             })
             .collect();
-        for (bearer, origin) in bearers {
+        for bearer in bearers {
             let armor_milli = self
                 .lv(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.armor, 0)
                 .0;
-            let armor_tenths = (armor_milli / 100).clamp(0, i32::from(i16::MAX)) as i16;
-            let ally_factor = self.lv_int(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.ally_factor, 0);
-            let ally_armor_tenths = ((i32::from(armor_tenths) * ally_factor) / 100)
-                .clamp(0, i32::from(i16::MAX)) as i16;
-            let radius = self.lv_int(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.radius, 0);
+            let base_tenths = (armor_milli / 100).clamp(0, i32::from(i16::MAX)) as i16;
+            let armor_tenths = if caster == bearer {
+                base_tenths
+            } else {
+                let ally_factor =
+                    self.lv_int(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.ally_factor, 0);
+                ((i32::from(base_tenths) * ally_factor) / 100).clamp(0, i32::from(i16::MAX)) as i16
+            };
             let dur = self.lv_ticks(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.duration, 0);
             if armor_tenths <= 0 || dur == 0 {
                 continue;
             }
             self.apply_ability_stat_mod(
-                bearer,
+                caster,
                 Mk::StatMod {
                     effect: Ef::OUTFIGHT_THEM_BUFF,
                     dispel: CoreDispel::Basic,
@@ -375,30 +374,6 @@ impl World {
                 Ab::OUTFIGHT_THEM,
                 Some(dur),
             );
-            if ally_armor_tenths > 0 {
-                let ally_mod = Mk::StatMod {
-                    effect: Ef::OUTFIGHT_THEM_BUFF,
-                    dispel: CoreDispel::Basic,
-                    stackable: true,
-                    delta: StatDelta {
-                        armor_tenths: ally_armor_tenths,
-                        ..StatDelta::ZERO
-                    },
-                    flags: ModFlags::NONE,
-                };
-                for ally in self.allies_in_radius(bearer, origin, radius, false) {
-                    if !self.hero.contains(ally) {
-                        continue;
-                    }
-                    self.apply_ability_stat_mod(
-                        ally,
-                        ally_mod,
-                        Some(bearer),
-                        Ab::OUTFIGHT_THEM,
-                        Some(dur),
-                    );
-                }
-            }
         }
     }
 
@@ -580,19 +555,18 @@ impl World {
             .lv_ticks(caster, &LEGION_COMMANDER_DUEL_V.duration, lvl)
             .max(1);
         let reward = self.lv_int(caster, &LEGION_COMMANDER_DUEL_V.reward_damage, lvl);
-        let duel_kind = Mk::StatMod {
-            effect: Ef::DUEL,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::TAUNTED
-                .and(ModFlags::SILENCED)
-                .and(ModFlags::MUTED),
-        };
-        let duel = |opponent: Entity| Modifier {
+        let caster_flags = ModFlags::TAUNTED.and(ModFlags::MUTED);
+        let target_flags = caster_flags.and(ModFlags::SILENCED);
+        let duel = |opponent: Entity, flags: ModFlags| Modifier {
             cached_radius: Some(reward),
             ..Modifier::new(
-                duel_kind,
+                Mk::StatMod {
+                    effect: Ef::DUEL,
+                    dispel: CoreDispel::No,
+                    stackable: false,
+                    delta: StatDelta::ZERO,
+                    flags,
+                },
                 Some(opponent),
                 Some(Inflictor::Ability(Ab::DUEL)),
                 Some(dur),
@@ -600,16 +574,19 @@ impl World {
         };
         // Build 6997: the challenged target's status resistance sets one
         // deadline that both duelists share.
-        let mut on_target = duel(caster);
+        let mut on_target = duel(caster, target_flags);
         self.adjust_modifier_duration(uc.target, &mut on_target);
-        for (wearer, opponent) in [(caster, uc.target), (uc.target, caster)] {
+        for (wearer, opponent, flags) in [
+            (caster, uc.target, caster_flags),
+            (uc.target, caster, target_flags),
+        ] {
             self.cancel_action(wearer);
             self.order_cast_off(wearer);
             self.apply_modifier(
                 ApplyCtx::fixed(wearer),
                 Modifier {
                     ticks_left: on_target.ticks_left,
-                    ..duel(opponent)
+                    ..duel(opponent, flags)
                 },
             );
             self.set_target(wearer, opponent);

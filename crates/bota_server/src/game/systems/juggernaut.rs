@@ -137,36 +137,80 @@ impl World {
         }
     }
 
-    /// Enemy hero damage pauses Bladeform stack gain and clears stacks after a 2.0s linger.
+    fn bladeform_linger_delta(&self, unit: Entity, stacks: u16) -> StatDelta {
+        if stacks == 0 {
+            return StatDelta::ZERO;
+        }
+        let s = i32::from(stacks);
+        let ms_pct = (self.lv_int(unit, &BLADEFORM_V.movement_speed_pct_per_stack, 0) * s)
+            .clamp(0, i32::from(i16::MAX)) as i16;
+        let agi_delta = self.def.get(unit).map_or(0, |def| {
+            let lvls = self
+                .level
+                .get(unit)
+                .map_or(0, |l| i32::from(l.0.saturating_sub(1)));
+            let base = def.0.attributes.agility
+                + def.0.per_level.attributes.agility * Fixed::from_int(lvls);
+            let pct_milli = (2500 + 100 * (lvls + 1).max(1)) * s;
+            (base * Fixed::from_ratio(pct_milli, 100_000))
+                .to_int()
+                .clamp(0, i32::from(i16::MAX)) as i16
+        });
+        StatDelta {
+            move_speed_pct: ms_pct,
+            agi_delta,
+            ..StatDelta::ZERO
+        }
+    }
+
+    /// Hostile non-HP-removal damage resets Bladeform stacks into a non-refreshing 2.0s linger.
     pub(crate) fn on_damage_juggernaut(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if !blow.removal
-                && blow.amount > 0
-                && blow
-                    .source
-                    .is_some_and(|source| self.is_hero(source) && self.foes(source, blow.target))
-                && self.alive(blow.target)
-                && self.carried_level(blow.target, Ab::BLADEFORM) > 0
-                && !self.wears_illusion(blow.target)
+            let u = blow.target;
+            if blow.removal
+                || blow.amount <= 0
+                || !blow.source.is_some_and(|src| self.foes(src, u))
+                || !self.alive(u)
+                || self.carried_level(u, Ab::BLADEFORM) == 0
+                || self.wears_illusion(u)
+                || self.has_effect(u, Ef::BLADEFORM_LINGER)
             {
-                let linger_ticks = self
-                    .lv_ticks(blow.target, &BLADEFORM_V.linger_duration, 0)
-                    .max(1);
-                let linger = Mk::StatMod {
+                continue;
+            }
+            let stacks = self
+                .modifiers
+                .get(u)
+                .and_then(|m| {
+                    m.active().find_map(|h| match h.kind {
+                        Mk::Stacks {
+                            effect: Ef::BLADEFORM,
+                            stacks,
+                            ..
+                        } => Some(stacks),
+                        _ => None,
+                    })
+                })
+                .unwrap_or(0);
+            if stacks > 0 {
+                self.remove_stat_modifiers_where(u, RemovalReason::Consumed, |h| {
+                    h.kind.effect_id() == Ef::BLADEFORM
+                });
+            }
+            let dur = self.lv_ticks(u, &BLADEFORM_V.linger_duration, 0).max(1);
+            let delta = self.bladeform_linger_delta(u, stacks);
+            self.apply_ability_stat_mod(
+                u,
+                Mk::StatMod {
                     effect: Ef::BLADEFORM_LINGER,
                     dispel: CoreDispel::No,
                     stackable: false,
-                    delta: StatDelta::ZERO,
+                    delta,
                     flags: ModFlags::NONE,
-                };
-                self.apply_ability_mod(
-                    blow.target,
-                    linger,
-                    Some(blow.target),
-                    Ab::BLADEFORM,
-                    Some(linger_ticks),
-                );
-            }
+                },
+                Some(u),
+                Ab::BLADEFORM,
+                Some(dur),
+            );
         }
     }
 

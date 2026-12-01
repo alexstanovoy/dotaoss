@@ -87,7 +87,8 @@ pub(crate) fn discipline_stats(now: &mut Stats, sai: bool) {
         let scaled = u64::from(now.attack_time) * sai / katana;
         now.attack_time = u32::try_from(scaled).unwrap_or(u32::MAX).max(1);
     } else {
-        let bonus = data.katana_agility_bonus_base_damage.first().int();
+        let pct = data.katana_agility_bonus_base_damage.first().int();
+        let bonus = now.attributes.agility.scale_pct(pct).to_int().max(0);
         now.damage += bonus;
         now.base_attack_damage += bonus;
     }
