@@ -719,8 +719,11 @@ fn projectiles(view: &WorldView) -> Result<(), SessionError> {
         };
         let of_neutrals = matches!(model, ProjectileModel::Neutral(_));
         let source = shot.source.and_then(|id| view.unit(id));
+        // A Team::Neutral unit can only throw a neutral missile, whereas a dominated ranged
+        // neutral creep (Chen / Enchantress / Helm of the Dominator) fights on Radiant/Dire
+        // while keeping its CreepNeutral missile model (verified by `thrown_by` when visible).
         if shot.inflictor.is_some()
-            || of_neutrals != (shot.team == Team::Neutral)
+            || (shot.team == Team::Neutral && !of_neutrals)
             || source.is_some_and(|unit| thrown_by(unit) != Some(model))
         {
             return Err(SessionError::Stream(
@@ -1776,5 +1779,88 @@ mod leak_tests {
         let mut dead_valid = clean_view();
         dead_valid.players[0].courier_respawn_left = Some(30);
         assert_eq!(own_state(owner, Some(HeroId::PUDGE), &dead_valid), Ok(()));
+    }
+
+    #[test]
+    fn projectiles_allow_dominated_ranged_neutral_while_rejecting_mismatched_models() {
+        let harpy_kind = bota_core::NeutralKind::HarpyScout.id();
+        let harpy_model = ProjectileModel::Neutral(harpy_kind);
+
+        // 1. Dominated ranged neutral on Radiant with visible CreepNeutral source is valid.
+        let mut dominated_visible = clean_view();
+        let mut harpy = base_unit(3, Team::Radiant, SlotId(0));
+        harpy.kind = UnitKind::CreepNeutral;
+        harpy.hero = None;
+        harpy.neutral = Some(harpy_kind);
+        harpy.abilities.clear();
+        harpy.items.clear();
+        dominated_visible.units.push(harpy);
+        dominated_visible
+            .projectiles
+            .push(bota_proto::ProjectileView {
+                id: EntityId {
+                    idx: 50,
+                    generation: 1,
+                },
+                pos: Vec2::from_ints(520, 500),
+                facing: Angle::default(),
+                team: Team::Radiant,
+                ability: None,
+                source: Some(EntityId {
+                    idx: 3,
+                    generation: 1,
+                }),
+                target: Some(EntityId {
+                    idx: 2,
+                    generation: 1,
+                }),
+                inflictor: None,
+                seen_by: None,
+                model: Some(harpy_model),
+                disjointable: true,
+            });
+        assert_eq!(projectiles(&dominated_visible), Ok(()));
+
+        // 2. Dominated ranged neutral missile whose source stepped into FoW (`source: None`) is also valid.
+        let mut dominated_fow = clean_view();
+        dominated_fow.projectiles.push(bota_proto::ProjectileView {
+            source: None,
+            ..dominated_visible.projectiles[0]
+        });
+        assert_eq!(projectiles(&dominated_fow), Ok(()));
+
+        // 3. A Team::Neutral projectile claiming a non-neutral model is still rejected.
+        let mut neutral_mismatch = clean_view();
+        neutral_mismatch
+            .projectiles
+            .push(bota_proto::ProjectileView {
+                team: Team::Neutral,
+                source: None,
+                model: Some(ProjectileModel::RangedCreep),
+                ..dominated_visible.projectiles[0]
+            });
+        assert_eq!(
+            projectiles(&neutral_mismatch),
+            Err(SessionError::Stream(
+                "a missile looks as something other than what let it go"
+            ))
+        );
+
+        // 4. A visible hero claiming to throw a neutral attack missile is still rejected.
+        let mut hero_mismatch = clean_view();
+        hero_mismatch.projectiles.push(bota_proto::ProjectileView {
+            source: Some(EntityId {
+                idx: 1,
+                generation: 1,
+            }),
+            model: Some(harpy_model),
+            ..dominated_visible.projectiles[0]
+        });
+        assert_eq!(
+            projectiles(&hero_mismatch),
+            Err(SessionError::Stream(
+                "a missile looks as something other than what let it go"
+            ))
+        );
     }
 }
