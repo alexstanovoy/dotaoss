@@ -12,7 +12,7 @@ use bota_proto::{
     Disassembly, DispenserView, EffectId, EffectView, Fixed, HeroId, HeroUpgrades, ItemId,
     ItemView, RuneKind, SlotId, StoredRune, TalentSlot, TalentView, Talents,
 };
-use dotadem::{Entities, Entity, FieldPath, StringTables};
+use dotadem::{Entities, Entity, FieldPath, Handle, StringTables};
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
@@ -652,11 +652,15 @@ pub(crate) fn compute_ability_learnable(
     let Some(def) = bota_core::ability_def(learn_id) else {
         return false;
     };
+    // Eldwurm's Edda grants +1 free rank and raises `max_level` to `def.max_level + 1`, so the
+    // hero level floor evaluates against skill points spent (`level - edda_bonus`), matching
+    // `bota_server::AbilityBook::can_raise_with_points`.
+    let edda_bonus = max_level.saturating_sub(def.max_level);
     !def.hidden
         && def.granted_at.is_none()
         && !def.granted_by_shard
         && !def.granted_by_scepter
-        && hero_level >= bota_core::level_floor(def, level)
+        && hero_level >= bota_core::level_floor(def, level.saturating_sub(edda_bonus))
 }
 
 /// Computes `TalentView::may_learn` and `may_learn_attribute_bonus` matching `bota_server`.
@@ -673,10 +677,12 @@ pub(crate) fn compute_talent_eligibility(
         return (Talents::default(), false);
     }
     let mut may_learn = Talents::default();
-    for idx in 0..TalentSlot::COUNT {
-        let ts = TalentSlot(idx);
-        if !learned.has(ts) && hero_level >= bota_core::talent_floor(ts, learned) {
-            may_learn = may_learn.with(ts);
+    if ability_points > 0 {
+        for idx in 0..TalentSlot::COUNT {
+            let ts = TalentSlot(idx);
+            if !learned.has(ts) && hero_level >= bota_core::talent_floor(ts, learned) {
+                may_learn = may_learn.with(ts);
+            }
         }
     }
     let may_learn_attr = attribute_bonus < rules::ATTRIBUTE_BONUS_MAX_LEVEL
@@ -696,6 +702,7 @@ pub(crate) fn read_hero_kit(
     ability_points: i32,
     can_learn_directly: bool,
     died_at_secs: Option<f32>,
+    mod_flags: UnitModifierFlags,
     ability_handle_paths: &[Option<FieldPath>],
     item_handle_paths: &[Option<FieldPath>],
     entities: &Entities,
@@ -712,7 +719,7 @@ pub(crate) fn read_hero_kit(
     let mut learned_talents = Talents::default();
     let mut attribute_bonus = 0u8;
     let mut raw_visible: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(MAX_ABILITY_SLOTS + 8);
-    let mut hidden_sub_entities: Vec<(u32, AbilityId)> = Vec::new();
+    let mut hidden_sub_entities: Vec<(u32, bool, AbilityView, AbilityId)> = Vec::new();
     let mut active_cast: Option<CastView> = None;
     let mut active_channel: Option<ChannelView> = None;
     let mut abilities_mapped = 0u64;
@@ -762,17 +769,29 @@ pub(crate) fn read_hero_kit(
 
         let s2_hidden = read_bool(ab_ent, ab_paths.hidden.as_ref()).unwrap_or(false);
         let in_expected = expected_order.contains(&ab_id);
-        if !bota_server_shows_hero_slot(ab_id, level, s2_hidden, in_expected) {
-            if let Some(parent) = hidden_sub_ability_parent(ab_id) {
-                hidden_sub_entities.push((ab_ent.index(), parent));
-            }
-            continue;
-        }
+        let shown_on_bar = bota_server_shows_hero_slot(ab_id, level, s2_hidden, in_expected);
+        let sub_parent = if shown_on_bar {
+            None
+        } else {
+            let Some(parent) = hidden_sub_ability_parent(ab_id) else {
+                continue;
+            };
+            Some(parent)
+        };
 
         let ab_def = bota_core::ability_def(ab_id);
         let base_max = ab_def.map_or(4, |d| d.max_level);
-        // Eldwurm's Edda can raise a basic ability to level 5 (`base_max + 1`).
-        let max_level = base_max.max(level);
+        // Eldwurm's Edda raises the targeted basic ability's max level to `base_max + 1` (5).
+        let edda_boosted = mod_flags
+            .edda_ability_handle
+            .map(Handle::from_raw)
+            .is_some_and(|h| h.is_valid() && h.index() == ab_ent.index());
+        let max_level = if edda_boosted {
+            base_max.saturating_add(1)
+        } else {
+            base_max
+        }
+        .max(level);
         let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
         let mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or_else(|| {
             ab_def
@@ -783,8 +802,18 @@ pub(crate) fn read_hero_kit(
                 .unwrap_or(0)
         });
         let range = ab_def.map_or(0, |d| d.range);
-        let aim = ab_def.map_or(bota_proto::Aim::Own, |d| d.aim);
-        let passive = ab_def.is_some_and(|d| d.passive);
+        // Match `bota_server/src/game/project.rs` Scepter/Shard aim and passive overrides.
+        let aim = if ab_id == AbilityId::SUPERNOVA && mod_flags.scepter_active {
+            bota_proto::Aim::Unit
+        } else if ab_id == AbilityId::ELECTRIC_VORTEX && mod_flags.scepter_active {
+            bota_proto::Aim::Own
+        } else {
+            ab_def.map_or(bota_proto::Aim::Own, |d| d.aim)
+        };
+        let passive = (ab_def.is_some_and(|d| d.passive)
+            && !(ab_id == AbilityId::OVERLOAD && mod_flags.upgrades.shard))
+            || (ab_id == AbilityId::BRISTLEBACK && !mod_flags.scepter_active)
+            || (ab_id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !mod_flags.upgrades.shard);
         let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false)
             || read_bool(ab_ent, ab_paths.autocast_state.as_ref()).unwrap_or(false)
             || read_bool(ab_ent, ab_paths.altcast_state.as_ref()).unwrap_or(false);
@@ -845,88 +874,36 @@ pub(crate) fn read_hero_kit(
             }
         }
 
-        raw_visible.push((
-            ab_ent.index(),
-            s2_hidden,
-            AbilityView {
-                id: ab_id,
-                level,
-                max_level,
-                cooldown_left,
-                mana_cost,
-                range,
-                aim,
-                passive,
-                on,
-                can_level: false,
-                learnable,
-                charges,
-                charge_restore_left,
-            },
-        ));
+        let view = AbilityView {
+            id: ab_id,
+            level,
+            max_level,
+            cooldown_left,
+            mana_cost,
+            range,
+            aim,
+            passive,
+            on,
+            can_level: false,
+            learnable,
+            charges,
+            charge_restore_left,
+        };
+        if let Some(parent) = sub_parent {
+            hidden_sub_entities.push((ab_ent.index(), s2_hidden, view, parent));
+            continue;
+        }
+
+        raw_visible.push((ab_ent.index(), s2_hidden, view));
     }
 
-    let abilities: Vec<AbilityView>;
-    let ability_entity_to_slot: Vec<(u32, u8)>;
-
-    if hero_id == HeroId::KEZ {
-        (abilities, ability_entity_to_slot) = layout_kez_hud(&raw_visible, &hidden_sub_entities);
-    } else {
-        // Align visible abilities strictly to `bota_core::hero_def(hero_id).abilities` order first
-        // so slot indices match `bota_server` across all 127 heroes (putting Q/W/E/R, innates, and
-        // Shard/Scepter slots in canonical order and appending stolen/invoked/morphed extras after).
-        let mut used = vec![false; raw_visible.len()];
-        let mut ordered: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(raw_visible.len());
-
-        for &exp_id in expected_order {
-            if let Some(pos) = raw_visible
-                .iter()
-                .enumerate()
-                .position(|(i, (_, _, ab))| !used[i] && ab.id == exp_id)
-            {
-                used[pos] = true;
-                ordered.push(raw_visible[pos]);
-            }
-        }
-        for (i, entry) in raw_visible.into_iter().enumerate() {
-            if !used[i] {
-                ordered.push(entry);
-            }
-        }
-
-        // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities (e.g. Invoker invoked
-        // spells, Rubick stolen spells), trim Source 2 `m_bHidden` inactive/ungranted slots first,
-        // then passive innates, before ever dropping an actively shown ability!
-        while ordered.len() > MAX_ABILITY_SLOTS {
-            if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
-                ordered.remove(pos);
-            } else if let Some(pos) = ordered
-                .iter()
-                .rposition(|&(_, _, ab)| bota_core::is_hero_innate(ab.id) && ab.passive)
-            {
-                ordered.remove(pos);
-            } else {
-                ordered.pop();
-            }
-        }
-
-        let mut out_abilities = Vec::with_capacity(ordered.len());
-        let mut out_entity_to_slot = Vec::with_capacity(ordered.len() + hidden_sub_entities.len());
-        for (ent_idx, _, view) in ordered {
-            let slot_idx = out_abilities.len() as u8;
-            out_entity_to_slot.push((ent_idx, slot_idx));
-            out_abilities.push(view);
-        }
-        // Bind hidden cancel/contextual sub-ability entities to their parent ability slot so cancel
-        // and stance-swap orders map cleanly (matching `bota_server`).
-        for (sub_ent, parent_id) in hidden_sub_entities {
-            if let Some(parent_slot) = out_abilities.iter().position(|a| a.id == parent_id) {
-                out_entity_to_slot.push((sub_ent, parent_slot as u8));
-            }
-        }
-        abilities = out_abilities;
-        ability_entity_to_slot = out_entity_to_slot;
-    }
+    let (abilities, ability_entity_to_slot) = layout_hero_abilities(
+        hero_id,
+        expected_order,
+        raw_visible,
+        &hidden_sub_entities,
+        mod_flags.largo_rhapsody,
+    );
 
     // Read item slots 0..18:
     //   0..6   -> active inventory (6)
@@ -1627,7 +1604,14 @@ pub(crate) fn compute_hero_derived_stats(
     let attack_speed_fraction = (clamped_as.raw & 0xffff) as u16;
     let bat_ms = bat_s2
         .filter(|v| v.is_finite() && *v > 0.05)
-        .map(|v| crate::fields::secs_to_ticks(v) * 1000 / rules::TICKS_PER_SECOND)
+        .map(|v| {
+            #[allow(
+                clippy::float_arithmetic,
+                reason = "converting Source 2 base attack time seconds directly to milliseconds"
+            )]
+            let ms = (f64::from(v) * 1000.0).round() as u32;
+            ms
+        })
         .filter(|&ms| ms >= 100)
         .unwrap_or_else(|| unit_def.map_or(1_700, |u| u.attack_time));
     let base_pt_ms = unit_def.map_or(350, |u| u.attack_point);
@@ -1709,7 +1693,22 @@ pub(crate) fn compute_hero_derived_stats(
     } else {
         0
     };
-    let vision_radius = Fixed::from_int(base_vision_s2.saturating_add(night_bonus).max(0));
+    let mut vision_int = base_vision_s2.saturating_add(night_bonus).max(0);
+    if carried.vision_reduce_pct != 0 {
+        let keep = (100 - carried.vision_reduce_pct).clamp(0, 100);
+        vision_int = (i64::from(vision_int) * i64::from(keep) / 100) as i32;
+    }
+    if mod_flags.ravens_veil_blind || effects.iter().any(|e| e.id == EffectId::RAVENS_VEIL_BLIND) {
+        // Matches `bota_server/src/game/systems/kez.rs::RAVENS_VEIL_VISION_PCT` (50%).
+        vision_int = (i64::from(vision_int) * 50 / 100) as i32;
+    }
+    if mod_flags.nightmare_blind || effects.iter().any(|e| e.id == EffectId::BANE_NIGHTMARE) {
+        vision_int = vision_int.min(200);
+    }
+    if mod_flags.reflection_illusion {
+        vision_int = 0;
+    }
+    let vision_radius = Fixed::from_int(vision_int.max(0));
     let true_sight_radius = Fixed::from_int(if has_active_gem { 900 } else { 0 });
 
     // 8. Cast Rates `(cooldown_rate_bp, mana_cost_rate_bp)` when non-nominal.
@@ -1761,6 +1760,195 @@ fn neutral_tier_of(artifact: ItemId) -> Option<u8> {
         }
     }
     None
+}
+
+/// Lays out a hero's projected HUD ability bar and builds the `(entity_index, hud_slot)` order map.
+fn layout_hero_abilities(
+    hero_id: HeroId,
+    expected_order: &[AbilityId],
+    raw_visible: Vec<(u32, bool, AbilityView)>,
+    hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
+    rhapsody_active: bool,
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    if hero_id == HeroId::KEZ {
+        let sub_pairs: Vec<(u32, AbilityId)> = hidden_sub_entities
+            .iter()
+            .map(|&(ent, _, _, parent)| (ent, parent))
+            .collect();
+        return layout_kez_hud(&raw_visible, &sub_pairs);
+    }
+    if hero_id == HeroId::INVOKER {
+        return layout_invoker_hud(&raw_visible, hidden_sub_entities);
+    }
+    // Align visible abilities strictly to `bota_core::hero_def(hero_id).abilities` order first
+    // so slot indices match `bota_server` across all 127 heroes (putting Q/W/E/R, innates, and
+    // Shard/Scepter slots in canonical order and appending stolen/invoked/morphed extras after).
+    let mut used = vec![false; raw_visible.len()];
+    let mut ordered: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(raw_visible.len());
+
+    for &exp_id in expected_order {
+        if let Some(pos) = raw_visible
+            .iter()
+            .enumerate()
+            .position(|(i, (_, _, ab))| !used[i] && ab.id == exp_id)
+        {
+            used[pos] = true;
+            ordered.push(raw_visible[pos]);
+        }
+    }
+    for (i, entry) in raw_visible.into_iter().enumerate() {
+        if !used[i] {
+            ordered.push(entry);
+        }
+    }
+
+    // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities (e.g. Rubick stolen spells),
+    // trim Source 2 `m_bHidden` inactive/ungranted slots first, then passive innates, before ever
+    // dropping an actively shown ability!
+    while ordered.len() > MAX_ABILITY_SLOTS {
+        if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
+            ordered.remove(pos);
+        } else if let Some(pos) = ordered
+            .iter()
+            .rposition(|&(_, _, ab)| bota_core::is_hero_innate(ab.id) && ab.passive)
+        {
+            ordered.remove(pos);
+        } else {
+            ordered.pop();
+        }
+    }
+
+    let mut out_abilities = Vec::with_capacity(ordered.len());
+    let mut out_entity_to_slot = Vec::with_capacity(ordered.len() + hidden_sub_entities.len());
+    for (ent_idx, _, view) in ordered {
+        let slot_idx = out_abilities.len() as u8;
+        out_entity_to_slot.push((ent_idx, slot_idx));
+        out_abilities.push(view);
+    }
+    // Bind hidden cancel/contextual sub-ability entities to their parent ability slot AND swap
+    // the slot's `AbilityView` when the sub-ability is active on HUD (Largo Amphibian Rhapsody
+    // songs, Return Chakram, Illuminate End, Song Cancel, etc.), preserving parent `learnable`
+    // to match `bota_server/src/game/project.rs::contextual_ability`.
+    for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
+        if let Some(parent_slot) = out_abilities.iter().position(|a| a.id == parent_id) {
+            out_entity_to_slot.push((sub_ent, parent_slot as u8));
+            let is_largo_song = matches!(
+                sub_view.id,
+                AbilityId::LARGO_SONG_FIGHT_SONG
+                    | AbilityId::LARGO_SONG_DOUBLE_TIME
+                    | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+            );
+            let active_swap = if is_largo_song {
+                rhapsody_active || (!sub_s2_hidden && sub_view.level > 0)
+            } else {
+                !sub_s2_hidden && sub_view.level > 0
+            };
+            if active_swap {
+                let parent_learnable = out_abilities[parent_slot].learnable;
+                out_abilities[parent_slot] = AbilityView {
+                    learnable: parent_learnable,
+                    level: sub_view.level.max(1),
+                    ..sub_view
+                };
+            }
+        }
+    }
+    (out_abilities, out_entity_to_slot)
+}
+
+const fn empty_ability_view() -> AbilityView {
+    AbilityView {
+        id: AbilityId::EMPTY,
+        level: 0,
+        max_level: 0,
+        cooldown_left: 0,
+        mana_cost: 0,
+        range: 0,
+        aim: bota_proto::Aim::Own,
+        passive: true,
+        on: false,
+        can_level: false,
+        learnable: None,
+        charges: 0,
+        charge_restore_left: 0,
+    }
+}
+
+/// Projects Invoker's HUD (`[QUAS, WEX, EXORT, invoked_0/EMPTY, invoked_1/EMPTY, INVOKE]`)
+/// matching `bota_server/src/game/systems/invoker.rs` (`INVOKED_HUD = [3, 4]`, `INVOKE_HUD = 5`).
+fn layout_invoker_hud(
+    raw_visible: &[(u32, bool, AbilityView)],
+    hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    use bota_core::heroes::invoker::{INVOKED_SPELLS, ORBS};
+
+    let mut hud_slots: [Option<AbilityView>; 6] = [None; 6];
+    let mut ability_entity_to_slot = Vec::with_capacity(12);
+    let mut used = vec![false; raw_visible.len()];
+
+    // Slots 0, 1, 2: Quas, Wex, Exort.
+    for (slot_idx, &orb_id) in ORBS.iter().enumerate() {
+        if let Some(pos) = raw_visible
+            .iter()
+            .enumerate()
+            .position(|(i, &(_, _, ab))| !used[i] && ab.id == orb_id)
+        {
+            used[pos] = true;
+            let (ent_idx, _, view) = raw_visible[pos];
+            hud_slots[slot_idx] = Some(view);
+            ability_entity_to_slot.push((ent_idx, slot_idx as u8));
+        }
+    }
+
+    // Slots 3, 4: up to 2 actively invoked spells (`!s2_hidden`), preserving Source 2 HUD order.
+    let mut invoked_slot = 3usize;
+    for (i, &(ent_idx, s2_hidden, view)) in raw_visible.iter().enumerate() {
+        if used[i] || s2_hidden || !INVOKED_SPELLS.contains(&view.id) {
+            continue;
+        }
+        if invoked_slot <= 4 {
+            used[i] = true;
+            hud_slots[invoked_slot] = Some(view);
+            ability_entity_to_slot.push((ent_idx, invoked_slot as u8));
+            invoked_slot += 1;
+        }
+    }
+
+    // Slot 5: Invoke.
+    if let Some(pos) = raw_visible
+        .iter()
+        .enumerate()
+        .position(|(i, &(_, _, ab))| !used[i] && ab.id == AbilityId::INVOKE)
+    {
+        used[pos] = true;
+        let (ent_idx, _, view) = raw_visible[pos];
+        hud_slots[5] = Some(view);
+        ability_entity_to_slot.push((ent_idx, 5));
+    }
+
+    let mut abilities: Vec<AbilityView> = hud_slots
+        .into_iter()
+        .map(|s| s.unwrap_or_else(empty_ability_view))
+        .collect();
+
+    // Append any non-invoked active extras (slots 6..8, e.g. active innates or drafted spells).
+    for (i, &(ent_idx, s2_hidden, view)) in raw_visible.iter().enumerate() {
+        if used[i] || s2_hidden || INVOKED_SPELLS.contains(&view.id) {
+            continue;
+        }
+        if abilities.len() < MAX_ABILITY_SLOTS {
+            let slot_idx = abilities.len() as u8;
+            abilities.push(view);
+            ability_entity_to_slot.push((ent_idx, slot_idx));
+        }
+    }
+
+    for &(sub_ent, _, _, parent_id) in hidden_sub_entities {
+        if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
+            ability_entity_to_slot.push((sub_ent, parent_slot as u8));
+        }
+    }
+    (abilities, ability_entity_to_slot)
 }
 
 /// Projects Kez's 6-slot discipline HUD (`[Q, W, E, SWITCH_DISCIPLINE, EMPTY, R]`) matching
@@ -1925,5 +2113,245 @@ mod tests {
         );
         assert!(map_after.contains(&(19, 2)));
         assert!(map_after.contains(&(17, 2)));
+    }
+
+    #[test]
+    fn invoker_hud_places_invoked_spells_in_slots_3_4_and_invoke_in_slot_5() {
+        let expected = bota_core::hero_def(HeroId::INVOKER).unwrap().abilities;
+        // 0 invoked spells: [QUAS, WEX, EXORT, EMPTY, EMPTY, INVOKE].
+        let raw_none = vec![
+            (10, false, stub_ability(AbilityId::QUAS)),
+            (11, false, stub_ability(AbilityId::WEX)),
+            (12, false, stub_ability(AbilityId::EXORT)),
+            (15, false, stub_ability(AbilityId::INVOKE)),
+        ];
+        let (hud0, map0) = layout_hero_abilities(HeroId::INVOKER, expected, raw_none, &[], false);
+        assert_eq!(
+            hud0.iter().map(|a| a.id).collect::<Vec<_>>(),
+            vec![
+                AbilityId::QUAS,
+                AbilityId::WEX,
+                AbilityId::EXORT,
+                AbilityId::EMPTY,
+                AbilityId::EMPTY,
+                AbilityId::INVOKE,
+            ]
+        );
+        assert!(map0.contains(&(15, 5)), "INVOKE must bind to HUD slot 5");
+
+        // 2 invoked spells in Source 2 order (SUN_STRIKE in slot 3, TORNADO in slot 4).
+        let raw_two = vec![
+            (10, false, stub_ability(AbilityId::QUAS)),
+            (11, false, stub_ability(AbilityId::WEX)),
+            (12, false, stub_ability(AbilityId::EXORT)),
+            (21, false, stub_ability(AbilityId::SUN_STRIKE)),
+            (22, false, stub_ability(AbilityId::TORNADO)),
+            (15, false, stub_ability(AbilityId::INVOKE)),
+            (23, true, stub_ability(AbilityId::COLD_SNAP)),
+        ];
+        let (hud2, map2) = layout_hero_abilities(HeroId::INVOKER, expected, raw_two, &[], false);
+        assert_eq!(
+            hud2.iter().map(|a| a.id).collect::<Vec<_>>(),
+            vec![
+                AbilityId::QUAS,
+                AbilityId::WEX,
+                AbilityId::EXORT,
+                AbilityId::SUN_STRIKE,
+                AbilityId::TORNADO,
+                AbilityId::INVOKE,
+            ]
+        );
+        assert!(map2.contains(&(21, 3)));
+        assert!(map2.contains(&(22, 4)));
+        assert!(map2.contains(&(15, 5)));
+    }
+
+    #[test]
+    fn largo_rhapsody_and_contextual_subs_replace_parent_slot_view() {
+        let largo_expected = bota_core::hero_def(HeroId::LARGO).unwrap().abilities;
+        let mut catchy = stub_ability(AbilityId::CATCHY_LICK);
+        catchy.aim = bota_proto::Aim::Unit;
+        catchy.learnable = Some(true);
+        let mut frog = stub_ability(AbilityId::FROGSTOMP);
+        frog.aim = bota_proto::Aim::Point;
+        let mut croak = stub_ability(AbilityId::CROAK_OF_GENIUS);
+        croak.aim = bota_proto::Aim::Unit;
+        let rhapsody = stub_ability(AbilityId::AMPHIBIAN_RHAPSODY);
+        let raw_largo = vec![
+            (10, false, catchy),
+            (11, false, frog),
+            (12, false, croak),
+            (13, false, rhapsody),
+        ];
+        let mut s1 = stub_ability(AbilityId::LARGO_SONG_FIGHT_SONG);
+        s1.aim = bota_proto::Aim::Own;
+        let mut s2 = stub_ability(AbilityId::LARGO_SONG_DOUBLE_TIME);
+        s2.aim = bota_proto::Aim::Own;
+        let mut s3 = stub_ability(AbilityId::LARGO_SONG_GOOD_VIBRATIONS);
+        s3.aim = bota_proto::Aim::Own;
+        let subs = vec![
+            (20, false, s1, AbilityId::CATCHY_LICK),
+            (21, false, s2, AbilityId::FROGSTOMP),
+            (22, false, s3, AbilityId::CROAK_OF_GENIUS),
+        ];
+        let (hud, map) =
+            layout_hero_abilities(HeroId::LARGO, largo_expected, raw_largo, &subs, true);
+        assert_eq!(hud[0].id, AbilityId::LARGO_SONG_FIGHT_SONG);
+        assert_eq!(hud[0].aim, bota_proto::Aim::Own);
+        assert_eq!(
+            hud[0].learnable,
+            Some(true),
+            "parent learnable must be preserved during contextual swap"
+        );
+        assert_eq!(hud[1].id, AbilityId::LARGO_SONG_DOUBLE_TIME);
+        assert_eq!(hud[2].id, AbilityId::LARGO_SONG_GOOD_VIBRATIONS);
+        assert!(map.contains(&(20, 0)));
+        assert!(map.contains(&(21, 1)));
+        assert!(map.contains(&(22, 2)));
+
+        // Active RETURN_CHAKRAM (!s2_hidden && level > 0) swaps into CHAKRAM's slot.
+        let timber_expected = bota_core::hero_def(HeroId::SHREDDER).unwrap().abilities;
+        let mut chakram = stub_ability(AbilityId::CHAKRAM);
+        chakram.aim = bota_proto::Aim::Point;
+        let mut ret = stub_ability(AbilityId::RETURN_CHAKRAM);
+        ret.aim = bota_proto::Aim::Own;
+        let (thud, _) = layout_hero_abilities(
+            HeroId::SHREDDER,
+            timber_expected,
+            vec![(30, false, chakram)],
+            &[(31, false, ret, AbilityId::CHAKRAM)],
+            false,
+        );
+        assert_eq!(thud[0].id, AbilityId::RETURN_CHAKRAM);
+        assert_eq!(thud[0].aim, bota_proto::Aim::Own);
+    }
+
+    #[test]
+    fn talent_may_learn_is_empty_when_ability_points_is_zero() {
+        let (may_learn_zero, may_attr_zero) =
+            compute_talent_eligibility(HeroId::PUDGE, Talents::default(), 0, 15, 0, true);
+        assert_eq!(
+            may_learn_zero,
+            Talents::default(),
+            "TalentView::may_learn must be empty when ability_points == 0"
+        );
+        assert!(!may_attr_zero);
+
+        let (may_learn_one, _) =
+            compute_talent_eligibility(HeroId::PUDGE, Talents::default(), 0, 15, 1, true);
+        assert!(
+            may_learn_one.has(TalentSlot(0)) && may_learn_one.has(TalentSlot(1)),
+            "tier-1 talents must be learnable at level 15 with 1 unspent ability point"
+        );
+    }
+
+    #[test]
+    fn winter_wyvern_edda_fifth_rank_is_learnable_at_hero_level_7() {
+        // With Eldwurm's Edda granting +1 free rank (max_level == 5), a hero at level 7 with
+        // current rank 4 has spent 3 skill points and can learn the 5th rank (`level_floor(3) == 7`).
+        assert!(
+            compute_ability_learnable(AbilityId::SPLINTER_BLAST, 4, 5, 7, 1, true),
+            "Edda-enhanced 5th rank must be learnable at hero level 7"
+        );
+        assert!(
+            !compute_ability_learnable(AbilityId::SPLINTER_BLAST, 4, 5, 6, 1, true),
+            "Edda-enhanced 5th rank must wait until hero level 7"
+        );
+    }
+
+    #[test]
+    fn bat_ms_preserves_exact_milliseconds_without_30hz_quantization() {
+        let derived = compute_hero_derived_stats(
+            HeroId::ANTIMAGE,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            Some(0.0),
+            Some(25.0),
+            310,
+            1800,
+            Some(1.45),
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[],
+        );
+        assert_eq!(
+            derived.attack_time, 1450,
+            "1.45s BAT at 100 AS must yield 1450ms, not 30Hz-quantized 1466ms"
+        );
+    }
+
+    #[test]
+    fn vision_radius_applies_carried_reduction_and_blind_effects() {
+        let blind_effect = EffectView {
+            id: EffectId::RAVENS_VEIL_BLIND,
+            ticks_left: Some(90),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: Some(90),
+        };
+        let blinded = compute_hero_derived_stats(
+            HeroId::PUDGE,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            None,
+            None,
+            280,
+            1800,
+            None,
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[blind_effect],
+        );
+        assert_eq!(
+            blinded.vision_radius,
+            Fixed::from_int(900),
+            "Raven's Veil blind must halve vision radius (1800 -> 900)"
+        );
+
+        let manic_id = catalogue()
+            .item_by_key("item_enhancement_manic")
+            .expect("item_enhancement_manic");
+        let manic = compute_hero_derived_stats(
+            HeroId::PUDGE,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            None,
+            None,
+            280,
+            1800,
+            None,
+            &[],
+            Some(NeutralSlotSnapshot {
+                artifact: manic_id,
+                enchantment: manic_id,
+                enchantment_level: 1,
+                tier: 5,
+                cooldown_left: 0,
+                mana_cost: 0,
+                active: false,
+            }),
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[],
+        );
+        assert!(
+            manic.vision_radius < Fixed::from_int(1800),
+            "carried vision_reduce_pct (Manic) must reduce vision radius, got {:?}",
+            manic.vision_radius
+        );
     }
 }

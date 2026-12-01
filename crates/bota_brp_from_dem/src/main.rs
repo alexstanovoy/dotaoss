@@ -103,7 +103,7 @@ fn run(cli: Cli) -> Result<(), String> {
         let batch_opts = BatchOptions {
             convert: conv_opts,
             workers: cli.workers,
-            write_meta: cli.write_meta,
+            write_meta: cli.write_meta || cli.meta.is_some(),
         };
         let report = convert_batch(&pairs, &batch_opts).map_err(|e| e.to_string())?;
         if let Some(stats_path) = cli.stats_json {

@@ -279,6 +279,31 @@ impl ModifierTracker {
             };
             match name {
                 "modifier_illusion" => flags.is_illusion = true,
+                "modifier_arc_warden_tempest_double"
+                | "modifier_dazzle_nothl_projection_soul_clone" => {
+                    flags.is_clone_modifier = true;
+                }
+                "modifier_slark_shadow_dance"
+                | "modifier_slark_depth_shroud"
+                | "modifier_invisible_truesight_immune" => {
+                    flags.truesight_immune = true;
+                }
+                "modifier_largo_amphibian_rhapsody_self" => flags.largo_rhapsody = true,
+                "modifier_night_stalker_darkness"
+                | "modifier_batrider_firefly"
+                | "modifier_winter_wyvern_arctic_burn_flight" => {
+                    flags.flying_vision = true;
+                }
+                "modifier_kez_ravens_veil_blind" => flags.ravens_veil_blind = true,
+                "modifier_bane_nightmare" => flags.nightmare_blind = true,
+                "modifier_terrorblade_reflection_invulnerability" => {
+                    flags.reflection_illusion = true;
+                }
+                "modifier_winter_wyvern_eldwurms_edda" | "modifier_item_eldwurms_edda" => {
+                    if m.ability_handle.is_some() {
+                        flags.edda_ability_handle = m.ability_handle;
+                    }
+                }
                 "modifier_item_aghanims_shard" => flags.upgrades.shard = true,
                 "modifier_item_ultimate_scepter_consumed" => {
                     flags.upgrades.scepter_blessing = true;
@@ -398,6 +423,14 @@ impl ModifierTracker {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct UnitModifierFlags {
     pub is_illusion: bool,
+    pub is_clone_modifier: bool,
+    pub truesight_immune: bool,
+    pub largo_rhapsody: bool,
+    pub flying_vision: bool,
+    pub ravens_veil_blind: bool,
+    pub nightmare_blind: bool,
+    pub reflection_illusion: bool,
+    pub edda_ability_handle: Option<u32>,
     pub reincarnating: bool,
     pub upgrades: HeroUpgrades,
     pub scepter_active: bool,
@@ -423,7 +456,9 @@ fn is_reveal_modifier(name: &str) -> bool {
         name,
         "modifier_truesight"
             | "modifier_truesight_f"
+            | "modifier_truesight_fow"
             | "modifier_item_dustofappearance"
+            | "modifier_item_ward_true_sight"
             | "modifier_slardar_amplify_damage"
             | "modifier_bounty_hunter_track"
             | "modifier_gem_active_truesight"
@@ -432,6 +467,8 @@ fn is_reveal_modifier(name: &str) -> bool {
             | "modifier_item_seer_stone_truesight"
             | "modifier_bloodseeker_thirst_vision"
             | "modifier_spirit_breaker_charge_of_darkness_vision"
+            | "modifier_spirit_breaker_nether_strike_vision"
+            | "modifier_void_spirit_aether_remnant_unit_truesight"
             | "modifier_zeus_thundergods_wrath_vision"
             | "modifier_beastmaster_hawk_reveal"
     )
@@ -491,5 +528,17 @@ mod tests {
         assert!(!tracker.slots[0].as_ref().unwrap().is_expired(102.0));
         assert!(tracker.slots[0].as_ref().unwrap().is_expired(106.0));
         assert!(!tracker.slots[1].as_ref().unwrap().is_expired(999.0));
+    }
+
+    #[test]
+    fn reveal_modifiers_cover_fow_and_ward_truesight() {
+        assert!(is_reveal_modifier("modifier_truesight_fow"));
+        assert!(is_reveal_modifier("modifier_item_ward_true_sight"));
+        assert!(is_reveal_modifier(
+            "modifier_spirit_breaker_nether_strike_vision"
+        ));
+        assert!(is_reveal_modifier(
+            "modifier_void_spirit_aether_remnant_unit_truesight"
+        ));
     }
 }

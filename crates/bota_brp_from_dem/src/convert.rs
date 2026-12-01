@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use bota_core::{SightBlock, UnitIdentity, rules};
@@ -29,7 +30,7 @@ use dotadem::{
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
-use crate::events::{EventContext, project_combat_log_entry};
+use crate::events::{EventContext, project_combat_log_batch};
 use crate::fields::{
     PosPaths, attack_timings_ms, deadline_to_ticks_left, entity_name, f32_to_fixed,
     game_time_to_tick, indexed, modifier_ticks, paths, pct_to_fixed, read_bool, read_f32, read_i32,
@@ -155,10 +156,19 @@ fn run_conversion<R: Read>(
     let mut combat_log_buf = CombatLogBuffer::new(limits);
 
     let max_brp_bytes = options.max_brp_bytes.or(Some(DEFAULT_REPLAY_MAX_BYTES));
+    let tmp_brp = sibling_temp_path(output, "brp");
+    let tmp_meta = options
+        .meta_path
+        .as_deref()
+        .map(|p| sibling_temp_path(p, "meta"));
+    let mut temp_guard = TempOutputGuard {
+        brp: Some(tmp_brp.clone()),
+        meta: tmp_meta.clone(),
+    };
     let mut writer = ReplayWriter::open(
-        Some(output),
+        Some(&tmp_brp),
         max_brp_bytes,
-        options.meta_path.as_deref(),
+        tmp_meta.as_deref(),
         options.trailer,
     )
     .map_err(|e| ConvertError::Io {
@@ -304,10 +314,62 @@ fn run_conversion<R: Read>(
     conv.finish_match(entities.as_ref(), &mut writer)?;
 
     let write_stats = writer.finish_with_stats();
+    std::fs::rename(&tmp_brp, output).map_err(|e| ConvertError::Io {
+        path: output.display().to_string(),
+        source: e,
+    })?;
+    temp_guard.brp = None;
+    if let (Some(tmp_m), Some(final_m)) = (tmp_meta.as_deref(), options.meta_path.as_deref()) {
+        std::fs::rename(tmp_m, final_m).map_err(|e| ConvertError::Io {
+            path: final_m.display().to_string(),
+            source: e,
+        })?;
+        temp_guard.meta = None;
+    }
+    temp_guard.disarm();
     conv.stats.truncated = write_stats.truncated;
     conv.stats.output_brp_bytes = write_stats.compressed_bytes;
     conv.stats.output_unpacked_bytes = write_stats.unpacked_bytes;
     Ok(conv.stats)
+}
+
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn sibling_temp_path(target: &Path, suffix: &str) -> PathBuf {
+    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("output.{suffix}"));
+    let tmp_name = format!(".{name}.tmp.{pid}.{seq}");
+    match target.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(tmp_name),
+        _ => PathBuf::from(tmp_name),
+    }
+}
+
+struct TempOutputGuard {
+    brp: Option<PathBuf>,
+    meta: Option<PathBuf>,
+}
+
+impl TempOutputGuard {
+    fn disarm(&mut self) {
+        self.brp = None;
+        self.meta = None;
+    }
+}
+
+impl Drop for TempOutputGuard {
+    fn drop(&mut self) {
+        if let Some(p) = self.brp.take() {
+            let _ = std::fs::remove_file(p);
+        }
+        if let Some(p) = self.meta.take() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
 }
 
 fn is_combat_log_kind(kind: u32) -> bool {
@@ -793,6 +855,9 @@ struct GamerulesPaths {
     bad_radar_cd: Option<FieldPath>,
     good_radar_charges: Option<FieldPath>,
     bad_radar_charges: Option<FieldPath>,
+    is_nightstalker_night: Option<FieldPath>,
+    is_temporary_night: Option<FieldPath>,
+    is_temporary_day: Option<FieldPath>,
     stock_team: Vec<Option<FieldPath>>,
     stock_item_id: Vec<Option<FieldPath>>,
     stock_time: Vec<Option<FieldPath>>,
@@ -827,6 +892,9 @@ impl GamerulesPaths {
             bad_radar_cd,
             good_radar_charges,
             bad_radar_charges,
+            is_nightstalker_night,
+            is_temporary_night,
+            is_temporary_day,
         ] = paths(
             entities,
             cls,
@@ -850,6 +918,9 @@ impl GamerulesPaths {
                 "m_pGameRules.m_fBadRadarCooldown",
                 "m_pGameRules.m_iGoodRadarCharges",
                 "m_pGameRules.m_iBadRadarCharges",
+                "m_pGameRules.m_bIsNightstalkerNight",
+                "m_pGameRules.m_bIsTemporaryNight",
+                "m_pGameRules.m_bIsTemporaryDay",
             ],
         );
         self.game_state = game_state;
@@ -871,6 +942,9 @@ impl GamerulesPaths {
         self.bad_radar_cd = bad_radar_cd;
         self.good_radar_charges = good_radar_charges;
         self.bad_radar_charges = bad_radar_charges;
+        self.is_nightstalker_night = is_nightstalker_night;
+        self.is_temporary_night = is_temporary_night;
+        self.is_temporary_day = is_temporary_day;
         self.stock_team = indexed::<MAX_STOCK_SLOTS>(
             entities,
             cls,
@@ -1110,6 +1184,9 @@ struct ActiveRadar {
     found: bool,
 }
 
+/// Cached identity, kind, and position of a structure entity for combat-log resolution.
+type StructureEntry = (EntityId, UnitKind, Vec2);
+
 /// Core conversion state machine across ticks.
 struct Converter {
     stats: ConvertStats,
@@ -1135,8 +1212,11 @@ struct Converter {
     ability_entity_map: FxHashMap<(SlotId, u32), (AbilitySlot, bool)>,
     unit_item_entity_map: FxHashMap<(u32, u32), (ItemSlot, ItemId)>,
     item_entity_map: FxHashMap<(SlotId, u32), (ItemSlot, ItemId)>,
-    // Remember structure entity info by (name, team) even after deletion so combat log deaths map.
-    structure_index: BTreeMap<(String, Team), (EntityId, UnitKind, Vec2)>,
+    // Remember all structure entities by `(name, team)` even after deletion so combat log deaths
+    // resolve unambiguously for duplicate template names (`Tower4`, `Filler`) using `died_structures`.
+    structure_index: BTreeMap<(String, Team), Vec<StructureEntry>>,
+    prev_alive_structures: BTreeSet<EntityId>,
+    died_structures_this_tick: BTreeSet<EntityId>,
     // Remember primary hero `EntityId` once spawned so dead heroes keep their handle.
     hero_entity_id: FxHashMap<SlotId, EntityId>,
     // Remember last known hero key -> (SlotId, EntityId, Team) for combat log attribution.
@@ -1221,6 +1301,8 @@ impl Converter {
             unit_item_entity_map: FxHashMap::default(),
             item_entity_map: FxHashMap::default(),
             structure_index: BTreeMap::new(),
+            prev_alive_structures: BTreeSet::new(),
+            died_structures_this_tick: BTreeSet::new(),
             hero_entity_id: FxHashMap::default(),
             hero_key_map: FxHashMap::default(),
             prev_neutral: FxHashMap::default(),
@@ -1565,6 +1647,16 @@ impl Converter {
         };
 
         let layouts = &self.layouts;
+        let entity_pos_of_index = |ent_idx: u32| -> Option<Vec2> {
+            let ent = entities.get(ent_idx)?;
+            if !ent.is_active() {
+                return None;
+            }
+            if let Some(layout) = layouts.get(&ent.class_id()) {
+                return layout.pos.read_vec2(ent);
+            }
+            PosPaths::resolve(entities, ent.class_id()).read_vec2(ent)
+        };
         let planted_tree_pos = |ent_idx: u32| -> Option<Vec2> {
             let ent = entities.get(ent_idx)?;
             if !ent.is_active() {
@@ -1587,6 +1679,7 @@ impl Converter {
             is_non_roster_controller: &is_non_roster_controller,
             hero_of_slot: &hero_of_slot,
             entity_id_of_index: &entity_id_of_index,
+            entity_pos_of_index: &entity_pos_of_index,
             ability_slot_of_entity: &ability_slot_of_entity,
             ability_key_of_entity: &ability_key_of_entity,
             item_slot_of_entity: &item_slot_of_entity,
@@ -1771,20 +1864,23 @@ impl Converter {
             }
             let hero_key_map = &self.hero_key_map;
             let structure_index = &self.structure_index;
+            let died_structures = &self.died_structures_this_tick;
             let pid_to_slot = &self.player_id_to_slot;
             let hero_slot_by_key = |key: &str| hero_key_map.get(key).copied();
             let structure_by_name_team = |name: &str, team: Team| {
                 structure_index
                     .get(&(name.to_owned(), team))
-                    .copied()
+                    .and_then(|entries| select_structure_entry(entries, died_structures))
                     .or_else(|| {
                         // Fallback classify by combat log name prefix.
                         let kind = structure_kind_from_name(name)?;
-                        // Find any matching structure of that team and kind.
-                        structure_index
+                        let matching: Vec<(EntityId, UnitKind, Vec2)> = structure_index
                             .iter()
-                            .find(|((_, t), (_, k, _))| *t == team && *k == kind)
-                            .map(|(_, &val)| val)
+                            .filter(|((_, t), _)| *t == team)
+                            .flat_map(|(_, list)| list.iter().copied())
+                            .filter(|&(_, k, _)| k == kind)
+                            .collect();
+                        select_structure_entry(&matching, died_structures)
                     })
             };
             let slot_from_player_id = |pid: i32| pid_to_slot.get(&pid).copied();
@@ -1795,9 +1891,7 @@ impl Converter {
                 tormentor_entity: self.tormentor_entity,
                 slot_from_player_id: &slot_from_player_id,
             };
-            for entry in &decoded_entries {
-                project_combat_log_entry(entry, &names, &ctx, &mut events);
-            }
+            project_combat_log_batch(&decoded_entries, &names, &ctx, &mut events);
             combat_log_buf.clear();
         }
         events.truncate(MAX_EVENTS_PER_BATCH);
@@ -2260,8 +2354,19 @@ impl Converter {
         let schedule = rules::Schedule {
             horn: pregame_ticks,
         };
-        let is_night = bota_core::time_of_day(bota_tick, schedule).night;
+        let base_night = bota_core::time_of_day(bota_tick, schedule).night;
+        let ns_night =
+            read_bool(gr_ent, self.gamerules.is_nightstalker_night.as_ref()).unwrap_or(false);
+        let temp_night =
+            read_bool(gr_ent, self.gamerules.is_temporary_night.as_ref()).unwrap_or(false);
+        let temp_day = read_bool(gr_ent, self.gamerules.is_temporary_day.as_ref()).unwrap_or(false);
+        let is_night = if temp_day {
+            false
+        } else {
+            base_night || ns_night || temp_night
+        };
         let map_data = dota_map_data();
+        let mut current_alive_structures: BTreeSet<EntityId> = BTreeSet::new();
 
         // Per-seat state collected while visiting heroes and couriers.
         let mut dead_hero_kits: FxHashMap<SlotId, Kit> = FxHashMap::default();
@@ -2425,6 +2530,7 @@ impl Converter {
                     ab_pts,
                     true,
                     died_at,
+                    mod_flags,
                     &layout.abilities,
                     &layout.items,
                     entities,
@@ -2536,6 +2642,7 @@ impl Converter {
             let mut hero_is_clone_flag = false;
             let mut hero_is_phantom_flag = false;
             let mut hero_same_owner_pick = false;
+            let mut hero_same_owner_team = false;
 
             let unit_kind = match layout.kind {
                 ClassKind::Hero(hero_from_cls) => {
@@ -2544,12 +2651,13 @@ impl Converter {
                         hero_opt = Some(seat.hero);
                         owner_opt = Some(seat.slot);
                     } else {
-                        // Illusion, clone (Meepo / Arc Warden Tempest Double), or cross-hero replica.
+                        // Illusion, clone (Meepo / Tempest Double / Dazzle Soul), or cross-hero replica.
                         owner_opt = self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent);
                         let actual_hero = hero_from_cls
                             .or_else(|| ent_name.and_then(|n| catalogue().hero_by_name(n)));
                         let owner_pick = owner_opt
                             .and_then(|s| self.active_picks.iter().find(|p| p.slot == s).copied());
+                        hero_same_owner_team = owner_pick.is_some_and(|p| p.team == team);
                         hero_same_owner_pick = owner_pick.is_some_and(|p| {
                             p.team == team && actual_hero.is_none_or(|h| h == p.hero)
                         });
@@ -2660,16 +2768,26 @@ impl Converter {
 
             // Remember buildings by NPC template name (`npc_dota_goodguys_tower1_top`, matching
             // `CombatLogNames`) as well as `EntityNames` (`dota_goodguys_tower1_top`) so combat
-            // log `StructureDestroyed` and structure `Damaged` events resolve 1:1 to exact IDs.
+            // log `StructureDestroyed` and structure `Damaged` events resolve 1:1 to exact IDs,
+            // including duplicate names (`Tower4`, `Filler`).
             if bota_core::kind_def(unit_kind).structure {
+                current_alive_structures.insert(eid);
+                let mut record_struct = |name: &str| {
+                    let list = self
+                        .structure_index
+                        .entry((name.to_owned(), team))
+                        .or_default();
+                    if let Some(existing) = list.iter_mut().find(|(id, _, _)| *id == eid) {
+                        *existing = (eid, unit_kind, pos);
+                    } else {
+                        list.push((eid, unit_kind, pos));
+                    }
+                };
                 if let Some(name) = npc_name {
-                    self.structure_index
-                        .insert((name.to_owned(), team), (eid, unit_kind, pos));
+                    record_struct(name);
                 }
                 if let Some(name) = ent_name {
-                    self.structure_index
-                        .entry((name.to_owned(), team))
-                        .or_insert((eid, unit_kind, pos));
+                    record_struct(name);
                 }
             }
 
@@ -2719,6 +2837,7 @@ impl Converter {
                     ab_pts,
                     true,
                     None,
+                    mod_flags,
                     &layout.abilities,
                     &layout.items,
                     entities,
@@ -2773,6 +2892,7 @@ impl Converter {
                     0,
                     false,
                     None,
+                    mod_flags,
                     &layout.abilities,
                     &layout.items,
                     entities,
@@ -2803,7 +2923,7 @@ impl Converter {
                 hero_neutral_snap = kit_snap.neutral;
                 hero_learned_talents = Some(kit_snap.talents.learned);
 
-                let is_clone_body = hero_is_clone_flag
+                let is_clone_body = (hero_is_clone_flag || mod_flags.is_clone_modifier)
                     && !hero_is_phantom_flag
                     && !mod_flags.is_illusion
                     && hero_same_owner_pick
@@ -2811,10 +2931,11 @@ impl Converter {
                         .iter()
                         .any(|a| bota_core::fields_clone_bodies(a.id));
                 is_illusion_body = !is_clone_body;
-                // Cross-hero replicas (e.g. Dark Seer Wall of Replica, Shadow Demon Disruption of
-                // an enemy) carry the copied hero's `HeroId`; drop `owner` so player-perspective
-                // `own_hero_claims` validation accepts them alongside the creator's own hero.
-                if is_illusion_body && !hero_same_owner_pick {
+                // Cross-hero illusions on the creator's own team (Dark Seer Wall of Replica,
+                // Shadow Demon Disruption, Grimstroke Dark Portrait) retain their `owner` so
+                // player-perspective `OrderContext` accepts orders issued to them; only drop
+                // `owner` for opposing-team or uncontrollable Reflection illusions.
+                if is_illusion_body && (!hero_same_owner_team || mod_flags.reflection_illusion) {
                     owner_opt = None;
                 }
             } else if unit_kind == UnitKind::Courier
@@ -2891,6 +3012,7 @@ impl Converter {
                 team,
                 effects_bits,
                 state64,
+                mod_flags.truesight_immune,
                 now_secs,
                 rad_ent,
                 dire_ent,
@@ -3062,7 +3184,8 @@ impl Converter {
             let final_vision_int = vision_radius.to_int();
             if final_vision_int > 0 {
                 let tier = map_data.ground_tier(pos);
-                let is_flying = layout.kind == ClassKind::Courier && level >= 4;
+                let is_flying =
+                    (layout.kind == ClassKind::Courier && level >= 4) || mod_flags.flying_vision;
                 match team {
                     Team::Radiant => {
                         team_vision_sources[0].push((pos, final_vision_int, tier, is_flying));
@@ -3239,6 +3362,13 @@ impl Converter {
                 active_item: None,
             });
         }
+
+        self.died_structures_this_tick = self
+            .prev_alive_structures
+            .difference(&current_alive_structures)
+            .copied()
+            .collect();
+        self.prev_alive_structures = current_alive_structures;
 
         // World trees (`m_bWorldTreeState`) and planted trees (`CDOTA_TempTree`) BEFORE ground
         // items, runes, and projectiles so `self.sight_block` reflects this tick's exact forest.
@@ -4076,6 +4206,7 @@ impl Converter {
         team: Team,
         effects_bits: u32,
         state64: u64,
+        mod_truesight_immune: bool,
         now_secs: f32,
         rad_ent: Option<&Entity>,
         dire_ent: Option<&Entity>,
@@ -4091,9 +4222,10 @@ impl Converter {
         let hidden =
             effects_bits & unit_state::EF_NODRAW != 0 || state64 & unit_state::OUT_OF_GAME != 0;
         let invisible = state64 & unit_state::INVISIBLE != 0;
-        let truesight_immune = state64 & unit_state::TRUESIGHT_IMMUNE != 0;
-        let needs_reveal =
-            invisible || matches!(class_kind, ClassKind::WardObserver | ClassKind::WardSentry);
+        let truesight_immune = state64 & unit_state::TRUESIGHT_IMMUNE != 0 || mod_truesight_immune;
+        let needs_reveal = invisible
+            || truesight_immune
+            || matches!(class_kind, ClassKind::WardObserver | ClassKind::WardSentry);
         let team_of = |h: u32| handle_to_team.get(&h).copied();
 
         let enemy_sees = |observer: Team, data_paths: &TeamDataPaths, data_ent: Option<&Entity>| {
@@ -4589,6 +4721,17 @@ fn unit_hull(
     }
 }
 
+fn select_structure_entry(
+    entries: &[StructureEntry],
+    died_this_tick: &BTreeSet<EntityId>,
+) -> Option<StructureEntry> {
+    entries
+        .iter()
+        .copied()
+        .find(|(eid, _, _)| died_this_tick.contains(eid))
+        .or_else(|| entries.first().copied())
+}
+
 fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
     if name.contains("tower") {
         Some(UnitKind::Tower)
@@ -4642,5 +4785,32 @@ mod tests {
         );
         assert!(is_known_summon_class("CDOTA_Unit_IngisFatuus"));
         assert!(is_known_summon_class("CDOTA_Unit_IgnisFatuus"));
+    }
+
+    #[test]
+    fn structure_disambiguation_picks_died_tower4_over_surviving_sibling() {
+        let t4_left = EntityId {
+            idx: 101,
+            generation: 1,
+        };
+        let t4_right = EntityId {
+            idx: 102,
+            generation: 1,
+        };
+        let entries = vec![
+            (t4_left, UnitKind::Tower, Vec2::from_ints(1200, 1400)),
+            (t4_right, UnitKind::Tower, Vec2::from_ints(1400, 1200)),
+        ];
+        let mut died = BTreeSet::new();
+        died.insert(t4_right);
+        assert_eq!(
+            select_structure_entry(&entries, &died),
+            Some((t4_right, UnitKind::Tower, Vec2::from_ints(1400, 1200)))
+        );
+        // Without a death transition (e.g. Damaged event), falls back deterministically to first.
+        assert_eq!(
+            select_structure_entry(&entries, &BTreeSet::new()),
+            Some((t4_left, UnitKind::Tower, Vec2::from_ints(1200, 1400)))
+        );
     }
 }

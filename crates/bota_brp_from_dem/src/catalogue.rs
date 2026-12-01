@@ -49,7 +49,7 @@ impl CatalogueIndex {
         }
         for &(alias, canonical) in ITEM_KEY_ALIASES {
             if let Some(&id) = items_by_key.get(canonical) {
-                items_by_key.insert(alias, id);
+                items_by_key.entry(alias).or_insert(id);
             }
         }
 
@@ -59,7 +59,7 @@ impl CatalogueIndex {
         }
         for &(alias, canonical) in ABILITY_KEY_ALIASES {
             if let Some(&id) = abilities_by_key.get(canonical) {
-                abilities_by_key.insert(alias, id);
+                abilities_by_key.entry(alias).or_insert(id);
             }
         }
 
@@ -71,7 +71,7 @@ impl CatalogueIndex {
         }
         for &(alias, canonical) in EFFECT_KEY_ALIASES {
             if let Some(&id) = effects_by_key.get(canonical) {
-                effects_by_key.insert(alias, id);
+                effects_by_key.entry(alias).or_insert(id);
             }
         }
 
@@ -327,8 +327,21 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_riki_innate_backstab",
     ),
     (
-        "modifier_slark_saltwater_shiv_effect",
-        "modifier_slark_saltwater_shiv_buff",
+        "modifier_dazzle_nothl_projection_soul_clone",
+        "modifier_dazzle_nothl_projection_soul_debuff",
+    ),
+    ("modifier_slark_depth_shroud", "modifier_slark_shadow_dance"),
+    (
+        "modifier_slark_essence_shift_debuff",
+        "modifier_slark_essence_shift_debuff_counter",
+    ),
+    (
+        "modifier_miniboss_radiance_debuff",
+        "modifier_item_radiance_debuff",
+    ),
+    (
+        "modifier_item_orb_of_frost_debuff",
+        "modifier_orb_of_frost_debuff",
     ),
     (
         "modifier_brewmaster_primal_split_fire_phase",
@@ -384,10 +397,6 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_lycan_summon_wolves_invis",
     ),
     (
-        "modifier_largo_amphibian_rhapsody_self",
-        "modifier_largo_amphibian_rhapsody_ambient_buff",
-    ),
-    (
         "modifier_marci_bodyguarded",
         "modifier_marci_bodyguard_barrier",
     ),
@@ -404,3 +413,41 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_odobenus_blight_debuff",
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalogue_aliases_never_clobber_canonical_effects_and_map_742a_combat_modifiers() {
+        let cat = catalogue();
+        // Canonical bota_core::EFFECTS keys must never be overwritten by EFFECT_KEY_ALIASES.
+        assert_eq!(
+            cat.effect_by_key("modifier_largo_amphibian_rhapsody_self"),
+            Some(EffectId::LARGO_AMPHIBIAN_RHAPSODY),
+            "modifier_largo_amphibian_rhapsody_self must map to LARGO_AMPHIBIAN_RHAPSODY, not ambient aura"
+        );
+        let shiv_canonical = bota_core::EFFECTS
+            .iter()
+            .find(|e| e.key == "modifier_slark_saltwater_shiv_effect")
+            .expect("canonical saltwater shiv effect")
+            .id;
+        assert_eq!(
+            cat.effect_by_key("modifier_slark_saltwater_shiv_effect"),
+            Some(shiv_canonical)
+        );
+        // Verified Dota 7.42a combat modifier aliases.
+        assert_eq!(
+            cat.effect_by_key("modifier_dazzle_nothl_projection_soul_clone"),
+            Some(EffectId::NOTHL_PROJECTION_SOUL)
+        );
+        assert_eq!(
+            cat.effect_by_key("modifier_slark_depth_shroud"),
+            Some(EffectId::SHADOW_DANCE)
+        );
+        assert_eq!(
+            cat.effect_by_key("modifier_miniboss_radiance_debuff"),
+            cat.effect_by_key("modifier_item_radiance_debuff")
+        );
+    }
+}

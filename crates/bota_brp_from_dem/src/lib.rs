@@ -496,16 +496,21 @@ mod tests {
         assert_eq!(m9, Talents::default());
         assert!(a9, "attribute bonus rank 1 opens by level 2");
 
-        let (m10, _) =
+        let (m10_no_pts, a10_no_pts) =
             kit::compute_talent_eligibility(HeroId::AXE, Talents::default(), 0, 10, 0, true);
+        assert_eq!(m10_no_pts, Talents::default());
+        assert!(!a10_no_pts);
+
+        let (m10, _) =
+            kit::compute_talent_eligibility(HeroId::AXE, Talents::default(), 0, 10, 1, true);
         assert!(m10.has(TalentSlot(0)) && m10.has(TalentSlot(1)));
         assert!(!m10.has(TalentSlot(2)));
 
         let learned0 = Talents::default().with(TalentSlot(0));
-        let (m10_after, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 10, 0, true);
+        let (m10_after, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 10, 1, true);
         assert_eq!(m10_after, Talents::default());
 
-        let (m27, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 27, 0, true);
+        let (m27, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 27, 1, true);
         assert!(
             m27.has(TalentSlot(1)),
             "level 27 unlocks remaining tier-0 talent"

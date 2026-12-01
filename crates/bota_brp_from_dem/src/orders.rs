@@ -2,8 +2,8 @@
 
 use bota_proto::limits::{HERO_ITEM_SLOTS, MAX_ORDERS_TOLD};
 use bota_proto::{
-    AbilitySlot, EntityId, HeroId, ItemId, ItemSlot, Order, SlotId, SlotOrder, TalentSlot, Target,
-    Vec2,
+    AbilitySlot, Aim, EntityId, HeroId, ItemId, ItemSlot, Order, SlotId, SlotOrder, TalentSlot,
+    Target, Vec2,
 };
 use dotadem::kinds::unit_orders;
 use dotadem::message::dota::SpectatorUnitOrders;
@@ -36,6 +36,7 @@ pub(crate) struct OrderContext<'a> {
     pub is_non_roster_controller: &'a dyn Fn(i32) -> bool,
     pub hero_of_slot: &'a dyn Fn(SlotId) -> Option<(u32, HeroId)>,
     pub entity_id_of_index: &'a dyn Fn(u32) -> Option<EntityId>,
+    pub entity_pos_of_index: &'a dyn Fn(u32) -> Option<Vec2>,
     pub ability_slot_of_entity: &'a dyn Fn(SlotId, Option<u32>, u32) -> Option<(AbilitySlot, bool)>,
     pub ability_key_of_entity: &'a dyn Fn(u32) -> Option<&'a str>,
     pub item_slot_of_entity: &'a dyn Fn(SlotId, Option<u32>, u32) -> Option<(ItemSlot, ItemId)>,
@@ -316,7 +317,7 @@ impl OrderDecoder {
                         (Some(p), None) => Target::Pos(p),
                         _ => Target::None,
                     };
-                    resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
+                    resolve_cast_or_use(msg.ability_id, slot, actor_src, target, pos, false, ctx)
                 }
                 unit_orders::CAST_TARGET => {
                     let pending_end = self.take_matching_vector(
@@ -325,6 +326,11 @@ impl OrderDecoder {
                         msg.ability_id,
                         msg.sequence_number,
                     );
+                    let target_unit_pos = msg
+                        .target_index
+                        .and_then(|t| u32::try_from(t).ok())
+                        .and_then(|idx| (ctx.entity_pos_of_index)(idx))
+                        .or(pos);
                     let target = match (target_entity, pending_end, pos) {
                         (Some(unit), Some(end), _) => Target::VectorUnit { unit, end },
                         (Some(unit), None, _) => Target::Unit(unit),
@@ -332,7 +338,15 @@ impl OrderDecoder {
                         (None, None, Some(p)) => Target::Pos(p),
                         _ => Target::None,
                     };
-                    resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
+                    resolve_cast_or_use(
+                        msg.ability_id,
+                        slot,
+                        actor_src,
+                        target,
+                        target_unit_pos,
+                        false,
+                        ctx,
+                    )
                 }
                 unit_orders::CAST_TARGET_TREE => {
                     let tree_pos = msg
@@ -348,7 +362,15 @@ impl OrderDecoder {
                         })
                         .or(pos);
                     let target = tree_pos.map_or(Target::None, Target::Pos);
-                    resolve_cast_or_use(msg.ability_id, slot, actor_src, target, false, ctx)
+                    resolve_cast_or_use(
+                        msg.ability_id,
+                        slot,
+                        actor_src,
+                        target,
+                        tree_pos,
+                        false,
+                        ctx,
+                    )
                 }
                 unit_orders::CAST_NO_TARGET | unit_orders::CAST_RUNE => {
                     if let Some(idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
@@ -374,6 +396,7 @@ impl OrderDecoder {
                                 slot,
                                 actor_src,
                                 Target::None,
+                                None,
                                 false,
                                 ctx,
                             ),
@@ -384,14 +407,21 @@ impl OrderDecoder {
                             slot,
                             actor_src,
                             Target::None,
+                            None,
                             false,
                             ctx,
                         )
                     }
                 }
-                unit_orders::CAST_TOGGLE => {
-                    resolve_cast_or_use(msg.ability_id, slot, actor_src, Target::None, true, ctx)
-                }
+                unit_orders::CAST_TOGGLE => resolve_cast_or_use(
+                    msg.ability_id,
+                    slot,
+                    actor_src,
+                    Target::None,
+                    None,
+                    true,
+                    ctx,
+                ),
                 unit_orders::CAST_TOGGLE_AUTO | unit_orders::CAST_TOGGLE_ALT => {
                     let ab_ent = msg.ability_id.and_then(|a| u32::try_from(a).ok());
                     ab_ent.and_then(|idx| {
@@ -574,6 +604,7 @@ fn resolve_cast_or_use(
     slot: SlotId,
     actor_src: Option<u32>,
     target: Target,
+    target_pos: Option<Vec2>,
     is_toggle: bool,
     ctx: &OrderContext<'_>,
 ) -> Option<Order> {
@@ -588,13 +619,44 @@ fn resolve_cast_or_use(
         });
     }
     let (ab_slot, force_no_target) = (ctx.ability_slot_of_entity)(slot, actor_src, idx)?;
+    let projected = if force_no_target {
+        Target::None
+    } else if let Some(def) = (ctx.ability_key_of_entity)(idx)
+        .and_then(|k| catalogue().ability_by_key(k))
+        .and_then(bota_core::ability_def)
+    {
+        if bota_core::ability_aimed_right(def, &target) {
+            target
+        } else {
+            match target {
+                // In Dota 2 a player may click directly on a unit (`CAST_TARGET`) with a
+                // point-only spell; the engine resolves the target unit's world position.
+                Target::Unit(_) if def.aim == Aim::Point && !def.point_or_unit => {
+                    target_pos.map_or(target, Target::Pos)
+                }
+                // Vector-targeted variants (e.g. Dark Artistry facet, Wall of Replica) whose
+                // `bota_core` definition takes `Aim::Point` project to the cast origin `start`.
+                Target::Vector { start, .. }
+                    if bota_core::ability_aimed_right(def, &Target::Pos(start)) =>
+                {
+                    Target::Pos(start)
+                }
+                // Unit-anchored vector spells (e.g. Dead Shot, Walrus Kick) whose `bota_core`
+                // definition takes `Aim::Unit` project to the anchor unit.
+                Target::VectorUnit { unit, .. }
+                    if bota_core::ability_aimed_right(def, &Target::Unit(unit)) =>
+                {
+                    Target::Unit(unit)
+                }
+                _ => target,
+            }
+        }
+    } else {
+        target
+    };
     Some(Order::Cast {
         slot: ab_slot,
-        target: if force_no_target {
-            Target::None
-        } else {
-            target
-        },
+        target: projected,
     })
 }
 
@@ -701,6 +763,7 @@ mod tests {
             is_non_roster_controller: &non_roster,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
+            entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
@@ -754,6 +817,7 @@ mod tests {
             is_non_roster_controller: &non_roster,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
+            entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
@@ -843,6 +907,7 @@ mod tests {
             is_non_roster_controller: &non_roster,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
+            entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
@@ -957,6 +1022,7 @@ mod tests {
             is_non_roster_controller: &non_roster,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
+            entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
@@ -1023,6 +1089,111 @@ mod tests {
             Order::Use {
                 slot: ItemSlot(0),
                 target: Target::Pos(planted_pos)
+            }
+        );
+    }
+
+    #[test]
+    fn cast_target_on_point_only_and_vector_on_non_vector_project_to_legal_target_kind() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let secret = Vec2::from_ints(4136, 11164);
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let non_roster = |_: i32| false;
+        let hero_of = |_: SlotId| Some((100, HeroId::EARTHSHAKER));
+        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            600 => Some((AbilitySlot(0), false)), // earthshaker_fissure (Aim::Point only)
+            601 => Some((AbilitySlot(3), false)), // dark_seer_wall_of_replica (Aim::Point in bota_core)
+            602 => Some((AbilitySlot(0), false)), // muerta_dead_shot (Aim::Unit in bota_core)
+            _ => None,
+        };
+        let ab_key = |ent: u32| match ent {
+            600 => Some("earthshaker_fissure"),
+            601 => Some("dark_seer_wall_of_replica"),
+            602 => Some("muerta_dead_shot"),
+            _ => None,
+        };
+        let it_slot = |_: SlotId, _: Option<u32>, _: u32| None;
+        let secret_fn = |_: SlotId, _: bool| secret;
+        let planted_fn = |_: u32| None;
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &non_roster,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &eid_of,
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &ab_slot,
+            ability_key_of_entity: &ab_key,
+            item_slot_of_entity: &it_slot,
+            secret_shop_pos: &secret_fn,
+            planted_tree_pos: &planted_fn,
+        };
+
+        // 1. CAST_TARGET on point-only ability (Fissure) with target position -> Target::Pos.
+        let tgt_pos_bytes = encode_vector_pos(250.0, 350.0);
+        let mut fiss = SpectatorUnitOrders::decode(&tgt_pos_bytes).expect("decode fiss");
+        fiss.entindex = Some(2);
+        fiss.order_type = Some(unit_orders::CAST_TARGET);
+        fiss.ability_id = Some(600);
+        fiss.target_index = Some(888);
+        dec.on_message(&fiss, &ctx, &mut cov);
+
+        // 2. VECTOR_TARGET_POSITION + CAST_POSITION on Aim::Point ability -> Target::Pos(start).
+        let end_bytes = encode_vector_pos(500.0, 600.0);
+        let start_bytes = encode_vector_pos(100.0, 200.0);
+        let mut vec_wall = SpectatorUnitOrders::decode(&end_bytes).expect("decode vec_wall");
+        vec_wall.entindex = Some(2);
+        vec_wall.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
+        vec_wall.ability_id = Some(601);
+        vec_wall.sequence_number = Some(1);
+        dec.on_message(&vec_wall, &ctx, &mut cov);
+        let mut cast_wall = SpectatorUnitOrders::decode(&start_bytes).expect("decode cast_wall");
+        cast_wall.entindex = Some(2);
+        cast_wall.order_type = Some(unit_orders::CAST_POSITION);
+        cast_wall.ability_id = Some(601);
+        cast_wall.sequence_number = Some(2);
+        dec.on_message(&cast_wall, &ctx, &mut cov);
+
+        // 3. VECTOR_TARGET_POSITION + CAST_TARGET on Aim::Unit ability -> Target::Unit(unit).
+        let mut vec_dead = SpectatorUnitOrders::decode(&end_bytes).expect("decode vec_dead");
+        vec_dead.entindex = Some(2);
+        vec_dead.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
+        vec_dead.ability_id = Some(602);
+        vec_dead.sequence_number = Some(3);
+        dec.on_message(&vec_dead, &ctx, &mut cov);
+        let mut cast_dead = SpectatorUnitOrders::decode(&[]).expect("decode cast_dead");
+        cast_dead.entindex = Some(2);
+        cast_dead.order_type = Some(unit_orders::CAST_TARGET);
+        cast_dead.ability_id = Some(602);
+        cast_dead.target_index = Some(999);
+        cast_dead.sequence_number = Some(4);
+        dec.on_message(&cast_dead, &ctx, &mut cov);
+
+        let out = dec.drain_tick();
+        assert_eq!(out.len(), 3);
+        assert_eq!(
+            out[0].order,
+            Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Pos(source2_to_vec2(250.0, 350.0)),
+            }
+        );
+        assert_eq!(
+            out[1].order,
+            Order::Cast {
+                slot: AbilitySlot(3),
+                target: Target::Pos(source2_to_vec2(100.0, 200.0)),
+            }
+        );
+        assert_eq!(
+            out[2].order,
+            Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Unit(EntityId {
+                    idx: 999,
+                    generation: 1
+                }),
             }
         );
     }

@@ -1,7 +1,6 @@
 //! Integration, determinism, corruption, batch, and real-replay roundtrip validation tests
 //! verifying converted `.brp` files through `bota_client_core` and `bota_replay`.
 
-use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -13,134 +12,12 @@ use bota_brp_from_dem::{
 };
 use bota_client_core::{
     ClientSession, MatchStatic, ReplayPlayer, SessionOptions, UnpackedReplay, meta_of_replay,
+    project_msg_for_team_with_view, project_view_for_team,
 };
 use bota_proto::{
-    EntityId, EventKind, Fixed, FrameReader, Order, ReplayRecord, SeenBy, ServerMsg, SlotId,
-    SlotOrder, Team, UnitKind, WorldView,
+    EffectId, EntityId, EventKind, Fixed, FrameReader, Order, ReplayRecord, SeenBy, ServerMsg,
+    SlotId, SlotOrder, Team, UnitKind, WorldView,
 };
-
-/// Projects a spectator `WorldView` into a strict single-team FoW perspective matching
-/// `bota_client_core` withholding and `seen_by` rules, stripping fogged enemies/wards/loot/runes/
-/// projectiles and all enemy-private economy, ability, and item metadata.
-fn project_view_for_team(src: &WorldView, team: Team) -> WorldView {
-    let mut v = src.clone();
-    v.viewer = Some(team);
-    v.units.retain(|u| u.seen_by.is_none_or(|s| s.by(team)));
-    let visible_units: BTreeSet<EntityId> = v.units.iter().map(|u| u.id).collect();
-    for u in &mut v.units {
-        u.seen_by = None;
-        u.vision_grant = u.vision_grant.filter(|(side, _)| *side == team);
-        u.effects
-            .retain(|e| e.caster.is_none_or(|c| visible_units.contains(&c)));
-        if u.team != team {
-            u.queue.clear();
-            u.ability_layout_epoch = 0;
-            u.active_item = None;
-            u.cast = None;
-            for ab in &mut u.abilities {
-                ab.learnable = None;
-                ab.charges = 0;
-                ab.charge_restore_left = 0;
-            }
-            for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
-                it.selling = None;
-                it.locked = None;
-                it.disassembly = None;
-                it.rune = None;
-            }
-            u.effects
-                .retain(|e| bota_core::effect_def(e.id).is_none_or(|d| !d.own_side_only));
-        }
-    }
-    v.loot.retain(|l| l.seen_by.is_none_or(|s| s.by(team)));
-    let visible_loot: BTreeSet<EntityId> = v.loot.iter().map(|l| l.id).collect();
-    for l in &mut v.loot {
-        l.seen_by = None;
-    }
-    v.runes.retain(|r| r.seen_by.is_none_or(|s| s.by(team)));
-    for r in &mut v.runes {
-        r.seen_by = None;
-    }
-    v.projectiles
-        .retain(|p| p.seen_by.is_none_or(|s| s.by(team)));
-    for p in &mut v.projectiles {
-        p.seen_by = None;
-        if let Some(s) = p.source
-            && !visible_units.contains(&s)
-        {
-            p.source = None;
-        }
-        if let Some(t) = p.target
-            && !visible_units.contains(&t)
-            && !(p.inflictor.is_none() && visible_loot.contains(&t))
-        {
-            p.target = None;
-        }
-    }
-    for pl in &mut v.players {
-        if pl.team != team {
-            pl.xp = 0;
-            pl.creep_score = None;
-            pl.gold = None;
-            pl.backpack = None;
-            pl.buyback = None;
-            pl.stash = None;
-            pl.kit = None;
-            pl.upgrades = None;
-            pl.scepter_active = None;
-            pl.current_net_worth = None;
-            pl.courier_bag = None;
-            pl.courier_respawn_left = None;
-        }
-    }
-    v.stock.retain(|s| s.team == team);
-    for g in &mut v.glyphs {
-        if g.team != team {
-            g.ready_after = None;
-            g.charges = None;
-        }
-    }
-    let team_slots: BTreeSet<SlotId> = v
-        .players
-        .iter()
-        .filter(|p| p.team == team)
-        .map(|p| p.slot)
-        .collect();
-    for t in &mut v.talents {
-        if !team_slots.contains(&t.slot) {
-            t.may_learn = None;
-            t.may_learn_attribute_bonus = None;
-        }
-    }
-    for l in &mut v.lairs {
-        match team {
-            Team::Radiant => l.alive_known_by.dire = false,
-            Team::Dire => l.alive_known_by.radiant = false,
-            Team::Neutral => l.alive_known_by = SeenBy::default(),
-        }
-    }
-    v
-}
-
-fn project_msg_for_team(msg: &ServerMsg, team: Team) -> ServerMsg {
-    match msg {
-        ServerMsg::Snapshot { view } => ServerMsg::Snapshot {
-            view: project_view_for_team(view, team),
-        },
-        ServerMsg::Events { tick, events } => ServerMsg::Events {
-            tick: *tick,
-            events: events
-                .iter()
-                .filter(|ev| match ev {
-                    EventKind::Scan { team: t, .. } => *t == team,
-                    _ => true,
-                })
-                .cloned()
-                .collect(),
-        },
-        other => other.clone(),
-    }
-}
 
 /// Validates a converted `.brp` file end-to-end against every `bota` consumer:
 /// 1. `UnpackedReplay` (pure-Rust `ruzstd` decompression) + `FrameReader` framing
@@ -349,8 +226,66 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                     _ => {}
                 }
                 // Validate strict team-perspective FoW views across all 10 seats (zero leaks).
-                let rad_msg = project_msg_for_team(&msg, Team::Radiant);
-                let dire_msg = project_msg_for_team(&msg, Team::Dire);
+                let rad_msg =
+                    project_msg_for_team_with_view(&msg, prev_view.as_ref(), Team::Radiant);
+                let dire_msg = project_msg_for_team_with_view(&msg, prev_view.as_ref(), Team::Dire);
+                for (team, team_msg) in [(Team::Radiant, &rad_msg), (Team::Dire, &dire_msg)] {
+                    match team_msg {
+                        ServerMsg::Snapshot { view: tv } => {
+                            for u in &tv.units {
+                                if u.team != team {
+                                    assert!(
+                                        u.abilities.iter().all(|ab| ab.cooldown_left == 0),
+                                        "enemy ability cooldown leaked at tick {} for {:?}",
+                                        tv.tick,
+                                        team
+                                    );
+                                    assert!(
+                                        u.items
+                                            .iter()
+                                            .flatten()
+                                            .chain(&u.town_portal)
+                                            .all(|it| it.cooldown_left == 0 && it.mute_left == 0),
+                                        "enemy item cooldown or mute_left leaked at tick {} for {:?}",
+                                        tv.tick,
+                                        team
+                                    );
+                                    assert_eq!(
+                                        u.cast_rates, None,
+                                        "enemy cast_rates leaked at tick {}",
+                                        tv.tick
+                                    );
+                                    assert!(
+                                        !u.effects.iter().any(|e| e.id == EffectId::SHADOW_DANCE),
+                                        "TRUESIGHT_IMMUNE Slark Shadow Dance/Depth Shroud unit leaked at tick {}",
+                                        tv.tick
+                                    );
+                                }
+                            }
+                        }
+                        ServerMsg::Events { tick, events } => {
+                            if let Some(pv) = prev_view.as_ref() {
+                                for ev in events {
+                                    if let EventKind::NeutralSlotState { slot, ready_at, .. } = ev
+                                        && pv.player(*slot).is_some_and(|p| p.team != team)
+                                    {
+                                        assert_eq!(
+                                            *ready_at, 0,
+                                            "enemy neutral cooldown ready_at leaked at tick {tick} for {team:?}"
+                                        );
+                                    }
+                                    if let EventKind::ItemBought { slot, .. } = ev {
+                                        assert!(
+                                            pv.player(*slot).is_some_and(|p| p.team == team),
+                                            "enemy ItemBought leaked at tick {tick} for {team:?}"
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 for (team, seat_sess) in &mut seat_sessions {
                     let team_msg = if *team == Team::Radiant {
                         rad_msg.clone()
@@ -543,6 +478,364 @@ fn output_path_helper_strips_dem_and_dem_zst_suffixes() {
         output_brp_path(Path::new("/a/b/12345.dem"), out_dir),
         PathBuf::from("/tmp/out/12345.brp")
     );
+}
+
+#[test]
+fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
+    use bota_proto::{
+        AbilityId, AbilityView, AggroView, Aim, Angle, Attributes, HeroId, Inflictor, ItemId,
+        ItemView, OrderDelayView, PlayerView, StatusFlags, SwingView, TalentView, Talents,
+        TetherView, UnitView, Vec2,
+    };
+
+    let own_id = EntityId {
+        idx: 1,
+        generation: 1,
+    };
+    let enemy_vis_id = EntityId {
+        idx: 2,
+        generation: 1,
+    };
+    let enemy_fog_id = EntityId {
+        idx: 3,
+        generation: 1,
+    };
+    let make_hero = |id, team, slot, hero, seen_by| UnitView {
+        id,
+        kind: UnitKind::Hero,
+        team,
+        pos: Vec2::from_ints(500, 500),
+        facing: Angle::default(),
+        hp: 600,
+        max_hp: 600,
+        mana: 300,
+        max_mana: 300,
+        move_speed: Fixed::from_int(300),
+        attack_damage: 50,
+        attack_damage_min: 50,
+        attack_damage_max: 50,
+        hp_regen: Fixed::ZERO,
+        mana_regen: Fixed::ZERO,
+        attack_range: Fixed::from_int(150),
+        attack_time: 1700,
+        attack_point: 300,
+        attack_speed: 100,
+        attack_speed_fraction: 0,
+        armor: Fixed::ZERO,
+        magic_resist: Fixed::ZERO,
+        status_resist: Fixed::ZERO,
+        evasion: Fixed::ZERO,
+        collision: Fixed::from_int(24),
+        bound: Fixed::from_int(24),
+        vision_radius: Fixed::from_int(1800),
+        true_sight_radius: Fixed::ZERO,
+        statuses: StatusFlags::default(),
+        attributes: Attributes::ZERO,
+        primary: None,
+        hero: Some(hero),
+        owner: Some(slot),
+        level: 10,
+        abilities: vec![AbilityView {
+            id: AbilityId::MEAT_HOOK,
+            level: 4,
+            max_level: 4,
+            cooldown_left: 120,
+            mana_cost: 110,
+            range: 1300,
+            aim: Aim::Point,
+            passive: false,
+            on: false,
+            can_level: false,
+            learnable: Some(true),
+            charges: 2,
+            charge_restore_left: 45,
+        }],
+        items: vec![Some(ItemView {
+            id: ItemId::BLINK_DAGGER,
+            charges: None,
+            cooldown_left: 90,
+            mute_left: 60,
+            mode: None,
+            mana_cost: 0,
+            range: 1200,
+            aim: Some(Aim::Point),
+            for_sale: false,
+            owner: slot,
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        })],
+        effects: Vec::new(),
+        town_portal: Some(ItemView {
+            id: ItemId::TOWN_PORTAL_SCROLL,
+            charges: Some(1),
+            cooldown_left: 300,
+            mute_left: 30,
+            mode: None,
+            mana_cost: 75,
+            range: 0,
+            aim: Some(Aim::Building),
+            for_sale: false,
+            owner: slot,
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        }),
+        neutral: None,
+        cast: None,
+        queue: Vec::new(),
+        seen_by: Some(seen_by),
+        hit_health: None,
+        vision_grant: None,
+        cast_rates: Some((8000, 10000)),
+        gathering: None,
+        lit_for: None,
+        forced: None,
+        channel: None,
+        creep_tier: None,
+        action_phase: None,
+        ability_layout_epoch: 3,
+        active_item: None,
+    };
+
+    let make_player = |slot, team, hero, unit| PlayerView {
+        slot,
+        team,
+        hero,
+        unit: Some(unit),
+        level: 10,
+        xp: 5000,
+        gold: Some(1500),
+        stash: Some(vec![None; 6]),
+        kit: None,
+        kills: 1,
+        deaths: 0,
+        assists: 0,
+        last_hits: 0,
+        denies: 0,
+        respawn_left: 0,
+        creep_score: None,
+        seen_at: Some(100),
+        backpack: None,
+        bought_back_at: None,
+        buyback: None,
+        upgrades: None,
+        scepter_active: Some(true),
+        current_net_worth: Some(4000),
+        courier_bag: None,
+        courier_respawn_left: None,
+    };
+
+    let view = WorldView {
+        tick: 100,
+        viewer: None,
+        units: vec![
+            make_hero(
+                own_id,
+                Team::Radiant,
+                SlotId(0),
+                HeroId::PUDGE,
+                SeenBy {
+                    radiant: true,
+                    dire: true,
+                },
+            ),
+            make_hero(
+                enemy_vis_id,
+                Team::Dire,
+                SlotId(5),
+                HeroId::LINA,
+                SeenBy {
+                    radiant: true,
+                    dire: true,
+                },
+            ),
+            make_hero(
+                enemy_fog_id,
+                Team::Dire,
+                SlotId(6),
+                HeroId::SLARK,
+                SeenBy {
+                    radiant: false,
+                    dire: true,
+                },
+            ),
+        ],
+        players: vec![
+            make_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id),
+            make_player(SlotId(5), Team::Dire, HeroId::LINA, enemy_vis_id),
+            make_player(SlotId(6), Team::Dire, HeroId::SLARK, enemy_fog_id),
+        ],
+        order_delays: vec![
+            OrderDelayView {
+                slot: SlotId(0),
+                ticks: 2,
+                settled: None,
+            },
+            OrderDelayView {
+                slot: SlotId(5),
+                ticks: 3,
+                settled: None,
+            },
+        ],
+        aggro: vec![AggroView {
+            unit: enemy_vis_id,
+            target: Some(own_id),
+            swing: Some(SwingView {
+                target: own_id,
+                strike_in: 5,
+            }),
+            hold_left: 0,
+            chase_left: 0,
+            draw_cooldown: 0,
+            returning: false,
+            held_for: Some(10),
+            chased_for: None,
+            draw_wait: Some(20),
+        }],
+        talents: vec![
+            TalentView {
+                slot: SlotId(0),
+                learned: Talents::default(),
+                learnable: Talents::default(),
+                attribute_bonus: 0,
+                attribute_bonus_learnable: false,
+                may_learn: Some(Talents::default()),
+                may_learn_attribute_bonus: Some(false),
+            },
+            TalentView {
+                slot: SlotId(5),
+                learned: Talents::default(),
+                learnable: Talents::default(),
+                attribute_bonus: 0,
+                attribute_bonus_learnable: false,
+                may_learn: Some(Talents::default()),
+                may_learn_attribute_bonus: Some(false),
+            },
+            TalentView {
+                slot: SlotId(6),
+                learned: Talents::default(),
+                learnable: Talents::default(),
+                attribute_bonus: 0,
+                attribute_bonus_learnable: false,
+                may_learn: Some(Talents::default()),
+                may_learn_attribute_bonus: Some(false),
+            },
+        ],
+        tethers: vec![TetherView {
+            id: EntityId {
+                idx: 90,
+                generation: 1,
+            },
+            inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
+            viewer: Team::Dire,
+            source: Some(enemy_vis_id),
+            head: None,
+            spans: Vec::new(),
+        }],
+        ..Default::default()
+    };
+
+    let rad = project_view_for_team(&view, Team::Radiant);
+    assert_eq!(rad.viewer, Some(Team::Radiant));
+    assert!(rad.unit(own_id).is_some());
+    assert!(rad.unit(enemy_vis_id).is_some());
+    assert!(
+        rad.unit(enemy_fog_id).is_none(),
+        "fogged enemy must be hidden"
+    );
+
+    // Own cooldowns preserved.
+    let own = rad.unit(own_id).unwrap();
+    assert_eq!(own.abilities[0].cooldown_left, 120);
+    assert_eq!(own.items[0].as_ref().unwrap().cooldown_left, 90);
+    assert_eq!(own.items[0].as_ref().unwrap().mute_left, 60);
+
+    // Visible enemy cooldowns, mutes, and cast_rates MUST be zeroed/cleared.
+    let enemy = rad.unit(enemy_vis_id).unwrap();
+    assert_eq!(
+        enemy.abilities[0].cooldown_left, 0,
+        "enemy ability cooldown must never leak"
+    );
+    assert_eq!(
+        enemy.items[0].as_ref().unwrap().cooldown_left,
+        0,
+        "enemy item cooldown must never leak"
+    );
+    assert_eq!(
+        enemy.items[0].as_ref().unwrap().mute_left,
+        0,
+        "enemy item mute_left must never leak"
+    );
+    assert_eq!(
+        enemy.town_portal.as_ref().unwrap().cooldown_left,
+        0,
+        "enemy TP cooldown must never leak"
+    );
+    assert_eq!(
+        enemy.town_portal.as_ref().unwrap().mute_left,
+        0,
+        "enemy TP mute_left must never leak"
+    );
+    assert_eq!(enemy.cast_rates, None, "enemy cast_rates must never leak");
+    assert_eq!(
+        rad.order_delays.len(),
+        1,
+        "enemy order_delays must be stripped"
+    );
+    assert!(rad.tethers.is_empty(), "enemy tethers must be stripped");
+    assert!(
+        rad.aggro.is_empty(),
+        "enemy hero target/swing/draw_wait aggro must be stripped"
+    );
+    assert_eq!(
+        rad.player(SlotId(6)).unwrap().unit,
+        None,
+        "fogged enemy PlayerView::unit must be None"
+    );
+    assert!(
+        !rad.talents.iter().any(|t| t.slot == SlotId(6)),
+        "fogged enemy talents must be hidden"
+    );
+}
+
+#[test]
+fn convert_reader_error_leaves_no_partial_brp_or_meta_file() {
+    let dir = std::env::temp_dir().join(format!("bota-atomic-err-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let out = dir.join("should_not_exist.brp");
+    let meta = dir.join("should_not_exist.meta");
+    let opts = ConvertOptions {
+        meta_path: Some(meta.clone()),
+        ..ConvertOptions::default()
+    };
+    // Valid Source 2 header ("PBDEMS2\0" + 8-byte offsets) followed by a corrupted frame varint
+    // reaches past `ReplayWriter::open`, exercising atomic cleanup on mid-stream decode failure.
+    let mut bad_dem = b"PBDEMS2\0".to_vec();
+    bad_dem.extend_from_slice(&[0u8; 8]);
+    bad_dem.extend_from_slice(&[0xffu8; 16]);
+    let err = convert_reader(Cursor::new(bad_dem), &out, &opts);
+    assert!(err.is_err(), "invalid bytes must fail");
+    assert!(
+        !out.exists(),
+        "failed conversion must not leave partial .brp file at {}",
+        out.display()
+    );
+    assert!(
+        !meta.exists(),
+        "failed conversion must not leave partial .meta file at {}",
+        meta.display()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Real Dota 2 `.dem` / `.dem.zst` end-to-end roundtrip + determinism + parallel batch test.

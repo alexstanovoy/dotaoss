@@ -30,6 +30,68 @@ pub(crate) struct EventContext<'a> {
     pub slot_from_player_id: SlotLookupFn<'a>,
 }
 
+/// Projects a single tick's combat log batch into `bota_proto::EventKind`s, pairing
+/// `combat_log::DEATH` hero kills with same-batch `combat_log::GOLD` (`gold_reason == 12`)
+/// kill bounties so `EventKind::Died::bounty` populates `MetaRecord::Kill::gold`.
+pub(crate) fn project_combat_log_batch(
+    entries: &[CombatLogEntry<'_>],
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+    out: &mut Vec<EventKind>,
+) {
+    let mut kill_gold_by_hero: rustc_hash::FxHashMap<EntityId, u32> =
+        rustc_hash::FxHashMap::default();
+    for entry in entries {
+        if entry.kind.map(|k| k.raw()) == Some(combat_log::GOLD)
+            && entry.gold_reason == Some(12)
+            && !entry.is_target_illusion.unwrap_or(false)
+            && let Some(tname) = names.get(entry.target_name)
+            && let Some((_, eid, _)) = (ctx.hero_slot_by_key)(tname)
+        {
+            *kill_gold_by_hero.entry(eid).or_insert(0) += entry.value.unwrap_or(0);
+        }
+    }
+
+    let start_len = out.len();
+    for entry in entries {
+        project_combat_log_entry(entry, names, ctx, out);
+    }
+
+    if kill_gold_by_hero.is_empty() {
+        return;
+    }
+    let mut kills_by_killer: rustc_hash::FxHashMap<EntityId, u32> =
+        rustc_hash::FxHashMap::default();
+    for ev in &out[start_len..] {
+        if let EventKind::Died {
+            killer: Some(k),
+            denied: false,
+            ..
+        } = *ev
+        {
+            *kills_by_killer.entry(k).or_insert(0) += 1;
+        }
+    }
+    for ev in &mut out[start_len..] {
+        if let EventKind::Died {
+            killer: Some(k),
+            denied: false,
+            bounty,
+            ..
+        } = ev
+            && bounty.is_none()
+            && let Some(&total) = kill_gold_by_hero.get(k)
+            && total > 0
+        {
+            let count = kills_by_killer.get(k).copied().unwrap_or(1).max(1);
+            let share = (total / count).min(i32::MAX as u32) as i32;
+            if share > 0 {
+                *bounty = Some(share);
+            }
+        }
+    }
+}
+
 /// Converts one decoded Source 2 combat log entry into zero or more `bota_proto::EventKind`s.
 pub(crate) fn project_combat_log_entry(
     entry: &CombatLogEntry<'_>,
@@ -493,5 +555,74 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn hero_death_bounty_aggregates_combat_log_gold_reason_12() {
+        let tables = test_tables_with_names(&["npc_dota_hero_meepo", "npc_dota_hero_puck"]);
+        let names = CombatLogNames::new(&tables);
+        let hero_lookup = |k: &str| match k {
+            "npc_dota_hero_meepo" => Some((
+                SlotId(0),
+                EntityId {
+                    idx: 10,
+                    generation: 1,
+                },
+                Team::Radiant,
+            )),
+            "npc_dota_hero_puck" => Some((
+                SlotId(5),
+                EntityId {
+                    idx: 20,
+                    generation: 1,
+                },
+                Team::Dire,
+            )),
+            _ => None,
+        };
+        let struct_lookup = |_: &str, _: Team| None;
+        let slot_lookup = |_: i32| None;
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            structure_by_name_team: &struct_lookup,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &slot_lookup,
+        };
+
+        let mut death = CombatLogEntry::decode(&[]).expect("empty entry");
+        death.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DEATH));
+        death.attacker_name = Some(1); // Puck
+        death.target_name = Some(0); // Meepo
+
+        // Source 2 emits `combat_log::GOLD` with `gold_reason == 12` (hero kill) for the killer
+        // in the same tick batch (bounty + killer's assist share).
+        let mut gold_bounty = CombatLogEntry::decode(&[]).expect("empty entry");
+        gold_bounty.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::GOLD));
+        gold_bounty.target_name = Some(1); // Puck receives kill bounty
+        gold_bounty.value = Some(210);
+        gold_bounty.gold_reason = Some(12);
+
+        let mut gold_assist = CombatLogEntry::decode(&[]).expect("empty entry");
+        gold_assist.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::GOLD));
+        gold_assist.target_name = Some(1); // Puck's AoE kill gold share
+        gold_assist.value = Some(40);
+        gold_assist.gold_reason = Some(12);
+
+        let mut out = Vec::new();
+        project_combat_log_batch(&[death, gold_bounty, gold_assist], &names, &ctx, &mut out);
+        assert_eq!(out.len(), 1);
+        assert!(
+            matches!(
+                out[0],
+                EventKind::Died {
+                    gold: 0,
+                    bounty: Some(250),
+                    ..
+                }
+            ),
+            "expected EventKind::Died with gold: 0 and bounty: Some(250), got {:?}",
+            out[0]
+        );
     }
 }
