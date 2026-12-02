@@ -124,13 +124,12 @@ fn phantom_assassin_stifling_dagger_slow_instant_attack_evasion_bkb_linkens_and_
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::COUNTERSPELL,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     evasion_pct: 100,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
+                flags: ModFlags::UNDISPELLABLE,
             },
             Some(fx.foe),
             None,

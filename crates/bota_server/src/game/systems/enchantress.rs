@@ -8,8 +8,8 @@
 //! - Innate — Rabble-Rouser (`enchantress_rabblerouser`)
 
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, beats, clamp_to_map, isqrt64,
-    kind_def, point_ahead, rules as r,
+    ModFlags, ModifierKind as Mk, StatDelta, beats, clamp_to_map, isqrt64, kind_def, point_ahead,
+    rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
@@ -335,7 +335,6 @@ impl World {
         let duration = self.lv_ticks(caster, &data.slow_duration, level);
         let debuff = Mk::stat_mod(
             Ef::ENCHANT_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -(slow as i16),
                 ..StatDelta::ZERO
@@ -418,7 +417,6 @@ impl World {
         });
         let buff = Mk::StatMod {
             effect: Ef::ENCHANT_DOMINATE,
-            dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
                 damage: bonus_dmg.clamp(i16::MIN as i32, i16::MAX as i32) as i16,
@@ -511,7 +509,6 @@ impl World {
         let ms = self.lv_int(c, &d.movespeed, lvl);
         let buff = Mk::stat_mod(
             Ef::NATURES_ATTENDANTS,
-            CoreDispel::No,
             StatDelta {
                 move_speed: ms as i16,
                 ..StatDelta::ZERO
@@ -684,7 +681,7 @@ impl World {
         let root_ticks =
             bota_core::ticks_of_ms((root_base + root_per * creeps.len() as i32).min(max_root))
                 .max(1);
-        let root = Mk::state(Ef::LITTLE_FRIENDS_ROOT, CoreDispel::No, ModFlags::ROOTED);
+        let root = Mk::state(Ef::LITTLE_FRIENDS_ROOT, ModFlags::ROOTED);
         self.apply_ability_stat_mod(
             uc.target,
             root,
@@ -701,7 +698,6 @@ impl World {
         let dur = self.lv_ticks(c, &d.duration, 0);
         let frenzy = Mk::stat_mod(
             Ef::LITTLE_FRIENDS,
-            CoreDispel::No,
             StatDelta {
                 attack_speed: self.lv_int(c, &d.bonus_attack_speed, 0) as i16,
                 move_speed: self.lv_int(c, &d.bonus_move_speed, 0) as i16,
@@ -790,7 +786,6 @@ impl World {
         let dur = self.lv_ticks(target, &d.slow_duration, idx);
         let debuff = Mk::stat_mod(
             Ef::UNTOUCHABLE_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 attack_speed: -(slow as i16),
                 ..StatDelta::ZERO

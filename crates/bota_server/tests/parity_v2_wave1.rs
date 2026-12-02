@@ -1318,6 +1318,13 @@ mod shard_05 {
 
         fn place(&mut self, seat: usize, at: Vec2) {
             self.cheat(seat, Cheat::Teleport { at });
+            // Prevent staged targets from chasing each other after the tested spell ends.
+            self.order(
+                seat,
+                Order::Attack {
+                    target: Target::None,
+                },
+            );
         }
 
         fn advance(&mut self, ticks: u32) {
@@ -3246,6 +3253,14 @@ mod shard_11 {
                     seat,
                     Cheat::Teleport {
                         at: ARENA + Vec2::from_ints(x, y),
+                    },
+                );
+                // Prevent ordinary melee attacks while setting up spell-shield interactions.
+                self.order(
+                    seat,
+                    None,
+                    Order::Attack {
+                        target: Target::None,
                     },
                 );
             }

@@ -6,8 +6,7 @@ use bota_proto::{AbilityId, AbilitySlot, Fixed, RejectReason, Target, UnitKind};
 
 use crate::game::{Entity, World, ability_hooks};
 
-/// Unit-targeted spells that never trigger a spell reflect, whatever they hit.
-const UNREFLECTED: [AbilityId; 2] = [AbilityId::DEATH_SEEKER, AbilityId::SPELL_STEAL];
+use super::spell_block::SpellShield;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CastOutcome {
@@ -23,7 +22,7 @@ impl CastOutcome {
 
 impl World {
     pub(crate) fn ability_is_toggle(&self, entity: Entity, id: AbilityId) -> bool {
-        ability_def(id).is_some_and(|def| def.toggle)
+        ability_def(id).is_some_and(|def| def.toggle())
             || (id == AbilityId::ARCTIC_BURN && self.has_scepter(entity))
     }
 
@@ -64,22 +63,35 @@ impl World {
         self.begin_ability_outcome(entity, slot, target).went()
     }
 
+    pub(crate) fn targeting(
+        &self,
+        caster: Entity,
+        def: &bota_core::AbilityDef,
+        alt_cast: bool,
+    ) -> bota_core::AbilityDef {
+        let upgrades = bota_proto::HeroUpgrades {
+            scepter_blessing: self.has_scepter(caster),
+            shard: self.has_shard(caster),
+            ..Default::default()
+        };
+        let book = self.abilities.get(caster);
+        bota_core::effective_targeting(def, upgrades, alt_cast, |key| {
+            book.is_some_and(|book| book.has_talent_key(key))
+        })
+    }
+
     pub(crate) fn ability_cast_target(
         &self,
         caster: Entity,
         ability: AbilityId,
         target: Target,
     ) -> Target {
-        if (ability == AbilityId::ELECTRIC_VORTEX
-            && self.has_scepter(caster)
-            && matches!(target, Target::Unit(_)))
-            || (ability == AbilityId::STATIC_REMNANT
-                && target == Target::Unit(crate::game::wire_id(caster)))
-        {
-            Target::None
-        } else {
-            target
-        }
+        bota_core::ability_cast_target(
+            ability,
+            self.has_scepter(caster),
+            crate::game::wire_id(caster),
+            target,
+        )
     }
 
     pub(crate) fn begin_ability_outcome(
@@ -127,8 +139,7 @@ impl World {
         let target = self.ability_cast_target(entity, ability.id, target);
         let redirected = self.redirect_planar_pocket(entity, ability.id, target);
         let target = redirected.unwrap_or(target);
-        let Some(blocked) =
-            self.block_aimed_ability(entity, ability.id, def, target, redirected.is_some())
+        let Some(shield) = self.block_aimed_ability(entity, def, target, redirected.is_some())
         else {
             return CastOutcome::Refused;
         };
@@ -137,7 +148,7 @@ impl World {
             (at, ability, def),
             target,
             redirected.is_some(),
-            blocked,
+            shield,
         )
     }
 
@@ -201,19 +212,19 @@ impl World {
     pub(super) fn block_aimed_ability(
         &mut self,
         caster: Entity,
-        ability: AbilityId,
         def: &bota_core::AbilityDef,
         target: Target,
         redirected: bool,
-    ) -> Option<bool> {
+    ) -> Option<SpellShield> {
         if self.refuses_immune_target(def, target) {
             return None;
         }
+        let def = self.targeting(caster, def, false);
         if def.block != bota_core::BlockTiming::Cast {
-            return Some(false);
+            return Some(SpellShield::default());
         }
         if !redirected {
-            return self.block_cast_target(caster, ability, target);
+            return self.block_cast_target(caster, &def, target);
         }
         let Target::Unit(id) = target else {
             return None;
@@ -226,7 +237,7 @@ impl World {
             .get(caster)
             .copied()
             .unwrap_or(bota_proto::Team::Neutral);
-        Some(self.try_spell_block(on, side))
+        Some(self.resolve_spell_shield(caster, on, side, def.reflect, true))
     }
 
     fn finish_ability_cast(
@@ -235,11 +246,11 @@ impl World {
         (at, ability, def): (usize, crate::game::AbilityState, &bota_core::AbilityDef),
         target: Target,
         redirected: bool,
-        blocked: bool,
+        shield: SpellShield,
     ) -> CastOutcome {
+        let blocked = shield.blocked;
         let cost = self.ability_mana_cost(entity, ability.id, ability.level);
         let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
-        let reflectable = self.reflectable_cast(entity, ability.id, def, target);
         // Phase 1: Pre-effect Nether Ward zap — spend mana and resolve ward hits before the
         // spell effect fires; if the zap kills the caster, put on cooldown and abort (`C21`).
         let mut pre_paid_mana = None;
@@ -271,13 +282,13 @@ impl World {
             return CastOutcome::Refused;
         };
         let recall_familiars = ability.id == AbilityId::SUMMON_FAMILIARS && ability.auto_cast;
-        let cooldown = if ability.cooldown > 0 && !def.toggle && !recall_familiars {
+        let cooldown = if ability.cooldown > 0 && !def.toggle() && !recall_familiars {
             self.consume_oblivion_savant_charge(entity);
             None
         } else {
             cooldown_adjust.apply(cooldown)
         };
-        if !def.toggle {
+        if !def.toggle() {
             self.record_oblivion_cast(entity, ability.id);
         }
         let paid = self.pay_for_ability(
@@ -295,7 +306,7 @@ impl World {
             self.finish_successful_slot_cast(entity, ability.id, target);
         }
         if def.procs_magic_stick
-            && !def.toggle
+            && !def.toggle()
             && (blocked || self.ability_channel_duration(entity, ability, target) == 0)
         {
             self.trigger_last_word_on_cast(entity);
@@ -305,8 +316,8 @@ impl World {
             if !blocked {
                 self.trigger_spell_cast_proc(entity, ability.id, target);
             }
-            if reflectable {
-                self.reflect_cast_shield(entity, ability.id, ability.level, target);
+            if let Some(reflection) = shield.reflection {
+                self.reflect_ability(entity, ability.id, ability.level, target, reflection);
             }
             self.maybe_duplicate_soulbind_ability(entity, ability.id, ability.level, target);
         }
@@ -341,8 +352,7 @@ impl World {
     }
 
     fn on_visible_cast(&mut self, entity: Entity, ability: AbilityId, def: &bota_core::AbilityDef) {
-        if !bota_core::ability_data(def.key)
-            .is_some_and(|data| data.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE))
+        if !def.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE)
             && ability != AbilityId::SILENT_AS_THE_GRAVE
             && !self.ability_is_toggle(entity, ability)
         {
@@ -432,55 +442,6 @@ impl World {
             return self.consume_ability_charge(entity, ability);
         }
         result
-    }
-
-    /// Whether a unit-targeted cast of `ability` may be turned back by a spell reflect (Lotus
-    /// Orb, Counterspell): not those the 6997 tooltips say "Does not trigger spell reflect"
-    /// of, Death Seeker, Spell Steal and Void with Aghanim's Shard.
-    pub(crate) fn triggers_spell_reflect(&self, caster: Entity, ability: AbilityId) -> bool {
-        !UNREFLECTED.contains(&ability) && !(ability == AbilityId::VOID && self.has_shard(caster))
-    }
-
-    fn reflectable_cast(
-        &self,
-        caster: Entity,
-        ability: AbilityId,
-        def: &bota_core::AbilityDef,
-        target: Target,
-    ) -> bool {
-        if !matches!(target, Target::Unit(_) | Target::VectorUnit { .. })
-            || def.block != bota_core::BlockTiming::Cast
-            || !self.triggers_spell_reflect(caster, ability)
-        {
-            return false;
-        }
-        if matches!(ability, AbilityId::BOULDER_SMASH | AbilityId::PETRIFY) {
-            return self
-                .earth_spirit_spell_block(caster, ability, target)
-                .flatten()
-                .is_some();
-        }
-        true
-    }
-
-    pub(super) fn reflect_cast_shield(
-        &mut self,
-        caster: Entity,
-        ability: AbilityId,
-        level: u8,
-        target: Target,
-    ) {
-        if matches!(target, Target::Unit(_) | Target::VectorUnit { .. })
-            && self.triggers_spell_reflect(caster, ability)
-            && ability_def(ability).is_some_and(|def| def.block == bota_core::BlockTiming::Cast)
-        {
-            let rank = if ability == AbilityId::SOLAR_BIND {
-                self.carried_level(caster, AbilityId::SPIRIT_FORM)
-            } else {
-                level
-            };
-            self.reflect_ability_if_echo_shell(caster, ability, rank, target);
-        }
     }
 
     /// Pays a cast's cost and runs what a cast sets off; answers the mana it actually paid.
@@ -615,6 +576,7 @@ impl World {
                 feared: (self.feared(entity) && !ignores_disable)
                     || (self.taunted(entity) && !oo_in_duel && !ignores_disable),
                 rooted: self.rooted(entity) || self.leashed(entity),
+                muted: self.muted(entity),
             },
         )
     }
@@ -631,13 +593,8 @@ impl World {
         if self.is_supernova_passenger(entity) && !self.supernova_allows_cast(entity, ability) {
             return Some(RejectReason::Disabled);
         }
-        if Self::is_ringmaster_souvenir(ability) {
-            if self.muted(entity) {
-                return Some(RejectReason::Disabled);
-            }
-            if self.current_souvenir(entity) != Some(ability) {
-                return Some(RejectReason::NotCastable);
-            }
+        if Self::is_ringmaster_souvenir(ability) && self.current_souvenir(entity) != Some(ability) {
+            return Some(RejectReason::NotCastable);
         }
         if (Self::is_largo_song(ability) && !self.is_in_amphibian_rhapsody(entity))
             || (ability == AbilityId::TAME_THE_BEASTS_CRACK
@@ -700,7 +657,7 @@ impl World {
         if let Some(charged_wait) = self.charge_lockout(entity, ability) {
             return charged_wait;
         }
-        if ability.cooldown == 0 || def.toggle {
+        if ability.cooldown == 0 || def.toggle() {
             return ability.cooldown;
         }
         self.oblivion_recast_wait(entity, ability.id)

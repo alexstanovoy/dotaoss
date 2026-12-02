@@ -3,7 +3,7 @@
 
 use bota_core::rules::{self, units};
 use bota_core::{
-    Control, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, Odds, StatDelta, clamp_to_map,
+    Control, ItemPotency, ModFlags, ModifierKind as Mk, Odds, StatDelta, clamp_to_map,
     facing_towards, move_towards, point_ahead,
 };
 use bota_proto::{
@@ -31,10 +31,6 @@ pub(crate) const MAX_PHANTASM_ILLUSIONS: usize = 12;
 
 /// Search radius for owned illusions pulled by Reality Rift.
 const REALITY_RIFT_ILLUSION_RADIUS: i32 = 1375;
-
-const fn stat_mod(effect: Ef, dispel: Dispel, delta: StatDelta, flags: ModFlags) -> Mk {
-    Mk::stat_mod(effect, dispel, delta, flags)
-}
 
 impl World {
     fn enforce_phantasm_illusion_cap(&mut self, owner: Entity, incoming: usize) {
@@ -273,12 +269,7 @@ impl World {
                 armor_tenths: -(armor_red * 10).clamp(0, i32::from(i16::MAX)) as i16,
                 ..StatDelta::ZERO
             };
-            let debuff = stat_mod(
-                Ef::REALITY_RIFT_DEBUFF,
-                Dispel::Basic,
-                delta,
-                ModFlags::NONE,
-            );
+            let debuff = Mk::stat_mod(Ef::REALITY_RIFT_DEBUFF, delta, ModFlags::NONE);
             self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::REALITY_RIFT, Some(dur));
         }
         self.set_order(
@@ -422,12 +413,7 @@ impl World {
                     && self.pos(e).is_some_and(|p| p.within(from, ill_r))
             })
             .collect();
-        let charge_mod = stat_mod(
-            Ef::ARMAGEDDON_CHARGE,
-            Dispel::No,
-            StatDelta::ZERO,
-            ModFlags::PHASED,
-        );
+        let charge_mod = Mk::stat_mod(Ef::ARMAGEDDON_CHARGE, StatDelta::ZERO, ModFlags::PHASED);
         self.apply_ability_stat_mod(caster, charge_mod, Some(caster), Ab::ARMAGEDDON, Some(dur));
         for &ill in &illusions {
             self.apply_ability_stat_mod(ill, charge_mod, Some(caster), Ab::ARMAGEDDON, Some(dur));
@@ -499,12 +485,7 @@ impl World {
         let invuln_ticks = self
             .lv_ticks(caster, &PHANTASM_V.invuln_duration, lvl)
             .max(1);
-        let invuln = stat_mod(
-            Ef::PHANTASM_INVULN,
-            Dispel::No,
-            StatDelta::ZERO,
-            ModFlags::INVULNERABLE,
-        );
+        let invuln = Mk::stat_mod(Ef::PHANTASM_INVULN, StatDelta::ZERO, ModFlags::INVULNERABLE);
         self.apply_ability_stat_mod(
             caster,
             invuln,
@@ -683,7 +664,7 @@ impl World {
                         move_speed: next_int.clamp(0, i32::from(i16::MAX)) as i16,
                         ..StatDelta::ZERO
                     };
-                    let m = stat_mod(Ef::ARMAGEDDON_SPEED, Dispel::No, delta, ModFlags::NONE);
+                    let m = Mk::stat_mod(Ef::ARMAGEDDON_SPEED, delta, ModFlags::NONE);
                     self.apply_ability_mod(unit, m, Some(unit), Ab::ARMAGEDDON, None);
                 } else {
                     self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {

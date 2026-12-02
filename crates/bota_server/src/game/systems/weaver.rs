@@ -236,7 +236,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::WEAVER_SHUKUCHI,
-                CoreDispel::No,
                 StatDelta {
                     move_speed: speed,
                     ..StatDelta::ZERO
@@ -727,11 +726,7 @@ impl World {
             if mark > 0 {
                 self.apply_ability_mod(
                     enemy,
-                    Mk::state(
-                        Ef::SHUKUCHI_GEMINATE_MARK,
-                        CoreDispel::Basic,
-                        ModFlags::NONE,
-                    ),
+                    Mk::state(Ef::SHUKUCHI_GEMINATE_MARK, ModFlags::NONE),
                     Some(cast.caster),
                     Ab::SHUKUCHI,
                     Some(mark),
@@ -890,11 +885,7 @@ impl World {
     fn mark_fate_thread(&mut self, thread: FateThread) {
         self.apply_ability_mod(
             thread.target,
-            Mk::state(
-                Ef::THREADS_OF_FATE_ESTABLISHED,
-                CoreDispel::No,
-                ModFlags::NONE,
-            ),
+            Mk::state(Ef::THREADS_OF_FATE_ESTABLISHED, ModFlags::NONE),
             Some(thread.caster),
             Ab::THREADS_OF_FATE,
             None,
@@ -909,7 +900,6 @@ impl World {
             thread.target,
             Mk::stat_mod(
                 Ef::SHUKUCHI_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -slow,
                     ..StatDelta::ZERO

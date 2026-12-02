@@ -10,7 +10,7 @@
 use bota_core::{
     Act, Eggs, ModifierKind, NeutralAbility, Shared, Spell, Then, at_level, rules, ticks_of_ms,
 };
-use bota_proto::{Angle, DamageKind, EffectId, Inflictor, Target};
+use bota_proto::{Angle, DamageKind, EffectId, Inflictor, Target, Team};
 
 use crate::game::{Entity, Level, Modifier, World};
 
@@ -55,7 +55,10 @@ impl World {
             Act::Bolt { .. } => self.bolt(cast, act, target),
             Act::Chain { .. } => self.chain_lightning(cast, act, target),
             Act::Summon { .. } => self.summon(cast, act),
-            Act::Enrage { ms, .. } => self.wear(cast, caster, ms, 0),
+            Act::Enrage { ms, .. } => {
+                let ally = self.unit_aimed_at(target).unwrap_or(caster);
+                self.team.get(ally) == self.team.get(caster) && self.wear(cast, ally, ms, 0)
+            }
             Act::Smash { .. } => self.smash(cast, act, target),
             Act::Spikes { .. } => self.spikes(cast, act, target),
             Act::Shockwave { .. } => self.start_shockwave(cast, act, target),
@@ -230,7 +233,10 @@ impl World {
         self.put_modifier(
             on,
             Modifier::new(
-                ModifierKind::Disarmed,
+                ModifierKind::Control {
+                    control: bota_core::Control::Silence,
+                    effect: EffectId::FEL_BEAST_HAUNT,
+                },
                 Some(cast.caster),
                 cast.inflictor(),
                 Some(ticks_of_ms(ms)),
@@ -446,22 +452,26 @@ impl World {
         let Act::Purge { start_pct, ms, .. } = act else {
             return false;
         };
-        let Some(on) = self.foe_aimed_at(cast, target) else {
+        let Some(on) = self.unit_aimed_at(target) else {
             return false;
         };
-        self.dispel(
-            on,
-            crate::game::Dispel::Buffs,
-            crate::game::DispelPower::Basic,
-        );
+        if self.team.get(cast.caster) == self.team.get(on) {
+            self.dispel(
+                on,
+                crate::game::Dispel::Debuffs,
+                crate::game::DispelPower::Basic,
+            );
+            return true;
+        }
+        self.dispel_enemy(on);
         self.wear(cast, on, ms, u16::try_from(start_pct).unwrap_or(0))
     }
 
-    /// Puts every other neutral on the caster's side within a hold's radius
+    /// Puts every other wild neutral within a hold's radius
     /// that carries a spell of its family on the hold's cooldown, unless it
     /// waits longer already.
     fn hold_others(&mut self, caster: Entity, hold: Shared) {
-        let (Some(at), Some(&team)) = (self.pos(caster), self.team.get(caster)) else {
+        let (Some(at), Some(Team::Neutral)) = (self.pos(caster), self.team.get(caster)) else {
             return;
         };
         let reach = rules::units(hold.radius);
@@ -471,7 +481,7 @@ impl World {
             .iter()
             .filter(|other| {
                 *other != caster
-                    && self.team.get(*other) == Some(&team)
+                    && self.team.get(*other) == Some(&Team::Neutral)
                     && self.neutral.get(*other).is_some()
                     && self.pos(*other).is_some_and(|pos| pos.within(at, reach))
             })

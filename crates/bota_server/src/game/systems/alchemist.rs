@@ -61,7 +61,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
         let armor_mod = Mk::stat_mod(
             Ef::ACID_SPRAY,
-            CoreDispel::No,
             StatDelta {
                 armor_tenths: -(armor_red * 10) as i16,
                 ..StatDelta::ZERO
@@ -118,7 +117,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::UNSTABLE_CONCOCTION_BREW,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
@@ -362,7 +360,6 @@ impl World {
         let hp_regen = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.hp_regen, 0);
         let buff = Mk::StatMod {
             effect: Ef::BERSERK_POTION,
-            dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
                 attack_speed: bonus_as,
@@ -438,7 +435,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::CHEMICAL_RAGE,
-                CoreDispel::No,
                 StatDelta {
                     hp_regen_tenths: (regen * 10) as i16,
                     move_speed: ms,

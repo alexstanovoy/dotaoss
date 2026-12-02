@@ -1,6 +1,6 @@
 //! Juggernaut (`npc_dota_hero_juggernaut`) Dota 7.42a end-to-end tests.
 
-use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta};
+use bota_core::{ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Target, Team, Vec2};
 
 use super::hero_harness::{
@@ -70,7 +70,6 @@ fn blade_fury_start_and_end_dispel_debuff_immunity_aoe_dot_scepter_attacks_and_l
     // Put a basic-dispellable slow on Juggernaut before casting Blade Fury.
     let slow = ModifierKind::StatMod {
         effect: EffectId::CRYSTAL_NOVA,
-        dispel: CoreDispel::Basic,
         stackable: false,
         delta: StatDelta {
             move_speed_pct: -40,
@@ -552,7 +551,6 @@ fn scepter_spin_attack_ticks(boost: i16, ticks: u32) -> Vec<u32> {
             if attacks.len() == 1 {
                 let haste = ModifierKind::StatMod {
                     effect: EffectId::BLADE_FURY,
-                    dispel: CoreDispel::No,
                     stackable: false,
                     delta: StatDelta {
                         attack_speed: boost,

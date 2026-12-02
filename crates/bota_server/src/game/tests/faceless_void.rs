@@ -572,10 +572,9 @@ fn chronosphere_freezes_buildings_spares_distortion_field_and_detects_for_caster
             entity,
             Mk::StatMod {
                 effect: Ef::RUNE_INVISIBILITY,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta::ZERO,
-                flags: bota_core::ModFlags::INVISIBLE,
+                flags: bota_core::ModFlags::INVISIBLE.and(bota_core::ModFlags::UNDISPELLABLE),
             },
             Some(entity),
             Ab::CHRONOSPHERE,
@@ -715,7 +714,7 @@ fn time_lock_excludes_item_bash_in_normal_mode_and_allows_it_in_ability_draft() 
 
 #[test]
 fn chronosphere_preserves_target_evasion() {
-    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_core::{ModFlags, StatDelta};
     let mut f = HeroTestFixture::new(HeroId::FACELESS_VOID, 250);
     set_fv_skills(&mut f, 6, 0, 0, 0, 1);
     let lina = f.spawn_seated(2, Team::Radiant, HeroId::LINA, (-600, 0));
@@ -724,7 +723,6 @@ fn chronosphere_preserves_target_evasion() {
         crate::game::Modifier::new(
             Mk::StatMod {
                 effect: Ef::SHIELDED,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     evasion_pct: 100,

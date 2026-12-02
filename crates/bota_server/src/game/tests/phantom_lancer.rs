@@ -213,7 +213,6 @@ fn doppelganger_dispels_banishes_shuffles_and_spawns_two_distinct_illusions() {
     // Apply a basic-dispellable debuff before casting Doppelganger.
     let debuff = ModifierKind::StatMod {
         effect: EffectId::SPIRIT_LANCE_SLOW,
-        dispel: bota_core::Dispel::Basic,
         stackable: false,
         delta: bota_core::StatDelta {
             move_speed_pct: -30,

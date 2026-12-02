@@ -33,8 +33,8 @@ abilities!(
 );
 
 pub const KEEN_TELEPORT: AbilityDef = AbilityDef {
+    behavior: (ability_from_data(AbilityId::KEEN_TELEPORT, &data::TINKER_KEEN_TELEPORT)).behavior.and(crate::Behavior::UNIT_TARGET),
     aim: Aim::Point,
-    point_or_unit: true,
     range: 0,
     ..ability_from_data(AbilityId::KEEN_TELEPORT, &data::TINKER_KEEN_TELEPORT)
 };
@@ -85,10 +85,10 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, TINKER_LASER_BLIND),
+    effect!(dispellable_debuff, TINKER_LASER_BLIND),
     effect!(debuff, TINKER_SHRINK_RAY),
-    effect!(buff, TINKER_REPAIR_BOTS),
-    effect!(debuff, TINKER_WARP_GRENADE),
+    effect!(fleeting, TINKER_REPAIR_BOTS),
+    effect!(dispellable_debuff, TINKER_WARP_GRENADE),
     effect!(buff, TINKER_REARM),
 ];
 

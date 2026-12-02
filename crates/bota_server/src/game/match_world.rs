@@ -346,7 +346,13 @@ impl World {
         if let Some(cast) = self.immediate_cast(unit, order) {
             // It goes off beside a swing or a cast point, but a channel it
             // does not ignore it breaks, as Dota's immediate casts do.
-            if self.is_channelling(unit) && !self.ignores_channel(unit, &order) {
+            if self.is_channelling(unit)
+                && !self.ignores_channel(unit, &order)
+                && !(matches!(order, Order::Use { .. })
+                    && self
+                        .channel_policy(unit)
+                        .is_some_and(|policy| policy.allows_items))
+            {
                 self.cancel_action(unit);
             }
             if let Some(orders) = self.orders.get_mut(unit) {
@@ -411,8 +417,20 @@ impl World {
             {
                 self.cast_during_oblivion_drain(unit, slot, target, events);
             }
-            Order::Use { slot, target } if self.is_channelling_oblivion_drain(unit) => {
-                self.use_item_during_oblivion_drain(unit, slot, target, events);
+            Order::Use { slot, target }
+                if self.is_channelling_oblivion_drain(unit)
+                    || self
+                        .channel_policy(unit)
+                        .is_some_and(|policy| policy.allows_items) =>
+            {
+                self.use_item_during_channel(unit, slot, target, events);
+            }
+            Order::Move { .. } | Order::MoveDirection { .. } | Order::Patrol { .. }
+                if self
+                    .channel_policy(unit)
+                    .is_some_and(|policy| policy.move_speed_pct > 0) =>
+            {
+                self.take_body_order(unit, order);
             }
             order if self.is_channelling(unit) && self.ignores_channel(unit, &order) => {
                 self.take_body_order(unit, order);
@@ -440,7 +458,7 @@ impl World {
                 let during_tricks = id == bota_proto::AbilityId::SMOKE_SCREEN
                     && self.wears(unit, bota_core::ModifierKind::TricksOfTheTradePhase);
                 bota_core::ability_def(id)
-                    .filter(|def| def.immediate || during_tricks)
+                    .filter(|def| def.immediate() || during_tricks)
                     .map(|_| PendingCast::Ability { slot, target })
             }
             Order::Use { slot, target } => self
@@ -466,7 +484,7 @@ impl World {
             _ => None,
         };
         slot.and_then(|slot| bota_core::ability_def(self.ability_in(unit, slot)))
-            .is_some_and(|def| def.dont_cancel_channel)
+            .is_some_and(|def| def.dont_cancel_channel())
     }
 
     /// Whether an order is a cast or a use of something that leaves a
@@ -475,7 +493,7 @@ impl World {
         match *order {
             Order::Cast { slot, .. } => {
                 let id = self.ability_in(unit, slot);
-                bota_core::ability_def(id).is_some_and(|def| def.ignores_channel)
+                bota_core::ability_def(id).is_some_and(|def| def.ignores_channel())
                     || (id == bota_proto::AbilityId::SMOKE_SCREEN
                         && self.wears(unit, bota_core::ModifierKind::TricksOfTheTradePhase))
             }
@@ -1372,7 +1390,8 @@ impl World {
         if let Some(res) = self.check_cast_shortcuts(unit, seat, ability, target) {
             return res;
         }
-        let (adjusted, flags) = self.check_cast_aim(unit, seat, ability, def, target)?;
+        let targeting = self.targeting(unit, def, ability.auto_cast);
+        let (adjusted, flags) = self.check_cast_aim(unit, seat, ability, &targeting, target)?;
         if let Target::Unit(target_id)
         | Target::VectorUnit {
             unit: target_id, ..
@@ -1381,7 +1400,7 @@ impl World {
             if flags.scepter_totem {
                 return self.check_cast_mana(unit, ability);
             }
-            self.check_cast_unit_target(unit, seat, ability, def, target_id, flags)?;
+            self.check_cast_unit_target(unit, seat, ability, &targeting, target_id, flags)?;
         }
         self.check_cast_mana(unit, ability)
     }
@@ -1460,22 +1479,9 @@ impl World {
         let tricks_ally_cast =
             id == Ab::TRICKS_OF_THE_TRADE && scepter && matches!(target, Target::Unit(_));
         let scepter_eclipse = id == Ab::ECLIPSE && scepter;
-        let talent_cold_feet_point = id == Ab::COLD_FEET
-            && self.lv_int(
-                unit,
-                &bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET_V
-                    .area_of_effect,
-                0,
-            ) > 0
-            && matches!(target, Target::Pos(_));
         let adjusted = self.ability_cast_target(unit, id, *target);
         let allowed = scepter_totem
-            || tricks_ally_cast
             || scepter_eclipse
-            || talent_cold_feet_point
-            || (scepter
-                && matches!(id, Ab::GUSH | Ab::SHADOW_STRIKE | Ab::SINISTER_GAZE)
-                && matches!(target, Target::Pos(_)))
             || (id == Ab::DEAD_SHOT
                 && matches!(target, Target::Pos(p) if self
                     .known_world(seat.team)
@@ -1483,12 +1489,6 @@ impl World {
                     .is_some()))
             || (id == Ab::GRAPPLING_CLAW
                 && self.grappling_claw_tree_target(unit, *target).is_some())
-            || (matches!(adjusted, Target::None)
-                && (id == Ab::STATIC_REMNANT
-                    || (id == Ab::ELECTRIC_VORTEX && scepter)
-                    || (matches!(id, Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK)
-                        && self.has_shard(unit))))
-            || bota_core::trap_cursor_cast(id, ability.auto_cast, &adjusted)
             || bota_core::ability_aimed_right(def, &adjusted);
         if !allowed {
             return Err(RejectReason::WrongTargetKind);
@@ -1520,6 +1520,13 @@ impl World {
                 .filter(|&mark| self.knows_disrupted_target(unit, ability.id, mark))
                 .ok_or(reason)
         })?;
+        if self.rune.contains(mark) {
+            return def
+                .behavior
+                .has(bota_core::Behavior::RUNE_TARGET)
+                .then_some(())
+                .ok_or(RejectReason::WrongTargetKind);
+        }
         if self.refuses_immune_target(def, Target::Unit(target))
             || !self.marci_unit_target_allowed(unit, ability.id, mark)
             || !self.valid_disruption_target(unit, ability.id, mark)
@@ -1600,12 +1607,9 @@ impl World {
         {
             return Ok(());
         }
-        if (def.at_an_enemy
+        if def.at_an_enemy
             && !self.hostile_spell_target(unit, ability.id, mark)
-            && !(self.foes(unit, mark) && self.can_target_disrupted(ability.id, mark)))
-            || (bota_core::ability_data(def.key)
-                .is_some_and(|d| d.target_team == Some(bota_core::TargetTeam::Friendly))
-                && self.team.get(mark) != Some(&seat.team))
+            && !(self.foes(unit, mark) && self.can_target_disrupted(ability.id, mark))
         {
             return Err(RejectReason::WrongTargetKind);
         }
@@ -1655,7 +1659,7 @@ impl World {
         let resolved = reel_in.map_or(slot, |index| bota_proto::AbilitySlot(index as u8));
         let ability = self.slot_ability(unit, resolved)?;
         let def = bota_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
-        if !def.alt_cast
+        if !def.alt_cast()
             || (ability.id == bota_proto::AbilityId::SHADOW_POISON && !self.drafted_kits.enabled)
             || ability.level == 0
         {

@@ -3,15 +3,13 @@
 //! Electromagnetic Repulsion (innate), and Static Storm.
 
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
-    point_along, rules, segment_distance_squared,
+    ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_along, rules, segment_distance_squared,
 };
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, Vec2};
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Landed, World, segment_segment_distance_squared};
 
-use super::cast_helpers::unit_dir_or_facing;
 use bota_core::heroes::disruptor::data::{
     DISRUPTOR_ELECTROMAGNETIC_REPULSION_V, DISRUPTOR_GLIMPSE_V, DISRUPTOR_KINETIC_FENCE_V,
     DISRUPTOR_KINETIC_FIELD_V, DISRUPTOR_STATIC_STORM_V, DISRUPTOR_THUNDER_STRIKE_V,
@@ -41,19 +39,6 @@ fn closest_fence_point(pos: Vec2, a: Vec2, b: Vec2) -> Vec2 {
             raw: (dy * along / length_squared) as i32,
         },
     }
-}
-
-fn kinetic_fence_endpoints(center: Vec2, normal: Vec2, width: Fixed) -> (Vec2, Vec2) {
-    let half_width = i64::from(width.raw / 2);
-    let offset = Vec2 {
-        x: Fixed {
-            raw: ((-i64::from(normal.y.raw) * half_width) >> Fixed::FRAC_BITS) as i32,
-        },
-        y: Fixed {
-            raw: ((i64::from(normal.x.raw) * half_width) >> Fixed::FRAC_BITS) as i32,
-        },
-    };
-    (clamp_to_map(center - offset), clamp_to_map(center + offset))
 }
 
 fn tick_barrier(formation_left: &mut u16, remaining_ticks: &mut u32) -> bool {
@@ -307,7 +292,6 @@ impl World {
                     victim,
                     Mk::stat_mod(
                         Ef::THUNDER_STRIKE_SLOW,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: -i16::from(slow_pct),
                             ..StatDelta::ZERO
@@ -418,17 +402,15 @@ impl World {
 
     /// D (Shard) — Kinetic Fence: creates a straight energy wall perpendicular to caster->target.
     pub(crate) fn cast_kinetic_fence(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::KINETIC_FENCE, target, None)
+        let Some((to, normal, side)) = self.resolve_wall_cast(caster, Ab::KINETIC_FENCE, target)
         else {
             return false;
         };
-        let normal = unit_dir_or_facing(from, to, self.facing_of(caster));
         let width = self.widened_of(
             caster,
             self.lv_int(caster, &DISRUPTOR_KINETIC_FENCE_V.wall_width, 0),
         );
-        let (a, b) = kinetic_fence_endpoints(to, normal, width);
+        let (a, b) = super::cast_helpers::wall_endpoints(to, normal, width);
         let thickness = self
             .lv_int(caster, &DISRUPTOR_KINETIC_FENCE_V.wall_thickness, 0)
             .max(16);
@@ -866,7 +848,7 @@ impl World {
                 }
                 self.apply_ability_mod(
                     victim,
-                    Mk::state(Ef::STATIC_STORM, CoreDispel::No, flags),
+                    Mk::state(Ef::STATIC_STORM, flags),
                     Some(storm.owner),
                     Ab::STATIC_STORM,
                     Some(2),

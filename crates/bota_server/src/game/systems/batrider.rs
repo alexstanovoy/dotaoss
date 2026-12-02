@@ -341,7 +341,6 @@ impl World {
             if burn_dur > 0 && (dps > 0 || slow > 0) {
                 let burn = Mk::Periodic {
                     effect: Ef::FLAMEBREAK_BURN,
-                    dispel: CoreDispel::Basic,
                     interval_ticks: r::TICKS_PER_SECOND as u16,
                     amount: dps,
                     kind: Dk::Magical,
@@ -399,7 +398,6 @@ impl World {
         self.fell_trees_along(at, at, tree_radius, caster);
         let buff = Mk::stat_mod(
             Ef::FIREFLY,
-            CoreDispel::No,
             StatDelta {
                 move_speed_pct: self.lv_int(caster, &data.movement_speed_pct_total, lvl) as i16,
                 ..StatDelta::ZERO
@@ -513,12 +511,7 @@ impl World {
         flags: ModFlags,
         duration: u32,
     ) {
-        let dispel = if unit == caster {
-            CoreDispel::No
-        } else {
-            CoreDispel::Strong
-        };
-        let modifier = Mk::state(effect, dispel, flags);
+        let modifier = Mk::state(effect, flags);
         self.apply_ability_stat_mod(
             unit,
             modifier,
@@ -614,7 +607,6 @@ impl World {
             if tick_dmg > 0 {
                 let burn = Mk::Periodic {
                     effect: Ef::SMOLDERING_RESIN,
-                    dispel: CoreDispel::Basic,
                     interval_ticks: tick_rate as u16,
                     amount: tick_dmg,
                     kind: Dk::Magical,

@@ -2,8 +2,8 @@
 //! Dauntless (innate), and Arena of Blood.
 
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
-    isqrt64, kind_def, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards, isqrt64, kind_def,
+    move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -209,7 +209,6 @@ impl World {
                     victim,
                     Mk::stat_mod(
                         Ef::MARS_GODS_REBUKE_SLOW,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: -slow_pct,
                             ..StatDelta::ZERO
@@ -254,7 +253,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::MARS_BULWARK_ACTIVE,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: -slow_pct,
                     ..StatDelta::ZERO
@@ -459,7 +457,6 @@ impl World {
                     .max(1) as i32;
                     let burn = Mk::stat_mod(
                         Ef::MARS_SPEAR_BURN,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: -sp.shard_slow_pct,
                             ..StatDelta::ZERO
@@ -523,7 +520,7 @@ impl World {
                     sp.skewered.push(other);
                     self.apply_ability_mod(
                         other,
-                        Mk::state(Ef::MARS_SPEAR_IMPALE, CoreDispel::No, ModFlags::STUNNED),
+                        Mk::state(Ef::MARS_SPEAR_IMPALE, ModFlags::STUNNED),
                         Some(sp.owner),
                         Ab::MARS_SPEAR,
                         None,
@@ -633,7 +630,7 @@ impl World {
             if impale && self.alive(v) {
                 self.apply_ability_mod(
                     v,
-                    Mk::state(Ef::MARS_SPEAR_STUN, CoreDispel::Strong, ModFlags::STUNNED),
+                    Mk::state(Ef::MARS_SPEAR_STUN, ModFlags::STUNNED),
                     Some(sp.owner),
                     Ab::MARS_SPEAR,
                     Some(sp.stun_ticks),
@@ -697,7 +694,6 @@ impl World {
                 ally,
                 Mk::stat_mod(
                     Ef::MARS_ARENA_REGEN,
-                    CoreDispel::No,
                     StatDelta {
                         hp_regen_tenths: regen_tenths,
                         ..StatDelta::ZERO
@@ -948,7 +944,6 @@ impl World {
             ally,
             Mk::StatMod {
                 effect: Ef::MARS_ARENA_KILL_BUFF,
-                dispel: CoreDispel::Basic,
                 stackable: true,
                 delta: StatDelta {
                     damage_pct: dmg_pct,
@@ -1003,7 +998,6 @@ impl World {
                 unit,
                 Mk::stat_mod(
                     Ef::MARS_DAUNTLESS,
-                    CoreDispel::No,
                     StatDelta {
                         hp_regen_amp_pct: amp_pct,
                         ..StatDelta::ZERO

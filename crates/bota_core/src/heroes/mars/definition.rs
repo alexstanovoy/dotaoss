@@ -19,9 +19,8 @@ pub const GODS_REBUKE: AbilityDef = AbilityDef {
 };
 
 pub const BULWARK: AbilityDef = AbilityDef {
+    behavior: (ability_from_data(AbilityId::BULWARK, &data::MARS_BULWARK)).behavior.and(crate::Behavior::IMMEDIATE).and(crate::Behavior::TOGGLE).and(crate::Behavior::NO_TARGET),
     aim: Aim::Point,
-    immediate: true,
-    toggle: true,
     range: 0,
     ..ability_from_data(AbilityId::BULWARK, &data::MARS_BULWARK)
 };

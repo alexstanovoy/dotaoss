@@ -278,13 +278,12 @@ fn chilling_touch_manual_autocast_range_scepter_zero_cd_and_miss_safety() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::OVERPOWER,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     evasion_pct: 100,
                     ..bota_core::StatDelta::ZERO
                 },
-                flags: bota_core::ModFlags::NONE,
+                flags: bota_core::ModFlags::UNDISPELLABLE,
             },
             None,
             None,

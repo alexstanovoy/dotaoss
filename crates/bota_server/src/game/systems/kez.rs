@@ -3,7 +3,7 @@
 //! is ticked in `kez_ticks`.
 
 use bota_core::heroes::kez::{DISCIPLINE_HUD, KATANA, SAI, SWITCH_HUD, data as d};
-use bota_core::{AbilityData, Dispel, Lv, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{AbilityData, Lv, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
@@ -116,7 +116,7 @@ fn in_sai(modifiers: &Table<Modifiers>, entity: Entity) -> bool {
 
 /// A permanent or timed self modifier of Kez's.
 fn kez_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
-    ModifierKind::stat_mod(effect, Dispel::No, delta, flags)
+    ModifierKind::stat_mod(effect, delta, flags)
 }
 
 /// Raven's Veil's blind on derived [`Stats`]: the share of vision it leaves.
@@ -595,7 +595,7 @@ impl World {
                 .unwrap_or(0),
             ..StatDelta::ZERO
         };
-        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, Dispel::Basic, delta, ModFlags::NONE);
+        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, delta, ModFlags::NONE);
         let duration = self.lv_ticks(caster, &data.duration, level);
         self.apply_ability_mod(caster, rush, Some(caster), Ab::FALCON_RUSH, Some(duration));
         self.ensure_stats(caster);
@@ -610,8 +610,7 @@ impl World {
             return false;
         };
         let data = &d::KEZ_TALON_TOSS_V;
-        let silence =
-            ModifierKind::state(Ef::TALON_TOSS_SILENCE, Dispel::Basic, ModFlags::SILENCED);
+        let silence = ModifierKind::state(Ef::TALON_TOSS_SILENCE, ModFlags::SILENCED);
         self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -838,7 +837,6 @@ impl World {
         });
         let slow = ModifierKind::stat_mod(
             Ef::ECHO_SLASH_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: -slow_pct,
                 ..StatDelta::ZERO

@@ -140,7 +140,7 @@ impl World {
         };
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(Ef::STARBREAKER_CASTER, CoreDispel::No, delta, flags),
+            Mk::stat_mod(Ef::STARBREAKER_CASTER, delta, flags),
             Some(caster),
             Ab::STARBREAKER,
             Some(u32::from(total_ticks) + 1),
@@ -618,7 +618,6 @@ impl World {
             caster,
             Mk::state(
                 Ef::SOLAR_GUARDIAN_AIR,
-                CoreDispel::No,
                 ModFlags::OUT_OF_WORLD.and(ModFlags::FLIES),
             ),
             Some(caster),
@@ -695,11 +694,7 @@ impl World {
             if self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
-                    Mk::state(
-                        Ef::SOLAR_GUARDIAN_STUN,
-                        CoreDispel::Strong,
-                        ModFlags::STUNNED,
-                    ),
+                    Mk::state(Ef::SOLAR_GUARDIAN_STUN, ModFlags::STUNNED),
                     Some(g.owner),
                     Ab::SOLAR_GUARDIAN,
                     Some(g.land_stun_ticks),
@@ -858,7 +853,6 @@ impl World {
                     Modifier::new(
                         Mk::stat_mod(
                             Ef::STARBREAKER_SLOW,
-                            CoreDispel::Basic,
                             StatDelta {
                                 move_speed_pct: -slow_pct,
                                 ..StatDelta::ZERO
@@ -901,11 +895,7 @@ impl World {
                 self.put_stat_modifier(
                     victim,
                     Modifier::new(
-                        Mk::state(
-                            Ef::STARBREAKER_SMASH_STUN,
-                            CoreDispel::Strong,
-                            ModFlags::STUNNED,
-                        ),
+                        Mk::state(Ef::STARBREAKER_SMASH_STUN, ModFlags::STUNNED),
                         Some(caster),
                         Some(Inflictor::Ability(Ab::STARBREAKER)),
                         Some(stun_ticks),
@@ -1048,7 +1038,6 @@ impl World {
         .max(1) as i32;
         let slow_mod = Mk::stat_mod(
             Ef::CELESTIAL_HAMMER_BURN,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -h.move_slow_pct,
                 ..StatDelta::ZERO
@@ -1183,7 +1172,6 @@ impl World {
                 unit,
                 Mk::stat_mod(
                     Ef::BREAK_OF_DAWN,
-                    CoreDispel::No,
                     StatDelta {
                         damage_pct: dmg_pct,
                         heal_amp_pct,

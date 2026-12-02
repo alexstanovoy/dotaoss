@@ -318,7 +318,6 @@ pub(super) fn half_status_resistance(world: &mut crate::game::World, unit: crate
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SHIELDED,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     status_resist_pct: 50,
@@ -647,13 +646,12 @@ fn dual_target_control_uses_cast_allegiance_for_resistance() {
                     target,
                     ModifierKind::StatMod {
                         effect: EffectId::HASTENED,
-                        dispel: bota_core::Dispel::No,
                         stackable: false,
                         delta: bota_core::StatDelta {
                             status_resist_pct: 50,
                             ..bota_core::StatDelta::ZERO
                         },
-                        flags: bota_core::ModFlags::NONE,
+                        flags: bota_core::ModFlags::UNDISPELLABLE,
                     },
                     100,
                 );

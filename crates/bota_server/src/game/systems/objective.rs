@@ -107,7 +107,7 @@ impl World {
         if self.is_escape_boxed(mark) {
             return false;
         }
-        if def.id == AbilityId::CATCHY_LICK && self.rune.contains(mark) {
+        if def.behavior.has(bota_core::Behavior::RUNE_TARGET) && self.rune.contains(mark) {
             return true;
         }
         let own = self.team.get(caster).is_some() && self.team.get(caster) == self.team.get(mark);

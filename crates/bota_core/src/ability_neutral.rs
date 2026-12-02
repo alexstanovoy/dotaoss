@@ -604,6 +604,7 @@ pub enum Act {
     Pulses {
         reach: i32,
         radius: i32,
+        radius_step: i32,
         damage: FourLevels,
         count: u8,
         interval_ms: i32,
@@ -766,6 +767,11 @@ pub enum Spell {
     Idle,
     /// The stats that come with the clock: [`rules::NEUTRAL_UPGRADE_PERIOD_TICKS`].
     Upgrade,
+    GoldUpgrade {
+        buff: Buff,
+        gold_pct: i32,
+        xp_pct: i32,
+    },
     /// Its attacks do 150% to creeps, 50% to heroes and buildings.
     Piercing,
     Aura(AuraSpell),
@@ -962,12 +968,21 @@ const fn entry(
         }
         None => None,
     };
+    let def = if matches!(ability, NeutralAbility::Purge) {
+        def.with_target_team(crate::TargetTeam::Both)
+    } else {
+        def
+    };
     NeutralAbilityDef {
         ability,
         cast_animation_slot,
         def: AbilityDef {
             id,
             key: data.key,
+            behavior: data
+                .behavior
+                .and(def.behavior)
+                .and(crate::Behavior::from_aim(def.aim).when(!def.passive)),
             aura: spell.aura(ability),
             block: if matches!(
                 spell,
@@ -1267,6 +1282,7 @@ macro_rules! allies_aura {
 use NeutralAbility as N;
 
 const RESERVED_89: ScriptData = ScriptData {
+    behavior: crate::Behavior::NONE,
     key: "bota_kobold_disarm_passive",
     values: &[],
 };
@@ -1491,7 +1507,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         script::SATYR_TRICKSTER_PURGE,
         Purge,
         Aim::Unit,
-        false,
+        true,
         Act::Purge {
             start_pct: D.int("base_slow"),
             rate: positive(D.int("purge_rate")),
@@ -1844,18 +1860,16 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         Slam,
         Aim::Own,
         false,
-        Act::Stomp {
-            growth: None,
-            other_pct: 100,
-            radius: D.lv("radius"),
+        Act::Pulses {
+            reach: 0,
+            radius: D.int("base_radius"),
+            radius_step: D.int("radius_increment_per_pulse"),
             damage: D.lv("AbilityDamage"),
-            kind: DamageKind::Magical,
-            hero_ms: D.lv_ms("duration"),
-            other_ms: D.lv_ms("duration"),
-            then: Then::Wear {
-                buff: chill(D.lv("movespeed_slow"), D.lv("attack_slow_tooltip")),
-                effect: EffectId(45),
-            },
+            count: count(D.int("pulse_count")),
+            interval_ms: D.ms("pulse_interval"),
+            slow: chill(D.lv("movespeed_slow"), D.lv("attack_slow_tooltip")),
+            slow_ms: D.ms("duration"),
+            effect: EffectId(45),
         },
         When::Think(CastRule::on_itself(&[
             Need::Swinging,
@@ -2227,10 +2241,23 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         &crate::roshan_data::ROSHAN_REVENGEROAR,
         N::RevengeRoar,
         AbilityDef {
+            behavior: (cast(
+                Aim::Own,
+                false,
+                &[0],
+                &[crate::roshan_data::ROSHAN_REVENGEROAR
+                    .first("AbilityCooldown")
+                    .secs()
+                    .ticks()],
+                0,
+                0,
+                crate::roshan_data::ROSHAN_REVENGEROAR.ms("AbilityCastBackswing") as u32,
+            ))
+            .behavior
+            .and(crate::Behavior::IMMEDIATE)
+            .and(crate::Behavior::IGNORE_SILENCE),
             max_level: 1,
-            immediate: true,
             cast_while_stunned: true,
-            cast_while_silenced: true,
             ..cast(
                 Aim::Own,
                 false,
@@ -2320,7 +2347,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         Eggstremism,
         cast_of!(D, Aim::Unit, true)
             .with_aim(Aim::Point)
-            .with_point_or_unit(true),
+            .with_behavior_flags(crate::Behavior::UNIT_TARGET),
         Spell::Cast {
             act: Act::Eggs(Eggs {
                 count: D.int("egg_count"),
@@ -2388,6 +2415,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 // Foreman and the pulse reaches that far round it.
                 reach: D.int("radius"),
                 radius: D.int("radius"),
+                radius_step: 0,
                 damage: D.lv("damage"),
                 count: count(D.int("pulse_count")),
                 interval_ms: D.ms("pulse_interval"),
@@ -2445,15 +2473,20 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             breakable: D.breakable(),
         })
     ),
-    // The golden neutrals' multipliers (Dota 7.42: experience x2, one gold roll x2 with the
-    // least and greatest end both set to it, damage and maximum health +200%), present in the data
-    // and not applied: no camp table row holds a golden neutral and nothing found in the
-    // game spawns one, so none is ever spawned.
     passive_ab!(
         96,
         script::NEUTRAL_GOLD_UPGRADE_ABILITY,
         GoldUpgrade,
-        Spell::Idle
+        Spell::GoldUpgrade {
+            buff: Buff::two(
+                Stat::DamagePct,
+                D.lv("damage_pct"),
+                Stat::MaxHpPct,
+                D.lv("hp_pct")
+            ),
+            gold_pct: D.int("gold_bounty_pct"),
+            xp_pct: D.int("xp_bounty_pct"),
+        }
     ),
     cast_ab!(
         97,

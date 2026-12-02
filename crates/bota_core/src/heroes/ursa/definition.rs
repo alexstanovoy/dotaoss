@@ -1,6 +1,6 @@
 unit!(300);
 
-abilities!(imported, EARTHSHOCK.with_root_disables(true),);
+abilities!(imported, EARTHSHOCK.with_behavior_flags(crate::Behavior::ROOT_DISABLES),);
 
 pub const ABILITIES: &[AbilityDef] = &[EARTHSHOCK, OVERPOWER, FURY_SWIPES, MAUL, URSA_ENRAGE];
 

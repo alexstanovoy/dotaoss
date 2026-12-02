@@ -142,7 +142,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::LINA_FLAME_CLOAK,
-                Dispel::No,
                 StatDelta {
                     magic_resist_pct: mr as i16,
                     spell_amp_pct: spell_amp as i16,
@@ -181,7 +180,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.apply_ability_mod(
             on,
-            ModifierKind::state(EffectId::LINA_LAGUNA_BLADE, Dispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::LINA_LAGUNA_BLADE, ModFlags::NONE),
             Some(caster),
             AbilityId::LAGUNA_BLADE,
             Some(delay),
@@ -202,7 +201,7 @@ impl World {
         if sc_dur > 0 && sc_stacks > 0 {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::state(EffectId::LINA_SUPER_CHARGED, Dispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::LINA_SUPER_CHARGED, ModFlags::NONE),
                 Some(caster),
                 AbilityId::LAGUNA_BLADE,
                 Some(sc_dur),
@@ -428,7 +427,6 @@ impl World {
                     blow.target,
                     ModifierKind::Periodic {
                         effect: EffectId::LINA_SLOW_BURN,
-                        dispel: Dispel::Basic,
                         interval_ticks: rules::TICKS_PER_SECOND as u16,
                         amount: per_tick,
                         kind: DamageKind::Magical,

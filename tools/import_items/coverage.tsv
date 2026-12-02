@@ -472,7 +472,7 @@ neutral_ability	AbilityManaCost	read	34
 neutral_ability	IsBreakable	read	28
 neutral_ability	MaxLevel	read	57
 neutral_ability	AbilityCastAnimation	read	59
-neutral_ability	AbilityBehavior	left_out:modelled_elsewhere	67
+neutral_ability	AbilityBehavior	read	67
 neutral_ability	AbilityCastGestureSlot	left_out:presentation	3
 neutral_ability	AbilityTextureName	left_out:presentation	3
 neutral_ability	AbilitySound	left_out:presentation	4

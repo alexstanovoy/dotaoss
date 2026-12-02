@@ -60,7 +60,6 @@ fn apply_bkb(world: &mut World, unit: Entity) {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SERPENT_WARD,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     magic_resist_pct: 60,
@@ -437,7 +436,6 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
         Modifier::new(
             ModifierKind::Periodic {
                 effect: EffectId::GORGON_GRASP_ROOT,
-                dispel: bota_core::Dispel::Basic,
                 interval_ticks: 6,
                 amount: 48,
                 kind: DamageKind::Pure,

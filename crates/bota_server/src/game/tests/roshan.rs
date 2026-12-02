@@ -879,16 +879,21 @@ fn spell_block_ignores_invalid_targets_and_becomes_ready_after_fifteen_seconds()
     world.settle();
     let target = Target::Unit(crate::game::wire_id(boss));
     let slot = roshan_spell_block_slot(&world, boss);
+    let dismember = bota_core::ability_def(AbilityId::DISMEMBER).unwrap();
     world.set_team(boss, Team::Radiant);
     assert_eq!(
-        world.block_cast_target(hero, AbilityId::DISMEMBER, target),
+        world
+            .block_cast_target(hero, dismember, target)
+            .map(|shield| shield.blocked),
         None
     );
     world.set_team(boss, Team::Neutral);
     put_on(&mut world, boss, ModifierKind::Shielded, 100);
     world.settle();
     assert_eq!(
-        world.block_cast_target(hero, AbilityId::DISMEMBER, target),
+        world
+            .block_cast_target(hero, dismember, target)
+            .map(|shield| shield.blocked),
         None
     );
     world.take_modifier(boss, ModifierKind::Shielded, None);
@@ -896,14 +901,18 @@ fn spell_block_ignores_invalid_targets_and_becomes_ready_after_fifteen_seconds()
     let hp = world.health.get(boss).expect("boss").hp;
     world.health.get_mut(boss).expect("boss").hp = Fixed::ZERO;
     assert_eq!(
-        world.block_cast_target(hero, AbilityId::DISMEMBER, target),
+        world
+            .block_cast_target(hero, dismember, target)
+            .map(|shield| shield.blocked),
         None
     );
     world.health.get_mut(boss).expect("boss").hp = hp;
     let caster_hp = world.health.get(hero).expect("hero").hp;
     world.health.get_mut(hero).expect("hero").hp = Fixed::ZERO;
     assert_eq!(
-        world.block_cast_target(hero, AbilityId::DISMEMBER, target),
+        world
+            .block_cast_target(hero, dismember, target)
+            .map(|shield| shield.blocked),
         None
     );
     world.health.get_mut(hero).expect("hero").hp = caster_hp;
@@ -912,16 +921,22 @@ fn spell_block_ignores_invalid_targets_and_becomes_ready_after_fifteen_seconds()
         0
     );
     assert_eq!(
-        world.block_cast_target(hero, AbilityId::DISMEMBER, target),
+        world
+            .block_cast_target(hero, dismember, target)
+            .map(|shield| shield.blocked),
         Some(true)
     );
     assert_eq!(
-        world.block_cast_target(hero, AbilityId::DISMEMBER, target),
+        world
+            .block_cast_target(hero, dismember, target)
+            .map(|shield| shield.blocked),
         Some(false)
     );
     run(&mut world, 450);
     assert_eq!(
-        world.block_cast_target(hero, AbilityId::DISMEMBER, target),
+        world
+            .block_cast_target(hero, dismember, target)
+            .map(|shield| shield.blocked),
         Some(true)
     );
 }

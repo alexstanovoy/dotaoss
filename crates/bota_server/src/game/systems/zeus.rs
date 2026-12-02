@@ -1,7 +1,7 @@
 //! Zeus's abilities: Arc Lightning, Lightning Bolt, Heavenly Jump, Nimbus (Scepter),
 //! Lightning Hands (Shard), Thundergod's Wrath, and Static Field innate.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -257,7 +257,7 @@ impl World {
 
         let hop_dist = self.lv_int(caster, &jump.hop_distance, lvl);
         let hop_ticks = self.lv_ticks(caster, &jump.hop_duration, lvl).max(1);
-        let hop_mod = ModifierKind::state(EffectId::ZEUS_HEAVENLY_JUMP, Dispel::No, ModFlags::NONE);
+        let hop_mod = ModifierKind::state(EffectId::ZEUS_HEAVENLY_JUMP, ModFlags::NONE);
         self.apply_ability_mod(
             caster,
             hop_mod,
@@ -294,7 +294,6 @@ impl World {
         let slow_dur = self.lv_ticks(caster, &jump.duration, lvl);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::ZEUS_STATIC_FIELD_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: -(ms_slow.clamp(0, 100) as i16),
                 attack_speed: -(as_slow.clamp(0, 1000) as i16),
@@ -358,7 +357,6 @@ impl World {
         );
         let kind = ModifierKind::Periodic {
             effect: EffectId::ZEUS_CLOUD,
-            dispel: Dispel::No,
             interval_ticks: interval,
             amount: rad,
             kind: DamageKind::Magical,
@@ -400,7 +398,6 @@ impl World {
         let as_bonus = self.lv_int(caster, &ZUUS_LIGHTNING_HANDS_V.attack_speed_bonus, 0) as i16;
         let kind = ModifierKind::stat_mod(
             EffectId::ZEUS_LIGHTNING_HANDS,
-            Dispel::No,
             StatDelta {
                 attack_speed: as_bonus,
                 ..StatDelta::ZERO

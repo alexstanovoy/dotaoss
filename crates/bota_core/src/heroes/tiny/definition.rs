@@ -19,18 +19,17 @@ abilities!(
     TINY_AVALANCHE.with_cast_range(CastRange::Value(&data::TINY_AVALANCHE_V.ability_cast_range)),
     TINY_TOSS
         .with_aim(Aim::Unit)
-        .with_point_or_unit(true)
         .with_at_an_enemy(false)
         .with_targets(TargetFilter::HEROES_AND_BASIC)
         .with_cast_range(CastRange::Levels(data::TINY_TOSS.cast_range)),
     TINY_TREE_GRAB
         .with_aim(Aim::Point)
-        .with_point_or_unit(true)
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
         .with_at_an_enemy(false),
     TINY_TOSS_TREE
         .with_hidden(false)
         .with_aim(Aim::Point)
-        .with_point_or_unit(true),
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET),
     TINY_TREE_CHANNEL.with_scepter(true).with_hidden(false),
     TINY_GROW,
     TINY_INSURMOUNTABLE.with_hidden(false),

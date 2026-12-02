@@ -86,6 +86,7 @@ pub struct CallingZone {
 pub struct DeadShotCastLevel {
     pub missile: Entity,
     pub level: u8,
+    pub direction: Option<Vec2>,
 }
 
 /// Match-scoped Muerta runtime state; emits zero bytes to `StateHash` when empty.
@@ -183,7 +184,6 @@ impl World {
         let slow_ticks = self.lv_ticks(caster, &MUERTA_DEAD_SHOT_V.impact_slow_duration, lvl);
         let slow_mod = Mk::stat_mod(
             Ef::DEAD_SHOT_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: slow_pct,
                 ..StatDelta::ZERO
@@ -205,17 +205,21 @@ impl World {
             false,
             true,
         );
-        self.record_dead_shot_level(missile, lvl as u8);
+        let direction = bota_core::resolve_vector_cast(target, |_| Some(cast.to))
+            .map(|(start, end)| end - start);
+        self.record_dead_shot_aim(missile, lvl as u8, direction);
         Some(adjust)
     }
 
-    fn record_dead_shot_level(&mut self, missile: Entity, level: u8) {
+    fn record_dead_shot_aim(&mut self, missile: Entity, level: u8, direction: Option<Vec2>) {
         if self.muerta.dead_shot_levels.len() >= MAX_RICOCHETS * 2 {
             self.muerta.dead_shot_levels.remove(0);
         }
-        self.muerta
-            .dead_shot_levels
-            .push(DeadShotCastLevel { missile, level });
+        self.muerta.dead_shot_levels.push(DeadShotCastLevel {
+            missile,
+            level,
+            direction,
+        });
     }
 
     /// Preserves the original cast level when Lotus Orb reflects a Dead Shot projectile.
@@ -227,26 +231,38 @@ impl World {
             .find(|e| e.missile == orig_missile)
             .copied()
         {
-            self.record_dead_shot_level(new_missile, entry.level);
+            self.record_dead_shot_aim(
+                new_missile,
+                entry.level,
+                entry.direction.map(|delta| Vec2::ZERO - delta),
+            );
         }
     }
 
-    pub(crate) fn take_dead_shot_level(&mut self, missile: Entity, owner: Entity) -> usize {
+    pub(crate) fn take_dead_shot_aim(
+        &mut self,
+        missile: Entity,
+        owner: Entity,
+    ) -> (usize, Option<Vec2>) {
         if let Some(pos) = self
             .muerta
             .dead_shot_levels
             .iter()
             .position(|e| e.missile == missile)
         {
-            return usize::from(self.muerta.dead_shot_levels.remove(pos).level);
+            let aim = self.muerta.dead_shot_levels.remove(pos);
+            return (usize::from(aim.level), aim.direction);
         }
-        usize::from(self.carried_level(owner, Ab::DEAD_SHOT).max(1) - 1)
+        (
+            usize::from(self.carried_level(owner, Ab::DEAD_SHOT).max(1) - 1),
+            None,
+        )
     }
 
     /// Resolves Dead Shot primary impact (Magical damage hits BKB; slow attaches dormantly
     /// during Debuff Immunity per Dota 7.42) and spawns the ricochet wave away from the caster.
     pub(crate) fn dead_shot_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
-        let lvl = self.take_dead_shot_level(missile, proj.owner);
+        let (lvl, direction) = self.take_dead_shot_aim(missile, proj.owner);
         let crate::game::TrackingPayload::SpellHit {
             damage,
             damage_amp_bp,
@@ -279,7 +295,10 @@ impl World {
                 );
             }
         }
-        let from = self.pos(proj.owner).unwrap_or(proj.last_pos);
+        let from = direction.map_or_else(
+            || self.pos(proj.owner).unwrap_or(proj.last_pos),
+            |delta| proj.last_pos - delta,
+        );
         self.spawn_dead_shot_ricochet(
             proj.owner,
             source_team,
@@ -534,7 +553,6 @@ impl World {
             self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.bonus_spell_damage_pct, 0) as i16;
         let eth_mod = Mk::stat_mod(
             Ef::SPECTRAL_SLUG_ETHEREAL,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: slow_pct,
                 magic_resist_pct: mr_delta,
@@ -614,7 +632,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::PIERCE_THE_VEIL,
-                CoreDispel::No,
                 StatDelta {
                     damage_pct: dmg_pct,
                     ..StatDelta::ZERO
@@ -759,7 +776,7 @@ impl World {
         }
         let mut ricochets = std::mem::take(&mut self.muerta.ricochets);
         let mut kept = Vec::with_capacity(ricochets.len());
-        let fear_mod = Mk::state(Ef::DEAD_SHOT_FEAR, CoreDispel::Basic, ModFlags::FEARED);
+        let fear_mod = Mk::state(Ef::DEAD_SHOT_FEAR, ModFlags::FEARED);
         for mut r in ricochets.drain(..) {
             if r.distance_left <= Fixed::ZERO {
                 continue;
@@ -860,11 +877,7 @@ impl World {
         }
         let mut zones = std::mem::take(&mut self.muerta.calling_zones);
         let mut kept = Vec::with_capacity(zones.len());
-        let silence_mod = Mk::state(
-            Ef::THE_CALLING_SILENCE,
-            CoreDispel::Basic,
-            ModFlags::SILENCED,
-        );
+        let silence_mod = Mk::state(Ef::THE_CALLING_SILENCE, ModFlags::SILENCED);
         for mut z in zones.drain(..) {
             if z.remaining_ticks == 0 {
                 continue;
@@ -894,7 +907,6 @@ impl World {
         let aura_r = orbit_r + hit_r;
         let slow_mod = Mk::stat_mod(
             Ef::THE_CALLING_SLOW,
-            CoreDispel::No,
             StatDelta {
                 move_speed_pct: z.slow_pct,
                 ..StatDelta::ZERO

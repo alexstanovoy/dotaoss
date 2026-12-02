@@ -2,7 +2,7 @@
 
 use bota_core::rules::units;
 use bota_core::{
-    Dispel, ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards, move_towards,
+    ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards, move_towards,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
@@ -20,10 +20,6 @@ use bota_core::heroes::phantom_assassin::data::{
     PHANTOM_ASSASSIN_FAN_OF_KNIVES_V as FAN_V, PHANTOM_ASSASSIN_PHANTOM_STRIKE_V as STRIKE_V,
     PHANTOM_ASSASSIN_STIFLING_DAGGER_V as DAGGER_V,
 };
-
-const fn smod(effect: Ef, dispel: Dispel, delta: Sd, flags: Fl) -> Mk {
-    Mk::stat_mod(effect, dispel, delta, flags)
-}
 
 impl World {
     fn spawn_dagger(&mut self, c: Entity, on: Entity, spd: i32, blockable: bool) {
@@ -91,7 +87,7 @@ impl World {
                     move_speed_pct: slow,
                     ..Sd::ZERO
                 };
-                let kind = smod(Ef::STIFLING_DAGGER_SLOW, Dispel::Basic, d, Fl::NONE);
+                let kind = Mk::stat_mod(Ef::STIFLING_DAGGER_SLOW, d, Fl::NONE);
                 self.apply_ability_stat_mod(on, kind, Some(owner), Ab::STIFLING_DAGGER, Some(dur));
             }
         }
@@ -145,7 +141,7 @@ impl World {
                 attack_speed: self.lv_int(c, &STRIKE_V.bonus_attack_speed, lvl) as i16,
                 ..Sd::ZERO
             };
-            let kind = smod(Ef::PHANTOM_STRIKE, Dispel::Basic, d, Fl::NONE);
+            let kind = Mk::stat_mod(Ef::PHANTOM_STRIKE, d, Fl::NONE);
             self.apply_ability_stat_mod(c, kind, Some(c), Ab::PHANTOM_STRIKE, Some(dur));
             self.set_order(
                 c,
@@ -171,8 +167,8 @@ impl World {
             move_speed_pct: (self.lv(c, &BLUR_V.active_movespeed_bonus, 0).0 / 1000) as i16,
             ..Sd::ZERO
         };
-        let active = smod(Ef::BLUR_ACTIVE, Dispel::No, d, Fl::INVISIBLE);
-        let blurred = smod(Ef::BLURRED, Dispel::No, Sd::ZERO, Fl::INVISIBLE);
+        let active = Mk::stat_mod(Ef::BLUR_ACTIVE, d, Fl::INVISIBLE);
+        let blurred = Mk::stat_mod(Ef::BLURRED, Sd::ZERO, Fl::INVISIBLE);
         self.apply_ability_mod(c, active, Some(c), Ab::BLUR, Some(dur));
         self.apply_ability_stat_mod(c, blurred, Some(c), Ab::BLUR, None);
         true
@@ -212,7 +208,7 @@ impl World {
             }
             if dur > 0 {
                 // 7.42a: Fan of Knives deals only initial burst + Break (no DoT or heal reduction).
-                let debuff = smod(Ef::FAN_OF_KNIVES, Dispel::No, Sd::ZERO, Fl::BROKEN);
+                let debuff = Mk::stat_mod(Ef::FAN_OF_KNIVES, Sd::ZERO, Fl::BROKEN);
                 self.apply_ability_stat_mod(enemy, debuff, Some(c), Ab::FAN_OF_KNIVES, Some(dur));
             }
         }
@@ -263,7 +259,7 @@ impl World {
         if prd.roll(odds) {
             let dur = self.lv_ticks(src, &COUP_V.duration, idx);
             if dur > 0 {
-                let mark = smod(Ef::MARK_OF_DEATH, Dispel::No, Sd::ZERO, Fl::NONE);
+                let mark = Mk::stat_mod(Ef::MARK_OF_DEATH, Sd::ZERO, Fl::NONE);
                 self.apply_ability_mod(atk, mark, Some(atk), Ab::COUP_DE_GRACE, Some(dur));
             }
         }

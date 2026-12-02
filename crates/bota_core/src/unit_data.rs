@@ -4,6 +4,7 @@
 use crate::{Dec, ScriptData};
 pub const COURIER_UNIT: ScriptData = ScriptData {
     key: "npc_dota_courier",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("Level", &[Dec(0)]),
         ("IsAncient", &[Dec(1000)]),
@@ -27,6 +28,7 @@ pub const COURIER_UNIT: ScriptData = ScriptData {
 };
 pub const OBSERVER_WARD_UNIT: ScriptData = ScriptData {
     key: "npc_dota_observer_wards",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("Level", &[Dec(0)]),
         ("ModelScale", &[Dec(1000)]),
@@ -47,6 +49,7 @@ pub const OBSERVER_WARD_UNIT: ScriptData = ScriptData {
 };
 pub const SENTRY_WARD_UNIT: ScriptData = ScriptData {
     key: "npc_dota_sentry_wards",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("Level", &[Dec(0)]),
         ("ModelScale", &[Dec(1000)]),
@@ -68,6 +71,7 @@ pub const SENTRY_WARD_UNIT: ScriptData = ScriptData {
 };
 pub const INVOKER_FORGED_SPIRIT_UNIT: ScriptData = ScriptData {
     key: "npc_dota_invoker_forged_spirit",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1000)]),
         ("Level", &[Dec(3000)]),

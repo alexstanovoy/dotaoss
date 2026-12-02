@@ -75,10 +75,12 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 pub const CRYPT_SWARM: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&DEATH_PROPHET_CARRION_SWARM))
+        .behavior
+        .and(crate::Behavior::UNIT_TARGET),
     id: AbilityId::CRYPT_SWARM,
     key: DEATH_PROPHET_CARRION_SWARM.key,
     aim: Aim::Point,
-    point_or_unit: true,
     max_level: DEATH_PROPHET_CARRION_SWARM.max_level,
     passive: false,
     at_an_enemy: true,

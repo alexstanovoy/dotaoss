@@ -25,7 +25,7 @@ abilities!(
         .with_procs_magic_stick(false),
     FADE_BOLT.with_block(BlockTiming::Cast),
     ARCANE_SUPREMACY,
-    SPELL_STEAL.with_block(BlockTiming::Cast).unstealable(),
+    SPELL_STEAL.with_reflect(crate::ReflectPolicy::Ignore).with_block(BlockTiming::Cast).unstealable(),
     CURIOSITY.with_granted_at(1),
 );
 

@@ -327,6 +327,22 @@ pub fn press(app: &App, slot: Slot, ctrl: bool) -> Press {
     }
     if !ctrl
         && app.aiming == Some(slot)
+        && let Slot::Item(at) = slot
+        && app
+            .item_in(at)
+            .is_some_and(|item| item.id == bota_proto::ItemId::SWIFT_BLINK)
+        && filled(app, slot) == Some(Some(Aim::Point))
+    {
+        return SelfCastMode::FountainPoint.press(
+            slot,
+            app.commanded(),
+            app.scenery_map()
+                .zip(app.ordering_team())
+                .map(|(map, team)| bota_core::fountain_pos(bota_core::map_of(map), team)),
+        );
+    }
+    if !ctrl
+        && app.aiming == Some(slot)
         && let Slot::Ability(at) = slot
         && let Some(ability) = app
             .slot_unit()
@@ -340,6 +356,31 @@ pub fn press(app: &App, slot: Slot, ctrl: bool) -> Press {
         }
     }
     decide(slot, ctrl, filled(app, slot), app.aiming, app.commanded())
+}
+
+#[derive(Clone, Copy)]
+enum SelfCastMode {
+    Unit,
+    Fountain,
+    FountainPoint,
+}
+
+impl SelfCastMode {
+    fn press(
+        self,
+        slot: Slot,
+        unit: Option<EntityId>,
+        fountain: Option<bota_proto::Vec2>,
+    ) -> Press {
+        let target = match self {
+            Self::Unit => unit.map(Target::Unit),
+            Self::Fountain => Some(Target::None),
+            Self::FountainPoint => fountain.map(Target::Pos),
+        };
+        target.map_or(Press::Nothing, |target| {
+            Press::Send(order_for(slot, target))
+        })
+    }
 }
 
 /// Which order a press means, from the few facts that settle it.
@@ -367,18 +408,12 @@ pub fn decide(
     let Some(Some(aim)) = held else {
         return Press::Nothing;
     };
-    // Taken up already, a scroll pressed again goes to the fountain: Dota's
-    // double tap.
-    if aiming == Some(slot) && aim == Aim::Building {
-        return Press::Send(order_for(slot, Target::None));
-    }
-    // Taken up already and aimed at a unit, a second press aims it at the one
-    // holding it.
-    if aiming == Some(slot) && aim == Aim::Unit {
-        return match commanded {
-            Some(target) => Press::Send(order_for(slot, Target::Unit(target))),
-            None => Press::Nothing,
-        };
+    if aiming == Some(slot) {
+        match aim {
+            Aim::Building => return SelfCastMode::Fountain.press(slot, commanded, None),
+            Aim::Unit => return SelfCastMode::Unit.press(slot, commanded, None),
+            _ => {}
+        }
     }
     match aim {
         Aim::Own => Press::Send(order_for(slot, Target::None)),

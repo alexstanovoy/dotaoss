@@ -24,7 +24,7 @@ abilities!(
         )),
     THROUGH_THE_REALM
         .with_hidden(false)
-        .with_ignores_channel(true)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
         .with_cast_while_stunned(true)
         .with_shard(true),
     INNATE_WEAVE.with_hidden(false),
@@ -34,8 +34,8 @@ abilities!(
     NOTHL_PROJECTION_END
         .with_hidden(false)
         .with_ultimate(true)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
 );
 
 pub const ABILITIES: &[AbilityDef] = &[
@@ -55,7 +55,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ..effect!(debuff, POISON_TOUCH_HEX)
     },
     effect!(buff, SHALLOW_GRAVE),
-    effect!(dispellable_debuff, INNATE_WEAVE_ARMOR),
+    effect!(debuff, INNATE_WEAVE_ARMOR),
     effect!(buff, NOTHL_PROJECTION_SOUL),
     effect!(buff, NOTHL_PROJECTION_BODY),
 ];

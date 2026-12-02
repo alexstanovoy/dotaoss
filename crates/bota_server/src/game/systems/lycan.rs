@@ -7,7 +7,7 @@ use bota_core::heroes::lycan::data::{
     LYCAN_SUMMON_WOLVES_HIGHTAIL_V as LYCAN_WOLF_HIGHTAIL_V,
     LYCAN_SUMMON_WOLVES_INVISIBILITY_V as LYCAN_WOLF_INVISIBILITY_V,
 };
-use bota_core::{Dispel, ModFlags, ModifierKind, Odds, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, Odds, StatDelta, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -286,7 +286,6 @@ impl World {
             wolf,
             ModifierKind::stat_mod(
                 EffectId::LYCAN_WOLF_HIGHTAIL,
-                Dispel::No,
                 StatDelta {
                     evasion_pct: data.evasion.first().int() as i16,
                     attack_speed: data.bonus_attack_speed.first().int() as i16,
@@ -369,7 +368,7 @@ impl World {
                 ..StatDelta::ZERO
             }
         };
-        let howl_mod = ModifierKind::stat_mod(EffectId::HOWL, Dispel::Basic, delta, ModFlags::NONE);
+        let howl_mod = ModifierKind::stat_mod(EffectId::HOWL, delta, ModFlags::NONE);
         let victims = self.howl_victims(caster, pos, radius, self.time_of_day().night);
         for victim in victims {
             self.apply_ability_stat_mod(victim, howl_mod, Some(caster), AbilityId::HOWL, Some(dur));
@@ -437,7 +436,6 @@ impl World {
             Modifier::new(
                 ModifierKind::state(
                     EffectId::WOLF_BITE,
-                    Dispel::No,
                     ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
                 ),
                 Some(caster),
@@ -477,7 +475,6 @@ impl World {
             Modifier::new(
                 ModifierKind::state(
                     EffectId::SHAPESHIFT,
-                    Dispel::No,
                     ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
                 ),
                 Some(caster),
@@ -500,7 +497,6 @@ impl World {
                 Modifier::new(
                     ModifierKind::state(
                         EffectId::SHAPESHIFT_SPEED,
-                        Dispel::No,
                         ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
                     ),
                     Some(caster),
@@ -548,7 +544,6 @@ impl World {
             lethal: true,
             since: self.tick,
             effect: EffectId::LYCAN_WOLF_CRIPPLE,
-            dispel: Dispel::Basic,
             delta: bota_core::PeriodicStats {
                 move_speed_pct: -self.lv_int(owner, &data.maim_movement_speed, 0) as i16,
                 attack_speed: -data.maim_attack_speed.first().int() as i16,
@@ -684,8 +679,7 @@ impl World {
                 * 10) as i16,
             ..StatDelta::ZERO
         };
-        let modifier =
-            ModifierKind::stat_mod(EffectId::FERAL_IMPULSE, Dispel::No, delta, ModFlags::NONE);
+        let modifier = ModifierKind::stat_mod(EffectId::FERAL_IMPULSE, delta, ModFlags::NONE);
         for unit in self.lycan_owned_units(caster) {
             self.apply_ability_stat_mod(
                 unit,
@@ -699,7 +693,7 @@ impl World {
 }
 
 fn lycan_buff(effect: EffectId, flags: ModFlags) -> ModifierKind {
-    ModifierKind::state(effect, Dispel::No, flags)
+    ModifierKind::state(effect, flags)
 }
 
 fn wolf_ability(id: AbilityId) -> AbilityState {

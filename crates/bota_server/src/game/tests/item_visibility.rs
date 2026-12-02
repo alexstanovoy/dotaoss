@@ -281,7 +281,7 @@ fn queued_unit_casts_cancel_when_target_turns_invisible_or_smoked() {
 
 #[test]
 fn marked_target_vision_suppresses_when_unrevealable_and_survives_source_despawn() {
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::{EffectId, HeroId, SlotId};
 
     let mut world = World::new();
@@ -293,7 +293,6 @@ fn marked_target_vision_suppresses_when_unrevealable_and_survives_source_despawn
     let bystander = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, probe);
     let mark = ModifierKind::StatMod {
         effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
-        dispel: Dispel::Basic,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::NONE,
@@ -628,7 +627,7 @@ fn hidden_and_pathing_transition_history_moves_the_world_fingerprint() {
 
 #[test]
 fn corrosive_haze_on_neutral_creep_retains_radiant_sight_after_source_despawn() {
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::{EffectId, HeroId, SlotId};
 
     let mut world = World::new();
@@ -640,7 +639,6 @@ fn corrosive_haze_on_neutral_creep_retains_radiant_sight_after_source_despawn() 
     let bystander = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, probe_pos);
     let haze = ModifierKind::StatMod {
         effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
-        dispel: Dispel::Basic,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::NONE,
@@ -754,7 +752,7 @@ fn pending_unit_cast_treats_ordinary_fog_and_invisible_fog_identically() {
 
 #[test]
 fn corrosive_haze_on_neutral_retains_sight_when_source_slot_recycled_before_first_pass() {
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::{EffectId, HeroId, SlotId};
 
     let mut world = World::new();
@@ -766,7 +764,6 @@ fn corrosive_haze_on_neutral_retains_sight_when_source_slot_recycled_before_firs
     let bystander = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, probe_pos);
     let haze = ModifierKind::StatMod {
         effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
-        dispel: Dispel::Basic,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::NONE,

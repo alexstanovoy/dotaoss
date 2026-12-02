@@ -15,7 +15,6 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 abilities!(
     BURROWSTRIKE
-        .with_point_or_unit(true)
         .with_cast_range(CastRange::Value(
             &data::SANDKING_BURROWSTRIKE_V.ability_cast_range,
         )),

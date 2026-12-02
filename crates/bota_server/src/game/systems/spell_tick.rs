@@ -384,7 +384,6 @@ impl World {
         };
         let kind = ModifierKind::stat_mod(
             bota_proto::EffectId::GRAPPLING_CLAW_SLOW,
-            bota_core::Dispel::Basic,
             slow,
             bota_core::ModFlags::NONE,
         );

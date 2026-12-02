@@ -43,7 +43,7 @@ fn dazzle_l1_stats_and_innate_weave_match_742a_vpk_and_replay() {
     assert_eq!(st.attack_time, 1700);
     assert_eq!(f.world.carried_level(f.hero, AbilityId::INNATE_WEAVE), 1);
 
-    // At L1, Innate Weave changes armor by 1.1 (`11` tenths) for 7.0s (210 ticks) and enemy Weave is basic-dispellable.
+    // At L1, Innate Weave changes armor by 1.1 (`11` tenths) for 7.0s (210 ticks) and the armor loss survives a basic dispel.
     let foe_armor_before = stats_of(&f.world, f.foe).armor;
     f.world.apply_dazzle_weave(f.hero, f.foe);
     assert_eq!(
@@ -53,8 +53,8 @@ fn dazzle_l1_stats_and_innate_weave_match_742a_vpk_and_replay() {
     );
     f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
     assert!(
-        !f.has_effect(f.foe, EffectId::INNATE_WEAVE_ARMOR),
-        "Enemy Innate Weave debuff must be removed by a basic dispel"
+        f.has_effect(f.foe, EffectId::INNATE_WEAVE_ARMOR),
+        "Enemy Innate Weave debuff must survive a basic dispel"
     );
 }
 

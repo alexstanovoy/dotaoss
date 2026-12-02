@@ -177,7 +177,6 @@ impl World {
             victim,
             Mk::Periodic {
                 effect: Ef::BANE_ENFEEBLE,
-                dispel: CoreDispel::Basic,
                 interval_ticks: interval,
                 amount: tick_dmg,
                 kind: Dk::Pure,
@@ -249,7 +248,9 @@ impl World {
         let Some(cast) = self.validate_unit_cast(caster, Ab::NIGHTMARE, target, None, false) else {
             return false;
         };
-        let direction = self.nightmare_direction(caster, cast.from, cast.to);
+        let (from, to) = bota_core::resolve_vector_cast(target, |_| Some(cast.to))
+            .unwrap_or((cast.from, cast.to));
+        let direction = self.nightmare_direction(caster, from, to);
         self.begin_nightmare(caster, cast.target, lvl, direction);
         true
     }
@@ -336,7 +337,7 @@ impl World {
         ] {
             let Some(ticks) = ticks else { continue };
             let modifier = Modifier::new(
-                Mk::state(effect, CoreDispel::Basic, flags),
+                Mk::state(effect, flags),
                 Some(entry.caster),
                 Some(Inflictor::Ability(Ab::NIGHTMARE)),
                 Some(ticks),
@@ -468,7 +469,7 @@ impl World {
             .max(1);
         self.apply_ability_stat_mod(
             victim,
-            Mk::state(Ef::BANE_FIENDS_GRIP, CoreDispel::Strong, ModFlags::STUNNED),
+            Mk::state(Ef::BANE_FIENDS_GRIP, ModFlags::STUNNED),
             Some(caster),
             Ab::FIENDS_GRIP,
             Some(duration),

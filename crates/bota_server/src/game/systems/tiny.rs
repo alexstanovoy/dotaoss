@@ -182,11 +182,7 @@ impl World {
                 continue;
             }
             let amp = self.outgoing_spell_amp_bp(Some(wave.caster), Dk::Magical);
-            let stun_mod = Mk::state(
-                Ef::TINY_AVALANCHE_STUN,
-                CoreDispel::Strong,
-                ModFlags::STUNNED,
-            );
+            let stun_mod = Mk::state(Ef::TINY_AVALANCHE_STUN, ModFlags::STUNNED);
             for enemy in self.enemy_area_targets(wave.caster, wave.center, wave.radius, true) {
                 self.hits.push_back(Hit::spell(
                     Some(wave.caster),
@@ -262,7 +258,15 @@ impl World {
     ) -> Option<(Option<Entity>, Vec2)> {
         Some(match target {
             Target::Unit(id) => {
-                let on = self.of_wire(id).filter(|&u| self.alive(u) && u != caster)?;
+                let on = self.of_wire(id)?;
+                if self.rune.contains(on) {
+                    let at = self.pos(on).filter(|_| self.can_see_of(caster, on))?;
+                    let reach = self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER;
+                    return from.within(at, rules::units(reach)).then_some((None, at));
+                }
+                if !self.alive(on) || on == caster {
+                    return None;
+                }
                 if !self.item_wave_c.reflecting && !self.can_see_of(caster, on) {
                     return None;
                 }
@@ -363,11 +367,7 @@ impl World {
         self.put_modifier_allegiant(
             grabbed,
             Modifier::new(
-                Mk::state(
-                    Ef::TINY_TOSS,
-                    CoreDispel::No,
-                    ModFlags::STUNNED.and(ModFlags::FLIES),
-                ),
+                Mk::state(Ef::TINY_TOSS, ModFlags::STUNNED.and(ModFlags::FLIES)),
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
                 Some(u32::from(dur).saturating_add(1)),
@@ -454,7 +454,6 @@ impl World {
         let slow_ticks = self.lv_ticks(caster, &TINY_GROW_V.land_debuff_duration, 0);
         let slow_mod = Mk::stat_mod(
             Ef::TINY_GROW_LAND_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -(slow_ms as i16),
                 attack_speed: -(slow_as as i16),
@@ -782,7 +781,6 @@ impl World {
         let slow_ticks = self.lv_ticks(proj.caster, &TINY_GROW_V.land_debuff_duration, 0);
         let slow_mod = Mk::stat_mod(
             Ef::TINY_GROW_LAND_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -(slow_ms as i16),
                 attack_speed: -(slow_as as i16),

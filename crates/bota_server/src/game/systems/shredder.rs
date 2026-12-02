@@ -207,7 +207,6 @@ impl World {
                     enemy,
                     ModifierKind::StatMod {
                         effect: EffectId::WHIRLING_DEATH_DEBUFF,
-                        dispel: Dispel::Basic,
                         delta,
                         flags: ModFlags::NONE,
                         stackable: true,
@@ -453,7 +452,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::FLAMETHROWER, Dispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::FLAMETHROWER, ModFlags::NONE),
             Some(caster),
             AbilityId::FLAMETHROWER,
             Some(dur_ticks),
@@ -504,7 +503,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::CHAKRAM_DISARM, Dispel::No, ModFlags::DISARMED),
+            ModifierKind::state(EffectId::CHAKRAM_DISARM, ModFlags::DISARMED),
             Some(caster),
             AbilityId::CHAKRAM,
             None,
@@ -601,7 +600,6 @@ impl World {
             chain.caster,
             ModifierKind::state(
                 EffectId::TIMBER_CHAIN,
-                Dispel::No,
                 ModFlags::PHASED.and(ModFlags::DISARMED),
             ),
             Some(chain.caster),
@@ -914,7 +912,6 @@ impl World {
             enemy,
             ModifierKind::Periodic {
                 effect: EffectId::FLAMETHROWER_DAMAGE,
-                dispel: Dispel::Basic,
                 interval_ticks: 15,
                 amount: cone.dps / 2,
                 kind: DamageKind::Magical,
@@ -1126,7 +1123,6 @@ impl World {
             enemy,
             ModifierKind::stat_mod(
                 EffectId::CHAKRAM_DEBUFF,
-                Dispel::No,
                 StatDelta {
                     move_speed_pct: -slow,
                     ..StatDelta::ZERO

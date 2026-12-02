@@ -94,14 +94,16 @@ pub const PARALYZING_CASK: AbilityDef = AbilityDef {
 };
 
 pub const VOODOO_RESTORATION: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&WITCH_DOCTOR_VOODOO_RESTORATION))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE)
+        .and(crate::Behavior::IGNORE_CHANNEL)
+        .and(crate::Behavior::TOGGLE),
     id: AbilityId::VOODOO_RESTORATION,
     key: WITCH_DOCTOR_VOODOO_RESTORATION.key,
 
     max_level: WITCH_DOCTOR_VOODOO_RESTORATION.max_level,
     passive: false,
-    immediate: true,
-    ignores_channel: true,
-    toggle: true,
     mana: &VOODOO_RESTORATION_MANA,
     cooldown: &[0],
     range: VOODOO_RESTORATION_RADIUS,

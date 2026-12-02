@@ -2014,7 +2014,7 @@ mod searing_swoop {
     }
 
     #[test]
-    fn shared_neutral_cooldown_only_holds_same_team_neutrals() {
+    fn shared_neutral_cooldown_only_holds_wild_neutrals() {
         let mut world = day();
         let radiant_hero = seat_hero(&mut world, 0, Team::Radiant, CAMP);
         let golem_radiant_a =
@@ -2023,7 +2023,9 @@ mod searing_swoop {
             world.spawn_neutral(NeutralKind::MudGolem, CAMP + Vec2::from_ints(200, 0), 1, 0);
         let golem_wild =
             world.spawn_neutral(NeutralKind::MudGolem, CAMP + Vec2::from_ints(300, 0), 1, 0);
-        let foe_pos = CAMP + Vec2::from_ints(350, 0);
+        let other_wild =
+            world.spawn_neutral(NeutralKind::MudGolem, CAMP + Vec2::from_ints(350, 0), 1, 0);
+        let foe_pos = CAMP + Vec2::from_ints(450, 0);
         let _foe = seat_hero(&mut world, 1, Team::Dire, foe_pos);
         world.settle();
 
@@ -2053,15 +2055,24 @@ mod searing_swoop {
                 .unwrap()
                 .cooldown
         };
-        assert!(
-            boulder_cd(&world, golem_radiant_b) > 0,
-            "allied Mud Golem within 1200u must receive the shared cooldown"
+        assert_eq!(
+            boulder_cd(&world, golem_radiant_b),
+            0,
+            "player-controlled Mud Golems keep independent cooldowns"
         );
         assert_eq!(
             boulder_cd(&world, golem_wild),
             0,
-            "wild/enemy Mud Golem must not receive the shared cooldown from a Radiant cast"
+            "a player-controlled cast leaves the wild golem ready"
         );
+        assert!(world.cast_spell(
+            golem_wild,
+            NeutralAbility::HurlBigBoulder,
+            1,
+            Target::Pos(foe_pos)
+        ));
+        assert!(boulder_cd(&world, other_wild) > 0);
+        assert_eq!(boulder_cd(&world, golem_radiant_b), 0);
     }
 
     #[test]
@@ -2153,7 +2164,6 @@ fn a_boulder_hurled_at(shield: Shield) -> (World, Entity, bool) {
             hero,
             ModifierKind::StatMod {
                 effect: EffectId::COUNTERSPELL,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta::ZERO,
                 flags: bota_core::ModFlags::NONE,

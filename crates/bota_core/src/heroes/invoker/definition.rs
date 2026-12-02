@@ -172,7 +172,7 @@ abilities!(
 );
 /// Aimed at a point, or with Aghanim's Scepter at the caster for Cataclysm.
 abilities!(
-    SUN_STRIKE.with_point_or_unit(true),
+    SUN_STRIKE.with_behavior_flags(crate::Behavior::UNIT_TARGET),
     FORGE_SPIRIT,
     ICE_WALL,
     DEAFENING_BLAST,

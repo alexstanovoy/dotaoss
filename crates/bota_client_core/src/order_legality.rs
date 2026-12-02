@@ -644,14 +644,8 @@ impl OrderContext<'_> {
         let Some(ready) = self.cast_readiness(body, slot, ability) else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let target = if ability.id == AbilityId::ELECTRIC_VORTEX
-            && ability.aim == Aim::Own
-            && matches!(target, Target::Unit(_))
-        {
-            Target::None
-        } else {
-            target
-        };
+        let target =
+            bota_core::ability_cast_target(ability.id, ability.aim == Aim::Own, body.id, target);
         self.cast_target(body, ability, target, ready)
     }
 
@@ -719,24 +713,13 @@ impl OrderContext<'_> {
         {
             return ready.and(Verdict::Unknown(UnknownReason::DynamicGround));
         }
-        let ally_nova = ability.id == bota_proto::AbilityId::SUPERNOVA
-            && ability.aim == bota_proto::Aim::Unit
-            && matches!(target, Target::Unit(_));
-        let familiar_alt = ability.id == bota_proto::AbilityId::STONE_FORM_SELF_CAST
+        let facts = crate::AbilityEvalContext::observed(body, self.view);
+        let def = facts.targeting(def, ability.on);
+        let ally_nova = ability.id == AbilityId::SUPERNOVA && matches!(target, Target::Unit(_));
+        let familiar_alt = ability.id == AbilityId::STONE_FORM_SELF_CAST
             && ability.on
             && matches!(target, Target::Unit(_) | Target::Pos(_));
-        if !ally_nova
-            && !familiar_alt
-            && !ability_aimed_right(
-                &bota_core::AbilityDef {
-                    aim: ability.aim,
-                    ..*def
-                },
-                &target,
-            )
-            && !(ability.id == AbilityId::SUPERNOVA && target == Target::None)
-            && !bota_core::trap_cursor_cast(ability.id, ability.on, &target)
-        {
+        if !familiar_alt && !ability_aimed_right(&def, &target) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         let (Target::Unit(id) | Target::VectorUnit { unit: id, .. }) = target else {
@@ -745,10 +728,16 @@ impl OrderContext<'_> {
         if !self.seen(id) {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
+        if self.rune(id).is_some() {
+            return ready.and(Verdict::from_check(
+                def.behavior.has(bota_core::Behavior::RUNE_TARGET),
+                RejectReason::WrongTargetKind,
+            ));
+        }
         let Some(mark) = self.unit(id) else {
             return ready.and(Verdict::Unknown(UnknownReason::HiddenState));
         };
-        self.cast_unit_target(body, mark, def, ally_nova, familiar_alt, ready)
+        self.cast_unit_target(body, mark, &def, ally_nova, familiar_alt, ready)
     }
 
     fn cast_unit_target(
@@ -1445,12 +1434,12 @@ mod tests {
     fn ability_readiness_checks_root_only_for_root_sensitive_casts() {
         let root_blocked = bota_core::ABILITIES
             .iter()
-            .find(|def| def.root_disables && !def.passive && !def.hidden)
+            .find(|def| def.root_disables() && !def.passive && !def.hidden)
             .expect("root-disabled ability");
         let unblocked = bota_core::ABILITIES
             .iter()
             .find(|def| {
-                !def.root_disables && !def.passive && !def.hidden && !def.hidden_caster_control()
+                !def.root_disables() && !def.passive && !def.hidden && !def.hidden_caster_control()
             })
             .expect("non-root-disabled ability");
         let mut unit = dummy_body(500, false);

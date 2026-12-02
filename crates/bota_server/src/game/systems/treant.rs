@@ -11,8 +11,7 @@ use bota_core::heroes::treant::data::{
     TREANT_NATURES_GRASP_V, TREANT_NATURES_GUISE_V, TREANT_OVERGROWTH_V,
 };
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def,
-    move_towards, rules as r,
+    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def, move_towards, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
@@ -338,11 +337,7 @@ impl World {
             Dk::Magical,
             amp,
         );
-        let control = Mk::state(
-            Ef::LEECH_SEED,
-            CoreDispel::Basic,
-            ModFlags::ROOTED.and(ModFlags::DISARMED),
-        );
+        let control = Mk::state(Ef::LEECH_SEED, ModFlags::ROOTED.and(ModFlags::DISARMED));
         self.apply_ability_stat_mod(
             victim,
             control,
@@ -545,7 +540,6 @@ impl World {
         let threshold = self.lv_int(caster, &d.damage_block_threshold, lvl).max(0);
         let buff = Mk::stat_mod(
             Ef::LIVING_ARMOR,
-            CoreDispel::Basic,
             StatDelta {
                 hp_regen_tenths: (hps * 10) as i16,
                 ..StatDelta::ZERO
@@ -685,7 +679,6 @@ impl World {
         let radius = self.lv_int(caster, &data.radius, lvl);
         let debuff = Mk::Periodic {
             effect: Ef::OVERGROWTH,
-            dispel: CoreDispel::Basic,
             interval_ticks: r::TICKS_PER_SECOND as u16,
             amount: self.lv_int(caster, &data.damage, lvl),
             kind: Dk::Magical,
@@ -708,7 +701,7 @@ impl World {
         }
         let bloom_duration = self.lv_ticks(caster, &data.bloom_duration, lvl);
         if bloom_duration > 0 {
-            let bloom = Mk::state(Ef::SUPER_BLOOM, CoreDispel::No, ModFlags::PHASED);
+            let bloom = Mk::state(Ef::SUPER_BLOOM, ModFlags::PHASED);
             self.apply_ability_stat_mod(
                 caster,
                 bloom,
@@ -822,7 +815,7 @@ impl World {
                 continue;
             }
             let cd = self.lv_ticks(unit, &TREANT_NATURES_GUISE_V.cooldown_time, 0);
-            let lockout = Mk::state(Ef::NATURES_GUISE_CD, CoreDispel::No, ModFlags::NONE);
+            let lockout = Mk::state(Ef::NATURES_GUISE_CD, ModFlags::NONE);
             self.apply_ability_mod(unit, lockout, Some(unit), Ab::NATURES_GUISE, Some(cd));
         }
     }
@@ -872,7 +865,6 @@ impl World {
         );
         let slow = Mk::stat_mod(
             Ef::NATURES_GRASP,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -cast.slow_pct,
                 ..StatDelta::ZERO
@@ -1006,7 +998,6 @@ impl World {
         };
         let modifier = Mk::stat_mod(
             Ef::NATURES_GUISE,
-            CoreDispel::No,
             StatDelta {
                 move_speed_pct: speed as i16,
                 ..StatDelta::ZERO

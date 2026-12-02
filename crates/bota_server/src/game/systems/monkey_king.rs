@@ -319,11 +319,7 @@ impl World {
             );
             self.apply_ability_mod(
                 unit,
-                ModifierKind::state(
-                    EffectId::TREE_DANCE_UNPERCHED_STUN,
-                    Dispel::Strong,
-                    ModFlags::STUNNED,
-                ),
+                ModifierKind::state(EffectId::TREE_DANCE_UNPERCHED_STUN, ModFlags::STUNNED),
                 Some(unit),
                 AbilityId::TREE_DANCE,
                 Some(stun_ticks.max(1)),
@@ -491,11 +487,7 @@ impl World {
     ) {
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::state(
-                EffectId::BOUNDLESS_STRIKE_STUN,
-                Dispel::Strong,
-                ModFlags::STUNNED,
-            ),
+            ModifierKind::state(EffectId::BOUNDLESS_STRIKE_STUN, ModFlags::STUNNED),
             Some(caster),
             AbilityId::BOUNDLESS_STRIKE,
             Some(stun_ticks),
@@ -715,7 +707,6 @@ impl World {
                     enemy,
                     ModifierKind::stat_mod(
                         EffectId::PRIMAL_SPRING_SLOW,
-                        Dispel::Basic,
                         StatDelta {
                             move_speed_pct: -slow,
                             ..StatDelta::ZERO
@@ -821,22 +812,17 @@ impl World {
         let bonus_dmg = self.lv_int(by, &data.bonus_damage, idx) as i16;
         let charges = self.lv_int(by, &data.charges, idx).max(1);
         let max_dur = self.lv_ticks(by, &data.max_duration, idx).max(1);
-        let dispel = if self.lv_int(by, &data.buff_is_undispellable, idx) > 0 {
-            Dispel::No
-        } else {
-            Dispel::Basic
-        };
         self.put_stat_modifier(
             by,
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::JINGU_MASTERY_BUFF,
-                    dispel,
                     StatDelta {
                         damage: bonus_dmg,
                         ..StatDelta::ZERO
                     },
-                    ModFlags::NONE,
+                    ModFlags::UNDISPELLABLE
+                        .when(self.lv_int(by, &data.buff_is_undispellable, idx) > 0),
                 ),
                 Some(by),
                 Some(Inflictor::Ability(AbilityId::JINGU_MASTERY)),
@@ -888,7 +874,7 @@ impl World {
         self.disjoint(caster);
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::SHIELDED, Dispel::No, ModFlags::DAMAGE_IMMUNE),
+            ModifierKind::state(EffectId::SHIELDED, ModFlags::DAMAGE_IMMUNE),
             Some(caster),
             AbilityId::MISCHIEF,
             Some(invul_ticks),
@@ -897,7 +883,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::MISCHIEF_TRANSFORM,
-                Dispel::No,
                 StatDelta {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
@@ -961,7 +946,6 @@ impl World {
             caster,
             ModifierKind::state(
                 EffectId::WUKONGS_COMMAND_SOLDIER,
-                Dispel::No,
                 ModFlags::INVULNERABLE
                     .and(ModFlags::DISARMED)
                     .and(ModFlags::SILENCED)
@@ -1053,7 +1037,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::WUKONGS_COMMAND_BUFF,
-                Dispel::No,
                 StatDelta {
                     armor_tenths: (armor * 10) as i16,
                     ..StatDelta::ZERO
@@ -1292,7 +1275,6 @@ impl World {
             unit,
             ModifierKind::state(
                 EffectId::TREE_DANCE_PERCH,
-                Dispel::No,
                 ModFlags::FLIES
                     .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING),

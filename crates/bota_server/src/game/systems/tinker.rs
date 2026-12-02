@@ -256,7 +256,6 @@ impl World {
             victim,
             Mk::stat_mod(
                 Ef::TINKER_LASER_BLIND,
-                CoreDispel::Basic,
                 StatDelta {
                     evasion_pct: -(miss as i16),
                     ..StatDelta::ZERO
@@ -473,7 +472,6 @@ impl World {
             target,
             Mk::stat_mod(
                 Ef::TINKER_WARP_GRENADE,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -(slow as i16),
                     ..StatDelta::ZERO
@@ -677,7 +675,7 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::TINKER_REARM, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::TINKER_REARM, ModFlags::NONE),
             Some(caster),
             Ab::REARM,
             None,
@@ -877,7 +875,6 @@ impl World {
             .unwrap_or(self.tick);
         let hot = Mk::Periodic {
             effect: Ef::TINKER_REPAIR_BOTS,
-            dispel: CoreDispel::Basic,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
             amount: bot.heal_per_sec,
             kind: Dk::Magical,

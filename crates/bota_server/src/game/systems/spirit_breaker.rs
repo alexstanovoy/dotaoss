@@ -82,7 +82,6 @@ impl World {
         let charge_mod = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::CHARGE_OF_DARKNESS,
-                CoreDispel::No,
                 StatDelta {
                     move_speed: init_bonus,
                     ..StatDelta::ZERO
@@ -99,11 +98,7 @@ impl World {
         self.put_modifier(
             on,
             Modifier::new(
-                ModifierKind::state(
-                    EffectId::CHARGE_OF_DARKNESS_TARGET,
-                    CoreDispel::No,
-                    ModFlags::NONE,
-                ),
+                ModifierKind::state(EffectId::CHARGE_OF_DARKNESS_TARGET, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(ab)),
                 None,
@@ -219,11 +214,7 @@ impl World {
                 self.put_modifier(
                     new_t,
                     Modifier::new(
-                        ModifierKind::state(
-                            EffectId::CHARGE_OF_DARKNESS_TARGET,
-                            CoreDispel::No,
-                            ModFlags::NONE,
-                        ),
+                        ModifierKind::state(EffectId::CHARGE_OF_DARKNESS_TARGET, ModFlags::NONE),
                         Some(sb),
                         Some(Inflictor::Ability(AbilityId::CHARGE_OF_DARKNESS)),
                         None,
@@ -292,7 +283,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::BULLDOZE,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: ms_pct,
                     status_resist_pct: sr_pct,
@@ -397,11 +387,7 @@ impl World {
         let speed_ticks = self.lv_ticks(caster, &data.movespeed_duration, idx);
 
         let kb_mod = Modifier::new(
-            ModifierKind::state(
-                EffectId::GREATER_BASH_KNOCKBACK,
-                CoreDispel::Strong,
-                ModFlags::STUNNED,
-            ),
+            ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::STUNNED),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
             Some(stun_ticks),
@@ -428,7 +414,6 @@ impl World {
                 caster,
                 ModifierKind::stat_mod(
                     EffectId::GREATER_BASH_SPEED,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: speed_pct,
                         ..StatDelta::ZERO
@@ -478,7 +463,6 @@ impl World {
                 Modifier::new(
                     ModifierKind::StatMod {
                         effect: EffectId::BULL_RUSH,
-                        dispel: CoreDispel::No,
                         stackable: true,
                         delta: StatDelta {
                             move_speed_pct: pct,
@@ -526,7 +510,6 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::PLANAR_POCKET,
-                    CoreDispel::Strong,
                     StatDelta {
                         magic_resist_pct: mr_pct,
                         ..StatDelta::ZERO
@@ -541,11 +524,7 @@ impl World {
         self.put_modifier(
             on,
             Modifier::new(
-                ModifierKind::state(
-                    EffectId::PLANAR_POCKET_AURA,
-                    CoreDispel::Strong,
-                    ModFlags::NONE,
-                ),
+                ModifierKind::state(EffectId::PLANAR_POCKET_AURA, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
                 Some(dur),
@@ -1089,11 +1068,7 @@ impl World {
                     let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
                     let other_kb_dist = self.lv_int(caster, &data.knockback_distance, idx).max(1);
                     let other_kb_mod = Modifier::new(
-                        ModifierKind::state(
-                            EffectId::GREATER_BASH_KNOCKBACK,
-                            CoreDispel::Strong,
-                            ModFlags::STUNNED,
-                        ),
+                        ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::STUNNED),
                         Some(caster),
                         Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
                         Some(stun_ticks),

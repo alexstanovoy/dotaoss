@@ -5,7 +5,7 @@ abilities!(
     OPEN_WOUNDS
         .with_block(BlockTiming::Cast)
         .with_cast_range(CastRange::Levels(data::LIFE_STEALER_OPEN_WOUNDS.cast_range)),
-    INFEST
+    INFEST.with_reflect(crate::ReflectPolicy::BlockOnly)
         .with_targets(TargetFilter::HEROES_AND_BASIC)
         .with_at_an_enemy(false)
         .with_cast_range(CastRange::Value(
@@ -14,7 +14,7 @@ abilities!(
     CONSUME
         .with_hidden(false)
         .with_cast_while_stunned(true)
-        .with_cast_while_silenced(true),
+        .with_behavior_flags(crate::Behavior::IGNORE_SILENCE),
 );
 
 pub const ABILITIES: &[AbilityDef] = &[RAGE, OPEN_WOUNDS, FEAST, INFEST, CONSUME, GHOUL_FRENZY];

@@ -1,9 +1,10 @@
 //! Spell-block and reflection handling shared by items and abilities.
 
 use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
-use bota_core::{ModifierKind, SpellShieldSpec, item_def, rules};
+use bota_core::{ModifierKind, ReflectPolicy, SpellShieldSpec, ability_def, item_def, rules};
 use bota_proto::{EffectId, ItemId, Target, Team, Vec2};
 
+use super::super::spell_block::SpellReflection;
 use crate::game::{Dispel, DispelPower, Entity, World, wire_id};
 
 /// Whether an active Anti-Mage Counterspell shields its wearer.
@@ -130,14 +131,16 @@ impl World {
         let Some(from) = self.team.get(caster).copied() else {
             return false;
         };
-        if self.echo_shell_reflects(target)
+        let shield = self.resolve_spell_shield(caster, target, from, ReflectPolicy::Reflect, false);
+        if let Some(reflection) = shield.reflection
             && let Some(def) = item_def(item)
         {
             self.item_wave_c.reflecting = true;
             let _ = self.use_effect(target, 0, (item, def), Target::Unit(wire_id(caster)));
             self.item_wave_c.reflecting = false;
+            self.finish_spell_reflection(caster, reflection);
         }
-        self.absorb_linkens(target, from)
+        shield.blocked
     }
 
     /// Unified Lotus Orb reflection + Linken's Sphere / Spell Block check for impact-timed
@@ -169,19 +172,20 @@ impl World {
         source_team: Team,
         reflected: bool,
     ) -> bool {
-        if !reflected && self.alive(caster) {
-            self.reflect_ability_if_echo_shell(
+        let policy = ability_def(ability_id).map_or(ReflectPolicy::Ignore, |def| def.reflect);
+        let shield = self.resolve_spell_shield(caster, target, source_team, policy, reflected);
+        if let Some(reflection) = shield.reflection {
+            self.reflect_ability(
                 caster,
                 ability_id,
                 level,
                 Target::Unit(wire_id(target)),
+                reflection,
             );
         }
-        self.try_spell_block(target, source_team)
+        shield.blocked
     }
 
-    /// Reflects a unit-targeted hostile ability back at `caster` if `target` wears Echo Shell.
-    /// Protected by `self.item_wave_c.reflecting` to prevent infinite loops.
     pub(crate) fn reflect_ability_if_echo_shell(
         &mut self,
         caster: Entity,
@@ -189,25 +193,36 @@ impl World {
         level: u8,
         target: Target,
     ) {
-        if !self.triggers_spell_reflect(caster, ability_id) {
+        if let Some(on) = self.unit_aimed_at(target)
+            && let (Some(&side), Some(def)) = (self.team.get(caster), ability_def(ability_id))
+            && let Some(reflection) = self.spell_reflection(caster, on, side, def.reflect, false)
+        {
+            self.reflect_ability(caster, ability_id, level, target, reflection);
+        }
+    }
+
+    pub(crate) fn reflect_ability(
+        &mut self,
+        caster: Entity,
+        ability_id: bota_proto::AbilityId,
+        level: u8,
+        target: Target,
+        reflection: SpellReflection,
+    ) {
+        if !self.alive(caster) {
             return;
         }
-        let Some(on) = self.unit_aimed_at(target).filter(|&unit| self.alive(unit)) else {
-            return;
+        let on = reflection.target;
+        let level = if ability_id == bota_proto::AbilityId::SOLAR_BIND {
+            self.carried_level(caster, bota_proto::AbilityId::SPIRIT_FORM)
+                .max(1)
+        } else {
+            level
         };
-        if !self.echo_shell_reflects(on) || self.team.get(caster) == self.team.get(on) {
-            return;
-        }
-        let counterspell = self.has_effect(on, EffectId::COUNTERSPELL);
         let bonus_debuff_amp = self.reflected_debuff_amp_of(on);
         let block_on_cast = bota_core::ability_def(ability_id)
             .is_some_and(|def| def.block == bota_core::BlockTiming::Cast);
-        let absorbed = block_on_cast
-            && self
-                .team
-                .get(on)
-                .copied()
-                .is_some_and(|side| self.try_spell_block(caster, side));
+        let absorbed = block_on_cast && self.try_spell_block(caster, reflection.side);
         if !absorbed {
             let back = self.reflected_target(caster, on, ability_id, target);
             self.item_wave_c.reflecting = true;
@@ -226,8 +241,12 @@ impl World {
         self.item_wave_c.reflecting = false;
         self.item_wave_c.echo_cast = false;
         self.item_wave_c.reflect_debuff_amp_pct = 0;
-        if counterspell {
-            self.on_counterspell_reflect(on, caster);
+        self.finish_spell_reflection(caster, reflection);
+    }
+
+    pub(crate) fn finish_spell_reflection(&mut self, caster: Entity, reflection: SpellReflection) {
+        if reflection.counterspell {
+            self.on_counterspell_reflect(reflection.target, caster);
         }
     }
 
@@ -240,7 +259,7 @@ impl World {
     ) -> Target {
         if let Target::VectorUnit { end, .. } = target
             && bota_core::ability_def(ability_id)
-                .is_some_and(|def| def.aim == bota_proto::Aim::Vector)
+                .is_some_and(|def| def.behavior.has(bota_core::Behavior::VECTOR_TARGETING))
             && let (Some(caster_pos), Some(on_pos)) = (self.pos(caster), self.pos(on))
         {
             let reflected_end = bota_core::clamp_to_map(Vec2 {
@@ -311,10 +330,6 @@ impl World {
         amps.iter()
             .position(|&(held, _)| held == missile)
             .map_or(0, |at| amps.swap_remove(at).1)
-    }
-
-    fn echo_shell_reflects(&self, on: Entity) -> bool {
-        !self.item_wave_c.reflecting && self.has_echo_shell(on)
     }
 
     fn apply_reflected_ability(

@@ -52,7 +52,6 @@ fn apply_bkb(world: &mut World, unit: Entity) {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SERPENT_WARD,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     magic_resist_pct: 60,
@@ -222,7 +221,6 @@ fn uproar_accumulates_stacks_roar_buffs_slows_dispels_and_scepter_breaks() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::UPROAR_SLOW,
-                dispel: Dispel::Basic,
                 stackable: false,
                 delta: StatDelta {
                     move_speed_pct: -30,

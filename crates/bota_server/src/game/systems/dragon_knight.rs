@@ -6,9 +6,7 @@
 //! - Innate — Dragon Blood (`dragon_knight_dragon_blood`)
 //! - R — Elder Dragon Form (`dragon_knight_elder_dragon_form`)
 
-use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules as r,
-};
+use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules as r};
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
 };
@@ -61,7 +59,6 @@ impl World {
         };
         let debuff = Mk::stat_mod(
             Ef::BREATHE_FIRE_REDUCTION,
-            CoreDispel::Basic,
             StatDelta {
                 outgoing_damage_pct: -(red as i16),
                 ..StatDelta::ZERO
@@ -173,7 +170,6 @@ impl World {
             .trim_matches(3, |zone| zone.owner == dk && zone.ability == Ab::FIREBALL);
         let burn = Mk::Periodic {
             effect: Ef::FIREBALL_BURN,
-            dispel: CoreDispel::Basic,
             interval_ticks: interval as u16,
             amount: tick_dmg,
             kind: Dk::Magical,
@@ -226,7 +222,6 @@ impl World {
         };
         let form = Mk::StatMod {
             effect: Ef::ELDER_DRAGON_FORM,
-            dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
                 move_speed: bonus_ms as i16,
@@ -341,7 +336,6 @@ impl World {
 
         let corrosive = (corrosive_dps > 0 && corrosive_dur > 0).then_some(Mk::Periodic {
             effect: Ef::CORROSIVE_BREATH_DOT,
-            dispel: CoreDispel::Basic,
             interval_ticks: r::TICKS_PER_SECOND as u16,
             amount: corrosive_dps,
             kind: Dk::Magical,
@@ -353,7 +347,6 @@ impl World {
         });
         let frost = ((frost_ms > 0 || frost_as > 0) && frost_dur > 0).then_some(Mk::stat_mod(
             Ef::FROST_BREATH_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -(frost_ms as i16),
                 attack_speed: -(frost_as as i16),

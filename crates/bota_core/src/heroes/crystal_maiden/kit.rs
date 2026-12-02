@@ -134,14 +134,16 @@ pub const BRILLIANCE_AURA: AbilityDef = AbilityDef {
 };
 
 pub const CRYSTAL_CLONE: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&CRYSTAL_MAIDEN_CRYSTAL_CLONE))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE)
+        .and(crate::Behavior::IGNORE_CHANNEL),
     id: AbilityId::CRYSTAL_CLONE,
     key: CRYSTAL_MAIDEN_CRYSTAL_CLONE.key,
 
     aim: Aim::Point,
     max_level: CRYSTAL_MAIDEN_CRYSTAL_CLONE.max_level,
     passive: false,
-    immediate: true,
-    ignores_channel: true,
     granted_by_shard: true,
     mana: &CRYSTAL_CLONE_MANA,
     cooldown: &CRYSTAL_CLONE_COOLDOWN,
@@ -173,14 +175,16 @@ pub const FREEZING_FIELD: AbilityDef = AbilityDef {
 };
 
 pub const FREEZING_FIELD_STOP: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&CRYSTAL_MAIDEN_FREEZING_FIELD_STOP))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE)
+        .and(crate::Behavior::IGNORE_CHANNEL),
     id: AbilityId::FREEZING_FIELD_STOP,
     key: CRYSTAL_MAIDEN_FREEZING_FIELD_STOP.key,
 
     max_level: CRYSTAL_MAIDEN_FREEZING_FIELD_STOP.max_level,
     passive: false,
     ultimate: CRYSTAL_MAIDEN_FREEZING_FIELD_STOP.ultimate,
-    immediate: true,
-    ignores_channel: true,
     mana: &[0],
     cooldown: &FREEZING_FIELD_STOP_COOLDOWN,
     pierces: Pierces::Yes,

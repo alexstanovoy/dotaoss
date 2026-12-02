@@ -158,7 +158,7 @@ impl World {
         );
         self.apply_ability_mod(
             archer,
-            Mk::state(Ef::CLINKZ_BURNING_ARMY, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::CLINKZ_BURNING_ARMY, ModFlags::NONE),
             Some(owner),
             Ab::SKELETON_WALK,
             Some(duration.max(1)),
@@ -219,7 +219,6 @@ impl World {
             unit,
             Mk::stat_mod(
                 Ef::CLINKZ_STRAFE,
-                CoreDispel::Basic,
                 StatDelta {
                     attack_speed: speed,
                     attack_range: range,
@@ -336,7 +335,7 @@ impl World {
         });
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::CLINKZ_DEATH_PACT, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::CLINKZ_DEATH_PACT, ModFlags::NONE),
             Some(caster),
             Ab::DEATH_PACT,
             Some(duration),
@@ -419,7 +418,7 @@ impl World {
         });
         self.apply_ability_mod(
             c,
-            Mk::state(Ef::CLINKZ_BURNING_BARRAGE, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::CLINKZ_BURNING_BARRAGE, ModFlags::NONE),
             Some(c),
             Ab::BURNING_BARRAGE,
             Some(chan_ticks),
@@ -575,7 +574,6 @@ impl World {
             c,
             Mk::stat_mod(
                 Ef::CLINKZ_WIND_WALK,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: ms_pct as i16,
                     ..StatDelta::ZERO

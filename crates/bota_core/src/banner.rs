@@ -1,5 +1,6 @@
 //! The planted Banner: hit-count health and a protection aura, by its item level.
 const ITEM_ROSHANS_BANNER: crate::ScriptData = crate::ScriptData {
+    behavior: crate::Behavior::NONE,
     key: "item_roshans_banner",
     values: crate::item_table::script_values(bota_proto::ItemId::ROSHANS_BANNER),
 };

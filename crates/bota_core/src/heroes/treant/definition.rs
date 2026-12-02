@@ -4,7 +4,7 @@ abilities!(
     NATURES_GRASP,
     LEECH_SEED.with_attack_windup(),
     LIVING_ARMOR
-        .with_point_or_unit(true)
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
         .with_at_an_enemy(false)
         .with_targets(TargetFilter::ANY),
     EYES_IN_THE_FOREST.with_shard(true).with_hidden(false),

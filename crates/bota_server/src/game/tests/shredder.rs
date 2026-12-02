@@ -441,12 +441,11 @@ fn reactive_armor_stacks_on_evasion_blind_and_uphill_misses() {
                 Modifier::new(
                     ModifierKind::StatMod {
                         effect: EffectId::GHOST_FORM,
-                        dispel: bota_core::Dispel::No,
                         delta: StatDelta {
                             evasion_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
+                        flags: ModFlags::UNDISPELLABLE,
                         stackable: false,
                     },
                     None,
@@ -764,7 +763,6 @@ fn timber_chain_aimed_at_an_unseen_unit_is_refused() {
     f.world.all_vision = false;
     let invis = ModifierKind::StatMod {
         effect: EffectId::SHADOW_BLADE_INVIS,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::INVISIBLE,

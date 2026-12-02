@@ -2554,3 +2554,15 @@ effect 1049 live modifier_ringmaster_dark_carnival_souvenirs
 effect 1050 live modifier_foragers_kit
 effect 1051 live modifier_frogmen_arm_of_the_deep_stun
 effect 1052 live modifier_dawnbreaker_luminosity
+effect 1053 live modifier_skypiercer_debuff
+effect 1054 live modifier_item_helm_of_the_hivemind
+effect 1055 live modifier_item_jidi_pollen_bag
+effect 1056 live modifier_idol_of_screeauk
+effect 1057 live modifier_black_dragon_fireball_burn
+effect 1058 live modifier_stacked_neutral
+effect 1059 live modifier_fel_beast_haunt
+effect 1060 live modifier_item_vile_phial_counter
+effect 1061 live modifier_item_gungir_debuff
+effect 1062 live modifier_item_ceremonial_robe
+effect 1063 live modifier_item_metamorphic_mandible
+effect 1064 live modifier_item_crippling_crossbow

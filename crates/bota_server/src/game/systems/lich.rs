@@ -1,9 +1,7 @@
 //! Lich's abilities: Frost Blast, Frost Shield, Sinister Gaze, Ice Spire (Shard),
 //! Chain Frost, and Death Charge innate.
 
-use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules,
-};
+use bota_core::{ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
@@ -100,7 +98,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::LICH_FROSTNOVA_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: ms_slow.clamp(-100, 100) as i16,
                 attack_speed: as_slow.clamp(-1000, 1000) as i16,
@@ -156,7 +153,6 @@ impl World {
         let dur = self.lv_ticks(caster, &LICH_FROST_SHIELD_V.duration, lvl);
         let kind = ModifierKind::Periodic {
             effect: EffectId::LICH_FROST_SHIELD,
-            dispel: Dispel::Basic,
             interval_ticks: interval,
             amount: pulse_dmg,
             kind: DamageKind::Magical,
@@ -193,7 +189,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(lich), DamageKind::Magical);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::LICH_FROST_SHIELD_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: -(ms_slow.clamp(0, 100) as i16),
                 ..StatDelta::ZERO
@@ -260,7 +255,6 @@ impl World {
             let total_pull = (dist * dest_pct / 100).clamp(0, i32::from(i16::MAX)) as i16;
             let kind = ModifierKind::stat_mod(
                 EffectId::LICH_SINISTER_GAZE,
-                Dispel::Basic,
                 StatDelta {
                     move_speed: total_pull,
                     ..StatDelta::ZERO
@@ -378,7 +372,6 @@ impl World {
         );
         let kind = ModifierKind::Periodic {
             effect: EffectId::LICH_ICE_SPIRE,
-            dispel: Dispel::No,
             interval_ticks: 1,
             amount: rad,
             kind: DamageKind::Magical,
@@ -403,7 +396,6 @@ impl World {
         let ms_slow = self.lv_int(lich, &LICH_ICE_SPIRE_V.bonus_movespeed, 0);
         let debuff = ModifierKind::stat_mod(
             EffectId::LICH_ICE_SPIRE_DEBUFF,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: ms_slow.clamp(-100, 100) as i16,
                 ..StatDelta::ZERO
@@ -509,7 +501,6 @@ impl World {
         let slow_dur = self.lv_ticks(caster, &LICH_CHAIN_FROST_V.slow_duration, lvl);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::LICH_CHAINFROST_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: ms_slow.clamp(-100, 100) as i16,
                 attack_speed: as_slow.clamp(-1000, 1000) as i16,

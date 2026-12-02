@@ -4090,7 +4090,7 @@ fn song_cancel_reuses_its_slot_in_an_eight_ability_draft_with_reel_in_and_death_
     assert!(world.learn(hero, 3));
     assert_eq!(world.carried_level(hero, AbilityId::REEL_IN_AD), 1);
     let reel_in = bota_core::ability_def(AbilityId::REEL_IN_AD).unwrap();
-    assert!(reel_in.hidden && reel_in.alt_cast);
+    assert!(reel_in.hidden && reel_in.alt_cast());
     let ids = |world: &World| {
         world
             .view_full()

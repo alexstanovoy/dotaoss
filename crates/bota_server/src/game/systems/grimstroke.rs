@@ -8,8 +8,8 @@
 
 use bota_core::heroes::grimstroke::PHANTOM_UNIT;
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, isqrt64,
-    move_towards, point_ahead, point_along, rules as r,
+    ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, move_towards, point_ahead,
+    point_along, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -193,7 +193,7 @@ impl World {
             return;
         }
         let dur = self.lv_ticks(caster, &GRIMSTROKE_INK_TRAIL_V.debuff_duration, 0);
-        let trail = Mk::state(Ef::INK_TRAIL_DEBUFF, CoreDispel::Basic, ModFlags::NONE);
+        let trail = Mk::state(Ef::INK_TRAIL_DEBUFF, ModFlags::NONE);
         self.apply_ability_mod(victim, trail, Some(caster), Ab::INK_TRAIL, Some(dur));
     }
 
@@ -343,7 +343,6 @@ impl World {
         }
         let buff = Mk::stat_mod(
             Ef::INK_SWELL_BUFF,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: ms_pct as i16,
                 ..StatDelta::ZERO
@@ -412,7 +411,6 @@ impl World {
     ) {
         let buff = Mk::stat_mod(
             Ef::DARK_PORTRAIT_BUFF,
-            CoreDispel::No,
             StatDelta {
                 move_speed_pct: ms_bonus as i16,
                 magic_resist_pct: mr_pct as i16,
@@ -537,7 +535,7 @@ impl World {
             return;
         };
         pair.secondary = Some(secondary);
-        let leash = Mk::state(Ef::SOULBIND, CoreDispel::No, ModFlags::LEASHED);
+        let leash = Mk::state(Ef::SOULBIND, ModFlags::LEASHED);
         for on in [pair.primary, secondary] {
             self.apply_ability_stat_mod(
                 on,
@@ -627,16 +625,18 @@ impl World {
             return;
         };
         if matches!(ability, Ab::SOULBIND | Ab::MARCI_REBOUND)
-            || !(def.aim == bota_proto::Aim::Unit || def.point_or_unit)
+            || !(def.aim == bota_proto::Aim::Unit || def.point_or_unit())
         {
             return;
         }
         self.with_soulbind_copy(caster, target, |world, partner| {
-            if let Some(blocked) = world.block_aimed_ability(caster, ability, def, partner, false) {
-                if !blocked {
+            if let Some(shield) = world.block_aimed_ability(caster, def, partner, false) {
+                if !shield.blocked {
                     world.apply_ability_cast(caster, ability, level, partner);
                 }
-                world.reflect_cast_shield(caster, ability, level, partner);
+                if let Some(reflection) = shield.reflection {
+                    world.reflect_ability(caster, ability, level, partner, reflection);
+                }
             }
         });
     }
@@ -724,7 +724,6 @@ impl World {
         }
         let slow = Mk::stat_mod(
             Ef::STROKE_OF_FATE_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -(wave.slow_pct as i16),
                 ..StatDelta::ZERO
@@ -860,11 +859,7 @@ impl World {
 
     fn latch_phantom(&mut self, ph: &mut EmbracePhantom) {
         ph.phase = PhantomPhase::Latched;
-        let silence = Mk::state(
-            Ef::PHANTOMS_EMBRACE_DEBUFF,
-            CoreDispel::No,
-            ModFlags::SILENCED,
-        );
+        let silence = Mk::state(Ef::PHANTOMS_EMBRACE_DEBUFF, ModFlags::SILENCED);
         self.apply_ability_mod(
             ph.target,
             silence,

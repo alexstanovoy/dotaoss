@@ -682,6 +682,11 @@ impl World {
             NeutralActive::RestoreMana => self.use_mana_draught(user, def, target, reach).is_some(),
             NeutralActive::Push => self
                 .neutral_push_target(user, target, reach)
+                .filter(|&on| {
+                    self.kind
+                        .get(on)
+                        .is_some_and(|&kind| bota_core::item_reaches_kind(def.id, kind))
+                })
                 .is_some_and(|on| self.push_headband_target(user, on, def)),
             NeutralActive::Projectile => self
                 .neutral_enemy_target(user, target, reach)
@@ -864,7 +869,6 @@ impl World {
             heroes_only: false,
             modifier: Some(ModifierKind::StatMod {
                 effect: EffectId::SEEDS_OF_SERENITY_AURA,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     hp_regen_tenths: (total / 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
@@ -1531,7 +1535,6 @@ impl World {
         let slow = i16::try_from(def.value_int("slow").clamp(0, 100)).unwrap_or(0);
         let kind = ModifierKind::stat_mod(
             EffectId::SLOWED,
-            bota_core::Dispel::Basic,
             bota_core::StatDelta {
                 move_speed_pct: -slow,
                 attack_speed: -slow,

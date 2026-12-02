@@ -5,7 +5,7 @@
 use bota_core::heroes::rubick::data::{
     RUBICK_ARCANE_SUPREMACY_V, RUBICK_FADE_BOLT_V, RUBICK_TELEKINESIS_V,
 };
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, UnitTargets, move_towards, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, move_towards, rules};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Target};
 
 use crate::engine::Entity;
@@ -17,18 +17,14 @@ use crate::game::{
 };
 
 const fn telekinesis_stun(effect: Ef) -> ModifierKind {
-    ModifierKind::state(effect, Dispel::Strong, ModFlags::STUNNED)
+    ModifierKind::state(effect, ModFlags::STUNNED)
 }
 
 /// An enemy aloft is stunned; a thrown ally or caster only stays put and cannot attack, so it
 /// may still pick its landing.
 const fn held_aloft(friendly: bool) -> ModifierKind {
     if friendly {
-        ModifierKind::state(
-            Ef::TELEKINESIS,
-            Dispel::Strong,
-            ModFlags::ROOTED.and(ModFlags::DISARMED),
-        )
+        ModifierKind::state(Ef::TELEKINESIS, ModFlags::ROOTED.and(ModFlags::DISARMED))
     } else {
         telekinesis_stun(Ef::TELEKINESIS)
     }
@@ -249,7 +245,6 @@ impl World {
         );
         let weakened = ModifierKind::stat_mod(
             Ef::FADE_BOLT_DEBUFF,
-            Dispel::Basic,
             StatDelta {
                 outgoing_damage_pct: -chain.reduction_pct,
                 spell_amp_pct: -chain.reduction_pct,
@@ -332,8 +327,7 @@ impl World {
         effect: Ef,
         delta: Option<StatDelta>,
     ) {
-        let kind =
-            delta.map(|delta| ModifierKind::stat_mod(effect, Dispel::No, delta, ModFlags::NONE));
+        let kind = delta.map(|delta| ModifierKind::stat_mod(effect, delta, ModFlags::NONE));
         let held = self.modifiers.get(unit).and_then(|on_it| {
             on_it
                 .active()

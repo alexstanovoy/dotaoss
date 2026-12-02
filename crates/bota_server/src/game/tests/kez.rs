@@ -265,7 +265,6 @@ fn talon_toss_through_evasion(spell_amp_pct: i16) -> Fixed {
     switch(&mut fx);
     let buff = |effect, delta| ModifierKind::StatMod {
         effect,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta,
         flags: bota_core::ModFlags::NONE,
@@ -964,7 +963,6 @@ fn kez_with_spell_amp(enemy_offset: i32, amp_pct: i16) -> HeroTestFixture {
     let mut fx = kez(enemy_offset);
     let amp = ModifierKind::StatMod {
         effect: Ef::KEZ_KATANA_SWAP,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta {
             spell_amp_pct: amp_pct,
@@ -1035,7 +1033,6 @@ fn raptor_dance_heals_for_the_damage_that_landed_not_what_was_dealt() {
         let mut fx = kez(200);
         let armor = ModifierKind::StatMod {
             effect: Ef::KEZ_KATANA_SWAP,
-            dispel: bota_core::Dispel::No,
             stackable: false,
             delta: bota_core::StatDelta {
                 armor_tenths: 1000,

@@ -3,8 +3,8 @@
 
 use bota_core::heroes::kunkka::data::KUNKKA_TIDAL_WAVE;
 use bota_core::{
-    Dispel as CoreDispel, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, per_tick, point_ahead, rules, segment_distance_squared,
+    Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64, per_tick,
+    point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -346,7 +346,6 @@ impl World {
                     victim,
                     ModifierKind::stat_mod(
                         EffectId::TIDEBRINGER_SLOW,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: slow_pct,
                             ..StatDelta::ZERO
@@ -407,7 +406,7 @@ impl World {
         self.put_modifier_allegiant(
             on,
             Modifier::new(
-                ModifierKind::state(EffectId::X_MARKS_THE_SPOT, CoreDispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::X_MARKS_THE_SPOT, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(ab)),
                 Some(dur),
@@ -657,7 +656,6 @@ impl World {
             target,
             ModifierKind::stat_mod(
                 EffectId::GHOSTSHIP_RUM_ABSORB,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: ms_pct,
                     incoming_damage_pct: -absorb_pct,
@@ -810,11 +808,7 @@ impl World {
         self.kunkka.rum_pools.push(pool);
         self.apply_ability_stat_mod(
             unit,
-            ModifierKind::state(
-                EffectId::GHOSTSHIP_RUM_DELAY,
-                CoreDispel::No,
-                ModFlags::NONE,
-            ),
+            ModifierKind::state(EffectId::GHOSTSHIP_RUM_DELAY, ModFlags::NONE),
             Some(pool.source),
             AbilityId::ADMIRALS_RUM,
             Some(dur),
@@ -897,11 +891,7 @@ impl World {
             if !self.blocks_instant_effect(e, false) {
                 self.apply_ability_mod(
                     e,
-                    ModifierKind::state(
-                        EffectId::TORRENT_STUN,
-                        CoreDispel::Strong,
-                        ModFlags::STUNNED,
-                    ),
+                    ModifierKind::state(EffectId::TORRENT_STUN, ModFlags::STUNNED),
                     Some(tor.owner),
                     AbilityId::TORRENT,
                     Some(tor.stun_ticks),
@@ -911,7 +901,6 @@ impl World {
                         e,
                         ModifierKind::stat_mod(
                             EffectId::TORRENT_SLOW,
-                            CoreDispel::Basic,
                             StatDelta {
                                 move_speed_pct: tor.slow_pct,
                                 ..StatDelta::ZERO

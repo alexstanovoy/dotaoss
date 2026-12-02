@@ -177,12 +177,18 @@ pub(super) fn ability_readiness_with_owner(
             held: control.held && !held_exempt,
             feared: control.feared || (control.taunted && !oo_in_duel),
             rooted: control.rooted || control.leashed,
+            muted: control.muted,
         },
     ) {
         return Verdict::Illegal(reason);
     }
     let mut ready = ability_resources(ability, mana_for_costs(unit));
-    if def.root_disables && possible_control(unit, ModFlags::LEASHED) {
+    if def.behavior.has(bota_core::Behavior::AFFECTED_BY_MUTE)
+        && possible_control(unit, ModFlags::MUTED)
+    {
+        ready = ready.and(Verdict::Unknown(UnknownReason::HiddenState));
+    }
+    if def.root_disables() && possible_control(unit, ModFlags::LEASHED) {
         ready = ready.and(Verdict::Unknown(UnknownReason::RootState));
     }
     if (!def.cast_while_stunned

@@ -51,7 +51,6 @@ fn fortunes_end_channels_scales_root_dispels_enemy_buffs_and_allied_debuffs() {
         fx.hero,
         ModifierKind::StatMod {
             effect: EffectId::NIGHT_STALKER_VOID,
-            dispel: bota_core::Dispel::Basic,
             delta: bota_core::StatDelta {
                 move_speed_pct: -30,
                 ..bota_core::StatDelta::ZERO

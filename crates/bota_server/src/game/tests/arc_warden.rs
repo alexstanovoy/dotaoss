@@ -32,9 +32,8 @@ fn fixture(flux: u8, field: u8, wraith: u8, double: u8) -> HeroTestFixture {
 fn disarm(fx: &mut HeroTestFixture, entity: Entity) {
     let disarmed = ModifierKind::StatMod {
         effect: EffectId::GRAVE_CHILL_DEBUFF,
-        dispel: bota_core::Dispel::No,
         delta: StatDelta::ZERO,
-        flags: ModFlags::DISARMED,
+        flags: ModFlags::DISARMED.and(bota_core::ModFlags::UNDISPELLABLE),
         stackable: false,
     };
     fx.world
@@ -841,7 +840,6 @@ fn aged_double(distance: i32, ticks: u32) -> (HeroTestFixture, Entity) {
     for unit in [fx.hero, body] {
         let flat = ModifierKind::StatMod {
             effect: EffectId::MAGNETIC_FIELD_BUFF,
-            dispel: bota_core::Dispel::No,
             delta: StatDelta {
                 move_speed: 90,
                 ..StatDelta::ZERO

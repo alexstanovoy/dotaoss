@@ -1,6 +1,6 @@
 //! Dawnbreaker (`npc_dota_hero_dawnbreaker`) Dota 7.42 end-to-end tests.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+use bota_core::{ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team, Vec2};
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
@@ -52,7 +52,6 @@ fn apply_bkb(world: &mut World, unit: Entity) {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SERPENT_WARD,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     magic_resist_pct: 60,

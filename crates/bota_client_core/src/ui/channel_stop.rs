@@ -109,7 +109,7 @@ impl App {
         };
         ability
             .and_then(bota_core::ability_def)
-            .is_some_and(|def| def.dont_cancel_channel)
+            .is_some_and(|def| def.dont_cancel_channel())
     }
 
     /// Whether a cast or a use leaves a channel be, as the server has it: one that ignores
@@ -156,7 +156,7 @@ impl App {
                 tricks
                     || scepter_gaze
                     || (oblivion_drain && id != AbilityId::LIFE_DRAIN)
-                    || bota_core::ability_def(id).is_some_and(|def| def.ignores_channel)
+                    || bota_core::ability_def(id).is_some_and(|def| def.ignores_channel())
             }
             Order::Use { slot, .. } => {
                 oblivion_drain

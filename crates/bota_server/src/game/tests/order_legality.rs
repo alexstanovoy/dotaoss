@@ -2453,7 +2453,6 @@ fn projected_action_control_agrees_with_server_for_each_visible_control() {
         },
         ModifierKind::StatMod {
             effect: EffectId::POUNCE_LEASH,
-            dispel: bota_core::Dispel::No,
             stackable: false,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::LEASHED,

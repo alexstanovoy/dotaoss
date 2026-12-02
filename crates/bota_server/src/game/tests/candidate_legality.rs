@@ -4,7 +4,7 @@ use bota_client_core::candidate_table::{
     BodyVerb, CandidateOrder, CandidateTarget, OrderLegality, SeatCandidateTable,
 };
 use bota_client_core::{ClientSession, MatchStatic, SessionOptions};
-use bota_core::{Control, Dispel, HEROES, ModFlags, ModifierKind, StatDelta};
+use bota_core::{Control, HEROES, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{
     AbilityId, Angle, Cheat, EffectId, EntityId, Fixed, HeroId, ItemId, ItemSlot, Order,
     OutgoingOrder, ServerMsg, SlotId, Team, UnitKind, Vec2,
@@ -487,7 +487,6 @@ fn combat_modifier(state: State, pos: Vec2) -> ModifierKind {
     let control = |control, effect| ModifierKind::Control { control, effect };
     let stat = |effect, flags| ModifierKind::StatMod {
         effect,
-        dispel: Dispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
         flags,

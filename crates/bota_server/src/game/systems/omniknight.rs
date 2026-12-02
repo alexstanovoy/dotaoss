@@ -2,9 +2,7 @@
 //! Repel (`omniknight_martyr`), Hammer of Purity, Degen Aura (innate), and Guardian Angel
 //! (with Scepter global + buildings + heal amp).
 
-use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, StatTalent, primary_damage, stat_talent,
-};
+use bota_core::{ModFlags, ModifierKind, StatDelta, StatTalent, primary_damage, stat_talent};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind};
 
 use crate::engine::Entity;
@@ -58,7 +56,7 @@ impl World {
                 });
             self.apply_ability_mod(
                 uc.target,
-                ModifierKind::state(EffectId::PURIFICATION_RECAST, Dispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::PURIFICATION_RECAST, ModFlags::NONE),
                 Some(caster),
                 AbilityId::PURIFICATION,
                 Some(recast_delay),
@@ -120,7 +118,6 @@ impl World {
             uc.target,
             ModifierKind::stat_mod(
                 EffectId::OMNIKNIGHT_MARTYR,
-                Dispel::Basic,
                 StatDelta {
                     magic_resist_pct: mr as i16,
                     hp_regen_tenths: (hp_regen * 10) as i16,
@@ -273,7 +270,6 @@ impl World {
                 target,
                 ModifierKind::stat_mod(
                     EffectId::HAMMER_OF_PURITY_SLOW,
-                    Dispel::Basic,
                     StatDelta {
                         move_speed_pct: -(slow_pct as i16),
                         ..StatDelta::ZERO
@@ -299,7 +295,6 @@ impl World {
                 caster,
                 ModifierKind::Periodic {
                     effect: EffectId::HAMMER_OF_PURITY_HEAL,
-                    dispel: Dispel::Basic,
                     interval_ticks: interval,
                     amount: per_beat,
                     kind: DamageKind::Pure,
@@ -325,7 +320,7 @@ impl World {
         let duration = self.lv_ticks(caster, &GUARDIAN_ANGEL_V.duration, level);
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::GUARDIAN_ANGEL_SELF, Dispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::GUARDIAN_ANGEL_SELF, ModFlags::NONE),
             Some(caster),
             AbilityId::GUARDIAN_ANGEL,
             Some(duration),
@@ -385,7 +380,6 @@ impl World {
 
         let kind = ModifierKind::stat_mod(
             EffectId::GUARDIAN_ANGEL,
-            Dispel::No,
             StatDelta {
                 heal_amp_pct: heal_amp as i16,
                 ..StatDelta::ZERO
@@ -439,7 +433,6 @@ impl World {
                     enemy,
                     ModifierKind::stat_mod(
                         EffectId::DEGEN_AURA_EFFECT,
-                        Dispel::No,
                         StatDelta {
                             move_speed_pct: -(slow as i16),
                             ..StatDelta::ZERO

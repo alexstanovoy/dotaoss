@@ -91,8 +91,6 @@ pub const ROT: AbilityDef = AbilityDef {
 
     max_level: PUDGE_ROT.max_level,
     passive: false,
-    toggle: PUDGE_ROT.behavior.has(Behavior::TOGGLE),
-    ignores_channel: PUDGE_ROT.behavior.has(Behavior::IGNORE_CHANNEL),
     mana: &ROT_MANA,
     cooldown: &ROT_COOLDOWN,
     range: ROT_RADIUS,
@@ -115,8 +113,6 @@ pub const MEAT_SHIELD: AbilityDef = AbilityDef {
 
     max_level: PUDGE_FLESH_HEAP.max_level,
     passive: false,
-    immediate: PUDGE_FLESH_HEAP.behavior.has(Behavior::IMMEDIATE),
-    ignores_channel: PUDGE_FLESH_HEAP.behavior.has(Behavior::IGNORE_CHANNEL),
     mana: &MEAT_SHIELD_MANA,
     cooldown: &MEAT_SHIELD_COOLDOWN,
     ..imported_facts(&PUDGE_FLESH_HEAP)

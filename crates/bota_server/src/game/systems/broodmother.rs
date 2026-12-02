@@ -2,9 +2,7 @@
 //! Incapacitating Bite, Spinner's Snare (Scepter), Spider's Milk (innate), and Spawn Spiderlings.
 
 use bota_core::heroes::broodmother::{SPIDERITE_UNIT, SPIDERLING_UNITS, WEB_UNIT};
-use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules, segment_distance_squared,
-};
+use bota_core::{ModFlags, ModifierKind, StatDelta, clamp_to_map, rules, segment_distance_squared};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
@@ -591,7 +589,6 @@ impl World {
                     unit,
                     ModifierKind::Periodic {
                         effect: EffectId::SPIDERS_MILK_HEAL,
-                        dispel: Dispel::No,
                         interval_ticks: interval,
                         amount,
                         kind: DamageKind::Magical,
@@ -702,7 +699,6 @@ impl World {
             unit,
             ModifierKind::stat_mod(
                 EffectId::SPIN_WEB,
-                Dispel::No,
                 StatDelta {
                     move_speed_pct: base_ms as i16,
                     hp_regen_tenths: (regen * 10) as i16,
@@ -824,7 +820,6 @@ impl World {
             victim,
             ModifierKind::Periodic {
                 effect: EffectId::STICKY_SNARE_ROOT,
-                dispel: Dispel::Basic,
                 interval_ticks: rules::TICKS_PER_SECOND as u16,
                 amount: snare.dps,
                 kind: DamageKind::Magical,
@@ -917,13 +912,12 @@ impl World {
 }
 
 fn brood_debuff(effect: EffectId, delta: StatDelta) -> ModifierKind {
-    ModifierKind::stat_mod(effect, Dispel::Basic, delta, ModFlags::NONE)
+    ModifierKind::stat_mod(effect, delta, ModFlags::NONE)
 }
 
 fn hunger_kind(damage_pct: i16) -> ModifierKind {
     ModifierKind::stat_mod(
         EffectId::INSATIABLE_HUNGER,
-        Dispel::No,
         StatDelta {
             damage_pct,
             ..StatDelta::ZERO

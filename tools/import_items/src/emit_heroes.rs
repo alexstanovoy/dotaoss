@@ -315,7 +315,7 @@ fn write_ability(out: &mut String, ability: &Ability) -> Result<(), String> {
 }
 
 /// A flag set as `first.and(second)...`, or `none` for an empty one.
-fn flag_chain(names: &[&str], prefix: &str, none: &str) -> String {
+pub(crate) fn flag_chain(names: &[&str], prefix: &str, none: &str) -> String {
     match names.split_first() {
         None => none.to_owned(),
         Some((first, rest)) => {

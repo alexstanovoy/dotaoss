@@ -1045,7 +1045,6 @@ fn silence_allows_a_gate_channel_and_leash_interrupts_it() {
         caster,
         ModifierKind::StatMod {
             effect: EffectId::POUNCE_LEASH,
-            dispel: bota_core::Dispel::No,
             stackable: false,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::LEASHED,

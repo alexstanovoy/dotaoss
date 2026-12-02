@@ -45,7 +45,7 @@ impl World {
         }
         if let Some(book) = self.abilities.get_mut(unit)
             && let Some(held) = book.slots.get_mut(slot)
-            && ability_def(held.id).is_some_and(|def| def.alt_cast)
+            && ability_def(held.id).is_some_and(|def| def.alt_cast())
             && (draft || held.id != AbilityId::SHADOW_POISON)
             && held.level > 0
         {

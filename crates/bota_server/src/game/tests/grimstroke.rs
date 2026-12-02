@@ -220,7 +220,6 @@ fn ink_swell_friendly_only_tendrils_expiry_stun_and_shard_heal_dispel() {
         f.hero,
         Mk::StatMod {
             effect: Ef::STROKE_OF_FATE_SLOW,
-            dispel: bota_core::Dispel::Basic,
             stackable: false,
             delta: bota_core::StatDelta {
                 move_speed_pct: -30,
@@ -522,7 +521,7 @@ fn stroke_default_bends_and_leaves_two_seconds_of_path_vision() {
 
 #[test]
 fn ink_trail_tracks_a_hidden_hero_only_for_the_source_team() {
-    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_core::{ModFlags, StatDelta};
     let mut f = HeroTestFixture::new(HeroId::GRIMSTROKE, 300);
     f.world.all_vision = false;
     f.world.apply_ink_trail(f.hero, f.foe);
@@ -530,10 +529,9 @@ fn ink_trail_tracks_a_hidden_hero_only_for_the_source_team() {
         f.foe,
         Mk::StatMod {
             effect: Ef::STROKE_OF_FATE_SLOW,
-            dispel: Dispel::No,
             stackable: false,
             delta: StatDelta::ZERO,
-            flags: ModFlags::INVISIBLE,
+            flags: ModFlags::INVISIBLE.and(bota_core::ModFlags::UNDISPELLABLE),
         },
         Some(f.foe),
         Ab::STROKE_OF_FATE,

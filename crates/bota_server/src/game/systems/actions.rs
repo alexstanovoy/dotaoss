@@ -135,6 +135,25 @@ impl World {
             || self.holds_reflected_grip(entity)
     }
 
+    pub(crate) fn channel_policy(&self, entity: Entity) -> Option<bota_core::ChannelPolicy> {
+        match self.action.get(entity)?.state {
+            ActionState::CastAbility {
+                slot,
+                phase: ActionPhase::During { .. },
+                ..
+            } => ability_def(self.ability_in(entity, slot)).map(|def| def.channel),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn channel_move_speed(&self, entity: Entity, speed: Fixed) -> Fixed {
+        self.channel_policy(entity)
+            .filter(|policy| policy.move_speed_pct > 0)
+            .map_or(speed, |policy| {
+                speed * Fixed::from_ratio(policy.move_speed_pct, 100)
+            })
+    }
+
     /// Whether an entity stands in the cast point of an ability or an item.
     pub fn is_casting(&self, entity: Entity) -> bool {
         matches!(self.cast_phase(entity), Some(ActionPhase::Before { .. }))
@@ -206,7 +225,7 @@ impl World {
         let PendingCast::Ability { slot, .. } = pending else {
             return false;
         };
-        ability_def(self.ability_in(entity, slot)).is_some_and(|def| def.ignores_cast_angle)
+        ability_def(self.ability_in(entity, slot)).is_some_and(|def| def.ignores_cast_angle())
     }
 
     /// Where a cast is aimed, if it is aimed anywhere at all.
@@ -1318,7 +1337,8 @@ impl World {
 
     fn manual_orb_silenced(&self, entity: Entity, slot: bota_proto::AbilitySlot) -> bool {
         self.silenced(entity)
-            && ability_def(self.ability_in(entity, slot)).is_none_or(|def| !def.cast_while_silenced)
+            && ability_def(self.ability_in(entity, slot))
+                .is_none_or(|def| !def.cast_while_silenced())
     }
 
     fn start_manual_orb(

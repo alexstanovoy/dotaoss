@@ -69,7 +69,7 @@ impl World {
 
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::HOOF_STOMP_WINDUP, CoreDispel::No, ModFlags::DISARMED),
+            Mk::state(Ef::HOOF_STOMP_WINDUP, ModFlags::DISARMED),
             Some(caster),
             Ab::HOOF_STOMP,
             Some(u32::from(windup_ticks)),
@@ -215,7 +215,6 @@ impl World {
                         enemy,
                         Mk::stat_mod(
                             Ef::DOUBLE_EDGE_SLOW,
-                            CoreDispel::Basic,
                             StatDelta {
                                 move_speed_pct: -shard_slow_pct,
                                 ..StatDelta::ZERO
@@ -330,7 +329,7 @@ impl World {
         let duration = self.lv_ticks(caster, &WORK_HORSE_V.duration, 0).max(1);
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::CENTAUR_WORK_HORSE, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::CENTAUR_WORK_HORSE, ModFlags::NONE),
             Some(caster),
             Ab::WORK_HORSE,
             Some(duration),
@@ -410,7 +409,6 @@ impl World {
                 runner,
                 Mk::state(
                     Ef::CENTAUR_STAMPEDE,
-                    CoreDispel::No,
                     ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
                 ),
                 Some(caster),
@@ -460,7 +458,6 @@ impl World {
             ally,
             Mk::stat_mod(
                 Ef::CENTAUR_CART,
-                CoreDispel::No,
                 StatDelta {
                     attack_range: range_bonus,
                     ..StatDelta::ZERO
@@ -647,7 +644,6 @@ impl World {
                         enemy,
                         Mk::stat_mod(
                             Ef::CENTAUR_STAMPEDE_SLOW,
-                            CoreDispel::Basic,
                             StatDelta {
                                 move_speed_pct: -st.slow_pct,
                                 ..StatDelta::ZERO

@@ -2,7 +2,7 @@
 //! attacks do: Kazurai Katana's bleed, Falcon Rush's echo, Shodo Sai's mark and parry.
 
 use bota_core::heroes::kez::{KATANA, SAI, data as d};
-use bota_core::{Dispel, Lv, ModFlags, ModifierKind, StatDelta};
+use bota_core::{Lv, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed};
 
 use crate::engine::Entity;
@@ -14,7 +14,7 @@ use crate::game::{
 
 /// A debuff of Kez's that a basic dispel removes.
 fn kez_debuff(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
-    ModifierKind::stat_mod(effect, Dispel::Basic, delta, flags)
+    ModifierKind::stat_mod(effect, delta, flags)
 }
 
 impl World {
@@ -306,7 +306,7 @@ impl World {
     }
 
     pub(crate) fn mark_for_shodo_sai(&mut self, owner: Entity, target: Entity, ticks: u32) {
-        let mark = ModifierKind::state(Ef::SHODO_SAI_MARK, Dispel::Strong, ModFlags::NONE);
+        let mark = ModifierKind::state(Ef::SHODO_SAI_MARK, ModFlags::NONE);
         self.apply_ability_mod(target, mark, Some(owner), Ab::SHODO_SAI, Some(ticks));
     }
 }

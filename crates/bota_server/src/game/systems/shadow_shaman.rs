@@ -3,8 +3,7 @@
 
 use bota_core::heroes::shadow_shaman::SERPENT_WARD_UNIT;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, move_towards, per_tick,
-    point_ahead, rules,
+    ModFlags, ModifierKind as Mk, StatDelta, isqrt64, move_towards, per_tick, point_ahead, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
@@ -209,11 +208,7 @@ impl World {
 
         self.apply_ability_stat_mod(
             uc.target,
-            Mk::state(
-                Ef::SHADOW_SHAMAN_SHACKLES,
-                CoreDispel::Strong,
-                ModFlags::STUNNED,
-            ),
+            Mk::state(Ef::SHADOW_SHAMAN_SHACKLES, ModFlags::STUNNED),
             Some(caster),
             Ab::SHACKLES,
             // One tick past the channel, so its last beat lands before the bind lifts: the
@@ -412,7 +407,6 @@ impl World {
             hero,
             Mk::stat_mod(
                 Ef::FOWL_PLAY_DAMAGE_REDUCTION,
-                CoreDispel::No,
                 StatDelta {
                     incoming_damage_pct: -dr_pct,
                     ..StatDelta::ZERO
@@ -425,7 +419,6 @@ impl World {
         );
         let chicken = Mk::stat_mod(
             Ef::FOWL_PLAY_CHICKEN,
-            CoreDispel::No,
             StatDelta {
                 move_speed_pct: ms_bonus,
                 ..StatDelta::ZERO
@@ -576,7 +569,6 @@ impl World {
             ward,
             Mk::stat_mod(
                 Ef::SERPENT_WARD,
-                CoreDispel::No,
                 StatDelta {
                     attack_range: bonus_range,
                     ..StatDelta::ZERO

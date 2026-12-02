@@ -1,10 +1,10 @@
 //! Order checks on exact facts, shared by world validation and view readers.
 
 use crate::{
-    AbilityDef,
+    AbilityDef, Behavior, TargetTeam,
     control::{Act, ActionControl},
 };
-use bota_proto::{Aim, RejectReason, Target};
+use bota_proto::{AbilityId, Aim, EntityId, HeroUpgrades, RejectReason, Target, Vec2};
 
 /// Exact conditions that can bar an ability before its target or mana is checked.
 #[derive(Clone, Copy, Debug, Default)]
@@ -15,6 +15,7 @@ pub struct CastConditions {
     pub held: bool,
     pub feared: bool,
     pub rooted: bool,
+    pub muted: bool,
 }
 
 /// The first refusal of an ability, independent of its target and mana.
@@ -35,7 +36,8 @@ pub fn cast_refusal(def: &AbilityDef, facts: CastConditions) -> Option<RejectRea
         ..ActionControl::default()
     };
     if (!def.cast_while_stunned && !control.allows(Act::Cast))
-        || (def.root_disables && !control.allows_teleport())
+        || (def.root_disables() && !control.allows_teleport())
+        || (facts.muted && def.behavior.has(Behavior::AFFECTED_BY_MUTE))
     {
         return Some(RejectReason::Disabled);
     }
@@ -55,48 +57,97 @@ pub const fn aimed_right(aim: Aim, target: &Target) -> bool {
     }
 }
 
-/// Whether an order has the target shape an ability definition takes.
+/// Casting rules of the current slot, including changes conferred by its owner.
+pub fn effective_targeting(
+    def: &AbilityDef,
+    upgrades: HeroUpgrades,
+    alt_cast: bool,
+    has_talent: impl Fn(&str) -> bool,
+) -> AbilityDef {
+    use AbilityId as Ab;
+    let scepter = upgrades.scepter_blessing;
+    match def.id {
+        Ab::ELECTRIC_VORTEX if scepter => def.with_aim(Aim::Own),
+        Ab::SUPERNOVA if scepter => def
+            .with_aim(Aim::Unit)
+            .with_behavior_flags(Behavior::NO_TARGET),
+        Ab::ENCHANT_TOTEM if scepter => def
+            .with_aim(Aim::Point)
+            .with_behavior_flags(Behavior::NO_TARGET.and(Behavior::UNIT_TARGET)),
+        Ab::GUSH | Ab::SHADOW_STRIKE | Ab::SINISTER_GAZE if scepter => def
+            .with_aim(Aim::Point)
+            .with_behavior_flags(Behavior::UNIT_TARGET),
+        Ab::TRICKS_OF_THE_TRADE | Ab::ECLIPSE if scepter => {
+            def.with_behavior_flags(Behavior::UNIT_TARGET)
+        }
+        Ab::SHACKLES if scepter => def.with_target_team(TargetTeam::Both),
+        Ab::MARCI_REBOUND if upgrades.shard => def.with_target_team(TargetTeam::Both),
+        Ab::COLD_FEET if has_talent("special_bonus_unique_ancient_apparition_1") => def
+            .with_aim(Aim::Point)
+            .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::AOE)),
+        Ab::LAST_WORD if has_talent("special_bonus_unique_silencer_4") => def
+            .with_aim(Aim::Point)
+            .with_behavior_flags(Behavior::AOE)
+            .with_block(crate::BlockTiming::Never),
+        Ab::VOID if upgrades.shard => def
+            .with_behavior_flags(Behavior::AOE)
+            .with_block(crate::BlockTiming::Never),
+        Ab::PSIONIC_TRAP_SPRING if alt_cast => def.with_aim(Aim::Point),
+        Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK if upgrades.shard => def.with_aim(Aim::Own),
+        _ => *def,
+    }
+}
+
+/// Whether an order has a target shape supported by the effective ability.
+/// Runes use unit handles and trees use ground positions in Wire v2.
 #[must_use]
 pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
-    if matches!(
-        def.id,
-        bota_proto::AbilityId::SWASHBUCKLE
-            | bota_proto::AbilityId::AETHER_REMNANT
-            | bota_proto::AbilityId::STICKY_SNARE
-    ) {
-        return matches!(target, Target::Vector { .. })
-            || (matches!(def.id, bota_proto::AbilityId::SWASHBUCKLE)
-                && matches!(target, Target::Pos(_)));
+    let behavior = def.behavior;
+    let vector = behavior.has(Behavior::VECTOR_TARGETING);
+    let unit = def.unit_targeted();
+    match target {
+        Target::None => {
+            behavior.has(Behavior::NO_TARGET) || matches!(def.aim, Aim::Own | Aim::Building)
+        }
+        Target::Pos(_) => {
+            behavior.has(Behavior::POINT) || matches!(def.aim, Aim::Tree | Aim::Building)
+        }
+        Target::Unit(_) => {
+            !matches!(def.aim, Aim::Tree) && (unit || matches!(def.aim, Aim::Building))
+        }
+        Target::Vector { .. } => vector && (!unit || behavior.has(Behavior::POINT)),
+        Target::VectorUnit { .. } => vector && unit,
     }
-    if matches!(def.id, bota_proto::AbilityId::MARCI_REBOUND) {
-        return matches!(target, Target::VectorUnit { .. } | Target::Unit(_));
+}
+
+/// A target's two vector points. The caller supplies the validated unit position.
+pub fn resolve_vector_cast(
+    target: Target,
+    unit_pos: impl FnOnce(EntityId) -> Option<Vec2>,
+) -> Option<(Vec2, Vec2)> {
+    match target {
+        Target::Vector { start, end } => {
+            Some((crate::clamp_to_map(start), crate::clamp_to_map(end)))
+        }
+        Target::VectorUnit { unit, end } => Some((unit_pos(unit)?, crate::clamp_to_map(end))),
+        _ => None,
     }
-    if matches!(def.id, bota_proto::AbilityId::DARK_PORTAL) {
-        return matches!(target, Target::None | Target::Pos(_) | Target::Unit(_));
-    }
-    if matches!(
-        def.id,
-        bota_proto::AbilityId::BURNING_ARMY | bota_proto::AbilityId::ILLUSORY_ORB
-    ) {
-        return matches!(target, Target::Pos(_) | Target::Vector { .. });
-    }
-    if matches!(
-        def.id,
-        bota_proto::AbilityId::SHADOW_STRIKE
-            | bota_proto::AbilityId::COLD_FEET
-            | bota_proto::AbilityId::GUSH
-            | bota_proto::AbilityId::SINISTER_GAZE
-    ) && matches!(def.aim, Aim::Point)
+}
+
+/// Normalizes self-cast clicks and the upgraded no-target Vortex order.
+pub fn ability_cast_target(
+    ability: AbilityId,
+    scepter: bool,
+    caster: EntityId,
+    target: Target,
+) -> Target {
+    if (ability == AbilityId::ELECTRIC_VORTEX && scepter && matches!(target, Target::Unit(_)))
+        || (ability == AbilityId::STATIC_REMNANT && target == Target::Unit(caster))
     {
-        return matches!(target, Target::Pos(_) | Target::Unit(_));
+        Target::None
+    } else {
+        target
     }
-    if matches!(def.id, bota_proto::AbilityId::ENCHANT_TOTEM) && matches!(def.aim, Aim::Point) {
-        return matches!(target, Target::None | Target::Pos(_) | Target::Unit(_));
-    }
-    if matches!(def.id, bota_proto::AbilityId::BULWARK) {
-        return matches!(target, Target::Pos(_) | Target::None);
-    }
-    aimed_right(def.aim, target) || (def.point_or_unit && matches!(target, Target::Unit(_)))
 }
 
 /// Relocate's self-cast and unpointed order both select the caster's fountain.
@@ -107,13 +158,6 @@ pub fn relocate_fountain_target(
 ) -> bool {
     ability == bota_proto::AbilityId::WISP_RELOCATE
         && (matches!(target, Target::None) || matches!(target, Target::Unit(id) if *id == caster))
-}
-
-/// Trap's alt-cast uses the cursor as a point target.
-pub const fn trap_cursor_cast(id: bota_proto::AbilityId, alt_cast: bool, target: &Target) -> bool {
-    id.0 == bota_proto::AbilityId::PSIONIC_TRAP_SPRING.0
-        && alt_cast
-        && matches!(target, Target::Pos(_))
 }
 
 /// Whether an order has the target shape an item definition takes.
@@ -237,11 +281,14 @@ pub const fn item_target(def: &crate::ItemDef, ally: Option<crate::AllyUse>) -> 
 /// alone (`DOTA_UNIT_TARGET_HERO`: "you or a target allied hero", Build 6997), where Glimmer
 /// Cape also takes allied creeps.
 pub const fn item_reaches_kind(item: bota_proto::ItemId, kind: bota_proto::UnitKind) -> bool {
-    item.0 != bota_proto::ItemId::SHADOW_AMULET.0
-        || matches!(kind, bota_proto::UnitKind::Hero)
-        || !crate::ITEMS[item.0 as usize]
-            .target_types
-            .is(crate::UnitTargets::HERO)
+    match item {
+        bota_proto::ItemId::SHADOW_AMULET | bota_proto::ItemId::PSYCHIC_HEADBAND => {
+            let types = crate::ITEMS[item.0 as usize].target_types;
+            (types.has(crate::UnitTargets::HERO) && matches!(kind, bota_proto::UnitKind::Hero))
+                || (types.has(crate::UnitTargets::CREEP) && crate::kind_def(kind).creep)
+        }
+        _ => true,
+    }
 }
 
 /// Whether an allied target of `target_kind` (with `has_bag`) may receive an `AllyUse` item action.
@@ -575,10 +622,11 @@ pub fn ability_target_kind(
     kind: Option<bota_proto::UnitKind>,
     allied: bool,
 ) -> bool {
-    kind.map_or_else(
-        || def.targets.any_kind(),
-        |kind| def.targets.takes(kind, allied),
-    )
+    (!matches!(def.target_team, Some(TargetTeam::Friendly)) || allied)
+        && kind.map_or_else(
+            || def.targets.any_kind(),
+            |kind| def.targets.takes(kind, allied),
+        )
 }
 
 /// Static cheat constraints, before world-only target, landing and seat-capacity queries.
@@ -728,10 +776,11 @@ mod tests {
         let ss = crate::ability_def(AbilityId::SHADOW_STRIKE).expect("Shadow Strike");
         assert!(ability_aimed_right(ss, &unit));
         assert!(!ability_aimed_right(ss, &pos));
-        let ss_scepter = AbilityDef {
-            aim: Aim::Point,
-            ..*ss
+        let scepter = HeroUpgrades {
+            scepter_blessing: true,
+            ..Default::default()
         };
+        let ss_scepter = effective_targeting(ss, scepter, false, |_| false);
         assert!(ability_aimed_right(&ss_scepter, &pos));
         assert!(ability_aimed_right(&ss_scepter, &unit));
 
@@ -739,10 +788,9 @@ mod tests {
         let cf = crate::ability_def(AbilityId::COLD_FEET).expect("Cold Feet");
         assert!(ability_aimed_right(cf, &unit));
         assert!(!ability_aimed_right(cf, &pos));
-        let cf_aoe = AbilityDef {
-            aim: Aim::Point,
-            ..*cf
-        };
+        let cf_aoe = effective_targeting(cf, HeroUpgrades::default(), false, |key| {
+            key == "special_bonus_unique_ancient_apparition_1"
+        });
         assert!(ability_aimed_right(&cf_aoe, &pos));
         assert!(ability_aimed_right(&cf_aoe, &unit));
 
@@ -750,10 +798,7 @@ mod tests {
         let et = crate::ability_def(AbilityId::ENCHANT_TOTEM).expect("Enchant Totem");
         assert!(ability_aimed_right(et, &Target::None));
         assert!(!ability_aimed_right(et, &pos));
-        let et_scepter = AbilityDef {
-            aim: Aim::Point,
-            ..*et
-        };
+        let et_scepter = effective_targeting(et, scepter, false, |_| false);
         assert!(ability_aimed_right(&et_scepter, &pos));
         assert!(ability_aimed_right(&et_scepter, &Target::None));
         assert!(ability_aimed_right(&et_scepter, &unit));

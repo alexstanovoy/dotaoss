@@ -5,7 +5,7 @@ pub mod data;
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
 use crate::ability::TargetFilter;
-use crate::effect::{buff, debuff, dispellable_debuff};
+use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::hero_data::{ability_from_data, unit_from_hero_data};
 use crate::heroes::HeroEntry;
 use crate::{AbilityDef, EffectDef, HeroDef, UnitDef};

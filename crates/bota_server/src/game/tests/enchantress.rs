@@ -76,7 +76,6 @@ fn manual_impetus_winds_up_and_pays_on_release_even_when_the_attack_misses() {
         f.foe,
         Mk::StatMod {
             effect: Ef::ENCHANT_DOMINATE,
-            dispel: bota_core::Dispel::No,
             stackable: false,
             delta: bota_core::StatDelta {
                 evasion_pct: 100,

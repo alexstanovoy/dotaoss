@@ -4,7 +4,7 @@
 
 use bota_core::heroes::keeper_of_the_light::WILL_O_WISP_UNIT;
 use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, ability_def, isqrt64, kind_def, rules,
+    ModFlags, ModifierKind, StatDelta, ability_def, isqrt64, kind_def, rules,
     segment_distance_squared,
 };
 use bota_proto::{
@@ -27,7 +27,6 @@ const BLINDING_LIGHT_LANDING_TREE_RADIUS: i32 = 100;
 
 const WISP_HYPNOSIS: ModifierKind = ModifierKind::state(
     EffectId::WILL_O_WISP,
-    Dispel::Basic,
     ModFlags::ROOTED
         .and(ModFlags::DISARMED)
         .and(ModFlags::SILENCED)
@@ -419,7 +418,6 @@ impl World {
 
         let blind_mod = ModifierKind::stat_mod(
             EffectId::BLINDING_LIGHT,
-            Dispel::Basic,
             StatDelta {
                 evasion_pct: -miss_rate,
                 ..StatDelta::ZERO
@@ -623,7 +621,6 @@ impl World {
             .clamp(0, 100) as i16;
         let bind = ModifierKind::stat_mod(
             EffectId::SOLAR_BIND,
-            Dispel::Basic,
             StatDelta {
                 magic_resist_pct: -mr,
                 ..StatDelta::ZERO
@@ -716,7 +713,7 @@ impl World {
     fn mark_wisp_beacon(&mut self, caster: Entity, beacon: Entity, ticks: u32) {
         self.apply_ability_mod(
             beacon,
-            ModifierKind::state(EffectId::WILL_O_WISP_BEACON, Dispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::WILL_O_WISP_BEACON, ModFlags::NONE),
             Some(caster),
             AbilityId::WILL_O_WISP,
             Some(ticks),
@@ -736,7 +733,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::SPIRIT_FORM,
-                Dispel::No,
                 StatDelta {
                     cast_range,
                     ..StatDelta::ZERO

@@ -156,11 +156,13 @@ fn shadow_realm_untargetable_ramping_damage_and_scepter_persistence() {
         Modifier::new(ModifierKind::SpellBlock, None, None, Some(300)),
     );
     assert_eq!(
-        f.world.block_cast_target(
-            f.foe,
-            AbilityId::CURSED_CROWN,
-            Target::Unit(wire_id(f.hero))
-        ),
+        f.world
+            .block_cast_target(
+                f.foe,
+                bota_core::ability_def(AbilityId::CURSED_CROWN).unwrap(),
+                Target::Unit(wire_id(f.hero))
+            )
+            .map(|shield| shield.blocked),
         None
     );
     assert!(f.wears(f.hero, ModifierKind::SpellBlock));

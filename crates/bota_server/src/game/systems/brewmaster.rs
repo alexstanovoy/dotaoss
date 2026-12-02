@@ -6,8 +6,8 @@ use bota_core::heroes::brewmaster::data::{
     BREWMASTER_PRIMAL_SPLIT_V, BREWMASTER_THUNDER_CLAP_V,
 };
 use bota_core::{
-    BREWLING_KITS, BREWLING_UNITS, Dispel, Lv, ModFlags, ModifierKind, Odds, StatDelta,
-    clamp_to_map, move_towards, rules, segment_distance_squared,
+    BREWLING_KITS, BREWLING_UNITS, Lv, ModFlags, ModifierKind, Odds, StatDelta, clamp_to_map,
+    move_towards, rules, segment_distance_squared,
 };
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
@@ -40,7 +40,6 @@ impl World {
         let damage = self.lv_int(caster, &BREWMASTER_THUNDER_CLAP_V.damage, level);
         let slow = ModifierKind::StatMod {
             effect: EffectId::THUNDER_CLAP,
-            dispel: Dispel::Basic,
             delta: StatDelta {
                 move_speed_pct: -(self.lv_int(
                     caster,
@@ -167,7 +166,6 @@ impl World {
         let duration = self.lv_ticks(caster, &data.duration, level);
         let doused = ModifierKind::StatMod {
             effect: EffectId::CINDER_BREW,
-            dispel: Dispel::Basic,
             delta: StatDelta {
                 move_speed_pct: -self
                     .lv_int(caster, &data.movement_slow, level)
@@ -236,7 +234,6 @@ impl World {
         let seconds = (duration.saturating_add(extra) / rules::TICKS_PER_SECOND).max(1) as i32;
         let burn = ModifierKind::Periodic {
             effect: EffectId::CINDER_BREW_IGNITE,
-            dispel: Dispel::Basic,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
             amount: total / seconds,
             kind: DamageKind::Magical,
@@ -407,12 +404,7 @@ impl World {
             held.kind.effect_id() == EffectId::DRUNKEN_BRAWLER
         });
         if let Some(delta) = wanted {
-            let kind = ModifierKind::stat_mod(
-                EffectId::DRUNKEN_BRAWLER,
-                Dispel::No,
-                delta,
-                ModFlags::NONE,
-            );
+            let kind = ModifierKind::stat_mod(EffectId::DRUNKEN_BRAWLER, delta, ModFlags::NONE);
             let inflictor = Some(Inflictor::Ability(AbilityId::DRUNKEN_BRAWLER));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
@@ -518,7 +510,6 @@ impl World {
         entry.ready_at = self.tick.saturating_add(cooldown);
         let kind = ModifierKind::StatMod {
             effect: EffectId::LIQUID_COURAGE,
-            dispel: Dispel::No,
             delta: StatDelta {
                 status_resist_pct: self.lv_int(hero, &BREWMASTER_LIQUID_COURAGE_V.status_resist, 0)
                     as i16,

@@ -7,18 +7,22 @@ abilities!(
     BRAIN_SAP
         .with_block(BlockTiming::Cast)
         .with_cast_range(CastRange::Value(&data::BANE_BRAIN_SAP_V.ability_cast_range)),
-    NIGHTMARE
+    NIGHTMARE.with_aim(bota_proto::Aim::Vector)
         .with_block(BlockTiming::Cast)
         .with_at_an_enemy(false)
         .with_cast_range(CastRange::Levels(data::BANE_NIGHTMARE.cast_range)),
 );
 
 pub const NIGHTMARE_END: AbilityDef = AbilityDef {
-    toggle: false,
+    behavior: (ability_from_data(AbilityId::NIGHTMARE_END, &data::BANE_NIGHTMARE_END)
+        .with_hidden(false)
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
+        .with_cast_while_stunned(true)).behavior.without(crate::Behavior::TOGGLE),
     ..ability_from_data(AbilityId::NIGHTMARE_END, &data::BANE_NIGHTMARE_END)
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true)
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
         .with_cast_while_stunned(true)
 };
 

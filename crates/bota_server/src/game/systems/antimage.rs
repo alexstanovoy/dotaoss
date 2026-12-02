@@ -2,8 +2,8 @@
 
 use bota_core::rules::units;
 use bota_core::{
-    Control, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    facing_towards, move_towards, point_ahead,
+    Control, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
+    move_towards, point_ahead,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -19,10 +19,6 @@ use bota_core::heroes::antimage::data::{
 };
 
 pub(crate) const MAX_COUNTERSPELL_ILLUSIONS: usize = 8;
-
-const fn stat_mod(effect: Ef, dispel: Dispel, delta: StatDelta) -> Mk {
-    Mk::stat_mod(effect, dispel, delta, ModFlags::NONE)
-}
 
 impl World {
     pub(crate) fn has_effect(&self, entity: Entity, effect: Ef) -> bool {
@@ -59,7 +55,7 @@ impl World {
         }
         let emp_ticks = self.lv_ticks(caster, &BLINK_V.empowered_mana_break_duration, lvl);
         if emp_ticks > 0 {
-            let kind = stat_mod(Ef::EMPOWERED_MANA_BREAK, Dispel::Basic, StatDelta::ZERO);
+            let kind = Mk::stat_mod(Ef::EMPOWERED_MANA_BREAK, StatDelta::ZERO, ModFlags::NONE);
             self.apply_ability_mod(
                 caster,
                 kind,
@@ -76,7 +72,7 @@ impl World {
             return false;
         }
         let dur = self.lv_ticks(caster, &CS_V.duration, lvl);
-        let kind = stat_mod(Ef::COUNTERSPELL, Dispel::Basic, StatDelta::ZERO);
+        let kind = Mk::stat_mod(Ef::COUNTERSPELL, StatDelta::ZERO, ModFlags::NONE);
         self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::COUNTERSPELL, Some(dur));
         true
     }
@@ -204,8 +200,11 @@ impl World {
                 });
                 let debuff_t = self.lv_ticks(src, &MB_V.empowered_mana_break_debuff_duration, idx);
                 if debuff_t > 0 && self.alive(on) {
-                    let lock =
-                        stat_mod(Ef::EMPOWERED_MANA_BREAK_DEBUFF, Dispel::No, StatDelta::ZERO);
+                    let lock = Mk::stat_mod(
+                        Ef::EMPOWERED_MANA_BREAK_DEBUFF,
+                        StatDelta::ZERO,
+                        ModFlags::NONE,
+                    );
                     self.apply_ability_stat_mod(on, lock, Some(by), Ab::MANA_BREAK, Some(debuff_t));
                 }
             }
@@ -253,7 +252,7 @@ impl World {
                         move_speed_pct: -slow_pct,
                         ..StatDelta::ZERO
                     };
-                    let slow = stat_mod(Ef::PERSECUTOR_SLOW, Dispel::Basic, delta);
+                    let slow = Mk::stat_mod(Ef::PERSECUTOR_SLOW, delta, ModFlags::NONE);
                     self.apply_ability_stat_mod(on, slow, Some(by), Ab::PERSECUTOR, Some(dur));
                 }
             }

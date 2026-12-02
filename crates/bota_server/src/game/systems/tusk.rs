@@ -3,8 +3,8 @@
 
 use bota_core::heroes::tusk::ICE_SHARDS_DATA;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards, isqrt64, move_towards,
+    per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -252,7 +252,6 @@ impl World {
 
         let buff = Mk::stat_mod(
             Ef::TUSK_DRINKING_BUDDIES_BUFF,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed: ms_bonus,
                 armor_tenths,
@@ -336,7 +335,9 @@ impl World {
         hit = hit.with_pierces_immunity(true);
         self.hits.push_back(hit);
 
-        self.land_walrus_kick(caster, on, uc.from, push_len, air_ticks);
+        let from = bota_core::resolve_vector_cast(target, |_| Some(uc.to))
+            .map_or(uc.from, |(start, end)| uc.to - (end - start));
+        self.land_walrus_kick(caster, on, from, push_len, air_ticks);
 
         if self.is_hero(on) {
             Some(CooldownAdjust::None)
@@ -362,11 +363,7 @@ impl World {
         if self.alive(on) {
             self.apply_ability_mod(
                 on,
-                Mk::state(
-                    Ef::TUSK_WALRUS_KICK_AIR,
-                    CoreDispel::Strong,
-                    ModFlags::STUNNED,
-                ),
+                Mk::state(Ef::TUSK_WALRUS_KICK_AIR, ModFlags::STUNNED),
                 Some(caster),
                 Ab::WALRUS_KICK,
                 Some(air_ticks),
@@ -375,7 +372,6 @@ impl World {
                 on,
                 Mk::stat_mod(
                     Ef::TUSK_WALRUS_KICK_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -slow_pct,
                         ..StatDelta::ZERO
@@ -509,11 +505,7 @@ impl World {
         }
         self.apply_ability_mod(
             target,
-            Mk::state(
-                Ef::TUSK_WALRUS_PUNCH_AIR,
-                CoreDispel::Strong,
-                ModFlags::STUNNED,
-            ),
+            Mk::state(Ef::TUSK_WALRUS_PUNCH_AIR, ModFlags::STUNNED),
             Some(caster),
             Ab::WALRUS_PUNCH,
             Some(air_ticks),
@@ -522,7 +514,6 @@ impl World {
             target,
             Mk::stat_mod(
                 Ef::TUSK_WALRUS_PUNCH_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -WALRUS_PUNCH_SLOW_PCT,
                     ..StatDelta::ZERO
@@ -585,7 +576,6 @@ impl World {
                 on,
                 Mk::stat_mod(
                     Ef::TUSK_TAG_TEAM_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -aura.slow_pct,
                         ..StatDelta::ZERO
@@ -690,7 +680,6 @@ impl World {
             .max(0) as i32;
             let slow_mod = (sh.dps_slow_pct > 0).then_some(Mk::stat_mod(
                 Ef::TUSK_ICE_SHARDS_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -sh.dps_slow_pct,
                     ..StatDelta::ZERO
@@ -878,7 +867,6 @@ impl World {
             unit,
             Mk::state(
                 Ef::TUSK_SNOWBALL_MOVEMENT,
-                CoreDispel::No,
                 ModFlags::OUT_OF_WORLD
                     .and(ModFlags::ROOTED)
                     .and(ModFlags::DISARMED),
@@ -932,7 +920,7 @@ impl World {
                     }
                     self.apply_ability_mod(
                         v,
-                        Mk::state(Ef::TUSK_TAG_TEAM, CoreDispel::No, ModFlags::NONE),
+                        Mk::state(Ef::TUSK_TAG_TEAM, ModFlags::NONE),
                         Some(aura.owner),
                         Ab::TAG_TEAM,
                         Some(2),
@@ -974,7 +962,6 @@ impl World {
                     enemy,
                     Mk::stat_mod(
                         Ef::TUSK_BITTER_CHILL_SLOW,
-                        CoreDispel::No,
                         StatDelta {
                             attack_speed: -slow,
                             ..StatDelta::ZERO

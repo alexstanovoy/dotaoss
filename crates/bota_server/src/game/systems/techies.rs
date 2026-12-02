@@ -3,10 +3,7 @@
 //! (Innate + Shard + Focused Detonate).
 
 use bota_core::heroes::techies::{MAD_BARREL_UNIT, PROXIMITY_MINE_UNIT};
-use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, move_towards,
-    rules,
-};
+use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, move_towards, rules};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
@@ -245,7 +242,6 @@ impl World {
             Modifier::new(
                 Mk::stat_mod(
                     Ef::REACTIVE_TAZER,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: bonus_ms as i16,
                         ..StatDelta::ZERO
@@ -350,11 +346,7 @@ impl World {
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         self.apply_ability_mod(
             attacker,
-            Mk::state(
-                Ef::REACTIVE_TAZER_DISARMED,
-                CoreDispel::Basic,
-                ModFlags::DISARMED,
-            ),
+            Mk::state(Ef::REACTIVE_TAZER_DISARMED, ModFlags::DISARMED),
             Some(caster),
             Ab::REACTIVE_TAZER,
             Some(disarm_ticks),
@@ -384,11 +376,7 @@ impl World {
             );
             self.apply_ability_stat_mod(
                 enemy,
-                Mk::state(
-                    Ef::REACTIVE_TAZER_DISARMED,
-                    CoreDispel::Basic,
-                    ModFlags::DISARMED,
-                ),
+                Mk::state(Ef::REACTIVE_TAZER_DISARMED, ModFlags::DISARMED),
                 Some(caster),
                 Ab::REACTIVE_TAZER,
                 Some(disarm_ticks),
@@ -422,7 +410,6 @@ impl World {
             caster,
             Mk::state(
                 Ef::BLAST_OFF_LEAP,
-                CoreDispel::No,
                 ModFlags::STUNNED
                     .and(ModFlags::FLIES)
                     .and(ModFlags::FREE_PATHING),
@@ -799,7 +786,6 @@ impl World {
             victim,
             Mk::stat_mod(
                 Ef::STICKY_BOMB_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -(slow as i16),
                     ..StatDelta::ZERO
@@ -836,7 +822,6 @@ impl World {
                 enemy,
                 Mk::stat_mod(
                     Ef::STICKY_BOMB_SLOW_SECONDARY,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -(sec_slow as i16),
                         ..StatDelta::ZERO
@@ -1075,7 +1060,6 @@ impl World {
             enemy,
             Mk::stat_mod(
                 Ef::PROXIMITY_MINE_BURN,
-                CoreDispel::Basic,
                 StatDelta {
                     magic_resist_pct: -(resist_cut as i16),
                     ..StatDelta::ZERO
@@ -1109,7 +1093,7 @@ impl World {
         if !matches_now {
             self.apply_ability_stat_mod(
                 mine,
-                Mk::state(Ef::PROXIMITY_MINE, CoreDispel::No, flags),
+                Mk::state(Ef::PROXIMITY_MINE, flags),
                 Some(owner),
                 Ab::PROXIMITY_MINES,
                 None,

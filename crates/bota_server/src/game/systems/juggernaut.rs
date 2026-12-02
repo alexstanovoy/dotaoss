@@ -200,7 +200,7 @@ impl World {
             let delta = self.bladeform_linger_delta(u, stacks);
             self.apply_ability_stat_mod(
                 u,
-                Mk::stat_mod(Ef::BLADEFORM_LINGER, CoreDispel::No, delta, ModFlags::NONE),
+                Mk::stat_mod(Ef::BLADEFORM_LINGER, delta, ModFlags::NONE),
                 Some(u),
                 Ab::BLADEFORM,
                 Some(dur),
@@ -289,11 +289,10 @@ impl World {
         });
     }
 
-    fn eligible_omnislash_targets(&self, jugg: Entity, radius: u16) -> Vec<Entity> {
+    fn eligible_slash_targets(&self, jugg: Entity, reach: Fixed) -> Vec<Entity> {
         let Some(at) = self.pos(jugg) else {
             return Vec::new();
         };
-        let reach = self.widened_of(jugg, i32::from(radius));
         self.entities
             .iter()
             .filter(|&other| {
@@ -351,7 +350,6 @@ impl World {
                 });
                 let hot = Mk::Periodic {
                     effect: Ef::HEALING_WARD_HEAL,
-                    dispel: CoreDispel::No,
                     interval_ticks: rules::TICKS_PER_SECOND as u16,
                     amount: hps,
                     kind: Dk::Pure,
@@ -457,7 +455,8 @@ impl World {
                 .is_some_and(|action| action.attack_cooldown == 0);
             if ready {
                 self.reset_attack_cooldown(unit);
-                let candidates = self.eligible_omnislash_targets(unit, radius);
+                let candidates =
+                    self.eligible_slash_targets(unit, self.widened_of(unit, i32::from(radius)));
                 let victim = self
                     .target_of(unit)
                     .filter(|t| candidates.contains(t))
@@ -481,7 +480,7 @@ impl World {
     }
 
     fn tick_omnislash(&mut self, unit: Entity, radius: u16) {
-        let candidates = self.eligible_omnislash_targets(unit, radius);
+        let candidates = self.eligible_slash_targets(unit, rules::units(i32::from(radius)));
         if candidates.is_empty() {
             self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |h| {
                 matches!(h.kind, Mk::Omnislash { .. })

@@ -468,11 +468,7 @@ impl World {
                     ticks,
                 );
             }
-            let disarm = ModifierKind::state(
-                Ef::DEAFENING_BLAST_DISARM,
-                Dispel::Basic,
-                ModFlags::DISARMED,
-            );
+            let disarm = ModifierKind::state(Ef::DEAFENING_BLAST_DISARM, ModFlags::DISARMED);
             let disarm_ticks = Some(u32::try_from(front.secondary).unwrap_or(0));
             self.apply_ability_mod(
                 victim,
@@ -504,7 +500,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(front.owner), DamageKind::Magical);
         let burn = ModifierKind::Periodic {
             effect: Ef::CHAOS_METEOR_BURN,
-            dispel: Dispel::Basic,
             interval_ticks: u16::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
             amount: front.secondary,
             kind: DamageKind::Magical,
@@ -583,7 +578,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(wall.owner), DamageKind::Magical);
         let slow = ModifierKind::stat_mod(
             Ef::ICE_WALL_SLOW,
-            Dispel::No,
             StatDelta {
                 move_speed_pct: i16::try_from(wall.slow_pct).unwrap_or(i16::MIN),
                 ..StatDelta::ZERO
@@ -677,7 +671,6 @@ impl World {
         let linger = self.invoked_ticks(walker, &data.aura_fade_time);
         let slow = ModifierKind::stat_mod(
             Ef::GHOST_WALK_SLOW,
-            Dispel::No,
             StatDelta {
                 move_speed_pct: i16::try_from(self.invoked_int(walker, &data.enemy_slow))
                     .unwrap_or(0),
@@ -700,7 +693,6 @@ impl World {
         let wall = &d::INVOKER_ICE_WALL_V;
         let slow = ModifierKind::stat_mod(
             Ef::ICE_WALL_SLOW,
-            Dispel::No,
             StatDelta {
                 move_speed_pct: i16::try_from(self.invoked_int(walker, &wall.slow)).unwrap_or(0),
                 ..StatDelta::ZERO

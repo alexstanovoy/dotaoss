@@ -37,8 +37,8 @@ pub const HOMING_MISSILE_UNIT: UnitDef = UnitDef {
     hides: false,
     day_vision: 400,
     night_vision: 400,
-    bounty_gold: crate::GoldRange::exactly(0),
-    bounty_xp: 0,
+    bounty_gold: crate::GoldRange::exactly(50),
+    bounty_xp: 20,
     ..OBSERVER_WARD
 };
 
@@ -84,12 +84,14 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 pub const ROCKET_BARRAGE: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&GYROCOPTER_ROCKET_BARRAGE))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::ROCKET_BARRAGE,
     key: GYROCOPTER_ROCKET_BARRAGE.key,
 
     max_level: GYROCOPTER_ROCKET_BARRAGE.max_level,
     passive: false,
-    immediate: true,
     mana: &ROCKET_BARRAGE_MANA,
     cooldown: &ROCKET_BARRAGE_COOLDOWN,
     range: ROCKET_BARRAGE_RADIUS,
@@ -115,12 +117,14 @@ pub const HOMING_MISSILE: AbilityDef = AbilityDef {
 };
 
 pub const FLAK_CANNON: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&GYROCOPTER_FLAK_CANNON))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::FLAK_CANNON,
     key: GYROCOPTER_FLAK_CANNON.key,
 
     max_level: GYROCOPTER_FLAK_CANNON.max_level,
     passive: false,
-    immediate: true,
     mana: &FLAK_CANNON_MANA,
     cooldown: &FLAK_CANNON_COOLDOWN,
     range: FLAK_CANNON_RADIUS,

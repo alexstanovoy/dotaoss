@@ -10,8 +10,8 @@ abilities!(
     ),),
     TAME_THE_BEASTS_CRACK
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     FUNHOUSE_MIRROR.with_hidden(false).with_granted_at(1),
     STRONGMAN_TONIC
         .with_hidden(false)

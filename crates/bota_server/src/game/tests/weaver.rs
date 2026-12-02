@@ -332,7 +332,6 @@ fn time_lapse_rewinds_pos_hp_mana_strong_dispels_and_scepter_targets_ally() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SHUKUCHI_SLOW,
-                dispel: bota_core::Dispel::Strong,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     move_speed_pct: -40,

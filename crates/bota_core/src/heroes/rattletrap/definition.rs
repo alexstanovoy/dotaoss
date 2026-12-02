@@ -3,6 +3,7 @@ unit!(560);
 /// Immobile Power Cog summoned in a ring around Clockwerk.
 pub static POWER_COG_UNIT: UnitDef = UnitDef {
     kind: UnitKind::Ward,
+    blocks_camp: false,
     max_hp: 8,
     max_mana: 0,
     day_vision: 800,

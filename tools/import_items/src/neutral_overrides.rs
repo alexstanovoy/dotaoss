@@ -262,6 +262,8 @@ pub const UNIT_NUMBERS: &[UnitNumber] = &[
 pub struct Retired {
     /// The registry key of its id: Dota's, or a `bota_` key once Dota's names another ability.
     pub ability: &'static str,
+    /// The targeting and activation flags of the retired script.
+    pub behavior: &'static str,
     /// Its numbers at the last live patch, each as a script writes it.
     pub values: &'static [(&'static str, &'static str)],
     /// Where the values come from, and what retired it.
@@ -272,6 +274,7 @@ pub struct Retired {
 pub const RETIRED: &[Retired] = &[
     Retired {
         ability: "berserker_troll_break",
+        behavior: "PASSIVE",
         values: &[
             ("MaxLevel", "1"),
             ("AbilityCooldown", "10 9 8 6"),
@@ -284,6 +287,7 @@ pub const RETIRED: &[Retired] = &[
     },
     Retired {
         ability: "kobold_disarm",
+        behavior: "PASSIVE",
         values: &[
             ("MaxLevel", "1"),
             ("IsBreakable", "1"),
@@ -297,6 +301,7 @@ pub const RETIRED: &[Retired] = &[
     },
     Retired {
         ability: "warpine_raider_seed_shot",
+        behavior: "UNIT_TARGET",
         values: &[
             ("AbilityManaCost", "100"),
             ("AbilityCooldown", "15"),
@@ -308,6 +313,7 @@ pub const RETIRED: &[Retired] = &[
     },
     Retired {
         ability: "black_dragon_fireball",
+        behavior: "POINT",
         values: &[
             ("AbilityManaCost", "200"),
             ("AbilityCooldown", "15"),

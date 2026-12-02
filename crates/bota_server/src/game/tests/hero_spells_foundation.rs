@@ -2,7 +2,7 @@
 //! Primitives, Cast Validation, Spatial Queries, `TrackingPayload::SpellHit`, `GroundZone`,
 //! `LinearWave`, Generalized `Chain`, `TimedSummon`, and Compact Hook Registration).
 
-use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{
     AbilityId, Cheat, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, Order, SlotId,
     Target, Team, Vec2,
@@ -61,7 +61,6 @@ fn validate_unit_cast_checks_fog_range_team_invulnerable_and_reflect_bypass() {
     // 4. Invulnerable target is rejected when `allow_invulnerable == false`, allowed when `true`.
     let invuln_mod = ModifierKind::StatMod {
         effect: EffectId::FOUNTAIN_INVULNERABLE,
-        dispel: CoreDispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::INVULNERABLE,
@@ -208,7 +207,6 @@ fn radius_query_respects_bkb_invulnerability_aoe_and_slot_order() {
     // Invulnerable unit (`c2`) is always excluded even when `pierces_bkb == true`.
     let invuln_mod = ModifierKind::StatMod {
         effect: EffectId::FOUNTAIN_INVULNERABLE,
-        dispel: CoreDispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::INVULNERABLE,
@@ -304,7 +302,6 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
     // 1. Single-target SpellHit with Magical damage, stun, and StatMod slow.
     let slow_mod = ModifierKind::StatMod {
         effect: EffectId::CRYSTAL_NOVA,
-        dispel: CoreDispel::Basic,
         stackable: false,
         delta: StatDelta {
             move_speed_pct: -30,
@@ -352,7 +349,6 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
     let nearby_creep = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(120, 0));
     let dot_mod = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
-        dispel: CoreDispel::Basic,
         interval_ticks: 15,
         amount: 40,
         kind: DamageKind::Pure,
@@ -604,7 +600,6 @@ fn assert_ground_zone_damage_modifiers_and_vision(f: &mut HeroTestFixture) {
 
     let slow = ModifierKind::StatMod {
         effect: EffectId::CRYSTAL_NOVA,
-        dispel: CoreDispel::Basic,
         stackable: false,
         delta: StatDelta {
             move_speed_pct: -25,
@@ -733,7 +728,6 @@ fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
     let far_hp0 = f.hp(far_hit);
     let debuff = ModifierKind::StatMod {
         effect: EffectId::CRYSTAL_NOVA,
-        dispel: CoreDispel::Basic,
         stackable: false,
         delta: StatDelta {
             move_speed_pct: -20,

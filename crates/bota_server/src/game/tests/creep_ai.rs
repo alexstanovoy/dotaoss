@@ -928,7 +928,6 @@ fn invisible_or_fogged_attack_order_does_not_pull_lane_creeps_until_revealed() {
         crate::game::Modifier::new(
             bota_core::ModifierKind::StatMod {
                 effect: bota_proto::EffectId::SHADOW_BLADE_INVIS,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta::ZERO,
                 flags: bota_core::ModFlags::INVISIBLE,

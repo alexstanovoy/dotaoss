@@ -253,7 +253,7 @@ fn last_word_triggers_on_spell_cast_or_expiry_and_l20_aoe_talent() {
 
     assert!(
         f.world
-            .begin_ability(f.hero, AbilitySlot(2), Target::Unit(wire_id(f.foe)))
+            .begin_ability(f.hero, AbilitySlot(2), Target::Pos(f.pos(f.foe)))
     );
     assert!(f.has_effect(f.foe, EffectId::LAST_WORD));
     assert!(
@@ -547,7 +547,6 @@ fn last_word_vision_follows_the_enchantment_without_revealing_invisibility() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SHADOW_BLADE_INVIS,
-                dispel: bota_core::Dispel::No,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::INVISIBLE,
                 stackable: false,
@@ -598,7 +597,6 @@ fn glaives_bounce_from_lethal_hits_and_requires_the_bounce_to_land() {
             Modifier::new(
                 ModifierKind::StatMod {
                     effect: EffectId::GLAIVES_INT_BUFF,
-                    dispel: bota_core::Dispel::No,
                     delta: StatDelta {
                         evasion_pct: evasion,
                         ..StatDelta::ZERO

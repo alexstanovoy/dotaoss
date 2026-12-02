@@ -7,7 +7,7 @@ use bota_proto::{AbilityId, Angle, Fixed, Target, Team, Vec2};
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
-use crate::game::{World, wire_id};
+use crate::game::World;
 use bota_core::heroes::chaos_knight::data::CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V;
 use bota_core::heroes::naga_siren::data::NAGA_SIREN_ENSNARE_V;
 use bota_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
@@ -19,6 +19,22 @@ pub(super) fn unit_dir_or_facing(from: Vec2, to: Vec2, facing: Angle) -> Vec2 {
     } else {
         point_along(Vec2::ZERO, to - from, Fixed::ONE)
     }
+}
+
+pub(super) fn wall_endpoints(center: Vec2, normal: Vec2, width: Fixed) -> (Vec2, Vec2) {
+    let half_width = i64::from(width.raw / 2);
+    let offset = Vec2 {
+        x: Fixed {
+            raw: ((-i64::from(normal.y.raw) * half_width) >> Fixed::FRAC_BITS) as i32,
+        },
+        y: Fixed {
+            raw: ((i64::from(normal.x.raw) * half_width) >> Fixed::FRAC_BITS) as i32,
+        },
+    };
+    (
+        bota_core::clamp_to_map(center - offset),
+        bota_core::clamp_to_map(center + offset),
+    )
 }
 
 /// Validated unit-target cast context returned by [`World::validate_unit_cast`].
@@ -46,7 +62,8 @@ impl World {
         let id = match target {
             Target::Unit(id) => id,
             Target::VectorUnit { unit, .. }
-                if ability_def(ability).is_some_and(|def| def.aim == bota_proto::Aim::Vector) =>
+                if ability_def(ability)
+                    .is_some_and(|def| def.behavior.has(bota_core::Behavior::VECTOR_TARGETING)) =>
             {
                 unit
             }
@@ -70,6 +87,7 @@ impl World {
             self.kind.get(on).copied()?,
             ability_def(ability)?,
         );
+        let def = self.targeting(caster, def, false);
         let own = target_side == side;
         if matches!(ability, AbilityId::FROST_SHIELD | AbilityId::DEATH_CHARGE)
             && !self.valid_lich_friendly_target(caster, ability, on)
@@ -88,7 +106,7 @@ impl World {
             || (ability == AbilityId::REACTIVE_TAZER && own && self.is_creep_hero(on));
         if !special_own
             && ((def.at_an_enemy && own)
-                || !def.targets.takes(target_kind, own)
+                || !bota_core::ability_target_kind(&def, Some(target_kind), own)
                 || (own && on != caster && self.blocks_ally_targeting(on)))
         {
             return None;
@@ -157,6 +175,24 @@ impl World {
             }
             _ => false,
         }
+    }
+
+    /// Resolves the center and normal of a wall, allowing the cast line as its default aim.
+    pub(super) fn resolve_wall_cast(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        target: Target,
+    ) -> Option<(Vec2, Vec2, Team)> {
+        let vector = bota_core::resolve_vector_cast(target, |_| None);
+        let point = vector.map_or(target, |(start, _)| Target::Pos(start));
+        let (from, center, side) = self.validate_point_cast(caster, ability, point, None)?;
+        let (start, end) = vector.unwrap_or((from, center));
+        Some((
+            center,
+            unit_dir_or_facing(start, end, self.facing_of(caster)),
+            side,
+        ))
     }
 
     /// Validates a point-targeted (or point-or-unit) ability cast: accepts `Target::Pos` or
@@ -248,19 +284,8 @@ impl World {
             return false;
         }
         let source_team = self.team.get(caster).copied().unwrap_or(Team::Neutral);
-        if self.team.get(target).copied() == Some(source_team) {
-            return true;
-        }
         let level = self.carried_level(caster, ability).max(1);
-        if !reflected && self.alive(caster) {
-            self.reflect_ability_if_echo_shell(
-                caster,
-                ability,
-                level,
-                Target::Unit(wire_id(target)),
-            );
-        }
-        !self.try_spell_block(target, source_team)
+        !self.check_ability_spell_shield(caster, target, ability, level, source_team, reflected)
     }
 
     /// Whether `other` is a living, targetable enemy area-spell victim for `caster_side`,

@@ -406,7 +406,6 @@ impl World {
         let radius = self.lv_int(caster, &data.damage_radius, level);
         let slow = ModifierKind::stat_mod(
             EffectId::PRIMAL_ROAR_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: self.lv_int(caster, &data.slow_movement_speed_pct, level) as i16,
                 attack_speed: self.lv_int(caster, &data.slow_attack_speed_pct, level) as i16,
@@ -504,7 +503,6 @@ impl World {
         );
         let haste_mod = ModifierKind::stat_mod(
             EffectId::PRIMAL_ROAR_SPEED,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: haste_pct,
                 ..StatDelta::ZERO
@@ -594,7 +592,6 @@ impl World {
             on,
             ModifierKind::stat_mod(
                 EffectId::BOAR_POISON,
-                Dispel::Basic,
                 StatDelta {
                     move_speed_pct: -slow,
                     attack_speed: -slow,
@@ -846,7 +843,6 @@ impl World {
             }
             let kind = ModifierKind::stat_mod(
                 EffectId::INNER_BEAST,
-                Dispel::No,
                 StatDelta {
                     attack_speed: speed as i16,
                     ..StatDelta::ZERO
@@ -1032,7 +1028,7 @@ impl World {
         );
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::state(EffectId::RAPTOR_ROOT, Dispel::Basic, ModFlags::ROOTED),
+            ModifierKind::state(EffectId::RAPTOR_ROOT, ModFlags::ROOTED),
             Some(raptor.entity),
             AbilityId::SUMMON_RAPTOR,
             Some(root),
@@ -1091,7 +1087,6 @@ impl World {
                 enemy,
                 ModifierKind::stat_mod(
                     EffectId::THUNDERHIDE_SLAM,
-                    Dispel::Basic,
                     StatDelta {
                         move_speed_pct: -50,
                         attack_speed: -50,

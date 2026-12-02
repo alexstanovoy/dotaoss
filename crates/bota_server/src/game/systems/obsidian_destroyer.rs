@@ -326,7 +326,6 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::ASTRAL_IMPRISONMENT_PRISON,
-                    Dispel::No,
                     StatDelta {
                         move_speed_pct: ms_delta,
                         ..StatDelta::ZERO
@@ -572,7 +571,7 @@ impl World {
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
                 Modifier::new(
-                    ModifierKind::state(effect, Dispel::No, ModFlags::NONE),
+                    ModifierKind::state(effect, ModFlags::NONE),
                     Some(steal.caster),
                     Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                     Some(steal.expires_tick.saturating_sub(self.tick)),

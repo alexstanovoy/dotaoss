@@ -225,7 +225,6 @@ impl World {
         );
         let slow_mod = Some(ModifierKind::stat_mod(
             EffectId::CONCUSSIVE_SHOT_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: -(slow_pct as i16),
                 ..StatDelta::ZERO
@@ -326,7 +325,6 @@ impl World {
         let duration = self.lv_ticks(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.seal_duration, level);
         let seal = ModifierKind::stat_mod(
             EffectId::ANCIENT_SEAL,
-            Dispel::Basic,
             StatDelta {
                 magic_resist_pct: resist_debuff as i16,
                 ..StatDelta::ZERO

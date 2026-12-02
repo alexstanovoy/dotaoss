@@ -70,13 +70,12 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::PRESS_THE_ATTACK_IMMUNITY,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     magic_resist_pct: 60,
                     ..bota_core::StatDelta::ZERO
                 },
-                flags: ModFlags::DEBUFF_IMMUNE,
+                flags: ModFlags::DEBUFF_IMMUNE.and(bota_core::ModFlags::UNDISPELLABLE),
             },
             Some(f.foe),
             None,
@@ -186,7 +185,6 @@ fn evading_manual_tidebringer_does_not_spend_its_cooldown_or_cleave() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SERPENT_WARD,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     evasion_pct: 100,

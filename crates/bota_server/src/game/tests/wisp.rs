@@ -450,7 +450,6 @@ fn relocate_leash_interrupts_the_outbound_delay_and_banish_prevents_return() {
         fx.hero,
         bota_core::ModifierKind::StatMod {
             effect: EffectId::POUNCE_LEASH,
-            dispel: bota_core::Dispel::No,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::LEASHED,
             stackable: false,

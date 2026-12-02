@@ -6,8 +6,8 @@
 //! - R — Chronosphere (`faceless_void_chronosphere`)
 
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Odds, StatDelta, move_towards, point_ahead,
-    point_along, rules as r,
+    ModFlags, ModifierKind as Mk, Odds, StatDelta, move_towards, point_ahead, point_along,
+    rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, SlotId, Target,
@@ -282,11 +282,7 @@ impl World {
         self.disjoint(fv);
         self.cancel_action(fv);
         self.order_cast_off(fv);
-        let invuln = Mk::state(
-            Ef::TIME_WALK,
-            CoreDispel::No,
-            ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-        );
+        let invuln = Mk::state(Ef::TIME_WALK, ModFlags::INVULNERABLE.and(ModFlags::PHASED));
         self.apply_ability_mod(fv, invuln, Some(fv), ability, Some(60));
         self.faceless_void.dashes.retain(|d| d.unit != fv);
         if self.faceless_void.dashes.len() >= MAX_TIME_WALK_DASHES {
@@ -332,7 +328,6 @@ impl World {
             let self_as = self.lv_int(fv, &d.self_attackspeed_tooltip, lvl);
             let self_buff = Mk::stat_mod(
                 Ef::TIME_DILATION_SELFBUFF,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: (self_ms * stacks).min(i32::from(i16::MAX)) as i16,
                     attack_speed: (self_as * stacks).min(i32::from(i16::MAX)) as i16,
@@ -369,7 +364,6 @@ impl World {
         let stacks = self.time_dilation_stacks(target);
         let debuff = Mk::Periodic {
             effect: Ef::TIME_DILATION_SLOW,
-            dispel: CoreDispel::Basic,
             interval_ticks: r::TICKS_PER_SECOND as u16,
             amount: params.dps_per * stacks,
             kind: Dk::Magical,
@@ -496,10 +490,9 @@ impl World {
 
     fn apply_chronosphere_dome(&mut self, dome: ChronosphereDome) {
         let reach = r::units(dome.radius);
-        let freeze = Mk::state(Ef::CHRONOSPHERE_FREEZE, CoreDispel::No, ModFlags::STUNNED);
+        let freeze = Mk::state(Ef::CHRONOSPHERE_FREEZE, ModFlags::STUNNED);
         let self_buff = Mk::stat_mod(
             Ef::CHRONOSPHERE_SELFBUFF,
-            CoreDispel::No,
             StatDelta {
                 move_speed: 1000,
                 attack_speed: dome.bonus_as,
@@ -607,7 +600,7 @@ impl World {
         let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
-        let stun = Mk::state(Ef::TIME_LOCK_FREEZE, CoreDispel::Strong, ModFlags::STUNNED);
+        let stun = Mk::state(Ef::TIME_LOCK_FREEZE, ModFlags::STUNNED);
         self.apply_ability_mod(on, stun, Some(by), Ab::TIME_LOCK, Some(stun_ticks));
         if bonus_dmg > 0 {
             self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical, amp);
@@ -769,7 +762,7 @@ impl World {
                     origin: dash.origin,
                     expires_tick: now.saturating_add(REVERSE_WINDOW_TICKS),
                 });
-            let ready = Mk::state(Ef::TIME_WALK_REVERSE_READY, CoreDispel::No, ModFlags::NONE);
+            let ready = Mk::state(Ef::TIME_WALK_REVERSE_READY, ModFlags::NONE);
             self.apply_ability_mod(
                 dash.unit,
                 ready,

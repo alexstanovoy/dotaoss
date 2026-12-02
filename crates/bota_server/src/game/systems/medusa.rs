@@ -2,8 +2,8 @@
 //! Cold Blooded (Shard), Mana Shield (innate), and Stone Gaze.
 
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, ability_cooldown,
-    cooldown_after, facing_gap, facing_towards, move_towards, per_tick, rules,
+    ModFlags, ModifierKind as Mk, StatDelta, ability_cooldown, cooldown_after, facing_gap,
+    facing_towards, move_towards, per_tick, rules,
 };
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target};
 
@@ -42,7 +42,7 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::MEDUSA_SPLIT_SHOT, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::MEDUSA_SPLIT_SHOT, ModFlags::NONE),
             Some(caster),
             Ab::SPLIT_SHOT,
             None,
@@ -335,7 +335,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::STONE_GAZE,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: speed_boost,
                     ..StatDelta::ZERO
@@ -561,7 +560,6 @@ impl World {
                         enemy,
                         Mk::Periodic {
                             effect: Ef::GORGON_GRASP_ROOT,
-                            dispel: CoreDispel::Basic,
                             interval_ticks: g.damage_interval,
                             amount: g.tick_damage,
                             kind: Dk::Magical,
@@ -622,7 +620,6 @@ impl World {
                     enemy,
                     Mk::stat_mod(
                         Ef::STONE_GAZE_FACING,
-                        CoreDispel::No,
                         StatDelta {
                             move_speed_pct: -g.slow_pct,
                             attack_speed: -g.slow_pct,
@@ -669,7 +666,7 @@ impl World {
         }
         self.apply_ability_mod(
             target,
-            Mk::state(Ef::STONE_GAZE_STONE, CoreDispel::No, ModFlags::STUNNED),
+            Mk::state(Ef::STONE_GAZE_STONE, ModFlags::STUNNED),
             Some(caster),
             Ab::STONE_GAZE,
             Some(stone_ticks),

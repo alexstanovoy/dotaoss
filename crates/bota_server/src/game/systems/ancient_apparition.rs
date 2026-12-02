@@ -2,8 +2,8 @@
 //! Cold Feet, Ice Vortex, Chilling Touch, Bone Chill (innate), Ice Blast, and Ice Blast Release.
 
 use bota_core::{
-    Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64,
-    kind_def, move_towards, per_tick, rules, segment_distance_squared,
+    Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, move_towards,
+    per_tick, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -386,7 +386,6 @@ impl World {
                 on,
                 Mk::stat_mod(
                     Ef::CHILLING_TOUCH_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -slow,
                         ..StatDelta::ZERO
@@ -635,7 +634,7 @@ impl World {
             if hail.shard_stun_ticks > 0 && self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::state(Ef::COLD_FEET_FREEZE, CoreDispel::Strong, ModFlags::STUNNED),
+                    Mk::state(Ef::COLD_FEET_FREEZE, ModFlags::STUNNED),
                     Some(hail.owner),
                     Ab::COLD_FEET,
                     Some(hail.shard_stun_ticks),
@@ -689,7 +688,6 @@ impl World {
             victim,
             Mk::stat_mod(
                 Ef::ICE_VORTEX,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: vortex.slow_pct,
                     magic_resist_pct: vortex.mr_pct,
@@ -737,7 +735,7 @@ impl World {
             if self.alive(target) {
                 self.apply_ability_stat_mod(
                     target,
-                    Mk::state(Ef::COLD_FEET_FREEZE, CoreDispel::Strong, ModFlags::STUNNED),
+                    Mk::state(Ef::COLD_FEET_FREEZE, ModFlags::STUNNED),
                     caster,
                     Ab::COLD_FEET,
                     Some(stun_ticks),
@@ -947,12 +945,6 @@ impl World {
                 Some(dur),
             );
         }
-    }
-
-    /// Whether `id` is Ancient Apparition's Cold Feet upgraded to point-targeted AoE by its L25 talent.
-    pub(crate) fn is_aoe_cold_feet(&self, entity: Entity, id: Ab) -> bool {
-        id == Ab::COLD_FEET
-            && self.lv_int(entity, &ANCIENT_APPARITION_COLD_FEET_V.area_of_effect, 0) > 0
     }
 
     /// Cleans up Ancient Apparition runtime state on death, reincarnation, reset, or despawn.

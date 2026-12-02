@@ -104,7 +104,6 @@ fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SERPENT_WARD,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     magic_resist_pct: 60,
@@ -606,7 +605,6 @@ fn flagged_break_prevents_fowl_play() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::BROKEN,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::BROKEN,

@@ -70,7 +70,7 @@ impl World {
     pub(super) fn cast_silence_blocks(&self, unit: Entity, id: AbilityId) -> bool {
         self.silenced(unit)
             && !Self::is_map_interaction(id)
-            && ability_def(id).is_none_or(|def| !def.cast_while_silenced)
+            && ability_def(id).is_none_or(|def| !def.cast_while_silenced())
     }
 
     fn is_map_interaction(id: AbilityId) -> bool {
@@ -111,7 +111,7 @@ impl World {
             control.muted = false;
             control.silenced = false;
         }
-        if def.cast_while_silenced {
+        if def.cast_while_silenced() {
             control.silenced = false;
         }
         if self.can_smash_while_petrified(unit, id) {

@@ -251,11 +251,8 @@ impl World {
         };
 
         for victim in victims {
-            let vortex_kind = ModifierKind::state(
-                EffectId::ELECTRIC_VORTEX_PULL,
-                CoreDispel::Strong,
-                ModFlags::STUNNED,
-            );
+            let vortex_kind =
+                ModifierKind::state(EffectId::ELECTRIC_VORTEX_PULL, ModFlags::STUNNED);
             if self.kind.get(victim) == Some(&UnitKind::Courier) {
                 continue;
             }
@@ -343,7 +340,7 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::OVERLOAD, CoreDispel::Basic, ModFlags::NONE),
+            ModifierKind::state(EffectId::OVERLOAD, ModFlags::NONE),
             Some(caster),
             AbilityId::OVERLOAD,
             None,
@@ -475,7 +472,6 @@ impl World {
             if self.kind.get(enemy) != Some(&UnitKind::Courier) {
                 let slow_kind = ModifierKind::stat_mod(
                     EffectId::OVERLOAD_DEBUFF,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: move_slow,
                         attack_speed: atk_slow,
@@ -524,7 +520,6 @@ impl World {
             caster,
             ModifierKind::state(
                 EffectId::BALL_LIGHTNING,
-                CoreDispel::No,
                 ModFlags::INVULNERABLE.and(ModFlags::FREE_PATHING),
             ),
             Some(caster),
@@ -702,7 +697,6 @@ impl World {
         let mut m = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::GALVANIZED,
-                CoreDispel::No,
                 StatDelta {
                     mana_regen_tenths: regen_tenths,
                     ..StatDelta::ZERO

@@ -3,8 +3,7 @@
 
 use bota_core::heroes::dark_willow::data::DARK_WILLOW_PIXIE_DUST_V;
 use bota_core::{
-    Control, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards,
-    point_ahead, rules,
+    Control, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, point_ahead, rules,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Target, Team, Vec2};
 
@@ -295,7 +294,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::SHADOW_REALM_BUFF,
-                CoreDispel::No,
                 StatDelta {
                     attack_range: range_bonus as i16,
                     ..StatDelta::ZERO
@@ -378,7 +376,7 @@ impl World {
 
         self.apply_ability_mod(
             uc.target,
-            ModifierKind::state(EffectId::CURSED_CROWN, CoreDispel::Basic, ModFlags::NONE),
+            ModifierKind::state(EffectId::CURSED_CROWN, ModFlags::NONE),
             Some(caster),
             AbilityId::CURSED_CROWN,
             Some(delay),
@@ -504,7 +502,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::DARK_WILLOW_BEDLAM, CoreDispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::DARK_WILLOW_BEDLAM, ModFlags::NONE),
             Some(caster),
             AbilityId::BEDLAM,
             Some(u32::from(duration)),
@@ -628,7 +626,6 @@ impl World {
                 victim,
                 ModifierKind::Periodic {
                     effect: EffectId::BRAMBLE_MAZE_ROOT,
-                    dispel: CoreDispel::Basic,
                     interval_ticks: bramble_interval,
                     amount: dmg_per_tick,
                     kind: DamageKind::Magical,
@@ -772,11 +769,7 @@ impl World {
                 }
                 self.apply_ability_stat_mod(
                     e,
-                    ModifierKind::state(
-                        EffectId::DARK_WILLOW_FEAR,
-                        CoreDispel::Basic,
-                        ModFlags::FEARED,
-                    ),
+                    ModifierKind::state(EffectId::DARK_WILLOW_FEAR, ModFlags::FEARED),
                     Some(imp.caster),
                     AbilityId::TERRORIZE,
                     Some(u32::from(imp.fear_ticks)),

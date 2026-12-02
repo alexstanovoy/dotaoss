@@ -15,13 +15,13 @@ abilities!(
     GYROSHELL_STOP
         .with_hidden(false)
         .with_ultimate(true)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     ROLLUP_STOP
         .with_shard(true)
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     FORTUNE_FAVORS_THE_BOLD,
 );
 

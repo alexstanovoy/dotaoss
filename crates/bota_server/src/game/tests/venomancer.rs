@@ -116,7 +116,6 @@ fn venomous_gale_damage_slow_dot_bkb_talent_and_shard_wards() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::VENOMANCER_PLAGUE_WARD,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     magic_resist_pct: 60,

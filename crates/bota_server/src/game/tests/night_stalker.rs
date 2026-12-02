@@ -111,12 +111,11 @@ fn assert_shard_void_bkb_and_lotus(fx: &mut HeroTestFixture) {
     fx.step(1);
     assert!(fx.world.is_debuff_immune(fx.foe));
 
-    let foe_pos = fx.pos(fx.foe);
     let hp_bkb = fx.hp(fx.foe);
     let bkb_stats = stats_of(&fx.world, fx.foe);
     assert!(
         fx.world
-            .begin_ability(fx.hero, AbilitySlot(VOID), Target::Pos(foe_pos))
+            .begin_ability(fx.hero, AbilitySlot(VOID), Target::Unit(wire_id(fx.foe)))
     );
     fx.step(1);
     assert!(

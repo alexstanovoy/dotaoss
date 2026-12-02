@@ -68,6 +68,9 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 pub const POISON_ATTACK: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&VIPER_POISON_ATTACK))
+        .behavior
+        .and(crate::Behavior::ALT_CASTABLE),
     id: AbilityId::POISON_ATTACK,
     key: VIPER_POISON_ATTACK.key,
 
@@ -81,7 +84,6 @@ pub const POISON_ATTACK: AbilityDef = AbilityDef {
     point: 0,
     pierces: Pierces::No,
     procs_magic_stick: false,
-    alt_cast: true,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
     ..imported_facts(&VIPER_POISON_ATTACK)
 }
@@ -121,7 +123,6 @@ pub const NOSE_DIVE: AbilityDef = AbilityDef {
     cooldown: &NOSE_DIVE_COOLDOWN,
     range: NOSE_DIVE_RANGE,
     point: NOSE_DIVE_CAST_POINT_MS,
-    root_disables: true,
     pierces: Pierces::No,
     granted_by_scepter: true,
     ..imported_facts(&VIPER_NOSE_DIVE)

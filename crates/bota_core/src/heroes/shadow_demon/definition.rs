@@ -11,7 +11,7 @@ abilities!(
         .with_block(BlockTiming::Cast)
         .with_targets(TargetFilter::HEROES_AND_BASIC)
         .with_cast_range(CastRange::Levels(data::SHADOW_DEMON_DISSEMINATE.cast_range)),
-    SHADOW_POISON.with_alt_cast(true),
+    SHADOW_POISON.with_behavior_flags(crate::Behavior::ALT_CASTABLE),
     SHADOW_POISON_RELEASE.with_hidden(false),
     DEMONIC_CLEANSE
         .with_shard(true)

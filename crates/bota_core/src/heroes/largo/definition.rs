@@ -17,21 +17,21 @@ pub const SONG_FIGHT_SONG: AbilityDef = ability_from_data(
     &data::LARGO_SONG_FIGHT_SONG,
 )
 .with_hidden(false)
-.with_immediate(true);
+.with_behavior_flags(crate::Behavior::IMMEDIATE);
 
 pub const SONG_DOUBLE_TIME: AbilityDef = ability_from_data(
     AbilityId::LARGO_SONG_DOUBLE_TIME,
     &data::LARGO_SONG_DOUBLE_TIME,
 )
 .with_hidden(false)
-.with_immediate(true);
+.with_behavior_flags(crate::Behavior::IMMEDIATE);
 
 pub const SONG_GOOD_VIBRATIONS: AbilityDef = ability_from_data(
     AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
     &data::LARGO_SONG_GOOD_VIBRATIONS,
 )
 .with_hidden(false)
-.with_immediate(true);
+.with_behavior_flags(crate::Behavior::IMMEDIATE);
 
 abilities!(ENCORE);
 

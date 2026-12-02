@@ -10,13 +10,13 @@ abilities!(
 /// while stunned; the cast refuses a stunned Morphling without one (`castable_while_stunned`).
 abilities!(
     ATTRIBUTE_SHIFT_AGI
-        .with_immediate(true)
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
         .with_cast_while_stunned(true),
 );
 /// The Strength shift learns with the Agility one and shows beside it.
 abilities!(
     ATTRIBUTE_SHIFT_STR
-        .with_immediate(true)
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
         .with_cast_while_stunned(true)
         .with_hidden(true),
 );
@@ -25,7 +25,7 @@ abilities!(
 /// Not modelled: Aghanim's Scepter's echoes (`scepter_echo_*`), which repeat the copied spells.
 /// With a Scepter a copied spell still casts once; `tests/morphling.rs` pins this.
 abilities!(
-    MORPH
+    MORPH.with_reflect(crate::ReflectPolicy::Ignore).with_block(crate::BlockTiming::Cast)
         .with_targets(crate::TargetFilter::of(&[bota_proto::UnitKind::Hero], true))
         .unstealable(),
     MORPH_REPLICATE.unstealable(),

@@ -1,6 +1,6 @@
 //! Alchemist (`npc_dota_hero_alchemist`) Dota 7.42 end-to-end tests.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{
     AbilityId, Cheat, EffectId, HeroId, Order, RuneKind, SlotId, TalentSlot, Target, Team, Vec2,
 };
@@ -187,7 +187,6 @@ fn berserk_potion_shard_friendly_only_dispel_and_buff() {
     // Self-cast applies Basic Dispel + AS + MS + HP regen.
     let slow_mod = ModifierKind::StatMod {
         effect: EffectId::SLOWED,
-        dispel: Dispel::Basic,
         stackable: false,
         delta: StatDelta {
             move_speed_pct: -40,
@@ -223,7 +222,6 @@ fn chemical_rage_dispel_bat_regen_movespeed_and_l20_talent() {
     set_alch_skills(&mut f, 20, 0, 0, 0, 3);
     let slow_mod = ModifierKind::StatMod {
         effect: EffectId::SLOWED,
-        dispel: Dispel::Basic,
         stackable: false,
         delta: StatDelta {
             move_speed_pct: -50,

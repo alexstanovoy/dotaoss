@@ -689,7 +689,7 @@ fn holy_locket_rejects_illusions_and_preserves_charges() {
 
 #[test]
 fn holy_locket_restores_cycloned_and_astraled_allies() {
-    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_core::{ModFlags, StatDelta};
 
     let modifiers = [
         ModifierKind::Cyclone {
@@ -700,7 +700,6 @@ fn holy_locket_restores_cycloned_and_astraled_allies() {
         },
         ModifierKind::StatMod {
             effect: EffectId::ASTRAL_IMPRISONMENT_PRISON,
-            dispel: Dispel::No,
             stackable: false,
             delta: StatDelta::ZERO,
             flags: ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),

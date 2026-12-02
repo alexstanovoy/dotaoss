@@ -101,7 +101,7 @@ pub const HERO_LEVELUP: &str = "hero_levelup";
 const MAX_HERO_LEVEL: i64 = 30;
 
 /// The `AbilityBehavior` flags an ability may carry.
-pub const BEHAVIORS: [&str; 44] = [
+pub const BEHAVIORS: [&str; 45] = [
     "AFFECTED_BY_MUTE",
     "ALT_CASTABLE",
     "AOE",
@@ -123,6 +123,7 @@ pub const BEHAVIORS: [&str; 44] = [
     "HIDDEN",
     "IGNORE_BACKSWING",
     "IGNORE_CHANNEL",
+    "IGNORE_CAST_ANGLE",
     "IGNORE_INVISIBLE",
     "IGNORE_PSEUDO_QUEUE",
     "IGNORE_SILENCE",
@@ -624,7 +625,7 @@ pub(crate) fn flags(
 
 /// The `AbilityBehavior` flags of `text`, filtering out any known `DOTA_UNIT_TARGET_FLAG_*`
 /// misplaced in `AbilityBehavior` by a script typo.
-fn behavior_flags(text: &str) -> Result<Vec<&'static str>, String> {
+pub(crate) fn behavior_flags(text: &str) -> Result<Vec<&'static str>, String> {
     text.split(|c: char| c == '|' || c.is_ascii_whitespace())
         .filter(|f| !f.is_empty())
         .filter(|f| {

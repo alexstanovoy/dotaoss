@@ -769,13 +769,12 @@ fn displacement_preserves_an_active_scroll_channel() {
 #[test]
 fn relocation_blocks_root_and_leash_when_requested() {
     use crate::game::{Modifier, RelocateOutcome, RelocateSpec};
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::EffectId;
     for control in [
         ModifierKind::Rooted,
         ModifierKind::StatMod {
             effect: EffectId::POUNCE_LEASH,
-            dispel: Dispel::No,
             stackable: false,
             delta: StatDelta::ZERO,
             flags: ModFlags::LEASHED,

@@ -6,8 +6,7 @@
 //! - Innate — Illusory Armaments (`phantom_lancer_illusory_armaments`)
 
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64,
-    point_ahead, rules as r,
+    ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_ahead, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -118,7 +117,7 @@ impl World {
         self.put_modifier(
             illusion,
             Modifier::new(
-                Mk::state(Ef::ILLUSORY_ARMAMENTS_BUFF, CoreDispel::No, ModFlags::NONE),
+                Mk::state(Ef::ILLUSORY_ARMAMENTS_BUFF, ModFlags::NONE),
                 Some(source),
                 Some(Inflictor::Ability(Ab::ILLUSORY_ARMAMENTS)),
                 Some(duration),
@@ -212,7 +211,6 @@ impl World {
         let slow_dur = self.lv_ticks(caster, &d.duration, lvl);
         let slow_mod = Mk::stat_mod(
             Ef::SPIRIT_LANCE_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: slow_pct as i16,
                 ..StatDelta::ZERO
@@ -411,7 +409,6 @@ impl World {
     fn banish_doppel_units(&mut self, caster: Entity, gathered: &[Entity], delay: u32) {
         let banish_mod = Mk::state(
             Ef::DOPPELGANGER_PHASE,
-            CoreDispel::No,
             ModFlags::INVULNERABLE.and(ModFlags::PHASED),
         );
         self.apply_ability_stat_mod(
@@ -609,7 +606,6 @@ impl World {
         self.reveal(caster, false);
         let invis = Mk::stat_mod(
             Ef::JUXTAPOSE_INVIS,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: invis_ms as i16,
                 ..StatDelta::ZERO
@@ -861,7 +857,6 @@ impl World {
         let d = &PHANTOM_LANCER_PHANTOM_EDGE_V;
         let boost = Mk::stat_mod(
             Ef::PHANTOM_RUSH_BOOST,
-            CoreDispel::Basic,
             StatDelta {
                 agi_delta: self.lv_int(owner, &d.bonus_agility, lvl) as i16,
                 evasion_pct: self.lv_int(owner, &d.evasion, lvl) as i16,

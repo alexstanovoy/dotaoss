@@ -4,8 +4,8 @@
 
 use bota_core::heroes::jakiro::{ICE_PATH_DATA, MACROPYRE_DATA};
 use bota_core::{
-    Dispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, per_tick,
-    rules, segment_distance_squared,
+    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, per_tick, rules,
+    segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
@@ -86,7 +86,6 @@ impl World {
             pierces_bkb: true,
             modifier: Some(Mk::stat_mod(
                 Ef::DUAL_BREATH_SLOW,
-                Dispel::Basic,
                 StatDelta {
                     move_speed_pct: move_slow as i16,
                     attack_speed: attack_slow as i16,
@@ -327,7 +326,6 @@ impl World {
                 victim,
                 Mk::Periodic {
                     effect: Ef::LIQUID_FIRE_BURN,
-                    dispel: Dispel::Basic,
                     interval_ticks: interval,
                     amount: per_beat,
                     kind: Dk::Magical,
@@ -401,7 +399,6 @@ impl World {
             target,
             Mk::Periodic {
                 effect: Ef::LIQUID_ICE_DEBUFF,
-                dispel: Dispel::Basic,
                 interval_ticks: interval,
                 amount: per_beat,
                 kind: Dk::Magical,
@@ -600,7 +597,6 @@ impl World {
             pierces_bkb: true,
             modifier: Some(Mk::Periodic {
                 effect: Ef::DUAL_BREATH_BURN,
-                dispel: Dispel::Basic,
                 interval_ticks: 15,
                 amount: tick_dmg,
                 kind: Dk::Magical,
@@ -694,7 +690,7 @@ impl World {
                     if path.stun_ticks > 0 {
                         self.apply_ability_stat_mod(
                             enemy,
-                            Mk::state(Ef::ICE_PATH_STUN, Dispel::Strong, ModFlags::STUNNED),
+                            Mk::state(Ef::ICE_PATH_STUN, ModFlags::STUNNED),
                             Some(path.owner),
                             Ab::ICE_PATH,
                             Some(path.stun_ticks),
@@ -765,7 +761,6 @@ impl World {
             enemy,
             Mk::Periodic {
                 effect: Ef::MACROPYRE_BURN,
-                dispel: Dispel::No,
                 interval_ticks: zone.burn_interval,
                 amount: zone.tick_damage,
                 kind: zone.damage_kind,
@@ -786,7 +781,6 @@ impl World {
             enemy,
             Mk::stat_mod(
                 Ef::MACROPYRE_ICE_SLOW,
-                Dispel::No,
                 StatDelta {
                     move_speed_pct: zone.ice_edge_slow_pct,
                     ..StatDelta::ZERO

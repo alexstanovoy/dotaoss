@@ -2,12 +2,12 @@ unit!(650);
 
 abilities!(
     FIRESTORM
-        .with_point_or_unit(true)
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
         .with_at_an_enemy(false)
         .with_targets(TargetFilter::of(&[UnitKind::Hero], true)),
     PIT_OF_MALICE,
     ATROPHY_AURA,
-    DARK_PORTAL,
+    DARK_PORTAL.with_behavior_flags(crate::Behavior::UNIT_TARGET.and(crate::Behavior::NO_TARGET)),
     RAID_BOSS.with_max_level(1).with_granted_at(1),
 );
 
@@ -36,7 +36,7 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(debuff, ATROPHY_AURA_DEBUFF)
     },
     effect!(buff, ATROPHY_AURA_DAMAGE),
-    effect!(buff, RAID_BOSS_BUFF),
+    effect!(fleeting, RAID_BOSS_BUFF),
     effect!(buff, RAID_BOSS_BARRIER),
 ];
 

@@ -1073,10 +1073,19 @@ fn every_creep_dota_7_42_added_fights_a_hero_it_stands_beside() {
         let hit = !blows(&mut world, 240, creep, hero).is_empty();
         assert!(hit, "{kind:?} lands no blow");
         assert!(hp(&world, hero) < before, "{kind:?} does not hurt the hero");
+        let factor = if kind
+            .neutral()
+            .abilities
+            .contains(&NeutralAbility::GoldUpgrade)
+        {
+            3
+        } else {
+            1
+        };
         assert_eq!(
             world.stats.get(creep).expect("derived").max_hp.to_int(),
-            kind.def().max_hp,
-            "{kind:?} stands at the health of its script"
+            kind.def().max_hp * factor,
+            "{kind:?} applies its spawned health multiplier"
         );
     }
 }

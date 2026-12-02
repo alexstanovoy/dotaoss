@@ -213,7 +213,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::MELD,
-                CoreDispel::No,
                 StatDelta {
                     attack_range: range_bonus.clamp(0, i32::from(i16::MAX)) as i16,
                     ..StatDelta::ZERO
@@ -338,7 +337,6 @@ impl World {
             unit,
             Mk::state(
                 Ef::PSIONIC_TRAP_UNIT,
-                CoreDispel::No,
                 if faded {
                     ModFlags::INVISIBLE
                 } else {
@@ -475,7 +473,6 @@ impl World {
         let silence = min_silence + max_silence.saturating_sub(min_silence) * charge / max_charge;
         let slow_dot = Mk::Periodic {
             effect: Ef::PSIONIC_TRAP_SLOW,
-            dispel: CoreDispel::Basic,
             interval_ticks: interval as u16,
             amount: damage,
             kind: Dk::Magical,
@@ -811,7 +808,6 @@ impl World {
         };
         let peace = Mk::stat_mod(
             Ef::INNER_PEACE,
-            CoreDispel::No,
             StatDelta {
                 hp_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_hp_regen),
                 mana_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_mana_regen),
@@ -893,7 +889,6 @@ impl World {
 pub(super) fn meld_armor(reduction: i16) -> Mk {
     Mk::StatMod {
         effect: Ef::MELD_ARMOR,
-        dispel: CoreDispel::No,
         stackable: true,
         delta: StatDelta {
             armor_tenths: -reduction.saturating_mul(10),

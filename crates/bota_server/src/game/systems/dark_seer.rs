@@ -2,8 +2,8 @@
 //! Normal Punch (Scepter), Aggrandize (innate), and Wall of Replica.
 
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    isqrt64, move_towards, point_ahead, rules, segment_distance_squared,
+    ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, move_towards,
+    rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
@@ -101,7 +101,7 @@ impl World {
             if !immune && self.alive(victim) {
                 self.apply_ability_mod(
                     victim,
-                    Mk::state(Ef::DARK_SEER_VACUUM, CoreDispel::Strong, ModFlags::STUNNED),
+                    Mk::state(Ef::DARK_SEER_VACUUM, ModFlags::STUNNED),
                     Some(caster),
                     Ab::VACUUM,
                     Some(duration),
@@ -149,7 +149,6 @@ impl World {
             uc.target,
             Mk::Periodic {
                 effect: Ef::DARK_SEER_ION_SHELL,
-                dispel: CoreDispel::Basic,
                 interval_ticks: interval,
                 amount: pulse_dmg,
                 kind: Dk::Magical,
@@ -267,7 +266,6 @@ impl World {
             ally,
             Mk::state(
                 Ef::DARK_SEER_SURGE,
-                CoreDispel::Basic,
                 ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
             ),
             Some(caster),
@@ -391,11 +389,7 @@ impl World {
         {
             self.apply_ability_stat_mod(
                 on,
-                Mk::state(
-                    Ef::DARK_SEER_NORMAL_PUNCH_STUN,
-                    CoreDispel::Strong,
-                    ModFlags::STUNNED,
-                ),
+                Mk::state(Ef::DARK_SEER_NORMAL_PUNCH_STUN, ModFlags::STUNNED),
                 Some(by),
                 Ab::NORMAL_PUNCH,
                 Some(stun_ticks),
@@ -414,12 +408,13 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((from, to, side)) =
-            self.validate_point_cast(caster, Ab::WALL_OF_REPLICA, target, None)
+        let Some((center, normal, side)) =
+            self.resolve_wall_cast(caster, Ab::WALL_OF_REPLICA, target)
         else {
             return false;
         };
-        let (start, end) = self.replica_wall_endpoints(caster, level, from, to);
+        let width = self.widened_of(caster, self.lv_int(caster, &WALL_OF_REPLICA_V.width, level));
+        let (start, end) = super::cast_helpers::wall_endpoints(center, normal, width);
         let duration = self
             .lv_ticks(caster, &WALL_OF_REPLICA_V.duration, level)
             .max(1);
@@ -463,51 +458,6 @@ impl World {
             replicas: Vec::new(),
         });
         true
-    }
-
-    fn replica_wall_endpoints(
-        &self,
-        caster: Entity,
-        level: usize,
-        from: Vec2,
-        to: Vec2,
-    ) -> (Vec2, Vec2) {
-        let dir = if to == from {
-            let facing = self
-                .transform
-                .get(caster)
-                .map_or(Angle::default(), |t| t.facing);
-            point_ahead(Vec2::ZERO, facing, Fixed::ONE)
-        } else {
-            let delta = to - from;
-            let len = isqrt64(delta.length_squared()).max(1);
-            Vec2 {
-                x: Fixed {
-                    raw: (i64::from(delta.x.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-                },
-                y: Fixed {
-                    raw: (i64::from(delta.y.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
-                },
-            }
-        };
-        // Perpendicular unit vector (-dy, dx).
-        let perp = Vec2 {
-            x: Fixed { raw: -dir.y.raw },
-            y: dir.x,
-        };
-        let full_w = self.lv_int(caster, &WALL_OF_REPLICA_V.width, level);
-        let half_len = self.widened_of(caster, full_w) / Fixed::from_int(2);
-        let half_vec = Vec2 {
-            x: Fixed {
-                raw: ((i64::from(perp.x.raw) * i64::from(half_len.raw)) >> Fixed::FRAC_BITS) as i32,
-            },
-            y: Fixed {
-                raw: ((i64::from(perp.y.raw) * i64::from(half_len.raw)) >> Fixed::FRAC_BITS) as i32,
-            },
-        };
-        let start = clamp_to_map(to - half_vec);
-        let end = clamp_to_map(to + half_vec);
-        (start, end)
     }
 
     /// Per-tick Dark Seer update: Vacuum pulls, Shard Surge trails, Normal Punch travel tracking
@@ -592,7 +542,6 @@ impl World {
                     tr.dist_accum = Fixed::ZERO;
                     let slow = Mk::stat_mod(
                         Ef::DARK_SEER_SURGE_TRAIL,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: -tr.trail_slow_pct,
                             ..StatDelta::ZERO
@@ -747,7 +696,6 @@ impl World {
                 e,
                 Mk::stat_mod(
                     Ef::DARK_SEER_WALL_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -wall.slow_pct,
                         ..StatDelta::ZERO

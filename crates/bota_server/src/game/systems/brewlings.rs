@@ -8,7 +8,7 @@ use bota_core::heroes::brewmaster::data::{
     BREWMASTER_FIRE_PHASE_V, BREWMASTER_FIRE_PULL_V, BREWMASTER_PRIMAL_SPLIT_V,
     BREWMASTER_STORM_CYCLONE_V, BREWMASTER_STORM_DISPEL_MAGIC_V, BREWMASTER_STORM_WIND_WALK_V,
 };
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, kind_def, point_along, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, kind_def, point_along, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use crate::engine::Entity;
@@ -57,7 +57,7 @@ impl World {
             }
             _ => return,
         };
-        let kind = ModifierKind::stat_mod(effect, Dispel::No, delta, flags);
+        let kind = ModifierKind::stat_mod(effect, delta, flags);
         let inflictor = Some(Inflictor::Ability(ability));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),

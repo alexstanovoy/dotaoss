@@ -4,7 +4,7 @@ use crate::game::{
     AbilityBook, Entity, Event, EventVisibility, Modifiers, Stats, Table, World, wire_id,
 };
 use bota_core::heroes::chaos_knight::data::CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V;
-use bota_core::{NeutralAbility, Spell, ability_cooldown, ability_def, rules};
+use bota_core::{NeutralAbility, ReflectPolicy, Spell, ability_cooldown, rules};
 use bota_proto::{AbilityId, EventKind, Target, Team};
 
 #[derive(Clone, Copy, Debug)]
@@ -58,56 +58,100 @@ pub(crate) fn absorb(
     None
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct SpellReflection {
+    pub target: Entity,
+    pub side: Team,
+    pub counterspell: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct SpellShield {
+    pub blocked: bool,
+    pub reflection: Option<SpellReflection>,
+}
+
 impl World {
+    pub(crate) fn spell_reflection(
+        &self,
+        caster: Entity,
+        target: Entity,
+        source_team: Team,
+        policy: ReflectPolicy,
+        reflected: bool,
+    ) -> Option<SpellReflection> {
+        let side = self
+            .team
+            .get(target)
+            .copied()
+            .filter(|&team| team != source_team)?;
+        (policy == ReflectPolicy::Reflect
+            && !reflected
+            && !self.item_wave_c.reflecting
+            && self.alive(caster)
+            && self.alive(target)
+            && self.has_echo_shell(target))
+        .then(|| SpellReflection {
+            target,
+            side,
+            counterspell: self.has_effect(target, bota_proto::EffectId::COUNTERSPELL),
+        })
+    }
+
+    /// Resolves one hostile spell against the target's shields. The caller applies any return
+    /// cast at its own cast or impact phase.
+    pub(crate) fn resolve_spell_shield(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        source_team: Team,
+        policy: ReflectPolicy,
+        reflected: bool,
+    ) -> SpellShield {
+        let reflection = self.spell_reflection(caster, target, source_team, policy, reflected);
+        let blocked = (policy == ReflectPolicy::BlockOnly
+            && self
+                .team
+                .get(target)
+                .is_some_and(|&team| team != source_team)
+            && self.has_echo_shell(target))
+            || self.try_spell_block(target, source_team);
+        SpellShield {
+            blocked,
+            reflection,
+        }
+    }
+
     /// None means the target is no longer eligible at its cast point.
     pub(crate) fn block_cast_target(
         &mut self,
         caster: Entity,
-        ability: AbilityId,
+        def: &bota_core::AbilityDef,
         target: Target,
-    ) -> Option<bool> {
+    ) -> Option<SpellShield> {
+        let ability = def.id;
         if !self.alive(caster) {
             return None;
         }
-        if ability == AbilityId::VOID && self.has_shard(caster) {
-            return Some(false);
-        }
-        if ability == AbilityId::ELECTRIC_VORTEX && self.has_scepter(caster) {
-            return matches!(target, Target::None | Target::Unit(_)).then_some(false);
-        }
+        let side = *self.team.get(caster)?;
         if matches!(ability, AbilityId::BOULDER_SMASH | AbilityId::PETRIFY) {
-            let on = self.earth_spirit_spell_block(caster, ability, target)?;
-            let side = *self.team.get(caster)?;
-            return Some(on.is_some_and(|unit| self.try_spell_block(unit, side)));
+            return Some(
+                self.earth_spirit_spell_block(caster, ability, target)?
+                    .map_or_else(SpellShield::default, |on| {
+                        self.resolve_spell_shield(caster, on, side, def.reflect, false)
+                    }),
+            );
         }
-        let def = ability_def(ability)?;
         let id = match target {
-            Target::Unit(id) => id,
-            Target::VectorUnit { unit, .. } if def.aim == bota_proto::Aim::Vector => unit,
+            Target::Unit(id) | Target::VectorUnit { unit: id, .. } => id,
             _ => {
-                return ((matches!(target, Target::Pos(_)) && def.point_or_unit)
-                    || (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster))
-                    || (ability == AbilityId::COLD_FEET
-                        && matches!(target, Target::Pos(_))
-                        && self.lv_int(
-                            caster,
-                            &bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET_V
-                                .area_of_effect,
-                            0,
-                        ) > 0))
-                .then_some(false);
+                return bota_core::ability_aimed_right(def, &target)
+                    .then_some(SpellShield::default());
             }
         };
         let on = self.of_wire(id)?;
-        if ability == AbilityId::CATCHY_LICK {
-            if self.rune.contains(on) {
-                return self.lick_rune_target(caster, target).map(|_| false);
-            }
-            if self.team.get(on) == self.team.get(caster) {
-                return self
-                    .validate_unit_cast(caster, ability, target, None, false)
-                    .map(|_| false);
-            }
+        if self.rune.contains(on) && def.behavior.has(bota_core::Behavior::RUNE_TARGET) {
+            return Some(SpellShield::default());
         }
         if !self.alive(on)
             || self.is_escape_boxed(on)
@@ -115,35 +159,14 @@ impl World {
         {
             return None;
         }
-        if matches!(
-            ability,
-            AbilityId::MARCI_DISPOSE
-                | AbilityId::PHANTOMS_EMBRACE
-                | AbilityId::DARK_PORTRAIT
-                | AbilityId::SOULBIND
-        ) {
-            let cast = self.validate_unit_cast(caster, ability, target, None, false)?;
-            return Some(self.try_spell_block(cast.target, cast.side));
-        }
-        let (Some(side), Some(kind)) = (self.team.get(caster).copied(), self.kind.get(on).copied())
-        else {
-            return None;
-        };
         let own = self.team.get(on) == Some(&side);
-        if own && ability == AbilityId::NIGHTMARE {
-            return self
-                .validate_unit_cast(caster, ability, target, None, false)
-                .map(|_| false);
-        }
         if self.can_swallow_ally(caster, ability, on)
             || self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)
-            || (own && ability == AbilityId::NETHER_SWAP)
             || self.can_target_nether_ward(caster, ability, on)
-            || (own && ability == AbilityId::DECREPIFY)
-            || (ability == AbilityId::DOOM && on == caster && self.has_scepter(caster))
-            || (own && ability == AbilityId::ASTRAL_IMPRISONMENT)
+            || (own && ability == AbilityId::DOOM && on == caster && self.has_scepter(caster))
             || (own
+                && on != caster
                 && matches!(
                     ability,
                     AbilityId::MANA_DRAIN
@@ -151,8 +174,7 @@ impl World {
                         | AbilityId::PLANAR_POCKET
                         | AbilityId::LIFE_DRAIN
                         | AbilityId::SUNDER
-                )
-                && on != caster)
+                ))
             || (own
                 && matches!(
                     ability,
@@ -161,46 +183,21 @@ impl World {
                         | AbilityId::FORTUNES_END
                         | AbilityId::FATES_EDICT
                         | AbilityId::PURIFYING_FLAMES
+                        | AbilityId::NETHER_SWAP
+                        | AbilityId::DECREPIFY
+                        | AbilityId::ASTRAL_IMPRISONMENT
                 ))
         {
-            return Some(false);
+            return Some(SpellShield::default());
         }
-        let range =
-            self.ability_cast_range(caster, ability, self.carried_level(caster, ability), own);
-        let rift_pierces = ability == AbilityId::REALITY_RIFT
-            && self.lv_int(caster, &RIFT_V.pierces_immunity, 0) > 0;
-        let rift_blocked_by_bkb = ability == AbilityId::REALITY_RIFT
-            && !rift_pierces
-            && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune));
-        if (def.at_an_enemy && own)
-            || (own && on != caster && self.blocks_ally_targeting(on))
-            || !self.valid_disruption_target(caster, ability, on)
-            || (self.is_untargetable(on) && !self.can_target_disrupted(ability, on))
-            || (!self.grimstroke.duplicating_soulbind
-                && !self.can_see_of(caster, on)
-                && !self.knows_disrupted_target(caster, ability, on))
-            || !def.targets.takes(kind, own)
-            || (!rift_pierces && !self.spell_reaches(ability, on))
-            || rift_blocked_by_bkb
-            || self.stats.get(on).is_none_or(|s| {
-                !self.can_target_disrupted(ability, on)
-                    && (s.out_of_world
-                        || bota_core::ability_blocked_by_invulnerability(
-                            ability,
-                            s.invulnerable,
-                            s.song_sleep_only,
-                        ))
-            })
-            || (!self.grimstroke.duplicating_soulbind
-                && !self.within_reach(
-                    caster,
-                    on,
-                    rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-                ))
+        if ability == AbilityId::REALITY_RIFT
+            && self.lv_int(caster, &RIFT_V.pierces_immunity, 0) == 0
+            && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune))
         {
             return None;
         }
-        Some(!own && self.try_spell_block(on, side))
+        let cast = self.validate_unit_cast(caster, ability, target, None, false)?;
+        Some(self.resolve_spell_shield(caster, cast.target, side, def.reflect, false))
     }
 
     pub(crate) fn tell_ability_triggered(&mut self, caster: Entity, ability: AbilityId) {

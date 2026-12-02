@@ -205,6 +205,17 @@ impl World {
             / 1000;
         let amount = amount.clamp(0, i64::from(i32::MAX)) as i32;
         for foe in burnt {
+            self.put_modifier(
+                foe,
+                crate::game::Modifier::new(
+                    bota_core::ModifierKind::Marker {
+                        effect: bota_proto::EffectId::BLACK_DRAGON_FIREBALL_BURN,
+                    },
+                    Some(swoop.caster),
+                    Some(Inflictor::Ability(swoop.ability)),
+                    Some(ticks_of_ms(interval_ms).max(1) + 1),
+                ),
+            );
             self.push_hit_with_effect(
                 Some(swoop.caster),
                 foe,

@@ -403,7 +403,6 @@ fn tinker_warped_keen_conveyance_accepts_a_global_cast_order() {
         fx.hero,
         ModifierKind::StatMod {
             effect: EffectId::TINKER_WARP_GRENADE,
-            dispel: bota_core::Dispel::Basic,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
             stackable: false,
@@ -604,7 +603,6 @@ fn tinker_turrets_require_team_sight_to_acquire_a_target() {
         fx.foe,
         ModifierKind::StatMod {
             effect: EffectId::RUNE_INVISIBILITY,
-            dispel: bota_core::Dispel::Basic,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::INVISIBLE,
             stackable: false,

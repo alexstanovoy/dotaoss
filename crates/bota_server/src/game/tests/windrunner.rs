@@ -1,6 +1,6 @@
 //! Windranger (`npc_dota_hero_windrunner`) Dota 7.42 end-to-end tests.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{
     AbilityId, Cheat, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team, Vec2,
 };
@@ -55,7 +55,6 @@ fn give_bkb_buff(world: &mut World, unit: Entity) {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::RAGE,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     magic_resist_pct: 60,
@@ -504,7 +503,6 @@ fn powershot_kill_shot_respects_grave_and_battle_trance() {
             Modifier::new(
                 ModifierKind::StatMod {
                     effect: protection,
-                    dispel: Dispel::No,
                     stackable: false,
                     delta: StatDelta::ZERO,
                     flags: ModFlags::NONE,

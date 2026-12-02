@@ -1,7 +1,7 @@
 //! Luna (`npc_dota_hero_luna`) abilities: Lucent Beam, Lunar Orbit, Moon Glaives,
 //! Lunar Blessing (innate), and Eclipse.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
@@ -101,7 +101,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::LUNAR_ORBIT,
-                Dispel::No,
                 StatDelta {
                     incoming_damage_pct: -(dmg_red as i16),
                     move_speed_pct: bonus_ms as i16,
@@ -259,7 +258,7 @@ impl World {
         self.put_modifier(
             host,
             Modifier::new(
-                ModifierKind::state(EffectId::ECLIPSE, Dispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::ECLIPSE, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ECLIPSE)),
                 Some(eclipse_ticks),
@@ -455,7 +454,6 @@ impl World {
                 let fresh = Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::LUNAR_BLESSING,
-                        Dispel::No,
                         StatDelta {
                             damage: dmg as i16,
                             ..StatDelta::ZERO

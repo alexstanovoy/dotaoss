@@ -10,7 +10,7 @@ use bota_core::heroes::arc_warden::data::{
     ARC_WARDEN_FLUX_V, ARC_WARDEN_MAGNETIC_FIELD_V, ARC_WARDEN_RUNIC_INFUSION_V,
     ARC_WARDEN_SPARK_WRAITH_V, ARC_WARDEN_TEMPEST_DOUBLE_V,
 };
-use bota_core::{Dispel, GoldRange, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
+use bota_core::{GoldRange, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target};
 
 use super::fight::other_side;
@@ -101,7 +101,6 @@ impl World {
         let modifier = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::FLUX_DEBUFF,
-                Dispel::Basic,
                 StatDelta {
                     move_speed_pct: -slow,
                     ..StatDelta::ZERO
@@ -239,7 +238,6 @@ impl World {
             ally,
             ModifierKind::stat_mod(
                 EffectId::MAGNETIC_FIELD_BUFF,
-                Dispel::No,
                 StatDelta {
                     attack_speed: field.attack_speed,
                     ..StatDelta::ZERO
@@ -398,7 +396,6 @@ impl World {
     fn launch_wraith(&mut self, wraith: &SparkWraith, victim: Entity) {
         let slow = ModifierKind::stat_mod(
             EffectId::SPARK_WRAITH_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: -wraith.slow_pct,
                 ..StatDelta::ZERO
@@ -427,7 +424,8 @@ impl World {
                     modifier_ticks: wraith.slow_ticks,
                     aoe_radius: 0,
                     pierces_bkb: false,
-                    blockable: true,
+                    blockable: bota_core::ability_def(AbilityId::SPARK_WRAITH)
+                        .is_some_and(|def| def.block != bota_core::BlockTiming::Never),
                     reflected: false,
                     source_team: wraith.team,
                     lance_summon: None,
@@ -488,7 +486,6 @@ impl World {
             Modifier::new(
                 ModifierKind::StatMod {
                     effect: EffectId::RUNIC_INFUSION_STACKS,
-                    dispel: Dispel::No,
                     delta: StatDelta {
                         str_delta: bonus,
                         agi_delta: bonus,
@@ -655,7 +652,6 @@ impl World {
         let penalty = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::TEMPEST_DOUBLE_PENALTY,
-                Dispel::No,
                 StatDelta {
                     evasion_pct: -miss,
                     ..StatDelta::ZERO

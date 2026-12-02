@@ -3,8 +3,8 @@
 //! and Mistwoods Wayfarer (innate).
 
 use bota_core::{
-    Buff, Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta,
-    clamp_to_map, isqrt64, kind_def, move_towards, per_tick, rules,
+    Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map, isqrt64,
+    kind_def, move_towards, per_tick, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -435,7 +435,6 @@ impl World {
         let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
         let slow_mod = Mk::stat_mod(
             Ef::HOODWINK_ACORN_SHOT_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -slow,
                 ..StatDelta::ZERO
@@ -526,7 +525,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let trap_mod = Mk::Periodic {
             effect: Ef::HOODWINK_BUSHWHACK_TRAP,
-            dispel: CoreDispel::Strong,
             interval_ticks: interval,
             // The whole damage over `base_dur`, which the trap's beats pay exactly.
             amount: total_dmg,
@@ -639,7 +637,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::HOODWINK_SCURRY_ACTIVE,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
@@ -675,7 +672,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::HOODWINK_DECOY_INVIS,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: ms,
                     ..StatDelta::ZERO
@@ -701,7 +697,7 @@ impl World {
         }) {
             self.apply_ability_mod(
                 illusion,
-                Mk::state(Ef::HOODWINK_DECOY_ILLUSION, CoreDispel::No, ModFlags::NONE),
+                Mk::state(Ef::HOODWINK_DECOY_ILLUSION, ModFlags::NONE),
                 Some(caster),
                 Ab::HOODWINK_DECOY,
                 Some(dur),
@@ -993,7 +989,6 @@ impl World {
             caster,
             Mk::state(
                 Ef::HOODWINK_SHARPSHOOTER_WINDUP,
-                CoreDispel::No,
                 ModFlags::DISARMED.and(ModFlags::ROOTED),
             ),
             Some(caster),
@@ -1113,11 +1108,7 @@ impl World {
             });
             self.apply_ability_mod(
                 charge.caster,
-                Mk::state(
-                    Ef::HOODWINK_SHARPSHOOTER_RECOIL,
-                    CoreDispel::No,
-                    ModFlags::FLIES,
-                ),
+                Mk::state(Ef::HOODWINK_SHARPSHOOTER_RECOIL, ModFlags::FLIES),
                 Some(charge.caster),
                 Ab::HOODWINK_SHARPSHOOTER,
                 Some(u32::from(recoil_ticks).saturating_add(1)),
@@ -1217,7 +1208,6 @@ impl World {
         ));
         let debuff = Mk::stat_mod(
             Ef::HOODWINK_SHARPSHOOTER_DEBUFF,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -bolt.slow_pct,
                 ..StatDelta::ZERO

@@ -85,12 +85,14 @@ pub const DEATH_PULSE: AbilityDef = AbilityDef {
 };
 
 pub const GHOST_SHROUD: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&NECROLYTE_GHOST_SHROUD))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::GHOST_SHROUD,
     key: NECROLYTE_GHOST_SHROUD.key,
 
     max_level: NECROLYTE_GHOST_SHROUD.max_level,
     passive: false,
-    immediate: true,
     mana: &GHOST_SHROUD_MANA,
     cooldown: &GHOST_SHROUD_COOLDOWN,
     pierces: Pierces::No,
@@ -108,6 +110,7 @@ pub const HEARTSTOPPER_AURA: AbilityDef = AbilityDef {
 
 pub const DEATH_SEEKER: AbilityDef = AbilityDef {
     id: AbilityId::DEATH_SEEKER,
+    reflect: crate::ReflectPolicy::Ignore,
     key: NECROLYTE_DEATH_SEEKER.key,
 
     aim: Aim::Unit,
@@ -119,7 +122,6 @@ pub const DEATH_SEEKER: AbilityDef = AbilityDef {
     point: DEATH_SEEKER_CAST_POINT_MS,
     pierces: Pierces::No,
     block: BlockTiming::Impact,
-    root_disables: true,
     granted_by_shard: true,
     targets: TargetFilter::HEROES_AND_BASIC,
     ..imported_facts(&NECROLYTE_DEATH_SEEKER)

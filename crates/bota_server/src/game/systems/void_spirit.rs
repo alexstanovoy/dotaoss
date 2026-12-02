@@ -248,7 +248,6 @@ impl World {
             Modifier::new(
                 ModifierKind::state(
                     EffectId::DISSIMILATE_PHASE,
-                    CoreDispel::No,
                     ModFlags::INVULNERABLE.and(ModFlags::PHASED),
                 ),
                 Some(caster),
@@ -659,11 +658,7 @@ impl World {
         let start = self.pos(victim).unwrap_or(start);
         self.apply_ability_mod(
             victim,
-            ModifierKind::state(
-                EffectId::AETHER_REMNANT_PULL,
-                CoreDispel::Basic,
-                ModFlags::STUNNED,
-            ),
+            ModifierKind::state(EffectId::AETHER_REMNANT_PULL, ModFlags::STUNNED),
             Some(r.owner),
             AbilityId::AETHER_REMNANT,
             Some(pull_ticks),
@@ -879,11 +874,7 @@ impl World {
                     self.put_stat_modifier(
                         victim,
                         Modifier::new(
-                            ModifierKind::state(
-                                EffectId::DISSIMILATE_ROOT,
-                                CoreDispel::Basic,
-                                ModFlags::ROOTED,
-                            ),
+                            ModifierKind::state(EffectId::DISSIMILATE_ROOT, ModFlags::ROOTED),
                             Some(d.caster),
                             Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
                             Some(root_ticks),
@@ -914,11 +905,7 @@ impl World {
             self.put_stat_modifier(
                 victim,
                 Modifier::new(
-                    ModifierKind::state(
-                        EffectId::RESONANT_PULSE_SILENCE,
-                        CoreDispel::Basic,
-                        ModFlags::SILENCED,
-                    ),
+                    ModifierKind::state(EffectId::RESONANT_PULSE_SILENCE, ModFlags::SILENCED),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),
                     Some(silence_ticks),

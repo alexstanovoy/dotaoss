@@ -1,7 +1,7 @@
 //! Lifestealer (`npc_dota_hero_life_stealer`) abilities: Rage, Open Wounds, Feast,
 //! Ghoul Frenzy (innate), Infest, and Consume.
 
-use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, rules};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
@@ -76,7 +76,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::RAGE,
-                CoreDispel::No,
                 StatDelta {
                     magic_resist_pct: mr,
                     move_speed_pct: ms,
@@ -105,7 +104,6 @@ impl World {
             uc.target,
             Mk::stat_mod(
                 Ef::OPEN_WOUNDS,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: init_slow,
                     ..StatDelta::ZERO
@@ -275,14 +273,13 @@ impl World {
             return false;
         }
         if is_enemy_hero
-            && (!self.resolve_unit_spell_target(
+            && !self.resolve_unit_spell_target(
                 caster,
                 host,
                 Ab::INFEST,
                 self.item_wave_c.reflecting,
-            ) || self.is_infesting(host))
+            )
         {
-            // Reflection may already have made the intended host a passenger.
             return true;
         }
 
@@ -321,7 +318,7 @@ impl World {
         } = link;
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::INFEST, CoreDispel::No, ModFlags::INVULNERABLE),
+            Mk::state(Ef::INFEST, ModFlags::INVULNERABLE),
             Some(caster),
             Ab::INFEST,
             None,
@@ -474,7 +471,6 @@ impl World {
         let dot_damage = (i64::from(damage) * i64::from(dot_pct) / 100) as i32;
         let burn = Mk::Periodic {
             effect: Ef::INFEST_DOT,
-            dispel: CoreDispel::Basic,
             interval_ticks: dot_interval,
             amount: dot_damage,
             kind: Dk::Magical,

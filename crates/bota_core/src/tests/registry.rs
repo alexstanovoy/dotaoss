@@ -153,3 +153,69 @@ fn windrunner_gale_force_uses_vector_aim() {
         }
     ));
 }
+
+#[test]
+fn item_modifier_keys_belong_to_the_items_that_apply_them() {
+    use std::collections::BTreeMap;
+
+    let shared: &[(&str, &[&str])] = &[
+        (
+            "modifier_item_ring_of_basilius_aura",
+            &["item_ring_of_basilius", "item_arcane_boots"],
+        ),
+        (
+            "modifier_item_mekansm_noheal",
+            &["item_mekansm", "item_guardian_greaves"],
+        ),
+        (
+            "modifier_item_buckler_effect",
+            &["item_buckler", "item_crimson_guard"],
+        ),
+        (
+            "modifier_item_pavise_shield",
+            &["item_pavise", "item_solar_crest"],
+        ),
+        (
+            "modifier_black_king_bar_immune",
+            &["item_black_king_bar", "item_minotaur_horn"],
+        ),
+        (
+            "modifier_ghost_state",
+            &["item_crellas_crozier", "item_ethereal_blade"],
+        ),
+    ];
+    let mut owners = BTreeMap::new();
+    for item in ITEMS {
+        for modifier in item.modifiers {
+            let effect = crate::effect_def(modifier.effect).expect("registered item effect");
+            if let Some((_, family)) = shared.iter().find(|(key, _)| *key == effect.key) {
+                assert!(
+                    family.contains(&item.key),
+                    "{} does not belong to {}",
+                    item.key,
+                    effect.key
+                );
+                continue;
+            }
+            let owner_key = match item.key {
+                "item_orchid" => "orchid_malevolence",
+                key => key.trim_start_matches("item_"),
+            };
+            let modifier_key = effect
+                .key
+                .trim_start_matches("modifier_")
+                .trim_start_matches("item_");
+            assert!(
+                modifier_key
+                    .strip_prefix(owner_key)
+                    .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('_')),
+                "{} uses another item's modifier {}",
+                item.key,
+                effect.key
+            );
+            if let Some(existing) = owners.insert(effect.id.0, item.key) {
+                assert_eq!(existing, item.key, "multiple owners of {}", effect.key);
+            }
+        }
+    }
+}

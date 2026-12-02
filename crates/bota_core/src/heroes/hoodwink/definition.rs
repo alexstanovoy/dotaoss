@@ -6,7 +6,7 @@ abilities!(
     imported,
     HOODWINK_ACORN_SHOT
         .with_aim(Aim::Point)
-        .with_point_or_unit(true)
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
         .with_targets(TargetFilter::HEROES_AND_BASIC)
         .with_cast_range(CastRange::Levels(data::HOODWINK_ACORN_SHOT.cast_range)),
     HOODWINK_DECOY.with_scepter(true).with_hidden(false),
@@ -14,12 +14,12 @@ abilities!(
         .with_shard(true)
         .with_hidden(false)
         .with_aim(Aim::Point)
-        .with_point_or_unit(true),
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET),
     HOODWINK_SHARPSHOOTER_RELEASE
         .with_hidden(false)
         .with_ultimate(true)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     HOODWINK_MISTWOODS_WAYFARER.with_hidden(false),
 );
 

@@ -474,13 +474,12 @@ fn legion_commander_abilities_work_on_non_lc_body_ability_draft_and_deterministi
 fn give_status_resistance(world: &mut World, unit: Entity, pct: i16) {
     let resistance = ModifierKind::StatMod {
         effect: EffectId::WARCRY,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta {
             status_resist_pct: pct,
             ..bota_core::StatDelta::ZERO
         },
-        flags: bota_core::ModFlags::NONE,
+        flags: bota_core::ModFlags::UNDISPELLABLE,
     };
     world.put_modifier(unit, Modifier::new(resistance, None, None, None));
     world.refresh_stats();

@@ -91,16 +91,16 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, STICKY_BOMB_SLOW),
-    effect!(debuff, STICKY_BOMB_SLOW_SECONDARY),
+    effect!(dispellable_debuff, STICKY_BOMB_SLOW),
+    effect!(dispellable_debuff, STICKY_BOMB_SLOW_SECONDARY),
     EffectDef {
         per_source: true,
-        ..effect!(buff, REACTIVE_TAZER)
+        ..effect!(fleeting, REACTIVE_TAZER)
     },
-    effect!(debuff, REACTIVE_TAZER_DISARMED),
+    effect!(dispellable_debuff, REACTIVE_TAZER_DISARMED),
     effect!(buff, BLAST_OFF_LEAP),
     effect!(buff, PROXIMITY_MINE),
-    effect!(debuff, PROXIMITY_MINE_BURN),
+    effect!(dispellable_debuff, PROXIMITY_MINE_BURN),
 ];
 
 hero_entry!(

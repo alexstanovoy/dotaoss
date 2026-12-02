@@ -5,7 +5,7 @@
 use bota_proto::{AbilityId, Aim, UnitKind};
 
 use crate::heroes::REGISTERED_HEROES;
-use crate::{Aura, NEUTRAL_ABILITIES, UNIT_KINDS, objective, rules};
+use crate::{Aura, Behavior, NEUTRAL_ABILITIES, UNIT_KINDS, objective, rules};
 
 /// Whether an ability reaches an enemy that is spell immune: its
 /// `SpellImmunityType` in Dota's ability files, and the extra protection
@@ -112,6 +112,29 @@ pub enum BlockTiming {
     Impact,
 }
 
+/// What a hostile spell shield does with the cast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReflectPolicy {
+    Reflect,
+    /// Echo Shell absorbs the cast without producing a return cast.
+    BlockOnly,
+    /// Skip reflection. Ordinary spell block still applies.
+    Ignore,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ChannelPolicy {
+    pub move_speed_pct: i32,
+    pub allows_items: bool,
+}
+
+impl ChannelPolicy {
+    pub const STATIONARY: Self = Self {
+        move_speed_pct: 0,
+        allows_items: false,
+    };
+}
+
 /// How far a cast reaches at each level, as its script gives it.
 #[derive(Clone, Copy, Debug)]
 pub enum CastRange {
@@ -136,6 +159,10 @@ pub struct AbilityDef {
     pub key: &'static str,
     /// How it is aimed.
     pub aim: Aim,
+    pub behavior: Behavior,
+    /// The replay converter reads these two public fields from the base catalogue.
+    pub alt_cast: bool,
+    pub point_or_unit: bool,
     /// Levels it may reach.
     pub max_level: u8,
     /// Whether it works on its own and is never cast.
@@ -144,24 +171,10 @@ pub struct AbilityDef {
     pub ultimate: bool,
     /// Whether what it is aimed at has to be something its caster fights.
     pub at_an_enemy: bool,
-    /// Whether ordering it leaves what the body is doing alone: it goes off
-    /// beside a swing or another cast instead of breaking either off. Only
-    /// an ability with no cast point, backswing or duration may be. It is
-    /// also what Dota's `DOTA_ABILITY_BEHAVIOR_IGNORE_PSEUDO_QUEUE` asks for:
-    /// every ability of 7.41f that carries that flag is immediate, so no
-    /// flag of its own is kept.
-    pub immediate: bool,
     /// Whether this spell can begin despite a stun or silence.
     pub cast_while_stunned: bool,
     /// Modifiers placed on its caster while its effect travels, with their tick limits.
     pub caster_modifiers: &'static [(crate::ModifierKind, u32)],
-    pub cast_while_silenced: bool,
-    /// Whether ordering it while a channel runs leaves the channel be:
-    /// Dota's `DOTA_ABILITY_BEHAVIOR_IGNORE_CHANNEL`. Only an ability with
-    /// no cast point, backswing or duration may.
-    pub ignores_channel: bool,
-    /// Whether the cast accepts any facing (`IGNORE_CAST_ANGLE`).
-    pub ignores_cast_angle: bool,
     /// Mana each level costs.
     pub mana: &'static [i32],
     /// Ticks between casts, by level.
@@ -178,12 +191,9 @@ pub struct AbilityDef {
     pub backswing: u32,
     /// Ticks it runs on after the cast. Zero: over at once.
     pub duration: u32,
+    pub channel: ChannelPolicy,
     /// The target's status resistance shortens this channel.
     pub resisted_channel: bool,
-    /// Whether a cast switches it on or off: Dota's
-    /// `DOTA_ABILITY_BEHAVIOR_TOGGLE`. It is on while its caster wears a
-    /// modifier it put on him.
-    pub toggle: bool,
     /// Whether it reaches an enemy that is spell immune.
     pub pierces: Pierces,
     /// Whether it is an innate ability (`Innate = 1`).
@@ -212,15 +222,13 @@ pub struct AbilityDef {
     /// [`interact`](crate::KindDef::interact) casts it.
     pub hidden: bool,
     pub block: BlockTiming,
+    pub reflect: ReflectPolicy,
     /// Which units it may be aimed at.
     pub targets: TargetFilter,
     /// Whether debuff immunity makes a unit on either team ineligible for this cast.
     pub refuses_debuff_immune: bool,
     /// A manual order uses the attack windup and releases this ability with the swing.
     pub attack_windup: bool,
-    /// Whether a rooted caster may not cast it: Dota's
-    /// `DOTA_ABILITY_BEHAVIOR_ROOT_DISABLES`.
-    pub root_disables: bool,
     /// Whether a caster with no mana at all casts it for nothing, as Dota's
     /// Twin Gates let "units without mana" through free (7.35).
     pub free_without_mana: bool,
@@ -228,9 +236,6 @@ pub struct AbilityDef {
     /// its hero alone: one of the [`hidden`](Self::hidden) abilities of the
     /// map's objectives that Dota gives every unit.
     pub every_unit: bool,
-    /// Whether an order to cast it while its caster channels leaves the
-    /// channel be: Dota's `DOTA_ABILITY_BEHAVIOR_DONT_CANCEL_CHANNEL`.
-    pub dont_cancel_channel: bool,
     /// Whether its channel is a teleport: Dota's Teleport Classification
     /// (7.37), which the "Teleports Require Hold/Stop to Cancel" setting
     /// goes by.
@@ -238,10 +243,6 @@ pub struct AbilityDef {
     /// Whether a cast of it charges the enemy Magic Sticks about its caster:
     /// Dota's `ProcsMagicStick`, which most abilities do.
     pub procs_magic_stick: bool,
-    /// Whether this ability supports autocast / alt-cast toggling (`Order::ToggleAuto`).
-    pub alt_cast: bool,
-    /// Whether an `Aim::Point` ability also accepts a `Target::Unit` (`POINT | UNIT_TARGET`).
-    pub point_or_unit: bool,
     /// Whether this ability is unlocked at level 1 by Aghanim's Shard (`IsGrantedByShard = 1`).
     pub granted_by_shard: bool,
     /// Whether this ability is unlocked at level 1 by Aghanim's Scepter (`IsGrantedByScepter = 1`).
@@ -269,16 +270,15 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     key: "",
 
     aim: Aim::Own,
+    behavior: Behavior::NONE,
+    alt_cast: false,
+    point_or_unit: false,
     max_level: 0,
     passive: true,
     ultimate: false,
     at_an_enemy: false,
-    immediate: false,
     cast_while_stunned: false,
     caster_modifiers: &[],
-    cast_while_silenced: false,
-    ignores_channel: false,
-    ignores_cast_angle: false,
     mana: &[],
     cooldown: &[],
     cooldown_ms: &[],
@@ -287,8 +287,8 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     point: 0,
     backswing: 0,
     duration: 0,
+    channel: ChannelPolicy::STATIONARY,
     resisted_channel: false,
-    toggle: false,
     pierces: Pierces::No,
     innate: false,
     breakable: false,
@@ -299,17 +299,14 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     retired: false,
     hidden: false,
     block: BlockTiming::Never,
+    reflect: ReflectPolicy::Reflect,
     targets: TargetFilter::ANY,
     refuses_debuff_immune: false,
     attack_windup: false,
-    root_disables: false,
     free_without_mana: false,
     every_unit: false,
-    dont_cancel_channel: false,
     teleport: false,
     procs_magic_stick: true,
-    alt_cast: false,
-    point_or_unit: false,
     granted_by_shard: false,
     granted_by_scepter: false,
     max_charges: &[],
@@ -366,7 +363,7 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
         assert!(!placed[id], "two abilities share an id");
         assert!(!def.key.is_empty(), "an ability has no key");
         placed[id] = true;
-        every[id] = def;
+        every[id] = def.finalized();
         at += 1;
     }
     let mut hero = 0;
@@ -380,7 +377,7 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
             assert!(!placed[id], "two abilities share an id");
             assert!(!def.key.is_empty(), "an ability has no key");
             placed[id] = true;
-            every[id] = def;
+            every[id] = def.finalized();
             slot += 1;
         }
         hero += 1;
@@ -393,7 +390,7 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
         assert!(!placed[id], "two abilities share an id");
         assert!(!def.key.is_empty(), "an ability has no key");
         placed[id] = true;
-        every[id] = def;
+        every[id] = def.finalized();
         neutral += 1;
     }
     every
@@ -421,7 +418,7 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
     // Burst and Shield are Dota's DOTA_ABILITY_BEHAVIOR_IMMEDIATE
     // (`courier_burst`, `courier_shield`): they break off nothing.
     AbilityDef {
-        immediate: true,
+        behavior: Behavior::IMMEDIATE,
         granted_at: Some(rules::COURIER_BURST_LEVEL),
         ..courier(
             AbilityId::BURST,
@@ -433,7 +430,7 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
     courier(AbilityId::TAKE_STASH, "courier_take_stash_items", &[0]),
     courier(AbilityId::DELIVER, "courier_transfer_items", &[0]),
     AbilityDef {
-        immediate: true,
+        behavior: Behavior::IMMEDIATE,
         granted_at: Some(rules::COURIER_SHIELD_LEVEL),
         ..courier(
             AbilityId::SHIELD,
@@ -478,9 +475,9 @@ const _: () = {
     let mut at = 0;
     while at < ABILITIES.len() {
         let def = &ABILITIES[at];
-        assert!(!def.immediate || (def.point == 0 && def.backswing == 0 && def.duration == 0));
+        assert!(!def.immediate() || (def.point == 0 && def.backswing == 0 && def.duration == 0));
         assert!(
-            !def.ignores_channel || (def.point == 0 && def.backswing == 0 && def.duration == 0)
+            !def.ignores_channel() || (def.point == 0 && def.backswing == 0 && def.duration == 0)
         );
         at += 1;
     }
@@ -671,6 +668,73 @@ pub fn level_floor(def: &AbilityDef, level: u8) -> u8 {
 }
 
 impl AbilityDef {
+    /// The primary aim includes the two-click interaction even when a plain cast is legal.
+    const fn finalized(mut self) -> Self {
+        self.behavior = self
+            .behavior
+            .without(Behavior::PASSIVE.and(Behavior::HIDDEN))
+            .and(Behavior::PASSIVE.when(self.passive))
+            .and(Behavior::HIDDEN.when(self.hidden));
+        if !self.passive {
+            self.behavior = self.behavior.and(Behavior::from_aim(self.aim));
+        }
+        self.with_behavior_flags(Behavior::NONE)
+    }
+
+    #[must_use]
+    pub const fn with_behavior_flags(mut self, behavior: Behavior) -> Self {
+        self.behavior = self.behavior.and(behavior);
+        self.alt_cast = self.alt_cast();
+        self.point_or_unit = self.point_or_unit();
+        if self.immediate() || self.ignores_channel() {
+            self.point = 0;
+            self.backswing = 0;
+            self.duration = 0;
+        }
+        self
+    }
+
+    pub const fn unit_targeted(&self) -> bool {
+        self.behavior.has(Behavior::UNIT_TARGET)
+            || self.behavior.has(Behavior::OPTIONAL_UNIT_TARGET)
+    }
+
+    pub const fn point_or_unit(&self) -> bool {
+        self.behavior.has(Behavior::POINT) && self.unit_targeted()
+    }
+
+    pub const fn alt_cast(&self) -> bool {
+        self.behavior.has(Behavior::AUTOCAST) || self.behavior.has(Behavior::ALT_CASTABLE)
+    }
+
+    pub const fn immediate(&self) -> bool {
+        self.behavior.has(Behavior::IMMEDIATE)
+    }
+
+    pub const fn cast_while_silenced(&self) -> bool {
+        self.behavior.has(Behavior::IGNORE_SILENCE)
+    }
+
+    pub const fn ignores_channel(&self) -> bool {
+        self.behavior.has(Behavior::IGNORE_CHANNEL)
+    }
+
+    pub const fn ignores_cast_angle(&self) -> bool {
+        self.behavior.has(Behavior::IGNORE_CAST_ANGLE)
+    }
+
+    pub const fn toggle(&self) -> bool {
+        self.behavior.has(Behavior::TOGGLE)
+    }
+
+    pub const fn root_disables(&self) -> bool {
+        self.behavior.has(Behavior::ROOT_DISABLES)
+    }
+
+    pub const fn dont_cancel_channel(&self) -> bool {
+        self.behavior.has(Behavior::DONT_CANCEL_CHANNEL)
+    }
+
     /// Whether its caster can have admission blocked without a public status bit.
     pub fn hidden_caster_control(&self) -> bool {
         self.caster_modifiers.iter().any(|&(kind, _)| {
@@ -683,6 +747,12 @@ impl AbilityDef {
 
     #[must_use]
     pub const fn with_aim(mut self, aim: Aim) -> Self {
+        let shape = if matches!(aim, Aim::Vector) {
+            Behavior::VECTOR_TARGETING.and(Behavior::UNIT_TARGET.when(self.unit_targeted()))
+        } else {
+            Behavior::from_aim(aim)
+        };
+        self.behavior = self.behavior.without(Behavior::TARGETING).and(shape);
         self.aim = aim;
         self
     }
@@ -719,42 +789,8 @@ impl AbilityDef {
     }
 
     #[must_use]
-    pub const fn with_immediate(mut self, immediate: bool) -> Self {
-        self.immediate = immediate;
-        if immediate {
-            self.point = 0;
-            self.backswing = 0;
-            self.duration = 0;
-        }
-        self
-    }
-
-    #[must_use]
-    pub const fn with_ignores_channel(mut self, ignores_channel: bool) -> Self {
-        self.ignores_channel = ignores_channel;
-        if ignores_channel {
-            self.point = 0;
-            self.backswing = 0;
-            self.duration = 0;
-        }
-        self
-    }
-
-    #[must_use]
-    pub const fn with_dont_cancel_channel(mut self, dont_cancel_channel: bool) -> Self {
-        self.dont_cancel_channel = dont_cancel_channel;
-        self
-    }
-
-    #[must_use]
     pub const fn with_cast_while_stunned(mut self, cast_while_stunned: bool) -> Self {
         self.cast_while_stunned = cast_while_stunned;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_cast_while_silenced(mut self, cast_while_silenced: bool) -> Self {
-        self.cast_while_silenced = cast_while_silenced;
         self
     }
 
@@ -819,12 +855,6 @@ impl AbilityDef {
     }
 
     #[must_use]
-    pub const fn with_toggle(mut self, toggle: bool) -> Self {
-        self.toggle = toggle;
-        self
-    }
-
-    #[must_use]
     pub const fn with_pierces(mut self, pierces: Pierces) -> Self {
         self.pierces = pierces;
         self
@@ -855,6 +885,20 @@ impl AbilityDef {
     }
 
     #[must_use]
+    pub const fn with_reflect(mut self, reflect: ReflectPolicy) -> Self {
+        self.reflect = reflect;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_target_team(mut self, team: crate::TargetTeam) -> Self {
+        self.target_team = Some(team);
+        self.at_an_enemy = matches!(team, crate::TargetTeam::Enemy);
+        self.targets.own_side = !self.at_an_enemy;
+        self
+    }
+
+    #[must_use]
     pub const fn with_targets(mut self, targets: TargetFilter) -> Self {
         self.targets = targets;
         self
@@ -873,12 +917,6 @@ impl AbilityDef {
     }
 
     #[must_use]
-    pub const fn with_root_disables(mut self, root_disables: bool) -> Self {
-        self.root_disables = root_disables;
-        self
-    }
-
-    #[must_use]
     pub const fn with_free_without_mana(mut self, free_without_mana: bool) -> Self {
         self.free_without_mana = free_without_mana;
         self
@@ -893,18 +931,6 @@ impl AbilityDef {
     #[must_use]
     pub const fn with_procs_magic_stick(mut self, procs_magic_stick: bool) -> Self {
         self.procs_magic_stick = procs_magic_stick;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_alt_cast(mut self, alt_cast: bool) -> Self {
-        self.alt_cast = alt_cast;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_point_or_unit(mut self, point_or_unit: bool) -> Self {
-        self.point_or_unit = point_or_unit;
         self
     }
 

@@ -168,7 +168,6 @@ impl World {
                     target,
                     Mk::stat_mod(
                         Ef::MIST_COIL_ALLY_BUFF,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: ms_pct,
                             ..StatDelta::ZERO
@@ -197,7 +196,6 @@ impl World {
                 target,
                 Mk::stat_mod(
                     Ef::MIST_COIL_EFFECT,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -ms_pct,
                         ..StatDelta::ZERO
@@ -412,21 +410,16 @@ impl World {
         target: Entity,
         effect: Ef,
         absorbed: i32,
-        source: Option<Entity>,
+        reflected: bool,
     ) {
-        if effect == Ef::APHOTIC_SHIELD {
-            self.on_aphotic_shield_absorbed(target, absorbed, source);
+        if effect == Ef::APHOTIC_SHIELD && !reflected {
+            self.on_aphotic_shield_absorbed(target, absorbed);
         }
     }
 
     /// Shard Aphotic Shield: immediately reflects `absorb_to_damage_pct`% (75%) of absorbed
     /// damage as reflected Magical damage to visible enemies within `absorb_damage_aoe` (675).
-    pub(crate) fn on_aphotic_shield_absorbed(
-        &mut self,
-        target: Entity,
-        absorbed: i32,
-        _source: Option<Entity>,
-    ) {
+    fn on_aphotic_shield_absorbed(&mut self, target: Entity, absorbed: i32) {
         let Some(&track) = (absorbed > 0)
             .then(|| self.abaddon.shields.iter().find(|s| s.unit == target))
             .flatten()
@@ -494,7 +487,6 @@ impl World {
             });
             let kind = Mk::Periodic {
                 effect: Ef::CURSE_OF_AVERNUS_DEBUFF,
-                dispel: CoreDispel::Basic,
                 interval_ticks: interval,
                 amount: beat_dmg,
                 kind: Dk::Magical,
@@ -538,7 +530,6 @@ impl World {
                     by,
                     Mk::stat_mod(
                         Ef::CURSE_OF_AVERNUS_BUFF,
-                        CoreDispel::Basic,
                         StatDelta {
                             attack_speed: bonus_as,
                             ..StatDelta::ZERO
@@ -602,7 +593,6 @@ impl World {
                     blow.target,
                     Mk::stat_mod(
                         Ef::WITHERING_MIST,
-                        CoreDispel::Basic,
                         StatDelta {
                             heal_amp_pct: -red,
                             ..StatDelta::ZERO
@@ -635,7 +625,7 @@ impl World {
             .max(1);
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::BORROWED_TIME, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::BORROWED_TIME, ModFlags::NONE),
             Some(caster),
             Ab::BORROWED_TIME,
             Some(dur),

@@ -369,7 +369,6 @@ fn arriving_hero_extends_winters_curse_without_restarting_high_resistance_taunt(
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::ELDWURMS_EDDA,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     status_resist_pct: 75,
@@ -499,7 +498,7 @@ fn basic_dispel_removes_arctic_burn_slow() {
 
 #[test]
 fn overlapping_free_pathing_defers_tree_felling_until_all_sources_end() {
-    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_core::{ModFlags, StatDelta};
 
     let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 1000);
     f.set_level_and_skills(f.hero, 1, [1, 0, 0, 0, 1]);
@@ -512,8 +511,7 @@ fn overlapping_free_pathing_defers_tree_felling_until_all_sources_end() {
         f.hero,
         Modifier::new(
             ModifierKind::StatMod {
-                effect: EffectId::FIREFLY,
-                dispel: Dispel::Basic,
+                effect: EffectId::WARCRY,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::FREE_PATHING,
@@ -552,7 +550,7 @@ fn overlapping_free_pathing_defers_tree_felling_until_all_sources_end() {
 
 #[test]
 fn losing_flight_while_tree_walking_relocates_off_impassable_cliff() {
-    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_core::{ModFlags, StatDelta};
 
     let mut f = HeroTestFixture::new(HeroId::WINTER_WYVERN, 1000);
     f.world.clearance = crate::game::Clearance::of_map(f.world.map);
@@ -569,7 +567,6 @@ fn losing_flight_while_tree_walking_relocates_off_impassable_cliff() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::NATURES_GUISE,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::TREE_WALKING,

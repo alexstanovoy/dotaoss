@@ -2,7 +2,7 @@ unit!(550);
 
 abilities!(
     imported,
-    ILLUSORY_ORB.with_aim(bota_proto::Aim::Vector),
+    ILLUSORY_ORB.with_aim(bota_proto::Aim::Vector).with_behavior_flags(crate::Behavior::POINT),
     ETHEREAL_JAUNT.with_hidden(false),
     PUCKISH.with_max_level(1).with_granted_at(1),
 );

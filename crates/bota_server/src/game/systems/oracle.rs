@@ -326,11 +326,7 @@ impl World {
             self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
         }
         if root_ticks > 0 {
-            let root_mod = ModifierKind::state(
-                EffectId::ORACLE_FORTUNES_END,
-                CoreDispel::Basic,
-                ModFlags::ROOTED,
-            );
+            let root_mod = ModifierKind::state(EffectId::ORACLE_FORTUNES_END, ModFlags::ROOTED);
             self.put_modifier(
                 enemy,
                 Modifier::new(
@@ -374,7 +370,6 @@ impl World {
         let mod_kind = if ally {
             ModifierKind::stat_mod(
                 EffectId::ORACLE_FATES_EDICT_RESISTANCE,
-                CoreDispel::Basic,
                 StatDelta {
                     magic_resist_pct: mr_pct,
                     ..StatDelta::ZERO
@@ -382,11 +377,7 @@ impl World {
                 ModFlags::NONE,
             )
         } else {
-            ModifierKind::state(
-                EffectId::ORACLE_FATES_EDICT,
-                CoreDispel::Basic,
-                ModFlags::DISARMED,
-            )
+            ModifierKind::state(EffectId::ORACLE_FATES_EDICT, ModFlags::DISARMED)
         };
         self.apply_ability_stat_mod(
             on,
@@ -440,7 +431,6 @@ impl World {
             on,
             ModifierKind::Periodic {
                 effect: EffectId::ORACLE_PURIFYING_FLAMES,
-                dispel: CoreDispel::Basic,
                 flags: ModFlags::NONE,
                 interval_ticks: interval as u16,
                 amount: Fixed::from_ratio(
@@ -503,7 +493,6 @@ impl World {
                 ally,
                 ModifierKind::stat_mod(
                     EffectId::ORACLE_RAIN_OF_DESTINY,
-                    CoreDispel::No,
                     StatDelta {
                         heal_amp_pct: heal_amp,
                         ..StatDelta::ZERO
@@ -520,7 +509,6 @@ impl World {
                 enemy,
                 ModifierKind::stat_mod(
                     EffectId::ORACLE_RAIN_OF_DESTINY,
-                    CoreDispel::No,
                     StatDelta {
                         heal_amp_pct: -heal_amp,
                         ..StatDelta::ZERO
@@ -590,7 +578,6 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::ORACLE_FALSE_PROMISE,
-                    CoreDispel::No,
                     StatDelta {
                         armor_tenths: (bonus_armor * 10) as i16,
                         ..StatDelta::ZERO
@@ -736,26 +723,16 @@ impl World {
         let kind = match card {
             CARD_DEATH => ModifierKind::stat_mod(
                 EffectId::ORACLE_DECK_DEATH,
-                CoreDispel::No,
                 StatDelta {
                     spell_amp_pct: self.lv_int(unit, &data.spell_amplification, 0) as i16,
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
             ),
-            CARD_THE_FOOL => ModifierKind::state(
-                EffectId::ORACLE_DECK_THE_FOOL,
-                CoreDispel::No,
-                ModFlags::NONE,
-            ),
-            CARD_THE_WORLD => ModifierKind::state(
-                EffectId::ORACLE_DECK_THE_WORLD,
-                CoreDispel::No,
-                ModFlags::NONE,
-            ),
+            CARD_THE_FOOL => ModifierKind::state(EffectId::ORACLE_DECK_THE_FOOL, ModFlags::NONE),
+            CARD_THE_WORLD => ModifierKind::state(EffectId::ORACLE_DECK_THE_WORLD, ModFlags::NONE),
             CARD_THE_LOVERS => ModifierKind::stat_mod(
                 EffectId::ORACLE_DECK_THE_LOVERS,
-                CoreDispel::No,
                 StatDelta {
                     outgoing_heal_amp_pct: self.lv_int(unit, &data.heal_amplification, 0) as i16,
                     ..StatDelta::ZERO
@@ -893,11 +870,7 @@ impl World {
             {
                 self.apply_ability_mod(
                     hero,
-                    ModifierKind::state(
-                        EffectId::ORACLE_PROGNOSTICATE,
-                        CoreDispel::No,
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::state(EffectId::ORACLE_PROGNOSTICATE, ModFlags::NONE),
                     Some(hero),
                     AbilityId::PROGNOSTICATE,
                     None,

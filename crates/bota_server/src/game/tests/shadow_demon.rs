@@ -304,7 +304,6 @@ fn demonic_purge_pierces_bkb_dispels_breaks_with_scepter_and_cleanse_heals_ally(
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SHADOW_DEMON_DISSEMINATE,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta::ZERO,
                 flags: bota_core::ModFlags::NONE,
@@ -415,7 +414,6 @@ fn disruption_waits_for_debuff_immunity_and_uses_one_resisted_expiry() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::WEAVER_SHUKUCHI,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     status_resist_pct: 50,

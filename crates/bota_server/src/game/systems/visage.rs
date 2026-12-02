@@ -88,7 +88,6 @@ impl World {
             uc.target,
             ModifierKind::stat_mod(
                 EffectId::GRAVE_CHILL_DEBUFF,
-                Dispel::Basic,
                 StatDelta {
                     move_speed_pct: -ms,
                     attack_speed: -aspd,
@@ -103,7 +102,6 @@ impl World {
 
         let buff = ModifierKind::stat_mod(
             EffectId::GRAVE_CHILL_BUFF,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: ms,
                 attack_speed: aspd,
@@ -321,7 +319,6 @@ impl World {
         };
         let buff = ModifierKind::stat_mod(
             EffectId::SILENT_AS_THE_GRAVE,
-            Dispel::No,
             StatDelta {
                 move_speed_pct: ms_pct,
                 ..StatDelta::ZERO
@@ -382,7 +379,6 @@ impl World {
         }
         let bonus_mod = ModifierKind::stat_mod(
             EffectId::SILENT_AS_THE_GRAVE_BONUS,
-            Dispel::No,
             StatDelta {
                 damage_pct: bonus_dmg,
                 ..StatDelta::ZERO
@@ -914,7 +910,6 @@ impl World {
                 Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::GRAVEKEEPERS_CLOAK,
-                        Dispel::No,
                         StatDelta {
                             incoming_damage_pct: -total_dr,
                             ..StatDelta::ZERO
@@ -960,7 +955,6 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::GRAVEKEEPERS_CLOAK_AURA,
-                    Dispel::No,
                     StatDelta {
                         incoming_damage_pct: -reduction,
                         ..StatDelta::ZERO
@@ -1028,7 +1022,6 @@ impl World {
             p.unit,
             ModifierKind::stat_mod(
                 effect,
-                Dispel::No,
                 StatDelta {
                     hp_regen_tenths: p.hp_regen_tenths,
                     ..StatDelta::ZERO

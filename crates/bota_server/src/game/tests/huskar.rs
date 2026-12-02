@@ -381,7 +381,6 @@ fn berserkers_blood_missing_hp_scaling_break_l20_talent_and_shard_active() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::DARK_SEER_WALL_SLOW,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     move_speed_pct: -30,
@@ -449,7 +448,6 @@ fn life_break_dispel_leap_bkb_pierce_scepter_taunt_talents_and_teardown() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::DARK_SEER_WALL_SLOW,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     move_speed_pct: -40,
@@ -716,8 +714,7 @@ fn cauterize_heal(strong_only_debuff: bool) -> Fixed {
             f.hero,
             Modifier::new(
                 ModifierKind::StatMod {
-                    effect: EffectId::DARK_SEER_WALL_SLOW,
-                    dispel: bota_core::Dispel::Strong,
+                    effect: EffectId::STUNNED,
                     stackable: false,
                     delta: bota_core::StatDelta {
                         move_speed_pct: -30,
@@ -737,7 +734,7 @@ fn cauterize_heal(strong_only_debuff: bool) -> Fixed {
     f.cast(0, e_slot, Target::None);
     f.step(5);
     assert_eq!(
-        f.has_effect(f.hero, EffectId::DARK_SEER_WALL_SLOW),
+        f.has_effect(f.hero, EffectId::STUNNED),
         strong_only_debuff,
         "a Basic Dispel leaves a Strong-only debuff on"
     );

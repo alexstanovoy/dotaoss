@@ -139,7 +139,6 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
 
     let buff = ModifierKind::StatMod {
         effect: EffectId::WARCRY,
-        dispel: CoreDispel::Basic,
         stackable: false,
         delta: StatDelta {
             move_speed: 25,
@@ -225,7 +224,6 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::CRYSTAL_NOVA,
-                dispel: CoreDispel::Basic,
                 stackable: false,
                 delta: StatDelta {
                     move_speed_pct: -50,
@@ -248,8 +246,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
 
     // Control flags on a harmful StatMod (STUNNED | SILENCED | MUTED | DISARMED | BROKEN | ROOTED | FEARED | LEASHED).
     let disable = ModifierKind::StatMod {
-        effect: EffectId::FROSTBITE,
-        dispel: CoreDispel::Strong,
+        effect: EffectId::STUNNED,
         stackable: false,
         delta: StatDelta {
             evasion_pct: -40, // 40% blind
@@ -283,7 +280,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
         bota_core::Odds::percent(40)
     );
 
-    // Basic dispel does NOT remove a `Dispel::Strong` StatMod; Strong dispel DOES remove it.
+    // The registry marks STUNNED as strong-dispellable.
     f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
     assert!(f.world.held(f.foe));
     f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);
@@ -308,7 +305,6 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     let hp_before = f.hp(f.foe).to_int();
     let dot = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
-        dispel: CoreDispel::Basic,
         interval_ticks: 30,
         amount: 100,
         kind: DamageKind::Pure,
@@ -348,7 +344,6 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(50);
     let non_lethal = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
-        dispel: CoreDispel::No,
         interval_ticks: 10,
         amount: 200,
         kind: DamageKind::Pure,
@@ -356,7 +351,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
         lethal: false,
         since: f.world.tick,
         delta: bota_core::PeriodicStats::ZERO,
-        flags: ModFlags::NONE,
+        flags: ModFlags::UNDISPELLABLE,
     };
     f.world.put_modifier(
         f.foe,
@@ -374,7 +369,6 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     let hp_low = f.hp(f.hero).to_int();
     let hot = ModifierKind::Periodic {
         effect: EffectId::VOODOO_RESTORATION_HEAL,
-        dispel: CoreDispel::Basic,
         interval_ticks: 15,
         amount: 80,
         kind: DamageKind::Magical,
@@ -435,7 +429,6 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(50);
     let piercing_non_lethal = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
-        dispel: CoreDispel::No,
         interval_ticks: 10,
         amount: 200,
         kind: DamageKind::Pure,
@@ -443,7 +436,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
         lethal: false,
         since: f.world.tick,
         delta: bota_core::PeriodicStats::ZERO,
-        flags: ModFlags::NONE,
+        flags: ModFlags::UNDISPELLABLE,
     };
     f.world.put_modifier(
         f.foe,
@@ -475,13 +468,12 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::WARCRY,
-                dispel: CoreDispel::No,
                 stackable: false,
                 delta: StatDelta {
                     spell_amp_pct: 25,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
+                flags: ModFlags::UNDISPELLABLE,
             },
             Some(f.hero),
             None,
@@ -509,7 +501,6 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     let hp_before_barrier = f.hp(f.foe);
     let amp_beat = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
-        dispel: CoreDispel::No,
         interval_ticks: 10,
         amount: 100,
         kind: DamageKind::Pure,
@@ -517,7 +508,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
         lethal: false,
         since: f.world.tick,
         delta: bota_core::PeriodicStats::ZERO,
-        flags: ModFlags::NONE,
+        flags: ModFlags::UNDISPELLABLE,
     };
     f.world.put_modifier(
         f.foe,
@@ -706,7 +697,6 @@ fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
     let stat_mod = ModifierKind::StatMod {
         effect: EffectId::WARCRY,
-        dispel: CoreDispel::Basic,
         stackable: false,
         delta: StatDelta {
             damage: 25,
@@ -716,7 +706,6 @@ fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
     };
     let periodic = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
-        dispel: CoreDispel::Basic,
         interval_ticks: 30,
         amount: 50,
         kind: DamageKind::Magical,

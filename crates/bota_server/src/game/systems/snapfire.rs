@@ -198,7 +198,6 @@ impl World {
             v,
             Mk::stat_mod(
                 Ef::SNAPFIRE_SCATTERBLAST_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -ms_slow,
                     attack_speed: -as_slow,
@@ -315,7 +314,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
-                CoreDispel::Basic,
                 StatDelta {
                     attack_speed: as_bonus,
                     attack_range: range_bonus,
@@ -516,7 +514,6 @@ impl World {
             on,
             Mk::state(
                 Ef::SNAPFIRE_GOBBLE_UP_UNIT,
-                CoreDispel::No,
                 ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
             ),
             Some(caster),
@@ -525,7 +522,7 @@ impl World {
         );
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::SNAPFIRE_GOBBLE_UP_BELLY, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::SNAPFIRE_GOBBLE_UP_BELLY, ModFlags::NONE),
             Some(caster),
             Ab::GOBBLE_UP,
             Some(belly_ticks),
@@ -673,7 +670,7 @@ impl World {
     fn show_mortimer_channel(&mut self, caster: Entity, dur_ticks: u32) {
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::SNAPFIRE_MORTIMER_KISSES, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::SNAPFIRE_MORTIMER_KISSES, ModFlags::NONE),
             Some(caster),
             Ab::MORTIMER_KISSES,
             Some(dur_ticks),
@@ -1020,7 +1017,6 @@ impl World {
         .max(1) as i32;
         let burn_slow = Mk::stat_mod(
             Ef::SNAPFIRE_MAGMA_BURN_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -g.move_slow_pct,
                 ..StatDelta::ZERO

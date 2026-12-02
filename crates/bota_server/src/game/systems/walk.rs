@@ -441,6 +441,9 @@ impl World {
             };
         }
         if self.is_channelling(entity)
+            && self
+                .channel_policy(entity)
+                .is_none_or(|policy| policy.move_speed_pct == 0)
             || self.disarmed(entity) && self.neutral.get(entity).is_some()
         {
             return Goal::Stand;
@@ -482,7 +485,11 @@ impl World {
                 .and_then(|pending| self.cast_spot(entity, pending));
             return Some(aim.or_else(set_on).map_or(Goal::Stand, Goal::Face));
         }
-        if let Some(face) = self.acting_on(entity) {
+        if self
+            .channel_policy(entity)
+            .is_none_or(|policy| policy.move_speed_pct == 0)
+            && let Some(face) = self.acting_on(entity)
+        {
             return Some(
                 face.and_then(|on| self.pos(on))
                     .map_or(Goal::Stand, Goal::Face),
@@ -981,7 +988,7 @@ impl World {
             self.stand(entity);
             return None;
         }
-        let step = per_tick(stats.move_speed);
+        let step = per_tick(self.channel_move_speed(entity, stats.move_speed));
         if step <= Fixed::ZERO {
             self.stand(entity);
             return None;

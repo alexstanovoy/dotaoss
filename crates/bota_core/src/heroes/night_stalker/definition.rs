@@ -2,8 +2,7 @@ unit!(550);
 
 abilities!(
     imported,
-    VOID.with_aim(Aim::Point)
-        .with_point_or_unit(true)
+    VOID
         .with_block(BlockTiming::Cast),
     MIDNIGHT_FEAST
         .with_passive(false)

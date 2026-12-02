@@ -10,10 +10,10 @@ abilities!(
     CHARGE_OF_DARKNESS
         .with_range(CHARGE_OF_DARKNESS_GLOBAL_RANGE)
         .with_block(BlockTiming::Cast),
-    BULLDOZE.with_ignores_channel(true),
+    BULLDOZE.with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     PLANAR_POCKET
         .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
-        .with_ignores_channel(true)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
         .with_block(BlockTiming::Cast)
         .with_shard(true),
     BULL_RUSH.with_hidden(false),

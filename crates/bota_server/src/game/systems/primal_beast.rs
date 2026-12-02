@@ -130,7 +130,7 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::ONSLAUGHT_WINDUP, CoreDispel::No, ModFlags::DISARMED),
+            Mk::state(Ef::ONSLAUGHT_WINDUP, ModFlags::DISARMED),
             Some(caster),
             Ab::ONSLAUGHT,
             Some(u32::from(max_windup) + 2),
@@ -195,11 +195,7 @@ impl World {
         });
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(
-                Ef::ONSLAUGHT_RUSH,
-                CoreDispel::No,
-                ModFlags::DISARMED.and(ModFlags::PHASED),
-            ),
+            Mk::state(Ef::ONSLAUGHT_RUSH, ModFlags::DISARMED.and(ModFlags::PHASED)),
             Some(caster),
             Ab::ONSLAUGHT,
             None,
@@ -244,7 +240,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::TRAMPLE,
-                CoreDispel::No,
                 StatDelta {
                     magic_resist_pct: bonus_mr,
                     ..StatDelta::ZERO
@@ -305,7 +300,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::UPROAR_ROAR,
-                CoreDispel::No,
                 StatDelta {
                     damage: total_dmg,
                     armor_tenths: total_armor_tenths,
@@ -338,7 +332,6 @@ impl World {
                     victim,
                     Mk::stat_mod(
                         Ef::UPROAR_SLOW,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: -total_slow,
                             ..StatDelta::ZERO
@@ -556,7 +549,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::PULVERIZE_SELF, CoreDispel::No, ModFlags::DISARMED),
+            Mk::state(Ef::PULVERIZE_SELF, ModFlags::DISARMED),
             Some(caster),
             Ab::PULVERIZE,
             Some(dur + 2),
@@ -584,7 +577,7 @@ impl World {
     fn grab_for_pulverize(&mut self, caster: Entity, victim: Entity, ticks: u32) {
         self.apply_ability_mod(
             victim,
-            Mk::state(Ef::PULVERIZE_TARGET, CoreDispel::Strong, ModFlags::STUNNED),
+            Mk::state(Ef::PULVERIZE_TARGET, ModFlags::STUNNED),
             Some(caster),
             Ab::PULVERIZE,
             Some(ticks),
@@ -790,7 +783,7 @@ impl World {
             if self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
-                    Mk::state(Ef::STUNNED, CoreDispel::Strong, ModFlags::STUNNED),
+                    Mk::state(Ef::STUNNED, ModFlags::STUNNED),
                     Some(o.caster),
                     Ab::ONSLAUGHT,
                     Some(o.stun_ticks),
@@ -890,8 +883,7 @@ impl World {
                 if let Some(origin) = self.pos(w.owner) {
                     let count = usize::from(w.stacks) * usize::from(w.projectiles_per_stack);
                     let total_dist = rules::units(w.distance.max(1));
-                    let break_mod =
-                        Mk::state(Ef::UPROAR_BREAK, CoreDispel::Basic, ModFlags::BROKEN);
+                    let break_mod = Mk::state(Ef::UPROAR_BREAK, ModFlags::BROKEN);
                     for i in 0..count {
                         let brads = ((i as u32 * 65_536) / (count.max(1) as u32)) as u16;
                         let dir = point_ahead(Vec2::ZERO, Angle { brads }, Fixed::ONE);

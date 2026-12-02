@@ -104,18 +104,9 @@ pub fn ability_range(id: AbilityId, upgrades: HeroUpgrades) -> i32 {
 
 /// Effective wire aim of an ability given Aghanim upgrades.
 pub fn ability_aim(id: AbilityId, upgrades: HeroUpgrades) -> bota_proto::Aim {
-    if upgrades.scepter_blessing {
-        if id == AbilityId::SUPERNOVA {
-            return bota_proto::Aim::Unit;
-        }
-        if id == AbilityId::ELECTRIC_VORTEX {
-            return bota_proto::Aim::Own;
-        }
-        if matches!(id, AbilityId::SHADOW_STRIKE | AbilityId::ENCHANT_TOTEM) {
-            return bota_proto::Aim::Point;
-        }
-    }
-    crate::ability_def(id).map_or(bota_proto::Aim::Own, |def| def.aim)
+    crate::ability_def(id).map_or(bota_proto::Aim::Own, |def| {
+        crate::effective_targeting(def, upgrades, false, |_| false).aim
+    })
 }
 
 /// Whether an ability has no active cast with these Aghanim upgrades.

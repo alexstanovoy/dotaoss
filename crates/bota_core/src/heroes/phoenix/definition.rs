@@ -20,18 +20,18 @@ abilities!(
     SUN_RAY,
     SUN_RAY_TOGGLE_MOVE
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     SUPERNOVA.with_targets(TargetFilter::of(&[UnitKind::Hero], true)),
     LAUNCH_FIRE_SPIRIT.with_hidden(false),
     ICARUS_DIVE_STOP
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     SUN_RAY_STOP
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     DYING_LIGHT,
 );
 

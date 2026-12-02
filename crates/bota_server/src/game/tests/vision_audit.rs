@@ -64,7 +64,6 @@ fn ward_source(ward: Entity, owner_seat: Option<SlotId>) -> VisionCreditSource {
 fn hidden_by(world: &mut World, hero: Entity, flags: ModFlags) {
     let cloak = ModifierKind::StatMod {
         effect: EffectId::SHADOW_DANCE,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
         flags,

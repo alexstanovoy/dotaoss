@@ -105,10 +105,7 @@ impl World {
                 })
     }
 
-    /// Helm of the Hivemind's Assimilated: every wearer, on both teams, gains cast range and
-    /// loses maximum health once for every assimilated hero, itself included. The two modifiers
-    /// stay on unchanged while the count and the wearer's potency hold, so a steady state lays
-    /// and derives nothing.
+    /// Each Hivemind wearer contributes a stack of Assimilated to every wearer.
     fn assimilate_hivemind(&mut self) {
         let helm = bota_core::HELM_OF_THE_HIVEMIND;
         let assimilated = self
@@ -121,46 +118,32 @@ impl World {
             let Some(hero) = self.seats[seat].unit else {
                 continue;
             };
-            let wanted = self.wears_hivemind(hero).then(|| {
-                [
-                    assimilated.saturating_mul(self.neutral_potency_mult(hero)),
-                    assimilated,
-                ]
-            });
-            let held = |index: u8| {
-                self.modifiers.get(hero).and_then(|on_it| {
-                    on_it.active().find_map(|modifier| match modifier.kind {
-                        ModifierKind::ItemBuff {
-                            item,
-                            index: at,
-                            amount,
-                            ..
-                        } if item == helm && at == index => Some(amount),
-                        _ => None,
-                    })
+            let wanted = self.wears_hivemind(hero).then_some(assimilated);
+            let is_helm =
+                |kind| matches!(kind, ModifierKind::ItemBuff { item, .. } if item == helm);
+            let current = self.modifiers.get(hero).and_then(|mods| {
+                mods.active().find_map(|held| match held.kind {
+                    ModifierKind::ItemBuff { item, amount, .. } if item == helm => Some(amount),
+                    _ => None,
                 })
-            };
-            let current = [held(0), held(1)];
-            if current == wanted.map_or([None, None], |[range, health]| [Some(range), Some(health)])
-            {
+            });
+            if current == wanted {
                 continue;
             }
-            self.remove_modifiers_where(hero, crate::game::RemovalReason::Teardown, |modifier| {
-                matches!(modifier.kind, ModifierKind::ItemBuff { item, .. } if item == helm)
+            self.remove_modifiers_where(hero, crate::game::RemovalReason::Teardown, |held| {
+                is_helm(held.kind)
             });
-            if let Some(amounts) = wanted {
-                for (index, amount) in (0u8..).zip(amounts) {
-                    let kind = ModifierKind::ItemBuff {
-                        item: helm,
-                        index,
-                        amount,
-                        since: self.tick,
-                    };
-                    self.put_modifier(
-                        hero,
-                        Modifier::new(kind, Some(hero), Some(Inflictor::Item(helm)), None),
-                    );
-                }
+            if let Some(amount) = wanted {
+                let kind = ModifierKind::ItemBuff {
+                    item: helm,
+                    index: 0,
+                    amount,
+                    since: self.tick,
+                };
+                self.put_modifier(
+                    hero,
+                    Modifier::new(kind, Some(hero), Some(Inflictor::Item(helm)), None),
+                );
             }
             self.ensure_stats(hero);
         }

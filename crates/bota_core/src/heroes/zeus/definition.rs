@@ -36,8 +36,8 @@ abilities!(
     LIGHTNING_HANDS
         .with_shard(true)
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true)
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
         .with_procs_magic_stick(false),
 );
 
@@ -56,7 +56,7 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(fleeting, ZEUS_HEAVENLY_JUMP),
+    effect!(buff, ZEUS_HEAVENLY_JUMP),
     effect!(dispellable_debuff, ZEUS_STATIC_FIELD_SLOW),
     effect!(gathered, ZEUS_LIGHTNING_HANDS),
     effect!(buff, ZEUS_CLOUD),

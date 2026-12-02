@@ -1178,7 +1178,7 @@ fn modifier_admission_respects_pierces_and_waits_out_debuff_immunity() {
 
 #[test]
 fn movement_flight_and_flying_vision_are_independent() {
-    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_core::{ModFlags, StatDelta};
 
     for (flags, flies, flying_vision) in [
         (ModFlags::FLIES, true, false),
@@ -1189,7 +1189,6 @@ fn movement_flight_and_flying_vision_are_independent() {
         let unit = plain_creep(&mut world);
         let kind = ModifierKind::StatMod {
             effect: bota_proto::EffectId::TINY_TOSS,
-            dispel: Dispel::No,
             stackable: false,
             delta: StatDelta::ZERO,
             flags,
@@ -1549,7 +1548,6 @@ fn learn_stat_test_talent(world: &mut World, hero: crate::game::Entity, key: &st
 fn timer_stat_mod(effect: bota_proto::EffectId) -> ModifierKind {
     ModifierKind::StatMod {
         effect,
-        dispel: bota_core::Dispel::Basic,
         stackable: false,
         delta: bota_core::StatDelta {
             move_speed_pct: if effect == bota_proto::EffectId::FIREFLY {

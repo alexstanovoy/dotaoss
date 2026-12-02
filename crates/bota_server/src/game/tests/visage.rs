@@ -182,9 +182,8 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
         fx.hero,
         ModifierKind::StatMod {
             effect: EffectId::SILENCED,
-            dispel: bota_core::Dispel::No,
             delta: StatDelta::ZERO,
-            flags: ModFlags::BROKEN,
+            flags: ModFlags::BROKEN.and(bota_core::ModFlags::UNDISPELLABLE),
             stackable: false,
         },
         Some(fx.foe),

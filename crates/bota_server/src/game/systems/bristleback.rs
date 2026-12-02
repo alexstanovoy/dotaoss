@@ -265,7 +265,6 @@ impl World {
             victim,
             Mk::StatMod {
                 effect: Ef::BRISTLEBACK_QUILL_SPRAY,
-                dispel: CoreDispel::No,
                 stackable: true,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::NONE,
@@ -335,7 +334,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::BRISTLEBACK_ACTIVE,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO

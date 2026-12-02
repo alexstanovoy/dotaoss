@@ -3,7 +3,7 @@
 //! and Winter's Curse.
 
 use bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_SPLINTER_BLAST;
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, rules};
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, RejectReason, Target, Team, UnitKind,
 };
@@ -93,7 +93,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::ARCTIC_BURN_FLIGHT,
-                Dispel::No,
                 StatDelta {
                     attack_range: range_bonus,
                     move_speed_pct: ms_pct,
@@ -160,7 +159,6 @@ impl World {
             on,
             ModifierKind::Periodic {
                 effect: EffectId::ARCTIC_BURN_SLOW,
-                dispel: Dispel::Basic,
                 interval_ticks: tick_rate,
                 amount: pct_dmg,
                 kind: DamageKind::Magical,
@@ -301,7 +299,7 @@ impl World {
             proj.target,
             proj.last_pos,
         );
-        if blockable && self.block_splinter_blast(proj, level, reflected, source_team) {
+        if blockable && self.block_splinter_blast(proj, reflected, source_team) {
             return;
         }
         self.shatter_splinter_blast(proj, level, reflected, source_team);
@@ -310,54 +308,25 @@ impl World {
     fn block_splinter_blast(
         &mut self,
         proj: TrackingProjectile,
-        level: u8,
         reflected: bool,
         source_team: Team,
     ) -> bool {
         if !self.alive(proj.target) {
             return false;
         }
-        if self
+        let excluded = self
             .stats
             .get(proj.target)
-            .is_some_and(|s| s.invulnerable || s.out_of_world)
-        {
-            return self.try_spell_block(proj.target, source_team);
-        }
-        if !reflected
-            && !self.item_wave_c.reflecting
-            && self.alive(proj.owner)
-            && self
-                .team
-                .get(proj.target)
-                .is_some_and(|&t| t != source_team)
-            && self.has_echo_shell(proj.target)
-        {
-            let target_side = self.team.get(proj.target).copied().unwrap_or(source_team);
-            let from = self.pos(proj.target).unwrap_or(proj.last_pos);
-            let to = self.pos(proj.owner).unwrap_or(from);
-            self.spawn_tracking_projectile(
-                from,
-                target_side,
-                TrackingProjectile {
-                    owner: proj.target,
-                    target: proj.owner,
-                    last_pos: to,
-                    speed: proj.speed,
-                    disjointable: false,
-                    payload: TrackingPayload::SplinterBlast {
-                        level,
-                        source_team: target_side,
-                        blockable: true,
-                        reflected: true,
-                    },
-                },
-            );
-            if self.has_effect(proj.target, EffectId::COUNTERSPELL) {
-                self.on_counterspell_reflect(proj.target, proj.owner);
-            }
-        }
-        self.try_spell_block(proj.target, source_team)
+            .is_some_and(|s| s.invulnerable || s.out_of_world);
+        let shield = self.resolve_spell_shield(
+            proj.owner,
+            proj.target,
+            source_team,
+            super::tracking::projectile_reflect_policy(AbilityId::SPLINTER_BLAST),
+            reflected || excluded,
+        );
+        self.reflect_tracking_projectile(proj, shield.reflection);
+        shield.blocked
     }
 
     fn shatter_splinter_blast(
@@ -384,7 +353,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let slow_mod = Some(ModifierKind::stat_mod(
             EffectId::SPLINTER_BLAST_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: slow,
                 ..StatDelta::ZERO
@@ -448,7 +416,6 @@ impl World {
             on,
             ModifierKind::Periodic {
                 effect: EffectId::COLD_EMBRACE,
-                dispel: Dispel::No,
                 interval_ticks: interval,
                 amount: heal_per_beat,
                 kind: DamageKind::Magical,
@@ -518,7 +485,6 @@ impl World {
                 unit,
                 ModifierKind::stat_mod(
                     EffectId::COLD_EMBRACE_DAMAGE_BUFF,
-                    Dispel::Basic,
                     StatDelta {
                         damage_pct: dmg_pct as i16,
                         ..StatDelta::ZERO
@@ -570,7 +536,7 @@ impl World {
 
         self.cancel_action(on);
         let curse = Modifier::new(
-            ModifierKind::state(EffectId::WINTERS_CURSE_AURA, Dispel::No, ModFlags::STUNNED),
+            ModifierKind::state(EffectId::WINTERS_CURSE_AURA, ModFlags::STUNNED),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::WINTERS_CURSE)),
             Some(dur_ticks),
@@ -632,7 +598,6 @@ impl World {
                 Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::WINTERS_CURSE_TAUNT,
-                        Dispel::No,
                         StatDelta {
                             attack_speed: bonus_as,
                             ..StatDelta::ZERO
@@ -927,7 +892,6 @@ impl World {
             hero,
             ModifierKind::stat_mod(
                 EffectId::ELDWURMS_EDDA,
-                Dispel::No,
                 StatDelta {
                     int_delta: bonus_int,
                     ..StatDelta::ZERO

@@ -2857,7 +2857,7 @@ fn napalm_and_liquid_ice_bonus_damage_procs_each_resolve_once() {
 
 fn napalm_and_ice_caster() -> super::hero_harness::HeroTestFixture {
     use super::hero_harness::HeroTestFixture;
-    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_core::{ModFlags, StatDelta};
     use bota_proto::{AbilityId as Ab, EffectId};
 
     let mut fx = HeroTestFixture::draft(
@@ -2889,7 +2889,6 @@ fn napalm_and_ice_caster() -> super::hero_harness::HeroTestFixture {
         foe,
         bota_core::ModifierKind::StatMod {
             effect: EffectId::LIQUID_ICE_DEBUFF,
-            dispel: Dispel::Basic,
             stackable: false,
             delta: StatDelta::ZERO,
             flags: ModFlags::NONE,

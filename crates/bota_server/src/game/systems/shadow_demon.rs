@@ -101,7 +101,6 @@ impl DemonicPurgeEntry {
     fn modifier(self, slow: i16) -> Mk {
         Mk::stat_mod(
             self.effect(),
-            CoreDispel::No,
             StatDelta {
                 move_speed_pct: -slow,
                 ..StatDelta::ZERO
@@ -239,7 +238,6 @@ impl World {
         }
         let kind = Mk::state(
             Ef::SHADOW_DEMON_DISRUPTION,
-            CoreDispel::No,
             ModFlags::STUNNED.and(ModFlags::PHASED),
         );
         let duration = self.lv_ticks(caster, &SHADOW_DEMON_DISRUPTION_V.disruption_duration, idx);
@@ -304,11 +302,7 @@ impl World {
         let idx = level.min(3);
         let data = &SHADOW_DEMON_DISSEMINATE_V;
         let modifier = Modifier::new(
-            Mk::state(
-                Ef::SHADOW_DEMON_DISSEMINATE,
-                CoreDispel::Basic,
-                ModFlags::NONE,
-            ),
+            Mk::state(Ef::SHADOW_DEMON_DISSEMINATE, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(Ab::DISSEMINATE)),
             Some(self.lv_ticks(caster, &data.duration, idx)),
@@ -697,7 +691,6 @@ impl World {
                     illusion,
                     Mk::stat_mod(
                         Ef::SHADOW_DEMON_DISRUPTION,
-                        CoreDispel::No,
                         StatDelta {
                             damage,
                             ..StatDelta::ZERO

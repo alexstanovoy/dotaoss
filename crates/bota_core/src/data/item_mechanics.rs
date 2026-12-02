@@ -18,10 +18,10 @@ use crate::{
     UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
 };
 
-const ASSAULT_ARMOR_AURA: EffectId = EffectId(113);
-const VLADMIR_AURA: EffectId = EffectId(115);
-const RISTULS_AURA: EffectId = EffectId(177);
-const SPELL_WEAKNESS: EffectId = EffectId(176);
+const ASSAULT_ARMOR_AURA: EffectId = EffectId::ASSAULT_POSITIVE_ARMOR;
+const VLADMIR_AURA: EffectId = EffectId::VLADMIR_AURA;
+const RISTULS_AURA: EffectId = EffectId::RISTULS_DEVOTION_AURA;
+const SPELL_WEAKNESS: EffectId = EffectId::BLOODSTONE_AURA;
 
 /// Neutral items sit in the dedicated neutral slot and cannot be dropped, sold, destroyed, or
 /// moved to the backpack.
@@ -344,8 +344,8 @@ const fn attrs_all(d: &ItemData) -> Attributes {
     attrs(d, "bonus_strength", "bonus_agility", "bonus_intellect")
 }
 
-const fn stat_buff(effect: u16, stat: Stat, amount: i32) -> ItemModifier {
-    ItemModifier::buff(EffectId(effect), Buff::of(stat, [amount; 4]))
+const fn stat_buff(effect: EffectId, stat: Stat, amount: i32) -> ItemModifier {
+    ItemModifier::buff(effect, Buff::of(stat, [amount; 4]))
 }
 
 /// Every item, each its script's row and what bota does with it.
@@ -1107,7 +1107,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         modifiers: &[stat_buff(
-            101,
+            EffectId::HEADDRESS_AURA,
             Stat::HpRegen,
             ITEM_HEADDRESS.first("aura_health_regen").hundredths() / 10,
         )],
@@ -1124,7 +1124,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         modifiers: &[stat_buff(
-            102,
+            EffectId::RING_OF_BASILIUS_AURA,
             Stat::ManaRegen,
             ITEM_RING_OF_BASILIUS.first("aura_mana_regen").hundredths(),
         )],
@@ -1142,7 +1142,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[ItemModifier {
             superseded_by: &[ASSAULT_ARMOR_AURA, VLADMIR_AURA, RISTULS_AURA],
-            ..stat_buff(103, Stat::Armor, int(&ITEM_BUCKLER, "bonus_aoe_armor"))
+            ..stat_buff(
+                EffectId::BUCKLER_EFFECT,
+                Stat::Armor,
+                int(&ITEM_BUCKLER, "bonus_aoe_armor"),
+            )
         }],
         auras: &[ItemAura::allies(0, int(&ITEM_BUCKLER, "bonus_aoe_radius"))],
         ..from(&ITEM_BUCKLER)
@@ -1152,13 +1156,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         carried: bonuses(&ITEM_MEKANSM, &[Armor]),
         modifiers: &[
             stat_buff(
-                104,
+                EffectId::MEKANSM_AURA,
                 Stat::HpRegen,
                 ITEM_MEKANSM.first("aura_health_regen").hundredths() / 10,
             ),
             ItemModifier {
-                lockout_family: Some(EffectId(105)),
-                ..ItemModifier::buff(EffectId(105), Buff::many(&[]))
+                lockout_family: Some(EffectId::MEKANSM_NOHEAL),
+                ..ItemModifier::buff(EffectId::MEKANSM_NOHEAL, Buff::many(&[]))
             },
         ],
         auras: &[ItemAura::allies(0, int(&ITEM_MEKANSM, "aura_radius"))],
@@ -1183,7 +1187,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         modifiers: &[stat_buff(
-            102,
+            EffectId::RING_OF_BASILIUS_AURA,
             Stat::ManaRegen,
             ITEM_ARCANE_BOOTS.first("aura_mana_regen").hundredths(),
         )],
@@ -1203,9 +1207,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[
             ItemModifier {
-                buff_family: Some(EffectId(106)),
+                buff_family: Some(EffectId::ANCIENT_JANGGO_AURA),
                 ..ItemModifier::buff(
-                    EffectId(106),
+                    EffectId::ANCIENT_JANGGO_AURA,
                     Buff::two(
                         Stat::MoveFlat,
                         [int(&ITEM_ANCIENT_JANGGO, "aura_movement_speed"); 4],
@@ -1217,9 +1221,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ItemModifier {
                 ticks: ticks(&ITEM_ANCIENT_JANGGO, "duration"),
                 priority: 0, // Base Endurance family rank.
-                buff_family: Some(EffectId(107)),
+                buff_family: Some(EffectId::ANCIENT_JANGGO_ACTIVE),
                 ..ItemModifier::buff(
-                    EffectId(107),
+                    EffectId::ANCIENT_JANGGO_ACTIVE,
                     Buff::two(
                         Stat::AttackSpeed,
                         [int(&ITEM_ANCIENT_JANGGO, "bonus_attack_speed_pct"); 4],
@@ -1245,7 +1249,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[
             ItemModifier::buff(
-                EffectId(108),
+                EffectId::PIPE_AURA,
                 Buff::two(
                     Stat::MagicResistPct,
                     [int(&ITEM_PIPE, "magic_resistance_aura"); 4],
@@ -1260,11 +1264,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     kind: DamageKind::Magical,
                     amount: int(&ITEM_PIPE, "barrier_block"),
                 }),
-                ..ItemModifier::buff(EffectId(109), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::PIPE_BARRIER, Buff::many(&[]))
             },
             ItemModifier {
-                lockout_family: Some(EffectId(110)),
-                ..ItemModifier::buff(EffectId(110), Buff::many(&[]))
+                lockout_family: Some(EffectId::PIPE_DEBUFF),
+                ..ItemModifier::buff(EffectId::PIPE_DEBUFF, Buff::many(&[]))
             },
         ],
         auras: &[ItemAura::allies(0, int(&ITEM_PIPE, "aura_radius"))],
@@ -1291,7 +1295,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         modifiers: &[
             ItemModifier::buff(
-                EffectId(111),
+                EffectId::GUARDIAN_GREAVES_AURA,
                 Buff::two(
                     Stat::HpRegen,
                     [ITEM_GUARDIAN_GREAVES
@@ -1308,7 +1312,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ItemModifier {
                 ticks: 1,
                 ..stat_buff(
-                    112,
+                    EffectId::GUARDIAN_GREAVES_BONUS,
                     Stat::HpRegen,
                     (GREAVES_741_LOW_HEALTH_REGEN_HUNDREDTHS
                         - ITEM_GUARDIAN_GREAVES
@@ -1318,8 +1322,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 )
             },
             ItemModifier {
-                lockout_family: Some(EffectId(105)),
-                ..ItemModifier::buff(EffectId(105), Buff::many(&[]))
+                lockout_family: Some(EffectId::MEKANSM_NOHEAL),
+                ..ItemModifier::buff(EffectId::MEKANSM_NOHEAL, Buff::many(&[]))
             },
         ],
         // 7.42: "Guardian Aura no longer provides 14.5 bonus health regeneration to the wearer
@@ -1356,7 +1360,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ),
             ItemModifier {
                 pierces_immunity: true,
-                ..stat_buff(114, Stat::Armor, int(&ITEM_ASSAULT, "aura_negative_armor"))
+                ..stat_buff(
+                    EffectId::ASSAULT_NEGATIVE_ARMOR,
+                    Stat::Armor,
+                    int(&ITEM_ASSAULT, "aura_negative_armor"),
+                )
             },
         ],
         auras: &[
@@ -1409,7 +1417,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 kind: DamageKind::Magical,
                 period: rules::TICKS_PER_SECOND,
             }),
-            ..ItemModifier::buff(EffectId(116), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::RADIANCE_DEBUFF, Buff::many(&[]))
         }],
         auras: &[ItemAura::enemies(0, int(&ITEM_RADIANCE, "aura_radius"))],
         immediate: true,
@@ -1427,7 +1435,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ItemModifier {
                 pierces_immunity: true,
                 ..stat_buff(
-                    117,
+                    EffectId::SHIVAS_GUARD_AURA,
                     Stat::AttackSpeed,
                     int(&ITEM_SHIVAS_GUARD, "aura_attack_speed"),
                 )
@@ -1435,7 +1443,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ItemModifier {
                 ticks: ticks(&ITEM_SHIVAS_GUARD, "blast_debuff_duration"),
                 ..stat_buff(
-                    118,
+                    EffectId::SHIVAS_GUARD_BLAST,
                     Stat::MovePct,
                     int(&ITEM_SHIVAS_GUARD, "blast_movement_speed"),
                 )
@@ -1476,9 +1484,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         modifiers: &[
             ItemModifier {
                 priority: 1, // Upgraded Swiftness family rank.
-                buff_family: Some(EffectId(106)),
+                buff_family: Some(EffectId::ANCIENT_JANGGO_AURA),
                 ..ItemModifier::buff(
-                    EffectId(119),
+                    EffectId::BOOTS_OF_BEARING_AURA,
                     Buff::two(
                         Stat::MoveFlat,
                         [int(&ITEM_BOOTS_OF_BEARING, "aura_movement_speed"); 4],
@@ -1493,10 +1501,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ItemModifier {
                 ticks: ticks(&ITEM_BOOTS_OF_BEARING, "duration"),
                 priority: 1, // Upgraded Endurance family rank.
-                buff_family: Some(EffectId(107)),
+                buff_family: Some(EffectId::ANCIENT_JANGGO_ACTIVE),
                 unslowable_ticks: ticks(&ITEM_BOOTS_OF_BEARING, "bonus_ms_duration"),
                 ..ItemModifier::buff(
-                    EffectId(120),
+                    EffectId::BOOTS_OF_BEARING_ACTIVE,
                     Buff::two(
                         Stat::AttackSpeed,
                         [int(&ITEM_BOOTS_OF_BEARING, "bonus_attack_speed_pct"); 4],
@@ -1522,7 +1530,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     active_redirect_pct: int(&ITEM_CRELLAS_CROZIER, "active_health_steal"),
                     active: 1,
                 }),
-                ..ItemModifier::buff(EffectId(123), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::CRELLAS_CROZIER_DEBUFF, Buff::many(&[]))
             },
             ItemModifier {
                 ticks: ticks(&ITEM_CRELLAS_CROZIER, "duration"),
@@ -1533,7 +1541,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     debuff: 3,
                     buff: 4,
                 }),
-                ..ItemModifier::buff(EffectId(124), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::CRELLAS_CROZIER_ACTIVE, Buff::many(&[]))
             },
             ItemModifier {
                 ticks: ticks(&ITEM_CRELLAS_CROZIER, "duration"),
@@ -1544,7 +1552,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_CRELLAS_CROZIER, "stack_duration"),
                 stacking: true,
                 ..stat_buff(
-                    125,
+                    EffectId::CRELLAS_CROZIER_MOVESPEED_DEBUFF,
                     Stat::MovePct,
                     -int(&ITEM_CRELLAS_CROZIER, "movespeed_steal_pct"),
                 )
@@ -1553,7 +1561,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_CRELLAS_CROZIER, "stack_duration"),
                 stacking: true,
                 ..stat_buff(
-                    126,
+                    EffectId::CRELLAS_CROZIER_MOVESPEED_BUFF,
                     Stat::MovePct,
                     int(&ITEM_CRELLAS_CROZIER, "movespeed_steal_pct"),
                 )
@@ -1631,7 +1639,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     kind: DamageKind::Physical,
                     amount: int(&ITEM_ASH_LEGION_SHIELD, "block_amount"),
                 }),
-                ..ItemModifier::buff(EffectId(135), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::ASH_LEGION_SHIELD, Buff::many(&[]))
             },
             ItemModifier {
                 ticks: ticks(&ITEM_ASH_LEGION_SHIELD, "duration"),
@@ -1643,7 +1651,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     move_speed: -int(&ITEM_ASH_LEGION_SHIELD, "slow") as i16,
                     ..StatDelta::ZERO
                 }),
-                ..ItemModifier::buff(EffectId(135), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::ASH_LEGION_SHIELD, Buff::many(&[]))
             },
         ],
         effect: UseSpec::Support(AreaSupport {
@@ -1696,7 +1704,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         // Janggo's grant: a timed buff laid on every allied unit about the user, the user too.
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_KOBOLD_CUP, "buff_duration"),
-            ..stat_buff(134, Stat::MovePct, int(&ITEM_KOBOLD_CUP, "movespeed_pct"))
+            ..stat_buff(
+                EffectId::KOBOLD_CUP,
+                Stat::MovePct,
+                int(&ITEM_KOBOLD_CUP, "movespeed_pct"),
+            )
         }],
         effect: UseSpec::Support(AreaSupport {
             grants: &[0],
@@ -1756,7 +1768,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ..StatDelta::ZERO
             }),
             ..ItemModifier::buff(
-                EffectId(126),
+                EffectId::METAMORPHIC_MANDIBLE,
                 Buff::many(&[
                     (
                         Stat::MagicResistPct,
@@ -1777,7 +1789,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_JIDI_POLLEN_BAG, "debuff_duration"),
             basic_dispel: true,
             ..stat_buff(
-                190,
+                EffectId::JIDI_POLLEN_BAG,
                 Stat::RestorationCutPct,
                 int(&ITEM_JIDI_POLLEN_BAG, "health_regen_loss"),
             )
@@ -1791,7 +1803,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_CRIPPLING_CROSSBOW, "duration"),
             basic_dispel: true,
             ..ItemModifier::buff(
-                EffectId(125),
+                EffectId::CRIPPLING_CROSSBOW,
                 Buff::many(&[
                     (
                         Stat::MovePct,
@@ -1870,7 +1882,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             basic_dispel: true,
             flags: ModFlags::PHASED,
             ..ItemModifier::buff(
-                EffectId(182),
+                EffectId::IDOL_OF_SCREEAUK,
                 Buff::many(&[
                     (
                         Stat::SlowResistPct,
@@ -1899,7 +1911,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             int(&ITEM_CEREMONIAL_ROBE, "aura_radius"),
         )],
         modifiers: &[ItemModifier::buff(
-            EffectId(123),
+            EffectId::CEREMONIAL_ROBE,
             Buff::many(&[
                 (
                     Stat::StatusResistPct,
@@ -1927,7 +1939,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_VILE_PHIAL, "poison_duration"),
             basic_dispel: true,
             ..stat_buff(
-                178,
+                EffectId::VILE_PHIAL_COUNTER,
                 Stat::RestorationCutPct,
                 int(&ITEM_VILE_PHIAL, "heal_reduce"),
             )
@@ -1985,28 +1997,27 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // Helm of the Hivemind: its wearer gains `cast_range`, and `bonus_cast_range` more and
     // `hp_loss_pct` less maximum health for every assimilated hero (every hero wearing one, on
     // both teams, itself included) [LOC `DOTA_Tooltip_Ability_item_helm_of_the_hivemind_Description`].
-    // The server lays both on each wearer: the first worth the assimilated count times the
-    // wearer's Artifact Potency in percent, the second stacked once per assimilated hero.
     ItemDef {
         carried: Carried {
             cast_range_bonus: int(&ITEM_HELM_OF_THE_HIVEMIND, "cast_range"),
             ..NOTHING
         },
-        modifiers: &[
-            stat_buff(
-                124,
-                Stat::CastRangeBonus,
-                int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"),
-            ),
-            ItemModifier {
-                stacking: true,
-                ..stat_buff(
-                    124,
-                    Stat::MaxHpPct,
-                    -int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"),
-                )
-            },
-        ],
+        modifiers: &[ItemModifier {
+            stacking: true,
+            ..ItemModifier::buff(
+                EffectId::HELM_OF_THE_HIVEMIND,
+                Buff::flat(&[
+                    (
+                        Stat::CastRangeBonus,
+                        int(&ITEM_HELM_OF_THE_HIVEMIND, "bonus_cast_range"),
+                    ),
+                    (
+                        Stat::MaxHpPct,
+                        -int(&ITEM_HELM_OF_THE_HIVEMIND, "hp_loss_pct"),
+                    ),
+                ]),
+            )
+        }],
         ..neutral_from(&ITEM_HELM_OF_THE_HIVEMIND)
     },
     ItemDef {
@@ -2129,7 +2140,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         on_attack: Some(OnAttack {
-            effect: EffectId(171),
+            effect: EffectId::ORB_OF_CORROSION_DEBUFF,
             ticks: ticks(&ITEM_ORB_OF_CORROSION, "duration"),
             armor: armor_taken(&ITEM_ORB_OF_CORROSION, "corruption_armor"),
             dps: 0,
@@ -2156,7 +2167,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_SATANIC, "unholy_duration"),
             ..stat_buff(
-                172,
+                EffectId::SATANIC_UNHOLY,
                 Stat::LifestealPct,
                 int(&ITEM_SATANIC, "unholy_lifesteal_percent"),
             )
@@ -2218,7 +2229,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_BLADE_MAIL, "duration"),
             ..stat_buff(
-                174,
+                EffectId::BLADE_MAIL_REFLECT,
                 Stat::DamageReturnPct,
                 int(&ITEM_BLADE_MAIL, "active_reflection_pct"),
             )
@@ -2249,7 +2260,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_BLOODSTONE, "buff_duration"),
                 requires_active_item: true,
                 ..ItemModifier::buff(
-                    EffectId(175),
+                    EffectId::BLOODSTONE_ACTIVE,
                     // 70% spell lifesteal while active in all [LOC
                     // DOTA_Tooltip_ability_item_bloodstone_Description]: the active tops the
                     // carried 20% up to it rather than adding 70 more.
@@ -2272,7 +2283,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..NOTHING
         },
         modifiers: &[ItemModifier {
-            supersedes: &[EffectId(103), VLADMIR_AURA],
+            supersedes: &[EffectId::BUCKLER_EFFECT, VLADMIR_AURA],
             ..ItemModifier::buff(
                 RISTULS_AURA,
                 Buff::many(&[
@@ -2317,7 +2328,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             priority: 1,
             basic_dispel: true,
             ..stat_buff(
-                178,
+                EffectId::VEIL_OF_DISCORD_DEBUFF,
                 Stat::SpellAmpTakenPct,
                 int(&ITEM_VEIL_OF_DISCORD, "spell_amp"),
             )
@@ -2356,7 +2367,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ),
             ])),
             ..ItemModifier::buff(
-                EffectId(179),
+                EffectId::MASK_OF_MADNESS_BERSERK,
                 Buff::many(&[
                     (
                         Stat::AttackSpeed,
@@ -2392,7 +2403,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }),
         modifiers: &[
             stat_buff(
-                103,
+                EffectId::BUCKLER_EFFECT,
                 Stat::Armor,
                 int(&ITEM_CRIMSON_GUARD, "bonus_aoe_armor"),
             ),
@@ -2404,11 +2415,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     caster_max_hp_bp: hundredths_bp(&ITEM_CRIMSON_GUARD, "max_hp_pct"),
                     ranged_penalty: int(&ITEM_CRIMSON_GUARD, "block_penalty_ranged"),
                 }),
-                ..ItemModifier::buff(EffectId(180), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::CRIMSON_GUARD_EXTRA, Buff::many(&[]))
             },
             ItemModifier {
-                lockout_family: Some(EffectId(181)),
-                ..ItemModifier::buff(EffectId(181), Buff::many(&[]))
+                lockout_family: Some(EffectId::CRIMSON_GUARD_NOSTACK),
+                ..ItemModifier::buff(EffectId::CRIMSON_GUARD_NOSTACK, Buff::many(&[]))
             },
         ],
         auras: &[ItemAura {
@@ -2439,7 +2450,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 kind: DamageKind::Physical,
                 amount: int(&ITEM_PAVISE, "absorb_amount"),
             }),
-            ..ItemModifier::buff(EffectId(182), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::PAVISE_SHIELD, Buff::many(&[]))
         }],
         immediate: true,
         effect: UseSpec::TargetEffect(TargetEffectSpec::ally(&[0])),
@@ -2461,7 +2472,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     armor_tenths: (int(&ITEM_SOLAR_CREST, "target_armor") * 10) as i16,
                     ..StatDelta::ZERO
                 }),
-                ..ItemModifier::buff(EffectId(183), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::SOLAR_CREST_ARMOR_ADDITION, Buff::many(&[]))
             },
             ItemModifier {
                 ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
@@ -2478,7 +2489,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                         / 10) as i16,
                     ..StatDelta::ZERO
                 }),
-                ..ItemModifier::buff(EffectId(183), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::SOLAR_CREST_ARMOR_ADDITION, Buff::many(&[]))
             },
             ItemModifier {
                 ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
@@ -2487,7 +2498,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     kind: DamageKind::Physical,
                     amount: int(&ITEM_SOLAR_CREST, "absorb_amount"),
                 }),
-                ..ItemModifier::buff(EffectId(182), Buff::many(&[]))
+                ..ItemModifier::buff(EffectId::PAVISE_SHIELD, Buff::many(&[]))
             },
         ],
         immediate: true,
@@ -2509,7 +2520,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_HEAVENS_HALBERD, "disarm_melee"),
             control: Some(Control::Disarm),
-            ..ItemModifier::buff(EffectId(184), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::HEAVENS_HALBERD_DEBUFF, Buff::many(&[]))
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec::enemy(&[0])),
         ..from(&ITEM_HEAVENS_HALBERD)
@@ -2528,7 +2539,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_SKYPIERCER, "disarm_duration"),
             control: Some(Control::Disarm),
-            ..ItemModifier::buff(EffectId(184), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::SKYPIERCER_DEBUFF, Buff::many(&[]))
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec::enemy(&[0])),
         ..from(&ITEM_SKYPIERCER)
@@ -2547,7 +2558,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_ROD_OF_ATOS, "duration"),
             basic_dispel: true,
             control: Some(Control::Root),
-            ..ItemModifier::buff(EffectId(185), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::ROD_OF_ATOS_DEBUFF, Buff::many(&[]))
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             // Dota's Cripple projectile speed (not exposed in AbilityValues).
@@ -2574,7 +2585,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             basic_dispel: true,
             control: Some(Control::Root),
             flags: ModFlags::REVEALED,
-            ..ItemModifier::buff(EffectId(185), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::GUNGIR_DEBUFF, Buff::many(&[]))
         }],
         effect: UseSpec::AreaEffect(AreaEffectSpec {
             // Dota's Eternal Chains projectile speed (not exposed in AbilityValues).
@@ -2616,7 +2627,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_ABYSSAL_BLADE, "stun_duration"),
             pierces_immunity: true,
             control: Some(Control::Stun),
-            ..ItemModifier::buff(EffectId(187), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::ABYSSAL_BLADE_STUN, Buff::many(&[]))
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             pierces_immunity: true,
@@ -2638,7 +2649,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             basic_dispel: true,
             control: Some(Control::Silence),
             damage_burn_end_pct: int(&ITEM_ORCHID, "silence_damage_percent"),
-            ..ItemModifier::buff(EffectId(188), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::ORCHID_MALEVOLENCE_DEBUFF, Buff::many(&[]))
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec::enemy(&[0])),
         ..from(&ITEM_ORCHID)
@@ -2658,7 +2669,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             control: Some(Control::Silence),
             damage_burn_end_pct: int(&ITEM_BLOODTHORN, "silence_damage_percent"),
             ..ItemModifier::buff(
-                EffectId(189),
+                EffectId::BLOODTHORN_DEBUFF,
                 Buff::many(&[
                     (Stat::TrueStrikeTaken, [1; 4]),
                     (
@@ -2692,7 +2703,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_ETHEREAL_BLADE, "duration"),
                 basic_dispel: true,
                 ..stat_buff(
-                    190,
+                    EffectId::ETHEREAL_BLADE_SLOW,
                     Stat::MovePct,
                     int(&ITEM_ETHEREAL_BLADE, "blast_movement_slow"),
                 )
@@ -2728,7 +2739,11 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_NULLIFIER, "mute_duration"),
             pierces_immunity: false,
             continuous_dispel: true,
-            ..stat_buff(191, Stat::MovePct, -int(&ITEM_NULLIFIER, "slow_pct"))
+            ..stat_buff(
+                EffectId::NULLIFIER_MUTE,
+                Stat::MovePct,
+                -int(&ITEM_NULLIFIER, "slow_pct"),
+            )
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             pierces_immunity: true,
@@ -2743,7 +2758,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_SOUL_RING, "duration"),
             temp_mana: int(&ITEM_SOUL_RING, "mana_gain"),
-            ..ItemModifier::buff(EffectId(192), Buff::many(&[]))
+            ..ItemModifier::buff(EffectId::SOUL_RING_BUFF, Buff::many(&[]))
         }],
         effect: UseSpec::Support(AreaSupport::bearer(&[0])),
         ..from(&ITEM_SOUL_RING)

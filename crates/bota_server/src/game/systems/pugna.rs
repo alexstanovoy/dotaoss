@@ -3,9 +3,7 @@
 
 use bota_core::heroes::pugna::NETHER_WARD_UNIT;
 use bota_core::heroes::pugna::data::PUGNA_LIFE_DRAIN;
-use bota_core::{
-    Dispel as CoreDispel, GoldRange, ModFlags, ModifierKind, StatDelta, kind_def, rules,
-};
+use bota_core::{GoldRange, ModFlags, ModifierKind, StatDelta, kind_def, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, Inflictor, ItemSlot, Target, Team,
     UnitKind, Vec2,
@@ -158,17 +156,16 @@ impl World {
     }
 
     /// Executes an immediate item use while channeling Life Drain via Oblivion Savant.
-    pub(crate) fn use_item_during_oblivion_drain(
+    pub(crate) fn use_item_during_channel(
         &mut self,
         unit: Entity,
         slot: ItemSlot,
         target: Target,
         events: &mut Vec<Event>,
     ) -> bool {
-        if !self.is_channelling_oblivion_drain(unit)
-            || self.held(unit)
-            || self.feared(unit)
-            || self.taunted(unit)
+        if !self
+            .action_control(unit)
+            .allows(bota_core::control::Act::Item)
         {
             return false;
         }
@@ -341,7 +338,6 @@ impl World {
                 } else {
                     EffectId::PUGNA_DECREPIFY
                 },
-                CoreDispel::Basic,
                 delta,
                 ModFlags::DISARMED,
             ),
@@ -398,7 +394,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             ward,
-            ModifierKind::state(EffectId::PUGNA_NETHER_WARD, CoreDispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::PUGNA_NETHER_WARD, ModFlags::NONE),
             Some(caster),
             AbilityId::NETHER_WARD,
             None,
@@ -558,7 +554,7 @@ impl World {
         ] {
             self.apply_ability_mod(
                 unit,
-                ModifierKind::state(effect, CoreDispel::No, ModFlags::NONE),
+                ModifierKind::state(effect, ModFlags::NONE),
                 Some(link.caster),
                 AbilityId::LIFE_DRAIN,
                 Some(duration),
@@ -784,11 +780,7 @@ impl World {
                 }
                 self.apply_ability_mod(
                     enemy,
-                    ModifierKind::state(
-                        EffectId::PUGNA_NETHER_WARD_AURA,
-                        CoreDispel::No,
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::state(EffectId::PUGNA_NETHER_WARD_AURA, ModFlags::NONE),
                     Some(ward.owner),
                     AbilityId::NETHER_WARD,
                     Some(aura_linger),

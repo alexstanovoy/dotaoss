@@ -3,7 +3,7 @@
 //! Natural Order, Earth Splitter, and Momentum (innate).
 
 use bota_core::heroes::elder_titan::ELDER_TITAN_ECHO_STOMP_SPIRIT_V;
-use bota_core::{Dispel, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules};
+use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules};
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
@@ -268,11 +268,7 @@ impl World {
         );
         let wake_damage = self.lv_int(caster, numbers.wake_damage_limit, level).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), damage_kind);
-        let kind = ModifierKind::state(
-            EffectId::ECHO_STOMP_SLEEP,
-            Dispel::Strong,
-            ModFlags::STUNNED,
-        );
+        let kind = ModifierKind::state(EffectId::ECHO_STOMP_SLEEP, ModFlags::STUNNED);
         for enemy in self.enemy_area_targets(caster, origin, radius, true) {
             self.push_spell_hit(
                 Some(caster),
@@ -542,7 +538,6 @@ impl World {
 
         let buff_mod = ModifierKind::stat_mod(
             EffectId::ANCESTRAL_SPIRIT_BUFF,
-            Dispel::Basic,
             StatDelta {
                 damage: bonus_dmg,
                 armor_tenths,
@@ -584,7 +579,6 @@ impl World {
             .clamp(0, 100) as i16;
         let imm_mod = ModifierKind::stat_mod(
             EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
-            Dispel::No,
             StatDelta {
                 magic_resist_pct: mr,
                 ..StatDelta::ZERO
@@ -753,7 +747,7 @@ impl World {
         effect: EffectId,
         pct: i32,
     ) {
-        let kind = ModifierKind::state(effect, Dispel::No, ModFlags::NONE);
+        let kind = ModifierKind::state(effect, ModFlags::NONE);
         for enemy in self.nearby_spirit_enemies(caster, origin, radius, true) {
             self.put_stat_modifier(
                 enemy,
@@ -805,7 +799,6 @@ impl World {
         let mag_amp = self.outgoing_spell_amp_bp(Some(crack.caster), DamageKind::Magical);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::EARTH_SPLITTER,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: -crack.slow_pct,
                 ..StatDelta::ZERO

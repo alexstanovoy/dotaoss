@@ -3,14 +3,14 @@ unit!(300);
 abilities!(
     imported,
     SWITCH_STANCE
-        .with_immediate(true)
-        .with_cast_while_silenced(true),
-    WHIRLING_AXES_RANGED.with_alt_cast(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_SILENCE),
+    WHIRLING_AXES_RANGED.with_behavior_flags(crate::Behavior::ALT_CASTABLE),
     WHIRLING_AXES_MELEE
         .with_hidden(false)
-        .with_immediate(true)
-        .with_alt_cast(true),
-    BATTLE_TRANCE.with_immediate(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::ALT_CASTABLE),
+    BATTLE_TRANCE.with_behavior_flags(crate::Behavior::IMMEDIATE),
 );
 
 pub const ABILITIES: &[AbilityDef] = &[

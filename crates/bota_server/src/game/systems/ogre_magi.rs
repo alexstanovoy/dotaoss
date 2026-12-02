@@ -19,10 +19,6 @@ use bota_core::heroes::ogre_magi::data::{
     OGRE_MAGI_SMASH_V as SHIELD_V, OGRE_MAGI_UNREFINED_FIREBLAST_V as UNREFINED_V,
 };
 
-const fn stat_mod(effect: Ef, dispel: Dispel, delta: StatDelta) -> Mk {
-    Mk::stat_mod(effect, dispel, delta, ModFlags::NONE)
-}
-
 /// Returns `true` for targeted offensive items that Ogre Magi's Multicast can repeat.
 /// Excludes non-multicastable items such as Helm of the Dominator / Overlord (`UseSpec::Dominate`).
 fn is_multicastable_item(id: ItemId) -> bool {
@@ -339,7 +335,6 @@ impl World {
         }
         let kind = Mk::Periodic {
             effect: Ef::OGRE_IGNITE,
-            dispel: Dispel::Basic,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
             amount: burn,
             kind: DamageKind::Magical,
@@ -367,14 +362,14 @@ impl World {
         };
         let bonus_as = self.lv_int(caster, attack_speed, lvl) as i16;
         let dur = self.lv_ticks(caster, &BLOODLUST_V.duration, lvl);
-        let buff = stat_mod(
+        let buff = Mk::stat_mod(
             Ef::BLOODLUST,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: ms,
                 attack_speed: bonus_as,
                 ..StatDelta::ZERO
             },
+            ModFlags::NONE,
         );
         self.apply_ability_stat_mod(on, buff, Some(caster), Ab::BLOODLUST, Some(dur));
     }

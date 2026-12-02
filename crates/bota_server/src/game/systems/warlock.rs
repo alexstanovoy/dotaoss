@@ -8,7 +8,7 @@ use bota_core::heroes::warlock::data::{
 use bota_core::heroes::warlock::{
     WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT,
 };
-use bota_core::{DamageFlags, Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_core::{DamageFlags, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -77,7 +77,7 @@ impl World {
             self.put_modifier(
                 victim,
                 Modifier::new(
-                    ModifierKind::state(EffectId::FATAL_BONDS, Dispel::Basic, ModFlags::NONE),
+                    ModifierKind::state(EffectId::FATAL_BONDS, ModFlags::NONE),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
                     Some(dur),
@@ -218,7 +218,6 @@ impl World {
         // Whole-second beats preserve odd per-second values across the full duration.
         ModifierKind::Periodic {
             effect: EffectId::SHADOW_WORD,
-            dispel: Dispel::Basic,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
             amount: dps.max(1),
             kind: DamageKind::Magical,
@@ -415,7 +414,6 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::WARLOCK_GOLEM_IMMOLATION,
-                    Dispel::No,
                     StatDelta {
                         armor_tenths: (bonus_armor * 10) as i16,
                         incoming_damage_pct: -(bonus_resist as i16),
@@ -462,7 +460,6 @@ impl World {
                 imp,
                 ModifierKind::stat_mod(
                     EffectId::WARLOCK_IMP_SPEED,
-                    Dispel::No,
                     StatDelta {
                         move_speed: extra_ms as i16,
                         ..StatDelta::ZERO
@@ -670,7 +667,6 @@ impl World {
             .min(max_slow);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::UPHEAVAL,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: -(slow_pct as i16),
                 ..StatDelta::ZERO
@@ -695,7 +691,6 @@ impl World {
                 .min(aspd_per_sec * 16);
             let ally_mod = ModifierKind::stat_mod(
                 EffectId::UPHEAVAL_ALLY,
-                Dispel::Basic,
                 StatDelta {
                     attack_speed: aspd as i16,
                     ..StatDelta::ZERO

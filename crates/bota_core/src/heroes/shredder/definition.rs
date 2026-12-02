@@ -18,8 +18,8 @@ abilities!(
     RETURN_CHAKRAM
         .with_hidden(false)
         .with_ultimate(true)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     EXPOSURE_THERAPY,
 );
 

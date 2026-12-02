@@ -554,7 +554,6 @@ fn tower_prioritizes_sieging_catapult_over_idle_hero_and_ignores_unseen_order_ag
     );
     let invis = bota_core::ModifierKind::StatMod {
         effect: bota_proto::EffectId::SHADOW_DANCE,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta::ZERO,
         flags,

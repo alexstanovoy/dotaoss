@@ -167,6 +167,17 @@ impl World {
             if stacked && let Some(home) = self.camp_home.get_mut(beast) {
                 home.stacked = true;
                 home.stacked_by = stacked_by;
+                self.put_modifier(
+                    beast,
+                    crate::game::Modifier::new(
+                        bota_core::ModifierKind::Marker {
+                            effect: bota_proto::EffectId::STACKED_NEUTRAL,
+                        },
+                        None,
+                        None,
+                        None,
+                    ),
+                );
             }
         }
     }

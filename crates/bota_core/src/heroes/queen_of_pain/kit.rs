@@ -111,7 +111,6 @@ pub const QOP_BLINK: AbilityDef = AbilityDef {
     point: QOP_BLINK_CAST_POINT_MS,
     pierces: Pierces::No,
     block: BlockTiming::Never,
-    root_disables: true,
     ..imported_facts(&QUEENOFPAIN_BLINK)
 };
 

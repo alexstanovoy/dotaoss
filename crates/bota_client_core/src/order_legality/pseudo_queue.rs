@@ -358,8 +358,8 @@ pub(super) fn cast_def(body: &UnitView, neutral: Option<ItemId>, order: Order) -
             let id = body.abilities.get(usize::from(slot.0))?.id;
             bota_core::ability_def(id).map(|def| CastDef {
                 ability: Some(id),
-                immediate: def.immediate,
-                ignores_channel: def.ignores_channel,
+                immediate: def.immediate(),
+                ignores_channel: def.ignores_channel(),
                 point: def.point,
             })
         }

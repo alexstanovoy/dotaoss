@@ -223,7 +223,6 @@ fn arctic_blast_passes_an_out_of_world_unit_by_and_strikes_it_on_its_return() {
     }
     let swallowed = ModifierKind::StatMod {
         effect: bota_proto::EffectId::SNAPFIRE_GOBBLE_UP_UNIT,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta::ZERO,
         flags: bota_core::ModFlags::NONE,

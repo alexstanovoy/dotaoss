@@ -6,8 +6,8 @@ use bota_core::heroes::mirana::data::{
     MIRANA_ARROW_V, MIRANA_CELESTIAL_QUIVER_V, MIRANA_INVIS_V, MIRANA_LEAP_V, MIRANA_STARFALL_V,
 };
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
-    per_tick, point_ahead, rules, segment_distance_squared,
+    ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, facing_towards, per_tick,
+    point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -320,7 +320,7 @@ impl World {
         });
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::MIRANA_LEAP, CoreDispel::No, ModFlags::FREE_PATHING),
+            Mk::state(Ef::MIRANA_LEAP, ModFlags::FREE_PATHING),
             Some(caster),
             Ab::LEAP,
             Some(flight_ticks),
@@ -342,7 +342,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::MIRANA_LEAP_BUFF,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct,
                     attack_speed,
@@ -554,7 +553,6 @@ impl World {
             buff.unit,
             Mk::StatMod {
                 effect: Ef::MOONLIGHT_SHADOW,
-                dispel: CoreDispel::No,
                 stackable: false,
                 delta: StatDelta {
                     move_speed_pct: buff.move_pct,

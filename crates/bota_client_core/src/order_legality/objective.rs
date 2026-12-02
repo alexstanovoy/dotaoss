@@ -164,7 +164,7 @@ fn hidden_control(body: &UnitView, def: &AbilityDef) -> Verdict {
     let stunning = ModFlags::STUNNED.and(ModFlags::FEARED).and(ModFlags::HEXED);
     if possible_control(body, stunning) || has_effect(body, EffectId::SUPERNOVA_HIDING) {
         Verdict::Unknown(UnknownReason::HiddenState)
-    } else if def.root_disables && possible_control(body, ModFlags::LEASHED) {
+    } else if def.root_disables() && possible_control(body, ModFlags::LEASHED) {
         Verdict::Unknown(UnknownReason::RootState)
     } else {
         Verdict::Legal

@@ -276,6 +276,8 @@ impl World {
             act:
                 Act::Pulses {
                     radius,
+                    radius_step,
+                    count,
                     damage,
                     slow_ms,
                     ..
@@ -293,7 +295,9 @@ impl World {
             ability,
             level: pulser.level,
         };
-        let radius = self.devour_ability_radius(cast.caster, cast.inflictor(), radius);
+        let index = i32::from(count - 1 - pulser.left);
+        let radius =
+            self.devour_ability_radius(cast.caster, cast.inflictor(), radius + index * radius_step);
         for foe in self.foes_within(marker, spot, rules::units(radius)) {
             if !self.spell_reaches(cast.ability.id(), foe) {
                 continue;
@@ -319,8 +323,8 @@ impl World {
             if self.tick < pulser.due {
                 continue;
             }
-            self.pulse(marker, pulser);
             pulser.left -= 1;
+            self.pulse(marker, pulser);
             pulser.due += pulser.interval;
             if pulser.left == 0 {
                 self.pulser.remove(marker);

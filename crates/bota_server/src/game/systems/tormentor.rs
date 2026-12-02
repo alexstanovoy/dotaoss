@@ -224,7 +224,7 @@ impl World {
         self.put_modifier(
             unit,
             Modifier::new(
-                ModifierKind::state(EffectId::MINIBOSS_REFLECT, Dispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::MINIBOSS_REFLECT, ModFlags::NONE),
                 Some(unit),
                 Some(Inflictor::Ability(AbilityId::MINIBOSS_REFLECT)),
                 None,
@@ -410,11 +410,7 @@ impl World {
             self.put_modifier(
                 target,
                 Modifier::new(
-                    ModifierKind::state(
-                        EffectId::MINIBOSS_ALLEVIATION_ACTIVE,
-                        Dispel::No,
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::state(EffectId::MINIBOSS_ALLEVIATION_ACTIVE, ModFlags::NONE),
                     None,
                     inf,
                     Some(TORMENTOR_ALLEVIATION_LINGER_TICKS),
@@ -478,7 +474,7 @@ impl World {
             self.put_modifier(
                 tormentor,
                 Modifier::new(
-                    ModifierKind::state(EffectId::MINIBOSS_RADIANCE, Dispel::No, ModFlags::NONE),
+                    ModifierKind::state(EffectId::MINIBOSS_RADIANCE, ModFlags::NONE),
                     Some(tormentor),
                     Some(Inflictor::Ability(AbilityId::MINIBOSS_RADIANCE)),
                     None,

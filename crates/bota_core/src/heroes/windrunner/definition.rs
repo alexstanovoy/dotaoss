@@ -22,7 +22,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, SHACKLESHOT),
+    effect!(strong_debuff, SHACKLESHOT),
     effect!(dispellable_debuff, POWERSHOT_SLOW),
     effect!(fleeting, WINDRUN),
     effect!(buff, FOCUSFIRE),

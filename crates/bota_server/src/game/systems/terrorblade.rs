@@ -7,10 +7,7 @@
 //! - R — Sunder (`terrorblade_sunder`)
 //! - Innate — Dark Unity (`terrorblade_dark_unity`)
 
-use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, point_ahead,
-    rules as r,
-};
+use bota_core::{ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules as r};
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
     UnitKind, Vec2,
@@ -103,7 +100,6 @@ impl World {
         let bonus_range = self.lv_int(source, &TERRORBLADE_METAMORPHOSIS_V.bonus_range, lvl);
         let meta = Mk::stat_mod(
             Ef::METAMORPHOSIS,
-            CoreDispel::No,
             StatDelta {
                 attack_range: bonus_range as i16,
                 ..StatDelta::ZERO
@@ -135,7 +131,6 @@ impl World {
         let potency_pct = self.lv_int(caster, &d.illusion_effectiveness, lvl) as u8;
         let slow_mod = Mk::stat_mod(
             Ef::REFLECTION_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -(self.lv_int(caster, &d.move_slow, lvl) as i16),
                 attack_speed: -(self.lv_int(caster, &d.attack_slow, lvl) as i16),
@@ -238,7 +233,6 @@ impl World {
         self.set_team(ill, team);
         let invuln_mod = Mk::state(
             Ef::REFLECTION_ILLUSION,
-            CoreDispel::No,
             ModFlags::INVULNERABLE.and(ModFlags::PHASED),
         );
         self.apply_ability_stat_mod(ill, invuln_mod, Some(caster), Ab::REFLECTION, None);
@@ -435,7 +429,6 @@ impl World {
         let dur = self.lv_ticks(caster, &d.duration, 0).max(1);
         let buff = Mk::StatMod {
             effect: Ef::DEMON_ZEAL,
-            dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
                 attack_speed: self.lv_int(caster, &d.berserk_bonus_attack_speed, 0) as i16,
@@ -624,7 +617,6 @@ impl World {
             if pct != 0 {
                 let aura = Mk::stat_mod(
                     Ef::DARK_UNITY,
-                    CoreDispel::No,
                     StatDelta {
                         outgoing_damage_pct: pct as i16,
                         ..StatDelta::ZERO
@@ -771,7 +763,7 @@ impl World {
         if fear == 0 || self.kind.get(victim) != Some(&UnitKind::Hero) {
             return;
         }
-        let fear_mod = Mk::state(Ef::TERROR_WAVE_FEAR, CoreDispel::Basic, ModFlags::FEARED);
+        let fear_mod = Mk::state(Ef::TERROR_WAVE_FEAR, ModFlags::FEARED);
         self.apply_ability_stat_mod(victim, fear_mod, Some(owner), Ab::TERROR_WAVE, Some(fear));
     }
 

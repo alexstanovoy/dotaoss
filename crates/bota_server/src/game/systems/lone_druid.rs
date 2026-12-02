@@ -21,7 +21,7 @@ use bota_core::heroes::lone_druid::{
     LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS, LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS,
     LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS, SPIRIT_BEAR_TALENTS, SPIRIT_BEAR_UNIT,
 };
-use bota_core::{Dispel, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Inflictor, TalentSlot, Talents, Target, UnitKind, Vec2,
 };
@@ -601,7 +601,6 @@ impl World {
         let beat = per_second * ROOT_BEAT_TICKS as i32 / rules::TICKS_PER_SECOND as i32;
         let kind = ModifierKind::Periodic {
             effect: EffectId::LONE_DRUID_ENTANGLED,
-            dispel: Dispel::Basic,
             interval_ticks: ROOT_BEAT_TICKS as u16,
             amount: beat,
             kind: DamageKind::Magical,
@@ -659,11 +658,7 @@ impl World {
     }
 
     fn empower_with_entangle(&mut self, caster: Entity, ticks: u32) {
-        let buff = ModifierKind::state(
-            EffectId::LONE_DRUID_ENTANGLE_BUFF,
-            Dispel::No,
-            ModFlags::NONE,
-        );
+        let buff = ModifierKind::state(EffectId::LONE_DRUID_ENTANGLE_BUFF, ModFlags::NONE);
         self.apply_ability_mod(
             caster,
             buff,
@@ -717,7 +712,6 @@ impl World {
     fn fear_toward_fountain(&mut self, roarer: Entity, enemy: Entity, pct: i32, ticks: u32) {
         let kind = ModifierKind::stat_mod(
             EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: i16::try_from(pct).unwrap_or(0),
                 ..StatDelta::ZERO
@@ -785,12 +779,7 @@ impl World {
         self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
         });
-        let kind = ModifierKind::stat_mod(
-            EffectId::LONE_DRUID_TRUE_FORM,
-            Dispel::No,
-            delta,
-            ModFlags::NONE,
-        );
+        let kind = ModifierKind::stat_mod(EffectId::LONE_DRUID_TRUE_FORM, delta, ModFlags::NONE);
         self.put_modifier(
             druid,
             crate::game::Modifier::new(
@@ -949,7 +938,6 @@ impl World {
         if want > 0 {
             let kind = ModifierKind::stat_mod(
                 EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
-                Dispel::No,
                 StatDelta {
                     move_speed: want,
                     ..StatDelta::ZERO

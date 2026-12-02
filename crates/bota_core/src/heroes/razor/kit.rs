@@ -72,12 +72,14 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 pub const PLASMA_FIELD: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&RAZOR_PLASMA_FIELD))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::PLASMA_FIELD,
     key: RAZOR_PLASMA_FIELD.key,
 
     max_level: RAZOR_PLASMA_FIELD.max_level,
     passive: false,
-    immediate: true,
     mana: &PLASMA_FIELD_MANA,
     cooldown: &PLASMA_FIELD_COOLDOWN,
     range: PLASMA_FIELD_RADIUS,
@@ -122,12 +124,14 @@ pub const UNSTABLE_CURRENT: AbilityDef = AbilityDef {
 };
 
 pub const EYE_OF_THE_STORM: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&RAZOR_EYE_OF_THE_STORM))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::EYE_OF_THE_STORM,
     key: RAZOR_EYE_OF_THE_STORM.key,
 
     max_level: RAZOR_EYE_OF_THE_STORM.max_level,
     passive: false,
-    immediate: true,
     ultimate: RAZOR_EYE_OF_THE_STORM.ultimate,
     mana: &EYE_OF_THE_STORM_MANA,
     cooldown: &EYE_OF_THE_STORM_COOLDOWN,

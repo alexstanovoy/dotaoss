@@ -172,7 +172,7 @@ pub(crate) enum HitTrigger {
         target: Entity,
         effect: EffectId,
         absorbed: i32,
-        source: Option<Entity>,
+        reflected: bool,
     },
 }
 
@@ -575,11 +575,8 @@ impl World {
                     target,
                     effect,
                     absorbed,
-                    source,
-                } if effect == EffectId::APHOTIC_SHIELD => {
-                    self.on_aphotic_shield_absorbed(target, absorbed, source);
-                }
-                HitTrigger::BarrierAbsorbed { .. } => {}
+                    reflected,
+                } => self.on_barrier_absorbed(target, effect, absorbed, reflected),
             }
         }
         self.sync_aphotic_shields_after_hits();
@@ -2044,7 +2041,6 @@ impl HitCx<'_> {
                     Modifier::new(
                         ModifierKind::state(
                             bota_proto::EffectId::FOWL_PLAY_INVULN,
-                            bota_core::Dispel::No,
                             bota_core::ModFlags::INVULNERABLE,
                         ),
                         Some(target),
@@ -2102,7 +2098,6 @@ impl HitCx<'_> {
                     Modifier::new(
                         ModifierKind::state(
                             bota_proto::EffectId::BORROWED_TIME,
-                            bota_core::Dispel::No,
                             bota_core::ModFlags::NONE,
                         ),
                         Some(target),
@@ -3053,7 +3048,7 @@ fn absorb_barrier(
                     target: blow.target,
                     effect: *effect,
                     absorbed: absorbed.ceil(),
-                    source: blow.source,
+                    reflected: blow.flags().intersects(DamageFlags::REFLECTION),
                 });
             }
             absorbed

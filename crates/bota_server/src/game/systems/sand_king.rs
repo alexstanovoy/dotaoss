@@ -2,8 +2,8 @@
 //! Epicenter, and Caustic Finale (innate).
 
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind, StatDelta, clamp_to_map,
-    facing_towards, move_towards, rules, segment_distance_squared,
+    ItemPotency, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, move_towards,
+    rules, segment_distance_squared,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -109,13 +109,6 @@ impl World {
         else {
             return false;
         };
-        // Point validation checks unit visibility before reflection or spell block can trigger.
-        if let Some(on) = self.unit_aimed_at(target)
-            && self.foes(caster, on)
-            && !self.resolve_unit_spell_target(caster, on, ab, self.item_wave_c.reflecting)
-        {
-            return true;
-        }
         let idx = level.min(3);
         let data = &SANDKING_BURROWSTRIKE_V;
         let max_range = self.reach_of(caster, self.lv_int(caster, &data.ability_cast_range, idx));
@@ -170,11 +163,7 @@ impl World {
             }
             self.apply_ability_stat_mod(
                 e,
-                ModifierKind::state(
-                    EffectId::BURROWSTRIKE_STUN,
-                    CoreDispel::Strong,
-                    ModFlags::STUNNED,
-                ),
+                ModifierKind::state(EffectId::BURROWSTRIKE_STUN, ModFlags::STUNNED),
                 Some(caster),
                 ab,
                 Some(stun_ticks),
@@ -294,7 +283,7 @@ impl World {
         });
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::state(EffectId::SAND_STORM, CoreDispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::SAND_STORM, ModFlags::NONE),
             Some(caster),
             AbilityId::SAND_STORM,
             Some(duration),
@@ -417,7 +406,6 @@ impl World {
                 v,
                 ModifierKind::stat_mod(
                     EffectId::SCORPION_STRIKE_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -slow_pct,
                         ..StatDelta::ZERO
@@ -453,11 +441,7 @@ impl World {
             .max(1);
         self.apply_ability_mod(
             def,
-            ModifierKind::state(
-                EffectId::CAUSTIC_FINALE_ORB,
-                CoreDispel::Basic,
-                ModFlags::NONE,
-            ),
+            ModifierKind::state(EffectId::CAUSTIC_FINALE_ORB, ModFlags::NONE),
             Some(atk),
             AbilityId::CAUSTIC_FINALE,
             Some(dur),
@@ -549,7 +533,7 @@ impl World {
         });
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::state(EffectId::EPICENTER, CoreDispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::EPICENTER, ModFlags::NONE),
             Some(caster),
             AbilityId::EPICENTER,
             Some(total_ticks),
@@ -586,7 +570,6 @@ impl World {
                 e,
                 ModifierKind::stat_mod(
                     EffectId::EPICENTER_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: slow_ms,
                         attack_speed: slow_as,
@@ -677,7 +660,6 @@ impl World {
                     e,
                     ModifierKind::stat_mod(
                         EffectId::SAND_STORM_SLOW,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: -st.slow_pct,
                             evasion_pct: -st.blind_pct,

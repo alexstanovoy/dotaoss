@@ -93,12 +93,14 @@ pub const HEADSHOT: AbilityDef = AbilityDef {
 };
 
 pub const TAKE_AIM: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&SNIPER_TAKE_AIM))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::TAKE_AIM,
     key: SNIPER_TAKE_AIM.key,
 
     max_level: SNIPER_TAKE_AIM.max_level,
     passive: false,
-    immediate: true,
     mana: &TAKE_AIM_MANA,
     cooldown: &TAKE_AIM_COOLDOWN,
     pierces: Pierces::No,

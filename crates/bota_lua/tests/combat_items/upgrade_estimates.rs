@@ -11,7 +11,7 @@ fn shard_boosted(actor: &UnitView) -> AbilityId {
     bota_core::ABILITIES
         .iter()
         .filter(|def| {
-            !def.passive && !def.toggle && bota_core::NeutralAbility::of(def.id).is_none()
+            !def.passive && !def.toggle() && bota_core::NeutralAbility::of(def.id).is_none()
         })
         .map(|def| def.id)
         .find(|&id| {

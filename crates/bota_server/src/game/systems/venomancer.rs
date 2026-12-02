@@ -3,8 +3,8 @@
 
 use bota_core::heroes::venomancer::PLAGUE_WARD_UNIT;
 use bota_core::{
-    Dispel as CoreDispel, GoldRange, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    isqrt64, per_tick, point_ahead, rules, segment_distance_squared,
+    GoldRange, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, per_tick,
+    point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
@@ -118,24 +118,19 @@ impl World {
         let beat_dmg = (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND))
             .max(0) as i32;
         let undispellable = self.lv_int(caster, &SNAKEBITE_V.undispellable, level) > 0;
-        let dispel = if undispellable {
-            CoreDispel::No
-        } else {
-            CoreDispel::Basic
-        };
         if self.alive(on) {
             self.apply_ability_stat_mod(
                 on,
                 Mk::Periodic {
                     effect: Ef::VENOMANCER_SNAKEBITE,
-                    dispel,
+
                     interval_ticks: interval,
                     amount: beat_dmg,
                     kind: Dk::Magical,
                     is_heal: false,
                     lethal: true,
                     delta: bota_core::PeriodicStats::ZERO,
-                    flags: ModFlags::NONE,
+                    flags: ModFlags::UNDISPELLABLE.when(undispellable),
                     since: self.tick,
                 },
                 Some(caster),
@@ -218,7 +213,7 @@ impl World {
         };
         self.apply_ability_stat_mod(
             ward,
-            Mk::state(Ef::VENOMANCER_PLAGUE_WARD, CoreDispel::No, flags),
+            Mk::state(Ef::VENOMANCER_PLAGUE_WARD, flags),
             Some(owner),
             Ab::PLAGUE_WARD,
             None,
@@ -284,7 +279,6 @@ impl World {
             on,
             Mk::Periodic {
                 effect,
-                dispel: CoreDispel::Basic,
                 interval_ticks: rules::TICKS_PER_SECOND as u16,
                 amount: dps,
                 kind: Dk::Magical,
@@ -444,7 +438,6 @@ impl World {
                 victim,
                 Mk::stat_mod(
                     effect,
-                    CoreDispel::No,
                     StatDelta {
                         magic_resist_pct: -mres_reduce,
                         ..StatDelta::ZERO
@@ -552,7 +545,6 @@ impl World {
                         other,
                         Mk::Periodic {
                             effect: Ef::VENOMANCER_VENOMOUS_GALE,
-                            dispel: CoreDispel::Basic,
                             interval_ticks: wave.tick_interval,
                             amount: wave.tick_damage,
                             kind: Dk::Magical,
@@ -678,7 +670,6 @@ impl World {
                 enemy,
                 Mk::stat_mod(
                     Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
-                    CoreDispel::No,
                     StatDelta {
                         move_speed_pct: -host.slow_pct,
                         ..StatDelta::ZERO

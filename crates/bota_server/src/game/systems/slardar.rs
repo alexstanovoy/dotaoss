@@ -69,7 +69,6 @@ impl World {
         };
         let buff = Mk::stat_mod(
             Ef::SLARDAR_SPRINT,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: bonus_speed,
                 ..StatDelta::ZERO
@@ -174,7 +173,6 @@ impl World {
         if total_slow_ticks > 0 {
             let slow = Mk::stat_mod(
                 Ef::SLITHEREEN_CRUSH_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: move_slow,
                     attack_speed: attack_slow,
@@ -227,19 +225,13 @@ impl World {
         let armor_red = self.lv_int(caster, &CORROSIVE_HAZE_V.armor_reduction, lvl);
         let armor_tenths = (armor_red * 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         let undispellable = self.lv_int(caster, &CORROSIVE_HAZE_V.undispellable, lvl) > 0;
-        let dispel = if undispellable {
-            CoreDispel::No
-        } else {
-            CoreDispel::Basic
-        };
         let debuff = Mk::stat_mod(
             Ef::SLARDAR_AMPLIFY_DAMAGE,
-            dispel,
             StatDelta {
                 armor_tenths,
                 ..StatDelta::ZERO
             },
-            ModFlags::REVEALED,
+            ModFlags::REVEALED.and(ModFlags::UNDISPELLABLE.when(undispellable)),
         );
         self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::CORROSIVE_HAZE, Some(duration));
 
@@ -437,7 +429,6 @@ impl World {
                     .clamp(0, i32::from(i16::MAX)) as i16;
                 let buff = Mk::StatMod {
                     effect: Ef::SLARDAR_SEABORN_SENTINEL_RIVER,
-                    dispel: CoreDispel::No,
                     stackable: false,
                     delta: StatDelta {
                         move_speed_pct: speed,

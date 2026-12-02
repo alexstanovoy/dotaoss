@@ -359,7 +359,7 @@ pub fn order_mana_is_affordable_with_neutral(
                 .get(usize::from(slot.0))
                 .is_some_and(|ability| {
                     let immediate =
-                        bota_core::ability_def(ability.id).is_some_and(|def| def.immediate);
+                        bota_core::ability_def(ability.id).is_some_and(|def| def.immediate());
                     ability
                         .mana_cost
                         .is_some_and(|cost| owing.allows_cast(mana, ability.id, cost, immediate))

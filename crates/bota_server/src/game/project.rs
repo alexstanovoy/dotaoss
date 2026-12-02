@@ -1141,7 +1141,7 @@ impl World {
             max_hp: stats.max_hp.to_int(),
             mana: shown(mana),
             max_mana: stats.max_mana.to_int(),
-            move_speed: stats.move_speed,
+            move_speed: self.channel_move_speed(entity, stats.move_speed),
             attack_damage: stats.damage + stats.damage_spread / 2,
             attack_damage_min: stats.damage,
             attack_damage_max: stats.damage + stats.damage_spread,
@@ -2267,9 +2267,6 @@ impl World {
                 *points_spent.get_or_init(|| book.points_spent())
             });
         let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
-        if self.is_aoe_cold_feet(entity, ability.id) {
-            view.aim = bota_proto::Aim::Point;
-        }
         view.max_level = book.max_level(ability.id);
         if !self.linked_command_active(entity, ability.id) {
             view.level = Some(0);
@@ -2291,6 +2288,10 @@ impl World {
         }
         (view.charges, view.charge_restore_left) = self.project_ability_charges(entity, ability);
         if let Some(def) = bota_core::ability_def(ability.id) {
+            view.aim = bota_core::effective_targeting(def, upgrades, ability.auto_cast, |key| {
+                book.has_talent_key(key)
+            })
+            .aim;
             view.cooldown_left = self.cast_wait(entity, *ability, def);
         }
         view.mana_cost = Some(self.ability_mana_cost(entity, ability.id, ability.level));

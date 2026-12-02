@@ -293,7 +293,6 @@ impl World {
             if slow_dur > 0 && slow_pct > 0 {
                 let slow_mod = Mk::stat_mod(
                     Ef::SWASHBUCKLE_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -(slow_pct as i16),
                         ..StatDelta::ZERO
@@ -352,11 +351,7 @@ impl World {
             elapsed: 0,
             total,
         });
-        let hop_mod = Mk::state(
-            Ef::SHIELD_CRASH_JUMP,
-            CoreDispel::No,
-            ModFlags::FLIES.and(ModFlags::PHASED),
-        );
+        let hop_mod = Mk::state(Ef::SHIELD_CRASH_JUMP, ModFlags::FLIES.and(ModFlags::PHASED));
         self.apply_ability_mod(
             u,
             hop_mod,
@@ -488,7 +483,6 @@ impl World {
         let attack_slow = self.lv_int(by, &d.attack_slow, idx).abs();
         let debuff = Mk::stat_mod(
             Ef::LUCKY_SHOT,
-            CoreDispel::Basic,
             StatDelta {
                 armor_tenths: -(armor * 10) as i16,
                 attack_speed: -(attack_slow as i16),
@@ -523,7 +517,6 @@ impl World {
         });
         let rollup_mod = Mk::StatMod {
             effect: Ef::ROLLUP,
-            dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
                 magic_resist_pct: mr as i16,
@@ -598,7 +591,6 @@ impl World {
     fn gyroshell_mod(mr: i32) -> Mk {
         Mk::stat_mod(
             Ef::GYROSHELL,
-            CoreDispel::No,
             StatDelta {
                 magic_resist_pct: mr as i16,
                 ..StatDelta::ZERO
@@ -700,7 +692,7 @@ impl World {
         for (u, pos, radius) in bearers {
             let enemies = self.enemy_area_targets(u, pos, radius, true);
             for v in enemies {
-                let debuff = Mk::state(Ef::FORTUNE_FAVORS_THE_BOLD, CoreDispel::No, ModFlags::NONE);
+                let debuff = Mk::state(Ef::FORTUNE_FAVORS_THE_BOLD, ModFlags::NONE);
                 self.apply_ability_stat_mod(
                     v,
                     debuff,
@@ -945,7 +937,7 @@ impl World {
             if damage > 0 {
                 self.push_spell_hit(Some(caster), ability, victim, damage, Dk::Physical, amp);
             }
-            let stun = Mk::state(Ef::GYROSHELL_STUNNED, CoreDispel::Strong, ModFlags::STUNNED);
+            let stun = Mk::state(Ef::GYROSHELL_STUNNED, ModFlags::STUNNED);
             self.apply_ability_mod(victim, stun, Some(caster), ability, Some(stun_ticks));
             if self.blocks_instant_effect(victim, false) {
                 continue;

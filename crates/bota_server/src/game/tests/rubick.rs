@@ -703,9 +703,8 @@ fn watched_axe(f: &mut HeroTestFixture) -> Entity {
     // Rubick only hurts the Axe where a test says so.
     let disarmed = bota_core::ModifierKind::StatMod {
         effect: Ef::GRAVE_CHILL_DEBUFF,
-        dispel: bota_core::Dispel::No,
         delta: bota_core::StatDelta::ZERO,
-        flags: bota_core::ModFlags::DISARMED,
+        flags: bota_core::ModFlags::DISARMED.and(bota_core::ModFlags::UNDISPELLABLE),
         stackable: false,
     };
     let modifier = crate::game::Modifier::new(disarmed, None, None, None);
@@ -1244,12 +1243,11 @@ fn reset_hero_clears_rubick_kill_stacks() {
 /// thief with it; one with a timer runs out on its own.
 #[test]
 fn a_replaced_steal_takes_its_timerless_modifiers_with_it() {
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     let mut f = rubick(2500);
     assert!(f.world.grant_stolen_spell(f.hero, Ab::WARCRY, 1, [0; 3]));
     let laid = |effect| ModifierKind::StatMod {
         effect,
-        dispel: Dispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::NONE,

@@ -2,11 +2,11 @@ unit!(700);
 
 abilities!(
     SPECTRAL_DAGGER
-        .with_point_or_unit(true)
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
         .with_block(BlockTiming::Impact),
     SHADOW_STEP.with_block(BlockTiming::Cast),
-    DISPERSION.with_passive(false).with_immediate(true),
-    REALITY.with_hidden(false).with_immediate(true),
+    DISPERSION.with_passive(false).with_behavior_flags(crate::Behavior::IMMEDIATE),
+    REALITY.with_hidden(false).with_behavior_flags(crate::Behavior::IMMEDIATE),
     HAUNT,
     DESOLATE,
 );

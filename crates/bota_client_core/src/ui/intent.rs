@@ -361,7 +361,7 @@ impl App {
             .and_then(|unit| unit.abilities.get(usize::from(index)))
             .is_some_and(|ability| {
                 ability.id == bota_proto::AbilityId::PETRIFY
-                    || bota_core::ability_def(ability.id).is_some_and(|def| def.point_or_unit)
+                    || bota_core::ability_def(ability.id).is_some_and(|def| def.point_or_unit())
             })
     }
 
@@ -374,8 +374,7 @@ impl App {
         if let Slot::Ability(slot) = slot
             && let Some(held) = self.slot_unit()?.abilities.get(usize::from(slot))
             && let Some(def) = bota_core::ability_def(held.id)
-            && let Some(data) = bota_core::ability_data(def.key)
-            && data.behavior.has(bota_core::Behavior::UNIT_TARGET)
+            && def.unit_targeted()
         {
             return unit.map(Target::Unit);
         }

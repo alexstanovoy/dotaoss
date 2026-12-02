@@ -3,7 +3,7 @@ unit!(840);
 abilities!(
     SHOCKWAVE,
     EMPOWER,
-    SKEWER.with_root_disables(true),
+    SKEWER,
     HORN_TOSS.with_scepter(true).with_hidden(false),
     REVERSE_POLARITY,
     SOLID_CORE,
@@ -24,7 +24,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(fleeting, MAGNATAUR_EMPOWER),
     effect!(debuff, MAGNATAUR_SKEWER_IMPACT),
     effect!(dispellable_debuff, MAGNATAUR_SKEWER_SLOW),
-    effect!(debuff, MAGNATAUR_HORN_TOSS),
+    effect!(strong_debuff, MAGNATAUR_HORN_TOSS),
     effect!(dispellable_debuff, MAGNATAUR_HORN_TOSS_SLOW),
     EffectDef {
         strong_dispellable: true,

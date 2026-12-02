@@ -53,7 +53,7 @@ impl World {
                     .get(caster)
                     .and_then(|b| b.slots.get(usize::from(slot.0)))
                     .and_then(|s| bota_core::ability_def(s.id))
-                    .is_some_and(|d| d.immediate);
+                    .is_some_and(|d| d.immediate());
                 if immediate {
                     if let Some(orders) = self.orders.get_mut(caster) {
                         orders.immediate = Some(pending);
@@ -142,7 +142,7 @@ impl World {
                 self.free_to_cast(caster) || (def.cast_while_stunned && self.alive(caster))
             };
             if !enabled
-                || (self.silenced(caster) && !def.cast_while_silenced && !journey)
+                || (self.silenced(caster) && !def.cast_while_silenced() && !journey)
                 || !self.castable(caster, state)
             {
                 continue;

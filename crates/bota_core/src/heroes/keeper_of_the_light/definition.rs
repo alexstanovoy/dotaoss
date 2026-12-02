@@ -36,8 +36,8 @@ abilities!(
     WILL_O_WISP.with_scepter(true).with_hidden(false),
     ILLUMINATE_END
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     BRIGHT_SPEED.with_granted_at(1),
 );
 

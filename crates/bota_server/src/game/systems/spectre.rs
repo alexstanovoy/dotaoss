@@ -3,8 +3,8 @@
 
 use bota_core::heroes::spectre::data::SPECTRE_SPECTRAL_DAGGER;
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    facing_towards, move_towards, point_ahead, rules,
+    ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
+    move_towards, point_ahead, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -393,7 +393,6 @@ impl World {
                 enemy,
                 Mk::stat_mod(
                     Ef::HAUNT_FEAR,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -slow,
                         ..StatDelta::ZERO
@@ -527,7 +526,7 @@ impl World {
             .max(1);
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::DISPERSION_BOOST, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::DISPERSION_BOOST, ModFlags::NONE),
             Some(caster),
             Ab::DISPERSION,
             Some(dur),
@@ -615,7 +614,7 @@ impl World {
             if self.is_hero(enemy) {
                 self.apply_ability_mod(
                     enemy,
-                    Mk::state(Ef::SPECTRAL_DAGGER_TRACK, CoreDispel::Basic, ModFlags::NONE),
+                    Mk::state(Ef::SPECTRAL_DAGGER_TRACK, ModFlags::NONE),
                     Some(d.caster),
                     Ab::SPECTRAL_DAGGER,
                     Some(d.hero_path_duration),
@@ -749,11 +748,6 @@ impl World {
             target,
             Mk::stat_mod(
                 effect,
-                if speed < 0 {
-                    CoreDispel::Basic
-                } else {
-                    CoreDispel::No
-                },
                 StatDelta {
                     move_speed_pct: speed,
                     ..StatDelta::ZERO

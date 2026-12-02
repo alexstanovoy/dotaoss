@@ -176,7 +176,6 @@ fn relocation_uses_natural_cycle_and_lags_20_00_flip_by_102_ticks() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::DARK_ASCENSION,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::NONE,
@@ -365,7 +364,6 @@ fn armor_floors_at_zero_under_stat_mods_desolator_and_marksmanship() {
     // -35 Amplify Damage floors derived armor at 0, and a further hit stays at 0 armor.
     let amp_dmg = ModifierKind::StatMod {
         effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
-        dispel: bota_core::Dispel::Basic,
         stackable: false,
         delta: StatDelta {
             armor_tenths: -350,
@@ -771,10 +769,9 @@ fn reflect_excludes_invulnerable_doubles_illusions_and_ignores_blade_mail() {
     assert!(world.use_item(sven, 0, Target::None, &mut Vec::new()));
     let invuln = ModifierKind::StatMod {
         effect: EffectId::CYCLONE,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
-        flags: ModFlags::INVULNERABLE,
+        flags: ModFlags::INVULNERABLE.and(bota_core::ModFlags::UNDISPELLABLE),
     };
     world.put_modifier(axe, Modifier::new(invuln, Some(axe), None, Some(90)));
     let ill = world

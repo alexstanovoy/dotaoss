@@ -1,7 +1,7 @@
 //! Bloodseeker (`npc_dota_hero_bloodseeker`): Bloodrage, Blood Rite, Thirst,
 //! Sanguivore (innate), and Rupture.
 
-use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def};
+use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
@@ -44,7 +44,6 @@ impl World {
             .clamp(0, i32::from(i16::MAX)) as i16;
         let kind = Mk::stat_mod(
             Ef::BLOODRAGE,
-            CoreDispel::Basic,
             StatDelta {
                 attack_speed,
                 spell_amp_pct,
@@ -128,7 +127,7 @@ impl World {
         }
 
         if self.alive(on) {
-            let debuff = Mk::state(Ef::BLOODSEEKER_RUPTURE, CoreDispel::No, ModFlags::NONE);
+            let debuff = Mk::state(Ef::BLOODSEEKER_RUPTURE, ModFlags::NONE);
             self.apply_ability_mod(on, debuff, Some(caster), Ab::RUPTURE, Some(duration));
             let pos = self.pos(on).unwrap_or(Vec2::ZERO);
             self.bloodseeker.ruptures.retain(|r| r.target != on);
@@ -358,7 +357,7 @@ impl World {
                 );
             }
             if rite.silence_ticks > 0 && self.alive(enemy) {
-                let silence = Mk::state(Ef::SILENCED, CoreDispel::Basic, ModFlags::SILENCED);
+                let silence = Mk::state(Ef::SILENCED, ModFlags::SILENCED);
                 self.apply_ability_stat_mod(
                     enemy,
                     silence,
@@ -485,11 +484,7 @@ impl World {
                 total_pct += (bonus_ms * missing) / span_milli;
             }
             if hp_pct_milli <= vis_milli {
-                let vis_mod = Mk::state(
-                    Ef::BLOODSEEKER_THIRST_VISION,
-                    CoreDispel::No,
-                    ModFlags::REVEALED,
-                );
+                let vis_mod = Mk::state(Ef::BLOODSEEKER_THIRST_VISION, ModFlags::REVEALED);
                 self.apply_ability_stat_mod(enemy, vis_mod, Some(owner), Ab::THIRST, Some(2));
             }
         }
@@ -497,7 +492,6 @@ impl World {
         if total_pct > 0 {
             let speed_mod = Mk::stat_mod(
                 Ef::BLOODSEEKER_THIRST_SPEED,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: total_pct.clamp(0, i64::from(i16::MAX)) as i16,
                     ..StatDelta::ZERO

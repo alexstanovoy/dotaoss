@@ -2,7 +2,7 @@
 //! `invoker_ticks`.
 
 use bota_core::heroes::invoker::{FORGED_SPIRIT_UNITS, data as d};
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Target, Vec2};
 
 use crate::engine::Entity;
@@ -37,7 +37,7 @@ impl World {
             trigger: self.invoked_int(caster, &data.damage_trigger),
         };
         let duration = self.invoked_ticks(caster, &data.duration);
-        let mark = ModifierKind::state(Ef::COLD_SNAP, Dispel::Basic, ModFlags::NONE);
+        let mark = ModifierKind::state(Ef::COLD_SNAP, ModFlags::NONE);
         self.apply_ability_mod(uc.target, mark, Some(caster), Ab::COLD_SNAP, Some(duration));
         self.invoker
             .cold_snaps
@@ -89,7 +89,7 @@ impl World {
             mana_regen_tenths: tenths(self.invoked_value(caster, &data.mana_regen)),
             ..StatDelta::ZERO
         };
-        let walk = ModifierKind::stat_mod(Ef::GHOST_WALK, Dispel::No, delta, ModFlags::INVISIBLE);
+        let walk = ModifierKind::stat_mod(Ef::GHOST_WALK, delta, ModFlags::INVISIBLE);
         let duration = self.invoked_ticks(caster, &data.duration);
         self.apply_ability_mod(caster, walk, Some(caster), Ab::GHOST_WALK, Some(duration));
         self.ensure_stats(caster);
@@ -169,7 +169,6 @@ impl World {
         let narrow = |value: i32| i16::try_from(value).unwrap_or(i16::MAX);
         let buff = ModifierKind::StatMod {
             effect: Ef::ALACRITY,
-            dispel: Dispel::Basic,
             stackable: false,
             delta: StatDelta {
                 attack_speed: narrow(self.invoked_int(caster, &data.bonus_attack_speed)),

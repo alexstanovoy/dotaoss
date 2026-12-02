@@ -124,7 +124,6 @@ impl World {
         let mut eligible_post_mr: i64 = 0;
         let slow_mod = Mk::stat_mod(
             Ef::OVERWHELMING_ODDS_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -(slow_pct as i16),
                 ..StatDelta::ZERO
@@ -180,7 +179,6 @@ impl World {
                 caster,
                 Mk::stat_mod(
                     Ef::OVERWHELMING_ODDS,
-                    CoreDispel::Basic,
                     StatDelta {
                         attack_speed: bonus_as as i16,
                         ..StatDelta::ZERO
@@ -274,7 +272,6 @@ impl World {
         ) as i16;
         let buff = Mk::StatMod {
             effect: Ef::PRESS_THE_ATTACK,
-            dispel: CoreDispel::Basic,
             stackable: false,
             delta: StatDelta {
                 move_speed_pct: move_speed,
@@ -286,7 +283,6 @@ impl World {
         };
         let immunity_mod = (immunity_dur > 0).then_some(Mk::stat_mod(
             Ef::PRESS_THE_ATTACK_IMMUNITY,
-            CoreDispel::Basic,
             StatDelta {
                 magic_resist_pct: immunity_resist,
                 ..StatDelta::ZERO
@@ -316,7 +312,7 @@ impl World {
         if !self.alive(caster)
             || self.wears_illusion(caster)
             || !self.is_non_illusion_hero(caster)
-            || !ability_def(ability).is_some_and(|d| d.procs_magic_stick && !d.toggle)
+            || !ability_def(ability).is_some_and(|d| d.procs_magic_stick && !d.toggle())
         {
             return;
         }
@@ -359,7 +355,6 @@ impl World {
                 caster,
                 Mk::StatMod {
                     effect: Ef::OUTFIGHT_THEM_BUFF,
-                    dispel: CoreDispel::Basic,
                     stackable: true,
                     delta: StatDelta {
                         armor_tenths,
@@ -507,11 +502,7 @@ impl World {
         );
         self.apply_ability_stat_mod(
             defender,
-            Mk::state(
-                Ef::MOMENT_OF_COURAGE_LIFESTEAL,
-                CoreDispel::Basic,
-                ModFlags::NONE,
-            ),
+            Mk::state(Ef::MOMENT_OF_COURAGE_LIFESTEAL, ModFlags::NONE),
             Some(defender),
             Ab::MOMENT_OF_COURAGE,
             Some(buff_dur),
@@ -554,7 +545,7 @@ impl World {
         let target_flags = caster_flags.and(ModFlags::SILENCED);
         let duel = |opponent: Entity, flags: ModFlags| {
             Modifier::new(
-                Mk::state(Ef::DUEL, CoreDispel::No, flags),
+                Mk::state(Ef::DUEL, flags),
                 Some(opponent),
                 Some(Inflictor::Ability(Ab::DUEL)),
                 Some(dur),

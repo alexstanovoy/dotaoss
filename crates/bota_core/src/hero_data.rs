@@ -758,40 +758,32 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
     let is_opt_unit = b.has(Behavior::OPTIONAL_UNIT_TARGET);
     let is_point = b.has(Behavior::POINT);
 
-    let (aim, point_or_unit) = if is_point && (is_unit_target || is_opt_unit) {
-        (Aim::Point, true)
+    let aim = if b.has(Behavior::VECTOR_TARGETING) {
+        Aim::Vector
+    } else if is_point {
+        Aim::Point
     } else if is_unit_target {
         if data.target_types.is(UnitTargets::TREE) {
-            (Aim::Tree, false)
+            Aim::Tree
         } else if data.target_types.is(UnitTargets::BUILDING) {
-            (Aim::Building, false)
+            Aim::Building
         } else {
-            (Aim::Unit, false)
+            Aim::Unit
         }
-    } else if is_point {
-        (Aim::Point, false)
     } else {
-        (Aim::Own, false)
+        Aim::Own
     };
-
     let at_an_enemy =
         (is_unit_target || is_opt_unit) && matches!(data.target_team, Some(TargetTeam::Enemy));
-    let immediate = b.has(Behavior::IMMEDIATE);
-    let ignores_channel = b.has(Behavior::IGNORE_CHANNEL);
-    let dont_cancel_channel = b.has(Behavior::DONT_CANCEL_CHANNEL);
-    let toggle = b.has(Behavior::TOGGLE);
-    let hidden = b.has(Behavior::HIDDEN);
-    let root_disables = b.has(Behavior::ROOT_DISABLES);
-    let alt_cast = b.has(Behavior::AUTOCAST) || b.has(Behavior::ALT_CASTABLE);
-    let cast_while_silenced = b.has(Behavior::IGNORE_SILENCE);
+    let instant = b.has(Behavior::IMMEDIATE) || b.has(Behavior::IGNORE_CHANNEL);
 
-    let point = if immediate || ignores_channel {
+    let point = if instant {
         0
     } else {
         cast_point_ms_from_data(data)
     };
 
-    let duration = if immediate || ignores_channel {
+    let duration = if instant {
         0
     } else if b.has(Behavior::CHANNELLED) && !data.channel.is_empty() && data.channel[0].0 > 0 {
         data.channel[0].ticks()
@@ -851,14 +843,11 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         id,
         key: data.key,
         aim,
+        behavior: b,
         max_level: data.max_level,
         passive: is_passive,
         ultimate: data.ultimate,
         at_an_enemy,
-        immediate,
-        cast_while_silenced,
-        ignores_channel,
-        dont_cancel_channel,
         mana,
         cooldown,
         cooldown_ms,
@@ -866,7 +855,6 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         cast_range,
         point,
         duration,
-        toggle,
         pierces,
         innate: data.innate,
         stealable: !data.innate,
@@ -874,12 +862,9 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         damage: data.damage,
         dispel: data.dispel,
         granted_at,
-        hidden,
+        hidden: b.has(Behavior::HIDDEN),
         block: BlockTiming::Never,
         targets,
-        root_disables,
-        alt_cast,
-        point_or_unit,
         target_team: data.target_team,
         target_types: data.target_types,
         target_flags: data.target_flags,
@@ -894,6 +879,7 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
 pub const fn imported_facts(data: &'static AbilityData) -> AbilityDef {
     let row = ability_from_data(BARE_ABILITY.id, data);
     AbilityDef {
+        behavior: row.behavior.without(Behavior::TARGETING),
         damage: row.damage,
         dispel: row.dispel,
         breakable: row.breakable,
@@ -1059,9 +1045,15 @@ mod tests {
             "at_an_enemy mismatch for {}",
             a.key
         );
-        assert_eq!(a.immediate, b.immediate, "immediate mismatch for {}", a.key);
         assert_eq!(
-            a.ignores_channel, b.ignores_channel,
+            a.immediate(),
+            b.immediate(),
+            "immediate mismatch for {}",
+            a.key
+        );
+        assert_eq!(
+            a.ignores_channel(),
+            b.ignores_channel(),
             "ignores_channel mismatch for {}",
             a.key
         );
@@ -1100,18 +1092,25 @@ mod tests {
         assert_eq!(a.range, b.range, "range mismatch for {}", a.key);
         assert_eq!(a.point, b.point, "point mismatch for {}", a.key);
         assert_eq!(a.duration, b.duration, "duration mismatch for {}", a.key);
-        assert_eq!(a.toggle, b.toggle, "toggle mismatch for {}", a.key);
+        assert_eq!(a.toggle(), b.toggle(), "toggle mismatch for {}", a.key);
         assert_eq!(a.pierces, b.pierces, "pierces mismatch for {}", a.key);
         assert_eq!(a.block, b.block, "block mismatch for {}", a.key);
         assert_eq!(a.targets, b.targets, "targets mismatch for {}", a.key);
         assert_eq!(
-            a.root_disables, b.root_disables,
+            a.root_disables(),
+            b.root_disables(),
             "root_disables mismatch for {}",
             a.key
         );
-        assert_eq!(a.alt_cast, b.alt_cast, "alt_cast mismatch for {}", a.key);
         assert_eq!(
-            a.point_or_unit, b.point_or_unit,
+            a.alt_cast(),
+            b.alt_cast(),
+            "alt_cast mismatch for {}",
+            a.key
+        );
+        assert_eq!(
+            a.point_or_unit(),
+            b.point_or_unit(),
             "point_or_unit mismatch for {}",
             a.key
         );
@@ -1177,7 +1176,7 @@ mod tests {
 
         let sven_bolt = ability_from_data(AbilityId::STORM_BOLT, &sven::data::SVEN_STORM_BOLT)
             .with_block(BlockTiming::Impact)
-            .with_alt_cast(true);
+            .with_behavior_flags(Behavior::ALT_CASTABLE);
         assert_ability_def_eq(&sven_bolt, &sven::STORM_BOLT);
 
         let sven_cleave =
@@ -1205,8 +1204,8 @@ mod tests {
             ..AbilityData::DEFAULT
         };
         let def = ability_from_data(AbilityId(0), &SILENCED_ALT);
-        assert!(def.alt_cast);
-        assert!(def.cast_while_silenced);
+        assert!(def.alt_cast());
+        assert!(def.cast_while_silenced());
 
         const PCT_LEVELS_VAL: AbilityValue = AbilityValue::with(
             "damage",

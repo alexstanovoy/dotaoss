@@ -8,8 +8,8 @@
 use bota_core::heroes::phoenix::PHOENIX_SUN_UNIT;
 use bota_core::heroes::phoenix::data::PHOENIX_SUN_RAY;
 use bota_core::{
-    Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, facing_towards, move_towards,
-    point_ahead, rules as r, turn_towards,
+    Control, ModFlags, ModifierKind as Mk, facing_towards, move_towards, point_ahead, rules as r,
+    turn_towards,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
@@ -302,11 +302,7 @@ impl World {
             cd_end_tick: 0,
             hit: Vec::new(),
         });
-        let dive_mod = Mk::state(
-            Ef::ICARUS_DIVE,
-            CoreDispel::No,
-            ModFlags::FLIES.and(ModFlags::PHASED),
-        );
+        let dive_mod = Mk::state(Ef::ICARUS_DIVE, ModFlags::FLIES.and(ModFlags::PHASED));
         self.apply_ability_mod(
             u,
             dive_mod,
@@ -493,11 +489,7 @@ impl World {
             swapped: false,
             cd_end_tick: 0,
         });
-        let ray_mod = Mk::state(
-            Ef::SUN_RAY,
-            CoreDispel::No,
-            ModFlags::DISARMED.and(ModFlags::FLIES),
-        );
+        let ray_mod = Mk::state(Ef::SUN_RAY, ModFlags::DISARMED.and(ModFlags::FLIES));
         self.apply_ability_stat_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
         true
     }
@@ -613,7 +605,6 @@ impl World {
     fn hide_in_supernova(&mut self, p: Entity, caster: Entity, pos: Vec2, dur: u32) {
         let hiding = Mk::state(
             Ef::SUPERNOVA_HIDING,
-            CoreDispel::No,
             ModFlags::INVULNERABLE.and(ModFlags::PHASED),
         );
         self.dispel(p, Dispel::Debuffs, DispelPower::Strong);
@@ -672,7 +663,7 @@ impl World {
             Some(hits),
             4,
         );
-        let sun_mod = Mk::state(Ef::PHOENIX_SUN, CoreDispel::No, ModFlags::NONE);
+        let sun_mod = Mk::state(Ef::PHOENIX_SUN, ModFlags::NONE);
         self.apply_ability_mod(sun, sun_mod, Some(u), Ab::SUPERNOVA, Some(life));
         self.hide_in_supernova(u, u, pos, life);
         if let Some(a) = ally {
@@ -776,7 +767,7 @@ impl World {
         let damage = scale_hp(missing, percent, interval, r::TICKS_PER_SECOND);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in self.enemy_area_targets(caster, pos, radius, true) {
-            let debuff = Mk::state(Ef::DYING_LIGHT_DEBUFF, CoreDispel::No, ModFlags::NONE);
+            let debuff = Mk::state(Ef::DYING_LIGHT_DEBUFF, ModFlags::NONE);
             self.apply_ability_mod(
                 victim,
                 debuff,
@@ -808,7 +799,6 @@ impl World {
             self.phoenix.dives[i].hit.push(v);
             let burn = Mk::Periodic {
                 effect: Ef::ICARUS_DIVE_BURN,
-                dispel: CoreDispel::Basic,
                 interval_ticks: tick_iv,
                 amount: per_beat.max(1),
                 kind: Dk::Magical,
@@ -893,7 +883,6 @@ impl World {
         for v in enemies {
             let burn = Mk::Periodic {
                 effect: Ef::FIRE_SPIRIT_BURN,
-                dispel: CoreDispel::Basic,
                 interval_ticks: tick_iv,
                 amount: per_beat.max(1),
                 kind: Dk::Magical,
@@ -1140,7 +1129,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(nova.caster), Dk::Magical);
         let enemies = self.enemy_area_targets(nova.caster, nova.pos, radius, true);
         for v in enemies {
-            let debuff = Mk::state(Ef::PHOENIX_SUN_DEBUFF, CoreDispel::No, ModFlags::NONE);
+            let debuff = Mk::state(Ef::PHOENIX_SUN_DEBUFF, ModFlags::NONE);
             self.apply_ability_mod(v, debuff, Some(nova.caster), Ab::SUPERNOVA, Some(15));
             if beat_dmg > 0 {
                 self.push_spell_hit(

@@ -87,7 +87,6 @@ impl World {
     ) {
         let kind = Mk::StatMod {
             effect,
-            dispel: CoreDispel::No,
             stackable: true,
             delta: StatDelta {
                 str_delta: strength.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
@@ -342,7 +341,6 @@ impl World {
         if z_slow > 0 || z_dmg_red > 0 {
             let bite_debuff = Mk::stat_mod(
                 Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -(z_slow as i16),
                     damage_pct: -(z_dmg_red as i16),
@@ -372,7 +370,6 @@ impl World {
         let ms = self.lv_int(u, &d.movement_bonus, lvl);
         let buff = Mk::stat_mod(
             Ef::FLESH_GOLEM,
-            CoreDispel::No,
             StatDelta {
                 move_speed: ms as i16,
                 ..StatDelta::ZERO
@@ -467,13 +464,12 @@ impl World {
                 let bonus_as = [50i16, 60, 70, 80][tomb_lvl];
                 let frenzy = Mk::stat_mod(
                     Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
-                    CoreDispel::No,
                     StatDelta {
                         move_speed_pct: bonus_ms,
                         attack_speed: bonus_as,
                         ..StatDelta::ZERO
                     },
-                    ModFlags::NONE,
+                    ModFlags::UNDISPELLABLE,
                 );
                 self.apply_ability_stat_mod(by, frenzy, Some(by), Ab::TOMBSTONE, Some(75));
             }
@@ -488,7 +484,6 @@ impl World {
         let dur = self.lv_ticks(by, &d.slow_duration, lvl);
         let plague = Mk::stat_mod(
             Ef::FLESH_GOLEM_PLAGUE,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -(slow as i16),
                 incoming_damage_pct: amp as i16,
@@ -568,7 +563,7 @@ impl World {
         let delay = self
             .lv_ticks(entity, &UNDYING_CEASELESS_DIRGE_V.respawn_delay, 0)
             .max(60);
-        let buff = Mk::state(Ef::CEASELESS_DIRGE_BUFF, CoreDispel::No, ModFlags::NONE);
+        let buff = Mk::state(Ef::CEASELESS_DIRGE_BUFF, ModFlags::NONE);
         self.apply_ability_mod(
             entity,
             buff,
@@ -597,7 +592,7 @@ impl World {
         let dur = self
             .lv_ticks(hero, &UNDYING_CEASELESS_DIRGE_V.respawn_delay, 0)
             .max(60);
-        let buff = Mk::state(Ef::CEASELESS_DIRGE_BUFF, CoreDispel::No, ModFlags::NONE);
+        let buff = Mk::state(Ef::CEASELESS_DIRGE_BUFF, ModFlags::NONE);
         self.apply_ability_stat_mod(hero, buff, Some(hero), Ab::CEASELESS_DIRGE, Some(dur));
     }
 }

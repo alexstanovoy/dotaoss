@@ -72,20 +72,20 @@ pub const ELDER_TITAN_ECHO_STOMP_SPIRIT_V: EchoStompSpiritValues = EchoStompSpir
 };
 
 abilities!(
-    ECHO_STOMP.with_alt_cast(true),
+    ECHO_STOMP.with_behavior_flags(crate::Behavior::ALT_CASTABLE),
     ANCESTRAL_SPIRIT,
     NATURAL_ORDER,
     MOVE_SPIRIT
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true)
-        .with_cast_while_silenced(true)
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
+        .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)
         .with_cast_while_stunned(true),
     RETURN_SPIRIT
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true)
-        .with_cast_while_silenced(true)
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
+        .with_behavior_flags(crate::Behavior::IGNORE_SILENCE)
         .with_cast_while_stunned(true),
     EARTH_SPLITTER,
 );

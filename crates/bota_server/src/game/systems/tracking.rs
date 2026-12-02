@@ -345,6 +345,52 @@ impl World {
         }
     }
 
+    pub(super) fn reflect_tracking_projectile(
+        &mut self,
+        proj: TrackingProjectile,
+        reflection: Option<super::spell_block::SpellReflection>,
+    ) -> Option<Entity> {
+        let reflection = reflection?;
+        let from = self.pos(proj.target).unwrap_or(proj.last_pos);
+        let to = self.pos(proj.owner).unwrap_or(from);
+        let mut payload = proj.payload;
+        match &mut payload {
+            TrackingPayload::SpellHit {
+                damage_kind,
+                damage_amp_bp,
+                source_team,
+                reflected,
+                ..
+            } => {
+                *damage_amp_bp = self.outgoing_spell_amp_bp(Some(proj.target), *damage_kind);
+                *source_team = reflection.side;
+                *reflected = true;
+            }
+            TrackingPayload::SplinterBlast {
+                source_team,
+                reflected,
+                ..
+            } => {
+                *source_team = reflection.side;
+                *reflected = true;
+            }
+            _ => return None,
+        }
+        let missile = self.spawn_tracking_projectile(
+            from,
+            reflection.side,
+            TrackingProjectile {
+                owner: proj.target,
+                target: proj.owner,
+                last_pos: to,
+                payload,
+                ..proj
+            },
+        );
+        self.finish_spell_reflection(proj.owner, reflection);
+        Some(missile)
+    }
+
     /// Resolves a generic [`TrackingPayload::SpellHit`] projectile arriving at `proj.target`.
     pub(crate) fn spell_hit_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         let TrackingPayload::SpellHit {
@@ -385,58 +431,25 @@ impl World {
                 .is_some_and(|s| s.invulnerable || s.out_of_world)
         };
         if blockable && self.alive(proj.target) && !excluded {
-            if !reflected
-                && !self.item_wave_c.reflecting
-                && self.triggers_spell_reflect(proj.owner, ability)
-                && self.alive(proj.owner)
-                && self
-                    .team
-                    .get(proj.target)
-                    .is_some_and(|&t| t != source_team)
-                && self.has_echo_shell(proj.target)
+            let shield = self.resolve_spell_shield(
+                proj.owner,
+                proj.target,
+                source_team,
+                projectile_reflect_policy(ability),
+                reflected,
+            );
+            if let Some(reflected_missile) =
+                self.reflect_tracking_projectile(proj, shield.reflection)
             {
-                let target_side = self.team.get(proj.target).copied().unwrap_or(Team::Neutral);
-                let from = self.pos(proj.target).unwrap_or(proj.last_pos);
-                let to = self.pos(proj.owner).unwrap_or(from);
-                let reflect_amp = self.outgoing_spell_amp_bp(Some(proj.target), damage_kind);
-                let reflected_missile = self.spawn_tracking_projectile(
-                    from,
-                    target_side,
-                    TrackingProjectile {
-                        owner: proj.target,
-                        target: proj.owner,
-                        last_pos: to,
-                        speed: proj.speed,
-                        disjointable: proj.disjointable,
-                        payload: TrackingPayload::SpellHit {
-                            ability,
-                            damage,
-                            damage_kind,
-                            damage_amp_bp: reflect_amp,
-                            stun_ticks,
-                            modifier,
-                            modifier_ticks,
-                            aoe_radius,
-                            pierces_bkb,
-                            blockable,
-                            reflected: true,
-                            source_team: target_side,
-                            lance_summon,
-                        },
-                    },
-                );
                 if ability == bota_proto::AbilityId::DEAD_SHOT {
                     self.copy_dead_shot_level(missile, reflected_missile);
                 }
                 let debuff_amp = self.reflected_debuff_amp_of(proj.target);
                 self.record_reflected_debuff_amp(reflected_missile, debuff_amp);
-                if self.has_effect(proj.target, bota_proto::EffectId::COUNTERSPELL) {
-                    self.on_counterspell_reflect(proj.target, proj.owner);
-                }
             }
-            if self.try_spell_block(proj.target, source_team) {
+            if shield.blocked {
                 if ability == bota_proto::AbilityId::DEAD_SHOT {
-                    let _ = self.take_dead_shot_level(missile, proj.owner);
+                    let _ = self.take_dead_shot_aim(missile, proj.owner);
                 }
                 return;
             }
@@ -556,4 +569,10 @@ impl World {
             Vec::new()
         }
     }
+}
+
+pub(super) fn projectile_reflect_policy(
+    ability: bota_proto::AbilityId,
+) -> bota_core::ReflectPolicy {
+    bota_core::ability_def(ability).map_or(bota_core::ReflectPolicy::Ignore, |def| def.reflect)
 }

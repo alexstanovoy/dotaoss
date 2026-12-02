@@ -178,7 +178,6 @@ impl World {
 
         let debuff = Mk::StatMod {
             effect: Ef::WAVE_OF_TERROR,
-            dispel: Dispel::Basic,
             stackable: false,
             delta: StatDelta {
                 armor_tenths: (armor_red * 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
@@ -250,7 +249,6 @@ impl World {
             owner,
             Mk::stat_mod(
                 Ef::WAVE_OF_TERROR_BUFF,
-                Dispel::Basic,
                 StatDelta {
                     armor_tenths: stolen_armor_tenths,
                     outgoing_damage_pct: stolen_dmg_pct,
@@ -393,7 +391,6 @@ impl World {
                     ally,
                     Mk::stat_mod(
                         Ef::VENGEANCE_AURA,
-                        Dispel::No,
                         StatDelta {
                             damage_pct: pct as i16,
                             ..StatDelta::ZERO
@@ -440,7 +437,7 @@ impl World {
         self.clear_retribution_marks(fallen);
         self.apply_ability_mod(
             killer,
-            Mk::state(Ef::RETRIBUTION_TRACKER, Dispel::No, ModFlags::NONE),
+            Mk::state(Ef::RETRIBUTION_TRACKER, ModFlags::NONE),
             Some(fallen),
             Ab::RETRIBUTION,
             None,
@@ -492,7 +489,7 @@ impl World {
             .strong = true;
         self.apply_ability_stat_mod(
             illusion,
-            Mk::state(Ef::VENGEANCE_HYBRID, Dispel::No, ModFlags::NONE),
+            Mk::state(Ef::VENGEANCE_HYBRID, ModFlags::NONE),
             Some(fallen),
             Ab::VENGEANCE_AURA,
             None,

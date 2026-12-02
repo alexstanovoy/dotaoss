@@ -254,7 +254,6 @@ fn pangolier_rolling_thunder_dispel_stun_rollup_pause_and_stop() {
         f.hero,
         Mk::StatMod {
             effect: Ef::SWASHBUCKLE_SLOW,
-            dispel: bota_core::Dispel::Basic,
             stackable: false,
             delta: bota_core::StatDelta {
                 move_speed_pct: -30,

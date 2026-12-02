@@ -126,7 +126,7 @@ impl World {
         } else {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::state(EffectId::TROLL_MELEE_STANCE, Dispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::TROLL_MELEE_STANCE, ModFlags::NONE),
                 Some(caster),
                 AbilityId::SWITCH_STANCE,
                 None,
@@ -258,7 +258,7 @@ impl World {
             &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.pierces_magic_immunity
         };
         Modifier::new(
-            ModifierKind::stat_mod(effect, Dispel::Basic, delta, ModFlags::NONE),
+            ModifierKind::stat_mod(effect, delta, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(ability)),
             Some(self.lv_ticks(caster, duration, index)),
@@ -343,11 +343,7 @@ impl World {
                 let dur = self.lv_ticks(by, &data.ensnare_duration, idx).max(1);
                 self.apply_ability_stat_mod(
                     on,
-                    ModifierKind::state(
-                        EffectId::BERSERKERS_RAGE_ENSNARE,
-                        Dispel::Basic,
-                        ModFlags::ROOTED,
-                    ),
+                    ModifierKind::state(EffectId::BERSERKERS_RAGE_ENSNARE, ModFlags::ROOTED),
                     Some(by),
                     AbilityId::BERSERKERS_RAGE,
                     Some(dur),
@@ -378,7 +374,6 @@ impl World {
             on,
             ModifierKind::stat_mod(
                 EffectId::BERSERKERS_RAGE_MAIM,
-                Dispel::Basic,
                 StatDelta {
                     move_speed_pct: -ms_slow,
                     attack_speed: -as_slow,
@@ -523,7 +518,6 @@ impl World {
                 ally,
                 ModifierKind::stat_mod(
                     EffectId::BATTLE_TRANCE_ALLY,
-                    Dispel::No,
                     StatDelta {
                         attack_speed: shared_as,
                         ..StatDelta::ZERO
@@ -559,7 +553,6 @@ impl World {
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::BATTLE_TRANCE,
-                dispel: Dispel::No,
                 delta: StatDelta {
                     attack_speed: bonus_as,
                     move_speed_pct: bonus_ms,

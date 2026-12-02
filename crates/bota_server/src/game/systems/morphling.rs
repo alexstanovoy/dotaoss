@@ -2,7 +2,7 @@
 //! Morph. What the casts leave running is ticked in `morphling_ticks`.
 
 use bota_core::heroes::morphling::{MORPH_HUD, SHIFT_HUD, data as d};
-use bota_core::{Dispel, Lv, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Target};
 
 use crate::engine::Entity;
@@ -100,7 +100,7 @@ fn lay_morph_form(
 
 /// A self buff of Morphling's.
 fn own_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
-    ModifierKind::stat_mod(effect, Dispel::No, delta, flags)
+    ModifierKind::stat_mod(effect, delta, flags)
 }
 
 impl World {

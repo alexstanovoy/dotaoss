@@ -9,7 +9,7 @@ use bota_proto::{
 use super::hero_harness::{
     HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
-use crate::game::{Hit, InstantAttackSpec, Modifier, TeardownReason, wire_id};
+use crate::game::{Hit, InstantAttackSpec, Modifier, TeardownReason};
 
 #[test]
 fn sand_king_l1_stats_and_innate_match_742_vpk_and_replay() {
@@ -31,7 +31,7 @@ fn sand_king_l1_stats_and_innate_match_742_vpk_and_replay() {
 }
 
 #[test]
-fn burrowstrike_blinks_stuns_damages_line_and_respects_742_bkb_and_linkens() {
+fn burrowstrike_stuns_the_line_and_leaves_spell_block_ready() {
     let mut f = HeroTestFixture::new(HeroId::SAND_KING, 500);
     f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0, 1]);
     f.set_level_and_skills(f.foe, 15, [0, 0, 0, 0]);
@@ -58,7 +58,7 @@ fn burrowstrike_blinks_stuns_damages_line_and_respects_742_bkb_and_linkens() {
     assert!(f.has_effect(f.foe, EffectId::BURROWSTRIKE_STUN));
     assert!(f.has_effect(f.foe, EffectId::CAUSTIC_FINALE_ORB));
 
-    // Unit-cast Burrowstrike is blocked by Linken's Sphere.
+    // Ground-targeted Burrowstrike leaves the neutral Spell Block ready.
     f.world.fill_pools(f.hero);
     if let Some(b) = f.world.abilities.get_mut(f.hero) {
         for s in &mut b.slots {
@@ -70,13 +70,20 @@ fn burrowstrike_blinks_stuns_damages_line_and_respects_742_bkb_and_linkens() {
     let foe_hp2 = f.hp(f.foe);
     assert!(
         f.world
-            .begin_ability(f.hero, AbilitySlot(0), Target::Unit(wire_id(f.foe)))
+            .begin_ability(f.hero, AbilitySlot(0), Target::Pos(f.pos(f.foe)))
     );
     f.step(3);
     assert!(
-        f.hp(f.foe) >= foe_hp2,
-        "Linken's must block unit-cast Burrowstrike"
+        f.hp(f.foe) < foe_hp2,
+        "Burrowstrike hits through Spell Block"
     );
+    let book = f.world.abilities.get(f.foe).expect("target ability book");
+    let shield = book
+        .slots
+        .iter()
+        .find(|slot| slot.id == bota_core::NeutralAbility::SpellBlock.id())
+        .expect("target has Spell Block");
+    assert_eq!(shield.cooldown, 0);
 
     // Scepter increases Burrowstrike cast range by +425 (775 -> 1200).
     let base_range = f
@@ -131,12 +138,12 @@ fn scepter_burrowstrike_releases_a_delayed_stinger_trail_without_sand_storm() {
 }
 
 #[test]
-fn burrowstrike_accepts_a_unit_target_through_the_cast_order() {
+fn burrowstrike_accepts_a_point_through_the_cast_order() {
     let mut f = HeroTestFixture::new(HeroId::SAND_KING, 450);
     f.set_level_and_skills(f.hero, 7, [4, 0, 0, 0, 1]);
     let target = f.pos(f.foe);
     let hp = f.hp(f.foe);
-    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
+    f.cast(0, 0, Target::Pos(target));
     f.step(3);
     assert!(f.pos(f.hero).within(target, Fixed::from_int(64)));
     assert!(f.hp(f.foe) < hp);
@@ -264,13 +271,12 @@ fn epicenter_pulses_after_cast_point_hits_bkb_for_magical_damage_and_shard_procs
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::PRESS_THE_ATTACK_IMMUNITY,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     magic_resist_pct: 60,
                     ..bota_core::StatDelta::ZERO
                 },
-                flags: ModFlags::DEBUFF_IMMUNE,
+                flags: ModFlags::DEBUFF_IMMUNE.and(bota_core::ModFlags::UNDISPELLABLE),
             },
             Some(f.foe),
             None,

@@ -5,8 +5,8 @@ use bota_core::heroes::doom_bringer::data::{
     DOOM_BRINGER_DEVOUR, DOOM_BRINGER_DOOM, DOOM_BRINGER_INFERNAL_BLADE,
 };
 use bota_core::{
-    Dispel as CoreDispel, Lv, ModFlags, ModifierKind, NeutralAbility, StatDelta, ability_def,
-    beats, kind_def, rules, ticks_of_ms,
+    Lv, ModFlags, ModifierKind, NeutralAbility, StatDelta, ability_def, beats, kind_def, rules,
+    ticks_of_ms,
 };
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind};
@@ -178,7 +178,6 @@ impl World {
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::DEVOUR,
-                dispel: CoreDispel::No,
                 stackable: true,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::NONE,
@@ -305,7 +304,6 @@ impl World {
         let m = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::SCORCHED_EARTH,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: ms_pct,
                     hp_regen_tenths,
@@ -461,7 +459,6 @@ impl World {
                 on,
                 ModifierKind::Periodic {
                     effect: EffectId::INFERNAL_BLADE_BURN,
-                    dispel: CoreDispel::Basic,
                     interval_ticks: rules::TICKS_PER_SECOND as u16,
                     amount: flat_dps + pct_dps,
                     kind: DamageKind::Magical,
@@ -517,7 +514,7 @@ impl World {
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(target),
             Modifier::new(
-                ModifierKind::state(EffectId::LVL_PAIN_DEBUFF, CoreDispel::Basic, ModFlags::NONE),
+                ModifierKind::state(EffectId::LVL_PAIN_DEBUFF, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::LVL_PAIN)),
                 Some(duration),
@@ -621,7 +618,7 @@ impl World {
         if self_cast {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::state(EffectId::DOOM_AURA_SELF, CoreDispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::DOOM_AURA_SELF, ModFlags::NONE),
                 Some(caster),
                 AbilityId::DOOM,
                 Some(dur),
@@ -680,7 +677,6 @@ impl World {
             victim,
             ModifierKind::Periodic {
                 effect: EffectId::DOOM,
-                dispel: CoreDispel::No,
                 interval_ticks: rules::TICKS_PER_SECOND as u16,
                 amount: dps,
                 kind: DamageKind::Pure,

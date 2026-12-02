@@ -104,6 +104,9 @@ pub const OUTPOST: UnitDef = UnitDef {
 /// Every hero's hidden `ability_capture`: a channel at an Outpost of the
 /// other side, from [`CAPTURE_RANGE`].
 pub const CAPTURE: AbilityDef = AbilityDef {
+    behavior: BARE_ABILITY.behavior.and(
+        crate::Behavior::IGNORE_SILENCE.when(crate::wave_data::OUTPOST_CAPTURE_IGNORES_SILENCE),
+    ),
     id: AbilityId::CAPTURE,
     key: "ability_capture",
 
@@ -119,7 +122,6 @@ pub const CAPTURE: AbilityDef = AbilityDef {
     hidden: true,
     targets: TargetFilter::of(&[UnitKind::Outpost], false),
     // Objective interactions charge no Magic Stick (ValveSoftware/Dota2-Gameplay issue 32850).
-    cast_while_silenced: crate::wave_data::OUTPOST_CAPTURE_IGNORES_SILENCE,
     procs_magic_stick: false,
     ..BARE_ABILITY
 };
@@ -167,6 +169,7 @@ pub const WATCHER: UnitDef = UnitDef {
 /// team, from [`LAMP_RANGE`]; `IGNORE_SILENCE`, so a silence does not stop
 /// it [LIQ Watcher].
 pub const LAMP_USE: AbilityDef = AbilityDef {
+    behavior: BARE_ABILITY.behavior.and(crate::Behavior::IGNORE_SILENCE),
     id: AbilityId::LAMP_USE,
     key: "ability_lamp_use",
 
@@ -181,7 +184,6 @@ pub const LAMP_USE: AbilityDef = AbilityDef {
     granted_at: Some(1),
     hidden: true,
     targets: TargetFilter::of(&[UnitKind::Watcher], true),
-    cast_while_silenced: true,
     // Objective interactions charge no Magic Stick (ValveSoftware/Dota2-Gameplay issue 32850).
     procs_magic_stick: false,
     ..BARE_ABILITY
@@ -358,6 +360,11 @@ pub const TWIN_GATE: UnitDef = UnitDef {
 /// 7.41 update fixed "Crystal Maiden's Glacier Guard triggering when using
 /// the Twin Gates", an on-cast effect the warp is not to set off.
 pub const TWIN_GATE_WARP: AbilityDef = AbilityDef {
+    behavior: BARE_ABILITY
+        .behavior
+        .and(crate::Behavior::ROOT_DISABLES)
+        .and(crate::Behavior::DONT_CANCEL_CHANNEL)
+        .and(crate::Behavior::IGNORE_SILENCE),
     id: AbilityId::TWIN_GATE_WARP,
     key: "twin_gate_portal_warp",
 
@@ -371,12 +378,9 @@ pub const TWIN_GATE_WARP: AbilityDef = AbilityDef {
     pierces: Pierces::Yes,
     granted_at: Some(1),
     hidden: true,
-    root_disables: true,
     free_without_mana: true,
     every_unit: true,
-    dont_cancel_channel: true,
     teleport: true,
-    cast_while_silenced: true,
     procs_magic_stick: false,
     targets: TargetFilter::of(&[UnitKind::TwinGate], false),
     ..BARE_ABILITY

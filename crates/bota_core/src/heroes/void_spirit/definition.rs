@@ -2,7 +2,7 @@ unit!(650);
 
 pub const AETHER_REMNANT: AbilityDef = AbilityDef {
     aim: bota_proto::Aim::Vector,
-    ..ability_from_data(AbilityId::AETHER_REMNANT, &data::VOID_SPIRIT_AETHER_REMNANT)
+    ..ability_from_data(AbilityId::AETHER_REMNANT, &data::VOID_SPIRIT_AETHER_REMNANT).with_aim(bota_proto::Aim::Vector)
 };
 
 abilities!(DISSIMILATE, RESONANT_PULSE, ASTRAL_STEP, INTRINSIC_EDGE);

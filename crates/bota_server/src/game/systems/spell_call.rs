@@ -104,7 +104,9 @@ impl World {
         let Act::Tornado { kind, life_ms } = act else {
             return false;
         };
-        let (Target::Pos(at), Some(&side)) = (target, self.team.get(cast.caster)) else {
+        let Some((_, at, side)) =
+            self.validate_point_cast(cast.caster, cast.ability.id(), target, None)
+        else {
             return false;
         };
         let home = self.camp_home.get(cast.caster).copied();

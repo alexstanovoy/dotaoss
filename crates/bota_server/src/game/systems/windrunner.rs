@@ -180,67 +180,25 @@ impl World {
                 self.team.get(proj.owner).copied().unwrap_or(Team::Neutral),
             ),
         };
-        if !reflected {
-            self.reflect_shackleshot(proj, source_team, entry.level);
-        }
-        if !self.projectile_spell_blocked(missile, target) {
-            self.latch_shackleshot(entry, target, source_team);
-        }
-    }
-
-    fn reflect_shackleshot(&mut self, proj: TrackingProjectile, source_team: Team, level: u8) {
-        let target = proj.target;
-        let Some(target_team) = self
-            .team
-            .get(target)
-            .copied()
-            .filter(|&team| team != source_team)
-        else {
-            return;
-        };
-        if self.item_wave_c.reflecting
-            || !self.alive(proj.owner)
-            || !self.has_echo_shell(target)
-            || self.windrunner.shackles.len() >= MAX_SHACKLE_ORIGINS
-        {
-            return;
-        }
-        let from = self.pos(target).unwrap_or(proj.last_pos);
-        let to = self.pos(proj.owner).unwrap_or(from);
-        let missile = self.spawn_tracking_projectile(
-            from,
-            target_team,
-            TrackingProjectile {
-                owner: target,
-                target: proj.owner,
-                last_pos: to,
-                speed: proj.speed,
-                disjointable: proj.disjointable,
-                payload: TrackingPayload::SpellHit {
-                    lance_summon: None,
-                    ability: Ab::SHACKLESHOT,
-                    damage: 0,
-                    damage_kind: Dk::Magical,
-                    damage_amp_bp: rules::NOMINAL_BP,
-                    stun_ticks: 0,
-                    modifier: None,
-                    modifier_ticks: 0,
-                    aoe_radius: 0,
-                    pierces_bkb: false,
-                    blockable: true,
-                    reflected: true,
-                    source_team: target_team,
-                },
-            },
+        let shield = self.resolve_spell_shield(
+            proj.owner,
+            target,
+            source_team,
+            super::tracking::projectile_reflect_policy(Ab::SHACKLESHOT),
+            reflected,
         );
-        self.windrunner.shackles.push(ShackleOrigin {
-            missile,
-            caster: target,
-            origin: from,
-            level,
-        });
-        if self.has_effect(target, Ef::COUNTERSPELL) {
-            self.on_counterspell_reflect(target, proj.owner);
+        if self.windrunner.shackles.len() < MAX_SHACKLE_ORIGINS
+            && let Some(missile) = self.reflect_tracking_projectile(proj, shield.reflection)
+        {
+            self.windrunner.shackles.push(ShackleOrigin {
+                missile,
+                caster: target,
+                origin: self.pos(target).unwrap_or(proj.last_pos),
+                level: entry.level,
+            });
+        }
+        if !shield.blocked {
+            self.latch_shackleshot(entry, target, source_team);
         }
     }
 
@@ -261,7 +219,7 @@ impl World {
         let (modifier, duration) =
             if secondary.is_some() || self.find_shackle_tree(target_pos, dx, dy, distance) {
                 (
-                    Mk::state(Ef::SHACKLESHOT, CoreDispel::Strong, ModFlags::STUNNED),
+                    Mk::state(Ef::SHACKLESHOT, ModFlags::STUNNED),
                     self.lv_ticks(caster, &WINDRUNNER_SHACKLESHOT_V.stun_duration, level),
                 )
             } else {
@@ -477,17 +435,12 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::WINDRUN,
-                if undispellable {
-                    CoreDispel::No
-                } else {
-                    CoreDispel::Basic
-                },
                 StatDelta {
                     move_speed_pct: ms_pct,
                     evasion_pct: evasion,
                     ..StatDelta::ZERO
                 },
-                ModFlags::PHASED,
+                ModFlags::PHASED.and(ModFlags::UNDISPELLABLE.when(undispellable)),
             ),
             Some(caster),
             Ab::WINDRUN,
@@ -548,7 +501,7 @@ impl World {
         let dur = self.lv_ticks(caster, &WINDRUNNER_FOCUSFIRE_V.ability_duration, lvl);
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::FOCUSFIRE, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::FOCUSFIRE, ModFlags::NONE),
             Some(caster),
             Ab::FOCUSFIRE,
             Some(dur),
@@ -789,7 +742,6 @@ impl World {
                 target,
                 Mk::stat_mod(
                     Ef::POWERSHOT_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -arrow.slow_pct,
                         ..StatDelta::ZERO

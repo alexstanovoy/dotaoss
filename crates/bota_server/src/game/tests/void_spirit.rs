@@ -592,7 +592,6 @@ fn astral_step_aimed_at_an_unseen_unit_does_not_dash() {
     f.world.all_vision = false;
     let invis = Mk::StatMod {
         effect: Ef::SHADOW_BLADE_INVIS,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta::ZERO,
         flags: bota_core::ModFlags::INVISIBLE,

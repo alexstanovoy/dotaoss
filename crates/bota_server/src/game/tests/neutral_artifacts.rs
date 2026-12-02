@@ -1425,7 +1425,6 @@ fn put_dispellable(world: &mut World, on: Entity, effect: EffectId) {
     };
     let kind = bota_core::ModifierKind::StatMod {
         effect,
-        dispel: bota_core::Dispel::Basic,
         stackable: false,
         delta,
         flags: bota_core::ModFlags::NONE,
@@ -1830,7 +1829,6 @@ fn prophets_pendulum_repayment_ignores_incoming_amp_and_attacker_combo_breaker()
     world.health.get_mut(hero).unwrap().hp = Fixed::from_int(2500);
     let amp_mod = bota_core::ModifierKind::StatMod {
         effect: EffectId::SHADOWRAZE,
-        dispel: bota_core::Dispel::Basic,
         stackable: false,
         delta: bota_core::StatDelta {
             incoming_damage_pct: 50,
@@ -2131,13 +2129,12 @@ fn mana_draught_is_lost_to_an_enemy_heros_spell_or_attack() {
 fn regenerate(world: &mut World, unit: Entity, tenths: i16) {
     let kind = bota_core::ModifierKind::StatMod {
         effect: EffectId::RUNE_REGENERATION,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta {
             hp_regen_tenths: tenths,
             ..bota_core::StatDelta::ZERO
         },
-        flags: bota_core::ModFlags::NONE,
+        flags: bota_core::ModFlags::UNDISPELLABLE,
     };
     world.put_modifier(
         unit,
@@ -2361,7 +2358,6 @@ fn stormcrafter_packets(away: bool) -> Vec<(u32, i32, DamageKind)> {
         // Snowball's passenger: out of the world, yet neither invulnerable nor hidden by a phase.
         let kind = bota_core::ModifierKind::StatMod {
             effect: EffectId::TUSK_SNOWBALL_MOVEMENT,
-            dispel: bota_core::Dispel::No,
             stackable: false,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,

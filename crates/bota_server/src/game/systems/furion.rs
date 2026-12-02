@@ -346,13 +346,12 @@ impl World {
         if spec.armor_delta != 0 || spec.ms_delta != 0 {
             let buff = Mk::stat_mod(
                 Ef::PHASED,
-                CoreDispel::No,
                 StatDelta {
                     armor_tenths: spec.armor_delta,
                     move_speed: spec.ms_delta,
                     ..StatDelta::ZERO
                 },
-                ModFlags::NONE,
+                ModFlags::UNDISPELLABLE,
             );
             self.apply_ability_mod(treant, buff, Some(np), Ab::FORCE_OF_NATURE, Some(spec.dur));
         }
@@ -479,11 +478,7 @@ impl World {
             let root_ticks =
                 chain.scepter_min_ticks + (span * u32::from(chain.bounces_done)) / denom;
             if root_ticks > 0 {
-                let root = Mk::state(
-                    Ef::WRATH_OF_NATURE_ENTANGLE,
-                    CoreDispel::Basic,
-                    ModFlags::ROOTED,
-                );
+                let root = Mk::state(Ef::WRATH_OF_NATURE_ENTANGLE, ModFlags::ROOTED);
                 self.apply_ability_stat_mod(
                     target,
                     root,
@@ -574,7 +569,6 @@ impl World {
             .unwrap_or(self.tick);
         let curse = Mk::Periodic {
             effect: Ef::CURSE_OF_THE_FOREST,
-            dispel: CoreDispel::Basic,
             interval_ticks: r::TICKS_PER_SECOND as u16,
             amount: dps,
             kind: Dk::Magical,

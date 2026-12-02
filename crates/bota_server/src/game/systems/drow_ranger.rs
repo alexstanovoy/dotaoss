@@ -153,7 +153,6 @@ impl World {
             on,
             Mk::stat_mod(
                 Ef::FROST_ARROWS_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: slow_pct,
                     ..StatDelta::ZERO
@@ -233,7 +232,6 @@ impl World {
                     enemy,
                     Mk::stat_mod(
                         Ef::FROST_ARROWS_HYPOTHERMIA_SLOW,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: -slow_pct,
                             ..StatDelta::ZERO
@@ -299,7 +297,6 @@ impl World {
                 caster,
                 Mk::stat_mod(
                     Ef::GUST_SELF_BUFF,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: bonus_ms,
                         ..StatDelta::ZERO
@@ -392,7 +389,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::MULTISHOT_CHANNEL, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::MULTISHOT_CHANNEL, ModFlags::NONE),
             Some(caster),
             Ab::MULTISHOT,
             Some(channel_ticks),
@@ -616,7 +613,6 @@ impl World {
             unit,
             Mk::stat_mod(
                 Ef::GLACIER_HILLTOP,
-                CoreDispel::No,
                 StatDelta {
                     attack_range,
                     damage_pct,
@@ -748,7 +744,7 @@ impl World {
                 };
                 self.apply_ability_stat_mod(
                     other,
-                    Mk::state(Ef::GUST_SILENCE, CoreDispel::Basic, flags),
+                    Mk::state(Ef::GUST_SILENCE, flags),
                     Some(w.owner),
                     Ab::GUST,
                     Some(w.silence_ticks),
@@ -1035,7 +1031,6 @@ impl World {
                 target,
                 Mk::stat_mod(
                     Ef::PRECISION_AURA_BUFF,
-                    CoreDispel::No,
                     StatDelta {
                         agi_delta: agi,
                         ..StatDelta::ZERO
@@ -1050,7 +1045,7 @@ impl World {
         for hero in marks_active {
             self.apply_ability_mod(
                 hero,
-                Mk::state(Ef::MARKSMANSHIP_ACTIVE, CoreDispel::No, ModFlags::NONE),
+                Mk::state(Ef::MARKSMANSHIP_ACTIVE, ModFlags::NONE),
                 Some(hero),
                 Ab::MARKSMANSHIP,
                 Some(2),

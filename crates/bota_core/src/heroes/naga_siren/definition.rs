@@ -15,7 +15,7 @@ const REEL_IN_AD: AbilityDef = AbilityDef {
     key: "naga_siren_reel_in_ad",
     ..ability_from_data(AbilityId::REEL_IN_AD, &data::NAGA_SIREN_REEL_IN)
         .with_hidden(true)
-        .with_alt_cast(true)
+        .with_behavior_flags(crate::Behavior::ALT_CASTABLE)
 };
 
 abilities!(

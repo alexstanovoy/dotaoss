@@ -82,11 +82,11 @@ pub const WEB_UNIT: UnitDef = UnitDef {
 };
 
 const DESTROY_SPIN_WEB: AbilityDef = AbilityDef {
+    behavior: crate::ability::BARE_ABILITY.behavior.and(crate::Behavior::IMMEDIATE),
     id: AbilityId::DESTROY_SPIN_WEB,
     key: "broodmother_spin_web_destroy",
     passive: false,
     max_level: 1,
-    immediate: true,
     granted_at: Some(1),
     ..crate::ability::BARE_ABILITY
 };

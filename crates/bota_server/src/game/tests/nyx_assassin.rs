@@ -773,7 +773,6 @@ fn nyx_scarab_burrow_l25_is_3x_and_vendetta_shard_is_200_pct_ms() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SLOWED,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     move_speed_pct: -40,

@@ -559,7 +559,6 @@ fn idle_bone_guard_skeletons_do_not_acquire_an_invisible_hero() {
     let sven = f.spawn_seated(3, Team::Dire, HeroId::SVEN, (350, 0));
     let invis = ModifierKind::StatMod {
         effect: EffectId::SHADOW_BLADE_INVIS,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta::ZERO,
         flags: bota_core::ModFlags::INVISIBLE,

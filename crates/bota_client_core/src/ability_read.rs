@@ -76,6 +76,19 @@ impl AbilityEvalContext<'_> {
         self
     }
 
+    pub fn targeting(&self, def: &bota_core::AbilityDef, alt_cast: bool) -> bota_core::AbilityDef {
+        bota_core::effective_targeting(
+            def,
+            HeroUpgrades {
+                scepter_blessing: self.scepter,
+                shard: self.shard,
+                ..Default::default()
+            },
+            alt_cast,
+            |key| self.has_bonus(key),
+        )
+    }
+
     fn has_bonus(&self, key: &str) -> bool {
         (key == "special_bonus_scepter" && self.scepter)
             || (key == "special_bonus_shard" && self.shard)
@@ -303,7 +316,7 @@ pub fn ability_damage_projection_with(
     }
 
     // Continuous toggle aura DoT (e.g. Pudge Rot).
-    if def.toggle {
+    if def.toggle() {
         let val = primary_damage_value(data)?;
         let dps = dec_f64(val);
         return (dps > 0.0).then_some(AbilityDamage {
@@ -432,6 +445,7 @@ fn neutral_damage(
         }
         Spell::Uncast
         | Spell::Idle
+        | Spell::GoldUpgrade { .. }
         | Spell::Upgrade
         | Spell::Piercing
         | Spell::Aura(_)
@@ -714,7 +728,11 @@ fn neutral_value(ability: NeutralAbility, key: &str, level: u8) -> Option<Dec> {
             "slow_duration" => Some(Dec(slow_ms)),
             _ => None,
         },
-        Spell::Uncast | Spell::Idle | Spell::Upgrade | Spell::Piercing => None,
+        Spell::Uncast
+        | Spell::Idle
+        | Spell::GoldUpgrade { .. }
+        | Spell::Upgrade
+        | Spell::Piercing => None,
     }
 }
 

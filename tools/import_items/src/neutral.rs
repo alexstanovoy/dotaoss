@@ -18,6 +18,7 @@ use heatel::keyvalues::{Kv, parse_kv_repeats};
 use crate::coverage::{self, Fate, Policy, Reason};
 use crate::dec;
 use crate::emit::decimal;
+use crate::emit_heroes::flag_chain;
 use crate::name;
 use crate::neutral_overrides as overrides;
 
@@ -410,10 +411,10 @@ fn header() -> String {
     out.push_str(&overrides::describe());
     out.push_str(&overrides::describe_retired());
     out.push_str(
-        "\nuse crate::{Dec as D, NeutralUnitData, ScriptData, UnitAttack, UnitHull, UnitMovement};\n\n\
+        "\nuse crate::{Behavior as B, Dec as D, NeutralUnitData, ScriptData, UnitAttack, UnitHull, UnitMovement};\n\n\
          macro_rules! ability {\n    \
-         ($name:ident = $key:literal: $(($k:literal, [$($v:expr),* $(,)?])),* $(,)?) => {\n        \
-         pub(crate) const $name: ScriptData = ScriptData::new($key, &[$(($k, &[$(D($v)),*])),*]);\n    \
+         ($name:ident = $key:literal, $behavior:expr; $(($k:literal, [$($v:expr),* $(,)?])),* $(,)?) => {\n        \
+         pub(crate) const $name: ScriptData = ScriptData::new($key, &[$(($k, &[$(D($v)),*])),*]).with_behavior($behavior);\n    \
          };\n\
          }\n",
     );
@@ -713,7 +714,7 @@ pub const ABILITY_POLICY: Policy = Policy {
         ("IsBreakable", Fate::Read),
         ("MaxLevel", Fate::Read),
         ("AbilityCastAnimation", Fate::Read),
-        ("AbilityBehavior", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("AbilityBehavior", Fate::Read),
         (
             "AbilityCastGestureSlot",
             Fate::LeftOut(Reason::Presentation),
@@ -776,16 +777,11 @@ fn levels(ability: &str, name: &str, value: &str) -> Result<Vec<i64>, String> {
     Ok(levels)
 }
 
-/// Whether an ability is cast: its behavior is neither passive nor autocast (an autocast one is
-/// an attack's rider, which the neutral AI never orders).
-fn is_cast(ability: &str, block: &Kv) -> Result<bool, String> {
+fn behavior(ability: &str, block: &Kv) -> Result<Vec<&'static str>, String> {
     match block.get("AbilityBehavior") {
-        Some(Kv::Text(flags)) => Ok(!flags.split('|').any(|flag| {
-            matches!(
-                flag.trim(),
-                "DOTA_ABILITY_BEHAVIOR_PASSIVE" | "DOTA_ABILITY_BEHAVIOR_AUTOCAST"
-            )
-        })),
+        Some(Kv::Text(flags)) => {
+            crate::ability::behavior_flags(flags).map_err(|error| format!("{ability}: {error}"))
+        }
         Some(Kv::Block(_)) => Err(format!("{ability}: AbilityBehavior is a block")),
         None => Err(format!("{ability}: no AbilityBehavior")),
     }
@@ -820,7 +816,9 @@ fn ability_numbers(key: &str, block: &Kv) -> Result<Vec<(String, Vec<i64>)>, Str
             ));
             continue;
         }
-        if coverage::admit(&ABILITY_POLICY, key, name)? != Fate::Read || name == "AbilityValues" {
+        if coverage::admit(&ABILITY_POLICY, key, name)? != Fate::Read
+            || matches!(name.as_str(), "AbilityValues" | "AbilityBehavior")
+        {
             continue;
         }
         let Kv::Text(text) = value else {
@@ -865,7 +863,8 @@ fn ability_numbers(key: &str, block: &Kv) -> Result<Vec<(String, Vec<i64>)>, Str
 
 fn write_ability(out: &mut String, key: &str, block: &Kv) -> Result<(), String> {
     let mut numbers = ability_numbers(key, block)?;
-    let cast = is_cast(key, block)?;
+    let behavior = behavior(key, block)?;
+    let cast = !behavior.contains(&"PASSIVE") && !behavior.contains(&"AUTOCAST");
     let held = |numbers: &[(String, Vec<i64>)], name: &str| numbers.iter().any(|(n, _)| n == name);
     for number in overrides::ability_numbers(key) {
         if held(&numbers, number.name) {
@@ -903,7 +902,7 @@ fn write_ability(out: &mut String, key: &str, block: &Kv) -> Result<(), String> 
             ));
         }
     }
-    write_row(out, ability_identity(key), &numbers)
+    write_row(out, ability_identity(key), &behavior, &numbers)
 }
 
 /// The row of a retired ability, frozen at its last live values.
@@ -917,9 +916,10 @@ fn write_retired(out: &mut String, retired: &overrides::Retired) -> Result<(), S
     }
     let _ = writeln!(
         out,
-        "\nability! {{ {} = \"{}\":",
+        "\nability! {{ {} = \"{}\", B::{};",
         overrides::retired_constant(retired.ability),
-        retired.ability
+        retired.ability,
+        retired.behavior,
     );
     for (name, levels) in &numbers {
         let levels: Vec<String> = levels.iter().map(|level| format!("{level}")).collect();
@@ -930,8 +930,18 @@ fn write_retired(out: &mut String, retired: &overrides::Retired) -> Result<(), S
 }
 
 /// The row of an ability: its numbers, level by level.
-fn write_row(out: &mut String, key: &str, numbers: &[(String, Vec<i64>)]) -> Result<(), String> {
-    let _ = writeln!(out, "\nability! {{ {} = \"{key}\":", key.to_uppercase());
+fn write_row(
+    out: &mut String,
+    key: &str,
+    behavior: &[&str],
+    numbers: &[(String, Vec<i64>)],
+) -> Result<(), String> {
+    let behavior = flag_chain(behavior, "B", "B::NONE");
+    let _ = writeln!(
+        out,
+        "\nability! {{ {} = \"{key}\", {behavior};",
+        key.to_uppercase()
+    );
     for (name, levels) in numbers {
         let levels: Vec<String> = levels
             .iter()
@@ -1248,7 +1258,9 @@ mod tests {
         let mut out = String::new();
         write_retired(&mut out, &overrides::RETIRED[0]).expect("a retired ability");
         assert!(
-            out.contains("ability! { RETIRED_BERSERKER_TROLL_BREAK = \"berserker_troll_break\":"),
+            out.contains(
+                "ability! { RETIRED_BERSERKER_TROLL_BREAK = \"berserker_troll_break\", B::PASSIVE;"
+            ),
             "{out}"
         );
         assert!(out.contains("[10000, 9000, 8000, 6000]"), "{out}");

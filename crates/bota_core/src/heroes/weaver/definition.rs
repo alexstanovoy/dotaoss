@@ -33,7 +33,7 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, THREADS_OF_FATE, None,);
 
 abilities!(
     imported,
-    SHUKUCHI.with_immediate(true).with_ignores_channel(true),
+    SHUKUCHI.with_behavior_flags(crate::Behavior::IMMEDIATE).with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     GEMINATE_ATTACK.with_attack_windup(),
     TIME_LAPSE_ALLY
         .with_scepter(true)

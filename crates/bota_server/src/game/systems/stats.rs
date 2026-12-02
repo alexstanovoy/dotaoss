@@ -872,6 +872,16 @@ impl<'a, 'data> Derivation<'a, 'data> {
             night: self.cx.night,
             hero_level: (self.levels + 1).clamp(1, i32::from(u8::MAX)) as u8,
             broken: self.broken,
+            artifact_potency: super::item_runtime::neutral::artifact_potency(
+                self.cx
+                    .inventory
+                    .get(self.entity)
+                    .and_then(|bag| bag.neutral)
+                    .map_or(0, |slot| {
+                        self.cx.neutral_items.curio_bonus(slot.artifact.owner)
+                    }),
+                self.now.bonus_potency_pct,
+            ),
             melee_range_bonus: self.carried.as_ref().map_or(0, |c| c.melee_range),
             finger_kills: held(ModifierKind::finger_kills),
             finger_per_kill: self.book.map_or(rules::FINGER_DAMAGE_PER_KILL, |b| {
@@ -3131,6 +3141,7 @@ struct Wearer {
     night: bool,
     hero_level: u8,
     broken: bool,
+    artifact_potency: i32,
     melee_range_bonus: i32,
     finger_kills: u32,
     finger_per_kill: i32,
@@ -3423,9 +3434,18 @@ fn fold_modifier(
                 add_buff(now, sums, &buff, level, wearer, false);
             }
         }
-        ModifierKind::ItemBuff { amount, .. } => {
+        ModifierKind::ItemBuff { item, amount, .. } => {
             let template = crate::game::checked_item_modifier(held.kind);
-            if let Some((buff, level)) = held.kind.stat_buff_for(wearer.ranged) {
+            if let Some((mut buff, level)) = held.kind.stat_buff_for(wearer.ranged) {
+                if item == bota_core::HELM_OF_THE_HIVEMIND {
+                    for (_, ranks) in buff
+                        .stats
+                        .iter_mut()
+                        .filter(|(stat, _)| *stat == Stat::CastRangeBonus)
+                    {
+                        *ranks = ranks.map(|bonus| bonus * wearer.artifact_potency / 100);
+                    }
+                }
                 add_buff(
                     now,
                     sums,

@@ -485,7 +485,23 @@ impl World {
         let clock_steps = kind.neutral().growth.map_or(0, |growth| {
             growth.clock.count(self.clock(), self.schedule())
         });
-        self.set_neutral_upgrades(entity, upgrades.max(clock_steps));
+        let steps = upgrades.max(clock_steps);
+        self.set_neutral_upgrades(entity, steps);
+        if kind
+            .neutral()
+            .abilities
+            .contains(&bota_core::NeutralAbility::GoldUpgrade)
+            && let Spell::GoldUpgrade {
+                gold_pct, xp_pct, ..
+            } = bota_core::NeutralAbility::GoldUpgrade.spell()
+        {
+            let (gold, xp) = def.upgraded_bounty(steps);
+            let gold = self.roll_gold_times(gold, 1) * gold_pct / 100;
+            if let Some(bounty) = self.bounty.get_mut(entity) {
+                bounty.gold = bota_core::GoldRange::exactly(gold);
+                bounty.xp = xp * xp_pct / 100;
+            }
+        }
         let level = neutral_ability_level(self.clock(), self.schedule());
         self.abilities
             .insert(entity, neutral_ability_book(kind, level));
@@ -495,7 +511,7 @@ impl World {
             .iter()
             .filter_map(|ability| {
                 let breakable = match ability.spell() {
-                    Spell::Intrinsic { .. } => false,
+                    Spell::Intrinsic { .. } | Spell::GoldUpgrade { .. } => false,
                     Spell::Block { breakable, .. } => *breakable,
                     _ => return None,
                 };
@@ -562,7 +578,13 @@ impl World {
             count,
             (entity, growth.ability.id()),
         );
-        self.raise_bounty(entity, kind.def(), count);
+        if !kind
+            .neutral()
+            .abilities
+            .contains(&bota_core::NeutralAbility::GoldUpgrade)
+        {
+            self.raise_bounty(entity, kind.def(), count);
+        }
     }
 
     /// What killing a creep pays once it has been raised by `upgrades`

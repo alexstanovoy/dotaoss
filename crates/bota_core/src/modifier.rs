@@ -270,6 +270,7 @@ modifier_flags! {
     UNTARGETABLE = 27,
     FLYING_VISION = 28,
     DISABLE_HEALING = 29,
+    UNDISPELLABLE = 30,
 }
 
 impl ModFlags {
@@ -283,6 +284,10 @@ impl ModFlags {
     #[must_use]
     pub const fn has(self, flags: Self) -> bool {
         self.0 & flags.0 == flags.0
+    }
+
+    pub const fn when(self, condition: bool) -> Self {
+        if condition { self } else { Self::NONE }
     }
 }
 
@@ -1061,11 +1066,10 @@ macro_rules! with_modifier_kinds {
                 damage_amp_bp: i32,
             },
             256 =>
-            /// Declarative stat and control modifier parameterized by [`EffectId`], [`crate::Dispel`],
+            /// Declarative stat and control modifier parameterized by [`EffectId`],
             /// [`StatDelta`], and [`ModFlags`].
             StatMod {
                 effect: EffectId,
-                dispel: $crate::Dispel,
                 stackable: bool,
                 delta: $crate::StatDelta,
                 flags: $crate::ModFlags,
@@ -1075,7 +1079,6 @@ macro_rules! with_modifier_kinds {
             /// [`StatDelta`] and [`ModFlags`].
             Periodic {
                 effect: EffectId,
-                dispel: $crate::Dispel,
                 interval_ticks: u16,
                 amount: i32,
                 kind: DamageKind,
@@ -1375,15 +1378,9 @@ modifier_markers! {
 
 impl ModifierKind {
     /// An ordinary stat modifier with one instance per stacking identity.
-    pub const fn stat_mod(
-        effect: EffectId,
-        dispel: crate::Dispel,
-        delta: StatDelta,
-        flags: ModFlags,
-    ) -> Self {
+    pub const fn stat_mod(effect: EffectId, delta: StatDelta, flags: ModFlags) -> Self {
         Self::StatMod {
             effect,
-            dispel,
             stackable: false,
             delta,
             flags,
@@ -1391,8 +1388,8 @@ impl ModifierKind {
     }
 
     /// A state-only modifier with no numeric stat deltas.
-    pub const fn state(effect: EffectId, dispel: crate::Dispel, flags: ModFlags) -> Self {
-        Self::stat_mod(effect, dispel, StatDelta::ZERO, flags)
+    pub const fn state(effect: EffectId, flags: ModFlags) -> Self {
+        Self::stat_mod(effect, StatDelta::ZERO, flags)
     }
 
     /// Type identity used when parameter values are irrelevant.
@@ -1579,10 +1576,7 @@ impl ModifierKind {
     /// Explicit per-instance dispel rule carried by declarative modifiers.
     pub const fn dispel(self) -> Option<crate::Dispel> {
         match self {
-            ModifierKind::Barrier { dispel, .. }
-            | ModifierKind::StatMod { dispel, .. }
-            | ModifierKind::Periodic { dispel, .. }
-            | ModifierKind::Stacks { dispel, .. } => {
+            ModifierKind::Barrier { dispel, .. } | ModifierKind::Stacks { dispel, .. } => {
                 if matches!(dispel, crate::Dispel::Unstated) {
                     None
                 } else {
@@ -1596,26 +1590,21 @@ impl ModifierKind {
     /// Whether this specific modifier instance cannot be dispelled even if its
     /// effect row is dispellable (e.g. Aghanim's Shard Warcry).
     pub const fn undispellable(self) -> bool {
-        matches!(
-            self,
-            ModifierKind::StatBuff {
-                undispellable: true,
-                ..
-            } | ModifierKind::Barrier {
-                dispel: crate::Dispel::No,
-                ..
-            } | ModifierKind::StatMod {
-                dispel: crate::Dispel::No,
-                ..
-            } | ModifierKind::Periodic {
-                dispel: crate::Dispel::No,
-                ..
-            } | ModifierKind::Stacks {
-                dispel: crate::Dispel::No,
-                ..
-            } | ModifierKind::SilverEdgeBreak
-                | ModifierKind::IceBlast { .. }
-        )
+        self.declarative_flags().has(ModFlags::UNDISPELLABLE)
+            || matches!(
+                self,
+                ModifierKind::StatBuff {
+                    undispellable: true,
+                    ..
+                } | ModifierKind::Barrier {
+                    dispel: crate::Dispel::No,
+                    ..
+                } | ModifierKind::Stacks {
+                    dispel: crate::Dispel::No,
+                    ..
+                } | ModifierKind::SilverEdgeBreak
+                    | ModifierKind::IceBlast { .. }
+            )
     }
 
     pub const fn declarative_flags(self) -> ModFlags {
@@ -2200,6 +2189,7 @@ pub const fn spell_effect(ability: NeutralAbility) -> Option<EffectId> {
         } => Some(spec.damage_effect),
         Spell::Intrinsic { effect, .. } | Spell::Block { effect, .. } => Some(effect),
         Spell::Aura(aura) => Some(aura.effect),
+        Spell::GoldUpgrade { .. } => Some(EffectId::NEUTRAL_UPGRADE),
         Spell::Storm { effect, .. }
         | Spell::Strike(Strike::Bash { effect, .. })
         | Spell::Strike(Strike::Lay { effect, .. })
@@ -2253,7 +2243,9 @@ pub const fn spell_buff(ability: NeutralAbility) -> Option<Buff> {
             act: Act::Roar(spec),
             ..
         } => Some(spec.buff),
-        Spell::Intrinsic { buff, .. } | Spell::Block { buff, .. } => Some(buff),
+        Spell::Intrinsic { buff, .. }
+        | Spell::Block { buff, .. }
+        | Spell::GoldUpgrade { buff, .. } => Some(buff),
         Spell::Aura(aura) => Some(aura.buff),
         Spell::Storm { buff, .. }
         | Spell::Strike(Strike::Lay { buff, .. })
@@ -2289,10 +2281,10 @@ pub const CEREMONIAL_ROBE: ItemId = ItemId(205);
 pub const HELM_OF_THE_HIVEMIND: ItemId = ItemId(216);
 
 /// Whether an item's plain (non-stacking) buff carries in its `amount` the percent its stats
-/// are worth: the carrier's Artifact Potency, for a Hivemind times the heroes assimilated. Zero
+/// are worth: the carrier's Artifact Potency. Zero
 /// leaves the buff as written.
 pub const fn potency_scaled_buff(item: ItemId) -> bool {
-    item.0 == CEREMONIAL_ROBE.0 || item.0 == HELM_OF_THE_HIVEMIND.0
+    item.0 == CEREMONIAL_ROBE.0
 }
 
 /// `buff` with every value worth `percent` of itself, rounded toward zero.

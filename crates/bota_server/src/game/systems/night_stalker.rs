@@ -1,7 +1,7 @@
 //! Night Stalker (`npc_dota_hero_night_stalker`) abilities: Void, Crippling Fear,
 //! Midnight Feast, Hunter in the Night (innate), and Dark Ascension.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, ability_def, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, ability_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
@@ -93,7 +93,6 @@ impl World {
         let dur = self.lv_ticks(caster, duration, level);
         let slow = ModifierKind::stat_mod(
             EffectId::NIGHT_STALKER_VOID,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: -(slow_ms as i16),
                 attack_speed: -(slow_as as i16),
@@ -128,19 +127,15 @@ impl World {
     pub(crate) fn cast_void(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let cast_radius = self.lv_int(caster, &NIGHT_STALKER_VOID_V.cast_radius, level);
         let night = self.time_of_day().night;
+        let Some(uc) = self.validate_unit_cast(caster, AbilityId::VOID, target, None, false) else {
+            return false;
+        };
         if cast_radius > 0 {
-            let Some((_, aim, _)) = self.validate_point_cast(caster, AbilityId::VOID, target, None)
-            else {
-                return false;
-            };
-            for enemy in self.enemy_area_targets(caster, aim, cast_radius, true) {
+            for enemy in self.enemy_area_targets(caster, uc.to, cast_radius, true) {
                 self.apply_void_to(caster, enemy, level, night);
             }
             return true;
         }
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::VOID, target, None, false) else {
-            return false;
-        };
         self.apply_void_to(caster, uc.target, level, night);
         true
     }
@@ -161,7 +156,7 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                ModifierKind::state(EffectId::CRIPPLING_FEAR_AURA, Dispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::CRIPPLING_FEAR_AURA, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::CRIPPLING_FEAR)),
                 Some(dur),
@@ -177,7 +172,7 @@ impl World {
             return;
         };
         let radius = self.lv_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.radius, level);
-        let silence = ModifierKind::state(EffectId::CRIPPLING_FEAR, Dispel::No, ModFlags::SILENCED);
+        let silence = ModifierKind::state(EffectId::CRIPPLING_FEAR, ModFlags::SILENCED);
         // Build 6997: the aura keeps refreshing its silence on debuff-immune
         // enemies, dormant until immunity ends, so its linger can still land
         // (only spell-immune couriers are left out).
@@ -280,7 +275,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::DARK_ASCENSION,
-                Dispel::No,
                 StatDelta {
                     damage: bonus_dmg as i16,
                     ..StatDelta::ZERO

@@ -5,6 +5,7 @@ use crate::{Dec, ScriptData};
 pub const ROSHAN_TEAM_GOLD: i32 = 125;
 pub const ROSHAN_UNIT: ScriptData = ScriptData {
     key: "npc_dota_roshan",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1000)]),
         ("Level", &[Dec(30000)]),
@@ -37,6 +38,7 @@ pub const ROSHAN_UNIT: ScriptData = ScriptData {
 };
 pub const BANNER_UNIT: ScriptData = ScriptData {
     key: "npc_dota_unit_roshans_banner",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(700)]),
         ("Level", &[Dec(4000)]),
@@ -63,6 +65,7 @@ pub const BANNER_UNIT: ScriptData = ScriptData {
 };
 pub const MINIBOSS_UNIT: ScriptData = ScriptData {
     key: "npc_dota_miniboss",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(700)]),
         ("Level", &[Dec(30000)]),
@@ -88,10 +91,12 @@ pub const MINIBOSS_UNIT: ScriptData = ScriptData {
 };
 pub const ROSHAN_DEVOTION: ScriptData = ScriptData {
     key: "roshan_devotion",
+    behavior: crate::Behavior::NONE,
     values: &[("radius", &[Dec(5000)]), ("slow_resistance", &[Dec(25000)])],
 };
 pub const ROSHAN_INHERENT_BUFFS: ScriptData = ScriptData {
     key: "roshan_inherent_buffs",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("move_pits_bonus_speed_per_interrupt", &[Dec(70000)]),
         ("move_pits_max_bonus_speed", &[Dec(300000)]),
@@ -100,6 +105,7 @@ pub const ROSHAN_INHERENT_BUFFS: ScriptData = ScriptData {
 };
 pub const ROSHAN_SPELL_BLOCK: ScriptData = ScriptData {
     key: "roshan_spell_block",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("AbilityCooldown", &[Dec(15000)]),
         ("status_resistance", &[Dec(25000)]),
@@ -107,6 +113,7 @@ pub const ROSHAN_SPELL_BLOCK: ScriptData = ScriptData {
 };
 pub const ROSHAN_BASH: ScriptData = ScriptData {
     key: "roshan_bash",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("IsBreakable", &[Dec(1000)]),
         ("bash_chance", &[Dec(15000)]),
@@ -116,6 +123,7 @@ pub const ROSHAN_BASH: ScriptData = ScriptData {
 };
 pub const ROSHAN_SLAM: ScriptData = ScriptData {
     key: "roshan_slam",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("AbilityManaCost", &[Dec(0)]),
         ("AbilityCooldown", &[Dec(10000)]),
@@ -134,6 +142,7 @@ pub const ROSHAN_SLAM: ScriptData = ScriptData {
 };
 pub const ROSHAN_REVENGEROAR: ScriptData = ScriptData {
     key: "roshan_revengeroar",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("AbilityManaCost", &[Dec(0)]),
         ("AbilityCooldown", &[Dec(60000)]),
@@ -149,6 +158,7 @@ pub const ROSHAN_REVENGEROAR: ScriptData = ScriptData {
 };
 pub const ROSHAN_GRAB: ScriptData = ScriptData {
     key: "roshan_grab_and_throw",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("AnimationIgnoresModelScale", &[Dec(1000)]),
         ("AbilityCastPoint", &[Dec(250)]),
@@ -174,6 +184,7 @@ pub const ROSHAN_GRAB: ScriptData = ScriptData {
 // Raw `status_resistance 25` below is unused in build 6997 (live SR is 0%).
 pub const MINIBOSS_UNYIELDING_SHIELD: ScriptData = ScriptData {
     key: "miniboss_unyielding_shield",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MaxLevel", &[Dec(1000)]),
         ("damage_absorb", &[Dec(4000000)]),
@@ -185,6 +196,7 @@ pub const MINIBOSS_UNYIELDING_SHIELD: ScriptData = ScriptData {
 };
 pub const MINIBOSS_REFLECT: ScriptData = ScriptData {
     key: "miniboss_reflect",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MaxLevel", &[Dec(1000)]),
         ("passive_reflection_pct", &[Dec(15000)]),
@@ -201,6 +213,7 @@ pub const MINIBOSS_REFLECT: ScriptData = ScriptData {
 };
 pub const MINIBOSS_RADIANCE: ScriptData = ScriptData {
     key: "miniboss_radiance",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MaxLevel", &[Dec(1000)]),
         ("aura_radius", &[Dec(1000000)]),
@@ -212,6 +225,7 @@ pub const MINIBOSS_RADIANCE: ScriptData = ScriptData {
 };
 pub const MINIBOSS_ALLEVIATION: ScriptData = ScriptData {
     key: "miniboss_alleviation",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MaxLevel", &[Dec(1000)]),
         ("aura_duration", &[Dec(15000)]),

@@ -1,6 +1,6 @@
 //! Leshrac (`npc_dota_hero_leshrac`) Dota 7.42 end-to-end tests.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+use bota_core::{ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, TalentSlot, Target, Team, Vec2};
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
@@ -108,13 +108,12 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::STUNNED,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     magic_resist_pct: 60,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::DEBUFF_IMMUNE,
+                flags: ModFlags::DEBUFF_IMMUNE.and(bota_core::ModFlags::UNDISPELLABLE),
             },
             None,
             None,
@@ -178,13 +177,12 @@ fn diabolic_edict_pure_pierces_bkb_hits_buildings_and_talents() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::STUNNED,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     magic_resist_pct: 60,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::DEBUFF_IMMUNE,
+                flags: ModFlags::DEBUFF_IMMUNE.and(bota_core::ModFlags::UNDISPELLABLE),
             },
             None,
             None,
@@ -309,10 +307,9 @@ fn nihilism_scepter_742_disarms_enemies_dispels_continuously_no_linger_and_works
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::STUNNED,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
-                flags: ModFlags::DEBUFF_IMMUNE,
+                flags: ModFlags::DEBUFF_IMMUNE.and(bota_core::ModFlags::UNDISPELLABLE),
             },
             None,
             None,
@@ -324,7 +321,6 @@ fn nihilism_scepter_742_disarms_enemies_dispels_continuously_no_linger_and_works
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::LESHRAC_LIGHTNING_STORM_SLOW,
-                dispel: Dispel::Basic,
                 stackable: false,
                 delta: StatDelta {
                     move_speed_pct: -30,
@@ -342,7 +338,6 @@ fn nihilism_scepter_742_disarms_enemies_dispels_continuously_no_linger_and_works
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::WARCRY,
-                dispel: Dispel::Basic,
                 stackable: false,
                 delta: StatDelta {
                     move_speed_pct: 20,
@@ -507,7 +502,6 @@ fn nihilism_aura_does_not_dispel_buffs_through_bkb() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::HASTENED,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     move_speed_pct: 25,

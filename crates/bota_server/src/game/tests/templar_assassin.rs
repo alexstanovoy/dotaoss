@@ -211,7 +211,6 @@ fn meld_invis_armor_before_damage_true_strike_and_talents() {
         f.foe,
         Mk::StatMod {
             effect: Ef::BLUR_ACTIVE,
-            dispel: bota_core::Dispel::Basic,
             stackable: false,
             delta: bota_core::StatDelta {
                 evasion_pct: 100,

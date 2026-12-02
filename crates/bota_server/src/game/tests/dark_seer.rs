@@ -395,13 +395,12 @@ fn normal_punch_scepter_distance_charge_damage_stun_knockback_and_illusion() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::DARK_SEER_SURGE,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     evasion_pct: 100,
                     ..bota_core::StatDelta::ZERO
                 },
-                flags: bota_core::ModFlags::NONE,
+                flags: bota_core::ModFlags::UNDISPELLABLE,
             },
             None,
             None,

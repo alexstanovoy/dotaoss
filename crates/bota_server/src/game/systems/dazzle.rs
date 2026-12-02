@@ -141,7 +141,7 @@ impl World {
             Some(caster),
             Some(Inflictor::Ability(AbilityId::INNATE_WEAVE)),
             EffectId::INNATE_WEAVE_ARMOR,
-            CoreDispel::Basic,
+            CoreDispel::Unstated,
             1,
             255,
             StatDelta {
@@ -187,11 +187,6 @@ impl World {
         let speed = self.lv_int(caster, &values.projectile_speed, level).max(1);
         let dur = self.lv_ticks(caster, &values.duration, level);
         let undispellable = self.lv_int(caster, &values.undispellable, level) > 0;
-        let dispel = if undispellable {
-            CoreDispel::No
-        } else {
-            CoreDispel::Basic
-        };
         let mut targets = vec![primary];
         let mut cone_enemies = self.enemies_in_cone(
             caster,
@@ -214,7 +209,7 @@ impl World {
 
         let mod_kind = ModifierKind::Periodic {
             effect: EffectId::POISON_TOUCH,
-            dispel,
+
             interval_ticks: rules::TICKS_PER_SECOND as u16,
             amount: dps,
             kind: DamageKind::Physical,
@@ -225,7 +220,7 @@ impl World {
                 move_speed_pct: slow,
                 ..bota_core::PeriodicStats::ZERO
             },
-            flags: ModFlags::NONE,
+            flags: ModFlags::UNDISPELLABLE.when(undispellable),
         };
 
         // The poison deals its damage on its one-second beats alone; the projectile strikes
@@ -378,7 +373,6 @@ impl World {
         let grave = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::SHALLOW_GRAVE,
-                CoreDispel::No,
                 StatDelta {
                     heal_amp_pct: init_heal_amp,
                     ..StatDelta::ZERO
@@ -686,7 +680,6 @@ impl World {
             Modifier::new(
                 ModifierKind::state(
                     EffectId::NOTHL_PROJECTION_SOUL,
-                    CoreDispel::No,
                     ModFlags::INVULNERABLE
                         .and(ModFlags::PHASED)
                         .and(ModFlags::FREE_PATHING),
@@ -701,7 +694,6 @@ impl World {
             Modifier::new(
                 ModifierKind::state(
                     EffectId::NOTHL_PROJECTION_BODY,
-                    CoreDispel::No,
                     ModFlags::STUNNED
                         .and(ModFlags::SILENCED)
                         .and(ModFlags::DISARMED)

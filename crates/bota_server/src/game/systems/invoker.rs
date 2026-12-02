@@ -7,7 +7,7 @@ use core::num::NonZeroU8;
 use bota_core::heroes::invoker::{
     DEFAULT_UPGRADE_OPTION, INVOKED_SPELLS, ORBS, data as d, invoked_spell, orb_of,
 };
-use bota_core::{Dec, Dispel, Lv, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{Dec, Lv, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Vec2};
 
 use super::cast_helpers::{step_in_direction, unit_direction};
@@ -209,7 +209,7 @@ impl World {
             let Some(delta) = self.wanted_orb_delta(unit, at, counts[at]) else {
                 continue;
             };
-            let kind = ModifierKind::stat_mod(effect, Dispel::No, delta, ModFlags::NONE);
+            let kind = ModifierKind::stat_mod(effect, delta, ModFlags::NONE);
             self.apply_ability_mod(unit, kind, Some(unit), orb, None);
         }
         self.ensure_stats(unit);

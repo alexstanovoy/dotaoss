@@ -939,7 +939,7 @@ impl State {
             Order::Cast { slot, .. } => source
                 .and_then(|id| self.ability_book(id)?.get(usize::from(slot.0)))
                 .and_then(|ability| bota_core::ability_def(ability.id))
-                .is_none_or(|ability| !ability.immediate),
+                .is_none_or(|ability| !ability.immediate()),
             Order::Use { slot, .. } => source
                 .and_then(|id| self.item(id, slot))
                 .and_then(|item| bota_core::item_def(item.id))

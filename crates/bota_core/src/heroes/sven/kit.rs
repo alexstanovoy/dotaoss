@@ -67,6 +67,9 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 pub const STORM_BOLT: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&SVEN_STORM_BOLT))
+        .behavior
+        .and(crate::Behavior::ALT_CASTABLE),
     id: AbilityId::STORM_BOLT,
     key: SVEN_STORM_BOLT.key,
 
@@ -81,7 +84,6 @@ pub const STORM_BOLT: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Impact,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    alt_cast: true,
     ..imported_facts(&SVEN_STORM_BOLT)
 };
 
@@ -100,7 +102,6 @@ pub const WARCRY: AbilityDef = AbilityDef {
 
     max_level: SVEN_WARCRY.max_level,
     passive: false,
-    immediate: SVEN_WARCRY.behavior.has(Behavior::IMMEDIATE),
     mana: &WARCRY_MANA,
     cooldown: &WARCRY_COOLDOWN,
     range: WARCRY_RADIUS,

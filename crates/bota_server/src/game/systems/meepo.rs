@@ -6,8 +6,8 @@ use bota_core::heroes::meepo::data::{
     MEEPO_POOF_V, MEEPO_RANSACK_V,
 };
 use bota_core::{
-    Buff, Control, Dispel, ModFlags, ModifierKind, Stat, StatDelta, clamp_to_map, kind_def,
-    point_along, rules,
+    Buff, Control, ModFlags, ModifierKind, Stat, StatDelta, clamp_to_map, kind_def, point_along,
+    rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
@@ -240,7 +240,6 @@ impl World {
         let seconds = self.lv_int(caster, &MEEPO_PETRIFY_V.duration, 0).max(1);
         let kind = ModifierKind::Periodic {
             effect: EffectId::MEEPO_PETRIFY,
-            dispel: Dispel::No,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
             amount: max_hp.saturating_mul(pct) / 100 / seconds,
             kind: DamageKind::Pure,
@@ -318,7 +317,7 @@ impl World {
             (carried, EffectId::FLING_CARRIED, ModFlags::STUNNED),
         ];
         for (unit, effect, flags) in marks {
-            let kind = ModifierKind::state(effect, Dispel::No, flags);
+            let kind = ModifierKind::state(effect, flags);
             let inflictor = Some(Inflictor::Ability(AbilityId::DIVIDED_WE_STAND));
             let held = Modifier::new(kind, Some(carrier), inflictor, Some(ticks));
             self.apply_modifier(super::modifiers::ApplyCtx::fixed(unit), held);
@@ -416,7 +415,6 @@ impl World {
         let damage = self.lv_int(caster, &MEEPO_FLING_RELEASE_V.fling_damage, level);
         let slow = ModifierKind::stat_mod(
             EffectId::FLING_SLOW,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: self.lv_int(caster, &MEEPO_FLING_RELEASE_V.movement_slow, level)
                     as i16,

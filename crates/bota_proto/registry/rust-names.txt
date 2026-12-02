@@ -369,6 +369,8 @@ item item_horn_of_battle_greater
 item item_madstone_bundle
 
 # Effect symbols
+item item_psychic_headband
+
 effect strip modifier_abaddon_
 effect strip modifier_abyssal_underlord_
 effect strip modifier_alchemist_
@@ -497,7 +499,7 @@ effect modifier_big_thunder_lizard_slam -
 effect modifier_big_thunder_lizard_frenzy -
 effect modifier_frostbitten_golem_time_warp_aura_bonus -
 effect modifier_spawnlord_aura_bonus -
-effect modifier_spawnlord_master_stomp -
+effect modifier_spawnlord_master_stomp SPAWNLORD_MASTER_STOMP
 effect modifier_spawnlord_master_freeze_root -
 effect modifier_frogmen_riverborn_aura_bonus -
 effect modifier_hill_troll_rally -
@@ -538,31 +540,7 @@ effect modifier_roshan_moving_knockback_timeout -
 effect modifier_ghost_state GHOST_FORM
 effect modifier_twin_gate_fx TWIN_GATE_ACTIVE
 effect modifier_pudge_meat_hook_followthrough HOOK_FOLLOWTHROUGH
-effect modifier_item_headdress_aura -
-effect modifier_item_ring_of_basilius_aura -
-effect modifier_item_buckler_effect -
-effect modifier_item_mekansm_aura -
-effect modifier_item_mekansm_noheal -
-effect modifier_item_ancient_janggo_aura -
-effect modifier_item_ancient_janggo_active -
-effect modifier_item_pipe_aura -
-effect modifier_item_pipe_barrier -
-effect modifier_item_pipe_debuff -
-effect modifier_item_guardian_greaves_aura -
-effect modifier_item_guardian_greaves_bonus -
-effect modifier_item_assault_positive_armor -
-effect modifier_item_assault_negative_armor -
-effect modifier_item_vladmir_aura -
-effect modifier_item_radiance_debuff -
-effect modifier_item_shivas_guard_aura -
-effect modifier_item_shivas_guard_blast -
-effect modifier_item_boots_of_bearing_aura -
-effect modifier_item_boots_of_bearing_active -
 effect bota_spell_immunity -
-effect modifier_item_crellas_crozier_debuff -
-effect modifier_item_crellas_crozier_active -
-effect modifier_item_crellas_crozier_movespeed_debuff -
-effect modifier_item_crellas_crozier_movespeed_buff -
 effect modifier_odobenus_blight_debuff -
 effect modifier_eimermole_miners -
 effect modifier_ogre_seal_pup_disapproval -
@@ -570,35 +548,13 @@ effect modifier_eimermole_miners_slam_slow -
 effect modifier_warpine_raider_seed_shot_slow -
 effect modifier_ogre_seal_flop_slow -
 effect modifier_smoke_of_deceit RUNE_DISGUISE
-effect modifier_item_kobold_cup -
-effect modifier_item_ash_legion_shield -
 effect modifier_queenofpain_shadow_strike QOP_SHADOW_STRIKE
 effect modifier_queenofpain_sonic_wave_damage QOP_SONIC_WAVE_DAMAGE
 effect modifier_queenofpain_sonic_wave_knockback QOP_SONIC_WAVE_KNOCKBACK
 effect modifier_queenofpain_succubus QOP_SUCCUBUS
 effect modifier_witchdoctor_voodoo_switcheroo VOODOO_SWITCHEROO
-effect modifier_item_orb_of_corrosion_debuff -
-effect modifier_item_satanic_unholy -
 effect modifier_black_king_bar_immune -
-effect modifier_item_blade_mail_reflect -
-effect modifier_item_bloodstone_active -
-effect modifier_item_bloodstone_aura -
-effect modifier_item_ristuls_devotion_aura -
-effect modifier_item_veil_of_discord_debuff -
-effect modifier_item_mask_of_madness_berserk -
-effect modifier_item_crimson_guard_extra -
-effect modifier_item_crimson_guard_nostack -
-effect modifier_item_pavise_shield -
-effect modifier_item_solar_crest_armor_addition -
-effect modifier_heavens_halberd_debuff -
-effect modifier_rod_of_atos_debuff -
 effect modifier_sheepstick_debuff -
-effect modifier_abyssal_blade_stun -
-effect modifier_orchid_malevolence_debuff -
-effect modifier_bloodthorn_debuff -
-effect modifier_item_ethereal_blade_slow -
-effect modifier_item_nullifier_mute -
-effect modifier_item_soul_ring_buff -
 effect modifier_desolator_buff DESOLATOR_CORRUPTION
 effect modifier_item_devastator_reduce_magic_resistance DEVASTATOR_MAGIC_RESIST
 effect modifier_echo_sabre_debuff ECHO_SABRE_SLOW

@@ -7,6 +7,16 @@ use bota_proto::{DamageKind, EffectId, Fixed, IdSpace, RegisteredId, registered}
 /// the match below until it is listed here as well.
 fn every_modifier() -> Vec<ModifierKind> {
     let mut every = vec![
+        ModifierKind::Control {
+            control: bota_core::Control::Silence,
+            effect: EffectId::FEL_BEAST_HAUNT,
+        },
+        ModifierKind::Marker {
+            effect: EffectId::BLACK_DRAGON_FIREBALL_BURN,
+        },
+        ModifierKind::Marker {
+            effect: EffectId::STACKED_NEUTRAL,
+        },
         ModifierKind::SpellImmunity,
         ModifierKind::Journey {
             ability: bota_core::NeutralAbility::StrengthOfTheImmortal,
@@ -465,14 +475,12 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::StatMod {
             effect: EffectId::CONCUSSIVE_SHOT_SLOW,
-            dispel: bota_core::Dispel::Basic,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
             stackable: false,
         },
         ModifierKind::StatMod {
             effect: EffectId::ANCIENT_SEAL,
-            dispel: bota_core::Dispel::Basic,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::SILENCED,
             stackable: false,
@@ -492,21 +500,18 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::StatMod {
             effect: EffectId::LUNAR_ORBIT,
-            dispel: bota_core::Dispel::No,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
             stackable: false,
         },
         ModifierKind::StatMod {
             effect: EffectId::LUNAR_BLESSING,
-            dispel: bota_core::Dispel::No,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
             stackable: false,
         },
         ModifierKind::StatMod {
             effect: EffectId::ECLIPSE,
-            dispel: bota_core::Dispel::No,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
             stackable: false,
@@ -1085,7 +1090,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
             effect,
-            dispel: bota_core::Dispel::Basic,
             stackable: false,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
@@ -1159,7 +1163,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
             effect,
-            dispel: bota_core::Dispel::Basic,
             stackable: false,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
@@ -1174,7 +1177,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         .into_iter()
         .map(|effect| ModifierKind::Periodic {
             effect,
-            dispel: bota_core::Dispel::Basic,
             interval_ticks: 30,
             amount: 10,
             kind: bota_proto::DamageKind::Magical,
@@ -1450,7 +1452,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
             effect,
-            dispel: bota_core::Dispel::Basic,
             stackable: false,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
@@ -1661,7 +1662,6 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
             effect,
-            dispel: bota_core::Dispel::Basic,
             stackable: false,
             delta: bota_core::StatDelta::ZERO,
             flags: bota_core::ModFlags::NONE,
@@ -1676,7 +1676,6 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
 fn invoker_modifiers() -> [ModifierKind; 3] {
     let burn = ModifierKind::Periodic {
         effect: EffectId::CHAOS_METEOR_BURN,
-        dispel: bota_core::Dispel::Basic,
         interval_ticks: 30,
         amount: 10,
         kind: bota_proto::DamageKind::Magical,
@@ -1996,6 +1995,9 @@ fn shown_effect(kind: &ModifierKind) -> (u16, String) {
         | ModifierKind::AuraEmitter { .. }
         | ModifierKind::Control { .. }
         | ModifierKind::ItemBuff { .. }
+        | ModifierKind::Marker {
+            effect: EffectId::BLACK_DRAGON_FIREBALL_BURN | EffectId::STACKED_NEUTRAL,
+        }
         | &ModifierKind::SpellImmunity
         | &ModifierKind::SpellBlock => (
             kind.effect_id().0,

@@ -179,7 +179,7 @@ impl World {
         let dur = self.lv_ticks(c, &d.duration, lvl);
         self.apply_ability_mod(
             c,
-            Mk::state(Ef::BATTERY_ASSAULT, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::BATTERY_ASSAULT, ModFlags::NONE),
             Some(c),
             Ab::BATTERY_ASSAULT,
             Some(dur),
@@ -254,7 +254,7 @@ impl World {
         );
         self.apply_ability_mod(
             unit,
-            Mk::state(Ef::POWER_COG, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::POWER_COG, ModFlags::NONE),
             Some(owner),
             Ab::POWER_COGS,
             Some(duration),
@@ -364,7 +364,7 @@ impl World {
         let dur = self.lv_ticks(c, &RATTLETRAP_OVERCLOCKING_V.buff_duration, 0);
         self.apply_ability_stat_mod(
             c,
-            Mk::state(Ef::OVERCLOCKING, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::OVERCLOCKING, ModFlags::NONE),
             Some(c),
             Ab::OVERCLOCKING,
             Some(dur),
@@ -383,7 +383,6 @@ impl World {
                 unit,
                 Mk::stat_mod(
                     Ef::OVERCLOCKING_DEBUFF,
-                    CoreDispel::No,
                     StatDelta {
                         move_speed_pct: -100,
                         attack_speed: -100,
@@ -416,7 +415,6 @@ impl World {
         };
         Mk::stat_mod(
             Ef::JETPACK,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: if flying { speed as i16 } else { 0 },
                 ..StatDelta::ZERO
@@ -749,7 +747,7 @@ impl World {
         }
         self.apply_ability_mod(
             enemy,
-            Mk::state(Ef::POWER_COG_PUSH, CoreDispel::Strong, ModFlags::STUNNED),
+            Mk::state(Ef::POWER_COG_PUSH, ModFlags::STUNNED),
             Some(ring.owner),
             Ab::POWER_COGS,
             Some(ring.push_ticks),
@@ -815,7 +813,6 @@ impl World {
         self.rocket_vision(rocket, rocket.radius, rocket.vision_ticks);
         let slow = Mk::stat_mod(
             Ef::ROCKET_FLARE_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: -rocket.slow_pct,
                 ..StatDelta::ZERO
@@ -875,7 +872,7 @@ impl World {
             hook.pull_until = self.tick + 2 * r::TICKS_PER_SECOND;
             self.apply_ability_mod(
                 hook.caster,
-                Mk::state(Ef::HOOKSHOT, CoreDispel::No, ModFlags::PHASED),
+                Mk::state(Ef::HOOKSHOT, ModFlags::PHASED),
                 Some(hook.caster),
                 Ab::HOOKSHOT,
                 None,

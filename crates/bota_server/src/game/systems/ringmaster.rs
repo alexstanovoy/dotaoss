@@ -250,7 +250,6 @@ impl World {
                 caster,
                 ModifierKind::stat_mod(
                     EffectId::RINGMASTER_WHIP_CHANNEL,
-                    Dispel::No,
                     StatDelta {
                         magic_resist_pct: mr as i16,
                         ..StatDelta::ZERO
@@ -336,11 +335,7 @@ impl World {
             );
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::state(
-                    EffectId::RINGMASTER_WHIP_FEAR,
-                    Dispel::Basic,
-                    ModFlags::FEARED,
-                ),
+                ModifierKind::state(EffectId::RINGMASTER_WHIP_FEAR, ModFlags::FEARED),
                 Some(caster),
                 AbilityId::TAME_THE_BEASTS,
                 Some(fear_ticks),
@@ -403,7 +398,6 @@ impl World {
             ally,
             ModifierKind::stat_mod(
                 EffectId::RINGMASTER_ESCAPE_ACT,
-                Dispel::Basic,
                 StatDelta {
                     move_speed_pct: ms_pct as i16,
                     magic_resist_pct: mr_pct as i16,
@@ -554,7 +548,6 @@ impl World {
             victim,
             ModifierKind::stat_mod(
                 EffectId::RINGMASTER_IMPALEMENT_SLOW,
-                Dispel::Basic,
                 StatDelta {
                     move_speed_pct: -(slow_pct as i16),
                     ..StatDelta::ZERO
@@ -580,7 +573,6 @@ impl World {
             victim,
             ModifierKind::Periodic {
                 effect: EffectId::RINGMASTER_IMPALEMENT_BLEED,
-                dispel: Dispel::Basic,
                 interval_ticks: interval,
                 amount: tick_dmg.max(1),
                 kind: DamageKind::Magical,
@@ -666,7 +658,6 @@ impl World {
                     enemy,
                     ModifierKind::stat_mod(
                         EffectId::RINGMASTER_SPOTLIGHT_DEBUFF,
-                        Dispel::No,
                         StatDelta {
                             evasion_pct: -(miss as i16),
                             ..StatDelta::ZERO
@@ -1095,7 +1086,6 @@ impl World {
         let speed = self.lv_int(caster, &RINGMASTER_STRONGMAN_TONIC_V.projectile_speed, 0);
         let buff = ModifierKind::stat_mod(
             EffectId::RINGMASTER_STRONGMAN_TONIC,
-            Dispel::Basic,
             StatDelta {
                 str_delta: (base_str + per_lvl * lvl) as i16,
                 ..StatDelta::ZERO
@@ -1222,7 +1212,6 @@ impl World {
             heroes_only: false,
             modifier: Some(ModifierKind::stat_mod(
                 EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW,
-                Dispel::No,
                 StatDelta {
                     move_speed_pct: slow as i16,
                     ..StatDelta::ZERO
@@ -1250,11 +1239,7 @@ impl World {
             .map_or(310, |s| s.move_speed.to_int());
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(
-                EffectId::RINGMASTER_UNICYCLE,
-                Dispel::No,
-                ModFlags::UNBOUNDED_SPEED,
-            ),
+            ModifierKind::state(EffectId::RINGMASTER_UNICYCLE, ModFlags::UNBOUNDED_SPEED),
             Some(caster),
             AbilityId::SUMMON_UNICYCLE,
             Some(dur),
@@ -1623,7 +1608,6 @@ impl World {
                 crate::game::Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::RINGMASTER_WHEEL_SLOW,
-                        Dispel::No,
                         StatDelta {
                             move_speed_pct: aura_slow as i16,
                             ..StatDelta::ZERO
@@ -1688,7 +1672,6 @@ impl World {
                 crate::game::Modifier::new(
                     ModifierKind::StatMod {
                         effect: EffectId::RINGMASTER_WHEEL_MESMERIZE,
-                        dispel: Dispel::No,
                         delta: StatDelta::ZERO,
                         flags: ModFlags::SILENCED
                             .and(ModFlags::MUTED)

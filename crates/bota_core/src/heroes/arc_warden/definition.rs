@@ -2,6 +2,7 @@ unit!(540);
 
 abilities!(
     imported,
+    SPARK_WRAITH.with_block(crate::BlockTiming::Never),
     FLUX.with_block(BlockTiming::Cast)
         .with_cast_range(CastRange::Value(
             &data::ARC_WARDEN_FLUX_V.ability_cast_range,

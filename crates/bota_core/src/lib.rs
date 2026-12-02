@@ -77,7 +77,7 @@ pub use neutral_item_data::NEUTRAL_CRAFTING;
 mod objective;
 mod order_controls;
 pub use order_controls::*;
-mod order_rules;
+pub mod order_rules;
 pub use order_rules::*;
 mod charges;
 mod place;
@@ -239,7 +239,7 @@ const _: () = assert_distinct_bits(&[
 pub fn is_public_ability_toggle(id: bota_proto::AbilityId) -> bool {
     use bota_proto::AbilityId;
     matches!(id, AbilityId::JETPACK_TOGGLE | AbilityId::ARCTIC_BURN)
-        || ability_def(id).is_some_and(|def| def.toggle && !def.alt_cast)
+        || ability_def(id).is_some_and(|def| def.toggle() && !def.alt_cast())
 }
 
 /// Keep the visible equipment identity while withholding the artifact's runtime.

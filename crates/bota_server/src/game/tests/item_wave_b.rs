@@ -907,7 +907,6 @@ fn put_delta(world: &mut World, on: Entity, effect: EffectId, delta: bota_core::
         Modifier::new(
             ModifierKind::StatMod {
                 effect,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta,
                 flags: bota_core::ModFlags::NONE,

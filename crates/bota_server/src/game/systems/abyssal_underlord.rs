@@ -227,7 +227,6 @@ impl World {
                     let since = self.firestorm_burn_since(owner, enemy);
                     let burn = Mk::Periodic {
                         effect: Ef::FIRESTORM_BURN,
-                        dispel: CoreDispel::Basic,
                         interval_ticks: burn_interval,
                         amount: tick_dmg,
                         kind: Dk::Magical,
@@ -322,7 +321,6 @@ impl World {
             if slow_pct > 0 {
                 let slow = Mk::stat_mod(
                     Ef::PIT_OF_MALICE_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -(slow_pct as i16),
                         ..StatDelta::ZERO
@@ -345,7 +343,7 @@ impl World {
                 continue;
             }
             pit.root_ready.push((enemy, self.tick + interval));
-            let root = Mk::state(Ef::PIT_OF_MALICE_ROOT, CoreDispel::Basic, ModFlags::ROOTED);
+            let root = Mk::state(Ef::PIT_OF_MALICE_ROOT, ModFlags::ROOTED);
             self.apply_ability_mod(
                 enemy,
                 root,
@@ -547,7 +545,6 @@ impl World {
 
         let ms_buff = Mk::stat_mod(
             Ef::RAID_BOSS_BUFF,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: ms_pct,
                 ..StatDelta::ZERO
@@ -663,7 +660,6 @@ impl World {
         if total > 0 && self.alive(owner) {
             let buff = Mk::stat_mod(
                 Ef::ATROPHY_AURA_DAMAGE,
-                CoreDispel::No,
                 StatDelta {
                     damage: total.min(i32::from(i16::MAX)) as i16,
                     ..StatDelta::ZERO
@@ -722,7 +718,6 @@ impl World {
                 .abs();
             let debuff = Mk::stat_mod(
                 Ef::ATROPHY_AURA_DEBUFF,
-                CoreDispel::No,
                 StatDelta {
                     damage_pct: -(red as i16),
                     ..StatDelta::ZERO

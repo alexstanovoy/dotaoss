@@ -1,6 +1,6 @@
 //! Bristleback (`npc_dota_hero_bristleback`) Dota 7.42 end-to-end tests.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, facing_towards};
+use bota_core::{ModFlags, ModifierKind, StatDelta, facing_towards};
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, HeroId, ItemId, Order, TalentSlot, Target,
 };
@@ -129,10 +129,9 @@ fn quill_spray_stacks_physical_pierces_bkb_and_caps_at_max() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::STUNNED,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
-                flags: ModFlags::DEBUFF_IMMUNE,
+                flags: ModFlags::DEBUFF_IMMUNE.and(bota_core::ModFlags::UNDISPELLABLE),
             },
             None,
             None,
@@ -171,10 +170,9 @@ fn quill_spray_stacks_physical_pierces_bkb_and_caps_at_max() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::WARCRY,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
+                flags: ModFlags::UNDISPELLABLE,
             },
             None,
             None,

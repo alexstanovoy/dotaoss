@@ -2,9 +2,7 @@
 //! Spirits Out, Overcharge, Relocate, and Equilibrium (Innate).
 
 use bota_core::heroes::wisp::data::WISP_TETHER;
-use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, isqrt64, move_towards, per_tick, rules,
-};
+use bota_core::{ModFlags, ModifierKind, StatDelta, isqrt64, move_towards, per_tick, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
@@ -271,7 +269,6 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::WISP_TETHER,
-                    CoreDispel::No,
                     StatDelta {
                         move_speed_pct: ms_bonus,
                         ..StatDelta::ZERO
@@ -291,7 +288,6 @@ impl World {
             ally,
             ModifierKind::stat_mod(
                 EffectId::WISP_TETHER_HASTE,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: ms_bonus,
                     ..StatDelta::ZERO
@@ -419,7 +415,7 @@ impl World {
         });
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::WISP_SPIRITS, CoreDispel::No, ModFlags::NONE),
+            ModifierKind::state(EffectId::WISP_SPIRITS, ModFlags::NONE),
             Some(caster),
             AbilityId::WISP_SPIRITS,
             Some(duration),
@@ -490,7 +486,6 @@ impl World {
                     enemy,
                     ModifierKind::stat_mod(
                         EffectId::WISP_SPIRITS_SLOW,
-                        CoreDispel::Basic,
                         StatDelta {
                             move_speed_pct: -slow_pct,
                             ..StatDelta::ZERO
@@ -567,7 +562,6 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::WISP_OVERCHARGE,
-                    CoreDispel::No,
                     StatDelta {
                         attack_speed: bonus_as,
                         spell_amp_pct: bonus_amp,
@@ -827,7 +821,6 @@ impl World {
             enemy,
             ModifierKind::stat_mod(
                 EffectId::WISP_TETHER_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -slow,
                     attack_speed: -slow,
@@ -1105,11 +1098,7 @@ impl World {
         relocate.ticks_left = duration;
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(
-                EffectId::WISP_RELOCATE_RETURN,
-                CoreDispel::No,
-                ModFlags::NONE,
-            ),
+            ModifierKind::state(EffectId::WISP_RELOCATE_RETURN, ModFlags::NONE),
             Some(caster),
             AbilityId::WISP_RELOCATE,
             Some(duration),

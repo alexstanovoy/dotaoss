@@ -36,7 +36,7 @@ pub(super) fn toggle_auto(body: &UnitView, slot: AbilitySlot) -> Verdict {
     }
     Verdict::from_check(
         ability.level.is_some_and(|level| level > 0)
-            && ability_def(ability.id).is_some_and(|def| def.alt_cast),
+            && ability_def(ability.id).is_some_and(|def| def.alt_cast()),
         RejectReason::NotCastable,
     )
 }

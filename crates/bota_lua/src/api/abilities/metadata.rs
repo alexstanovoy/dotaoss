@@ -2,7 +2,7 @@
 
 use bota_client_core::{AbilityEvalContext, IssuedOrder};
 use bota_core::{Behavior, TargetFlags, TargetTeam, UnitTargets};
-use bota_proto::{Aim, Attribute, ItemId, ItemSlot, Order};
+use bota_proto::{Attribute, ItemId, ItemSlot, Order};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::Identity;
@@ -235,6 +235,13 @@ fn read_metadata(
         }]);
     };
     let active = identity.active_entry(&state);
+    let targeting = identity
+        .ability_id()
+        .and_then(bota_core::ability_def)
+        .map(|def| {
+            super::owner_context(&state, identity.owner())
+                .targeting(def, active.is_some_and(|slot| slot.on))
+        });
     let raw_level = view.level;
     let clamped_level = raw_level.max(1);
     let metadata_level = if active.is_some() {
@@ -258,21 +265,22 @@ fn read_metadata(
         ))),
         "GetDamageType" => Value::Number(damage_type(identity)),
         "GetToggleState" => Value::Boolean(active.is_some_and(|ability| ability.on)),
-        "IsToggle" => Value::Boolean(behavior(identity) & 512 != 0),
+        "IsToggle" => Value::Boolean(behavior(identity, targeting.as_ref()) & 512 != 0),
         "GetAutoCastState" => Value::Boolean(active.is_some_and(|ability| {
-            ability.on && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast)
+            ability.on && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast())
         })),
         "GetMaxLevel" => Value::Number(f64::from(active.map_or(1, |ability| ability.max_level))),
-        "IsPassive" => Value::Boolean(
-            active.map_or_else(|| behavior(identity) & 2 != 0, |ability| ability.passive),
+        "IsPassive" => Value::Boolean(active.map_or_else(
+            || behavior(identity, targeting.as_ref()) & 2 != 0,
+            |ability| ability.passive,
+        )),
+        "IsHidden" => Value::Boolean(
+            view.hidden || (!active_linked_sub && behavior(identity, targeting.as_ref()) & 1 != 0),
         ),
-        "IsHidden" => {
-            Value::Boolean(view.hidden || (!active_linked_sub && behavior(identity) & 1 != 0))
-        }
         "IsChanneling" => Value::Boolean(is_channeling(&state, identity)),
         "GetCastPoint" => Value::Number(cast_point(identity, metadata_level)),
         "GetBehavior" => {
-            let mut bits = behavior(identity);
+            let mut bits = behavior(identity, targeting.as_ref());
             if active_linked_sub {
                 bits &= !1;
             }
@@ -284,9 +292,19 @@ fn read_metadata(
         "GetHeroLevelRequiredToUpgrade" => Value::Number(f64::from(required_hero_level(
             &state, snapshot, identity, raw_level,
         ))),
-        "GetTargetTeam" => Value::Number(f64::from(target_team(identity))),
-        "GetTargetType" => Value::Number(f64::from(target_type(identity))),
-        "GetTargetFlags" => Value::Number(f64::from(target_flags(identity))),
+        "GetTargetTeam" => Value::Number(f64::from(target_team(
+            targeting.as_ref().and_then(|def| def.target_team),
+        ))),
+        "GetTargetType" => Value::Number(f64::from(target_type(
+            targeting
+                .as_ref()
+                .map_or(UnitTargets::NONE, |def| def.target_types),
+        ))),
+        "GetTargetFlags" => Value::Number(f64::from(target_flags(
+            targeting
+                .as_ref()
+                .map_or(TargetFlags::NONE, |def| def.target_flags),
+        ))),
         "IsActivated" => Value::Boolean(!view.hidden),
         "IsItem" => Value::Boolean(identity.item_id().is_some()),
         _ => unreachable!(),
@@ -301,13 +319,6 @@ fn is_channeling(state: &State, identity: Identity) -> bool {
                 && unit.channel.is_some_and(|channel| channel.ability == id)
         })
     })
-}
-
-fn ability_data(identity: Identity) -> Option<&'static bota_core::AbilityData> {
-    identity
-        .ability_id()
-        .and_then(bota_core::ability_def)
-        .and_then(|def| bota_core::ability_data(def.key))
 }
 
 fn damage_type(identity: Identity) -> f64 {
@@ -345,46 +356,16 @@ fn cast_point(identity: Identity, level: u8) -> f64 {
     millis_f64(milliseconds)
 }
 
-fn behavior(identity: Identity) -> u32 {
-    if let Some(id) = identity.ability_id() {
-        bota_core::ability_def(id).map_or(0, |def| {
-            let imported =
-                bota_core::ability_data(def.key).map_or(Behavior::NONE, |data| data.behavior);
-            let aim = if def.passive {
-                Behavior::PASSIVE
-            } else {
-                aim_flags(def.aim)
-            };
-            let mut flags = imported.and(aim);
-            for (enabled, flag) in [
-                (def.toggle, Behavior::TOGGLE),
-                (def.immediate, Behavior::IMMEDIATE),
-                (def.hidden, Behavior::HIDDEN),
-                (def.point_or_unit, Behavior::UNIT_TARGET),
-                (def.root_disables, Behavior::ROOT_DISABLES),
-            ] {
-                if enabled {
-                    flags = flags.and(flag);
-                }
-            }
-            workshop_bits(flags)
-        })
+fn behavior(identity: Identity, def: Option<&bota_core::AbilityDef>) -> u32 {
+    if let Some(def) = def {
+        workshop_bits(def.behavior)
     } else if let Some(id) = identity.item_id() {
         bota_core::item_def(id).map_or(0, |def| {
-            let aim = def.aim.map_or(Behavior::PASSIVE, aim_flags);
+            let aim = def.aim.map_or(Behavior::PASSIVE, Behavior::from_aim);
             256 | workshop_bits(def.behavior.and(aim))
         })
     } else {
         2
-    }
-}
-
-fn aim_flags(aim: Aim) -> Behavior {
-    match aim {
-        Aim::Own => Behavior::NO_TARGET,
-        Aim::Point => Behavior::POINT,
-        Aim::Unit | Aim::Tree | Aim::Building => Behavior::UNIT_TARGET,
-        Aim::Vector => Behavior::POINT.and(Behavior::VECTOR_TARGETING),
     }
 }
 
@@ -507,8 +488,8 @@ fn duration_seconds(identity: Identity, level: u8) -> f64 {
     0.0
 }
 
-fn target_team(identity: Identity) -> u32 {
-    match ability_data(identity).and_then(|data| data.target_team) {
+fn target_team(team: Option<TargetTeam>) -> u32 {
+    match team {
         Some(TargetTeam::Friendly) => 1,
         Some(TargetTeam::Enemy) => 2,
         Some(TargetTeam::Both | TargetTeam::Custom) => 3,
@@ -516,41 +497,37 @@ fn target_team(identity: Identity) -> u32 {
     }
 }
 
-fn target_type(identity: Identity) -> u32 {
-    ability_data(identity).map_or(0, |data| {
-        map_bits(
-            &[
-                (UnitTargets::HERO, 1),
-                (UnitTargets::CREEP, 2),
-                (UnitTargets::BUILDING, 4),
-                (UnitTargets::COURIER, 16),
-                (UnitTargets::OTHER, 32),
-                (UnitTargets::TREE, 64),
-            ],
-            |flag| data.target_types.has(flag),
-        )
-    })
+fn target_type(flags: UnitTargets) -> u32 {
+    map_bits(
+        &[
+            (UnitTargets::HERO, 1),
+            (UnitTargets::CREEP, 2),
+            (UnitTargets::BUILDING, 4),
+            (UnitTargets::COURIER, 16),
+            (UnitTargets::OTHER, 32),
+            (UnitTargets::TREE, 64),
+        ],
+        |flag| flags.has(flag),
+    )
 }
 
-fn target_flags(identity: Identity) -> u32 {
-    ability_data(identity).map_or(0, |data| {
-        map_bits(
-            &[
-                (TargetFlags::DEAD, 8),
-                (TargetFlags::MAGIC_IMMUNE_ENEMIES, 16),
-                (TargetFlags::NOT_MAGIC_IMMUNE_ALLIES, 32),
-                (TargetFlags::INVULNERABLE, 64),
-                (TargetFlags::FOW_VISIBLE, 128),
-                (TargetFlags::NO_INVIS, 256),
-                (TargetFlags::NOT_ANCIENTS, 512),
-                (TargetFlags::NOT_SUMMONED, 4096),
-                (TargetFlags::NOT_ILLUSIONS, 8192),
-                (TargetFlags::NOT_ATTACK_IMMUNE, 16384),
-                (TargetFlags::CHECK_DISABLE_HELP, 65536),
-                (TargetFlags::NOT_CREEP_HERO, 131072),
-                (TargetFlags::OUT_OF_WORLD, 262144),
-            ],
-            |flag| data.target_flags.has(flag),
-        )
-    })
+fn target_flags(flags: TargetFlags) -> u32 {
+    map_bits(
+        &[
+            (TargetFlags::DEAD, 8),
+            (TargetFlags::MAGIC_IMMUNE_ENEMIES, 16),
+            (TargetFlags::NOT_MAGIC_IMMUNE_ALLIES, 32),
+            (TargetFlags::INVULNERABLE, 64),
+            (TargetFlags::FOW_VISIBLE, 128),
+            (TargetFlags::NO_INVIS, 256),
+            (TargetFlags::NOT_ANCIENTS, 512),
+            (TargetFlags::NOT_SUMMONED, 4096),
+            (TargetFlags::NOT_ILLUSIONS, 8192),
+            (TargetFlags::NOT_ATTACK_IMMUNE, 16384),
+            (TargetFlags::CHECK_DISABLE_HELP, 65536),
+            (TargetFlags::NOT_CREEP_HERO, 131072),
+            (TargetFlags::OUT_OF_WORLD, 262144),
+        ],
+        |flag| flags.has(flag),
+    )
 }

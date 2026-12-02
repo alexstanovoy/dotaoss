@@ -33,7 +33,7 @@ abilities!(
     SEARING_ARROWS.with_attack_windup(),
     BURNING_BARRAGE.with_shard(true).with_hidden(false),
     BURNING_ARMY
-        .with_aim(bota_proto::Aim::Vector)
+        .with_aim(bota_proto::Aim::Vector).with_behavior_flags(crate::Behavior::POINT)
         .with_scepter(true)
         .with_hidden(false),
 );

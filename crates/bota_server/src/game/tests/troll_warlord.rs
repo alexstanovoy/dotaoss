@@ -202,8 +202,7 @@ fn whirling_axes_ranged_and_melee_damage_slow_blind_and_scepter_dispels() {
         fx.foe,
         crate::game::Modifier::new(
             ModifierKind::StatMod {
-                effect: EffectId::BATTLE_TRANCE_ALLY,
-                dispel: bota_core::Dispel::Basic,
+                effect: EffectId::WARCRY,
                 delta: bota_core::StatDelta {
                     attack_speed: 50,
                     ..bota_core::StatDelta::ZERO
@@ -223,7 +222,7 @@ fn whirling_axes_ranged_and_melee_damage_slow_blind_and_scepter_dispels() {
     assert!(fx.hp(fx.foe) < hp_before);
     assert!(fx.has_effect(fx.foe, EffectId::WHIRLING_AXES_SLOW));
     assert!(
-        !fx.has_effect(fx.foe, EffectId::BATTLE_TRANCE_ALLY),
+        !fx.has_effect(fx.foe, EffectId::WARCRY),
         "Scepter Whirling Axes (Ranged) must basic-dispel enemies"
     );
 
@@ -232,7 +231,6 @@ fn whirling_axes_ranged_and_melee_damage_slow_blind_and_scepter_dispels() {
         crate::game::Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::PRIMAL_SPRING_SLOW,
-                dispel: bota_core::Dispel::Basic,
                 delta: bota_core::StatDelta {
                     move_speed_pct: -40,
                     ..bota_core::StatDelta::ZERO

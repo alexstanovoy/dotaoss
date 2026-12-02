@@ -470,7 +470,6 @@ fn forced_motion_priority_arbitrates_displacement_and_keeps_channels() {
 fn silence_interrupts_relocate_delay_but_not_fiends_grip_channel() {
     let silence = ModifierKind::StatMod {
         effect: EffectId::SILENCED,
-        dispel: bota_core::Dispel::Basic,
         stackable: false,
         delta: bota_core::StatDelta::ZERO,
         flags: bota_core::ModFlags::SILENCED,
@@ -759,7 +758,7 @@ fn allied_scepter_supernova_on_mid_pull_kez_clears_grapple_and_lands_safely() {
 
 #[test]
 fn free_pathing_fallback_never_writes_blocked_fountain_point() {
-    use bota_core::{Dispel, ModFlags, StatDelta};
+    use bota_core::{ModFlags, StatDelta};
 
     let mut fx = HeroTestFixture::new(HeroId::WINTER_WYVERN, 600);
     let mut blocked = bota_core::CellGrid::open();
@@ -780,7 +779,6 @@ fn free_pathing_fallback_never_writes_blocked_fountain_point() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::ARCTIC_BURN_FLIGHT,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::FLIES,

@@ -2371,7 +2371,7 @@ fn outside_true_sight_reveals_inside_pit_with_ordinary_vision() {
 #[test]
 fn cliff_vision_requires_the_flying_vision_flag() {
     use crate::game::Modifier;
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::EffectId;
 
     let (mut world, viewer, high_ground, _) = fiend_across_a_cliff(true);
@@ -2383,7 +2383,6 @@ fn cliff_vision_requires_the_flying_vision_flag() {
     ] {
         let flight = ModifierKind::StatMod {
             effect: EffectId::TINY_TOSS,
-            dispel: Dispel::No,
             stackable: false,
             delta: StatDelta::ZERO,
             flags,
@@ -2985,7 +2984,7 @@ fn tp_scroll_admission_does_not_leak_fogged_trees_or_fissures() {
 
 fn assert_single_target_reveal_contract(name: &str, mark_kind: bota_core::ModifierKind) {
     use crate::game::Modifier;
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::EffectId;
 
     let mut world = World::new();
@@ -3006,7 +3005,6 @@ fn assert_single_target_reveal_contract(name: &str, mark_kind: bota_core::Modifi
     );
     let invis = ModifierKind::StatMod {
         effect: EffectId::SHADOW_BLADE_INVIS,
-        dispel: Dispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::INVISIBLE,
@@ -3048,7 +3046,7 @@ fn assert_single_target_reveal_contract(name: &str, mark_kind: bota_core::Modifi
 
 fn assert_frostbite_reveals_in_sight_but_not_through_fog() {
     use crate::game::Modifier;
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::EffectId;
 
     let mut world = World::new();
@@ -3060,7 +3058,6 @@ fn assert_frostbite_reveals_in_sight_but_not_through_fog() {
 
     let invis = ModifierKind::StatMod {
         effect: EffectId::SHADOW_BLADE_INVIS,
-        dispel: Dispel::No,
         stackable: false,
         delta: StatDelta::ZERO,
         flags: ModFlags::INVISIBLE,
@@ -3082,7 +3079,7 @@ fn assert_frostbite_reveals_in_sight_but_not_through_fog() {
 
 #[test]
 fn corrosive_haze_thirst_track_and_soul_damage_reveal_only_marked_living_target() {
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::EffectId;
 
     let marks = [
@@ -3090,7 +3087,6 @@ fn corrosive_haze_thirst_track_and_soul_damage_reveal_only_marked_living_target(
             "corrosive_haze",
             ModifierKind::StatMod {
                 effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
-                dispel: Dispel::Basic,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::REVEALED,
@@ -3100,7 +3096,6 @@ fn corrosive_haze_thirst_track_and_soul_damage_reveal_only_marked_living_target(
             "thirst_vision",
             ModifierKind::StatMod {
                 effect: EffectId::BLOODSEEKER_THIRST_VISION,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::REVEALED,
@@ -3110,7 +3105,6 @@ fn corrosive_haze_thirst_track_and_soul_damage_reveal_only_marked_living_target(
             "bounty_hunter_track",
             ModifierKind::StatMod {
                 effect: EffectId::BOUNTY_HUNTER_TRACK,
-                dispel: Dispel::Basic,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::REVEALED,

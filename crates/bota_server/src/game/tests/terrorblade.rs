@@ -822,7 +822,6 @@ fn dark_unity_renews_a_held_aura_without_rederiving_the_illusion() {
     // A changed bonus is put on again and re-derived.
     let ModifierKind::StatMod {
         effect,
-        dispel,
         stackable,
         mut delta,
         flags,
@@ -834,7 +833,6 @@ fn dark_unity_renews_a_held_aura_without_rederiving_the_illusion() {
     let weaker = crate::game::Modifier {
         kind: ModifierKind::StatMod {
             effect,
-            dispel,
             stackable,
             delta,
             flags,

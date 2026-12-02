@@ -4,6 +4,7 @@
 use crate::{Dec, ScriptData};
 pub const GOODGUYS_MELEE: ScriptData = ScriptData {
     key: "npc_dota_creep_goodguys_melee",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(930)]),
         ("Level", &[Dec(3000)]),
@@ -39,6 +40,7 @@ pub const GOODGUYS_MELEE: ScriptData = ScriptData {
 };
 pub const GOODGUYS_MELEE_UPGRADED: ScriptData = ScriptData {
     key: "npc_dota_creep_goodguys_melee_upgraded",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1120)]),
         ("Level", &[Dec(1000)]),
@@ -74,6 +76,7 @@ pub const GOODGUYS_MELEE_UPGRADED: ScriptData = ScriptData {
 };
 pub const GOODGUYS_MELEE_UPGRADED_MEGA: ScriptData = ScriptData {
     key: "npc_dota_creep_goodguys_melee_upgraded_mega",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1120)]),
         ("Level", &[Dec(1000)]),
@@ -109,6 +112,7 @@ pub const GOODGUYS_MELEE_UPGRADED_MEGA: ScriptData = ScriptData {
 };
 pub const GOODGUYS_RANGED: ScriptData = ScriptData {
     key: "npc_dota_creep_goodguys_ranged",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(880)]),
         ("Level", &[Dec(5000)]),
@@ -145,6 +149,7 @@ pub const GOODGUYS_RANGED: ScriptData = ScriptData {
 };
 pub const GOODGUYS_RANGED_UPGRADED: ScriptData = ScriptData {
     key: "npc_dota_creep_goodguys_ranged_upgraded",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1120)]),
         ("Level", &[Dec(5000)]),
@@ -181,6 +186,7 @@ pub const GOODGUYS_RANGED_UPGRADED: ScriptData = ScriptData {
 };
 pub const GOODGUYS_RANGED_UPGRADED_MEGA: ScriptData = ScriptData {
     key: "npc_dota_creep_goodguys_ranged_upgraded_mega",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1120)]),
         ("Level", &[Dec(5000)]),
@@ -217,6 +223,7 @@ pub const GOODGUYS_RANGED_UPGRADED_MEGA: ScriptData = ScriptData {
 };
 pub const GOODGUYS_SIEGE: ScriptData = ScriptData {
     key: "npc_dota_goodguys_siege",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MinimapIconSize", &[Dec(350000)]),
         ("ModelScale", &[Dec(650)]),
@@ -255,6 +262,7 @@ pub const GOODGUYS_SIEGE: ScriptData = ScriptData {
 };
 pub const GOODGUYS_SIEGE_UPGRADED: ScriptData = ScriptData {
     key: "npc_dota_goodguys_siege_upgraded",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MinimapIconSize", &[Dec(350000)]),
         ("ModelScale", &[Dec(650)]),
@@ -293,6 +301,7 @@ pub const GOODGUYS_SIEGE_UPGRADED: ScriptData = ScriptData {
 };
 pub const GOODGUYS_SIEGE_UPGRADED_MEGA: ScriptData = ScriptData {
     key: "npc_dota_goodguys_siege_upgraded_mega",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MinimapIconSize", &[Dec(350000)]),
         ("ModelScale", &[Dec(650)]),
@@ -331,6 +340,7 @@ pub const GOODGUYS_SIEGE_UPGRADED_MEGA: ScriptData = ScriptData {
 };
 pub const BADGUYS_MELEE: ScriptData = ScriptData {
     key: "npc_dota_creep_badguys_melee",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(930)]),
         ("Level", &[Dec(3000)]),
@@ -366,6 +376,7 @@ pub const BADGUYS_MELEE: ScriptData = ScriptData {
 };
 pub const BADGUYS_MELEE_UPGRADED: ScriptData = ScriptData {
     key: "npc_dota_creep_badguys_melee_upgraded",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1120)]),
         ("Level", &[Dec(1000)]),
@@ -401,6 +412,7 @@ pub const BADGUYS_MELEE_UPGRADED: ScriptData = ScriptData {
 };
 pub const BADGUYS_MELEE_UPGRADED_MEGA: ScriptData = ScriptData {
     key: "npc_dota_creep_badguys_melee_upgraded_mega",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1120)]),
         ("Level", &[Dec(1000)]),
@@ -436,6 +448,7 @@ pub const BADGUYS_MELEE_UPGRADED_MEGA: ScriptData = ScriptData {
 };
 pub const BADGUYS_RANGED: ScriptData = ScriptData {
     key: "npc_dota_creep_badguys_ranged",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(930)]),
         ("Level", &[Dec(5000)]),
@@ -472,6 +485,7 @@ pub const BADGUYS_RANGED: ScriptData = ScriptData {
 };
 pub const BADGUYS_RANGED_UPGRADED: ScriptData = ScriptData {
     key: "npc_dota_creep_badguys_ranged_upgraded",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1120)]),
         ("Level", &[Dec(5000)]),
@@ -508,6 +522,7 @@ pub const BADGUYS_RANGED_UPGRADED: ScriptData = ScriptData {
 };
 pub const BADGUYS_RANGED_UPGRADED_MEGA: ScriptData = ScriptData {
     key: "npc_dota_creep_badguys_ranged_upgraded_mega",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("ModelScale", &[Dec(1120)]),
         ("Level", &[Dec(5000)]),
@@ -544,6 +559,7 @@ pub const BADGUYS_RANGED_UPGRADED_MEGA: ScriptData = ScriptData {
 };
 pub const BADGUYS_SIEGE: ScriptData = ScriptData {
     key: "npc_dota_badguys_siege",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MinimapIconSize", &[Dec(250000)]),
         ("ModelScale", &[Dec(800)]),
@@ -582,6 +598,7 @@ pub const BADGUYS_SIEGE: ScriptData = ScriptData {
 };
 pub const BADGUYS_SIEGE_UPGRADED: ScriptData = ScriptData {
     key: "npc_dota_badguys_siege_upgraded",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MinimapIconSize", &[Dec(250000)]),
         ("ModelScale", &[Dec(800)]),
@@ -620,6 +637,7 @@ pub const BADGUYS_SIEGE_UPGRADED: ScriptData = ScriptData {
 };
 pub const BADGUYS_SIEGE_UPGRADED_MEGA: ScriptData = ScriptData {
     key: "npc_dota_badguys_siege_upgraded_mega",
+    behavior: crate::Behavior::NONE,
     values: &[
         ("MinimapIconSize", &[Dec(250000)]),
         ("ModelScale", &[Dec(800)]),

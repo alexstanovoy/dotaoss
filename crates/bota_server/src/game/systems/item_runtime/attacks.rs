@@ -1,8 +1,8 @@
 //! Item debuffs, attack passives, and cooldowns shared across item families.
 
 use bota_core::{
-    Dispel as CoreDispel, ItemDef, ItemPotency, ModFlags, ModifierKind, OnAttack, PurgeSpec,
-    SpellCastProc, StatDelta, UseSpec, item_def, rules,
+    ItemDef, ItemPotency, ModFlags, ModifierKind, OnAttack, PurgeSpec, SpellCastProc, StatDelta,
+    UseSpec, item_def, rules,
 };
 use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, ItemId, Target, UnitKind};
 
@@ -472,7 +472,6 @@ impl World {
         self.mirror_passive_item_cooldown(attacker, cd, |def| def.echo_strike.is_some());
         let haste = ModifierKind::StatMod {
             effect: EffectId::ECHO_SABRE_HASTE,
-            dispel: CoreDispel::No,
             stackable: false,
             delta: StatDelta {
                 attack_speed: 490,
@@ -523,7 +522,8 @@ impl World {
         if self.item_wave_c.reflecting || !self.is_non_illusion_hero(caster) {
             return;
         }
-        if !bota_core::ability_def(ability).is_some_and(|def| def.procs_magic_stick && !def.toggle)
+        if !bota_core::ability_def(ability)
+            .is_some_and(|def| def.procs_magic_stick && !def.toggle())
         {
             return;
         }

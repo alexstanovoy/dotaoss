@@ -3,8 +3,7 @@
 
 use bota_core::heroes::bounty_hunter::WIND_WALK_ALLY_DATA;
 use bota_core::{
-    Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, move_towards,
-    per_tick, rules,
+    Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, move_towards, per_tick, rules,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -319,7 +318,7 @@ impl World {
         };
         self.apply_ability_mod(
             target,
-            Mk::stat_mod(Ef::BOUNTY_HUNTER_WIND_WALK, CoreDispel::No, delta, flags),
+            Mk::stat_mod(Ef::BOUNTY_HUNTER_WIND_WALK, delta, flags),
             Some(caster),
             ability,
             Some(dur),
@@ -406,7 +405,6 @@ impl World {
             on,
             Mk::stat_mod(
                 Ef::BOUNTY_HUNTER_TRACK,
-                CoreDispel::Basic,
                 StatDelta {
                     incoming_damage_pct: dmg_amp,
                     ..StatDelta::ZERO
@@ -613,7 +611,6 @@ impl World {
                         target,
                         Mk::stat_mod(
                             Ef::BOUNTY_HUNTER_WIND_WALK_SLOW,
-                            CoreDispel::Basic,
                             StatDelta {
                                 move_speed_pct: -f.slow_pct,
                                 ..StatDelta::ZERO

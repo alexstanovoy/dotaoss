@@ -40,7 +40,7 @@ pub const HERO_DEF: HeroDef = hero_def!(registry, imported, INK_TRAIL, None,);
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, STROKE_OF_FATE_SLOW),
     effect!(debuff, PHANTOMS_EMBRACE_DEBUFF),
-    effect!(buff, INK_SWELL_BUFF),
+    effect!(fleeting, INK_SWELL_BUFF),
     effect!(buff, DARK_PORTRAIT_BUFF),
     effect!(debuff, SOULBIND),
     EffectDef {

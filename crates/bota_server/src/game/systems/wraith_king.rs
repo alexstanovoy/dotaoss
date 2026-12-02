@@ -42,7 +42,6 @@ impl World {
         let slow_pct = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_slow, lvl) as i16;
         let dot_mod = Mk::Periodic {
             effect: Ef::WRAITHFIRE_BLAST_DOT,
-            dispel: CoreDispel::Basic,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
             amount: dot_dmg,
             kind: Dk::Magical,
@@ -73,7 +72,6 @@ impl World {
         let buff_ticks = u32::from(stun).saturating_add(dot_ticks).max(30);
         let skel_buff = Mk::stat_mod(
             Ef::WRAITHFIRE_BLAST_SKELETON_BUFF,
-            CoreDispel::Basic,
             StatDelta {
                 attack_speed: 25,
                 move_speed: 25,
@@ -352,7 +350,6 @@ impl World {
             let curse_dmg = (i64::from(blow.amount) * i64::from(dmg_pct) / 100).max(1) as i32;
             let curse = Mk::Periodic {
                 effect: Ef::MORTAL_STRIKE_CURSE,
-                dispel: CoreDispel::Basic,
                 interval_ticks: delay_ticks.min(u32::from(u16::MAX)) as u16,
                 amount: curse_dmg,
                 kind: Dk::Pure,
@@ -613,7 +610,6 @@ impl World {
         let wf_level = self.carried_level(wk, Ab::WRAITHFIRE_BLAST);
         let slow_mod = Mk::stat_mod(
             Ef::REINCARNATE_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: ms_slow,
                 attack_speed: as_slow,

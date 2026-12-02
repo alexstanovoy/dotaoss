@@ -1,9 +1,7 @@
 //! Naga Siren (`npc_dota_hero_naga_siren`) abilities: Mirror Image, Ensnare, Rip Tide,
 //! Reel In, Eelskin (innate), Song of the Siren, and Song of the Siren Cancel.
 
-use bota_core::{
-    Dispel, ItemPotency, ModFlags, ModifierKind, StatDelta, move_towards, per_tick, rules,
-};
+use bota_core::{ItemPotency, ModFlags, ModifierKind, StatDelta, move_towards, per_tick, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -168,7 +166,6 @@ impl World {
             caster,
             ModifierKind::state(
                 EffectId::MIRROR_IMAGE_INVULN,
-                Dispel::No,
                 ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
             ),
             Some(caster),
@@ -252,7 +249,7 @@ impl World {
         } else {
             ModFlags::ROOTED.and(ModFlags::REVEALED)
         };
-        let ensnare_mod = ModifierKind::state(EffectId::ENSNARE, Dispel::Basic, flags);
+        let ensnare_mod = ModifierKind::state(EffectId::ENSNARE, flags);
         self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -362,7 +359,7 @@ impl World {
                 self.apply_modifier(
                     super::modifiers::ApplyCtx::fixed(target),
                     Modifier::new(
-                        ModifierKind::state(EffectId::REEL_IN, Dispel::No, ModFlags::NONE),
+                        ModifierKind::state(EffectId::REEL_IN, ModFlags::NONE),
                         Some(caster),
                         Some(Inflictor::Ability(AbilityId::REEL_IN)),
                         Some(1),
@@ -492,7 +489,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
         let debuff = ModifierKind::stat_mod(
             EffectId::RIP_TIDE,
-            Dispel::Basic,
             StatDelta {
                 armor_tenths: (armor_milli / 100) as i16,
                 ..StatDelta::ZERO
@@ -522,7 +518,7 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                ModifierKind::state(EffectId::SONG_OF_THE_SIREN_AURA, Dispel::No, ModFlags::NONE),
+                ModifierKind::state(EffectId::SONG_OF_THE_SIREN_AURA, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
                 Some(dur),
@@ -565,7 +561,7 @@ impl World {
             return;
         };
         let radius = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.radius, level);
-        let sleep = ModifierKind::state(EffectId::SONG_OF_THE_SIREN, Dispel::No, ModFlags::STUNNED);
+        let sleep = ModifierKind::state(EffectId::SONG_OF_THE_SIREN, ModFlags::STUNNED);
         for enemy in self.song_targets(caster, pos, radius) {
             if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
             {
@@ -618,11 +614,7 @@ impl World {
         if heal_pct <= 0 && mana_pct <= 0 {
             return;
         }
-        let heal_buff = ModifierKind::state(
-            EffectId::SONG_OF_THE_SIREN_HEALING,
-            Dispel::No,
-            ModFlags::NONE,
-        );
+        let heal_buff = ModifierKind::state(EffectId::SONG_OF_THE_SIREN_HEALING, ModFlags::NONE);
         let mut allies = self.allies_in_radius(caster, pos, radius, true);
         if !allies.contains(&caster) {
             allies.push(caster);
@@ -718,7 +710,7 @@ impl World {
             self.put_modifier(
                 unit,
                 Modifier::new(
-                    ModifierKind::state(EffectId::NAGA_EELSKIN, Dispel::No, ModFlags::NONE),
+                    ModifierKind::state(EffectId::NAGA_EELSKIN, ModFlags::NONE),
                     Some(owner),
                     Some(Inflictor::Ability(AbilityId::EELSKIN)),
                     None,

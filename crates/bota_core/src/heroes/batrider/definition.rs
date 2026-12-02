@@ -1,7 +1,7 @@
 unit!(540);
 
 pub const STICKY_NAPALM: AbilityDef = AbilityDef {
-    ignores_cast_angle: true,
+    behavior: (ability_from_data(AbilityId::STICKY_NAPALM, &data::BATRIDER_STICKY_NAPALM)).behavior.and(crate::Behavior::IGNORE_CAST_ANGLE),
     ..ability_from_data(AbilityId::STICKY_NAPALM, &data::BATRIDER_STICKY_NAPALM)
 };
 abilities!(
@@ -35,7 +35,7 @@ const EFFECTS: &[EffectDef] = &[
     EffectDef {
         per_source: true,
         strong_dispellable: true,
-        ..effect!(debuff, FLAMING_LASSO)
+        ..effect!(strong_debuff, FLAMING_LASSO)
     },
     effect!(buff, FLAMING_LASSO_SELF),
 ];

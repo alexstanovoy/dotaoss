@@ -152,12 +152,14 @@ pub const PRESENCE: AbilityDef = AbilityDef {
 };
 
 pub const FEAST_OF_SOULS: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&NEVERMORE_FRENZY))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::FEAST_OF_SOULS,
     key: NEVERMORE_FRENZY.key,
 
     max_level: rules::ABILITY_MAX_LEVEL,
     passive: false,
-    immediate: true,
     mana: &FEAST_MANA,
     cooldown: &FEAST_COOLDOWN,
     range: FEAST_RADIUS,

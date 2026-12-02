@@ -67,12 +67,14 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 pub const DARK_PACT: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&SLARK_DARK_PACT))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::DARK_PACT,
     key: SLARK_DARK_PACT.key,
 
     max_level: SLARK_DARK_PACT.max_level,
     passive: false,
-    immediate: true,
     mana: &DARK_PACT_MANA,
     cooldown: &DARK_PACT_COOLDOWN,
     pierces: Pierces::No,
@@ -88,11 +90,13 @@ pub const POUNCE: AbilityDef = AbilityDef {
     mana: &POUNCE_MANA,
     cooldown: &POUNCE_COOLDOWN,
     pierces: Pierces::No,
-    root_disables: true,
     ..imported_facts(&SLARK_POUNCE)
 };
 
 pub const SALTWATER_SHIV: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&SLARK_SALTWATER_SHIV))
+        .behavior
+        .and(crate::Behavior::ALT_CASTABLE),
     id: AbilityId::SALTWATER_SHIV,
     key: SLARK_SALTWATER_SHIV.key,
 
@@ -105,7 +109,6 @@ pub const SALTWATER_SHIV: AbilityDef = AbilityDef {
     range: SALTWATER_SHIV_RANGE,
     pierces: Pierces::No,
     targets: TargetFilter::of(&[UnitKind::Hero], false),
-    alt_cast: true,
     ..imported_facts(&SLARK_SALTWATER_SHIV)
 };
 
@@ -135,13 +138,15 @@ pub const ESSENCE_SHIFT: AbilityDef = AbilityDef {
 };
 
 pub const SHADOW_DANCE: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&SLARK_SHADOW_DANCE))
+        .behavior
+        .and(crate::Behavior::IMMEDIATE),
     id: AbilityId::SHADOW_DANCE,
     key: SLARK_SHADOW_DANCE.key,
 
     max_level: SLARK_SHADOW_DANCE.max_level,
     passive: false,
     ultimate: true,
-    immediate: true,
     mana: &SHADOW_DANCE_MANA,
     cooldown: &SHADOW_DANCE_COOLDOWN,
     pierces: Pierces::Yes,

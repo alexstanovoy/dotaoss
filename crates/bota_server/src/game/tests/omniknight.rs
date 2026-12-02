@@ -1,6 +1,6 @@
 //! Omniknight (`npc_dota_hero_omniknight`) Dota 7.42 end-to-end tests.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+use bota_core::{ModFlags, ModifierKind, StatDelta};
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId,
     TalentSlot, Target, Team, Vec2,
@@ -194,7 +194,6 @@ fn repel_friendly_only_basic_dispel_debuff_immunity_and_l10r_range() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::LINA_SLOW_BURN,
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta::ZERO,
                 flags: bota_core::ModFlags::NONE,
@@ -570,7 +569,6 @@ fn hammer_of_purity_obeys_attack_cooldown_and_cannot_proc_on_miss() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::GUARDIAN_ANGEL_SELF,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     evasion_pct: 100,
@@ -616,13 +614,12 @@ fn hammer_of_purity_pure_damage_scales_with_white_damage_only() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::OVERWHELMING_ODDS,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta {
                     damage: 200,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
+                flags: ModFlags::UNDISPELLABLE,
             },
             None,
             None,

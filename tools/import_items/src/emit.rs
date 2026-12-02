@@ -466,7 +466,7 @@ pub(crate) fn script_row_with(
     }
     let _ = writeln!(
         out,
-        "pub const {constant}: ScriptData = ScriptData {{ key: {key:?}, values: &["
+        "pub const {constant}: ScriptData = ScriptData {{ key: {key:?}, behavior: crate::Behavior::NONE, values: &["
     );
     for (name, values) in fields {
         let _ = write!(out, "({name:?}, &[");

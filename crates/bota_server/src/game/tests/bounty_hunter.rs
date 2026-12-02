@@ -358,7 +358,6 @@ fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::BOUNTY_HUNTER_WIND_WALK,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta::ZERO,
                 flags: bota_core::ModFlags::DEBUFF_IMMUNE.and(bota_core::ModFlags::INVISIBLE),

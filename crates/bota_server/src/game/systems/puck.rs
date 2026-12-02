@@ -7,8 +7,8 @@
 //! - Innate — Puckish (`puck_puckish`)
 
 use bota_core::{
-    Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, attack_gain, beats,
-    facing_gap, facing_towards, move_towards, point_ahead, rules as r, turn_towards,
+    Control, ModFlags, ModifierKind as Mk, StatDelta, attack_gain, beats, facing_gap,
+    facing_towards, move_towards, point_ahead, rules as r, turn_towards,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -318,7 +318,7 @@ impl World {
         self.phase_shift_attacks(caster);
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::PHASE_SHIFT, CoreDispel::No, ModFlags::INVULNERABLE),
+            Mk::state(Ef::PHASE_SHIFT, ModFlags::INVULNERABLE),
             Some(caster),
             Ab::PHASE_SHIFT,
             Some(dur),
@@ -468,7 +468,6 @@ impl World {
             coil.target,
             Mk::StatMod {
                 effect: Ef::DREAM_COIL,
-                dispel: CoreDispel::No,
                 stackable: true,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::LEASHED,

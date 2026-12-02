@@ -99,7 +99,6 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SERPENT_WARD,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     magic_resist_pct: 60,
@@ -202,7 +201,6 @@ fn assert_mars_trail_damages_debuff_immune_enemy(f: &mut HeroTestFixture, mars_p
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SERPENT_WARD,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     magic_resist_pct: 60,
@@ -244,7 +242,6 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SERPENT_WARD,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     evasion_pct: 100,

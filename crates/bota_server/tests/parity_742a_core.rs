@@ -2798,10 +2798,10 @@ fn lamp_use_and_twin_gate_warp_declare_cast_while_silenced() {
     let lamp = bota_core::ability_def(AbilityId::LAMP_USE).expect("LAMP_USE def");
     let gate = bota_core::ability_def(AbilityId::TWIN_GATE_WARP).expect("TWIN_GATE_WARP def");
     assert!(
-        lamp.cast_while_silenced && gate.cast_while_silenced,
+        lamp.cast_while_silenced() && gate.cast_while_silenced(),
         "OBJ-16: LAMP_USE ({}) and TWIN_GATE_WARP ({}) must both set cast_while_silenced=true",
-        lamp.cast_while_silenced,
-        gate.cast_while_silenced
+        lamp.cast_while_silenced(),
+        gate.cast_while_silenced()
     );
 }
 
@@ -4235,7 +4235,6 @@ fn slow_resistance_reduces_flat_negative_move_speed_penalties() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId(1),
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     move_speed: -100,
@@ -6729,7 +6728,6 @@ fn declarative_stat_mod_hp_and_mana_regen_are_not_double_counted() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId(1),
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     hp_regen_tenths: 100,
@@ -6852,7 +6850,6 @@ fn incoming_damage_manipulation_stacks_additively_not_multiplicatively() {
             Modifier::new(
                 ModifierKind::StatMod {
                     effect: id,
-                    dispel: bota_core::Dispel::Basic,
                     stackable: true,
                     delta: bota_core::StatDelta {
                         incoming_damage_pct: -30,
@@ -7212,7 +7209,6 @@ fn negative_magic_resistance_is_not_clamped_at_minus_100_percent() {
             Modifier::new(
                 ModifierKind::StatMod {
                     effect: id,
-                    dispel: bota_core::Dispel::Basic,
                     stackable: true,
                     delta: bota_core::StatDelta {
                         magic_resist_pct: -60,
@@ -7682,7 +7678,6 @@ fn mkb_and_javelin_magical_pierce_ignores_physical_armor_class_vs_siege() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId(1),
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     magic_resist_pct: -80, // bring Siege MR from 80% down to ~0%
@@ -7971,7 +7966,6 @@ fn minimum_attack_speed_uses_base_as_plus_clamped_ias_floor_10() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId(1),
-                dispel: bota_core::Dispel::Basic,
                 stackable: false,
                 delta: bota_core::StatDelta {
                     attack_speed: -200,

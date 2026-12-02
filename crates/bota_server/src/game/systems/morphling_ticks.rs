@@ -2,7 +2,7 @@
 //! Shift moving points, and Morph forms running out.
 
 use bota_core::heroes::morphling::data as d;
-use bota_core::{Dispel, ModFlags, ModifierKind, rules};
+use bota_core::{ModFlags, ModifierKind, rules};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor};
 
 use crate::engine::Entity;
@@ -206,7 +206,7 @@ impl World {
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |m| {
             m.kind.effect_id() == Ef::ATTRIBUTE_SHIFT
         });
-        let shifted = ModifierKind::state(Ef::ATTRIBUTE_SHIFT, Dispel::No, ModFlags::NONE);
+        let shifted = ModifierKind::state(Ef::ATTRIBUTE_SHIFT, ModFlags::NONE);
         self.put_modifier(
             unit,
             crate::game::Modifier::new(

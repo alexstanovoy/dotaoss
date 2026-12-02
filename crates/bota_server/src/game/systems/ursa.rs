@@ -65,7 +65,6 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let slow_mod = Mk::stat_mod(
             Ef::EARTHSHOCK_SLOW,
-            CoreDispel::Basic,
             StatDelta {
                 move_speed_pct: slow_pct as i16,
                 ..StatDelta::ZERO
@@ -272,7 +271,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::URSA_ENRAGE,
-                CoreDispel::No,
                 StatDelta {
                     incoming_damage_pct: -(dmg_red as i16),
                     status_resist_pct: status_res as i16,

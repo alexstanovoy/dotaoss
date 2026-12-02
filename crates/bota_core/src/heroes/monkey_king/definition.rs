@@ -1,16 +1,16 @@
 unit!(450);
 
 abilities!(
-    BOUNDLESS_STRIKE.with_alt_cast(true),
+    BOUNDLESS_STRIKE.with_behavior_flags(crate::Behavior::ALT_CASTABLE),
     TREE_DANCE,
     PRIMAL_SPRING.with_hidden(false),
     PRIMAL_SPRING_EARLY
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     JINGU_MASTERY,
-    MISCHIEF.with_immediate(true),
-    UNTRANSFORM.with_hidden(false).with_immediate(true),
+    MISCHIEF.with_behavior_flags(crate::Behavior::IMMEDIATE),
+    UNTRANSFORM.with_hidden(false).with_behavior_flags(crate::Behavior::IMMEDIATE),
     WUKONGS_COMMAND.with_cast_range(CastRange::Value(
         &data::MONKEY_KING_WUKONGS_COMMAND_V.cast_range,
     )),

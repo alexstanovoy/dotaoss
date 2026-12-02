@@ -166,10 +166,35 @@ impl Behavior {
     pub const UNRESTRICTED: Behavior = Behavior(1 << 42);
     /// Uses two-point vector targeting (`DOTA_ABILITY_BEHAVIOR_VECTOR_TARGETING`).
     pub const VECTOR_TARGETING: Behavior = Behavior(1 << 43);
+    pub const IGNORE_CAST_ANGLE: Behavior = Behavior(1 << 44);
 
     /// Both sets of flags.
     pub const fn and(self, other: Behavior) -> Behavior {
         Behavior(self.0 | other.0)
+    }
+
+    pub const fn without(self, other: Behavior) -> Behavior {
+        Behavior(self.0 & !other.0)
+    }
+
+    pub const fn when(self, condition: bool) -> Behavior {
+        if condition { self } else { Self::NONE }
+    }
+
+    pub const TARGETING: Self = Self::POINT
+        .and(Self::UNIT_TARGET)
+        .and(Self::OPTIONAL_UNIT_TARGET)
+        .and(Self::NO_TARGET)
+        .and(Self::VECTOR_TARGETING);
+
+    pub const fn from_aim(aim: bota_proto::Aim) -> Behavior {
+        use bota_proto::Aim;
+        match aim {
+            Aim::Own => Self::NO_TARGET,
+            Aim::Point => Self::POINT,
+            Aim::Unit | Aim::Building | Aim::Tree => Self::UNIT_TARGET,
+            Aim::Vector => Self::VECTOR_TARGETING,
+        }
     }
 
     /// The flags as bits, in the order of their constants.
@@ -228,6 +253,7 @@ const _: () = crate::assert_distinct_bits_u64(&[
     Behavior::RUNE_TARGET.0,
     Behavior::UNRESTRICTED.0,
     Behavior::VECTOR_TARGETING.0,
+    Behavior::IGNORE_CAST_ANGLE.0,
 ]);
 
 /// How a shop restocks an item, as the script gives it.
@@ -446,12 +472,21 @@ pub(crate) const fn str_eq(a: &str, b: &str) -> bool {
 /// Numeric fields from a unit or ability script, in the script's own units.
 #[derive(Clone, Copy, Debug)]
 pub struct ScriptData {
+    pub behavior: Behavior,
     pub key: &'static str,
     pub values: &'static [(&'static str, &'static [Dec])],
 }
 impl ScriptData {
     pub const fn new(key: &'static str, values: &'static [(&'static str, &'static [Dec])]) -> Self {
-        Self { key, values }
+        Self {
+            key,
+            values,
+            behavior: Behavior::NONE,
+        }
+    }
+    pub const fn with_behavior(mut self, behavior: Behavior) -> Self {
+        self.behavior = behavior;
+        self
     }
     pub const fn value(&self, key: &str) -> &'static [Dec] {
         let mut at = 0;

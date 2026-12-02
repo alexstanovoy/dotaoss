@@ -128,11 +128,7 @@ impl World {
     fn silence_with_inner_fire(&mut self, caster: Entity, victim: Entity, disarm_ticks: u32) {
         self.apply_ability_stat_mod(
             victim,
-            Mk::state(
-                Ef::HUSKAR_INNER_FIRE_DISARM,
-                CoreDispel::Basic,
-                ModFlags::SILENCED,
-            ),
+            Mk::state(Ef::HUSKAR_INNER_FIRE_DISARM, ModFlags::SILENCED),
             Some(caster),
             Ab::INNER_FIRE,
             Some(disarm_ticks),
@@ -315,11 +311,7 @@ impl World {
         );
         self.apply_ability_mod(
             caster,
-            Mk::state(
-                Ef::HUSKAR_BERSERKERS_BLOOD_SHARD,
-                CoreDispel::No,
-                ModFlags::NONE,
-            ),
+            Mk::state(Ef::HUSKAR_BERSERKERS_BLOOD_SHARD, ModFlags::NONE),
             Some(caster),
             Ab::BERSERKERS_BLOOD,
             Some(delay),
@@ -377,7 +369,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::HUSKAR_LIFE_BREAK_CHARGE,
-                CoreDispel::No,
                 StatDelta {
                     magic_resist_pct: imm_resist,
                     ..StatDelta::ZERO
@@ -613,7 +604,6 @@ impl World {
             leap.target,
             Mk::stat_mod(
                 Ef::HUSKAR_LIFE_BREAK_SLOW,
-                CoreDispel::Basic,
                 StatDelta {
                     move_speed_pct: -slow_pct,
                     attack_speed: -as_slow,

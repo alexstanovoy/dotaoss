@@ -104,7 +104,6 @@ pub const BLINK_STRIKE: AbilityDef = AbilityDef {
     point: BLINK_STRIKE_CAST_POINT_MS,
     pierces: Pierces::Yes,
     block: BlockTiming::Cast,
-    root_disables: true,
     targets: TargetFilter::HEROES_AND_BASIC,
     ..imported_facts(&RIKI_BLINK_STRIKE)
 }

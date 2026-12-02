@@ -123,7 +123,6 @@ impl World {
         for &victim in &candidates[..count] {
             let mod_kind = ModifierKind::Periodic {
                 effect: EffectId::SEARING_CHAINS,
-                dispel: CoreDispel::Basic,
                 interval_ticks: interval as u16,
                 amount: beat_dmg,
                 kind: DamageKind::Magical,
@@ -195,7 +194,6 @@ impl World {
             Modifier::new(
                 ModifierKind::state(
                     EffectId::SLEIGHT_OF_FIST_CASTER,
-                    CoreDispel::No,
                     ModFlags::INVULNERABLE.and(ModFlags::PHASED),
                 ),
                 Some(caster),
@@ -508,7 +506,6 @@ impl World {
             Modifier::new(
                 ModifierKind::state(
                     EffectId::FIRE_REMNANT_DASH,
-                    CoreDispel::No,
                     ModFlags::INVULNERABLE.and(ModFlags::PHASED),
                 ),
                 Some(caster),

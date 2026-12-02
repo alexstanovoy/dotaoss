@@ -1,6 +1,6 @@
 //! Muerta (`npc_dota_hero_muerta`) Dota 7.42 end-to-end tests.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{
     AbilityId, Cheat, EffectId, HeroId, ItemId, Order, SlotId, TalentSlot, Target, Team, Vec2,
 };
@@ -291,7 +291,6 @@ fn pierce_the_veil_dispel_ethereal_magical_attacks_and_supernatural_innate() {
     // Pierce the Veil: Basic Dispel, attack immunity, phased movement, bonus damage %, and Magical attacks.
     let slow_mod = ModifierKind::StatMod {
         effect: EffectId::SLOWED,
-        dispel: Dispel::Basic,
         stackable: false,
         delta: StatDelta {
             move_speed_pct: -50,

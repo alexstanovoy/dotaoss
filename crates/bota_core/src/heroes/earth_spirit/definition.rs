@@ -4,19 +4,19 @@ abilities!(
     imported,
     BOULDER_SMASH
         .with_aim(Aim::Point)
-        .with_point_or_unit(true)
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
         .with_targets(TargetFilter::HEROES_AND_BASIC)
         .with_block(BlockTiming::Cast),
     GEOMAGNETIC_GRIP
         .with_aim(Aim::Point)
-        .with_point_or_unit(true)
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
         .with_targets(TargetFilter::HEROES_AND_BASIC),
     STONE_CALLER.with_granted_at(1),
     PETRIFY
         .with_scepter(true)
         .with_hidden(false)
         .with_aim(Aim::Point)
-        .with_point_or_unit(true)
+        .with_behavior_flags(crate::Behavior::UNIT_TARGET)
         .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
         .with_block(BlockTiming::Cast),
 );

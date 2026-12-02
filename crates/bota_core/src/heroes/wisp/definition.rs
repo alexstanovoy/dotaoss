@@ -8,11 +8,11 @@ abilities!(
     WISP_RELOCATE
         .with_range(0)
         .with_teleport(true)
-        .with_root_disables(true),
+        .with_behavior_flags(crate::Behavior::ROOT_DISABLES),
     WISP_TETHER_BREAK
         .with_hidden(false)
-        .with_immediate(true)
-        .with_ignores_channel(true),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE)
+        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
     WISP_EQUILIBRIUM.with_granted_at(1),
 );
 

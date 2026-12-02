@@ -123,7 +123,7 @@ fn a_unit_vector_cast_reflects_back_from_echo_shell() {
         crate::game::Modifier::new(ModifierKind::EchoShell, Some(f.foe), None, Some(100)),
     );
     let hp = f.hp(f.hero);
-    f.world.reflect_cast_shield(
+    f.world.reflect_ability_if_echo_shell(
         f.hero,
         bota_proto::AbilityId::WALRUS_KICK,
         1,
@@ -202,7 +202,7 @@ fn a_stun_on_the_one_holding_or_a_mark_out_of_reach_breaks_a_dismember_off() {
 #[test]
 fn soulbind_skips_invulnerable_partner() {
     use crate::game::{Modifier, tests::hero_harness::HeroTestFixture};
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::EffectId;
 
     let mut f = HeroTestFixture::new(HeroId::GRIMSTROKE, 300);
@@ -219,7 +219,6 @@ fn soulbind_skips_invulnerable_partner() {
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SHIELDED,
-                dispel: Dispel::No,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::INVULNERABLE,

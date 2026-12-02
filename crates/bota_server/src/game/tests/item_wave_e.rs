@@ -1121,7 +1121,6 @@ fn travel_boots_two_rejects_an_out_of_world_ally() {
         crate::game::Modifier::new(
             bota_core::ModifierKind::StatMod {
                 effect: bota_proto::EffectId::PHASE_SHIFT,
-                dispel: bota_core::Dispel::No,
                 stackable: false,
                 delta: bota_core::StatDelta::ZERO,
                 flags: bota_core::ModFlags::OUT_OF_WORLD,

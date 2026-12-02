@@ -349,7 +349,7 @@ fn infest_hides_and_disables_the_passenger_and_scales_the_hosts_health_once() {
 }
 
 #[test]
-fn scepter_infest_reflection_creates_one_passenger() {
+fn scepter_infest_is_absorbed_by_echo_shell() {
     let mut f = ls_arena(800);
     let reflector = f.spawn_seated(2, Team::Dire, HeroId::LIFE_STEALER, (130, 0));
     set_ls_skills(&mut f, 18, 0, 0, 0, 3);
@@ -366,9 +366,8 @@ fn scepter_infest_reflection_creates_one_passenger() {
     f.cast(0, infest, Target::Unit(wire_id(reflector)));
     f.step(10);
     assert!(!f.world.is_infesting(f.hero));
-    assert!(f.world.is_infesting(reflector));
-    assert_eq!(f.world.life_stealer.infests.len(), 1);
-    assert_eq!(f.world.life_stealer.infests[0].host, f.hero);
+    assert!(!f.world.is_infesting(reflector));
+    assert!(f.world.life_stealer.infests.is_empty());
 }
 
 #[test]
@@ -521,13 +520,12 @@ fn open_wounds_starts_at_its_first_slow_step_through_status_resistance() {
     set_ls_skills(&mut f, 12, 0, 4, 0, 0);
     let resist = ModifierKind::StatMod {
         effect: EffectId::WARCRY,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta {
             status_resist_pct: 50,
             ..bota_core::StatDelta::ZERO
         },
-        flags: bota_core::ModFlags::NONE,
+        flags: bota_core::ModFlags::UNDISPELLABLE,
     };
     f.world
         .put_modifier(f.foe, Modifier::new(resist, None, None, Some(600)));

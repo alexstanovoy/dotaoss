@@ -68,11 +68,13 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 pub const EARTH_SPIKE: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&LION_IMPALE))
+        .behavior
+        .and(crate::Behavior::UNIT_TARGET),
     id: AbilityId::EARTH_SPIKE,
     key: LION_IMPALE.key,
 
     aim: Aim::Point,
-    point_or_unit: true,
     max_level: LION_IMPALE.max_level,
     passive: false,
     at_an_enemy: true,
@@ -128,6 +130,9 @@ pub const MANA_DRAIN: AbilityDef = AbilityDef {
 };
 
 pub const FINGER_OF_DEATH: AbilityDef = AbilityDef {
+    behavior: (imported_facts(&LION_FINGER_OF_DEATH))
+        .behavior
+        .and(crate::Behavior::ALT_CASTABLE),
     id: AbilityId::FINGER_OF_DEATH,
     key: LION_FINGER_OF_DEATH.key,
 
@@ -143,7 +148,6 @@ pub const FINGER_OF_DEATH: AbilityDef = AbilityDef {
     pierces: Pierces::No,
     block: BlockTiming::Cast,
     targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
-    alt_cast: true,
     ..imported_facts(&LION_FINGER_OF_DEATH)
 };
 

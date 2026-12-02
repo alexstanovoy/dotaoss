@@ -14,13 +14,16 @@ pub const FROST_ARROWS: AbilityDef =
 
 pub const GUST: AbilityDef = ability_from_data(AbilityId::GUST, GUST_DATA);
 
-pub const MULTISHOT: AbilityDef = ability_from_data(AbilityId::MULTISHOT, MULTISHOT_DATA);
+pub const MULTISHOT: AbilityDef = AbilityDef {
+    channel: crate::ChannelPolicy { move_speed_pct: 65, allows_items: true },
+    ..ability_from_data(AbilityId::MULTISHOT, MULTISHOT_DATA)
+};
 
 pub const GLACIER: AbilityDef = ability_from_data(AbilityId::GLACIER, GLACIER_DATA)
     .with_shard(true)
     .with_hidden(false)
-    .with_ignores_channel(true)
-    .with_immediate(true);
+    .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
+    .with_behavior_flags(crate::Behavior::IMMEDIATE);
 
 pub const PRECISION_AURA: AbilityDef =
     ability_from_data(AbilityId::PRECISION_AURA, PRECISION_AURA_DATA);

@@ -41,7 +41,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, LINA_FLAME_CLOAK),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
-        ..effect!(dispellable_debuff, LINA_SLOW_BURN)
+        ..effect!(debuff, LINA_SLOW_BURN)
     },
     effect!(debuff, LINA_LAGUNA_BLADE),
     effect!(buff, LINA_SUPER_CHARGED),

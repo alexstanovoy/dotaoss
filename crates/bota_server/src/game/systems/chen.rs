@@ -5,9 +5,7 @@ use bota_core::heroes::chen::data::{
     CHEN_DIVINE_FAVOR_V, CHEN_HAND_OF_GOD_V, CHEN_HOLY_PERSUASION, CHEN_HOLY_PERSUASION_V,
     CHEN_PENITENCE_V, CHEN_ZEALOT_V,
 };
-use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map, rules, ticks_of_ms,
-};
+use bota_core::{ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map, rules, ticks_of_ms};
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -46,7 +44,6 @@ impl World {
         };
         let debuff = ModifierKind::stat_mod(
             EffectId::PENITENCE,
-            Dispel::Basic,
             StatDelta {
                 move_speed_pct: self.lv_int(caster, &CHEN_PENITENCE_V.bonus_movement_speed, level)
                     as i16,
@@ -136,7 +133,7 @@ impl World {
         delta: StatDelta,
         flags: ModFlags,
     ) {
-        let kind = ModifierKind::stat_mod(effect, Dispel::No, delta, flags);
+        let kind = ModifierKind::stat_mod(effect, delta, flags);
         let held = Modifier::new(
             kind,
             Some(caster),
@@ -318,7 +315,6 @@ impl World {
     fn bless_convert(&mut self, caster: Entity, creep: Entity) {
         let kind = ModifierKind::stat_mod(
             EffectId::HOLY_PERSUASION,
-            Dispel::No,
             self.zealot_delta(caster, self.is_anointed_zealot(creep)),
             ModFlags::NONE,
         );
@@ -378,11 +374,7 @@ impl World {
             converts: converts.clone(),
         });
         for unit in converts {
-            let kind = ModifierKind::state(
-                EffectId::HOLY_PERSUASION_TELEPORT,
-                Dispel::No,
-                ModFlags::NONE,
-            );
+            let kind = ModifierKind::state(EffectId::HOLY_PERSUASION_TELEPORT, ModFlags::NONE);
             let inflictor = Some(Inflictor::Ability(AbilityId::HOLY_PERSUASION));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
@@ -486,7 +478,7 @@ impl World {
                 held.kind.effect_id() == EffectId::ANOINT
             });
         }
-        let kind = ModifierKind::state(EffectId::ANOINT, Dispel::No, ModFlags::NONE);
+        let kind = ModifierKind::state(EffectId::ANOINT, ModFlags::NONE);
         let inflictor = Some(Inflictor::Ability(AbilityId::ANOINT));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),
@@ -581,7 +573,6 @@ impl World {
         let armor = self.lv_int(caster, &CHEN_DIVINE_FAVOR_V.bonus_armor, level);
         let kind = ModifierKind::stat_mod(
             EffectId::DIVINE_FAVOR,
-            Dispel::No,
             StatDelta {
                 armor_tenths: armor.saturating_mul(10).clamp(0, i32::from(i16::MAX)) as i16,
                 heal_amp_pct: self.lv_int(caster, &CHEN_DIVINE_FAVOR_V.heal_amp, level) as i16,
@@ -689,7 +680,6 @@ impl World {
     fn hand_of_god_hot(&self, caster: Entity, level: usize) -> ModifierKind {
         ModifierKind::Periodic {
             effect: EffectId::HAND_OF_GOD,
-            dispel: Dispel::Basic,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
             amount: self.lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_per_second, level),
             kind: DamageKind::Pure,

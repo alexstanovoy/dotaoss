@@ -1,6 +1,6 @@
 //! Ursa (`npc_dota_hero_ursa`) Dota 7.42 end-to-end tests.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{
     AbilityId, Cheat, EffectId, Fixed, HeroId, ItemId, Order, SlotId, TalentSlot, Target, Team,
     Vec2,
@@ -209,7 +209,6 @@ fn overpower_attack_speed_slow_resist_missed_charge_consumption_and_l25_talent()
         Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::SLOWED,
-                dispel: Dispel::Basic,
                 stackable: false,
                 delta: StatDelta {
                     evasion_pct: -100,

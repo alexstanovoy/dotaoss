@@ -29,7 +29,6 @@ fn assert_target_local_reveal(fx: &mut HeroTestFixture, label: &str) {
     let foe_pos = fx.pos(fx.foe);
     let invis = ModifierKind::StatMod {
         effect: EffectId::SHADOW_BLADE_INVIS,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta::ZERO,
         flags: bota_core::ModFlags::INVISIBLE,

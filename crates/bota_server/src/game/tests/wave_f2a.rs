@@ -395,15 +395,14 @@ fn dispel_matrix_and_death_persistence_flags_match_742() {
 
     // Basic-dispellable buffs/debuffs (HIGH-7B & 7C & LOW-11)
     for id in [
-        15, 17, 18, 21, 27, 28, 30, 37, 50, 55, 71, 72, 73, 74, 75, 76, 107, 109, 120, 127, 130,
-        131, 132, 135, 151, 152, 238,
+        15, 17, 18, 21, 27, 28, 30, 37, 49, 50, 55, 71, 72, 73, 74, 75, 76, 107, 109, 120, 127,
+        130, 131, 132, 135, 151, 152, 238,
     ] {
         assert!(
             effect_def(EffectId(id)).unwrap().dispellable,
             "EffectId({id}) must be basic-dispellable in 7.42"
         );
     }
-    assert!(effect_def(EffectId(49)).unwrap().strong_dispellable); // modifier_spawnlord_master_stomp
 
     // Death persistence (MED-8)
     assert!(effect_def(EffectId(160)).unwrap().kept_through_death); // axe_battle_hunger_self_movespeed
@@ -845,7 +844,6 @@ fn periodic_dot_compresses_tick_period_under_status_resistance_to_preserve_total
             Modifier::new(
                 ModifierKind::Periodic {
                     effect: bota_proto::EffectId::VENOMANCER_VENOMOUS_GALE,
-                    dispel: bota_core::Dispel::Basic,
                     interval_ticks: 30,
                     amount: 50,
                     kind: bota_proto::DamageKind::Pure,

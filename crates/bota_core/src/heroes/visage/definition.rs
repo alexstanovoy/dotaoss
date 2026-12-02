@@ -109,7 +109,7 @@ pub const SUMMON_FAMILIARS_RECALL: AbilityDef = ability_from_data(
 
 abilities!(
     SILENT_AS_THE_GRAVE.with_granted_at(1),
-    SUMMON_FAMILIARS.with_alt_cast(true),
+    SUMMON_FAMILIARS.with_behavior_flags(crate::Behavior::ALT_CASTABLE),
     SUMMON_FAMILIARS_STONE_FORM.with_hidden(false),
 );
 

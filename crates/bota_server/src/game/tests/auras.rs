@@ -632,13 +632,12 @@ fn harmful_aura_lingers_for_its_full_duration_with_status_resistance() {
         f.foe,
         ModifierKind::StatMod {
             effect: EffectId::WARCRY,
-            dispel: bota_core::Dispel::No,
             stackable: false,
             delta: bota_core::StatDelta {
                 status_resist_pct: 50,
                 ..bota_core::StatDelta::ZERO
             },
-            flags: bota_core::ModFlags::NONE,
+            flags: bota_core::ModFlags::UNDISPELLABLE,
         },
         100,
     );

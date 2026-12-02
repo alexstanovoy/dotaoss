@@ -460,10 +460,9 @@ fn wrath_refuses_a_hidden_direct_target_and_clamps_point_aims() {
 fn wrath_direct_cast_handles_linkens_lotus_and_counterspell() {
     let counterspell = Mk::StatMod {
         effect: Ef::COUNTERSPELL,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta::ZERO,
-        flags: bota_core::ModFlags::NONE,
+        flags: bota_core::ModFlags::UNDISPELLABLE,
     };
     for (shield, reflected, blocked) in [
         (None, false, true),

@@ -4,7 +4,7 @@ unit!(600);
 
 abilities!(
     imported,
-    STATIC_REMNANT.with_aim(Aim::Point),
+    STATIC_REMNANT.with_aim(Aim::Point).with_behavior_flags(crate::Behavior::NO_TARGET),
     ELECTRIC_VORTEX.with_block(BlockTiming::Cast),
     BALL_LIGHTNING.with_range(BALL_LIGHTNING_GLOBAL_RANGE),
 );

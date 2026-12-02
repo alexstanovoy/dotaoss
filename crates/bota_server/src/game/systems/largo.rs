@@ -475,7 +475,6 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::LARGO_CATCHY_LICK_BUFF,
-                Dispel::Basic,
                 StatDelta {
                     hp_regen_tenths: (regen_milli / 100) as i16,
                     ..StatDelta::ZERO
@@ -590,7 +589,6 @@ impl World {
                 enemy,
                 ModifierKind::stat_mod(
                     EffectId::LARGO_FROGSTOMP_SLOW,
-                    Dispel::Basic,
                     StatDelta {
                         move_speed_pct: -(slow as i16),
                         ..StatDelta::ZERO
@@ -634,11 +632,7 @@ impl World {
         self.put_stat_modifier(
             recipient,
             Modifier::new(
-                ModifierKind::state(
-                    EffectId::LARGO_CROAK_OF_GENIUS_BUFF,
-                    Dispel::Basic,
-                    ModFlags::NONE,
-                ),
+                ModifierKind::state(EffectId::LARGO_CROAK_OF_GENIUS_BUFF, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
                 Some(dur),
@@ -740,7 +734,6 @@ impl World {
             Modifier::new(
                 ModifierKind::Periodic {
                     effect: EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF,
-                    dispel: Dispel::Basic,
                     delta: bota_core::PeriodicStats::ZERO,
                     flags: ModFlags::NONE,
                     interval_ticks: rules::TICKS_PER_SECOND as u16,
@@ -782,11 +775,7 @@ impl World {
             .max(1) as u16;
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(
-                EffectId::LARGO_AMPHIBIAN_RHAPSODY,
-                Dispel::No,
-                ModFlags::DISARMED,
-            ),
+            ModifierKind::state(EffectId::LARGO_AMPHIBIAN_RHAPSODY, ModFlags::DISARMED),
             Some(caster),
             AbilityId::AMPHIBIAN_RHAPSODY,
             None,
@@ -925,7 +914,6 @@ impl World {
                 Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::LARGO_FIGHT_SONG_BUFF,
-                        Dispel::Basic,
                         StatDelta {
                             spell_amp_pct: spell_amp as i16,
                             ..StatDelta::ZERO
@@ -975,7 +963,6 @@ impl World {
                 ally,
                 ModifierKind::stat_mod(
                     EffectId::LARGO_DOUBLE_TIME_BUFF,
-                    Dispel::Basic,
                     StatDelta {
                         move_speed_pct: ms_pct as i16,
                         ..StatDelta::ZERO
@@ -989,11 +976,7 @@ impl World {
             self.put_stat_modifier(
                 ally,
                 Modifier::new(
-                    ModifierKind::state(
-                        EffectId::LARGO_DOUBLE_TIME_SLOWRES,
-                        Dispel::Basic,
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::state(EffectId::LARGO_DOUBLE_TIME_SLOWRES, ModFlags::NONE),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::LARGO_SONG_DOUBLE_TIME)),
                     Some(sr_dur),
@@ -1147,7 +1130,6 @@ impl World {
                 ally,
                 ModifierKind::stat_mod(
                     EffectId::LARGO_GROOVIN_ALLY_ARMOR,
-                    Dispel::No,
                     StatDelta {
                         armor_tenths: ally_armor_tenths,
                         ..StatDelta::ZERO

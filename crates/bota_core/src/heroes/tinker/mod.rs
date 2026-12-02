@@ -4,7 +4,7 @@ pub mod data;
 
 use bota_proto::{AbilityId, Aim, EffectId, HeroId, UnitKind};
 
-use crate::effect::{buff, debuff};
+use crate::effect::{buff, debuff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
     AbilityDef, BlockTiming, EffectDef, GoldRange, HeroDef, UnitDef, ability_from_data,

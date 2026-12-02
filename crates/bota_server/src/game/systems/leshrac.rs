@@ -1,7 +1,7 @@
 //! Leshrac (`npc_dota_hero_leshrac`) abilities: Split Earth, Diabolic Edict, Lightning Storm,
 //! Nihilism (Scepter), Defilement (innate), and Pulse Nova.
 
-use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules};
+use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
@@ -97,7 +97,6 @@ impl World {
             caster,
             Mk::StatMod {
                 effect: Ef::LESHRAC_DIABOLIC_EDICT,
-                dispel: CoreDispel::No,
                 stackable: true,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::NONE,
@@ -201,7 +200,6 @@ impl World {
                 victim,
                 Mk::stat_mod(
                     Ef::LESHRAC_LIGHTNING_STORM_SLOW,
-                    CoreDispel::Basic,
                     StatDelta {
                         move_speed_pct: -slow_pct,
                         ..StatDelta::ZERO
@@ -237,7 +235,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::LESHRAC_NIHILISM,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: self_ms,
                     ..StatDelta::ZERO
@@ -296,7 +293,6 @@ impl World {
             .clamp(0, 100) as i16;
         Mk::stat_mod(
             Ef::LESHRAC_PULSE_NOVA,
-            CoreDispel::No,
             StatDelta {
                 incoming_damage_pct: -resisted,
                 ..StatDelta::ZERO
@@ -541,11 +537,7 @@ impl World {
                 }
                 self.apply_ability_mod(
                     victim,
-                    Mk::state(
-                        Ef::LESHRAC_NIHILISM_DEBUFF,
-                        CoreDispel::No,
-                        ModFlags::DISARMED,
-                    ),
+                    Mk::state(Ef::LESHRAC_NIHILISM_DEBUFF, ModFlags::DISARMED),
                     Some(caster),
                     Ab::GREATER_LIGHTNING_STORM,
                     Some(2),

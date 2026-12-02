@@ -2,8 +2,7 @@
 //! Spiked Carapace, Burrow / Unburrow (Scepter), Vendetta, and Scarab Metabolism (innate).
 
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules,
-    segment_distance_squared,
+    ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -210,7 +209,7 @@ impl World {
         self.nyx.carapace.retain(|t| t.wearer != caster);
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::NYX_SPIKED_CARAPACE, CoreDispel::No, ModFlags::NONE),
+            Mk::state(Ef::NYX_SPIKED_CARAPACE, ModFlags::NONE),
             Some(caster),
             Ab::SPIKED_CARAPACE,
             Some(dur),
@@ -227,7 +226,7 @@ impl World {
             for victim in victims {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::state(Ef::STUNNED, CoreDispel::Strong, ModFlags::STUNNED),
+                    Mk::state(Ef::STUNNED, ModFlags::STUNNED),
                     Some(caster),
                     Ab::SPIKED_CARAPACE,
                     Some(stun_ticks),
@@ -272,7 +271,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             trig.attacker,
-            Mk::state(Ef::STUNNED, CoreDispel::Strong, ModFlags::STUNNED),
+            Mk::state(Ef::STUNNED, ModFlags::STUNNED),
             Some(trig.wearer),
             Ab::SPIKED_CARAPACE,
             Some(stun_ticks),
@@ -294,7 +293,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::NYX_BURROW,
-                CoreDispel::No,
                 StatDelta {
                     incoming_damage_pct: -dmg_red,
                     ..StatDelta::ZERO
@@ -346,7 +344,6 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::NYX_VENDETTA,
-                CoreDispel::No,
                 StatDelta {
                     move_speed_pct: ms_pct,
                     attack_range: atk_range,
@@ -375,7 +372,6 @@ impl World {
                 caster,
                 Mk::stat_mod(
                     Ef::NYX_VENDETTA_FAST,
-                    CoreDispel::No,
                     StatDelta {
                         move_speed_pct: shard_ms,
                         ..StatDelta::ZERO
@@ -484,7 +480,7 @@ impl World {
         if break_ticks > 0 {
             self.apply_ability_stat_mod(
                 target,
-                Mk::state(Ef::NYX_VENDETTA_BREAK, CoreDispel::No, ModFlags::BROKEN),
+                Mk::state(Ef::NYX_VENDETTA_BREAK, ModFlags::BROKEN),
                 Some(attacker),
                 Ab::VENDETTA,
                 Some(break_ticks),
@@ -573,7 +569,7 @@ impl World {
                 // L25R updates apply immediately without stale baked deltas.
                 self.apply_ability_stat_mod(
                     unit,
-                    Mk::state(Ef::NYX_SCARAB_METABOLISM, CoreDispel::No, ModFlags::NONE),
+                    Mk::state(Ef::NYX_SCARAB_METABOLISM, ModFlags::NONE),
                     Some(unit),
                     Ab::SCARAB_METABOLISM,
                     None,
@@ -648,7 +644,7 @@ impl World {
                 );
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::state(Ef::NYX_IMPALE, CoreDispel::Strong, ModFlags::STUNNED),
+                    Mk::state(Ef::NYX_IMPALE, ModFlags::STUNNED),
                     Some(imp.owner),
                     Ab::NYX_IMPALE,
                     Some(imp.stun_ticks),

@@ -1,7 +1,7 @@
 //! Silencer (`npc_dota_hero_silencer`) abilities: Arcane Curse, Glaives of Wisdom,
 //! Last Word, Brain Drain (innate), and Global Silence.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, rules};
+use bota_core::{ModFlags, ModifierKind, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use crate::game::carriers::Carrier;
@@ -123,7 +123,6 @@ impl World {
             enemy,
             ModifierKind::Periodic {
                 effect: EffectId::ARCANE_CURSE,
-                dispel: Dispel::Basic,
                 interval_ticks: rules::TICKS_PER_SECOND as u16,
                 amount: dps,
                 kind: DamageKind::Magical,
@@ -389,32 +388,34 @@ impl World {
     /// for 4s, dealing INT-difference Magical damage and silencing when they cast a spell or when
     /// the timer expires.
     pub(crate) fn cast_last_word(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::LAST_WORD, target, None, false)
-        else {
-            return false;
-        };
-        if self.item_wave_c.reflecting
-            && !self.resolve_unit_spell_target(caster, uc.target, AbilityId::LAST_WORD, true)
-        {
-            return true;
-        }
         let dur_ticks = self.lv_ticks(caster, &SILENCER_LAST_WORD_V.debuff_duration, level);
-        let aoe_r = self.lv_int(caster, &SILENCER_LAST_WORD_V.radius, level);
-        let targets = if aoe_r > 0 {
-            let mut list = self.enemy_area_targets(caster, uc.to, aoe_r, true);
-            if !list.contains(&uc.target) {
-                list.push(uc.target);
-            }
-            list
+        let aoe = self.lv_int(caster, &SILENCER_LAST_WORD_V.radius, level);
+        let (side, targets) = if aoe > 0 {
+            let Some((_, at, side)) =
+                self.validate_point_cast(caster, AbilityId::LAST_WORD, target, None)
+            else {
+                return false;
+            };
+            (side, self.enemy_area_targets(caster, at, aoe, true))
         } else {
-            self.area_targets_from([uc.target])
+            let Some(cast) =
+                self.validate_unit_cast(caster, AbilityId::LAST_WORD, target, None, false)
+            else {
+                return false;
+            };
+            if self.item_wave_c.reflecting
+                && !self.resolve_unit_spell_target(caster, cast.target, AbilityId::LAST_WORD, true)
+            {
+                return true;
+            }
+            (cast.side, self.area_targets_from([cast.target]))
         };
         for enemy in targets {
             self.apply_ability_stat_mod(
                 enemy,
                 ModifierKind::LastWord {
                     level: level as u8,
-                    side: uc.side,
+                    side,
                 },
                 Some(caster),
                 AbilityId::LAST_WORD,
@@ -458,11 +459,7 @@ impl World {
         );
         self.apply_ability_stat_mod(
             target,
-            ModifierKind::state(
-                EffectId::LAST_WORD_SILENCE,
-                Dispel::Basic,
-                ModFlags::SILENCED,
-            ),
+            ModifierKind::state(EffectId::LAST_WORD_SILENCE, ModFlags::SILENCED),
             Some(caster),
             AbilityId::LAST_WORD,
             Some(silence_ticks),
@@ -494,7 +491,7 @@ impl World {
         for (enemy, is_hero) in enemies {
             self.apply_ability_mod(
                 enemy,
-                ModifierKind::state(EffectId::GLOBAL_SILENCE, Dispel::Basic, ModFlags::SILENCED),
+                ModifierKind::state(EffectId::GLOBAL_SILENCE, ModFlags::SILENCED),
                 Some(caster),
                 AbilityId::GLOBAL_SILENCE,
                 Some(dur_ticks),
@@ -536,7 +533,8 @@ impl World {
     }
 
     pub(super) fn trigger_last_word_after_channel(&mut self, caster: Entity, ability: AbilityId) {
-        if bota_core::ability_def(ability).is_some_and(|def| def.procs_magic_stick && !def.toggle) {
+        if bota_core::ability_def(ability).is_some_and(|def| def.procs_magic_stick && !def.toggle())
+        {
             self.trigger_last_word_on_cast(caster);
         }
     }

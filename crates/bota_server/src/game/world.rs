@@ -2389,9 +2389,9 @@ impl World {
                     target,
                     effect,
                     absorbed,
-                    source,
+                    reflected,
                 } => {
-                    self.on_barrier_absorbed(target, effect, absorbed, source);
+                    self.on_barrier_absorbed(target, effect, absorbed, reflected);
                 }
             }
         }

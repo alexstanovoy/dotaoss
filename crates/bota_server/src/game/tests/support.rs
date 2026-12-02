@@ -706,7 +706,6 @@ pub(crate) fn put_on(world: &mut World, entity: Entity, kind: ModifierKind, tick
 pub(crate) fn banish(world: &mut World, entity: Entity, ticks: u32) {
     let prison = ModifierKind::StatMod {
         effect: bota_proto::EffectId::ASTRAL_IMPRISONMENT_PRISON,
-        dispel: bota_core::Dispel::No,
         stackable: false,
         delta: bota_core::StatDelta::ZERO,
         flags: bota_core::ModFlags::OUT_OF_WORLD.and(bota_core::ModFlags::STUNNED),
@@ -1696,14 +1695,13 @@ pub(crate) fn clear_item_cooldown(world: &mut World, unit: Entity, slot: usize) 
 }
 
 pub(crate) fn put_fatal_bond(world: &mut World, source: Entity, target: Entity) {
-    use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
+    use bota_core::{ModFlags, ModifierKind, StatDelta};
     use bota_proto::{AbilityId, EffectId, Inflictor};
     world.put_modifier(
         target,
         crate::game::Modifier::new(
             ModifierKind::StatMod {
                 effect: EffectId::FATAL_BONDS,
-                dispel: Dispel::Basic,
                 stackable: false,
                 delta: StatDelta::ZERO,
                 flags: ModFlags::NONE,
