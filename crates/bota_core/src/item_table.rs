@@ -21,8 +21,8 @@ pub const ITEM_COUNT: usize = ITEM_ROWS.len();
 /// 1. Import it: `cargo run --manifest-path tools/import_items/Cargo.toml --
 ///    --add item_x` appends its line to `bota_proto/registry/ids.txt` and
 ///    writes its numbers into `data/items.rs` from the install's `items.txt`
-///    (an `ItemId::X` constant in `bota_proto/src/ids.rs` only if code names
-///    the item). A number where Dota 7.41f is not the install is an override
+///    (list the key in `bota_proto/registry/rust-names.txt` if code needs an
+///    `ItemId::X` constant). A number where Dota 7.41f is not the install is an override
 ///    in the tool, with its evidence.
 /// 2. Add its row to `ITEM_ROWS` in `data/item_mechanics.rs`:
 ///    `ItemDef { ..from(&ITEM_X) }` plus what it does, every number read

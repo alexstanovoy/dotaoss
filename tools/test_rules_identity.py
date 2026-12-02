@@ -54,18 +54,23 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertNotEqual(item_change[1], initial[1], "an imported rule must change its catalogue identity")
             data.write_text(original_data)
 
-            identifiers = tree / "crates/bota_proto/src/ids.rs"
+            identifiers = tree / "crates/bota_proto/registry/rust-names.txt"
             original_identifiers = identifiers.read_text()
-            identifiers.write_text(original_identifiers.replace("pub const BOOTS: ItemId = ItemId(0);", "pub const BOOTS: ItemId = ItemId(1);"))
+            identifiers.write_text(original_identifiers
+                                   .replace("item item_boots\n", "item item_boots CLARITY\n")
+                                   .replace("item item_clarity\n", "item item_clarity BOOTS\n"))
             binding_change = self.identity(tree)
             self.assertEqual(binding_change[0], initial[0], "item bindings use catalogue agreement")
             self.assertNotEqual(binding_change[1], initial[1], "changing an existing item binding must move its catalogue identity")
-            identifiers.write_text(original_identifiers.replace("impl ItemId {", "impl ItemId {\n pub const FUTURE_ITEM: ItemId = ItemId(65535);", 1))
+            registry = tree / "crates/bota_proto/registry/ids.txt"
+            original_registry = registry.read_text()
+            registry.write_text(original_registry + f"item {initial[2]} live item_future_item\n")
+            identifiers.write_text(original_identifiers + "\nitem item_future_item\n")
             self.assertEqual(self.identity(tree), initial, "an appended id must preserve older catalogue prefixes")
+            registry.write_text(original_registry)
             identifiers.write_text(original_identifiers)
 
             original_mechanics = (tree / "crates/bota_core/src/data/item_mechanics.rs").read_text()
-            original_registry = (tree / "crates/bota_proto/registry/ids.txt").read_text()
             self.append_item(tree, int(initial[2]))
             appended = self.identity(tree, int(initial[2]))
             self.assertEqual(appended[:2], initial[:2], "a real item, including its private helper, must preserve RULES and the older catalogue")
@@ -129,8 +134,8 @@ class RulesIdentityBuildTests(unittest.TestCase):
         source = source[:end] + "\n    rules_test_row(&ITEM_RULES_TEST)," + source[end:]
         source += "\nconst fn rules_test_row(data: &ItemData) -> ItemDef { from(data) }\n"
         mechanics.write_text(source)
-        identifiers = tree / "crates/bota_proto/src/ids.rs"
-        identifiers.write_text(identifiers.read_text().replace("impl ItemId {", f"impl ItemId {{\n pub const RULES_TEST: ItemId = ItemId({item_id});", 1))
+        identifiers = tree / "crates/bota_proto/registry/rust-names.txt"
+        identifiers.write_text(identifiers.read_text() + "\nitem item_rules_test\n")
         registry = tree / "crates/bota_proto/registry/ids.txt"
         registry.write_text(registry.read_text().rstrip() + f"\nitem {item_id} live item_rules_test\n")
 

@@ -10,6 +10,12 @@ use sha2::{Digest, Sha256};
 use syn::parse::Parser;
 use syn::visit_mut::{self, VisitMut};
 
+#[path = "../bota_proto/id_codegen.rs"]
+mod id_codegen;
+
+const PROTO_DIR: &str = "crates/bota_proto";
+const IDS_MODULE: &str = "crates/bota_proto/src/ids.rs";
+
 pub const SIM_ROOTS: [&str; 4] = [
     "crates/bota_core/src/lib.rs",
     "crates/bota_proto/src/lib.rs",
@@ -137,7 +143,7 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
                     continue;
                 }
             };
-            let source = source_file(&name, &text)?;
+            let source = source_file(&name, &text, Some((root, &mut files)))?;
             for include in source.includes {
                 if pending.len() >= MAX_FILES {
                     return Err(format!("{name}: too many rule dependencies"));
@@ -426,7 +432,12 @@ pub fn item_identifiers(root: &Path, modules: &BTreeSet<String>) -> Result<Strin
             }
         };
         match syn::parse_file(&text) {
-            Ok(mut file) => bindings.visit_file_mut(&mut file),
+            Ok(mut file) => {
+                if name == IDS_MODULE {
+                    expand_id_declarations(root, &mut file, &mut BTreeSet::new())?;
+                }
+                bindings.visit_file_mut(&mut file);
+            }
             Err(_) => {
                 warning(
                     name,
@@ -721,7 +732,7 @@ pub fn validate_wire_view(root: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 pub fn canonical(name: &str, source: &str) -> Result<(String, Vec<String>), String> {
-    let source = source_file(name, source)?;
+    let source = source_file(name, source, None)?;
     Ok((
         source.text,
         source
@@ -732,7 +743,11 @@ pub fn canonical(name: &str, source: &str) -> Result<(String, Vec<String>), Stri
     ))
 }
 
-fn source_file(name: &str, source: &str) -> Result<Source, String> {
+fn source_file(
+    name: &str,
+    source: &str,
+    project: Option<(&Path, &mut BTreeSet<String>)>,
+) -> Result<Source, String> {
     let source = source.replace("\r\n", "\n");
     let mut file = match syn::parse_file(&source) {
         Ok(file) => file,
@@ -759,6 +774,11 @@ fn source_file(name: &str, source: &str) -> Result<Source, String> {
             modules: Vec::new(),
         });
     }
+    if name == IDS_MODULE
+        && let Some((root, files)) = project
+    {
+        expand_id_declarations(root, &mut file, files)?;
+    }
     let mut normalize = Normalize {
         name,
         directory: module_directory(Path::new(name)),
@@ -781,6 +801,48 @@ fn source_file(name: &str, source: &str) -> Result<Source, String> {
         includes: normalize.includes,
         modules: normalize.modules,
     })
+}
+
+// Hash the same declarations rustc receives, in their original module positions.
+fn expand_id_declarations(
+    root: &Path,
+    file: &mut syn::File,
+    files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let includes: Vec<_> = file
+        .items
+        .iter()
+        .enumerate()
+        .filter_map(|(at, item)| {
+            let syn::Item::Macro(item) = item else {
+                return None;
+            };
+            let path = out_dir_include(&item.mac)?;
+            id_codegen::TYPES
+                .iter()
+                .position(|ty| path == format!("/{ty}.rs"))
+                .map(|ty| (at, ty))
+        })
+        .collect();
+    if includes.is_empty() {
+        return Ok(());
+    }
+    let mut input = |name| {
+        let path = format!("{PROTO_DIR}/{name}");
+        let bytes = read(root, Path::new(&path))?;
+        files.insert(path.clone());
+        String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))
+    };
+    let registry = input(id_codegen::REGISTRY)?;
+    let names = input(id_codegen::RUST_NAMES)?;
+    let ids = id_codegen::parse(&registry, &names)?;
+    files.insert(format!("{PROTO_DIR}/id_codegen.rs"));
+    for (at, ty) in includes {
+        let declarations = id_codegen::declarations(id_codegen::TYPES[ty], &ids[ty]);
+        file.items[at] = syn::parse_str(&declarations)
+            .map_err(|error| format!("{IDS_MODULE}: generated declarations: {error}"))?;
+    }
+    Ok(())
 }
 
 struct Normalize<'a> {
@@ -1168,37 +1230,37 @@ fn generated_include(name: &str, item: &syn::Macro) -> bool {
         "crates/bota_core/src/catalogue.rs" => "/item_identity.rs",
         _ => return false,
     };
+    out_dir_include(item).is_some_and(|path| path == file_name)
+}
+
+fn out_dir_include(item: &syn::Macro) -> Option<String> {
     if !path_is(&item.path, "include") {
-        return false;
+        return None;
     }
-    let Ok(expression) = syn::parse2::<syn::ExprMacro>(item.tokens.clone()) else {
-        return false;
-    };
+    let expression = syn::parse2::<syn::ExprMacro>(item.tokens.clone()).ok()?;
     if !path_is(&expression.mac.path, "concat") {
-        return false;
+        return None;
     }
-    let Ok(arguments) = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated
+    let arguments = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated
         .parse2(expression.mac.tokens)
-    else {
-        return false;
-    };
+        .ok()?;
     if arguments.len() != 2 {
-        return false;
+        return None;
     }
     let syn::Expr::Macro(environment) = &arguments[0] else {
-        return false;
+        return None;
     };
     let syn::Expr::Lit(syn::ExprLit {
         lit: syn::Lit::Str(file),
         ..
     }) = &arguments[1]
     else {
-        return false;
+        return None;
     };
-    path_is(&environment.mac.path, "env")
-        && file.value() == file_name
+    (path_is(&environment.mac.path, "env")
         && syn::parse2::<syn::LitStr>(environment.mac.tokens.clone())
-            .is_ok_and(|key| key.value() == "OUT_DIR")
+            .is_ok_and(|key| key.value() == "OUT_DIR"))
+    .then(|| file.value())
 }
 
 fn item_attributes(item: &syn::Item) -> &[syn::Attribute] {

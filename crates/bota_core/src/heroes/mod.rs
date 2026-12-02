@@ -6,9 +6,9 @@
 //!
 //! 1. Register the ids: one line apiece appended to
 //!    `bota_proto/registry/ids.txt`, each with its Dota key
-//!    (`npc_dota_hero_x`, `x_ability`, the modifier `modifier_x_...`); a
-//!    `HeroId`, `AbilityId` or `EffectId` constant in `bota_proto/src/ids.rs`
-//!    only where code names it. Every row below carries its `id` and `key`.
+//!    (`npc_dota_hero_x`, `x_ability`, the modifier `modifier_x_...`).
+//!    Rust constants follow from these keys and any exceptions in
+//!    `bota_proto/registry/rust-names.txt`.
 //! 2. Copy a hero directory here to `heroes/x/`: `numbers.rs` (its constants,
 //!    re-exported as `rules::NAME`), `kit.rs` (its `UnitDef`, one `AbilityDef`
 //!    const per ability, its talent tree if it has one, and `HERO_DEF`),
