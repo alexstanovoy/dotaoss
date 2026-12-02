@@ -425,6 +425,10 @@ fn a_shared_item_wait_is_scaled_with_the_cooldown_rate() {
     seat.unit = Some(hero);
     world.seats.push(seat);
     hold(&mut world, hero, 0, ItemId::TOWN_PORTAL_SCROLL);
+    world.inventory.get_mut(hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .charges = 2;
     apply(&mut world, hero, spec(|s| s.cooldown_rate = 5_000), 10);
     let at = world.transform.get(hero).expect("standing").pos;
     assert!(

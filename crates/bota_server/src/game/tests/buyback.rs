@@ -1063,19 +1063,21 @@ fn for_sale_marked_before_death_does_not_auto_sell_when_dead() {
     let world = duel.local.world_mut();
     let hero = world.seats[RADIANT].unit.expect("hero");
     let boots = bota_core::item_by_key("item_boots").expect("boots");
-    // Move hero outside fountain shop range so for_sale does not settle while alive.
-    world.transform.get_mut(hero).expect("pos").pos = bota_proto::Vec2::from_ints(8700, 8800);
+    world.step();
+    // Mark for sale right before death (outside shop auto-settlement):
     let mut stack = crate::game::ItemStack::bought(boots, SlotId(0), 0).expect("boots");
     stack.for_sale = true;
     world.inventory.get_mut(hero).expect("bag").slots[0] = Some(stack);
-    world.step();
     world.bury(vec![(hero, None)], &mut Vec::new());
-    // Hero death clears for_sale, and even if a pre-death stack in stash is marked for_sale,
-    // settle_sales refuses to sell it while dead.
+    // Hero death preserves bag for_sale (SHOP-12: auto-sells on respawn in fountain, not while dead),
+    // and a pre-death stack in stash marked for_sale must not auto-sell while dead.
     let bag_for_sale = world.inventory.get(hero).expect("bag").slots[0]
         .expect("boots still in bag")
         .for_sale;
-    assert!(!bag_for_sale, "for_sale cleared on death");
+    assert!(
+        bag_for_sale,
+        "for_sale survives death for respawn auto-sell"
+    );
     let mut stashed = crate::game::ItemStack::bought(boots, SlotId(0), 0).expect("boots");
     stashed.for_sale = true;
     world.seats[RADIANT].stash.slots[0] = Some(stashed);

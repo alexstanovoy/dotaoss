@@ -662,7 +662,8 @@ fn order_legality_leaves_a_gem_sale_to_the_server_which_takes_it_only_while_fres
 fn order_legality_distinguishes_free_and_bought_scroll_sales_only_at_the_server() {
     let (mut free, hero) = base(HeroId::SHADOW_FIEND);
     let mut bought = free.clone();
-    free.world_mut()
+    let free_tp = free
+        .world_mut()
         .inventory
         .get_mut(hero)
         .expect("bag")
@@ -670,8 +671,8 @@ fn order_legality_distinguishes_free_and_bought_scroll_sales_only_at_the_server(
         .as_mut()
         .expect("slot")
         .as_mut()
-        .expect("scroll")
-        .free_charges = 1;
+        .expect("scroll");
+    free_tp.free_charges = free_tp.charges;
     bought
         .world_mut()
         .inventory

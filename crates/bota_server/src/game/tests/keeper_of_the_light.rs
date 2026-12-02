@@ -379,6 +379,9 @@ fn kotl_solar_bind_spirit_form_distance_slow_mr_linkens_and_shard_charges() {
         .as_mut()
         .unwrap()
         .cooldown = 0;
+    for seat in &mut fx.world.seats {
+        seat.item_clocks.clear();
+    }
     assert!(fx.world.begin_ability(
         fx.hero,
         AbilitySlot(SOLAR_BIND),

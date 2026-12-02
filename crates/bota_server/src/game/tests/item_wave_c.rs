@@ -564,6 +564,9 @@ fn linkens_sphere_blocks_enemy_cast_passively_and_transfers_block_to_ally() {
         .as_mut()
         .expect("slot")
         .cooldown = 0;
+    for seat in &mut world.seats {
+        seat.item_clocks.clear();
+    }
     world.abilities.get_mut(lion).expect("book").slots[1].cooldown = 0;
     let mut events = Vec::new();
     assert!(world.use_item(holder, 0, Target::Unit(wire_id(ally)), &mut events));

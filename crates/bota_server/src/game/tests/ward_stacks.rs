@@ -194,7 +194,7 @@ fn a_dispenser_sells_for_its_sentries_alone() {
     );
     assert!(buy(&mut world, ItemId::SENTRY_WARD));
     assert!(buy(&mut world, ItemId::OBSERVER_WARD));
-    run(&mut world, rules::SELL_REFUND_TICKS + 1);
+    run(&mut world, rules::PREGAME_SELL_REFUND_TICKS + 1);
     let gold = world.seats[0].gold;
     assert!(world.sell_item(SlotId(0), hero, 0));
     assert_eq!(

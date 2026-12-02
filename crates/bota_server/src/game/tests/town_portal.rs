@@ -133,7 +133,10 @@ fn a_scroll_spends_mana_and_its_wait_as_it_is_read_and_itself_on_landing() {
         from,
         "a tick short of three seconds it is still home"
     );
-    assert!(scrolls(&world, hero).is_some(), "with its scroll");
+    assert!(
+        scrolls(&world, hero).is_none(),
+        "scroll charge spent immediately on channel start"
+    );
     world.step();
     assert_eq!(pos(&world, hero), to, "three seconds in it is there");
     assert!(scrolls(&world, hero).is_none(), "and the scroll is spent");
@@ -166,7 +169,10 @@ fn a_broken_channel_keeps_the_scroll_but_not_the_mana_or_the_wait() {
         !world.is_channelling(hero),
         "the order took the channel away"
     );
-    assert!(scrolls(&world, hero).is_some(), "the scroll is still there");
+    assert!(
+        scrolls(&world, hero).is_none(),
+        "C34: scroll charge is consumed on channel start even if cancelled"
+    );
     assert!(world.mana.get(hero).expect("has mana").mana < mana);
     assert!(world.owes_wait(hero, ItemId::TOWN_PORTAL_SCROLL));
     assert!(
@@ -217,7 +223,7 @@ fn a_stun_breaks_the_channel() {
     put_on(&mut world, hero, ModifierKind::Stunned, 5);
     run(&mut world, CHANNEL);
     assert_eq!(pos(&world, hero), from, "it never went");
-    assert!(scrolls(&world, hero).is_some());
+    assert!(scrolls(&world, hero).is_none());
 }
 
 #[test]
@@ -250,7 +256,7 @@ fn the_channel_breaks_when_its_building_falls() {
     run(&mut world, CHANNEL);
     assert!(!world.is_channelling(hero));
     assert_eq!(pos(&world, hero), from, "there was nowhere left to go");
-    assert!(scrolls(&world, hero).is_some());
+    assert!(scrolls(&world, hero).is_none());
 }
 
 #[test]
@@ -703,7 +709,10 @@ fn a_channel_with_no_open_ground_to_land_on_is_told_as_not_landed_and_keeps_its_
         [vec![(SlotId(0), false)], vec![(SlotId(0), false)]]
     );
     assert_eq!(pos(&world, hero), from, "the hero never went");
-    assert!(scrolls(&world, hero).is_some(), "and kept its scroll");
+    assert!(
+        scrolls(&world, hero).is_none(),
+        "C34: scroll was consumed on channel start"
+    );
 }
 
 #[test]

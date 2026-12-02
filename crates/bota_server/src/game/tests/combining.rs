@@ -172,7 +172,7 @@ fn a_match_on_an_earlier_catalogue_builds_none_of_the_later_items() {
 #[test]
 fn a_build_keeps_the_oldest_purchase_and_the_longest_component_waits() {
     let (mut world, hero) = a_hero(true);
-    world.tick = rules::SELL_REFUND_TICKS + 50;
+    world.tick = rules::PREGAME_SELL_REFUND_TICKS + 50;
     let now = world.tick;
     let bag = world.inventory.get_mut(hero).expect("bag");
     for (slot, item) in PARTS.into_iter().enumerate() {

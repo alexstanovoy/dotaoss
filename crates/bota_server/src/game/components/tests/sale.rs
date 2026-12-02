@@ -46,6 +46,7 @@ fn consumed_charge_is_never_refunded() {
 #[test]
 fn refund_window_is_inclusive_and_late_sales_pay_half() {
     let (mut world, hero) = fixture();
+    world.rules.pregame_ticks = 0;
     for (tick, price) in [
         (rules::SELL_REFUND_TICKS, 195),
         (rules::SELL_REFUND_TICKS + 1, 97),
@@ -61,6 +62,7 @@ fn refund_window_is_inclusive_and_late_sales_pay_half() {
 #[test]
 fn buying_into_old_stack_does_not_refresh_refund_window() {
     let (mut world, hero) = fixture();
+    world.rules.pregame_ticks = 0;
     put(&mut world, hero, 0, mango(1));
     world.tick = rules::SELL_REFUND_TICKS + 1;
     assert!(world.buy(OWNER, MANGO, &mut Vec::new()));

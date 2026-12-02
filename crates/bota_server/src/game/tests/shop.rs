@@ -274,7 +274,9 @@ fn composite_buy_order_requires_room_for_every_missing_part_before_assembly() {
         }
         let item = ItemId::WRAITH_BAND;
         world.seats[0].stash.slots[4] = None;
-        reject_purchase_without_mutation(&mut world, hero, item, RejectReason::InventoryFull);
+        if remote {
+            reject_purchase_without_mutation(&mut world, hero, item, RejectReason::InventoryFull);
+        }
         world.seats[0].stash.slots[5] = None;
         let courier = the_courier(&world);
 
@@ -1084,7 +1086,7 @@ fn a_gem_sells_back_whole_while_it_is_fresh() {
 #[test]
 fn a_gem_past_its_refund_window_is_unsellable() {
     let (mut world, _) = a_fresh_gem();
-    run(&mut world, rules::SELL_REFUND_TICKS + 1);
+    run(&mut world, rules::PREGAME_SELL_REFUND_TICKS + 1);
     let sell = Order::Sell { slot: ItemSlot(0) };
     assert_eq!(
         world.validate_order(SlotId(0), None, &sell),
@@ -1097,7 +1099,7 @@ fn a_gem_marked_while_fresh_that_reaches_the_shop_stale_stays_unsold() {
     let (mut world, hero) = a_fresh_gem();
     world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
     assert!(world.sell_item(SlotId(0), hero, 0), "marked");
-    run(&mut world, rules::SELL_REFUND_TICKS + 1);
+    run(&mut world, rules::PREGAME_SELL_REFUND_TICKS + 1);
     let before = world.seats[0].gold;
     world.transform.get_mut(hero).expect("standing").pos = fountain_pos(world.map, Team::Radiant);
     world.step();

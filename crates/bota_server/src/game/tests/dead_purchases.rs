@@ -305,7 +305,7 @@ fn an_inventory_purchase_made_during_this_death_can_be_refunded() {
 }
 
 #[test]
-fn a_paid_scroll_bought_during_death_still_requires_a_shop_to_sell() {
+fn a_paid_scroll_bought_during_death_is_sellable_while_dead_and_after_respawn() {
     for at_shop in [false, true] {
         let (mut local, mut session) = fallen();
         let hero = local.world().seats[0].unit.expect("hero");
@@ -330,9 +330,10 @@ fn a_paid_scroll_bought_during_death_still_requires_a_shop_to_sell() {
             .kit
             .as_ref()
             .expect("dead kit");
-        assert_eq!(
+        assert_ne!(
             kit.sellable_slots & (1u32 << bota_client_core::TOWN_PORTAL_SLOT),
-            0
+            0,
+            "SHOP-09: dead-bought TP scroll is sellable while dead"
         );
         if at_shop {
             local.world_mut().seats[0].respawn_left = 1;
@@ -350,11 +351,8 @@ fn a_paid_scroll_bought_during_death_still_requires_a_shop_to_sell() {
                 slot: ItemSlot(bota_client_core::TOWN_PORTAL_SLOT),
             }),
         );
-        assert_eq!(
-            refused(&messages[0]),
-            (!at_shop).then_some(RejectReason::NotAtShop)
-        );
-        assert_eq!(local.world().seats[0].gold > before, at_shop);
+        assert_eq!(refused(&messages[0]), None);
+        assert!(local.world().seats[0].gold > before);
     }
 }
 
