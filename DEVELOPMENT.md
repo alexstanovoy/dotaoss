@@ -151,7 +151,7 @@ bring newly declared files into the graph; unreferenced files and `cfg(test)` mo
 Rust includes may contain inline declarations, but external modules belong in the normal module tree.
 The Roshan data module's visibility is normalized so exporting its tables leaves the identity unchanged. Its
 declaration and table contents still enter the hash.
-Protocol IDs and generated hero declarations enter the hash at their include sites. The rules
+Protocol IDs and generated core hero and neutral declarations enter the hash at their include sites. The rules
 build uses the same generators as the compiler inputs, so changes to an imported value or a manual override
 flow into the relevant identity.
 

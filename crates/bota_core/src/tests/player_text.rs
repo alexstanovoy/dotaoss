@@ -131,6 +131,19 @@ fn assert_no_player_text(files: &[(&str, &str)]) {
     }
 }
 
+fn expand_generated(source: &str, outputs: &[(&str, &str)]) -> String {
+    let mut expanded = source.to_owned();
+    for (filename, generated) in outputs {
+        let include = format!("include!(concat!(env!(\"OUT_DIR\"), \"/{filename}\"));");
+        assert!(
+            expanded.contains(&include),
+            "missing include for {filename}"
+        );
+        expanded = expanded.replace(&include, generated);
+    }
+    expanded
+}
+
 #[test]
 fn the_hero_tables_hold_no_player_text() {
     assert_no_player_text(&[
@@ -149,9 +162,16 @@ fn the_hero_tables_hold_no_player_text() {
 
 #[test]
 fn the_ability_tables_hold_no_player_text() {
+    let neutral = expand_generated(
+        include_str!("../ability_neutral.rs"),
+        &[(
+            "neutral_ability_kind.rs",
+            include_str!(concat!(env!("OUT_DIR"), "/neutral_ability_kind.rs")),
+        )],
+    );
     assert_no_player_text(&[
         ("ability.rs", include_str!("../ability.rs")),
-        ("ability_neutral.rs", include_str!("../ability_neutral.rs")),
+        ("ability_neutral.rs", &neutral),
         ("objective.rs", include_str!("../objective.rs")),
     ]);
 }
@@ -163,10 +183,23 @@ fn the_effect_tables_hold_no_player_text() {
 
 #[test]
 fn the_unit_tables_hold_no_player_text() {
+    let neutral = expand_generated(
+        include_str!("../unit_neutral.rs"),
+        &[
+            (
+                "neutral_unit_kind.rs",
+                include_str!(concat!(env!("OUT_DIR"), "/neutral_unit_kind.rs")),
+            ),
+            (
+                "neutral_unit_slots.rs",
+                include_str!(concat!(env!("OUT_DIR"), "/neutral_unit_slots.rs")),
+            ),
+        ],
+    );
     assert_no_player_text(&[
         ("unit_kind.rs", include_str!("../unit_kind.rs")),
         ("ward.rs", include_str!("../ward.rs")),
-        ("unit_neutral.rs", include_str!("../unit_neutral.rs")),
+        ("unit_neutral.rs", &neutral),
         ("neutral_data.rs", include_str!("../neutral_data.rs")),
     ]);
 }

@@ -11,6 +11,7 @@ fn main() {
         .expect("the repository root");
     println!("cargo:rerun-if-changed=rules_source.rs");
     println!("cargo:rerun-if-changed=hero_codegen.rs");
+    println!("cargo:rerun-if-changed=neutral_codegen.rs");
     let identity = rules_source::identity(&root).expect("contained, valid rule sources");
     if !identity.raw_sources.is_empty() {
         println!(

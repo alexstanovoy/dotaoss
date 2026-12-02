@@ -14,9 +14,8 @@
 //! The npc files carry no backswing, so `attack_backswing` is Liquipedia's *Attack Animation*
 //! table (see the importer's overrides). `Level` is populated onto [`UnitDef::base_level`].
 //!
-//! A new kind that needs no new mechanic is one variant appended to
-//! [`NeutralKind`] (its id on the wire, never renumbered), one entry appended
-//! to [`NEUTRALS`], and its line in the protocol's id registry, then a run of the importer.
+//! To add a kind, append its wire ID to the protocol registry and run the importer. The build
+//! generates [`NeutralKind`] and the [`NEUTRALS`] slots from these two inputs.
 
 use bota_proto::{Fixed, NeutralId, UnitKind};
 
@@ -27,133 +26,7 @@ use crate::{Dec, GoldRange, Growth, NeutralAbility, UnitDef, rules, turn_rate_br
 use NeutralAbility as A;
 use NeutralKind as K;
 
-/// One kind of neutral creep, by the game's unit name. Its place is its
-/// [`NeutralId`]: append-only.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum NeutralKind {
-    /// Kobold: `npc_dota_neutral_kobold`.
-    Kobold,
-    /// Kobold Soldier: `npc_dota_neutral_kobold_tunneler`.
-    KoboldTunneler,
-    /// Kobold Foreman: `npc_dota_neutral_kobold_taskmaster`.
-    KoboldTaskmaster,
-    /// Hill Troll Berserker: `npc_dota_neutral_forest_troll_berserker`.
-    ForestTrollBerserker,
-    /// Hill Troll Priest: `npc_dota_neutral_forest_troll_high_priest`.
-    ForestTrollHighPriest,
-    /// Vhoul Assassin: `npc_dota_neutral_gnoll_assassin`.
-    GnollAssassin,
-    /// Fell Spirit: `npc_dota_neutral_fel_beast`.
-    FelBeast,
-    /// Ghost: `npc_dota_neutral_ghost`.
-    Ghost,
-    /// Harpy Scout: `npc_dota_neutral_harpy_scout`.
-    HarpyScout,
-    /// Harpy Stormcrafter: `npc_dota_neutral_harpy_storm`.
-    HarpyStorm,
-    /// Centaur Courser: `npc_dota_neutral_centaur_outrunner`.
-    CentaurOutrunner,
-    /// Centaur Conqueror: `npc_dota_neutral_centaur_khan`.
-    CentaurKhan,
-    /// Giant Wolf: `npc_dota_neutral_giant_wolf`.
-    GiantWolf,
-    /// Alpha Wolf: `npc_dota_neutral_alpha_wolf`.
-    AlphaWolf,
-    /// Satyr Banisher: `npc_dota_neutral_satyr_trickster`.
-    SatyrTrickster,
-    /// Satyr Mindstealer: `npc_dota_neutral_satyr_soulstealer`.
-    SatyrSoulstealer,
-    /// Satyr Tormenter: `npc_dota_neutral_satyr_hellcaller`.
-    SatyrHellcaller,
-    /// Ogre Bruiser: `npc_dota_neutral_ogre_mauler`.
-    OgreMauler,
-    /// Ogre Frostmage: `npc_dota_neutral_ogre_magi`.
-    OgreMagi,
-    /// Mud Golem: `npc_dota_neutral_mud_golem`.
-    MudGolem,
-    /// Shard Golem: `npc_dota_neutral_mud_golem_split`.
-    MudGolemSplit,
-    /// Hellbear: `npc_dota_neutral_polar_furbolg_champion`.
-    PolarFurbolgChampion,
-    /// Hellbear Smasher: `npc_dota_neutral_polar_furbolg_ursa_warrior`.
-    PolarFurbolgUrsaWarrior,
-    /// Wildwing: `npc_dota_neutral_wildkin`.
-    Wildkin,
-    /// Wildwing Ripper: `npc_dota_neutral_enraged_wildkin`.
-    EnragedWildkin,
-    /// Hill Troll: `npc_dota_neutral_dark_troll`.
-    DarkTroll,
-    /// Dark Troll Summoner: `npc_dota_neutral_dark_troll_warlord`.
-    DarkTrollWarlord,
-    /// Warpine Raider: `npc_dota_neutral_warpine_raider`.
-    WarpineRaider,
-    /// Ancient Black Drake: `npc_dota_neutral_black_drake`.
-    BlackDrake,
-    /// Ancient Black Dragon: `npc_dota_neutral_black_dragon`.
-    BlackDragon,
-    /// Ancient Rock Golem: `npc_dota_neutral_rock_golem`.
-    RockGolem,
-    /// Ancient Granite Golem: `npc_dota_neutral_granite_golem`.
-    GraniteGolem,
-    /// Ancient Rumblehide: `npc_dota_neutral_small_thunder_lizard`.
-    SmallThunderLizard,
-    /// Ancient Thunderhide: `npc_dota_neutral_big_thunder_lizard`.
-    BigThunderLizard,
-    /// Ancient Frostbitten Golem: `npc_dota_neutral_frostbitten_golem`.
-    FrostbittenGolem,
-    /// Ancient Ice Shaman: `npc_dota_neutral_ice_shaman`.
-    IceShaman,
-    /// Ancient Prowler Acolyte: `npc_dota_neutral_prowler_acolyte`.
-    ProwlerAcolyte,
-    /// Ancient Prowler Shaman: `npc_dota_neutral_prowler_shaman`.
-    ProwlerShaman,
-    /// Pollywog: `npc_dota_neutral_tadpole`.
-    Tadpole,
-    /// Boglet: `npc_dota_neutral_froglet`.
-    Froglet,
-    /// Croaker: `npc_dota_neutral_grown_frog`.
-    GrownFrog,
-    /// Ancient Croaker: `npc_dota_neutral_ancient_frog`.
-    AncientFrog,
-    /// Marshmage Apprentice: `npc_dota_neutral_froglet_mage`.
-    FrogletMage,
-    /// Marshmage: `npc_dota_neutral_grown_frog_mage`.
-    GrownFrogMage,
-    /// Ancient Marshmage: `npc_dota_neutral_ancient_frog_mage`.
-    AncientFrogMage,
-    /// Skeleton Warrior: `npc_dota_dark_troll_warlord_skeleton_warrior`.
-    SkeletonWarrior,
-    /// Tornado: `npc_dota_enraged_wildkin_tornado`.
-    WildkinTornado,
-    /// Boss of the river pits: `npc_dota_roshan`.
-    Roshan,
-    /// Radigull: `npc_dota_neutral_radigull` (Dota 7.42).
-    Radigull,
-    /// Odobenus Footman: `npc_dota_neutral_odobenus_footman` (Dota 7.42).
-    OdobenusFootman,
-    /// Odobenus Frostmage: `npc_dota_neutral_odobenus_frostmage` (Dota 7.42).
-    OdobenusFrostmage,
-    /// Eimermole: `npc_dota_neutral_eimermole` (Dota 7.42).
-    Eimermole,
-    /// Eimermole Foreman: `npc_dota_neutral_eimermole_foreman` (Dota 7.42).
-    EimermoleForeman,
-    /// Ancient Ogre Seal: `npc_dota_neutral_ogre_seal` (Dota 7.42).
-    OgreSeal,
-    /// Ancient Ogre Seal Pup: `npc_dota_neutral_ogre_seal_pup` (Dota 7.42).
-    OgreSealPup,
-    /// The golden Kobold Soldier: `npc_dota_neutral_kobold_tunneler_gold` (Dota 7.42).
-    KoboldTunnelerGold,
-    /// The golden Vhoul Assassin: `npc_dota_neutral_gnoll_assassin_gold` (Dota 7.42).
-    GnollAssassinGold,
-    /// The golden Alpha Wolf: `npc_dota_neutral_alpha_wolf_gold` (Dota 7.42).
-    AlphaWolfGold,
-    /// The golden Mud Golem: `npc_dota_neutral_mud_golem_gold` (Dota 7.42).
-    MudGolemGold,
-    /// The golden Wildwing Ripper: `npc_dota_neutral_enraged_wildkin_gold` (Dota 7.42).
-    EnragedWildkinGold,
-    /// The golden Hellbear: `npc_dota_neutral_polar_furbolg_champion_gold` (Dota 7.42).
-    PolarFurbolgChampionGold,
-}
+include!(concat!(env!("OUT_DIR"), "/neutral_unit_kind.rs"));
 
 impl NeutralKind {
     /// The kind of a wire id, if there is one.
@@ -568,100 +441,7 @@ const ROSHAN_DEF: NeutralDef = NeutralDef {
     def: crate::ROSHAN,
 };
 
-/// Every kind in wire order with its abilities; stats come in lockstep from `script::UNIT_ROWS`.
-const NEUTRAL_SPECS: &[(NeutralKind, &[NeutralAbility])] = &[
-    (K::Kobold, &[A::ProspectingAura]),
-    (K::KoboldTunneler, &[A::StealWeaponCast]),
-    (K::KoboldTaskmaster, &[A::SpeedAura]),
-    (K::ForestTrollBerserker, &[A::Piercing]),
-    (
-        K::ForestTrollHighPriest,
-        &[A::Heal, A::HealAmplificationAura, A::Piercing],
-    ),
-    (K::GnollAssassin, &[A::EnvenomedWeapon, A::Piercing]),
-    (K::FelBeast, &[A::Vex]),
-    (K::Ghost, &[A::FrostAttack, A::Piercing]),
-    (K::HarpyScout, &[A::TakeOff, A::Piercing]),
-    (K::HarpyStorm, &[A::ChainLightning, A::Piercing]),
-    (K::CentaurOutrunner, &[A::CloakAura]),
-    (K::CentaurKhan, &[A::WarStomp]),
-    (K::GiantWolf, &[A::Intimidate]),
-    (K::AlphaWolf, &[A::CriticalStrike, A::PackleadersAura]),
-    (K::SatyrTrickster, &[A::Purge]),
-    (K::SatyrSoulstealer, &[A::ManaBurn, A::ManaAura]),
-    (K::SatyrHellcaller, &[A::Shockwave, A::UnholyAura]),
-    (K::OgreMauler, &[A::OgreSmash]),
-    (K::OgreMagi, &[A::IceArmor]),
-    (K::MudGolem, &[A::HurlBigBoulder, A::ShardSplit]),
-    (K::MudGolemSplit, &[A::HurlBoulder]),
-    (
-        K::PolarFurbolgChampion,
-        &[A::SwiftnessAura, A::DeathThroeRush],
-    ),
-    (
-        K::PolarFurbolgUrsaWarrior,
-        &[A::ThunderClap, A::DeathThroePower],
-    ),
-    (K::Wildkin, &[A::Tornado]),
-    (K::EnragedWildkin, &[A::Hurricane, A::ToughnessAura]),
-    (K::DarkTroll, &[A::Ensnare, A::Piercing]),
-    (K::DarkTrollWarlord, &[A::RaiseDead]),
-    (K::WarpineRaider, &[A::SnowballShot]),
-    (K::BlackDrake, &[A::MagicAmplificationAura]),
-    (
-        K::BlackDragon,
-        &[A::SearingSwoop, A::SplashAttack, A::DragonhideAura],
-    ),
-    (K::RockGolem, &[A::WeakeningAura]),
-    (K::GraniteGolem, &[A::GraniteAura]),
-    (K::SmallThunderLizard, &[A::WarDrumsAura]),
-    (K::BigThunderLizard, &[A::Slam, A::Frenzy]),
-    (K::FrostbittenGolem, &[A::TimeWarpAura]),
-    (K::IceShaman, &[A::IcefireBomb]),
-    (K::ProwlerAcolyte, &[A::ProwlerAura]),
-    (K::ProwlerShaman, &[A::Desecrate, A::Petrify]),
-    (K::Tadpole, &[A::RiverbornAura]),
-    (K::Froglet, &[A::ArmOfTheDeep, A::RiverbornAura]),
-    (K::GrownFrog, &[A::TendrilsOfTheDeep, A::RiverbornAura]),
-    (
-        K::AncientFrog,
-        &[A::CongregationsOfTheDeep, A::RiverbornAura],
-    ),
-    (K::FrogletMage, &[A::WaterBubbleSmall, A::RiverbornAura]),
-    (K::GrownFrogMage, &[A::WaterBubbleMedium, A::RiverbornAura]),
-    (K::AncientFrogMage, &[A::WaterBubbleLarge, A::RiverbornAura]),
-    (K::SkeletonWarrior, &[A::Rally]),
-    (K::WildkinTornado, &[A::Tempest]),
-    (K::Roshan, ROSHAN_DEF.abilities),
-    (K::Radigull, &[A::Eggstremism]),
-    (K::OdobenusFootman, &[A::OdobenusBlight]),
-    (K::OdobenusFrostmage, &[A::SnowballShot]),
-    (K::Eimermole, &[A::MinersAura]),
-    (K::EimermoleForeman, &[A::MinersSlam]),
-    (K::OgreSeal, &[A::SealFlop]),
-    (K::OgreSealPup, &[A::SealDisapprovalAura]),
-    (K::KoboldTunnelerGold, &[A::StealWeaponCast, A::GoldUpgrade]),
-    (
-        K::GnollAssassinGold,
-        &[A::EnvenomedWeapon, A::Piercing, A::GoldUpgrade],
-    ),
-    (
-        K::AlphaWolfGold,
-        &[A::CriticalStrike, A::PackleadersAura, A::GoldUpgrade],
-    ),
-    (
-        K::MudGolemGold,
-        &[A::HurlBigBoulder, A::ShardSplit, A::GoldUpgrade],
-    ),
-    (
-        K::EnragedWildkinGold,
-        &[A::Hurricane, A::ToughnessAura, A::GoldUpgrade],
-    ),
-    (
-        K::PolarFurbolgChampionGold,
-        &[A::SwiftnessAura, A::DeathThroeRush, A::GoldUpgrade],
-    ),
-];
+include!(concat!(env!("OUT_DIR"), "/neutral_unit_slots.rs"));
 
 /// How many neutral ids the protocol has ever handed out.
 pub const NEUTRAL_COUNT: usize = NEUTRAL_SPECS.len();

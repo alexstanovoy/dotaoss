@@ -14,11 +14,15 @@ use syn::visit_mut::{self, VisitMut};
 mod hero_codegen;
 #[path = "../bota_proto/id_codegen.rs"]
 mod id_codegen;
+#[path = "neutral_codegen.rs"]
+mod neutral_codegen;
 
 const PROTO_DIR: &str = "crates/bota_proto";
 const IDS_MODULE: &str = "crates/bota_proto/src/ids.rs";
 const HEROES_DIR: &str = "crates/bota_core/src/heroes/";
 const HEROES_MODULE: &str = "crates/bota_core/src/heroes/mod.rs";
+const NEUTRAL_ABILITIES: &str = "crates/bota_core/src/ability_neutral.rs";
+const NEUTRAL_UNITS: &str = "crates/bota_core/src/unit_neutral.rs";
 
 pub const SIM_ROOTS: [&str; 4] = [
     "crates/bota_core/src/lib.rs",
@@ -846,6 +850,20 @@ impl<'a> Generation<'a> {
         if name == IDS_MODULE {
             return self.expand_ids(file);
         }
+        if name == NEUTRAL_ABILITIES {
+            let output = "neutral_ability_kind.rs";
+            if let Some(at) = include_position(file, output) {
+                let rows = neutral_codegen::ability_ids(file)
+                    .map_err(|error| format!("{name}: {error}"))?;
+                self.inline_item(file, at, output, neutral_codegen::ability_kind(&rows));
+            }
+            return Ok(());
+        }
+        if name == NEUTRAL_UNITS {
+            return self
+                .expand_neutral_units(file)
+                .map_err(|error| format!("{name}: {error}"));
+        }
         if name == HEROES_MODULE {
             return self.expand_heroes(file);
         }
@@ -898,6 +916,34 @@ impl<'a> Generation<'a> {
             self.inline(file, at, output, generated);
         }
         Ok(())
+    }
+
+    fn expand_neutral_units(&mut self, file: &mut syn::File) -> Result<(), String> {
+        let kind_file = "neutral_unit_kind.rs";
+        let slots_file = "neutral_unit_slots.rs";
+        if let (Some(kind_at), Some(slots_at)) = (
+            include_position(file, kind_file),
+            include_position(file, slots_file),
+        ) {
+            let registry = self.input(format!("{PROTO_DIR}/{}", id_codegen::REGISTRY))?;
+            let data = self.input("crates/bota_core/src/neutral_data.rs".into())?;
+            let abilities = self.input(NEUTRAL_ABILITIES.into())?;
+            let abilities = syn::parse_file(&abilities).map_err(|error| error.to_string())?;
+            let abilities = neutral_codegen::ability_ids(&abilities)?;
+            let (enum_item, slots) = neutral_codegen::unit_kinds(&registry, &data, &abilities)?;
+            self.inline_item(file, kind_at, kind_file, enum_item);
+            self.inline_item(file, slots_at, slots_file, slots);
+        }
+        Ok(())
+    }
+
+    fn inline_item(&mut self, file: &mut syn::File, at: usize, output: &str, item: syn::Item) {
+        let generated = syn::File {
+            shebang: None,
+            attrs: Vec::new(),
+            items: vec![item],
+        };
+        self.inline(file, at, output, generated);
     }
 
     fn inline(&mut self, file: &mut syn::File, at: usize, output: &str, generated: syn::File) {

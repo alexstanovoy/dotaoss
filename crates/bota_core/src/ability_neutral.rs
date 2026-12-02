@@ -14,8 +14,8 @@
 //! [`neutral_ability_level`] and keeps it.
 //!
 //! A new ability that one of the mechanics below already covers is one
-//! variant appended to [`NeutralAbility`], one entry appended to
-//! [`NEUTRAL_ABILITIES`] carrying the next free id, and that id's line in the
+//! entry appended to [`NEUTRAL_ABILITIES`] carrying the next free ID and its Rust variant.
+//! The variant follows from the entry. Append that ID's line in the
 //! protocol's id registry (append-only: an id is never renumbered or handed
 //! out twice).
 
@@ -27,90 +27,7 @@ use crate::{
     NeutralKind, Pick, Reach, ScriptData, When, Whom, Within, rules,
 };
 
-/// One neutral ability. Its place is its entry's in [`NEUTRAL_ABILITIES`];
-/// its [`AbilityId`] is the one that entry carries.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum NeutralAbility {
-    ProspectingAura,
-    NeutralUpgrade,
-    StealWeapon,
-    SpeedAura,
-    Break,
-    Piercing,
-    Heal,
-    HealAmplificationAura,
-    EnvenomedWeapon,
-    Vex,
-    FrostAttack,
-    TakeOff,
-    ChainLightning,
-    CloakAura,
-    WarStomp,
-    Intimidate,
-    CriticalStrike,
-    PackleadersAura,
-    Purge,
-    ManaBurn,
-    ManaAura,
-    Shockwave,
-    UnholyAura,
-    OgreSmash,
-    IceArmor,
-    HurlBoulder,
-    ShardSplit,
-    SwiftnessAura,
-    DeathThroeRush,
-    ThunderClap,
-    DeathThroePower,
-    Tornado,
-    Hurricane,
-    ToughnessAura,
-    Ensnare,
-    RaiseDead,
-    SeedShot,
-    MagicAmplificationAura,
-    Fireball,
-    SplashAttack,
-    DragonhideAura,
-    WeakeningAura,
-    GraniteAura,
-    WarDrumsAura,
-    Slam,
-    Frenzy,
-    TimeWarpAura,
-    IcefireBomb,
-    ProwlerAura,
-    Desecrate,
-    Petrify,
-    RiverbornAura,
-    ArmOfTheDeep,
-    TendrilsOfTheDeep,
-    CongregationsOfTheDeep,
-    WaterBubbleSmall,
-    WaterBubbleMedium,
-    WaterBubbleLarge,
-    Rally,
-    Tempest,
-    StrengthOfTheImmortal,
-    Devotion,
-    SpellBlock,
-    Bash,
-    RoshanSlam,
-    RevengeRoar,
-    GrabAndThrow,
-    HurlBigBoulder,
-    Reserved89,
-    Eggstremism,
-    OdobenusBlight,
-    MinersAura,
-    MinersSlam,
-    SealFlop,
-    SealDisapprovalAura,
-    GoldUpgrade,
-    StealWeaponCast,
-    SnowballShot,
-    SearingSwoop,
-}
+include!(concat!(env!("OUT_DIR"), "/neutral_ability_kind.rs"));
 
 impl NeutralAbility {
     /// Its id on the wire.
