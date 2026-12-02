@@ -933,19 +933,15 @@ fn expand_hero_source(
     let mut file = syn::parse_file(&source).expect("valid hero module");
     let parent = path.parent().expect("hero parent");
     let replacement = if parent == heroes {
-        "registered_heroes".to_owned()
+        "registered_heroes.rs".to_owned()
     } else {
         let module = parent
             .file_name()
             .and_then(|name| name.to_str())
             .expect("hero module name");
-        format!("hero_{module}")
+        format!("hero_{module}.rs")
     };
-    let target = format!("/{replacement}.rs");
-    let Some(at) = file.items.iter().position(|item| {
-        matches!(item, syn::Item::Macro(row) if row.attrs.is_empty()
-            && generated_include::out_dir_include(&row.mac).as_deref() == Some(&target))
-    }) else {
+    let Some(at) = generated_include::include_position(&file, &replacement) else {
         return source;
     };
     let generated = if parent == heroes {

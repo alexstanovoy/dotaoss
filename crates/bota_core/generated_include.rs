@@ -37,3 +37,16 @@ pub fn out_dir_include(item: &syn::Macro) -> Option<String> {
             .is_ok_and(|key| key.value() == "OUT_DIR"))
     .then(|| file.value())
 }
+
+pub fn generated_item_path(item: &syn::Item) -> Option<String> {
+    match item {
+        syn::Item::Macro(item) if item.attrs.is_empty() => out_dir_include(&item.mac),
+        _ => None,
+    }
+}
+
+pub fn include_position(file: &syn::File, output: &str) -> Option<usize> {
+    file.items.iter().position(|item| {
+        generated_item_path(item).is_some_and(|path| path.strip_prefix('/') == Some(output))
+    })
+}

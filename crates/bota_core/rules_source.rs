@@ -12,7 +12,7 @@ use syn::visit_mut::{self, VisitMut};
 
 #[path = "generated_include.rs"]
 mod generated_include;
-use generated_include::{out_dir_include, path_is};
+use generated_include::{generated_item_path, include_position, out_dir_include, path_is};
 
 #[path = "hero_codegen.rs"]
 mod hero_codegen;
@@ -962,19 +962,6 @@ impl<'a> Generation<'a> {
         );
         self.outputs.insert(output.to_owned(), source);
     }
-}
-
-fn generated_item_path(item: &syn::Item) -> Option<String> {
-    match item {
-        syn::Item::Macro(item) if item.attrs.is_empty() => out_dir_include(&item.mac),
-        _ => None,
-    }
-}
-
-fn include_position(file: &syn::File, output: &str) -> Option<usize> {
-    file.items.iter().position(|item| {
-        generated_item_path(item).is_some_and(|path| path.strip_prefix('/') == Some(output))
-    })
 }
 
 struct Normalize<'a> {

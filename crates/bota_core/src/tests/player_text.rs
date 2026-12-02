@@ -131,17 +131,32 @@ fn assert_no_player_text(files: &[(&str, &str)]) {
     }
 }
 
+#[path = "../../generated_include.rs"]
+mod generated_include;
+
 fn expand_generated(source: &str, outputs: &[(&str, &str)]) -> String {
-    let mut expanded = source.to_owned();
+    let mut file = syn::parse_file(source).expect("valid table module");
     for (filename, generated) in outputs {
-        let include = format!("include!(concat!(env!(\"OUT_DIR\"), \"/{filename}\"));");
-        assert!(
-            expanded.contains(&include),
-            "missing include for {filename}"
-        );
-        expanded = expanded.replace(&include, generated);
+        let at = generated_include::include_position(&file, filename)
+            .unwrap_or_else(|| panic!("missing include for {filename}"));
+        let declarations = syn::parse_file(generated).expect("valid generated table");
+        file.items.splice(at..=at, declarations.items);
     }
-    expanded
+    prettyplease::unparse(&file)
+}
+
+#[test]
+fn the_player_text_check_scans_the_included_declarations_even_after_reformatting() {
+    let source = r#"// include!(concat!(env!("OUT_DIR"), "/rows.rs"));
+        include! (concat!(env!("OUT_DIR"), "/rows.rs"));
+    "#;
+    let expanded = expand_generated(source, &[("rows.rs", "const ROW: u8 = 1;")]);
+    let file = syn::parse_file(&expanded).unwrap();
+    assert!(
+        file.items
+            .iter()
+            .any(|item| matches!(item, syn::Item::Const(row) if row.ident == "ROW"))
+    );
 }
 
 #[test]
