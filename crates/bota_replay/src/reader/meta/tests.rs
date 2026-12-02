@@ -45,6 +45,19 @@ fn an_unpacked_replay_gives_the_metadata_a_packed_one_does() {
 }
 
 #[test]
+fn metadata_rejects_a_second_replay_header() {
+    let frames = [header(), header()].concat();
+    for file in [packed(&frames), frames] {
+        let error = meta_of_replay(Cursor::new(file)).expect_err("a replay has one header");
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
+        assert_eq!(
+            error.get_ref().and_then(|cause| cause.downcast_ref()),
+            Some(&crate::reader::ReplayRefusal::SecondHeader)
+        );
+    }
+}
+
+#[test]
 fn a_replay_with_bytes_after_its_stream_is_an_error_not_a_shorter_match() {
     let mut file = packed(&header());
     file.push(0);

@@ -70,7 +70,13 @@ pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?
         {
             match &record {
-                ReplayRecord::Header(found) if !header => {
+                ReplayRecord::Header(_) if header => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        super::ReplayRefusal::SecondHeader,
+                    ));
+                }
+                ReplayRecord::Header(found) => {
                     if found.magic != bota_proto::ReplayHeader::MAGIC
                         || !bota_core::admits_wire(found.wire_fingerprint)
                     {
