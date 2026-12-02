@@ -6,7 +6,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
-use std::io::{self, BufReader, Cursor, Read};
+use std::io::{self, BufReader, Chain, Cursor, Read};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::time::Duration;
@@ -51,12 +51,52 @@ enum RecordPoll {
 }
 
 type ReplayReader = Box<dyn Read + Send>;
+type PackedReader = Chain<Cursor<Vec<u8>>, BudgetedReader>;
+
+struct BudgetedReader {
+    reader: ReplayReader,
+    remaining: usize,
+}
+
+impl Read for BudgetedReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::WouldBlock, ReadBudgetExhausted))?;
+        self.reader.read(buf)
+    }
+}
+
+#[derive(Debug)]
+struct ReadBudgetExhausted;
+
+impl std::fmt::Display for ReadBudgetExhausted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("replay poll read budget exhausted")
+    }
+}
+
+impl std::error::Error for ReadBudgetExhausted {}
 
 enum SourceReader {
     /// Plain-frame replay, capped at `MAX_REPLAY_FILE_BYTES`.
-    Plain(BufReader<Capped<ReplayReader>>),
+    Plain(BufReader<Capped<BudgetedReader>>),
     /// Zstandard-packed replay, bounded by [`UnpackedReplay`].
-    Unpacked(BufReader<UnpackedReplay<ReplayReader>>),
+    Unpacked(Box<BufReader<UnpackedReplay<PackedReader>>>),
+}
+
+impl SourceReader {
+    fn reset_read_budget(&mut self) {
+        let input = match self {
+            Self::Plain(reader) => reader.get_mut().get_mut(),
+            Self::Unpacked(reader) => reader.get_mut().get_mut().get_mut().1,
+        };
+        input.remaining = MAX_READS_PER_POLL;
+    }
 }
 
 impl Read for SourceReader {
@@ -130,7 +170,10 @@ impl ReplayPlayer {
             stream: ReplayStream {
                 reader: SourceReader::Plain(BufReader::with_capacity(
                     REPLAY_BUFFER_CAPACITY,
-                    Capped::new(Box::new(reader)),
+                    Capped::new(BudgetedReader {
+                        reader: Box::new(reader),
+                        remaining: 0,
+                    }),
                 )),
                 prefix: [0; LEN_PREFIX],
                 prefix_read: 0,
@@ -244,6 +287,7 @@ impl ReplayPlayer {
 
     fn drain_due(&mut self) -> Vec<ServerMsg> {
         let mut due = Vec::new();
+        self.stream.reader.reset_read_budget();
         let mut budget = ReadBudget {
             bytes: MAX_BYTES_PER_POLL,
             calls: MAX_READS_PER_POLL,
@@ -441,6 +485,13 @@ impl ReplayStream {
                 Ok(0) => return self.end_of_input(),
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error)
+                    if error
+                        .get_ref()
+                        .is_some_and(|e| e.is::<ReadBudgetExhausted>()) =>
+                {
+                    return Ok(RecordPoll::Pending);
+                }
                 Err(error) => return Err(self.failure(error.kind(), error)),
             }
         }
@@ -450,7 +501,10 @@ impl ReplayStream {
     /// Reads the rest of the file, the magic just read and what was read
     /// ahead of it put back in front, as the stream it is.
     fn unpack(&mut self) {
-        let empty: ReplayReader = Box::new(io::empty());
+        let empty = BudgetedReader {
+            reader: Box::new(io::empty()),
+            remaining: 0,
+        };
         let SourceReader::Plain(packed) = std::mem::replace(
             &mut self.reader,
             SourceReader::Plain(BufReader::new(Capped::new(empty))),
@@ -459,10 +513,10 @@ impl ReplayStream {
         };
         let ahead = [&ZSTD_MAGIC[..], packed.buffer()].concat();
         let file = Cursor::new(ahead).chain(packed.into_inner().into_inner());
-        self.reader = SourceReader::Unpacked(BufReader::with_capacity(
+        self.reader = SourceReader::Unpacked(Box::new(BufReader::with_capacity(
             REPLAY_BUFFER_CAPACITY,
-            UnpackedReplay::with_reader(Box::new(file) as ReplayReader),
-        ));
+            UnpackedReplay::with_reader(file),
+        )));
         self.unpacked = true;
         self.prefix_read = 0;
         self.offset = 0;

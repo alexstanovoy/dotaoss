@@ -1,7 +1,7 @@
 //! A packed replay is untrusted: what it may make a player hold and do is
 //! bounded, and a stream that asks for more is refused up front.
 
-use std::io::{ErrorKind, Read};
+use std::io::{Cursor, ErrorKind, Read};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -543,40 +543,27 @@ fn a_trailer_crossing_the_file_size_ceiling_stops_without_copying_past_the_cap()
 }
 
 #[test]
-fn classify_decode_error_separates_eof_from_decoder_rejection() {
-    use super::classify_decode_error;
-    use std::io;
+fn packed_replay_distinguishes_a_physical_eof_from_a_transport_error() {
+    struct BrokenRead;
 
-    let eof = io::Error::new(ErrorKind::UnexpectedEof, "eof");
-    let wrapped_eof = io::Error::other(io::Error::new(ErrorKind::UnexpectedEof, "inner eof"));
-    let corrupt = io::Error::new(ErrorKind::InvalidData, "bad block");
-    let wrapped_corrupt = io::Error::other(io::Error::new(ErrorKind::InvalidData, "reserved"));
-    let other_corrupt = io::Error::other("corrupt stream");
-
-    // Genuine EOF after the underlying file ended -> UnexpectedEof.
-    assert_eq!(
-        classify_decode_error(true, &eof).kind(),
-        ErrorKind::UnexpectedEof
-    );
-    assert_eq!(
-        classify_decode_error(true, &wrapped_eof).kind(),
-        ErrorKind::UnexpectedEof
-    );
-    // An internal EOF error when the file itself has NOT ended -> InvalidData.
-    assert_eq!(
-        classify_decode_error(false, &eof).kind(),
-        ErrorKind::InvalidData
-    );
-    // Any decoder rejection — even after the file reached EOF — is InvalidData, never cut-short.
-    for err in [&corrupt, &wrapped_corrupt, &other_corrupt] {
-        assert_eq!(
-            classify_decode_error(true, err).kind(),
-            ErrorKind::InvalidData,
-            "ended=true must not forgive decoder rejection: {err}"
-        );
-        assert_eq!(
-            classify_decode_error(false, err).kind(),
-            ErrorKind::InvalidData
-        );
+    impl Read for BrokenRead {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "broken transport",
+            ))
+        }
     }
+
+    let mut packed = ZSTD_MAGIC.to_vec();
+    // A complete frame header and a partial raw block.
+    packed.extend([0, 0, 9, 0]);
+    let cut_short = unpack(packed.clone()).unwrap_err();
+    assert_eq!(cut_short.kind(), ErrorKind::UnexpectedEof);
+    assert!(cut_short.to_string().contains("cut short"));
+
+    let mut decoder = UnpackedReplay::new(Cursor::new(packed).chain(BrokenRead));
+    let broken = decoder.read(&mut [0; 8]).unwrap_err();
+    assert_eq!(broken.kind(), ErrorKind::InvalidData);
+    assert!(broken.to_string().contains("broken transport"));
 }

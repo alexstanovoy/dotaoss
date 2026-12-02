@@ -2,11 +2,10 @@
 //! back by a pure-Rust decoder (in the browser too). A replay is untrusted
 //! input, so what it may make a player hold and do is bounded.
 
-use std::error::Error as _;
 use std::io::{self, ErrorKind, Read};
 
 use bota_proto::MAX_PAYLOAD_LEN;
-use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 
 /// The bytes a Zstandard stream starts with. No replay of plain frames
 /// starts with them: its first frame is a header of a few bytes, and so
@@ -36,25 +35,21 @@ pub const MAX_REPLAY_FILE_BYTES: u64 = crate::limits::DEFAULT_REPLAY_MAX_BYTES;
 
 /// The frames of a packed replay, unpacked as they are read.
 pub struct UnpackedReplay<R: Read = Box<dyn Read>> {
-    state: State<R>,
-}
-
-enum State<R: Read> {
-    /// Nothing read yet: the stream's header is read with the first read.
-    Fresh(R),
-    Open(Box<StreamingDecoder<Counted<R>, FrameDecoder>>),
-    /// The stream is spent, or broke: nothing more comes.
-    Ended,
-}
-
-/// The file under the decoder, counting what the decoder took of it.
-struct Counted<R> {
-    file: R,
-    taken: u64,
-    /// Bytes unpacked so far, against the bomb bound.
+    file: Capped<R>,
+    decoder: FrameDecoder,
+    stage: Stage,
+    staged: Vec<u8>,
+    staged_read: usize,
     unpacked: u64,
-    /// Whether the underlying file has returned EOF (`Ok(0)`).
-    ended: bool,
+    trailer_frames: usize,
+    trailer_bytes: usize,
+}
+
+enum Stage {
+    FrameHeader,
+    Block { checksum: bool },
+    Trailer { skip: usize },
+    Ended,
 }
 
 /// Most bytes of a trailer a replay may carry after its stream, all its frames together.
@@ -80,56 +75,6 @@ const _: () = {
     );
 };
 
-impl<R: Read> Counted<R> {
-    fn check_file_size(&self) -> io::Result<()> {
-        if self.taken > MAX_REPLAY_FILE_BYTES {
-            return Err(invalid(format!(
-                "the replay file is past {MAX_REPLAY_FILE_BYTES} bytes"
-            )));
-        }
-        Ok(())
-    }
-
-    /// Why something other than a trailer follows the stream, if it does. A trailer is nothing
-    /// but at most [`MAX_TRAILER_FRAMES`] skippable frames (RFC 8878: magic
-    /// `0x184D2A50..=0x184D2A5F`, a length, that many bytes) of [`MAX_TRAILER_BYTES`] together,
-    /// which a decoder ignores. The metadata a replay carries is one (see
-    /// `crate::trailer`).
-    fn why_not_a_trailer(&mut self) -> io::Result<Option<String>> {
-        let mut bytes_left = MAX_TRAILER_BYTES as u64;
-        for frame in 0..=MAX_TRAILER_FRAMES {
-            let mut head = [0u8; 8];
-            let got = read_up_to(self, &mut head)?;
-            if got == 0 {
-                return Ok(None);
-            }
-            let magic = u32::from_le_bytes(head[..4].try_into().expect("four bytes"));
-            if got < head.len() || magic & 0xFFFF_FFF0 != 0x184D_2A50 {
-                return Ok(Some("not a skippable frame".to_owned()));
-            }
-            if frame == MAX_TRAILER_FRAMES {
-                return Ok(Some(format!(
-                    "the trailer holds more than {MAX_TRAILER_FRAMES} frames"
-                )));
-            }
-            let size = u64::from(u32::from_le_bytes(
-                head[4..].try_into().expect("four bytes"),
-            ));
-            if size > bytes_left {
-                return Ok(Some(format!(
-                    "the trailer holds more than {MAX_TRAILER_BYTES} bytes"
-                )));
-            }
-            bytes_left -= size;
-            let skipped = io::copy(&mut Read::by_ref(self).take(size), &mut io::sink())?;
-            if skipped < size {
-                return Ok(Some("a frame cut short".to_owned()));
-            }
-        }
-        unreachable!("the loop returns on the frame past MAX_TRAILER_FRAMES")
-    }
-}
-
 /// Reads until `buf` is full or the reader ends; how many bytes it got.
 fn read_up_to(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
     let mut got = 0;
@@ -144,16 +89,7 @@ fn read_up_to(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
     Ok(got)
 }
 
-impl<R: Read> Read for Counted<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let read = read_capped(&mut self.file, &mut self.taken, buf)?;
-        self.ended |= read == 0 && !buf.is_empty();
-        Ok(read)
-    }
-}
-
-/// A replay reader capped at [`MAX_REPLAY_FILE_BYTES`], used for plain-frame replays that do not
-/// pass through [`UnpackedReplay`].
+/// A replay reader capped at [`MAX_REPLAY_FILE_BYTES`].
 pub(crate) struct Capped<R> {
     file: R,
     taken: u64,
@@ -166,6 +102,10 @@ impl<R> Capped<R> {
 
     pub(crate) fn into_inner(self) -> R {
         self.file
+    }
+
+    pub(crate) fn get_mut(&mut self) -> &mut R {
+        &mut self.file
     }
 }
 
@@ -206,125 +146,186 @@ impl UnpackedReplay {
 
 impl<R: Read> UnpackedReplay<R> {
     pub(crate) fn with_reader(file: R) -> Self {
+        let mut decoder = FrameDecoder::new();
+        decoder.set_max_window_size(MAX_REPLAY_WINDOW);
         Self {
-            state: State::Fresh(file),
-        }
-    }
-
-    fn open(file: R) -> io::Result<State<R>> {
-        let counted = Counted {
-            file,
-            taken: 0,
+            file: Capped::new(file),
+            decoder,
+            stage: Stage::FrameHeader,
+            staged: Vec::new(),
+            staged_read: 0,
             unpacked: 0,
-            ended: false,
-        };
-        let decoder = StreamingDecoder::new_with_max_window_size(counted, MAX_REPLAY_WINDOW)
+            trailer_frames: 0,
+            trailer_bytes: 0,
+        }
+    }
+
+    pub(crate) fn get_mut(&mut self) -> &mut R {
+        self.file.get_mut()
+    }
+
+    /// Stage a complete header or block before calling the decoder. It uses read_exact
+    /// internally and cannot resume when the player yields partway through that read.
+    fn fill(&mut self, length: usize) -> io::Result<bool> {
+        if self.staged.len() < length {
+            self.staged.resize(length, 0);
+        }
+        while self.staged_read < length {
+            match self.file.read(&mut self.staged[self.staged_read..length]) {
+                Ok(0) => return Ok(false),
+                Ok(n) => self.staged_read += n,
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(true)
+    }
+
+    fn open(&mut self) -> io::Result<()> {
+        let short =
+            || invalid("the replay's stream does not open: truncated frame header".to_owned());
+        if !self.fill(5)? {
+            return Err(short());
+        }
+        let descriptor = self.staged[4];
+        let single_segment = descriptor & 0x20 != 0;
+        let dict_length = [0, 1, 2, 4][usize::from(descriptor & 3)];
+        let content_length = [usize::from(single_segment), 2, 4, 8][usize::from(descriptor >> 6)];
+        let length = 5 + usize::from(!single_segment) + dict_length + content_length;
+        if !self.fill(length)? {
+            return Err(short());
+        }
+        self.decoder
+            .init(&self.staged[..length])
             .map_err(|error| invalid(format!("the replay's stream does not open: {error}")))?;
-        Ok(State::Open(Box::new(decoder)))
+        self.staged_read = 0;
+        self.stage = Stage::Block {
+            checksum: descriptor & 4 != 0,
+        };
+        Ok(())
     }
-}
 
-/// Checks unpacked byte bounds after reading `read` bytes from the decoder.
-fn check_unpacked_bounds(counted: &mut Counted<impl Read>, read: usize) -> io::Result<()> {
-    counted.unpacked += read as u64;
-    let most = counted
-        .taken
-        .saturating_mul(MAX_REPLAY_INFLATION)
-        .saturating_add(MAX_PAYLOAD_LEN as u64);
-    if counted.unpacked > most {
-        return Err(invalid(format!(
-            "the replay unpacks past {MAX_REPLAY_INFLATION} times its size: a bomb"
-        )));
-    }
-    if counted.unpacked > MAX_REPLAY_UNPACKED_BYTES {
-        return Err(invalid(format!(
-            "the replay unpacks past {MAX_REPLAY_UNPACKED_BYTES} bytes"
-        )));
-    }
-    counted.check_file_size()
-}
-
-/// Whether `error` came from hitting EOF while reading stream bytes (a truncated stream) rather
-/// than corrupt data rejected by the decoder (a bad checksum, reserved block, invalid FSE/Huffman
-/// table, etc.).
-fn is_eof_decode_error(error: &io::Error) -> bool {
-    if error.kind() == ErrorKind::UnexpectedEof {
-        return true;
-    }
-    let mut current: Option<&(dyn std::error::Error + 'static)> = error
-        .get_ref()
-        .map(|inner| inner as _)
-        .or_else(|| error.source());
-    while let Some(source) = current {
-        if let Some(io_err) = source.downcast_ref::<io::Error>()
-            && io_err.kind() == ErrorKind::UnexpectedEof
-        {
-            return true;
+    fn decode_block(&mut self, checksum: bool) -> io::Result<()> {
+        let short = || {
+            io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "the replay's stream is cut short: truncated block",
+            )
+        };
+        if !self.fill(3).map_err(packed_read_error)? {
+            return Err(short());
         }
-        current = source.source();
-    }
-    false
-}
-
-/// Classifies a decoder error: only a stream whose underlying file hit EOF AND whose decoder
-/// failed with an EOF I/O error is `UnexpectedEof` ("cut short"); any decoder rejection (even
-/// after EOF was observed) is `InvalidData`.
-fn classify_decode_error(ended: bool, error: &io::Error) -> io::Error {
-    if ended && is_eof_decode_error(error) {
-        io::Error::new(
-            ErrorKind::UnexpectedEof,
-            format!("the replay's stream is cut short: {error}"),
-        )
-    } else {
-        invalid(format!("the replay's stream is broken: {error}"))
-    }
-}
-
-/// Reads from an open stream, within the bomb bound; at its end, refuses
-/// bytes after it.
-fn read_open(
-    decoder: &mut StreamingDecoder<Counted<impl Read>, FrameDecoder>,
-    buf: &mut [u8],
-) -> io::Result<usize> {
-    let read = match decoder.read(buf) {
-        Ok(read) => read,
-        Err(error) => {
-            let counted = decoder.get_mut();
-            counted.check_file_size()?;
-            return Err(classify_decode_error(counted.ended, &error));
+        let head = u32::from_le_bytes([self.staged[0], self.staged[1], self.staged[2], 0]);
+        let kind = (head >> 1) & 3;
+        let size = (head >> 3) as usize;
+        let body = if kind == 1 { 1 } else { size };
+        let footer = if checksum && head & 1 != 0 { 4 } else { 0 };
+        let length = if kind == 3 || size > 128 * 1024 {
+            // The decoder reports the invalid header before looking for a body.
+            3
+        } else {
+            3 + body + footer
+        };
+        if !self.fill(length).map_err(packed_read_error)? {
+            return Err(short());
         }
-    };
-    let counted = decoder.get_mut();
-    check_unpacked_bounds(counted, read)?;
-    if read == 0 && !buf.is_empty() {
-        if let Some(why) = counted.why_not_a_trailer()? {
-            return Err(invalid(format!(
-                "bytes after the end of the replay's stream: {why}"
+        let finished = self
+            .decoder
+            .decode_blocks(&self.staged[..length], BlockDecodingStrategy::UptoBlocks(1))
+            .map_err(|error| invalid(format!("the replay's stream is broken: {error}")))?;
+        self.staged_read = 0;
+        if finished {
+            self.stage = Stage::Trailer { skip: 0 };
+        }
+        Ok(())
+    }
+
+    /// Validate and consume skippable frames, including the metadata trailer, through physical EOF.
+    fn read_trailer(&mut self, skip: usize) -> io::Result<()> {
+        let bad = |why: &str| invalid(format!("bytes after the end of the replay's stream: {why}"));
+        if skip > 0 {
+            let mut discard = [0; 8192];
+            let limit = skip.min(discard.len());
+            match self.file.read(&mut discard[..limit]) {
+                Ok(0) => return Err(bad("a frame cut short")),
+                Ok(n) => self.stage = Stage::Trailer { skip: skip - n },
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+            return Ok(());
+        }
+        if !self.fill(8)? && self.staged_read == 0 {
+            self.stage = Stage::Ended;
+            return Ok(());
+        }
+        let magic = u32::from_le_bytes(self.staged[..4].try_into().expect("four bytes"));
+        if self.staged_read < 8 || magic & 0xFFFF_FFF0 != 0x184D_2A50 {
+            return Err(bad("not a skippable frame"));
+        }
+        if self.trailer_frames == MAX_TRAILER_FRAMES {
+            return Err(bad(&format!(
+                "the trailer holds more than {MAX_TRAILER_FRAMES} frames"
             )));
         }
-        counted.check_file_size()?;
+        let size = u32::from_le_bytes(self.staged[4..8].try_into().expect("four bytes")) as usize;
+        if size > MAX_TRAILER_BYTES - self.trailer_bytes {
+            return Err(bad(&format!(
+                "the trailer holds more than {MAX_TRAILER_BYTES} bytes"
+            )));
+        }
+        self.trailer_frames += 1;
+        self.trailer_bytes += size;
+        self.staged_read = 0;
+        self.stage = Stage::Trailer { skip: size };
+        Ok(())
     }
-    Ok(read)
+
+    fn read_decoded(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.decoder.can_collect() == 0 {
+            match self.stage {
+                Stage::FrameHeader => self.open()?,
+                Stage::Block { checksum } => self.decode_block(checksum)?,
+                Stage::Trailer { skip } => self.read_trailer(skip)?,
+                Stage::Ended => return Ok(0),
+            }
+        }
+        let read = self.decoder.read(buf)?;
+        self.unpacked += read as u64;
+        let most = self.file.taken * MAX_REPLAY_INFLATION + MAX_PAYLOAD_LEN as u64;
+        if self.unpacked > most {
+            return Err(invalid(format!(
+                "the replay unpacks past {MAX_REPLAY_INFLATION} times its size: a bomb"
+            )));
+        }
+        if self.unpacked > MAX_REPLAY_UNPACKED_BYTES {
+            return Err(invalid(format!(
+                "the replay unpacks past {MAX_REPLAY_UNPACKED_BYTES} bytes"
+            )));
+        }
+        Ok(read)
+    }
+}
+
+/// Only a physical EOF can leave metadata from a partial stream.
+fn packed_read_error(error: io::Error) -> io::Error {
+    if error.kind() == ErrorKind::UnexpectedEof {
+        invalid(format!("the replay's stream is broken: {error}"))
+    } else {
+        error
+    }
 }
 
 impl<R: Read> Read for UnpackedReplay<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if let State::Fresh(_) = self.state {
-            let State::Fresh(file) = std::mem::replace(&mut self.state, State::Ended) else {
-                unreachable!("the state was fresh");
-            };
-            self.state = Self::open(file)?;
+        if buf.is_empty() || matches!(self.stage, Stage::Ended) {
+            return Ok(0);
         }
-        let read = match &mut self.state {
-            State::Fresh(_) => unreachable!("opened above"),
-            State::Open(decoder) => read_open(decoder, buf),
-            State::Ended => Ok(0),
-        };
+        let read = self.read_decoded(buf);
         if read
             .as_ref()
-            .is_err_and(|error| error.kind() != ErrorKind::Interrupted)
+            .is_err_and(|error| error.kind() != ErrorKind::WouldBlock)
         {
-            self.state = State::Ended;
+            self.stage = Stage::Ended;
         }
         read
     }

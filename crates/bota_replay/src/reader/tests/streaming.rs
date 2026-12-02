@@ -97,6 +97,45 @@ fn a_packed_replay_plays_as_its_frames_do() {
     }
 }
 
+#[test]
+fn packed_playback_bounds_physical_reads_through_the_trailer() {
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+    let records: Vec<_> = (0..200).map(snapshot).collect();
+    let stream = compress_to_vec(&wire(&records)[..], CompressionLevel::Fastest);
+    assert!(stream.len() > MAX_READS_PER_POLL);
+    let payload_len = 3 * MAX_READS_PER_POLL;
+    let mut packed = stream;
+    packed.extend(0x184D_2A50u32.to_le_bytes());
+    packed.extend((payload_len as u32).to_le_bytes());
+    packed.resize(packed.len() + payload_len, 7);
+    let length = packed.len();
+    let (reader, bytes, calls) = counted(packed, 1);
+    let mut player = ReplayPlayer::from_reader(reader);
+    player.paused = true;
+    player.advance_ticks(200.0);
+    let mut received = Vec::new();
+    for _ in 0..length {
+        let before = calls.load(Ordering::Relaxed);
+        received.extend(player.poll(1.0));
+        assert!(calls.load(Ordering::Relaxed) - before <= MAX_READS_PER_POLL);
+        assert!(player.error().is_none(), "{:?}", player.error());
+        if player.finished() {
+            break;
+        }
+    }
+    assert!(player.finished());
+    assert_eq!(bytes.load(Ordering::Relaxed), length);
+    assert!(
+        calls.load(Ordering::Relaxed) > length,
+        "physical EOF was read"
+    );
+    assert_eq!(
+        received,
+        records.into_iter().map(message).collect::<Vec<_>>()
+    );
+}
+
 /// A replay of `remaining` bytes: this build's header, then one frame over
 /// and over.
 struct RepeatedRead {
