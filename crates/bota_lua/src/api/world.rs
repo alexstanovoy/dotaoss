@@ -197,15 +197,56 @@ fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     let statics = &snapshot.statics;
-    let result = statics
-        .cell_of(at)
-        .and_then(|(x, y)| {
-            statics
-                .terrain()
-                .get(y * statics.metadata().terrain_cells as usize + x)
-        })
-        .is_some_and(|&cell| bota_core::cell_is_walkable(cell));
-    vm.results(&[Value::Boolean(result)])
+    let Some(cell) = statics.cell_of(at) else {
+        return vm.results(&[Value::Boolean(false)]);
+    };
+    let walkable_terrain = statics
+        .terrain()
+        .get(cell.1 * statics.metadata().terrain_cells as usize + cell.0)
+        .is_some_and(|&terrain_cell| bota_core::cell_is_walkable(terrain_cell));
+    if !walkable_terrain {
+        return vm.results(&[Value::Boolean(false)]);
+    }
+    let originals = statics.trees();
+    let search = bota_client_core::TreeQuery::search_work(originals.len());
+    vm.charge_fuel(search)?;
+    let reach = bota_proto::Fixed::from_int(bota_core::rules::GRID_CELL_SIZE * 3);
+    let query = statics.tree_query(at, reach);
+    let blockers = bota_core::active_base_blockers(snapshot.map, &snapshot.rules());
+    vm.charge_fuel(
+        query.work(snapshot.felled_trees.len()) - search
+            + snapshot.planted_trees.len() as u64
+            + blockers.len() as u64 * 4
+            + snapshot.units.len() as u64,
+    )?;
+    if query.ids(&snapshot.felled_trees).into_iter().any(|id| {
+        originals
+            .get(id as usize)
+            .is_some_and(|&tree| bota_core::tree_cells(tree).any(|occupied| occupied == cell))
+    }) {
+        return vm.results(&[Value::Boolean(false)]);
+    }
+    if snapshot
+        .planted_trees
+        .iter()
+        .any(|&tree| statics.cell_of(tree) == Some(cell))
+    {
+        return vm.results(&[Value::Boolean(false)]);
+    }
+    if blockers.iter().any(|blocker| {
+        blocker
+            .bodies()
+            .any(|(center, radius)| at.within(center, radius))
+    }) {
+        return vm.results(&[Value::Boolean(false)]);
+    }
+    let blocked_by_structure = snapshot.units.iter().any(|known| {
+        known.visible
+            && known.unit.hp > 0
+            && bota_core::kind_def(known.unit.kind).structure
+            && at.within(known.unit.pos, known.unit.bound)
+    });
+    vm.results(&[Value::Boolean(!blocked_by_structure)])
 }
 
 fn visible(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

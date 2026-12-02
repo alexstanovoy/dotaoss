@@ -1242,3 +1242,86 @@ fn move_direction_corner_to_corner_does_not_overflow_fixed() {
         "hero must walk northeast without Fixed overflow: start={start:?}, after={after:?}"
     );
 }
+
+#[test]
+fn move_to_blocked_ward_marker_approaches_nearest_clear_point_without_stalling() {
+    let map = map_of(bota_core::DOTA_ID);
+    let mut world = World::on_map(map);
+    let start = Vec2 {
+        x: Fixed { raw: 404_936_959 }, // 6178.847640991211
+        y: Fixed { raw: 869_189_860 }, // 13262.784744262695
+    };
+    let ward = Vec2::from_ints(6401, 12781); // RMM DIRE_T1TOPFALL
+    let hero = world.spawn_hero(Team::Dire, start, SlotId(6), HeroId::SHADOW_FIEND);
+    world.settle();
+    let collision = world.hull.get(hero).expect("hero hull").collision;
+    assert!(world.clearance.point_clear(start, collision));
+    assert!(world.clearance.walkable(ward));
+    assert!(!world.clearance.point_clear(ward, collision));
+
+    let path = find_path(&world.clearance, start, ward, collision);
+    let start_dist = isqrt64(start.distance_squared(ward)) >> Fixed::FRAC_BITS;
+    let end = path.last().copied().unwrap_or(start);
+    let end_dist = isqrt64(end.distance_squared(ward)) >> Fixed::FRAC_BITS;
+    assert!(
+        !path.is_empty() && end_dist < start_dist,
+        "planner must approach blocked ward marker: nodes={} start_dist={start_dist} end={end:?} end_dist={end_dist}",
+        path.len()
+    );
+
+    world.set_order(hero, UnitOrder::Move { pos: ward });
+    run(&mut world, 150);
+    let after = world.pos(hero).expect("hero pos");
+    let after_dist = isqrt64(after.distance_squared(ward)) >> Fixed::FRAC_BITS;
+    assert!(
+        after_dist < 500,
+        "hero must walk within 500u ward cast range of DIRE_T1TOPFALL instead of freezing at {start_dist}u: after={after:?} after_dist={after_dist}"
+    );
+    assert!(
+        world.order_done(hero),
+        "move to blocked ward marker must settle as done once hero reaches nearest clear spot"
+    );
+}
+
+#[test]
+fn move_deep_inside_wide_unwalkable_block_approaches_edge_instead_of_freezing() {
+    let mut cells = CellGrid::open();
+    // 20x20 GridNav cells = 1280x1280 blocked slab (wider than OPEN_SEARCH_NODES).
+    for cy in 80..100 {
+        for cx in 80..100 {
+            cells.close_cell(cx, cy);
+        }
+    }
+    let grid = Clearance::from_cells(cells);
+    let from = Vec2::from_ints(70 * rules::GRID_CELL_SIZE, 90 * rules::GRID_CELL_SIZE);
+    let deep = Vec2::from_ints(90 * rules::GRID_CELL_SIZE, 90 * rules::GRID_CELL_SIZE);
+    let body = rules::units(rules::HERO_COLLISION);
+    let path = find_path(&grid, from, deep, body);
+    let end = *path
+        .last()
+        .expect("planner must approach edge of a wide blocked slab instead of returning 0 nodes");
+    let slab_west = 80 * rules::GRID_CELL_SIZE;
+    assert!(
+        end.x.to_int() < slab_west && end.x.to_int() >= slab_west - rules::GRID_CELL_SIZE,
+        "walker must stop right outside the slab's western edge ({slab_west}): end={end:?}"
+    );
+}
+
+#[test]
+fn move_to_tight_body_clearance_spot_retries_at_collision_radius() {
+    let mut world = World::new();
+    let body = rules::units(rules::HERO_COLLISION);
+    let start = Vec2::from_ints(3200, 3200);
+    // Target node sits 29u from a circle's edge: fits collision (27u) but not plan_radius (32u).
+    let target = Vec2::from_ints(3232, 3200);
+    let obstacle = target + Vec2::from_ints(29 + 32, 0);
+    world.clearance = Clearance::build(CellGrid::open(), vec![(obstacle, Fixed::from_int(32))]);
+    assert!(world.clearance.fits_at(target, body));
+    assert!(!world.clearance.fits_at(target, plan_radius(body)));
+    let path = find_path(&world.clearance, start, target, body);
+    assert_eq!(
+        path.last().copied(),
+        Some(target),
+        "planner must retry at exact body collision radius when steer margin blocks the goal"
+    );
+}

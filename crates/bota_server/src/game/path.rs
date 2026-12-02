@@ -236,14 +236,14 @@ impl Planner {
             return false;
         };
         let reached = |node| ob.clear(from, Clearance::node_center(node), body);
-        let (Some(start), Some(goal)) = (
-            nearest_node(ob, stands, room, reached),
-            node_beside(ob, to, from, room).or_else(|| routable_node(ob, asked, room)),
-        ) else {
+        let Some(start) = nearest_node(ob, stands, room, reached) else {
+            return true;
+        };
+        let Some(goal) = goal_node(ob, asked, to, from, start, room) else {
             return true;
         };
         if start == goal {
-            return false;
+            return !ob.fits(asked, room) && ob.fits(asked, body);
         }
         let mut seeds = [start; NEIGHBOURS.len() + 1];
         let mut count = 1;
@@ -626,6 +626,88 @@ fn node_beside(ob: &Obstacles, at: Vec2, toward: Vec2, room: Fixed) -> Option<(u
 /// column. None when nothing within [`OPEN_SEARCH_NODES`] has room.
 fn routable_node(ob: &Obstacles, node: (usize, usize), room: Fixed) -> Option<(usize, usize)> {
     nearest_node(ob, node, room, |_| true)
+}
+
+/// Squared lattice-node distance between two nodes.
+fn node_dist_sq(a: (usize, usize), b: (usize, usize)) -> i32 {
+    let dx = a.0 as i32 - b.0 as i32;
+    let dy = a.1 as i32 - b.1 as i32;
+    dx * dx + dy * dy
+}
+
+/// The open node closest to `asked` within [`OPEN_SEARCH_NODES`], breaking equal
+/// lattice-distance ties toward `toward`.
+fn routable_node_toward(
+    ob: &Obstacles,
+    node: (usize, usize),
+    toward: Vec2,
+    room: Fixed,
+) -> Option<(usize, usize)> {
+    if ob.fits(node, room) {
+        return Some(node);
+    }
+    let mut best: Option<(i32, i64, (usize, usize))> = None;
+    for ring in 1..=OPEN_SEARCH_NODES {
+        if best.is_some_and(|(had, _, _)| ring * ring > had) {
+            break;
+        }
+        for dy in -ring..=ring {
+            for dx in -ring..=ring {
+                if dx.abs() != ring && dy.abs() != ring {
+                    continue;
+                }
+                let Some(near) = offset_node(node, dx, dy).filter(|near| ob.fits(*near, room))
+                else {
+                    continue;
+                };
+                let apart = dx * dx + dy * dy;
+                let to_walker = Clearance::node_center(near).distance_squared(toward);
+                if best.is_none_or(|(had, had_walker, _)| {
+                    apart < had || (apart == had && to_walker < had_walker)
+                }) {
+                    best = Some((apart, to_walker, near));
+                }
+            }
+        }
+    }
+    best.map(|(_, _, found)| found)
+}
+
+/// Picks the A* goal node for `to` when walking from `from`:
+/// - matches `node_beside(ob, to, from, room)` whenever it makes progress away from `start`;
+/// - if `node_beside` marches all the way back to `start` (e.g. a narrow forest band between
+///   `from` and a blocked marker), switches to `routable_node_toward` when an open node exists
+///   strictly much closer to `asked` than `start` (at most half the distance), avoiding both
+///   far-from-goal stalls and wall-edge oscillation;
+/// - falls back to `routable_node`, or to `asked` itself when `to` lies deep inside a wide
+///   unwalkable block far from `start` so A* still approaches the nearest reachable edge.
+fn goal_node(
+    ob: &Obstacles,
+    asked: (usize, usize),
+    to: Vec2,
+    from: Vec2,
+    start: (usize, usize),
+    room: Fixed,
+) -> Option<(usize, usize)> {
+    if ob.fits(asked, room) {
+        return Some(asked);
+    }
+    if let Some(beside) = node_beside(ob, to, from, room) {
+        if beside != start {
+            return Some(beside);
+        }
+        if let Some(nearest) = routable_node_toward(ob, asked, from, room)
+            && nearest != start
+            && node_dist_sq(nearest, asked) * 4 <= node_dist_sq(start, asked)
+        {
+            return Some(nearest);
+        }
+        return Some(beside);
+    }
+    if let Some(nearest) = routable_node(ob, asked, room) {
+        return Some(nearest);
+    }
+    (node_dist_sq(start, asked) > OPEN_SEARCH_NODES * OPEN_SEARCH_NODES).then_some(asked)
 }
 
 /// [`routable_node`] among the nodes a test lets through.
