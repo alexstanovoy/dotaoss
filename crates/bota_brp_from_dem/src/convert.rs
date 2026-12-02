@@ -2752,11 +2752,13 @@ impl Converter {
             {
                 let layout = self.layouts[&ent.class_id()].clone();
                 let ab_pts = read_i32(ent, layout.ability_points.as_ref()).unwrap_or(0);
-                let hero_level = pr_ent
-                    .and_then(|pr| {
-                        read_u32(pr, self.player_resource.level[seat.player_id].as_ref())
+                let hero_level = read_u32(ent, layout.level.as_ref())
+                    .filter(|&l| l > 0)
+                    .or_else(|| {
+                        pr_ent.and_then(|pr| {
+                            read_u32(pr, self.player_resource.level[seat.player_id].as_ref())
+                        })
                     })
-                    .or_else(|| read_u32(ent, layout.level.as_ref()))
                     .unwrap_or(1)
                     .clamp(1, 30) as u8;
                 let mod_flags =
@@ -2776,7 +2778,7 @@ impl Converter {
                     seat.slot,
                     hero_level,
                     ab_pts,
-                    false,
+                    true,
                     died_at,
                     mod_flags,
                     &layout.abilities,

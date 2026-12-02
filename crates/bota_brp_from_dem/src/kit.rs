@@ -721,13 +721,13 @@ pub(crate) fn compute_talent_eligibility(
     if !can_learn_directly || !has_tree {
         return (Talents::default(), false);
     }
+    // Since Dota 7.40+, talents spend their own talent points at levels 10/15/20/25/27/28/29/30
+    // rather than `m_iAbilityPoints` (matching `bota_server::World::can_learn_talent`).
     let mut may_learn = Talents::default();
-    if ability_points > 0 {
-        for idx in 0..TalentSlot::COUNT {
-            let ts = TalentSlot(idx);
-            if !learned.has(ts) && hero_level >= bota_core::talent_floor(ts, learned) {
-                may_learn = may_learn.with(ts);
-            }
+    for idx in 0..TalentSlot::COUNT {
+        let ts = TalentSlot(idx);
+        if !learned.has(ts) && hero_level >= bota_core::talent_floor(ts, learned) {
+            may_learn = may_learn.with(ts);
         }
     }
     let may_learn_attr = attribute_bonus < rules::ATTRIBUTE_BONUS_MAX_LEVEL
@@ -2830,22 +2830,47 @@ mod tests {
     }
 
     #[test]
-    fn talent_may_learn_is_empty_when_ability_points_is_zero() {
+    fn a2_free_talents_do_not_require_ability_points() {
+        // Since Dota 7.40+, talents spend their own talent points at levels 10/15/20/25/27/28/29/30
+        // rather than `m_iAbilityPoints` (matching `bota_server::World::can_learn_talent`), while
+        // manual Attribute Bonus still requires `ability_points > 0`.
         let (may_learn_zero, may_attr_zero) =
             compute_talent_eligibility(HeroId::PUDGE, Talents::default(), 0, 15, 0, true);
-        assert_eq!(
-            may_learn_zero,
-            Talents::default(),
-            "TalentView::may_learn must be empty when ability_points == 0"
-        );
-        assert!(!may_attr_zero);
-
-        let (may_learn_one, _) =
-            compute_talent_eligibility(HeroId::PUDGE, Talents::default(), 0, 15, 1, true);
         assert!(
-            may_learn_one.has(TalentSlot(0)) && may_learn_one.has(TalentSlot(1)),
-            "tier-1 talents must be learnable at level 15 with 1 unspent ability point"
+            may_learn_zero.has(TalentSlot(0))
+                && may_learn_zero.has(TalentSlot(1))
+                && may_learn_zero.has(TalentSlot(2))
+                && may_learn_zero.has(TalentSlot(3))
+                && !may_learn_zero.has(TalentSlot(4)),
+            "tiers 10 and 15 must be learnable at level 15 even when ability_points == 0, got {may_learn_zero:?}"
         );
+        assert!(
+            !may_attr_zero,
+            "manual Attribute Bonus must still require ability_points > 0"
+        );
+
+        let (may_learn_one, may_attr_one) =
+            compute_talent_eligibility(HeroId::PUDGE, Talents::default(), 0, 15, 1, true);
+        assert_eq!(may_learn_one, may_learn_zero);
+        assert!(may_attr_one);
+
+        // At level 27 with one talent taken in each tier, the second tier-1 talent opens with 0 pts.
+        let one_per_tier = Talents::default()
+            .with(TalentSlot(0))
+            .with(TalentSlot(2))
+            .with(TalentSlot(4))
+            .with(TalentSlot(6));
+        let (may_learn_27, _) =
+            compute_talent_eligibility(HeroId::PUDGE, one_per_tier, 7, 27, 0, true);
+        assert!(
+            may_learn_27.has(TalentSlot(1)) && !may_learn_27.has(TalentSlot(3)),
+            "level 27 opens the second tier-1 talent even with 0 ability_points"
+        );
+
+        let (blocked_talents, blocked_attr) =
+            compute_talent_eligibility(HeroId::PUDGE, Talents::default(), 0, 15, 1, false);
+        assert_eq!(blocked_talents, Talents::default());
+        assert!(!blocked_attr);
     }
 
     #[test]

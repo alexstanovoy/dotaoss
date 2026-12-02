@@ -495,6 +495,8 @@ impl OrderDecoder {
                             matches!(
                                 k,
                                 "courier_autodeliver"
+                                    | "courier_go_to_secretshop"
+                                    | "courier_go_to_enemy_secretshop"
                                     | "courier_transfer_items_to_other_player"
                                     | "plus_high_five"
                                     | "plus_guild_banner"
@@ -655,8 +657,18 @@ impl OrderDecoder {
                             .insert(a_idx, (Inflictor::Ability(ab_id), 0));
                     }
                 }
-                self.push(slot, bota_unit, order, queue);
+                let is_learn = matches!(
+                    order,
+                    Order::Learn { .. } | Order::LearnTalent { .. } | Order::LearnAttributeBonus
+                );
+                // Learning always applies to the seat's primary hero (`unit: None`) even when
+                // issued while a Meepo clone or multi-unit group is selected.
+                let order_unit = if is_learn { None } else { bota_unit };
+                self.push(slot, order_unit, order, queue);
                 emitted_any = true;
+                if is_learn {
+                    break;
+                }
             }
         }
 
@@ -695,9 +707,29 @@ fn resolve_cast_or_use(
         if item_id == ItemId::WARD_DISPENSER && (is_toggle || matches!(target, Target::None)) {
             return Some(Order::SwitchWard { slot: item_slot });
         }
+        let projected = if let Target::Unit(tid) = target
+            && let Some(def) = bota_core::item_def(item_id)
+            && def.aim == Some(Aim::Point)
+            && !def.ally_target
+            && !def.behavior.has(bota_core::Behavior::UNIT_TARGET)
+        {
+            let actor_eid = actor_src
+                .or_else(|| (ctx.hero_of_slot)(slot).map(|(h, _)| h))
+                .and_then(ctx.entity_id_of_index);
+            // Point-aimed items (Observer/Sentry Wards clicked on self, Iron Branch clicked on
+            // a unit) resolve to the target unit's world position in Dota 2, whereas ally-sharing
+            // (`def.ally.is_some()` on another unit) keeps `Target::Unit`.
+            if def.ally.is_none() || actor_eid == Some(tid) {
+                target_pos.map_or(target, Target::Pos)
+            } else {
+                target
+            }
+        } else {
+            target
+        };
         return Some(Order::Use {
             slot: item_slot,
-            target,
+            target: projected,
         });
     }
     let (ab_slot, force_no_target) = (ctx.ability_slot_of_entity)(slot, actor_src, idx)?;
@@ -1482,6 +1514,137 @@ mod tests {
                     generation: 1
                 }),
             }
+        );
+    }
+
+    #[test]
+    fn a17_meepo_clone_train_courier_alt_and_ward_self_target() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let secret = Vec2::from_ints(4136, 11164);
+        let hero_pos = Vec2::from_ints(2000, 3000);
+        let ally_pos = Vec2::from_ints(2200, 3100);
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let non_roster = |_: i32| false;
+        let hero_of = |_: SlotId| Some((100, HeroId::MEEPO));
+        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let pos_of = |idx: u32| match idx {
+            100 => Some(hero_pos),
+            200 => Some(ally_pos),
+            _ => None,
+        };
+        let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            600 => Some((AbilitySlot(1), false)), // meepo_poof
+            _ => None,
+        };
+        let ab_key = |ent: u32| match ent {
+            600 => Some("meepo_poof"),
+            610 => Some("courier_go_to_secretshop"),
+            _ => None,
+        };
+        let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            700 => Some((ItemSlot(0), ItemId::OBSERVER_WARD)),
+            701 => Some((ItemSlot(1), ItemId::IRON_BRANCH)),
+            _ => None,
+        };
+        let secret_fn = |_: SlotId, _: bool| secret;
+        let planted_fn = |_: u32| None;
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &non_roster,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &eid_of,
+            entity_pos_of_index: &pos_of,
+            ability_slot_of_entity: &ab_slot,
+            ability_key_of_entity: &ab_key,
+            item_slot_of_entity: &it_slot,
+            secret_shop_pos: &secret_fn,
+            planted_tree_pos: &planted_fn,
+        };
+
+        // 1. TRAIN_ABILITY with Meepo clones [101, 102] selected -> single Order::Learn with unit: None.
+        let mut raw_train = Vec::new();
+        raw_train.extend_from_slice(&[0x08, 2]); // entindex = 2
+        raw_train.extend_from_slice(&[0x10, unit_orders::TRAIN_ABILITY as u8]); // order_type
+        raw_train.extend_from_slice(&[0x1a, 2, 101, 102]); // units = [101, 102]
+        raw_train.extend_from_slice(&[0x28, 0xd8, 0x04]); // ability_id = 600
+        let train_msg = SpectatorUnitOrders::decode(&raw_train).expect("decode train");
+        dec.on_message(&train_msg, &ctx, &mut cov);
+
+        // 2. CAST_TOGGLE_ALT on courier_go_to_secretshop -> ignored, NOT unmapped.
+        let mut alt = SpectatorUnitOrders::decode(&[]).expect("empty");
+        alt.entindex = Some(2);
+        alt.order_type = Some(unit_orders::CAST_TOGGLE_ALT);
+        alt.ability_id = Some(610);
+        dec.on_message(&alt, &ctx, &mut cov);
+
+        // 3. CAST_TARGET Observer Ward on SELF (100) -> Target::Pos(hero_pos).
+        let mut ward_self = SpectatorUnitOrders::decode(&[]).expect("empty");
+        ward_self.entindex = Some(2);
+        ward_self.order_type = Some(unit_orders::CAST_TARGET);
+        ward_self.ability_id = Some(700);
+        ward_self.target_index = Some(100);
+        dec.on_message(&ward_self, &ctx, &mut cov);
+
+        // 4. CAST_TARGET Observer Ward on ALLY (200) -> keeps Target::Unit(ally) for sharing.
+        let mut ward_ally = SpectatorUnitOrders::decode(&[]).expect("empty");
+        ward_ally.entindex = Some(2);
+        ward_ally.order_type = Some(unit_orders::CAST_TARGET);
+        ward_ally.ability_id = Some(700);
+        ward_ally.target_index = Some(200);
+        dec.on_message(&ward_ally, &ctx, &mut cov);
+
+        // 5. CAST_TARGET Iron Branch on unit (200) -> Target::Pos(ally_pos).
+        let mut branch_unit = SpectatorUnitOrders::decode(&[]).expect("empty");
+        branch_unit.entindex = Some(2);
+        branch_unit.order_type = Some(unit_orders::CAST_TARGET);
+        branch_unit.ability_id = Some(701);
+        branch_unit.target_index = Some(200);
+        dec.on_message(&branch_unit, &ctx, &mut cov);
+
+        let out = dec.drain_tick();
+        assert_eq!(out.len(), 4, "expected 4 orders, got {out:?}");
+        assert_eq!(
+            out[0].unit, None,
+            "TRAIN_ABILITY must target main hero (None)"
+        );
+        assert_eq!(
+            out[0].order,
+            Order::Learn {
+                slot: AbilitySlot(1)
+            }
+        );
+        assert_eq!(
+            cov.unmapped_total, 0,
+            "courier_go_to_secretshop alt-cast must be ignored, not unmapped: {:?}",
+            cov.unmapped_by_reason
+        );
+        assert_eq!(
+            out[1].order,
+            Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Pos(hero_pos),
+            },
+            "ward self-target must project to Pos(hero_pos)"
+        );
+        assert_eq!(
+            out[2].order,
+            Order::Use {
+                slot: ItemSlot(0),
+                target: Target::Unit(EntityId {
+                    idx: 200,
+                    generation: 1
+                }),
+            },
+            "ward ally-target must remain Target::Unit for sharing"
+        );
+        assert_eq!(
+            out[3].order,
+            Order::Use {
+                slot: ItemSlot(1),
+                target: Target::Pos(ally_pos),
+            },
+            "Iron Branch unit click must project to Pos(unit_pos)"
         );
     }
 }

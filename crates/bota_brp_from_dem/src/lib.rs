@@ -506,7 +506,10 @@ mod tests {
 
         let (m10_no_pts, a10_no_pts) =
             kit::compute_talent_eligibility(HeroId::AXE, Talents::default(), 0, 10, 0, true);
-        assert_eq!(m10_no_pts, Talents::default());
+        assert!(
+            m10_no_pts.has(TalentSlot(0)) && m10_no_pts.has(TalentSlot(1)),
+            "Dota 7.40+ tier talents do not spend m_iAbilityPoints"
+        );
         assert!(!a10_no_pts);
 
         let (m10, _) =
