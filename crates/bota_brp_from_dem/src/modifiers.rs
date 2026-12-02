@@ -7,15 +7,19 @@
 
 use std::collections::BTreeMap;
 
+use bota_proto::game_limits::MAX_RELOCATE_WARNINGS;
 use bota_proto::limits::MAX_EFFECTS_PER_UNIT;
-use bota_proto::{EffectId, EffectView, EntityId, HeroUpgrades, Inflictor, Team};
+use bota_proto::{
+    AbilityId, EffectId, EffectView, EntityId, GroundZoneView, HeroUpgrades, Inflictor,
+    MAX_GROUND_ZONES_VIEW, RelocateWarning, Team,
+};
 use dotadem::modifiers::{ModifierEntry, ModifierEntryType};
 use dotadem::string_tables::Table;
 use dotadem::{Handle, StringTables};
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
-use crate::fields::modifier_ticks;
+use crate::fields::{deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
 
 /// Hard bound on `ActiveModifiers` string-table slots to guard against malicious inputs.
 const MAX_ACTIVE_MODIFIER_SLOTS: usize = 32_768;
@@ -28,6 +32,7 @@ pub(crate) struct LiveModifier {
     pub mod_index: i32,
     pub serial_num: i32,
     pub modifier_class: Option<i32>,
+    pub ability_level: i32,
     pub stack_count: i32,
     pub creation_time: f32,
     pub duration: f32,
@@ -112,6 +117,10 @@ impl ModifierTracker {
         };
         match entry.entry_type.unwrap_or(ModifierEntryType::ACTIVE) {
             ModifierEntryType::ACTIVE => {
+                if entry.active == Some(false) {
+                    self.remove_slot(index);
+                    return;
+                }
                 let (Some(parent_raw), Some(mod_idx), Some(serial)) =
                     (entry.parent, entry.index, entry.serial_num)
                 else {
@@ -139,6 +148,7 @@ impl ModifierTracker {
                     mod_index: mod_idx,
                     serial_num: serial,
                     modifier_class: entry.modifier_class,
+                    ability_level: entry.ability_level.unwrap_or(0),
                     stack_count: entry.stack_count.unwrap_or(0),
                     creation_time: entry.creation_time.unwrap_or(0.0),
                     duration: entry.duration.unwrap_or(-1.0),
@@ -260,6 +270,109 @@ impl ModifierTracker {
         out
     }
 
+    /// Collects active Io Relocate arrival warnings (`modifier_wisp_relocate_thinker`) for
+    /// `WorldView::relocate_warnings`.
+    pub(crate) fn active_relocate_warnings(
+        &self,
+        now_secs: f32,
+        tables: &StringTables,
+        pos_of_entity: impl Fn(u32) -> Option<(f64, f64)>,
+    ) -> Vec<RelocateWarning> {
+        let mut out = Vec::new();
+        for m in self.slots.iter().flatten() {
+            if out.len() >= MAX_RELOCATE_WARNINGS {
+                break;
+            }
+            if m.is_expired(now_secs) {
+                continue;
+            }
+            let Some(name) = m.name(tables) else {
+                continue;
+            };
+            if name != "modifier_wisp_relocate_thinker" {
+                continue;
+            }
+            let Some((x, y)) = m.v_end.or_else(|| pos_of_entity(m.parent_index)) else {
+                continue;
+            };
+            let dur = if m.duration.is_finite() && m.duration > 0.0 {
+                m.duration
+            } else {
+                3.5
+            };
+            #[allow(
+                clippy::float_arithmetic,
+                reason = "computing Relocate arrival countdown from Source 2 GameTime_t"
+            )]
+            let ticks_left = deadline_to_ticks_left(m.creation_time + dur, now_secs);
+            if ticks_left == 0 {
+                continue;
+            }
+            out.push(RelocateWarning {
+                destination: source2_to_vec2(x, y),
+                ticks_left,
+            });
+        }
+        out
+    }
+
+    /// Collects active area-of-effect ground zones backed by Source 2 thinker modifiers for
+    /// `WorldView::ground_zones`.
+    pub(crate) fn active_ground_zones(
+        &self,
+        now_secs: f32,
+        tables: &StringTables,
+        pos_of_entity: impl Fn(u32) -> Option<(f64, f64)>,
+        team_of_handle: impl Fn(u32) -> Option<Team>,
+    ) -> Vec<GroundZoneView> {
+        let mut out = Vec::new();
+        for m in self.slots.iter().flatten() {
+            if out.len() >= MAX_GROUND_ZONES_VIEW {
+                break;
+            }
+            if m.is_expired(now_secs) {
+                continue;
+            }
+            let Some(name) = m.name(tables) else {
+                continue;
+            };
+            let Some((ability, radius)) = ground_zone_spec(name) else {
+                continue;
+            };
+            let Some((x, y)) = pos_of_entity(m.parent_index) else {
+                continue;
+            };
+            let team = m
+                .caster_handle
+                .and_then(&team_of_handle)
+                .or_else(|| m.aura_owner_handle.and_then(&team_of_handle))
+                .or_else(|| team_of_handle(m.parent_handle))
+                .unwrap_or(Team::Neutral);
+            let remaining_ticks = if m.duration.is_finite() && m.duration > 0.0 {
+                #[allow(
+                    clippy::float_arithmetic,
+                    reason = "computing ground zone remaining ticks from Source 2 GameTime_t"
+                )]
+                deadline_to_ticks_left(m.creation_time + m.duration, now_secs)
+            } else {
+                30
+            };
+            if remaining_ticks == 0 {
+                continue;
+            }
+            let id = out.len() as u32;
+            out.push(GroundZoneView {
+                id,
+                ability,
+                team,
+                center: source2_to_vec2(x, y),
+                radius,
+                remaining_ticks,
+            });
+        }
+        out
+    }
+
     /// Checks if the unit carries `modifier_illusion` or `modifier_reincarnating` and extracts
     /// consumed permanent upgrades (`HeroUpgrades`).
     pub(crate) fn unit_flags(
@@ -328,7 +441,29 @@ impl ModifierTracker {
                 "modifier_ursa_enrage" => flags.ursa_enrage = true,
                 "modifier_spirit_breaker_bulldoze" => flags.sb_bulldoze = true,
                 "modifier_windrunner_windrun" => flags.windrun = true,
-                "modifier_phantom_assassin_blur_active" => flags.pa_blur = true,
+                "modifier_phantom_assassin_blur_active" | "modifier_phantom_assassin_blur" => {
+                    flags.pa_blur = true;
+                    flags.pa_blur_level =
+                        flags.pa_blur_level.max(m.ability_level.clamp(0, 4) as u8);
+                }
+                "modifier_morphling_waveform"
+                | "modifier_shadow_demon_disruption"
+                | "modifier_void_spirit_dissimilate_phase"
+                | "modifier_obsidian_destroyer_astral_imprisonment_prison"
+                | "modifier_puck_phase_shift"
+                | "modifier_phoenix_supernova_hiding"
+                | "modifier_tusk_snowball_movement"
+                | "modifier_tusk_snowball_movement_friendly"
+                | "modifier_brewmaster_primal_split"
+                | "modifier_ember_spirit_sleight_of_fist_caster"
+                | "modifier_ember_spirit_sleight_of_fist_caster_invulnerability"
+                | "modifier_juggernaut_omnislash"
+                | "modifier_phantom_lancer_doppelwalk_phase"
+                | "modifier_phantomlancer_dopplewalk_phase"
+                | "modifier_riki_tricks_of_the_trade_phase"
+                | "modifier_storm_spirit_ball_lightning" => {
+                    flags.banish_nodraw_exempt = true;
+                }
                 _ => {
                     if name.contains("slow") && !name.contains("unslow") {
                         flags.has_slow = true;
@@ -448,6 +583,36 @@ pub(crate) struct UnitModifierFlags {
     pub sb_bulldoze: bool,
     pub windrun: bool,
     pub pa_blur: bool,
+    pub pa_blur_level: u8,
+    /// Active banish / phase / dash ability that sets Source 2 `EF_NODRAW` on a visible hero
+    /// (Waveform, Disruption, Dissimilate, Astral Imprisonment, Phase Shift, Sleight of Fist, etc.).
+    pub banish_nodraw_exempt: bool,
+}
+
+/// Maps well-known Source 2 ground-zone thinker modifiers to `(AbilityId, radius)`.
+fn ground_zone_spec(name: &str) -> Option<(AbilityId, i32)> {
+    match name {
+        "modifier_faceless_void_chronosphere" => Some((AbilityId::CHRONOSPHERE, 500)),
+        "modifier_enigma_black_hole_thinker" => Some((AbilityId::BLACK_HOLE, 420)),
+        "modifier_enigma_midnight_pulse_thinker" => Some((AbilityId::MIDNIGHT_PULSE, 550)),
+        "modifier_jakiro_macropyre_thinker" => Some((AbilityId::MACROPYRE, 260)),
+        "modifier_warlock_upheaval" => Some((AbilityId::UPHEAVAL, 575)),
+        "modifier_sandking_sand_storm" => Some((AbilityId::SAND_STORM, 525)),
+        "modifier_sniper_shrapnel_thinker" => Some((AbilityId::SHRAPNEL, 450)),
+        "modifier_mars_arena_of_blood" => Some((AbilityId::ARENA_OF_BLOOD, 550)),
+        "modifier_disruptor_static_storm_thinker" => Some((AbilityId::STATIC_STORM, 500)),
+        "modifier_riki_smoke_screen_thinker" => Some((AbilityId::SMOKE_SCREEN, 375)),
+        "modifier_abyssal_underlord_pit_of_malice_thinker" => Some((AbilityId::PIT_OF_MALICE, 400)),
+        "modifier_alchemist_acid_spray_thinker" => Some((AbilityId::ACID_SPRAY, 550)),
+        "modifier_ancient_apparition_ice_vortex_thinker" => Some((AbilityId::ICE_VORTEX, 300)),
+        "modifier_kunkka_torrent_thinker" => Some((AbilityId::TORRENT, 225)),
+        "modifier_ringmaster_spotlight_thinker" => Some((AbilityId::SPOTLIGHT, 275)),
+        "modifier_skywrath_mage_mystic_flare_thinker" => Some((AbilityId::MYSTIC_FLARE, 170)),
+        "modifier_crystal_maiden_freezing_field" => Some((AbilityId::FREEZING_FIELD, 810)),
+        "modifier_muerta_the_calling_aura" => Some((AbilityId::THE_CALLING, 500)),
+        "modifier_pudge_rot" => Some((AbilityId::ROT, 250)),
+        _ => None,
+    }
 }
 
 /// Side-bound reveal / true-sight modifier names verified on Dota 7.42a replays.
@@ -458,6 +623,7 @@ fn is_reveal_modifier(name: &str) -> bool {
             | "modifier_truesight_f"
             | "modifier_truesight_fow"
             | "modifier_item_dustofappearance"
+            | "modifier_item_dustofappearance_thinker"
             | "modifier_item_ward_true_sight"
             | "modifier_slardar_amplify_damage"
             | "modifier_bounty_hunter_track"
@@ -470,7 +636,20 @@ fn is_reveal_modifier(name: &str) -> bool {
             | "modifier_spirit_breaker_nether_strike_vision"
             | "modifier_void_spirit_aether_remnant_unit_truesight"
             | "modifier_zeus_thundergods_wrath_vision"
+            | "modifier_zuus_cloud_truesight"
+            | "modifier_zuus_lightning_bolt_vision_thinker"
             | "modifier_beastmaster_hawk_reveal"
+            | "modifier_faceless_void_chronosphere_freeze"
+            | "modifier_naga_siren_ensnare"
+            | "modifier_meepo_earthbind"
+            | "modifier_treant_overgrowth"
+            | "modifier_crystal_maiden_frostbite"
+            | "modifier_ember_spirit_searing_chains"
+            | "modifier_rod_of_atos_debuff"
+            | "modifier_gungnir_debuff"
+            | "modifier_ringmaster_spotlight_debuff"
+            | "modifier_doom_bringer_doom"
+            | "modifier_legion_commander_duel"
     )
 }
 
@@ -488,6 +667,7 @@ mod tests {
             parent_index: 10,
             parent_handle: 10,
             modifier_class: Some(0),
+            ability_level: 0,
             creation_time: 100.0,
             duration: 5.0,
             stack_count: 0,
@@ -506,6 +686,7 @@ mod tests {
             parent_index: 20,
             parent_handle: 20,
             modifier_class: Some(1),
+            ability_level: 0,
             creation_time: 90.0,
             duration: -1.0,
             stack_count: 0,
@@ -540,5 +721,122 @@ mod tests {
         assert!(is_reveal_modifier(
             "modifier_void_spirit_aether_remnant_unit_truesight"
         ));
+    }
+
+    #[test]
+    fn reveal_modifiers_cover_chronosphere_roots_and_spotlight() {
+        for key in [
+            "modifier_faceless_void_chronosphere_freeze",
+            "modifier_naga_siren_ensnare",
+            "modifier_meepo_earthbind",
+            "modifier_crystal_maiden_frostbite",
+            "modifier_ember_spirit_searing_chains",
+            "modifier_ringmaster_spotlight_debuff",
+            "modifier_zuus_cloud_truesight",
+        ] {
+            assert!(
+                is_reveal_modifier(key),
+                "{key} must count as an enemy reveal modifier"
+            );
+        }
+    }
+
+    #[test]
+    fn inactive_modifier_entry_is_removed_from_tracker() {
+        use dotadem::{Limits, StringTables};
+
+        // Construct an ActiveModifiers table entry whose protobuf payload has
+        // entry_type = ACTIVE (1), parent = 0x0000_4005 (valid handle, idx=5),
+        // index = 0, serial_num = 1, active = false (field 32 = 0).
+        fn varint(mut v: u64, out: &mut Vec<u8>) {
+            loop {
+                let mut b = (v & 0x7f) as u8;
+                v >>= 7;
+                if v != 0 {
+                    b |= 0x80;
+                }
+                out.push(b);
+                if v == 0 {
+                    break;
+                }
+            }
+        }
+        fn field_varint(f: u32, v: u64, out: &mut Vec<u8>) {
+            varint(u64::from(f) << 3, out);
+            varint(v, out);
+        }
+        fn field_bytes(f: u32, b: &[u8], out: &mut Vec<u8>) {
+            varint((u64::from(f) << 3) | 2, out);
+            varint(b.len() as u64, out);
+            out.extend_from_slice(b);
+        }
+
+        let mut mod_payload = Vec::new();
+        field_varint(1, 1, &mut mod_payload); // entry_type = ACTIVE (1)
+        field_varint(2, 0x0000_4005, &mut mod_payload); // parent handle (idx=5, serial=1)
+        field_varint(3, 0, &mut mod_payload); // index = 0
+        field_varint(4, 1, &mut mod_payload); // serial_num = 1
+        field_varint(30, 0, &mut mod_payload); // active = false
+
+        // Sanity-check that dotadem decodes active == Some(false).
+        let decoded = ModifierEntry::decode(&mod_payload).expect("decode modifier");
+        assert_eq!(decoded.active, Some(false));
+
+        // Build uncompressed CreateStringTable for "ActiveModifiers" with 1 entry holding `mod_payload`.
+        let mut bits: Vec<bool> = Vec::new();
+        let push_bits = |bits: &mut Vec<bool>, val: u32, count: u32| {
+            for i in 0..count {
+                bits.push(((val >> i) & 1) != 0);
+            }
+        };
+        bits.push(true); // incremental index (0)
+        bits.push(true); // has key
+        bits.push(false); // no history reuse
+        push_bits(&mut bits, b'0' as u32, 8);
+        push_bits(&mut bits, 0, 8);
+        bits.push(true); // has value
+        push_bits(&mut bits, mod_payload.len() as u32, 17); // variable value byte len (17 bits in S2)
+        for &b in &mod_payload {
+            push_bits(&mut bits, u32::from(b), 8);
+        }
+        let mut raw = Vec::new();
+        let mut cur = 0u8;
+        let total_bits = bits.len();
+        for (i, bit) in bits.into_iter().enumerate() {
+            if bit {
+                cur |= 1 << (i % 8);
+            }
+            if i % 8 == 7 {
+                raw.push(cur);
+                cur = 0;
+            }
+        }
+        if !total_bits.is_multiple_of(8) || raw.is_empty() {
+            raw.push(cur);
+        }
+        let mut st_proto = Vec::new();
+        field_bytes(1, b"ActiveModifiers", &mut st_proto);
+        field_varint(2, 1, &mut st_proto); // num_entries
+        field_varint(3, 0, &mut st_proto); // user_data_fixed_size = false
+        field_varint(4, 0, &mut st_proto);
+        field_varint(5, 0, &mut st_proto);
+        field_varint(6, 0, &mut st_proto);
+        field_bytes(7, &raw, &mut st_proto);
+        field_varint(8, 0, &mut st_proto);
+
+        let mut tables = StringTables::new(Limits::default());
+        let msg = dotadem::Message::CreateStringTable(
+            dotadem::message::net::CreateStringTable::decode(&st_proto).expect("decode table"),
+        );
+        let mut tracker = ModifierTracker::new();
+        tables
+            .apply_message(&msg, |tbl, idx| tracker.observe(tbl, idx))
+            .expect("apply table");
+
+        assert_eq!(
+            tracker.for_entity(5, 0x0000_4005).count(),
+            0,
+            "ModifierEntry with active == Some(false) must not be tracked as live"
+        );
     }
 }

@@ -442,6 +442,15 @@ pub(crate) fn read_player_id(entity: &Entity, path: Option<&FieldPath>) -> Optio
     (signed >= 0).then_some(signed)
 }
 
+/// Decodes a Source 2 `AbilityID_t` field (zigzag-encoded inside `varuint32`:
+/// `1 -> -1` (none), `2 * id -> id` for valid positive Valve ability/item IDs).
+#[inline]
+pub(crate) fn read_ability_id(entity: &Entity, path: Option<&FieldPath>) -> Option<u32> {
+    let raw = read_u32(entity, path)?;
+    let signed = ((raw >> 1) as i32) ^ -((raw & 1) as i32);
+    (signed > 0).then_some(signed as u32)
+}
+
 /// Reads an unsigned integer stored as `u32`, `u64`, `i32`, or `i64`.
 #[inline]
 pub(crate) fn read_u32(entity: &Entity, path: Option<&FieldPath>) -> Option<u32> {
@@ -482,15 +491,18 @@ pub(crate) fn read_bool(entity: &Entity, path: Option<&FieldPath>) -> Option<boo
 pub(crate) mod unit_state {
     pub const ROOTED: u64 = 1 << 0;
     pub const DISARMED: u64 = 1 << 1;
+    pub const ATTACK_IMMUNE: u64 = 1 << 2;
     pub const SILENCED: u64 = 1 << 3;
     pub const STUNNED: u64 = 1 << 5;
     pub const HEXED: u64 = 1 << 6;
     pub const INVISIBLE: u64 = 1 << 7;
     pub const INVULNERABLE: u64 = 1 << 8;
     pub const MAGIC_IMMUNE: u64 = 1 << 9;
+    pub const FLYING: u64 = 1 << 26;
     pub const OUT_OF_GAME: u64 = 1 << 33;
     pub const TRUESIGHT_IMMUNE: u64 = 1 << 36;
     pub const FEARED: u64 = 1 << 47;
+    pub const FORCED_FLYING_VISION: u64 = 1 << 50;
     pub const DEBUFF_IMMUNE: u64 = 1 << 56;
 
     /// Source 2 `EF_NODRAW` bit in `m_fEffects`.

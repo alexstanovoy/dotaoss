@@ -1,8 +1,9 @@
 //! Combat log and state-transition event projection into `bota_proto::EventKind`.
 
-use bota_proto::limits::MAX_EVENTS_PER_BATCH;
+use bota_proto::limits::{MAX_DEATH_GOLD_AWARDS, MAX_EVENTS_PER_BATCH};
 use bota_proto::{
-    DamageKind, EntityId, EventKind, HeroId, Inflictor, ObjectiveKind, SlotId, Team, UnitKind, Vec2,
+    DamageKind, EntityId, EventKind, GoldAward, GoldAwardKind, HeroId, Inflictor, ObjectiveKind,
+    SlotId, Team, UnitKind, Vec2,
 };
 use dotadem::combat_log::{CombatLogEntry, CombatLogNames};
 use dotadem::kinds::combat_log;
@@ -16,6 +17,8 @@ use crate::map_data::classify_structure;
 const MAX_RESTORATION_REPORT: i32 = 100_000;
 
 pub(crate) type HeroLookupFn<'a> = &'a dyn Fn(&str) -> Option<(SlotId, EntityId, Team)>;
+pub(crate) type SummonOwnerLookupFn<'a> =
+    &'a dyn Fn(&str, Team) -> Option<(SlotId, EntityId, Team)>;
 pub(crate) type StructureLookupFn<'a> =
     &'a dyn Fn(&str, Team) -> Option<(EntityId, UnitKind, Vec2)>;
 pub(crate) type SlotLookupFn<'a> = &'a dyn Fn(i32) -> Option<SlotId>;
@@ -24,6 +27,7 @@ pub(crate) type SlotLookupFn<'a> = &'a dyn Fn(i32) -> Option<SlotId>;
 /// and seats.
 pub(crate) struct EventContext<'a> {
     pub hero_slot_by_key: HeroLookupFn<'a>,
+    pub summon_owner_by_name: SummonOwnerLookupFn<'a>,
     pub structure_by_name_team: StructureLookupFn<'a>,
     pub roshan_entity: Option<EntityId>,
     pub tormentor_entity: Option<EntityId>,
@@ -32,29 +36,52 @@ pub(crate) struct EventContext<'a> {
 
 /// Projects a single tick's combat log batch into `bota_proto::EventKind`s, pairing
 /// `combat_log::DEATH` hero kills with same-batch `combat_log::GOLD` (`gold_reason == 12`)
-/// kill bounties so `EventKind::Died::bounty` populates `MetaRecord::Kill::gold`.
+/// kill bounties and assist gold so `EventKind::Died::{bounty, awards}` populate accurately,
+/// and tagging `Damaged::critical` from same-batch `combat_log::CRITICAL_DAMAGE`.
 pub(crate) fn project_combat_log_batch(
     entries: &[CombatLogEntry<'_>],
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
     out: &mut Vec<EventKind>,
 ) {
-    let mut kill_gold_by_hero: rustc_hash::FxHashMap<EntityId, u32> =
+    let mut kill_gold_by_hero: rustc_hash::FxHashMap<EntityId, (SlotId, Team, u32)> =
         rustc_hash::FxHashMap::default();
+    let mut crit_hits: rustc_hash::FxHashSet<(Option<u32>, Option<u32>, u32)> =
+        rustc_hash::FxHashSet::default();
     for entry in entries {
-        if entry.kind.map(|k| k.raw()) == Some(combat_log::GOLD)
-            && entry.gold_reason == Some(12)
-            && !entry.is_target_illusion.unwrap_or(false)
-            && let Some(tname) = names.get(entry.target_name)
-            && let Some((_, eid, _)) = (ctx.hero_slot_by_key)(tname)
-        {
-            *kill_gold_by_hero.entry(eid).or_insert(0) += entry.value.unwrap_or(0);
+        match entry.kind.map(|k| k.raw()) {
+            Some(combat_log::GOLD)
+                if entry.gold_reason == Some(12) && !entry.is_target_illusion.unwrap_or(false) =>
+            {
+                if let Some(tname) = names.get(entry.target_name)
+                    && let Some((slot, eid, team)) = (ctx.hero_slot_by_key)(tname)
+                {
+                    let slot_entry = kill_gold_by_hero.entry(eid).or_insert((slot, team, 0));
+                    slot_entry.2 = slot_entry.2.saturating_add(entry.value.unwrap_or(0));
+                }
+            }
+            Some(combat_log::CRITICAL_DAMAGE) => {
+                crit_hits.insert((
+                    entry.attacker_name,
+                    entry.target_name,
+                    entry.value.unwrap_or(0),
+                ));
+            }
+            _ => {}
         }
     }
 
     let start_len = out.len();
     for entry in entries {
-        project_combat_log_entry(entry, names, ctx, out);
+        let is_crit = entry.kind.map(|k| k.raw()) == Some(combat_log::DAMAGE)
+            && (crit_hits.contains(&(
+                entry.attacker_name,
+                entry.target_name,
+                entry.value.unwrap_or(0),
+            )) || crit_hits
+                .iter()
+                .any(|&(a, t, _)| a == entry.attacker_name && t == entry.target_name));
+        project_combat_log_entry_inner(entry, names, ctx, is_crit, out);
     }
 
     if kill_gold_by_hero.is_empty() {
@@ -62,6 +89,7 @@ pub(crate) fn project_combat_log_batch(
     }
     let mut kills_by_killer: rustc_hash::FxHashMap<EntityId, u32> =
         rustc_hash::FxHashMap::default();
+    let mut deaths_by_winning_team: [u32; 2] = [0, 0];
     for ev in &out[start_len..] {
         if let EventKind::Died {
             killer: Some(k),
@@ -70,6 +98,13 @@ pub(crate) fn project_combat_log_batch(
         } = *ev
         {
             *kills_by_killer.entry(k).or_insert(0) += 1;
+            if let Some(&(_, team, _)) = kill_gold_by_hero.get(&k) {
+                match team {
+                    Team::Radiant => deaths_by_winning_team[0] += 1,
+                    Team::Dire => deaths_by_winning_team[1] += 1,
+                    Team::Neutral => {}
+                }
+            }
         }
     }
     for ev in &mut out[start_len..] {
@@ -77,26 +112,103 @@ pub(crate) fn project_combat_log_batch(
             killer: Some(k),
             denied: false,
             bounty,
+            assists,
+            awards,
             ..
         } = ev
-            && bounty.is_none()
-            && let Some(&total) = kill_gold_by_hero.get(k)
-            && total > 0
         {
-            let count = kills_by_killer.get(k).copied().unwrap_or(1).max(1);
-            let share = (total / count).min(i32::MAX as u32) as i32;
-            if share > 0 {
-                *bounty = Some(share);
+            let mut death_awards: Vec<GoldAward> = Vec::new();
+            let killer_info = kill_gold_by_hero.get(k).copied();
+            let killer_team = killer_info.map(|(_, t, _)| t);
+            if let Some((killer_slot, team, total)) = killer_info
+                && total > 0
+            {
+                let count = kills_by_killer.get(k).copied().unwrap_or(1).max(1);
+                let share = (total / count).min(i32::MAX as u32) as i32;
+                if share > 0 {
+                    if bounty.is_none() {
+                        *bounty = Some(share);
+                    }
+                    death_awards.push(GoldAward {
+                        recipient: killer_slot,
+                        team,
+                        kind: GoldAwardKind::KillBounty,
+                        amount: share,
+                    });
+                }
+            }
+            if let Some(kt) = killer_team {
+                let team_deaths = match kt {
+                    Team::Radiant => deaths_by_winning_team[0].max(1),
+                    Team::Dire => deaths_by_winning_team[1].max(1),
+                    Team::Neutral => 1,
+                };
+                let mut assist_entries: Vec<(SlotId, Team, u32)> = kill_gold_by_hero
+                    .iter()
+                    .filter(|&(&eid, &(slot, team, total))| {
+                        eid != *k
+                            && total > 0
+                            && team == kt
+                            && (*assists == 0
+                                || (slot.0 < 16 && (*assists & (1u16 << slot.0)) != 0))
+                    })
+                    .map(|(_, &info)| info)
+                    .collect();
+                assist_entries.sort_unstable_by_key(|&(slot, _, _)| slot.0);
+                for (slot, team, total) in assist_entries {
+                    if death_awards.len() >= MAX_DEATH_GOLD_AWARDS {
+                        break;
+                    }
+                    let share = (total / team_deaths).min(i32::MAX as u32) as i32;
+                    if share > 0 {
+                        death_awards.push(GoldAward {
+                            recipient: slot,
+                            team,
+                            kind: GoldAwardKind::AssistGold,
+                            amount: share,
+                        });
+                    }
+                }
+            }
+            if !death_awards.is_empty() && awards.is_none() {
+                *awards = Some(Box::new(death_awards));
             }
         }
     }
 }
 
 /// Converts one decoded Source 2 combat log entry into zero or more `bota_proto::EventKind`s.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn project_combat_log_entry(
     entry: &CombatLogEntry<'_>,
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
+    out: &mut Vec<EventKind>,
+) {
+    project_combat_log_entry_inner(entry, names, ctx, false, out);
+}
+
+fn is_hp_removal_inflictor(name: &str) -> bool {
+    matches!(
+        name,
+        "necrolyte_heartstopper_aura"
+            | "item_armlet"
+            | "item_soul_ring"
+            | "huskar_burning_spear"
+            | "phoenix_icarus_dive"
+            | "phoenix_sun_ray"
+            | "undying_soul_rip"
+            | "oracle_false_promise"
+            | "terrorblade_sunder"
+            | "kunkka_ghostship"
+    )
+}
+
+fn project_combat_log_entry_inner(
+    entry: &CombatLogEntry<'_>,
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+    critical: bool,
     out: &mut Vec<EventKind>,
 ) {
     if out.len() >= MAX_EVENTS_PER_BATCH {
@@ -108,12 +220,20 @@ pub(crate) fn project_combat_log_entry(
     let cat = catalogue();
     let resolve = |idx: Option<u32>| names.get(idx);
     let attacker_name = resolve(entry.attacker_name);
+    let damage_source_name = resolve(entry.damage_source_name);
     let target_name = resolve(entry.target_name);
     let inflictor_name = resolve(entry.inflictor_name);
 
+    let attacker_team_hint = entry
+        .attacker_team
+        .and_then(|t| team_from_dota(t as i32))
+        .unwrap_or(Team::Neutral);
+    // Attribute illusion attackers AND owned summons/wards/bears to their owning hero so hero
+    // damage, structure damage, healing, and kills match Dota 2 / Stratz accounting.
     let attacker_hero = attacker_name
-        .filter(|_| !entry.is_attacker_illusion.unwrap_or(false))
-        .and_then(|n| (ctx.hero_slot_by_key)(n));
+        .and_then(|n| (ctx.hero_slot_by_key)(n))
+        .or_else(|| damage_source_name.and_then(|n| (ctx.hero_slot_by_key)(n)))
+        .or_else(|| attacker_name.and_then(|n| (ctx.summon_owner_by_name)(n, attacker_team_hint)));
     let target_hero = target_name
         .filter(|_| !entry.is_target_illusion.unwrap_or(false))
         .and_then(|n| (ctx.hero_slot_by_key)(n));
@@ -159,14 +279,15 @@ pub(crate) fn project_combat_log_entry(
                 4 => DamageKind::Pure,
                 _ => DamageKind::Physical,
             };
+            let removal = inflictor_name.is_some_and(is_hp_removal_inflictor);
             out.push(EventKind::Damaged {
                 source: attacker_hero.map(|(_, eid, _)| eid),
                 target,
                 amount,
                 kind: dmg_kind,
                 inflictor,
-                removal: false,
-                critical: false,
+                removal,
+                critical,
             });
         }
         combat_log::HEAL => {
@@ -498,10 +619,12 @@ mod tests {
             )),
             _ => None,
         };
+        let summon_lookup = |_: &str, _: Team| None;
         let struct_lookup = |_: &str, _: Team| None;
         let slot_lookup = |_: i32| None;
         let ctx = EventContext {
             hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &summon_lookup,
             structure_by_name_team: &struct_lookup,
             roshan_entity: None,
             tormentor_entity: None,
@@ -580,10 +703,12 @@ mod tests {
             )),
             _ => None,
         };
+        let summon_lookup = |_: &str, _: Team| None;
         let struct_lookup = |_: &str, _: Team| None;
         let slot_lookup = |_: i32| None;
         let ctx = EventContext {
             hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &summon_lookup,
             structure_by_name_team: &struct_lookup,
             roshan_entity: None,
             tormentor_entity: None,
@@ -623,6 +748,109 @@ mod tests {
             ),
             "expected EventKind::Died with gold: 0 and bounty: Some(250), got {:?}",
             out[0]
+        );
+    }
+
+    #[test]
+    fn illusion_attacker_damage_is_attributed_and_death_awards_are_populated() {
+        let tables = test_tables_with_names(&[
+            "npc_dota_hero_phantom_lancer",
+            "npc_dota_hero_puck",
+            "npc_dota_hero_lion",
+        ]);
+        let names = CombatLogNames::new(&tables);
+        let pl_id = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let puck_id = EntityId {
+            idx: 20,
+            generation: 1,
+        };
+        let lion_id = EntityId {
+            idx: 11,
+            generation: 1,
+        };
+        let hero_lookup = |k: &str| match k {
+            "npc_dota_hero_phantom_lancer" => Some((SlotId(0), pl_id, Team::Radiant)),
+            "npc_dota_hero_lion" => Some((SlotId(1), lion_id, Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId(5), puck_id, Team::Dire)),
+            _ => None,
+        };
+        let summon_lookup = |_: &str, _: Team| None;
+        let struct_lookup = |_: &str, _: Team| None;
+        let slot_lookup = |pid: i32| match pid {
+            0 => Some(SlotId(0)),
+            1 => Some(SlotId(1)),
+            5 => Some(SlotId(5)),
+            _ => None,
+        };
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &summon_lookup,
+            structure_by_name_team: &struct_lookup,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &slot_lookup,
+        };
+
+        // 1. Illusion of Phantom Lancer damages Puck -> source must be attributed to PL (not None).
+        let mut illu_dmg = CombatLogEntry::decode(&[]).expect("empty");
+        illu_dmg.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DAMAGE));
+        illu_dmg.attacker_name = Some(0);
+        illu_dmg.is_attacker_illusion = Some(true);
+        illu_dmg.target_name = Some(1);
+        illu_dmg.is_target_illusion = Some(false);
+        illu_dmg.value = Some(120);
+        illu_dmg.damage_type = Some(1);
+
+        // 2. PL kills Puck with Lion assisting -> Died::awards must carry KillBounty + AssistGold.
+        let mut death = CombatLogEntry::decode(&[]).expect("empty");
+        death.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DEATH));
+        death.attacker_name = Some(0);
+        death.target_name = Some(1);
+        let mut killer_gold = CombatLogEntry::decode(&[]).expect("empty");
+        killer_gold.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::GOLD));
+        killer_gold.target_name = Some(0);
+        killer_gold.value = Some(260);
+        killer_gold.gold_reason = Some(12);
+        let mut assist_gold = CombatLogEntry::decode(&[]).expect("empty");
+        assist_gold.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::GOLD));
+        assist_gold.target_name = Some(2);
+        assist_gold.value = Some(95);
+        assist_gold.gold_reason = Some(12);
+
+        let mut out = Vec::new();
+        project_combat_log_batch(
+            &[illu_dmg, death, killer_gold, assist_gold],
+            &names,
+            &ctx,
+            &mut out,
+        );
+        assert!(
+            matches!(
+                out[0],
+                EventKind::Damaged {
+                    source: Some(s),
+                    target: t,
+                    amount: 120,
+                    ..
+                } if s == pl_id && t == puck_id
+            ),
+            "illusion damage must attribute source to owning hero, got {:?}",
+            out[0]
+        );
+        assert!(
+            matches!(
+                &out[1],
+                EventKind::Died {
+                    bounty: Some(260),
+                    awards: Some(aw),
+                    ..
+                } if aw.len() == 2
+            ),
+            "hero death must populate Died::awards with killer + assist gold, got {:?}",
+            out[1]
         );
     }
 }

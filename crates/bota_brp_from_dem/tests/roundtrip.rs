@@ -1,6 +1,7 @@
 //! Integration, determinism, corruption, batch, and real-replay roundtrip validation tests
 //! verifying converted `.brp` files through `bota_client_core` and `bota_replay`.
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -11,8 +12,8 @@ use bota_brp_from_dem::{
     output_brp_path,
 };
 use bota_client_core::{
-    ClientSession, MatchStatic, ReplayPlayer, SessionOptions, UnpackedReplay, meta_of_replay,
-    project_msg_for_team_with_view, project_view_for_team,
+    ClientSession, MatchStatic, ReplayPlayer, SessionOptions, TeamProjector, UnpackedReplay,
+    meta_of_replay, project_view_for_team,
 };
 use bota_proto::{
     EffectId, EntityId, EventKind, Fixed, FrameReader, Order, ReplayRecord, SeenBy, ServerMsg,
@@ -39,6 +40,9 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
 
     let mut session: Option<ClientSession> = None;
     let mut seat_sessions: Vec<(Team, ClientSession)> = Vec::new();
+    let mut rad_proj: Option<TeamProjector> = None;
+    let mut dire_proj: Option<TeamProjector> = None;
+    let mut prev_team_enemy_level: [BTreeMap<SlotId, u8>; 2] = [BTreeMap::new(), BTreeMap::new()];
     let mut header_seen = false;
     let mut match_start_seen = false;
     let mut match_over_seen = false;
@@ -97,6 +101,14 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                             .expect("ClientSession::seat must accept every roster seat");
                             seat_sessions.push((pick.team, seat_sess));
                         }
+                        rad_proj = Some(TeamProjector::with_statics(
+                            Team::Radiant,
+                            Arc::clone(&statics),
+                        ));
+                        dire_proj = Some(TeamProjector::with_statics(
+                            Team::Dire,
+                            Arc::clone(&statics),
+                        ));
                         session =
                             Some(ClientSession::spectator(statics, SessionOptions::default()));
                         match_start_seen = true;
@@ -225,13 +237,40 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                     }
                     _ => {}
                 }
-                // Validate strict team-perspective FoW views across all 10 seats (zero leaks).
-                let rad_msg =
-                    project_msg_for_team_with_view(&msg, prev_view.as_ref(), Team::Radiant);
-                let dire_msg = project_msg_for_team_with_view(&msg, prev_view.as_ref(), Team::Dire);
-                for (team, team_msg) in [(Team::Radiant, &rad_msg), (Team::Dire, &dire_msg)] {
+                // Validate strict team-perspective FoW views across all 10 seats via stateful
+                // `TeamProjector` (zero leaks: cooldowns, mutes, neutral active/mana_cost,
+                // Smoke/Blur/Shadow Dance, enemy level frozen in fog, own-only private events).
+                let rad_msg = rad_proj
+                    .as_mut()
+                    .expect("MatchStart must precede all other server messages")
+                    .project_msg(&msg);
+                let dire_msg = dire_proj
+                    .as_mut()
+                    .expect("MatchStart must precede all other server messages")
+                    .project_msg(&msg);
+                for (team_idx, (team, team_msg)) in
+                    [(Team::Radiant, &rad_msg), (Team::Dire, &dire_msg)]
+                        .into_iter()
+                        .enumerate()
+                {
                     match team_msg {
                         ServerMsg::Snapshot { view: tv } => {
+                            for p in &tv.players {
+                                if p.team != team {
+                                    let prev_lvl =
+                                        prev_team_enemy_level[team_idx].get(&p.slot).copied();
+                                    if p.seen_at.is_none()
+                                        && let Some(pl) = prev_lvl
+                                    {
+                                        assert_eq!(
+                                            p.level, pl,
+                                            "fogged enemy {:?} level leaked {} -> {} at tick {} for {:?}",
+                                            p.slot, pl, p.level, tv.tick, team
+                                        );
+                                    }
+                                    prev_team_enemy_level[team_idx].insert(p.slot, p.level);
+                                }
+                            }
                             for u in &tv.units {
                                 if u.team != team {
                                     assert!(
@@ -256,9 +295,15 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                                         tv.tick
                                     );
                                     assert!(
-                                        !u.effects.iter().any(|e| e.id == EffectId::SHADOW_DANCE),
-                                        "TRUESIGHT_IMMUNE Slark Shadow Dance/Depth Shroud unit leaked at tick {}",
-                                        tv.tick
+                                        !u.effects.iter().any(|e| matches!(
+                                            e.id,
+                                            EffectId::SHADOW_DANCE
+                                                | EffectId::BLUR_ACTIVE
+                                                | EffectId::RUNE_DISGUISE
+                                        )),
+                                        "TRUESIGHT_IMMUNE/hidden enemy unit leaked at tick {} for {:?}",
+                                        tv.tick,
+                                        team
                                     );
                                 }
                             }
@@ -266,12 +311,17 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                         ServerMsg::Events { tick, events } => {
                             if let Some(pv) = prev_view.as_ref() {
                                 for ev in events {
-                                    if let EventKind::NeutralSlotState { slot, ready_at, .. } = ev
+                                    if let EventKind::NeutralSlotState {
+                                        slot,
+                                        ready_at,
+                                        active,
+                                        mana_cost,
+                                    } = ev
                                         && pv.player(*slot).is_some_and(|p| p.team != team)
                                     {
-                                        assert_eq!(
-                                            *ready_at, 0,
-                                            "enemy neutral cooldown ready_at leaked at tick {tick} for {team:?}"
+                                        assert!(
+                                            *ready_at == 0 && !*active && *mana_cost == 0,
+                                            "enemy neutral state leaked (ready_at={ready_at}, active={active}, mana_cost={mana_cost}) at tick {tick} for {team:?}"
                                         );
                                     }
                                     if let EventKind::ItemBought { slot, .. } = ev {

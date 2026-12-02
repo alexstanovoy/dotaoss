@@ -412,6 +412,22 @@ const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
         "modifier_odobenus_blight",
         "modifier_odobenus_blight_debuff",
     ),
+    (
+        "modifier_skywrath_mage_shard_bonus",
+        "modifier_skywrath_mage_shard_bonus_counter",
+    ),
+    (
+        "modifier_beastmaster_boar_poison",
+        "modifier_beastmaster_boar_poison_effect",
+    ),
+    (
+        "modifier_visage_gravekeepers_cloak_stack",
+        "modifier_visage_gravekeepers_cloak",
+    ),
+    (
+        "modifier_furbolg_enrage_attack_speed_on_death",
+        "modifier_furbolg_enrage_attack_speed",
+    ),
 ];
 
 #[cfg(test)]

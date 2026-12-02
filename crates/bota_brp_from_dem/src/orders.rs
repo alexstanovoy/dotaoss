@@ -2,8 +2,8 @@
 
 use bota_proto::limits::{HERO_ITEM_SLOTS, MAX_ORDERS_TOLD};
 use bota_proto::{
-    AbilitySlot, Aim, EntityId, HeroId, ItemId, ItemSlot, Order, SlotId, SlotOrder, TalentSlot,
-    Target, Vec2,
+    AbilityId, AbilitySlot, Aim, EntityId, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId,
+    SlotOrder, TalentSlot, Target, Vec2,
 };
 use dotadem::kinds::unit_orders;
 use dotadem::message::dota::SpectatorUnitOrders;
@@ -51,6 +51,9 @@ pub(crate) struct OrderDecoder {
     pending_vector: FxHashMap<(SlotId, Option<u32>), PendingVector>,
     tick_orders: Vec<SlotOrder>,
     tick_scans: Vec<(SlotId, Vec2)>,
+    /// Recent cast inflictors keyed by Source 2 actor entity index `(inflictor, age_ticks)` for
+    /// attributing `CreateLinearProjectile` and `ProjectileLoc` messages to their casting spell.
+    recent_casts: FxHashMap<u32, (Inflictor, u8)>,
 }
 
 impl OrderDecoder {
@@ -68,6 +71,24 @@ impl OrderDecoder {
         std::mem::take(&mut self.tick_scans)
     }
 
+    /// Looks up the most recent ability/item cast inflictor issued by Source 2 entity `actor_idx`.
+    pub(crate) fn recent_inflictor(&self, actor_idx: u32) -> Option<Inflictor> {
+        self.recent_casts.get(&actor_idx).map(|&(inf, _)| inf)
+    }
+
+    /// Records an observed ability/item cast inflictor (e.g. from active cast phase or combat log).
+    pub(crate) fn note_cast_inflictor(&mut self, actor_idx: u32, inflictor: Inflictor) {
+        self.recent_casts.insert(actor_idx, (inflictor, 0));
+    }
+
+    /// Clears buffered orders, scans, recent casts, and vector staging (e.g. on pregame swap).
+    pub(crate) fn clear(&mut self) {
+        self.pending_vector.clear();
+        self.tick_orders.clear();
+        self.tick_scans.clear();
+        self.recent_casts.clear();
+    }
+
     /// Consumes all orders accumulated during the current tick, sorted deterministically by
     /// `SlotId` (preserving per-slot issue order) and capped at [`MAX_ORDERS_TOLD`].
     /// Also ages out stale unconsumed vector-target staging entries.
@@ -75,6 +96,10 @@ impl OrderDecoder {
         self.pending_vector.retain(|_, stage| {
             stage.age = stage.age.saturating_add(1);
             stage.age <= MAX_PENDING_VECTOR_AGE
+        });
+        self.recent_casts.retain(|_, (_, age)| {
+            *age = age.saturating_add(1);
+            *age <= 45
         });
         if self.tick_orders.is_empty() {
             return Vec::new();
@@ -85,10 +110,10 @@ impl OrderDecoder {
         out
     }
 
-    fn take_matching_vector(
+    fn take_matching_vector_for_actors(
         &mut self,
         slot: SlotId,
-        actor_src: Option<u32>,
+        actors: &[Option<u32>],
         ability_id: Option<i32>,
         seq: Option<i32>,
     ) -> Option<Vec2> {
@@ -103,12 +128,19 @@ impl OrderDecoder {
             };
             ab_ok && seq_ok
         };
-        for key in [(slot, actor_src), (slot, None)] {
+        for &actor in actors {
+            let key = (slot, actor);
             if let Some(stage) = self.pending_vector.get(&key)
                 && matches_stage(stage)
             {
                 return self.pending_vector.remove(&key).map(|s| s.end);
             }
+        }
+        let fallback_key = (slot, None);
+        if let Some(stage) = self.pending_vector.get(&fallback_key)
+            && matches_stage(stage)
+        {
+            return self.pending_vector.remove(&fallback_key).map(|s| s.end);
         }
         None
     }
@@ -245,7 +277,8 @@ impl OrderDecoder {
             | unit_orders::PING_ABILITY
             | unit_orders::TAUNT
             | unit_orders::CAST_RIVER_PAINT
-            | unit_orders::PREGAME_ADJUST_ITEM_ASSIGNMENT => {
+            | unit_orders::PREGAME_ADJUST_ITEM_ASSIGNMENT
+            | unit_orders::SET_ITEM_MARK_FOR_SELL => {
                 coverage.record_ignored(opcode_name(opcode));
                 return;
             }
@@ -259,9 +292,21 @@ impl OrderDecoder {
             units.into_iter().map(Some).collect()
         };
 
+        // Resolve any staged `VECTOR_TARGET_POSITION` once for the entire unit group so multi-unit
+        // vector orders preserve `end` for every selected unit.
+        let shared_pending_end = if matches!(
+            opcode,
+            unit_orders::CAST_POSITION | unit_orders::CAST_TARGET
+        ) {
+            self.take_matching_vector_for_actors(slot, &actors, msg.ability_id, msg.sequence_number)
+        } else {
+            None
+        };
+
         let mut emitted_any = false;
         let mut ignored_helper_ability = false;
         for actor_src in actors {
+            let actor_ent_idx = actor_src.or(hero_src_idx);
             let bota_unit = match actor_src {
                 None => None,
                 Some(idx) if Some(idx) == hero_src_idx => None,
@@ -306,13 +351,7 @@ impl OrderDecoder {
                     pos.map(|toward| Order::MoveDirection { toward })
                 }
                 unit_orders::CAST_POSITION => {
-                    let pending_end = self.take_matching_vector(
-                        slot,
-                        actor_src,
-                        msg.ability_id,
-                        msg.sequence_number,
-                    );
-                    let target = match (pos, pending_end) {
+                    let target = match (pos, shared_pending_end) {
                         (Some(start), Some(end)) => Target::Vector { start, end },
                         (Some(p), None) => Target::Pos(p),
                         _ => Target::None,
@@ -320,18 +359,12 @@ impl OrderDecoder {
                     resolve_cast_or_use(msg.ability_id, slot, actor_src, target, pos, false, ctx)
                 }
                 unit_orders::CAST_TARGET => {
-                    let pending_end = self.take_matching_vector(
-                        slot,
-                        actor_src,
-                        msg.ability_id,
-                        msg.sequence_number,
-                    );
                     let target_unit_pos = msg
                         .target_index
                         .and_then(|t| u32::try_from(t).ok())
                         .and_then(|idx| (ctx.entity_pos_of_index)(idx))
                         .or(pos);
-                    let target = match (target_entity, pending_end, pos) {
+                    let target = match (target_entity, shared_pending_end, pos) {
                         (Some(unit), Some(end), _) => Target::VectorUnit { unit, end },
                         (Some(unit), None, _) => Target::Unit(unit),
                         (None, Some(end), Some(start)) => Target::Vector { start, end },
@@ -424,11 +457,34 @@ impl OrderDecoder {
                 ),
                 unit_orders::CAST_TOGGLE_AUTO | unit_orders::CAST_TOGGLE_ALT => {
                     let ab_ent = msg.ability_id.and_then(|a| u32::try_from(a).ok());
+                    let is_alt = opcode == unit_orders::CAST_TOGGLE_ALT;
                     ab_ent.and_then(|idx| {
                         if let Some((ab_slot, _)) =
                             (ctx.ability_slot_of_entity)(slot, actor_src, idx)
                         {
-                            Some(Order::ToggleAuto { slot: ab_slot })
+                            if is_alt {
+                                // Only emit `Order::ToggleAuto` for `CAST_TOGGLE_ALT` when
+                                // `bota_core` defines the ability as alt-castable / autocastable;
+                                // ignore unmodeled 7.42a facet alt-casts cleanly.
+                                let supported = (ctx.ability_key_of_entity)(idx)
+                                    .and_then(|k| catalogue().ability_by_key(k))
+                                    .and_then(bota_core::ability_def)
+                                    .is_some_and(|def| {
+                                        def.alt_cast
+                                            || matches!(
+                                                def.id,
+                                                AbilityId::ENSNARE | AbilityId::SHADOW_POISON
+                                            )
+                                    });
+                                if supported {
+                                    Some(Order::ToggleAuto { slot: ab_slot })
+                                } else {
+                                    ignored_helper_ability = true;
+                                    None
+                                }
+                            } else {
+                                Some(Order::ToggleAuto { slot: ab_slot })
+                            }
                         } else if let Some((item_slot, item_id)) =
                             (ctx.item_slot_of_entity)(slot, actor_src, idx)
                         {
@@ -493,7 +549,7 @@ impl OrderDecoder {
                         target: Target::Unit(id),
                     })
                 }
-                unit_orders::SELL_ITEM | unit_orders::SET_ITEM_MARK_FOR_SELL => msg
+                unit_orders::SELL_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
                     .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
@@ -515,7 +571,9 @@ impl OrderDecoder {
                         .filter(|&s| bota_core::valid_item_slot(usize::from(s)))
                         .map(ItemSlot);
                     match from.zip(to) {
-                        Some((from, to)) if from == to => {
+                        Some((from, to)) if from == to || from.0 >= 15 || to.0 >= 15 => {
+                            // Ignore self-swaps and TP/neutral-slot swaps (`>= 15`), which
+                            // `Order::Swap` does not permit.
                             ignored_helper_ability = true;
                             None
                         }
@@ -556,9 +614,24 @@ impl OrderDecoder {
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
                     .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
-                    .map(|(s, _)| Order::Use {
-                        slot: s,
-                        target: Target::None,
+                    .map(|(s, item_id)| {
+                        if item_id == ItemId::ELDWURMS_EDDA {
+                            let target_slot = msg
+                                .target_index
+                                .and_then(|t| u32::try_from(t).ok())
+                                .and_then(|t| {
+                                    (ctx.ability_slot_of_entity)(slot, actor_src, t)
+                                        .map(|(ab_s, _)| ab_s)
+                                        .or_else(|| (t < 8).then_some(AbilitySlot(t as u8)))
+                                })
+                                .unwrap_or(AbilitySlot(0));
+                            Order::ConsumeEdda { slot: target_slot }
+                        } else {
+                            Order::Use {
+                                slot: s,
+                                target: Target::None,
+                            }
+                        }
                     }),
                 unit_orders::INTERACT => target_entity
                     .map(|id| Order::Move {
@@ -573,6 +646,20 @@ impl OrderDecoder {
             };
 
             if let Some(order) = maybe_order {
+                if let Some(a_idx) = actor_ent_idx
+                    && let Some(ent_idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
+                {
+                    if let Some((_, item_id)) = (ctx.item_slot_of_entity)(slot, actor_src, ent_idx)
+                    {
+                        self.recent_casts
+                            .insert(a_idx, (Inflictor::Item(item_id), 0));
+                    } else if let Some(ab_id) = (ctx.ability_key_of_entity)(ent_idx)
+                        .and_then(|k| catalogue().ability_by_key(k))
+                    {
+                        self.recent_casts
+                            .insert(a_idx, (Inflictor::Ability(ab_id), 0));
+                    }
+                }
                 self.push(slot, bota_unit, order, queue);
                 emitted_any = true;
             }
@@ -1196,5 +1283,121 @@ mod tests {
                 }),
             }
         );
+    }
+
+    #[test]
+    fn cast_toggle_alt_non_autocast_mark_for_sell_consume_edda_neutral_swap_and_multi_unit_vector()
+    {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let secret = Vec2::from_ints(4136, 11164);
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let non_roster = |_: i32| false;
+        let hero_of = |_: SlotId| Some((100, HeroId::WINTER_WYVERN));
+        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            600 => Some((AbilitySlot(0), false)), // hoodwink_acorn_shot (alt-cast, not ToggleAuto)
+            601 => Some((AbilitySlot(1), false)), // pangolier_swashbuckle (Aim::Vector)
+            602 => Some((AbilitySlot(2), false)), // drow_ranger_frost_arrows (autocast)
+            _ => None,
+        };
+        let ab_key = |ent: u32| match ent {
+            600 => Some("storm_spirit_static_remnant"),
+            601 => Some("pangolier_swashbuckle"),
+            602 => Some("drow_ranger_frost_arrows"),
+            _ => None,
+        };
+        let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            700 => Some((ItemSlot(0), ItemId::IRON_BRANCH)),
+            701 => Some((ItemSlot(1), ItemId::ELDWURMS_EDDA)),
+            702 => Some((ItemSlot(16), ItemId::IRON_BRANCH)),
+            _ => None,
+        };
+        let secret_fn = |_: SlotId, _: bool| secret;
+        let planted_fn = |_: u32| None;
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &non_roster,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &eid_of,
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &ab_slot,
+            ability_key_of_entity: &ab_key,
+            item_slot_of_entity: &it_slot,
+            secret_shop_pos: &secret_fn,
+            planted_tree_pos: &planted_fn,
+        };
+
+        // 1. CAST_TOGGLE_ALT on non-autocast ability (`hoodwink_acorn_shot`) must be ignored, not ToggleAuto.
+        let mut alt_cast = SpectatorUnitOrders::decode(&[]).expect("empty");
+        alt_cast.entindex = Some(2);
+        alt_cast.order_type = Some(unit_orders::CAST_TOGGLE_ALT);
+        alt_cast.ability_id = Some(600);
+        dec.on_message(&alt_cast, &ctx, &mut cov);
+
+        // 2. SET_ITEM_MARK_FOR_SELL must NOT emit an immediate Order::Sell.
+        let mut mark_sell = SpectatorUnitOrders::decode(&[]).expect("empty");
+        mark_sell.entindex = Some(2);
+        mark_sell.order_type = Some(unit_orders::SET_ITEM_MARK_FOR_SELL);
+        mark_sell.ability_id = Some(700);
+        dec.on_message(&mark_sell, &ctx, &mut cov);
+
+        // 3. CONSUME_ITEM on Eldwurm's Edda must emit Order::ConsumeEdda { slot: AbilitySlot(0) }.
+        let mut edda = SpectatorUnitOrders::decode(&[]).expect("empty");
+        edda.entindex = Some(2);
+        edda.order_type = Some(unit_orders::CONSUME_ITEM);
+        edda.ability_id = Some(701);
+        edda.target_index = None; // proto3 default 0 -> AbilitySlot(0)
+        dec.on_message(&edda, &ctx, &mut cov);
+
+        // 4. MOVE_ITEM from neutral slot 16 -> 2 must be ignored, not emit illegal Swap.
+        let mut neutral_swap = SpectatorUnitOrders::decode(&[]).expect("empty");
+        neutral_swap.entindex = Some(2);
+        neutral_swap.order_type = Some(unit_orders::MOVE_ITEM);
+        neutral_swap.ability_id = Some(702);
+        neutral_swap.target_index = Some(2);
+        dec.on_message(&neutral_swap, &ctx, &mut cov);
+
+        // 5. Multi-unit VECTOR_TARGET_POSITION + CAST_POSITION must preserve `end` for BOTH units.
+        // Encode units = [100, 101] (field 3, varint each: tag 0x18).
+        let mut vec_bytes = encode_vector_pos(500.0, 600.0);
+        vec_bytes.extend_from_slice(&[0x18, 100, 0x18, 101]);
+        let mut multi_vec = SpectatorUnitOrders::decode(&vec_bytes).expect("decode multi_vec");
+        multi_vec.entindex = Some(2);
+        multi_vec.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
+        multi_vec.ability_id = Some(601);
+        multi_vec.sequence_number = Some(50);
+        dec.on_message(&multi_vec, &ctx, &mut cov);
+
+        let mut cast_bytes = encode_vector_pos(100.0, 200.0);
+        cast_bytes.extend_from_slice(&[0x18, 100, 0x18, 101]);
+        let mut multi_cast = SpectatorUnitOrders::decode(&cast_bytes).expect("decode multi_cast");
+        multi_cast.entindex = Some(2);
+        multi_cast.order_type = Some(unit_orders::CAST_POSITION);
+        multi_cast.ability_id = Some(601);
+        multi_cast.sequence_number = Some(51);
+        dec.on_message(&multi_cast, &ctx, &mut cov);
+
+        let out = dec.drain_tick();
+        assert_eq!(
+            out.len(),
+            3,
+            "expected ConsumeEdda + 2 vector casts (alt-cast, mark-for-sell, neutral swap ignored), got {out:?}"
+        );
+        assert_eq!(
+            out[0].order,
+            Order::ConsumeEdda {
+                slot: AbilitySlot(0)
+            }
+        );
+        let expected_vec = Order::Cast {
+            slot: AbilitySlot(1),
+            target: Target::Vector {
+                start: source2_to_vec2(100.0, 200.0),
+                end: source2_to_vec2(500.0, 600.0),
+            },
+        };
+        assert_eq!(out[1].order, expected_vec);
+        assert_eq!(out[2].order, expected_vec);
     }
 }

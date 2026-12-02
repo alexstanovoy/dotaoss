@@ -41,6 +41,9 @@ pub(crate) struct ItemPaths {
     pub never_disassemble: Option<FieldPath>,
     pub assembled_time: Option<FieldPath>,
     pub purchase_time: Option<FieldPath>,
+    pub purchased_while_dead: Option<FieldPath>,
+    pub sellable: Option<FieldPath>,
+    pub force_unsellable: Option<FieldPath>,
     pub enable_time: Option<FieldPath>,
     pub mute_duration: Option<FieldPath>,
     pub player_owner: Option<FieldPath>,
@@ -64,6 +67,9 @@ impl ItemPaths {
             never_disassemble,
             assembled_time,
             purchase_time,
+            purchased_while_dead,
+            sellable,
+            force_unsellable,
             enable_time,
             mute_duration,
             player_owner,
@@ -86,6 +92,9 @@ impl ItemPaths {
                 "m_bNeverDisassemble",
                 "m_flAssembledTime",
                 "m_flPurchaseTime",
+                "m_bPurchasedWhileDead",
+                "m_bSellable",
+                "m_bForceUnsellable",
                 "m_flEnableTime",
                 "m_flAbilityMuteDuration",
                 "m_iPlayerOwnerID",
@@ -107,6 +116,9 @@ impl ItemPaths {
             never_disassemble,
             assembled_time,
             purchase_time,
+            purchased_while_dead,
+            sellable,
+            force_unsellable,
             enable_time,
             mute_duration,
             player_owner,
@@ -127,6 +139,9 @@ pub(crate) struct AbilityPaths {
     pub charges: Option<FieldPath>,
     pub charge_restore: Option<FieldPath>,
     pub hidden: Option<FieldPath>,
+    pub stolen: Option<FieldPath>,
+    pub replicated: Option<FieldPath>,
+    pub max_level_override: Option<FieldPath>,
     pub in_phase: Option<FieldPath>,
     pub cast_start: Option<FieldPath>,
     pub override_cast_point: Option<FieldPath>,
@@ -146,6 +161,9 @@ impl AbilityPaths {
             charges,
             charge_restore,
             hidden,
+            stolen,
+            replicated,
+            max_level_override,
             in_phase,
             cast_start,
             override_cast_point,
@@ -164,6 +182,9 @@ impl AbilityPaths {
                 "m_nAbilityCurrentCharges",
                 "m_fAbilityChargeRestoreTimeRemaining",
                 "m_bHidden",
+                "m_bStolen",
+                "m_bReplicated",
+                "m_nMaxLevelOverride",
                 "m_bInAbilityPhase",
                 "m_flCastStartTime",
                 "m_flOverrideCastPoint",
@@ -181,6 +202,9 @@ impl AbilityPaths {
             charges,
             charge_restore,
             hidden,
+            stolen,
+            replicated,
+            max_level_override,
             in_phase,
             cast_start,
             override_cast_point,
@@ -249,6 +273,7 @@ pub(crate) struct HeroKitSnapshot {
 pub(crate) struct UnitKitSnapshot {
     pub abilities: Vec<AbilityView>,
     pub items: Vec<Option<ItemView>>,
+    pub town_portal: Option<ItemView>,
     pub ability_entity_to_slot: Vec<(u32, u8)>,
     pub item_entity_to_slot: Vec<(u32, u8, ItemId)>,
     pub items_mapped: u64,
@@ -562,7 +587,6 @@ fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
         AbilityId::PRIMAL_SPRING_EARLY => Some(AbilityId::PRIMAL_SPRING),
         AbilityId::UNTRANSFORM => Some(AbilityId::MISCHIEF),
         AbilityId::TRANSFIGURATION => Some(AbilityId::WUKONGS_COMMAND),
-        AbilityId::WHIRLING_AXES_MELEE => Some(AbilityId::WHIRLING_AXES_RANGED),
         AbilityId::REACTIVE_TAZER_STOP => Some(AbilityId::REACTIVE_TAZER),
         AbilityId::FOCUSED_DETONATE => Some(AbilityId::MUTUALLY_ASSURED_DESTRUCTION),
         AbilityId::RETURN_SPIRIT => Some(AbilityId::ANCESTRAL_SPIRIT),
@@ -577,6 +601,14 @@ fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
         AbilityId::HOODWINK_SHARPSHOOTER_RELEASE => Some(AbilityId::HOODWINK_SHARPSHOOTER),
         AbilityId::REEL_IN_AD => Some(AbilityId::REEL_IN),
         AbilityId::SHODO_SAI_PARRY_CANCEL => Some(AbilityId::SHODO_SAI),
+        AbilityId::TELEKINESIS_LAND | AbilityId::TELEKINESIS_LAND_SELF => {
+            Some(AbilityId::TELEKINESIS)
+        }
+        AbilityId::FUNHOUSE_MIRROR
+        | AbilityId::STRONGMAN_TONIC
+        | AbilityId::WHOOPEE_CUSHION
+        | AbilityId::SUMMON_UNICYCLE => Some(AbilityId::EMPTY_SOUVENIR),
+        AbilityId::MORPH_REPLICATE => Some(AbilityId::MORPH),
         _ => None,
     }
 }
@@ -594,10 +626,16 @@ fn bota_server_shows_hero_slot(
         ab_id,
         AbilityId::RETURN_CHAKRAM
             | AbilityId::SONG_OF_THE_SIREN_CANCEL
+            | AbilityId::FREEZING_FIELD_STOP
+            | AbilityId::NOTHL_PROJECTION_END
+            | AbilityId::NIGHTMARE_END
+            | AbilityId::ICE_BLAST_RELEASE
+            | AbilityId::KUNKKA_RETURN
+            | AbilityId::ONSLAUGHT_RELEASE
+            | AbilityId::CONVERGE
             | AbilityId::REEL_IN_AD
             | AbilityId::PRIMAL_SPRING_EARLY
             | AbilityId::UNTRANSFORM
-            | AbilityId::WHIRLING_AXES_MELEE
             | AbilityId::TRANSFIGURATION
             | AbilityId::REACTIVE_TAZER_STOP
             | AbilityId::FOCUSED_DETONATE
@@ -608,6 +646,13 @@ fn bota_server_shows_hero_slot(
             | AbilityId::LARGO_SONG_DOUBLE_TIME
             | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
             | AbilityId::WISP_TETHER_BREAK
+            | AbilityId::TELEKINESIS_LAND
+            | AbilityId::TELEKINESIS_LAND_SELF
+            | AbilityId::FUNHOUSE_MIRROR
+            | AbilityId::STRONGMAN_TONIC
+            | AbilityId::WHOOPEE_CUSHION
+            | AbilityId::SUMMON_UNICYCLE
+            | AbilityId::MORPH_REPLICATE
     ) {
         return false;
     }
@@ -720,6 +765,8 @@ pub(crate) fn read_hero_kit(
     let mut attribute_bonus = 0u8;
     let mut raw_visible: Vec<(u32, bool, AbilityView)> = Vec::with_capacity(MAX_ABILITY_SLOTS + 8);
     let mut hidden_sub_entities: Vec<(u32, bool, AbilityView, AbilityId)> = Vec::new();
+    let mut replicated_entities: Vec<u32> = Vec::new();
+    let mut stolen_entities: Vec<u32> = Vec::new();
     let mut active_cast: Option<CastView> = None;
     let mut active_channel: Option<ChannelView> = None;
     let mut abilities_mapped = 0u64;
@@ -768,6 +815,12 @@ pub(crate) fn read_hero_kit(
         abilities_mapped += 1;
 
         let s2_hidden = read_bool(ab_ent, ab_paths.hidden.as_ref()).unwrap_or(false);
+        if read_bool(ab_ent, ab_paths.replicated.as_ref()).unwrap_or(false) {
+            replicated_entities.push(ab_ent.index());
+        }
+        if read_bool(ab_ent, ab_paths.stolen.as_ref()).unwrap_or(false) {
+            stolen_entities.push(ab_ent.index());
+        }
         let in_expected = expected_order.contains(&ab_id);
         let shown_on_bar = bota_server_shows_hero_slot(ab_id, level, s2_hidden, in_expected);
         let sub_parent = if shown_on_bar {
@@ -786,14 +839,19 @@ pub(crate) fn read_hero_kit(
             .edda_ability_handle
             .map(Handle::from_raw)
             .is_some_and(|h| h.is_valid() && h.index() == ab_ent.index());
+        let max_level_override = read_i32(ab_ent, ab_paths.max_level_override.as_ref())
+            .filter(|&v| v > 0 && v <= i32::from(u8::MAX))
+            .map(|v| v as u8);
         let max_level = if edda_boosted {
             base_max.saturating_add(1)
+        } else if let Some(ov) = max_level_override {
+            ov.max(base_max)
         } else {
             base_max
         }
         .max(level);
         let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
-        let mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or_else(|| {
+        let mut mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or_else(|| {
             ab_def
                 .and_then(|d| {
                     let idx = usize::from(level.saturating_sub(1));
@@ -807,13 +865,21 @@ pub(crate) fn read_hero_kit(
             bota_proto::Aim::Unit
         } else if ab_id == AbilityId::ELECTRIC_VORTEX && mod_flags.scepter_active {
             bota_proto::Aim::Own
+        } else if matches!(ab_id, AbilityId::SHADOW_STRIKE | AbilityId::ENCHANT_TOTEM)
+            && mod_flags.scepter_active
+        {
+            bota_proto::Aim::Point
         } else {
             ab_def.map_or(bota_proto::Aim::Own, |d| d.aim)
         };
         let passive = (ab_def.is_some_and(|d| d.passive)
-            && !(ab_id == AbilityId::OVERLOAD && mod_flags.upgrades.shard))
+            && !(ab_id == AbilityId::OVERLOAD && mod_flags.upgrades.shard)
+            && !(ab_id == AbilityId::GRAVEKEEPERS_CLOAK && mod_flags.upgrades.shard))
             || (ab_id == AbilityId::BRISTLEBACK && !mod_flags.scepter_active)
             || (ab_id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !mod_flags.upgrades.shard);
+        if ab_id == AbilityId::GRAVEKEEPERS_CLOAK && mod_flags.upgrades.shard && mana_cost == 0 {
+            mana_cost = 125;
+        }
         let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false)
             || read_bool(ab_ent, ab_paths.autocast_state.as_ref()).unwrap_or(false)
             || read_bool(ab_ent, ab_paths.altcast_state.as_ref()).unwrap_or(false);
@@ -897,12 +963,32 @@ pub(crate) fn read_hero_kit(
         raw_visible.push((ab_ent.index(), s2_hidden, view));
     }
 
-    let (abilities, ability_entity_to_slot) = layout_hero_abilities(
+    // Talent-dependent aim overrides (talents appear after basic abilities in `m_hAbilities`).
+    if hero_id == HeroId::ANCIENT_APPARITION && learned_talents.has(TalentSlot(7)) {
+        for (_, _, ab) in &mut raw_visible {
+            if ab.id == AbilityId::COLD_FEET {
+                ab.aim = bota_proto::Aim::Point;
+            }
+        }
+    }
+
+    let rhapsody_active = mod_flags.largo_rhapsody
+        || raw_visible
+            .iter()
+            .any(|(_, _, ab)| ab.id == AbilityId::AMPHIBIAN_RHAPSODY && ab.on);
+    let primal_spring_channeling = active_channel
+        .as_ref()
+        .is_some_and(|ch| ch.ability == AbilityId::PRIMAL_SPRING);
+
+    let (abilities, ability_entity_to_slot) = layout_hero_abilities_with_context(
         hero_id,
         expected_order,
         raw_visible,
         &hidden_sub_entities,
-        mod_flags.largo_rhapsody,
+        rhapsody_active,
+        primal_spring_channeling,
+        &replicated_entities,
+        &stolen_entities,
     );
 
     // Read item slots 0..18:
@@ -935,7 +1021,7 @@ pub(crate) fn read_hero_kit(
             continue;
         };
         let item_paths = cache.item_paths(entities, item_ent.class_id());
-        let Some(view) = read_item_view(
+        let Some(mut view) = read_item_view(
             item_ent,
             &item_paths,
             entities,
@@ -948,25 +1034,47 @@ pub(crate) fn read_hero_kit(
             items_unmapped += 1;
             continue;
         };
+        // Clockwerk's Armor Power innate allows consuming Chainmail on self (`Aim::Unit`).
+        if hero_id == HeroId::RATTLETRAP
+            && !mod_flags.is_illusion
+            && view.id == ItemId::CHAINMAIL
+            && slot_idx < HERO_ITEM_SLOTS
+        {
+            view.aim = Some(bota_proto::Aim::Unit);
+        }
         items_mapped += 1;
         if slot_idx <= 16 {
             item_entity_to_slot.push((item_ent.index(), slot_idx as u8, view.id));
         }
-        // Items bought after the hero fell (in bag, stash, or TP slot) may be sold while dead.
-        if let Some(died_at) = died_at_secs
+        // Items bought while dead (authoritative `m_bPurchasedWhileDead` with `died_at_secs`
+        // fallback) may be sold while dead unless marked unsellable.
+        let item_sellable = read_bool(item_ent, item_paths.sellable.as_ref()).unwrap_or(true)
+            && !read_bool(item_ent, item_paths.force_unsellable.as_ref()).unwrap_or(false);
+        let bought_while_dead = read_bool(item_ent, item_paths.purchased_while_dead.as_ref())
+            .unwrap_or_else(|| {
+                let Some(died_at) = died_at_secs else {
+                    return false;
+                };
+                let Some(pt) = read_f32(item_ent, item_paths.purchase_time.as_ref()) else {
+                    return false;
+                };
+                #[allow(
+                    clippy::float_arithmetic,
+                    reason = "comparing Source 2 item purchase timestamp against hero death time"
+                )]
+                {
+                    pt >= died_at - 0.1
+                }
+            });
+        if died_at_secs.is_some()
+            && bought_while_dead
+            && item_sellable
             && slot_idx <= rules::TOWN_PORTAL_SLOT
             && view.owner == slot
             && view.rune.is_none()
             && bota_core::item_def(view.id).is_some_and(|d| d.cost > 0)
-            && let Some(pt) = read_f32(item_ent, item_paths.purchase_time.as_ref())
         {
-            #[allow(
-                clippy::float_arithmetic,
-                reason = "comparing Source 2 item purchase timestamp against hero death time"
-            )]
-            if pt >= died_at - 0.1 {
-                sellable_slots |= 1u32 << slot_idx;
-            }
+            sellable_slots |= 1u32 << slot_idx;
         }
         if (INVENTORY_SLOTS..HERO_ITEM_SLOTS).contains(&slot_idx) {
             backpack_seen_items.insert((slot, item_ent.index()), true);
@@ -1006,7 +1114,7 @@ pub(crate) fn read_hero_kit(
     );
 
     let neutral = neutral_artifact.map(|(artifact, cooldown_left, mana_cost, active)| {
-        let (enchantment, enchantment_level) = neutral_enchant.unwrap_or((artifact, 1));
+        let (enchantment, enchantment_level) = neutral_enchant.unwrap_or((ItemId(0), 0));
         let tier = neutral_tier_of(artifact).unwrap_or(1);
         NeutralSlotSnapshot {
             artifact,
@@ -1179,15 +1287,14 @@ pub(crate) fn read_courier_kit(
         }
     }
 
-    let mut items = vec![None; COURIER_ITEM_SLOTS];
-    let mut item_entity_to_slot = Vec::new();
+    // Source 2 couriers hold 9 slots (`0..6` active + `6..9` backpack/recipe overflow), whereas
+    // `bota_proto::COURIER_ITEM_SLOTS` caps courier inventory at 6 slots. Read all 9 slots and
+    // pack any non-empty `6..9` items into free slots of `items[0..6]` so no recipes or overflow
+    // items vanish.
+    let mut raw_courier_slots: Vec<Option<(u32, ItemView)>> = vec![None; HERO_ITEM_SLOTS];
     let mut items_mapped = 0u64;
     let mut items_unmapped = 0u64;
-    for (slot_idx, path_opt) in item_handle_paths
-        .iter()
-        .take(COURIER_ITEM_SLOTS)
-        .enumerate()
-    {
+    for (slot_idx, path_opt) in item_handle_paths.iter().take(HERO_ITEM_SLOTS).enumerate() {
         let Some(path) = path_opt.as_ref() else {
             continue;
         };
@@ -1208,17 +1315,18 @@ pub(crate) fn read_courier_kit(
             player_id_to_slot,
             bottle_rune_since,
         ) {
-            item_entity_to_slot.push((item_ent.index(), slot_idx as u8, view.id));
-            items[slot_idx] = Some(view);
+            raw_courier_slots[slot_idx] = Some((item_ent.index(), view));
             items_mapped += 1;
         } else {
             items_unmapped += 1;
         }
     }
+    let (items, item_entity_to_slot) = pack_courier_items(raw_courier_slots);
 
     UnitKitSnapshot {
         abilities,
         items,
+        town_portal: None,
         ability_entity_to_slot,
         item_entity_to_slot,
         items_mapped,
@@ -1226,6 +1334,32 @@ pub(crate) fn read_courier_kit(
         abilities_mapped,
         abilities_unmapped,
     }
+}
+
+type PackedCourierItems = (Vec<Option<ItemView>>, Vec<(u32, u8, ItemId)>);
+
+/// Packs up to 9 Source 2 courier item slots into the 6-slot `COURIER_ITEM_SLOTS` wire array,
+/// preserving slots `0..6` in place and placing non-empty overflow slots `6..9` into the first
+/// unoccupied indices.
+fn pack_courier_items(raw_slots: Vec<Option<(u32, ItemView)>>) -> PackedCourierItems {
+    let mut items = vec![None; COURIER_ITEM_SLOTS];
+    let mut item_entity_to_slot = Vec::new();
+    for (slot_idx, entry) in raw_slots.iter().take(COURIER_ITEM_SLOTS).enumerate() {
+        if let Some((ent_idx, view)) = entry {
+            items[slot_idx] = Some(*view);
+            item_entity_to_slot.push((*ent_idx, slot_idx as u8, view.id));
+        }
+    }
+    for entry in raw_slots.iter().skip(COURIER_ITEM_SLOTS) {
+        let Some((ent_idx, view)) = entry else {
+            continue;
+        };
+        if let Some(free_idx) = items.iter().position(Option::is_none) {
+            items[free_idx] = Some(*view);
+            item_entity_to_slot.push((*ent_idx, free_idx as u8, view.id));
+        }
+    }
+    (items, item_entity_to_slot)
 }
 
 /// Reads abilities (and optionally hero-grade 9-slot inventory, e.g. Spirit Bear) for controllable
@@ -1317,6 +1451,7 @@ pub(crate) fn read_controllable_unit_kit(
     }
 
     let mut items = Vec::new();
+    let mut town_portal = None;
     let mut item_entity_to_slot = Vec::new();
     let mut items_mapped = 0u64;
     let mut items_unmapped = 0u64;
@@ -1351,11 +1486,39 @@ pub(crate) fn read_controllable_unit_kit(
                 items_unmapped += 1;
             }
         }
+        // Also read slot 15 (Town Portal Scroll, e.g. Spirit Bear in Dota 7.42a).
+        if let Some(Some(tp_path)) = item_handle_paths.get(rules::TOWN_PORTAL_SLOT)
+            && let Some(handle) = unit_entity.handle_at(tp_path).filter(|h| h.is_valid())
+            && let Some(item_ent) = entities.by_handle(handle)
+        {
+            let item_paths = cache.item_paths(entities, item_ent.class_id());
+            if let Some(view) = read_item_view(
+                item_ent,
+                &item_paths,
+                entities,
+                tables,
+                default_owner,
+                now_secs,
+                player_id_to_slot,
+                bottle_rune_since,
+            ) {
+                item_entity_to_slot.push((
+                    item_ent.index(),
+                    rules::TOWN_PORTAL_SLOT as u8,
+                    view.id,
+                ));
+                town_portal = Some(view);
+                items_mapped += 1;
+            } else {
+                items_unmapped += 1;
+            }
+        }
     }
 
     UnitKitSnapshot {
         abilities,
         items,
+        town_portal,
         ability_entity_to_slot,
         item_entity_to_slot,
         items_mapped,
@@ -1482,7 +1645,12 @@ pub(crate) fn compute_hero_derived_stats(
     // Active effect contributions (auras & common combat buffs/debuffs).
     let mut eff_armor = Fixed::ZERO;
     let mut eff_as = 0i32;
+    let mut eff_ms_flat = 0i32;
     let mut eff_ms_pct = 0i32;
+    let mut eff_slow_applied = false;
+    let mut eff_hexed_ms = false;
+    let mut eff_unslowable_haste: Option<i32> = None;
+    let mut eff_uncapped_ms_max: Option<i32> = None;
     let mut eff_mr_bp = 0i32;
     let mut eff_sr_bp = 0i32;
     let mut eff_evasion = bota_core::Odds::NEVER;
@@ -1491,6 +1659,7 @@ pub(crate) fn compute_hero_derived_stats(
     let mut uncapped_as = false;
 
     for e in effects {
+        let stacks = e.stacks.unwrap_or(1).clamp(1, 50) as i32;
         match bota_core::effect_def(e.id).map(|d| d.key) {
             Some("modifier_tower_armor_bonus") => eff_armor += Fixed::from_int(3),
             Some("modifier_item_buckler_effect") => eff_armor += Fixed::from_int(2),
@@ -1523,8 +1692,162 @@ pub(crate) fn compute_hero_derived_stats(
             Some("modifier_item_solar_crest_armor_addition") => eff_armor += Fixed::from_int(7),
             Some("modifier_desolator_buff") => eff_armor -= Fixed::from_int(6),
             Some("modifier_blight_stone_buff") => eff_armor -= Fixed::from_int(2),
+            // Major hero armor/MR/AS buffs & debuffs.
+            Some("modifier_slardar_amplify_damage") => eff_armor -= Fixed::from_int(15),
+            Some("modifier_elder_titan_natural_order_armor") => {
+                eff_armor -= Fixed::from_int(base_armor_s2.map_or(3, |a| a.round() as i32))
+                    + bota_core::agility_armor(attributes);
+            }
+            Some("modifier_elder_titan_natural_order_magic_resistance") => {
+                eff_mr_bp = eff_mr_bp.saturating_sub(2_500);
+            }
+            Some("modifier_dazzle_innate_weave_armor") => {
+                eff_armor -= Fixed::from_int(2 * stacks.min(12));
+            }
+            Some("modifier_weaver_swarm_debuff") => {
+                eff_armor -= Fixed::from_int(stacks.min(16));
+            }
+            Some("modifier_templar_assassin_meld_armor") => eff_armor -= Fixed::from_int(6),
+            Some("modifier_alchemist_acid_spray") => eff_armor -= Fixed::from_int(5),
+            Some("modifier_sven_warcry") => {
+                eff_armor += Fixed::from_int(10);
+                eff_ms_pct += 12;
+            }
+            Some("modifier_troll_warlord_fervor") => eff_as += 25 * stacks.min(12),
+            Some("modifier_troll_warlord_battle_trance") => {
+                eff_as += 160;
+                eff_ms_pct += 35;
+            }
+            Some("modifier_alchemist_chemical_rage") => eff_ms_flat += 50,
+            Some("modifier_night_stalker_hunter_in_the_night") if is_night => {
+                eff_ms_pct += 25;
+                eff_as += 50;
+            }
+            // Uncapped haste and speed bursts (may exceed 550 MS).
+            Some("modifier_spirit_breaker_charge_of_darkness") => {
+                eff_ms_flat += 350;
+                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(1_000));
+            }
+            Some("modifier_bloodseeker_thirst_speed") => {
+                eff_ms_pct += 40;
+                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(1_000));
+            }
+            Some("modifier_lycan_shapeshift") => {
+                eff_unslowable_haste = Some(eff_unslowable_haste.unwrap_or(550).max(650));
+                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(650));
+            }
+            Some("modifier_weaver_shukuchi") => {
+                eff_unslowable_haste = Some(eff_unslowable_haste.unwrap_or(550).max(550));
+                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(750));
+            }
+            Some(
+                "modifier_dark_seer_surge" | "modifier_centaur_stampede" | "modifier_rune_haste",
+            ) => {
+                eff_unslowable_haste = Some(eff_unslowable_haste.unwrap_or(550).max(550));
+            }
+            Some("modifier_slardar_sprint") => {
+                eff_ms_pct += 35;
+                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(700));
+            }
+            // Hex sets base move speed to 140.
+            Some(
+                "modifier_sheepstick_debuff"
+                | "modifier_lion_voodoo"
+                | "modifier_shadow_shaman_voodoo",
+            ) => {
+                eff_hexed_ms = true;
+                eff_slow_applied = true;
+            }
+            // Major slows (negative percentage MS, allowing hero speed below 275 down to 100).
+            Some(
+                "modifier_venomancer_venomous_gale"
+                | "modifier_viper_viper_strike_slow"
+                | "modifier_shadow_demon_purge_slow"
+                | "modifier_phantom_assassin_stiflingdagger"
+                | "modifier_wall_of_replica_slow"
+                | "modifier_dark_seer_wall_slow"
+                | "modifier_invoker_ice_wall_slow_debuff"
+                | "modifier_lich_chain_frost_slow",
+            ) => {
+                eff_ms_pct -= 50;
+                eff_slow_applied = true;
+            }
+            Some(
+                "modifier_item_shivas_guard_blast"
+                | "modifier_item_diffusal_blade_slow"
+                | "modifier_item_disperser_movespeed_slow"
+                | "modifier_queenofpain_shadow_strike"
+                | "modifier_warlock_upheaval_debuff"
+                | "modifier_skywrath_mage_concussive_shot_slow"
+                | "modifier_tidehunter_gush"
+                | "modifier_life_stealer_open_wounds"
+                | "modifier_kez_echo_slash_tag_slow"
+                | "modifier_brewmaster_thunder_clap"
+                | "modifier_crystal_maiden_freezing_field_slow"
+                | "modifier_tusk_walrus_punch_slow"
+                | "modifier_tusk_walrus_kick_slow",
+            ) => {
+                eff_ms_pct -= 40;
+                eff_slow_applied = true;
+            }
+            Some(
+                "modifier_item_skadi_slow"
+                | "modifier_crystal_maiden_crystal_nova"
+                | "modifier_drow_ranger_frost_arrows_slow"
+                | "modifier_sniper_shrapnel_slow"
+                | "modifier_jakiro_dual_breath_slow"
+                | "modifier_disruptor_thunder_strike_slow"
+                | "modifier_ursa_earthshock"
+                | "modifier_enchantress_enchant_slow"
+                | "modifier_medusa_stone_gaze_slow"
+                | "modifier_medusa_mystic_snake_slow"
+                | "modifier_lich_frost_shield_slow"
+                | "modifier_lich_frost_nova_slow"
+                | "modifier_kez_grappling_claw_debuff"
+                | "modifier_largo_frogstomp_debuff"
+                | "modifier_muerta_the_calling_aura_slow"
+                | "modifier_hoodwink_sharpshooter_slow"
+                | "modifier_brewmaster_cinder_brew",
+            ) => {
+                eff_ms_pct -= 30;
+                eff_slow_applied = true;
+            }
+            Some(
+                "modifier_dazzle_poison_touch"
+                | "modifier_ogre_magi_ignite"
+                | "modifier_pudge_rot"
+                | "modifier_ancient_apparition_ice_vortex"
+                | "modifier_broodmother_incapacitating_bite_orb"
+                | "modifier_venomancer_poison_sting"
+                | "modifier_terrorblade_reflection_slow"
+                | "modifier_lion_mana_drain"
+                | "modifier_beastmaster_boar_poison_effect"
+                | "modifier_sandking_caustic_finale_orb"
+                | "modifier_phoenix_icarus_dive_burn"
+                | "modifier_ringmaster_impalement_arts_bleed"
+                | "modifier_axe_battle_hunger"
+                | "modifier_spectre_spectral_dagger_path_slow"
+                | "modifier_item_orb_of_corrosion_debuff"
+                | "modifier_orb_of_frost_debuff"
+                | "modifier_item_blood_grenade_debuff"
+                | "bota_slowed",
+            ) => {
+                eff_ms_pct -= 20;
+                eff_slow_applied = true;
+            }
+            Some("modifier_batrider_sticky_napalm" | "modifier_viper_poison_attack_slow") => {
+                eff_ms_pct -= (10 * stacks).min(50);
+                eff_slow_applied = true;
+            }
+            Some(k) if k.contains("slow") && !k.contains("unslow") => {
+                eff_ms_pct -= 20;
+                eff_slow_applied = true;
+            }
             _ => {}
         }
+    }
+    if mod_flags.has_slow && !eff_slow_applied {
+        eff_ms_pct -= 20;
     }
     if mod_flags.phase_active && !effects.iter().any(|e| e.id == EffectId::PHASED) {
         eff_ms_pct += if is_ranged { 10 } else { 20 };
@@ -1555,9 +1878,16 @@ pub(crate) fn compute_hero_derived_stats(
     if mod_flags.windrun {
         eff_evasion = eff_evasion.or(bota_core::Odds::percent(100));
         eff_ms_pct += 60;
+        eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(750));
     }
     if mod_flags.pa_blur {
-        eff_evasion = eff_evasion.or(bota_core::Odds::percent(50));
+        let blur_pct = match mod_flags.pa_blur_level {
+            1 => 20,
+            2 => 30,
+            3 => 40,
+            _ => 50,
+        };
+        eff_evasion = eff_evasion.or(bota_core::Odds::percent(blur_pct));
     }
 
     // 1. Armor: base + agility + items + talents + effects.
@@ -1665,19 +1995,30 @@ pub(crate) fn compute_hero_derived_stats(
     }
     let evasion = evasion_odds.fraction();
 
-    // 6. Move Speed: base + boots + lace + flat + talent, scaled by % bonuses, clamped.
-    let ms_flat = base_ms_s2
-        .max(unit_def.map_or(280, |u| u.move_speed))
-        .saturating_add(carried.move_speed)
-        .saturating_add(carried.lace_speed)
-        .saturating_add(carried.flat_move_speed)
-        .saturating_add(tal_ms);
-    let total_ms_pct = carried.move_speed_pct.saturating_add(eff_ms_pct);
-    let scaled_ms = (i64::from(ms_flat) * i64::from(100 + total_ms_pct) / 100) as i32;
-    let final_ms = if mod_flags.haste_rune {
-        scaled_ms.max(rules::MAX_MOVE_SPEED)
+    // 6. Move Speed: base + boots + lace + flat + talent + effects, scaled by % bonuses/slows,
+    // respecting Hex (140 MS) and uncapped haste bursts (Charge of Darkness, Thirst, Shapeshift).
+    let final_ms = if eff_hexed_ms && eff_unslowable_haste.is_none() && !mod_flags.haste_rune {
+        140
     } else {
-        scaled_ms.clamp(rules::MIN_MOVE_SPEED, rules::MAX_MOVE_SPEED)
+        let ms_flat = base_ms_s2
+            .max(unit_def.map_or(280, |u| u.move_speed))
+            .saturating_add(carried.move_speed)
+            .saturating_add(carried.lace_speed)
+            .saturating_add(carried.flat_move_speed)
+            .saturating_add(tal_ms)
+            .saturating_add(eff_ms_flat);
+        let total_ms_pct = carried.move_speed_pct.saturating_add(eff_ms_pct);
+        let scaled_ms = (i64::from(ms_flat) * i64::from((100 + total_ms_pct).max(0)) / 100) as i32;
+        let max_cap = eff_uncapped_ms_max.unwrap_or(rules::MAX_MOVE_SPEED);
+        if mod_flags.haste_rune {
+            scaled_ms
+                .max(rules::MAX_MOVE_SPEED)
+                .min(max_cap.max(rules::MAX_MOVE_SPEED))
+        } else if let Some(min_haste) = eff_unslowable_haste {
+            scaled_ms.max(min_haste).min(max_cap.max(min_haste))
+        } else {
+            scaled_ms.clamp(rules::MIN_MOVE_SPEED, max_cap)
+        }
     };
     let move_speed = Fixed::from_int(final_ms);
 
@@ -1763,12 +2104,36 @@ fn neutral_tier_of(artifact: ItemId) -> Option<u8> {
 }
 
 /// Lays out a hero's projected HUD ability bar and builds the `(entity_index, hud_slot)` order map.
+#[cfg_attr(not(test), allow(dead_code))]
 fn layout_hero_abilities(
     hero_id: HeroId,
     expected_order: &[AbilityId],
     raw_visible: Vec<(u32, bool, AbilityView)>,
     hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
     rhapsody_active: bool,
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    layout_hero_abilities_with_context(
+        hero_id,
+        expected_order,
+        raw_visible,
+        hidden_sub_entities,
+        rhapsody_active,
+        false,
+        &[],
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn layout_hero_abilities_with_context(
+    hero_id: HeroId,
+    expected_order: &[AbilityId],
+    raw_visible: Vec<(u32, bool, AbilityView)>,
+    hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
+    rhapsody_active: bool,
+    primal_spring_channeling: bool,
+    replicated_entities: &[u32],
+    stolen_entities: &[u32],
 ) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
     if hero_id == HeroId::KEZ {
         let sub_pairs: Vec<(u32, AbilityId)> = hidden_sub_entities
@@ -1779,6 +2144,22 @@ fn layout_hero_abilities(
     }
     if hero_id == HeroId::INVOKER {
         return layout_invoker_hud(&raw_visible, hidden_sub_entities);
+    }
+    if hero_id == HeroId::MORPHLING {
+        return layout_morphling_hud(
+            expected_order,
+            &raw_visible,
+            hidden_sub_entities,
+            replicated_entities,
+        );
+    }
+    if hero_id == HeroId::RUBICK {
+        return layout_rubick_hud(
+            expected_order,
+            &raw_visible,
+            hidden_sub_entities,
+            stolen_entities,
+        );
     }
     // Align visible abilities strictly to `bota_core::hero_def(hero_id).abilities` order first
     // so slot indices match `bota_server` across all 127 heroes (putting Q/W/E/R, innates, and
@@ -1802,9 +2183,8 @@ fn layout_hero_abilities(
         }
     }
 
-    // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities (e.g. Rubick stolen spells),
-    // trim Source 2 `m_bHidden` inactive/ungranted slots first, then passive innates, before ever
-    // dropping an actively shown ability!
+    // When a hero has more than `MAX_ABILITY_SLOTS` (8) abilities, trim Source 2 `m_bHidden`
+    // inactive/ungranted slots first, then passive innates, before ever dropping an active slot.
     while ordered.len() > MAX_ABILITY_SLOTS {
         if let Some(pos) = ordered.iter().rposition(|&(_, s2_hidden, _)| s2_hidden) {
             ordered.remove(pos);
@@ -1827,8 +2207,8 @@ fn layout_hero_abilities(
     }
     // Bind hidden cancel/contextual sub-ability entities to their parent ability slot AND swap
     // the slot's `AbilityView` when the sub-ability is active on HUD (Largo Amphibian Rhapsody
-    // songs, Return Chakram, Illuminate End, Song Cancel, etc.), preserving parent `learnable`
-    // to match `bota_server/src/game/project.rs::contextual_ability`.
+    // songs, Return Chakram, Illuminate End, Song Cancel, Ringmaster souvenirs, etc.), preserving
+    // parent `learnable` to match `bota_server/src/game/project.rs::contextual_ability`.
     for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
         if let Some(parent_slot) = out_abilities.iter().position(|a| a.id == parent_id) {
             out_entity_to_slot.push((sub_ent, parent_slot as u8));
@@ -1840,6 +2220,8 @@ fn layout_hero_abilities(
             );
             let active_swap = if is_largo_song {
                 rhapsody_active || (!sub_s2_hidden && sub_view.level > 0)
+            } else if sub_view.id == AbilityId::PRIMAL_SPRING_EARLY {
+                primal_spring_channeling || (!sub_s2_hidden && sub_view.level > 0)
             } else {
                 !sub_s2_hidden && sub_view.level > 0
             };
@@ -1854,6 +2236,226 @@ fn layout_hero_abilities(
         }
     }
     (out_abilities, out_entity_to_slot)
+}
+
+/// Projects Morphling's HUD matching Dota 7.42a and `bota_server/src/game/systems/morphling.rs`:
+/// - While morphed into a target hero: copied Q/W/E in slots `0..2`, extra copied spells/companions
+///   in `3..4`, `MORPH_REPLICATE` in slot `5` (`MORPH_HUD`), copied/own innate in slot `6`.
+/// - In Morphling's own form: `[WAVEFORM, ADAPTIVE_STRIKE, ATTRIBUTE_SHIFT_AGI,
+///   ATTRIBUTE_SHIFT_STR, MORPH (or MORPH_REPLICATE while active), EBB_AND_FLOW]`.
+fn layout_morphling_hud(
+    expected_order: &[AbilityId],
+    raw_visible: &[(u32, bool, AbilityView)],
+    hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
+    replicated_entities: &[u32],
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    let is_copied = |ent: u32, ab: &AbilityView| {
+        replicated_entities.contains(&ent) || !expected_order.contains(&ab.id)
+    };
+    let copied_active: Vec<(u32, AbilityView)> = raw_visible
+        .iter()
+        .filter(|&&(ent, s2_hidden, ref ab)| !s2_hidden && is_copied(ent, ab))
+        .map(|&(ent, _, ab)| (ent, ab))
+        .collect();
+    let replicate_sub = hidden_sub_entities
+        .iter()
+        .find(|&&(_, _, ab, _)| ab.id == AbilityId::MORPH_REPLICATE)
+        .copied();
+    let in_morphed_form = !copied_active.is_empty();
+
+    if in_morphed_form {
+        let mut hud_slots: [Option<AbilityView>; MAX_ABILITY_SLOTS] = [None; MAX_ABILITY_SLOTS];
+        let mut map = Vec::with_capacity(raw_visible.len() + hidden_sub_entities.len());
+        let mut next_basic = 0usize;
+        let mut next_extra = 3usize;
+        let mut copied_innates = Vec::new();
+        for (ent, ab) in copied_active {
+            if bota_core::is_hero_innate(ab.id) {
+                copied_innates.push((ent, ab));
+            } else if next_basic <= 2 {
+                hud_slots[next_basic] = Some(ab);
+                map.push((ent, next_basic as u8));
+                next_basic += 1;
+            } else if next_extra <= 4 {
+                hud_slots[next_extra] = Some(ab);
+                map.push((ent, next_extra as u8));
+                next_extra += 1;
+            } else if hud_slots[6].is_none() {
+                hud_slots[6] = Some(ab);
+                map.push((ent, 6));
+            } else if hud_slots[7].is_none() {
+                hud_slots[7] = Some(ab);
+                map.push((ent, 7));
+            }
+        }
+        // Slot 5: `MORPH_REPLICATE` (fall back to `MORPH` if toggle entity wasn't present).
+        if let Some((rep_ent, _, rep_view, _)) = replicate_sub {
+            hud_slots[5] = Some(AbilityView {
+                level: rep_view.level.max(1),
+                ..rep_view
+            });
+            map.push((rep_ent, 5));
+            if let Some(&(morph_ent, _, _)) = raw_visible
+                .iter()
+                .find(|&&(_, _, ab)| ab.id == AbilityId::MORPH)
+            {
+                map.push((morph_ent, 5));
+            }
+        } else if let Some(&(morph_ent, _, morph_view)) = raw_visible
+            .iter()
+            .find(|&&(_, _, ab)| ab.id == AbilityId::MORPH)
+        {
+            hud_slots[5] = Some(morph_view);
+            map.push((morph_ent, 5));
+        }
+        // Place copied innate(s) at slot 6..8 if open.
+        for (ent, ab) in copied_innates {
+            if let Some(slot_idx) = [6usize, 7, 3, 4]
+                .into_iter()
+                .find(|&s| hud_slots[s].is_none())
+            {
+                hud_slots[slot_idx] = Some(ab);
+                map.push((ent, slot_idx as u8));
+            }
+        }
+        let last_occupied = hud_slots
+            .iter()
+            .rposition(Option::is_some)
+            .unwrap_or(5)
+            .max(5);
+        let mut abilities: Vec<AbilityView> = hud_slots[..=last_occupied]
+            .iter()
+            .map(|s| s.unwrap_or_else(empty_ability_view))
+            .collect();
+        for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
+            if sub_view.id == AbilityId::MORPH_REPLICATE {
+                continue;
+            }
+            if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
+                map.push((sub_ent, parent_slot as u8));
+                if !sub_s2_hidden && sub_view.level > 0 {
+                    let parent_learnable = abilities[parent_slot].learnable;
+                    abilities[parent_slot] = AbilityView {
+                        learnable: parent_learnable,
+                        level: sub_view.level.max(1),
+                        ..sub_view
+                    };
+                }
+            }
+        }
+        return (abilities, map);
+    }
+
+    // Morphling's own form: canonical expected order with `MORPH_REPLICATE` swapping into `MORPH`.
+    let mut abilities = Vec::with_capacity(expected_order.len());
+    let mut map = Vec::with_capacity(expected_order.len() + hidden_sub_entities.len());
+    for &exp_id in expected_order {
+        if exp_id == AbilityId::MORPH_REPLICATE {
+            continue;
+        }
+        if let Some(&(ent, _, view)) = raw_visible.iter().find(|&&(_, _, ab)| ab.id == exp_id) {
+            let slot_idx = abilities.len() as u8;
+            abilities.push(view);
+            map.push((ent, slot_idx));
+        }
+    }
+    if let Some((rep_ent, rep_hidden, rep_view, _)) = replicate_sub
+        && let Some(morph_slot) = abilities.iter().position(|a| a.id == AbilityId::MORPH)
+    {
+        map.push((rep_ent, morph_slot as u8));
+        if !rep_hidden && rep_view.level > 0 {
+            let parent_learnable = abilities[morph_slot].learnable;
+            abilities[morph_slot] = AbilityView {
+                learnable: parent_learnable,
+                level: rep_view.level.max(1),
+                ..rep_view
+            };
+        }
+    }
+    (abilities, map)
+}
+
+/// Projects Rubick's HUD matching Dota 7.42a and `bota_server/src/game/systems/rubick_steal.rs`:
+/// - `0`: `TELEKINESIS` (replaced by `TELEKINESIS_LAND` / `TELEKINESIS_LAND_SELF` while active)
+/// - `1`: `FADE_BOLT`
+/// - `2`: `ARCANE_SUPREMACY`
+/// - `3`: first stolen spell (or `EMPTY`)
+/// - `4`: second stolen spell with Scepter (or `EMPTY`)
+/// - `5`: `SPELL_STEAL`
+/// - `6`: `CURIOSITY` (innate)
+/// - `7`: companion of a stolen spell when present
+fn layout_rubick_hud(
+    expected_order: &[AbilityId],
+    raw_visible: &[(u32, bool, AbilityView)],
+    hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
+    stolen_entities: &[u32],
+) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    let mut hud_slots: [Option<AbilityView>; MAX_ABILITY_SLOTS] = [None; MAX_ABILITY_SLOTS];
+    let mut map = Vec::with_capacity(raw_visible.len() + hidden_sub_entities.len());
+    let mut used = vec![false; raw_visible.len()];
+
+    for (slot_idx, native_id) in [
+        (0usize, AbilityId::TELEKINESIS),
+        (1usize, AbilityId::FADE_BOLT),
+        (2usize, AbilityId::ARCANE_SUPREMACY),
+        (5usize, AbilityId::SPELL_STEAL),
+        (6usize, AbilityId::CURIOSITY),
+    ] {
+        if let Some(pos) = raw_visible
+            .iter()
+            .enumerate()
+            .position(|(i, &(_, _, ab))| !used[i] && ab.id == native_id)
+        {
+            used[pos] = true;
+            let (ent, _, view) = raw_visible[pos];
+            hud_slots[slot_idx] = Some(view);
+            map.push((ent, slot_idx as u8));
+        }
+    }
+
+    // Collect stolen / non-native active spells (`!s2_hidden`) into slots 3, 4, and companion 7.
+    let mut stolen_slots = [3usize, 4, 7].into_iter();
+    for (i, &(ent, s2_hidden, view)) in raw_visible.iter().enumerate() {
+        if used[i] {
+            continue;
+        }
+        let is_stolen = stolen_entities.contains(&ent) || !expected_order.contains(&view.id);
+        if !is_stolen || s2_hidden {
+            continue;
+        }
+        if let Some(slot_idx) = stolen_slots.next() {
+            used[i] = true;
+            hud_slots[slot_idx] = Some(view);
+            map.push((ent, slot_idx as u8));
+        }
+    }
+
+    let last_occupied = hud_slots
+        .iter()
+        .rposition(Option::is_some)
+        .unwrap_or(5)
+        .max(5);
+    let mut abilities: Vec<AbilityView> = hud_slots[..=last_occupied]
+        .iter()
+        .map(|s| s.unwrap_or_else(empty_ability_view))
+        .collect();
+
+    // Bind hidden contextual sub-abilities (Telekinesis Land / Land Self, and cancel subs of
+    // stolen spells like Song of the Siren Cancel, Return Chakram, etc.).
+    for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
+        if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
+            map.push((sub_ent, parent_slot as u8));
+            if !sub_s2_hidden && sub_view.level > 0 {
+                let parent_learnable = abilities[parent_slot].learnable;
+                abilities[parent_slot] = AbilityView {
+                    learnable: parent_learnable,
+                    level: sub_view.level.max(1),
+                    ..sub_view
+                };
+            }
+        }
+    }
+    (abilities, map)
 }
 
 const fn empty_ability_view() -> AbilityView {
@@ -2353,5 +2955,333 @@ mod tests {
             "carried vision_reduce_pct (Manic) must reduce vision radius, got {:?}",
             manic.vision_radius
         );
+    }
+
+    #[test]
+    fn troll_warlord_keeps_whirling_axes_ranged_and_melee_separate() {
+        let expected = bota_core::hero_def(HeroId::TROLL_WARLORD)
+            .unwrap()
+            .abilities;
+        // Both WHIRLING_AXES_RANGED and WHIRLING_AXES_MELEE must be shown as distinct HUD slots.
+        assert!(
+            bota_server_shows_hero_slot(AbilityId::WHIRLING_AXES_MELEE, 2, false, true),
+            "WHIRLING_AXES_MELEE must remain a visible hero bar slot"
+        );
+        assert_eq!(
+            hidden_sub_ability_parent(AbilityId::WHIRLING_AXES_MELEE),
+            None,
+            "WHIRLING_AXES_MELEE must not overwrite WHIRLING_AXES_RANGED"
+        );
+        let raw = vec![
+            (10, false, stub_ability(AbilityId::SWITCH_STANCE)),
+            (11, false, stub_ability(AbilityId::WHIRLING_AXES_RANGED)),
+            (12, false, stub_ability(AbilityId::WHIRLING_AXES_MELEE)),
+            (13, false, stub_ability(AbilityId::FERVOR)),
+            (14, false, stub_ability(AbilityId::BERSERKERS_RAGE)),
+            (15, false, stub_ability(AbilityId::BATTLE_TRANCE)),
+        ];
+        let (hud, map) = layout_hero_abilities(HeroId::TROLL_WARLORD, expected, raw, &[], false);
+        let ids: Vec<AbilityId> = hud.iter().map(|a| a.id).collect();
+        assert_eq!(
+            ids,
+            vec![
+                AbilityId::SWITCH_STANCE,
+                AbilityId::WHIRLING_AXES_RANGED,
+                AbilityId::WHIRLING_AXES_MELEE,
+                AbilityId::FERVOR,
+                AbilityId::BERSERKERS_RAGE,
+                AbilityId::BATTLE_TRANCE,
+            ]
+        );
+        assert!(map.contains(&(11, 1)));
+        assert!(map.contains(&(12, 2)));
+    }
+
+    #[test]
+    fn ringmaster_active_souvenir_replaces_empty_souvenir_in_slot_3() {
+        assert!(
+            !bota_server_shows_hero_slot(AbilityId::STRONGMAN_TONIC, 1, false, false),
+            "active souvenir must replace EMPTY_SOUVENIR instead of taking a duplicate slot"
+        );
+        assert_eq!(
+            hidden_sub_ability_parent(AbilityId::STRONGMAN_TONIC),
+            Some(AbilityId::EMPTY_SOUVENIR)
+        );
+        let expected = bota_core::hero_def(HeroId::RINGMASTER).unwrap().abilities;
+        let raw = vec![
+            (10, false, stub_ability(AbilityId::TAME_THE_BEASTS)),
+            (11, false, stub_ability(AbilityId::ESCAPE_ACT)),
+            (12, false, stub_ability(AbilityId::IMPALEMENT_ARTS)),
+            (13, true, stub_ability(AbilityId::EMPTY_SOUVENIR)),
+            (14, false, stub_ability(AbilityId::WHEEL_OF_WONDER)),
+        ];
+        let subs = vec![(
+            20,
+            false,
+            stub_ability(AbilityId::STRONGMAN_TONIC),
+            AbilityId::EMPTY_SOUVENIR,
+        )];
+        let (hud, map) = layout_hero_abilities(HeroId::RINGMASTER, expected, raw, &subs, false);
+        let ids: Vec<AbilityId> = hud.iter().map(|a| a.id).collect();
+        assert_eq!(
+            ids,
+            vec![
+                AbilityId::TAME_THE_BEASTS,
+                AbilityId::ESCAPE_ACT,
+                AbilityId::IMPALEMENT_ARTS,
+                AbilityId::STRONGMAN_TONIC,
+                AbilityId::WHEEL_OF_WONDER,
+            ]
+        );
+        assert!(map.contains(&(20, 3)));
+    }
+
+    #[test]
+    fn contextual_cancel_and_telekinesis_land_sub_abilities_do_not_take_extra_bar_slots() {
+        for sub in [
+            AbilityId::NIGHTMARE_END,
+            AbilityId::FREEZING_FIELD_STOP,
+            AbilityId::NOTHL_PROJECTION_END,
+            AbilityId::ICE_BLAST_RELEASE,
+            AbilityId::KUNKKA_RETURN,
+            AbilityId::ONSLAUGHT_RELEASE,
+            AbilityId::CONVERGE,
+            AbilityId::TELEKINESIS_LAND,
+            AbilityId::TELEKINESIS_LAND_SELF,
+        ] {
+            assert!(
+                !bota_server_shows_hero_slot(sub, 1, false, true),
+                "{sub:?} must share its parent slot rather than consuming an extra HUD slot"
+            );
+            assert!(
+                hidden_sub_ability_parent(sub).is_some(),
+                "{sub:?} must map to its parent ability"
+            );
+        }
+    }
+
+    #[test]
+    fn phase_boots_not_double_counted_and_slows_and_uncapped_haste_apply() {
+        let phase_eff = EffectView {
+            id: EffectId::PHASED,
+            ticks_left: Some(90),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: Some(90),
+        };
+        let flags = UnitModifierFlags {
+            phase_active: true,
+            ..UnitModifierFlags::default()
+        };
+        let phased = compute_hero_derived_stats(
+            HeroId::AXE,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            None,
+            None,
+            310,
+            1800,
+            None,
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            flags,
+            &[phase_eff],
+        );
+        // Axe base MS is 315: 315 * 1.20 = 378 (not 315 * 1.40 = 441).
+        assert_eq!(
+            phased.move_speed,
+            Fixed::from_int(378),
+            "Phase Boots active must apply +20% once, not double-count to +40%"
+        );
+
+        let gale_eff = EffectView {
+            id: EffectId::VENOMANCER_VENOMOUS_GALE,
+            ticks_left: Some(150),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: Some(450),
+        };
+        let slowed = compute_hero_derived_stats(
+            HeroId::AXE,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            None,
+            None,
+            310,
+            1800,
+            None,
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[gale_eff],
+        );
+        assert!(
+            slowed.move_speed < Fixed::from_int(275),
+            "Venomous Gale must slow hero below 275 MS, got {:?}",
+            slowed.move_speed
+        );
+
+        let charge_eff = EffectView {
+            id: EffectId::CHARGE_OF_DARKNESS,
+            ticks_left: None,
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: None,
+        };
+        let charging = compute_hero_derived_stats(
+            HeroId::SPIRIT_BREAKER,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            None,
+            None,
+            295,
+            1800,
+            None,
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[charge_eff],
+        );
+        assert!(
+            charging.move_speed > Fixed::from_int(550),
+            "Charge of Darkness must exceed the 550 MS normal cap, got {:?}",
+            charging.move_speed
+        );
+    }
+
+    #[test]
+    fn morphling_morphed_rubick_stolen_and_courier_pack_match_server_layout() {
+        // 1. Morphling morphed into QoP: copied Q/W/E in 0..2, MORPH_REPLICATE in slot 5.
+        let morph_expected = bota_core::hero_def(HeroId::MORPHLING).unwrap().abilities;
+        let morph_raw = vec![
+            (10, true, stub_ability(AbilityId::WAVEFORM)),
+            (11, true, stub_ability(AbilityId::ADAPTIVE_STRIKE)),
+            (12, true, stub_ability(AbilityId::ATTRIBUTE_SHIFT_AGI)),
+            (13, true, stub_ability(AbilityId::ATTRIBUTE_SHIFT_STR)),
+            (14, true, stub_ability(AbilityId::MORPH)),
+            (15, true, stub_ability(AbilityId::EBB_AND_FLOW)),
+            (20, false, stub_ability(AbilityId::SHADOW_STRIKE)),
+            (21, false, stub_ability(AbilityId::QOP_BLINK)),
+            (22, false, stub_ability(AbilityId::SCREAM_OF_PAIN)),
+        ];
+        let morph_subs = vec![(
+            16,
+            false,
+            stub_ability(AbilityId::MORPH_REPLICATE),
+            AbilityId::MORPH,
+        )];
+        let (mhud, mmap) = layout_hero_abilities_with_context(
+            HeroId::MORPHLING,
+            morph_expected,
+            morph_raw,
+            &morph_subs,
+            false,
+            false,
+            &[20, 21, 22],
+            &[],
+        );
+        assert_eq!(mhud[0].id, AbilityId::SHADOW_STRIKE);
+        assert_eq!(mhud[1].id, AbilityId::QOP_BLINK);
+        assert_eq!(mhud[2].id, AbilityId::SCREAM_OF_PAIN);
+        assert_eq!(mhud[5].id, AbilityId::MORPH_REPLICATE);
+        assert!(mmap.contains(&(16, 5)));
+
+        // 2. Rubick with 2 stolen spells: Q/W/E in 0..2, stolen in 3..4, Spell Steal in 5, Curiosity in 6.
+        let rubick_expected = bota_core::hero_def(HeroId::RUBICK).unwrap().abilities;
+        let rubick_raw = vec![
+            (10, false, stub_ability(AbilityId::TELEKINESIS)),
+            (11, false, stub_ability(AbilityId::FADE_BOLT)),
+            (12, false, stub_ability(AbilityId::ARCANE_SUPREMACY)),
+            (13, false, stub_ability(AbilityId::SPELL_STEAL)),
+            (14, false, stub_ability(AbilityId::CURIOSITY)),
+            (30, false, stub_ability(AbilityId::SHADOW_STRIKE)),
+            (31, false, stub_ability(AbilityId::SCREAM_OF_PAIN)),
+        ];
+        let rubick_subs = vec![
+            (
+                15,
+                true,
+                stub_ability(AbilityId::TELEKINESIS_LAND),
+                AbilityId::TELEKINESIS,
+            ),
+            (
+                16,
+                true,
+                stub_ability(AbilityId::TELEKINESIS_LAND_SELF),
+                AbilityId::TELEKINESIS,
+            ),
+        ];
+        let (rhud, rmap) = layout_hero_abilities_with_context(
+            HeroId::RUBICK,
+            rubick_expected,
+            rubick_raw,
+            &rubick_subs,
+            false,
+            false,
+            &[],
+            &[30, 31],
+        );
+        assert_eq!(
+            rhud.iter().map(|a| a.id).collect::<Vec<_>>(),
+            vec![
+                AbilityId::TELEKINESIS,
+                AbilityId::FADE_BOLT,
+                AbilityId::ARCANE_SUPREMACY,
+                AbilityId::SHADOW_STRIKE,
+                AbilityId::SCREAM_OF_PAIN,
+                AbilityId::SPELL_STEAL,
+                AbilityId::CURIOSITY,
+            ]
+        );
+        assert!(rmap.contains(&(15, 0)));
+        assert!(rmap.contains(&(30, 3)));
+        assert!(rmap.contains(&(31, 4)));
+
+        // 3. Courier 9-slot packing recovers items in slots 6..8 into empty slots of 0..6.
+        let item = |id: ItemId| ItemView {
+            id,
+            charges: Some(1),
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 0,
+            range: 0,
+            aim: None,
+            for_sale: false,
+            owner: SlotId(0),
+            selling: None,
+            dispenser: None,
+            locked: None,
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        };
+        let mut raw_slots = vec![None; HERO_ITEM_SLOTS];
+        raw_slots[0] = Some((100, item(ItemId::MAGIC_STICK)));
+        raw_slots[6] = Some((106, item(ItemId::IRON_BRANCH)));
+        raw_slots[7] = Some((107, item(ItemId::TANGO)));
+        let (packed, pmap) = pack_courier_items(raw_slots);
+        assert_eq!(packed.len(), COURIER_ITEM_SLOTS);
+        assert_eq!(packed[0].map(|i| i.id), Some(ItemId::MAGIC_STICK));
+        assert_eq!(packed[1].map(|i| i.id), Some(ItemId::IRON_BRANCH));
+        assert_eq!(packed[2].map(|i| i.id), Some(ItemId::TANGO));
+        assert!(pmap.contains(&(106, 1, ItemId::IRON_BRANCH)));
+        assert!(pmap.contains(&(107, 2, ItemId::TANGO)));
     }
 }

@@ -80,16 +80,23 @@ impl ProjectileTracker {
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
+        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
     ) {
         if self.active_len() >= MAX_ACTIVE_TRACKED {
             return;
         }
         match msg {
             TrackingProjectile::Entity(p) => {
-                self.insert_tracking_entity(p, now_secs, unit_pos_team, resolve_inflictor);
+                self.insert_tracking_entity(
+                    p,
+                    now_secs,
+                    unit_pos_team,
+                    resolve_inflictor,
+                    recent_cast_of_source,
+                );
             }
             TrackingProjectile::Location(p) => {
-                self.insert_tracking_loc(p, now_secs, unit_pos_team);
+                self.insert_tracking_loc(p, now_secs, unit_pos_team, recent_cast_of_source);
             }
         }
     }
@@ -100,6 +107,7 @@ impl ProjectileTracker {
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
+        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
     ) {
         let source_idx = p.source.and_then(|raw| {
             let h = Handle::from_raw(raw);
@@ -123,7 +131,9 @@ impl ProjectileTracker {
         let inflictor = if is_attack {
             None
         } else {
-            p.ability.and_then(resolve_inflictor)
+            p.ability
+                .and_then(resolve_inflictor)
+                .or_else(|| source_idx.and_then(recent_cast_of_source))
         };
         #[allow(clippy::float_arithmetic, reason = "projectile fallback expiry time")]
         let expire_secs = p
@@ -160,6 +170,7 @@ impl ProjectileTracker {
         p: &ProjectileLoc<'_>,
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
+        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
     ) {
         let source_idx = p.source.and_then(|raw| {
             let h = Handle::from_raw(raw);
@@ -189,6 +200,11 @@ impl ProjectileTracker {
             .or_else(|| target_idx.and_then(unit_pos_team).map(|(pos, _)| pos));
         let speed = f64::from(p.move_speed.unwrap_or(900).clamp(1, 10_000));
         let is_attack = p.is_attack.unwrap_or(false);
+        let inflictor = if is_attack {
+            None
+        } else {
+            source_idx.and_then(recent_cast_of_source)
+        };
         #[allow(clippy::float_arithmetic, reason = "projectile fallback expiry time")]
         let expire_secs = p
             .expire_time
@@ -209,7 +225,7 @@ impl ProjectileTracker {
             source_ent_idx: source_idx,
             target_ent_idx: target_idx,
             target_pos,
-            inflictor: None,
+            inflictor,
             disjointable: p.dodgeable.unwrap_or(false),
         };
         if let Some(handle) = p.handle.filter(|&h| h != 0) {
@@ -240,9 +256,12 @@ impl ProjectileTracker {
         msg: &LinearProjectile<'_>,
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
+        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
     ) {
         match msg {
-            LinearProjectile::Create(c) => self.insert_linear(c, now_secs, unit_pos_team),
+            LinearProjectile::Create(c) => {
+                self.insert_linear(c, now_secs, unit_pos_team, recent_cast_of_source);
+            }
             LinearProjectile::Destroy(d) => {
                 if let Some(h) = d.handle {
                     self.linear_by_handle.remove(&h);
@@ -257,6 +276,7 @@ impl ProjectileTracker {
         c: &CreateLinearProjectile<'_>,
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
+        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
     ) {
         if self.active_len() >= MAX_ACTIVE_TRACKED {
             return;
@@ -277,6 +297,7 @@ impl ProjectileTracker {
         let team = source_idx
             .and_then(unit_pos_team)
             .map_or(Team::Neutral, |(_, t)| t);
+        let inflictor = source_idx.and_then(recent_cast_of_source);
         let dist = f64::from(c.distance.unwrap_or(1500.0).clamp(1.0, 25_000.0));
         #[allow(
             clippy::float_arithmetic,
@@ -307,7 +328,7 @@ impl ProjectileTracker {
             source_ent_idx: source_idx,
             target_ent_idx: None,
             target_pos: None,
-            inflictor: None,
+            inflictor,
             disjointable: false,
         };
         if let Some(handle) = c.handle.filter(|&h| h != 0) {
@@ -686,7 +707,12 @@ mod tests {
         );
 
         let destroy_lin = dotadem::message::dota::DestroyLinearProjectile { handle: Some(5) };
-        tracker.on_linear(&LinearProjectile::Destroy(destroy_lin), 10.0, &|_| None);
+        tracker.on_linear(
+            &LinearProjectile::Destroy(destroy_lin),
+            10.0,
+            &|_| None,
+            &|_| None,
+        );
         assert!(tracker.linear_by_handle.is_empty());
         assert_eq!(tracker.tracking_by_handle.len(), 1);
 
