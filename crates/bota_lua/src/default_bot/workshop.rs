@@ -360,7 +360,14 @@ fn think(snapshot: &Snapshot, own: &UnitView, mode: WorkshopMode, assigned: u8) 
 
 fn think_push(snapshot: &Snapshot, own: &UnitView, lane: u8) -> Action {
     let (objective_id, objective_pos) = next_enemy_objective(snapshot, own.team, lane);
-    let safe_to_siege = point_safe_from_tower(snapshot, own, objective_pos);
+    let objective_is_tower = objective_id
+        .and_then(|id| snapshot.known_unit(id))
+        .is_some_and(|known| known.unit.kind == UnitKind::Tower);
+    let safe_to_siege = if objective_is_tower {
+        point_safe_from_tower(snapshot, own, objective_pos)
+    } else {
+        point_safe_from_tower(snapshot, own, own.pos)
+    };
     let reach = own.attack_range.max(Fixed::from_int(700));
     if let Some(target) = combat_target(snapshot, own, reach, safe_to_siege) {
         return attack_unit(target);

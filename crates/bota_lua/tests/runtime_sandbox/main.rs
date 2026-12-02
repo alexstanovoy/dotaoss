@@ -14,6 +14,8 @@ mod fixed_script_fuel;
 mod full_team;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod function_upvalues;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod gameplay_audit_regressions;
 mod handle_retention;
 mod hostile;
 #[cfg(feature = "native")]

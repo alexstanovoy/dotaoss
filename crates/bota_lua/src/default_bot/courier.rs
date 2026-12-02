@@ -22,7 +22,7 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
     else {
         return Ok(0);
     };
-    let Some(courier) = snapshot
+    let Some(courier_known) = snapshot
         .units
         .iter()
         .filter(|known| {
@@ -32,13 +32,13 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
                 && known.unit.team == state.team
                 && known.unit.owner == Some(state.current_slot)
         })
-        .map(|known| &known.unit)
-        .min_by_key(|unit| unit.id)
+        .min_by_key(|known| known.unit.id)
     else {
         let index = state.bot_index();
         state.bots[index].native_courier = None;
         return Ok(0);
     };
+    let courier = &courier_known.unit;
     if is_blocked(courier) {
         return Ok(0);
     }
@@ -59,9 +59,18 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
         .stash
         .as_ref()
         .is_some_and(|items| items.iter().any(Option::is_some));
+    let stash_space = player
+        .stash
+        .as_ref()
+        .is_some_and(|items| items.iter().any(Option::is_none));
     let home = bota_core::fountain_pos(snapshot.map, state.team);
     let home_range = Fixed::from_int(bota_core::rules::COURIER_STASH_RANGE);
-    if !carrying && (!stash || !space || hero.is_none()) && courier.pos.within(home, home_range) {
+    let at_home = bota_core::reaches_stash(snapshot.statics.as_ref(), courier.pos, courier.bound)
+        || courier.pos.within(home, home_range);
+    if at_home
+        && ((!carrying && (!stash || !space || hero.is_none()))
+            || (carrying && (!space || hero.is_none()) && !stash_space))
+    {
         let index = state.bot_index();
         state.bots[index].native_courier = None;
         return Ok(0);
@@ -77,11 +86,15 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
     };
     let index = state.bot_index();
     let prior = state.bots[index].native_courier;
-    // A bounded lease also recovers after a death/respawn wholly between received snapshots.
+    let moving = courier_known
+        .velocity
+        .is_some_and(|velocity| velocity.delta != bota_proto::Vec2::from_ints(0, 0));
+    // A bounded lease also recovers after a death/respawn wholly between received snapshots,
+    // while avoiding redundant casts whenever the courier is already actively moving on the order.
     let fresh = prior.is_some_and(|command| {
         command.unit == courier.id
             && command.ability == action
-            && snapshot.tick.saturating_sub(command.issued_at) < COMMAND_RETRY_TICKS
+            && (snapshot.tick.saturating_sub(command.issued_at) < COMMAND_RETRY_TICKS || moving)
     });
     let ready = |id| {
         courier
@@ -119,7 +132,7 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
             )
         })
     } else {
-        !courier.pos.within(home, home_range)
+        !at_home
     };
     let boost = if travelling {
         ready(AbilityId::BURST)
