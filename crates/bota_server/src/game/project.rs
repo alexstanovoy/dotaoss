@@ -908,13 +908,20 @@ impl World {
         let shown = self.shows_as(entity);
         if shown != entity
             && let Some(team) = viewer
-            && let Some(sheet) = self.sheet_of(team, shown, scratch)
         {
-            unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
-            let mut hero = sheet.body.clone();
-            hero.abilities = core::mem::take(&mut unit.abilities);
-            hero.abilities.clone_from(&sheet.abilities);
-            wear_sheet(&mut unit, hero);
+            if let Some(sheet) = self.sheet_of(team, shown, scratch) {
+                unit.action_phase = self.worn_attack_phase(entity, shown, unit.action_phase);
+                let mut hero = sheet.body.clone();
+                hero.abilities = core::mem::take(&mut unit.abilities);
+                hero.abilities.clone_from(&sheet.abilities);
+                wear_sheet(&mut unit, hero);
+            } else if self.team.get(shown) == self.team.get(entity) {
+                // Keep the illusion's spawn sheet while the mimicked hero is fogged, but mask
+                // `owner` to the mimicked teammate's slot so cross-seat illusions (e.g. Shadow
+                // Demon Disruption of an ally) do not unmask their caster's slot or desynchronize
+                // `ClientSession::NeutralFacts::slot_visible_to`.
+                unit.owner = self.owner.get(shown).copied();
+            }
         }
         unit.effects.retain(|effect| {
             effect_def(effect.id).is_none_or(|def| !def.own_side_only)

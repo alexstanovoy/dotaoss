@@ -3200,3 +3200,60 @@ fn a_mischief_creep_projection_uses_only_the_disguise_definition() {
     assert_eq!(unit.creep_tier, disguise.tier);
     assert!(unit.items.is_empty() && unit.abilities.is_empty() && unit.owner.is_none());
 }
+
+#[test]
+fn cross_seat_disguising_illusion_masks_owner_slot_when_mimicked_hero_is_fogged() {
+    use crate::game::{IllusionLifetime, IllusionSpec};
+    use bota_proto::{HeroId, Team};
+
+    let mut world = World::new();
+    let rad_pos = Vec2::from_ints(4000, 4000);
+    let dire_fog_pos = Vec2::from_ints(14000, 14000);
+    let _rad = seat_hero(&mut world, 0, Team::Radiant, rad_pos);
+    let gyro = seat_hero(&mut world, 5, Team::Dire, dire_fog_pos);
+    let sd = seat_hero(&mut world, 8, Team::Dire, dire_fog_pos);
+    world.hero.insert(gyro, HeroId::GYROCOPTER);
+    world.hero.insert(sd, HeroId::SHADOW_DEMON);
+    let illusion = world
+        .spawn_illusion(IllusionSpec {
+            owner: sd,
+            template_unit: gyro,
+            pos: rad_pos + Vec2::from_ints(200, 0),
+            facing: bota_proto::Angle::default(),
+            dealt_bp: 5000,
+            taken_bp: 20000,
+            item_potency: bota_core::ItemPotency::ILLUSION,
+            inflictor: Some(bota_proto::Inflictor::Ability(
+                bota_proto::AbilityId::DISRUPTION,
+            )),
+            lifetime: IllusionLifetime::OnIllusion(300),
+            bounty_override: None,
+            copy_hp_mana: true,
+        })
+        .expect("spawn Disruption illusion");
+    world.refresh_stats();
+    world.refresh_sight();
+
+    // Own side (Dire) retains caster's owner slot (SlotId(8)) so Shadow Demon can control it.
+    let dire_view = world.view(Team::Dire);
+    let dire_ill = dire_view
+        .unit(crate::game::wire_id(illusion))
+        .expect("own side sees illusion");
+    assert_eq!(dire_ill.owner, Some(bota_proto::SlotId(8)));
+
+    // Enemy side (Radiant) sees only the illusion (real Gyrocopter is in fog) and must see
+    // Gyrocopter's slot (SlotId(5)), not Shadow Demon's slot (SlotId(8)).
+    let rad_view = world.view(Team::Radiant);
+    assert!(
+        rad_view.unit(crate::game::wire_id(gyro)).is_none(),
+        "real Gyrocopter must be in fog"
+    );
+    let rad_ill = rad_view
+        .unit(crate::game::wire_id(illusion))
+        .expect("enemy sees visible illusion");
+    assert_eq!(
+        rad_ill.owner,
+        Some(bota_proto::SlotId(5)),
+        "enemy view of cross-seat disguising illusion must mask owner to mimicked hero's slot"
+    );
+}

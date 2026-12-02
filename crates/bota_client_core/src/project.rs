@@ -477,11 +477,16 @@ fn project_view_inner(
             continue;
         }
         // Mask visible disguising enemy illusion with the visible real hero's sheet before
-        // redacting enemy private fields (if real hero is fogged, keep illusion's spawn sheet).
-        if let Some(&slot) = disguising_illusion_slots.get(&u.id)
-            && let Some(real_sheet) = visible_real_enemy_sheets.get(&slot)
-        {
-            wear_sheet(u, real_sheet.clone());
+        // redacting enemy private fields (if real hero is fogged, keep illusion's spawn sheet
+        // while masking `owner` to the mimicked hero's slot so cross-seat illusions like Shadow
+        // Demon Disruption of a teammate neither unmask their caster's slot nor desynchronize
+        // `visible_enemy_slots` from `ClientSession::NeutralFacts::slot_visible_to`).
+        if let Some(&slot) = disguising_illusion_slots.get(&u.id) {
+            if let Some(real_sheet) = visible_real_enemy_sheets.get(&slot) {
+                wear_sheet(u, real_sheet.clone());
+            } else {
+                u.owner = Some(slot);
+            }
         }
         u.seen_by = None;
         u.vision_grant = u.vision_grant.filter(|(side, _)| *side == team);
@@ -4589,5 +4594,118 @@ mod tests {
         assert_eq!(mk_v.attack_damage_min, creep.damage);
         assert_eq!(mk_v.attack_damage_max, creep.damage + creep.damage_spread);
         assert_eq!(mk_v.hero, None);
+    }
+
+    #[test]
+    fn cross_seat_disguising_illusion_of_fogged_teammate_masks_owner_slot() {
+        let mut proj = TeamProjector::new(Team::Radiant);
+        let own_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let gyro_id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let sd_id = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let ill_id = EntityId {
+            idx: 4,
+            generation: 1,
+        };
+        let own = test_hero(
+            own_id,
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        // Dire Gyrocopter (SlotId(5)) is in fog to Radiant, while Dire Shadow Demon (SlotId(8))
+        // created a visible Disruption illusion of teammate Gyrocopter (`owner: Some(SlotId(8))`).
+        let mut gyro_fog = test_hero(
+            gyro_id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::GYROCOPTER,
+            SeenBy {
+                radiant: false,
+                dire: true,
+            },
+        );
+        gyro_fog.effects.clear();
+        let mut sd_fog = test_hero(
+            sd_id,
+            Team::Dire,
+            SlotId(8),
+            HeroId::SHADOW_DEMON,
+            SeenBy {
+                radiant: false,
+                dire: true,
+            },
+        );
+        sd_fog.effects.clear();
+        let mut gyro_ill = test_hero(
+            ill_id,
+            Team::Dire,
+            SlotId(8),
+            HeroId::GYROCOPTER,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        gyro_ill.effects = vec![EffectView {
+            id: EffectId::ILLUSION,
+            ticks_left: Some(200),
+            ticks_total: Some(300),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+        }];
+
+        let raw = WorldView {
+            tick: 100,
+            viewer: None,
+            units: vec![own, gyro_fog, sd_fog, gyro_ill],
+            players: vec![
+                test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id),
+                test_player(SlotId(5), Team::Dire, HeroId::GYROCOPTER, gyro_id),
+                test_player(SlotId(8), Team::Dire, HeroId::SHADOW_DEMON, sd_id),
+            ],
+            ..Default::default()
+        };
+        let projected = proj.project_view(&raw);
+        let vis_gyro = projected
+            .units
+            .iter()
+            .find(|u| u.team == Team::Dire && u.hero == Some(HeroId::GYROCOPTER))
+            .expect("disguising Disruption illusion must be visible");
+        assert_eq!(
+            vis_gyro.owner,
+            Some(SlotId(5)),
+            "disguising illusion of fogged teammate must mask owner to mimicked hero's slot, not caster's slot"
+        );
+        let evs = proj.project_events(&[EventKind::NeutralEquipped {
+            slot: SlotId(5),
+            artifact: ItemId::BLINK_DAGGER,
+            enchantment: ItemId::IRON_BRANCH,
+            enchantment_level: 1,
+            tier: 1,
+        }]);
+        assert!(
+            evs.iter().any(|e| matches!(
+                e,
+                EventKind::NeutralEquipped {
+                    slot: SlotId(5),
+                    ..
+                }
+            )),
+            "visible disguising illusion must allow NeutralEquipped for mimicked slot"
+        );
     }
 }
