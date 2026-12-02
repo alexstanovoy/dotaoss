@@ -3,7 +3,7 @@
 use super::Purchase;
 use crate::state::{Player, Snapshot};
 use bota_core::{Berth, Counts, HeldItem, PurchaseCarrier, PurchaseContext, Shelf, ShopAccess};
-use bota_proto::{Attribute, EntityId, ItemId, ItemView, SlotId, StockView, Team, UnitKind};
+use bota_proto::{Attribute, ItemId, ItemView, SlotId, StockView, Team, UnitKind};
 
 #[derive(Clone, Copy)]
 struct StoredItem {
@@ -114,7 +114,6 @@ impl Bag {
 
 #[derive(Clone)]
 struct Inventory {
-    unit: EntityId,
     slot: SlotId,
     gold: i32,
     primary: Option<Attribute>,
@@ -146,7 +145,6 @@ impl Inventory {
             .or_else(|| hero.map(|known| &known.unit.town_portal))
             .and_then(Option::as_ref);
         Some(Self {
-            unit,
             slot: player.slot,
             gold: player.gold?,
             primary: bota_core::hero_def(player.hero).and_then(|hero| hero.unit.primary),
@@ -288,7 +286,7 @@ impl Projection {
     pub(super) fn plan_buy(
         &self,
         snapshot: &Snapshot,
-        unit: EntityId,
+        slot: SlotId,
         item: ItemId,
     ) -> Result<Plan, Purchase> {
         if snapshot.catalogue.sold(item).is_none() {
@@ -297,7 +295,7 @@ impl Projection {
         let Some(inventory) = self
             .inventories
             .iter()
-            .find(|inventory| inventory.unit == unit)
+            .find(|inventory| inventory.slot == slot)
         else {
             return Err(Purchase::Disallowed);
         };
@@ -317,12 +315,12 @@ impl Projection {
         Ok(plan)
     }
 
-    /// Applies an already-validated plan in place for `unit` and decrements team stock.
-    pub(super) fn commit_buy(&mut self, unit: EntityId, plan: Plan) -> Purchase {
+    /// Applies an already-validated plan in place for `slot` and decrements team stock.
+    pub(super) fn commit_buy(&mut self, slot: SlotId, plan: Plan) -> Purchase {
         let Some(inventory) = self
             .inventories
             .iter_mut()
-            .find(|inventory| inventory.unit == unit)
+            .find(|inventory| inventory.slot == slot)
         else {
             return Purchase::Disallowed;
         };

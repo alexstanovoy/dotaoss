@@ -38,7 +38,7 @@ pub(super) fn purchase(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> 
         if state
             .orders
             .iter()
-            .any(|order| order.unit.is_none() && matches!(order.order, Order::Buy { .. }))
+            .any(|order| matches!(order.order, Order::Buy { .. }))
             || state
                 .player(own.id)
                 .and_then(|player| player.gold)
