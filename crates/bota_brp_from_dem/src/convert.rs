@@ -19,8 +19,8 @@ use bota_proto::{
     ItemId, ItemSlot, Kit, LairView, LootView, MAX_SCAN_RADARS, MatchLeave, MatchStats,
     NeutralCraftingView, NeutralEnchantmentView, NeutralId, ObjectiveKind, Order, PauseView, Pick,
     PlantedTreeView, PlayerView, PoolView, RadarView, ReplayRecord, RuneKind, RuneView, SeenBy,
-    ServerMsg, SlotId, SlotOrder, SlotStats, StatusFlags, StockView, TalentSlot, Talents, Team,
-    TeleportView, TreeKind, UnitKind, UnitView, Vec2, WorldView,
+    ServerMsg, SkippedTick, SlotId, SlotOrder, SlotStats, StatusFlags, StockView, TalentSlot,
+    Talents, Team, TeleportView, TreeKind, UnitKind, UnitView, Vec2, WorldView,
 };
 use bota_proto::{NeutralEquipmentView, TimeOfDayOverride};
 use bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
@@ -65,6 +65,7 @@ const DOTA_STATE_PRE_GAME: i32 = 4;
 const DOTA_STATE_GAME_IN_PROGRESS: i32 = 5;
 const DOTA_STATE_POST_GAME: i32 = 6;
 const DOTA_CONNECTION_ABANDONED: i32 = 4;
+const SCAN_TEAMS: [Team; 2] = [Team::Radiant, Team::Dire];
 
 /// Converts a `.dem` or `.dem.zst` file on disk into a `.brp` file.
 pub fn convert_file(
@@ -1343,6 +1344,7 @@ struct ActiveRadar {
     ticks_left: u32,
     next_look: u32,
     found: bool,
+    last_sample: bool,
 }
 
 /// Cached identity, kind, and position of a structure entity for combat-log resolution.
@@ -1426,8 +1428,8 @@ struct Converter {
     // Track per-side Scan state for on-transition `EventKind::Scan`.
     scan_touched: [bool; 2],
     prev_scan_charges: [Option<u8>; 2],
-    prev_scan_has_cd: [bool; 2],
-    prev_scan_had_radars: [bool; 2],
+    prev_scan_next_in: [Option<u32>; 2],
+    last_scan_clock: Option<u32>,
     active_radars: [Vec<ActiveRadar>; 2],
     // Track Roshan lair state for LairView.
     roshan_falls: u32,
@@ -1509,8 +1511,8 @@ impl Converter {
             prev_felled_trees: Vec::new(),
             scan_touched: [false; 2],
             prev_scan_charges: [None; 2],
-            prev_scan_has_cd: [false; 2],
-            prev_scan_had_radars: [false; 2],
+            prev_scan_next_in: [None; 2],
+            last_scan_clock: None,
             active_radars: [Vec::new(), Vec::new()],
             roshan_falls: 0,
             roshan_fell_at: None,
@@ -2102,8 +2104,9 @@ impl Converter {
         // Build full `WorldView`, `events`, and `leaves` for `bota_tick` BEFORE draining orders
         // so synthesized talent / attribute-bonus learn orders land in `Orders { tick: bota_tick }`
         // immediately before `Snapshot { view }` (matching `bota_server` pre-action causality).
-        let (view, mut events, new_leaves) =
+        let (mut view, mut events, new_leaves) =
             self.build_tick_state(bota_tick, now_secs, dt_secs, entities, tables, gr_ent);
+        view.skipped_ticks = self.step_scans(effective_tick, gr_ent, &view, &mut events);
         let tick_orders = self.orders.drain_tick();
 
         // Drain combat log entries for this tick.
@@ -2188,17 +2191,17 @@ impl Converter {
         self.last_emitted_tick = Some(bota_tick);
         self.stats.last_tick = bota_tick;
 
+        let tick = BufferedTick {
+            tick: bota_tick,
+            orders: tick_orders,
+            view,
+            events,
+            leaves: new_leaves,
+        };
         if self.match_started {
-            self.write_tick(bota_tick, tick_orders, view, events, &new_leaves, writer);
+            self.write_tick(tick, writer);
         } else {
-            self.pregame_buffer
-                .push(PregameItem::Tick(Box::new(BufferedTick {
-                    tick: bota_tick,
-                    orders: tick_orders,
-                    view,
-                    events,
-                    leaves: new_leaves,
-                })));
+            self.pregame_buffer.push(PregameItem::Tick(Box::new(tick)));
         }
         Ok(())
     }
@@ -2253,16 +2256,7 @@ impl Converter {
         let buffered = std::mem::take(&mut self.pregame_buffer);
         for item in buffered {
             match item {
-                PregameItem::Tick(tick) => {
-                    self.write_tick(
-                        tick.tick,
-                        tick.orders,
-                        tick.view,
-                        tick.events,
-                        &tick.leaves,
-                        writer,
-                    );
-                }
+                PregameItem::Tick(tick) => self.write_tick(*tick, writer),
                 PregameItem::Pause { tick, pause } => {
                     writer.record(&ReplayRecord::Msg(ServerMsg::PauseChanged { tick, pause }));
                 }
@@ -2270,15 +2264,19 @@ impl Converter {
         }
     }
 
-    fn write_tick(
-        &mut self,
-        tick: u32,
-        orders: Vec<SlotOrder>,
-        view: WorldView,
-        events: Vec<EventKind>,
-        new_leaves: &[SlotId],
-        writer: &mut ReplayWriter,
-    ) {
+    fn write_tick(&mut self, frame: BufferedTick, writer: &mut ReplayWriter) {
+        let BufferedTick {
+            tick,
+            orders,
+            view,
+            events,
+            leaves,
+        } = frame;
+        self.stats.events_emitted += view
+            .skipped_ticks
+            .iter()
+            .map(|step| step.events.len() as u64)
+            .sum::<u64>();
         if !orders.is_empty() {
             self.stats.order_batches_emitted += 1;
             self.stats.orders_emitted += orders.len() as u64;
@@ -2288,7 +2286,7 @@ impl Converter {
         writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot { view }));
         self.stats.events_emitted += events.len() as u64;
         writer.record(&ReplayRecord::Msg(ServerMsg::Events { tick, events }));
-        for &slot in new_leaves {
+        for slot in leaves {
             self.stats.leaves_emitted += 1;
             writer.record(&ReplayRecord::Leave { tick, slot });
         }
@@ -2393,8 +2391,8 @@ impl Converter {
         self.orders.clear();
         self.scan_touched = [false; 2];
         self.prev_scan_charges = [None; 2];
-        self.prev_scan_has_cd = [false; 2];
-        self.prev_scan_had_radars = [false; 2];
+        self.prev_scan_next_in = [None; 2];
+        self.last_scan_clock = None;
         self.active_radars = [Vec::new(), Vec::new()];
         // Reset per-match accumulated conversion counters while keeping header/swap metadata.
         let preserved_match_id = self.stats.match_id;
@@ -4042,9 +4040,6 @@ impl Converter {
         // Emit `EventKind::RuneBottled` when a hero stores a rune into Bottle.
         self.diff_bottled_runes(&seat_bottled_rune, &mut events);
 
-        // Track & emit `EventKind::Scan` on state transitions.
-        self.step_scans(gr_ent, now_secs, map, &units, &mut events);
-
         // Build `PlayerView` for every seat in `active_seats` (sorted strictly by SlotId).
         let mut players: Vec<PlayerView> = Vec::with_capacity(self.active_seats.len());
         let mut slot_stats: Vec<SlotStats> = Vec::with_capacity(self.active_seats.len());
@@ -4746,17 +4741,18 @@ impl Converter {
 
     fn step_scans(
         &mut self,
+        clock: u32,
         gr_ent: &Entity,
-        now_secs: f32,
-        map: &bota_core::MapDef,
-        units: &[UnitView],
+        view: &WorldView,
         events: &mut Vec<EventKind>,
-    ) {
+    ) -> Vec<SkippedTick> {
+        let now_secs = crate::fields::tick_to_secs(clock);
+        let map = bota_core::map_of(bota_core::DOTA_ID);
         let scan_radius = rules::units(rules::SCAN_RADIUS);
         let in_roshan_pit = |p: Vec2| -> bool { map.boss_zones.iter().any(|z| z.contains(p)) };
         // Dota 2 Scan detects only real enemy heroes outside the Roshan pit (never illusions).
         let enemy_hero_within = |side_team: Team, at: Vec2| -> bool {
-            units.iter().any(|u| {
+            view.units.iter().any(|u| {
                 u.kind == UnitKind::Hero
                     && u.team != side_team
                     && u.team != Team::Neutral
@@ -4767,30 +4763,11 @@ impl Converter {
             })
         };
 
-        let mut side_changed = [false; 2];
-
-        // Advance active radars from previous ticks.
-        for (side_idx, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
-            let radars = &mut self.active_radars[side_idx];
-            let before_len = radars.len();
-            radars.retain_mut(|r| {
-                if r.ticks_left == 0 {
-                    return false;
-                }
-                r.ticks_left -= 1;
-                r.next_look = r.next_look.saturating_sub(1);
-                if r.next_look == 0 {
-                    let prev_found = r.found;
-                    r.found = enemy_hero_within(team, r.at);
-                    r.next_look = rules::SCAN_LOOK_TICKS;
-                    if r.found != prev_found {
-                        side_changed[side_idx] = true;
-                    }
-                }
-                true
-            });
-            if radars.len() != before_len {
-                side_changed[side_idx] = true;
+        let (mut side_changed, updates) = self.advance_scans(clock, view.tick, enemy_hero_within);
+        for (side, radars) in self.active_radars.iter_mut().enumerate() {
+            let team = SCAN_TEAMS[side];
+            for radar in radars {
+                radar.last_sample = enemy_hero_within(team, radar.at);
             }
         }
 
@@ -4846,11 +4823,13 @@ impl Converter {
             self.scan_touched[side_idx] = true;
             let radars = &mut self.active_radars[side_idx];
             if radars.len() < MAX_SCAN_RADARS {
+                let found = enemy_hero_within(team, at);
                 radars.push(ActiveRadar {
                     at,
                     ticks_left: rules::SCAN_DURATION_TICKS,
                     next_look: rules::SCAN_LOOK_TICKS,
-                    found: enemy_hero_within(team, at),
+                    found,
+                    last_sample: found,
                 });
                 side_changed[side_idx] = true;
             }
@@ -4860,47 +4839,112 @@ impl Converter {
         // count change, cooldown start/finish, or periodic refresh while a radar is active).
         // `bota_client_core::session::scan::ScanFacts` caches the latest event and advances
         // recharge timers against the game clock automatically.
-        for (side_idx, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
+        for (side_idx, changed) in side_changed.into_iter().enumerate() {
             let charges = cur_charges[side_idx];
             let next_charge_in = cur_next_in[side_idx];
-            let has_cd = next_charge_in.is_some();
-            let has_radars = !self.active_radars[side_idx].is_empty();
             let charges_changed = self.prev_scan_charges[side_idx] != Some(charges);
-            let cd_transition = self.prev_scan_has_cd[side_idx] != has_cd;
-            let radar_cleared = self.prev_scan_had_radars[side_idx] && !has_radars;
-            let periodic_radar_tick = self.active_radars[side_idx]
-                .iter()
-                .any(|r| r.ticks_left % rules::SCAN_LOOK_TICKS == 0);
+            let cd_transition =
+                self.prev_scan_next_in[side_idx].is_some() != next_charge_in.is_some();
 
             self.prev_scan_charges[side_idx] = Some(charges);
-            self.prev_scan_has_cd[side_idx] = has_cd;
-            self.prev_scan_had_radars[side_idx] = has_radars;
+            self.prev_scan_next_in[side_idx] = next_charge_in;
 
             if !self.scan_touched[side_idx] || events.len() >= MAX_EVENTS_PER_BATCH {
                 continue;
             }
-            if !(side_changed[side_idx]
-                || charges_changed
-                || cd_transition
-                || radar_cleared
-                || periodic_radar_tick)
-            {
-                continue;
+            if changed || charges_changed || cd_transition {
+                events.push(self.scan_event(side_idx, charges, next_charge_in));
             }
-            let radars: Vec<RadarView> = self.active_radars[side_idx]
+        }
+        updates
+    }
+
+    fn advance_scans(
+        &mut self,
+        clock: u32,
+        replay_tick: u32,
+        sees_enemy: impl Fn(Team, Vec2) -> bool,
+    ) -> ([bool; 2], Vec<SkippedTick>) {
+        let previous_clock = self.last_scan_clock.unwrap_or(clock);
+        self.last_scan_clock = Some(clock.max(previous_clock));
+        let elapsed = clock.saturating_sub(previous_clock);
+        let mut remaining = elapsed;
+        let mut changed_now = [false; 2];
+        let mut updates = Vec::new();
+
+        while remaining > 0 {
+            let Some(until_boundary) = self
+                .active_radars
                 .iter()
-                .map(|r| RadarView {
-                    at: r.at,
-                    ticks_left: r.ticks_left,
-                    found: r.found,
+                .flatten()
+                .map(|radar| radar.ticks_left.min(radar.next_look))
+                .min()
+            else {
+                break;
+            };
+            let step = until_boundary.min(remaining);
+            remaining -= step;
+            let mut changed = [false; 2];
+            for (side, radars) in self.active_radars.iter_mut().enumerate() {
+                radars.retain_mut(|radar| {
+                    radar.ticks_left -= step;
+                    if radar.ticks_left == 0 {
+                        changed[side] = true;
+                        return false;
+                    }
+                    radar.next_look -= step;
+                    if radar.next_look == 0 {
+                        radar.next_look = rules::SCAN_LOOK_TICKS;
+                        // The source only samples state on some game ticks. Between samples,
+                        // use the last observed position rather than looking into a future frame.
+                        radar.found = if remaining == 0 {
+                            sees_enemy(SCAN_TEAMS[side], radar.at)
+                        } else {
+                            radar.last_sample
+                        };
+                        changed[side] = true;
+                    }
+                    true
+                });
+            }
+            let tick = replay_tick.saturating_sub(remaining);
+            if remaining == 0 || self.last_emitted_tick.is_some_and(|last| tick <= last) {
+                for side in 0..SCAN_TEAMS.len() {
+                    changed_now[side] |= changed[side];
+                }
+            } else {
+                let events: Vec<_> = (0..SCAN_TEAMS.len())
+                    .filter(|&side| changed[side])
+                    .map(|side| {
+                        self.scan_event(
+                            side,
+                            self.prev_scan_charges[side].unwrap_or(0),
+                            self.prev_scan_next_in[side]
+                                .map(|left| left.saturating_sub(elapsed - remaining)),
+                        )
+                    })
+                    .collect();
+                if !events.is_empty() {
+                    updates.push(SkippedTick { tick, events });
+                }
+            }
+        }
+        (changed_now, updates)
+    }
+
+    fn scan_event(&self, side: usize, charges: u8, next_charge_in: Option<u32>) -> EventKind {
+        EventKind::Scan {
+            team: SCAN_TEAMS[side],
+            charges,
+            next_charge_in,
+            radars: self.active_radars[side]
+                .iter()
+                .map(|radar| RadarView {
+                    at: radar.at,
+                    ticks_left: radar.ticks_left,
+                    found: radar.found,
                 })
-                .collect();
-            events.push(EventKind::Scan {
-                team,
-                charges,
-                next_charge_in,
-                radars,
-            });
+                .collect(),
         }
     }
 
@@ -5787,6 +5831,40 @@ fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scan_crosses_all_look_boundaries_during_a_sample_gap() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        converter.last_scan_clock = Some(1000);
+        converter.last_emitted_tick = Some(100);
+        converter.active_radars[0].push(ActiveRadar {
+            at: Vec2::ZERO,
+            ticks_left: rules::SCAN_DURATION_TICKS,
+            next_look: rules::SCAN_LOOK_TICKS,
+            found: false,
+            last_sample: false,
+        });
+        let (now, between) = converter.advance_scans(1090, 190, |_, _| true);
+        assert_eq!(now, [true, false]);
+        assert_eq!(
+            between.iter().map(|step| step.tick).collect::<Vec<_>>(),
+            [130, 160]
+        );
+        for step in between {
+            let [EventKind::Scan { radars, .. }] = &step.events[..] else {
+                panic!("missing look")
+            };
+            assert!(!radars[0].found);
+            assert_eq!(radars[0].ticks_left, 340 - step.tick);
+        }
+        let radar = converter.active_radars[0][0];
+        assert!(radar.found);
+        assert_eq!(radar.ticks_left, 150);
+        assert_eq!(
+            converter.advance_scans(1090, 191, |_, _| false).0,
+            [false; 2]
+        );
+    }
 
     #[test]
     fn beastmaster_summon_hero_prefixed_classes_classify_as_summons_not_heroes() {

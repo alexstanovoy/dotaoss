@@ -1067,6 +1067,81 @@ fn sha256(path: &Path) -> String {
         .collect()
 }
 
+#[test]
+fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
+    let Ok(input_dir) = std::env::var("BOTA_TEST_DEM_DIR") else {
+        return;
+    };
+    let input = discover_dem_files(Path::new(&input_dir))
+        .expect("discover scan witness")
+        .into_iter()
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("9106106650")
+        });
+    let Some(input) = input else {
+        return;
+    };
+    let work =
+        AuditDirectory(std::env::temp_dir().join(format!("bota-scan-{}", std::process::id())));
+    std::fs::create_dir_all(&work.0).expect("create scan test directory");
+    let output = work.0.join("scan.brp");
+    convert_file(&input, &output, &ConvertOptions::default()).expect("convert scan witness");
+
+    let mut playback = ReplayPlayer::load(&output).expect("load scan witness");
+    playback.advance_ticks(f64::from(u32::MAX));
+    let mut scan = None;
+    let mut looks = Vec::new();
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            let batches = match msg {
+                ServerMsg::Events { tick, events } => {
+                    vec![bota_proto::SkippedTick { tick, events }]
+                }
+                ServerMsg::Snapshot { view } => view.skipped_ticks,
+                _ => continue,
+            };
+            for bota_proto::SkippedTick { tick, events } in batches {
+                for event in events {
+                    let EventKind::Scan {
+                        team: Team::Radiant,
+                        radars,
+                        ..
+                    } = event
+                    else {
+                        continue;
+                    };
+                    if let Some((start, at)) = scan {
+                        if let Some(radar) = radars.iter().find(|radar| radar.at == at) {
+                            looks.push((tick - start, radar.ticks_left));
+                        } else {
+                            assert_eq!(tick - start, 240, "Radiant Scan starting at {start}");
+                            for elapsed in (30..240).step_by(30) {
+                                assert_eq!(
+                                    looks
+                                        .iter()
+                                        .filter(|&&look| look == (elapsed, 240 - elapsed))
+                                        .count(),
+                                    1
+                                );
+                            }
+                            return;
+                        }
+                    } else if (20_270..=20_282).contains(&tick)
+                        && let Some(radar) = radars.iter().find(|radar| radar.ticks_left == 240)
+                    {
+                        scan = Some((tick, radar.at));
+                    }
+                }
+            }
+        }
+        assert!(playback.error().is_none(), "scan witness playback failed");
+    }
+    panic!("Radiant Scan around tick 20276 did not complete");
+}
+
 /// Converts every selected replay twice and validates the resulting archive and team streams.
 /// Set `BOTA_TEST_DEM_DIR` to a directory containing the selected `.dem` or `.dem.zst` files.
 #[test]
