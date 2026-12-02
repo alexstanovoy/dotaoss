@@ -492,16 +492,22 @@ fn silence_interrupts_relocate_delay_but_not_fiends_grip_channel() {
 
     let mut io = HeroTestFixture::new(HeroId::WISP, 1500);
     io.set_level_and_skills(io.hero, 6, [0, 0, 0, 0, 0, 1, 0, 1]);
-    let dest = io.pos(io.hero) + Vec2::from_ints(1200, 0);
+    let origin = io.pos(io.hero);
+    let dest = origin + Vec2::from_ints(1200, 0);
     io.cast_hero_projected(AbilityId::WISP_RELOCATE, Target::Pos(dest));
     io.step(5);
     assert!(!io.world.wisp.relocates.is_empty());
+    // Dota 7.42a: silence does not cancel the countdown immediately, but blocks teleport completion
+    // if still active when the delay finishes.
     io.world.put_modifier(
         io.hero,
-        Modifier::new(silence, Some(io.foe), None, Some(60)),
+        Modifier::new(silence, Some(io.foe), None, Some(150)),
     );
     io.step(2);
+    assert!(!io.world.wisp.relocates.is_empty());
+    io.step(115);
     assert!(io.world.wisp.relocates.is_empty());
+    assert_eq!(io.pos(io.hero), origin);
 }
 
 #[test]

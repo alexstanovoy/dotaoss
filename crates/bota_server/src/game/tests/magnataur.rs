@@ -60,14 +60,14 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
     assert_eq!(sr, 3400, "Solid Core L10 slow resistance should be 34%");
 
     // Break disables both slow resistance and knockback reduction.
-    assert_eq!(stats_of(&f.world, f.hero).knockback_resist_bp, 5000);
+    assert_eq!(stats_of(&f.world, f.hero).enemy_knockback_resist_bp, 5000);
     f.world.put_modifier(
         f.hero,
         Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(60)),
     );
     f.world.refresh_stats();
     assert_eq!(f.world.solid_core_knockback_scale_pct(f.hero), 100);
-    assert_eq!(stats_of(&f.world, f.hero).knockback_resist_bp, 0);
+    assert_eq!(stats_of(&f.world, f.hero).enemy_knockback_resist_bp, 0);
     assert_eq!(stats_of(&f.world, f.hero).slow_resist_bp, 0);
 }
 

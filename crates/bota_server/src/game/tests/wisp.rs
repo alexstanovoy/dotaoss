@@ -457,11 +457,13 @@ fn relocate_leash_interrupts_the_outbound_delay_and_banish_prevents_return() {
         },
         Some(fx.foe),
         AbilityId::POUNCE,
-        Some(10),
+        Some(150),
     );
-    fx.step(11);
+    fx.step(115);
     assert!(fx.world.view(Team::Dire).relocate_warnings.is_empty());
     assert_eq!(fx.pos(fx.hero), origin);
+    fx.world
+        .remove_modifiers_where(fx.hero, crate::game::RemovalReason::Teardown, |_| true);
     fx.order(
         0,
         Order::Cheat {

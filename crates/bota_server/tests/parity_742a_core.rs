@@ -4259,6 +4259,59 @@ fn slow_resistance_reduces_flat_negative_move_speed_penalties() {
     );
 }
 
+/// PATH-10: `Order::Patrol { to }` moves the unit back and forth between its starting point and
+/// the destination waypoint, engaging enemies met along the patrol path.
+#[test]
+fn patrol_order_moves_unit_between_waypoints_and_engages_enemies() {
+    let mut h = CoreHarness::arena(
+        &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
+        false,
+        true,
+        176,
+    );
+    let start = ARENA_A;
+    h.teleport(0, start);
+    // Keep Dire Sven far away during the initial patrol oscillation check.
+    h.teleport(1, Vec2::from_ints(15_000, 15_000));
+    h.advance(2);
+    let start = h.hero(0).pos;
+    let waypoint = start + Vec2::from_ints(300, 0);
+
+    h.order(0, Order::Patrol { to: waypoint });
+    let mut reached_waypoint = false;
+    let mut returned_near_start = false;
+    for _ in 0..180 {
+        h.advance(1);
+        let pos = h.hero(0).pos;
+        if !reached_waypoint && pos.within(waypoint, rules::units(40)) {
+            reached_waypoint = true;
+        } else if reached_waypoint && pos.within(start, rules::units(40)) {
+            returned_near_start = true;
+            break;
+        }
+    }
+    assert!(
+        reached_waypoint,
+        "PATH-10: patrolling hero must reach destination waypoint {waypoint:?} (ended at {:?})",
+        h.hero(0).pos
+    );
+    assert!(
+        returned_near_start,
+        "PATH-10: patrolling hero must loop back toward origin {start:?} after reaching waypoint (ended at {:?})",
+        h.hero(0).pos
+    );
+
+    // Place Dire Sven along the patrol path: patrolling Axe must engage and deal attack damage.
+    h.teleport(1, start + Vec2::from_ints(150, 0));
+    let sven_hp_before = h.hero(1).hp;
+    h.advance(45);
+    let sven_hp_after = h.hero(1).hp;
+    assert!(
+        sven_hp_after < sven_hp_before,
+        "PATH-10: patrolling hero must engage enemies along its patrol path (hp {sven_hp_before} -> {sven_hp_after})"
+    );
+}
+
 /// PATH-11: Unit-blocked wait must NOT interpret `dota_unit_blocked_angle_threshold` (`0.1`) as
 /// an 84° cone (`UNIT_BLOCKED_COS_PERMILLE = 100`) that freezes a walker for 5 ticks when grazing
 /// a stationary blocker nearly perpendicular (~75°) to its heading.
@@ -4274,13 +4327,13 @@ fn unit_blocked_wait_does_not_freeze_walker_for_80_degree_side_graze() {
         true,
         76,
     );
-    let start = ARENA_A;
+    let start = RIVER;
     h.teleport(0, start);
-    // Hero collision radius = 24 each -> touching distance = 48. Place stationary ally Sven at
-    // (+12, +47) [dist=48.5 > 48, no overlap]. On Axe's first East step (+10.5u), next pos is
-    // 47.02u < 48 from Sven at ~75° off East (cos=0.25 > 0.10 = UNIT_BLOCKED_COS_PERMILLE),
-    // which freezes Axe for 5 ticks under bota's 84° cone!
-    h.teleport(1, start + Vec2::from_ints(12, 47));
+    // Hero pairwise separation = 54 (bound 27+27). Place stationary ally Sven at (+14, +53)
+    // [dist=54.8 > 54, no overlap] in open river ground. On Axe's first East step (+10.5u),
+    // next pos is 53.1u < 54 from Sven at ~75° off East (cos=0.25 > 0.10 = UNIT_BLOCKED_COS_PERMILLE),
+    // which would freeze Axe for 5 ticks under the old 84° cone!
+    h.teleport(1, start + Vec2::from_ints(14, 53));
     h.teleport(2, Vec2::from_ints(15_000, 15_000));
     let axe_ent = h.hero_entity(0);
     if let Some(t) = h.game.world_mut().transform.get_mut(axe_ent) {
@@ -4519,6 +4572,9 @@ fn cutting_or_planting_tree_updates_fog_of_war_on_same_tick() {
                 && walkable_at(w, front)
                 && walkable_at(w, behind)
                 && w.ground.tier(front) == w.ground.tier(behind)
+                && w.trees
+                    .rooted_standing()
+                    .all(|other| other == p || !other.within(p, rules::units(320)))
         })
         .expect("precondition: flat standing tree found");
     let front = tree_pos + Vec2::from_ints(-180, 0);

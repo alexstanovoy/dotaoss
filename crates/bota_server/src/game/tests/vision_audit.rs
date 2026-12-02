@@ -549,9 +549,12 @@ fn a_tree_felled_by_a_quelling_blade_after_the_pass_is_audited_as_the_pass_saw_i
     let felled = audit_when(&mut world, 1, rules::TICKS_PER_SECOND, |world| {
         world.trees.felled().count() == 1
     });
-    // The pass of the felling tick ran before the blade: it still saw the tree.
-    assert!(!felled.seen_by_enemy);
-    assert!(!felled.seen_without_wards_or_watchers);
+    // PATH-16 (Dota 7.42a): felling a tree refreshes Fog of War on the same tick.
+    assert!(
+        felled.seen_by_enemy,
+        "the felling tick sees through the gap"
+    );
+    assert!(felled.seen_without_wards_or_watchers);
     world.step();
     let next = audit_of(&world, 1);
     assert!(next.seen_by_enemy, "the next pass sees through the gap");

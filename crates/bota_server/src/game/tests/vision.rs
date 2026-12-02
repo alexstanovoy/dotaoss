@@ -517,7 +517,10 @@ fn a_felled_tree_opens_a_gap_in_the_row_and_its_regrowth_shuts_it() {
         world.can_see(Team::Radiant, behind),
         "with the tree down, the gap shows what stands behind it"
     );
-    run(&mut world, rules::TREE_REGROW_TICKS);
+    run(
+        &mut world,
+        rules::TREE_REGROW_TICKS + rules::TICKS_PER_SECOND,
+    );
     assert_eq!(world.trees.felled().count(), 0, "the tree grew back");
     assert!(!world.can_see(Team::Radiant, behind), "and shuts the gap");
 }
@@ -1148,16 +1151,17 @@ fn a_tango_eats_its_tree_which_grows_back_in_three_minutes_once_nobody_stands_by
     put(&mut world, looker, map_of(MapId(0)).fountains[1]);
     let aside = tree + Vec2::from_ints(rules::TREE_REGROW_CLEAR + 40, 0);
     put(&mut world, eater, aside);
-    // Dota's three minutes, not whatever the rules hold.
-    world.tick = eaten_at + 3 * 60 * rules::TICKS_PER_SECOND - 3;
+    // Dota's three minutes (±1s respawn jitter), not whatever the rules hold.
+    world.tick = eaten_at + 3 * 60 * rules::TICKS_PER_SECOND - rules::TICKS_PER_SECOND - 3;
     for _ in 0..2 {
         let events = world.step();
         assert!(
             felled(&world, None),
-            "with nobody by it, it is still down a tick short of three minutes"
+            "with nobody by it, it is still down before the three-minute jitter window"
         );
         assert_eq!(trees_told(&events, Team::Radiant), (vec![], vec![]));
     }
+    world.tick = eaten_at + 3 * 60 * rules::TICKS_PER_SECOND + rules::TICKS_PER_SECOND;
     put(&mut world, eater, tree + Vec2::from_ints(120, 0));
     for _ in 0..3 {
         let events = world.step();

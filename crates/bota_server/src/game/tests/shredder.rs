@@ -886,7 +886,7 @@ fn felling_one_of_two_overlapping_map_trees_keeps_their_shared_cells_closed() {
     );
     assert_forest_laid_as_from_scratch(&mut world);
 
-    world.tick += rules::TREE_REGROW_TICKS;
+    world.tick += rules::TREE_REGROW_TICKS + rules::TICKS_PER_SECOND;
     world.tick_forest();
     assert!(
         world.trees.rooted_stands(felled),

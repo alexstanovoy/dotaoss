@@ -2845,7 +2845,10 @@ fn f4b_all_seven_broken_enchantments_work_end_to_end() {
         "item_enhancement_tough",
         3,
     );
-    assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, 4000);
+    assert_eq!(
+        world.stats.get(rad).unwrap().enemy_knockback_resist_bp,
+        4000
+    );
 }
 
 #[test]
@@ -2876,7 +2879,7 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     );
     let feathers_ms = world.stats.get(rad).unwrap().move_speed;
     let feathers_armor = world.stats.get(rad).unwrap().armor;
-    assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, -3000);
+    assert_eq!(world.stats.get(rad).unwrap().all_knockback_resist_bp, -3000);
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
     world.settle();
     assert!(world.stats.get(rad).unwrap().move_speed < feathers_ms);
@@ -2884,7 +2887,7 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
         world.stats.get(rad).unwrap().armor - feathers_armor,
         Fixed::from_int(5)
     );
-    assert_eq!(world.stats.get(rad).unwrap().knockback_resist_bp, 3000);
+    assert_eq!(world.stats.get(rad).unwrap().all_knockback_resist_bp, 3000);
 
     // Forager's Kit: grants +30 reliable gold on channel completion (not at begin_item).
     equip(

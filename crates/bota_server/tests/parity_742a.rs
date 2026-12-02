@@ -5210,19 +5210,20 @@ fn force_staff_cannot_push_unit_inside_chronosphere() {
     );
     g.level_to(0, 6);
     g.max_ability(0, "faceless_void_chronosphere");
-    // Place Chronosphere centered at (8350, 5000) (radius 450 -> covers 7900..8800).
-    // Sven at (8100, 5000) is inside Chrono; Lion at (7750, 5000) is OUTSIDE Chrono
+    // Place Chronosphere centered at RIVER + (350, 0) (radius 500 -> covers RIVER-150..RIVER+850).
+    // Sven at RIVER + (100, 0) is inside Chrono; Lion at RIVER + (-250, 0) is OUTSIDE Chrono
     // and only 350u from Sven (< 550u enemy Force Staff range).
-    g.teleport(0, Vec2::from_ints(7850, 5000));
-    g.teleport(1, Vec2::from_ints(7750, 5000));
-    g.teleport(2, Vec2::from_ints(8100, 5000));
+    let base = RIVER;
+    g.teleport(0, base + Vec2::from_ints(-100, 0));
+    g.teleport(1, base + Vec2::from_ints(-250, 0));
+    g.teleport(2, base + Vec2::from_ints(100, 0));
 
     let chrono = g.ability_slot(0, "faceless_void_chronosphere");
     g.order(
         0,
         Order::Cast {
             slot: chrono,
-            target: Target::Pos(Vec2::from_ints(8350, 5000)),
+            target: Target::Pos(base + Vec2::from_ints(350, 0)),
         },
     );
     g.advance(15);
