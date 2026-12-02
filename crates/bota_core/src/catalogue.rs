@@ -563,6 +563,75 @@ impl Fnv {
         digest_if_any!(h, 0xD3, [flag magic_resist_cut_by_illusions])
     }
 
+    const fn neutral_active(self, active: crate::NeutralActive, item: ItemId) -> Self {
+        use crate::NeutralActive::*;
+
+        // The original dispatch is already represented by the digest of the item ID.
+        if matches!(
+            (item.0, active),
+            (168, GoldMark)
+                | (171, RegenZone)
+                | (172, Forage)
+                | (175, Leap)
+                | (182, Push)
+                | (185, Pollen)
+                | (186, Projectile)
+                | (193, RestoreMana)
+                | (210, MeteorBlink)
+                | (211, DispelBlink)
+                | (215, AreaDispel)
+                | (220, Summon)
+                | (221, Illusion)
+        ) {
+            self
+        } else {
+            self.u64(0x112).u64(active as u64)
+        }
+    }
+
+    const fn neutral_passive(self, passive: Option<crate::NeutralPassive>, item: ItemId) -> Self {
+        use crate::{NeutralAttack, NeutralCast, NeutralPassive::*};
+
+        // Keep the original item digests for the passives selected by ID before the refactor.
+        let original = match item.0 {
+            183 => Some(RegeneratingBarrier),
+            189 => Some(OnAttack {
+                effect: NeutralAttack::Splash,
+                waits: true,
+            }),
+            190 => Some(Counterattack),
+            192 => Some(OnCast(NeutralCast::RestoreMana)),
+            201 => Some(OnCast(NeutralCast::HealOnRestoration)),
+            203 => Some(Lightning),
+            207 => Some(OnAttack {
+                effect: NeutralAttack::HitCounter,
+                waits: false,
+            }),
+            208 => Some(OnAttack {
+                effect: NeutralAttack::Bleed,
+                waits: true,
+            }),
+            213 => Some(OnAttack {
+                effect: NeutralAttack::Silence,
+                waits: true,
+            }),
+            215 => Some(OnAttack {
+                effect: NeutralAttack::ManaDamage,
+                waits: false,
+            }),
+            217 => Some(OnCast(NeutralCast::SpendHealth)),
+            219 => Some(Trample),
+            _ => None,
+        };
+        let (kind, effect, waits) = neutral_passive_fields(passive);
+        let (original_kind, original_effect, original_waits) = neutral_passive_fields(original);
+        if kind == original_kind && effect == original_effect && waits == original_waits {
+            self
+        } else {
+            self.u64(0x113).u64(kind).u64(effect).flag(waits)
+        }
+    }
+
     /// What a use does, each kind under a tag of its own.
     const fn effect(self, value: UseSpec, item: ItemId) -> Fnv {
         digest_enum!(self, value, UseSpec {
@@ -650,8 +719,7 @@ impl Fnv {
             Dominate(32) { flag overlord },
             Meteor(33) { int radius, int impact_hp_pct },
             StaticCharge => 34, RapierToggle => 35,
-            // The artifact ID already selects the runtime action in the catalogue's wire digest.
-            custom UseSpec::NeutralActive(_) => self.u64(36),
+            custom UseSpec::NeutralActive(active) => self.u64(36).neutral_active(active, item),
             custom UseSpec::Support(support) => self.u64(64).support(support),
             custom UseSpec::Wave(crate::AreaWaveSpec { pierces_immunity, radius, speed, damage, debuff, vision_radius, vision_ticks }) => {
                 let h = digest_fields!(self, u64 65, flag pierces_immunity, int radius, int speed, int damage, u64 debuff);
@@ -677,6 +745,20 @@ impl Fnv {
     }
 }
 
+const fn neutral_passive_fields(passive: Option<crate::NeutralPassive>) -> (u64, u64, bool) {
+    use crate::NeutralPassive::*;
+
+    match passive {
+        None => (0, 0, false),
+        Some(OnAttack { effect, waits }) => (1, effect as u64, waits),
+        Some(Counterattack) => (2, 0, false),
+        Some(OnCast(effect)) => (3, effect as u64, false),
+        Some(RegeneratingBarrier) => (4, 0, false),
+        Some(Lightning) => (5, 0, false),
+        Some(Trample) => (6, 0, false),
+    }
+}
+
 /// What an item is to a match: every field of its row but the words that
 /// name it. Taking the row apart field by field makes a field added to
 /// [`ItemDef`] fail to build here until it is digested too.
@@ -684,8 +766,6 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
     digest_struct!(Fnv::NEW, *def, ItemDef {
         // What it shares is digested as `wait_key`, which the group works out.
         skip wait_group,
-        // Artifact hooks were originally selected by ID in the server.
-        skip neutral_passive,
         id => |h| h.u64(id.0 as u64).u64(item_identifier_digest(id.0)),
         key: text, cost: int,
         u64 [charges, stack_limit, cast_charges, cooldown],
@@ -721,6 +801,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         some 0xA1 => wait_key |h, k| h.u64(k.0 as u64),
         when 0xD0 => pierce_uses_potency,
         on_attack => |h| match on_attack { None => h, Some(laid) => h.on_attack(laid) },
+        neutral_passive => |h| h.neutral_passive(neutral_passive, id),
         some 0xAF => magic_block |h, b| digest_fields!(h, int b.amount, int b.min_damage),
         nz 0xA2 => take_range,
         charge_recipes => |h| fnv_each!(h, charge_recipes, |h, r| h.u64(0xA3).ids(r)),
@@ -768,6 +849,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
 #[cfg(test)]
 mod digest_pin_tests {
     use super::*;
+    use crate::{NeutralActive, NeutralAttack, NeutralPassive, item_by_key};
 
     #[test]
     fn pinned_catalogue_digests_are_bit_identical() {
@@ -783,6 +865,42 @@ mod digest_pin_tests {
                 0x811b_90f6_9ddb_daaf,
             ]
         );
+    }
+
+    #[test]
+    fn changing_a_neutral_active_changes_its_item_digest() {
+        let brick = item_def(item_by_key("item_brick").expect("Brick ID")).expect("Brick row");
+        let changed = ItemDef {
+            effect: UseSpec::NeutralActive(NeutralActive::Push),
+            ..*brick
+        };
+        assert_ne!(item_digest(brick), item_digest(&changed));
+    }
+
+    #[test]
+    fn removing_a_neutral_passive_changes_its_item_digest() {
+        let bubble = item_def(item_by_key("item_safety_bubble").expect("Safety Bubble ID"))
+            .expect("Safety Bubble row");
+        let changed = ItemDef {
+            neutral_passive: None,
+            ..*bubble
+        };
+        assert_ne!(item_digest(bubble), item_digest(&changed));
+    }
+
+    #[test]
+    fn changing_a_neutral_passive_wait_changes_its_item_digest() {
+        let gauntlets =
+            item_def(item_by_key("item_gunpowder_gauntlets").expect("Gunpowder Gauntlets ID"))
+                .expect("Gunpowder Gauntlets row");
+        let changed = ItemDef {
+            neutral_passive: Some(NeutralPassive::OnAttack {
+                effect: NeutralAttack::Splash,
+                waits: false,
+            }),
+            ..*gauntlets
+        };
+        assert_ne!(item_digest(gauntlets), item_digest(&changed));
     }
 }
 
