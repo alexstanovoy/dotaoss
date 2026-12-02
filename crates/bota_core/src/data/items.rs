@@ -1626,6 +1626,7 @@ pub(crate) const ITEM_GREATER_CRIT: ItemData = ItemData {
 pub(crate) const ITEM_RECIPE_REVENANTS_BROOCH: ItemData = ItemData {
     id: ItemId(120),
     key: "item_recipe_revenants_brooch",
+    retired: true,
     behavior: B::NONE,
     purchasable: false,
     ..ItemData::DEFAULT

@@ -99,14 +99,6 @@ const EFFECTS: &[EffectDef] = &[
         EffectId::TOMBSTONE_ZOMBIE_DEATHLUST.0,
         "modifier_undying_tombstone_zombie_modifier",
     ),
-    buff(
-        EffectId::TOMBSTONE_BUNKER.0,
-        "modifier_undying_tombstone_bunker_friendly",
-    ),
-    debuff(
-        EffectId::TOMBSTONE_BUNKER_CD.0,
-        "modifier_undying_tombstone_bunker_cooldown",
-    ),
     buff(EffectId::FLESH_GOLEM.0, "modifier_undying_flesh_golem"),
     dispellable_debuff(
         EffectId::FLESH_GOLEM_PLAGUE.0,

@@ -299,7 +299,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         dispellable: true,
         ..buff(120, "modifier_item_boots_of_bearing_active")
     },
-    buff(121, "modifier_item_boots_of_bearing_active_bonus"),
+    EffectDef {
+        retired: true,
+        ..buff(121, "modifier_item_boots_of_bearing_active_bonus")
+    },
     hidden(122, "bota_spell_immunity"),
     debuff(123, "modifier_item_crellas_crozier_debuff"),
     buff(124, "modifier_item_crellas_crozier_active"),
@@ -317,7 +320,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     },
     buff(134, "modifier_item_kobold_cup"),
     fleeting(135, "modifier_item_ash_legion_shield"),
-    debuff(136, "bota_item_ash_legion_shield_slow"),
+    EffectDef {
+        retired: true,
+        ..debuff(136, "bota_item_ash_legion_shield_slow")
+    },
     dispellable_debuff(171, "modifier_item_orb_of_corrosion_debuff"),
     buff(172, "modifier_item_satanic_unholy"),
     EffectDef {
@@ -412,6 +418,14 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(1042, "modifier_royale_with_cheese"),
     buff(1043, "modifier_item_seeds_of_serenity_active"),
     buff(1044, "modifier_temp_attack_speed_boosted"),
+    EffectDef {
+        retired: true,
+        ..buff(399, "modifier_undying_tombstone_bunker_friendly")
+    },
+    EffectDef {
+        retired: true,
+        ..debuff(400, "modifier_undying_tombstone_bunker_cooldown")
+    },
 ];
 
 const fn hero_effect_count() -> usize {
@@ -465,4 +479,19 @@ pub static EFFECTS: [EffectDef; EFFECT_COUNT] = {
 #[inline]
 pub fn effect_def(id: EffectId) -> Option<&'static EffectDef> {
     EFFECTS.get(usize::from(id.0)).filter(|def| !def.retired)
+}
+
+/// Whether a periodic effect keeps its fixed tick cadence when shortened by
+/// status resistance instead of compressing intervals to preserve total ticks.
+#[inline]
+pub const fn keeps_dot_interval(id: EffectId) -> bool {
+    matches!(
+        id,
+        EffectId::GORGON_GRASP_ROOT
+            | EffectId::ARCTIC_BURN_SLOW
+            | EffectId::ZEUS_CLOUD
+            | EffectId::LICH_FROST_SHIELD
+            | EffectId::LICH_ICE_SPIRE
+            | EffectId::DARK_SEER_ION_SHELL
+    )
 }

@@ -217,7 +217,7 @@ item 116 live item_recipe_lesser_crit
 item 117 live item_lesser_crit
 item 118 live item_recipe_greater_crit
 item 119 live item_greater_crit
-item 120 live item_recipe_revenants_brooch
+item 120 retired item_recipe_revenants_brooch
 item 121 live item_revenants_brooch
 item 122 live item_recipe_basher
 item 123 live item_basher
@@ -538,7 +538,7 @@ effect 117 live modifier_item_shivas_guard_aura
 effect 118 live modifier_item_shivas_guard_blast
 effect 119 live modifier_item_boots_of_bearing_aura
 effect 120 live modifier_item_boots_of_bearing_active
-effect 121 live modifier_item_boots_of_bearing_active_bonus
+effect 121 retired modifier_item_boots_of_bearing_active_bonus
 effect 122 live bota_spell_immunity
 
 effect 123 live modifier_item_crellas_crozier_debuff
@@ -554,7 +554,7 @@ effect 132 live modifier_ogre_seal_flop_slow
 effect 133 live modifier_smoke_of_deceit
 effect 134 live modifier_item_kobold_cup
 effect 135 live modifier_item_ash_legion_shield
-effect 136 live bota_item_ash_legion_shield_slow
+effect 136 retired bota_item_ash_legion_shield_slow
 effect 137 live modifier_pudge_swallow_hide
 
 hero 2 live npc_dota_hero_sven
@@ -1160,8 +1160,8 @@ ability 278 live undying_flesh_golem
 effect 396 live modifier_undying_decay_debuff_counter
 effect 397 live modifier_undying_decay_buff_counter
 effect 398 live modifier_undying_tombstone_zombie_modifier
-effect 399 live modifier_undying_tombstone_bunker_friendly
-effect 400 live modifier_undying_tombstone_bunker_cooldown
+effect 399 retired modifier_undying_tombstone_bunker_friendly
+effect 400 retired modifier_undying_tombstone_bunker_cooldown
 effect 401 live modifier_undying_flesh_golem
 effect 402 live modifier_undying_flesh_golem_slow
 effect 403 live modifier_undying_ceaseless_dirge_buff

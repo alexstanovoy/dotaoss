@@ -653,8 +653,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::DECAY_DEBUFF,
             EffectId::DECAY_BUFF,
             EffectId::TOMBSTONE_ZOMBIE_DEATHLUST,
-            EffectId::TOMBSTONE_BUNKER,
-            EffectId::TOMBSTONE_BUNKER_CD,
             EffectId::FLESH_GOLEM,
             EffectId::FLESH_GOLEM_PLAGUE,
             EffectId::CEASELESS_DIRGE_BUFF,
@@ -2115,13 +2113,6 @@ fn every_effect_is_shown_under_its_registered_id() {
         EffectId::ENCHANT_TOTEM_LEAP.0,
         "modifier_earthshaker_enchant_totem_leap".to_string(),
     ));
-    // Consolidated into EffectId(120) / EffectId(135) in U02; kept live in registry/ids.txt
-    // until centralized Wave 4 retirement so WIRE_FINGERPRINT stays stable across Waves 1-3.
-    shown.push((
-        121,
-        "modifier_item_boots_of_bearing_active_bonus".to_string(),
-    ));
-    shown.push((136, "bota_item_ash_legion_shield_slow".to_string()));
     shown_neutral_effects(&mut shown);
     let registry: Vec<RegisteredId> = registered(IdSpace::Effect).collect();
     for (id, name) in &shown {

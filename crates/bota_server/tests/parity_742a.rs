@@ -9627,11 +9627,7 @@ fn undying_shard_tombstone_cannot_bunker_allied_hero() {
     );
     m.advance(30);
 
-    let ally_bunkered = m
-        .hero(1)
-        .effects
-        .iter()
-        .any(|e| e.id == EffectId::TOMBSTONE_BUNKER)
+    let ally_bunkered = m.hero(1).effects.iter().any(|e| e.id == EffectId(399))
         || (m.hero(1).statuses.bits & StatusFlags::INVULNERABLE) != 0;
     assert!(
         !rej.is_empty() || !ally_bunkered,

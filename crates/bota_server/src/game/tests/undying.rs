@@ -277,7 +277,8 @@ fn tombstone_summon_periodic_deathlust_zombies_shard_bunker_expiry_and_talents()
         f.world
             .cast_tombstone(f.hero, 3, Target::Pos(f.mid + Vec2::from_ints(120, 0)))
     );
-    assert!(!f.has_effect(ally, Ef::TOMBSTONE_BUNKER));
+    assert!(bota_core::effect_def(Ef(399)).is_none());
+    assert!(!f.has_effect(ally, Ef(399)));
     assert!(!f.world.is_out_of_world(ally));
 
     // Initial Zombie spawns next to f.foe and attacks, applying BKB-piercing -5% Deathlust slow and gaining L4 frenzy (+50% MS, +80 AS).

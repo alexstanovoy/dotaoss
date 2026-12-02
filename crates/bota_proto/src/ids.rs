@@ -2794,10 +2794,6 @@ impl EffectId {
     pub const DECAY_BUFF: EffectId = EffectId(397);
     /// Undying's Tombstone Zombie Deathlust slow and frenzy (`modifier_undying_tombstone_zombie_modifier`).
     pub const TOMBSTONE_ZOMBIE_DEATHLUST: EffectId = EffectId(398);
-    /// Undying's Shard Tombstone friendly bunker hide (`modifier_undying_tombstone_bunker_friendly`).
-    pub const TOMBSTONE_BUNKER: EffectId = EffectId(399);
-    /// Undying's Shard Tombstone bunker re-entry cooldown (`modifier_undying_tombstone_bunker_cooldown`).
-    pub const TOMBSTONE_BUNKER_CD: EffectId = EffectId(400);
     /// Undying's Flesh Golem transformation (`modifier_undying_flesh_golem`).
     pub const FLESH_GOLEM: EffectId = EffectId(401);
     /// Undying's Flesh Golem attack slow and damage amplification debuff (`modifier_undying_flesh_golem_slow`).
