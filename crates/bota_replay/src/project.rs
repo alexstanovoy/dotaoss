@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use bota_proto::{
     AbilityId, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard, HeroId, Inflictor,
-    PlantedTreeView, SeenBy, ServerMsg, SlotId, SlotOrder, Speaker, StatusFlags, Team, UnitKind,
-    UnitView, Vec2, WorldView,
+    PlantedTreeView, ProjectileView, SeenBy, ServerMsg, SlotId, SlotOrder, Speaker, StatusFlags,
+    Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -254,6 +254,7 @@ struct StatefulMemory<'a> {
     next_planted_id: &'a mut u32,
     known_pools: &'a mut BTreeMap<EntityId, u8>,
     prev_raw_units: &'a BTreeMap<EntityId, RawUnitMeta>,
+    prev_projectiles: &'a [ProjectileView],
     prev_visible_units: &'a BTreeSet<EntityId>,
     prev_visible_teleport_slots: &'a BTreeSet<SlotId>,
 }
@@ -845,6 +846,8 @@ fn project_view_inner(
             unit_meta: &unit_meta,
             raw_unit_meta: &raw_unit_meta,
             prev_raw_units: state.as_ref().map(|m| m.prev_raw_units),
+            projectiles: &src.projectiles,
+            prev_projectiles: state.as_ref().map_or(&[], |m| m.prev_projectiles),
             scoreboard_units: &scoreboard_units,
             disguise_bodies: &disguise_bodies,
             disguised_heroes: &disguised_heroes,
@@ -887,6 +890,8 @@ struct EventProjectionCtx<'a> {
     unit_meta: &'a BTreeMap<EntityId, (Team, UnitKind)>,
     raw_unit_meta: &'a BTreeMap<EntityId, RawUnitMeta>,
     prev_raw_units: Option<&'a BTreeMap<EntityId, RawUnitMeta>>,
+    projectiles: &'a [ProjectileView],
+    prev_projectiles: &'a [ProjectileView],
     scoreboard_units: &'a BTreeSet<EntityId>,
     disguise_bodies: &'a BTreeSet<EntityId>,
     disguised_heroes: &'a BTreeSet<EntityId>,
@@ -924,6 +929,10 @@ impl EventProjectionCtx<'_> {
     fn sees_unit_pos(&self, id: EntityId) -> bool {
         self.raw_meta(id)
             .is_some_and(|meta| self.sees_point(meta.pos))
+    }
+
+    fn identifies(&self, id: EntityId) -> bool {
+        self.visible_units.contains(&id) && !self.disguise_bodies.contains(&id)
     }
 }
 
@@ -1078,37 +1087,48 @@ fn project_events_inner(
             EventKind::ItemUsed {
                 caster, at, target, ..
             } => {
-                let caster_vis = caster.is_some_and(|c| {
-                    ctx.visible_units.contains(&c) && !ctx.disguise_bodies.contains(&c)
-                });
-                let target_vis = target.is_some_and(|t| {
-                    ctx.visible_units.contains(&t) && !ctx.disguise_bodies.contains(&t)
-                });
-                let at_vis = at.is_some_and(|p| ctx.sees_point(p));
-                if !caster_vis && !target_vis && !at_vis {
+                let own_cast = caster.is_some_and(|id| ctx.is_own_unit(id));
+                if !own_cast && caster.is_none_or(|id| !ctx.identifies(id)) {
                     false
                 } else {
-                    if !caster_vis {
-                        *caster = None;
-                    }
-                    if !target_vis {
-                        *target = None;
-                    }
-                    if !caster_vis && !at_vis {
+                    let hidden_target = target.is_some_and(|id| !ctx.identifies(id));
+                    if !own_cast && (hidden_target || at.is_some_and(|p| !ctx.sees_point(p))) {
                         *at = None;
+                        *target = None;
+                    } else if hidden_target {
+                        *target = None;
                     }
                     true
                 }
             }
-            EventKind::Landed { caster, at, .. } => {
-                let caster_vis = caster.is_some_and(|c| {
-                    ctx.visible_units.contains(&c) && !ctx.disguise_bodies.contains(&c)
+            EventKind::Landed {
+                caster,
+                at,
+                missile,
+                ..
+            } => {
+                let flights = || ctx.projectiles.iter().chain(ctx.prev_projectiles);
+                let visible_target = missile.is_some_and(|id| {
+                    flights()
+                        .find(|p| p.id == id)
+                        .and_then(|p| p.target)
+                        .is_some_and(|target| {
+                            ctx.identifies(target)
+                                && ctx.raw_unit_meta.get(&target).is_some_and(|u| u.pos == *at)
+                        })
                 });
-                if !caster_vis && !ctx.sees_point(*at) {
+                let own_cast = caster.is_some_and(|id| ctx.is_own_unit(id));
+                if !own_cast && !visible_target && !ctx.sees_point(*at) {
                     false
                 } else {
-                    if !caster_vis {
+                    if !own_cast && caster.is_some_and(|id| !ctx.identifies(id)) {
                         *caster = None;
+                    }
+                    if missile.is_some_and(|id| {
+                        !flights()
+                            .any(|p| p.id == id && p.seen_by.is_none_or(|seen| seen.by(ctx.team)))
+                    }) {
+                        *missile = None;
                     }
                     true
                 }
@@ -1185,19 +1205,20 @@ fn project_events_inner(
                 if !unit_vis && !ctx.sees_unit_pos(*from) && !ctx.sees_unit_pos(*to) {
                     false
                 } else {
-                    if unit.is_some_and(|u| {
-                        !ctx.visible_units.contains(&u) || ctx.disguise_bodies.contains(&u)
-                    }) {
+                    if unit.is_some_and(|u| !ctx.identifies(u)) {
                         *unit = None;
                     }
                     true
                 }
             }
+            EventKind::ItemDestroyed { item, .. } | EventKind::ItemTaken { item, .. } => {
+                bota_core::item_def(*item).is_some_and(|def| def.public_loot)
+            }
+            EventKind::ItemPlaced { item, .. } => {
+                bota_core::item_def(*item).is_some_and(|def| def.public_placement)
+            }
             EventKind::StructureDestroyed { .. }
             | EventKind::BossFell { .. }
-            | EventKind::ItemDestroyed { .. }
-            | EventKind::ItemTaken { .. }
-            | EventKind::ItemPlaced { .. }
             | EventKind::BossRoared { .. }
             | EventKind::MegaCreeps { .. }
             | EventKind::BoughtBack { .. }
@@ -1367,6 +1388,8 @@ pub fn project_events_for_team_with_sight(
         unit_meta: &unit_meta,
         raw_unit_meta: &raw_unit_meta,
         prev_raw_units: None,
+        projectiles: &view.projectiles,
+        prev_projectiles: &[],
         scoreboard_units: &scoreboard_units,
         disguise_bodies: &disguise_bodies,
         disguised_heroes: &disguised_heroes,
@@ -1526,6 +1549,7 @@ pub struct TeamProjector {
     known_pools: BTreeMap<EntityId, u8>,
     // Previous & latest tick raw visibility state for event/order projection.
     last_raw_view: Option<WorldView>,
+    prev_projectiles: Vec<ProjectileView>,
     prev_raw_units: BTreeMap<EntityId, RawUnitMeta>,
     curr_raw_units: BTreeMap<EntityId, RawUnitMeta>,
     prev_visible_units: BTreeSet<EntityId>,
@@ -1573,6 +1597,7 @@ impl TeamProjector {
             next_planted_id: 0,
             known_pools: BTreeMap::new(),
             last_raw_view: None,
+            prev_projectiles: Vec::new(),
             prev_raw_units: BTreeMap::new(),
             curr_raw_units: BTreeMap::new(),
             prev_visible_units: BTreeSet::new(),
@@ -1733,6 +1758,10 @@ impl TeamProjector {
             next_planted_id: &mut self.next_planted_id,
             known_pools: &mut self.known_pools,
             prev_raw_units: &self.curr_raw_units,
+            prev_projectiles: self
+                .last_raw_view
+                .as_ref()
+                .map_or(&[], |view| &view.projectiles),
             prev_visible_units: &self.curr_visible_units,
             prev_visible_teleport_slots: &self.curr_visible_teleport_slots,
         };
@@ -1777,7 +1806,10 @@ impl TeamProjector {
         self.curr_visible_disguise_illusions = meta.visible_disguise_illusions;
         self.curr_disguise_bodies = meta.disguise_bodies;
         self.curr_disguised_heroes = meta.disguised_heroes;
-        self.last_raw_view = Some(raw.clone());
+        self.prev_projectiles = self
+            .last_raw_view
+            .replace(raw.clone())
+            .map_or_else(Vec::new, |view| view.projectiles);
 
         view
     }
@@ -1833,6 +1865,8 @@ impl TeamProjector {
             unit_meta: &unit_meta,
             raw_unit_meta: &self.curr_raw_units,
             prev_raw_units: Some(&self.prev_raw_units),
+            projectiles: &raw.projectiles,
+            prev_projectiles: &self.prev_projectiles,
             scoreboard_units: &scoreboard_units,
             disguise_bodies: &self.curr_disguise_bodies,
             disguised_heroes: &self.curr_disguised_heroes,
@@ -1850,8 +1884,7 @@ impl TeamProjector {
         out
     }
 
-    /// Projects an orders batch to this team's slots and remaps entity handles into this team's
-    /// namespace.
+    /// Projects an orders batch to this team's slots using handles already disclosed to the team.
     #[must_use]
     pub fn project_orders(&mut self, orders: &[SlotOrder]) -> Vec<SlotOrder> {
         let Some(raw) = self.last_raw_view.as_ref() else {
@@ -1863,17 +1896,22 @@ impl TeamProjector {
             .filter(|p| p.team == self.team)
             .map(|p| p.slot)
             .collect();
-        let mut out: Vec<SlotOrder> = orders
+        orders
             .iter()
             .filter(|o| team_slots.contains(&o.slot))
             .copied()
-            .collect();
-        self.assign_and_remap(|visit| {
-            for ord in &mut out {
-                ord.visit_ids(visit);
-            }
-        });
-        out
+            .filter_map(|mut order| {
+                let mut known = true;
+                order.visit_ids(&mut |id| {
+                    if let Some(local) = self.remapped_id(*id) {
+                        *id = local;
+                    } else {
+                        known = false;
+                    }
+                });
+                known.then_some(order)
+            })
+            .collect()
     }
 
     /// Projects a [`ServerMsg`] in sequence (initializing geometry on `MatchStart`, projecting
@@ -4400,6 +4438,228 @@ mod tests {
         raw.units[0].team = Team::Radiant;
         assert!(projector.project_view(&raw).units.is_empty());
         assert_eq!(projector.project_msg(&ping(22)), None);
+    }
+
+    #[test]
+    fn order_targets_use_existing_handles_including_their_generation() {
+        use bota_proto::{Order, Target};
+
+        let actor = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let target = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let slot = SlotId(0);
+        let mut raw = WorldView {
+            units: vec![test_hero(
+                target,
+                Team::Dire,
+                SlotId(5),
+                HeroId::SVEN,
+                SeenBy::default(),
+            )],
+            players: vec![test_player(slot, Team::Radiant, HeroId::PUDGE, actor)],
+            ..Default::default()
+        };
+        let attack = |id| SlotOrder {
+            slot,
+            unit: None,
+            order: Order::Attack {
+                target: Target::Unit(id),
+            },
+            queue: true,
+        };
+        let mut projector = TeamProjector::new(Team::Radiant);
+        let _ = projector.project_view(&raw);
+        assert!(projector.project_orders(&[attack(target)]).is_empty());
+        assert_eq!(projector.remapped_id(target), None);
+
+        raw.units[0].seen_by.as_mut().unwrap().radiant = true;
+        let local = projector.project_view(&raw).units[0].id;
+        let replacement = EntityId {
+            generation: 2,
+            ..target
+        };
+        assert_eq!(
+            projector.project_orders(&[attack(target), attack(replacement)]),
+            [attack(local)]
+        );
+        assert_eq!(projector.remapped_id(replacement), None);
+
+        raw.units[0].seen_by.as_mut().unwrap().radiant = false;
+        let _ = projector.project_view(&raw);
+        assert_eq!(projector.project_orders(&[attack(target)]), [attack(local)]);
+    }
+
+    fn event_sight_fixture() -> WorldView {
+        let visible = SeenBy {
+            radiant: true,
+            dire: true,
+        };
+        let mut eye = test_hero(
+            EntityId {
+                idx: 1,
+                generation: 1,
+            },
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            visible,
+        );
+        eye.vision_radius = Some(Fixed::from_int(800));
+        let caster = test_hero(
+            EntityId {
+                idx: 2,
+                generation: 1,
+            },
+            Team::Dire,
+            SlotId(5),
+            HeroId::SVEN,
+            visible,
+        );
+        let mut hidden = test_hero(
+            EntityId {
+                idx: 3,
+                generation: 1,
+            },
+            Team::Dire,
+            SlotId(6),
+            HeroId::LUNA,
+            SeenBy {
+                radiant: false,
+                dire: true,
+            },
+        );
+        hidden.pos = Vec2::from_ints(5000, 5000);
+        WorldView {
+            units: vec![eye, caster, hidden],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn enemy_item_use_redacts_the_point_and_target_together() {
+        let view = event_sight_fixture();
+        let [eye, caster, hidden] = view.units.as_slice() else {
+            unreachable!()
+        };
+        let use_item = |caster, at, target| EventKind::ItemUsed {
+            caster: Some(caster),
+            item: ItemId::BLINK_DAGGER,
+            at,
+            target,
+        };
+        for event in [
+            use_item(caster.id, Some(hidden.pos), Some(eye.id)),
+            use_item(caster.id, Some(eye.pos), Some(hidden.id)),
+        ] {
+            assert_eq!(
+                project_events_for_team(&[event], &view, Team::Radiant),
+                [use_item(caster.id, None, None)]
+            );
+        }
+        let own = use_item(eye.id, Some(hidden.pos), None);
+        let visible = use_item(caster.id, Some(eye.pos), Some(eye.id));
+        assert_eq!(
+            project_events_for_team(&[own.clone(), visible.clone()], &view, Team::Radiant),
+            [own, visible]
+        );
+
+        let fog_cast = use_item(hidden.id, Some(eye.pos), Some(eye.id));
+        assert!(project_events_for_team(&[fog_cast], &view, Team::Radiant).is_empty());
+    }
+
+    #[test]
+    fn visible_enemy_caster_does_not_disclose_a_fogged_landing() {
+        let view = event_sight_fixture();
+        let [eye, caster, hidden] = view.units.as_slice() else {
+            unreachable!()
+        };
+        let landed = |caster, at| EventKind::Landed {
+            caster: Some(caster),
+            at,
+            inflictor: Inflictor::Item(ItemId::BLOOD_GRENADE),
+            missile: None,
+        };
+        let fogged = landed(caster.id, hidden.pos);
+        let visible = landed(caster.id, eye.pos);
+        let own = landed(eye.id, hidden.pos);
+        assert_eq!(
+            project_events_for_team(
+                &[fogged, visible.clone(), own.clone()],
+                &view,
+                Team::Radiant
+            ),
+            [visible, own]
+        );
+    }
+
+    #[test]
+    fn a_landing_at_a_visible_target_does_not_name_an_unseen_missile() {
+        let mut view = event_sight_fixture();
+        view.units[0].vision_radius = None;
+        let target = &view.units[0];
+        let caster = view.units[2].id;
+        let at = target.pos;
+        let missile = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let shot = ProjectileView {
+            id: missile,
+            pos: view.units[2].pos,
+            facing: Angle::default(),
+            team: Team::Dire,
+            source: Some(caster),
+            target: Some(target.id),
+            inflictor: Some(Inflictor::Ability(AbilityId::MAGIC_MISSILE)),
+            seen_by: Some(SeenBy {
+                radiant: false,
+                dire: true,
+            }),
+            model: None,
+            disjointable: true,
+        };
+        view.projectiles.push(shot);
+        let mut projector = TeamProjector::new(Team::Radiant);
+        assert!(projector.project_view(&view).projectiles.is_empty());
+        view.projectiles.clear();
+        let _ = projector.project_view(&view);
+
+        let inflictor = Inflictor::Ability(AbilityId::MAGIC_MISSILE);
+        let reported = EventKind::Landed {
+            inflictor,
+            caster: Some(caster),
+            at,
+            missile: Some(missile),
+        };
+        let visible = EventKind::Landed {
+            inflictor,
+            caster: None,
+            at,
+            missile: None,
+        };
+        assert_eq!(projector.project_events(&[reported]), [visible]);
+        assert_eq!(projector.remapped_id(missile), None);
+    }
+
+    #[test]
+    fn older_replay_loot_events_follow_the_catalogue_visibility_policy() {
+        let view = event_sight_fixture();
+        let taken = |item| EventKind::ItemTaken {
+            item,
+            by: SlotId(6),
+            team: Team::Dire,
+        };
+        let announced = taken(ItemId::AEGIS);
+        let private = taken(ItemId::ROSHANS_BANNER);
+        assert_eq!(
+            project_events_for_team(&[private, announced.clone()], &view, Team::Radiant),
+            [announced]
+        );
     }
 
     #[test]
