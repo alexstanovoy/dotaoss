@@ -497,6 +497,15 @@ fn rod_of_atos_launches_tracking_projectile_that_roots_enemy() {
     let mut fx = HeroTestFixture::new(HeroId::LION, 500);
     give_item(&mut fx.world, fx.hero, 0, "item_rod_of_atos");
     full_mana(&mut fx.world, fx.hero);
+    let atos_def = bota_core::item_def(bota_core::item_by_key("item_rod_of_atos").expect("atos"))
+        .expect("atos def");
+    assert!(
+        matches!(
+            atos_def.effect,
+            bota_core::UseSpec::TargetEffect(spec) if spec.projectile_speed == Some(1900)
+        ),
+        "Rod of Atos projectile speed must be 1900 (L2)"
+    );
 
     let foe = fx.foe;
     use_item_on(&mut fx, 0, 0, foe);

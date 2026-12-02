@@ -719,6 +719,7 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
 
     let bag = f.world.inventory.get_mut(f.foe).unwrap();
     bag.slots[blink].as_mut().unwrap().cooldown = 0;
+    f.world.seats[1].item_clocks.clear();
     f.use_item(1, blink as u8, Target::Pos(center));
     f.step(3);
     assert!(f.pos(f.foe).within(center, radius));
@@ -732,5 +733,36 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
     assert!(
         f.pos(f.foe).within(center, radius),
         "a blink into the arena is held by it like anyone standing inside"
+    );
+}
+
+#[test]
+fn bulwark_point_target_faces_aim_and_grants_phased_movement() {
+    let mut f = mars_arena(400);
+    set_mars_skills(&mut f, 7, 0, 0, 4, 0);
+    let e_slot = slot_of(&f.world, f.hero, AbilityId::BULWARK);
+    let mars_pos = f.pos(f.hero);
+    let aim_north = Vec2 {
+        x: mars_pos.x,
+        y: mars_pos.y + Fixed::from_int(300),
+    };
+    let expected_facing = bota_core::facing_towards(mars_pos, aim_north);
+
+    // H2-121 & H2-122: point-targeted Bulwark faces the target point and grants phased movement.
+    assert!(f.world.begin_ability(
+        f.hero,
+        bota_proto::AbilitySlot(e_slot),
+        Target::Pos(aim_north)
+    ));
+    f.world.refresh_stats();
+    assert!(f.world.is_bulwark_active(f.hero));
+    assert_eq!(
+        f.world.transform.get(f.hero).expect("t").facing,
+        expected_facing,
+        "Point-targeted Bulwark must face the aimed point (H2-121)"
+    );
+    assert!(
+        stats_of(&f.world, f.hero).phased,
+        "Active Bulwark must grant phased movement (H2-122)"
     );
 }

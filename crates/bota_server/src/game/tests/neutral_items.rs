@@ -3707,3 +3707,39 @@ fn greedy_keeps_paying_80_gpm_past_750_gold_until_replaced() {
         "replacing Greedy with another enchantment must stop +80 GPM"
     );
 }
+
+#[test]
+fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
+    let mut world = duel_world(true, 7);
+    let rad = world.seats[0].unit.expect("radiant hero");
+    equip(
+        &mut world,
+        rad,
+        "item_serrated_shiv",
+        "item_enhancement_brawny",
+    );
+    let pos = world.pos(rad).expect("hero pos") + Vec2::from_ints(120, 0);
+    let roshan = world.spawn_unit(&bota_core::ROSHAN, Team::Neutral, pos);
+    // Give Roshan low current HP (1000) so 10% current HP (100) != fixed 200 (L3).
+    world.settle();
+    world.health.get_mut(roshan).expect("rosh hp").hp = Fixed::from_int(1000);
+    let hp_before = world.health.get(roshan).expect("hp").hp.to_int();
+
+    // Trigger attacks until Serrated Shiv procs once.
+    let mut procced = false;
+    for _ in 0..40 {
+        world.on_attack_landed_neutral(rad, roshan, 50, bota_core::ItemPotency::FULL);
+        if !world.hits.is_empty() {
+            let dmg = world.hits.back().expect("shiv hit").amount;
+            assert_eq!(
+                dmg, 200,
+                "Serrated Shiv must deal fixed 200 damage to Roshan, not 10% of current HP (L3)"
+            );
+            world.step();
+            procced = true;
+            break;
+        }
+    }
+    assert!(procced, "Serrated Shiv must proc on Roshan");
+    assert!(world.health.get(roshan).expect("hp").hp.to_int() < hp_before);
+}

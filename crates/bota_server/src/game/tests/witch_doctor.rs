@@ -394,9 +394,11 @@ fn death_ward_pure_pierces_bkb_true_strike_scepter_bounce_lifesteal_and_cancel()
         dmg2 > 200,
         "Scepter Death Ward must bounce to foe2 within 575, dmg2={dmg2}"
     );
+    // WD-06 (Dota 7.42a): Scepter Death Ward bounces without granting spell lifesteal.
     assert!(
-        hp_of(&fx.world, fx.hero).to_int() > wd_hp_0 + 30,
-        "Scepter Death Ward must grant 10% lifesteal to WD"
+        hp_of(&fx.world, fx.hero).to_int() < wd_hp_0 + 30,
+        "Scepter Death Ward must NOT grant lifesteal to WD (before={wd_hp_0}, after={})",
+        hp_of(&fx.world, fx.hero).to_int()
     );
 
     // Interrupting channel stops Death Ward immediately.
@@ -677,7 +679,7 @@ fn death_ward_is_non_spell_non_reflecting_attack_with_kill_credit_and_scepter_li
         "Witch Doctor must receive kill bounty gold"
     );
 
-    // With Aghanim's Scepter, Death Ward's explicit 10% lifesteal still heals Witch Doctor.
+    // WD-06 (Dota 7.42a): Aghanim's Scepter Death Ward grants bounce only, no lifesteal.
     grant_scepter(&mut fx.world, fx.hero);
     let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (300, 0));
     fx.world.set_order(foe2, UnitOrder::Hold);
@@ -694,9 +696,10 @@ fn death_ward_is_non_spell_non_reflecting_attack_with_kill_credit_and_scepter_li
     fx.step(60);
     let wd_scepter_healed = hp_of(&fx.world, fx.hero) - wd_hp_scepter_0;
     assert!(
-        wd_scepter_healed > expected_max_regen + Fixed::from_int(20),
-        "Scepter Death Ward must still apply explicit 10% lifesteal: healed={}",
-        wd_scepter_healed.to_int()
+        wd_scepter_healed <= expected_max_regen + Fixed::from_int(5),
+        "Scepter Death Ward must NOT lifesteal (WD-06): healed={}, expected_max_regen={}",
+        wd_scepter_healed.to_int(),
+        expected_max_regen.to_int()
     );
 }
 

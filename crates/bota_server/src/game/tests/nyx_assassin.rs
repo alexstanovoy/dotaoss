@@ -285,9 +285,11 @@ fn burrow_scepter_unburrow_invis_dmg_red_range_cdr_carapace_aoe_and_teardown() {
     );
     f.world.refresh_stats();
 
-    let range_before = f
-        .world
-        .ability_cast_range(f.hero, AbilityId::NYX_IMPALE, 4, false);
+    let reach_before = f.world.reach_of(
+        f.hero,
+        f.world
+            .ability_cast_range(f.hero, AbilityId::NYX_IMPALE, 4, false),
+    );
     let cd_before = f.world.ability_cooldown(f.hero, AbilityId::NYX_IMPALE, 4);
 
     let burrow_slot = slot_of(&f.world, f.hero, AbilityId::BURROW);
@@ -304,11 +306,15 @@ fn burrow_scepter_unburrow_invis_dmg_red_range_cdr_carapace_aoe_and_teardown() {
         "Burrow must grant invisibility"
     );
     assert_eq!(
-        f.world
-            .ability_cast_range(f.hero, AbilityId::NYX_IMPALE, 4, false),
-        range_before + 400,
-        "Burrow must grant +400 cast range to Impale"
+        f.world.reach_of(
+            f.hero,
+            f.world
+                .ability_cast_range(f.hero, AbilityId::NYX_IMPALE, 4, false),
+        ),
+        reach_before + 400,
+        "Burrow must grant +400 global cast range (Impale and items)"
     );
+    assert_eq!(stats_of(&f.world, f.hero).cast_range_bonus, 400);
     assert!(
         f.world.ability_cooldown(f.hero, AbilityId::NYX_IMPALE, 4) < cd_before,
         "Burrow must reduce Impale cooldown by 25%"
@@ -570,7 +576,7 @@ fn assert_carapace_preserved_barriers(f: &mut HeroTestFixture, drops_before: u8)
     assert!(!f.has_effect(creep, EffectId::STUNNED));
     assert!(f.has_modifier(f.hero, |held| matches!(
         held.kind,
-        ModifierKind::Barrier { remaining: 250, .. }
+        ModifierKind::Barrier { remaining: 270, .. }
     )));
 }
 
@@ -727,5 +733,63 @@ fn vendetta_ranged_ad_procs_on_impact_not_launch() {
     assert!(
         f.has_effect(f.foe, EffectId::NYX_VENDETTA_BREAK),
         "Ranged Vendetta must apply 4s Break on projectile impact"
+    );
+}
+
+#[test]
+fn nyx_scarab_burrow_l25_is_3x_and_vendetta_shard_is_200_pct_ms() {
+    // H2-189: L25 Scarab Metabolism (2x) + Burrow (3x) must be 3x regen, NOT 6x.
+    let mut f = nyx_arena(500);
+    set_nyx_skills(&mut f, 25, 1, 0, 0, 3);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
+    );
+    f.step(2);
+    let burrow_slot = slot_of(&f.world, f.hero, AbilityId::BURROW);
+    f.cast(0, burrow_slot, Target::None);
+    f.step(50);
+    assert!(f.has_effect(f.hero, EffectId::NYX_BURROW));
+    let regen_burrow = stats_of(&f.world, f.hero).hp_regen;
+
+    // Learn L25R Scarab Metabolism talent (slot 7): Burrow regen must stay 3x (not double to 6x).
+    grant_talent(&mut f.world, f.hero, 7);
+    f.step(1);
+    let regen_burrow_l25 = stats_of(&f.world, f.hero).hp_regen;
+    assert_eq!(
+        regen_burrow_l25, regen_burrow,
+        "Scarab Metabolism L25 + Burrow must remain 3x regen, not 6x (H2-189)"
+    );
+
+    // H2-190: Vendetta Shard grants +200% MS (not +200 flat), keeping 550 MS even under a -40% slow.
+    let mut f2 = nyx_arena(500);
+    set_nyx_skills(&mut f2, 18, 0, 0, 0, 3);
+    grant_shard(&mut f2.world, f2.hero);
+    let r_slot = slot_of(&f2.world, f2.hero, AbilityId::VENDETTA);
+    f2.cast(0, r_slot, Target::None);
+    f2.world.put_modifier(
+        f2.hero,
+        Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::SLOWED,
+                dispel: bota_core::Dispel::Basic,
+                stackable: false,
+                delta: bota_core::StatDelta {
+                    move_speed_pct: -40,
+                    ..bota_core::StatDelta::ZERO
+                },
+                flags: bota_core::ModFlags::NONE,
+            },
+            Some(f2.foe),
+            None,
+            Some(120),
+        ),
+    );
+    f2.step(2);
+    assert_eq!(
+        stats_of(&f2.world, f2.hero).move_speed.to_int(),
+        550,
+        "Vendetta Shard (+200% MS) must hold 550 MS under a -40% slow (H2-190)"
     );
 }

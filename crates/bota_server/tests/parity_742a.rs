@@ -6048,6 +6048,12 @@ fn ogre_magi_fire_shield_ignores_spell_damage() {
     g.max_ability(1, "lina_laguna_blade");
     g.teleport(0, ARENA_A);
     g.teleport(1, Vec2::from_ints(8300, 5000));
+    g.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
     g.advance(2);
 
     let fs = g.ability_slot(0, "ogre_magi_smash");
@@ -6068,6 +6074,7 @@ fn ogre_magi_fire_shield_ignores_spell_damage() {
         .and_then(|e| e.stacks)
         .expect("Fire Shield should have 3 stacks");
 
+    let hp_before = g.hero(0).hp;
     let laguna = g.ability_slot(1, "lina_laguna_blade");
     let ogre_as_lina = g.handle_as(1, 0).expect("Ogre visible");
     g.order(
@@ -6077,7 +6084,20 @@ fn ogre_magi_fire_shield_ignores_spell_damage() {
             target: Target::Unit(ogre_as_lina),
         },
     );
-    g.advance(30);
+    // Hold Lina right after Laguna Blade's 0.3s (9-tick) cast point so she does not auto-attack Ogre.
+    g.advance(10);
+    g.order(
+        1,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    g.advance(20);
+    assert!(
+        g.hero(0).hp < hp_before - 400,
+        "Laguna Blade must deal full spell damage through Fire Shield (before={hp_before}, after={})",
+        g.hero(0).hp
+    );
 
     let stacks_after = g
         .hero(0)
@@ -6205,7 +6225,21 @@ fn monkey_king_boundless_strike_spends_single_jingu_charge() {
             target: Target::Pos(Vec2::from_ints(8520, 5000)),
         },
     );
-    g.advance(25);
+    // Stop MK right after Boundless Strike's 0.4s (12-tick) cast point so Moon Shard auto-attack does not spend an extra charge.
+    g.advance(13);
+    g.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
+    g.advance(12);
+    assert!(
+        g.has_effect(1, EffectId::BOUNDLESS_STRIKE_STUN)
+            && g.has_effect(2, EffectId::BOUNDLESS_STRIKE_STUN)
+            && g.has_effect(3, EffectId::BOUNDLESS_STRIKE_STUN),
+        "Boundless Strike must hit all 3 enemy heroes"
+    );
 
     let stacks_after = jingu_charges(&mut g);
     assert_eq!(

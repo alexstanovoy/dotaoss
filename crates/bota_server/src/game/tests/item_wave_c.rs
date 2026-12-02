@@ -503,15 +503,23 @@ fn wind_waker_casts_on_ally_and_allows_self_movement_during_cyclone() {
     assert!(world.use_item(caster, 0, Target::Unit(wire_id(ally)), &mut events));
     assert!(world.stats.get(ally).expect("stats").invulnerable);
 
-    // Reset CD and self-cast Wind Waker -> caster can move at 300 speed while invulnerable!
+    // Reset CD and self-cast Wind Waker -> caster can move at 300 speed with unobstructed movement while invulnerable!
     world.inventory.get_mut(caster).expect("bag").slots[0]
         .as_mut()
         .expect("slot")
         .cooldown = 0;
+    for seat in &mut world.seats {
+        seat.item_clocks.clear();
+    }
     assert!(world.use_item(caster, 0, Target::Unit(wire_id(caster)), &mut events));
-    assert!(world.stats.get(caster).expect("stats").invulnerable);
+    let st = world.stats.get(caster).expect("stats");
+    assert!(st.invulnerable);
+    assert!(
+        st.unobstructed_movement,
+        "Wind Waker self-cyclone must grant unobstructed movement (L7)"
+    );
     assert_eq!(
-        world.stats.get(caster).expect("stats").move_speed.to_int(),
+        st.move_speed.to_int(),
         300,
         "Wind Waker self-cyclone sets move speed to 300"
     );

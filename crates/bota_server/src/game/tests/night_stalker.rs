@@ -434,15 +434,39 @@ fn dark_ascension_forces_night_flying_bonus_damage_scepter_refresh_and_reset_tea
         s_dark.flies,
         "Dark Ascension must grant flying movement/vision"
     );
+    // Dota 7.42a: Scepter resets basic cooldowns on hero kill, NOT on Dark Ascension cast.
+    assert!(
+        fx.world.abilities.get(fx.hero).unwrap().slots[VOID as usize].cooldown > 150,
+        "Scepter Dark Ascension cast must NOT reset Void cooldown"
+    );
+    assert!(
+        fx.world.abilities.get(fx.hero).unwrap().slots[CRIPPLING_FEAR as usize].cooldown > 150,
+        "Scepter Dark Ascension cast must NOT reset Crippling Fear cooldown"
+    );
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[DARK_ASCENSION as usize].cooldown = 500;
+    fx.world.immortal_heroes = false;
+    fx.world.health.get_mut(fx.foe).unwrap().hp = Fixed::from_int(10);
+    fx.world.push_hit(
+        Some(fx.hero),
+        fx.foe,
+        100,
+        bota_proto::DamageKind::Pure,
+        None,
+    );
+    fx.step(1);
     assert_eq!(
         fx.world.abilities.get(fx.hero).unwrap().slots[VOID as usize].cooldown,
         0,
-        "Scepter Dark Ascension must refresh Void cooldown"
+        "Scepter hero kill must reset Void cooldown"
     );
     assert_eq!(
         fx.world.abilities.get(fx.hero).unwrap().slots[CRIPPLING_FEAR as usize].cooldown,
         0,
-        "Scepter Dark Ascension must refresh Crippling Fear cooldown"
+        "Scepter hero kill must reset Crippling Fear cooldown"
+    );
+    assert!(
+        fx.world.abilities.get(fx.hero).unwrap().slots[DARK_ASCENSION as usize].cooldown > 400,
+        "Scepter hero kill must NOT reset Dark Ascension ultimate cooldown"
     );
 
     // L25 Left talent (slot 6): -35s Dark Ascension cooldown (130s -> 95s).

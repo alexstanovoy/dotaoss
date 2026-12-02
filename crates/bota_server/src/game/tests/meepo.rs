@@ -403,7 +403,7 @@ fn a_thrown_meepo_hurts_and_slows_and_an_unthrown_one_is_set_down_after_its_hold
 #[test]
 fn divided_we_stand_is_learned_at_three_ten_seventeen_and_twenty_four() {
     let def = bota_core::ability_def(AbilityId::DIVIDED_WE_STAND).unwrap();
-    assert_eq!(def.max_level, 4);
+    assert_eq!(def.max_level, 4, "DWS max_level must be 4 (H2-136)");
     let floors: Vec<u8> = (0..4)
         .map(|rank| bota_core::level_floor(def, rank))
         .collect();
@@ -427,6 +427,29 @@ fn divided_we_stand_is_learned_at_three_ten_seventeen_and_twenty_four() {
             "{level}"
         );
     }
+    // Rank 4 Divided We Stand spawns 4 clones (5 Meepos total).
+    let f = meepo(400, 24, [0, 0, 0], 4);
+    assert_eq!(clones(&f.world, f.hero).len(), 4);
+}
+
+#[test]
+fn meepo_geomancy_grants_land_movespeed_and_respects_break() {
+    let mut f = meepo(400, 1, [0, 0, 0], 0);
+    // Stand on dry land (not mid river water) so Geomancy dirt_move_speed (+2%) applies.
+    f.world.transform.get_mut(f.hero).expect("t").pos = Vec2::from_ints(8000, 5000);
+    f.world.refresh_stats();
+    assert!(!f.world.ground.water(f.pos(f.hero)));
+    let ms_active = stats_of(&f.world, f.hero).move_speed;
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(bota_core::ModifierKind::Broken, Some(f.foe), None, Some(60)),
+    );
+    f.world.refresh_stats();
+    let ms_broken = stats_of(&f.world, f.hero).move_speed;
+    assert!(
+        ms_active > ms_broken,
+        "Geomancy must grant bonus movement speed on land when unbroken (active={ms_active}, broken={ms_broken})"
+    );
 }
 
 #[test]

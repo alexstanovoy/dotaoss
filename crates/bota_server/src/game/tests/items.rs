@@ -1183,3 +1183,77 @@ fn an_aeon_disk_starts_its_six_second_cooldown_once_as_it_is_assembled() {
     assert!(world.move_item(SlotId(0), hero, at, 5));
     assert_eq!(disk(&world).cooldown, 0, "moving it starts no wait again");
 }
+
+#[test]
+fn tango_eats_planted_ironwood_tree_from_450_units() {
+    let (mut world, hero, tree) = a_hero_by_the_trees(ItemId::TANGO, 3);
+    let hero_pos = world.pos(hero).expect("hero pos");
+    // Place a planted Ironwood Tree 400 units away (beyond 165u normal Tango range, within 450u).
+    let spot = hero_pos + Vec2::from_ints(400, 0);
+    world.trees.plant(spot, world.tick + planted_tree_ticks());
+    assert!(
+        world.use_item(hero, 0, Target::Pos(spot), &mut Vec::new()),
+        "Tango must eat a planted Ironwood Tree from 400u (within 450u, L4)"
+    );
+    assert!(world.trees.planted().is_empty());
+    // Normal rooted tree beyond 165u still cannot be eaten from 400u.
+    world.transform.get_mut(hero).expect("t").pos = tree + Vec2::from_ints(400, 0);
+    assert!(
+        !world.use_item(hero, 0, Target::Pos(tree), &mut Vec::new()),
+        "Normal map tree must remain capped at 165u Tango range"
+    );
+}
+
+#[test]
+fn tranquil_boots_ignore_attacks_below_break_threshold_20() {
+    let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::SVEN, 200);
+    let tranquils = bota_core::item_by_key("item_tranquil_boots").expect("tranquil boots");
+    hand_item(&mut fx.world, fx.hero, tranquils, 0);
+    fx.world.settle();
+
+    // Attack dealing < 20 damage must NOT break Tranquil Boots (L8: break_threshold = 20).
+    let small = crate::game::Hit {
+        attack: true,
+        spell: false,
+        ..crate::game::Hit::spell(
+            Some(fx.foe),
+            None,
+            fx.hero,
+            10,
+            bota_proto::DamageKind::Pure,
+            rules::NOMINAL_BP,
+        )
+    };
+    fx.world.hits.push_back(small);
+    fx.world.step();
+    let cd_small = fx.world.inventory.get(fx.hero).expect("bag").slots[0]
+        .expect("tranquils")
+        .cooldown;
+    assert_eq!(
+        cd_small, 0,
+        "Attack dealing < 20 damage must NOT break Tranquil Boots (L8)"
+    );
+
+    // Attack dealing >= 20 damage MUST break Tranquil Boots for 13s.
+    let big = crate::game::Hit {
+        attack: true,
+        spell: false,
+        ..crate::game::Hit::spell(
+            Some(fx.foe),
+            None,
+            fx.hero,
+            25,
+            bota_proto::DamageKind::Pure,
+            rules::NOMINAL_BP,
+        )
+    };
+    fx.world.hits.push_back(big);
+    fx.world.step();
+    let cd_big = fx.world.inventory.get(fx.hero).expect("bag").slots[0]
+        .expect("tranquils")
+        .cooldown;
+    assert!(
+        cd_big > 10 * rules::TICKS_PER_SECOND,
+        "Attack dealing >= 20 damage must break Tranquil Boots (cd={cd_big})"
+    );
+}

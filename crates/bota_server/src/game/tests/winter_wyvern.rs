@@ -43,17 +43,45 @@ fn arctic_burn_grants_flying_range_current_hp_dot_and_scepter_toggle() {
     assert_eq!(st.attack_point, 100);
     assert_eq!(st.attack_range.to_int(), base_range + 325);
 
-    // Landing an attack applies ARCTIC_BURN_SLOW + periodic current-HP% Magical damage.
+    // Landing an attack applies ARCTIC_BURN_SLOW + periodic current-HP% Magical damage,
+    // and repeat non-Scepter attacks refresh its duration (Dota 7.42a).
+    f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
     let foe_hp_before = f.hp(f.foe);
     f.world.on_attack_landed_winter_wyvern(f.hero, f.foe);
     assert!(f.has_effect(f.foe, EffectId::ARCTIC_BURN_SLOW));
     f.step(20);
+    let left_before_refresh = f
+        .world
+        .modifiers
+        .get(f.foe)
+        .and_then(|m| {
+            m.active()
+                .find(|h| h.kind.effect_id() == EffectId::ARCTIC_BURN_SLOW)
+                .and_then(|h| h.ticks_left)
+        })
+        .expect("ARCTIC_BURN_SLOW active");
+    f.world.on_attack_landed_winter_wyvern(f.hero, f.foe);
+    let left_after_refresh = f
+        .world
+        .modifiers
+        .get(f.foe)
+        .and_then(|m| {
+            m.active()
+                .find(|h| h.kind.effect_id() == EffectId::ARCTIC_BURN_SLOW)
+                .and_then(|h| h.ticks_left)
+        })
+        .expect("ARCTIC_BURN_SLOW refreshed");
+    assert!(
+        left_after_refresh > left_before_refresh + 10,
+        "Non-Scepter repeat Arctic Burn attack must refresh debuff duration (before={left_before_refresh}, after={left_after_refresh})"
+    );
     assert!(
         f.hp(f.foe) < foe_hp_before,
         "Arctic Burn DoT must deal periodic current-HP% Magical damage"
     );
 
-    // Scepter turns Arctic Burn into a toggle draining 20 mana/s with +25% bonus MS.
+    // Scepter turns Arctic Burn into a toggle spending initial activation mana (115 at L4)
+    // and draining 20 mana/s with +25% bonus MS; toggling OFF costs 0 mana.
     f.world
         .remove_modifiers_where(f.hero, RemovalReason::Replaced, |_| true);
     grant_scepter(&mut f.world, f.hero);
@@ -65,7 +93,11 @@ fn arctic_burn_grants_flying_range_current_hp_dot_and_scepter_toggle() {
     let ms_before = stats_of(&f.world, f.hero).move_speed.to_int();
     let mana_before = f.world.mana.get(f.hero).expect("mana").mana;
     assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
-    assert_eq!(f.world.mana.get(f.hero).expect("mana").mana, mana_before);
+    assert_eq!(
+        f.world.mana.get(f.hero).expect("mana").mana,
+        mana_before - Fixed::from_int(115),
+        "Scepter Arctic Burn toggle ON must spend L4 activation mana (115)"
+    );
     let view = f.world.view(Team::Radiant);
     let burn = &view.unit(wire_id(f.hero)).expect("wyvern").abilities[0];
     assert!(burn.on);
