@@ -157,12 +157,28 @@ fn enemy_player_leaks(player: &bota_proto::PlayerView) -> bool {
         || player.courier_respawn_left.is_some()
 }
 
+fn is_public_enemy_illusion(unit: &bota_proto::UnitView) -> bool {
+    unit.effects
+        .iter()
+        .any(|e| e.id == bota_proto::EffectId::REFLECTION_ILLUSION)
+        || (unit.owner.is_none() && unit.statuses.bits & StatusFlags::INVULNERABLE != 0)
+        || (unit.hero == Some(HeroId::TERRORBLADE)
+            && unit
+                .abilities
+                .iter()
+                .any(|ab| ab.id == bota_proto::AbilityId::CONJURE_IMAGE))
+}
+
 fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
     !unit.queue.is_empty()
         || unit.ability_layout_epoch != 0
         || unit.active_item.is_some()
+        || unit.cast_rates.is_some()
         || unit.abilities.iter().any(|ability| {
-            ability.learnable.is_some() || ability.charges != 0 || ability.charge_restore_left != 0
+            ability.cooldown_left != 0
+                || ability.learnable.is_some()
+                || ability.charges != 0
+                || ability.charge_restore_left != 0
         })
         || unit
             .items
@@ -170,18 +186,43 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
             .flatten()
             .chain(&unit.town_portal)
             .any(|item| {
-                item.selling.is_some()
+                item.cooldown_left != 0
+                    || item.mute_left != 0
+                    || item.selling.is_some()
                     || item.locked.is_some()
                     || item.disassembly.is_some()
                     || item.rune.is_some()
             })
+        || unit.effects.iter().any(|effect| {
+            bota_core::effect_def(effect.id).is_some_and(|def| def.own_side_only)
+                && !(effect.id == bota_proto::EffectId::ILLUSION && is_public_enemy_illusion(unit))
+        })
+}
+
+fn team_knows_prognosticate(view: &WorldView, team: Team) -> bool {
+    view.units.iter().any(|unit| {
+        unit.team == team
+            && unit
+                .abilities
+                .iter()
+                .any(|ab| ab.id == bota_proto::AbilityId::PROGNOSTICATE)
+    }) || view.players.iter().any(|player| {
+        player.team == team
+            && (player.hero == HeroId::ORACLE
+                || player.kit.as_ref().is_some_and(|kit| {
+                    kit.abilities
+                        .iter()
+                        .any(|ab| ab.id == bota_proto::AbilityId::PROGNOSTICATE)
+                }))
+    })
 }
 
 /// What a side's view withholds from it is absent there, not a default: the
 /// other side's private player economy, xp, stash, kit, upgrades, courier bag
 /// and courier respawn wait, its order delays and shop stock, its Glyph's cooldown, its seats' open
 /// talents, its units' queued orders, unspent points and private item metadata,
-/// wrong-side vision grants, its heroes' draw waits, and a hold on a unit the
+/// wrong-side vision grants, its heroes' draw waits, opposing tethers,
+/// unauthorized Prognosticate predictions, and a hold on a unit the
 /// view does not carry.
 fn withheld(view: &WorldView) -> Result<(), SessionError> {
     for entry in &view.aggro {
@@ -192,6 +233,7 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
     let Some(team) = view.viewer else {
         return Ok(());
     };
+    let has_prognosticate = team_knows_prognosticate(view, team);
     let told_of_theirs = view
         .players
         .iter()
@@ -220,6 +262,13 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
             .iter()
             .filter(|unit| unit.team != team)
             .any(enemy_unit_leaks)
+        || view.tethers.iter().any(|tether| tether.viewer != team)
+        || (!has_prognosticate
+            && (view.predicted_power_rune.is_some()
+                || view
+                    .lairs
+                    .iter()
+                    .any(|lair| lair.predicted_respawn_at.is_some())))
         || view.aggro.iter().any(|entry| {
             entry.draw_wait.is_some()
                 && view
@@ -655,7 +704,21 @@ fn casts(view: &WorldView) -> Result<(), SessionError> {
             continue;
         };
         let point = match cast.ability {
-            Some(ability) => u64::from(bota_core::ability_cast_view_ticks(ability)),
+            Some(ability) => {
+                let ordinary = u64::from(bota_core::ability_cast_view_ticks(ability));
+                let uses_attack_point = bota_core::ability_def(ability)
+                    .and_then(|def| bota_core::ability_data(def.key))
+                    .is_some_and(|data| data.behavior.has(bota_core::Behavior::ATTACK));
+                if uses_attack_point {
+                    let attack_windup = (u64::from(unit.attack_point)
+                        * u64::from(rules::TICKS_PER_SECOND))
+                    .div_ceil(1000)
+                        + 1;
+                    ordinary.max(attack_windup)
+                } else {
+                    ordinary
+                }
+            }
             None => {
                 let ms = bota_core::ITEMS.iter().map(|d| d.point).max().unwrap_or(0);
                 (u64::from(ms) * u64::from(rules::TICKS_PER_SECOND)).div_ceil(1000)
@@ -1912,5 +1975,89 @@ mod leak_tests {
             own_hero_claims(owner, &bad_enemy_team, scoreboard, HeroId::DARK_SEER),
             Err(SessionError::AmbiguousOwnHero { .. })
         ));
+    }
+
+    #[test]
+    fn validate_casts_accepts_attack_point_windup_for_orb_attack_casts() {
+        for ability in [AbilityId::GLAIVES_OF_WISDOM, AbilityId::ARCANE_ORB] {
+            let mut view = clean_view();
+            view.units[0].attack_point = 500;
+            view.units[0].statuses.bits |= StatusFlags::CASTING;
+            view.units[0].cast = Some(bota_proto::CastView {
+                ability: Some(ability),
+                goes_off_in: 12,
+            });
+            assert_eq!(
+                validate_snapshot(&view),
+                Ok(()),
+                "manual orb cast {ability:?} uses attack_point windup"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_withheld_rejects_enemy_cast_rates_cds_mute_own_side_effects_tethers_and_prognosticate()
+     {
+        let clean = clean_view();
+        let expected = Err(SessionError::Stream(
+            "a side's view tells what the other side keeps to itself",
+        ));
+        let cases: [LeakCase; 8] = [
+            ("enemy.cast_rates", |v| {
+                v.units[1].cast_rates = Some((9000, 10000));
+            }),
+            ("enemy.ability.cooldown_left", |v| {
+                v.units[1].abilities[0].cooldown_left = 90;
+            }),
+            ("enemy.item.cooldown_left", |v| {
+                v.units[1].items[0].as_mut().unwrap().cooldown_left = 60;
+            }),
+            ("enemy.item.mute_left", |v| {
+                v.units[1].items[0].as_mut().unwrap().mute_left = 180;
+            }),
+            ("enemy.own_side_only_smoke", |v| {
+                v.units[1].effects.push(bota_proto::EffectView {
+                    id: bota_proto::EffectId::RUNE_DISGUISE,
+                    ticks_left: Some(60),
+                    stacks: None,
+                    caster: None,
+                    inflictor: None,
+                    ticks_total: Some(60),
+                });
+            }),
+            ("opposing.tether", |v| {
+                v.tethers.push(bota_proto::TetherView {
+                    id: EntityId {
+                        idx: 90,
+                        generation: 1,
+                    },
+                    inflictor: bota_proto::Inflictor::Ability(AbilityId::MEAT_HOOK),
+                    viewer: Team::Dire,
+                    source: None,
+                    head: None,
+                    spans: Vec::new(),
+                });
+            }),
+            ("unauthorized.predicted_power_rune", |v| {
+                v.predicted_power_rune = Some(Vec2::from_ints(1000, 1000));
+            }),
+            ("unauthorized.lair.predicted_respawn_at", |v| {
+                v.lairs.push(bota_proto::LairView {
+                    lair: 0,
+                    fell_at: Some(5),
+                    alive_known_by: bota_proto::SeenBy {
+                        radiant: true,
+                        dire: false,
+                    },
+                    falls: 1,
+                    predicted_respawn_at: Some(9000),
+                });
+            }),
+        ];
+        for (label, mutate) in cases {
+            let mut bad = clean.clone();
+            mutate(&mut bad);
+            assert_eq!(validate_snapshot(&bad), expected, "case {label}");
+        }
     }
 }

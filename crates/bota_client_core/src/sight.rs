@@ -119,18 +119,34 @@ impl SightGround {
         team: Team,
         lit: &mut [u64],
     ) {
+        self.lit_units_with_all_vision(units, team, false, lit);
+    }
+
+    fn lit_units_with_all_vision<'a>(
+        &self,
+        units: impl Iterator<Item = &'a bota_proto::UnitView> + 'a,
+        team: Team,
+        all_vision: bool,
+        lit: &mut [u64],
+    ) {
         if lit.len() != Self::LIT_WORDS {
             return;
         }
         lit.fill(0);
         let meta = self.statics.metadata();
         let last = rules::GRID_CELLS - 1;
-        for (at, radius) in unit_viewers(units, team, bota_core::map_of(meta.map), &meta.rules) {
-            let Some((cx, cy)) = CellGrid::cell_of(at) else {
+        for viewer in unit_viewers(
+            units,
+            team,
+            all_vision,
+            bota_core::map_of(meta.map),
+            &meta.rules,
+        ) {
+            let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
                 continue;
             };
-            let reach = (radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
-            let tier = self.statics.ground_tier(at);
+            let reach = (viewer.radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
+            let tier = self.statics.ground_tier(viewer.from);
             for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
                 let row = y * rules::GRID_CELLS;
                 for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
@@ -138,7 +154,13 @@ impl SightGround {
                     let word = &mut lit[index >> 6];
                     let mask = 1u64 << (index & 63);
                     if *word & mask == 0
-                        && self.sees_from(at, radius, tier, CellGrid::cell_center((x, y)))
+                        && self.sees_from(
+                            viewer.from,
+                            viewer.radius,
+                            tier,
+                            viewer.flying,
+                            CellGrid::cell_center((x, y)),
+                        )
                     {
                         *word |= mask;
                     }
@@ -169,18 +191,31 @@ impl SightGround {
         }
         lit.fill(false);
         let meta = self.statics.metadata();
-        for (at, radius) in viewers(view, team, bota_core::map_of(meta.map), &meta.rules) {
-            let Some((cx, cy)) = CellGrid::cell_of(at) else {
+        let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+        for viewer in viewers(
+            view,
+            team,
+            all_vision,
+            bota_core::map_of(meta.map),
+            &meta.rules,
+        ) {
+            let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
                 continue;
             };
-            let reach = (radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
-            let tier = self.statics.ground_tier(at);
+            let reach = (viewer.radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
+            let tier = self.statics.ground_tier(viewer.from);
             let last = rules::GRID_CELLS - 1;
             for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
                 for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
                     let slot = &mut lit[y * rules::GRID_CELLS + x];
                     if !*slot {
-                        *slot = self.sees_from(at, radius, tier, CellGrid::cell_center((x, y)));
+                        *slot = self.sees_from(
+                            viewer.from,
+                            viewer.radius,
+                            tier,
+                            viewer.flying,
+                            CellGrid::cell_center((x, y)),
+                        );
                     }
                 }
             }
@@ -189,8 +224,10 @@ impl SightGround {
 
     /// Whether `team` sees a point through units and grants in `view`.
     pub fn sees(&self, view: &WorldView, team: Team, at: Vec2) -> bool {
-        self.sees_units(view.units.iter(), team, at)
+        let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+        self.sees_units_with_all_vision(view.units.iter(), team, all_vision, at)
     }
+
     /// O(visible units × maximum sight ray length), bounded by the view and grid limits.
     pub fn sees_units<'a>(
         &self,
@@ -198,62 +235,328 @@ impl SightGround {
         team: Team,
         at: Vec2,
     ) -> bool {
+        self.sees_units_with_all_vision(units, team, false, at)
+    }
+
+    fn sees_units_with_all_vision<'a>(
+        &self,
+        units: impl Iterator<Item = &'a bota_proto::UnitView> + 'a,
+        team: Team,
+        all_vision: bool,
+        at: Vec2,
+    ) -> bool {
         let meta = self.statics.metadata();
-        unit_viewers(units, team, bota_core::map_of(meta.map), &meta.rules)
-            .any(|(from, radius)| self.sees_from(from, radius, self.statics.ground_tier(from), at))
+        unit_viewers(
+            units,
+            team,
+            all_vision,
+            bota_core::map_of(meta.map),
+            &meta.rules,
+        )
+        .any(|viewer| {
+            self.sees_from(
+                viewer.from,
+                viewer.radius,
+                self.statics.ground_tier(viewer.from),
+                viewer.flying,
+                at,
+            )
+        })
     }
 
     /// The server's rule for one viewer and one point: inside its vision,
-    /// on ground no higher than its own, along a line nothing stops.
-    fn sees_from(&self, from: Vec2, radius: Fixed, tier: u8, at: Vec2) -> bool {
+    /// on ground no higher than its own (unless flying vision), along a line nothing stops.
+    fn sees_from(&self, from: Vec2, radius: Fixed, tier: u8, flying: bool, at: Vec2) -> bool {
         from.within(at, radius)
             && bota_core::pit_sight_clear(
                 bota_core::map_of(self.statics.metadata().map).boss_zones,
                 from,
                 at,
             )
-            && self.statics.ground_tier(at) <= tier
-            && self.block.clear(from, tier, at)
+            && (flying
+                || (self.statics.ground_tier(at) <= tier && self.block.clear(from, tier, at)))
+    }
+
+    /// The static match metadata backing this sight ground.
+    pub(crate) fn statics(&self) -> &MatchStatic {
+        &self.statics
     }
 }
 
-/// A grant contributes sight only to the team it names. No unit of the game sees farther than
+#[derive(Clone, Copy, Debug)]
+struct Viewer {
+    from: Vec2,
+    radius: Fixed,
+    flying: bool,
+}
+
+/// Whether `unit` currently has flying vision (native fliers, flying couriers, or flying-vision buffs).
+pub(crate) fn unit_has_flying_vision(map: &bota_core::MapDef, unit: &bota_proto::UnitView) -> bool {
+    if crate::unit_definition(map, unit).is_some_and(|def| def.flies) {
+        return true;
+    }
+    if unit.kind == bota_proto::UnitKind::Courier && unit.level >= rules::COURIER_FLYING_LEVEL {
+        return true;
+    }
+    unit.effects.iter().any(|e| {
+        matches!(
+            e.id,
+            bota_proto::EffectId::FLYING
+                | bota_proto::EffectId::FIREFLY
+                | bota_proto::EffectId::DARK_ASCENSION
+                | bota_proto::EffectId::ARCTIC_BURN_FLIGHT
+                | bota_proto::EffectId::SILENT_AS_THE_GRAVE
+                | bota_proto::EffectId::GRAVEKEEPERS_CLOAK_AURA
+                | bota_proto::EffectId::TREE_DANCE_PERCH
+                | bota_proto::EffectId::JETPACK
+        )
+    })
+}
+
+/// A grant contributes ground sight only to the team it names. No unit of the game sees farther than
 /// [`bota_core::MAX_VISION`], so neither does one here, whatever a view says: a view of thousands
 /// claiming to would have every cell worked out for each of them.
 fn viewers<'a>(
     view: &'a WorldView,
     team: Team,
+    all_vision: bool,
     map: &'a bota_core::MapDef,
     rules: &bota_proto::MatchRules,
-) -> impl Iterator<Item = (Vec2, Fixed)> + 'a {
-    unit_viewers(view.units.iter(), team, map, rules)
+) -> impl Iterator<Item = Viewer> + 'a {
+    unit_viewers(view.units.iter(), team, all_vision, map, rules)
 }
+
+fn serves_team(side: Team, viewer: Team, all_vision: bool) -> bool {
+    side == viewer
+        || (all_vision && viewer != Team::Neutral && matches!(side, Team::Radiant | Team::Dire))
+}
+
 fn unit_viewers<'a>(
     units: impl Iterator<Item = &'a bota_proto::UnitView> + 'a,
     team: Team,
+    all_vision: bool,
     map: &'a bota_core::MapDef,
     rules: &bota_proto::MatchRules,
-) -> impl Iterator<Item = (Vec2, Fixed)> + 'a {
+) -> impl Iterator<Item = Viewer> + 'a {
     let blockers = bota_core::active_base_blockers(map, rules);
+    let max_vis = Fixed::from_int(bota_core::MAX_VISION);
     units
         .take(bota_proto::limits::MAX_VIEW_UNITS)
-        .filter_map(move |unit| {
-            let own = if unit.team == team {
-                unit.vision_radius
+        .flat_map(move |unit| {
+            let pit_blind = crate::unit_definition(map, unit).is_some_and(|def| def.pit_blind)
+                || unit.kind == bota_proto::UnitKind::Courier;
+            let own = if serves_team(unit.team, team, all_vision) {
+                let rad =
+                    bota_core::pit_vision(unit.vision_radius, pit_blind, unit.pos, map.boss_zones)
+                        .min(max_vis);
+                (rad > Fixed::ZERO).then(|| Viewer {
+                    from: unit.pos,
+                    radius: rad,
+                    flying: unit_has_flying_vision(map, unit),
+                })
             } else {
-                Fixed::ZERO
+                None
             };
             let grant = unit
                 .vision_grant
-                .filter(|(side, _)| *side == team)
-                .map_or(Fixed::ZERO, |(_, radius)| radius);
-            let radius = own.max(grant).min(Fixed::from_int(bota_core::MAX_VISION));
-            (radius > Fixed::ZERO).then_some((unit.pos, radius))
+                .filter(|(side, _)| serves_team(*side, team, all_vision))
+                .map(|(_, rad)| rad.min(max_vis))
+                .filter(|&rad| rad > Fixed::ZERO)
+                .map(|radius| Viewer {
+                    from: unit.pos,
+                    radius,
+                    flying: false,
+                });
+            own.into_iter().chain(grant)
         })
         .chain(
             blockers
                 .iter()
-                .filter(move |blocker| blocker.team == team)
-                .map(|blocker| (blocker.at, Fixed::from_int(bota_core::BASE_BLOCKER_VISION))),
+                .filter(move |blocker| serves_team(blocker.team, team, all_vision))
+                .map(|blocker| Viewer {
+                    from: blocker.at,
+                    radius: Fixed::from_int(bota_core::BASE_BLOCKER_VISION),
+                    flying: false,
+                }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::{
+        Angle, Attributes, CheatSwitches, EffectId, EffectView, EntityId, HeroId, MapId, MatchInfo,
+        ObjectiveSet, Pick, RulePreset, RuneSet, SlotId, StatusFlags, TickMode, UnitKind, UnitView,
+    };
+
+    fn cliff_statics() -> Arc<MatchStatic> {
+        let mut cells = vec![0x80u8; rules::GRID_CELLS * rules::GRID_CELLS];
+        // Make east half (x >= GRID_CELLS/2) cliff tier 2 (passable bit 0x80 | tier 2 = 0x82).
+        for y in 0..rules::GRID_CELLS {
+            for x in (rules::GRID_CELLS / 2)..rules::GRID_CELLS {
+                cells[y * rules::GRID_CELLS + x] = 0x82;
+            }
+        }
+        let mut rle = Vec::new();
+        let mut i = 0;
+        while i < cells.len() {
+            let v = cells[i];
+            let mut run = 1u16;
+            while i + usize::from(run) < cells.len()
+                && cells[i + usize::from(run)] == v
+                && run < u16::MAX
+            {
+                run += 1;
+            }
+            rle.push((run, v));
+            i += usize::from(run);
+        }
+        let info = MatchInfo {
+            match_id: 1,
+            map: MapId(0),
+            tick_rate: 30,
+            trees: Vec::new(),
+            terrain_cells: rules::GRID_CELLS as u32,
+            terrain_rle: rle,
+            opaque_cells: Vec::new(),
+            mode: TickMode::Lockstep,
+            picks: vec![
+                Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: HeroId::NIGHT_STALKER,
+                },
+                Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: HeroId::PUDGE,
+                },
+            ],
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            secret_shops: Vec::new(),
+            neutral_items: false,
+            cheats: true,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 0,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), RulePreset::SoloMid)
+            },
+        };
+        MatchStatic::new(&info).expect("valid match static")
+    }
+
+    fn unit_at(id: u32, team: Team, pos: Vec2, vision: i32) -> UnitView {
+        UnitView {
+            id: EntityId {
+                idx: id,
+                generation: 1,
+            },
+            kind: UnitKind::Hero,
+            team,
+            pos,
+            facing: Angle::default(),
+            hp: 600,
+            max_hp: 600,
+            mana: 300,
+            max_mana: 300,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::from_int(150),
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Fixed::from_int(vision),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: Some(HeroId::NIGHT_STALKER),
+            owner: Some(SlotId(0)),
+            level: 6,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            town_portal: None,
+            neutral: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+        }
+    }
+
+    #[test]
+    fn flying_vision_sees_uphill_and_all_vision_unions_both_sides() {
+        let statics = cliff_statics();
+        let low = CellGrid::cell_center((rules::GRID_CELLS / 2 - 2, rules::GRID_CELLS / 2));
+        let high = CellGrid::cell_center((rules::GRID_CELLS / 2 + 2, rules::GRID_CELLS / 2));
+        let far_dire = CellGrid::cell_center((rules::GRID_CELLS - 32, rules::GRID_CELLS / 2));
+        assert!(statics.ground_tier(low) < statics.ground_tier(high));
+
+        let ground = SightGround::lay(&statics, None).expect("sight ground");
+
+        // 1. Ground hero on low ground cannot see uphill.
+        let mut rad = unit_at(1, Team::Radiant, low, 1000);
+        let mut view = WorldView {
+            tick: 1,
+            units: vec![rad.clone()],
+            ..Default::default()
+        };
+        assert!(!ground.sees(&view, Team::Radiant, high));
+
+        // 2. Dark Ascension grants flying vision -> sees uphill!
+        rad.effects.push(EffectView {
+            id: EffectId::DARK_ASCENSION,
+            ticks_left: Some(300),
+            stacks: None,
+            caster: Some(rad.id),
+            inflictor: None,
+            ticks_total: Some(300),
+        });
+        view.units[0] = rad;
+        assert!(
+            ground.sees(&view, Team::Radiant, high),
+            "flying vision (Dark Ascension) must see uphill across a cliff"
+        );
+
+        // 3. all_vision lets Radiant see points visible to Dire.
+        let dire = unit_at(2, Team::Dire, far_dire, 800);
+        view.units.push(dire);
+        assert!(!ground.sees(&view, Team::Radiant, far_dire));
+        view.cheats = Some(CheatSwitches {
+            all_vision: true,
+            creeps: true,
+            free_spells: false,
+        });
+        assert!(
+            ground.sees(&view, Team::Radiant, far_dire),
+            "all_vision must expose both teams' sight"
+        );
+    }
 }

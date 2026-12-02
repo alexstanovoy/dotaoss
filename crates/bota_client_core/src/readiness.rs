@@ -14,6 +14,7 @@ pub(crate) struct BackpackContext {
     slots: [SwapItem; SWAP_SLOTS],
     at_shop: bool,
     confirmed_sequence: u32,
+    own_hero: Option<bota_proto::EntityId>,
 }
 
 pub(crate) fn backpack_context(session: &ClientSession) -> BackpackContext {
@@ -40,6 +41,9 @@ pub(crate) fn backpack_context(session: &ClientSession) -> BackpackContext {
         at_shop: hero.is_some_and(|hero| {
             bota_core::at_any_shop(session.statics().as_ref(), hero.pos, hero.bound)
         }),
+        own_hero: hero
+            .map(|hero| hero.id)
+            .or_else(|| player.and_then(|p| p.unit)),
     }
 }
 
@@ -266,9 +270,12 @@ impl LocalWaits {
         latency: OrderLatency,
         context: &BackpackContext,
     ) {
-        let (Order::Swap { from, to }, None) = (issued.order, issued.unit) else {
+        let Order::Swap { from, to } = issued.order else {
             return;
         };
+        if issued.unit.is_some() && issued.unit != context.own_hero {
+            return;
+        }
         let apply_tick = given_tick.saturating_add(latency.lands());
         let from = usize::from(from.0);
         let to = usize::from(to.0);
@@ -382,8 +389,10 @@ pub(crate) fn wait_started_by(
     let Order::Use { slot, .. } = issued.order else {
         return None;
     };
+    let own_hero = session.own_hero();
     let (body, unit) = match issued.unit {
-        None => (ControlledUnit::Hero, session.own_hero()?),
+        None => (ControlledUnit::Hero, own_hero?),
+        Some(id) if own_hero.is_some_and(|hero| hero.id == id) => (ControlledUnit::Hero, own_hero?),
         Some(id) => (
             ControlledUnit::Courier,
             session.own_courier().filter(|courier| courier.id == id)?,

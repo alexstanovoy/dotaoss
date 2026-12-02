@@ -262,10 +262,21 @@ impl ReplayPlayer {
                 },
             };
             let tick = match &record {
-                ReplayRecord::Orders { tick, .. } => Some(*tick),
+                ReplayRecord::Orders { tick, .. }
+                | ReplayRecord::Leave { tick, .. }
+                | ReplayRecord::Msg(
+                    ServerMsg::Events { tick, .. }
+                    | ServerMsg::PauseChanged { tick, .. }
+                    | ServerMsg::Orders { tick, .. },
+                ) => Some(*tick),
                 ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.tick),
-                ReplayRecord::Heard(heard) => heard.tick,
-                ReplayRecord::Leave { tick, .. } => Some(*tick),
+                ReplayRecord::Msg(ServerMsg::MatchOver { stats, .. })
+                | ReplayRecord::Msg(ServerMsg::MatchAborted {
+                    stats: Some(stats), ..
+                }) => Some(stats.duration),
+                ReplayRecord::Heard(heard) | ReplayRecord::Msg(ServerMsg::Heard(heard)) => {
+                    heard.tick
+                }
                 _ => None,
             };
             if self.started && tick.is_some_and(|tick| f64::from(tick) > self.clock_ticks) {

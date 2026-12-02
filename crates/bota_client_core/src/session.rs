@@ -318,6 +318,7 @@ impl ClientSession {
         msg: ServerMsg,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
+        self.check_not_ended()?;
         self.count_message(&msg)?;
         match msg {
             ServerMsg::Heard(heard) => Ok(self.ingest_heard(heard)),
@@ -514,6 +515,7 @@ impl ClientSession {
         mut view: Arc<WorldView>,
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
+        self.check_not_ended()?;
         self.check_snapshot_pending()?;
         validate::snapshot(&self.expectations(), &view)?;
         if O::MODIFIES_VIEW {
@@ -536,6 +538,7 @@ impl ClientSession {
         &mut self,
         shared: &SharedTeamView,
     ) -> Result<Ingested, SessionError> {
+        self.check_not_ended()?;
         if !Arc::ptr_eq(&self.statics, &shared.statics) {
             return Err(SessionError::Stream("shared view belongs to another match"));
         }
@@ -543,6 +546,15 @@ impl ClientSession {
         validate::shared_seat(&self.expectations(), &shared.view)?;
         self.fold_validated_snapshot(Arc::clone(&shared.view), &mut ())
             .map_err(Into::into)
+    }
+
+    fn check_not_ended(&self) -> Result<(), SessionError> {
+        if self.ended.is_some() {
+            return Err(SessionError::Stream(
+                "server sent a message after the match ended",
+            ));
+        }
+        Ok(())
     }
 
     fn check_snapshot_pending(&self) -> Result<(), SessionError> {
@@ -592,7 +604,7 @@ impl ClientSession {
                 obs.on_events(self, skipped.tick, &skipped.events, EventSource::Skipped)
                     .map_err(IngestError::Observer)?;
             }
-            self.record_events(skipped.tick, &skipped.events);
+            self.record_events_with_view(skipped.tick, &skipped.events, Some(&view));
         }
         let res = self.finish_snapshot_fold(view);
         if O::OBSERVES_SNAPSHOT_FOLD {
@@ -647,6 +659,7 @@ impl ClientSession {
         events: &[EventKind],
         obs: &mut O,
     ) -> Result<Ingested, IngestError<O::Error>> {
+        self.check_not_ended()?;
         validate::events(tick, events, self.last_event_tick)?;
         if self.strict() && self.stream.pending_tick != Some(tick) {
             return Err(SessionError::Stream(
@@ -656,7 +669,7 @@ impl ClientSession {
         }
         obs.on_events(self, tick, events, EventSource::Live)
             .map_err(IngestError::Observer)?;
-        self.record_events(tick, events);
+        self.record_events_with_view(tick, events, None);
         self.stream.pending_tick = None;
         Ok(Ingested::TickComplete { tick })
     }
@@ -805,7 +818,14 @@ impl ClientSession {
     }
 
     /// Folds one tick's events in, its own or a skipped one's.
-    fn record_events(&mut self, tick: u32, events: &[EventKind]) {
+    /// For `skipped_ticks`, `incoming` provides the incoming snapshot's clock, viewer, and units
+    /// so skipped events are not evaluated against a stale or absent `self.current`.
+    fn record_events_with_view(
+        &mut self,
+        tick: u32,
+        events: &[EventKind],
+        incoming: Option<&WorldView>,
+    ) {
         assert!(self.last_event_tick.is_none_or(|previous| previous < tick));
         self.tracks.fold_events(tick, events);
         self.item_uses.events(tick, events);
@@ -813,14 +833,18 @@ impl ClientSession {
             map_of(self.statics.metadata().map),
             self.statics.metadata().tick_rate,
         );
+        let ctx_view = incoming.or(self.current.as_deref());
+        let viewer = match self.owner {
+            Some(owner) => Some(owner.team),
+            None => ctx_view.and_then(|view| view.viewer),
+        };
         let game_tick = tick.saturating_add(
-            self.current()
+            ctx_view
                 .and_then(|view| view.clock)
                 .map_or(0, |shift| shift.game),
         );
         self.scan.take(events, game_tick);
-        self.neutral
-            .take(events, self.current.as_deref(), self.viewer());
+        self.neutral.take(events, ctx_view, viewer);
         for event in events {
             // What is restated every batch would crowd out what happened.
             if matches!(
@@ -1701,5 +1725,70 @@ pub(crate) mod tests {
         pq.give(2, explicit, 2, &hero);
         assert_eq!(pq.owed_for(None), pq.owed_for(Some(hero.id)));
         assert!(pq.waits(2));
+    }
+
+    #[test]
+    fn skipped_ticks_use_incoming_snapshot_clock_and_viewer() {
+        let mut session = ClientSession::spectator(test_statics(), SessionOptions::default());
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        let mut snap = view_at(100, vec![hero]);
+        snap.viewer = Some(Team::Radiant);
+        snap.clock = Some(bota_proto::ClockShift { game: 500, day: 0 });
+        snap.skipped_ticks.push(bota_proto::SkippedTick {
+            tick: 99,
+            events: vec![EventKind::Scan {
+                team: Team::Radiant,
+                charges: 0,
+                next_charge_in: Some(100),
+                radars: Vec::new(),
+            }],
+        });
+        session.ingest_snapshot(snap, &mut ()).unwrap();
+        let scan = session.scan(Team::Radiant).expect("scan tracked");
+        // At game_tick = 100 + 500 = 600, next_charge_in was 100 at skipped game_tick = 99 + 500 = 599 -> 99 left!
+        // With stale self.current() (None -> clock shift 0), skipped game_tick was 99, so 99 + 100 = 199 <= 600 -> wrongly recharged to 1!
+        assert_eq!(
+            scan.ledger.charges, 0,
+            "skipped_ticks must compute game_tick against the incoming snapshot clock"
+        );
+    }
+
+    #[test]
+    fn session_rejects_messages_after_match_over() {
+        let mut session = ClientSession::spectator(test_statics(), SessionOptions::default());
+        let hero = unit_row(1, UnitKind::Hero, 600);
+        session
+            .ingest(
+                ServerMsg::Snapshot {
+                    view: view_at(1, vec![hero.clone()]),
+                },
+                &mut (),
+            )
+            .unwrap();
+        session
+            .ingest(
+                ServerMsg::MatchOver {
+                    winner: Team::Radiant,
+                    stats: bota_proto::MatchStats {
+                        duration: 1,
+                        slots: Vec::new(),
+                        leaves: Vec::new(),
+                    },
+                },
+                &mut (),
+            )
+            .unwrap();
+        let err = session
+            .ingest(
+                ServerMsg::Snapshot {
+                    view: view_at(2, vec![hero]),
+                },
+                &mut (),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(err, IngestError::Session(SessionError::Stream(_))),
+            "post-MatchOver snapshot must be rejected, got {err:?}"
+        );
     }
 }

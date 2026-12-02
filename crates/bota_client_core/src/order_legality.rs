@@ -512,25 +512,35 @@ impl OrderContext<'_> {
     }
 
     fn consume_edda(&self, body: &UnitView, slot: AbilitySlot) -> Verdict {
-        let eligible = body
-            .abilities
-            .get(usize::from(slot.0))
-            .is_some_and(|ability| bota_core::heroes::winter_wyvern::edda_can_upgrade(ability.id));
+        let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
+            return Verdict::Illegal(RejectReason::EmptySlot);
+        };
+        if body.kind != UnitKind::Hero
+            || readiness::copied_bag(self.view, body)
+            || !bota_core::heroes::winter_wyvern::edda_can_upgrade(ability.id)
+            || body.abilities.iter().any(|ab| {
+                bota_core::heroes::winter_wyvern::edda_can_upgrade(ab.id) && ab.max_level > 4
+            })
+        {
+            return Verdict::Illegal(RejectReason::NotCastable);
+        }
         let edda = body
             .items
             .iter()
+            .take(bota_core::rules::INVENTORY_SLOTS)
             .flatten()
-            .find(|item| item.id == bota_proto::ItemId::ELDWURMS_EDDA);
-        let Some(edda) = edda.filter(|_| eligible) else {
+            .find(|item| {
+                item.id == bota_proto::ItemId::ELDWURMS_EDDA
+                    && (item.owner == SlotId(u8::MAX)
+                        || body.owner.is_none_or(|holder| holder == item.owner))
+            });
+        let Some(edda) = edda else {
             return Verdict::Illegal(RejectReason::NotCastable);
         };
         if edda.cooldown_left > 0 {
             return Verdict::Illegal(RejectReason::OnCooldown);
         }
-        Verdict::from_check(
-            observed_control(body).allows(Act::Item),
-            RejectReason::Disabled,
-        )
+        readiness::item_control(body)
     }
 
     fn navigation(&self, body: &UnitView, target: Target) -> Verdict {
@@ -605,6 +615,16 @@ impl OrderContext<'_> {
             || (ability.id == AbilityId::STATIC_REMNANT && (self_target || target == Target::None))
         {
             return ready;
+        }
+        if ability.id == AbilityId::ENCHANT_TOTEM
+            && ability.aim == Aim::Point
+            && matches!(target, Target::Unit(_))
+        {
+            return if self_target {
+                ready
+            } else {
+                Verdict::Illegal(RejectReason::WrongTargetKind)
+            };
         }
         let Some(def) = bota_core::ability_def(ability.id) else {
             return ready;
@@ -756,6 +776,10 @@ impl OrderContext<'_> {
         allied: bool,
         ready: Verdict,
     ) -> Option<Verdict> {
+        if def.id == bota_proto::AbilityId::REACTIVE_TAZER && allied && readiness::spirit_bear(mark)
+        {
+            return Some(ready);
+        }
         if def.id == bota_proto::AbilityId::DEATH_PACT {
             if allied {
                 return Some(
@@ -847,10 +871,20 @@ impl OrderContext<'_> {
         if queue && body.queue.len() >= bota_core::rules::MAX_QUEUED_ORDERS {
             return Verdict::Illegal(RejectReason::QueueFull);
         }
+        if body.kind != UnitKind::Hero && !readiness::spirit_bear(body) {
+            return Verdict::Illegal(RejectReason::EmptySlot);
+        }
         let verdict = match neutral {
             Some(item) => self.use_item_view(body, ItemSlot::NEUTRAL, item, target),
             None => Verdict::Illegal(RejectReason::EmptySlot),
-        };
+        }
+        .and(command_control(
+            body,
+            Order::Use {
+                slot: ItemSlot::NEUTRAL,
+                target,
+            },
+        ));
         let waits = neutral
             .and_then(|item| item_def(item.id))
             .is_some_and(|def| !def.immediate);
@@ -1442,6 +1476,184 @@ mod tests {
         assert_eq!(
             ability_readiness(&unit, &mk_view(AbilityId::CAPTURE)),
             Verdict::Illegal(RejectReason::EmptySlot)
+        );
+    }
+
+    #[test]
+    fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
+        let mut hero = dummy_body(500, false);
+        hero.owner = Some(SlotId(0));
+        hero.team = Team::Radiant;
+        let mut courier = dummy_body(500, false);
+        courier.id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        courier.kind = UnitKind::Courier;
+        courier.hero = None;
+        courier.owner = Some(SlotId(0));
+        courier.team = Team::Radiant;
+
+        let mut player = PlayerView {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::PUDGE,
+            unit: Some(hero.id),
+            level: 6,
+            xp: 0,
+            gold: Some(600),
+            stash: Some(vec![None; 6]),
+            kit: None,
+            kills: 0,
+            deaths: 0,
+            assists: 0,
+            last_hits: 0,
+            denies: 0,
+            respawn_left: 0,
+            creep_score: None,
+            seen_at: Some(1),
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: None,
+            scepter_active: None,
+            current_net_worth: None,
+            courier_bag: None,
+            courier_respawn_left: None,
+        };
+
+        let neutral_item = ItemView {
+            id: ItemId::BLINK_DAGGER,
+            charges: None,
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 0,
+            range: 1200,
+            aim: Some(Aim::Point),
+            for_sale: false,
+            owner: SlotId(0),
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        };
+
+        // 1. Courier must NOT be allowed to use ItemSlot::NEUTRAL.
+        let view_courier = WorldView {
+            tick: 10,
+            viewer: Some(Team::Radiant),
+            players: vec![player.clone()],
+            units: vec![hero.clone(), courier.clone()],
+            ..Default::default()
+        };
+        let ctx = OrderContext::new(
+            &view_courier,
+            &player,
+            bota_core::map_of(bota_core::DOTA_ID),
+            bota_core::rules_for(bota_core::DOTA_ID, RulePreset::SoloMid),
+            Catalogue::FULL,
+            false,
+        );
+        assert_eq!(
+            ctx.check_use_neutral(
+                true,
+                Some(courier.id),
+                Some(&neutral_item),
+                Target::Pos(Vec2::from_ints(500, 500)),
+                false,
+            ),
+            Verdict::Illegal(RejectReason::EmptySlot),
+            "courier cannot use hero neutral slot"
+        );
+
+        // 2. Hero under Infest cannot use neutral item (command_control).
+        let mut infested_hero = hero.clone();
+        infested_hero.effects.push(EffectView {
+            id: EffectId::INFEST,
+            ticks_left: None,
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: None,
+        });
+        let view_infest = WorldView {
+            tick: 10,
+            viewer: Some(Team::Radiant),
+            players: vec![player.clone()],
+            units: vec![infested_hero],
+            ..Default::default()
+        };
+        let ctx_inf = OrderContext::new(
+            &view_infest,
+            &player,
+            bota_core::map_of(bota_core::DOTA_ID),
+            bota_core::rules_for(bota_core::DOTA_ID, RulePreset::SoloMid),
+            Catalogue::FULL,
+            false,
+        );
+        assert_eq!(
+            ctx_inf.check_use_neutral(
+                true,
+                None,
+                Some(&neutral_item),
+                Target::Pos(Vec2::from_ints(500, 500)),
+                false,
+            ),
+            Verdict::Illegal(RejectReason::Disabled),
+            "check_use_neutral must enforce command_control (Infest)"
+        );
+
+        // 3. ConsumeEdda must ignore backpack slots (slots 6..9) and foreign owners!
+        let mut edda_hero = hero.clone();
+        edda_hero.abilities = vec![AbilityView {
+            id: AbilityId::MEAT_HOOK,
+            level: 4,
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: 110,
+            range: 1300,
+            aim: Aim::Point,
+            passive: false,
+            on: false,
+            can_level: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+        }];
+        let mut edda_item = neutral_item;
+        edda_item.id = ItemId::ELDWURMS_EDDA;
+        edda_item.aim = None;
+        edda_hero.items = vec![None, None, None, None, None, None, Some(edda_item)];
+        player.unit = Some(edda_hero.id);
+        let view_edda = WorldView {
+            tick: 10,
+            viewer: Some(Team::Radiant),
+            players: vec![player.clone()],
+            units: vec![edda_hero],
+            ..Default::default()
+        };
+        let ctx_edda = OrderContext::new(
+            &view_edda,
+            &player,
+            bota_core::map_of(bota_core::DOTA_ID),
+            bota_core::rules_for(bota_core::DOTA_ID, RulePreset::SoloMid),
+            Catalogue::FULL,
+            false,
+        );
+        assert_eq!(
+            ctx_edda.check(
+                None,
+                Order::ConsumeEdda {
+                    slot: AbilitySlot(0)
+                },
+                false
+            ),
+            Verdict::Illegal(RejectReason::NotCastable),
+            "ConsumeEdda must not search backpack slots"
         );
     }
 }

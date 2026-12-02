@@ -416,7 +416,11 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
             (unit.abilities.get(usize::from(slot.0)).map(|a| a.id), None)
         }
         (Order::Use { slot, .. }, Some(unit)) => {
-            let item = if slot == ItemSlot::NEUTRAL && issued.unit.is_none() {
+            let is_own_hero = issued.unit.is_none()
+                || session
+                    .own_hero()
+                    .is_some_and(|hero| Some(hero.id) == issued.unit);
+            let item = if slot == ItemSlot::NEUTRAL && is_own_hero {
                 session.my_neutral_slot().map(|eq| eq.artifact)
             } else {
                 item_in(unit, slot).map(|i| i.id)
@@ -493,5 +497,105 @@ mod tests {
         assert_eq!(ledger.standing(Some(clone)), None);
         assert_eq!(ledger.standing(Some(courier)), Some((2, courier_move)));
         assert_eq!(ledger.standing(Some(summon)), Some((3, summon_atk)));
+    }
+
+    #[test]
+    fn explicit_own_hero_id_matches_none_for_local_waits_and_ends_body() {
+        let mut session = crate::ClientSession::seat(
+            crate::MatchStatic::new(&crate::session::tests::test_match_info()).unwrap(),
+            bota_proto::SlotId(0),
+            None,
+            crate::SessionOptions::default(),
+        )
+        .unwrap();
+        let mut hero = crate::session::tests::unit_row(1, bota_proto::UnitKind::Hero, 600);
+        let tp = bota_proto::ItemView {
+            id: bota_proto::ItemId::TOWN_PORTAL_SCROLL,
+            charges: Some(1),
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 75,
+            range: 0,
+            aim: Some(bota_proto::Aim::Building),
+            for_sale: false,
+            owner: bota_proto::SlotId(0),
+            selling: Some(false),
+            dispenser: None,
+            locked: Some(false),
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        };
+        hero.town_portal = Some(tp);
+        hero.items = vec![None, None, None, None, None, None, Some(tp)];
+        let view = crate::session::tests::view_at(10, vec![hero.clone()]);
+        session.ingest_snapshot(view, &mut ()).unwrap();
+        session
+            .ingest_events(
+                10,
+                &[bota_proto::EventKind::NeutralEquipped {
+                    slot: bota_proto::SlotId(0),
+                    artifact: bota_proto::ItemId::BLINK_DAGGER,
+                    enchantment: bota_proto::ItemId(0),
+                    enchantment_level: 0,
+                    tier: 1,
+                }],
+                &mut (),
+            )
+            .unwrap();
+
+        let explicit_tp = IssuedOrder {
+            unit: Some(hero.id),
+            order: Order::Use {
+                slot: ItemSlot::TOWN_PORTAL,
+                target: Target::None,
+            },
+            queue: false,
+        };
+        assert_eq!(
+            crate::readiness::wait_started_by(&session, explicit_tp),
+            Some(ControlledUnit::Hero),
+            "explicit own hero id must start Hero shared wait"
+        );
+
+        let explicit_neutral = IssuedOrder {
+            unit: Some(hero.id),
+            order: Order::Use {
+                slot: ItemSlot::NEUTRAL,
+                target: Target::Pos(Vec2::from_ints(500, 500)),
+            },
+            queue: false,
+        };
+        assert_eq!(
+            ends_body(&session, explicit_neutral),
+            ends_body(
+                &session,
+                IssuedOrder {
+                    unit: None,
+                    ..explicit_neutral
+                }
+            ),
+            "explicit own hero id must resolve neutral item in ends_body"
+        );
+
+        let explicit_swap = IssuedOrder {
+            unit: Some(hero.id),
+            order: Order::Swap {
+                from: ItemSlot(6),
+                to: ItemSlot(0),
+            },
+            queue: false,
+        };
+        session.issue(explicit_swap).unwrap();
+        assert!(
+            session
+                .waits()
+                .mute_left(ControlledUnit::Hero, ItemSlot(0), 11)
+                .unwrap_or(0)
+                > 0,
+            "explicit own hero id swap from backpack must start Hero mute prediction"
+        );
     }
 }

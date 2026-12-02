@@ -266,3 +266,39 @@ fn stepping_delivers_orders_to_the_app_in_the_same_batch_as_their_events() {
     assert_eq!(app.shown_orders[0].tick, 1);
     assert_eq!(app.feed.len(), 2);
 }
+
+#[test]
+fn future_events_and_pause_changed_wait_for_their_tick() {
+    let pause_msg = ReplayRecord::Msg(ServerMsg::PauseChanged {
+        tick: 5,
+        pause: bota_proto::PauseView {
+            paused_by: Some(SlotId(0)),
+            resume_countdown_ticks: 0,
+            unpause_locked_ticks: 0,
+        },
+    });
+    let events_msg = ReplayRecord::Msg(ServerMsg::Events {
+        tick: 5,
+        events: Vec::new(),
+    });
+    let records = vec![
+        match_start(30),
+        snapshot(0),
+        pause_msg.clone(),
+        events_msg.clone(),
+    ];
+    let mut player = ReplayPlayer::from_reader(Cursor::new(wire(&records)));
+    let initial = player.poll(0.0);
+    assert_eq!(initial.len(), 2, "only MatchStart and snapshot(0)");
+    assert!(
+        player.poll(0.0).is_empty(),
+        "future PauseChanged and Events at tick 5 must not drain at tick 0"
+    );
+    player.advance_ticks(4.0);
+    assert!(player.poll(0.0).is_empty(), "tick 4 is still before tick 5");
+    player.advance_ticks(1.0);
+    assert_eq!(
+        player.poll(0.0),
+        vec![message(pause_msg), message(events_msg)]
+    );
+}
