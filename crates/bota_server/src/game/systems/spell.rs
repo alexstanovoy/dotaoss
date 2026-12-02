@@ -84,7 +84,7 @@ impl World {
                 ms,
                 building_pct,
             } => self.neutral_burn(cast, dps, ms, building_pct, target),
-            Act::Vex { ms, .. } => self.neutral_vex(cast, ms, target),
+            Act::Vex { speed, ms } => self.neutral_vex(cast, at_level(&speed, level), ms, target),
             Act::TakeOff {
                 move_penalty_pct, ..
             } => self.neutral_take_off(cast, move_penalty_pct),
@@ -223,24 +223,27 @@ impl World {
         true
     }
 
-    fn neutral_vex(&mut self, cast: Cast, ms: i32, target: Target) -> bool {
+    fn neutral_vex(&mut self, cast: Cast, speed: i32, ms: i32, target: Target) -> bool {
         let Some(on) = self.foe_aimed_at(cast, target) else {
             return false;
         };
-        if !self.spell_reaches(cast.ability.id(), on) {
-            return true;
-        }
-        self.put_modifier(
+        self.spawn_spell_projectile(
+            cast.caster,
             on,
-            Modifier::new(
-                ModifierKind::Control {
-                    control: bota_core::Control::Silence,
-                    effect: EffectId::FEL_BEAST_HAUNT,
-                },
-                Some(cast.caster),
-                cast.inflictor(),
-                Some(ticks_of_ms(ms)),
-            ),
+            cast.ability.id(),
+            speed,
+            true,
+            0,
+            DamageKind::Magical,
+            0,
+            Some(ModifierKind::Control {
+                control: bota_core::Control::Silence,
+                effect: EffectId::FEL_BEAST_HAUNT,
+            }),
+            ticks_of_ms(ms),
+            0,
+            false,
+            true,
         );
         true
     }

@@ -2219,3 +2219,27 @@ fn a_hurled_boulder_is_absorbed_by_linkens_sphere_and_counterspell_at_impact() {
         }
     }
 }
+
+#[test]
+fn fell_spirit_vex_silences_on_projectile_impact() {
+    let mut world = day();
+    let spirit = world.spawn_neutral(NeutralKind::FelBeast, CAMP, 1, 0);
+    let hero = bystander(&mut world, CAMP + Vec2::from_ints(400, 0));
+    let vex = NeutralAbility::Vex;
+    world.settle();
+    assert!(world.cast_spell(spirit, vex, 1, Target::Unit(wire_id(hero))));
+
+    for _ in 0..15 {
+        assert!(!world.has_effect(hero, EffectId::FEL_BEAST_HAUNT));
+        world.step();
+    }
+    let landed = (0..15).any(|_| {
+        world.step().iter().any(|event| {
+            matches!(event.kind(), EventKind::Landed { inflictor: Inflictor::Ability(id), .. }
+                if id == vex.id())
+        })
+    });
+    assert!(landed);
+    assert!(world.has_effect(hero, EffectId::FEL_BEAST_HAUNT));
+    assert!(world.silenced(hero));
+}

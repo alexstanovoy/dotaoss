@@ -358,7 +358,8 @@ fn cast_point(identity: Identity, level: u8) -> f64 {
 
 fn behavior(identity: Identity, def: Option<&bota_core::AbilityDef>) -> u32 {
     if let Some(def) = def {
-        workshop_bits(def.behavior)
+        let point_anchor = def.behavior.has(Behavior::VECTOR_TARGETING) && !def.unit_targeted();
+        workshop_bits(def.behavior.and(Behavior::POINT.when(point_anchor)))
     } else if let Some(id) = identity.item_id() {
         bota_core::item_def(id).map_or(0, |def| {
             let aim = def.aim.map_or(Behavior::PASSIVE, Behavior::from_aim);
@@ -530,4 +531,28 @@ fn target_flags(flags: TargetFlags) -> u32 {
         ],
         |flag| flags.has(flag),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::{AbilityId, AbilitySlot, EntityId};
+
+    #[test]
+    fn workshop_behavior_keeps_point_anchor_for_vector_casts() {
+        let id = AbilityId::GALE_FORCE;
+        let def = bota_core::ability_def(id).unwrap();
+        let identity = Identity::Ability {
+            unit: EntityId {
+                idx: 1,
+                generation: 1,
+            },
+            slot: AbilitySlot(0),
+            id,
+        };
+
+        let anchors = Behavior::POINT.and(Behavior::VECTOR_TARGETING);
+        let expected = workshop_bits(anchors);
+        assert_eq!(behavior(identity, Some(def)) & expected, expected);
+    }
 }

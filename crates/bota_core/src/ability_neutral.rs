@@ -674,7 +674,7 @@ pub enum Act {
         ms: i32,
         building_pct: i32,
     },
-    /// Launches a vexing curse that disarms the enemy for `ms`.
+    /// Launches a tracked curse that silences the enemy for `ms` on impact.
     Vex {
         speed: FourLevels,
         ms: i32,
@@ -987,7 +987,7 @@ const fn entry(
             block: if matches!(
                 spell,
                 Spell::Cast {
-                    act: Act::Bolt { .. },
+                    act: Act::Bolt { .. } | Act::Vex { .. },
                     ..
                 }
             ) && matches!(def.block, crate::BlockTiming::Cast)
