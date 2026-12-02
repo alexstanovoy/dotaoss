@@ -567,3 +567,72 @@ fn packed_replay_distinguishes_a_physical_eof_from_a_transport_error() {
     assert_eq!(broken.kind(), ErrorKind::InvalidData);
     assert!(broken.to_string().contains("broken transport"));
 }
+
+#[test]
+fn packed_replay_maps_transport_unexpected_eof_in_header_and_trailer_to_invalid_data() {
+    struct BrokenRead;
+
+    impl Read for BrokenRead {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "broken transport",
+            ))
+        }
+    }
+
+    // 1. Transport UnexpectedEof inside the Zstd frame header.
+    let mut header_broken = UnpackedReplay::new(Cursor::new(ZSTD_MAGIC.to_vec()).chain(BrokenRead));
+    let err = header_broken.read(&mut [0; 8]).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData, "{err}");
+    assert!(err.to_string().contains("broken transport"), "{err}");
+
+    // 2. Transport UnexpectedEof right after a complete Zstd stream while probing for a trailer.
+    let stream = compress_to_vec(&b"complete stream"[..], CompressionLevel::Fastest);
+    let mut trailer_head = UnpackedReplay::new(Cursor::new(stream.clone()).chain(BrokenRead));
+    let mut out = Vec::new();
+    let err = trailer_head.read_to_end(&mut out).unwrap_err();
+    assert_eq!(out, b"complete stream");
+    assert_eq!(err.kind(), ErrorKind::InvalidData, "{err}");
+    assert!(err.to_string().contains("broken transport"), "{err}");
+
+    // 3. Transport UnexpectedEof while skipping a skippable trailer payload.
+    let mut with_trailer_head = stream;
+    with_trailer_head.extend(0x184D_2A50u32.to_le_bytes());
+    with_trailer_head.extend(16u32.to_le_bytes());
+    let mut trailer_body = UnpackedReplay::new(Cursor::new(with_trailer_head).chain(BrokenRead));
+    let mut out = Vec::new();
+    let err = trailer_body.read_to_end(&mut out).unwrap_err();
+    assert_eq!(out, b"complete stream");
+    assert_eq!(err.kind(), ErrorKind::InvalidData, "{err}");
+    assert!(err.to_string().contains("broken transport"), "{err}");
+}
+
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+#[test]
+fn packed_replay_unpacks_complete_checksummed_frame_with_trailer() {
+    use std::io::Write as _;
+
+    let payload = b"checksummed replay payload repeated several times for compression!".repeat(8);
+    let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), 1).expect("encoder");
+    encoder.include_checksum(true).expect("enable checksum");
+    encoder.write_all(&payload).expect("write payload");
+    let stream = encoder.finish().expect("finish checksummed stream");
+
+    // Valid checksummed stream + skippable trailer consumes the 4-byte checksum and trailer cleanly.
+    let mut with_trailer = stream.clone();
+    with_trailer.extend(0x184D_2A50u32.to_le_bytes());
+    with_trailer.extend(4u32.to_le_bytes());
+    with_trailer.extend([1, 2, 3, 4]);
+    assert_eq!(
+        unpack(with_trailer).expect("valid checksummed stream with trailer"),
+        payload
+    );
+
+    // Non-skippable trailing byte right after the 4-byte checksum is still rejected.
+    let mut stray = stream;
+    stray.push(0xAA);
+    let err = unpack(stray).expect_err("stray byte after checksummed stream must fail");
+    assert_eq!(err.kind(), ErrorKind::InvalidData, "{err}");
+    assert!(err.to_string().contains("after the end"), "{err}");
+}

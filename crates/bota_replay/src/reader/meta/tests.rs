@@ -271,3 +271,30 @@ fn a_packed_replay_cut_at_any_block_boundary_gives_partial_metadata() {
         ReplayMeta::Partial(whole_bytes)
     );
 }
+
+#[test]
+fn meta_of_replay_rejects_transport_unexpected_eof_in_trailer_instead_of_partial() {
+    use std::io::Read;
+
+    struct BrokenRead;
+
+    impl Read for BrokenRead {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "broken trailer transport",
+            ))
+        }
+    }
+
+    let mut file = packed(&header());
+    file.extend(0x184D_2A50u32.to_le_bytes());
+    file.extend(16u32.to_le_bytes());
+    let err = meta_of_replay(Cursor::new(file).chain(BrokenRead))
+        .expect_err("transport UnexpectedEof in trailer must not return Partial");
+    assert_eq!(err.kind(), ErrorKind::InvalidData, "{err}");
+    assert!(
+        err.to_string().contains("broken trailer transport"),
+        "{err}"
+    );
+}

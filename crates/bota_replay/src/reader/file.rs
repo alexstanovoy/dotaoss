@@ -175,7 +175,7 @@ impl<R: Read> UnpackedReplay<R> {
                 Ok(0) => return Ok(false),
                 Ok(n) => self.staged_read += n,
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
+                Err(error) => return Err(packed_read_error(error)),
             }
         }
         Ok(true)
@@ -212,7 +212,7 @@ impl<R: Read> UnpackedReplay<R> {
                 "the replay's stream is cut short: truncated block",
             )
         };
-        if !self.fill(3).map_err(packed_read_error)? {
+        if !self.fill(3)? {
             return Err(short());
         }
         let head = u32::from_le_bytes([self.staged[0], self.staged[1], self.staged[2], 0]);
@@ -226,7 +226,7 @@ impl<R: Read> UnpackedReplay<R> {
         } else {
             3 + body + footer
         };
-        if !self.fill(length).map_err(packed_read_error)? {
+        if !self.fill(length)? {
             return Err(short());
         }
         let finished = self
@@ -250,7 +250,7 @@ impl<R: Read> UnpackedReplay<R> {
                 Ok(0) => return Err(bad("a frame cut short")),
                 Ok(n) => self.stage = Stage::Trailer { skip: skip - n },
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
+                Err(error) => return Err(packed_read_error(error)),
             }
             return Ok(());
         }
