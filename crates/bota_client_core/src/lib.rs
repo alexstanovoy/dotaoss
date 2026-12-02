@@ -33,6 +33,16 @@
 //! The `transport` feature adds a polling match source, and `replay` adds
 //! streaming replay playback. Snapshot interpolation is available in [`interp`].
 //! The `ui` feature also adds app state, input handling, and derived facts for rendering.
+//!
+//! A client can project a spectator snapshot onto a team's view with the default features.
+//! ```
+//! use bota_client_core::project_view_for_team;
+//! use bota_proto::{Team, WorldView};
+//!
+//! fn radiant_view(snapshot: &WorldView) -> WorldView {
+//!     project_view_for_team(snapshot, Team::Radiant)
+//! }
+//! ```
 
 #![forbid(unsafe_code)]
 
@@ -100,7 +110,6 @@ mod weight;
 mod ws_frame;
 
 pub use ability_read::*;
-#[cfg(feature = "ui")]
 pub use bota_replay::project::project_view_for_team;
 #[cfg(feature = "replay")]
 pub use bota_replay::reader::{
