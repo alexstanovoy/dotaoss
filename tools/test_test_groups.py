@@ -30,6 +30,16 @@ def groups_of(*paths):
 
 
 class Routing(unittest.TestCase):
+    def test_importer_coverage_runs_for_each_shared_generator_input(self):
+        for path in (
+            "crates/bota_core/generated_include.rs",
+            "crates/bota_core/hero_codegen.rs",
+            "crates/bota_proto/id_codegen.rs",
+            "crates/bota_proto/registry/rust-names.txt",
+        ):
+            with self.subTest(path=path):
+                self.assertIn("import_items", groups_of(path))
+
     def test_script_api_census_tool_and_reference_run_the_tooling_contract(self):
         self.assertEqual(groups_of("tools/bot_api_census.py"), {"tooling"})
         self.assertEqual(groups_of("tools/bot_api_reference.tsv"), {"tooling"})
