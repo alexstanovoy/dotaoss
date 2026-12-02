@@ -925,6 +925,7 @@ impl World {
         Some(())
     }
 
+    /// Brick and Psychic Headband bypass Linken's Sphere and Lotus Orb (build 6997).
     fn neutral_enemy_target(&self, user: Entity, target: Target, reach: i32) -> Option<Entity> {
         let on = self.item_unit_target(target)?;
         (self.item_enemies(user, on) == Some(true)

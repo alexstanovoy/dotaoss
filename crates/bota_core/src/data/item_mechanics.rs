@@ -140,7 +140,6 @@ const fn neutral_active(d: &ItemData, active: NeutralActive) -> ItemDef {
     }
 }
 
-/// A value's `level`-th (0-based) entry, clamping to the last entry for shorter lists.
 const fn neutral_passive(d: &ItemData, passive: NeutralPassive) -> ItemDef {
     ItemDef {
         neutral_passive: Some(passive),
@@ -152,6 +151,7 @@ const fn neutral_attack(d: &ItemData, effect: NeutralAttack, waits: bool) -> Ite
     neutral_passive(d, NeutralPassive::OnAttack { effect, waits })
 }
 
+/// A value's `level`-th (0-based) entry, clamping to the last entry for shorter lists.
 const fn val_at(d: &ItemData, key: &str, level: usize) -> Dec {
     let levels = d.value(key);
     let last = levels.len() - 1;

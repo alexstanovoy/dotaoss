@@ -49,7 +49,11 @@ impl World {
         queue: impl Fn(&mut Self) -> &mut Vec<T>,
         mut keep: impl FnMut(&mut Self, &mut T) -> bool,
     ) {
-        let mut held = std::mem::take(queue(self));
+        let entries = queue(self);
+        if entries.is_empty() {
+            return;
+        }
+        let mut held = std::mem::take(entries);
         held.retain_mut(|entry| keep(self, entry));
         let queued = queue(self);
         held.append(queued);
