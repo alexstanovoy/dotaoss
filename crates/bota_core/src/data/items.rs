@@ -6037,12 +6037,8 @@ pub(crate) const ITEM_HORN_OF_BATTLE_GREATER: ItemData = ItemData {
 pub(crate) const ITEM_MADSTONE_BUNDLE: ItemData = ItemData {
     id: ItemId(363),
     key: "item_madstone_bundle",
-    behavior: B::PASSIVE,
     purchasable: false,
-    limits: ItemLimits {
-        sellable: false,
-        ..ItemLimits::UNRESTRICTED
-    },
+    limits: ItemLimits::UNSELLABLE,
     tempest_clonable: false,
     ..ItemData::DEFAULT
 };

@@ -356,7 +356,17 @@ fn read_block(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Abilit
     let kind = kind_of(block)?;
     let values = values_with_extras(block, dropped_facets)?;
     let levels = |name: &str| levels_of(block, &values, name);
-    let max_level = max_level_of(block, kind)?;
+    // Divided We Stand names the rank cap in AbilityValues.
+    let max_level = if key == "meepo_divided_we_stand"
+        && let Some(cap) = values.iter().find(|value| value.name == "max_level")
+    {
+        match cap.levels.as_slice() {
+            [rank] if (1_000..=8_000).contains(rank) && rank % 1_000 == 0 => rank / 1_000,
+            _ => return Err("expected one whole rank cap in max_level".into()),
+        }
+    } else {
+        max_level_of(block, kind)?
+    };
     let target_flags_raw = target_flags_of(block)?;
     Ok(Ability {
         key: key.to_owned(),

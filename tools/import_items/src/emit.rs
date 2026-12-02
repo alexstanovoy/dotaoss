@@ -43,7 +43,15 @@ pub fn table(source: &Source, registered: &[Registered]) -> Result<String, Strin
             );
         }
         let mut row = item::read(&entry.key, listed.unwrap_or(&gone))?;
-        if listed.is_none() {
+        if row.key == "item_madstone_bundle" {
+            // The neutral crafting rules grant Madstone directly on pickup.
+            // The catalogue holds a passive ground item for that transaction.
+            row = item::read(&entry.key, &gone)?;
+            row.behavior = vec!["PASSIVE"];
+            row.purchasable = false;
+            row.sellable = false;
+            row.tempest_clonable = false;
+        } else if listed.is_none() {
             row.purchasable = false;
         }
         overrides::apply(&mut row)?;

@@ -171,6 +171,8 @@ pub const POLICY: Policy = Policy {
             Fate::LeftOut(Reason::Unmodelled),
         ),
         ("ItemAlertable", Fate::LeftOut(Reason::Presentation)),
+        ("ItemCastOnPickup", Fate::LeftOut(Reason::ModelledElsewhere)),
+        ("AutoPickup", Fate::LeftOut(Reason::ModelledElsewhere)),
         (
             "ItemCanBeConsumed",
             Fate::LeftOut(Reason::ModelledElsewhere),
