@@ -8,7 +8,7 @@ use quote::{ToTokens, format_ident, quote};
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit_mut::{self, VisitMut};
-use syn::{Expr, Ident, Item, LitStr, Macro, Token, parse_quote};
+use syn::{Expr, Ident, Item, Lit, Macro, Token, parse_quote};
 
 use super::id_codegen::{Id, Ids};
 
@@ -118,20 +118,14 @@ pub fn expand_legacy_body(file: &mut syn::File) -> Result<(), String> {
 
 pub fn expand(source: &str, data: &str, ids: &Ids) -> Result<syn::File, String> {
     let mut file = syn::parse_file(source).map_err(|error| error.to_string())?;
-    let rows = data_keys(data)?;
-    let (key, hero_row) = rows
-        .iter()
-        .find(|(key, _)| key.starts_with("npc_dota_hero_"))
-        .ok_or("expected an imported HeroData row")?;
+    let imported = Imported::read(data)?;
     let hero = ids[0]
         .iter()
-        .find(|hero| hero.key == *key)
-        .ok_or_else(|| format!("no HeroId for {key}"))?;
+        .find(|hero| hero.key == imported.key)
+        .ok_or_else(|| format!("no HeroId for {}", imported.key))?;
     let mut kit = Kit {
         hero,
-        hero_row: hero_row.clone(),
-        rows,
-        data,
+        imported,
         ids,
         abilities: Vec::new(),
         error: None,
@@ -164,39 +158,82 @@ pub fn expand(source: &str, data: &str, ids: &Ids) -> Result<syn::File, String> 
     Ok(file)
 }
 
-/// The importer writes the literal key as the first field of every hero or
-/// ability row. Read the headers without parsing the large imported values.
-fn data_keys(data: &str) -> Result<BTreeMap<String, Ident>, String> {
-    let mut rows = BTreeMap::new();
-    let mut lines = data.lines();
-    while let Some(line) = lines.next() {
-        let Some((name, ty)) = line
-            .strip_prefix("pub const ")
-            .and_then(|line| line.split_once(": "))
-        else {
-            continue;
-        };
-        if !(ty.starts_with("HeroData =") || ty.starts_with("AbilityData =")) {
-            continue;
+struct Imported {
+    key: String,
+    hero_row: Ident,
+    slots: Vec<String>,
+    rows: BTreeMap<String, Ident>,
+}
+
+impl Imported {
+    fn read(data: &str) -> Result<Self, String> {
+        let file = syn::parse_file(data).map_err(|error| error.to_string())?;
+        let mut rows = BTreeMap::new();
+        let mut hero = None;
+        for item in &file.items {
+            let Item::Const(item) = item else { continue };
+            let syn::Type::Path(ty) = &*item.ty else {
+                continue;
+            };
+            let is_hero = ty.path.is_ident("HeroData");
+            if !is_hero && !ty.path.is_ident("AbilityData") {
+                continue;
+            }
+            let Expr::Struct(row) = &*item.expr else {
+                return Err(format!(
+                    "expected a literal imported row for {}",
+                    item.ident
+                ));
+            };
+            let field = |name: &str| {
+                row.fields.iter()
+                .find(|field| matches!(&field.member, syn::Member::Named(member) if member == name))
+                .map(|field| &field.expr)
+                .ok_or_else(|| format!("missing {name} in {}", item.ident))
+            };
+            let key = literal_key(field("key")?)?;
+            if rows.insert(key.clone(), item.ident.clone()).is_some() {
+                return Err(format!("duplicate imported key {key}"));
+            }
+            if is_hero {
+                let Expr::Reference(slots) = field("abilities")? else {
+                    return Err("expected HeroData's imported ability slots".into());
+                };
+                let Expr::Array(slots) = &*slots.expr else {
+                    return Err("expected an array of imported ability slots".into());
+                };
+                let slots = slots
+                    .elems
+                    .iter()
+                    .map(literal_key)
+                    .collect::<Result<_, _>>()?;
+                if hero.replace((key, item.ident.clone(), slots)).is_some() {
+                    return Err("multiple imported HeroData rows".into());
+                }
+            }
         }
-        let key = lines
-            .next()
-            .and_then(|line| line.trim().strip_prefix("key: "))
-            .and_then(|line| line.strip_suffix(','))
-            .ok_or_else(|| format!("expected a literal key for {name}"))?;
-        let key: LitStr = syn::parse_str(key).map_err(|error| format!("{name}: {error}"))?;
-        if rows.insert(key.value(), format_ident!("{name}")).is_some() {
-            return Err(format!("duplicate imported key {}", key.value()));
-        }
+        let (key, hero_row, slots) = hero.ok_or("expected an imported HeroData row")?;
+        Ok(Self {
+            key,
+            hero_row,
+            slots,
+            rows,
+        })
     }
-    Ok(rows)
+}
+
+fn literal_key(value: &Expr) -> Result<String, String> {
+    if let Expr::Lit(value) = value
+        && let Lit::Str(key) = &value.lit
+    {
+        return Ok(key.value());
+    }
+    Err("expected a literal imported key".into())
 }
 
 struct Kit<'a> {
     hero: &'a Id,
-    hero_row: Ident,
-    rows: BTreeMap<String, Ident>,
-    data: &'a str,
+    imported: Imported,
     ids: &'a Ids,
     abilities: Vec<Ident>,
     error: Option<String>,
@@ -208,7 +245,7 @@ impl Kit<'_> {
             return Ok(false);
         };
         let hero_name = format_ident!("{}", self.hero.symbol);
-        let hero_row = self.hero_row.clone();
+        let hero_row = self.imported.hero_row.clone();
         match name.to_string().as_str() {
             "unit" => {
                 let backswing: syn::LitInt = mac.parse_body().map_err(|error| error.to_string())?;
@@ -274,6 +311,7 @@ impl Kit<'_> {
             .find(|id| id.symbol == symbol)
             .ok_or_else(|| format!("no AbilityId::{name}"))?;
         let row = self
+            .imported
             .rows
             .get(&entry.key)
             .ok_or_else(|| format!("missing imported ability {}", entry.key))?;
@@ -318,29 +356,13 @@ impl Kit<'_> {
     }
 
     fn imported_abilities(&self) -> Result<Vec<Ident>, String> {
-        let header = self
-            .data
-            .split_once("pub const ")
-            .ok_or("missing HeroData")?
-            .1;
-        let hero = header
-            .split_once("\n};")
-            .ok_or("missing end of HeroData")?
-            .0;
-        let slots = hero
-            .split_once("\n    abilities: &[")
-            .and_then(|(_, tail)| tail.split_once(']'))
-            .ok_or("expected HeroData's imported ability slots")?
-            .0;
-        let keys = Punctuated::<LitStr, Token![,]>::parse_terminated
-            .parse_str(slots)
-            .map_err(|error| error.to_string())?;
-        keys.iter()
+        self.imported
+            .slots
+            .iter()
             .map(|key| {
-                let key = key.value();
                 let id = self.ids[1]
                     .iter()
-                    .find(|id| id.key == key)
+                    .find(|id| &id.key == key)
                     .ok_or_else(|| format!("no registered AbilityId for {key}"))?;
                 Ok(format_ident!("{}", id.symbol))
             })
@@ -369,7 +391,7 @@ impl Kit<'_> {
         };
         let key = match ident(key)?.to_string().as_str() {
             "data" => {
-                let row = &self.hero_row;
+                let row = &self.imported.hero_row;
                 quote!(data::#row.key)
             }
             "registry" => {

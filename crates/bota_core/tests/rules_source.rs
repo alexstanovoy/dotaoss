@@ -142,6 +142,50 @@ impl Sources {
 }
 
 #[test]
+fn hero_slots_follow_the_imported_row_through_comments_and_layout_changes() {
+    let sources = Sources::new();
+    sources.write("crates/bota_core/src/lib.rs", "mod data; mod heroes;");
+    sources.write("crates/bota_core/src/heroes/mod.rs", "mod axe;");
+    sources.write(
+        "crates/bota_core/src/heroes/axe/mod.rs",
+        r#"mod data; include!(concat!(env!("OUT_DIR"), "/hero_axe.rs"));"#,
+    );
+    sources.write(
+        "crates/bota_core/src/heroes/axe/definition.rs",
+        "hero_entry!(hero_def!(data, imported, None, None), declared, &[]);",
+    );
+    sources.write(
+        "crates/bota_proto/registry/ids.txt",
+        "hero 0 live npc_dota_hero_axe\nability 0 live axe_first\nability 1 live axe_second",
+    );
+    sources.write("crates/bota_proto/registry/rust-names.txt", "");
+    let path = "crates/bota_core/src/heroes/axe/data.rs";
+    let data = r#"pub const AXE: HeroData = HeroData {
+    key: "npc_dota_hero_axe",
+    abilities: &["axe_first", "axe_second"],
+};"#;
+    sources.write(path, data);
+    let original = rules_source::identity(&sources.0).unwrap();
+    let example = r#"/* pub const EXAMPLE: Example = Example {
+    abilities: &["axe_second"],
+};
+*/
+"#;
+    for edited in [
+        format!("{example}{data}"),
+        data.replace("key: ", "key /* row */ : "),
+    ] {
+        sources.write(path, &edited);
+        let result = rules_source::identity(&sources.0).unwrap();
+        assert_eq!(
+            original.generated["hero_axe.rs"],
+            result.generated["hero_axe.rs"]
+        );
+        assert_eq!(original.digest, result.digest);
+    }
+}
+
+#[test]
 fn review_module_graph_ignores_plumbing_tests_and_unreferenced_sources() {
     let sources = Sources::new();
     let initial = sources.identity();
