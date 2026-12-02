@@ -1,0 +1,35 @@
+unit!(560);
+
+pub const BACKTRACK_TALENT: &str = "special_bonus_unique_faceless_void_4";
+pub const BACKTRACK_ABILITY: AbilityId = AbilityId::TIME_WALK;
+
+abilities!(
+    imported,
+    TIME_WALK_REVERSE.with_hidden(false).with_scepter(true),
+);
+
+pub const HERO_DEF: HeroDef = hero_def!(registry, imported, DISTORTION_FIELD, None,);
+
+const ABILITIES: &[AbilityDef] = &[
+    TIME_WALK,
+    TIME_DILATION,
+    TIME_LOCK,
+    TIME_WALK_REVERSE,
+    DISTORTION_FIELD,
+    CHRONOSPHERE,
+];
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(buff, TIME_WALK),
+    effect!(buff, TIME_WALK_REVERSE_READY),
+    effect!(dispellable_debuff, TIME_DILATION_SLOW),
+    effect!(buff, TIME_DILATION_SELFBUFF),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, TIME_LOCK_FREEZE)
+    },
+    effect!(debuff, CHRONOSPHERE_FREEZE),
+    effect!(buff, CHRONOSPHERE_SELFBUFF),
+];
+
+hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

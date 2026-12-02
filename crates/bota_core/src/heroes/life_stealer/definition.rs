@@ -1,0 +1,38 @@
+unit!(440);
+
+abilities!(
+    imported,
+    OPEN_WOUNDS
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::Levels(data::LIFE_STEALER_OPEN_WOUNDS.cast_range)),
+    INFEST
+        .with_targets(TargetFilter::HEROES_AND_BASIC)
+        .with_at_an_enemy(false)
+        .with_cast_range(CastRange::Value(
+            &data::LIFE_STEALER_INFEST_V.ability_cast_range,
+        )),
+    CONSUME
+        .with_hidden(false)
+        .with_cast_while_stunned(true)
+        .with_cast_while_silenced(true),
+);
+
+pub const ABILITIES: &[AbilityDef] = &[RAGE, OPEN_WOUNDS, FEAST, INFEST, CONSUME, GHOUL_FRENZY];
+
+pub const EFFECTS: &[EffectDef] = &[
+    effect!(buff, RAGE),
+    effect!(dispellable_debuff, OPEN_WOUNDS),
+    effect!(gathered, FEAST),
+    effect!(buff, INFEST),
+    effect!(buff, INFEST_EFFECT),
+    effect!(dispellable_debuff, INFEST_DOT),
+];
+
+pub const HERO_DEF: HeroDef = hero_def!(
+    registry,
+    [RAGE, OPEN_WOUNDS, FEAST, INFEST, CONSUME, GHOUL_FRENZY],
+    GHOUL_FRENZY,
+    None,
+);
+
+hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

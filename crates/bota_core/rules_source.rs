@@ -10,11 +10,15 @@ use sha2::{Digest, Sha256};
 use syn::parse::Parser;
 use syn::visit_mut::{self, VisitMut};
 
+#[path = "hero_codegen.rs"]
+mod hero_codegen;
 #[path = "../bota_proto/id_codegen.rs"]
 mod id_codegen;
 
 const PROTO_DIR: &str = "crates/bota_proto";
 const IDS_MODULE: &str = "crates/bota_proto/src/ids.rs";
+const HEROES_DIR: &str = "crates/bota_core/src/heroes/";
+const HEROES_MODULE: &str = "crates/bota_core/src/heroes/mod.rs";
 
 pub const SIM_ROOTS: [&str; 4] = [
     "crates/bota_core/src/lib.rs",
@@ -59,8 +63,11 @@ const DATA_BOUNDARY: &str = "crates/bota_core/src/data/mod.rs";
 pub struct Identity {
     pub digest: u64,
     pub files: BTreeSet<String>,
+    #[cfg(test)]
     pub modules: BTreeSet<String>,
+    pub item_identifiers: String,
     pub raw_sources: BTreeSet<String>,
+    pub generated: BTreeMap<String, String>,
 }
 
 struct Input {
@@ -97,6 +104,8 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
         .collect();
     let mut inputs = BTreeMap::new();
     let mut files = BTreeSet::new();
+    let mut generation = Generation::new(root);
+    #[cfg(test)]
     let mut modules = BTreeSet::new();
     let mut total = 0;
     let mut data_entries = 0;
@@ -128,6 +137,7 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
             return Err(format!("{name}: rule inputs exceed 64 MiB"));
         }
         files.insert(name.clone());
+        #[cfg(test)]
         if input.module {
             modules.insert(name.clone());
         }
@@ -143,7 +153,7 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
                     continue;
                 }
             };
-            let source = source_file(&name, &text, Some((root, &mut files)))?;
+            let source = source_file(&name, &text, Some(&mut generation))?;
             for include in source.includes {
                 if pending.len() >= MAX_FILES {
                     return Err(format!("{name}: too many rule dependencies"));
@@ -175,6 +185,7 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
         };
         inputs.insert((name, input.rust), (raw, contents));
     }
+    files.extend(generation.inputs);
     let mut hash = Sha256::new();
     let mut raw_sources = BTreeSet::new();
     frame(&mut hash, b"bota-rules/source-v2");
@@ -202,8 +213,11 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
     Ok(Identity {
         digest: u64::from_le_bytes(bytes[..8].try_into().expect("eight digest bytes")),
         files,
+        #[cfg(test)]
         modules,
+        item_identifiers: generation.bindings.digests(),
         raw_sources,
+        generated: generation.outputs,
     })
 }
 
@@ -410,66 +424,31 @@ fn escaping_tokens(tokens: TokenStream, depth: usize) -> Option<String> {
     None
 }
 
-pub fn item_identifiers(root: &Path, modules: &BTreeSet<String>) -> Result<String, String> {
-    let mut bindings = Bindings {
-        values: BTreeMap::new(),
-        count: 0,
-        error: None,
-    };
-    for name in modules
-        .iter()
-        .filter(|name| name.starts_with("crates/bota_proto/src/"))
-    {
-        let bytes = read(root, Path::new(name))?;
-        let text = match String::from_utf8(normalize_crlf(&bytes)) {
-            Ok(text) => text,
-            Err(_) => {
-                warning(
-                    name,
-                    "invalid UTF-8 identifiers; deferring the source error to rustc",
-                );
-                continue;
-            }
-        };
-        match syn::parse_file(&text) {
-            Ok(mut file) => {
-                if name == IDS_MODULE {
-                    expand_id_declarations(root, &mut file, &mut BTreeSet::new())?;
-                }
-                bindings.visit_file_mut(&mut file);
-            }
-            Err(_) => {
-                warning(
-                    name,
-                    "cannot parse item identifiers; deferring the source error to rustc",
-                );
-                continue;
-            }
-        }
-        if let Some(error) = bindings.error {
-            return Err(format!("{name}: {error}"));
-        }
-    }
-    let mut code = String::from("const fn item_identifier_digest(id: u16) -> u64 { match id {\n");
-    for (id, names) in bindings.values {
-        let mut hash = Sha256::new();
-        frame(&mut hash, b"bota-item-identifiers/v1");
-        frame(&mut hash, &id.to_le_bytes());
-        for name in names {
-            frame(&mut hash, name.as_bytes());
-        }
-        let bytes = hash.finalize();
-        let digest = u64::from_le_bytes(bytes[..8].try_into().expect("eight digest bytes"));
-        code.push_str(&format!("{id} => {digest:#018x},\n"));
-    }
-    code.push_str("_ => 0, } }\n");
-    Ok(code)
-}
-
+#[derive(Default)]
 struct Bindings {
     values: BTreeMap<u16, BTreeSet<String>>,
     count: usize,
     error: Option<String>,
+}
+
+impl Bindings {
+    fn digests(self) -> String {
+        let mut code =
+            String::from("const fn item_identifier_digest(id: u16) -> u64 { match id {\n");
+        for (id, names) in self.values {
+            let mut hash = Sha256::new();
+            frame(&mut hash, b"bota-item-identifiers/v1");
+            frame(&mut hash, &id.to_le_bytes());
+            for name in names {
+                frame(&mut hash, name.as_bytes());
+            }
+            let bytes = hash.finalize();
+            let digest = u64::from_le_bytes(bytes[..8].try_into().expect("eight digest bytes"));
+            code.push_str(&format!("{id} => {digest:#018x},\n"));
+        }
+        code.push_str("_ => 0, } }\n");
+        code
+    }
 }
 
 impl VisitMut for Bindings {
@@ -746,7 +725,7 @@ pub fn canonical(name: &str, source: &str) -> Result<(String, Vec<String>), Stri
 fn source_file(
     name: &str,
     source: &str,
-    project: Option<(&Path, &mut BTreeSet<String>)>,
+    generation: Option<&mut Generation<'_>>,
 ) -> Result<Source, String> {
     let source = source.replace("\r\n", "\n");
     let mut file = match syn::parse_file(&source) {
@@ -774,10 +753,14 @@ fn source_file(
             modules: Vec::new(),
         });
     }
-    if name == IDS_MODULE
-        && let Some((root, files)) = project
-    {
-        expand_id_declarations(root, &mut file, files)?;
+    if let Some(generation) = generation {
+        generation.expand(name, &mut file)?;
+        if name.starts_with("crates/bota_proto/src/") {
+            generation.bindings.visit_file_mut(&mut file);
+            if let Some(error) = &generation.bindings.error {
+                return Err(format!("{name}: {error}"));
+            }
+        }
     }
     let mut normalize = Normalize {
         name,
@@ -804,45 +787,144 @@ fn source_file(
 }
 
 // Hash the same declarations rustc receives, in their original module positions.
-fn expand_id_declarations(
-    root: &Path,
-    file: &mut syn::File,
-    files: &mut BTreeSet<String>,
-) -> Result<(), String> {
-    let includes: Vec<_> = file
-        .items
-        .iter()
-        .enumerate()
-        .filter_map(|(at, item)| {
-            let syn::Item::Macro(item) = item else {
-                return None;
+struct Generation<'a> {
+    root: &'a Path,
+    ids: Option<id_codegen::Ids>,
+    inputs: BTreeSet<String>,
+    bindings: Bindings,
+    outputs: BTreeMap<String, String>,
+}
+
+impl<'a> Generation<'a> {
+    fn new(root: &'a Path) -> Self {
+        Self {
+            root,
+            ids: None,
+            inputs: BTreeSet::new(),
+            bindings: Bindings::default(),
+            outputs: BTreeMap::new(),
+        }
+    }
+
+    fn input(&mut self, path: String) -> Result<String, String> {
+        let bytes = read(self.root, Path::new(&path))?;
+        let text = String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))?;
+        self.inputs.insert(path);
+        Ok(text)
+    }
+
+    fn ids(&mut self) -> Result<&id_codegen::Ids, String> {
+        if self.ids.is_none() {
+            let registry = self.input(format!("{PROTO_DIR}/{}", id_codegen::REGISTRY))?;
+            let names = self.input(format!("{PROTO_DIR}/{}", id_codegen::RUST_NAMES))?;
+            self.ids = Some(id_codegen::parse(&registry, &names)?);
+            self.inputs.insert(format!("{PROTO_DIR}/id_codegen.rs"));
+        }
+        Ok(self.ids.as_ref().expect("initialized IDs"))
+    }
+
+    fn expand_ids(&mut self, file: &mut syn::File) -> Result<(), String> {
+        for item in &mut file.items {
+            let Some(path) = generated_item_path(item) else {
+                continue;
             };
-            let path = out_dir_include(&item.mac)?;
-            id_codegen::TYPES
+            let Some(index) = id_codegen::TYPES
                 .iter()
                 .position(|ty| path == format!("/{ty}.rs"))
-                .map(|ty| (at, ty))
-        })
-        .collect();
-    if includes.is_empty() {
-        return Ok(());
+            else {
+                continue;
+            };
+            let ids = self.ids()?;
+            let declarations = id_codegen::declarations(id_codegen::TYPES[index], &ids[index]);
+            *item = syn::parse_str(&declarations)
+                .map_err(|error| format!("{IDS_MODULE}: generated declarations: {error}"))?;
+        }
+        Ok(())
     }
-    let mut input = |name| {
-        let path = format!("{PROTO_DIR}/{name}");
-        let bytes = read(root, Path::new(&path))?;
-        files.insert(path.clone());
-        String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))
-    };
-    let registry = input(id_codegen::REGISTRY)?;
-    let names = input(id_codegen::RUST_NAMES)?;
-    let ids = id_codegen::parse(&registry, &names)?;
-    files.insert(format!("{PROTO_DIR}/id_codegen.rs"));
-    for (at, ty) in includes {
-        let declarations = id_codegen::declarations(id_codegen::TYPES[ty], &ids[ty]);
-        file.items[at] = syn::parse_str(&declarations)
-            .map_err(|error| format!("{IDS_MODULE}: generated declarations: {error}"))?;
+
+    fn expand(&mut self, name: &str, file: &mut syn::File) -> Result<(), String> {
+        if name == IDS_MODULE {
+            return self.expand_ids(file);
+        }
+        if name == HEROES_MODULE {
+            return self.expand_heroes(file);
+        }
+        if let Some(module) = name
+            .strip_prefix(HEROES_DIR)
+            .and_then(|path| path.strip_suffix("/kit.rs"))
+            && !module.contains('/')
+        {
+            hero_codegen::expand_legacy_body(file).map_err(|error| format!("{name}: {error}"))?;
+        }
+        if let Some(module) = name
+            .strip_prefix(HEROES_DIR)
+            .and_then(|path| path.strip_suffix("/mod.rs"))
+            && !module.contains('/')
+        {
+            let output = format!("hero_{module}.rs");
+            let Some(at) = include_position(file, &output) else {
+                return Ok(());
+            };
+            let definition = format!("{HEROES_DIR}{module}/definition.rs");
+            let template = self.input(definition.clone())?;
+            let data = self.input(format!("{HEROES_DIR}{module}/data.rs"))?;
+            let expanded = hero_codegen::expand(&template, &data, self.ids()?)
+                .map_err(|error| format!("{definition}: {error}"))?;
+            self.inline(file, at, &output, expanded);
+        }
+        Ok(())
     }
-    Ok(())
+
+    fn expand_heroes(&mut self, file: &mut syn::File) -> Result<(), String> {
+        let body_macro = "hero_body_macro.rs";
+        if let Some(at) = include_position(file, body_macro) {
+            let item = hero_codegen::legacy_body_macro();
+            let generated = syn::File {
+                shebang: None,
+                attrs: Vec::new(),
+                items: vec![item],
+            };
+            self.write_output(body_macro, &generated);
+            file.items.remove(at);
+        }
+        let output = "registered_heroes.rs";
+        if let Some(at) = include_position(file, output) {
+            let item = hero_codegen::registered_heroes(&self.ids()?[0]);
+            let generated = syn::File {
+                shebang: None,
+                attrs: Vec::new(),
+                items: vec![item],
+            };
+            self.inline(file, at, output, generated);
+        }
+        Ok(())
+    }
+
+    fn inline(&mut self, file: &mut syn::File, at: usize, output: &str, generated: syn::File) {
+        self.write_output(output, &generated);
+        file.items.splice(at..=at, generated.items);
+    }
+
+    fn write_output(&mut self, output: &str, generated: &syn::File) {
+        let source = format!(
+            "// Generated by bota_core's build script.\n{}",
+            prettyplease::unparse(generated)
+        );
+        self.outputs.insert(output.to_owned(), source);
+    }
+}
+
+fn generated_item_path(item: &syn::Item) -> Option<String> {
+    match item {
+        syn::Item::Macro(item) if item.attrs.is_empty() => out_dir_include(&item.mac),
+        _ => None,
+    }
+}
+
+fn include_position(file: &syn::File, output: &str) -> Option<usize> {
+    file.items.iter().position(|item| {
+        generated_item_path(item).is_some_and(|path| path.strip_prefix('/') == Some(output))
+    })
 }
 
 struct Normalize<'a> {

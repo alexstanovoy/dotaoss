@@ -1,0 +1,54 @@
+data_refs!(
+    HOOF_STOMP_DATA = CENTAUR_HOOF_STOMP,
+    DOUBLE_EDGE_DATA = CENTAUR_DOUBLE_EDGE,
+    RETALIATE_DATA = CENTAUR_RETURN,
+    WORK_HORSE_DATA = CENTAUR_WORK_HORSE,
+    CENTAUR_MOUNT_DATA = CENTAUR_MOUNT,
+    STAMPEDE_DATA = CENTAUR_STAMPEDE,
+    HORSEPOWER_DATA = CENTAUR_HORSEPOWER,
+);
+
+unit!(300);
+
+abilities!(
+    imported,
+    DOUBLE_EDGE.with_block(BlockTiming::Cast),
+    WORK_HORSE.with_scepter(true).with_hidden(false),
+    CENTAUR_MOUNT.with_scepter(true).with_hidden(false),
+);
+
+const ABILITY_IDS: &[AbilityId] = &[
+    AbilityId::HOOF_STOMP,
+    AbilityId::DOUBLE_EDGE,
+    AbilityId::RETALIATE,
+    AbilityId::WORK_HORSE,
+    AbilityId::CENTAUR_MOUNT,
+    AbilityId::STAMPEDE,
+    AbilityId::HORSEPOWER,
+];
+
+const ABILITIES: &[AbilityDef] = &[
+    HOOF_STOMP,
+    DOUBLE_EDGE,
+    RETALIATE,
+    WORK_HORSE,
+    CENTAUR_MOUNT,
+    STAMPEDE,
+    HORSEPOWER,
+];
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(buff, HOOF_STOMP_WINDUP),
+    effect!(buff, DOUBLE_EDGE_BUFF),
+    effect!(dispellable_debuff, DOUBLE_EDGE_SLOW),
+    effect!(buff, CENTAUR_STAMPEDE),
+    effect!(dispellable_debuff, CENTAUR_STAMPEDE_SLOW),
+    effect!(buff, CENTAUR_WORK_HORSE),
+    effect!(buff, CENTAUR_CART),
+];
+
+hero_entry!(
+    hero_def!(data, ABILITY_IDS, HORSEPOWER, None),
+    ABILITIES,
+    EFFECTS
+);

@@ -1,0 +1,76 @@
+data_refs!(
+    ONSLAUGHT_DATA = PRIMAL_BEAST_ONSLAUGHT,
+    TRAMPLE_DATA = PRIMAL_BEAST_TRAMPLE,
+    UPROAR_DATA = PRIMAL_BEAST_UPROAR,
+    ROCK_THROW_DATA = PRIMAL_BEAST_ROCK_THROW,
+    ONSLAUGHT_RELEASE_DATA = PRIMAL_BEAST_ONSLAUGHT_RELEASE,
+    PULVERIZE_DATA = PRIMAL_BEAST_PULVERIZE,
+    COLOSSAL_DATA = PRIMAL_BEAST_COLOSSAL,
+);
+
+unit!(500);
+
+pub const ONSLAUGHT: AbilityDef =
+    ability_from_data(AbilityId::ONSLAUGHT, ONSLAUGHT_DATA).with_range(0);
+
+pub const TRAMPLE: AbilityDef = ability_from_data(AbilityId::TRAMPLE, TRAMPLE_DATA);
+
+pub const UPROAR: AbilityDef = ability_from_data(AbilityId::UPROAR, UPROAR_DATA);
+
+pub const ROCK_THROW: AbilityDef = ability_from_data(AbilityId::ROCK_THROW, ROCK_THROW_DATA)
+    .with_shard(true)
+    .with_hidden(false);
+
+pub const ONSLAUGHT_RELEASE: AbilityDef =
+    ability_from_data(AbilityId::ONSLAUGHT_RELEASE, ONSLAUGHT_RELEASE_DATA)
+        .with_hidden(false)
+        .with_range(0);
+
+pub const PULVERIZE: AbilityDef = AbilityDef {
+    resisted_channel: true,
+    ..ability_from_data(AbilityId::PULVERIZE, PULVERIZE_DATA).with_block(BlockTiming::Cast)
+};
+
+pub const COLOSSAL: AbilityDef = ability_from_data(AbilityId::COLOSSAL, COLOSSAL_DATA);
+
+const ABILITY_IDS: &[AbilityId] = &[
+    AbilityId::ONSLAUGHT,
+    AbilityId::TRAMPLE,
+    AbilityId::UPROAR,
+    AbilityId::ROCK_THROW,
+    AbilityId::ONSLAUGHT_RELEASE,
+    AbilityId::PULVERIZE,
+    AbilityId::COLOSSAL,
+];
+
+const ABILITIES: &[AbilityDef] = &[
+    ONSLAUGHT,
+    TRAMPLE,
+    UPROAR,
+    ROCK_THROW,
+    ONSLAUGHT_RELEASE,
+    PULVERIZE,
+    COLOSSAL,
+];
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(buff, ONSLAUGHT_WINDUP),
+    effect!(buff, ONSLAUGHT_RUSH),
+    effect!(buff, TRAMPLE),
+    effect!(buff, UPROAR_STACKS),
+    effect!(buff, UPROAR_ROAR),
+    effect!(dispellable_debuff, UPROAR_SLOW),
+    effect!(dispellable_debuff, UPROAR_BREAK),
+    effect!(buff, PULVERIZE_SELF),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, PULVERIZE_TARGET)
+    },
+    effect!(buff, COLOSSAL),
+];
+
+hero_entry!(
+    hero_def!(data, ABILITY_IDS, COLOSSAL, None),
+    ABILITIES,
+    EFFECTS
+);

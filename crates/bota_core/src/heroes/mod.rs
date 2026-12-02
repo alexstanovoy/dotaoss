@@ -9,14 +9,16 @@
 //!    (`npc_dota_hero_x`, `x_ability`, the modifier `modifier_x_...`).
 //!    Rust constants follow from these keys and any exceptions in
 //!    `bota_proto/registry/rust-names.txt`.
-//! 2. Copy a hero directory here to `heroes/x/`: `numbers.rs` (its constants,
-//!    re-exported as `rules::NAME`), `kit.rs` (its `UnitDef`, one `AbilityDef`
-//!    const per ability, its talent tree if it has one, and `HERO_DEF`),
-//!    `formulas.rs` for pure functions the clients read, and `mod.rs`. Name
-//!    the module in this file and in `rules.rs` (`pub use ...::numbers::*`).
-//! 3. Add its `HERO_DEF` to `HERO_ROWS` in `hero.rs` and its ability consts
-//!    to `HERO_ABILITIES` in `ability.rs`: `HEROES` and `ABILITIES` place
-//!    every row at its id. A new modifier is a `ModifierKind` variant
+//! 2. Import `heroes/x/data.rs` with `tools/import_items`. Add the module here
+//!    and give it a `definition.rs` alongside the imported data. The build
+//!    expands its compact declarations into Rust in the hero module.
+//!    `unit!` takes the attack backswing in milliseconds. `abilities!`
+//!    joins Rust ability names to their imported rows by the registry key
+//!    and carries through any builder calls. An `imported` group follows
+//!    the imported slots and needs only its overrides.
+//! 3. `hero_def!` sets the hero's slots, innate and talents. `hero_entry!`
+//!    registers its definition, abilities and effects. The build collects
+//!    entries in wire ID order. A new modifier is a `ModifierKind` variant
 //!    (`modifier.rs`) with its [`effect_id`](crate::ModifierKind::effect_id)
 //!    arm, and its effect id gets a row in `effect.rs`.
 //! 4. In `bota_server`: one `ABILITY_HOOKS` row an ability
@@ -29,6 +31,8 @@
 //! 6. For a front end: the words and the art of each ability and effect are
 //!    the front end's own, found by the Dota key; bota carries only the ids,
 //!    the keys and the numbers.
+
+include!(concat!(env!("OUT_DIR"), "/hero_body_macro.rs"));
 
 pub mod abaddon;
 pub mod abyssal_underlord;
@@ -172,136 +176,7 @@ pub struct HeroEntry {
     pub ability_data: &'static [&'static AbilityData],
 }
 
-/// Every registered hero, collected once.
-pub(crate) const REGISTERED_HEROES: &[HeroEntry] = &[
-    pudge::HERO,
-    shadow_fiend::HERO,
-    sven::HERO,
-    lion::HERO,
-    queen_of_pain::HERO,
-    axe::HERO,
-    witch_doctor::HERO,
-    earthshaker::HERO,
-    necrophos::HERO,
-    sniper::HERO,
-    tidehunter::HERO,
-    viper::HERO,
-    death_prophet::HERO,
-    riki::HERO,
-    slark::HERO,
-    gyrocopter::HERO,
-    razor::HERO,
-    crystal_maiden::HERO,
-    skywrath_mage::HERO,
-    luna::HERO,
-    wraith_king::HERO,
-    juggernaut::HERO,
-    zeus::HERO,
-    lich::HERO,
-    antimage::HERO,
-    phantom_assassin::HERO,
-    shadow_shaman::HERO,
-    mars::HERO,
-    legion_commander::HERO,
-    ursa::HERO,
-    spirit_breaker::HERO,
-    dazzle::HERO,
-    dragon_knight::HERO,
-    undying::HERO,
-    night_stalker::HERO,
-    warlock::HERO,
-    chaos_knight::HERO,
-    ogre_magi::HERO,
-    venomancer::HERO,
-    bounty_hunter::HERO,
-    abaddon::HERO,
-    drow_ranger::HERO,
-    lina::HERO,
-    omniknight::HERO,
-    vengefulspirit::HERO,
-    jakiro::HERO,
-    tusk::HERO,
-    snapfire::HERO,
-    dawnbreaker::HERO,
-    primal_beast::HERO,
-    dark_seer::HERO,
-    huskar::HERO,
-    medusa::HERO,
-    centaur::HERO,
-    bloodseeker::HERO,
-    slardar::HERO,
-    leshrac::HERO,
-    bristleback::HERO,
-    muerta::HERO,
-    alchemist::HERO,
-    windrunner::HERO,
-    life_stealer::HERO,
-    magnataur::HERO,
-    nyx_assassin::HERO,
-    ancient_apparition::HERO,
-    disruptor::HERO,
-    tiny::HERO,
-    hoodwink::HERO,
-    kunkka::HERO,
-    sand_king::HERO,
-    pugna::HERO,
-    dark_willow::HERO,
-    storm_spirit::HERO,
-    doom_bringer::HERO,
-    mirana::HERO,
-    enigma::HERO,
-    shredder::HERO,
-    silencer::HERO,
-    obsidian_destroyer::HERO,
-    winter_wyvern::HERO,
-    weaver::HERO,
-    shadow_demon::HERO,
-    faceless_void::HERO,
-    furion::HERO,
-    clinkz::HERO,
-    rattletrap::HERO,
-    bane::HERO,
-    spectre::HERO,
-    templar_assassin::HERO,
-    puck::HERO,
-    batrider::HERO,
-    treant::HERO,
-    enchantress::HERO,
-    abyssal_underlord::HERO,
-    ember_spirit::HERO,
-    void_spirit::HERO,
-    phoenix::HERO,
-    pangolier::HERO,
-    marci::HERO,
-    grimstroke::HERO,
-    monkey_king::HERO,
-    troll_warlord::HERO,
-    phantom_lancer::HERO,
-    terrorblade::HERO,
-    naga_siren::HERO,
-    lycan::HERO,
-    beastmaster::HERO,
-    broodmother::HERO,
-    techies::HERO,
-    tinker::HERO,
-    keeper_of_the_light::HERO,
-    elder_titan::HERO,
-    ringmaster::HERO,
-    largo::HERO,
-    oracle::HERO,
-    wisp::HERO,
-    earth_spirit::HERO,
-    visage::HERO,
-    invoker::HERO,
-    kez::HERO,
-    morphling::HERO,
-    rubick::HERO,
-    arc_warden::HERO,
-    lone_druid::HERO,
-    chen::HERO,
-    brewmaster::HERO,
-    meepo::HERO,
-];
+include!(concat!(env!("OUT_DIR"), "/registered_heroes.rs"));
 
 pub use antimage::ANTIMAGE;
 pub use arc_warden::ARC_WARDEN;

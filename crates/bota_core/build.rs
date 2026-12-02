@@ -10,6 +10,7 @@ fn main() {
         .canonicalize()
         .expect("the repository root");
     println!("cargo:rerun-if-changed=rules_source.rs");
+    println!("cargo:rerun-if-changed=hero_codegen.rs");
     let identity = rules_source::identity(&root).expect("contained, valid rule sources");
     if !identity.raw_sources.is_empty() {
         println!(
@@ -22,11 +23,12 @@ fn main() {
     }
     let output = std::env::var_os("OUT_DIR").expect("Cargo supplies the output directory");
     let output = Path::new(&output);
+    for (path, source) in &identity.generated {
+        write_generated(&output.join(path), source);
+    }
     let contents = format!("{:#018x}_u64\n", identity.digest);
     write_generated(&output.join("rules_identity.rs"), &contents);
-    let identifiers = rules_source::item_identifiers(&root, &identity.modules)
-        .expect("literal item identifier declarations");
-    write_generated(&output.join("item_identity.rs"), &identifiers);
+    write_generated(&output.join("item_identity.rs"), &identity.item_identifiers);
 }
 
 fn write_generated(output: &Path, contents: &str) {
@@ -34,10 +36,9 @@ fn write_generated(output: &Path, contents: &str) {
         .symlink_metadata()
         .is_ok_and(|meta| !meta.file_type().is_file())
     {
-        panic!("the generated rules identity must be a regular file");
+        panic!("generated rule source must be a regular file");
     }
     if std::fs::read_to_string(output).ok().as_deref() != Some(contents) {
-        std::fs::write(output, contents)
-            .expect("write the rules identity in Cargo's output directory");
+        std::fs::write(output, contents).expect("write rule source in Cargo's output directory");
     }
 }

@@ -1,0 +1,74 @@
+data_refs!(
+    ICE_SHARDS_DATA = TUSK_ICE_SHARDS,
+    SNOWBALL_DATA = TUSK_SNOWBALL,
+    TAG_TEAM_DATA = TUSK_TAG_TEAM,
+    DRINKING_BUDDIES_DATA = TUSK_DRINKING_BUDDIES,
+    WALRUS_KICK_DATA = TUSK_WALRUS_KICK,
+    WALRUS_PUNCH_DATA = TUSK_WALRUS_PUNCH,
+    LAUNCH_SNOWBALL_DATA = TUSK_LAUNCH_SNOWBALL,
+    BITTER_CHILL_DATA = TUSK_BITTER_CHILL,
+);
+
+unit!(640);
+
+abilities!(
+    imported,
+    ICE_SHARDS.with_range(0),
+    SNOWBALL.with_block(BlockTiming::Impact),
+    DRINKING_BUDDIES.with_shard(true).with_hidden(false),
+    WALRUS_KICK
+        .with_scepter(true)
+        .with_hidden(false)
+        .with_block(BlockTiming::Cast),
+    LAUNCH_SNOWBALL.with_hidden(false),
+);
+
+const ABILITY_IDS: &[AbilityId] = &[
+    AbilityId::ICE_SHARDS,
+    AbilityId::SNOWBALL,
+    AbilityId::TAG_TEAM,
+    AbilityId::DRINKING_BUDDIES,
+    AbilityId::WALRUS_KICK,
+    AbilityId::WALRUS_PUNCH,
+    AbilityId::LAUNCH_SNOWBALL,
+    AbilityId::BITTER_CHILL,
+];
+
+const ABILITIES: &[AbilityDef] = &[
+    ICE_SHARDS,
+    SNOWBALL,
+    TAG_TEAM,
+    DRINKING_BUDDIES,
+    WALRUS_KICK,
+    WALRUS_PUNCH,
+    LAUNCH_SNOWBALL,
+    BITTER_CHILL,
+];
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(debuff, TUSK_BITTER_CHILL_SLOW),
+    effect!(dispellable_debuff, TUSK_ICE_SHARDS_SLOW),
+    effect!(buff, TUSK_SNOWBALL_MOVEMENT),
+    effect!(debuff, TUSK_TAG_TEAM),
+    effect!(dispellable_debuff, TUSK_TAG_TEAM_SLOW),
+    EffectDef {
+        dispellable: true,
+        ..effect!(buff, TUSK_DRINKING_BUDDIES_BUFF)
+    },
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, TUSK_WALRUS_KICK_AIR)
+    },
+    effect!(dispellable_debuff, TUSK_WALRUS_KICK_SLOW),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, TUSK_WALRUS_PUNCH_AIR)
+    },
+    effect!(dispellable_debuff, TUSK_WALRUS_PUNCH_SLOW),
+];
+
+hero_entry!(
+    hero_def!(data, ABILITY_IDS, BITTER_CHILL, None),
+    ABILITIES,
+    EFFECTS
+);

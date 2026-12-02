@@ -1,0 +1,26 @@
+hero_entry!(
+    HERO_DEF,
+    &[
+        SHADOW_STRIKE,
+        QOP_BLINK,
+        SCREAM_OF_PAIN,
+        SONIC_WAVE,
+        SUCCUBUS
+    ],
+    &[
+        dispellable_debuff(153, "modifier_queenofpain_shadow_strike"),
+        EffectDef {
+            dispellable: false,
+            stack: crate::StackPolicy::Multiple,
+            ..debuff(154, "modifier_queenofpain_sonic_wave_damage")
+        },
+        EffectDef {
+            dispellable: false,
+            ..debuff(155, "modifier_queenofpain_sonic_wave_knockback")
+        },
+        EffectDef {
+            kept_through_death: true,
+            ..hidden(156, "modifier_queenofpain_succubus")
+        },
+    ],
+);

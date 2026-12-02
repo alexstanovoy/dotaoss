@@ -1,0 +1,33 @@
+unit!(400);
+
+abilities!(
+    NATURES_GRASP,
+    LEECH_SEED.with_attack_windup(),
+    LIVING_ARMOR
+        .with_point_or_unit(true)
+        .with_at_an_enemy(false)
+        .with_targets(TargetFilter::ANY),
+    EYES_IN_THE_FOREST.with_shard(true).with_hidden(false),
+);
+pub const NATURES_GUISE: AbilityDef = AbilityDef {
+    passive: false,
+    ..ability_from_data(AbilityId::NATURES_GUISE, &data::TREANT_NATURES_GUISE)
+};
+abilities!(OVERGROWTH);
+
+pub const HERO_DEF: HeroDef = hero_def!(registry, imported, NATURES_GUISE, None,);
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(buff, NATURES_GUISE),
+    effect!(debuff, NATURES_GUISE_CD),
+    effect!(dispellable_debuff, NATURES_GRASP),
+    effect!(dispellable_debuff, LEECH_SEED),
+    EffectDef {
+        dispellable: true,
+        ..effect!(buff, LIVING_ARMOR)
+    },
+    effect!(dispellable_debuff, OVERGROWTH),
+    effect!(buff, SUPER_BLOOM),
+];
+
+hero_entry!(HERO_DEF, declared, EFFECTS);

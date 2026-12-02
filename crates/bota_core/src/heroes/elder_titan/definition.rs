@@ -1,0 +1,150 @@
+unit!(970);
+
+pub const ASTRAL_SPIRIT_UNIT: UnitDef = UnitDef {
+    kind: UnitKind::CreepNeutral,
+    creep_hero: true,
+    blocks_camp: false,
+    max_hp: 100 * crate::QUARTERS_A_PIP,
+    move_speed: 315,
+    turn_rate: crate::rules::TURN_RATE_BRADS,
+    collision: crate::rules::COURIER_COLLISION,
+    bound: crate::rules::COURIER_BOUND,
+    invulnerable: true,
+    forced_move_immune: true,
+    ancient: true,
+    tree_walking: true,
+    innate: &[crate::ModifierKind::Phased],
+    ..crate::unit::BARE_UNIT
+};
+
+/// Astral Spirit's Echo Stomp from the hero script in client 6997.
+pub const ELDER_TITAN_ECHO_STOMP_SPIRIT: AbilityData = AbilityData {
+    key: "elder_titan_echo_stomp_spirit",
+    damage: Some(DamageKind::Magical),
+    values: &[
+        V::plain_aoe("radius", &[D::of("475")]),
+        V::plain(
+            "sleep_duration",
+            &[D::of("2"), D::of("3"), D::of("4"), D::of("5")],
+        ),
+        V::with(
+            "stomp_damage",
+            &[D::of("60"), D::of("100"), D::of("140"), D::of("180")],
+            &[(
+                "special_bonus_unique_elder_titan_2",
+                Bonus::Add(&[D::of("65")]),
+            )],
+        ),
+        V::with(
+            "wake_damage_limit",
+            &[D::of("100"), D::of("150"), D::of("200"), D::of("250")],
+            &[(
+                "special_bonus_unique_elder_titan_4",
+                Bonus::Add(&[D::of("210")]),
+            )],
+        ),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`ELDER_TITAN_ECHO_STOMP_SPIRIT`] a stomp reads, which the generated tables do
+/// not carry.
+#[derive(Clone, Copy, Debug)]
+pub struct EchoStompSpiritValues {
+    pub radius: Lv,
+    pub sleep_duration: Lv,
+    pub stomp_damage: Lv,
+    pub wake_damage_limit: Lv,
+}
+
+/// The values of [`ELDER_TITAN_ECHO_STOMP_SPIRIT`].
+pub const ELDER_TITAN_ECHO_STOMP_SPIRIT_V: EchoStompSpiritValues = EchoStompSpiritValues {
+    radius: Lv::plain(ELDER_TITAN_ECHO_STOMP_SPIRIT.value("radius")),
+    sleep_duration: Lv::plain(ELDER_TITAN_ECHO_STOMP_SPIRIT.value("sleep_duration")),
+    stomp_damage: Lv::new(
+        ELDER_TITAN_ECHO_STOMP_SPIRIT.value("stomp_damage"),
+        &[R::talent(0, "special_bonus_unique_elder_titan_2")],
+    ),
+    wake_damage_limit: Lv::new(
+        ELDER_TITAN_ECHO_STOMP_SPIRIT.value("wake_damage_limit"),
+        &[R::talent(2, "special_bonus_unique_elder_titan_4")],
+    ),
+};
+
+abilities!(
+    ECHO_STOMP.with_alt_cast(true),
+    ANCESTRAL_SPIRIT,
+    NATURAL_ORDER,
+    MOVE_SPIRIT
+        .with_hidden(false)
+        .with_immediate(true)
+        .with_ignores_channel(true)
+        .with_cast_while_silenced(true)
+        .with_cast_while_stunned(true),
+    RETURN_SPIRIT
+        .with_hidden(false)
+        .with_immediate(true)
+        .with_ignores_channel(true)
+        .with_cast_while_silenced(true)
+        .with_cast_while_stunned(true),
+    EARTH_SPLITTER,
+);
+
+pub const TALENT_CLEAVE_40: AbilityDef = ability_from_data(
+    AbilityId::TALENT_CLEAVE_40,
+    &super::shared_talents_data::SPECIAL_BONUS_CLEAVE_40,
+)
+.with_hidden(true);
+
+abilities!(MOMENTUM.with_granted_at(1),);
+
+pub const HERO_DEF: HeroDef = hero_def!(
+    data,
+    [
+        ECHO_STOMP,
+        ANCESTRAL_SPIRIT,
+        NATURAL_ORDER,
+        MOVE_SPIRIT,
+        RETURN_SPIRIT,
+        EARTH_SPLITTER,
+        MOMENTUM,
+    ],
+    MOMENTUM,
+    None
+);
+
+const EFFECTS: &[EffectDef] = &[
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, ECHO_STOMP_SLEEP)
+    },
+    EffectDef {
+        dispellable: true,
+        ..effect!(buff, ANCESTRAL_SPIRIT_BUFF)
+    },
+    effect!(buff, ANCESTRAL_SPIRIT_IMMUNITY),
+    EffectDef {
+        per_source: true,
+        ..effect!(debuff, NATURAL_ORDER_ARMOR)
+    },
+    EffectDef {
+        per_source: true,
+        ..effect!(debuff, NATURAL_ORDER_MAGIC_RESIST)
+    },
+    effect!(dispellable_debuff, EARTH_SPLITTER),
+];
+
+hero_entry!(
+    HERO_DEF,
+    &[
+        ECHO_STOMP,
+        ANCESTRAL_SPIRIT,
+        NATURAL_ORDER,
+        MOVE_SPIRIT,
+        RETURN_SPIRIT,
+        TALENT_CLEAVE_40,
+        EARTH_SPLITTER,
+        MOMENTUM,
+    ],
+    EFFECTS,
+);

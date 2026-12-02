@@ -1,0 +1,51 @@
+unit!(540);
+
+abilities!(
+    NYX_IMPALE,
+    MIND_FLARE.with_block(BlockTiming::Cast),
+    SPIKED_CARAPACE,
+    BURROW.with_scepter(true).with_hidden(false),
+    UNBURROW.with_scepter(true).with_hidden(false),
+    VENDETTA,
+    SCARAB_METABOLISM,
+);
+
+pub const ABILITIES: &[AbilityDef] = &[
+    NYX_IMPALE,
+    MIND_FLARE,
+    SPIKED_CARAPACE,
+    BURROW,
+    UNBURROW,
+    VENDETTA,
+    SCARAB_METABOLISM,
+];
+
+pub const EFFECTS: &[EffectDef] = &[
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, NYX_IMPALE)
+    },
+    effect!(buff, NYX_SPIKED_CARAPACE),
+    effect!(buff, NYX_BURROW),
+    effect!(buff, NYX_VENDETTA),
+    effect!(buff, NYX_VENDETTA_FAST),
+    effect!(debuff, NYX_VENDETTA_BREAK),
+    effect!(buff, NYX_SCARAB_METABOLISM),
+];
+
+pub const HERO_DEF: HeroDef = hero_def!(
+    registry,
+    [
+        NYX_IMPALE,
+        MIND_FLARE,
+        SPIKED_CARAPACE,
+        BURROW,
+        UNBURROW,
+        VENDETTA,
+        SCARAB_METABOLISM
+    ],
+    SCARAB_METABOLISM,
+    None,
+);
+
+hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

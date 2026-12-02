@@ -19,38 +19,4 @@ use crate::EffectDef;
 use crate::effect::{buff, debuff};
 use crate::heroes::HeroEntry;
 
-pub const HERO: HeroEntry = HeroEntry {
-    def: HERO_DEF,
-    abilities: &[
-        CRYSTAL_NOVA,
-        FROSTBITE,
-        BRILLIANCE_AURA,
-        CRYSTAL_CLONE,
-        GLACIAL_GUARD,
-        FREEZING_FIELD,
-        FREEZING_FIELD_STOP,
-    ],
-    effects: &[
-        EffectDef {
-            dispellable: true,
-            ..debuff(300, "modifier_crystal_maiden_crystal_nova")
-        },
-        EffectDef {
-            dispellable: true,
-            ..buff(301, "modifier_crystal_maiden_crystal_nova_barrier")
-        },
-        EffectDef {
-            dispellable: true,
-            ..debuff(302, "modifier_crystal_maiden_frostbite")
-        },
-        buff(303, "modifier_crystal_maiden_brilliance_aura_effect"),
-        buff(304, "modifier_crystal_maiden_freezing_field"),
-        EffectDef {
-            dispellable: true,
-            ..debuff(305, "modifier_crystal_maiden_freezing_field_slow")
-        },
-        buff(306, "modifier_crystal_maiden_crystal_clone_statue"),
-    ],
-    data: &data::NPC_DOTA_HERO_CRYSTAL_MAIDEN,
-    ability_data: data::ABILITY_ROWS,
-};
+include!(concat!(env!("OUT_DIR"), "/hero_crystal_maiden.rs"));

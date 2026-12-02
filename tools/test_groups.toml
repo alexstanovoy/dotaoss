@@ -136,7 +136,7 @@ tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 name = "tooling"
 about = "the gate's own machinery: test groups, routing, stamps and the gate and precheck flow (Python unittest)"
 paths = ["tools/test_*.py", "tools/bot_api_census.py", "tools/bot_api_reference.tsv", "tools/feature_forks.py"]
-also_paths = ["crates/bota_core/build.rs", "crates/bota_core/rules_source.rs", "crates/bota_proto/id_codegen.rs", "crates/bota_proto/registry/rust-names.txt"]
+also_paths = ["crates/bota_core/build.rs", "crates/bota_core/rules_source.rs", "crates/bota_core/hero_codegen.rs", "crates/bota_proto/id_codegen.rs", "crates/bota_proto/registry/rust-names.txt"]
 tests = [{ unittest = "tools" }]
 
 # bota_server: the simulation (game_*) and the server around it (server_*). A file of one game system runs its group and

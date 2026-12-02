@@ -133,7 +133,7 @@ impl Sources {
     }
 
     fn item_identifiers(&self) -> Result<String, String> {
-        rules_source::item_identifiers(&self.0, &rules_source::identity(&self.0)?.modules)
+        Ok(rules_source::identity(&self.0)?.item_identifiers)
     }
 
     fn identity(&self) -> u64 {
@@ -451,9 +451,11 @@ fn symlinked_rule_inputs_are_refused() {
 #[test]
 fn the_build_uses_the_same_identity_as_the_source_contract() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let identity = rules_source::identity(&root).unwrap();
+    assert_eq!(identity.digest, bota_core::RULES_IDENTITY);
     assert_eq!(
-        rules_source::identity(&root).unwrap().digest,
-        bota_core::RULES_IDENTITY
+        identity.generated["hero_zeus.rs"],
+        include_str!(concat!(env!("OUT_DIR"), "/hero_zeus.rs"))
     );
 }
 

@@ -1,0 +1,110 @@
+unit!(500);
+
+/// Invisible destroyable Proximity Mine (1 attack to destroy).
+pub const PROXIMITY_MINE_UNIT: UnitDef = UnitDef {
+    kind: UnitKind::Ward,
+    blocks_camp: false,
+    max_hp: 1,
+    max_mana: 0,
+    damage: 0,
+    damage_spread: 0,
+    attack_range: 0,
+    acquisition: 0,
+    armor: 0,
+    magic_resist_pct: 0,
+    move_speed: 0,
+    turn_rate: crate::rules::TURN_RATE_BRADS,
+    day_vision: 64,
+    night_vision: 64,
+    collision: 0,
+    bound: crate::rules::COURIER_BOUND,
+    bounty_gold: GoldRange { min: 25, max: 25 },
+    bounty_xp: 0,
+    hit_count: Some(HitCount::pips(false)),
+    ..crate::unit::BARE_UNIT
+};
+
+/// Destroyable Shard Mutually Assured Destruction barrel (3 hero-attack pips).
+pub const MAD_BARREL_UNIT: UnitDef = UnitDef {
+    kind: UnitKind::Ward,
+    blocks_camp: false,
+    max_hp: 3,
+    max_mana: 0,
+    damage: 0,
+    damage_spread: 0,
+    attack_range: 0,
+    acquisition: 0,
+    armor: 0,
+    magic_resist_pct: 0,
+    move_speed: 0,
+    turn_rate: crate::rules::TURN_RATE_BRADS,
+    day_vision: 400,
+    night_vision: 400,
+    collision: 0,
+    bound: crate::rules::COURIER_BOUND,
+    bounty_gold: GoldRange { min: 0, max: 0 },
+    bounty_xp: 0,
+    hit_count: Some(HitCount::pips(false)),
+    ..crate::unit::BARE_UNIT
+};
+
+abilities!(
+    STICKY_BOMB,
+    REACTIVE_TAZER,
+    BLAST_OFF,
+    MINEFIELD_SIGN.with_scepter(true).with_hidden(false),
+    PROXIMITY_MINES,
+    REACTIVE_TAZER_STOP.with_hidden(false),
+    FOCUSED_DETONATE.with_shard(true).with_hidden(false),
+);
+
+pub const MUTUALLY_ASSURED_DESTRUCTION: AbilityDef = AbilityDef {
+    passive: false,
+    hidden: false,
+    aim: Aim::Point,
+    ..ability_from_data(
+        AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
+        &data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION,
+    )
+};
+
+const ABILITY_IDS: &[AbilityId] = &[
+    AbilityId::STICKY_BOMB,
+    AbilityId::REACTIVE_TAZER,
+    AbilityId::BLAST_OFF,
+    AbilityId::MINEFIELD_SIGN,
+    AbilityId::PROXIMITY_MINES,
+    AbilityId::REACTIVE_TAZER_STOP,
+    AbilityId::FOCUSED_DETONATE,
+    AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
+];
+
+const ABILITIES: &[AbilityDef] = &[
+    STICKY_BOMB,
+    REACTIVE_TAZER,
+    BLAST_OFF,
+    MINEFIELD_SIGN,
+    PROXIMITY_MINES,
+    REACTIVE_TAZER_STOP,
+    FOCUSED_DETONATE,
+    MUTUALLY_ASSURED_DESTRUCTION,
+];
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(debuff, STICKY_BOMB_SLOW),
+    effect!(debuff, STICKY_BOMB_SLOW_SECONDARY),
+    EffectDef {
+        per_source: true,
+        ..effect!(buff, REACTIVE_TAZER)
+    },
+    effect!(debuff, REACTIVE_TAZER_DISARMED),
+    effect!(buff, BLAST_OFF_LEAP),
+    effect!(buff, PROXIMITY_MINE),
+    effect!(debuff, PROXIMITY_MINE_BURN),
+];
+
+hero_entry!(
+    hero_def!(data, ABILITY_IDS, MUTUALLY_ASSURED_DESTRUCTION, None),
+    ABILITIES,
+    EFFECTS
+);

@@ -1,0 +1,44 @@
+unit!(550);
+
+abilities!(
+    imported,
+    ILLUSORY_ORB.with_aim(bota_proto::Aim::Vector),
+    ETHEREAL_JAUNT.with_hidden(false),
+    PUCKISH.with_max_level(1).with_granted_at(1),
+);
+
+pub const HERO_DEF: HeroDef = hero_def!(
+    registry,
+    [
+        ILLUSORY_ORB,
+        WANING_RIFT,
+        PHASE_SHIFT,
+        ETHEREAL_JAUNT,
+        DREAM_COIL,
+        PUCKISH
+    ],
+    PUCKISH,
+    None,
+);
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(buff, PHASE_SHIFT),
+    EffectDef {
+        stack: crate::StackPolicy::Multiple,
+        ..effect!(debuff, DREAM_COIL)
+    },
+    effect!(debuff, DREAM_COIL_BREAK_STUN),
+];
+
+hero_entry!(
+    HERO_DEF,
+    &[
+        ILLUSORY_ORB,
+        WANING_RIFT,
+        PHASE_SHIFT,
+        ETHEREAL_JAUNT,
+        DREAM_COIL,
+        PUCKISH
+    ],
+    EFFECTS,
+);

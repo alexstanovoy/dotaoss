@@ -1,0 +1,25 @@
+hero_entry!(
+    HERO_DEF,
+    &[
+        RAZE_NEAR,
+        RAZE_MID,
+        RAZE_FAR,
+        REQUIEM,
+        NECROMASTERY,
+        PRESENCE,
+        FEAST_OF_SOULS
+    ],
+    &[
+        gathered(11, "modifier_nevermore_necromastery"),
+        debuff(12, "modifier_nevermore_presence"),
+        dispellable_debuff(15, "modifier_nevermore_shadowraze_debuff"),
+        EffectDef {
+            dispellable: true,
+            strong_dispellable: true,
+            ..debuff(17, "modifier_nevermore_requiem_fear")
+        },
+        dispellable_debuff(18, "modifier_nevermore_requiem_slow"),
+        fleeting(19, "modifier_nevermore_frenzy"),
+        buff(20, "modifier_nevermore_feast_of_souls_linger"),
+    ],
+);

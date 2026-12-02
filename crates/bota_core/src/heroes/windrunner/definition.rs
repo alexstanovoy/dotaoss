@@ -1,0 +1,34 @@
+unit!(300);
+
+abilities!(
+    imported,
+    SHACKLESHOT.with_block(BlockTiming::Impact),
+    GALE_FORCE
+        .with_shard(true)
+        .with_hidden(false)
+        .with_aim(bota_proto::Aim::Vector),
+    FOCUSFIRE_CANCEL.with_hidden(false),
+    FOCUSFIRE.with_block(BlockTiming::Cast),
+);
+
+pub const ABILITIES: &[AbilityDef] = &[
+    SHACKLESHOT,
+    POWERSHOT,
+    WINDRUN,
+    GALE_FORCE,
+    FOCUSFIRE_CANCEL,
+    FOCUSFIRE,
+    TAILWIND,
+];
+
+pub const EFFECTS: &[EffectDef] = &[
+    effect!(debuff, SHACKLESHOT),
+    effect!(dispellable_debuff, POWERSHOT_SLOW),
+    effect!(fleeting, WINDRUN),
+    effect!(buff, FOCUSFIRE),
+    effect!(fleeting, TAILWIND),
+];
+
+pub const HERO_DEF: HeroDef = hero_def!(registry, imported, TAILWIND, None,);
+
+hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

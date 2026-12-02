@@ -1,0 +1,53 @@
+const CHARGE_OF_DARKNESS_GLOBAL_RANGE: i32 = 25_000;
+
+pub const SPIRIT_BREAKER: crate::UnitDef =
+    unit_from_hero_data(&data::NPC_DOTA_HERO_SPIRIT_BREAKER, 600);
+
+pub const HERO_DEF: HeroDef = hero_def!(registry, imported, BULL_RUSH, None,);
+
+abilities!(
+    imported,
+    CHARGE_OF_DARKNESS
+        .with_range(CHARGE_OF_DARKNESS_GLOBAL_RANGE)
+        .with_block(BlockTiming::Cast),
+    BULLDOZE.with_ignores_channel(true),
+    PLANAR_POCKET
+        .with_targets(TargetFilter::of(&[UnitKind::Hero], true))
+        .with_ignores_channel(true)
+        .with_block(BlockTiming::Cast)
+        .with_shard(true),
+    BULL_RUSH.with_hidden(false),
+    NETHER_STRIKE.with_block(BlockTiming::Cast),
+);
+
+pub const ABILITIES: &[AbilityDef] = &[
+    CHARGE_OF_DARKNESS,
+    BULLDOZE,
+    GREATER_BASH,
+    PLANAR_POCKET,
+    BULL_RUSH,
+    NETHER_STRIKE,
+];
+
+pub const EFFECTS: &[EffectDef] = &[
+    effect!(buff, CHARGE_OF_DARKNESS),
+    effect!(buff, CHARGE_OF_DARKNESS_TARGET),
+    effect!(fleeting, BULLDOZE),
+    effect!(fleeting, BULLDOZE_BARRIER),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, GREATER_BASH_KNOCKBACK)
+    },
+    effect!(fleeting, GREATER_BASH_SPEED),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(buff, PLANAR_POCKET)
+    },
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(buff, PLANAR_POCKET_AURA)
+    },
+    effect!(buff, BULL_RUSH),
+];
+
+hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

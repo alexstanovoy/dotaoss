@@ -872,19 +872,89 @@ fn hand_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, String)>
     for root in SOURCES {
         collect(&repo().join(root), &mut paths);
     }
+    let heroes = repo().join("crates/bota_core/src/heroes");
     paths.retain(|path| {
-        !generated.contains(path) && !path.components().any(|part| part.as_os_str() == "tests")
+        !generated.contains(path)
+            && !path.components().any(|part| part.as_os_str() == "tests")
+            && !(path.starts_with(&heroes) && path.ends_with("definition.rs"))
     });
     paths.sort();
+    let registry = repo().join("crates/bota_proto");
+    let ledger =
+        std::fs::read_to_string(registry.join(id_codegen::REGISTRY)).expect("wire ID registry");
+    let names =
+        std::fs::read_to_string(registry.join(id_codegen::RUST_NAMES)).expect("Rust ID names");
+    let ids = id_codegen::parse(&ledger, &names).expect("valid ID registry");
     paths
         .into_iter()
         .map(|path| {
-            let text = overrides.get(&path).cloned().unwrap_or_else(|| {
-                std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"))
-            });
+            let text = hand_source(&path, overrides);
+            let text = expand_hero_source(&path, text, &heroes, &ids, overrides);
             (path, text)
         })
         .collect()
+}
+
+#[allow(dead_code)]
+#[path = "../../../crates/bota_core/hero_codegen.rs"]
+mod hero_codegen;
+#[allow(dead_code)]
+#[path = "../../../crates/bota_proto/id_codegen.rs"]
+mod id_codegen;
+
+fn hand_source(path: &Path, overrides: &BTreeMap<PathBuf, String>) -> String {
+    overrides.get(path).cloned().unwrap_or_else(|| {
+        std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path:?}: {error}"))
+    })
+}
+
+// Attribute generated declarations to the same Rust module as their include.
+fn expand_hero_source(
+    path: &Path,
+    source: String,
+    heroes: &Path,
+    ids: &id_codegen::Ids,
+    overrides: &BTreeMap<PathBuf, String>,
+) -> String {
+    if !path.starts_with(heroes) {
+        return source;
+    }
+    if path.ends_with("kit.rs") && source.contains("hero_body!(") {
+        let mut file = syn::parse_file(&source).expect("valid hero kit");
+        hero_codegen::expand_legacy_body(&mut file)
+            .unwrap_or_else(|error| panic!("{path:?}: {error}"));
+        return prettyplease::unparse(&file);
+    }
+    if !path.ends_with("mod.rs") {
+        return source;
+    }
+    let mut file = syn::parse_file(&source).expect("valid hero module");
+    let parent = path.parent().expect("hero parent");
+    let replacement = if parent == heroes {
+        "registered_heroes".to_owned()
+    } else {
+        let module = parent
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("hero module name");
+        format!("hero_{module}")
+    };
+    let include = format!("include!(concat!(env!(\"OUT_DIR\"), \"/{replacement}.rs\"));");
+    let Some(at) = source.find(&include) else {
+        return source;
+    };
+    file.items = if parent == heroes {
+        vec![hero_codegen::registered_heroes(&ids[0])]
+    } else {
+        let template = hand_source(&parent.join("definition.rs"), overrides);
+        let data = hand_source(&parent.join("data.rs"), overrides);
+        hero_codegen::expand(&template, &data, ids)
+            .unwrap_or_else(|error| panic!("{path:?}: {error}"))
+            .items
+    };
+    let mut result = source;
+    result.replace_range(at..at + include.len(), &prettyplease::unparse(&file));
+    result
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {

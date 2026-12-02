@@ -1,0 +1,61 @@
+unit!(670);
+
+/// Its reach is the dash range the world reads with the caster's talents, not a script table.
+pub const SWASHBUCKLE: AbilityDef = AbilityDef {
+    aim: bota_proto::Aim::Vector,
+    cast_range: crate::CastRange::Base,
+    ..ability_from_data(AbilityId::SWASHBUCKLE, &data::PANGOLIER_SWASHBUCKLE)
+};
+
+abilities!(
+    SHIELD_CRASH,
+    LUCKY_SHOT,
+    ROLLUP.with_shard(true).with_hidden(false),
+    GYROSHELL,
+    GYROSHELL_STOP
+        .with_hidden(false)
+        .with_ultimate(true)
+        .with_immediate(true)
+        .with_ignores_channel(true),
+    ROLLUP_STOP
+        .with_shard(true)
+        .with_hidden(false)
+        .with_immediate(true)
+        .with_ignores_channel(true),
+    FORTUNE_FAVORS_THE_BOLD,
+);
+
+pub const HERO_DEF: HeroDef = hero_def!(
+    registry,
+    [
+        SWASHBUCKLE,
+        SHIELD_CRASH,
+        LUCKY_SHOT,
+        ROLLUP,
+        GYROSHELL,
+        FORTUNE_FAVORS_THE_BOLD
+    ],
+    FORTUNE_FAVORS_THE_BOLD,
+    None,
+);
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(dispellable_debuff, SWASHBUCKLE_SLOW),
+    effect!(buff, SHIELD_CRASH_JUMP),
+    EffectDef {
+        dispellable: true,
+        strong_dispellable: true,
+        ..effect!(buff, SHIELD_CRASH_BUFF)
+    },
+    effect!(dispellable_debuff, LUCKY_SHOT),
+    effect!(buff, GYROSHELL),
+    EffectDef {
+        strong_dispellable: true,
+        per_source: true,
+        ..effect!(debuff, GYROSHELL_STUNNED)
+    },
+    effect!(buff, ROLLUP),
+    effect!(debuff, FORTUNE_FAVORS_THE_BOLD),
+];
+
+hero_entry!(HERO_DEF, declared, EFFECTS);

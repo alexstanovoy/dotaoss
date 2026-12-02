@@ -1,0 +1,75 @@
+data_refs!(
+    STARBREAKER_DATA = DAWNBREAKER_FIRE_WREATH,
+    CELESTIAL_HAMMER_DATA = DAWNBREAKER_CELESTIAL_HAMMER,
+    LUMINOSITY_DATA = DAWNBREAKER_LUMINOSITY,
+    CONVERGE_DATA = DAWNBREAKER_CONVERGE,
+    BREAK_OF_DAWN_DATA = DAWNBREAKER_BREAK_OF_DAWN,
+    SOLAR_GUARDIAN_DATA = DAWNBREAKER_SOLAR_GUARDIAN,
+    LAND_DATA = DAWNBREAKER_LAND,
+);
+
+unit!(500);
+
+pub const STARBREAKER: AbilityDef =
+    ability_from_data(AbilityId::STARBREAKER, STARBREAKER_DATA).with_range(0);
+
+pub const CELESTIAL_HAMMER: AbilityDef =
+    ability_from_data(AbilityId::CELESTIAL_HAMMER, CELESTIAL_HAMMER_DATA).with_range(0);
+
+pub const LUMINOSITY: AbilityDef = ability_from_data(AbilityId::LUMINOSITY, LUMINOSITY_DATA);
+
+pub const CONVERGE: AbilityDef = ability_from_data(AbilityId::CONVERGE, CONVERGE_DATA)
+    .with_hidden(false)
+    .with_range(0);
+
+pub const BREAK_OF_DAWN: AbilityDef =
+    ability_from_data(AbilityId::BREAK_OF_DAWN, BREAK_OF_DAWN_DATA);
+
+pub const SOLAR_GUARDIAN: AbilityDef =
+    ability_from_data(AbilityId::SOLAR_GUARDIAN, SOLAR_GUARDIAN_DATA).with_range(0);
+
+pub const DAWNBREAKER_LAND: AbilityDef =
+    ability_from_data(AbilityId::DAWNBREAKER_LAND, LAND_DATA).with_hidden(false);
+
+const ABILITY_IDS: &[AbilityId] = &[
+    AbilityId::STARBREAKER,
+    AbilityId::CELESTIAL_HAMMER,
+    AbilityId::LUMINOSITY,
+    AbilityId::CONVERGE,
+    AbilityId::BREAK_OF_DAWN,
+    AbilityId::SOLAR_GUARDIAN,
+    AbilityId::DAWNBREAKER_LAND,
+];
+
+const ABILITIES: &[AbilityDef] = &[
+    STARBREAKER,
+    CELESTIAL_HAMMER,
+    LUMINOSITY,
+    CONVERGE,
+    BREAK_OF_DAWN,
+    SOLAR_GUARDIAN,
+    DAWNBREAKER_LAND,
+];
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(buff, STARBREAKER_CASTER),
+    effect!(dispellable_debuff, STARBREAKER_SLOW),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, STARBREAKER_SMASH_STUN)
+    },
+    effect!(dispellable_debuff, CELESTIAL_HAMMER_BURN),
+    effect!(buff, LUMINOSITY_BUFF),
+    effect!(buff, BREAK_OF_DAWN),
+    effect!(buff, SOLAR_GUARDIAN_AIR),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, SOLAR_GUARDIAN_STUN)
+    },
+];
+
+hero_entry!(
+    hero_def!(data, ABILITY_IDS, BREAK_OF_DAWN, None),
+    ABILITIES,
+    EFFECTS
+);

@@ -128,6 +128,8 @@ every wire struct.
 - `crates/bota_proto/registry/ids.txt` (every id, its Dota key, live or retired) and `wire.txt` (every variant index
   and field position) only grow. Tests fail on a position that changed, disappeared or isn't registered yet, and on a
   table that disagrees with `ids.txt`.
+  The protocol build generates the Rust ID constants from `ids.txt`. Record Rust spellings that differ from the
+  defaults and the item keys that need named constants in `registry/rust-names.txt`.
 
 There is no version negotiation. A client sends `bota_core::WIRE_FINGERPRINT` in its `Hello`: a hash of both
 registries and of `bota_core::RULES_IDENTITY`, a content-derived `u64` computed by `bota_core/build.rs`. A server of another fingerprint answers
@@ -149,6 +151,9 @@ bring newly declared files into the graph; unreferenced files and `cfg(test)` mo
 Rust includes may contain inline declarations, but external modules belong in the normal module tree.
 The Roshan data module's visibility is normalized so exporting its tables leaves the identity unchanged. Its
 declaration and table contents still enter the hash.
+Protocol IDs and generated hero declarations enter the hash at their include sites. The rules
+build uses the same generators as the compiler inputs, so changes to an imported value or a manual override
+flow into the relevant identity.
 
 Canonicalization uses exact `syn`, `proc-macro2` and `prettyplease` versions. It removes comments, documentation,
 test-only declarations and layout; normalizes optional trailing commas and single-expression match-arm braces;

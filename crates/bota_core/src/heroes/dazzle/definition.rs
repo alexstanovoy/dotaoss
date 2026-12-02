@@ -1,0 +1,63 @@
+unit!(300);
+
+/// Immobile, non-attacking physical body left behind while Dazzle is in Nothl Projection.
+pub const NOTHL_PROJECTION_BODY_UNIT: UnitDef = UnitDef {
+    move_speed: 0,
+    attack_range: 0,
+    damage: 0,
+    damage_spread: 0,
+    ..DAZZLE
+};
+
+pub const HERO_DEF: HeroDef = hero_def!(registry, imported, INNATE_WEAVE, None);
+
+abilities!(
+    imported,
+    POISON_TOUCH
+        .with_block(BlockTiming::Cast)
+        .with_cast_range(CastRange::EddaLevels(data::DAZZLE_POISON_TOUCH.cast_range)),
+    SHALLOW_GRAVE.with_targets(TargetFilter::of(&[UnitKind::Hero], true)),
+    SHADOW_WAVE
+        .with_targets(TargetFilter::HEROES_AND_BASIC)
+        .with_cast_range(CastRange::Value(
+            &data::DAZZLE_SHADOW_WAVE_V.ability_cast_range,
+        )),
+    THROUGH_THE_REALM
+        .with_hidden(false)
+        .with_ignores_channel(true)
+        .with_cast_while_stunned(true)
+        .with_shard(true),
+    INNATE_WEAVE.with_hidden(false),
+    NOTHL_PROJECTION.with_cast_range(CastRange::Value(
+        &data::DAZZLE_NOTHL_PROJECTION_V.ability_cast_range
+    ),),
+    NOTHL_PROJECTION_END
+        .with_hidden(false)
+        .with_ultimate(true)
+        .with_immediate(true)
+        .with_ignores_channel(true),
+);
+
+pub const ABILITIES: &[AbilityDef] = &[
+    POISON_TOUCH,
+    SHALLOW_GRAVE,
+    SHADOW_WAVE,
+    THROUGH_THE_REALM,
+    INNATE_WEAVE,
+    NOTHL_PROJECTION,
+    NOTHL_PROJECTION_END,
+];
+
+pub const EFFECTS: &[EffectDef] = &[
+    effect!(dispellable_debuff, POISON_TOUCH),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, POISON_TOUCH_HEX)
+    },
+    effect!(buff, SHALLOW_GRAVE),
+    effect!(dispellable_debuff, INNATE_WEAVE_ARMOR),
+    effect!(buff, NOTHL_PROJECTION_SOUL),
+    effect!(buff, NOTHL_PROJECTION_BODY),
+];
+
+hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

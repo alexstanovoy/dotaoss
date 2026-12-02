@@ -1,0 +1,64 @@
+data_refs!(
+    LICH_FROST_NOVA,
+    LICH_FROST_SHIELD,
+    LICH_SINISTER_GAZE,
+    LICH_ICE_SPIRE,
+    LICH_DEATH_CHARGE,
+    LICH_CHAIN_FROST,
+);
+
+/// Lich: ranged intelligence hero at Dota 7.42's numbers (attack backswing 0.54s).
+unit!(540);
+
+/// Shard Ice Spire unit (`4` hero hits / `16` creep hits to destroy).
+pub const ICE_SPIRE_UNIT: UnitDef = UnitDef {
+    kind: UnitKind::Ward,
+    max_hp: 4 * QUARTERS_A_PIP,
+    hit_count: Some(HitCount::pips(false)),
+    hides: false,
+    day_vision: 300,
+    night_vision: 300,
+    bounty_gold: GoldRange::exactly(0),
+    bounty_xp: 0,
+    ..OBSERVER_WARD
+};
+
+abilities!(
+    imported,
+    FROST_BLAST.with_block(BlockTiming::Cast),
+    FROST_SHIELD.with_targets(TargetFilter::of(
+        &[
+            UnitKind::Hero,
+            UnitKind::CreepMelee,
+            UnitKind::CreepRanged,
+            UnitKind::CreepSiege,
+            UnitKind::CreepFlagbearer,
+            UnitKind::CreepNeutral,
+            UnitKind::Tower,
+            UnitKind::Barracks,
+            UnitKind::Filler,
+            UnitKind::Ancient,
+        ],
+        true,
+    ),),
+    SINISTER_GAZE.with_block(BlockTiming::Cast),
+    ICE_SPIRE.with_shard(true).with_hidden(false),
+    CHAIN_FROST.with_block(BlockTiming::Impact),
+);
+
+pub const HERO_DEF: HeroDef = hero_def!(data, imported, DEATH_CHARGE, None,);
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(dispellable_debuff, LICH_FROSTNOVA_SLOW),
+    EffectDef {
+        dispellable: true,
+        ..effect!(buff, LICH_FROST_SHIELD)
+    },
+    effect!(dispellable_debuff, LICH_FROST_SHIELD_SLOW),
+    effect!(dispellable_debuff, LICH_SINISTER_GAZE),
+    effect!(dispellable_debuff, LICH_CHAINFROST_SLOW),
+    effect!(buff, LICH_ICE_SPIRE),
+    effect!(dispellable_debuff, LICH_ICE_SPIRE_DEBUFF),
+];
+
+hero_entry!(HERO_DEF, declared, EFFECTS);

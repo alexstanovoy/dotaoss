@@ -1,0 +1,34 @@
+const BALL_LIGHTNING_GLOBAL_RANGE: i32 = 25_000;
+
+unit!(600);
+
+abilities!(
+    imported,
+    STATIC_REMNANT.with_aim(Aim::Point),
+    ELECTRIC_VORTEX.with_block(BlockTiming::Cast),
+    BALL_LIGHTNING.with_range(BALL_LIGHTNING_GLOBAL_RANGE),
+);
+
+pub const ABILITIES: &[AbilityDef] = &[
+    STATIC_REMNANT,
+    ELECTRIC_VORTEX,
+    OVERLOAD,
+    BALL_LIGHTNING,
+    GALVANIZED,
+];
+
+pub const EFFECTS: &[EffectDef] = &[
+    effect!(gathered, GALVANIZED),
+    EffectDef {
+        strong_dispellable: true,
+        ..effect!(debuff, ELECTRIC_VORTEX_PULL)
+    },
+    effect!(fleeting, OVERLOAD),
+    effect!(dispellable_debuff, OVERLOAD_DEBUFF),
+    effect!(fleeting, ELECTRIC_RAVE),
+    effect!(buff, BALL_LIGHTNING),
+];
+
+pub const HERO_DEF: HeroDef = hero_def!(registry, imported, GALVANIZED, None,);
+
+hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

@@ -1,0 +1,24 @@
+unit!(550);
+
+abilities!(
+    imported,
+    VOID.with_aim(Aim::Point)
+        .with_point_or_unit(true)
+        .with_block(BlockTiming::Cast),
+    MIDNIGHT_FEAST
+        .with_passive(false)
+        .with_aim(Aim::Unit)
+        .with_at_an_enemy(true),
+    HUNTER_IN_THE_NIGHT.with_granted_at(1),
+);
+
+pub const HERO_DEF: HeroDef = hero_def!(data, imported, HUNTER_IN_THE_NIGHT, None,);
+
+const EFFECTS: &[EffectDef] = &[
+    effect!(dispellable_debuff, NIGHT_STALKER_VOID),
+    effect!(buff, CRIPPLING_FEAR_AURA),
+    effect!(debuff, CRIPPLING_FEAR),
+    effect!(buff, DARK_ASCENSION),
+];
+
+hero_entry!(HERO_DEF, declared, EFFECTS);

@@ -22,42 +22,7 @@ use crate::{
 
 /// Viper: ranged agility hero at Dota 7.42's numbers.
 /// Attack animation backswing is 1.0s (Liquipedia *Viper*: 0.33 + 1.0).
-pub const VIPER: UnitDef = UnitDef {
-    attributes: Attributes {
-        strength: fixed(DATA.strength),
-        agility: fixed(DATA.agility),
-        intelligence: fixed(DATA.intelligence),
-    },
-    primary: DATA.primary,
-    max_hp: DATA.health,
-    max_mana: DATA.mana,
-    hp_regen: per_tick_of(DATA.health_regen),
-    mana_regen: per_tick_of(DATA.mana_regen),
-    damage: DATA.damage_min,
-    damage_spread: DATA.damage_max - DATA.damage_min,
-    attack_range: DATA.attack_range,
-    acquisition: DATA.acquisition,
-    attack_time: DATA.attack_rate.0,
-    attack_speed: DATA.base_attack_speed,
-    attack_point: DATA.attack_point.0,
-    attack_backswing: 1000,
-    projectile_speed: Some(DATA.projectile_speed),
-    armor: DATA.armor.int(),
-    magic_resist_pct: DATA.magic_resist.int(),
-    move_speed: DATA.move_speed,
-    turn_rate: VIPER_TURN_RATE_BRADS,
-    day_vision: DATA.day_vision,
-    night_vision: DATA.night_vision,
-    per_level: Growth {
-        attributes: Attributes {
-            strength: fixed(DATA.strength_gain),
-            agility: fixed(DATA.agility_gain),
-            intelligence: fixed(DATA.intelligence_gain),
-        },
-        ..NO_GROWTH
-    },
-    ..HERO
-};
+pub const VIPER: UnitDef = hero_body!(1000, Some(DATA.projectile_speed), VIPER_TURN_RATE_BRADS);
 
 const _: () = assert!(!DATA.melee, "Viper is ranged");
 
