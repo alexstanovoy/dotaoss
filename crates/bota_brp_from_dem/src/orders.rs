@@ -5,6 +5,7 @@ use bota_proto::{
     AbilityId, AbilitySlot, Aim, EntityId, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId,
     SlotOrder, TalentSlot, Target, Vec2,
 };
+use dotadem::Handle;
 use dotadem::kinds::unit_orders;
 use dotadem::message::dota::SpectatorUnitOrders;
 use rustc_hash::FxHashMap;
@@ -40,9 +41,12 @@ pub(crate) struct OrderContext<'a> {
     pub ability_slot_of_entity: &'a dyn Fn(SlotId, Option<u32>, u32) -> Option<(AbilitySlot, bool)>,
     pub ability_key_of_entity: &'a dyn Fn(u32) -> Option<&'a str>,
     pub item_slot_of_entity: &'a dyn Fn(SlotId, Option<u32>, u32) -> Option<(ItemSlot, ItemId)>,
+    pub sale_mark: &'a SaleMarkLookup<'a>,
     pub secret_shop_pos: &'a dyn Fn(SlotId, bool) -> Vec2,
     pub planted_tree_pos: &'a dyn Fn(u32) -> Option<Vec2>,
 }
+
+type SaleMarkLookup<'a> = dyn Fn(SlotId, u32, u32) -> Option<(Handle, ItemSlot, bool)> + 'a;
 
 /// Stateful order decoder handling two-step vector targeting (`VECTOR_TARGET_POSITION` followed by
 /// `CAST_POSITION` / `CAST_TARGET`) and scan tracking for `EventKind::Scan`.
@@ -51,6 +55,7 @@ pub(crate) struct OrderDecoder {
     pending_vector: FxHashMap<(SlotId, Option<u32>), PendingVector>,
     tick_orders: Vec<SlotOrder>,
     tick_scans: Vec<(SlotId, Vec2)>,
+    pending_sale_marks: FxHashMap<Handle, bool>,
     /// Recent cast inflictors keyed by Source 2 actor entity index `(inflictor, age_ticks)` for
     /// attributing `CreateLinearProjectile` and `ProjectileLoc` messages to their casting spell.
     recent_casts: FxHashMap<u32, (Inflictor, u8)>,
@@ -86,6 +91,7 @@ impl OrderDecoder {
         self.pending_vector.clear();
         self.tick_orders.clear();
         self.tick_scans.clear();
+        self.pending_sale_marks.clear();
         self.recent_casts.clear();
     }
 
@@ -113,6 +119,7 @@ impl OrderDecoder {
     /// `SlotId` (preserving per-slot issue order) and capped at [`MAX_ORDERS_TOLD`].
     /// Also ages out stale unconsumed vector-target staging entries.
     pub(crate) fn drain_tick(&mut self) -> Vec<SlotOrder> {
+        self.pending_sale_marks.clear();
         self.pending_vector.retain(|_, stage| {
             stage.age = stage.age.saturating_add(1);
             stage.age <= MAX_PENDING_VECTOR_AGE
@@ -297,8 +304,7 @@ impl OrderDecoder {
             | unit_orders::PING_ABILITY
             | unit_orders::TAUNT
             | unit_orders::CAST_RIVER_PAINT
-            | unit_orders::PREGAME_ADJUST_ITEM_ASSIGNMENT
-            | unit_orders::SET_ITEM_MARK_FOR_SELL => {
+            | unit_orders::PREGAME_ADJUST_ITEM_ASSIGNMENT => {
                 coverage.record_ignored(opcode_name(opcode));
                 return;
             }
@@ -572,6 +578,10 @@ impl OrderDecoder {
                     .and_then(|a| u32::try_from(a).ok())
                     .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
                     .map(|(s, _)| Order::Sell { slot: s }),
+                unit_orders::SET_ITEM_MARK_FOR_SELL => {
+                    ignored_helper_ability = true;
+                    actor_ent_idx.and_then(|actor| self.sale_mark_order(msg, ctx, slot, actor))
+                }
                 unit_orders::DISASSEMBLE_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
@@ -664,7 +674,8 @@ impl OrderDecoder {
             };
 
             if let Some(order) = maybe_order {
-                if let Some(a_idx) = actor_ent_idx
+                if opcode != unit_orders::SET_ITEM_MARK_FOR_SELL
+                    && let Some(a_idx) = actor_ent_idx
                     && let Some(ent_idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
                 {
                     if let Some((_, item_id)) = (ctx.item_slot_of_entity)(slot, actor_src, ent_idx)
@@ -685,7 +696,12 @@ impl OrderDecoder {
                 // Learning always applies to the seat's primary hero (`unit: None`) even when
                 // issued while a Meepo clone or multi-unit group is selected.
                 let order_unit = if is_learn { None } else { bota_unit };
-                self.push(slot, order_unit, order, queue);
+                self.push(
+                    slot,
+                    order_unit,
+                    order,
+                    queue && opcode != unit_orders::SET_ITEM_MARK_FOR_SELL,
+                );
                 emitted_any = true;
                 if is_learn {
                     break;
@@ -700,6 +716,28 @@ impl OrderDecoder {
         } else {
             coverage.record_unmapped(opcode_name(opcode));
         }
+    }
+
+    fn sale_mark_order(
+        &mut self,
+        message: &SpectatorUnitOrders<'_>,
+        context: &OrderContext<'_>,
+        seat: SlotId,
+        actor: u32,
+    ) -> Option<Order> {
+        let requested = match message.target_index.unwrap_or_default() {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        let index = u32::try_from(message.ability_id?).ok()?;
+        let (item, slot, previous) = (context.sale_mark)(seat, actor, index)?;
+        let mark = self.pending_sale_marks.entry(item).or_insert(previous);
+        if *mark == requested {
+            return None;
+        }
+        *mark = requested;
+        Some(Order::Sell { slot })
     }
 
     fn push(&mut self, slot: SlotId, unit: Option<EntityId>, order: Order, queue: bool) {
@@ -885,6 +923,68 @@ mod tests {
     use dotadem::message::dota::SpectatorUnitOrders;
 
     #[test]
+    fn sale_mark_toggles_only_the_selected_bag_away_from_shops() {
+        let mut decoder = OrderDecoder::new();
+        let mut coverage = OrderCoverage::default();
+        let actor = EntityId {
+            idx: 42,
+            generation: 1,
+        };
+        let item_slot = ItemSlot(2);
+        let at_shop = std::cell::Cell::new(false);
+        let context = OrderContext {
+            slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            hero_of_slot: &|_| Some((100, HeroId::AXE)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|_| None,
+            item_slot_of_entity: &|_, selected, item| {
+                (selected == Some(42) && item == 248).then_some((item_slot, ItemId::IRON_BRANCH))
+            },
+            sale_mark: &|slot, carrier, item| {
+                (slot == SlotId(0) && carrier == 42 && item == 248 && !at_shop.get())
+                    .then(|| (Handle::new(248, 1), item_slot, false))
+            },
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        let mut mark = SpectatorUnitOrders::decode(&[0x18, 42]).expect("selected carrier");
+        mark.entindex = Some(2);
+        mark.order_type = Some(unit_orders::SET_ITEM_MARK_FOR_SELL);
+        mark.ability_id = Some(248);
+        mark.target_index = Some(1);
+        decoder.on_message(&mark, &context, &mut coverage);
+        decoder.on_message(&mark, &context, &mut coverage);
+        mark.target_index = None; // Proto default is an explicit unmark request.
+        decoder.on_message(&mark, &context, &mut coverage);
+        decoder.on_message(&mark, &context, &mut coverage);
+        let toggle = SlotOrder {
+            slot: SlotId(0),
+            unit: Some(actor),
+            order: Order::Sell { slot: item_slot },
+            queue: false,
+        };
+        assert_eq!(decoder.drain_tick(), [toggle, toggle]);
+
+        at_shop.set(true);
+        mark.target_index = Some(1);
+        decoder.on_message(&mark, &context, &mut coverage);
+        assert!(
+            decoder.drain_tick().is_empty(),
+            "Sell would immediately sell at the shop"
+        );
+        at_shop.set(false);
+        mark.ability_id = Some(249);
+        decoder.on_message(&mark, &context, &mut coverage);
+        assert!(
+            decoder.drain_tick().is_empty(),
+            "unknown item must not toggle any slot"
+        );
+    }
+
+    #[test]
     fn patrol_opcode_preserves_the_destination() {
         let mut decoder = OrderDecoder::new();
         let mut coverage = OrderCoverage::default();
@@ -897,6 +997,7 @@ mod tests {
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|_| None,
             item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
         };
@@ -941,6 +1042,7 @@ mod tests {
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
         };
@@ -995,6 +1097,7 @@ mod tests {
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
         };
@@ -1085,6 +1188,7 @@ mod tests {
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
         };
@@ -1200,6 +1304,7 @@ mod tests {
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
         };
@@ -1300,6 +1405,7 @@ mod tests {
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
         };
@@ -1411,6 +1517,7 @@ mod tests {
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
         };
@@ -1521,6 +1628,7 @@ mod tests {
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
         };
@@ -1611,6 +1719,7 @@ mod tests {
             ability_slot_of_entity: &ab_slot,
             ability_key_of_entity: &ab_key,
             item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, _| None,
             secret_shop_pos: &secret_fn,
             planted_tree_pos: &planted_fn,
         };

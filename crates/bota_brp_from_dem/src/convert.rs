@@ -1389,6 +1389,14 @@ struct ActiveRadar {
     last_sample: bool,
 }
 
+#[derive(Clone, Copy)]
+struct BagSaleMark {
+    slot: ItemSlot,
+    owner: SlotId,
+    bound: Fixed,
+    marked: bool,
+}
+
 /// Cached identity, kind, and position of a structure entity for combat-log resolution.
 type StructureEntry = (EntityId, UnitKind, Vec2);
 
@@ -1416,6 +1424,7 @@ struct Converter {
     unit_ability_entity_map: FxHashMap<(u32, u32), (AbilitySlot, bool)>,
     ability_entity_map: FxHashMap<(SlotId, u32), (AbilitySlot, bool)>,
     unit_item_entity_map: FxHashMap<(u32, u32), (ItemSlot, ItemId)>,
+    bag_sale_marks: FxHashMap<(Handle, Handle), BagSaleMark>,
     item_entity_map: FxHashMap<(SlotId, u32), (ItemSlot, ItemId)>,
     // Remember all structure entities by `(name, team)` even after deletion so combat log deaths
     // resolve unambiguously for duplicate template names (`Tower4`, `Filler`) using `died_structures`.
@@ -1525,6 +1534,7 @@ impl Converter {
             unit_ability_entity_map: FxHashMap::default(),
             ability_entity_map: FxHashMap::default(),
             unit_item_entity_map: FxHashMap::default(),
+            bag_sale_marks: FxHashMap::default(),
             item_entity_map: FxHashMap::default(),
             structure_index: BTreeMap::new(),
             prev_alive_structures: BTreeSet::new(),
@@ -1954,6 +1964,25 @@ impl Converter {
             }
             PosPaths::resolve(entities, ent.class_id()).read_vec2(ent)
         };
+        let sale_mark = |slot: SlotId, actor: u32, item: u32| {
+            let carrier = entities.get(actor)?;
+            let item = entities.get(item)?.handle();
+            let state = self.bag_sale_marks.get(&(carrier.handle(), item))?;
+            let layout = layouts.get(&carrier.class_id())?;
+            if slot != state.owner
+                || read_u32(carrier, layout.life_state.as_ref()).unwrap_or(0) != 0
+            {
+                return None;
+            }
+            let pos = entity_pos_of_index(actor)?;
+            let shop =
+                bota_core::MapShop::new(bota_core::map_of(bota_core::DOTA_ID), rules::SHOP_RANGE);
+            (!bota_core::at_any_shop(&shop, pos, state.bound)).then_some((
+                item,
+                state.slot,
+                state.marked,
+            ))
+        };
 
         let ctx = OrderContext {
             slot_of_controller: &slot_of_controller,
@@ -1964,6 +1993,7 @@ impl Converter {
             ability_slot_of_entity: &ability_slot_of_entity,
             ability_key_of_entity: &ability_key_of_entity,
             item_slot_of_entity: &item_slot_of_entity,
+            sale_mark: &sale_mark,
             secret_shop_pos: &secret_shop_pos,
             planted_tree_pos: &planted_tree_pos,
         };
@@ -2530,6 +2560,7 @@ impl Converter {
         self.backpack_seen_items.clear();
         self.projectiles = ProjectileTracker::new();
         self.orders.clear();
+        self.bag_sale_marks.clear();
         self.scan_touched = [false; 2];
         self.prev_scan_charges = [None; 2];
         self.prev_scan_next_in = [None; 2];
@@ -4101,6 +4132,7 @@ impl Converter {
                 *u_idx = new_i;
             }
         }
+        self.refresh_bag_sale_marks(entities, &units, &units_by_src_idx);
 
         loot.sort_unstable_by_key(|l| l.id);
         loot.dedup_by_key(|l| l.id);
@@ -4878,6 +4910,53 @@ impl Converter {
             &plucks,
             events,
         );
+    }
+
+    // The snapshot before the order is the last unambiguous mark. Source 2 can send the
+    // item delta and its order in either order within the next packet.
+    fn refresh_bag_sale_marks(
+        &mut self,
+        entities: &Entities,
+        units: &[UnitView],
+        unit_indices: &FxHashMap<u32, (EntityId, (f64, f64), usize)>,
+    ) {
+        self.bag_sale_marks.clear();
+        for (&(actor_index, item_index), &(slot, _)) in &self.unit_item_entity_map {
+            if usize::from(slot.0) >= bota_core::BAG_SLOTS {
+                continue;
+            }
+            let Some((_, _, unit_index)) = unit_indices.get(&actor_index) else {
+                continue;
+            };
+            let unit = &units[*unit_index];
+            let Some(item) = unit.items.get(usize::from(slot.0)).copied().flatten() else {
+                continue;
+            };
+            let Some(marked) = item.selling else { continue };
+            if item.rune.is_some()
+                || unit.effects.iter().any(|effect| {
+                    matches!(
+                        effect.id,
+                        EffectId::ILLUSION | EffectId::REFLECTION_ILLUSION
+                    )
+                })
+            {
+                continue;
+            }
+            if let (Some(actor), Some(item_entity)) =
+                (entities.get(actor_index), entities.get(item_index))
+            {
+                self.bag_sale_marks.insert(
+                    (actor.handle(), item_entity.handle()),
+                    BagSaleMark {
+                        slot,
+                        owner: item.owner,
+                        bound: unit.bound,
+                        marked,
+                    },
+                );
+            }
+        }
     }
 
     fn step_scans(
