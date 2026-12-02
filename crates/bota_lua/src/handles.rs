@@ -1,25 +1,23 @@
 //! Lua owns historical identities; host indexes never keep their tables alive.
 use luagee::{LuaError, TableId, Value, Vm};
 use std::{
-    cell::RefCell,
     collections::HashMap,
     hash::Hash,
-    rc::{Rc, Weak},
+    sync::{Arc, Mutex, Weak},
 };
 
-// Covers both indexes at their growth/shrink high-water marks and the Rc allocation.
+// Covers both indexes at their growth/shrink high-water marks.
 // The small empty-map capacity is covered by the fixed host storage reserve.
 const IDENTITY_STORAGE_BYTES: usize = 1024;
 
-type Witness<I> = Weak<Identity<I>>;
 struct Registry<I: Copy + Eq + Hash> {
-    by_value: HashMap<I, Witness<I>>,
-    by_table: HashMap<TableId, Witness<I>>,
+    by_value: HashMap<I, TableId>,
+    by_table: HashMap<TableId, I>,
 }
 struct Identity<I: Copy + Eq + Hash> {
     table: TableId,
     value: I,
-    registry: Weak<RefCell<Registry<I>>>,
+    registry: Weak<Mutex<Registry<I>>>,
 }
 impl<I: Copy + Eq + Hash> Drop for Identity<I> {
     fn drop(&mut self) {
@@ -28,12 +26,8 @@ impl<I: Copy + Eq + Hash> Drop for Identity<I> {
         };
         // Host allocation never collects or runs Lua. A witness is destroyed only at a
         // collector safe point, where no binding callback can hold an index borrow.
-        let mut registry = registry.borrow_mut();
-        if registry
-            .by_value
-            .get(&self.value)
-            .is_some_and(|known| std::ptr::eq(known.as_ptr(), self))
-        {
+        let mut registry = registry.lock().unwrap_or_else(|e| e.into_inner());
+        if registry.by_value.get(&self.value) == Some(&self.table) {
             registry.by_value.remove(&self.value);
         }
         registry.by_table.remove(&self.table);
@@ -48,12 +42,12 @@ fn compact<K: Eq + Hash, V>(index: &mut HashMap<K, V>) {
 }
 
 pub(crate) struct Identities<I: Copy + Eq + Hash> {
-    registry: Rc<RefCell<Registry<I>>>,
+    registry: Arc<Mutex<Registry<I>>>,
 }
-impl<I: Copy + Eq + Hash + 'static> Identities<I> {
+impl<I: Copy + Eq + Hash + Send + Sync + 'static> Identities<I> {
     pub fn new() -> Self {
         Self {
-            registry: Rc::new(RefCell::new(Registry {
+            registry: Arc::new(Mutex::new(Registry {
                 by_value: HashMap::new(),
                 by_table: HashMap::new(),
             })),
@@ -65,27 +59,27 @@ impl<I: Copy + Eq + Hash + 'static> Identities<I> {
             return None;
         };
         self.registry
-            .borrow()
+            .try_lock()
+            .expect("non-reentrant identity registry lock")
             .by_table
-            .get(&table)?
-            .upgrade()
-            .filter(|identity| identity.table == table)
-            .map(|identity| identity.value)
+            .get(&table)
+            .copied()
     }
 
     pub fn table(&self, vm: &mut Vm, value: I) -> Result<Option<TableId>, LuaError> {
-        let identity = self
+        let table = self
             .registry
-            .borrow()
+            .try_lock()
+            .expect("non-reentrant identity registry lock")
             .by_value
             .get(&value)
-            .and_then(Weak::upgrade);
-        let Some(identity) = identity else {
+            .copied();
+        let Some(table) = table else {
             return Ok(None);
         };
         // A table ID in host data is not a traced Lua reference. Validate it before reuse.
-        match vm.raw_get(identity.table, Value::Nil) {
-            Ok(_) => Ok(Some(identity.table)),
+        match vm.raw_get(table, Value::Nil) {
+            Ok(_) => Ok(Some(table)),
             Err(error @ LuaError::Limit(_)) => Err(error),
             Err(_) => Ok(None),
         }
@@ -98,16 +92,28 @@ impl<I: Copy + Eq + Hash + 'static> Identities<I> {
         meta: TableId,
         value: I,
     ) -> Result<(), LuaError> {
-        let identity = Rc::new(Identity {
+        let identity = Identity {
             table,
             value,
-            registry: Rc::downgrade(&self.registry),
-        });
-        let witness = vm.userdata(identity.clone(), None, IDENTITY_STORAGE_BYTES)?;
+            registry: Arc::downgrade(&self.registry),
+        };
+        // Match the pointer-sized witness charge (`size_of::<usize>() + IDENTITY_STORAGE_BYTES`)
+        // so GC thresholds and fuel histograms remain identical across handle types.
+        let retained = IDENTITY_STORAGE_BYTES
+            .saturating_add(std::mem::size_of::<usize>())
+            .saturating_sub(std::mem::size_of::<Identity<I>>());
+        debug_assert_eq!(
+            std::mem::size_of::<Identity<I>>() + retained,
+            IDENTITY_STORAGE_BYTES + std::mem::size_of::<usize>()
+        );
+        let witness = vm.userdata(identity, None, retained)?;
         vm.raw_set_field(meta, b"__identity", witness)?;
-        let mut registry = self.registry.borrow_mut();
-        registry.by_value.insert(value, Rc::downgrade(&identity));
-        registry.by_table.insert(table, Rc::downgrade(&identity));
+        let mut registry = self
+            .registry
+            .try_lock()
+            .expect("non-reentrant identity registry lock");
+        registry.by_value.insert(value, table);
+        registry.by_table.insert(table, value);
         Ok(())
     }
 }
@@ -177,7 +183,7 @@ impl<I: Copy + Eq + Hash> Pinned<I> {
 /// Allocates, configures, witnesses, pins, and registers a new handle table.
 /// Order (`set_metatable` -> `remember` -> `pin` -> `push`) prevents fuel failure from publishing
 /// an unmetatabled handle.
-pub(crate) fn allocate_handle<I: Copy + Eq + Hash + 'static>(
+pub(crate) fn allocate_handle<I: Copy + Eq + Hash + Send + Sync + 'static>(
     vm: &mut Vm,
     pinned: &mut Pinned<I>,
     identities: &mut Identities<I>,
@@ -242,13 +248,13 @@ mod tests {
         for ability in [false, true] {
             for budget in 8..160 {
                 let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-                let state = Rc::new(RefCell::new(State::new(
+                let state = crate::api::Shared::new(State::new(
                     Team::Radiant,
                     &[crate::BotSeat {
                         slot: SlotId(0),
                         hero: HeroId::SHADOW_FIEND,
                     }],
-                )));
+                ));
                 state.borrow_mut().snapshot =
                     Some(Snapshot::capture(&sessions[0]).expect("snapshot"));
                 let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
@@ -257,7 +263,7 @@ mod tests {
                 let drain = lua
                     .function(
                         "drain",
-                        Rc::new(|vm, args| {
+                        Arc::new(|vm, args| {
                             let amount = vm.check_integer(args, 0)?;
                             vm.charge_fuel(amount as u64)?;
                             Ok(0)

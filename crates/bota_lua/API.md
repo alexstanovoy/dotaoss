@@ -21,7 +21,7 @@ metatables do not establish identity. Ability/item identities are resolved throu
 `api/abilities.rs`; validate against the current slot before issuing a cast/use.
 New identity kinds or host facts must be coordinated with the host owner.
 
-`context.state` is `Rc<RefCell<State>>`, local to one interpreter. `State.snapshot`
+`context.state` is `api::Shared` (`Arc<Mutex<State>>`), local to one interpreter. `State.snapshot`
 is a bounded copy of fog-filtered `ClientSession` facts, never a `World` or a full
 server view. `State.current_slot` selects the active bot; `snapshot.players` is the
 stable unit-to-seat authority even when a unit track expires. `State.unit` reads

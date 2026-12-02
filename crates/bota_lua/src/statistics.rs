@@ -1,6 +1,6 @@
 //! Bounded, opt-in embedding measurements. None of these values are script inputs.
 use serde::Serialize;
-use std::{cell::RefCell, rc::Rc};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub const MAX_API_NAMES: usize = 512;
 const MAX_API_NAME_BYTES: usize = 64;
@@ -134,7 +134,26 @@ pub struct TurnStatistics {
     /// `<API name>_<reason>`; the bounded name counter of `undefined_api_reads` is reused.
     pub declined_api_calls: UndefinedApiReads,
 }
-pub(crate) type SharedStatistics = Rc<RefCell<TurnStatistics>>;
+#[derive(Clone)]
+pub(crate) struct SharedStatistics(Arc<Mutex<TurnStatistics>>);
+
+impl SharedStatistics {
+    #[cfg(test)]
+    #[inline(always)]
+    pub(crate) fn borrow(&self) -> MutexGuard<'_, TurnStatistics> {
+        self.0
+            .try_lock()
+            .expect("non-reentrant TurnStatistics borrow")
+    }
+
+    #[inline(always)]
+    pub(crate) fn borrow_mut(&self) -> MutexGuard<'_, TurnStatistics> {
+        self.0
+            .try_lock()
+            .expect("non-reentrant TurnStatistics borrow")
+    }
+}
+
 pub(crate) fn api_slot_for(statistics: &SharedStatistics, name: &'static str) -> usize {
     api_slot(&mut statistics.borrow_mut().api, name)
 }
@@ -172,13 +191,13 @@ pub(crate) fn instrument<F>(
     function: F,
 ) -> luagee::HostFunction
 where
-    F: Fn(&mut luagee::Vm, luagee::Args) -> Result<usize, luagee::LuaError> + 'static,
+    F: Fn(&mut luagee::Vm, luagee::Args) -> Result<usize, luagee::LuaError> + Send + Sync + 'static,
 {
     let Some(stats) = statistics.cloned() else {
-        return Rc::new(function);
+        return Arc::new(function);
     };
     let index = api_slot_for(&stats, name);
-    Rc::new(move |vm, args| measure(&stats, index, || function(vm, args)))
+    Arc::new(move |vm, args| measure(&stats, index, || function(vm, args)))
 }
 fn api_slot(api: &mut Vec<ApiCounter>, name: &'static str) -> usize {
     if api.is_empty() {
@@ -206,7 +225,7 @@ fn api_slot(api: &mut Vec<ApiCounter>, name: &'static str) -> usize {
 pub(crate) fn collector() -> SharedStatistics {
     let mut stats = TurnStatistics::default();
     api_slot(&mut stats.api, "other");
-    Rc::new(RefCell::new(stats))
+    SharedStatistics(Arc::new(Mutex::new(stats)))
 }
 #[cfg(test)]
 thread_local! { static INJECTED_CPU: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) }; }

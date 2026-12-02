@@ -87,7 +87,7 @@ fn field(
     statistics: Option<&SharedStatistics>,
     table: TableId,
     name: &'static str,
-    function: impl Fn(&mut Vm, Args) -> Result<usize, LuaError> + 'static,
+    function: impl Fn(&mut Vm, Args) -> Result<usize, LuaError> + Send + Sync + 'static,
 ) -> Result<(), BindingError> {
     let function = lua.function(
         name,

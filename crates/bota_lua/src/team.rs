@@ -1,5 +1,3 @@
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -171,7 +169,7 @@ struct ActiveMode {
 /// Call it once per increasing simulation tick; the native worker supplies wall-time enforcement.
 pub struct LuaTeam {
     lua: Lua,
-    state: Rc<RefCell<State>>,
+    state: api::Shared,
     scripts: Vec<Script>,
     schedules: Vec<Schedule>,
     diagnostics: Vec<String>,
@@ -199,6 +197,11 @@ pub struct LuaTeam {
     #[cfg(feature = "local-arena")]
     arena_fuel_exhaustions: u64,
 }
+
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<LuaTeam>();
+};
 
 impl LuaTeam {
     fn set_lobby(
@@ -375,7 +378,7 @@ impl LuaTeam {
         // Platform math would make a script's orders depend on the host's libm, so no embedder may select it.
         let limits = limits.with_math_mode(crate::MathMode::Deterministic);
         let mut lua = Lua::new(limits, keys)?;
-        let state = Rc::new(RefCell::new(State::new(team, seats)));
+        let state = api::Shared::new(State::new(team, seats));
         let storage = lua
             .vm()
             .userdata(state.clone(), None, crate::state::HOST_STORAGE_BYTES)?;
@@ -1563,7 +1566,7 @@ impl LuaTeam {
 
 fn install_team_globals(
     lua: &mut Lua,
-    state: Rc<RefCell<State>>,
+    state: api::Shared,
     statistics: Option<&crate::statistics::SharedStatistics>,
 ) -> Result<(), BindingError> {
     let vectors = vector::install_measured(lua, statistics)?;
@@ -1576,10 +1579,7 @@ fn install_team_globals(
     api::install(lua, state, vectors)
 }
 
-fn install_host_helpers(
-    lua: &mut Lua,
-    state: Rc<RefCell<State>>,
-) -> Result<(Value, Value), BindingError> {
+fn install_host_helpers(lua: &mut Lua, state: api::Shared) -> Result<(Value, Value), BindingError> {
     let default_mode = crate::default_bot::install(lua, state.clone())?;
     lua.pin(default_mode)?;
     let default_auxiliary = crate::default_bot::install_auxiliary(lua, state)?;

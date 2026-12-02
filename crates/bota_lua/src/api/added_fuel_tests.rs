@@ -11,13 +11,13 @@ fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     };
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let own = sessions[0].own_hero().unwrap().id;
-    let state = Rc::new(RefCell::new(State::new(
+    let state = Shared::new(State::new(
         Team::Radiant,
         &[BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-    )));
+    ));
     let mut snapshot = Snapshot::capture(&sessions[0]).unwrap();
     if full_history {
         snapshot.tick = 32;
@@ -335,7 +335,7 @@ mod pins {
             .lua
             .function(
                 "ownership_refusal",
-                Rc::new(|vm, _| {
+                Arc::new(|vm, _| {
                     Err(vm.error("action requires the active bot, its visible living courier or another unit it drives"))
                 }),
             )
@@ -358,7 +358,7 @@ mod pins {
                 rig.lua
                     .function(
                         "clear_controller",
-                        Rc::new(move |vm, _| {
+                        Arc::new(move |vm, _| {
                             shared.borrow_mut().clear_actions(vm, id, false)?;
                             Ok(0)
                         }),
@@ -389,7 +389,7 @@ mod pins {
                     .lua
                     .function(
                         "budget",
-                        Rc::new(move |vm, _| {
+                        Arc::new(move |vm, _| {
                             vm.charge_fuel(spend)?;
                             Ok(0)
                         }),
@@ -451,7 +451,7 @@ mod pins {
                 .lua
                 .function(
                     "vector",
-                    Rc::new(move |vm, _| {
+                    Arc::new(move |vm, _| {
                         make.location(vm, bota_proto::Vec2::ZERO)?;
                         Ok(0)
                     }),
@@ -464,7 +464,7 @@ mod pins {
                 .lua
                 .function(
                     "table",
-                    Rc::new(|vm, _| {
+                    Arc::new(|vm, _| {
                         vm.new_table()?;
                         Ok(0)
                     }),
@@ -817,7 +817,7 @@ mod pins {
                 .lua
                 .function(
                     "table",
-                    Rc::new(|vm, _| {
+                    Arc::new(|vm, _| {
                         vm.new_table()?;
                         Ok(0)
                     }),
@@ -888,13 +888,13 @@ fn solo_mid_side_lane_front_does_not_pay_mid_lane_fuel() {
         (1.0_f64, bota_core::rules::LANE_TOP),
         (3.0_f64, bota_core::rules::LANE_BOT),
     ] {
-        let state = Rc::new(RefCell::new(State::new(
+        let state = Shared::new(State::new(
             Team::Radiant,
             &[BotSeat {
                 slot: SlotId(0),
                 hero: HeroId::SHADOW_FIEND,
             }],
-        )));
+        ));
         state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
         let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).unwrap();
         let vectors = vector::install(&mut lua).unwrap();

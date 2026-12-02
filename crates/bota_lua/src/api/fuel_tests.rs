@@ -23,13 +23,13 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
         fuel
     });
     let mut lua = Lua::new(limits, support::DEFAULT_KEYS)?;
-    let state = Rc::new(RefCell::new(State::new(
+    let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-    )));
+    ));
     state.borrow_mut().activity_profiles =
         std::sync::Arc::new(std::collections::BTreeMap::from([(
             "npc_dota_hero_nevermore".to_owned(),
@@ -61,7 +61,7 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
             .expect("setup budget");
         let drain = lua.function(
             "test_budget",
-            Rc::new(move |vm, _| {
+            Arc::new(move |vm, _| {
                 vm.charge_fuel(spend)?;
                 Ok(0)
             }),
@@ -385,13 +385,13 @@ fn environment_queries_pay_exact_native_and_host_prices() {
         let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let snapshot = Snapshot::capture(&sessions[0]).unwrap();
         let own = sessions[0].own_hero().unwrap().id;
-        let state = Rc::new(RefCell::new(State::new(
+        let state = Shared::new(State::new(
             Team::Radiant,
             &[crate::BotSeat {
                 slot: SlotId(0),
                 hero: HeroId::SHADOW_FIEND,
             }],
-        )));
+        ));
         state.borrow_mut().snapshot = Some(snapshot);
         let mut lua = Lua::new(
             Limits::DEFAULT.with_fuel_per_tick(fuel),
@@ -534,7 +534,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
         let function = lua
             .function(
                 "result_table_baseline",
-                Rc::new(move |vm, _| {
+                Arc::new(move |vm, _| {
                     let table = vm.new_table()?;
                     for index in 0..rows {
                         vm.raw_set(
@@ -554,13 +554,13 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
     fn call(budget: u64) -> Result<Vec<Value>, luagee::Error> {
         let snapshot = fixture();
         let own = snapshot.players[0].unit.unwrap();
-        let state = Rc::new(RefCell::new(State::new(
+        let state = Shared::new(State::new(
             Team::Radiant,
             &[crate::BotSeat {
                 slot: SlotId(0),
                 hero: HeroId::SHADOW_FIEND,
             }],
-        )));
+        ));
         state.borrow_mut().snapshot = Some(snapshot);
         let mut lua = Lua::new(
             Limits::DEFAULT.with_fuel_per_tick(budget),
@@ -631,13 +631,13 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
 fn forgotten_tree_receivers_raise_the_unknown_unit_error() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let own = sessions[0].own_hero().unwrap().id;
-    let state = Rc::new(RefCell::new(State::new(
+    let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-    )));
+    ));
     state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
     let mut lua = Lua::new(
         Limits::DEFAULT,
@@ -694,13 +694,13 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
         support::bare_native_call_fuel() + 8 + count,
         support::bare_native_call_fuel() + 7 + count,
     ] {
-        let state = Rc::new(RefCell::new(State::new(
+        let state = Shared::new(State::new(
             Team::Radiant,
             &[crate::BotSeat {
                 slot: SlotId(0),
                 hero: HeroId::SHADOW_FIEND,
             }],
-        )));
+        ));
         state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
         let mut lua = Lua::new(
             Limits::DEFAULT.with_fuel_per_tick(fuel),
@@ -727,13 +727,13 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
 }
 #[test]
 fn game_state_reports_init_selection_strategy_and_abort_from_host_facts() {
-    let state = Rc::new(RefCell::new(State::new(
+    let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-    )));
+    ));
     let mut lua = Lua::new(
         Limits::DEFAULT,
         Keys {
@@ -786,13 +786,13 @@ fn missing_lookup_fixture(
     let setter = lua.global("setfenv").unwrap();
     lua.call(setter, &[program, Value::Table(environment)])
         .unwrap();
-    let state = Rc::new(RefCell::new(State::new(
+    let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
-    )));
+    ));
     let stats = measured.then(crate::statistics::collector);
     state.borrow_mut().statistics = stats.clone();
     undefined_reads::install(&mut lua, state).unwrap();
@@ -811,7 +811,7 @@ fn undefined_api_lookup_charges_the_same_bounded_work_with_or_without_collection
             let drain = lua
                 .function(
                     "budget",
-                    Rc::new(move |vm, _| {
+                    Arc::new(move |vm, _| {
                         vm.charge_fuel(spend)?;
                         Ok(0)
                     }),
@@ -854,7 +854,7 @@ pub(super) fn assert_exact(rig: &mut Rig, label: &str, function: Value, args: &[
             .lua
             .function(
                 "budget",
-                Rc::new(move |vm, _| {
+                Arc::new(move |vm, _| {
                     vm.charge_fuel(spend)?;
                     Ok(0)
                 }),

@@ -1,6 +1,6 @@
 //! The immutable native source bank is compiled once at setup. Module execution remains metered.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use luagee::{Args, Error, Lua, LuaError, TableId, Value, Vm};
 
@@ -44,7 +44,7 @@ impl Prepared {
         }
         let loader = lua.function(
             "prepared_module",
-            Rc::new(move |vm, args| dispatch(vm, args, chunks)),
+            Arc::new(move |vm, args| dispatch(vm, args, chunks)),
         )?;
         lua.pin(loader)?;
         let team_modules = lua.vm().new_table()?;

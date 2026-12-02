@@ -1,9 +1,8 @@
 //! Bounded source storage. Scripts see logical module names; loading performs no I/O.
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use luagee::{Args, Limits, Loader, Lua, LuaError, ModuleName, Value, Vm};
 
@@ -229,12 +228,30 @@ fn key_str(name: &str) -> String {
 
 // Scope sent to Luagee as part of its memoization key. The interpreter continues
 // to meter actual loads, compile work, executed instructions and cache memory.
-#[derive(Default, Clone)]
-pub(crate) struct ModuleScope(Rc<Cell<Option<u8>>>);
+#[derive(Clone)]
+pub(crate) struct ModuleScope(Arc<AtomicU8>);
+
+const NO_SLOT: u8 = u8::MAX;
+
+impl Default for ModuleScope {
+    fn default() -> Self {
+        Self(Arc::new(AtomicU8::new(NO_SLOT)))
+    }
+}
 
 impl ModuleScope {
     pub(crate) fn set(&self, slot: Option<bota_proto::SlotId>) {
-        self.0.set(slot.map(|slot| slot.0));
+        self.0
+            .store(slot.map_or(NO_SLOT, |slot| slot.0), Ordering::Relaxed);
+    }
+
+    fn get(&self) -> Option<u8> {
+        let raw = self.0.load(Ordering::Relaxed);
+        (raw != NO_SLOT).then_some(raw)
+    }
+
+    fn store_raw(&self, slot: Option<u8>) {
+        self.0.store(slot.unwrap_or(NO_SLOT), Ordering::Relaxed);
     }
 
     pub(crate) fn install(
@@ -256,7 +273,7 @@ impl ModuleScope {
             let prepared = prepared.clone();
             let scoped = lua.function(
                 name,
-                Rc::new(move |vm, args| {
+                Arc::new(move |vm, args| {
                     scope.load(vm, args, raw, name == "require", prepared.as_ref())
                 }),
             )?;
@@ -306,7 +323,7 @@ impl ModuleScope {
         let canonical = normalized
             .strip_prefix("team/")
             .map_or_else(|| key_str(&normalized), |name| format!("bots/{name}"));
-        let old = self.0.get();
+        let old = self.get();
         let scoped_path = old
             .filter(|_| !shared && cached)
             .map(|slot| format!("_seat{slot}/{canonical}"));
@@ -317,13 +334,13 @@ impl ModuleScope {
             None => None,
         };
         if shared {
-            self.0.set(None);
+            self.store_raw(None);
         }
         let result = match (prepared, canonical) {
             (Some(prepared), Some(canonical)) => prepared.load(vm, raw, cached, canonical, path),
             _ => vm.call(raw, &[path]),
         };
-        self.0.set(old);
+        self.store_raw(old);
         vm.results(&result?)
     }
 }

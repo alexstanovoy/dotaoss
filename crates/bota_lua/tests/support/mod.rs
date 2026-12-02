@@ -218,7 +218,7 @@ pub fn bare_native_call_fuel() -> u64 {
     )
     .expect("vm");
     let function = lua
-        .function("bare_native", std::rc::Rc::new(|_, _| Ok(0)))
+        .function("bare_native", std::sync::Arc::new(|_, _| Ok(0)))
         .expect("callback");
     lua.begin_tick();
     lua.call(function, &[]).expect("bare call");

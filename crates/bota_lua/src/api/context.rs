@@ -1,6 +1,6 @@
 //! The binding extension contract: checked engine identities, filtered state and ordinary orders.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::Shared;
 use crate::{BindingError, statistics::SharedStatistics, vector::Vectors};
@@ -87,17 +87,17 @@ fn install_fn<F>(
     call: F,
 ) -> Result<(), BindingError>
 where
-    F: Fn(&ApiContext, &mut Vm, Args) -> Result<usize, LuaError> + 'static,
+    F: Fn(&ApiContext, &mut Vm, Args) -> Result<usize, LuaError> + Send + Sync + 'static,
 {
     let owned = context.clone();
     let host: luagee::HostFunction = if let Some(stats) = &context.statistics {
         let index = crate::statistics::api_slot_for(stats, name);
-        Rc::new(move |vm, args| {
+        Arc::new(move |vm, args| {
             let stats = owned.statistics.as_ref().expect("measured context");
             crate::statistics::measure(stats, index, || call(&owned, vm, args))
         })
     } else {
-        Rc::new(move |vm, args| call(&owned, vm, args))
+        Arc::new(move |vm, args| call(&owned, vm, args))
     };
     let function = lua.function(name, host)?;
     match table {
@@ -134,7 +134,7 @@ fn install_named(
     Ok(())
 }
 
-fn install_tagged<T: Copy + 'static>(
+fn install_tagged<T: Copy + Send + Sync + 'static>(
     lua: &mut Lua,
     context: &ApiContext,
     table: Option<TableId>,
@@ -175,7 +175,7 @@ pub(crate) fn register_named_globals(
     install_named(lua, context, None, names, callback)
 }
 
-pub(crate) fn register_tagged_globals<T: Copy + 'static>(
+pub(crate) fn register_tagged_globals<T: Copy + Send + Sync + 'static>(
     lua: &mut Lua,
     context: &ApiContext,
     entries: &[(&'static str, T)],
@@ -210,7 +210,7 @@ pub(crate) fn register_named_units(
     install_named(lua, context, Some(context.unit_methods()?), names, callback)
 }
 
-pub(crate) fn register_tagged_units<T: Copy + 'static>(
+pub(crate) fn register_tagged_units<T: Copy + Send + Sync + 'static>(
     lua: &mut Lua,
     context: &ApiContext,
     entries: &[(&'static str, T)],

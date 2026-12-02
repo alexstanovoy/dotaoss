@@ -2,7 +2,7 @@
 use super::Shared;
 use crate::BindingError;
 use luagee::Lua;
-use std::rc::Rc;
+use std::sync::Arc;
 
 const PREFIXES: &[&[u8]] = &[
     b"Get",
@@ -55,20 +55,20 @@ fn looks_like_api(name: &[u8]) -> bool {
     PREFIXES.iter().any(|prefix| name.starts_with(prefix))
 }
 pub(crate) fn install(lua: &mut Lua, state: Shared) -> Result<(), BindingError> {
-    let Some(stats) = state.borrow().statistics.clone() else {
-        return Ok(());
+    let (stats, unit_methods, ability_methods) = {
+        let borrowed = state.borrow();
+        let Some(stats) = borrowed.statistics.clone() else {
+            return Ok(());
+        };
+        (stats, borrowed.unit_methods, borrowed.ability_methods)
     };
-    let tables = [
-        Some(lua.globals()),
-        state.borrow().unit_methods,
-        state.borrow().ability_methods,
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>();
+    let tables = [Some(lua.globals()), unit_methods, ability_methods]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
     lua.vm().observe_missing_reads(
         &tables,
-        Some(Rc::new(move |_, name| {
+        Some(Arc::new(move |_, name| {
             if looks_like_api(name) {
                 stats.borrow_mut().undefined_api_reads.record(name);
             }

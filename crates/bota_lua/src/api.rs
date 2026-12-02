@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bota_proto::Team;
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -53,7 +53,28 @@ mod unit_statistics;
 mod workshop_tests;
 pub(crate) mod world;
 
-pub(crate) type Shared = Rc<RefCell<State>>;
+#[derive(Clone)]
+pub(crate) struct Shared(Arc<Mutex<State>>);
+
+impl Shared {
+    pub(crate) fn new(state: State) -> Self {
+        Self(Arc::new(Mutex::new(state)))
+    }
+
+    #[inline(always)]
+    pub(crate) fn borrow(&self) -> MutexGuard<'_, State> {
+        self.0
+            .try_lock()
+            .expect("non-reentrant bota_lua State borrow")
+    }
+
+    #[inline(always)]
+    pub(crate) fn borrow_mut(&self) -> MutexGuard<'_, State> {
+        self.0
+            .try_lock()
+            .expect("non-reentrant bota_lua State borrow")
+    }
+}
 
 // Fixed-work queries charge explicitly; families with scan/read charges keep their own cost model.
 const CALL_FUEL: u64 = 8;

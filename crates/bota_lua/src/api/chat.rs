@@ -46,7 +46,7 @@ pub(crate) fn enable(lua: &mut Lua, state: super::Shared) -> Result<Value, Bindi
     state.borrow_mut().chat_callbacks = Some(callbacks);
     let dispatch = lua.function(
         "chat_dispatch",
-        std::rc::Rc::new(move |vm, args| {
+        std::sync::Arc::new(move |vm, args| {
             let state = state.borrow();
             let callback = vm.raw_get(callbacks, Value::Number(f64::from(state.current_slot.0)))?;
             if callback == Value::Nil {

@@ -166,7 +166,7 @@ mod tests {
     use super::*;
     use crate::test_support as support;
     use luagee::{Error, Limit, Limits, Lua};
-    use std::rc::Rc;
+    use std::sync::Arc;
     #[test]
     fn each_equipment_component_visit_costs_one_fuel_beyond_the_call() {
         let (mut local, mut sessions) =
@@ -200,7 +200,7 @@ mod tests {
             let function = lua
                 .function(
                     "component_projection",
-                    Rc::new(move |vm, _| {
+                    Arc::new(move |vm, _| {
                         assert_eq!(components(vm, held, ItemId::IRON_BRANCH, &mut 10)?, Some(1));
                         Ok(0)
                     }),
@@ -243,7 +243,7 @@ mod tests {
         let function = lua
             .function(
                 "bounded_projection",
-                Rc::new(move |vm, _| {
+                Arc::new(move |vm, _| {
                     assert_eq!(components(vm, held, ItemId::IRON_BRANCH, &mut 0)?, None);
                     Ok(0)
                 }),

@@ -23,13 +23,13 @@ impl Rig {
         let own = sessions[0].own_hero().expect("own hero").id;
         let mut snapshot = Snapshot::capture(&sessions[0]).expect("snapshot");
         edit(&mut snapshot, own);
-        let state = Rc::new(RefCell::new(State::new(
+        let state = Shared::new(State::new(
             Team::Radiant,
             &[BotSeat {
                 slot: SlotId(0),
                 hero: HeroId::SHADOW_FIEND,
             }],
-        )));
+        ));
         state.borrow_mut().statistics = Some(crate::statistics::collector());
         state.borrow_mut().prepare_sight(&snapshot);
         state.borrow_mut().snapshot = Some(snapshot);
