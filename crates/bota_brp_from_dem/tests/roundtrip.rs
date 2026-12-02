@@ -22,7 +22,7 @@ use bota_proto::{
 
 /// Validates a converted `.brp` file end-to-end against every `bota` consumer:
 /// 1. `UnpackedReplay` (pure-Rust `ruzstd` decompression) + `FrameReader` framing
-/// 2. `ClientSession::spectator` strict validation of EVERY `ServerMsg` tick-by-tick
+/// 2. Snapshot and event validation in the full and team spectator sessions and every seat
 /// 3. `ReplayPlayer::load` + `require_current_wire()` playback to completion
 /// 4. `bota_replay::trailer::find` + `bota_replay::meta::decode` + `meta_of_replay` agreement
 /// 5. Honest per-team `seen_by` visibility (neither trivially all-true nor all-false)
@@ -33,6 +33,7 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
     let mut chunk = vec![0; 64 * 1024];
 
     let mut session: Option<ClientSession> = None;
+    let mut team_spectators: Option<[ClientSession; 2]> = None;
     let mut seat_sessions: Vec<(Team, ClientSession)> = Vec::new();
     let mut rad_proj: Option<TeamProjector> = None;
     let mut dire_proj: Option<TeamProjector> = None;
@@ -118,6 +119,12 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                             Team::Dire,
                             Arc::clone(&statics),
                         ));
+                        team_spectators = Some(std::array::from_fn(|_| {
+                            ClientSession::spectator(
+                                Arc::clone(&statics),
+                                SessionOptions::default(),
+                            )
+                        }));
                         session =
                             Some(ClientSession::spectator(statics, SessionOptions::default()));
                         match_start_seen = true;
@@ -375,7 +382,7 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                                     assert_eq!(p.reliable_gold, None);
                                     let prev_lvl =
                                         prev_team_enemy_level[team_idx].get(&p.slot).copied();
-                                    if p.seen_at.is_none()
+                                    if p.seen_at != Some(tv.tick)
                                         && let Some(pl) = prev_lvl
                                     {
                                         assert_eq!(
@@ -449,9 +456,13 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                                     );
                                 }
                             }
+                            for skipped in &tv.skipped_ticks {
+                                assert_own_crafting_events(tv, team, &skipped.events);
+                            }
                         }
                         ServerMsg::Events { tick, events } => {
                             if let Some(pv) = prev_view.as_ref() {
+                                assert_own_crafting_events(pv, team, events);
                                 for ev in events {
                                     if let EventKind::ItemBought { slot, .. } = ev {
                                         assert!(
@@ -464,6 +475,11 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                         }
                         _ => {}
                     }
+                    team_spectators
+                        .as_mut()
+                        .expect("spectator sessions started")[team_idx]
+                        .ingest(team_msg.clone(), &mut ())
+                        .expect("a team spectator must accept the projected stream");
                 }
                 for (team, seat_sess) in &mut seat_sessions {
                     let team_msg = if *team == Team::Radiant {
@@ -583,9 +599,10 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
     );
     assert!(player.finished(), "ReplayPlayer did not reach EOF");
     eprintln!(
-        "wire audit {:?} snapshots={snapshots} seat_sessions={} coverage={coverage:?}",
+        "wire audit {:?} snapshots={snapshots} seat_sessions={} spectator_sessions={} coverage={coverage:?}",
         brp_path.file_name().unwrap(),
-        seat_sessions.len()
+        seat_sessions.len(),
+        1 + team_spectators.expect("two team spectators").len()
     );
 
     // 3. Verify embedded `bota_replay::meta` trailer matches `meta_of_replay` AND standalone meta.
@@ -618,6 +635,17 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
             standalone, trailer_bytes,
             "standalone --meta must match embedded trailer byte-for-byte"
         );
+    }
+}
+
+fn assert_own_crafting_events(view: &WorldView, team: Team, events: &[EventKind]) {
+    for event in events {
+        if let EventKind::NeutralCrafting(crafting) = event {
+            assert!(
+                view.player(crafting.slot)
+                    .is_some_and(|player| player.team == team)
+            );
+        }
     }
 }
 
@@ -1090,6 +1118,10 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
                 file.input
             );
             assert!(!stats.truncated, "truncated replay {:?}", file.input);
+            eprintln!(
+                "conversion match={} demo_build={} snapshots={} leaves={}",
+                stats.match_id, stats.build_num, stats.snapshots_emitted, stats.leaves_emitted
+            );
         }
     }
 
