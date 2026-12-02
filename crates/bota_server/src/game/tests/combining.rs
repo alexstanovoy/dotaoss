@@ -14,12 +14,11 @@ const PARTS: [ItemId; 3] = [ItemId::CIRCLET, ItemId::GAUNTLETS, ItemId::RECIPE_B
 
 /// A hero with gold, in its shop or out on the lane.
 fn a_hero(at_shop: bool) -> (World, Entity) {
-    let (mut world, hero) = a_hero_with_gold(10_000);
-    if !at_shop {
-        world.transform.get_mut(hero).expect("standing").pos = rules::DEMO_LANE_CORNERS[0];
-        world.step();
+    if at_shop {
+        a_hero_with_gold(10_000)
+    } else {
+        a_hero_beyond_the_stash(10_000)
     }
-    (world, hero)
 }
 
 fn lay(bag: &mut Inventory, at: usize, item: ItemId) {

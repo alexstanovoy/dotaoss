@@ -2143,12 +2143,16 @@ fn a_shard_hook_that_grabs_an_ally_refunds_none_of_its_cooldown() {
 
 #[test]
 fn blessing_parts_wait_for_their_hero_instead_of_producing_a_transferable_upgrade() {
-    let (mut world, pudge) = pudge_with_upgrade_gold();
+    let mut cfg = config_on(bota_proto::MapId(0));
+    cfg.picks[0].hero = HeroId::PUDGE;
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.seats[0].gold = 9000;
+    let pudge = world.seats[0].unit.expect("Pudge");
     let item = |key| bota_core::item_by_key(key).unwrap();
     let scepter = item("item_ultimate_scepter");
     let recipe = item("item_recipe_ultimate_scepter_2");
     let home = world.pos(pudge).unwrap();
-    world.transform.get_mut(pudge).unwrap().pos = an_empty_spot(&world);
+    world.transform.get_mut(pudge).unwrap().pos = Vec2::from_ints(8000, 8000);
     world.settle();
     assert!(!world.at_shop(pudge));
     world.seats[0].stash.slots[0] = Some(fresh_stack(scepter, 0));

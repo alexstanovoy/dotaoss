@@ -25,8 +25,8 @@ const TICK_WINDOWS: [u32; 2] = [600, 3_000];
 
 /// The world and view fingerprints of each measured tick window.
 const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
-    (600, 0x224e_7730_ca8b_f876, 0x6c48_e158_f043_09a9),
-    (3000, 0x2783_5b7d_aa8e_7341, 0x669b_42e5_733f_9686),
+    (600, 0xed0d_0d2b_e94c_858c, 0xe3ce_1d1c_3615_58fd),
+    (3000, 0xcc44_28d2_104e_f419, 0x1aa5_0e2e_0b91_89f7),
 ];
 
 /// Ticks of the skirmish measured: the pregame and the lane
@@ -34,16 +34,16 @@ const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
 const SKIRMISH_TICKS: u32 = 9_000;
 
 /// The world and handed-out fingerprints at the end of the skirmish.
-const SKIRMISH_DIGEST: (u64, u64) = (0x7bb1_132a_47c1_459b, 0x7dd0_c0c2_332b_d0bd);
+const SKIRMISH_DIGEST: (u64, u64) = (0xacc0_fd08_30a5_6f08, 0x89ba_3fa5_1be8_d734);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
 /// The fingerprint of the fixed capsule answers.
-const CAPSULE_DIGEST: u64 = 0xfc4b_d7aa_2142_c0c5;
+const CAPSULE_DIGEST: u64 = 0xea2c_1020_34cd_5ce5;
 /// The fingerprint of the fixed plan-search answers.
 const PLAN_DIGEST: u64 = 0x4347_ce7b_f84a_c270;
 /// The fingerprint of the fixed targeting answers.
-const TARGETING_DIGEST: u64 = 0xbc9b_c9e9_e493_94d1;
+const TARGETING_DIGEST: u64 = 0xc680_df6c_63ab_6326;
 
 /// The spots of the dummy circuit the plan-search case routes to.
 const PLAN_GOALS: [usize; 3] = [2, 4, 6];

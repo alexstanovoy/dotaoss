@@ -158,7 +158,7 @@ fn a_flagbearer_kill_pays_its_spawn_time_bonus_to_both_nearby_allied_heroes() {
 fn a_creep_killed_flagbearer_hides_all_gold_from_the_fallen_side() {
     use bota_proto::{EventKind, GoldAwardKind};
     use bota_server::game::UnitOrder;
-    let (mut game, flag, _, promised, _) = arranged_flagbearer();
+    let (mut game, flag, _, _, _) = arranged_flagbearer();
     let names = [
         game.handle_of(0, flag).expect("earning side's flag name"),
         game.handle_of(1, flag).expect("fallen side's flag name"),
@@ -184,26 +184,24 @@ fn a_creep_killed_flagbearer_hides_all_gold_from_the_fallen_side() {
     assert!(!game.world().alive(flag), "the creep kills the flagbearer");
     let passive = passive_gold_by(game.world().clock() - game.world().schedule().horn)
         - passive_gold_by(clock - game.world().schedule().horn);
+    // Dota 7.42a: an unowned lane creep killing a Flagbearer awards no Flagbearer bonus gold
+    // (only a player-controlled killing blow grants the AoE bonus) and discloses no gold to Dire.
     for slot in [0, 2] {
         assert_eq!(
             game.world().seats[slot].gold - before[slot] - passive,
-            promised
+            0,
+            "unowned creep kill grants no Flagbearer bonus gold in 7.42a"
         );
-        let EventKind::Died {
-            bounty,
-            awards: Some(awards),
-            ..
-        } = death(&streams[slot], names[0])
-        else {
-            panic!("the earning side gets its bonus receipts")
+        let EventKind::Died { bounty, awards, .. } = death(&streams[slot], names[0]) else {
+            panic!("the earning side gets its death receipt")
         };
         assert_eq!(*bounty, Some(0), "no hero landed the killing blow");
-        assert_eq!(awards.len(), 2);
         assert!(
             awards
                 .iter()
-                .all(|award| award.kind == GoldAwardKind::FlagbearerBonus
-                    && award.amount == promised)
+                .flat_map(|list| list.iter())
+                .all(|award| award.kind != GoldAwardKind::FlagbearerBonus),
+            "no Flagbearer bonus awarded for non-player kill: {awards:?}"
         );
     }
     assert!(

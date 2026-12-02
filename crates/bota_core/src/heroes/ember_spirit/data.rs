@@ -352,8 +352,6 @@ pub struct EmberSpiritActivateFireRemnantValues {
     pub radius: Lv,
     /// `speed`.
     pub speed: Lv,
-    /// `scepter_mana_cost`.
-    pub scepter_mana_cost: Lv,
 }
 
 /// The values of [`EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT`].
@@ -365,7 +363,6 @@ pub const EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V: EmberSpiritActivateFireRemnantVa
         damage: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[3]),
         radius: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[4]),
         speed: Lv::plain(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[5]),
-        scepter_mana_cost: Lv::new(&EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT.values[6], &[R::Scepter]),
     };
 
 pub const EMBER_SPIRIT_IMMOLATION: AbilityData = AbilityData {

@@ -478,8 +478,6 @@ pub struct DarkSeerWallOfReplicaValues {
     pub movement_slow: Lv,
     /// `slow_duration`.
     pub slow_duration: Lv,
-    /// `scepter_length_multiplier`.
-    pub scepter_length_multiplier: Lv,
     /// `wall_damage`.
     pub wall_damage: Lv,
     /// `cooldown_reduction`.
@@ -504,7 +502,6 @@ pub const DARK_SEER_WALL_OF_REPLICA_V: DarkSeerWallOfReplicaValues = DarkSeerWal
     replica_scale: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[7]),
     movement_slow: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[8]),
     slow_duration: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[9]),
-    scepter_length_multiplier: Lv::new(&DARK_SEER_WALL_OF_REPLICA.values[10], &[R::Scepter]),
     wall_damage: Lv::plain(&DARK_SEER_WALL_OF_REPLICA.values[11]),
     cooldown_reduction: Lv::new(
         &DARK_SEER_WALL_OF_REPLICA.values[12],

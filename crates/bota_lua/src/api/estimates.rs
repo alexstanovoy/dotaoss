@@ -391,11 +391,15 @@ mod tests {
     }
 
     #[test]
-    fn hook_estimates_exclude_immune_couriers_but_include_unprotected_couriers() {
+    fn hook_estimates_exclude_couriers() {
         assert_eq!(
             project(AbilityId::MEAT_HOOK, bota_proto::UnitKind::Courier, true),
             0.0
         );
-        assert!(project(AbilityId::MEAT_HOOK, bota_proto::UnitKind::Courier, false) > 0.0);
+        // 7.42a COUR-14: Couriers are ancient and excluded from area/hook spell hits.
+        assert_eq!(
+            project(AbilityId::MEAT_HOOK, bota_proto::UnitKind::Courier, false),
+            0.0
+        );
     }
 }

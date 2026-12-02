@@ -419,12 +419,8 @@ pub struct MarciBodyguardValues {
     pub bonus_damage: Lv,
     /// `creep_lifesteal_reduction_pct`.
     pub creep_lifesteal_reduction_pct: Lv,
-    /// `bodyguard_attack_range_buffer`.
-    pub bodyguard_attack_range_buffer: Lv,
     /// `max_partner_penalty`.
     pub max_partner_penalty: Lv,
-    /// `counter_cooldown`.
-    pub counter_cooldown: Lv,
     /// `shared_healing_percent`.
     pub shared_healing_percent: Lv,
     /// `shared_barrier`.
@@ -450,9 +446,7 @@ pub const MARCI_BODYGUARD_V: MarciBodyguardValues = MarciBodyguardValues {
         &[R::talent(2, "special_bonus_unique_marci_guardian_damage")],
     ),
     creep_lifesteal_reduction_pct: Lv::plain(&MARCI_BODYGUARD.values[3]),
-    bodyguard_attack_range_buffer: Lv::plain(&MARCI_BODYGUARD.values[4]),
     max_partner_penalty: Lv::plain(&MARCI_BODYGUARD.values[5]),
-    counter_cooldown: Lv::plain(&MARCI_BODYGUARD.values[6]),
     shared_healing_percent: Lv::plain(&MARCI_BODYGUARD.values[7]),
     shared_barrier: Lv::plain(&MARCI_BODYGUARD.values[8]),
     strong_dispel: Lv::new(

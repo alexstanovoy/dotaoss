@@ -248,9 +248,21 @@ fn swallow_and_astral_spirit_never_report_false_legal() {
         },
     );
     assert!(!v.is_legal(), "returning Astral Spirit must not be Legal");
-    let et_id = h.handle_of(0, h.local.hero_of(1).unwrap()).unwrap();
-    cast_slot(&mut h, 0, AbilityId::DISMEMBER, Target::Unit(et_id));
-    h.step_idle(12);
+    // Pudge Shard Dismember ally-swallow was removed in 7.38/7.42a; apply Swallowed directly
+    // to verify client/server legality parity when a hero carries PUDGE_SWALLOW_HIDE.
+    let pudge = h.local.hero_of(0).unwrap();
+    let et = h.local.hero_of(1).unwrap();
+    h.local.world_mut().put_modifier(
+        et,
+        bota_server::game::Modifier::new(
+            bota_core::ModifierKind::Swallowed { lock_ticks: 90 },
+            Some(pudge),
+            Some(bota_proto::Inflictor::Ability(AbilityId::DISMEMBER)),
+            None,
+        ),
+    );
+    h.local.world_mut().settle();
+    h.step_idle(1);
     let et_view_id = h.seat_view(1).player(SlotId(1)).unwrap().unit.unwrap();
     let et_unit = h.seat_view(1).unit(et_view_id).expect("swallowed ET");
     assert!(

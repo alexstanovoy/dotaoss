@@ -611,11 +611,11 @@ mod tests {
         let res_bt = Reservations::of(&body, branch_then_tp.owed(ControlledUnit::Hero));
         assert!(!res_bt.allows_cast(body.mana, bota_proto::AbilityId::RAZE_NEAR, 24, false));
 
-        // (c) Enchanted Mango (mana_deficit) is NOT unlocked by Iron Branch stat loss (0 spent mana).
+        // (c) In Dota 7.42a, Enchanted Mango is immediate and usable at full mana.
         let res_branch_only = Reservations::of(&body, q2.owed(ControlledUnit::Hero));
         assert!(
-            !res_branch_only.allows_use(body.mana, ItemSlot(2), &mango),
-            "mana_deficit item must stay blocked behind 0-mana Iron Branches"
+            res_branch_only.allows_use(body.mana, ItemSlot(2), &mango),
+            "7.42a immediate Mango is usable behind 0-mana Iron Branches"
         );
     }
 }

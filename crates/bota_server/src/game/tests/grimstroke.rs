@@ -349,8 +349,7 @@ fn soulbind_item_copy_resolves_shields_and_applies_exact_talent_damage() {
     );
     f.step(1);
 
-    let inventory = f.world.inventory.get_mut(f.hero).unwrap();
-    inventory.slots[0].as_mut().unwrap().cooldown = 0;
+    super::support::clear_item_cooldown(&mut f.world, f.hero, 0);
     f.world.apply_ability_mod(
         secondary,
         Mk::EchoShell,

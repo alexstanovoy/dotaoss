@@ -277,8 +277,6 @@ pub struct GyrocopterFlakCannonValues {
     pub radius: Lv,
     /// `max_attacks`.
     pub max_attacks: Lv,
-    /// `attack_effectiveness`.
-    pub attack_effectiveness: Lv,
     /// `projectile_speed`.
     pub projectile_speed: Lv,
     /// `bonus_damage`.
@@ -304,7 +302,6 @@ pub const GYROCOPTER_FLAK_CANNON_V: GyrocopterFlakCannonValues = GyrocopterFlakC
         &GYROCOPTER_FLAK_CANNON.values[2],
         &[R::talent(5, "special_bonus_unique_gyrocopter_2")],
     ),
-    attack_effectiveness: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[3]),
     projectile_speed: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[4]),
     bonus_damage: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[5]),
     bonus_night_vision: Lv::plain(&GYROCOPTER_FLAK_CANNON.values[6]),

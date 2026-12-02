@@ -295,7 +295,7 @@ fn plague_ward_summon_talents_cap_and_poison_sting_innate() {
         },
     );
     f.world.set_target(ward, creep);
-    f.step(40);
+    f.step(60);
     assert!(
         f.world
             .has_effect(creep, EffectId::VENOMANCER_POISON_STING_WARD),

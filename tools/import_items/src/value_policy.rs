@@ -266,6 +266,35 @@ pub const POLICY: Policy = Policy {
         ("meepo_geomancy.tree_regen", UNMODELLED),
         ("meepo_geomancy.water_move_slow", UNMODELLED),
         ("meepo_geomancy.water_slow_duration", UNMODELLED),
+        // Obsolete pre-7.42a ability values kept in Valve's KV scripts after mechanics changed or
+        // were removed in 7.42a, plus Eldwurm's Edda's tooltip-only second count.
+        ("bounty_hunter_shuriken_toss.scepter_cooldown", UNMODELLED),
+        (
+            "dark_seer_wall_of_replica.scepter_length_multiplier",
+            UNMODELLED,
+        ),
+        ("dazzle_shadow_wave.scepter_cd_increase", UNMODELLED),
+        (
+            "ember_spirit_activate_fire_remnant.scepter_mana_cost",
+            UNMODELLED,
+        ),
+        ("gyrocopter_flak_cannon.attack_effectiveness", UNMODELLED),
+        ("marci_bodyguard.bodyguard_attack_range_buffer", UNMODELLED),
+        ("marci_bodyguard.counter_cooldown", UNMODELLED),
+        (
+            "medusa_mystic_snake.stone_form_scepter_increment",
+            UNMODELLED,
+        ),
+        ("phantom_assassin_fan_of_knives.degen", UNMODELLED),
+        (
+            "phantom_assassin_fan_of_knives.pct_health_damage",
+            UNMODELLED,
+        ),
+        ("pudge_dismember.order_lock_duration", UNMODELLED),
+        ("undying_tombstone.tombstone_bunker_cd", UNMODELLED),
+        ("undying_tombstone.tombstone_stun_penalty", UNMODELLED),
+        ("winter_wyvern_eldwurms_edda.tooltip_seconds", TOOLTIP),
+        ("witch_doctor_death_ward.scepter_lifesteal", UNMODELLED),
     ],
 };
 

@@ -401,8 +401,6 @@ pub struct PudgeDismemberValues {
     pub ability_channel_time: Lv,
     /// `shard_regen_pct`.
     pub shard_regen_pct: Lv,
-    /// `order_lock_duration`.
-    pub order_lock_duration: Lv,
     /// `shard_cast_range`.
     pub shard_cast_range: Lv,
     /// `gluttony_strength_bonus`.
@@ -433,7 +431,6 @@ pub const PUDGE_DISMEMBER_V: PudgeDismemberValues = PudgeDismemberValues {
         &[R::talent(5, "special_bonus_unique_pudge_6")],
     ),
     shard_regen_pct: Lv::new(&PUDGE_DISMEMBER.values[7], &[R::Shard]),
-    order_lock_duration: Lv::new(&PUDGE_DISMEMBER.values[8], &[R::Shard]),
     shard_cast_range: Lv::new(&PUDGE_DISMEMBER.values[9], &[R::Shard]),
     gluttony_strength_bonus: Lv::plain(&PUDGE_DISMEMBER.values[10]),
     glutton_strength_stack_duration: Lv::plain(&PUDGE_DISMEMBER.values[11]),

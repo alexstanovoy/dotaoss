@@ -226,8 +226,6 @@ pub struct MedusaMysticSnakeValues {
     pub return_speed: Lv,
     /// `stone_form_scepter_base`.
     pub stone_form_scepter_base: Lv,
-    /// `stone_form_scepter_increment`.
-    pub stone_form_scepter_increment: Lv,
     /// `movement_slow`.
     pub movement_slow: Lv,
     /// `slow_duration`.
@@ -260,7 +258,6 @@ pub const MEDUSA_MYSTIC_SNAKE_V: MedusaMysticSnakeValues = MedusaMysticSnakeValu
     initial_speed: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[9]),
     return_speed: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[10]),
     stone_form_scepter_base: Lv::new(&MEDUSA_MYSTIC_SNAKE.values[11], &[R::Shard]),
-    stone_form_scepter_increment: Lv::new(&MEDUSA_MYSTIC_SNAKE.values[12], &[R::Scepter]),
     movement_slow: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[13]),
     slow_duration: Lv::plain(&MEDUSA_MYSTIC_SNAKE.values[14]),
 };

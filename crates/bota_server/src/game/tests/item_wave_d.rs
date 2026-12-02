@@ -550,8 +550,9 @@ fn urn_fires_all_eight_ticks_and_essence_distiller_reveals_invis() {
         "Urn of Shadows must fire all 8 DoT ticks over 8.0s"
     );
 
-    // Essence Distiller True Sight reveals an invisible enemy hero.
+    // Essence Distiller True Sight reveals an invisible enemy hero (shares Urn's 10s CD).
     give_item(&mut world, r, 1, ItemId::ESSENCE_DISTILLER, 2);
+    clear_item_cooldown(&mut world, r, 1);
     assert!(
         world.use_item(r, 1, Target::Unit(wire_id(d)), &mut cast_events),
         "Essence Distiller cast on enemy succeeds"

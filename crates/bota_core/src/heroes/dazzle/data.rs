@@ -345,8 +345,6 @@ pub struct DazzleShadowWaveValues {
     pub damage: Lv,
     /// `scepter_heal_pct`.
     pub scepter_heal_pct: Lv,
-    /// `scepter_cd_increase`.
-    pub scepter_cd_increase: Lv,
 }
 
 /// The values of [`DAZZLE_SHADOW_WAVE`].
@@ -367,7 +365,6 @@ pub const DAZZLE_SHADOW_WAVE_V: DazzleShadowWaveValues = DazzleShadowWaveValues 
         &[R::talent(2, "special_bonus_unique_dazzle_2")],
     ),
     scepter_heal_pct: Lv::plain(&DAZZLE_SHADOW_WAVE.values[6]),
-    scepter_cd_increase: Lv::plain(&DAZZLE_SHADOW_WAVE.values[7]),
 };
 
 pub const DAZZLE_THROUGH_THE_REALM: AbilityData = AbilityData {

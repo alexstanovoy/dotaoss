@@ -474,10 +474,7 @@ fn cyclone_euls_basic_dispels_invulnerables_and_deals_50_drop_damage_on_enemy_on
     // Enemy cast deals 50 Magical drop damage on landing!
     world.set_order(caster, UnitOrder::Stand);
     world.set_order(foe, UnitOrder::Stand);
-    world.inventory.get_mut(caster).expect("bag").slots[0]
-        .as_mut()
-        .expect("slot")
-        .cooldown = 0;
+    clear_item_cooldown(&mut world, caster, 0);
     let foe_max_hp = world.stats.get(foe).expect("stats").max_hp;
     world.health.get_mut(foe).expect("hp").hp = foe_max_hp;
     let foe_hp_before = foe_max_hp.to_int();
@@ -692,14 +689,14 @@ fn glimmer_cape_fades_into_invis_with_ms_and_absorbs_375_magic_barrier() {
     let ms_before = world.stats.get(hero).expect("stats").move_speed.to_int();
     let mut events = Vec::new();
     assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
-    assert!(
-        world.stats.get(hero).expect("stats").move_speed.to_int() > ms_before,
-        "Glimmer Cape grants +20% MS"
-    );
 
-    // After 0.5s (15 ticks) hero is invisible.
+    // After 0.5s (15 ticks) hero is invisible and receives Glimmer Cape's +20% MS.
     step_ticks(&mut world, 16);
     assert!(world.stats.get(hero).expect("stats").hides);
+    assert!(
+        world.stats.get(hero).expect("stats").move_speed.to_int() > ms_before,
+        "Glimmer Cape grants +20% MS while invisible"
+    );
     assert!(!world.can_see_of(foe, hero));
 
     // Deal 200 raw Magical damage -> absorbed completely by 375 magic barrier!
@@ -1222,10 +1219,7 @@ fn caduceus_active_force_applies_effects_without_consuming_passive_cd() {
     );
 
     // 2. Self-cast Caduceus active -> immediate 200 heal + 2.0s haste without touching passive CD.
-    world.inventory.get_mut(caster).expect("bag").slots[0]
-        .as_mut()
-        .expect("caduceus")
-        .cooldown = 0;
+    clear_item_cooldown(&mut world, caster, 0);
     world.health.get_mut(caster).expect("hp").hp = Fixed::from_int(200);
     assert!(world.use_item(caster, 0, Target::Unit(wire_id(caster)), &mut events));
     world.step();
@@ -2443,10 +2437,7 @@ fn nullifier_cannot_acquire_airborne_self_cyclone_but_in_flight_missile_strips_i
     // Wait for Cyclone to end, launch Nullifier, then self-Cyclone while missile is in flight.
     step_ticks(&mut world, 80);
     assert!(!world.is_cycloned(victim));
-    world.inventory.get_mut(victim).unwrap().slots[c_slot]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    clear_item_cooldown(&mut world, victim, c_slot);
     assert!(world.use_item(caster, n_slot, Target::Unit(wire_id(victim)), &mut events));
     step_ticks(&mut world, 2);
     assert!(world.use_item(victim, c_slot, Target::None, &mut events));

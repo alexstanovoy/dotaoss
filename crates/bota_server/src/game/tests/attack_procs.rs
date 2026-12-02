@@ -2933,9 +2933,29 @@ fn cleave_can_feed_fatal_bonds_in_a_third_damage_wave() {
     };
     let splash = damage(cleaved, Some(Inflictor::Item(ItemId::BATTLE_FURY))).unwrap();
     assert!(splash > 0);
+    // 7.42a: Fatal Bonds propagates 50% of pre-mitigation cleave damage of the same DamageKind,
+    // mitigated independently by the distant target's armor.
+    let hero_cleave_pct = bota_core::item_def(ItemId::BATTLE_FURY)
+        .expect("Battle Fury")
+        .carried
+        .strikes
+        .iter()
+        .find_map(|s| match *s {
+            bota_core::Strike::Cleave { hero_pct, .. } => Some(hero_pct),
+            _ => None,
+        })
+        .expect("Battle Fury cleave");
+    let raw_shared = (100 * hero_cleave_pct / 100) / 2;
+    let distant_stats = fx.world.stats.get(distant).expect("distant stats");
+    let expected_bond = bota_core::mitigate(
+        raw_shared,
+        DamageKind::Physical,
+        distant_stats.armor,
+        distant_stats.magic_resist_bp,
+    );
     assert_eq!(
         damage(distant, Some(Inflictor::Ability(Ab::FATAL_BONDS))),
-        Some(splash / 2)
+        Some(expected_bond)
     );
     assert!(fx.world.hits.is_empty());
 }

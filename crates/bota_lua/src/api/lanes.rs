@@ -435,6 +435,6 @@ mod tests {
                 .unit
                 .hp = 0;
         });
-        rig.run("local t=GetTower(GetTeam(), TOWER_MID_2); assert(t and GetUnitToLocationDistance(t, GetLaneFrontLocation(GetTeam(), LANE_MID, 0)) < 1)").unwrap();
+        rig.run("local t=GetTower(GetTeam(), TOWER_MID_2); local proj=GetLocationAlongLane(LANE_MID, GetAmountAlongLane(LANE_MID, t:GetLocation()).amount); local front=GetLaneFrontLocation(GetTeam(), LANE_MID, 0); assert(t and ((front.x-proj.x)^2+(front.y-proj.y)^2)^0.5 < 1)").unwrap();
     }
 }

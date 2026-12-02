@@ -397,10 +397,6 @@ pub const PHANTOM_ASSASSIN_FAN_OF_KNIVES: AbilityData = AbilityData {
 pub struct PhantomAssassinFanOfKnivesValues {
     /// `pct_health_damage_initial`.
     pub pct_health_damage_initial: Lv,
-    /// `pct_health_damage`.
-    pub pct_health_damage: Lv,
-    /// `degen`.
-    pub degen: Lv,
     /// `duration`.
     pub duration: Lv,
     /// `radius`.
@@ -415,8 +411,6 @@ pub struct PhantomAssassinFanOfKnivesValues {
 pub const PHANTOM_ASSASSIN_FAN_OF_KNIVES_V: PhantomAssassinFanOfKnivesValues =
     PhantomAssassinFanOfKnivesValues {
         pct_health_damage_initial: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[0]),
-        pct_health_damage: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[1]),
-        degen: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[2]),
         duration: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[3]),
         radius: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[4]),
         projectile_speed: Lv::plain(&PHANTOM_ASSASSIN_FAN_OF_KNIVES.values[5]),

@@ -202,7 +202,8 @@ fn a_hero_kills_gold_is_public() {
 }
 
 #[test]
-fn flagbearer_income_is_private_without_a_player_killing_blow() {
+fn flagbearer_income_requires_player_kill_and_stays_private_to_earning_side() {
+    // 7.42a: non-player kills (none, unowned lane creep, neutral) award 0 Flagbearer bonus gold.
     for killer_side in [None, Some(Team::Radiant), Some(Team::Neutral)] {
         let mut world = World::new();
         let at = Vec2::from_ints(5000, 5000);
@@ -211,29 +212,48 @@ fn flagbearer_income_is_private_without_a_player_killing_blow() {
         let flag = world.spawn_creep(&FLAGBEARER_CREEP, Team::Dire, at, 0, 0);
         let killer = killer_side.map(|team| world.spawn_creep(&MELEE_CREEP, team, at, 0, 0));
         world.settle();
-        let promised = world.bounty.get(flag).expect("flag bounty").bonus;
         let before = world.seats[0].gold;
         world.health.insert(flag, health(0));
         let mut events = Vec::new();
         world.bury(vec![(flag, killer)], &mut events);
-        assert_eq!(world.seats[0].gold - before, promised);
-        let told = visible_events(&events, Some(Team::Dire));
-        assert!(
-            told.iter().any(|event| matches!(
-                event,
-                EventKind::Died {
-                    bounty: None,
-                    awards: None,
-                    ..
-                }
-            )),
-            "private income for {killer_side:?}: {told:?}"
+        assert_eq!(
+            world.seats[0].gold - before,
+            0,
+            "non-player kill {killer_side:?} awards no Flagbearer bonus"
         );
-        let own = visible_events(&events, Some(Team::Radiant));
-        assert!(own.iter().any(|event| matches!(event,
-            EventKind::Died { bounty: Some(0), awards: Some(awards), .. }
-                if awards.len() == 1 && awards[0].amount == promised)));
     }
+
+    // Player-controlled unit kill awards Flagbearer bonus privately to the earning side.
+    let mut world = World::new();
+    let at = Vec2::from_ints(5000, 5000);
+    seat_hero(&mut world, 0, Team::Radiant, at);
+    seat_hero(&mut world, 1, Team::Dire, at);
+    let flag = world.spawn_creep(&FLAGBEARER_CREEP, Team::Dire, at, 0, 0);
+    let summon = world.spawn_creep(&MELEE_CREEP, Team::Radiant, at, 0, 0);
+    world.owner.insert(summon, bota_proto::SlotId(0));
+    world.settle();
+    let promised = world.bounty.get(flag).expect("flag bounty").bonus;
+    let before = world.seats[0].gold;
+    world.health.insert(flag, health(0));
+    let mut events = Vec::new();
+    world.bury(vec![(flag, Some(summon))], &mut events);
+    assert!(world.seats[0].gold - before >= promised);
+    let told = visible_events(&events, Some(Team::Dire));
+    assert!(
+        told.iter().any(|event| matches!(
+            event,
+            EventKind::Died {
+                bounty: None,
+                awards: None,
+                ..
+            }
+        )),
+        "private income hidden from Dire: {told:?}"
+    );
+    let own = visible_events(&events, Some(Team::Radiant));
+    assert!(own.iter().any(|event| matches!(event,
+        EventKind::Died { awards: Some(awards), .. }
+            if awards.iter().any(|a| a.amount == promised))));
 }
 
 #[test]

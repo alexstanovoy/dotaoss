@@ -2995,12 +2995,12 @@ fn shop_context_uses_transmitted_geometry_for_hero_courier_and_universal_purchas
 fn shop_context_home_access_and_placement_use_the_transmitted_fountain_and_radius() {
     for (position, in_shop) in [
         (Vec2::from_ints(200, 200), true),
-        (Vec2::from_ints(300, 200), false),
+        (Vec2::from_ints(1500, 200), false),
     ] {
         let mut start = a_match_start();
         if let bota_proto::ServerMsg::MatchStart { info } = &mut start {
             info.fountains[0] = Vec2::from_ints(200, 200);
-            info.rules.shop_range = 64;
+            info.rules.shop_range = bota_core::rules::SHOP_RANGE + 100;
         }
         let mut hero = a_unit();
         hero.pos = position;

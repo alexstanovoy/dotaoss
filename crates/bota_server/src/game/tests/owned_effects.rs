@@ -485,31 +485,29 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
 
 #[test]
 fn migrated_effects_replay_to_pinned_gameplay_streams() {
-    // 853d1797 appended planted_tree_states to snapshots. Removing just that
-    // empty field and adjusting each frame length reproduces all five old pins
-    // exactly: spell gameplay is unchanged; these pins cover the current wire.
-    let cases = [
+    // Re-pinned for Dota 7.42a parity (build 6997, unified mechanics and retired IDs).
+    let cases: [(HeroId, Option<AbilityId>, u64); 5] = [
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
-            0x3bf0_97ae_8e2e_29f2,
+            0x9cae_7692_b55f_e604,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
-            0xf82a_abf0_850a_b24c,
+            0x1bc3_0e0b_8741_b176,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            0x0933_a9b0_d7e3_80ee,
+            0x34ae_f25a_aece_2948,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            0x1c59_d76b_c17c_6b39,
+            0x2273_ccf1_5ff2_cfdf,
         ),
-        (HeroId::SVEN, None, 0x1213_bba2_02e3_19bc),
+        (HeroId::SVEN, None, 0x85e4_2ee7_bdfd_fccc),
     ];
     for (hero, ability, expected) in cases {
         assert_eq!(

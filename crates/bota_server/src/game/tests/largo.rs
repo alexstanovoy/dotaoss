@@ -558,10 +558,7 @@ fn shard_encore_duplicates_lotus_orb_on_largo_and_nearest_ally() {
 
     // 2. Self-cast Lotus Orb -> both Largo and nearest allied hero gain Echo Shell (not far ally).
     fx.step(250);
-    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, fx.hero, 0);
     super::hero_harness::full_mana(&mut fx.world, fx.hero);
     fx.use_item_on(0, 0, fx.hero);
     fx.step(2);

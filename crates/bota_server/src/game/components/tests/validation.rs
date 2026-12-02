@@ -192,7 +192,7 @@ fn use_order_accepts_none_and_explicit_self_for_every_positive_deficit_boundary(
 }
 
 #[test]
-fn use_order_rejects_full_and_overfull_mana_as_not_ready() {
+fn use_order_allows_full_and_overfull_mana_for_mango() {
     let (mut world, hero) = fixture();
     put(&mut world, hero, 0, mango(3));
     let maximum = world.stats.get(hero).unwrap().max_mana;
@@ -203,11 +203,7 @@ fn use_order_rejects_full_and_overfull_mana_as_not_ready() {
                 slot: ItemSlot(0),
                 target,
             };
-            assert_eq!(
-                world.validate_order(OWNER, None, &order),
-                Err(RejectReason::NotReady)
-            );
-            reject_use(&mut world, hero, 0, target);
+            assert_eq!(world.validate_order(OWNER, None, &order), Ok(()));
         }
     }
     assert_eq!(held(&world, hero, 0), mango(3));
@@ -244,12 +240,14 @@ fn use_order_rejects_other_units_positions_and_stale_targets_as_wrong_target_kin
     let enemy = world.spawn_hero(Team::Dire, AWAY, SlotId(2), HeroId::SHADOW_FIEND);
     world.settle();
     let own_position = world.transform.get(hero).unwrap().pos;
-    // A Mango may be eaten by an ally within reach (Control-cast), but not by one with a full
-    // pool of mana: there is nothing to restore.
+    // A Mango may be given to an ally within reach even at full mana (Dota 7.42a),
+    // but not to one with no mana capacity at all.
     let on_ally = Order::Use {
         slot: ItemSlot(0),
         target: Target::Unit(wire_id(ally)),
     };
+    assert_eq!(world.validate_order(OWNER, None, &on_ally), Ok(()));
+    world.stats.get_mut(ally).unwrap().max_mana = Fixed::ZERO;
     assert_eq!(
         world.validate_order(OWNER, None, &on_ally),
         Err(RejectReason::NotReady)

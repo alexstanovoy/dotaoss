@@ -16,7 +16,9 @@ fn first_landing(
     on: impl FnOnce(&mut World, Vec2) -> Entity,
 ) -> (World, Entity, Entity, i32) {
     let (mut world, hero) = out_of_fountain_after_buying(items);
-    let at = world.transform.get(hero).expect("standing").pos;
+    // Keep hero and target at the same tier-0 elevation so ranged attacks do not miss uphill.
+    let at = Vec2::from_ints(8880, 9216);
+    world.transform.get_mut(hero).expect("standing").pos = at;
     let mark = on(&mut world, at + Vec2::from_ints(120, 0));
     world.step();
     attack_click(&mut world, mark);
@@ -1122,7 +1124,13 @@ fn poison_attack_on_an_enemy_hero_illusion_starts_its_cooldown() {
     use bota_proto::{Order, Target};
 
     let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::ORB_OF_VENOM]);
-    let at = world.pos(hero).expect("the attacker stands");
+    // Keep hero and illusion on flat tier-0 ground so ranged attacks do not miss uphill.
+    let at = Vec2::from_ints(8880, 9216);
+    world
+        .transform
+        .get_mut(hero)
+        .expect("the attacker stands")
+        .pos = at;
     let enemy = foe_hero(&mut world, at + Vec2::from_ints(3000, 0));
     world.settle();
     let illusion =

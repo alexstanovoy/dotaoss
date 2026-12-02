@@ -279,10 +279,6 @@ pub struct UndyingTombstoneValues {
     pub bunker_heal_pct: Lv,
     /// `tombstone_grab_radius`.
     pub tombstone_grab_radius: Lv,
-    /// `tombstone_bunker_cd`.
-    pub tombstone_bunker_cd: Lv,
-    /// `tombstone_stun_penalty`.
-    pub tombstone_stun_penalty: Lv,
     /// `zombie_damage_interval`.
     pub zombie_damage_interval: Lv,
 }
@@ -317,8 +313,6 @@ pub const UNDYING_TOMBSTONE_V: UndyingTombstoneValues = UndyingTombstoneValues {
     bunker_units: Lv::plain(&UNDYING_TOMBSTONE.values[10]),
     bunker_heal_pct: Lv::plain(&UNDYING_TOMBSTONE.values[11]),
     tombstone_grab_radius: Lv::plain(&UNDYING_TOMBSTONE.values[12]),
-    tombstone_bunker_cd: Lv::plain(&UNDYING_TOMBSTONE.values[13]),
-    tombstone_stun_penalty: Lv::plain(&UNDYING_TOMBSTONE.values[14]),
     zombie_damage_interval: Lv::plain(&UNDYING_TOMBSTONE.values[15]),
 };
 

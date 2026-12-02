@@ -494,10 +494,7 @@ fn helm_of_the_dominator_and_overlord_take_over_creeps_and_replace_previous() {
     assert!(dom_stats.move_speed >= Fixed::from_int(370));
 
     // Reset CD and dominate a second creep -> replaces (kills) the first!
-    fx.world.inventory.get_mut(hero).expect("bag").slots[dom_slot]
-        .as_mut()
-        .expect("dom")
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, hero, dom_slot);
     assert!(
         fx.world
             .use_item(hero, dom_slot, Target::Unit(wire_id(creep_b)), &mut events)
@@ -509,7 +506,9 @@ fn helm_of_the_dominator_and_overlord_take_over_creeps_and_replace_previous() {
     assert_eq!(fx.world.team.get(creep_b), Some(&Team::Radiant));
 
     // Helm of the Overlord CAN dominate Ancients with 1900 min HP & 380 base MS!
+    // Clear the shared dominate cooldown from the Helm of the Dominator cast above.
     let ov_slot = give_item(&mut fx.world, hero, ItemId::HELM_OF_THE_OVERLORD);
+    super::support::clear_item_cooldown(&mut fx.world, hero, ov_slot);
     assert!(fx.world.def.get(ancient).expect("def").0.ancient);
     assert!(
         fx.world
@@ -835,10 +834,7 @@ fn divine_rapier_drops_on_death_toggles_attack_spell_and_enforces_free_muted_own
     );
 
     // Toggle back to Attack mode (clear 6s CD first) and kill owner -> Rapier drops!
-    fx.world.inventory.get_mut(owner).expect("bag").slots[slot]
-        .as_mut()
-        .expect("rapier")
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, owner, slot);
     assert!(fx.world.use_item(owner, slot, Target::None, &mut events));
     fx.world.kill_by_hp_removal(enemy, owner);
     assert!(

@@ -179,6 +179,14 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
     f.world.refresh_stats();
 
     // Enemy damages Viper within 1200 -> receives CorrosiveSkinSlow with 1.0s Magical DoT.
+    // Give foe enough attack speed so Scepter's 4x (-144) slow stays above MIN_ATTACK_SPEED (20).
+    super::hero_harness::give_item(
+        &mut f.world,
+        f.foe,
+        bota_proto::SlotId(1),
+        bota_core::item_by_key("item_moon_shard").expect("moon shard"),
+    );
+    f.world.refresh_stats();
     let foe_as_before = stats_of(&f.world, f.foe).attack_speed;
     let foe_hp_before = f.hp(f.foe);
     f.world.hits.push_back(Hit::spell(

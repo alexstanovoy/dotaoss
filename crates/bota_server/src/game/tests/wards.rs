@@ -915,7 +915,10 @@ fn swapping_a_banner_does_not_clear_its_cooldown() {
 fn banner_stays_ready_when_swapped_between_backpack_and_active_inventory() {
     use bota_client_core::order_legality::Verdict;
 
-    let (mut world, hero, spot) = a_hero_with_a_ward(ItemId::ROSHANS_BANNER);
+    let (mut world, hero) = a_hero_beyond_the_stash(0);
+    let spot = world.pos(hero).expect("hero");
+    hand_item(&mut world, hero, ItemId::ROSHANS_BANNER, 1);
+    world.step();
     assert!(!world.at_any_shop(hero));
     let inventory = ItemSlot(0);
     let backpack = ItemSlot(rules::INVENTORY_SLOTS as u8);

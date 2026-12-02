@@ -206,10 +206,7 @@ fn a_dispenser_sells_for_its_sentries_alone() {
 
 #[test]
 fn away_from_the_shop_wards_wait_apart_in_the_stash_and_join_in_the_bag() {
-    let (mut world, hero) = match_hero();
-    let away = an_empty_spot(&world);
-    world.transform.get_mut(hero).expect("hero").pos = away;
-    world.step();
+    let (mut world, _hero) = a_hero_beyond_the_stash(600);
     assert!(buy(&mut world, ItemId::OBSERVER_WARD));
     assert!(buy(&mut world, ItemId::SENTRY_WARD));
     assert!(buy(&mut world, ItemId::SENTRY_WARD));

@@ -769,8 +769,7 @@ fn kinetic_field_lets_a_blink_out_and_holds_a_blink_in() {
         "a blink out of the ring is not pulled back by it"
     );
 
-    let bag = f.world.inventory.get_mut(f.foe).unwrap();
-    bag.slots[blink].as_mut().unwrap().cooldown = 0;
+    super::support::clear_item_cooldown(&mut f.world, f.foe, blink);
     f.use_item(1, blink as u8, Target::Pos(center));
     f.step(3);
     assert!(f.pos(f.foe).within(center, radius));

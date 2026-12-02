@@ -888,7 +888,9 @@ fn physical_inventory_copied_sale_marks_never_pay_gold_including_on_the_illusion
     use bota_core::ModifierKind;
     use bota_proto::{SlotId, Vec2};
     for expires_now in [false, true] {
-        let (mut world, hero) = match_hero();
+        let cfg = config_on(bota_proto::MapId(0));
+        let mut world = World::for_match(&cfg, cfg.rng());
+        let hero = world.seats[0].unit.expect("stood up");
         hand_item(&mut world, hero, ItemId::BOOTS, 1);
         world.transform.get_mut(hero).expect("hero").pos = Vec2::from_ints(8000, 9600);
         world.settle();

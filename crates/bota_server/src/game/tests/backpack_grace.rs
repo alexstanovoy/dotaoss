@@ -8,9 +8,19 @@ use crate::game::{Entity, World};
 use bota_core::{fountain_pos, rules};
 use bota_proto::{ItemId, ItemSlot, Order, Team, Vec2};
 
+fn open_lane_spot(world: &World) -> Vec2 {
+    let middle = Vec2::from_ints(9000, 9000);
+    (0..32)
+        .map(|step| middle + Vec2::from_ints(64 * step, -64 * step))
+        .find(|&at| world.clearance.stands_clear(at))
+        .expect("open lane ground away from shops")
+}
+
 fn lane_item() -> (World, Entity) {
-    let (mut world, hero) = match_hero();
-    world.transform.get_mut(hero).expect("hero").pos = Vec2::from_ints(8000, 8000);
+    let cfg = config_on(bota_proto::MapId(0));
+    let mut world = World::for_match(&cfg, cfg.rng());
+    let hero = world.seats[0].unit.expect("stood up");
+    world.transform.get_mut(hero).expect("hero").pos = open_lane_spot(&world);
     hand_item(&mut world, hero, ItemId::CIRCLET, 0);
     world.settle();
     assert!(!world.at_any_shop(hero));
@@ -169,7 +179,7 @@ fn dropping_and_retrieving_an_item_does_not_renew_its_consumed_first_entry_grace
 
 #[test]
 fn another_hero_has_its_own_first_entry_grace_for_the_same_item() {
-    let mut cfg = config();
+    let mut cfg = config_on(bota_proto::MapId(0));
     cfg.picks.push(bota_proto::Pick {
         slot: bota_proto::SlotId(1),
         team: Team::Radiant,
@@ -269,7 +279,7 @@ fn a_partial_backpack_merge_into_stash_preserves_the_remainders_grace_deadline()
 
 #[test]
 fn a_same_upkeep_delivery_then_drop_consumes_the_heros_first_backpack_visit() {
-    let mut cfg = config();
+    let mut cfg = config_on(bota_proto::MapId(0));
     cfg.picks.push(bota_proto::Pick {
         slot: bota_proto::SlotId(1),
         team: Team::Radiant,
@@ -278,8 +288,9 @@ fn a_same_upkeep_delivery_then_drop_consumes_the_heros_first_backpack_visit() {
     let mut world = World::for_match(&cfg, cfg.rng());
     let sender = world.seats[0].unit.expect("sender");
     let hero = world.seats[1].unit.expect("receiver");
+    let spot = open_lane_spot(&world);
     for unit in [sender, hero] {
-        world.transform.get_mut(unit).expect("standing").pos = Vec2::from_ints(8000, 8000);
+        world.transform.get_mut(unit).expect("standing").pos = spot;
     }
     for slot in 0..6 {
         world.inventory.get_mut(hero).expect("bag").slots[slot] =
@@ -463,7 +474,7 @@ fn a_charge_recipe_inherits_the_consumed_parts_backpack_history() {
 
 #[test]
 fn a_failed_give_to_a_full_bag_keeps_the_original_backpack_grace_deadline() {
-    let mut cfg = config();
+    let mut cfg = config_on(bota_proto::MapId(0));
     cfg.picks.push(bota_proto::Pick {
         slot: bota_proto::SlotId(1),
         team: Team::Radiant,
@@ -735,7 +746,7 @@ fn predicted_swap(
 #[test]
 fn a_kind_changing_merge_prediction_matches_two_ordered_server_swaps() {
     use bota_client_core::{ControlledUnit, OrderLatency};
-    let cfg = config();
+    let cfg = config_on(bota_proto::MapId(0));
     let (mut world, hero, mut client) = ward_projection_scene(&cfg);
     let applies = world.tick + OrderLatency::measured(&client).lands();
     let mut line = crate::game::DelayLine::new(&cfg, &[]).expect("no intentional delay");

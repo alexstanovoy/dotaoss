@@ -152,10 +152,7 @@ fn black_king_bar_dispels_grants_immunity_magic_resist_and_decays_9_8_7s() {
 
     // Clear cooldown & active buff, use second time -> 8s.
     fx.world.modifiers.get_mut(fx.hero).unwrap().0.clear();
-    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, fx.hero, 0);
     use_item(&mut fx, 0, 0, Target::None);
     let second_ticks = fx
         .world
@@ -170,10 +167,7 @@ fn black_king_bar_dispels_grants_immunity_magic_resist_and_decays_9_8_7s() {
 
     // Third use -> 7s.
     fx.world.modifiers.get_mut(fx.hero).unwrap().0.clear();
-    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, fx.hero, 0);
     use_item(&mut fx, 0, 0, Target::None);
     let third_ticks = fx
         .world
@@ -422,10 +416,7 @@ fn solar_crest_grants_full_buff_to_ally_and_half_efficacy_on_self() {
     );
 
     // Reset cooldown & cast on self -> 50% efficacy (+30 AS).
-    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, fx.hero, 0);
     full_mana(&mut fx.world, fx.hero);
     let self_as_before = fx.world.stats.get(fx.hero).unwrap().attack_speed;
     let hero = fx.hero;
@@ -554,10 +545,7 @@ fn sheepstick_hexes_hero_and_instantly_destroys_illusions() {
     // Cast on an enemy illusion -> destroys it immediately!
     let illu = fx.spawn_seated(3, Team::Dire, HeroId::SVEN, (300, 0));
     super::support::put_from(&mut fx.world, illu, ModifierKind::Illusion, fx.foe, 600);
-    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, fx.hero, 0);
     full_mana(&mut fx.world, fx.hero);
     use_item(&mut fx, 0, 0, Target::Unit(wire_id(illu)));
     fx.step(1);
@@ -670,10 +658,7 @@ fn ethereal_blade_enemy_applies_ethereal_slow_nuke_and_ally_is_safe() {
     assert!(fx.hp(fx.foe) < foe_hp_before, "Ether Blast damages enemy");
 
     // Reset cooldown & cast on ally -> Ethereal with no damage.
-    fx.world.inventory.get_mut(fx.hero).unwrap().slots[0]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, fx.hero, 0);
     full_mana(&mut fx.world, fx.hero);
     let ally_hp_before = fx.hp(ally);
     use_item(&mut fx, 0, 0, Target::Unit(wire_id(ally)));

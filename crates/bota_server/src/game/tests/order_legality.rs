@@ -876,35 +876,40 @@ fn order_legality_keeps_fractional_and_exact_one_mana_admission_distinct_from_th
 
 #[test]
 fn order_legality_does_not_infer_an_empty_mana_capacity_from_a_rounded_zero_maximum() {
-    let (mut deficit, hero) = base(HeroId::SHADOW_FIEND);
-    deficit
+    let (mut has_pool, hero) = base(HeroId::SHADOW_FIEND);
+    has_pool
         .world_mut()
         .stats
         .get_mut(hero)
         .expect("stats")
         .max_mana = Fixed::from_ratio(1, 2);
-    deficit.world_mut().mana.get_mut(hero).expect("mana").mana = Fixed::from_ratio(1, 4);
-    let mut full = deficit.clone();
-    full.world_mut().mana.get_mut(hero).expect("mana").mana = Fixed::from_ratio(1, 2);
-    for local in [&mut deficit, &mut full] {
+    has_pool.world_mut().mana.get_mut(hero).expect("mana").mana = Fixed::ZERO;
+    let mut empty = has_pool.clone();
+    empty
+        .world_mut()
+        .stats
+        .get_mut(hero)
+        .expect("stats")
+        .max_mana = Fixed::ZERO;
+    for local in [&mut has_pool, &mut empty] {
         let view = snapshot(local);
         let unit = view
             .units
             .iter()
             .find(|unit| Some(unit.id) == view.players[0].unit)
             .expect("hero");
-        assert_eq!((unit.mana, unit.max_mana), (1, 0));
+        assert_eq!((unit.mana, unit.max_mana), (0, 0));
     }
     let order = Order::Use {
         slot: ItemSlot(0),
         target: Target::None,
     };
     let unknown = Verdict::Unknown(UnknownReason::RoundedMana);
-    assert_eq!(compare(deficit.clone(), order, false), unknown);
-    assert_eq!(compare(full.clone(), order, false), unknown);
-    let accepted = send(&mut deficit, order, 7000);
+    assert_eq!(compare(has_pool.clone(), order, false), unknown);
+    assert_eq!(compare(empty.clone(), order, false), unknown);
+    let accepted = send(&mut has_pool, order, 7000);
     assert!(!is_rejected(&accepted));
-    let refused = send(&mut full, order, 7000);
+    let refused = send(&mut empty, order, 7000);
     assert!(refused.iter().any(|msg| matches!(
         msg,
         ServerMsg::OrderRejected {

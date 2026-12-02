@@ -422,24 +422,25 @@ fn value_at(series: &[(u32, i32)], tick: u32) -> Option<i32> {
     series.iter().find(|(at, _)| *at == tick).map(|(_, v)| *v)
 }
 
-/// Blight Stone is handed over after the third blow: seed 5's fourth uphill blow misses (the
-/// pinned run below), so the first blow the stone rides on is a miss.
+/// Blight Stone is handed over after the sixth blow: seed 5's seventh uphill blow misses under
+/// 7.42a true-random 25% uphill miss (the pinned run below), so the first blow the stone rides on
+/// is a miss.
 const UPHILL: Scene = Scene {
     name: "uphill",
     attacker_at: RIVER,
     target_at: BANK,
     attacker_items: &[],
     target_items: &[],
-    handed_after: Some((3, ItemId::BLIGHT_STONE)),
+    handed_after: Some((6, ItemId::BLIGHT_STONE)),
 };
 
 #[test]
 fn a_ranged_hero_swinging_up_from_the_river_misses_a_quarter_and_both_seats_are_told() {
     let played = play(&UPHILL);
     let misses = played.attacker.misses();
-    // Seed 5's run of Dota's pseudo-random 25%: exact, so nothing about it can drift unseen.
+    // Seed 5's run of Dota 7.42a's true-random 25% uphill miss: exact, so nothing drifts unseen.
     assert_eq!(
-        misses, 10,
+        misses, 9,
         "uphill misses over {BLOWS} blows: {:?}",
         played.attacker.blows
     );
@@ -478,17 +479,17 @@ fn a_miss_takes_no_health_and_lays_no_on_hit_debuff() {
             "a miss on tick {tick} took health: {before} -> {after}"
         );
     }
-    // Blight Stone's armor cut is the attack's on-hit debuff, handed over after the third blow.
-    // The fourth misses: the armor holds through it, and the cut shows once the fifth has landed
+    // Blight Stone's armor cut is the attack's on-hit debuff, handed over after the sixth blow.
+    // The seventh misses: the armor holds through it, and the cut shows once the eighth has landed
     // (the view after its tick).
     let blow = |n: usize| told.blows[n - 1];
     assert_eq!(
-        blow(4).1,
+        blow(7).1,
         Blow::Missed,
-        "seed 5's fourth uphill blow misses"
+        "seed 5's seventh uphill blow misses"
     );
-    assert_eq!(blow(5).1, Blow::Landed, "and its fifth lands");
-    let armor_before = value_at(&told.target_armor, blow(4).0 - 1).expect("seen before the miss");
+    assert_eq!(blow(8).1, Blow::Landed, "and its eighth lands");
+    let armor_before = value_at(&told.target_armor, blow(7).0 - 1).expect("seen before the miss");
     let first_cut = told
         .target_armor
         .iter()
@@ -496,11 +497,11 @@ fn a_miss_takes_no_health_and_lays_no_on_hit_debuff() {
         .map(|(tick, _)| *tick)
         .expect("Blight Stone cut the target's armor");
     assert!(
-        first_cut > blow(4).0 && first_cut <= blow(5).0 + 1,
-        "the cut came on tick {first_cut}, with the fifth blow (tick {}), not the missed fourth \
+        first_cut > blow(7).0 && first_cut <= blow(8).0 + 1,
+        "the cut came on tick {first_cut}, with the eighth blow (tick {}), not the missed seventh \
          (tick {}): {:?}",
-        blow(5).0,
-        blow(4).0,
+        blow(8).0,
+        blow(7).0,
         told.target_armor
     );
 }

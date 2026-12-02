@@ -302,7 +302,7 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
     f.cast(0, r_slot, Target::Pos(foe_pos));
     f.step(6);
     assert!(f.world.leashed(f.foe));
-    assert!(f.world.puck.coils.len() >= 1);
+    assert!(!f.world.puck.coils.is_empty());
 
     // ResetHero cleans up active orbs and coils.
     let q_slot = slot_of(&f.world, f.hero, Ab::ILLUSORY_ORB);

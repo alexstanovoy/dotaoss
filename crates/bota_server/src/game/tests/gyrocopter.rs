@@ -18,7 +18,15 @@ const FLAK_CANNON: u8 = 2;
 const CALL_DOWN: u8 = 3;
 
 fn gyro_fixture(enemy_offset: i32) -> HeroTestFixture {
-    HeroTestFixture::new(HeroId::GYROCOPTER, enemy_offset)
+    let mut fx = HeroTestFixture::new(HeroId::GYROCOPTER, enemy_offset);
+    // Keep Gyrocopter and enemies on flat tier-1 ground so ranged attacks never roll uphill miss.
+    fx.mid = Vec2::from_ints(9000, 10000);
+    fx.world.transform.get_mut(fx.hero).expect("hero").pos = fx.mid;
+    fx.world.transform.get_mut(fx.foe).expect("foe").pos =
+        fx.mid + Vec2::from_ints(enemy_offset, 0);
+    fx.world.refresh_stats();
+    fx.world.refresh_sight();
+    fx
 }
 
 #[test]

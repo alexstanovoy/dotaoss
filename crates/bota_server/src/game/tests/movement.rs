@@ -119,8 +119,8 @@ fn two_bodies_on_one_spot_are_eased_apart() {
 
 #[test]
 fn what_flies_goes_straight_over_what_a_walker_goes_round() {
-    let hero_at = Vec2::from_ints(6000, 9216);
-    let far = Vec2::from_ints(9000, 9216);
+    let hero_at = Vec2::from_ints(7000, 9216);
+    let far = Vec2::from_ints(10000, 9216);
     let mut world = a_world_with_a_wall(hero_at, far);
     let hero = world.seats[0].unit.expect("stood up");
     let courier = raise_owner(&mut world, rules::COURIER_FLYING_LEVEL);

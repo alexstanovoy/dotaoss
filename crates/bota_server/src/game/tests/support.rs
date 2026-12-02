@@ -1682,6 +1682,21 @@ pub(crate) fn next_innate_block(world: &World, unit: Entity) -> i32 {
     }
 }
 
+pub(crate) fn clear_item_cooldown(world: &mut World, unit: Entity, slot: usize) {
+    if let Some(stack) = world
+        .inventory
+        .get_mut(unit)
+        .and_then(|bag| bag.slots.get_mut(slot))
+        .and_then(Option::as_mut)
+    {
+        stack.cooldown = 0;
+    }
+    if let Some(seat) = world.seats.iter_mut().find(|s| s.unit == Some(unit)) {
+        seat.item_clocks.clear();
+    }
+    world.body_item_clocks.remove(unit);
+}
+
 pub(crate) fn put_fatal_bond(world: &mut World, source: Entity, target: Entity) {
     use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
     use bota_proto::{AbilityId, EffectId, Inflictor};

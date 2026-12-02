@@ -192,10 +192,7 @@ fn assert_in_flight_nullifier_and_wind_waker_dispel(
     let mut events = Vec::new();
     fx.step(75);
     assert!(!fx.world.is_cycloned(foe));
-    fx.world.inventory.get_mut(foe).unwrap().slots[euls_slot]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    super::support::clear_item_cooldown(&mut fx.world, foe, euls_slot);
     assert!(fx.world.use_item(
         hero,
         nullifier_slot,
@@ -217,6 +214,7 @@ fn assert_in_flight_nullifier_and_wind_waker_dispel(
     assert!(after_foe.forced.is_none());
 
     let ww_slot = give_item(fx, foe, ItemId::WIND_WAKER);
+    super::support::clear_item_cooldown(&mut fx.world, foe, ww_slot);
     fx.world.mana.get_mut(foe).expect("mana").mana = Fixed::from_int(500);
     assert!(fx.world.use_item(foe, ww_slot, Target::None, &mut events));
     assert!(fx.world.is_cycloned(foe));

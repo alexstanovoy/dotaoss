@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 fn shop_statics(universal: bool) -> Arc<MatchStatic> {
     let mut info = test_match_info();
-    info.fountains = [Vec2::from_ints(1000, 1000), Vec2::from_ints(6000, 6000)];
+    info.fountains = [Vec2::from_ints(2200, 2600), Vec2::from_ints(15500, 15500)];
     info.rules.shop_range = 200;
     info.secret_shops = vec![test_shop_zone(4000, 4000)];
     info.rules.universal_shop = universal;
@@ -14,10 +14,10 @@ fn shop_statics(universal: bool) -> Arc<MatchStatic> {
 
 fn shop_view() -> WorldView {
     let mut hero = unit_row(1, UnitKind::Hero, 600);
-    hero.pos = Vec2::from_ints(1000, 1000);
+    hero.pos = Vec2::from_ints(2200, 2600);
     hero.items = vec![None];
     let mut courier = unit_row(2, UnitKind::Courier, 100);
-    courier.pos = Vec2::from_ints(3000, 3000);
+    courier.pos = Vec2::from_ints(5000, 5000);
     courier.items = vec![None];
     let mut view = view_at(1, vec![hero, courier]);
     view.players[0].gold = Some(5000);
@@ -38,7 +38,7 @@ fn base_purchases_reach_the_hero_at_home_and_the_stash_when_away() {
         Ok(vec![Berth::Bag(0)])
     );
 
-    view.units[0].pos = Vec2::from_ints(3000, 3000);
+    view.units[0].pos = Vec2::from_ints(5000, 5000);
     let player = &view.players[0];
     assert!(!stash_accessible(&view, player, &statics));
     assert_eq!(

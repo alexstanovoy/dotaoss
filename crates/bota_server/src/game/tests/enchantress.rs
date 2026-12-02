@@ -1052,6 +1052,8 @@ fn dominate_and_persuade_reject_creep_heroes_and_enforce_full_hotd_overlord_cont
         Some(0),
         0,
     );
+    // Keep enemy hero beyond the 800-unit camp-contest radius so madstone auto-awards.
+    f.world.transform.get_mut(f.foe).unwrap().pos = f.mid + Vec2::from_ints(1200, 0);
     f.world.settle();
     let camp_gold_max = f.world.bounty.get(camp_creep).unwrap().gold.max;
     let camp_xp = f.world.bounty.get(camp_creep).unwrap().xp;

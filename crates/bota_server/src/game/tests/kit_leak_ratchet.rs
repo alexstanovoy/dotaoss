@@ -15,15 +15,15 @@ use syn::parse::{Parse, ParseStream, Parser};
 const CEILINGS: [(&str, usize, usize); 11] = [
     ("config/ability.rs", 765, 0),
     ("project.rs", 179, 7),
-    ("systems/actions.rs", 68, 6),
+    ("systems/actions.rs", 57, 6),
     ("systems/cast.rs", 48, 0),
     ("systems/hitting.rs", 21, 27),
-    ("systems/modifiers.rs", 9, 46),
+    ("systems/modifiers.rs", 8, 45),
     ("systems/spell_zone.rs", 5, 0),
     ("systems/stats.rs", 53, 96),
     ("systems/visibility/sources.rs", 0, 4),
     ("systems/walk.rs", 0, 0),
-    ("world.rs", 2, 11),
+    ("world.rs", 2, 10),
 ];
 
 fn game_root() -> PathBuf {

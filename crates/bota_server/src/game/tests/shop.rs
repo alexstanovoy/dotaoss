@@ -273,12 +273,19 @@ fn composite_buy_order_requires_room_for_every_missing_part_before_assembly() {
             world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
         }
         let item = ItemId::WRAITH_BAND;
+        let courier = the_courier(&world);
+        // Fill the personal courier so remote purchases cannot overflow to it at base.
+        world
+            .inventory
+            .get_mut(courier)
+            .expect("courier bag")
+            .slots
+            .fill(Some(a_stack_of(ItemId::BOOTS, 0)));
         world.seats[0].stash.slots[4] = None;
         if remote {
             reject_purchase_without_mutation(&mut world, hero, item, RejectReason::InventoryFull);
         }
         world.seats[0].stash.slots[5] = None;
-        let courier = the_courier(&world);
 
         advance_validated(&mut world, Some(courier), Order::Buy { item });
 

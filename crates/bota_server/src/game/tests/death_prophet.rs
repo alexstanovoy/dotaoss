@@ -138,6 +138,14 @@ fn spirit_siphon_drains_heals_breaks_on_range_and_scepter_steals_as() {
     let mut fx = HeroTestFixture::new(HeroId::DEATH_PROPHET, 350);
     fx.set_level_and_skills(fx.hero, 15, [0, 0, 4, 0]);
     grant_scepter(&mut fx.world, fx.hero);
+    // Give foe enough attack speed so -120 AS slow stays above Dota's MIN_ATTACK_SPEED (20) floor.
+    super::hero_harness::give_item(
+        &mut fx.world,
+        fx.foe,
+        bota_proto::SlotId(1),
+        bota_core::item_by_key("item_moon_shard").expect("moon shard"),
+    );
+    fx.world.refresh_stats();
     fx.world.health.get_mut(fx.hero).expect("hp").hp -= Fixed::from_int(300);
     let dp_hp_start = fx.hp(fx.hero);
     let foe_hp_start = fx.hp(fx.foe);

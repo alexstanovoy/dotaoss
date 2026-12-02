@@ -192,6 +192,7 @@ fn a_hero_walks_through_the_forest_by_the_dire_mid_tower_the_shortest_way() {
     let tower = Vec2::from_ints(9740, 9868);
     let in_forest = |at: Vec2| {
         field.fits_at(at, room)
+            && field.point_clear(at, rules::units(rules::HERO_COLLISION))
             && gridnav.open(spot(at))
             && trees
                 .iter()

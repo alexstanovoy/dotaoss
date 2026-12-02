@@ -1355,7 +1355,12 @@ fn both_gold_pools_conserve_value_through_sale_settlement_death_and_buyback() {
     let price = price_of(boots);
     let starting_unreliable = price / 2;
     let starting_reliable = price;
-    let (mut world, hero) = a_hero_with_gold(starting_unreliable);
+    let cfg = config_on(MapId(0));
+    let mut world = World::for_match(&cfg, cfg.rng());
+    world.seats[0].gold = starting_unreliable;
+    world.settle();
+    world.step();
+    let hero = world.seats[0].unit.expect("stood up");
     world.seats[0].earn_gold(starting_reliable, GoldPool::Reliable);
     let wallet = |world: &World| {
         let seat = &world.seats[0];
@@ -1388,7 +1393,7 @@ fn both_gold_pools_conserve_value_through_sale_settlement_death_and_buyback() {
         unused * rules::SELL_PCT / 100
     };
     let shop = world.pos(hero).unwrap();
-    world.transform.get_mut(hero).unwrap().pos = an_empty_spot(&world);
+    world.transform.get_mut(hero).unwrap().pos = Vec2::from_ints(8000, 8000);
     advance_validated(&mut world, None, sell);
     assert!(slot_of(&world, hero, 0).unwrap().for_sale);
     let headroom = half_sale / 2;

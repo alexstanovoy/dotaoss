@@ -129,8 +129,6 @@ pub struct BountyHunterShurikenTossValues {
     pub bounce_aoe: Lv,
     /// `slow_duration`.
     pub slow_duration: Lv,
-    /// `scepter_cooldown`.
-    pub scepter_cooldown: Lv,
     /// `passthrough_damage`.
     pub passthrough_damage: Lv,
     /// `passthrough_width`.
@@ -156,7 +154,6 @@ pub const BOUNTY_HUNTER_SHURIKEN_TOSS_V: BountyHunterShurikenTossValues =
             &BOUNTY_HUNTER_SHURIKEN_TOSS.values[3],
             &[R::talent(1, "special_bonus_unique_bounty_hunter_5")],
         ),
-        scepter_cooldown: Lv::new(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[4], &[R::Scepter]),
         passthrough_damage: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[5]),
         passthrough_width: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[6]),
         cast_range: Lv::plain(&BOUNTY_HUNTER_SHURIKEN_TOSS.values[7]),

@@ -384,8 +384,6 @@ pub const WINTER_WYVERN_ELDWURMS_EDDA: AbilityData = AbilityData {
 /// The values of [`WINTER_WYVERN_ELDWURMS_EDDA`], one field a key.
 #[derive(Clone, Copy, Debug)]
 pub struct WinterWyvernEldwurmsEddaValues {
-    /// `tooltip_seconds`.
-    pub tooltip_seconds: Lv,
     /// `tooltip_int_pct`.
     pub tooltip_int_pct: Lv,
 }
@@ -393,7 +391,6 @@ pub struct WinterWyvernEldwurmsEddaValues {
 /// The values of [`WINTER_WYVERN_ELDWURMS_EDDA`].
 pub const WINTER_WYVERN_ELDWURMS_EDDA_V: WinterWyvernEldwurmsEddaValues =
     WinterWyvernEldwurmsEddaValues {
-        tooltip_seconds: Lv::plain(&WINTER_WYVERN_ELDWURMS_EDDA.values[0]),
         tooltip_int_pct: Lv::plain(&WINTER_WYVERN_ELDWURMS_EDDA.values[1]),
     };
 

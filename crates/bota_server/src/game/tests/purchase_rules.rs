@@ -187,7 +187,25 @@ fn the_items_a_client_lists_are_exactly_the_items_the_server_sells() {
 /// portal slot is room for a scroll whatever the bag holds.
 #[test]
 fn a_full_bag_and_stash_refuse_a_purchase_but_a_scroll_a_salve_and_a_ward_find_room() {
-    let (local, session) = arranged(&STATES[2]);
+    let fill_courier = |local: &mut LocalMatch, session: &mut ClientSession| {
+        if let Some(courier) = local.world().seats[0].courier {
+            full_of(
+                &mut local
+                    .world_mut()
+                    .inventory
+                    .get_mut(courier)
+                    .expect("courier bag")
+                    .slots,
+                ItemId::QUELLING_BLADE,
+            );
+        }
+        let step = local.step(&[&[], &[]]).expect("a step");
+        for message in step.into_iter().next().expect("seat 0") {
+            session.ingest(message, &mut ()).expect("folds");
+        }
+    };
+    let (mut local, mut session) = arranged(&STATES[2]);
+    fill_courier(&mut local, &mut session);
     let view = session.current().expect("a view");
     let player = view.player(BUYER).expect("the buyer");
     let fits = |item| purchase_fits(view, player, session.statics(), item);
@@ -199,7 +217,8 @@ fn a_full_bag_and_stash_refuse_a_purchase_but_a_scroll_a_salve_and_a_ward_find_r
     assert!(!fits(ItemId::HEALING_SALVE));
     assert!(server_accepts(local.world(), ItemId::TOWN_PORTAL_SCROLL));
     assert!(!server_accepts(local.world(), ItemId::BOOTS));
-    let (_, session) = arranged(&STATES[5]);
+    let (mut local, mut session) = arranged(&STATES[5]);
+    fill_courier(&mut local, &mut session);
     let view = session.current().expect("a view");
     let player = view.player(BUYER).expect("the buyer");
     assert!(purchase_fits(

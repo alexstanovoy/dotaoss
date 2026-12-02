@@ -491,7 +491,7 @@ fn the_attack_cycle_keeps_dotas_timings() {
         )
     };
     for (def, gap, windup, backswing, every, launch) in [
-        (&MELEE_CREEP, 100, 14, 16, 30, '!'),
+        (&MELEE_CREEP, 100, 15, 15, 30, '!'),
         (&RANGED_CREEP, 400, 15, 9, 30, '*'),
         (&SIEGE_CREEP, 400, 21, 39, 90, '*'),
         (NeutralKind::GiantWolf.def(), 100, 8, 16, 48, '!'),

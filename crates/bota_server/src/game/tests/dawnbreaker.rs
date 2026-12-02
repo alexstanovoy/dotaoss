@@ -205,10 +205,13 @@ fn celestial_hammer_outbound_converge_fire_trail_and_bkb_damage() {
 fn luminosity_crits_and_heals_self_and_allies_and_talents() {
     let mut f = db_arena(120);
     set_db_skills(&mut f, 20, 0, 0, 4, 0);
+    f.set_level_and_skills(f.foe, 20, [0, 0, 0, 0]);
     if let Some(h) = f.world.health.get_mut(f.hero) {
         h.hp = Fixed::from_int(300);
     }
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (100, 0));
+    f.world.set_order(ally, crate::game::UnitOrder::Stand);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
     if let Some(h) = f.world.health.get_mut(ally) {
         h.hp = Fixed::from_int(300);
     }

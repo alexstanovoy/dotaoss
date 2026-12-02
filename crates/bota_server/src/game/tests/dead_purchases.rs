@@ -160,6 +160,16 @@ fn a_dead_heros_full_inventory_uses_the_stash_then_refuses_without_space() {
                 .stash
                 .slots
                 .fill(Some(fresh_stack(ItemId::QUELLING_BLADE, 1)));
+            // Also fill the personal courier so base-shop purchases cannot overflow to it.
+            if let Some(courier) = local.world().seats[0].courier {
+                local
+                    .world_mut()
+                    .inventory
+                    .get_mut(courier)
+                    .expect("courier bag")
+                    .slots
+                    .fill(Some(fresh_stack(ItemId::QUELLING_BLADE, 1)));
+            }
         }
         let gold = local.world().seats[0].gold;
         let messages = step(

@@ -497,8 +497,6 @@ pub struct WitchDoctorDeathWardValues {
     pub bonus_attack_range: Lv,
     /// `bounce_radius`.
     pub bounce_radius: Lv,
-    /// `scepter_lifesteal`.
-    pub scepter_lifesteal: Lv,
     /// `bonus_accuracy`.
     pub bonus_accuracy: Lv,
     /// `initial_target_count`.
@@ -514,7 +512,6 @@ pub const WITCH_DOCTOR_DEATH_WARD_V: WitchDoctorDeathWardValues = WitchDoctorDea
     attack_range_tooltip: Lv::plain(&WITCH_DOCTOR_DEATH_WARD.values[1]),
     bonus_attack_range: Lv::plain(&WITCH_DOCTOR_DEATH_WARD.values[2]),
     bounce_radius: Lv::new(&WITCH_DOCTOR_DEATH_WARD.values[3], &[R::Scepter]),
-    scepter_lifesteal: Lv::new(&WITCH_DOCTOR_DEATH_WARD.values[4], &[R::Scepter]),
     bonus_accuracy: Lv::plain(&WITCH_DOCTOR_DEATH_WARD.values[5]),
     initial_target_count: Lv::plain(&WITCH_DOCTOR_DEATH_WARD.values[6]),
 };

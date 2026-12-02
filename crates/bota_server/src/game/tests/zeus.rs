@@ -371,6 +371,7 @@ fn scepter_nimbus_and_shard_lightning_hands_and_thundergods_wrath() {
     // Unseen invisible enemy hero takes 0 damage from Thundergod's Wrath but is revealed by True Sight.
     f.world.all_vision = false;
     f.world.fow_viewers.clear();
+    f.world.true_sight_lingers.0.clear();
     f.world.exposure.remove(f.foe);
     f.world.put_modifier(
         f.foe,

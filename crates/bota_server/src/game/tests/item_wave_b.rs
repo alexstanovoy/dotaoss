@@ -180,10 +180,7 @@ fn dagon_tiers_scale_damage_stats_cast_range_and_kill_illusions() {
     );
 
     // Reset cooldown and verify instant illusion kill.
-    world.inventory.get_mut(hero).expect("bag").slots[0]
-        .as_mut()
-        .expect("dagon")
-        .cooldown = 0;
+    clear_item_cooldown(&mut world, hero, 0);
     let illu = foe_hero(&mut world, mid + Vec2::from_ints(200, 0));
     super::support::put_from(&mut world, illu, ModifierKind::Illusion, victim, 600);
     world.settle();
@@ -638,10 +635,7 @@ fn disperser_suppress_dispels_and_hastes_ally_or_slows_enemy() {
     // Reset cooldown and verify enemy cast slows in open mid lane.
     let mid = Vec2::from_ints(5000, 5000);
     world.transform.get_mut(hero).expect("pos").pos = mid;
-    world.inventory.get_mut(hero).expect("bag").slots[0]
-        .as_mut()
-        .expect("disperser")
-        .cooldown = 0;
+    clear_item_cooldown(&mut world, hero, 0);
     let victim = foe_hero(&mut world, mid + Vec2::from_ints(200, 0));
     world.settle();
     use_item_slot_on(&mut world, 0, Target::Unit(wire_id(victim)));
@@ -1111,10 +1105,7 @@ fn has_blight(world: &World, u: Entity) -> bool {
 }
 
 fn clear_slot_cooldown(world: &mut World, unit: Entity, slot: usize) {
-    world.inventory.get_mut(unit).unwrap().slots[slot]
-        .as_mut()
-        .unwrap()
-        .cooldown = 0;
+    clear_item_cooldown(world, unit, slot);
 }
 
 #[test]
