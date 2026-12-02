@@ -185,7 +185,7 @@ fn item_modifier_keys_belong_to_the_items_that_apply_them() {
         ),
     ];
     let mut owners = BTreeMap::new();
-    for item in ITEMS {
+    for item in &ITEMS {
         for modifier in item.modifiers {
             let effect = crate::effect_def(modifier.effect).expect("registered item effect");
             if let Some((_, family)) = shared.iter().find(|(key, _)| *key == effect.key) {
@@ -198,6 +198,7 @@ fn item_modifier_keys_belong_to_the_items_that_apply_them() {
                 continue;
             }
             let owner_key = match item.key {
+                "item_gungir" => "gungnir",
                 "item_orchid" => "orchid_malevolence",
                 key => key.trim_start_matches("item_"),
             };
@@ -218,4 +219,71 @@ fn item_modifier_keys_belong_to_the_items_that_apply_them() {
             }
         }
     }
+}
+
+#[test]
+fn wave1_neutral_artifact_effects_use_shipped_modifier_keys() {
+    use bota_proto::EffectId;
+
+    for (id, key) in [
+        (EffectId::CEREMONIAL_ROBE, "modifier_ceremonial_robe_aura"),
+        (
+            EffectId::METAMORPHIC_MANDIBLE,
+            "modifier_metamorphic_mandible_active",
+        ),
+        (EffectId::GUNGIR_DEBUFF, "modifier_gungnir_debuff"),
+    ] {
+        assert_eq!(crate::effect_def(id).unwrap().key, key);
+    }
+}
+
+#[test]
+fn retargeting_refreshes_legacy_point_or_unit_metadata() {
+    use bota_proto::{AbilityId, Aim, HeroUpgrades};
+
+    let base = crate::ability_def(AbilityId::SHADOW_STRIKE).unwrap();
+    let upgrades = HeroUpgrades {
+        scepter_blessing: true,
+        ..HeroUpgrades::default()
+    };
+    let hybrid = crate::effective_targeting(base, upgrades, false, |_| false);
+    assert!(hybrid.point_or_unit);
+    let unit_only = hybrid.with_aim(Aim::Unit);
+    assert_eq!(unit_only.point_or_unit, unit_only.point_or_unit());
+}
+
+#[test]
+fn script_constructor_keeps_autocast_metadata_in_sync() {
+    use bota_proto::AbilityId;
+
+    let def = crate::ability_from_data(
+        AbilityId::NIGHTMARE,
+        &crate::heroes::bane::data::BANE_NIGHTMARE,
+    );
+    assert!(def.alt_cast());
+    assert_eq!(def.alt_cast, def.alt_cast());
+}
+
+#[test]
+fn scepter_eclipse_accepts_ground_and_unit_targets() {
+    use bota_proto::{AbilityId, EntityId, HeroUpgrades, Target, Vec2};
+
+    let base = crate::ability_def(AbilityId::ECLIPSE).unwrap();
+    let scepter = HeroUpgrades {
+        scepter_blessing: true,
+        ..HeroUpgrades::default()
+    };
+    let upgraded = crate::effective_targeting(base, scepter, false, |_| false);
+    assert!(crate::ability_aimed_right(
+        &upgraded,
+        &Target::Pos(Vec2::ZERO)
+    ));
+    assert!(crate::ability_aimed_right(
+        &upgraded,
+        &Target::Unit(EntityId {
+            idx: 1,
+            generation: 1
+        })
+    ));
+    assert!(crate::ability_aimed_right(&upgraded, &Target::None));
 }

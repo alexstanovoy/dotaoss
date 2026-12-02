@@ -1481,7 +1481,6 @@ impl World {
         let scepter_eclipse = id == Ab::ECLIPSE && scepter;
         let adjusted = self.ability_cast_target(unit, id, *target);
         let allowed = scepter_totem
-            || scepter_eclipse
             || (id == Ab::DEAD_SHOT
                 && matches!(target, Target::Pos(p) if self
                     .known_world(seat.team)

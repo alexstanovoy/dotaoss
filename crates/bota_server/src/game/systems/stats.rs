@@ -3446,6 +3446,20 @@ fn fold_modifier(
                         *ranks = ranks.map(|bonus| bonus * wearer.artifact_potency / 100);
                     }
                 }
+                if template.is_some_and(|template| template.move_slow_fades())
+                    && let Some((left, total)) = held.ticks_left.zip(held.ticks_total)
+                {
+                    for (_, ranks) in buff
+                        .stats
+                        .iter_mut()
+                        .filter(|(stat, _)| *stat == Stat::MovePct)
+                    {
+                        *ranks = ranks.map(|slow| {
+                            (i64::from(slow) * i64::from(left.min(total)) / i64::from(total.max(1)))
+                                as i32
+                        });
+                    }
+                }
                 add_buff(
                     now,
                     sums,

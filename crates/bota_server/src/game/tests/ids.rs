@@ -7,6 +7,10 @@ use bota_proto::{DamageKind, EffectId, Fixed, IdSpace, RegisteredId, registered}
 /// the match below until it is listed here as well.
 fn every_modifier() -> Vec<ModifierKind> {
     let mut every = vec![
+        ModifierKind::Counter {
+            effect: EffectId::VILE_PHIAL_COUNTER,
+            count: 1,
+        },
         ModifierKind::Control {
             control: bota_core::Control::Silence,
             effect: EffectId::FEL_BEAST_HAUNT,

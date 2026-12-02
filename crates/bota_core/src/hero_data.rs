@@ -870,6 +870,7 @@ pub const fn ability_from_data(id: AbilityId, data: &'static AbilityData) -> Abi
         target_flags: data.target_flags,
         ..BARE_ABILITY
     }
+    .with_behavior_flags(Behavior::NONE)
 }
 
 /// What a hand-built ability entry takes from its imported row before its own fields:

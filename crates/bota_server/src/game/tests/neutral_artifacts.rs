@@ -2469,3 +2469,40 @@ fn neutral_runtime_keeps_entries_its_callbacks_add_after_the_kept_ones() {
         vec![(hero, 10), (hero, 11), (foe, 21)]
     );
 }
+
+#[test]
+fn vile_phial_publishes_counter_before_poison() {
+    use bota_proto::EffectId;
+
+    let (mut world, hero, foe, item) = armed_duel("item_vile_phial", false);
+    let hits = value(item, "required_hits");
+    let potency = bota_core::ItemPotency::from_percent(100);
+    world.on_attack_landed_neutral(hero, foe, 50, potency);
+    assert!(world.has_effect(foe, EffectId::VILE_PHIAL_COUNTER));
+    assert!(!world.has_effect(foe, EffectId::VILE_PHIAL_POISON));
+    for _ in 1..hits {
+        world.on_attack_landed_neutral(hero, foe, 50, potency);
+    }
+    assert!(!world.has_effect(foe, EffectId::VILE_PHIAL_COUNTER));
+    assert!(world.has_effect(foe, EffectId::VILE_PHIAL_POISON));
+}
+
+#[test]
+fn crossbow_slow_fades_before_the_restoration_debuff_expires() {
+    let (mut world, hero, foe, item) = armed_duel("item_crippling_crossbow", false);
+    hold_still(&mut world, &[hero, foe]);
+    let speed = |world: &World| world.stats.get(foe).expect("stats").move_speed;
+    let base_speed = speed(&world);
+    let def = item_def(item).expect("Crossbow definition");
+    world.grant_modifier(hero, foe, (item, def), 0);
+    world.ensure_stats(foe);
+    let initial_speed = speed(&world);
+    assert!(initial_speed < base_speed);
+    run_ticks(
+        &mut world,
+        value(item, "duration") as u32 * rules::TICKS_PER_SECOND / 2,
+    );
+    let halfway = speed(&world);
+    assert!(initial_speed < halfway && halfway < base_speed);
+    assert!(world.has_effect(foe, bota_proto::EffectId::CRIPPLING_CROSSBOW));
+}

@@ -434,11 +434,14 @@ impl Modifier {
                     ..
                 }
         ) || checked_item_modifier(self.kind).is_some_and(|t| {
-            t.unslowable_ticks > 0
-                && self
-                    .ticks_total
-                    .zip(self.ticks_left)
-                    .is_some_and(|(total, left)| total.saturating_sub(left) == t.unslowable_ticks)
+            t.move_slow_fades()
+                || (t.unslowable_ticks > 0
+                    && self
+                        .ticks_total
+                        .zip(self.ticks_left)
+                        .is_some_and(|(total, left)| {
+                            total.saturating_sub(left) == t.unslowable_ticks
+                        }))
         })
     }
 

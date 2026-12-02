@@ -1939,7 +1939,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_VILE_PHIAL, "poison_duration"),
             basic_dispel: true,
             ..stat_buff(
-                EffectId::VILE_PHIAL_COUNTER,
+                EffectId::VILE_PHIAL_POISON,
                 Stat::RestorationCutPct,
                 int(&ITEM_VILE_PHIAL, "heal_reduce"),
             )

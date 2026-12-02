@@ -2562,7 +2562,8 @@ effect 1057 live modifier_black_dragon_fireball_burn
 effect 1058 live modifier_stacked_neutral
 effect 1059 live modifier_fel_beast_haunt
 effect 1060 live modifier_item_vile_phial_counter
-effect 1061 live modifier_item_gungir_debuff
-effect 1062 live modifier_item_ceremonial_robe
-effect 1063 live modifier_item_metamorphic_mandible
+effect 1061 live modifier_gungnir_debuff
+effect 1062 live modifier_ceremonial_robe_aura
+effect 1063 live modifier_metamorphic_mandible_active
 effect 1064 live modifier_item_crippling_crossbow
+effect 1065 live modifier_item_vile_phial_poison

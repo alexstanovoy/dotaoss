@@ -436,11 +436,15 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(1057, "modifier_black_dragon_fireball_burn"),
     buff(1058, "modifier_stacked_neutral"),
     dispellable_debuff(1059, "modifier_fel_beast_haunt"),
-    dispellable_debuff(1060, "modifier_item_vile_phial_counter"),
-    dispellable_debuff(1061, "modifier_item_gungir_debuff"),
-    debuff(1062, "modifier_item_ceremonial_robe"),
-    fleeting(1063, "modifier_item_metamorphic_mandible"),
+    EffectDef {
+        per_source: true,
+        ..dispellable_debuff(1060, "modifier_item_vile_phial_counter")
+    },
+    dispellable_debuff(1061, "modifier_gungnir_debuff"),
+    debuff(1062, "modifier_ceremonial_robe_aura"),
+    fleeting(1063, "modifier_metamorphic_mandible_active"),
     dispellable_debuff(1064, "modifier_item_crippling_crossbow"),
+    dispellable_debuff(1065, "modifier_item_vile_phial_poison"),
     EffectDef {
         retired: true,
         ..buff(399, "modifier_undying_tombstone_bunker_friendly")

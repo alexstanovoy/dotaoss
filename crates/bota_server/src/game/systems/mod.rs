@@ -252,8 +252,7 @@ pub(crate) use invoker::lay_out_invoked_spells;
 pub(crate) use item_runtime::PathingCapState;
 pub(crate) use item_runtime::SmokeScratch;
 pub use item_runtime::neutral::{
-    MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SPELLSLINGERS, MAX_VILE_COUNTERS,
-    NeutralItemsState,
+    MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SPELLSLINGERS, NeutralItemsState,
 };
 pub use item_runtime::{
     BloodslingerShot, DustZone, GroundDistiller, ItemWaveCState, ItemWaveDState, MAX_DUST_ZONES,

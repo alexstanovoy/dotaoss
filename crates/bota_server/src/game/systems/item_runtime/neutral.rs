@@ -1,7 +1,6 @@
 //! Active and passive neutral artifact mechanics.
 //!
-//! Uses existing push, projectile, modifier, hit, and illusion primitives with zero new wire IDs
-//! or `ModifierKind` variants.
+//! Uses shared push, projectile, modifier, hit, and illusion primitives.
 
 use bota_core::{
     Control, ItemDef, ItemPotency, ModifierKind, NeutralActive, NeutralAttack, NeutralCast,
@@ -14,8 +13,8 @@ use bota_proto::{
 use super::ItemProjectile;
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::{
-    AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Pierce, PseudoRandom,
-    Purpose, Push, PushPhase, Radius, RemovalReason, World, wire_id,
+    AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, Pierce,
+    PseudoRandom, Purpose, Push, PushPhase, Radius, RemovalReason, World, wire_id,
 };
 
 use crate::game::systems::hitting::DamageSourceClass;
@@ -86,7 +85,6 @@ pub const MAX_FALLEN_SKIES: usize = 64;
 /// Neutral damage over time one target suffers at once: one per item, a fresh one replacing it.
 pub const MAX_NEUTRAL_DOTS: usize = 128;
 /// Vile Phial hit counters one attacker keeps at once; a newer one replaces its oldest.
-pub const MAX_VILE_COUNTERS: usize = 128;
 /// Spellslinger restores one caster has running at once; past it, a new restore joins the newest.
 pub const MAX_SPELLSLINGERS: usize = 64;
 /// Prophet's Pendulum pools one carrier has running at once; past it, damage is not delayed.
@@ -140,14 +138,6 @@ neutral_row! {
         pub per_pulse: i32,
         pub spares: bool,
         clock: PulseClock,
-    }
-
-    /// Attack hit counter for Vile Phial (4 hits within 10s -> 5s poison).
-    pub struct VilePhialCounter {
-        pub attacker: Entity,
-        pub target: Entity,
-        pub hits: u8,
-        pub expires_at: u32,
     }
 
     /// Active periodic damage debuff for Vile Phial or Jidi Pollen Bag, beating while its
@@ -262,7 +252,6 @@ pub struct NeutralItemsState {
     pub cheese_barriers: Vec<(Entity, u32)>,
     pub spellslingers: Vec<SpellslingerBuff>,
     pub pendulums: Vec<PendulumPool>,
-    pub vile_counters: Vec<VilePhialCounter>,
     pub dots: Vec<NeutralDot>,
     pub rattlecages: Vec<DamageAccum>,
     pub catalysts: Vec<DamageAccum>,
@@ -443,7 +432,6 @@ impl StateHash for NeutralItemsState {
         }
         hash_entries(&self.spellslingers, fnv);
         hash_entries(&self.pendulums, fnv);
-        hash_entries(&self.vile_counters, fnv);
         hash_entries(&self.dots, fnv);
         hash_entries(&self.rattlecages, fnv);
         hash_entries(&self.catalysts, fnv);
@@ -582,8 +570,6 @@ impl World {
         rt.cheese_barriers.retain(|&(e, _)| e != entity);
         rt.spellslingers.retain(|s| s.entity != entity);
         rt.pendulums.retain(|p| p.entity != entity);
-        rt.vile_counters
-            .retain(|v| v.attacker != entity && v.target != entity);
         rt.dots.retain(|d| d.source != entity && d.target != entity);
         rt.rattlecages.retain(|r| r.entity != entity);
         rt.catalysts.retain(|c| c.entity != entity);
@@ -1292,7 +1278,6 @@ impl World {
         self.tick_fallen_skies();
         let now = self.tick;
         let rt = &mut self.neutral_items_rt;
-        rt.vile_counters.retain(|v| v.expires_at > now);
         rt.rattlecages.retain(|r| r.reset_at > now);
         rt.catalysts.retain(|c| c.reset_at > now);
         rt.flicker_struck
@@ -1802,37 +1787,24 @@ impl World {
         if self.is_spell_blocked(victim, false) {
             return;
         }
-        let req = def.value_int("required_hits").max(1) as u8;
+        let req = def.value_int("required_hits").max(1) as u32;
         let counter_ticks = def.value_ticks("counter_duration").max(1);
-        let expires_at = self.tick + counter_ticks;
-        let count = if let Some(entry) = self
-            .neutral_items_rt
-            .vile_counters
-            .iter_mut()
-            .find(|v| v.attacker == attacker && v.target == victim)
-        {
-            entry.hits = entry.hits.saturating_add(1);
-            entry.expires_at = expires_at;
-            entry.hits
-        } else {
-            let entry = VilePhialCounter {
-                attacker,
-                target: victim,
-                hits: 1,
-                expires_at,
-            };
-            push_owned(
-                &mut self.neutral_items_rt.vile_counters,
-                MAX_VILE_COUNTERS,
-                entry,
-                |counter| counter.attacker,
-            );
-            1
-        };
+        let effect = bota_proto::EffectId::VILE_PHIAL_COUNTER;
+        let is_counter =
+            |held: &Modifier| held.kind.effect_id() == effect && held.source == Some(attacker);
+        let count = self
+            .modifiers
+            .get(victim)
+            .and_then(|modifiers| {
+                modifiers
+                    .active()
+                    .find(|held| is_counter(held))
+                    .and_then(|held| held.kind.stacks())
+            })
+            .unwrap_or(0)
+            .saturating_add(1);
         if count >= req {
-            self.neutral_items_rt
-                .vile_counters
-                .retain(|v| !(v.attacker == attacker && v.target == victim));
+            self.remove_modifiers_where(victim, crate::game::RemovalReason::Consumed, is_counter);
             self.grant_modifier(attacker, victim, (VILE_PHIAL, def), 0);
             let ends_at = self.item_debuff_ends_at(victim, VILE_PHIAL);
             let dur = def.value_ticks("poison_duration").max(1);
@@ -1852,6 +1824,17 @@ impl World {
                 ends_at,
             });
             self.ensure_stats(victim);
+        } else {
+            self.put_modifier(
+                victim,
+                Modifier::new(
+                    ModifierKind::Counter { effect, count },
+                    Some(attacker),
+                    Some(Inflictor::Item(VILE_PHIAL)),
+                    Some(counter_ticks),
+                )
+                .with_ignore_sr(true),
+            );
         }
     }
 

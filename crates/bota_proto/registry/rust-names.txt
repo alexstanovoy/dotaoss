@@ -371,6 +371,10 @@ item item_madstone_bundle
 # Effect symbols
 item item_psychic_headband
 
+effect modifier_ceremonial_robe_aura CEREMONIAL_ROBE
+effect modifier_gungnir_debuff GUNGIR_DEBUFF
+effect modifier_metamorphic_mandible_active METAMORPHIC_MANDIBLE
+
 effect strip modifier_abaddon_
 effect strip modifier_abyssal_underlord_
 effect strip modifier_alchemist_

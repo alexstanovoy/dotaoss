@@ -77,9 +77,10 @@ pub fn effective_targeting(
         Ab::GUSH | Ab::SHADOW_STRIKE | Ab::SINISTER_GAZE if scepter => def
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::UNIT_TARGET),
-        Ab::TRICKS_OF_THE_TRADE | Ab::ECLIPSE if scepter => {
-            def.with_behavior_flags(Behavior::UNIT_TARGET)
-        }
+        Ab::TRICKS_OF_THE_TRADE if scepter => def.with_behavior_flags(Behavior::UNIT_TARGET),
+        Ab::ECLIPSE if scepter => def
+            .with_aim(Aim::Point)
+            .with_behavior_flags(Behavior::NO_TARGET.and(Behavior::UNIT_TARGET)),
         Ab::SHACKLES if scepter => def.with_target_team(TargetTeam::Both),
         Ab::MARCI_REBOUND if upgrades.shard => def.with_target_team(TargetTeam::Both),
         Ab::COLD_FEET if has_talent("special_bonus_unique_ancient_apparition_1") => def

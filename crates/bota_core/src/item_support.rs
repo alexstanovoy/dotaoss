@@ -194,6 +194,10 @@ pub struct ItemModifier {
 }
 
 impl ItemModifier {
+    pub const fn move_slow_fades(&self) -> bool {
+        matches!(self.effect, EffectId::CRIPPLING_CROSSBOW)
+    }
+
     pub const fn buff(effect: EffectId, buff: Buff) -> Self {
         Self {
             effect,

@@ -669,7 +669,7 @@ pub fn level_floor(def: &AbilityDef, level: u8) -> u8 {
 
 impl AbilityDef {
     /// The primary aim includes the two-click interaction even when a plain cast is legal.
-    const fn finalized(mut self) -> Self {
+    pub(crate) const fn finalized(mut self) -> Self {
         self.behavior = self
             .behavior
             .without(Behavior::PASSIVE.and(Behavior::HIDDEN))
@@ -754,6 +754,7 @@ impl AbilityDef {
         };
         self.behavior = self.behavior.without(Behavior::TARGETING).and(shape);
         self.aim = aim;
+        self.point_or_unit = self.point_or_unit();
         self
     }
 
@@ -773,7 +774,7 @@ impl AbilityDef {
     #[must_use]
     pub const fn with_passive(mut self, passive: bool) -> Self {
         self.passive = passive;
-        self
+        self.finalized()
     }
 
     #[must_use]
@@ -875,6 +876,10 @@ impl AbilityDef {
     #[must_use]
     pub const fn with_hidden(mut self, hidden: bool) -> Self {
         self.hidden = hidden;
+        self.behavior = self
+            .behavior
+            .without(Behavior::HIDDEN)
+            .and(Behavior::HIDDEN.when(hidden));
         self
     }
 

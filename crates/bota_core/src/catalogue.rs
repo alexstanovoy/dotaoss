@@ -860,9 +860,9 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xc6a6_f31b_ae50_051e,
-                0xa9cc_024a_9f97_29ba,
-                0xaf45_fdb7_225a_4cd1,
-                0x6b21_62f9_03c0_a932,
+                0x3a4f_4bbd_d76a_9159,
+                0xdb45_3c39_9377_a2fe,
+                0xbc47_382b_0994_6789,
             ]
         );
     }

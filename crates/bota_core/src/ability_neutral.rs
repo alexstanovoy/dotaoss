@@ -997,7 +997,8 @@ const fn entry(
                 def.block
             },
             ..def
-        },
+        }
+        .finalized(),
         spell,
     }
 }
