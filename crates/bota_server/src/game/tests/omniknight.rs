@@ -213,8 +213,8 @@ fn repel_friendly_only_basic_dispel_debuff_immunity_and_l10r_range() {
     f.step(12);
 
     assert!(
-        !f.world.has_effect(f.hero, EffectId::LINA_SLOW_BURN),
-        "Repel must Basic Dispel debuffs"
+        f.world.has_effect(f.hero, EffectId::LINA_SLOW_BURN),
+        "7.42a: Repel must NOT Basic Dispel existing debuffs"
     );
     assert!(f.world.has_effect(f.hero, EffectId::OMNIKNIGHT_MARTYR));
     assert!(

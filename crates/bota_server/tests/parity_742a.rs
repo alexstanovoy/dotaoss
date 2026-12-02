@@ -5673,6 +5673,13 @@ fn marci_bodyguard_does_not_counterattack_in_742a() {
         },
     );
     g.advance(10);
+    // Hold Marci after casting Bodyguard so she does not walk up and normal-auto-attack Axe.
+    g.order(
+        0,
+        Order::Move {
+            target: Target::None,
+        },
+    );
 
     let axe_hp0 = g.hero(2).hp;
     let sven_as_axe = g.handle_as(2, 1).expect("Sven visible to Axe");
@@ -9225,6 +9232,8 @@ fn pugna_life_drain_on_full_hp_ally_does_not_restore_mana_or_self_damage() {
     m.prep(0, RIVER, 18, true);
     m.prep(1, RIVER + Vec2::from_ints(200, 0), 18, false);
     m.prep(2, RIVER + Vec2::from_ints(1500, 0), 14, false);
+    // Let spawn Fountain rejuvenation linger expire before zeroing Axe's mana.
+    m.advance(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2);
     m.cheat(
         1,
         Cheat::SetPools {

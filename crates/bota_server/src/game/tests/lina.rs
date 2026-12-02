@@ -247,8 +247,8 @@ fn flame_cloak_scepter_grants_unobstructed_mr_spell_amp_and_max_fiery_soul() {
     assert_eq!(cloak.ticks_total, Some(240));
     assert_eq!(st.spell_amp_pct, amp_before + 30);
     assert!(
-        f.world.has_effect(f.hero, EffectId::LINA_FIERY_SOUL),
-        "Flame Cloak must grant Fiery Soul stacks"
+        !f.world.has_effect(f.hero, EffectId::LINA_FIERY_SOUL),
+        "7.42a: Flame Cloak must NOT grant Fiery Soul stacks"
     );
 }
 

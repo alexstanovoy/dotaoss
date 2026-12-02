@@ -65,3 +65,37 @@ fn cooldown_cuts_of_different_sources_multiply_and_one_lineage_counts_once() {
     );
     assert_eq!((rule.stack)(core, 1_500), 3_200);
 }
+
+/// 7.42 (`C48` / `COMB-08`): multiple copies of `item_voodoo_mask` stack spell lifesteal
+/// additively, while multiple copies of `item_bloodstone` or `item_veil_of_discord` still
+/// deduplicate under `By::Item`.
+#[test]
+fn voodoo_mask_stacks_additively_while_bloodstone_and_veil_deduplicate() {
+    let bloodstone = crate::item_by_key("item_bloodstone").expect("bloodstone");
+    let veil = crate::item_by_key("item_veil_of_discord").expect("veil");
+    let one_voodoo = carried(&[ItemId::VOODOO_MASK]).spell_lifesteal_pct;
+    assert_eq!(one_voodoo, 15);
+    assert_eq!(
+        carried(&[ItemId::VOODOO_MASK, ItemId::VOODOO_MASK]).spell_lifesteal_pct,
+        30
+    );
+    let one_bloodstone = carried(&[bloodstone]).spell_lifesteal_pct;
+    assert!(one_bloodstone > 0);
+    assert_eq!(
+        carried(&[bloodstone, bloodstone]).spell_lifesteal_pct,
+        one_bloodstone
+    );
+    let one_veil = carried(&[veil]).spell_lifesteal_pct;
+    assert!(one_veil > 0);
+    assert_eq!(carried(&[veil, veil]).spell_lifesteal_pct, one_veil);
+    assert_eq!(
+        carried(&[
+            ItemId::VOODOO_MASK,
+            ItemId::VOODOO_MASK,
+            bloodstone,
+            bloodstone
+        ])
+        .spell_lifesteal_pct,
+        30 + one_bloodstone
+    );
+}

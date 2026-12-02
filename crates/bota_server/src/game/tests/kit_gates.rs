@@ -4,8 +4,7 @@ use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Target};
 use super::hero_harness::{HeroTestFixture, grant_shard, grant_talent};
 use crate::game::kit_ticks::with_kit_gate_checks;
 use crate::game::{
-    AstralManaSteal, BodyguardCounterCd, DarkPortraitRecord, DevourPayout, Modifier, RemovalReason,
-    UnitOrder, wire_id,
+    AstralManaSteal, DarkPortraitRecord, DevourPayout, Modifier, RemovalReason, UnitOrder, wire_id,
 };
 
 fn drafted_lina() -> HeroTestFixture {
@@ -190,22 +189,6 @@ fn broodmother_prunes_spiderling_marks_after_the_debuff_expires() {
 }
 
 #[test]
-fn marci_expires_bodyguard_cooldowns_without_unleash_or_barriers() {
-    let mut f = HeroTestFixture::new(HeroId::MARCI, 300);
-    f.world.marci.bodyguard_cds.push(BodyguardCounterCd {
-        unit: f.hero,
-        ready_tick: 2,
-    });
-    f.world.tick = 1;
-    f.world.step_kit_effects();
-    assert_eq!(f.world.marci.bodyguard_cds.len(), 1);
-
-    f.world.tick = 2;
-    f.world.step_kit_effects();
-    assert!(f.world.marci.bodyguard_cds.is_empty());
-}
-
-#[test]
 fn grimstroke_prunes_dead_portraits_without_other_runtime_spells() {
     let mut f = HeroTestFixture::new(HeroId::GRIMSTROKE, 300);
     f.world.grimstroke.portraits.push(DarkPortraitRecord {
@@ -276,7 +259,6 @@ fn kit_gate_oracle_covers_review_regressions_and_cross_kit_ability_draft() {
         slardar_puddle_expires_on_drafted_body_without_seaborn_sentinel();
         treant_eye_charges_restore_on_drafted_body_without_natures_guise();
         broodmother_prunes_spiderling_marks_after_the_debuff_expires();
-        marci_expires_bodyguard_cooldowns_without_unleash_or_barriers();
         grimstroke_prunes_dead_portraits_without_other_runtime_spells();
         beastmaster_retires_a_razorback_on_drafted_body_after_its_grant_ends();
         axe_talent_opens_kit_gate_without_battle_hunger();

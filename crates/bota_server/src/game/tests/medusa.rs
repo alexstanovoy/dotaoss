@@ -306,8 +306,8 @@ fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
         "Mystic Snake must damage primary target"
     );
     assert!(
-        mana_of(&f.world, f.foe) < foe_mp,
-        "Mystic Snake must steal enemy mana"
+        mana_of(&f.world, f.foe) >= foe_mp,
+        "7.42a: Mystic Snake must NOT drain enemy mana"
     );
     assert!(
         f.hp(creep) < creep_hp,
@@ -315,10 +315,10 @@ fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
     );
     assert!(
         mana_of(&f.world, f.hero) > mp_after_cast,
-        "Mystic Snake must return stolen mana to caster"
+        "Mystic Snake must return mana to caster based on target max mana"
     );
 
-    // Shard petrifies non-BKB enemy; BKB takes magical damage without mana steal or petrify.
+    // 7.42a: regular Mystic Snake does NOT petrify even with Shard (only Cold Blooded does).
     grant_shard(&mut f.world, f.hero);
     grant_talent(&mut f.world, f.hero, 2); // L15 -4s Mystic Snake cooldown
     f.world.refresh_cooldowns(f.hero, false);
@@ -327,11 +327,11 @@ fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
     f.step(30);
     assert!(
-        f.has_effect(f.foe, EffectId::STONE_GAZE_STONE),
-        "Shard Mystic Snake must petrify non-BKB target"
+        !f.has_effect(f.foe, EffectId::STONE_GAZE_STONE),
+        "7.42a: normal Mystic Snake must NOT petrify even with Shard"
     );
 
-    // 7.42 BKB: magical damage hits BKB'd enemy, no petrify or mana steal.
+    // 7.42 BKB: magical damage hits BKB'd enemy, no petrify or mana drain.
     f.world.refresh_cooldowns(f.hero, false);
     f.world.fill_pools(f.hero);
     f.world.fill_pools(f.foe);
@@ -352,7 +352,7 @@ fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
     );
     assert!(
         mana_of(&f.world, f.foe) >= bkb_mp - 2,
-        "7.42 BKB: Mystic Snake must NOT steal mana from BKB'd enemy"
+        "7.42 BKB: Mystic Snake must NOT drain mana from BKB'd enemy"
     );
 }
 
@@ -642,8 +642,9 @@ fn stone_gaze_facing_applies_both_slows_before_the_global_stats_pass() {
     assert!(slowed.attack_speed < base.attack_speed);
 }
 
-/// Mana a lone Tinker loses to one Mystic Snake, holding its mana loss reduction talent or not.
-fn mana_tinker_loses_to_a_snake(reduced: bool) -> i32 {
+/// 7.42a: Mystic Snake does not drain enemy mana (only restores mana to Medusa on return).
+#[test]
+fn mystic_snake_does_not_drain_enemy_mana() {
     let mut f = HeroTestFixture::with_foe(HeroId::MEDUSA, HeroId::TINKER, 350);
     set_medusa_skills(&mut f, 20, 0, 4, 0, 0);
     for unit in [f.hero, f.foe] {
@@ -652,9 +653,6 @@ fn mana_tinker_loses_to_a_snake(reduced: bool) -> i32 {
             Modifier::new(ModifierKind::Disarmed, None, None, Some(600)),
         );
     }
-    if reduced {
-        grant_talent(&mut f.world, f.foe, 0);
-    }
     f.world.refresh_stats();
     f.world.fill_pools(f.hero);
     f.world.fill_pools(f.foe);
@@ -662,17 +660,10 @@ fn mana_tinker_loses_to_a_snake(reduced: bool) -> i32 {
     let w_slot = slot_of(&f.world, f.hero, AbilityId::MYSTIC_SNAKE);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
     f.step(30);
-    before - mana_of(&f.world, f.foe)
-}
-
-#[test]
-fn mystic_snake_mana_steal_is_cut_by_the_victims_mana_loss_reduction() {
-    let full = mana_tinker_loses_to_a_snake(false);
-    let reduced = mana_tinker_loses_to_a_snake(true);
-    assert!(full > 0, "the snake steals mana");
     assert!(
-        reduced < full,
-        "a 10% mana loss reduction cuts the steal ({reduced} of {full})"
+        mana_of(&f.world, f.foe) >= before,
+        "7.42a: Mystic Snake must not drain enemy mana (before={before}, after={})",
+        mana_of(&f.world, f.foe)
     );
 }
 

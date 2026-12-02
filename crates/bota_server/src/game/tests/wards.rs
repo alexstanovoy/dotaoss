@@ -1043,8 +1043,10 @@ fn consecutive_ward_placements_unlock_at_the_item_cooldown_boundary() {
             .as_mut()
             .unwrap()
             .charges = 2;
-        let from = Target::Pos(spot + Vec2::from_ints(70, 0));
-        let to = Target::Pos(spot + Vec2::from_ints(140, 0));
+        // Place >300u apart so 7.40 Observer Ward double-click protection does not mask the 0.5s
+        // Ward Dispenser cooldown boundary (`REFUTED #36`).
+        let from = Target::Pos(spot + Vec2::from_ints(-175, 0));
+        let to = Target::Pos(spot + Vec2::from_ints(175, 0));
         assert!(world.use_item(hero, 0, from, &mut Vec::new()));
         run(&mut world, ticks - 1);
         assert!(
@@ -1057,4 +1059,28 @@ fn consecutive_ward_placements_unlock_at_the_item_cooldown_boundary() {
             "{item:?} ready"
         );
     }
+}
+
+#[test]
+fn observer_ward_double_click_guard_rejects_within_300u_and_1s_then_allows_after() {
+    let (mut world, hero, spot) = a_hero_with_a_ward(ItemId::WARD_DISPENSER);
+    world.inventory.get_mut(hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap()
+        .charges = 2;
+    let first = Target::Pos(spot + Vec2::from_ints(70, 0));
+    let near = Target::Pos(spot + Vec2::from_ints(140, 0));
+    assert!(world.use_item(hero, 0, first, &mut Vec::new()));
+    // Past the 0.5s (15-tick) dispenser cooldown, but still within the 1.0s (30-tick) guard window:
+    run(&mut world, 15);
+    assert!(
+        !world.use_item(hero, 0, near, &mut Vec::new()),
+        "7.40: 2nd allied Observer Ward within 300u and <1.0s must be blocked"
+    );
+    // Once 30 ticks (1.0s) have elapsed, planting within 300u succeeds.
+    run(&mut world, 15);
+    assert!(
+        world.use_item(hero, 0, near, &mut Vec::new()),
+        "7.40: allied Observer Ward within 300u is allowed after 1.0s"
+    );
 }

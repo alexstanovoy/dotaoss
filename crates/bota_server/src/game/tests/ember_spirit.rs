@@ -505,7 +505,7 @@ fn fire_remnant_and_activate_charges_scepter_linked_level_and_dash() {
         "L3 Activate costs 150 mana without Scepter"
     );
 
-    // Scepter increases max charges to 5, cast range to 3000, and Activate mana cost to 75.
+    // Scepter increases max charges to 5 and cast range to 3000; 7.42a Activate mana cost stays 150.
     grant_scepter(&mut f.world, f.hero);
     assert_eq!(
         f.world
@@ -515,7 +515,7 @@ fn fire_remnant_and_activate_charges_scepter_linked_level_and_dash() {
     assert_eq!(
         f.world
             .ability_mana_cost(f.hero, Ab::ACTIVATE_FIRE_REMNANT, 3),
-        75
+        150
     );
     f.world.refresh_cooldowns(f.hero, false);
     assert_eq!(

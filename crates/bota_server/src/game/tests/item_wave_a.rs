@@ -588,7 +588,7 @@ fn abyssal_blade_overwhelm_pierces_bkb_and_stuns() {
         "Abyssal Blade Overwhelm must pierce BKB and stun"
     );
     assert!(has_effect(&fx.world, fx.foe, EffectId(187)));
-    assert!(fx.hp(fx.foe) < hp_before, "Overwhelm deals damage");
+    assert_eq!(fx.hp(fx.foe), hp_before, "7.42a: Overwhelm deals 0 damage");
 }
 
 #[test]

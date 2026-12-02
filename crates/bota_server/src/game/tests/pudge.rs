@@ -2381,7 +2381,7 @@ fn scepter_rot_widens_radius_increases_damage_and_reduces_enemy_restoration() {
 }
 
 #[test]
-fn shard_dismember_swallows_ally_heals_halves_cooldown_and_ejects_cleanly() {
+fn shard_dismember_cannot_swallow_allied_hero_in_742a() {
     let (mut world, pudge, ally) = pudge_and_a_hero_mark(250);
     world.set_team(ally, Team::Radiant);
     let mut ally_seat = crate::game::Seat::new(
@@ -2394,153 +2394,24 @@ fn shard_dismember_swallows_ally_heals_halves_cooldown_and_ejects_cleanly() {
     ally_seat.unit = Some(ally);
     world.seats.push(ally_seat);
     world.set_order(pudge, crate::game::UnitOrder::Stand);
-    world.set_order(pudge, crate::game::UnitOrder::Stand);
     world.set_order(ally, crate::game::UnitOrder::Stand);
     set_level(&mut world, pudge, 3, 1);
     assert!(world.grant_upgrade_on(pudge, bota_core::HeroUpgrade::Shard));
     world.settle();
 
-    // Hurt ally so swallow heal is observable.
-    world.health.get_mut(ally).unwrap().hp = Fixed::from_int(200);
-    let hp_before = world.health.get(ally).unwrap().hp;
-    let full_cd = world.ability_cooldown(pudge, AbilityId::DISMEMBER, 1);
-
-    // Cast Dismember on allied hero at range 250 (within shard_cast_range 300).
+    // 7.38+: Pudge Shard ally-swallow was removed; casting Dismember on an allied hero is refused.
+    assert!(!world.can_swallow_ally(pudge, AbilityId::DISMEMBER, ally));
     let order = Order::Cast {
         slot: bota_proto::AbilitySlot(3),
         target: Target::Unit(wire_id(ally)),
     };
-    assert_eq!(world.validate_order(SlotId(0), None, &order), Ok(()));
-    advance_validated(&mut world, None, order);
-    run(&mut world, ticks_of(rules::DISMEMBER_CAST_POINT_MS) + 2);
-
-    // Ally is swallowed with PUDGE_SWALLOW_HIDE (invulnerable + hidden + true_sight_immune) on Pudge.
-    assert!(
-        world
-            .modifiers
-            .get(ally)
-            .is_some_and(|m| m.active().any(|h| {
-                matches!(h.kind, ModifierKind::Swallowed { .. })
-                    && h.kind.effect_id() == bota_proto::EffectId::PUDGE_SWALLOW_HIDE
-            })),
-        "ally must wear Swallowed (PUDGE_SWALLOW_HIDE) modifier"
-    );
-    let ally_stats = world.stats.get(ally).unwrap();
-    assert!(ally_stats.invulnerable && ally_stats.hides && ally_stats.true_sight_immune);
-    assert_eq!(world.pos(ally), world.pos(pudge));
-
-    // Cooldown was halved on ally cast.
-    let cd = world.abilities.get(pudge).unwrap().slots[3].cooldown;
-    assert!(
-        cd <= full_cd / 2,
-        "ally dismember cooldown {cd} should be <= half of {full_cd}"
-    );
-
-    // While locked, ally's Move order is refused.
-    let ally_move = Order::Move {
-        target: Target::Pos(world.pos(pudge).unwrap() + Vec2::from_ints(200, 0)),
-    };
-    assert_eq!(
-        world.validate_order(SlotId(1), None, &ally_move),
-        Err(RejectReason::Disabled),
-        "locked swallowed ally cannot issue Move"
-    );
-
-    // Past lock_ticks (untimed): ally stays swallowed indefinitely until manual exit or Pudge dies.
-    run(&mut world, rules::DISMEMBER_SHARD_LOCK_TICKS + 30);
-    assert!(
-        world.is_swallowed(ally),
-        "swallow is untimed and must hold past order_lock_duration"
-    );
-    assert!(
-        world.health.get(ally).unwrap().hp > hp_before,
-        "swallowed ally must be healed"
-    );
-
-    // After lockout, issuing a Move order is valid and ejects the ally cleanly.
-    assert_eq!(world.validate_order(SlotId(1), None, &ally_move), Ok(()));
-    world.carry_out(SlotId(1), SlotId(1), ally, ally_move, 1, &mut Vec::new());
-    assert!(
-        !world.is_swallowed(ally),
-        "Move after lockout must eject ally"
-    );
-    assert!(
-        world.field_placement_clear(world.landing_body(ally), world.pos(ally).unwrap()),
-        "ejected ally must stand on clear ground"
-    );
-
-    // Illusions cannot be swallowed; swallowing a second ally ejects the first (no clown car).
-    let ally2 = world.spawn_hero(
-        Team::Radiant,
-        world.pos(pudge).unwrap() + Vec2::from_ints(100, 0),
-        SlotId(2),
-        HeroId::SHADOW_FIEND,
-    );
-    let illu = world.spawn_hero(
-        Team::Radiant,
-        world.pos(pudge).unwrap() + Vec2::from_ints(100, 50),
-        SlotId(3),
-        HeroId::SHADOW_FIEND,
-    );
-    put_on(&mut world, illu, ModifierKind::Illusion, 300);
-    world.settle();
-    assert!(!world.can_swallow_ally(pudge, AbilityId::DISMEMBER, illu));
+    assert!(world.validate_order(SlotId(0), None, &order).is_err());
     assert!(
         world
             .dismember_takes_hold(pudge, Target::Unit(wire_id(ally)))
-            .is_some()
+            .is_none()
     );
-    assert!(world.is_swallowed(ally));
-    assert!(
-        world
-            .dismember_takes_hold(pudge, Target::Unit(wire_id(ally2)))
-            .is_some()
-    );
-    assert!(!world.is_swallowed(ally) && world.is_swallowed(ally2));
-
-    // Unlocked swallowed ally on Idle right beside an enemy never walks or auto-attacks until ejected.
-    let foe = world.spawn_hero(
-        Team::Dire,
-        world.pos(pudge).unwrap() + Vec2::from_ints(120, 0),
-        SlotId(4),
-        HeroId::SHADOW_FIEND,
-    );
-    world.set_order(pudge, crate::game::UnitOrder::Stand);
-    world.set_order(ally, crate::game::UnitOrder::Stand);
-    world.set_order(illu, crate::game::UnitOrder::Stand);
-    world.set_order(foe, crate::game::UnitOrder::Stand);
-    world.set_order(ally2, crate::game::UnitOrder::Idle);
-    world.settle();
-    world.fill_pools(foe);
-    let foe_hp = world.health.get(foe).unwrap().hp;
-    for _ in 0..rules::DISMEMBER_SHARD_LOCK_TICKS + 40 {
-        let events = world.step();
-        assert!(
-            events.iter().all(|ev| !matches!(
-                ev.kind(),
-                bota_proto::EventKind::Damaged { source: Some(by), .. }
-                    if by == wire_id(ally2)
-            )),
-            "unlocked swallowed ally on Idle must not auto-attack nearby enemy"
-        );
-    }
-    assert!(world.is_swallowed(ally2));
-    assert_eq!(world.pos(ally2), world.pos(pudge));
-    assert!(
-        world.health.get(foe).unwrap().hp >= foe_hp,
-        "unlocked swallowed ally on Idle must not damage nearby enemy"
-    );
-    // Moving Pudge (Blink/TP) then ejecting places ally at Pudge's live position.
-    let blink_to = world.pos(pudge).unwrap() + Vec2::from_ints(500, 0);
-    world.transform.get_mut(pudge).unwrap().pos = blink_to;
-    world.eject_swallowed(ally2);
-    assert!(
-        world
-            .pos(ally2)
-            .unwrap()
-            .within(blink_to, rules::units(120)),
-        "ejected ally must spawn at Pudge's live position"
-    );
+    assert!(!world.is_swallowed(ally));
 }
 
 #[test]

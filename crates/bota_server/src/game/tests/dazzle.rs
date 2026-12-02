@@ -236,15 +236,14 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
         "Enemy near two healed allies must take two overlapping instances of Physical damage through BKB"
     );
 
-    // With Aghanim's Scepter, Shadow Wave cooldown increases by +2s (+60 ticks), can target enemies
-    // directly, performs an instant attack, and does not double-heal Dazzle.
+    // With Aghanim's Scepter (7.42a), Shadow Wave cooldown stays unchanged (7s at L4), can target
+    // enemies directly, performs an instant attack, and does not double-heal Dazzle.
     grant_scepter(&mut f.world, f.hero);
     reset_hero(&mut f.world, f.hero);
     let scepter_cd = f.world.ability_cooldown(f.hero, AbilityId::SHADOW_WAVE, 4);
     assert_eq!(
-        scepter_cd,
-        base_cd + 60,
-        "Aghanim's Scepter must increase Shadow Wave cooldown by +2s (+60 ticks)"
+        scepter_cd, base_cd,
+        "7.42a: Aghanim's Scepter must NOT increase Shadow Wave cooldown"
     );
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
     let foe_hp_scepter = f.hp(f.foe);

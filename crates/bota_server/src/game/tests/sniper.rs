@@ -343,9 +343,9 @@ fn assassinate_mark_cleared_on_caster_death_or_interrupt_during_windup() {
 }
 
 #[test]
-fn assassinate_cooldown_reduction_on_kill_scales_by_level() {
-    // L1: 20s CD - 0s on kill; L2: 15s CD - 5s on kill; L3: 10s CD - 10s on kill -> 0.
-    for (lvl, min_cd, max_cd) in [(1u8, 550u32, 600u32), (2, 260, 310), (3, 0, 0)] {
+fn assassinate_cooldown_resets_to_zero_on_kill_at_all_levels() {
+    // 7.42a: killing an enemy hero with Assassinate resets its cooldown to 0 at every level.
+    for lvl in [1u8, 2, 3] {
         let mut f = HeroTestFixture::new(HeroId::SNIPER, 1200);
         set_sniper_skills(&mut f, 18, 0, 0, 0, lvl);
         grant_scepter(&mut f.world, f.hero);
@@ -354,9 +354,9 @@ fn assassinate_cooldown_reduction_on_kill_scales_by_level() {
         f.step(35);
         assert!(!f.world.alive(f.foe), "L{lvl} Assassinate killed target");
         let cd = f.world.abilities.get(f.hero).expect("b").slots[usize::from(SLOT_R)].cooldown;
-        assert!(
-            (min_cd..=max_cd).contains(&cd),
-            "L{lvl} Assassinate post-kill cd {cd} not in {min_cd}..={max_cd}"
+        assert_eq!(
+            cd, 0,
+            "7.42a: L{lvl} Assassinate kill must reset cooldown to 0 (got {cd})"
         );
     }
 }

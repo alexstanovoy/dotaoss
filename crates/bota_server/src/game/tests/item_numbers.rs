@@ -955,7 +955,7 @@ fn raze_from(
 
 /// A Voodoo Mask bought through the shop heals its carrier for 15% of what a Shadowraze takes off
 /// an enemy hero, a fifth of that off a creep (Liquipedia, *Voodoo Mask*: 15%, 3% against creeps),
-/// nothing off an illusion. A second Voodoo Mask does not stack.
+/// nothing off an illusion. In Dota 7.42, multiple Voodoo Masks stack spell lifesteal additively.
 #[test]
 fn each_voodoo_mask_adds_fifteen_percent_of_raze_damage_against_a_hero() {
     let foe =
@@ -970,8 +970,8 @@ fn each_voodoo_mask_adds_fifteen_percent_of_raze_damage_against_a_hero() {
     let (twice, healed_twice) = raze_of_a_buyer(&[ItemId::VOODOO_MASK, ItemId::VOODOO_MASK], foe);
     assert_eq!(twice, dealt);
     assert!(
-        within_a_hundredth(healed_twice, share(1500)),
-        "two masks do not stack: {healed_twice}"
+        within_a_hundredth(healed_twice, share(3000)),
+        "7.42: two Voodoo Masks stack additively to 30%: {healed_twice}"
     );
     let (dealt, healed) = raze_of_a_buyer(&[ItemId::VOODOO_MASK], creep);
     let share = Fixed::from_int(dealt) * Fixed::from_ratio(300, 10_000);

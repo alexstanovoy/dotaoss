@@ -129,12 +129,12 @@ fn shuriken_toss_damage_slow_bounce_to_tracked_linkens_and_scepter() {
         hp_blocked.to_int()
     );
 
-    // Scepter: 6s cooldown + applies Jinada damage and gold steal on Shuriken Toss.
+    // Scepter (7.42a): cooldown stays 5s + applies Jinada damage and gold steal on Shuriken Toss.
     grant_scepter(&mut f.world, f.hero);
     assert_eq!(
         f.world
             .ability_cooldown(f.hero, AbilityId::SHURIKEN_TOSS, 4),
-        6 * rules::TICKS_PER_SECOND
+        5 * rules::TICKS_PER_SECOND
     );
     f.world.seats[1].earn_gold(500, GoldPool::Unreliable);
     let bh_gold0 = f.world.seats[0].gold;

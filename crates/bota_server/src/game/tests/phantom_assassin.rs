@@ -347,8 +347,8 @@ fn phantom_assassin_fan_of_knives_degen_dot_and_coup_de_grace_deadly_focus_and_r
     super::support::put_on(&mut fx.world, fx.foe, ModifierKind::Disarmed, 300);
     super::support::put_on(&mut fx.world, fx.foe, ModifierKind::Rooted, 300);
 
-    // P1 #10: Fan of Knives pierces Debuff Immunity, deals 30% max HP initial Physical damage,
-    // applies 4s Break + -50% restoration (`degen`), and ticks 2% max HP Physical DoT every 1.0s.
+    // 7.42a: Fan of Knives pierces Debuff Immunity, deals 30% max HP initial Physical damage and
+    // applies 4s Break, with NO heal reduction (`degen`) and NO periodic DoT.
     super::support::put_from(
         &mut fx.world,
         fx.foe,
@@ -364,20 +364,22 @@ fn phantom_assassin_fan_of_knives_degen_dot_and_coup_de_grace_deadly_focus_and_r
     assert!(fx.world.broken(fx.foe));
     assert_eq!(
         stats_of(&fx.world, fx.foe).restoration_bp,
-        5000,
-        "Fan of Knives must apply -50% degen (restoration_bp = 5000)"
+        10_000,
+        "7.42a: Fan of Knives must NOT apply heal reduction"
     );
     let hp_after_init = fx.hp(fx.foe);
     assert!(hp_after_init < hp0 - Fixed::from_int(100));
-    let (healed, _) = fx.world.refill_pools(fx.foe, fx.foe, 200, 0);
-    assert_eq!(healed, 100, "200 HP heal reduced by 50% degen to 100 HP");
-    // Disable natural HP regen on `fx.foe` to verify periodic 2%/s max-HP DoT tick at +30 ticks.
     fx.world.health.get_mut(fx.foe).unwrap().hp = Fixed::from_int(400);
+    let (healed, _) = fx.world.refill_pools(fx.foe, fx.foe, 200, 0);
+    assert_eq!(
+        healed, 200,
+        "7.42a: 200 HP heal is NOT reduced by Fan of Knives"
+    );
     let hp_before_dot = fx.hp(fx.foe);
     fx.step(30);
     assert!(
-        fx.hp(fx.foe) < hp_before_dot,
-        "Fan of Knives 2%/s periodic max-HP DoT must deal damage after 1.0s (30 ticks)"
+        fx.hp(fx.foe) >= hp_before_dot,
+        "7.42a: Fan of Knives must deal NO periodic DoT after initial burst"
     );
 
     // P1 #9: Coup de Grace `MARK_OF_DEATH` is undispellable and cannot re-proc on the crit attack

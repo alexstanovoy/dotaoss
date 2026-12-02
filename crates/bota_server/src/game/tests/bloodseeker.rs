@@ -177,7 +177,7 @@ fn bloodseeker_bloodrage_stats_nonlethal_drain_shard_and_talents() {
         base_as + Fixed::from_int(160)
     );
 
-    // Aghanim's Shard adds 1.5% target max HP Pure attack damage + heals Bloodseeker.
+    // Aghanim's Shard (7.42a) adds 1.5% target max HP Pure attack damage without healing Bloodseeker.
     grant_shard(&mut fx.world, fx.hero);
     fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(300);
     let foe_hp_before = hp(&fx, fx.foe).to_int();
@@ -186,12 +186,12 @@ fn bloodseeker_bloodrage_stats_nonlethal_drain_shard_and_talents() {
     let bs_hp_after = hp(&fx, fx.hero).to_int();
     let foe_hp_after = hp(&fx, fx.foe).to_int();
     assert!(
-        bs_hp_after > 300,
-        "Bloodrage Shard should heal Bloodseeker on attack, got {bs_hp_after}"
+        bs_hp_after <= 302,
+        "7.42a: Bloodrage Shard must NOT heal Bloodseeker on attack, got {bs_hp_after}"
     );
     assert!(
         foe_hp_before - foe_hp_after > 5,
-        "Bloodrage Shard should deal bonus Pure damage on attack"
+        "Bloodrage Shard should still deal bonus Pure damage on attack"
     );
 }
 

@@ -517,40 +517,58 @@ fn life_drain_ally_transfer_scales_with_spell_amp_and_hits_magical_barriers() {
 }
 
 #[test]
-fn life_drain_charges_for_ally_mana_and_stops_transferring_at_one_hp() {
-    for missing_hp in [0, 10] {
-        let mut f = HeroTestFixture::new(HeroId::PUGNA, 400);
-        f.set_level_and_skills(f.hero, 7, [1, 1, 1, 1, 1]);
-        let ally = f.spawn_seated(2, Team::Radiant, HeroId::CRYSTAL_MAIDEN, (200, 0));
-        f.world.refresh_sight();
-        f.world.health.get_mut(ally).unwrap().hp -= Fixed::from_int(missing_hp);
-        f.world.mana.get_mut(ally).unwrap().mana = Fixed::ZERO;
-        let target = Target::Unit(wire_id(ally));
-        assert!(f.world.begin_ability(f.hero, AbilitySlot(3), target));
-        let interval = f.world.pugna.drains[0].tick_interval;
-        for _ in 0..interval {
-            assert!(f.world.life_drain_during(f.hero, target));
-        }
-        let mana = f.world.mana.get(ally).unwrap().mana;
-        assert_eq!(mana, Fixed::from_int(40 - missing_hp));
-        let cost = f
-            .world
-            .hits
-            .back()
-            .expect("Life Drain transfer queues self-damage");
-        assert_eq!(cost.target, f.hero);
-        assert_eq!(cost.amount, 40);
-        assert_eq!(cost.kind, DamageKind::Magical);
-        assert!(cost.spares);
-
-        f.world.health.get_mut(f.hero).unwrap().hp = Fixed::ONE;
-        for _ in 1..interval {
-            assert!(f.world.life_drain_during(f.hero, target));
-        }
-        assert!(!f.world.life_drain_during(f.hero, target));
-        assert_eq!(f.world.mana.get(ally).unwrap().mana, mana);
-        assert!(f.world.pugna.drains.is_empty());
+fn life_drain_heals_damaged_ally_without_mana_overflow_and_stops_at_one_hp() {
+    // 7.42a: `health_to_mana_rate = 0`, so draining a full-HP ally restores no mana and deals no
+    // self-damage to Pugna.
+    let mut f0 = HeroTestFixture::new(HeroId::PUGNA, 400);
+    f0.set_level_and_skills(f0.hero, 7, [1, 1, 1, 1, 1]);
+    let full_ally = f0.spawn_seated(2, Team::Radiant, HeroId::CRYSTAL_MAIDEN, (200, 0));
+    f0.world.refresh_sight();
+    f0.world.mana.get_mut(full_ally).unwrap().mana = Fixed::ZERO;
+    let target0 = Target::Unit(wire_id(full_ally));
+    assert!(f0.world.begin_ability(f0.hero, AbilitySlot(3), target0));
+    let interval0 = f0.world.pugna.drains[0].tick_interval;
+    for _ in 0..interval0 {
+        assert!(f0.world.life_drain_during(f0.hero, target0));
     }
+    assert_eq!(f0.world.mana.get(full_ally).unwrap().mana, Fixed::ZERO);
+    assert!(
+        f0.world.hits.is_empty(),
+        "7.42a: Life Drain on full-HP ally must not queue self-damage"
+    );
+
+    // Damaged ally: heals only missing HP (10), does not overflow into mana, charges Pugna 10
+    // sparing Magical self-damage, and breaks the channel if Pugna is at 1 HP.
+    let mut f = HeroTestFixture::new(HeroId::PUGNA, 400);
+    f.set_level_and_skills(f.hero, 7, [1, 1, 1, 1, 1]);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::CRYSTAL_MAIDEN, (200, 0));
+    f.world.refresh_sight();
+    f.world.health.get_mut(ally).unwrap().hp -= Fixed::from_int(10);
+    f.world.mana.get_mut(ally).unwrap().mana = Fixed::ZERO;
+    let target = Target::Unit(wire_id(ally));
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(3), target));
+    let interval = f.world.pugna.drains[0].tick_interval;
+    for _ in 0..interval {
+        assert!(f.world.life_drain_during(f.hero, target));
+    }
+    assert_eq!(f.world.mana.get(ally).unwrap().mana, Fixed::ZERO);
+    let cost = f
+        .world
+        .hits
+        .back()
+        .expect("Life Drain HP transfer queues self-damage");
+    assert_eq!(cost.target, f.hero);
+    assert_eq!(cost.amount, 10);
+    assert_eq!(cost.kind, DamageKind::Magical);
+    assert!(cost.spares);
+
+    f.world.health.get_mut(ally).unwrap().hp -= Fixed::from_int(20);
+    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::ONE;
+    for _ in 1..interval {
+        assert!(f.world.life_drain_during(f.hero, target));
+    }
+    assert!(!f.world.life_drain_during(f.hero, target));
+    assert!(f.world.pugna.drains.is_empty());
 }
 
 #[test]

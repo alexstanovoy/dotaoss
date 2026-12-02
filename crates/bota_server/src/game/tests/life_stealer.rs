@@ -249,7 +249,7 @@ fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
         "Shard Infest must apply periodic burn debuff"
     );
 
-    // 2. Scepter Infest on enemy hero -> 400 cast range, disarms enemy hero, attacks from inside, auto-exits after 4s.
+    // 2. Scepter Infest on enemy hero -> 400 cast range, does NOT disarm enemy hero (7.42a), attacks from inside, auto-exits after 4s.
     let mut f2 = ls_arena(350);
     set_ls_skills(&mut f2, 18, 0, 0, 0, 3);
     grant_scepter(&mut f2.world, f2.hero);
@@ -264,8 +264,8 @@ fn infest_and_consume_creep_scepter_enemy_hero_shard_dot_and_teardown() {
     f2.step(45);
     assert!(f2.world.is_infesting(f2.hero));
     assert!(
-        f2.world.disarmed(f2.foe),
-        "Scepter Infest must disarm enemy hero host"
+        !f2.world.disarmed(f2.foe),
+        "7.42a: Scepter Infest must NOT disarm enemy hero host"
     );
     assert!(
         f2.hp(f2.foe).to_int() < foe_hp2,

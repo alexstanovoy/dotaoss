@@ -277,14 +277,16 @@ fn bodyguard_passive_and_active_barrier_dispel_and_counter_attack() {
     // Ally inherits 75% of 30% = 22% lifesteal.
     assert_eq!(f.world.stats.get(ally).unwrap().lifesteal_pct, 22);
 
-    // When enemy attacks guarded ally within range, Marci counter-attacks.
+    // 7.42a: Bodyguard no longer counter-attacks when an enemy attacks the guarded ally.
+    f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
+    f.world.set_order(ally, crate::game::UnitOrder::Stand);
     let foe_hp_before = f.hp(f.foe);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec::plain(f.foe, ally));
     f.step(3);
     assert!(
-        f.hp(f.foe) < foe_hp_before,
-        "Marci should counter-attack enemy attacking guarded ally"
+        f.hp(f.foe) >= foe_hp_before,
+        "7.42a: Marci Bodyguard must NOT counter-attack enemy attacking guarded ally"
     );
 }
 

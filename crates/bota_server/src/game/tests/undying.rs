@@ -259,14 +259,26 @@ fn tombstone_summon_periodic_deathlust_zombies_shard_bunker_expiry_and_talents()
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (120, 0));
     grant_shard(&mut f.world, f.hero);
 
-    // Cast Tombstone directly on allied hero with Shard to summon Tombstone and bunker the ally.
+    // 7.42: Tombstone Shard ally-bunker was removed; casting Tombstone on an ally unit is rejected
+    // at order validation (strictly point-targeted) and summons Tombstone without bunkering the ally.
     assert!(
         f.world
-            .cast_tombstone(f.hero, 3, Target::Unit(wire_id(ally)))
+            .validate_order(
+                bota_proto::SlotId(0),
+                None,
+                &bota_proto::Order::Cast {
+                    slot: bota_proto::AbilitySlot(2),
+                    target: Target::Unit(wire_id(ally)),
+                },
+            )
+            .is_err()
     );
-    assert!(f.has_effect(ally, Ef::TOMBSTONE_BUNKER));
-    assert!(f.world.is_out_of_world(ally));
-    assert!(f.world.stats.get(ally).unwrap().invulnerable);
+    assert!(
+        f.world
+            .cast_tombstone(f.hero, 3, Target::Pos(f.mid + Vec2::from_ints(120, 0)))
+    );
+    assert!(!f.has_effect(ally, Ef::TOMBSTONE_BUNKER));
+    assert!(!f.world.is_out_of_world(ally));
 
     // Initial Zombie spawns next to f.foe and attacks, applying BKB-piercing -5% Deathlust slow and gaining L4 frenzy (+50% MS, +80 AS).
     let zombies: Vec<_> = f
@@ -294,34 +306,6 @@ fn tombstone_summon_periodic_deathlust_zombies_shard_bunker_expiry_and_talents()
         .filter(|&e| f.world.is_tombstone_zombie(e))
         .collect();
     assert!(zombies_after.len() >= 2);
-
-    // Bunkered ally issuing a move order after 2.0s exits the Tombstone and gets bunker cooldown.
-    f.world
-        .set_order(ally, crate::game::UnitOrder::Move { pos: Vec2::ZERO });
-    f.step(2);
-    assert!(!f.has_effect(ally, Ef::TOMBSTONE_BUNKER));
-    assert!(f.has_effect(ally, Ef::TOMBSTONE_BUNKER_CD));
-    assert!(!f.world.is_out_of_world(ally));
-
-    // P2 #1 regression: natural Tombstone expiry ejects a bunkered ally cleanly without stun
-    // and applies TOMBSTONE_BUNKER_CD.
-    let ally2 = f.spawn_seated(3, Team::Radiant, HeroId::SVEN, (-100, 0));
-    let short_tomb = f.world.spawn_timed_summon(
-        f.hero,
-        Ab::TOMBSTONE,
-        &bota_core::heroes::undying::TOMBSTONE_UNIT,
-        f.mid + Vec2::from_ints(-100, 0),
-        10,
-        Some(5),
-        4,
-    );
-    f.world.bunker_ally_in_tombstone(short_tomb, ally2);
-    assert!(f.has_effect(ally2, Ef::TOMBSTONE_BUNKER));
-    f.step(12);
-    assert!(!f.world.alive(short_tomb));
-    assert!(!f.has_effect(ally2, Ef::TOMBSTONE_BUNKER));
-    assert!(f.has_effect(ally2, Ef::TOMBSTONE_BUNKER_CD));
-    assert!(!f.world.held(ally2));
 
     // L25 Left Talent ("Tombstone on Death", special_bonus_unique_undying_3, slot 6) spawns a Tombstone when Undying dies.
     set_undying_skills(&mut f, 25, 0, 0, 4, 0, 0);

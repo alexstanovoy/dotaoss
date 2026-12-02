@@ -537,7 +537,7 @@ fn pipe_barrier_blocks_magic_until_a_dispel_of_buffs() {
 
 #[test]
 fn radiance_and_presence_emit_while_banished_and_stop_on_death_or_swallow() {
-    use super::hero_harness::{HeroTestFixture, give_item_key, grant_shard};
+    use super::hero_harness::{HeroTestFixture, give_item_key};
     use bota_proto::{AbilityId, Inflictor, Target};
 
     #[derive(Debug)]
@@ -571,8 +571,16 @@ fn radiance_and_presence_emit_while_banished_and_stop_on_death_or_swallow() {
             Carrier::Dead => f.world.bury(vec![(f.hero, None)], &mut Vec::new()),
             Carrier::Swallowed => {
                 let pudge = f.spawn_seated(2, Team::Radiant, HeroId::PUDGE, (0, 100));
-                grant_shard(&mut f.world, pudge);
-                assert!(f.world.dismember_takes_hold(pudge, target).is_some());
+                f.world.put_modifier(
+                    f.hero,
+                    crate::game::Modifier::new(
+                        ModifierKind::Swallowed { lock_ticks: 0 },
+                        Some(pudge),
+                        Some(Inflictor::Ability(AbilityId::DISMEMBER)),
+                        None,
+                    ),
+                );
+                f.world.ensure_stats(f.hero);
                 assert!(f.world.is_swallowed(f.hero));
             }
         }

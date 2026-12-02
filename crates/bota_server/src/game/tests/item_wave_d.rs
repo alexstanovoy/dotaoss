@@ -65,27 +65,27 @@ fn charges_at(world: &World, hero: Entity, slot: usize) -> u8 {
 
 #[test]
 fn urn_of_shadows_death_charge_closest_holder_and_initial_vs_additional() {
+    // 7.40+: All allied Urn holders in range gain charges alongside 1 closest Spirit Vessel holder.
     // r1 at 0, r2 at 500, enemy d at 900 -> r2 is 400 away, r1 is 900 away (both within 1500).
     let (mut world, r1, r2, d) = three_heroes(500, 900);
     give_item(&mut world, r1, 0, ItemId::URN_OF_SHADOWS, 0);
     give_item(&mut world, r2, 0, ItemId::SPIRIT_VESSEL, 0);
 
-    // First death: ONLY closest holder (r2) gains +2 charges from 0; r1 stays 0.
+    // First death: BOTH Urn (r1) and Spirit Vessel (r2) gain +2 charges from 0.
     world.kill_by_hp_removal(r1, d);
     assert_eq!(
         charges_at(&world, r2, 0),
         2,
-        "closest holder gets +2 from 0"
+        "closest Spirit Vessel holder gets +2 from 0"
     );
     assert_eq!(
         charges_at(&world, r1, 0),
-        0,
-        "farther holder gets nothing on single enemy death"
+        2,
+        "7.40+: allied Urn holder also gains +2 charges alongside Spirit Vessel"
     );
 
-    // Give r1 a charge so distance decides between two nonempty holders.
-    give_item(&mut world, r1, 0, ItemId::URN_OF_SHADOWS, 1);
-    // Revive d near r2 and kill again: r2 goes 2 -> 3 (+1 additional).
+    // Two Spirit Vessels still compete: closer non-empty Vessel (r2) wins over farther Vessel (r1).
+    give_item(&mut world, r1, 0, ItemId::SPIRIT_VESSEL, 1);
     world.seats[2].respawn_left = 1;
     world.step();
     let d_pos = world.pos(r2).expect("r2") + Vec2::from_ints(200, 0);
@@ -95,7 +95,7 @@ fn urn_of_shadows_death_charge_closest_holder_and_initial_vs_additional() {
     assert_eq!(
         charges_at(&world, r2, 0),
         3,
-        "non-empty holder gains +1 charge on subsequent death"
+        "closest non-empty Spirit Vessel holder gains +1 charge on subsequent death"
     );
     assert_eq!(charges_at(&world, r1, 0), 1);
 }
@@ -736,13 +736,15 @@ fn holy_locket_restores_cycloned_and_astraled_allies() {
 
 #[test]
 fn empty_death_charge_items_win_before_distance_then_holder_and_slot() {
+    // 7.40+: empty Spirit Vessel still beats a closer non-empty Spirit Vessel, while all Urns
+    // in range also gain charges independently.
     let (mut world, close, far, victim) = three_heroes(900, 100);
-    give_item(&mut world, close, 0, ItemId::URN_OF_SHADOWS, 3);
+    give_item(&mut world, close, 0, ItemId::SPIRIT_VESSEL, 3);
     give_item(&mut world, far, 0, ItemId::URN_OF_SHADOWS, 0);
     give_item(&mut world, far, 1, ItemId::SPIRIT_VESSEL, 0);
     world.kill_by_hp_removal(close, victim);
     assert_eq!(charges_at(&world, close, 0), 3);
-    assert_eq!(charges_at(&world, far, 0), 0);
+    assert_eq!(charges_at(&world, far, 0), 2);
     assert_eq!(charges_at(&world, far, 1), 2);
 }
 
@@ -773,16 +775,20 @@ fn soul_release_leaves_linkens_sphere_ready() {
 }
 
 #[test]
-fn equal_distance_empty_urns_award_the_earlier_holder() {
+fn equal_distance_empty_vessels_award_the_earlier_holder_and_all_urns_charge() {
     let (mut world, earlier, later, victim) = three_heroes(800, 400);
     let pos = world.pos(victim).unwrap();
     world.transform.get_mut(earlier).unwrap().pos = pos - Vec2::from_ints(400, 0);
     world.transform.get_mut(later).unwrap().pos = pos + Vec2::from_ints(400, 0);
-    give_item(&mut world, earlier, 0, ItemId::URN_OF_SHADOWS, 0);
-    give_item(&mut world, later, 0, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, earlier, 0, ItemId::SPIRIT_VESSEL, 0);
+    give_item(&mut world, later, 0, ItemId::SPIRIT_VESSEL, 0);
+    give_item(&mut world, earlier, 1, ItemId::URN_OF_SHADOWS, 0);
+    give_item(&mut world, later, 1, ItemId::URN_OF_SHADOWS, 0);
     world.kill_by_hp_removal(later, victim);
     assert_eq!(charges_at(&world, earlier, 0), 2);
     assert_eq!(charges_at(&world, later, 0), 0);
+    assert_eq!(charges_at(&world, earlier, 1), 2);
+    assert_eq!(charges_at(&world, later, 1), 2);
 }
 
 #[test]
