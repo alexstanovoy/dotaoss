@@ -10,6 +10,7 @@ fn main() {
         .canonicalize()
         .expect("the repository root");
     println!("cargo:rerun-if-changed=rules_source.rs");
+    println!("cargo:rerun-if-changed=generated_include.rs");
     println!("cargo:rerun-if-changed=hero_codegen.rs");
     println!("cargo:rerun-if-changed=neutral_codegen.rs");
     let identity = rules_source::identity(&root).expect("contained, valid rule sources");

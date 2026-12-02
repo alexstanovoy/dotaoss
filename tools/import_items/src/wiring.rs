@@ -895,6 +895,8 @@ fn hand_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, String)>
         .collect()
 }
 
+#[path = "../../../crates/bota_core/generated_include.rs"]
+mod generated_include;
 #[allow(dead_code)]
 #[path = "../../../crates/bota_core/hero_codegen.rs"]
 mod hero_codegen;
@@ -919,7 +921,7 @@ fn expand_hero_source(
     if !path.starts_with(heroes) {
         return source;
     }
-    if path.ends_with("kit.rs") && source.contains("hero_body!(") {
+    if path.ends_with("kit.rs") {
         let mut file = syn::parse_file(&source).expect("valid hero kit");
         hero_codegen::expand_legacy_body(&mut file)
             .unwrap_or_else(|error| panic!("{path:?}: {error}"));
@@ -939,11 +941,14 @@ fn expand_hero_source(
             .expect("hero module name");
         format!("hero_{module}")
     };
-    let include = format!("include!(concat!(env!(\"OUT_DIR\"), \"/{replacement}.rs\"));");
-    let Some(at) = source.find(&include) else {
+    let target = format!("/{replacement}.rs");
+    let Some(at) = file.items.iter().position(|item| {
+        matches!(item, syn::Item::Macro(row) if row.attrs.is_empty()
+            && generated_include::out_dir_include(&row.mac).as_deref() == Some(&target))
+    }) else {
         return source;
     };
-    file.items = if parent == heroes {
+    let generated = if parent == heroes {
         vec![hero_codegen::registered_heroes(&ids[0])]
     } else {
         let template = hand_source(&parent.join("definition.rs"), overrides);
@@ -952,9 +957,36 @@ fn expand_hero_source(
             .unwrap_or_else(|error| panic!("{path:?}: {error}"))
             .items
     };
-    let mut result = source;
-    result.replace_range(at..at + include.len(), &prettyplease::unparse(&file));
-    result
+    file.items.splice(at..=at, generated);
+    prettyplease::unparse(&file)
+}
+
+#[test]
+fn wiring_expands_the_actual_hero_include_with_any_rust_layout() {
+    let heroes = repo().join("crates/bota_core/src/heroes");
+    let ids = id_codegen::parse("hero 0 live npc_dota_hero_axe", "").unwrap();
+    let source = r#"// include!(concat!(env!("OUT_DIR"), "/registered_heroes.rs"));
+        include! ( concat! (env!("OUT_DIR"), "/registered_heroes.rs",) );
+    "#;
+    let expanded = expand_hero_source(
+        &heroes.join("mod.rs"),
+        source.into(),
+        &heroes,
+        &ids,
+        &BTreeMap::new(),
+    );
+    let file = syn::parse_file(&expanded).unwrap();
+    assert!(
+        file.items
+            .iter()
+            .any(|item| matches!(item, syn::Item::Const(row) if row.ident == "REGISTERED_HEROES"))
+    );
+    assert!(
+        !file
+            .items
+            .iter()
+            .any(|item| matches!(item, syn::Item::Macro(row) if row.mac.path.is_ident("include")))
+    );
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
