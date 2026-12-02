@@ -531,15 +531,7 @@ pub enum UseSpec {
     /// Unit-targeted purge slow on enemies (Diffusal Blade Inhibit / Disperser Suppress), and
     /// optionally basic dispel + phased hasted speed burst on self or allied units (in `radius`
     /// AoE when non-zero).
-    Purge {
-        enemy_ticks: u32,
-        enemy_rate: u8,
-        ally_ticks: u32,
-        ally_speed_pct: i32,
-        ally_rate: u8,
-        allow_ally: bool,
-        radius: i32,
-    },
+    Purge(PurgeSpec),
     /// Pushes or pulls units along a line, felling trees along the way.
     ForcePush(ForceKind),
     /// Lifts a unit into an invulnerable cyclone after a basic dispel, with optional drop damage.
@@ -592,8 +584,65 @@ pub enum UseSpec {
     RapierToggle,
     /// Greater Horn of Battle: summons Mega Creep wave(s) across the user's active lanes.
     GreaterHorn { mega_waves: u8 },
-    /// Neutral artifact active dispatched by `ItemId` in the server neutral-item runtime.
-    NeutralActive,
+    /// Active whose effect uses neutral-artifact potency or runtime state.
+    NeutralActive(NeutralActive),
+}
+
+/// Enemy slow and optional allied dispel and speed burst.
+#[derive(Clone, Copy, Debug)]
+pub struct PurgeSpec {
+    pub enemy_ticks: u32,
+    pub enemy_rate: u8,
+    pub ally_ticks: u32,
+    pub ally_speed_pct: i32,
+    pub ally_rate: u8,
+    pub allow_ally: bool,
+    pub radius: i32,
+}
+
+/// Neutral artifact actions whose parameters come from the owning catalogue row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeutralActive {
+    GoldMark,
+    RegenZone,
+    Forage,
+    Leap,
+    Push,
+    Projectile,
+    Pollen,
+    RestoreMana,
+    MeteorBlink,
+    DispelBlink,
+    AreaDispel,
+    Summon,
+    Illusion,
+}
+
+/// Extra passive hooks for neutral artifacts with combat state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeutralPassive {
+    OnAttack { effect: NeutralAttack, waits: bool },
+    Counterattack,
+    OnCast(NeutralCast),
+    RegeneratingBarrier,
+    Lightning,
+    Trample,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeutralAttack {
+    Splash,
+    HitCounter,
+    Bleed,
+    Silence,
+    ManaDamage,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NeutralCast {
+    RestoreMana,
+    SpendHealth,
+    HealOnRestoration,
 }
 
 /// What an upgraded Blink Dagger does immediately upon landing.
@@ -991,6 +1040,8 @@ pub struct ItemDef {
     /// modifier ([`ModifierKind::Laid`](crate::ModifierKind::Laid)). Absent
     /// for an item whose passive lays nothing.
     pub on_attack: Option<OnAttack>,
+    /// Extra combat hook associated with carrying a neutral artifact.
+    pub neutral_passive: Option<NeutralPassive>,
     /// The magical damage its passive blocks off a blow on its carrier, a charge a block: Dota's
     /// Infused Raindrops. Absent for an item that blocks nothing.
     pub magic_block: Option<MagicBlock>,
@@ -1307,6 +1358,16 @@ pub enum ItemShareability {
 }
 
 impl ItemDef {
+    /// Whether this stack's current charges are shown and checked before use.
+    pub const fn tracks_charges(&self) -> bool {
+        self.charges > 0 || self.cast_charges > 0 || self.death_charge.is_some()
+    }
+
+    /// Whether the wait lives only on the seat, as for a standard teleport scroll.
+    pub const fn seat_cooldown_only(&self) -> bool {
+        self.shared_wait && !self.cooldown_in_inventory
+    }
+
     /// Dota 7.42a `ItemShareability` class for this item.
     pub fn shareability(&self) -> ItemShareability {
         match self.key {
@@ -1408,7 +1469,7 @@ impl ItemDef {
             }
             UseSpec::Wave(wave) => Some(wave.radius),
             UseSpec::AreaEffect(area) => Some(area.radius),
-            UseSpec::Purge { radius, .. } if radius > 0 => Some(radius),
+            UseSpec::Purge(spec) if spec.radius > 0 => Some(spec.radius),
             UseSpec::Meteor { radius, .. } => Some(radius),
             UseSpec::Toggle => match self.auras.first() {
                 Some(aura) => Some(aura.radius),
@@ -1677,6 +1738,7 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     lifetime: 0,
     disassemble: DisassembleRule::Window,
     on_attack: None,
+    neutral_passive: None,
     magic_block: None,
     echo_strike: None,
     spell_cast_proc: None,
@@ -1686,6 +1748,11 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     death_charge: None,
     charge_barrier: None,
 };
+
+/// Key used for the shared wait, including a stack whose item has no catalogue entry.
+pub fn item_wait_key(id: ItemId) -> ItemId {
+    item_def(id).and_then(|def| def.wait_key).unwrap_or(id)
+}
 
 /// What one item is, or nothing if no such item exists or it is retired.
 #[inline]

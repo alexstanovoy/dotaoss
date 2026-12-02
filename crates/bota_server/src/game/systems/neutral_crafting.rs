@@ -13,7 +13,7 @@ use crate::game::{
 };
 
 use super::fight::Killer;
-use super::neutral_items_rt::{DIVINE_REGALIA, DORMANT_CURIO};
+use super::item_runtime::neutral::{DIVINE_REGALIA, DORMANT_CURIO};
 
 /// A set of seats by index, bit `i` for seat `i`.
 type SeatMask = u16;

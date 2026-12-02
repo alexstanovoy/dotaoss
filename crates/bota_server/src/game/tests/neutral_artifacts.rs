@@ -1325,7 +1325,7 @@ fn safety_bubble_absorbs_amplified_damage_on_an_illusion() {
     assert_eq!(
         left,
         (value(bubble, "shield") - damage * incoming / rules::NOMINAL_BP)
-            * crate::game::systems::neutral_items_rt::BUBBLE_SCALE
+            * crate::game::systems::item_runtime::neutral::BUBBLE_SCALE
     );
 }
 
@@ -2426,7 +2426,7 @@ fn stonefeather_feathers_lengthen_and_rocks_shorten_a_forced_move() {
 
 #[test]
 fn neutral_runtime_item_names_match_the_registry() {
-    use crate::game::systems::neutral_items_rt as rt;
+    use crate::game::systems::item_runtime::neutral as rt;
     for (id, key) in [
         (rt::DORMANT_CURIO, "item_dormant_curio"),
         (rt::RED_LEDGER, "item_red_ledger"),
@@ -2461,8 +2461,8 @@ fn neutral_runtime_item_names_match_the_registry() {
 fn neutral_runtime_keeps_entries_its_callbacks_add_after_the_kept_ones() {
     let (mut world, hero, foe, _) = armed_duel("item_giants_ring", false);
     world.neutral_items_rt.trample_next = vec![(hero, 10), (foe, 20)];
-    world.retain_neutral(
-        |rt| &mut rt.trample_next,
+    world.retain_item_records(
+        |world| &mut world.neutral_items_rt.trample_next,
         |world, &mut (unit, due)| {
             world.neutral_items_rt.trample_next.push((unit, due + 1));
             unit == hero

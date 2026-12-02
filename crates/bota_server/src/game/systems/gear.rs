@@ -503,12 +503,12 @@ pub(super) fn carried_bonus_with_inventory_potency(
     curio_bonus_pct: i32,
     mut observe_stack: impl FnMut(&ItemStack),
 ) -> Carried {
-    use super::neutral_items_rt::{DIVINE_REGALIA, ENCHANTERS_BAUBLE, STONEFEATHER_SATCHEL};
+    use super::item_runtime::neutral::{DIVINE_REGALIA, ENCHANTERS_BAUBLE, STONEFEATHER_SATCHEL};
     let equipped = inventory
         .neutral
         .filter(|slot| !regalia_broken || slot.artifact.id != DIVINE_REGALIA);
     let potency = equipped.filter(|_| !illusion).map_or(100, |_| {
-        super::neutral_items_rt::artifact_potency(curio_bonus_pct, 0)
+        super::item_runtime::neutral::artifact_potency(curio_bonus_pct, 0)
     });
     let bauble = inventory
         .neutral
@@ -555,7 +555,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
             } else if let Some(art_lvl) = bauble
                 && equipped.is_some_and(|slot| slot.enchantment.id == def.id)
             {
-                super::neutral_items_rt::scale_enchantment_carried(carried, art_lvl, potency)
+                super::item_runtime::neutral::scale_enchantment_carried(carried, art_lvl, potency)
             } else {
                 carried
             }
@@ -563,7 +563,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
     );
     total.damage += soul_stealer_damage;
     if let Some(active) = stonefeather {
-        let sf = super::neutral_items_rt::stonefeather_bonus(active, potency);
+        let sf = super::item_runtime::neutral::stonefeather_bonus(active, potency);
         total.flat_move_speed += sf.flat_move_speed;
         total.armor += sf.armor;
         total.all_knockback_resist_bp =
@@ -605,7 +605,7 @@ pub(crate) fn stack_muted_for(
         return false;
     }
     if stack.id == ItemId::RAPIER {
-        return super::item_wave_e::rapier_muted_for(holder, stack);
+        return super::item_runtime::rapier_muted_for(holder, stack);
     }
     if holder.is_none_or(|h| h == stack.owner) {
         return false;
@@ -1214,13 +1214,10 @@ impl World {
         let def = item_def(item);
         let waits_as = def.and_then(|d| d.wait_key).unwrap_or(item);
         self.owe_wait(entity, waits_as, cooldown);
-        let seat_only = def.is_some_and(|d| d.shared_wait && !d.cooldown_in_inventory);
+        let seat_only = def.is_some_and(ItemDef::seat_cooldown_only);
         if !seat_only && let Some(bag) = self.inventory.get_mut(entity) {
             for stack in bag.every_stack_mut() {
-                let other = item_def(stack.id)
-                    .and_then(|d| d.wait_key)
-                    .unwrap_or(stack.id);
-                if other == waits_as {
+                if bota_core::item_wait_key(stack.id) == waits_as {
                     stack.cooldown = stack.cooldown.max(cooldown);
                 }
             }
@@ -1251,7 +1248,7 @@ impl World {
         self.pay_item_pools(entity, cost, def.health_cost, target);
         let cooldown = self.item_cooldown(entity, used.id);
         self.start_item_cooldown(entity, used.id, cooldown);
-        let seat_only = def.shared_wait && !def.cooldown_in_inventory;
+        let seat_only = def.seat_cooldown_only();
         if let Some(bag) = self.inventory.get_mut(entity)
             && let Some(stack) = bag.usable_stack_mut(slot)
         {
@@ -1360,7 +1357,7 @@ impl World {
         bota_core::item_readiness(
             stack.cooldown > 0 || self.owes_wait(unit, def.wait_key.unwrap_or(stack.id)),
             gives,
-            def.charges > 0 || def.cast_charges > 0 || def.death_charge.is_some(),
+            def.tracks_charges(),
             stack.charges,
             stack.rune.is_some(),
         )

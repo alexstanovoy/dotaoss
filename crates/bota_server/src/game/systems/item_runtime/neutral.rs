@@ -4,28 +4,31 @@
 //! or `ModifierKind` variants.
 
 use bota_core::{
-    Control, ItemDef, ItemPotency, ModifierKind, clamp_to_map, item_def, point_ahead, rules,
-    ticks_of_ms,
+    Control, ItemDef, ItemPotency, ModifierKind, NeutralActive, NeutralAttack, NeutralCast,
+    NeutralPassive, UseSpec, clamp_to_map, item_def, point_ahead, rules, ticks_of_ms,
 };
 use bota_proto::{
     Angle, DamageKind, EffectId, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2,
 };
 
+use super::ItemProjectile;
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::{
-    AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, Pierce,
-    PseudoRandom, Purpose, Push, PushPhase, Radius, RemovalReason, World, wire_id,
+    AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Pierce, PseudoRandom,
+    Purpose, Push, PushPhase, Radius, RemovalReason, World, wire_id,
 };
 
-use super::hitting::DamageSourceClass;
-use super::illusion::{IllusionLifetime, IllusionSpec};
+use crate::game::systems::hitting::DamageSourceClass;
+use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
 
 pub(crate) const DORMANT_CURIO: ItemId = ItemId(167);
 pub(crate) const RED_LEDGER: ItemId = ItemId(168);
+#[cfg(test)]
 pub(crate) const SEEDS_OF_SERENITY: ItemId = ItemId(171);
+#[cfg(test)]
 pub(crate) const FORAGERS_KIT: ItemId = ItemId(172);
 pub(crate) const STONEFEATHER_SATCHEL: ItemId = ItemId(174);
-pub(crate) const POGO_STICK: ItemId = ItemId(175);
+#[cfg(test)]
 pub(crate) const PSYCHIC_HEADBAND: ItemId = ItemId(182);
 pub(crate) const SAFETY_BUBBLE: ItemId = ItemId(183);
 pub(crate) const JIDI_POLLEN_BAG: ItemId = ItemId(185);
@@ -46,11 +49,11 @@ pub(crate) const FLICKER: ItemId = ItemId(211);
 pub(crate) const MIND_BREAKER: ItemId = ItemId(213);
 pub(crate) const DIVINE_REGALIA: ItemId = ItemId(214);
 pub(crate) const HEAVY_BLADE: ItemId = ItemId(215);
-pub(crate) const DEZUN_BLOODRITE: ItemId = ItemId(217);
 pub(crate) const CONJURERS_CATALYST: ItemId = ItemId(218);
 pub(crate) const GIANTS_RING: ItemId = ItemId(219);
 pub(crate) const RIFTSHADOW_PRISM: ItemId = ItemId(221);
 pub(crate) const ENHANCEMENT_AUDACIOUS: ItemId = ItemId(227);
+#[cfg(test)]
 pub(crate) const BOOK_OF_THE_DEAD: ItemId = ItemId(220);
 
 /// A quarter turn, in brads.
@@ -232,12 +235,25 @@ impl PulseClock {
         true
     }
 
+    fn take_due(&mut self, now: u32, per_pulse: i32, remaining: &mut i32) -> Option<i32> {
+        if !self.advance(now) {
+            return None;
+        }
+        let amount = if self.running() {
+            per_pulse.min(*remaining)
+        } else {
+            *remaining
+        };
+        *remaining -= amount;
+        Some(amount)
+    }
+
     fn running(self) -> bool {
         self.pulses_left > 0
     }
 }
 
-/// World-level runtime state for Wave F4b neutral artifacts.
+/// Match state for neutral artifacts.
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct NeutralItemsState {
@@ -265,7 +281,7 @@ pub struct NeutralItemsState {
 }
 
 impl NeutralItemsState {
-    pub(super) fn curio_bonus(&self, slot: SlotId) -> i32 {
+    pub(in crate::game::systems) fn curio_bonus(&self, slot: SlotId) -> i32 {
         self.curio_boost
             .iter()
             .find_map(|&(owner, bonus)| (owner == slot).then_some(bonus))
@@ -273,7 +289,7 @@ impl NeutralItemsState {
     }
 }
 
-pub(super) fn artifact_potency(curio: i32, _bonus: i32) -> i32 {
+pub(in crate::game::systems) fn artifact_potency(curio: i32, _bonus: i32) -> i32 {
     100 + curio
 }
 
@@ -593,7 +609,7 @@ impl World {
             .retain(|&(s, _)| s != slot);
     }
 
-    pub(super) fn curio_artifact_bonus_pct(&self, entity: Entity) -> i32 {
+    pub(in crate::game::systems) fn curio_artifact_bonus_pct(&self, entity: Entity) -> i32 {
         if self.wears_illusion(entity) {
             return 0;
         }
@@ -626,8 +642,10 @@ impl World {
 
     /// Completes a channelled neutral artifact active (`Forager's Kit`).
     pub(crate) fn complete_neutral_active(&mut self, user: Entity, item: ItemId) {
-        if item == FORAGERS_KIT {
-            self.complete_foragers_kit(user);
+        if let Some(def) = item_def(item)
+            && matches!(def.effect, UseSpec::NeutralActive(NeutralActive::Forage))
+        {
+            self.complete_foragers_kit(user, def);
         }
     }
 
@@ -641,7 +659,6 @@ impl World {
         Some(id)
     }
 
-    /// Dispatches `UseSpec::NeutralActive`. A shielded cast still counts as a successful use.
     pub(crate) fn use_neutral_active(
         &mut self,
         user: Entity,
@@ -652,36 +669,36 @@ impl World {
         let Some(def) = item_def(item) else {
             return false;
         };
-        match item {
-            POGO_STICK => self.use_pogo_stick(user, def).is_some(),
-            RED_LEDGER => self.use_red_ledger(user).is_some(),
-            FORAGERS_KIT => self.seat_of(user).is_some(),
-            SEEDS_OF_SERENITY => self
+        let UseSpec::NeutralActive(active) = def.effect else {
+            return false;
+        };
+        match active {
+            NeutralActive::Leap => self.use_pogo_stick(user, def).is_some(),
+            NeutralActive::GoldMark => self.use_red_ledger(user).is_some(),
+            NeutralActive::Forage => self.seat_of(user).is_some(),
+            NeutralActive::RegenZone => self
                 .use_seeds_of_serenity(user, def, target, reach)
                 .is_some(),
-            MANA_DRAUGHT => self.use_mana_draught(user, def, target, reach).is_some(),
-            PSYCHIC_HEADBAND => self
+            NeutralActive::RestoreMana => self.use_mana_draught(user, def, target, reach).is_some(),
+            NeutralActive::Push => self
                 .neutral_push_target(user, target, reach)
                 .is_some_and(|on| self.push_headband_target(user, on, def)),
-            BRICK => {
-                self.cast_on_neutral_enemy(user, def, target, reach, Self::launch_neutral_missile)
-            }
-            JIDI_POLLEN_BAG => self.use_jidi_pollen_bag(user, def).is_some(),
-            FLICKER => self.use_flicker(user, def).is_some(),
-            FALLEN_SKY => self.use_fallen_sky(user, def, target, reach).is_some(),
-            HEAVY_BLADE => self.use_heavy_blade(user, item, target, reach),
-            RIFTSHADOW_PRISM => self.use_riftshadow_prism(user, def).is_some(),
-            BOOK_OF_THE_DEAD => self.use_book_of_the_dead(user, def).is_some(),
-            _ => false,
+            NeutralActive::Projectile => self
+                .neutral_enemy_target(user, target, reach)
+                .is_some_and(|on| self.launch_neutral_missile(user, on, def)),
+            NeutralActive::Pollen => self.use_jidi_pollen_bag(user, def).is_some(),
+            NeutralActive::DispelBlink => self.use_flicker(user, def).is_some(),
+            NeutralActive::MeteorBlink => self.use_fallen_sky(user, def, target, reach).is_some(),
+            NeutralActive::AreaDispel => self.use_heavy_blade(user, def, target, reach),
+            NeutralActive::Illusion => self.use_riftshadow_prism(user, def).is_some(),
+            NeutralActive::Summon => self.use_book_of_the_dead(user, def).is_some(),
         }
     }
 
     fn neutral_artifact(&self, entity: Entity) -> Option<&ItemStack> {
         self.inventory
             .get(entity)?
-            .neutral
-            .as_ref()
-            .map(|slot| &slot.artifact)
+            .carried_stack(bota_proto::NEUTRAL_SLOT)
     }
 
     fn neutral_ready(&self, entity: Entity) -> bool {
@@ -691,12 +708,12 @@ impl World {
 
     fn spend_neutral_cooldown(&mut self, entity: Entity, item: ItemId) {
         let cooldown = self.item_cooldown(entity, item);
-        if let Some(slot) = self
+        if let Some(stack) = self
             .inventory
             .get_mut(entity)
-            .and_then(|b| b.neutral.as_mut())
+            .and_then(|bag| bag.carried_stack_mut(bota_proto::NEUTRAL_SLOT))
         {
-            slot.artifact.cooldown = cooldown;
+            stack.cooldown = cooldown;
         }
     }
 
@@ -707,8 +724,14 @@ impl World {
         let mut carriers = self.entity_scratch.take();
         carriers.extend(self.inventory.iter().filter_map(|(entity, bag)| {
             let item = bag.neutral?.artifact.id;
-            (matches!(item, SAFETY_BUBBLE | STORMCRAFTER | GIANTS_RING) && self.alive(entity))
-                .then_some(entity)
+            let passive = item_def(item)?.neutral_passive?;
+            (matches!(
+                passive,
+                NeutralPassive::RegeneratingBarrier
+                    | NeutralPassive::Lightning
+                    | NeutralPassive::Trample
+            ) && self.alive(entity))
+            .then_some(entity)
         }));
         carriers
     }
@@ -784,8 +807,8 @@ impl World {
         Some(())
     }
 
-    fn complete_foragers_kit(&mut self, user: Entity) {
-        let (Some(def), Some(seat_idx)) = (item_def(FORAGERS_KIT), self.seat_of(user)) else {
+    fn complete_foragers_kit(&mut self, user: Entity, def: &ItemDef) {
+        let Some(seat_idx) = self.seat_of(user) else {
             return;
         };
         let gold = self.neutral_value(user, def, "gold_amount");
@@ -857,48 +880,6 @@ impl World {
         Some(())
     }
 
-    fn neutral_modifier(
-        &mut self,
-        source: Entity,
-        target: Entity,
-        item: ItemId,
-        kind: ModifierKind,
-        ticks: u32,
-    ) {
-        self.put_modifier(
-            target,
-            Modifier::new(kind, Some(source), Some(Inflictor::Item(item)), Some(ticks)),
-        );
-    }
-
-    fn neutral_magic_hit(
-        &mut self,
-        source: Entity,
-        item: ItemId,
-        target: Entity,
-        damage: i32,
-        amp_bp: i32,
-    ) {
-        if item == CONJURERS_CATALYST {
-            if damage > 0 {
-                self.hits.push_back(
-                    crate::game::Hit::spell(
-                        Some(source),
-                        Some(Inflictor::Item(item)),
-                        target,
-                        damage,
-                        DamageKind::Magical,
-                        amp_bp,
-                    )
-                    .with_reactive()
-                    .with_pierces_immunity(true),
-                );
-            }
-        } else {
-            self.push_item_spell_hit(source, item, target, damage, DamageKind::Magical, amp_bp);
-        }
-    }
-
     fn use_mana_draught(
         &mut self,
         user: Entity,
@@ -911,7 +892,7 @@ impl World {
                 let on = self.of_wire(wire)?;
                 if !self.alive(on)
                     || self.team.get(on) != self.team.get(user)
-                    || (on != user && !self.within_reach(user, on, rules::units(reach)))
+                    || (on != user && !self.item_in_reach(user, on, reach))
                 {
                     return None;
                 }
@@ -931,10 +912,10 @@ impl World {
         let total = flat + max_mana * pct / 100;
         let ticks = def.value_ticks("heal_duration").max(1);
         let per_tick = bota_core::mend_per_tick(total, ticks);
-        self.neutral_modifier(
+        self.put_item_modifier(
             user,
-            on,
             def.id,
+            on,
             ModifierKind::Clarity {
                 per_tick,
                 breaks: false,
@@ -945,60 +926,37 @@ impl World {
     }
 
     fn neutral_enemy_target(&self, user: Entity, target: Target, reach: i32) -> Option<Entity> {
-        let Target::Unit(wire) = target else {
-            return None;
-        };
-        let on = self.of_wire(wire)?;
-        let user_team = self.team.get(user)?;
-        let target_team = self.team.get(on)?;
-        (user_team != target_team
+        let on = self.item_unit_target(target)?;
+        (self.item_enemies(user, on) == Some(true)
             && self.living_unit(on)
-            && !self.is_spell_blocked(on, false)
-            && !self.blocks_instant_effect(on, false)
-            && (self.item_wave_c.reflecting
-                || (self.can_see_of(user, on) && self.within_reach(user, on, rules::units(reach)))))
+            && self.can_target_enemy_with_item(user, on)
+            && (self.item_wave_c.reflecting || self.item_in_reach(user, on, reach)))
         .then_some(on)
     }
 
     /// Psychic Headband's target, of either side (its row aims at both): an enemy as for any
     /// enemy-targeted artifact, or another living friendly unit within reach.
     fn neutral_push_target(&self, user: Entity, target: Target, reach: i32) -> Option<Entity> {
-        let Target::Unit(wire) = target else {
-            return None;
-        };
-        let on = self.of_wire(wire)?;
+        let on = self.item_unit_target(target)?;
         if self.team.get(on) != self.team.get(user) {
             return self.neutral_enemy_target(user, target, reach);
         }
         (on != user
             && self.living_unit(on)
             && !self.structure(on)
-            && self.within_reach(user, on, rules::units(reach)))
+            && self.item_in_reach(user, on, reach))
         .then_some(on)
-    }
-
-    /// Casts an enemy-targeted artifact. Neither Brick nor Psychic Headband, whose enemy target
-    /// is admitted the same way, is stopped by a spell shield (build 6997: Linken's Sphere stays
-    /// ready and Lotus Orb reflects neither).
-    fn cast_on_neutral_enemy(
-        &mut self,
-        user: Entity,
-        def: &ItemDef,
-        target: Target,
-        reach: i32,
-        apply: fn(&mut Self, Entity, Entity, &ItemDef) -> bool,
-    ) -> bool {
-        let Some(on) = self.neutral_enemy_target(user, target, reach) else {
-            return false;
-        };
-        apply(self, user, on, def)
     }
 
     fn push_headband_target(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
         let (Some(u_pos), Some(t_pos)) = (self.pos(user), self.pos(on)) else {
             return false;
         };
-        let dir = super::cast_helpers::unit_dir_or_facing(u_pos, t_pos, self.facing_of(user));
+        let dir = crate::game::systems::cast_helpers::unit_dir_or_facing(
+            u_pos,
+            t_pos,
+            self.facing_of(user),
+        );
         let push_len = self.neutral_value(user, def, "push_length").max(1);
         let push_ticks = def.value_ticks("push_duration").max(1);
         self.start_linear_push(user, def.id, on, Some(dir), push_len, push_ticks)
@@ -1010,7 +968,7 @@ impl World {
         let duration = def.value_ticks("debuff_duration").max(1);
         let interval = def.value_ticks("damage_interval").max(1);
         let hp_pct = self.neutral_value(user, def, "hp_damage");
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
+        let amp_bp = self.item_magic_amp(user);
         let enemies = self.enemy_area_targets(user, at, radius, false);
         if enemies.is_empty() {
             return Some(());
@@ -1050,32 +1008,21 @@ impl World {
         self.tick.saturating_add(left.unwrap_or(0))
     }
 
-    /// Throws the Brick: a disjointable missile at its `projectile_speed`, landing in
-    /// [`Self::land_brick`].
     fn launch_neutral_missile(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
-        let (Some(from), Some(to), Some(&side)) =
-            (self.pos(user), self.pos(on), self.team.get(user))
-        else {
-            return false;
-        };
-        self.spawn_tracking_projectile(
-            from,
-            side,
-            crate::game::TrackingProjectile {
-                owner: user,
-                target: on,
-                last_pos: to,
-                speed: def.value_int("projectile_speed").max(1),
-                disjointable: true,
-                payload: crate::game::TrackingPayload::ItemEffect {
-                    item: def.id,
-                    source_team: side,
+        self.item_origin(user).is_some_and(|origin| {
+            self.launch_item_projectile(
+                user,
+                def.id,
+                on,
+                origin,
+                ItemProjectile {
+                    speed: def.value_int("projectile_speed").max(1),
+                    disjointable: true,
                     blockable: false,
                     reflected: false,
                 },
-            },
-        );
-        true
+            )
+        })
     }
 
     /// Lands an artifact's missile. The Brick takes `barrier_damage` off the target's barriers,
@@ -1202,10 +1149,10 @@ impl World {
             bota_core::move_towards(from, at, rules::units(reach))
         });
         let land_ticks = def.value_ticks("land_time").max(1);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
+        let amp_bp = self.item_magic_amp(user);
         // Hide/invulnerable briefly while falling as a meteor (reuses MantaPhase 1.0s invuln).
         self.disjoint(user);
-        self.neutral_modifier(user, user, FALLEN_SKY, ModifierKind::MantaPhase, land_ticks);
+        self.put_item_modifier(user, FALLEN_SKY, user, ModifierKind::MantaPhase, land_ticks);
         let entry = FallenSkyDrop {
             caster: user,
             team,
@@ -1226,10 +1173,7 @@ impl World {
     /// Witchbane's Cleanse: a basic dispel of allies' debuffs and enemies' buffs around the
     /// point, with no damage (build 6997: allies lose a Diffusal slow, enemies Windrun, and no
     /// unit's health moves).
-    fn use_heavy_blade(&mut self, user: Entity, item: ItemId, target: Target, reach: i32) -> bool {
-        let Some(def) = item_def(item) else {
-            return false;
-        };
+    fn use_heavy_blade(&mut self, user: Entity, def: &ItemDef, target: Target, reach: i32) -> bool {
         let Some((at, _)) = self.neutral_point(user, target, reach) else {
             return false;
         };
@@ -1350,19 +1294,6 @@ impl World {
             .retain(|&(_, at)| now < at + FLICKER_DAMAGE_WINDOW);
     }
 
-    /// Runs `tick` over a list, keeping the entries it returns `true` for. Entries the callbacks
-    /// add meanwhile follow the kept ones, in the order they were added.
-    pub(crate) fn retain_neutral<T>(
-        &mut self,
-        entries: impl Fn(&mut NeutralItemsState) -> &mut Vec<T>,
-        mut tick: impl FnMut(&mut Self, &mut T) -> bool,
-    ) {
-        let mut held = std::mem::take(entries(&mut self.neutral_items_rt));
-        held.retain_mut(|entry| tick(self, entry));
-        let added = std::mem::replace(entries(&mut self.neutral_items_rt), held);
-        entries(&mut self.neutral_items_rt).extend(added);
-    }
-
     /// What a carrier's Safety Bubble holds when full, in hundredths of a hit point: its
     /// `shield`, raised by Dormant Curio (125 to 162.5) and the carrier's artifact potency.
     fn safety_bubble_capacity(&self, carrier: Entity, def: &ItemDef) -> i32 {
@@ -1427,25 +1358,20 @@ impl World {
     }
 
     fn tick_spellslingers(&mut self) {
-        self.retain_neutral(
-            |rt| &mut rt.spellslingers,
+        self.retain_item_records(
+            |world| &mut world.neutral_items_rt.spellslingers,
             |world, s| {
                 if !world.alive(s.entity) {
                     return false;
                 }
-                if s.clock.advance(world.tick) {
-                    let restore = if s.clock.running() {
-                        s.mana_per_pulse.min(s.remaining)
-                    } else {
-                        s.remaining
-                    };
-                    s.remaining -= restore;
-                    if restore > 0
-                        && let (Some(pool), Some(st)) =
-                            (world.mana.get_mut(s.entity), world.stats.get(s.entity))
-                    {
-                        pool.restore(Fixed::from_int(restore), st.max_mana);
-                    }
+                if let Some(restore) =
+                    s.clock
+                        .take_due(world.tick, s.mana_per_pulse, &mut s.remaining)
+                    && restore > 0
+                    && let (Some(pool), Some(st)) =
+                        (world.mana.get_mut(s.entity), world.stats.get(s.entity))
+                {
+                    pool.restore(Fixed::from_int(restore), st.max_mana);
                 }
                 s.clock.running() && s.remaining > 0
             },
@@ -1453,8 +1379,8 @@ impl World {
     }
 
     fn tick_pendulums(&mut self) {
-        self.retain_neutral(
-            |rt| &mut rt.pendulums,
+        self.retain_item_records(
+            |world| &mut world.neutral_items_rt.pendulums,
             |world, p| {
                 if !world.alive(p.entity)
                     || world
@@ -1465,28 +1391,23 @@ impl World {
                 {
                     return false;
                 }
-                if p.remaining > 0 && p.clock.advance(world.tick) {
-                    let dmg = if !p.clock.running() {
-                        p.remaining
-                    } else {
-                        p.per_pulse.min(p.remaining)
-                    };
-                    p.remaining -= dmg;
-                    if dmg > 0 {
-                        let mut hit = Hit::spell(
-                            p.source,
-                            Some(Inflictor::Item(PROPHETS_PENDULUM)),
-                            p.entity,
-                            dmg,
-                            DamageKind::Pure,
-                            rules::NOMINAL_BP,
-                        )
-                        .with_removal(true)
-                        .with_spares(p.spares)
-                        .with_effect(crate::game::HitEffect::PendulumRepayment);
-                        hit.spell = false;
-                        world.hits.push_back(hit);
-                    }
+                if p.remaining > 0
+                    && let Some(dmg) = p.clock.take_due(world.tick, p.per_pulse, &mut p.remaining)
+                    && dmg > 0
+                {
+                    let mut hit = Hit::spell(
+                        p.source,
+                        Some(Inflictor::Item(PROPHETS_PENDULUM)),
+                        p.entity,
+                        dmg,
+                        DamageKind::Pure,
+                        rules::NOMINAL_BP,
+                    )
+                    .with_removal(true)
+                    .with_spares(p.spares)
+                    .with_effect(crate::game::HitEffect::PendulumRepayment);
+                    hit.spell = false;
+                    world.hits.push_back(hit);
                 }
                 p.clock.running() && p.remaining > 0
             },
@@ -1494,8 +1415,8 @@ impl World {
     }
 
     fn tick_neutral_dots(&mut self) {
-        self.retain_neutral(
-            |rt| &mut rt.dots,
+        self.retain_item_records(
+            |world| &mut world.neutral_items_rt.dots,
             |world, d| {
                 if !world.alive(d.target) {
                     return false;
@@ -1523,7 +1444,7 @@ impl World {
     /// one hit point after magic resistance (build 6997: 23, 13, 3, then 1 at 50%).
     fn pulse_neutral_dot(&mut self, dot: &NeutralDot) {
         if dot.item != JIDI_POLLEN_BAG {
-            self.neutral_magic_hit(
+            self.push_item_magic_hit(
                 dot.source,
                 dot.item,
                 dot.target,
@@ -1574,10 +1495,10 @@ impl World {
         let duration = def.value_ticks("slow_duration").max(1);
         let foes =
             self.area_targets(AreaQuery::enemies(side, at, reach, Pierce::NoBkb).seen_by(side));
-        let amp_bp = self.outgoing_spell_amp_bp(Some(source), DamageKind::Magical);
+        let amp_bp = self.item_magic_amp(source);
         for &foe in foes.iter().take(count) {
-            self.neutral_magic_hit(source, def.id, foe, damage, amp_bp);
-            self.neutral_modifier(source, foe, def.id, slow, duration);
+            self.push_item_magic_hit(source, def.id, foe, damage, amp_bp);
+            self.put_item_modifier(source, def.id, foe, slow, duration);
         }
         !foes.is_empty()
     }
@@ -1626,7 +1547,7 @@ impl World {
             DamageKind::Physical,
             Some(Inflictor::Item(RATTLECAGE)),
         );
-        self.neutral_modifier(source, target, RATTLECAGE, kind, duration);
+        self.put_item_modifier(source, RATTLECAGE, target, kind, duration);
     }
 
     fn tick_giants_ring(&mut self, carriers: &[Entity]) {
@@ -1661,9 +1582,9 @@ impl World {
             if dmg <= 0 {
                 continue;
             }
-            let amp_bp = self.outgoing_spell_amp_bp(Some(carrier), DamageKind::Magical);
+            let amp_bp = self.item_magic_amp(carrier);
             for foe in self.enemy_area_targets(carrier, at, Radius::aoe(radius), false) {
-                self.neutral_magic_hit(carrier, GIANTS_RING, foe, dmg, amp_bp);
+                self.push_item_magic_hit(carrier, GIANTS_RING, foe, dmg, amp_bp);
             }
         }
         self.neutral_items_rt
@@ -1675,8 +1596,8 @@ impl World {
         let Some(def) = item_def(FALLEN_SKY) else {
             return;
         };
-        self.retain_neutral(
-            |rt| &mut rt.fallen_skies,
+        self.retain_item_records(
+            |world| &mut world.neutral_items_rt.fallen_skies,
             |world, drop| {
                 if world.tick < drop.land_tick {
                     return true;
@@ -1733,9 +1654,9 @@ impl World {
                 continue;
             }
             let index = usize::from(structure);
-            self.neutral_magic_hit(caster, FALLEN_SKY, unit, impact[index], amp_bp);
+            self.push_item_magic_hit(caster, FALLEN_SKY, unit, impact[index], amp_bp);
             if !structure {
-                self.neutral_modifier(caster, unit, FALLEN_SKY, ModifierKind::Stunned, stun_ticks);
+                self.put_item_modifier(caster, FALLEN_SKY, unit, ModifierKind::Stunned, stun_ticks);
             }
             let kind = ModifierKind::MeteorBurn {
                 dps: burn[index],
@@ -1744,7 +1665,7 @@ impl World {
                 since: self.tick,
                 damage_amp_bp: amp_bp,
             };
-            self.neutral_modifier(caster, unit, FALLEN_SKY, kind, burn_ticks + 1);
+            self.put_item_modifier(caster, FALLEN_SKY, unit, kind, burn_ticks + 1);
         }
         self.ensure_stats(caster);
     }
@@ -1766,25 +1687,25 @@ impl World {
         if !self.foes(attacker, victim) {
             return;
         }
-        // Attacker-side procs (skip structures/wards/couriers).
-        let valid_target = self.neutral_combat_target(victim) && !self.structure(victim);
-        // Vile Phial's count and Witchbane's Subjugate wait on no cooldown.
-        if valid_target
+        if self.neutral_combat_target(victim)
+            && !self.structure(victim)
             && let Some(def) = self.equipped_neutral_artifact(attacker).and_then(item_def)
-            && (matches!(def.id, VILE_PHIAL | HEAVY_BLADE) || self.neutral_ready(attacker))
+            && let Some(NeutralPassive::OnAttack { effect, waits }) = def.neutral_passive
+            && (!waits || self.neutral_ready(attacker))
         {
-            match def.id {
-                VILE_PHIAL => self.proc_vile_phial(attacker, victim, def),
-                GUNPOWDER_GAUNTLETS => self.proc_gunpowder_gauntlets(attacker, victim, def, dealt),
-                SERRATED_SHIV => self.proc_serrated_shiv(attacker, victim, def, potency),
-                MIND_BREAKER => self.proc_mind_breaker(attacker, victim, def, potency),
-                HEAVY_BLADE => self.proc_witchbane(attacker, victim, def),
-                _ => {}
+            match effect {
+                NeutralAttack::HitCounter => self.proc_vile_phial(attacker, victim, def),
+                NeutralAttack::Splash => {
+                    self.proc_gunpowder_gauntlets(attacker, victim, def, dealt)
+                }
+                NeutralAttack::Bleed => self.proc_serrated_shiv(attacker, victim, def, potency),
+                NeutralAttack::Silence => self.proc_mind_breaker(attacker, victim, def, potency),
+                NeutralAttack::ManaDamage => self.proc_witchbane(attacker, victim, def),
             }
         }
         if dealt > 0
-            && self.equipped_neutral_artifact(victim) == Some(DEFIANT_SHELL)
-            && let Some(def) = item_def(DEFIANT_SHELL)
+            && let Some(def) = self.equipped_neutral_artifact(victim).and_then(item_def)
+            && def.neutral_passive == Some(NeutralPassive::Counterattack)
         {
             self.proc_defiant_shell(victim, attacker, def);
         }
@@ -1805,7 +1726,7 @@ impl World {
         let splash_pct = i64::from(def.value_int("splash_pct").max(0));
         self.spend_neutral_cooldown(attacker, GUNPOWDER_GAUNTLETS);
         let amp_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
-        self.neutral_magic_hit(attacker, GUNPOWDER_GAUNTLETS, victim, bonus, amp_bp);
+        self.push_item_magic_hit(attacker, GUNPOWDER_GAUNTLETS, victim, bonus, amp_bp);
         let share = |amount: i32| (i64::from(amount.max(0)) * splash_pct / 100) as i32;
         let (attack_splash, magic_splash) = (share(dealt), share(bonus));
         if (attack_splash > 0 || magic_splash > 0)
@@ -1825,7 +1746,7 @@ impl World {
                         crate::game::Category::Plain,
                     );
                 }
-                self.neutral_magic_hit(attacker, GUNPOWDER_GAUNTLETS, foe, magic_splash, amp_bp);
+                self.push_item_magic_hit(attacker, GUNPOWDER_GAUNTLETS, foe, magic_splash, amp_bp);
             }
         }
     }
@@ -1842,7 +1763,7 @@ impl World {
         // At most `max_mana`, an `i32` itself, for any percentage up to a hundred.
         let rider = (max_mana * pct / 100).min(i64::from(i32::MAX)) as i32;
         let amp_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
-        self.neutral_magic_hit(attacker, HEAVY_BLADE, victim, rider, amp_bp);
+        self.push_item_magic_hit(attacker, HEAVY_BLADE, victim, rider, amp_bp);
     }
 
     fn proc_defiant_shell(&mut self, defender: Entity, attacker: Entity, def: &ItemDef) {
@@ -1916,7 +1837,7 @@ impl World {
                 .max(1);
             let interval = rules::TICKS_PER_SECOND;
             let clock = PulseClock::new(self.tick, dur, interval);
-            let amp_bp = self.outgoing_spell_amp_bp(Some(attacker), DamageKind::Magical);
+            let amp_bp = self.item_magic_amp(attacker);
             self.neutral_items_rt.insert_dot(NeutralDot {
                 source: attacker,
                 target: victim,
@@ -1988,7 +1909,7 @@ impl World {
             control: Control::Silence,
             effect: EffectId::SILENCED,
         };
-        self.neutral_modifier(attacker, victim, MIND_BREAKER, kind, dur);
+        self.put_item_modifier(attacker, MIND_BREAKER, victim, kind, dur);
     }
 
     pub(crate) fn on_damage_landed_neutral(&mut self, felt: &[Landed]) {
@@ -2081,7 +2002,7 @@ impl World {
         };
         let hero_dmg = self.neutral_value(caster, def, "damage");
         let creep_dmg = self.neutral_value(caster, def, "damage_creep");
-        let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let amp_bp = self.item_magic_amp(caster);
         let foes =
             self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false);
         for _ in 0..procs {
@@ -2094,7 +2015,20 @@ impl World {
                 } else {
                     creep_dmg
                 };
-                self.neutral_magic_hit(caster, CONJURERS_CATALYST, foe, dmg, amp_bp);
+                if dmg > 0 {
+                    self.hits.push_back(
+                        Hit::spell(
+                            Some(caster),
+                            Some(Inflictor::Item(CONJURERS_CATALYST)),
+                            foe,
+                            dmg,
+                            DamageKind::Magical,
+                            amp_bp,
+                        )
+                        .with_reactive()
+                        .with_pierces_immunity(true),
+                    );
+                }
             }
         }
     }
@@ -2130,8 +2064,8 @@ impl World {
         let Some(def) = self.equipped_neutral_artifact(caster).and_then(item_def) else {
             return;
         };
-        match def.id {
-            SPELLSLINGER if mana_spent > 0 => {
+        match def.neutral_passive {
+            Some(NeutralPassive::OnCast(NeutralCast::RestoreMana)) if mana_spent > 0 => {
                 let total = mana_spent * self.neutral_value(caster, def, "mana_pct") / 100;
                 if total > 0 {
                     let dur = def.value_ticks("duration").max(1);
@@ -2146,7 +2080,7 @@ impl World {
                     });
                 }
             }
-            DEZUN_BLOODRITE if mana_spent > 0 => {
+            Some(NeutralPassive::OnCast(NeutralCast::SpendHealth)) if mana_spent > 0 => {
                 let hp_cost = mana_spent * def.value_int("health_pct") / 100;
                 if hp_cost > 0
                     && let Some(pool) = self.health.get_mut(caster)
@@ -2154,7 +2088,9 @@ impl World {
                     pool.hp = (pool.hp - Fixed::from_int(hp_cost)).max(Fixed::ONE);
                 }
             }
-            BALMHOOK => self.grant_balmhook_buff(caster, target),
+            Some(NeutralPassive::OnCast(NeutralCast::HealOnRestoration)) => {
+                self.grant_balmhook_buff(caster, target)
+            }
             _ => {}
         }
     }
@@ -2202,7 +2138,7 @@ impl World {
             breaks: false,
         };
         let dur = def.value_ticks("buff_duration").max(1);
-        self.neutral_modifier(carrier, friend, BALMHOOK, kind, dur);
+        self.put_item_modifier(carrier, BALMHOOK, friend, kind, dur);
     }
 
     /// Clears combat transients so buyback starts clean. Preserves persistent artifact state

@@ -527,7 +527,7 @@ impl World {
             None,
         );
         let mut laid = self.laid_by(spec.attacker, spec.target, potency);
-        let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
+        let laid_true_strike = super::item_runtime::laid_has_true_strike(&laid);
         let pierced = self.roll_pierces(spec.attacker, spec.target, stats, potency);
         let (crit_pct, critical) = (boost.crit_pct, boost.critical);
         let tidebringer =

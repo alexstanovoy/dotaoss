@@ -231,7 +231,7 @@ pub struct HitCx<'a> {
     pub requiem_line: &'a mut Table<crate::game::RequiemLine>,
     /// Neutral artifact runtime defenses (Safety Bubble barrier, Prophet's Pendulum delay).
     pub bodyguard_barriers: &'a mut [super::marci::BodyguardBarrier],
-    pub neutral_items_rt: &'a mut super::neutral_items_rt::NeutralItemsState,
+    pub neutral_items_rt: &'a mut super::item_runtime::neutral::NeutralItemsState,
     /// Active Treant Protector Living Armor decaying damage blocks.
     pub living_armor_blocks: &'a mut Vec<super::treant::LivingArmorBlock>,
     /// Whether every cooldown comes to nothing (`-wtf`).
@@ -882,7 +882,7 @@ impl HitCx<'_> {
             return false;
         }
         if let Some(on_it) = self.modifiers.get_mut(target) {
-            if super::item_wave_c::wears_counterspell(on_it) {
+            if super::item_runtime::wears_counterspell(on_it) {
                 return true;
             }
             // A spent transferred block lapses with the expiries, as one at its end does.
@@ -1013,7 +1013,7 @@ impl HitCx<'_> {
             .stats
             .get(unit)
             .map_or(0, |stats| stats.bonus_potency_pct);
-        super::neutral_items_rt::artifact_potency(curio, evolved)
+        super::item_runtime::neutral::artifact_potency(curio, evolved)
     }
 
     fn attack_misses(&mut self, blow: Hit, stat: &Stats, confirmed: bool) -> bool {
@@ -1120,7 +1120,7 @@ impl HitCx<'_> {
         };
         let attacker_amp = attacker_debuff_amp(stats, blow.source);
         let fresh_cut = lay(*blow, struck, attacker_amp, modifiers, tick);
-        let mana_burn_bonus = super::item_wave_b::apply_mana_burn(
+        let mana_burn_bonus = super::item_runtime::apply_mana_burn(
             blow,
             struck.foe,
             struck.kind,
@@ -1334,7 +1334,7 @@ impl HitCx<'_> {
             hits.push_back(riding_magic(
                 &blow,
                 atk_magic,
-                Inflictor::Item(super::neutral_items_rt::ENHANCEMENT_AUDACIOUS),
+                Inflictor::Item(super::item_runtime::neutral::ENHANCEMENT_AUDACIOUS),
                 rules::NOMINAL_BP,
             ));
         }
@@ -1765,8 +1765,8 @@ impl HitCx<'_> {
             .filter(|def| {
                 matches!(
                     def.id,
-                    super::neutral_items_rt::SAFETY_BUBBLE
-                        | super::neutral_items_rt::PROPHETS_PENDULUM
+                    super::item_runtime::neutral::SAFETY_BUBBLE
+                        | super::item_runtime::neutral::PROPHETS_PENDULUM
                 )
             })
             .map(|def| (def, self.artifact_potency(blow.target)));
@@ -2863,7 +2863,7 @@ fn lay(
                 _ => None,
             });
         let potency = blow.laid.potency;
-        if super::item_wave_b::accepts_mr_potency(worn, potency) {
+        if super::item_runtime::accepts_mr_potency(worn, potency) {
             let kind = ModifierKind::LaidMagicResist {
                 item: mr_item,
                 potency,

@@ -608,10 +608,10 @@ impl Fnv {
             Ethereal(15) { u64 ticks, int magic_pct },
             GrisGris => 16,
             TargetNuke(17) { int damage, u64 kind, flag kills_illusions, int heal_pct },
-            Purge(18) {
-                u64 enemy_ticks, u64 enemy_rate, u64 ally_ticks, int ally_speed_pct,
-                u64 ally_rate, flag allow_ally, int radius
-            },
+            Purge(18, s) [
+                u64 s.enemy_ticks, u64 s.enemy_rate, u64 s.ally_ticks, int s.ally_speed_pct,
+                u64 s.ally_rate, flag s.allow_ally, int s.radius
+            ],
             custom UseSpec::ForcePush(kind) => digest_enum!(self, kind, crate::ForceKind {
                 Force(19, 1) { int push_length, u64 push_ticks, int enemy_range },
                 Pike(19, 2) {
@@ -649,7 +649,9 @@ impl Fnv {
             Manta => 29, UnholyToggle => 30, Transmute => 31,
             Dominate(32) { flag overlord },
             Meteor(33) { int radius, int impact_hp_pct },
-            StaticCharge => 34, RapierToggle => 35, NeutralActive => 36,
+            StaticCharge => 34, RapierToggle => 35,
+            // The artifact ID already selects the runtime action in the catalogue's wire digest.
+            custom UseSpec::NeutralActive(_) => self.u64(36),
             custom UseSpec::Support(support) => self.u64(64).support(support),
             custom UseSpec::Wave(crate::AreaWaveSpec { pierces_immunity, radius, speed, damage, debuff, vision_radius, vision_ticks }) => {
                 let h = digest_fields!(self, u64 65, flag pierces_immunity, int radius, int speed, int damage, u64 debuff);
@@ -682,6 +684,8 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
     digest_struct!(Fnv::NEW, *def, ItemDef {
         // What it shares is digested as `wait_key`, which the group works out.
         skip wait_group,
+        // Artifact hooks were originally selected by ID in the server.
+        skip neutral_passive,
         id => |h| h.u64(id.0 as u64).u64(item_identifier_digest(id.0)),
         key: text, cost: int,
         u64 [charges, stack_limit, cast_charges, cooldown],

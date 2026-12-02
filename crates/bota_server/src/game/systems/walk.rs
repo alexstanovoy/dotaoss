@@ -109,7 +109,7 @@ impl World {
         last_valid: Option<Vec2>,
     ) {
         const PENDING: u8 = 1 << 2;
-        let state = crate::game::systems::item_wave_c::PathingCapState {
+        let state = crate::game::systems::item_runtime::PathingCapState {
             entity: unit,
             caps: now_caps | PENDING,
             tree_radius,
@@ -158,7 +158,7 @@ impl World {
                 .or_else(|| old.and_then(|s| s.last_valid));
             let lost_cap = (prev_caps & !now_caps) != 0;
             if (now_caps & FLIGHT) != 0 || (now_caps != 0 && !(was_pending || lost_cap)) {
-                next.push(crate::game::systems::item_wave_c::PathingCapState {
+                next.push(crate::game::systems::item_runtime::PathingCapState {
                     entity,
                     caps: now_caps,
                     tree_radius: 0,
@@ -166,7 +166,7 @@ impl World {
                 });
             } else if was_pending || lost_cap {
                 if now_caps != 0 {
-                    next.push(crate::game::systems::item_wave_c::PathingCapState {
+                    next.push(crate::game::systems::item_runtime::PathingCapState {
                         entity,
                         caps: now_caps,
                         tree_radius: 0,

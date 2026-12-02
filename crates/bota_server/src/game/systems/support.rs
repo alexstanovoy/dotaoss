@@ -3,6 +3,7 @@
 use bota_core::{AreaSupport, ItemDef, ModifierKind, cooldown_after, effect_def, rules};
 use bota_proto::{Inflictor, ItemId};
 
+use super::item_runtime::ItemProjectile;
 use crate::game::{Dispel, DispelPower, Entity, Modifier, Radius, World};
 
 impl World {
@@ -101,9 +102,7 @@ impl World {
         } else {
             support.grants
         };
-        for &index in grants {
-            self.grant_modifier(user, target, (item, def), index);
-        }
+        self.grant_item_templates(user, target, (item, def), grants);
         if !locked && let Some(index) = support.lockout {
             let template = def.modifiers[usize::from(index)];
             self.put_modifier(
@@ -243,6 +242,18 @@ impl World {
         }
     }
 
+    fn grant_item_templates(
+        &mut self,
+        user: Entity,
+        target: Entity,
+        item: (ItemId, &ItemDef),
+        grants: &[u8],
+    ) {
+        for &index in grants {
+            self.grant_modifier(user, target, item, index);
+        }
+    }
+
     /// Reusable unit-targeted item active (`UseSpec::TargetEffect`): instant or homing projectile.
     pub(crate) fn use_target_effect(
         &mut self,
@@ -252,10 +263,7 @@ impl World {
         spec: bota_core::TargetEffectSpec,
         target: bota_proto::Target,
     ) -> bool {
-        let bota_proto::Target::Unit(wire) = target else {
-            return false;
-        };
-        let Some(on) = self.of_wire(wire).filter(|&u| self.alive(u)) else {
+        let Some(on) = self.item_live_target(target) else {
             return false;
         };
         let (Some(side), Some(target_side), Some(kind)) = (
@@ -291,27 +299,20 @@ impl World {
             return false;
         }
         if let Some(speed) = spec.projectile_speed {
-            let (Some(from), Some(to)) = (self.pos(user), self.pos(on)) else {
-                return false;
-            };
-            self.spawn_tracking_projectile(
-                from,
-                side,
-                crate::game::TrackingProjectile {
-                    owner: user,
-                    target: on,
-                    last_pos: to,
-                    speed,
-                    disjointable: spec.disjointable,
-                    payload: crate::game::TrackingPayload::ItemEffect {
-                        item,
-                        source_team: side,
+            return self.pos(user).is_some_and(|from| {
+                self.launch_item_projectile(
+                    user,
+                    item,
+                    on,
+                    (from, side),
+                    ItemProjectile {
+                        speed,
+                        disjointable: spec.disjointable,
                         blockable: !ally,
                         reflected: self.item_wave_c.reflecting,
                     },
-                },
-            );
-            return true;
+                )
+            });
         }
         if !ally && self.check_item_spell_shield(user, on, item) {
             return true;
@@ -348,33 +349,22 @@ impl World {
             Radius::aoe(spec.radius),
             spec.pierces_immunity,
         );
-        if let Some(speed) = spec.projectile_speed {
-            for enemy in enemies {
-                if let Some(to) = self.pos(enemy) {
-                    self.spawn_tracking_projectile(
-                        user_pos,
-                        side,
-                        crate::game::TrackingProjectile {
-                            owner: user,
-                            target: enemy,
-                            last_pos: to,
-                            speed,
-                            disjointable: spec.disjointable,
-                            payload: crate::game::TrackingPayload::ItemEffect {
-                                item,
-                                source_team: side,
-                                blockable: false,
-                                reflected: false,
-                            },
-                        },
-                    );
-                }
-            }
-        } else {
-            for enemy in enemies {
-                for &index in spec.enemy_grants {
-                    self.grant_modifier(user, enemy, (item, def), index);
-                }
+        for enemy in enemies {
+            if let Some(speed) = spec.projectile_speed {
+                self.launch_item_projectile(
+                    user,
+                    item,
+                    enemy,
+                    (user_pos, side),
+                    ItemProjectile {
+                        speed,
+                        disjointable: spec.disjointable,
+                        blockable: false,
+                        reflected: false,
+                    },
+                );
+            } else {
+                self.grant_item_templates(user, enemy, (item, def), spec.enemy_grants);
                 self.ensure_stats(enemy);
             }
         }
@@ -436,15 +426,13 @@ impl World {
                 if self.is_spell_blocked(target, spec.pierces_immunity) {
                     return;
                 }
-                for &index in spec.enemy_grants {
-                    self.grant_modifier(proj.owner, target, (item, def), index);
-                }
+                self.grant_item_templates(proj.owner, target, (item, def), spec.enemy_grants);
                 self.ensure_stats(target);
             }
             effect
                 if !ally
-                    && (matches!(effect, bota_core::UseSpec::NeutralActive)
-                        || item == super::neutral_items_rt::RATTLECAGE) =>
+                    && (matches!(effect, bota_core::UseSpec::NeutralActive(_))
+                        || item == super::item_runtime::neutral::RATTLECAGE) =>
             {
                 self.land_neutral_missile(proj.owner, target, item);
             }
@@ -470,9 +458,7 @@ impl World {
         } else {
             spec.enemy_grants
         };
-        for &index in grants {
-            self.grant_modifier(user, target, (item, def), index);
-        }
+        self.grant_item_templates(user, target, (item, def), grants);
         self.ensure_stats(target);
         if !ally
             && let Some(dmg) = spec.enemy_damage

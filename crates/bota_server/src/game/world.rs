@@ -177,13 +177,13 @@ world_tables! {
         /// Active Witch Doctor Death Wards and delayed Paralyzing Cask bounces.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub witch_doctor: crate::game::WitchDoctorState = crate::game::WitchDoctorState::default();
-        /// Item Wave C zones, scans, passive cooldowns, and reflection guard.
+        /// Item zones, scans, passive cooldowns, and reflection guard.
         /// Empty by default, contributing zero bytes to the world fingerprint when unused.
         pub item_wave_c: crate::game::ItemWaveCState = crate::game::ItemWaveCState::default();
-        /// Active Item Wave D state (Essence Distiller bottles, Bloodslinger shots, charge timers).
+        /// Essence Distiller bottles and Bloodslinger shots.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub item_wave_d: crate::game::ItemWaveDState = crate::game::ItemWaveDState::default();
-        /// Active Item Wave E runtime state (Manta splits, Meteors, Midas recharges, Aeon procs).
+        /// Manta splits, Meteor channels, Aeon procs, and Static Charge draws.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub item_wave_e: crate::game::ItemWaveEState = crate::game::ItemWaveEState::default();
         /// Active Sniper Shrapnel zones, charges, and Assassinate kill tracking.
@@ -210,7 +210,7 @@ world_tables! {
         pub razor: crate::game::RazorState = crate::game::RazorState::default();
         pub crystal_maiden: crate::game::CrystalMaidenState =
             crate::game::CrystalMaidenState::default();
-        /// Active Wave F4b neutral artifact runtime state (zones, barriers, procs, broken regalia).
+        /// Active neutral artifact runtime state (zones, barriers, procs, broken regalia).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub neutral_items_rt: crate::game::NeutralItemsState = crate::game::NeutralItemsState::default();
         /// Recent non-fountain teleport starts for the 25s / 1100u multi-TP channel penalty.
@@ -1883,7 +1883,7 @@ impl World {
     /// Modifiers, hooks, requiem lines, grenades, the forest, backdoor
     /// protection, auras and Scan.
     fn step_effects(&mut self) {
-        self.tick_item_wave_c();
+        self.tick_item_effects();
         self.step_ability_clocks();
         self.tick_modifiers();
         self.step_kit_effects();
@@ -2176,7 +2176,7 @@ impl World {
         self.on_damage_treant(felt);
         self.return_active_damage(felt);
         self.on_damage_tormentor(felt);
-        self.on_damage_item_wave_e(felt);
+        self.on_damage_static_charge(felt);
         self.on_damage_kraken_shell(felt);
         self.on_damage_bristleback(felt);
         self.on_damage_landed_neutral(felt);

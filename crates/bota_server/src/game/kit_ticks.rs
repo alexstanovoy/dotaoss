@@ -82,8 +82,8 @@ impl World {
         tick!(self, tick_axe, ; Ability(Ab::BATTLE_HUNGER), Effect(Ef::ONE_MAN_ARMY), Effect(Ef::BATTLE_HUNGER), Effect(Ef::BATTLE_HUNGER_SELF_MOVESPEED), BattleHungerMoveSpeedTalent);
         tick!(self, tick_earthshaker, !self.fissures.is_idle());
         tick!(self, tick_witch_doctor, !self.witch_doctor.is_idle(); Effect(Ef::GRISGRIS_COUNTER));
-        self.tick_item_wave_d();
-        self.tick_item_wave_e();
+        self.tick_item_charge_effects();
+        self.tick_special_items();
         tick!(self, tick_necrophos, ; Ability(Ab::HEARTSTOPPER_AURA), Effect(Ef::NECROPHOS_GHOST_SHROUD));
         tick!(self, tick_sniper, !self.sniper.is_idle(), !self.owned_effects.records.shrapnel_zones.is_empty(); Effect(Ef::ASSASSINATE_TARGET));
         tick!(self, tick_tidehunter, !self.tidehunter.is_idle(); Ability(Ab::LEVIATHANS_CATCH), Effect(Ef::TIDEHUNTER_LEVIATHANS_CATCH));

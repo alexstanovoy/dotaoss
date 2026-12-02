@@ -376,7 +376,7 @@ impl World {
     fn apply_grapple_arrival(
         &mut self,
         owner: Entity,
-        pull: crate::game::systems::item_wave_c::GrapplePull,
+        pull: crate::game::systems::item_runtime::GrapplePull,
     ) {
         let slow = bota_core::StatDelta {
             move_speed_pct: -i16::try_from(pull.slow_pct).unwrap_or(0),

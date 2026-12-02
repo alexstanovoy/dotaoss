@@ -79,6 +79,29 @@ pub struct TargetEffectSpec {
     pub enemy_damage: Option<EffectDamage>,
 }
 
+impl TargetEffectSpec {
+    pub(crate) const fn enemy(grants: &'static [u8]) -> Self {
+        Self {
+            team: ItemTargetTeam::Enemy,
+            enemy_grants: grants,
+            ..Self::ally(&[])
+        }
+    }
+
+    pub(crate) const fn ally(grants: &'static [u8]) -> Self {
+        Self {
+            team: ItemTargetTeam::Ally,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: &[],
+            ally_grants: grants,
+            self_grants: &[],
+            enemy_damage: None,
+        }
+    }
+}
+
 /// An area-of-effect item active (self-centered for `Aim::Own`, point-targeted for `Aim::Point`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AreaEffectSpec {
@@ -88,6 +111,18 @@ pub struct AreaEffectSpec {
     pub projectile_speed: Option<i32>,
     pub disjointable: bool,
     pub enemy_grants: &'static [u8],
+}
+
+impl AreaEffectSpec {
+    pub(crate) const fn enemies(radius: i32, grants: &'static [u8]) -> Self {
+        Self {
+            radius,
+            pierces_immunity: false,
+            projectile_speed: None,
+            disjointable: false,
+            enemy_grants: grants,
+        }
+    }
 }
 
 /// Cooldown acceleration while an enemy hero is within `radius` (Skypiercer).
@@ -300,6 +335,14 @@ pub struct AreaSupport {
 }
 
 impl AreaSupport {
+    pub(crate) const fn bearer(grants: &'static [u8]) -> Self {
+        Self {
+            grants,
+            reaches: Reach::Bearer,
+            ..Self::recovery(0, 0, 0)
+        }
+    }
+
     pub const fn recovery(radius: i32, health: i32, mana: i32) -> Self {
         Self {
             radius,

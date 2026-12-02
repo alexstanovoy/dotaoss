@@ -3,7 +3,7 @@
 use bota_core::{ModifierKind, courier_home_facing, courier_home_pos, rules};
 use bota_proto::{AbilityId, Inflictor};
 
-use crate::game::{Errand, Inventory, Modifier, UnitOrder, World};
+use crate::game::{Errand, Inventory, ItemStack, Modifier, UnitOrder, World};
 
 use crate::engine::Entity;
 use bota_core::heroes::marci::data::MARCI_SPECIAL_DELIVERY_V;
@@ -249,11 +249,11 @@ impl World {
     /// carrying nothing, goes home. What it takes it carries on to its owner
     /// at once.
     fn take_the_stash(&mut self, seat: usize, courier: Entity) -> bool {
-        if self.seats[seat].stash.held().count() == 0 {
+        if self.seats[seat].stash.held().next().is_none() {
             let carrying = self
                 .inventory
                 .get(courier)
-                .is_some_and(|bag| bag.held().count() > 0);
+                .is_some_and(|bag| bag.held().next().is_some());
             self.errand.insert(
                 courier,
                 if carrying {
@@ -324,10 +324,11 @@ impl World {
             {
                 continue;
             }
-            if !self.seats[seat].stash.receive(stack) {
+            if !self.transfer_cargo(courier, at, stack, |world| {
+                Some(&mut world.seats[seat].stash)
+            }) {
                 break;
             }
-            self.take_from_bag(courier, at);
         }
         self.errand.insert(courier, Errand::GoingHome);
         false
@@ -436,10 +437,11 @@ impl World {
     fn collect_marked(&mut self, courier: Entity, owner: Entity) {
         let slots = self.inventory.get(owner).map_or(0, |bag| bag.slots.len());
         for at in 0..slots {
-            let marked = self
-                .held_in_bag(owner, at)
-                .is_some_and(|stack| stack.for_sale && stack.rune.is_none());
-            if marked && !self.pass_on(owner, at, courier) {
+            if let Some(stack) = self.held_in_bag(owner, at)
+                && stack.for_sale
+                && stack.rune.is_none()
+                && !self.transfer_cargo(owner, at, stack, |world| world.inventory.get_mut(courier))
+            {
                 return;
             }
         }
@@ -474,7 +476,9 @@ impl World {
                 if self.try_auto_consume_roshan_scepter(owner, stack.id) {
                     self.take_from_bag(courier, at);
                     transferred = true;
-                } else if self.pass_on(courier, at, owner) {
+                } else if self
+                    .transfer_cargo(courier, at, stack, |world| world.inventory.get_mut(owner))
+                {
                     transferred = true;
                 } else if self.try_combine_into_hero(seat, owner, stack) {
                     self.take_from_bag(courier, at);
@@ -489,19 +493,15 @@ impl World {
         transferred
     }
 
-    /// Moves the stack in one of a unit's bag slots into the first free slot
-    /// of another's bag, a scroll into a hero's town portal slot. False, with
-    /// nothing moved, when that bag has no room; an empty slot passes nothing
-    /// and answers true.
-    fn pass_on(&mut self, from: Entity, at: usize, to: Entity) -> bool {
-        let Some(stack) = self.held_in_bag(from, at) else {
-            return true;
-        };
-        if !self
-            .inventory
-            .get_mut(to)
-            .is_some_and(|bag| bag.receive(stack))
-        {
+    /// Try the receiving container first so an item refused by a full bag stays in its slot.
+    fn transfer_cargo(
+        &mut self,
+        from: Entity,
+        at: usize,
+        stack: ItemStack,
+        receiving: impl FnOnce(&mut Self) -> Option<&mut Inventory>,
+    ) -> bool {
+        if !receiving(self).is_some_and(|bag| bag.receive(stack)) {
             return false;
         }
         self.take_from_bag(from, at);

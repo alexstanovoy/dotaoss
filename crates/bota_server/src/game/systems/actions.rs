@@ -2300,7 +2300,7 @@ impl World {
         );
         let potency = self.quiver_potency(attacker, effect, setup.potency);
         let mut laid = self.laid_by(attacker, on, potency);
-        let laid_true_strike = super::item_wave_b::laid_has_true_strike(&laid);
+        let laid_true_strike = super::item_runtime::laid_has_true_strike(&laid);
         let tidebringer = setup
             .forced_tidebringer
             .or_else(|| self.prepare_tidebringer(attacker, on, false))
@@ -2608,7 +2608,7 @@ impl World {
             {
                 laid.mr_item = Some(id);
             }
-            let has_cd = super::item_wave_b::passive_attack_cooldown(def);
+            let has_cd = super::item_runtime::passive_attack_cooldown(def);
             if (illusion && !attack.by_illusions)
                 || (has_cd && !attack.affects.takes(foe, target_kind))
             {

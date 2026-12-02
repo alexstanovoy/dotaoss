@@ -1,5 +1,4 @@
-//! Item Wave D: Urn of Shadows, Spirit Vessel, Holy Locket, Phylactery,
-//! Bloodslinger, Essence Distiller, and Consecrated Wraps.
+//! Charge-based recovery, death-charge passives, and their ground effects.
 
 use bota_core::{
     Bloodslinger, HolyLocket, ModifierKind, SoulRelease, clamp_to_map, item_def, kind_def,
@@ -9,7 +8,7 @@ use bota_proto::{
     DamageKind, EffectId, EventKind, Inflictor, ItemId, Target, Team, UnitKind, Vec2,
 };
 
-use super::item_cast::push_bounded;
+use super::push_bounded;
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Entity, Event, Landed, World, wire_id};
 
@@ -52,7 +51,7 @@ pub struct BloodslingerShot {
     pub damage_amp_bp: i32,
 }
 
-/// World-level state for Item Wave D mechanics. Contributes zero bytes to the
+/// Match state for ground distillers and Bloodslinger. Contributes zero bytes to the
 /// world fingerprint when empty so existing match digests stay unchanged.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct ItemWaveDState {
@@ -417,27 +416,24 @@ impl World {
     }
 
     /// Periodic tick for Bloodslinger shots and Essence Distiller ground bottles.
-    pub(crate) fn tick_item_wave_d(&mut self) {
+    pub(crate) fn tick_item_charge_effects(&mut self) {
         self.tick_bloodslingers();
         self.tick_ground_distillers();
     }
 
     fn tick_bloodslingers(&mut self) {
-        if self.item_wave_d.bloodslingers.is_empty() {
-            return;
-        }
-        let mut shots = std::mem::take(&mut self.item_wave_d.bloodslingers);
-        let mut remaining = Vec::with_capacity(shots.len());
-        for mut shot in shots.drain(..) {
-            let next = move_towards(shot.pos, shot.aim, per_tick(rules::units(shot.speed)));
-            shot.pos = next;
-            if next == shot.aim {
-                self.burst_bloodslinger(&shot);
-            } else {
-                remaining.push(shot);
-            }
-        }
-        self.item_wave_d.bloodslingers = remaining;
+        self.retain_item_records(
+            |world| &mut world.item_wave_d.bloodslingers,
+            |world, shot| {
+                shot.pos = move_towards(shot.pos, shot.aim, per_tick(rules::units(shot.speed)));
+                if shot.pos == shot.aim {
+                    world.burst_bloodslinger(shot);
+                    false
+                } else {
+                    true
+                }
+            },
+        );
     }
 
     fn burst_bloodslinger(&mut self, shot: &BloodslingerShot) {
@@ -497,43 +493,38 @@ impl World {
     }
 
     fn tick_ground_distillers(&mut self) {
-        if self.item_wave_d.ground_distillers.is_empty() {
-            return;
-        }
-        let mut bottles = std::mem::take(&mut self.item_wave_d.ground_distillers);
-        let mut remaining = Vec::with_capacity(bottles.len());
-        for mut bottle in bottles.drain(..) {
-            if bottle.ticks_left == 0 {
-                continue;
-            }
-            bottle.ticks_left -= 1;
-            if !bottle.latched
-                && let Some(victim) = self.distiller_target(&bottle)
-            {
-                let kind = ModifierKind::SoulDamage {
-                    effect: bottle.damage_effect,
-                    dps: bottle.damage_per_second,
-                    current_hp_pct: 0,
-                    restoration_cut_pct: 0,
-                    true_sight_and_vision: true,
-                    since: self.tick,
-                    damage_amp_bp: bottle.damage_amp_bp,
-                };
-                self.put_item_modifier(
-                    bottle.owner,
-                    bottle.item,
-                    victim,
-                    kind,
-                    bottle.duration_ticks + 1,
-                );
-                bottle.latched = true;
-                bottle.ticks_left = bottle.linger_ticks;
-            }
-            if bottle.ticks_left > 0 {
-                remaining.push(bottle);
-            }
-        }
-        self.item_wave_d.ground_distillers = remaining;
+        self.retain_item_records(
+            |world| &mut world.item_wave_d.ground_distillers,
+            |world, bottle| {
+                if bottle.ticks_left == 0 {
+                    return false;
+                }
+                bottle.ticks_left -= 1;
+                if !bottle.latched
+                    && let Some(victim) = world.distiller_target(bottle)
+                {
+                    let kind = ModifierKind::SoulDamage {
+                        effect: bottle.damage_effect,
+                        dps: bottle.damage_per_second,
+                        current_hp_pct: 0,
+                        restoration_cut_pct: 0,
+                        true_sight_and_vision: true,
+                        since: world.tick,
+                        damage_amp_bp: bottle.damage_amp_bp,
+                    };
+                    world.put_item_modifier(
+                        bottle.owner,
+                        bottle.item,
+                        victim,
+                        kind,
+                        bottle.duration_ticks + 1,
+                    );
+                    bottle.latched = true;
+                    bottle.ticks_left = bottle.linger_ticks;
+                }
+                bottle.ticks_left > 0
+            },
+        );
     }
 
     fn distiller_target(&self, bottle: &GroundDistiller) -> Option<Entity> {
@@ -560,7 +551,9 @@ impl World {
     }
 
     /// Temporary sight circles contributed by Essence Distiller ground bottles.
-    pub(crate) fn item_wave_d_sights(&self) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
+    pub(crate) fn ground_distiller_sights(
+        &self,
+    ) -> impl Iterator<Item = (Team, Vec2, i32, bool)> + '_ {
         self.item_wave_d
             .ground_distillers
             .iter()

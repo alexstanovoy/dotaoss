@@ -78,11 +78,6 @@ mod hoodwink;
 mod hook;
 mod huskar;
 mod illusion;
-mod item_cast;
-pub(crate) mod item_wave_b;
-mod item_wave_c;
-mod item_wave_d;
-mod item_wave_e;
 mod jakiro;
 mod juggernaut;
 mod jungle;
@@ -116,7 +111,6 @@ mod naga_siren;
 mod necrophos;
 mod neutral_cast;
 mod neutral_crafting;
-pub(crate) mod neutral_items_rt;
 mod night_stalker;
 mod nyx_assassin;
 mod objective;
@@ -138,6 +132,7 @@ mod arc_warden;
 mod invoker;
 mod invoker_spells;
 mod invoker_ticks;
+pub(crate) mod item_runtime;
 mod kez;
 mod kez_ticks;
 mod morphling;
@@ -253,8 +248,17 @@ pub use hitting::*;
 pub use hoodwink::*;
 pub(crate) use illusion::{IllusionLifetime, IllusionSpec};
 pub(crate) use invoker::lay_out_invoked_spells;
-pub use item_wave_c::*;
-pub use item_wave_d::*;
+#[cfg(test)]
+pub(crate) use item_runtime::PathingCapState;
+pub(crate) use item_runtime::SmokeScratch;
+pub use item_runtime::neutral::{
+    MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SPELLSLINGERS, MAX_VILE_COUNTERS,
+    NeutralItemsState,
+};
+pub use item_runtime::{
+    BloodslingerShot, DustZone, GroundDistiller, ItemWaveCState, ItemWaveDState, MAX_DUST_ZONES,
+    MAX_SMOKE_SPREADS, SmokeSpread,
+};
 pub use keeper_of_the_light::*;
 pub(crate) use kez::{discipline_stats, lay_out_disciplines, ravens_veil_blind_stats};
 pub use kunkka::*;
@@ -275,10 +279,6 @@ pub use muerta::MuertaState;
 #[cfg(test)]
 pub(crate) use naga_siren::MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER;
 pub use naga_siren::NagaSirenState;
-pub use neutral_items_rt::{
-    MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SPELLSLINGERS, MAX_VILE_COUNTERS,
-    NeutralItemsState,
-};
 pub use nyx_assassin::{CarapaceTrigger, NyxAssassinState};
 pub use obsidian_destroyer::*;
 pub use oracle::*;

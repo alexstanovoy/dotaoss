@@ -3658,13 +3658,17 @@ fn fold_modifier(
             }
         }
         ModifierKind::PurgeSlow { rate } => {
-            let pct =
-                super::item_wave_b::decaying_step_pct(100, rate, held.ticks_left, held.ticks_total);
+            let pct = super::item_runtime::decaying_step_pct(
+                100,
+                rate,
+                held.ticks_left,
+                held.ticks_total,
+            );
             sums.pace.change(-pct.clamp(0, 100));
         }
         ModifierKind::SuppressBuff { speed_pct, rate } => {
             now.phased = true;
-            let pct = super::item_wave_b::decaying_step_pct(
+            let pct = super::item_runtime::decaying_step_pct(
                 speed_pct,
                 rate,
                 held.ticks_left,

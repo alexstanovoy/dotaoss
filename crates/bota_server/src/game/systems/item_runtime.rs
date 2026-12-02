@@ -1,9 +1,38 @@
-//! Shared targeting and effect operations for item casts.
+//! Item cast and proc runtime. Catalogue descriptors supply effect data to shared operations.
+
+mod active;
+mod attacks;
+mod charges;
+mod movement;
+pub(crate) mod neutral;
+mod special;
+mod spell_shields;
+mod state;
+mod vision;
+
+pub(super) use attacks::{
+    accepts_mr_potency, apply_mana_burn, decaying_step_pct, laid_has_true_strike,
+    passive_attack_cooldown,
+};
+pub use charges::{BloodslingerShot, GroundDistiller, ItemWaveDState};
+pub(crate) use special::rapier_muted_for;
+pub(crate) use spell_shields::wears_counterspell;
+pub use state::ItemWaveCState;
+pub(crate) use state::{GrapplePull, MarkSightRecord, PathingCapState};
+pub(crate) use vision::SmokeScratch;
+pub use vision::{DustZone, MAX_DUST_ZONES, MAX_SMOKE_SPREADS, SmokeSpread};
 
 use bota_core::{ForceKind, ItemDef, ModifierKind, UseSpec, item_def, rules};
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, Target, Team, Vec2};
 
-use crate::game::{Entity, ItemStack, Modifier, World};
+use crate::game::{Entity, ItemStack, Modifier, TrackingPayload, TrackingProjectile, World};
+
+pub(super) struct ItemProjectile {
+    pub speed: i32,
+    pub disjointable: bool,
+    pub blockable: bool,
+    pub reflected: bool,
+}
 
 pub(super) fn push_bounded<T>(entries: &mut Vec<T>, limit: usize, entry: T) {
     if entries.len() >= limit {
@@ -13,11 +42,29 @@ pub(super) fn push_bounded<T>(entries: &mut Vec<T>, limit: usize, entry: T) {
 }
 
 impl World {
+    /// Advances item records in insertion order. Records added by an effect during this pass
+    /// follow the survivors and first run on the next pass.
+    pub(crate) fn retain_item_records<T>(
+        &mut self,
+        queue: impl Fn(&mut Self) -> &mut Vec<T>,
+        mut keep: impl FnMut(&mut Self, &mut T) -> bool,
+    ) {
+        let mut held = std::mem::take(queue(self));
+        held.retain_mut(|entry| keep(self, entry));
+        let queued = queue(self);
+        held.append(queued);
+        *queued = held;
+    }
+
     pub(super) fn item_unit_target(&self, target: Target) -> Option<Entity> {
         match target {
             Target::Unit(id) => self.of_wire(id),
             _ => None,
         }
+    }
+
+    pub(super) fn item_live_target(&self, target: Target) -> Option<Entity> {
+        self.item_unit_target(target).filter(|&on| self.alive(on))
     }
 
     pub(super) fn item_unit_or_self(&self, user: Entity, target: Target) -> Option<Entity> {
@@ -120,6 +167,37 @@ impl World {
                 ticks.into(),
             ),
         );
+    }
+
+    pub(super) fn launch_item_projectile(
+        &mut self,
+        user: Entity,
+        item: ItemId,
+        on: Entity,
+        (from, side): (Vec2, Team),
+        spec: ItemProjectile,
+    ) -> bool {
+        let Some(to) = self.pos(on) else {
+            return false;
+        };
+        self.spawn_tracking_projectile(
+            from,
+            side,
+            TrackingProjectile {
+                owner: user,
+                target: on,
+                last_pos: to,
+                speed: spec.speed,
+                disjointable: spec.disjointable,
+                payload: TrackingPayload::ItemEffect {
+                    item,
+                    source_team: side,
+                    blockable: spec.blockable,
+                    reflected: spec.reflected,
+                },
+            },
+        );
+        true
     }
 
     pub(super) fn item_magic_amp(&self, source: Entity) -> i32 {

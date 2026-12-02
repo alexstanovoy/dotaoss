@@ -581,7 +581,7 @@ impl World {
         let (paid, awards) = self.pay_for_report(fallen, credit.attribution, events);
         let assists = self.credit_assists(fallen.root, credited_hero.or(killer));
         self.on_hero_death_lion(fallen, credited_hero, killer, assists);
-        self.on_hero_death_item_wave_b(fallen, credited_hero, killer, assists);
+        self.on_death_soul_stealer(fallen, credited_hero, killer, assists);
         self.on_hero_death_tidehunter(fallen, credited_hero, killer);
         self.on_hero_death_slark(fallen, credited_hero.or(killer));
         self.on_hero_death_phantom_assassin(fallen, credited_hero.or(killer));

@@ -434,7 +434,7 @@ impl World {
         if !self.start_forced_motion(caster, push) {
             return false;
         }
-        let pull = crate::game::systems::item_wave_c::GrapplePull {
+        let pull = crate::game::systems::item_runtime::GrapplePull {
             owner: caster,
             target: uc.target,
             land_distance: self.lv_int(caster, &data.land_distance, level),

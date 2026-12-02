@@ -101,7 +101,7 @@ impl World {
             .active_base_blockers()
             .iter()
             .map(|b| (b.team, b.at, bota_core::BASE_BLOCKER_VISION, false));
-        self.item_wave_d_sights()
+        self.ground_distiller_sights()
             .chain(drains)
             .chain(self.shrapnel_sights())
             .chain(self.linear_wave_sights())
@@ -214,15 +214,15 @@ impl World {
             rec.side = side;
             rec.full_track_vision = full_track_vision;
         } else {
-            self.item_wave_c
-                .mark_sights
-                .push(crate::game::systems::item_wave_c::MarkSightRecord {
+            self.item_wave_c.mark_sights.push(
+                crate::game::systems::item_runtime::MarkSightRecord {
                     target,
                     effect,
                     source,
                     side,
                     full_track_vision,
-                });
+                },
+            );
         }
     }
 
@@ -248,7 +248,7 @@ impl World {
                 else {
                     continue;
                 };
-                live.push(crate::game::systems::item_wave_c::MarkSightRecord {
+                live.push(crate::game::systems::item_runtime::MarkSightRecord {
                     target: entity,
                     effect,
                     source,

@@ -1,31 +1,20 @@
-//! Item Wave E server mechanics: Manta Style, Armlet of Mordiggian, Berserker's Sabatons,
-//! Aeon Disk, Hand of Midas, Helm of the Dominator / Overlord, Boots of Travel 1 & 2,
-//! Meteor Hammer, Starforge, Mjollnir Static Charge, and Divine Rapier.
+//! Item-specific handlers for effects with bespoke state or order rules.
 
 use bota_core::{
     GoldRange, ItemPotency, ModifierKind, UNHOLY_RAMP_TICKS, item_def, kind_def, rules,
     unholy_borrowed_hp,
 };
-use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2};
+use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, UnitKind};
 
 use crate::game::{
     AeonProcCount, AreaQuery, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
     MantaSplit, Modifier, PendingMeteor, Pierce, StaticChargeDraws, UnitOrder, World, wire_id,
 };
 
-use super::illusion::{IllusionLifetime, IllusionSpec};
+use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
 
 /// Minimum non-removal damage instance that can trigger Mjollnir Static Charge.
 const STATIC_CHARGE_MIN_DAMAGE: i32 = 5;
-
-#[inline]
-fn dist_sq(a: Vec2, b: Vec2) -> i64 {
-    let (dx, dy) = (
-        i64::from(a.x.raw) - i64::from(b.x.raw),
-        i64::from(a.y.raw) - i64::from(b.y.raw),
-    );
-    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
-}
 
 /// Whether a Rapier stack is muted for `holder` (original buyer's teammate, before an enemy
 /// ever picked it up to turn it Free).
@@ -405,7 +394,7 @@ impl World {
         }
     }
 
-    pub(super) fn on_helm_sold(&mut self, owner: SlotId, item: ItemId) {
+    pub(in crate::game::systems) fn on_helm_sold(&mut self, owner: SlotId, item: ItemId) {
         if is_domination_helm(item) {
             self.remove_helm_creeps(owner, None, Some(item));
         }
@@ -737,7 +726,7 @@ impl World {
         stack
     }
 
-    pub(crate) fn tick_item_wave_e(&mut self) {
+    pub(crate) fn tick_special_items(&mut self) {
         let mut ready_splits = Vec::new();
         let now = self.tick;
         self.item_wave_e.manta_splits.retain(|split| {
@@ -755,8 +744,8 @@ impl World {
         self.tick_unholy_strength();
     }
 
-    /// Processes damage-reactive Wave E item mechanics: Mjollnir Static Charge procs.
-    pub(crate) fn on_damage_item_wave_e(&mut self, felt: &[Landed]) {
+    /// Rolls Static Charge once for each qualifying hit on its wearer.
+    pub(crate) fn on_damage_static_charge(&mut self, felt: &[Landed]) {
         let static_def = item_def(ItemId::MJOLLNIR);
         for blow in felt {
             if blow.removal || blow.reflected || blow.amount <= 0 {
@@ -920,7 +909,8 @@ impl World {
             if e == attacker {
                 -1
             } else {
-                self.pos(e).map_or(i64::MAX, |pos| dist_sq(center, pos))
+                self.pos(e)
+                    .map_or(i64::MAX, |pos| center.distance_squared(pos))
             }
         });
         let max_strikes = if enemies.first() == Some(&attacker) {
@@ -975,8 +965,7 @@ impl World {
     ///   damage mode (level 1).
     /// - Any other item: never on; it has no toggle.
     pub fn item_slot_active(&self, entity: Entity, slot: usize) -> bool {
-        let working = slot < rules::INVENTORY_SLOTS || slot == bota_proto::NEUTRAL_SLOT;
-        if !working || !self.alive(entity) {
+        if !self.alive(entity) {
             return false;
         }
         let Some(stack) = self
@@ -987,7 +976,8 @@ impl World {
             return false;
         };
         let holder = self.owner.get(entity).copied();
-        if stack.mute > 0 || super::gear::item_muted_for_foreign_owner(holder, stack) {
+        if stack.mute > 0 || crate::game::systems::gear::item_muted_for_foreign_owner(holder, stack)
+        {
             return false;
         }
         match item_def(stack.id).map(|def| def.effect) {

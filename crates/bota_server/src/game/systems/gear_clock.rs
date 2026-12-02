@@ -1,7 +1,8 @@
 //! Item, ability, and modifier clocks outside transaction settlement.
 
 use bota_core::{
-    ItemDef, ItemShareability, ModifierKind, NeutralAbility, UseSpec, effect_def, item_def, rules,
+    ItemDef, ItemShareability, ModifierKind, NeutralAbility, UseSpec, effect_def, item_def,
+    item_wait_key, rules,
 };
 use bota_proto::{AbilityId, EffectId, Inflictor, ItemId, SlotId, UnitKind};
 
@@ -100,10 +101,6 @@ fn extra_cooldown_tick(tick: u32, accel_pct: i32) -> u32 {
     now.saturating_sub(prev) as u32
 }
 
-fn wait_key_of(id: ItemId) -> ItemId {
-    item_def(id).and_then(|d| d.wait_key).unwrap_or(id)
-}
-
 fn tick_clocks_with_pause(clocks: &mut Vec<(ItemId, u32)>, paused: impl Fn(ItemId) -> bool) {
     clocks.retain_mut(|(key, left)| {
         if !paused(*key) {
@@ -140,7 +137,7 @@ impl World {
         if !item_def(key).is_some_and(|d| d.cooldown_in_inventory) {
             return false;
         }
-        let matches = |s: &ItemStack| wait_key_of(s.id) == key;
+        let matches = |s: &ItemStack| item_wait_key(s.id) == key;
         if bag.is_some_and(|b| {
             b.slots
                 .iter()
@@ -338,7 +335,7 @@ impl World {
                 charges != stack.charges || (muted && stack.mute == 0) || stack.passive_wait == 1;
         }
         if let Some(neutral) = bag.neutral.as_mut() {
-            let water_extra = if neutral.artifact.id == super::neutral_items_rt::MANA_DRAUGHT
+            let water_extra = if neutral.artifact.id == super::item_runtime::neutral::MANA_DRAUGHT
                 && neutral.artifact.cooldown > 0
                 && entity_pos.is_some_and(|pos| self.ground.water(pos))
                 && let Some(def) = item_def(neutral.artifact.id)

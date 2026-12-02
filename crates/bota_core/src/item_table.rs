@@ -44,9 +44,8 @@ pub const ITEM_COUNT: usize = ITEM_ROWS.len();
 /// - A new stat: a [`Carried`](crate::Carried) field with its `NOTHING` entry and its arm in
 ///   `carried_bonus` (`item.rs`), the server's `systems/stats.rs`, often a
 ///   `Stats` field.
-/// - An active: a [`UseSpec`] variant holding its numbers, and its arm in
-///   `use_effect` (`bota_server/src/game/config/item.rs`) with the effect as
-///   an `impl World` function; a channel also needs its `use_goes_on`,
+/// - An active: reuse a [`UseSpec`] or add a variant handled in the server's
+///   `systems/item_runtime/active.rs`. A channel also needs its `use_goes_on`,
 ///   `use_breaks_off` and `use_completes` arms.
 /// - A buff or debuff it applies: an `EffectId` and registry line, a
 ///   [`ModifierKind`](crate::ModifierKind) variant with its arms, an
@@ -56,12 +55,8 @@ pub const ITEM_COUNT: usize = ITEM_ROWS.len();
 ///   `stock` fields; healing at once or reacting to damage needs a variant and
 ///   an arm.
 ///
-/// Neutral items are not modelled yet. Every item gets its end-to-end test in
-/// `bota_server/src/game/tests/`.
-// A const, not a static: the client's limits and the catalog checks read it
-// at compile time.
-#[allow(clippy::large_const_arrays)]
-pub const ITEMS: [ItemDef; ITEM_COUNT] =
+/// Neutral artifacts use these same rows with neutral slot and potency rules.
+pub static ITEMS: [ItemDef; ITEM_COUNT] =
     keyed_by_wait_group(placed_by_id!(ITEM_ROWS, ITEM_COUNT, |row| row.id.0 as usize));
 
 /// The catalogue with each item that shares a named cooldown ([`ItemDef::wait_group`]) owed

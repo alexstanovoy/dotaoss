@@ -756,10 +756,7 @@ fn dagon_and_purge_reject_couriers_and_disperser_applies_aoe_and_desolator_illus
             ItemId::DAGON,
             Target::Unit(wire_id(courier)),
             640,
-            400,
-            DamageKind::Magical,
-            true,
-            75,
+            (400, DamageKind::Magical, true),
         ),
         "Dagon must reject Couriers"
     );
@@ -769,7 +766,7 @@ fn dagon_and_purge_reject_couriers_and_disperser_applies_aoe_and_desolator_illus
             ItemId::DIFFUSAL_BLADE,
             Target::Unit(wire_id(courier)),
             600,
-            crate::game::systems::item_wave_b::PurgeParams {
+            bota_core::PurgeSpec {
                 enemy_ticks: 120,
                 enemy_rate: 5,
                 ally_ticks: 0,
