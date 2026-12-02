@@ -12,6 +12,23 @@ use bota_proto::{Fixed, Vec2};
 
 use crate::{CellGrid, rules};
 
+/// The nearest point of a circular effect to a viewer within reach of it. Callers
+/// check the resulting sight line against that viewer's terrain and obstructions.
+#[inline]
+pub fn circle_sight_probe(from: Vec2, reach: Fixed, center: Vec2, radius: i32) -> Option<Vec2> {
+    let extra = rules::units(radius.max(0));
+    if reach <= Fixed::ZERO || !from.within(center, reach + extra) {
+        return None;
+    }
+    Some(if radius <= 0 {
+        center
+    } else if from.within(center, extra) {
+        from
+    } else {
+        crate::move_towards(center, from, extra)
+    })
+}
+
 /// What stops a ground sight line, cell by cell.
 ///
 /// Each cell holds the lowest tier a viewer must stand on for a line to

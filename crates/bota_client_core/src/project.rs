@@ -67,6 +67,15 @@ impl<'a> SightOracle<'a> {
         }
     }
 
+    fn sees_circle(&self, center: Vec2, radius: i32) -> bool {
+        match self {
+            Self::Geometric { ground, raw, team } => ground.sees_circle(raw, *team, center, radius),
+            Self::Fallback { sources } => sources.iter().any(|&(from, reach)| {
+                bota_core::circle_sight_probe(from, reach, center, radius).is_some()
+            }),
+        }
+    }
+
     fn static_trees(&self) -> Option<&[Vec2]> {
         match self {
             Self::Geometric { ground, .. } => Some(ground.statics().trees()),
@@ -817,7 +826,7 @@ fn project_view_inner(
     let visible_teleport_slots: BTreeSet<SlotId> = v.teleports.iter().map(|tp| tp.slot).collect();
 
     v.ground_zones
-        .retain(|z| z.team == team || oracle.sees_point(z.center));
+        .retain(|z| z.team == team || oracle.sees_circle(z.center, z.radius));
     for (idx, zone) in v.ground_zones.iter_mut().enumerate() {
         zone.id = idx as u32;
         if zone.team != team {
@@ -4321,6 +4330,53 @@ mod tests {
             let own = TeamProjector::new(Team::Dire).project_view(&raw).units[0].abilities[0];
             assert_eq!((own.aim, own.passive), (aim, passive));
         }
+    }
+
+    #[test]
+    fn enemy_ground_zone_is_visible_at_its_rim_with_its_timer_redacted() {
+        let id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let mut eye = test_hero(
+            id,
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SeenBy::default(),
+        );
+        eye.vision_radius = Some(Fixed::from_int(600));
+        let raw = WorldView {
+            units: vec![eye],
+            ground_zones: vec![
+                GroundZoneView {
+                    id: 15,
+                    ability: AbilityId::SAND_STORM,
+                    team: Team::Dire,
+                    center: Vec2::from_ints(1301, 500),
+                    radius: 200,
+                    remaining_ticks: 80,
+                },
+                GroundZoneView {
+                    id: 39,
+                    ability: AbilityId::SAND_STORM,
+                    team: Team::Dire,
+                    center: Vec2::from_ints(1300, 500),
+                    radius: 200,
+                    remaining_ticks: 95,
+                },
+            ],
+            ..Default::default()
+        };
+        let view = TeamProjector::new(Team::Radiant).project_view(&raw);
+        assert_eq!(
+            view.ground_zones,
+            [GroundZoneView {
+                id: 0,
+                remaining_ticks: 0,
+                ..raw.ground_zones[1]
+            }]
+        );
     }
 
     #[test]

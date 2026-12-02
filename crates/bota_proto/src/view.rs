@@ -948,7 +948,7 @@ pub struct WorldView {
         deserialize_with = "crate::bounded::seq::<_, _, { crate::game_limits::MAX_RELOCATE_WARNINGS }>"
     )]
     pub relocate_warnings: Vec<RelocateWarning>,
-    /// The viewing side's zones and enemy zones whose centers it can see.
+    /// The viewing side's zones and enemy zones that overlap its sight. Enemy timers are zero.
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::MAX_GROUND_ZONES_VIEW }>")]
     pub ground_zones: Vec<GroundZoneView>,
     /// The match pause, including a resume countdown while one is running.

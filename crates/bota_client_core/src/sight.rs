@@ -224,8 +224,19 @@ impl SightGround {
 
     /// Whether `team` sees a point through units and grants in `view`.
     pub fn sees(&self, view: &WorldView, team: Team, at: Vec2) -> bool {
+        self.sees_circle(view, team, at, 0)
+    }
+
+    /// Whether the sight of a viewer reaches the nearest part of a circular effect.
+    pub(crate) fn sees_circle(
+        &self,
+        view: &WorldView,
+        team: Team,
+        center: Vec2,
+        radius: i32,
+    ) -> bool {
         let all_vision = view.cheats.is_some_and(|c| c.all_vision);
-        self.sees_units_with_all_vision(view.units.iter(), team, all_vision, at)
+        self.sees_units_with_all_vision(view.units.iter(), team, all_vision, center, radius)
     }
 
     /// O(visible units × maximum sight ray length), bounded by the view and grid limits.
@@ -235,7 +246,7 @@ impl SightGround {
         team: Team,
         at: Vec2,
     ) -> bool {
-        self.sees_units_with_all_vision(units, team, false, at)
+        self.sees_units_with_all_vision(units, team, false, at, 0)
     }
 
     fn sees_units_with_all_vision<'a>(
@@ -243,7 +254,8 @@ impl SightGround {
         units: impl Iterator<Item = &'a bota_proto::UnitView> + 'a,
         team: Team,
         all_vision: bool,
-        at: Vec2,
+        center: Vec2,
+        radius: i32,
     ) -> bool {
         let meta = self.statics.metadata();
         unit_viewers(
@@ -254,12 +266,15 @@ impl SightGround {
             &meta.rules,
         )
         .any(|viewer| {
-            self.sees_from(
-                viewer.from,
-                viewer.radius,
-                self.statics.ground_tier(viewer.from),
-                viewer.flying,
-                at,
+            bota_core::circle_sight_probe(viewer.from, viewer.radius, center, radius).is_some_and(
+                |at| {
+                    self.clear_from(
+                        viewer.from,
+                        self.statics.ground_tier(viewer.from),
+                        viewer.flying,
+                        at,
+                    )
+                },
             )
         })
     }
@@ -267,14 +282,15 @@ impl SightGround {
     /// The server's rule for one viewer and one point: inside its vision,
     /// on ground no higher than its own (unless flying vision), along a line nothing stops.
     fn sees_from(&self, from: Vec2, radius: Fixed, tier: u8, flying: bool, at: Vec2) -> bool {
-        from.within(at, radius)
-            && bota_core::pit_sight_clear(
-                bota_core::map_of(self.statics.metadata().map).boss_zones,
-                from,
-                at,
-            )
-            && (flying
-                || (self.statics.ground_tier(at) <= tier && self.block.clear(from, tier, at)))
+        from.within(at, radius) && self.clear_from(from, tier, flying, at)
+    }
+
+    fn clear_from(&self, from: Vec2, tier: u8, flying: bool, at: Vec2) -> bool {
+        bota_core::pit_sight_clear(
+            bota_core::map_of(self.statics.metadata().map).boss_zones,
+            from,
+            at,
+        ) && (flying || (self.statics.ground_tier(at) <= tier && self.block.clear(from, tier, at)))
     }
 
     /// The static match metadata backing this sight ground.

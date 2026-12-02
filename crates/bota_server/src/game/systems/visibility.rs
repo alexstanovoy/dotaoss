@@ -1206,17 +1206,9 @@ impl World {
 
     /// Whether one side's own live sight overlaps `(center, radius)` (`radius == 0` for a point).
     fn side_sees_circle(&self, team: Team, center: Vec2, radius: i32) -> bool {
-        let extra = rules::units(radius.max(0));
         let seen_from = |from: Vec2, reach: Fixed, flying: bool| {
-            if reach <= Fixed::ZERO || !from.within(center, reach + extra) {
+            let Some(probe) = bota_core::circle_sight_probe(from, reach, center, radius) else {
                 return false;
-            }
-            let probe = if radius <= 0 {
-                center
-            } else if from.within(center, extra) {
-                from
-            } else {
-                bota_core::move_towards(center, from, extra)
             };
             if !bota_core::pit_sight_clear(self.map.boss_zones, from, probe) {
                 return false;
@@ -1282,6 +1274,7 @@ impl World {
         }) {
             return true;
         }
+        let extra = rules::units(radius.max(0));
         self.aether_remnant_sights().any(|(side, from, to, r, _)| {
             side == team
                 && bota_core::pit_sight_clear(self.map.boss_zones, from, center)
