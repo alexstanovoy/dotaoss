@@ -344,17 +344,16 @@ impl World {
             );
         }
         if spec.armor_delta != 0 || spec.ms_delta != 0 {
-            let buff = Mk::StatMod {
-                effect: Ef::PHASED,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            let buff = Mk::stat_mod(
+                Ef::PHASED,
+                CoreDispel::No,
+                StatDelta {
                     armor_tenths: spec.armor_delta,
                     move_speed: spec.ms_delta,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            };
+                ModFlags::NONE,
+            );
             self.apply_ability_mod(treant, buff, Some(np), Ab::FORCE_OF_NATURE, Some(spec.dur));
         }
         self.ensure_stats(treant);
@@ -480,13 +479,11 @@ impl World {
             let root_ticks =
                 chain.scepter_min_ticks + (span * u32::from(chain.bounces_done)) / denom;
             if root_ticks > 0 {
-                let root = Mk::StatMod {
-                    effect: Ef::WRATH_OF_NATURE_ENTANGLE,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::ROOTED,
-                };
+                let root = Mk::state(
+                    Ef::WRATH_OF_NATURE_ENTANGLE,
+                    CoreDispel::Basic,
+                    ModFlags::ROOTED,
+                );
                 self.apply_ability_stat_mod(
                     target,
                     root,
@@ -584,9 +581,9 @@ impl World {
             is_heal: false,
             lethal: true,
             since,
-            delta: StatDelta {
+            delta: bota_core::PeriodicStats {
                 move_speed_pct: -(slow as i16),
-                ..StatDelta::ZERO
+                ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
         };

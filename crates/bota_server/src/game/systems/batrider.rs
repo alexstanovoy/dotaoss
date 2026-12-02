@@ -348,9 +348,9 @@ impl World {
                     is_heal: false,
                     lethal: true,
                     since: self.tick,
-                    delta: StatDelta {
+                    delta: bota_core::PeriodicStats {
                         move_speed_pct: -(slow as i16),
-                        ..StatDelta::ZERO
+                        ..bota_core::PeriodicStats::ZERO
                     },
                     flags: ModFlags::NONE,
                 };
@@ -397,18 +397,17 @@ impl World {
         }
         self.batrider.firefly_trails.push(trail);
         self.fell_trees_along(at, at, tree_radius, caster);
-        let buff = Mk::StatMod {
-            effect: Ef::FIREFLY,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let buff = Mk::stat_mod(
+            Ef::FIREFLY,
+            CoreDispel::No,
+            StatDelta {
                 move_speed_pct: self.lv_int(caster, &data.movement_speed_pct_total, lvl) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::FLIES
+            ModFlags::FLIES
                 .and(ModFlags::FLYING_VISION)
                 .and(ModFlags::FREE_PATHING),
-        };
+        );
         self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::FIREFLY, Some(duration));
         true
     }
@@ -519,13 +518,7 @@ impl World {
         } else {
             CoreDispel::Strong
         };
-        let modifier = Mk::StatMod {
-            effect,
-            dispel,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags,
-        };
+        let modifier = Mk::state(effect, dispel, flags);
         self.apply_ability_stat_mod(
             unit,
             modifier,
@@ -628,7 +621,7 @@ impl World {
                     is_heal: false,
                     lethal: true,
                     since: self.tick,
-                    delta: StatDelta::ZERO,
+                    delta: bota_core::PeriodicStats::ZERO,
                     flags: ModFlags::NONE,
                 };
                 self.apply_ability_mod(

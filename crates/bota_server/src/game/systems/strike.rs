@@ -1170,7 +1170,7 @@ impl World {
                         h.kind.effect_id(),
                         Ef::SHAPESHIFT | Ef::SHAPESHIFT_SPEED | Ef::WOLF_BITE
                     )
-                    .then_some(h.cached_radius.unwrap_or(0).max(0) as usize)
+                    .then_some(self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize)
                 })
             })
         {
@@ -2184,7 +2184,7 @@ impl World {
             let inflictor = self.modifiers.get(victim).and_then(|on_it| {
                 on_it.active().find_map(|h| match h.kind {
                     ModifierKind::ItemBuff { item, .. }
-                        if h.kind.stat_buff().is_some_and(|(b, l)| {
+                        if self.modifiers.stat_buff(h).is_some_and(|(b, l)| {
                             b.get(bota_core::Stat::DamageReturnPct, l) > 0
                         }) =>
                     {
@@ -2336,9 +2336,7 @@ impl World {
             given.inflictor(),
             Some(rules::STRIKE_COUNTER_TICKS),
         );
-        if let Some(on_it) = self.modifiers.get_mut(given.on) {
-            on_it.put(held);
-        }
+        self.modifiers.put_raw(given.on, held);
     }
 
     /// Takes a spell's modifier from one source off a unit.
@@ -2395,19 +2393,20 @@ impl World {
             level: given.level,
             amount: ticks as u16,
         };
-        if let Some(on_it) = self.modifiers.get_mut(given.on) {
-            on_it.put(Modifier::new(
-                ModifierKind::Rooted,
-                Some(given.by),
-                given.inflictor(),
-                Some(ticks),
-            ));
-            on_it.put(Modifier::new(
-                burn,
-                Some(given.by),
-                given.inflictor(),
-                Some(ticks),
-            ));
+        if self.modifiers.contains(given.on) {
+            self.modifiers.put_raw(
+                given.on,
+                Modifier::new(
+                    ModifierKind::Rooted,
+                    Some(given.by),
+                    given.inflictor(),
+                    Some(ticks),
+                ),
+            );
+            self.modifiers.put_raw(
+                given.on,
+                Modifier::new(burn, Some(given.by), given.inflictor(), Some(ticks)),
+            );
         }
     }
 

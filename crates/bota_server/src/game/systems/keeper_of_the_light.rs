@@ -25,16 +25,14 @@ const MAX_KOTL_RECORDS: usize = 32;
 const MAX_KOTL_WISPS: usize = 16;
 const BLINDING_LIGHT_LANDING_TREE_RADIUS: i32 = 100;
 
-const WISP_HYPNOSIS: ModifierKind = ModifierKind::StatMod {
-    effect: EffectId::WILL_O_WISP,
-    dispel: Dispel::Basic,
-    delta: StatDelta::ZERO,
-    flags: ModFlags::ROOTED
+const WISP_HYPNOSIS: ModifierKind = ModifierKind::state(
+    EffectId::WILL_O_WISP,
+    Dispel::Basic,
+    ModFlags::ROOTED
         .and(ModFlags::DISARMED)
         .and(ModFlags::SILENCED)
         .and(ModFlags::MUTED),
-    stackable: false,
-};
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IlluminateCharge {
@@ -419,16 +417,15 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        let blind_mod = ModifierKind::StatMod {
-            effect: EffectId::BLINDING_LIGHT,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let blind_mod = ModifierKind::stat_mod(
+            EffectId::BLINDING_LIGHT,
+            Dispel::Basic,
+            StatDelta {
                 evasion_pct: -miss_rate,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         for enemy in self.enemy_area_targets(caster, aim, radius, true) {
             self.push_spell_hit(
                 Some(caster),
@@ -624,16 +621,15 @@ impl World {
         let mr = self
             .lv_int(caster, &data.magic_resistance, index)
             .clamp(0, 100) as i16;
-        let bind = ModifierKind::StatMod {
-            effect: EffectId::SOLAR_BIND,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let bind = ModifierKind::stat_mod(
+            EffectId::SOLAR_BIND,
+            Dispel::Basic,
+            StatDelta {
                 magic_resist_pct: -mr,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.kotl.solar_binds.retain(|track| track.victim != victim);
         if self.kotl.solar_binds.len() >= MAX_KOTL_RECORDS {
             let old = self.kotl.solar_binds.remove(0);
@@ -720,13 +716,7 @@ impl World {
     fn mark_wisp_beacon(&mut self, caster: Entity, beacon: Entity, ticks: u32) {
         self.apply_ability_mod(
             beacon,
-            ModifierKind::StatMod {
-                effect: EffectId::WILL_O_WISP_BEACON,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+            ModifierKind::state(EffectId::WILL_O_WISP_BEACON, Dispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::WILL_O_WISP,
             Some(ticks),
@@ -744,16 +734,15 @@ impl World {
         let cast_range = self.lv_int(caster, &data.cast_range, idx) as i16;
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::SPIRIT_FORM,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::SPIRIT_FORM,
+                Dispel::No,
+                StatDelta {
                     cast_range,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::SPIRIT_FORM,
             Some(dur),
@@ -961,8 +950,8 @@ impl World {
         let Some(at) = self.pos(track.victim).filter(|_| self.alive(track.victim)) else {
             return false;
         };
-        let Some(modifier) = self.modifiers.get_mut(track.victim).and_then(|mods| {
-            mods.0.iter_mut().find(|held| {
+        let Some(at_index) = self.modifiers.get_mut(track.victim).and_then(|mods| {
+            mods.0.iter().position(|held| {
                 held.ticks_left != Some(0)
                     && held.source == Some(track.caster)
                     && held.kind.effect_id() == EffectId::SOLAR_BIND
@@ -978,8 +967,12 @@ impl World {
         let slow = (i64::from(track.moved.raw) * i64::from(track.slow_per_100)
             / i64::from(Fixed::ONE.raw))
         .clamp(0, 10_000) as i16;
-        if modifier.move_speed_bp != -slow {
-            modifier.move_speed_bp = -slow;
+        let mut changed = false;
+        self.modifiers.edit_extra(track.victim, at_index, |extra| {
+            changed = extra.move_speed_bp != -slow;
+            extra.move_speed_bp = -slow;
+        });
+        if changed {
             self.ensure_stats(track.victim);
         }
         true

@@ -444,7 +444,7 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
                 is_heal: false,
                 lethal: true,
                 since: f.world.tick,
-                delta: bota_core::StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: bota_core::ModFlags::ROOTED,
             },
             Some(f.hero),

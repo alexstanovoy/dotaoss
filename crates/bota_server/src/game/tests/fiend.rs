@@ -792,10 +792,7 @@ fn what_stands_at_the_fiend_is_crossed_by_every_line_and_held_the_longest() {
         world.modifiers.get(mark).and_then(|on_it| {
             on_it
                 .active()
-                .find(|held| {
-                    std::mem::discriminant(&held.kind) == std::mem::discriminant(&kind)
-                        && held.source == Some(fiend)
-                })
+                .find(|held| held.kind.same_kind(kind) && held.source == Some(fiend))
                 .and_then(|held| held.ticks_left)
         })
     };

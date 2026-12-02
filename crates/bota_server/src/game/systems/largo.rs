@@ -473,16 +473,15 @@ impl World {
         let dur = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.buff_duration, level);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::LARGO_CATCHY_LICK_BUFF,
-                dispel: Dispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::LARGO_CATCHY_LICK_BUFF,
+                Dispel::Basic,
+                StatDelta {
                     hp_regen_tenths: (regen_milli / 100) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::CATCHY_LICK,
             Some(dur),
@@ -589,16 +588,15 @@ impl World {
         for enemy in self.enemy_area_targets(zone.caster, zone.center, zone.radius, true) {
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::StatMod {
-                    effect: EffectId::LARGO_FROGSTOMP_SLOW,
-                    dispel: Dispel::Basic,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::LARGO_FROGSTOMP_SLOW,
+                    Dispel::Basic,
+                    StatDelta {
                         move_speed_pct: -(slow as i16),
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(zone.caster),
                 AbilityId::FROGSTOMP,
                 Some(2),
@@ -635,21 +633,17 @@ impl World {
         let dur = self.lv_ticks(caster, &LARGO_CROAK_OF_GENIUS_V.duration, level);
         self.put_stat_modifier(
             recipient,
-            Modifier {
-                cached_radius: Some(level as i32),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::LARGO_CROAK_OF_GENIUS_BUFF,
-                        dispel: Dispel::Basic,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
-                    Some(dur),
-                )
-            },
+            Modifier::new(
+                ModifierKind::state(
+                    EffectId::LARGO_CROAK_OF_GENIUS_BUFF,
+                    Dispel::Basic,
+                    ModFlags::NONE,
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(level as i32)),
         );
     }
 
@@ -698,7 +692,7 @@ impl World {
         if modifier.kind.effect_id() != EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF {
             return 0;
         }
-        let pct = modifier.cached_radius.unwrap_or(0);
+        let pct = self.modifiers.cached_radius(modifier).unwrap_or(0);
         let hp = self
             .stats
             .get(victim)
@@ -721,7 +715,7 @@ impl World {
                 (h.kind.effect_id() == EffectId::LARGO_CROAK_OF_GENIUS_BUFF).then(|| {
                     (
                         h.source.unwrap_or(attacker),
-                        h.cached_radius.unwrap_or(0).max(0) as usize,
+                        self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize,
                     )
                 })
             })
@@ -743,26 +737,24 @@ impl World {
         let duration = dur_secs as u32 * rules::TICKS_PER_SECOND;
         self.put_modifier(
             victim,
-            Modifier {
-                cached_radius: Some(hp_pct),
-                ..Modifier::new(
-                    ModifierKind::Periodic {
-                        effect: EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF,
-                        dispel: Dispel::Basic,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                        interval_ticks: rules::TICKS_PER_SECOND as u16,
-                        amount: per_sec,
-                        kind: DamageKind::Magical,
-                        is_heal: false,
-                        lethal: true,
-                        since: self.tick,
-                    },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
-                    Some(duration),
-                )
-            },
+            Modifier::new(
+                ModifierKind::Periodic {
+                    effect: EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF,
+                    dispel: Dispel::Basic,
+                    delta: bota_core::PeriodicStats::ZERO,
+                    flags: ModFlags::NONE,
+                    interval_ticks: rules::TICKS_PER_SECOND as u16,
+                    amount: per_sec,
+                    kind: DamageKind::Magical,
+                    is_heal: false,
+                    lethal: true,
+                    since: self.tick,
+                },
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
+                Some(duration),
+            )
+            .with_cached_radius(Some(hp_pct)),
         );
     }
 
@@ -790,13 +782,11 @@ impl World {
             .max(1) as u16;
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::LARGO_AMPHIBIAN_RHAPSODY,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::DISARMED,
-                stackable: false,
-            },
+            ModifierKind::state(
+                EffectId::LARGO_AMPHIBIAN_RHAPSODY,
+                Dispel::No,
+                ModFlags::DISARMED,
+            ),
             Some(caster),
             AbilityId::AMPHIBIAN_RHAPSODY,
             None,
@@ -932,24 +922,21 @@ impl World {
             }
             self.put_stat_modifier(
                 ally,
-                Modifier {
-                    cached_radius: Some(lvl as i32),
-                    ..Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::LARGO_FIGHT_SONG_BUFF,
-                            dispel: Dispel::Basic,
-                            delta: StatDelta {
-                                spell_amp_pct: spell_amp as i16,
-                                ..StatDelta::ZERO
-                            },
-                            flags: ModFlags::NONE,
-                            stackable: false,
+                Modifier::new(
+                    ModifierKind::stat_mod(
+                        EffectId::LARGO_FIGHT_SONG_BUFF,
+                        Dispel::Basic,
+                        StatDelta {
+                            spell_amp_pct: spell_amp as i16,
+                            ..StatDelta::ZERO
                         },
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)),
-                        Some(dur),
-                    )
-                },
+                        ModFlags::NONE,
+                    ),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)),
+                    Some(dur),
+                )
+                .with_cached_radius(Some(lvl as i32)),
             );
         }
     }
@@ -986,37 +973,32 @@ impl World {
         for ally in self.allies_in_radius(caster, pos, radius, true) {
             self.apply_ability_mod(
                 ally,
-                ModifierKind::StatMod {
-                    effect: EffectId::LARGO_DOUBLE_TIME_BUFF,
-                    dispel: Dispel::Basic,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::LARGO_DOUBLE_TIME_BUFF,
+                    Dispel::Basic,
+                    StatDelta {
                         move_speed_pct: ms_pct as i16,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::LARGO_SONG_DOUBLE_TIME,
                 Some(dur),
             );
             self.put_stat_modifier(
                 ally,
-                Modifier {
-                    cached_radius: Some(lvl as i32),
-                    ..Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::LARGO_DOUBLE_TIME_SLOWRES,
-                            dispel: Dispel::Basic,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::NONE,
-                            stackable: false,
-                        },
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::LARGO_SONG_DOUBLE_TIME)),
-                        Some(sr_dur),
-                    )
-                },
+                Modifier::new(
+                    ModifierKind::state(
+                        EffectId::LARGO_DOUBLE_TIME_SLOWRES,
+                        Dispel::Basic,
+                        ModFlags::NONE,
+                    ),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::LARGO_SONG_DOUBLE_TIME)),
+                    Some(sr_dur),
+                )
+                .with_cached_radius(Some(lvl as i32)),
             );
         }
     }
@@ -1058,7 +1040,7 @@ impl World {
                 (h.kind.effect_id() == EffectId::LARGO_FIGHT_SONG_BUFF).then(|| {
                     (
                         h.source.unwrap_or(by),
-                        h.cached_radius.unwrap_or(0).max(0) as usize,
+                        self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize,
                     )
                 })
             })
@@ -1163,16 +1145,15 @@ impl World {
         for ally in self.allies_in_radius(caster, pos, radius, false) {
             self.apply_ability_stat_mod(
                 ally,
-                ModifierKind::StatMod {
-                    effect: EffectId::LARGO_GROOVIN_ALLY_ARMOR,
-                    dispel: Dispel::No,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::LARGO_GROOVIN_ALLY_ARMOR,
+                    Dispel::No,
+                    StatDelta {
                         armor_tenths: ally_armor_tenths,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::AMPHIBIAN_RHAPSODY,
                 Some(15),

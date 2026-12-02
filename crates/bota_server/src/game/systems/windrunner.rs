@@ -261,13 +261,7 @@ impl World {
         let (modifier, duration) =
             if secondary.is_some() || self.find_shackle_tree(target_pos, dx, dy, distance) {
                 (
-                    Mk::StatMod {
-                        effect: Ef::SHACKLESHOT,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    Mk::state(Ef::SHACKLESHOT, CoreDispel::Strong, ModFlags::STUNNED),
                     self.lv_ticks(caster, &WINDRUNNER_SHACKLESHOT_V.stun_duration, level),
                 )
             } else {
@@ -481,21 +475,20 @@ impl World {
         let dur = self.lv_ticks(caster, &WINDRUNNER_WINDRUN_V.ability_duration, lvl);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::WINDRUN,
-                dispel: if undispellable {
+            Mk::stat_mod(
+                Ef::WINDRUN,
+                if undispellable {
                     CoreDispel::No
                 } else {
                     CoreDispel::Basic
                 },
-                stackable: false,
-                delta: StatDelta {
+                StatDelta {
                     move_speed_pct: ms_pct,
                     evasion_pct: evasion,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::PHASED,
-            },
+                ModFlags::PHASED,
+            ),
             Some(caster),
             Ab::WINDRUN,
             Some(dur),
@@ -555,13 +548,7 @@ impl World {
         let dur = self.lv_ticks(caster, &WINDRUNNER_FOCUSFIRE_V.ability_duration, lvl);
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::FOCUSFIRE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::FOCUSFIRE, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::FOCUSFIRE,
             Some(dur),
@@ -800,16 +787,15 @@ impl World {
         if arrow.slow_ticks > 0 && arrow.slow_pct > 0 {
             self.apply_ability_stat_mod(
                 target,
-                Mk::StatMod {
-                    effect: Ef::POWERSHOT_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::POWERSHOT_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -arrow.slow_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(arrow.caster),
                 Ab::POWERSHOT,
                 Some(arrow.slow_ticks),

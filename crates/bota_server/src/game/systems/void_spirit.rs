@@ -2,8 +2,8 @@
 //! Dissimilate, Resonant Pulse, and Astral Step.
 
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64,
-    move_towards, per_tick, point_ahead, point_along, rules,
+    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, clamp_to_map, isqrt64, move_towards,
+    per_tick, point_ahead, point_along, rules,
 };
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -246,13 +246,11 @@ impl World {
         self.put_stat_modifier(
             caster,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::DISSIMILATE_PHASE,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-                },
+                ModifierKind::state(
+                    EffectId::DISSIMILATE_PHASE,
+                    CoreDispel::No,
+                    ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
                 Some(u32::from(phase_ticks) + 2),
@@ -661,13 +659,11 @@ impl World {
         let start = self.pos(victim).unwrap_or(start);
         self.apply_ability_mod(
             victim,
-            ModifierKind::StatMod {
-                effect: EffectId::AETHER_REMNANT_PULL,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            ModifierKind::state(
+                EffectId::AETHER_REMNANT_PULL,
+                CoreDispel::Basic,
+                ModFlags::STUNNED,
+            ),
             Some(r.owner),
             AbilityId::AETHER_REMNANT,
             Some(pull_ticks),
@@ -883,13 +879,11 @@ impl World {
                     self.put_stat_modifier(
                         victim,
                         Modifier::new(
-                            ModifierKind::StatMod {
-                                effect: EffectId::DISSIMILATE_ROOT,
-                                dispel: CoreDispel::Basic,
-                                stackable: false,
-                                delta: StatDelta::ZERO,
-                                flags: ModFlags::ROOTED,
-                            },
+                            ModifierKind::state(
+                                EffectId::DISSIMILATE_ROOT,
+                                CoreDispel::Basic,
+                                ModFlags::ROOTED,
+                            ),
                             Some(d.caster),
                             Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
                             Some(root_ticks),
@@ -920,13 +914,11 @@ impl World {
             self.put_stat_modifier(
                 victim,
                 Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::RESONANT_PULSE_SILENCE,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::SILENCED,
-                    },
+                    ModifierKind::state(
+                        EffectId::RESONANT_PULSE_SILENCE,
+                        CoreDispel::Basic,
+                        ModFlags::SILENCED,
+                    ),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),
                     Some(silence_ticks),

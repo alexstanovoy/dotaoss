@@ -1131,7 +1131,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         .into_iter()
         .map(|effect| ModifierKind::StatBuff {
             effect,
-            buff: bota_core::Buff::EMPTY,
+            slows: false,
             undispellable: false,
         }),
     );
@@ -1181,7 +1181,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             is_heal: false,
             lethal: true,
             since: 1,
-            delta: bota_core::StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: bota_core::ModFlags::NONE,
         }),
     );
@@ -1468,12 +1468,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Mending { .. }
             | ModifierKind::Clarity { .. }
             | ModifierKind::Fountain { .. }
-            | ModifierKind::Stunned
-            | ModifierKind::Shielded
-            | ModifierKind::Phased
-            | ModifierKind::Flying
-            | ModifierKind::FountainInvulnerable
-            | ModifierKind::FountainPassive
             | ModifierKind::FountainDamage { .. }
             | ModifierKind::Slowed { .. }
             | ModifierKind::Hastened { .. }
@@ -1486,37 +1480,20 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Shadowraze { .. }
             | ModifierKind::Rot { .. }
             | ModifierKind::Rotting { .. }
-            | ModifierKind::Feared
             | ModifierKind::BloodGrenade { .. }
-            | ModifierKind::Rooted
-            | ModifierKind::Disarmed
             | ModifierKind::Broken
-            | ModifierKind::BackdoorProtection
-            | ModifierKind::Fortified
-            | ModifierKind::TimedLife
-            | ModifierKind::Illusion
             | ModifierKind::NeutralUpgrade { .. }
             | ModifierKind::FleshHeap { .. }
             | ModifierKind::Souls { .. }
             | ModifierKind::Feasting { .. }
             | ModifierKind::FeastLinger { .. }
             | ModifierKind::VisionGrant { .. }
-            | ModifierKind::LampOff
-            | ModifierKind::CaptureGuard
-            | ModifierKind::ShrineReady
-            | ModifierKind::RuneHaste
-            | ModifierKind::RuneAmplifyDamage
-            | ModifierKind::RuneArcane
             | ModifierKind::RuneRegeneration { .. }
-            | ModifierKind::RuneInvisibility
-            | ModifierKind::RuneDisguise
             | ModifierKind::RuneShield { .. }
             | ModifierKind::BottleRegeneration { .. }
             | ModifierKind::EnchantTotem { .. }
             | ModifierKind::Laid { .. }
             | ModifierKind::Ethereal { .. }
-            | ModifierKind::TwinGateActive
-            | ModifierKind::HookFollowthrough
             | ModifierKind::Spell { .. } => {}
             ModifierKind::Journey { .. }
             | ModifierKind::DelayedSpell { .. }
@@ -1527,23 +1504,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Swallowed { .. }
             | ModifierKind::MeatShield { .. }
             | ModifierKind::ItemBuff { .. }
-            | ModifierKind::SpellImmunity
             | ModifierKind::StatBuff { .. }
             | ModifierKind::Barrier { .. }
             | ModifierKind::Counter { .. }
-            | ModifierKind::WrathOfGod
-            | ModifierKind::StormboltHide
             | ModifierKind::Hexed { .. }
             | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::ManaDrain { .. }
             | ModifierKind::ManaDrainImmunity { .. }
             | ModifierKind::FingerOfDeathDelay { .. }
-            | ModifierKind::FingerOfDeathGrace
             | ModifierKind::FingerPunch { .. }
             | ModifierKind::ShadowStrike { .. }
             | ModifierKind::SonicWaveDamage { .. }
             | ModifierKind::SonicWaveKnockback { .. }
-            | ModifierKind::Succubus
             | ModifierKind::Taunted { .. }
             | ModifierKind::BattleHunger { .. }
             | ModifierKind::CounterHelix { .. }
@@ -1552,7 +1524,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::VoodooRestorationAura { .. }
             | ModifierKind::VoodooRestorationHeal { .. }
             | ModifierKind::Maledict { .. }
-            | ModifierKind::VoodooSwitcheroo
             | ModifierKind::GrisGrisCounter { .. }
             | ModifierKind::LaidMagicResist { .. }
             | ModifierKind::PurgeSlow { .. }
@@ -1561,8 +1532,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::OverwhelmingBlink { .. }
             | ModifierKind::HurricanePikeRange { .. }
             | ModifierKind::Cyclone { .. }
-            | ModifierKind::SpellBlock
-            | ModifierKind::EchoShell
             | ModifierKind::ItemInvis { .. }
             | ModifierKind::DustRevealed { .. }
             | ModifierKind::SmokeOfDeceit { .. }
@@ -1575,9 +1544,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::BloodslingerDebuff { .. }
             | ModifierKind::ConsecratedBarrier { .. }
             | ModifierKind::ConsecratedSpeed { .. }
-            | ModifierKind::MantaPhase
             | ModifierKind::UnholyStrength { .. }
-            | ModifierKind::ComboBreaker
             | ModifierKind::Dominated { .. }
             | ModifierKind::MeteorBurn { .. }
             | ModifierKind::StarforgeFrostfireBurn { .. }
@@ -1586,7 +1553,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::HeartstopperAura { .. }
             | ModifierKind::ReapersScythe { .. }
             | ModifierKind::SadistStack { .. }
-            | ModifierKind::DeathSeekerHide
             | ModifierKind::KrakenShell { .. }
             | ModifierKind::RavageStun { .. }
             | ModifierKind::DeadInTheWater { .. }
@@ -1594,24 +1560,18 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::ViperNethertoxin { .. }
             | ModifierKind::CorrosiveSkinSlow { .. }
             | ModifierKind::ViperStrike { .. }
-            | ModifierKind::ViperNoseDive
-            | ModifierKind::Witchcraft
             | ModifierKind::SpiritSiphon { .. }
             | ModifierKind::Exorcism { .. }
             | ModifierKind::SmokeScreen { .. }
-            | ModifierKind::TricksOfTheTradePhase
             | ModifierKind::CloakAndDagger { .. }
-            | ModifierKind::RikiInnateBackstab
             | ModifierKind::DarkPact { .. }
             | ModifierKind::Pounce { .. }
             | ModifierKind::PounceLeash { .. }
             | ModifierKind::EssenceShiftBuff { .. }
-            | ModifierKind::EssenceShiftDebuff
             | ModifierKind::ShadowDance { .. }
             | ModifierKind::RocketBarrage { .. }
             | ModifierKind::FlakCannon { .. }
             | ModifierKind::Afterburner { .. }
-            | ModifierKind::UnstableCurrent
             | ModifierKind::EyeOfTheStorm { .. }
             | ModifierKind::Frostbite { .. }
             | ModifierKind::FreezingField { .. }
@@ -1633,6 +1593,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Periodic { .. }
             | ModifierKind::LastWord { .. }
             | ModifierKind::GlaivesTransfer { .. }
+            | ModifierKind::Marker { .. }
             | ModifierKind::Stacks { .. } => {}
         }
     }
@@ -1722,7 +1683,7 @@ fn invoker_modifiers() -> [ModifierKind; 3] {
         is_heal: false,
         lethal: true,
         since: 1,
-        delta: bota_core::StatDelta::ZERO,
+        delta: bota_core::PeriodicStats::ZERO,
         flags: bota_core::ModFlags::NONE,
     };
     let lift = ModifierKind::Cyclone {
@@ -2008,11 +1969,17 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
 ];
 
 /// A value's variant name, as its `Debug` spells it.
-fn variant_key(value: &impl std::fmt::Debug) -> String {
-    let variant: String = format!("{value:?}")
-        .chars()
-        .take_while(char::is_ascii_alphanumeric)
-        .collect();
+fn variant_key(value: &ModifierKind) -> String {
+    let variant = if let ModifierKind::Marker { effect } = value {
+        ModifierKind::legacy_marker_name(*effect)
+            .expect("known marker")
+            .to_owned()
+    } else {
+        format!("{value:?}")
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect()
+    };
     MODIFIER_KEYS
         .iter()
         .find(|(known, _)| *known == variant)
@@ -2029,8 +1996,8 @@ fn shown_effect(kind: &ModifierKind) -> (u16, String) {
         | ModifierKind::AuraEmitter { .. }
         | ModifierKind::Control { .. }
         | ModifierKind::ItemBuff { .. }
-        | ModifierKind::SpellImmunity
-        | ModifierKind::SpellBlock => (
+        | &ModifierKind::SpellImmunity
+        | &ModifierKind::SpellBlock => (
             kind.effect_id().0,
             effect_def(kind.effect_id())
                 .expect("registered")

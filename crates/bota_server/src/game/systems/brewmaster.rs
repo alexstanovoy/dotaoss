@@ -243,7 +243,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         };
         self.apply_modifier(
@@ -407,13 +407,12 @@ impl World {
             held.kind.effect_id() == EffectId::DRUNKEN_BRAWLER
         });
         if let Some(delta) = wanted {
-            let kind = ModifierKind::StatMod {
-                effect: EffectId::DRUNKEN_BRAWLER,
-                dispel: Dispel::No,
+            let kind = ModifierKind::stat_mod(
+                EffectId::DRUNKEN_BRAWLER,
+                Dispel::No,
                 delta,
-                flags: ModFlags::NONE,
-                stackable: false,
-            };
+                ModFlags::NONE,
+            );
             let inflictor = Some(Inflictor::Ability(AbilityId::DRUNKEN_BRAWLER));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),

@@ -6210,14 +6210,13 @@ fn monkey_king_boundless_strike_spends_single_jingu_charge() {
     }
     let jingu_charges = |g: &mut ParityHarness| -> i32 {
         let mk_ent = g.hero_entity(0);
-        g.game
-            .world_mut()
-            .modifiers
+        let table = &g.game.world_mut().modifiers;
+        table
             .get(mk_ent)
             .and_then(|mods| {
                 mods.active()
                     .find(|h| h.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF)
-                    .and_then(|h| h.cached_radius)
+                    .and_then(|h| table.cached_radius(h))
             })
             .unwrap_or(0)
     };

@@ -237,7 +237,7 @@ impl World {
                 .modifiers
                 .get(target)
                 .and_then(|on_it| on_it.active().find(|held| matches_grant(held)))
-                .and_then(|held| held.cached_radius)
+                .and_then(|held| self.modifiers.cached_radius(held))
         {
             self.steal_movement(target, item, steal, radius);
         }

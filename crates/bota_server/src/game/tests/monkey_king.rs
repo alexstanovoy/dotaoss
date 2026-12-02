@@ -582,7 +582,7 @@ fn wukong_soldiers_keep_owner_jingu_and_transfiguration_uses_ultimate_button() {
         .active()
         .find(|held| held.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF)
         .unwrap();
-    assert_eq!(jingu.cached_radius, Some(4));
+    assert_eq!(fx.world.modifiers.cached_radius(jingu), Some(4));
     let soldier = fx.world.monkey_king.arenas[0].soldiers[0].pos;
     fx.cast(0, WUKONGS_COMMAND, Target::Pos(soldier));
     fx.step(12);

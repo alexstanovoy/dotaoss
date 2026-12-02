@@ -382,13 +382,12 @@ impl World {
             move_speed_pct: -i16::try_from(pull.slow_pct).unwrap_or(0),
             ..bota_core::StatDelta::ZERO
         };
-        let kind = ModifierKind::StatMod {
-            effect: bota_proto::EffectId::GRAPPLING_CLAW_SLOW,
-            dispel: bota_core::Dispel::Basic,
-            stackable: false,
-            delta: slow,
-            flags: bota_core::ModFlags::NONE,
-        };
+        let kind = ModifierKind::stat_mod(
+            bota_proto::EffectId::GRAPPLING_CLAW_SLOW,
+            bota_core::Dispel::Basic,
+            slow,
+            bota_core::ModFlags::NONE,
+        );
         self.apply_ability_mod(
             pull.target,
             kind,

@@ -462,7 +462,14 @@ impl World {
     fn entities_by(&self, pred: impl Fn(Entity) -> bool) -> Vec<Entity> {
         self.entities.iter().filter(|&e| pred(e)).collect()
     }
-    fn put_mod(&mut self, on: Entity, k: ModifierKind, src: Entity, ab: AbilityId, d: Option<u32>) {
+    fn put_mod(
+        &mut self,
+        on: Entity,
+        k: impl crate::game::AbilityModifier,
+        src: Entity,
+        ab: AbilityId,
+        d: Option<u32>,
+    ) {
         self.apply_ability_mod(on, k, Some(src), ab, d);
     }
     fn tal_i32(&self, u: Entity, v: &AbilityValue, lvl: usize) -> i32 {

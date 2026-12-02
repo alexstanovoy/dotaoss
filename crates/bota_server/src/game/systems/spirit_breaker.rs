@@ -79,34 +79,31 @@ impl World {
             }
         }
 
-        let mut charge_mod = Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::CHARGE_OF_DARKNESS,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+        let charge_mod = Modifier::new(
+            ModifierKind::stat_mod(
+                EffectId::CHARGE_OF_DARKNESS,
+                CoreDispel::No,
+                StatDelta {
                     move_speed: init_bonus,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::FREE_PATHING.and(ModFlags::UNBOUNDED_SPEED),
-            },
+                ModFlags::FREE_PATHING.and(ModFlags::UNBOUNDED_SPEED),
+            ),
             Some(on),
             Some(Inflictor::Ability(ab)),
             None,
         );
-        charge_mod.cached_radius = Some(self.tick as i32);
+        let charge_mod = charge_mod.with_cached_radius(Some(self.tick as i32));
         self.put_modifier(caster, charge_mod);
 
         self.put_modifier(
             on,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::CHARGE_OF_DARKNESS_TARGET,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::state(
+                    EffectId::CHARGE_OF_DARKNESS_TARGET,
+                    CoreDispel::No,
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(ab)),
                 None,
@@ -222,13 +219,11 @@ impl World {
                 self.put_modifier(
                     new_t,
                     Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::CHARGE_OF_DARKNESS_TARGET,
-                            dispel: CoreDispel::No,
-                            stackable: false,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::NONE,
-                        },
+                        ModifierKind::state(
+                            EffectId::CHARGE_OF_DARKNESS_TARGET,
+                            CoreDispel::No,
+                            ModFlags::NONE,
+                        ),
                         Some(sb),
                         Some(Inflictor::Ability(AbilityId::CHARGE_OF_DARKNESS)),
                         None,
@@ -295,17 +290,16 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::BULLDOZE,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::BULLDOZE,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: ms_pct,
                     status_resist_pct: sr_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::BULLDOZE,
             Some(dur),
@@ -402,19 +396,17 @@ impl World {
         let speed_pct = self.lv_int(caster, &data.bonus_movespeed_pct, idx) as i16;
         let speed_ticks = self.lv_ticks(caster, &data.movespeed_duration, idx);
 
-        let mut kb_mod = Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::GREATER_BASH_KNOCKBACK,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+        let kb_mod = Modifier::new(
+            ModifierKind::state(
+                EffectId::GREATER_BASH_KNOCKBACK,
+                CoreDispel::Strong,
+                ModFlags::STUNNED,
+            ),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
             Some(stun_ticks),
         );
-        kb_mod.cached_radius = Some(kb_dist);
+        let kb_mod = kb_mod.with_cached_radius(Some(kb_dist));
         self.put_modifier(target, kb_mod);
 
         if dmg > 0 {
@@ -434,16 +426,15 @@ impl World {
         if speed_pct > 0 && speed_ticks > 0 {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::StatMod {
-                    effect: EffectId::GREATER_BASH_SPEED,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::GREATER_BASH_SPEED,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: speed_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::GREATER_BASH,
                 Some(speed_ticks),
@@ -533,16 +524,15 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::PLANAR_POCKET,
-                    dispel: CoreDispel::Strong,
-                    stackable: false,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::PLANAR_POCKET,
+                    CoreDispel::Strong,
+                    StatDelta {
                         magic_resist_pct: mr_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(on),
                 Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
                 Some(dur),
@@ -551,13 +541,11 @@ impl World {
         self.put_modifier(
             on,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::PLANAR_POCKET_AURA,
-                    dispel: CoreDispel::Strong,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::state(
+                    EffectId::PLANAR_POCKET_AURA,
+                    CoreDispel::Strong,
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
                 Some(dur),
@@ -737,7 +725,12 @@ impl World {
         let Some((target, start_tick)) = self.modifiers.get(caster).and_then(|m| {
             m.active()
                 .find(|h| h.kind.effect_id() == EffectId::CHARGE_OF_DARKNESS)
-                .and_then(|h| Some((h.source?, h.cached_radius.unwrap_or(0) as u32)))
+                .and_then(|h| {
+                    Some((
+                        h.source?,
+                        self.modifiers.cached_radius(h).unwrap_or(0) as u32,
+                    ))
+                })
         }) else {
             return;
         };
@@ -977,7 +970,7 @@ impl World {
                 .and_then(|h| {
                     Some((
                         h.source?,
-                        h.cached_radius.unwrap_or(0),
+                        self.modifiers.cached_radius(h).unwrap_or(0),
                         h.ticks_left.unwrap_or(0),
                         h.ticks_total.unwrap_or(0),
                     ))
@@ -1039,13 +1032,14 @@ impl World {
                     let cascade_cd = self.lv_ticks(caster, &data.cascading_bash_cooldown, idx);
                     self.record_cascading_bash_cd(victim, caster, cascade_cd);
                     self.record_cascading_bash_cd(other, caster, cascade_cd);
-                    if let Some(mods) = self.modifiers.get_mut(victim)
-                        && let Some(h) = mods
-                            .0
-                            .iter_mut()
-                            .find(|h| h.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK)
-                    {
-                        h.cached_radius = Some(-kb_dist);
+                    let at = self.modifiers.get(victim).and_then(|row| {
+                        row.0.iter().position(|held| {
+                            held.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK
+                        })
+                    });
+                    if let Some(at) = at {
+                        self.modifiers
+                            .edit_extra(victim, at, |extra| extra.cached_radius = Some(-kb_dist));
                     }
                     let ms = self
                         .stats
@@ -1094,19 +1088,17 @@ impl World {
                     }
                     let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
                     let other_kb_dist = self.lv_int(caster, &data.knockback_distance, idx).max(1);
-                    let mut other_kb_mod = Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::GREATER_BASH_KNOCKBACK,
-                            dispel: CoreDispel::Strong,
-                            stackable: false,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::STUNNED,
-                        },
+                    let other_kb_mod = Modifier::new(
+                        ModifierKind::state(
+                            EffectId::GREATER_BASH_KNOCKBACK,
+                            CoreDispel::Strong,
+                            ModFlags::STUNNED,
+                        ),
                         Some(caster),
                         Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
                         Some(stun_ticks),
                     );
-                    other_kb_mod.cached_radius = Some(-other_kb_dist);
+                    let other_kb_mod = other_kb_mod.with_cached_radius(Some(-other_kb_dist));
                     self.put_modifier(other, other_kb_mod);
                     self.on_spirit_breaker_stun(caster, other);
                     self.ensure_stats(other);

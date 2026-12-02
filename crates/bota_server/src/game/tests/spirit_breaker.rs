@@ -405,7 +405,7 @@ fn nether_strike_teleports_to_far_side_bashes_with_double_or_scepter_triple_knoc
         .and_then(|m| {
             m.active()
                 .find(|h| h.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK)
-                .and_then(|h| h.cached_radius)
+                .and_then(|h| f.world.modifiers.cached_radius(h))
         })
         .unwrap_or(0);
     assert_eq!(
@@ -437,7 +437,7 @@ fn nether_strike_teleports_to_far_side_bashes_with_double_or_scepter_triple_knoc
         .and_then(|m| {
             m.active()
                 .find(|h| h.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK)
-                .and_then(|h| h.cached_radius)
+                .and_then(|h| f.world.modifiers.cached_radius(h))
         })
         .unwrap_or(0);
     assert_eq!(

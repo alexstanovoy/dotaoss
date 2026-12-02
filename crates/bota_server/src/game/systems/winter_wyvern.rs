@@ -91,19 +91,18 @@ impl World {
         };
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::ARCTIC_BURN_FLIGHT,
-                dispel: Dispel::No,
-                stackable: false,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::ARCTIC_BURN_FLIGHT,
+                Dispel::No,
+                StatDelta {
                     attack_range: range_bonus,
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::FLIES
+                ModFlags::FLIES
                     .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING),
-            },
+            ),
             Some(caster),
             AbilityId::ARCTIC_BURN,
             dur,
@@ -168,9 +167,9 @@ impl World {
                 is_heal: false,
                 lethal: false,
                 since: self.tick,
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     move_speed_pct: -slow,
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
             },
@@ -383,16 +382,15 @@ impl World {
             .lv_int(caster, &data.secondary_projectile_speed, idx)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let slow_mod = Some(ModifierKind::StatMod {
-            effect: EffectId::SPLINTER_BLAST_SLOW,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Some(ModifierKind::stat_mod(
+            EffectId::SPLINTER_BLAST_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: slow,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        });
+            ModFlags::NONE,
+        ));
 
         for enemy in self.enemy_area_targets(caster, proj.last_pos, split_r, true) {
             if enemy == proj.target {
@@ -457,7 +455,7 @@ impl World {
                 is_heal: true,
                 lethal: false,
                 since: self.tick,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::STUNNED,
             },
             Some(caster),
@@ -518,16 +516,15 @@ impl World {
         if dmg_pct > 0 && dur > 0 {
             self.apply_ability_stat_mod(
                 unit,
-                ModifierKind::StatMod {
-                    effect: EffectId::COLD_EMBRACE_DAMAGE_BUFF,
-                    dispel: Dispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::COLD_EMBRACE_DAMAGE_BUFF,
+                    Dispel::Basic,
+                    StatDelta {
                         damage_pct: dmg_pct as i16,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::COLD_EMBRACE,
                 Some(dur),
@@ -572,19 +569,13 @@ impl World {
         });
 
         self.cancel_action(on);
-        let mut curse = Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::WINTERS_CURSE_AURA,
-                dispel: Dispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+        let curse = Modifier::new(
+            ModifierKind::state(EffectId::WINTERS_CURSE_AURA, Dispel::No, ModFlags::STUNNED),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::WINTERS_CURSE)),
             Some(dur_ticks),
         );
-        curse.cached_radius = Some(idx as i32);
+        let curse = curse.with_cached_radius(Some(idx as i32));
         self.put_stat_modifier(on, curse);
         self.apply_winters_curse_taunt_aura(on, caster, idx);
         true
@@ -639,16 +630,15 @@ impl World {
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(ally),
                 Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::WINTERS_CURSE_TAUNT,
-                        dispel: Dispel::No,
-                        stackable: false,
-                        delta: StatDelta {
+                    ModifierKind::stat_mod(
+                        EffectId::WINTERS_CURSE_TAUNT,
+                        Dispel::No,
+                        StatDelta {
                             attack_speed: bonus_as,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::TAUNTED,
-                    },
+                        ModFlags::TAUNTED,
+                    ),
                     Some(cursed),
                     Some(Inflictor::Ability(AbilityId::WINTERS_CURSE)),
                     Some(3),
@@ -781,7 +771,7 @@ impl World {
                     .active()
                     .find(|h| h.kind.effect_id() == EffectId::WINTERS_CURSE_AURA)?;
                 let caster = h.source.filter(|&c| self.entities.contains(c))?;
-                let idx = h.cached_radius.unwrap_or(0).clamp(0, 2) as usize;
+                let idx = self.modifiers.cached_radius(h).unwrap_or(0).clamp(0, 2) as usize;
                 Some((u, caster, idx))
             })
             .collect();
@@ -935,16 +925,15 @@ impl World {
         }
         self.apply_ability_mod(
             hero,
-            ModifierKind::StatMod {
-                effect: EffectId::ELDWURMS_EDDA,
-                dispel: Dispel::No,
-                stackable: false,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::ELDWURMS_EDDA,
+                Dispel::No,
+                StatDelta {
                     int_delta: bonus_int,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(hero),
             AbilityId::ELDWURMS_EDDA,
             None,

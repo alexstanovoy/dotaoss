@@ -101,27 +101,24 @@ impl World {
             });
         }
         let bonus_range = self.lv_int(source, &TERRORBLADE_METAMORPHOSIS_V.bonus_range, lvl);
-        let meta = Mk::StatMod {
-            effect: Ef::METAMORPHOSIS,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let meta = Mk::stat_mod(
+            Ef::METAMORPHOSIS,
+            CoreDispel::No,
+            StatDelta {
                 attack_range: bonus_range as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.renew_or_put_stat_modifier(
             target,
-            Modifier {
-                cached_radius: Some(lvl as i32),
-                ..Modifier::new(
-                    meta,
-                    Some(source),
-                    Some(Inflictor::Ability(Ab::METAMORPHOSIS)),
-                    Some(dur_ticks),
-                )
-            },
+            Modifier::new(
+                meta,
+                Some(source),
+                Some(Inflictor::Ability(Ab::METAMORPHOSIS)),
+                Some(dur_ticks),
+            )
+            .with_cached_radius(Some(lvl as i32)),
         );
     }
 
@@ -136,17 +133,16 @@ impl World {
         let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
         let dealt_bp = (100 + self.lv_int(caster, &d.illusion_outgoing_damage, lvl)).max(0) * 100;
         let potency_pct = self.lv_int(caster, &d.illusion_effectiveness, lvl) as u8;
-        let slow_mod = Mk::StatMod {
-            effect: Ef::REFLECTION_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::REFLECTION_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -(self.lv_int(caster, &d.move_slow, lvl) as i16),
                 attack_speed: -(self.lv_int(caster, &d.attack_slow, lvl) as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let mut enemies = self.enemy_area_targets(caster, aim, radius, true);
         enemies.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero) && !self.wears_illusion(e));
         for enemy in enemies {
@@ -240,13 +236,11 @@ impl World {
         self.owner.remove(ill);
         self.visibility.remove(ill);
         self.set_team(ill, team);
-        let invuln_mod = Mk::StatMod {
-            effect: Ef::REFLECTION_ILLUSION,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-        };
+        let invuln_mod = Mk::state(
+            Ef::REFLECTION_ILLUSION,
+            CoreDispel::No,
+            ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+        );
         self.apply_ability_stat_mod(ill, invuln_mod, Some(caster), Ab::REFLECTION, None);
         self.set_order(
             ill,
@@ -341,7 +335,8 @@ impl World {
 
     fn active_metamorphosis_level(&self, unit: Entity) -> Option<usize> {
         let held = self.metamorphosis_on(unit)?;
-        (held.source == Some(unit)).then(|| held.cached_radius.unwrap_or(0).max(0) as usize)
+        (held.source == Some(unit))
+            .then(|| self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize)
     }
 
     pub(super) fn demon_zeal_locked(&self, unit: Entity) -> bool {
@@ -627,16 +622,15 @@ impl World {
         for (ill, near) in illusions {
             let pct = if near { inside_pct } else { outside_pct };
             if pct != 0 {
-                let aura = Mk::StatMod {
-                    effect: Ef::DARK_UNITY,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                let aura = Mk::stat_mod(
+                    Ef::DARK_UNITY,
+                    CoreDispel::No,
+                    StatDelta {
                         outgoing_damage_pct: pct as i16,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                };
+                    ModFlags::NONE,
+                );
                 self.renew_or_put_stat_modifier(
                     ill,
                     Modifier::new(
@@ -777,13 +771,7 @@ impl World {
         if fear == 0 || self.kind.get(victim) != Some(&UnitKind::Hero) {
             return;
         }
-        let fear_mod = Mk::StatMod {
-            effect: Ef::TERROR_WAVE_FEAR,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::FEARED,
-        };
+        let fear_mod = Mk::state(Ef::TERROR_WAVE_FEAR, CoreDispel::Basic, ModFlags::FEARED);
         self.apply_ability_stat_mod(victim, fear_mod, Some(owner), Ab::TERROR_WAVE, Some(fear));
     }
 

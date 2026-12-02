@@ -182,13 +182,11 @@ impl World {
                 continue;
             }
             let amp = self.outgoing_spell_amp_bp(Some(wave.caster), Dk::Magical);
-            let stun_mod = Mk::StatMod {
-                effect: Ef::TINY_AVALANCHE_STUN,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            };
+            let stun_mod = Mk::state(
+                Ef::TINY_AVALANCHE_STUN,
+                CoreDispel::Strong,
+                ModFlags::STUNNED,
+            );
             for enemy in self.enemy_area_targets(wave.caster, wave.center, wave.radius, true) {
                 self.hits.push_back(Hit::spell(
                     Some(wave.caster),
@@ -365,13 +363,11 @@ impl World {
         self.put_modifier_allegiant(
             grabbed,
             Modifier::new(
-                Mk::StatMod {
-                    effect: Ef::TINY_TOSS,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED.and(ModFlags::FLIES),
-                },
+                Mk::state(
+                    Ef::TINY_TOSS,
+                    CoreDispel::No,
+                    ModFlags::STUNNED.and(ModFlags::FLIES),
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
                 Some(u32::from(dur).saturating_add(1)),
@@ -456,17 +452,16 @@ impl World {
         let slow_ms = self.lv_int(caster, &TINY_GROW_V.land_movement_slow, 0);
         let slow_as = self.lv_int(caster, &TINY_GROW_V.land_attack_slow, 0);
         let slow_ticks = self.lv_ticks(caster, &TINY_GROW_V.land_debuff_duration, 0);
-        let slow_mod = Mk::StatMod {
-            effect: Ef::TINY_GROW_LAND_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::TINY_GROW_LAND_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -(slow_ms as i16),
                 attack_speed: -(slow_as as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
 
         for enemy in self.enemy_area_targets(caster, landing, radius, true) {
             self.hits.push_back(Hit::spell(
@@ -785,17 +780,16 @@ impl World {
         let slow_ms = self.lv_int(proj.caster, &TINY_GROW_V.land_movement_slow, 0);
         let slow_as = self.lv_int(proj.caster, &TINY_GROW_V.land_attack_slow, 0);
         let slow_ticks = self.lv_ticks(proj.caster, &TINY_GROW_V.land_debuff_duration, 0);
-        let slow_mod = Mk::StatMod {
-            effect: Ef::TINY_GROW_LAND_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::TINY_GROW_LAND_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -(slow_ms as i16),
                 attack_speed: -(slow_as as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
 
         for enemy in self.enemy_area_targets(proj.caster, proj.dest, proj.splash_radius, true) {
             self.hits.push_back(Hit::spell(

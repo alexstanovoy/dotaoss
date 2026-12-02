@@ -57,13 +57,7 @@ impl World {
             }
             _ => return,
         };
-        let kind = ModifierKind::StatMod {
-            effect,
-            dispel: Dispel::No,
-            delta,
-            flags,
-            stackable: false,
-        };
+        let kind = ModifierKind::stat_mod(effect, Dispel::No, delta, flags);
         let inflictor = Some(Inflictor::Ability(ability));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),

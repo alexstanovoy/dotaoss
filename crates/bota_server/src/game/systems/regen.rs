@@ -2,7 +2,7 @@
 
 use bota_proto::Fixed;
 
-use crate::game::{EntityAllocator, Health, Mana, Modifiers, Stats, Table};
+use crate::game::{EntityAllocator, Health, Mana, Stats, Table};
 
 /// Adds what each entity mends to its health and mana, up to its maximum.
 /// An entity already dead, a hero lying dead among them, mends nothing.
@@ -11,7 +11,7 @@ pub fn regenerate(
     stats: &Table<Stats>,
     health: &mut Table<Health>,
     mana: &mut Table<Mana>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) {
     for entity in entities.iter() {
         let Some(stat) = stats.get(entity) else {

@@ -20,13 +20,7 @@ use bota_core::heroes::ogre_magi::data::{
 };
 
 const fn stat_mod(effect: Ef, dispel: Dispel, delta: StatDelta) -> Mk {
-    Mk::StatMod {
-        effect,
-        dispel,
-        stackable: false,
-        delta,
-        flags: ModFlags::NONE,
-    }
+    Mk::stat_mod(effect, dispel, delta, ModFlags::NONE)
 }
 
 /// Returns `true` for targeted offensive items that Ogre Magi's Multicast can repeat.
@@ -352,9 +346,9 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta {
+            delta: bota_core::PeriodicStats {
                 move_speed_pct: slow,
-                ..StatDelta::ZERO
+                ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
         };

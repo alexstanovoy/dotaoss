@@ -166,13 +166,11 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::MIRROR_IMAGE_INVULN,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
-                stackable: false,
-            },
+            ModifierKind::state(
+                EffectId::MIRROR_IMAGE_INVULN,
+                Dispel::No,
+                ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
+            ),
             Some(caster),
             AbilityId::MIRROR_IMAGE,
             Some(invuln_ticks),
@@ -254,13 +252,7 @@ impl World {
         } else {
             ModFlags::ROOTED.and(ModFlags::REVEALED)
         };
-        let ensnare_mod = ModifierKind::StatMod {
-            effect: EffectId::ENSNARE,
-            dispel: Dispel::Basic,
-            delta: StatDelta::ZERO,
-            flags,
-            stackable: false,
-        };
+        let ensnare_mod = ModifierKind::state(EffectId::ENSNARE, Dispel::Basic, flags);
         self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -370,13 +362,7 @@ impl World {
                 self.apply_modifier(
                     super::modifiers::ApplyCtx::fixed(target),
                     Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::REEL_IN,
-                            dispel: Dispel::No,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::NONE,
-                            stackable: false,
-                        },
+                        ModifierKind::state(EffectId::REEL_IN, Dispel::No, ModFlags::NONE),
                         Some(caster),
                         Some(Inflictor::Ability(AbilityId::REEL_IN)),
                         Some(1),
@@ -504,16 +490,15 @@ impl World {
             .lv(owner, &NAGA_SIREN_RIP_TIDE_V.armor_reduction, idx)
             .0;
         let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
-        let debuff = ModifierKind::StatMod {
-            effect: EffectId::RIP_TIDE,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let debuff = ModifierKind::stat_mod(
+            EffectId::RIP_TIDE,
+            Dispel::Basic,
+            StatDelta {
                 armor_tenths: (armor_milli / 100) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         for enemy in victims {
             self.push_spell_hit(
                 Some(owner),
@@ -536,21 +521,13 @@ impl World {
         let dur = self.lv_ticks(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.duration, level);
         self.put_modifier(
             caster,
-            Modifier {
-                cached_radius: Some(level as i32),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::SONG_OF_THE_SIREN_AURA,
-                        dispel: Dispel::No,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
-                    Some(dur),
-                )
-            },
+            Modifier::new(
+                ModifierKind::state(EffectId::SONG_OF_THE_SIREN_AURA, Dispel::No, ModFlags::NONE),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(level as i32)),
         );
         if !self.naga_siren.song_casters.contains(&caster) {
             self.naga_siren.song_casters.push(caster);
@@ -588,13 +565,7 @@ impl World {
             return;
         };
         let radius = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.radius, level);
-        let sleep = ModifierKind::StatMod {
-            effect: EffectId::SONG_OF_THE_SIREN,
-            dispel: Dispel::No,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::STUNNED,
-            stackable: false,
-        };
+        let sleep = ModifierKind::state(EffectId::SONG_OF_THE_SIREN, Dispel::No, ModFlags::STUNNED);
         for enemy in self.song_targets(caster, pos, radius) {
             if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
             {
@@ -647,13 +618,11 @@ impl World {
         if heal_pct <= 0 && mana_pct <= 0 {
             return;
         }
-        let heal_buff = ModifierKind::StatMod {
-            effect: EffectId::SONG_OF_THE_SIREN_HEALING,
-            dispel: Dispel::No,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let heal_buff = ModifierKind::state(
+            EffectId::SONG_OF_THE_SIREN_HEALING,
+            Dispel::No,
+            ModFlags::NONE,
+        );
         let mut allies = self.allies_in_radius(caster, pos, radius, true);
         if !allies.contains(&caster) {
             allies.push(caster);
@@ -738,7 +707,7 @@ impl World {
             .modifiers
             .get(unit)
             .and_then(|mods| mods.active().find(|held| matches(held)))
-            .and_then(|held| held.cached_radius)
+            .and_then(|held| self.modifiers.cached_radius(held))
             .unwrap_or(0);
         if current == evasion {
             return;
@@ -748,21 +717,13 @@ impl World {
         } else {
             self.put_modifier(
                 unit,
-                Modifier {
-                    cached_radius: Some(evasion),
-                    ..Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::NAGA_EELSKIN,
-                            dispel: Dispel::No,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::NONE,
-                            stackable: false,
-                        },
-                        Some(owner),
-                        Some(Inflictor::Ability(AbilityId::EELSKIN)),
-                        None,
-                    )
-                },
+                Modifier::new(
+                    ModifierKind::state(EffectId::NAGA_EELSKIN, Dispel::No, ModFlags::NONE),
+                    Some(owner),
+                    Some(Inflictor::Ability(AbilityId::EELSKIN)),
+                    None,
+                )
+                .with_cached_radius(Some(evasion)),
             );
         }
         self.ensure_stats(unit);
@@ -784,7 +745,7 @@ impl World {
                     if held.kind.effect_id() == EffectId::SONG_OF_THE_SIREN_AURA
                         && let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total)
                     {
-                        let lvl = held.cached_radius.unwrap_or(0).max(0) as usize;
+                        let lvl = self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize;
                         Some((lvl, total.saturating_sub(left)))
                     } else {
                         None

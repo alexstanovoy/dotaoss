@@ -338,13 +338,11 @@ impl World {
             Dk::Magical,
             amp,
         );
-        let control = Mk::StatMod {
-            effect: Ef::LEECH_SEED,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::ROOTED.and(ModFlags::DISARMED),
-        };
+        let control = Mk::state(
+            Ef::LEECH_SEED,
+            CoreDispel::Basic,
+            ModFlags::ROOTED.and(ModFlags::DISARMED),
+        );
         self.apply_ability_stat_mod(
             victim,
             control,
@@ -545,16 +543,15 @@ impl World {
         let block_base = self.lv_int(caster, &d.damage_block_base, lvl);
         let block_loss = self.lv_int(caster, &d.damage_block_loss, lvl).max(0);
         let threshold = self.lv_int(caster, &d.damage_block_threshold, lvl).max(0);
-        let buff = Mk::StatMod {
-            effect: Ef::LIVING_ARMOR,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let buff = Mk::stat_mod(
+            Ef::LIVING_ARMOR,
+            CoreDispel::Basic,
+            StatDelta {
                 hp_regen_tenths: (hps * 10) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for u in recipients {
             self.apply_ability_stat_mod(u, buff, Some(caster), Ab::LIVING_ARMOR, Some(dur));
             self.put_living_armor_block(caster, u, block_base, block_loss, threshold);
@@ -695,7 +692,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::ROOTED
                 .and(ModFlags::DISARMED)
                 .and(ModFlags::REVEALED),
@@ -711,13 +708,7 @@ impl World {
         }
         let bloom_duration = self.lv_ticks(caster, &data.bloom_duration, lvl);
         if bloom_duration > 0 {
-            let bloom = Mk::StatMod {
-                effect: Ef::SUPER_BLOOM,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::PHASED,
-            };
+            let bloom = Mk::state(Ef::SUPER_BLOOM, CoreDispel::No, ModFlags::PHASED);
             self.apply_ability_stat_mod(
                 caster,
                 bloom,
@@ -831,13 +822,7 @@ impl World {
                 continue;
             }
             let cd = self.lv_ticks(unit, &TREANT_NATURES_GUISE_V.cooldown_time, 0);
-            let lockout = Mk::StatMod {
-                effect: Ef::NATURES_GUISE_CD,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            };
+            let lockout = Mk::state(Ef::NATURES_GUISE_CD, CoreDispel::No, ModFlags::NONE);
             self.apply_ability_mod(unit, lockout, Some(unit), Ab::NATURES_GUISE, Some(cd));
         }
     }
@@ -885,16 +870,15 @@ impl World {
                 .iter()
                 .map(|&victim| (victim, age + VINE_PULSE_TICKS)),
         );
-        let slow = Mk::StatMod {
-            effect: Ef::NATURES_GRASP,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow = Mk::stat_mod(
+            Ef::NATURES_GRASP,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -cast.slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for victim in victims {
             self.apply_ability_mod(
                 victim,
@@ -1020,16 +1004,15 @@ impl World {
         } else {
             0
         };
-        let modifier = Mk::StatMod {
-            effect: Ef::NATURES_GUISE,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let modifier = Mk::stat_mod(
+            Ef::NATURES_GUISE,
+            CoreDispel::No,
+            StatDelta {
                 move_speed_pct: speed as i16,
                 ..StatDelta::ZERO
             },
             flags,
-        };
+        );
         if speed == 0 && flags == ModFlags::NONE {
             if self.has_guise_effect(unit, Ef::NATURES_GUISE) {
                 self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |held| {

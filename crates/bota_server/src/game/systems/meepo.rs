@@ -80,7 +80,7 @@ impl World {
         if self.lv_int(caster, &MEEPO_EARTHBIND_V.true_strike, level) <= 0 {
             return;
         }
-        let kind = ModifierKind::StatBuff {
+        let kind = crate::game::StatBuff {
             effect: EffectId::EARTHBIND,
             buff: Buff::flat(&[(Stat::TrueStrikeTaken, 1)]),
             undispellable: false,
@@ -247,7 +247,7 @@ impl World {
             is_heal: true,
             lethal: false,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
         };
         let ticks = self.lv_ticks(caster, &MEEPO_PETRIFY_V.duration, 0);
@@ -318,13 +318,7 @@ impl World {
             (carried, EffectId::FLING_CARRIED, ModFlags::STUNNED),
         ];
         for (unit, effect, flags) in marks {
-            let kind = ModifierKind::StatMod {
-                effect,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags,
-                stackable: false,
-            };
+            let kind = ModifierKind::state(effect, Dispel::No, flags);
             let inflictor = Some(Inflictor::Ability(AbilityId::DIVIDED_WE_STAND));
             let held = Modifier::new(kind, Some(carrier), inflictor, Some(ticks));
             self.apply_modifier(super::modifiers::ApplyCtx::fixed(unit), held);
@@ -420,17 +414,16 @@ impl World {
     fn fling_impact(&mut self, caster: Entity, at: Vec2, level: usize) {
         let radius = self.lv_int(caster, &MEEPO_FLING_RELEASE_V.impact_radius, level);
         let damage = self.lv_int(caster, &MEEPO_FLING_RELEASE_V.fling_damage, level);
-        let slow = ModifierKind::StatMod {
-            effect: EffectId::FLING_SLOW,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let slow = ModifierKind::stat_mod(
+            EffectId::FLING_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: self.lv_int(caster, &MEEPO_FLING_RELEASE_V.movement_slow, level)
                     as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         let duration = self.lv_ticks(caster, &MEEPO_FLING_RELEASE_V.fling_slow_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let victims = self.enemy_area_targets(caster, at, radius, false);

@@ -257,13 +257,7 @@ impl World {
 
         let hop_dist = self.lv_int(caster, &jump.hop_distance, lvl);
         let hop_ticks = self.lv_ticks(caster, &jump.hop_duration, lvl).max(1);
-        let hop_mod = ModifierKind::StatMod {
-            effect: EffectId::ZEUS_HEAVENLY_JUMP,
-            dispel: Dispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let hop_mod = ModifierKind::state(EffectId::ZEUS_HEAVENLY_JUMP, Dispel::No, ModFlags::NONE);
         self.apply_ability_mod(
             caster,
             hop_mod,
@@ -298,17 +292,16 @@ impl World {
         let ms_slow = self.lv_int(caster, &jump.move_slow, lvl);
         let as_slow = self.lv_int(caster, &jump.aspd_slow, lvl);
         let slow_dur = self.lv_ticks(caster, &jump.duration, lvl);
-        let slow_mod = ModifierKind::StatMod {
-            effect: EffectId::ZEUS_STATIC_FIELD_SLOW,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::ZEUS_STATIC_FIELD_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: -(ms_slow.clamp(0, 100) as i16),
                 attack_speed: -(as_slow.clamp(0, 1000) as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let mut cands = self.enemy_area_targets(caster, pos, range, true);
         cands.retain(|&e| self.can_see_of(caster, e));
         cands.sort_unstable_by_key(|&e| {
@@ -372,7 +365,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         };
         self.apply_ability_mod(cloud, kind, Some(caster), AbilityId::NIMBUS, None);
@@ -405,16 +398,15 @@ impl World {
 
     pub(crate) fn enable_lightning_hands(&mut self, caster: Entity) {
         let as_bonus = self.lv_int(caster, &ZUUS_LIGHTNING_HANDS_V.attack_speed_bonus, 0) as i16;
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::ZEUS_LIGHTNING_HANDS,
-            dispel: Dispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let kind = ModifierKind::stat_mod(
+            EffectId::ZEUS_LIGHTNING_HANDS,
+            Dispel::No,
+            StatDelta {
                 attack_speed: as_bonus,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(caster, kind, Some(caster), AbilityId::LIGHTNING_HANDS, None);
         if let Some(book) = self.abilities.get_mut(caster)
             && let Some(s) = book

@@ -199,16 +199,15 @@ impl World {
         if self.alive(victim) && !self.is_spell_blocked(victim, false) && slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 victim,
-                Mk::StatMod {
-                    effect: Ef::LESHRAC_LIGHTNING_STORM_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::LESHRAC_LIGHTNING_STORM_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -slow_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Ab::LIGHTNING_STORM,
                 Some(slow_ticks),
@@ -236,16 +235,15 @@ impl World {
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::LESHRAC_NIHILISM,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::LESHRAC_NIHILISM,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: self_ms,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::GREATER_LIGHTNING_STORM,
             Some(duration),
@@ -296,16 +294,15 @@ impl World {
         let resisted = self
             .lv_int(caster, &PULSE_NOVA_V.damage_resistance, level)
             .clamp(0, 100) as i16;
-        Mk::StatMod {
-            effect: Ef::LESHRAC_PULSE_NOVA,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        Mk::stat_mod(
+            Ef::LESHRAC_PULSE_NOVA,
+            CoreDispel::No,
+            StatDelta {
                 incoming_damage_pct: -resisted,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        }
+            ModFlags::NONE,
+        )
     }
 
     /// Re-applies Pulse Nova's resistance when its rank or a talent learned while it is on has
@@ -544,13 +541,11 @@ impl World {
                 }
                 self.apply_ability_mod(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::LESHRAC_NIHILISM_DEBUFF,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::DISARMED,
-                    },
+                    Mk::state(
+                        Ef::LESHRAC_NIHILISM_DEBUFF,
+                        CoreDispel::No,
+                        ModFlags::DISARMED,
+                    ),
                     Some(caster),
                     Ab::GREATER_LIGHTNING_STORM,
                     Some(2),

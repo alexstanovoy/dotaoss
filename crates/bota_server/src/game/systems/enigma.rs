@@ -127,13 +127,11 @@ impl World {
             self.hits.push_back(hit);
             self.apply_ability_mod(
                 unit,
-                Mk::StatMod {
-                    effect: Ef::ENIGMA_MIDNIGHT_PULSE,
-                    dispel: bota_core::Dispel::No,
-                    stackable: false,
-                    delta: bota_core::StatDelta::ZERO,
-                    flags: bota_core::ModFlags::NONE,
-                },
+                Mk::state(
+                    Ef::ENIGMA_MIDNIGHT_PULSE,
+                    bota_core::Dispel::No,
+                    bota_core::ModFlags::NONE,
+                ),
                 Some(zone.owner),
                 zone.ability,
                 Some(u32::from(zone.interval_ticks).max(1)),
@@ -173,13 +171,7 @@ impl World {
             let total_dur = u32::from(remaining) * u32::from(tick_rate) + 1;
             self.apply_ability_stat_mod(
                 uc.target,
-                Mk::StatMod {
-                    effect: Ef::ENIGMA_MALEFICE,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                Mk::state(Ef::ENIGMA_MALEFICE, CoreDispel::Basic, ModFlags::NONE),
                 Some(caster),
                 Ab::MALEFICE,
                 Some(total_dur),
@@ -381,13 +373,7 @@ impl World {
         }
         self.apply_ability_mod(
             eidolon,
-            Mk::StatMod {
-                effect: Ef::ENIGMA_EIDOLON,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta,
-                flags: ModFlags::NONE,
-            },
+            Mk::stat_mod(Ef::ENIGMA_EIDOLON, CoreDispel::No, delta, ModFlags::NONE),
             Some(owner),
             Ab::DEMONIC_CONVERSION,
             None,
@@ -617,13 +603,7 @@ impl World {
         for &victim in &inner {
             self.apply_ability_stat_mod(
                 victim,
-                Mk::StatMod {
-                    effect: Ef::ENIGMA_BLACK_HOLE,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED,
-                },
+                Mk::state(Ef::ENIGMA_BLACK_HOLE, CoreDispel::No, ModFlags::STUNNED),
                 Some(bh.caster),
                 Ab::BLACK_HOLE,
                 Some(2),
@@ -841,16 +821,15 @@ impl World {
                 {
                     self.apply_ability_stat_mod(
                         enemy,
-                        Mk::StatMod {
-                            effect: Ef::ENIGMA_EVENT_HORIZON,
-                            dispel: CoreDispel::No,
-                            stackable: false,
-                            delta: StatDelta {
+                        Mk::stat_mod(
+                            Ef::ENIGMA_EVENT_HORIZON,
+                            CoreDispel::No,
+                            StatDelta {
                                 move_speed_pct: -slow_pct,
                                 ..StatDelta::ZERO
                             },
-                            flags: ModFlags::NONE,
-                        },
+                            ModFlags::NONE,
+                        ),
                         Some(bearer),
                         Ab::EVENT_HORIZON,
                         Some(15),

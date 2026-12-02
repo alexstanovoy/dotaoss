@@ -126,13 +126,7 @@ impl World {
         } else {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::StatMod {
-                    effect: EffectId::TROLL_MELEE_STANCE,
-                    dispel: Dispel::No,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                ModifierKind::state(EffectId::TROLL_MELEE_STANCE, Dispel::No, ModFlags::NONE),
                 Some(caster),
                 AbilityId::SWITCH_STANCE,
                 None,
@@ -264,13 +258,7 @@ impl World {
             &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.pierces_magic_immunity
         };
         Modifier::new(
-            ModifierKind::StatMod {
-                effect,
-                dispel: Dispel::Basic,
-                delta,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+            ModifierKind::stat_mod(effect, Dispel::Basic, delta, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(ability)),
             Some(self.lv_ticks(caster, duration, index)),
@@ -355,13 +343,11 @@ impl World {
                 let dur = self.lv_ticks(by, &data.ensnare_duration, idx).max(1);
                 self.apply_ability_stat_mod(
                     on,
-                    ModifierKind::StatMod {
-                        effect: EffectId::BERSERKERS_RAGE_ENSNARE,
-                        dispel: Dispel::Basic,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::ROOTED,
-                        stackable: false,
-                    },
+                    ModifierKind::state(
+                        EffectId::BERSERKERS_RAGE_ENSNARE,
+                        Dispel::Basic,
+                        ModFlags::ROOTED,
+                    ),
                     Some(by),
                     AbilityId::BERSERKERS_RAGE,
                     Some(dur),
@@ -390,17 +376,16 @@ impl World {
         }
         self.apply_ability_stat_mod(
             on,
-            ModifierKind::StatMod {
-                effect: EffectId::BERSERKERS_RAGE_MAIM,
-                dispel: Dispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::BERSERKERS_RAGE_MAIM,
+                Dispel::Basic,
+                StatDelta {
                     move_speed_pct: -ms_slow,
                     attack_speed: -as_slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(by),
             AbilityId::BERSERKERS_RAGE,
             Some(dur),
@@ -536,16 +521,15 @@ impl World {
         for ally in allies {
             self.apply_ability_stat_mod(
                 ally,
-                ModifierKind::StatMod {
-                    effect: EffectId::BATTLE_TRANCE_ALLY,
-                    dispel: Dispel::No,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::BATTLE_TRANCE_ALLY,
+                    Dispel::No,
+                    StatDelta {
                         attack_speed: shared_as,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::BATTLE_TRANCE,
                 Some(dur),

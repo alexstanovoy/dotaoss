@@ -100,13 +100,7 @@ fn lay_morph_form(
 
 /// A self buff of Morphling's.
 fn own_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
-    ModifierKind::StatMod {
-        effect,
-        dispel: Dispel::No,
-        stackable: false,
-        delta,
-        flags,
-    }
+    ModifierKind::stat_mod(effect, Dispel::No, delta, flags)
 }
 
 impl World {

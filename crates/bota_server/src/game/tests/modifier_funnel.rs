@@ -121,15 +121,13 @@ fn take_modifier_and_remove_modifiers_where_run_health_floor_and_restoration_syn
     let base_max_hp = fx.max_hp(fx.hero);
 
     // 1. Apply a +50% Max HP buff and verify stats rise.
-    let hp_buff = ModifierKind::StatBuff {
+    let hp_buff = crate::game::StatBuff {
         effect: EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
         buff: Buff::flat(&[(Stat::MaxHpPct, 50)]),
         undispellable: false,
     };
-    fx.world.put_modifier(
-        fx.hero,
-        Modifier::new(hp_buff, Some(fx.hero), None, Some(300)),
-    );
+    fx.world
+        .put_modifier(fx.hero, hp_buff.modifier(Some(fx.hero), None, Some(300)));
     fx.world.ensure_stats(fx.hero);
     let boosted_max_hp = fx.max_hp(fx.hero);
     assert!(
@@ -140,7 +138,8 @@ fn take_modifier_and_remove_modifiers_where_run_health_floor_and_restoration_syn
     // Set living hero to exactly 1 HP, then remove the buff via `take_modifier`.
     // `faded_health_floor` must immediately restore `max_hp` to `base_max_hp` AND keep HP >= 1.
     fx.world.health.get_mut(fx.hero).expect("hp").hp = Fixed::ONE;
-    fx.world.take_modifier(fx.hero, hp_buff, Some(fx.hero));
+    fx.world
+        .take_modifier(fx.hero, hp_buff.kind(), Some(fx.hero));
     assert_eq!(
         fx.max_hp(fx.hero),
         base_max_hp,

@@ -320,13 +320,7 @@ impl World {
         });
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::MIRANA_LEAP,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::FREE_PATHING,
-            },
+            Mk::state(Ef::MIRANA_LEAP, CoreDispel::No, ModFlags::FREE_PATHING),
             Some(caster),
             Ab::LEAP,
             Some(flight_ticks),
@@ -346,17 +340,16 @@ impl World {
             .max(1);
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::MIRANA_LEAP_BUFF,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::MIRANA_LEAP_BUFF,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct,
                     attack_speed,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::LEAP,
             Some(duration),

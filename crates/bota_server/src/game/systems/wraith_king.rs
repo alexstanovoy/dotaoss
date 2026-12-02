@@ -49,9 +49,9 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta {
+            delta: bota_core::PeriodicStats {
                 move_speed_pct: slow_pct,
-                ..StatDelta::ZERO
+                ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
         };
@@ -71,17 +71,16 @@ impl World {
             true,
         );
         let buff_ticks = u32::from(stun).saturating_add(dot_ticks).max(30);
-        let skel_buff = Mk::StatMod {
-            effect: Ef::WRAITHFIRE_BLAST_SKELETON_BUFF,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let skel_buff = Mk::stat_mod(
+            Ef::WRAITHFIRE_BLAST_SKELETON_BUFF,
+            CoreDispel::Basic,
+            StatDelta {
                 attack_speed: 25,
                 move_speed: 25,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let to = self.pos(on).unwrap_or(Vec2::ZERO);
         for skel in self.wk_skeletons_of(wk) {
             self.apply_ability_mod(
@@ -360,7 +359,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::NONE,
             };
             self.apply_ability_mod(on, curse, Some(wk), Ab::MORTAL_STRIKE, Some(delay_ticks));
@@ -612,17 +611,16 @@ impl World {
         let cast_blast = self.lv_int(wk, &REINCARNATION_V.trigger_wraithfire_blast, lvl) > 0;
         let bg_lvl = usize::from(self.carried_level(wk, Ab::BONE_GUARD).max(1) - 1);
         let wf_level = self.carried_level(wk, Ab::WRAITHFIRE_BLAST);
-        let slow_mod = Mk::StatMod {
-            effect: Ef::REINCARNATE_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::REINCARNATE_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: ms_slow,
                 attack_speed: as_slow,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for enemy in self.enemy_area_targets(wk, at, radius, false) {
             self.apply_ability_stat_mod(
                 enemy,

@@ -221,9 +221,9 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta {
+            delta: bota_core::PeriodicStats {
                 move_speed_pct: slow,
-                ..StatDelta::ZERO
+                ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
         };
@@ -298,8 +298,10 @@ impl World {
             .0
             .min(-1000);
         let mut refreshed = false;
-        if let Some(mods) = self.modifiers.get_mut(def) {
-            for h in &mut mods.0 {
+        self.modifiers.edit_matching(
+            def,
+            |_| true,
+            |h, extra| {
                 if h.ticks_left != Some(0)
                     && h.source == Some(atk)
                     && let ModifierKind::Periodic {
@@ -309,17 +311,17 @@ impl World {
                     } = h.kind
                 {
                     h.ticks_left = h.ticks_total;
-                    let acc_milli = h
+                    let acc_milli = extra
                         .cached_radius
                         .unwrap_or(0)
                         .saturating_add(bonus_slow_milli);
-                    h.cached_radius = Some(acc_milli);
+                    extra.cached_radius = Some(acc_milli);
                     let total_bonus_pct = (acc_milli / 1000) as i16;
                     delta.move_speed_pct = base_slow.saturating_add(total_bonus_pct).max(-100);
                     refreshed = true;
                 }
-            }
-        }
+            },
+        );
         if refreshed {
             self.ensure_stats(def);
         }
@@ -373,22 +375,21 @@ impl World {
         let init_heal_amp = (missing_tens * heal_amp_per_10) as i16;
         let projected_at_cast = i32::from(self.is_in_nothl_projection(caster));
 
-        let mut grave = Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::SHALLOW_GRAVE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+        let grave = Modifier::new(
+            ModifierKind::stat_mod(
+                EffectId::SHALLOW_GRAVE,
+                CoreDispel::No,
+                StatDelta {
                     heal_amp_pct: init_heal_amp,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::SHALLOW_GRAVE)),
             Some(dur),
         );
-        grave.cached_radius = Some(projected_at_cast);
+        let grave = grave.with_cached_radius(Some(projected_at_cast));
         self.put_modifier(on, grave);
         self.apply_dazzle_weave(caster, on);
         self.ensure_stats(on);
@@ -406,7 +407,8 @@ impl World {
         let Some(caster) = removed.source.filter(|&c| self.entities.contains(c)) else {
             return;
         };
-        let empower = removed.cached_radius.unwrap_or(0) > 0 || self.is_in_nothl_projection(caster);
+        let empower = self.modifiers.cached_radius(removed).unwrap_or(0) > 0
+            || self.is_in_nothl_projection(caster);
         if !empower {
             return;
         }
@@ -682,15 +684,13 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::NOTHL_PROJECTION_SOUL,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::INVULNERABLE
+                ModifierKind::state(
+                    EffectId::NOTHL_PROJECTION_SOUL,
+                    CoreDispel::No,
+                    ModFlags::INVULNERABLE
                         .and(ModFlags::PHASED)
                         .and(ModFlags::FREE_PATHING),
-                },
+                ),
                 Some(body),
                 Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION)),
                 Some(max_dur),
@@ -699,16 +699,14 @@ impl World {
         self.put_modifier(
             body,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::NOTHL_PROJECTION_BODY,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED
+                ModifierKind::state(
+                    EffectId::NOTHL_PROJECTION_BODY,
+                    CoreDispel::No,
+                    ModFlags::STUNNED
                         .and(ModFlags::SILENCED)
                         .and(ModFlags::DISARMED)
                         .and(ModFlags::MUTED),
-                },
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION)),
                 Some(max_dur),

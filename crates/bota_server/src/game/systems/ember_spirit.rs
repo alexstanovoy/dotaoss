@@ -2,8 +2,8 @@
 //! Flame Guard, Fire Remnant, and Activate Fire Remnant.
 
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map,
-    move_towards, per_tick, point_along, rules,
+    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, clamp_to_map, move_towards,
+    per_tick, point_along, rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
@@ -130,7 +130,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::ROOTED,
             };
             self.put_stat_modifier(
@@ -193,13 +193,11 @@ impl World {
         self.put_stat_modifier(
             caster,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::SLEIGHT_OF_FIST_CASTER,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-                },
+                ModifierKind::state(
+                    EffectId::SLEIGHT_OF_FIST_CASTER,
+                    CoreDispel::No,
+                    ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SLEIGHT_OF_FIST)),
                 Some(total_dur),
@@ -508,13 +506,11 @@ impl World {
         self.put_stat_modifier(
             caster,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::FIRE_REMNANT_DASH,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-                },
+                ModifierKind::state(
+                    EffectId::FIRE_REMNANT_DASH,
+                    CoreDispel::No,
+                    ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ACTIVATE_FIRE_REMNANT)),
                 Some(600),

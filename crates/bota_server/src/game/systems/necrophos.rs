@@ -371,7 +371,7 @@ impl World {
                     _ => None,
                 })
             }) {
-                let kind = Mk::StatBuff {
+                let kind = crate::game::StatBuff {
                     effect: EffectId::NECROPHOS_GHOST_SHROUD_AURA,
                     buff: Buff::of(Stat::MovePct, [-i32::from(slow); 4]),
                     undispellable: false,

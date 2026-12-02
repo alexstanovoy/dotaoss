@@ -2,7 +2,7 @@
 //! The Shining (`miniboss_radiance`), Alleviation (`miniboss_alleviation`), and death rewards.
 
 use bota_core::{
-    BarrierKind, Dispel, HeroUpgrade, ModFlags, ModifierKind, StatDelta, TORMENTOR,
+    BarrierKind, Dispel, HeroUpgrade, ModFlags, ModifierKind, TORMENTOR,
     TORMENTOR_ALL_SHARDED_GOLD, TORMENTOR_ALLEVIATION_DURATION_TICKS,
     TORMENTOR_ALLEVIATION_LINGER_TICKS, TORMENTOR_ALLEVIATION_RADIUS,
     TORMENTOR_REFLECT_ILLUSION_MULT, TORMENTOR_REFLECT_RADIUS, TORMENTOR_RELOCATE_DELAY_TICKS,
@@ -224,13 +224,7 @@ impl World {
         self.put_modifier(
             unit,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::MINIBOSS_REFLECT,
-                    dispel: Dispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::state(EffectId::MINIBOSS_REFLECT, Dispel::No, ModFlags::NONE),
                 Some(unit),
                 Some(Inflictor::Ability(AbilityId::MINIBOSS_REFLECT)),
                 None,
@@ -416,13 +410,11 @@ impl World {
             self.put_modifier(
                 target,
                 Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::MINIBOSS_ALLEVIATION_ACTIVE,
-                        dispel: Dispel::No,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    },
+                    ModifierKind::state(
+                        EffectId::MINIBOSS_ALLEVIATION_ACTIVE,
+                        Dispel::No,
+                        ModFlags::NONE,
+                    ),
                     None,
                     inf,
                     Some(TORMENTOR_ALLEVIATION_LINGER_TICKS),
@@ -486,13 +478,7 @@ impl World {
             self.put_modifier(
                 tormentor,
                 Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::MINIBOSS_RADIANCE,
-                        dispel: Dispel::No,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    },
+                    ModifierKind::state(EffectId::MINIBOSS_RADIANCE, Dispel::No, ModFlags::NONE),
                     Some(tormentor),
                     Some(Inflictor::Ability(AbilityId::MINIBOSS_RADIANCE)),
                     None,

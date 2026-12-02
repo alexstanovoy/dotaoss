@@ -453,13 +453,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::FLAMETHROWER,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+            ModifierKind::state(EffectId::FLAMETHROWER, Dispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::FLAMETHROWER,
             Some(dur_ticks),
@@ -510,13 +504,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::CHAKRAM_DISARM,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::DISARMED,
-                stackable: false,
-            },
+            ModifierKind::state(EffectId::CHAKRAM_DISARM, Dispel::No, ModFlags::DISARMED),
             Some(caster),
             AbilityId::CHAKRAM,
             None,
@@ -611,13 +599,11 @@ impl World {
         self.forget_walk(chain.caster);
         self.apply_ability_mod(
             chain.caster,
-            ModifierKind::StatMod {
-                effect: EffectId::TIMBER_CHAIN,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::PHASED.and(ModFlags::DISARMED),
-                stackable: false,
-            },
+            ModifierKind::state(
+                EffectId::TIMBER_CHAIN,
+                Dispel::No,
+                ModFlags::PHASED.and(ModFlags::DISARMED),
+            ),
             Some(chain.caster),
             AbilityId::TIMBER_CHAIN,
             None,
@@ -934,9 +920,9 @@ impl World {
                 kind: DamageKind::Magical,
                 is_heal: false,
                 lethal: true,
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     move_speed_pct: -(cone.slow_pct as i16),
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
                 since: self.tick,
@@ -1138,16 +1124,15 @@ impl World {
         let slow = (steps * slow_per_step).clamp(0, 100) as i16;
         self.apply_ability_stat_mod(
             enemy,
-            ModifierKind::StatMod {
-                effect: EffectId::CHAKRAM_DEBUFF,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::CHAKRAM_DEBUFF,
+                Dispel::No,
+                StatDelta {
                     move_speed_pct: -slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::CHAKRAM,
             Some(dur_ticks),

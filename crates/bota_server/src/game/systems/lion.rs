@@ -586,12 +586,12 @@ impl World {
             if credited_hero != Some(lion) && !assisted {
                 continue;
             }
-            let respawn = ModifierKind::StatBuff {
+            let respawn = crate::game::StatBuff {
                 effect: EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF,
                 buff: bota_core::Buff::EMPTY,
                 undispellable: false,
             };
-            self.take_modifier(lion, respawn, Some(lion));
+            self.take_modifier(lion, respawn.kind(), Some(lion));
             if !self.broken(lion)
                 && let Some(vslot) = fallen_slot
             {
@@ -600,7 +600,7 @@ impl World {
                     victims.dead_seats.push(vslot);
                 }
                 self.to_hell_victims.insert(lion, victims);
-                let buff = ModifierKind::StatBuff {
+                let buff = crate::game::StatBuff {
                     effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
                     buff: bota_core::Buff::flat(&[(
                         bota_core::Stat::DebuffAmpPct,
@@ -633,12 +633,12 @@ impl World {
             };
             victims.dead_seats.retain(|&s| s != slot);
             if victims.dead_seats.is_empty() {
-                let k = ModifierKind::StatBuff {
+                let k = crate::game::StatBuff {
                     effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
                     buff: bota_core::Buff::EMPTY,
                     undispellable: false,
                 };
-                self.take_modifier(lion, k, Some(lion));
+                self.take_modifier(lion, k.kind(), Some(lion));
                 if self.alive(lion) {
                     self.ensure_stats(lion);
                 }
@@ -650,7 +650,7 @@ impl World {
             && let Some(lion) = unit
             && self.alive(lion)
         {
-            let buff = ModifierKind::StatBuff {
+            let buff = crate::game::StatBuff {
                 effect: EffectId::LION_TO_HELL_AND_BACK_RESPAWN_BUFF,
                 buff: bota_core::Buff::flat(&[(
                     bota_core::Stat::SpellAmpPct,

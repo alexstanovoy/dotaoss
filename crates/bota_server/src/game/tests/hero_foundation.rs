@@ -315,9 +315,9 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
         is_heal: false,
         lethal: true,
         since: f.world.tick,
-        delta: StatDelta {
+        delta: bota_core::PeriodicStats {
             move_speed_pct: -20,
-            ..StatDelta::ZERO
+            ..bota_core::PeriodicStats::ZERO
         },
         flags: ModFlags::NONE,
     };
@@ -355,7 +355,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
         is_heal: false,
         lethal: false,
         since: f.world.tick,
-        delta: StatDelta::ZERO,
+        delta: bota_core::PeriodicStats::ZERO,
         flags: ModFlags::NONE,
     };
     f.world.put_modifier(
@@ -381,7 +381,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
         is_heal: true,
         lethal: false,
         since: f.world.tick,
-        delta: StatDelta::ZERO,
+        delta: bota_core::PeriodicStats::ZERO,
         flags: ModFlags::NONE,
     };
     f.world.put_modifier(
@@ -442,7 +442,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
         is_heal: false,
         lethal: false,
         since: f.world.tick,
-        delta: StatDelta::ZERO,
+        delta: bota_core::PeriodicStats::ZERO,
         flags: ModFlags::NONE,
     };
     f.world.put_modifier(
@@ -516,7 +516,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
         is_heal: false,
         lethal: false,
         since: f.world.tick,
-        delta: StatDelta::ZERO,
+        delta: bota_core::PeriodicStats::ZERO,
         flags: ModFlags::NONE,
     };
     f.world.put_modifier(
@@ -723,7 +723,7 @@ fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
         is_heal: false,
         lethal: true,
         since: 0,
-        delta: StatDelta::ZERO,
+        delta: bota_core::PeriodicStats::ZERO,
         flags: ModFlags::NONE,
     };
     let stacks = ModifierKind::Stacks {

@@ -268,37 +268,36 @@ impl World {
         };
         self.put_modifier(
             caster,
-            Modifier {
-                runtime: Some(ModifierRuntime::TetherRestoration(Fixed::ZERO)),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::WISP_TETHER,
-                        dispel: CoreDispel::No,
-                        delta: StatDelta {
-                            move_speed_pct: ms_bonus,
-                            ..StatDelta::ZERO
-                        },
-                        flags: ModFlags::NONE,
-                        stackable: false,
+            Modifier::new(
+                ModifierKind::stat_mod(
+                    EffectId::WISP_TETHER,
+                    CoreDispel::No,
+                    StatDelta {
+                        move_speed_pct: ms_bonus,
+                        ..StatDelta::ZERO
                     },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::WISP_TETHER)),
-                    None,
-                )
-            },
+                    ModFlags::NONE,
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::WISP_TETHER)),
+                None,
+            )
+            .with_extra(crate::game::ModifierExtra {
+                runtime: Some(ModifierRuntime::TetherRestoration(Fixed::ZERO)),
+                ..Default::default()
+            }),
         );
         self.apply_ability_mod(
             ally,
-            ModifierKind::StatMod {
-                effect: EffectId::WISP_TETHER_HASTE,
-                dispel: CoreDispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::WISP_TETHER_HASTE,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: ms_bonus,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::WISP_TETHER,
             None,
@@ -358,14 +357,9 @@ impl World {
                 .find(|h| h.kind.effect_id() == EffectId::WISP_OVERCHARGE)
                 .cloned()
         });
-        if let Some(oc) = existing {
-            self.put_stat_modifier(
-                ally,
-                Modifier {
-                    source: Some(caster),
-                    ..oc
-                },
-            );
+        if let Some(mut oc) = existing {
+            oc.source = Some(caster);
+            self.put_stat_modifier(ally, self.modifiers.input_from(oc));
         }
     }
 
@@ -425,13 +419,7 @@ impl World {
         });
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::WISP_SPIRITS,
-                dispel: CoreDispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+            ModifierKind::state(EffectId::WISP_SPIRITS, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::WISP_SPIRITS,
             Some(duration),
@@ -500,16 +488,15 @@ impl World {
             if slow_pct > 0 && slow_dur > 0 && self.kind.get(enemy) == Some(&UnitKind::Hero) {
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::StatMod {
-                        effect: EffectId::WISP_SPIRITS_SLOW,
-                        dispel: CoreDispel::Basic,
-                        delta: StatDelta {
+                    ModifierKind::stat_mod(
+                        EffectId::WISP_SPIRITS_SLOW,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: -slow_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(caster),
                     AbilityId::WISP_SPIRITS,
                     Some(slow_dur),
@@ -577,25 +564,25 @@ impl World {
         };
         self.put_stat_modifier(
             caster,
-            Modifier {
-                runtime: Some(ModifierRuntime::OverchargeRegen(hp_regen_milli_pct)),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::WISP_OVERCHARGE,
-                        dispel: CoreDispel::No,
-                        delta: StatDelta {
-                            attack_speed: bonus_as,
-                            spell_amp_pct: bonus_amp,
-                            ..StatDelta::ZERO
-                        },
-                        flags,
-                        stackable: false,
+            Modifier::new(
+                ModifierKind::stat_mod(
+                    EffectId::WISP_OVERCHARGE,
+                    CoreDispel::No,
+                    StatDelta {
+                        attack_speed: bonus_as,
+                        spell_amp_pct: bonus_amp,
+                        ..StatDelta::ZERO
                     },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::WISP_OVERCHARGE)),
-                    Some(dur),
-                )
-            },
+                    flags,
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::WISP_OVERCHARGE)),
+                Some(dur),
+            )
+            .with_extra(crate::game::ModifierExtra {
+                runtime: Some(ModifierRuntime::OverchargeRegen(hp_regen_milli_pct)),
+                ..Default::default()
+            }),
         );
         if let Some(ally) = self.wisp_tether_ally(caster) {
             self.mirror_overcharge_to_ally(caster, ally);
@@ -751,16 +738,8 @@ impl World {
         let level = usize::from(link.level.saturating_sub(1)).min(3);
         let health = self
             .modifiers
-            .get_mut(link.caster)
-            .and_then(|mods| {
-                mods.0.iter_mut().find_map(|held| match &mut held.runtime {
-                    Some(ModifierRuntime::TetherRestoration(amount)) => {
-                        Some(std::mem::take(amount))
-                    }
-                    _ => None,
-                })
-            })
-            .unwrap_or(Fixed::ZERO);
+            .tether_restoration(link.caster, false)
+            .map_or(Fixed::ZERO, std::mem::take);
         let mana = self
             .mana
             .get_mut(link.caster)
@@ -846,17 +825,16 @@ impl World {
     fn slow_tether_beam_enemy(&mut self, caster: Entity, enemy: Entity, slow: i16, duration: u32) {
         self.apply_ability_stat_mod(
             enemy,
-            ModifierKind::StatMod {
-                effect: EffectId::WISP_TETHER_SLOW,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::WISP_TETHER_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -slow,
                     attack_speed: -slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::WISP_TETHER,
             Some(duration),
@@ -1127,13 +1105,11 @@ impl World {
         relocate.ticks_left = duration;
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::WISP_RELOCATE_RETURN,
-                dispel: CoreDispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+            ModifierKind::state(
+                EffectId::WISP_RELOCATE_RETURN,
+                CoreDispel::No,
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::WISP_RELOCATE,
             Some(duration),

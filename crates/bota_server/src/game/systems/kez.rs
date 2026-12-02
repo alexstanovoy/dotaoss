@@ -116,13 +116,7 @@ fn in_sai(modifiers: &Table<Modifiers>, entity: Entity) -> bool {
 
 /// A permanent or timed self modifier of Kez's.
 fn kez_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
-    ModifierKind::StatMod {
-        effect,
-        dispel: Dispel::No,
-        stackable: false,
-        delta,
-        flags,
-    }
+    ModifierKind::stat_mod(effect, Dispel::No, delta, flags)
 }
 
 /// Raven's Veil's blind on derived [`Stats`]: the share of vision it leaves.
@@ -601,13 +595,7 @@ impl World {
                 .unwrap_or(0),
             ..StatDelta::ZERO
         };
-        let rush = ModifierKind::StatMod {
-            effect: Ef::FALCON_RUSH,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta,
-            flags: ModFlags::NONE,
-        };
+        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, Dispel::Basic, delta, ModFlags::NONE);
         let duration = self.lv_ticks(caster, &data.duration, level);
         self.apply_ability_mod(caster, rush, Some(caster), Ab::FALCON_RUSH, Some(duration));
         self.ensure_stats(caster);
@@ -622,13 +610,8 @@ impl World {
             return false;
         };
         let data = &d::KEZ_TALON_TOSS_V;
-        let silence = ModifierKind::StatMod {
-            effect: Ef::TALON_TOSS_SILENCE,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::SILENCED,
-        };
+        let silence =
+            ModifierKind::state(Ef::TALON_TOSS_SILENCE, Dispel::Basic, ModFlags::SILENCED);
         self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -853,16 +836,15 @@ impl World {
                     <= edge.squared_raw()
             })
         });
-        let slow = ModifierKind::StatMod {
-            effect: Ef::ECHO_SLASH_SLOW,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow = ModifierKind::stat_mod(
+            Ef::ECHO_SLASH_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: -slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let echo_scale_bp =
             (slash.attack_pct * rules::NOMINAL_BP / 100).clamp(0, i32::from(u16::MAX));
         for &victim in victims.iter() {

@@ -136,12 +136,13 @@ impl World {
         }
         // What a hero keeps through its deaths (its souls, its heap)
         // shows on its illusions; nothing else of what it wears does.
-        let kept: Vec<Modifier> = self
+        let kept: Vec<_> = self
             .modifiers
             .get(template)
             .into_iter()
             .flat_map(|on_it| on_it.active().copied())
             .filter(|held| inherits_illusion_modifier(held.kind.effect_id()))
+            .map(|held| self.modifiers.input_from(held))
             .collect();
         for held in kept {
             self.put_modifier(illusion, held);

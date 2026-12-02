@@ -196,7 +196,7 @@ pub struct HitCx<'a> {
     /// Hero levels, read by level-scaled defensive innates (Mana Shield).
     pub level: &'a Table<crate::game::Level>,
     /// What is on each entity, read and added to by successful blows.
-    pub modifiers: &'a mut Table<Modifiers>,
+    pub modifiers: &'a mut crate::game::ModifierTable,
     pub kind: &'a Table<UnitKind>,
     pub(crate) rabblerousers: &'a [super::enchantress::RabbleRouser],
     /// Whether a blow never takes a structure below 1 hp.
@@ -246,7 +246,7 @@ struct ObjurgationHit<'a> {
     holder: Option<bota_proto::SlotId>,
     /// Whether the target's seat consumed an Aghanim's Blessing.
     seat_scepter: bool,
-    modifiers: Option<&'a mut Modifiers>,
+    modifiers: &'a mut crate::game::ModifierTable,
 }
 
 impl World {
@@ -360,8 +360,9 @@ impl World {
         }
         let amount = value(&data.barrier_flat).trunc()
             + stats.max_mana.to_int() * value(&data.mana_to_barrier).trunc() / 100;
-        if let Some(modifiers) = hit.modifiers {
-            modifiers.put(Modifier::new(
+        hit.modifiers.put_raw(
+            unit,
+            Modifier::new(
                 ModifierKind::Barrier {
                     effect: EffectId::OBJURGATION_BARRIER,
                     dispel: bota_core::Dispel::No,
@@ -371,8 +372,8 @@ impl World {
                 Some(unit),
                 Some(Inflictor::Ability(AbilityId::OBJURGATION)),
                 Some(value(&data.barrier_duration).secs().ticks()),
-            ));
-        }
+            ),
+        );
         hit.cooldowns.retain(|&(on, _)| on != unit);
         if hit.cooldowns.len() >= super::obsidian_destroyer::MAX_OD_SCEPTER_CDS {
             hit.cooldowns.remove(0);
@@ -386,7 +387,7 @@ impl World {
     }
 }
 
-fn curse_caster(modifiers: &Table<Modifiers>, primary: Entity) -> Option<Entity> {
+fn curse_caster(modifiers: &crate::game::ModifierTable, primary: Entity) -> Option<Entity> {
     modifiers.get(primary)?.active().find_map(|held| {
         if held.kind.effect_id() == EffectId::WINTERS_CURSE_AURA {
             held.source
@@ -1118,13 +1119,7 @@ impl HitCx<'_> {
             foe: blow.source.and_then(|by| team.get(by)) != Some(&side),
         };
         let attacker_amp = attacker_debuff_amp(stats, blow.source);
-        let fresh_cut = lay(
-            *blow,
-            struck,
-            attacker_amp,
-            modifiers.get_mut(blow.target),
-            tick,
-        );
+        let fresh_cut = lay(*blow, struck, attacker_amp, modifiers, tick);
         let mana_burn_bonus = super::item_wave_b::apply_mana_burn(
             blow,
             struck.foe,
@@ -1246,16 +1241,19 @@ impl HitCx<'_> {
                 .unwrap_or(0)
         });
         let new_cut_tenths = i32::from(armor_reduction) * 10;
-        if let Some(on_it) = modifiers.get_mut(blow.target) {
+        if modifiers.contains(blow.target) {
             let kind_mod = super::templar_assassin::meld_armor(armor_reduction);
             let dur =
                 resisted_with_amp(Some(stat), kind_mod, u32::from(debuff_ticks), attacker_amp);
-            on_it.put(Modifier::new(
-                kind_mod,
-                blow.source,
-                Some(Inflictor::Ability(bota_proto::AbilityId::MELD)),
-                Some(dur),
-            ));
+            modifiers.put_raw(
+                blow.target,
+                Modifier::new(
+                    kind_mod,
+                    blow.source,
+                    Some(Inflictor::Ability(bota_proto::AbilityId::MELD)),
+                    Some(dur),
+                ),
+            );
             if bash_ticks > 0 {
                 let stun_dur = resisted_with_amp(
                     Some(stat),
@@ -1263,12 +1261,15 @@ impl HitCx<'_> {
                     u32::from(bash_ticks),
                     attacker_amp,
                 );
-                on_it.put(Modifier::new(
-                    ModifierKind::Stunned,
-                    blow.source,
-                    Some(Inflictor::Ability(bota_proto::AbilityId::MELD)),
-                    Some(stun_dur),
-                ));
+                modifiers.put_raw(
+                    blow.target,
+                    Modifier::new(
+                        ModifierKind::Stunned,
+                        blow.source,
+                        Some(Inflictor::Ability(bota_proto::AbilityId::MELD)),
+                        Some(stun_dur),
+                    ),
+                );
             }
         }
         let delta_tenths = new_cut_tenths - prev_cut_tenths;
@@ -1364,7 +1365,7 @@ impl HitCx<'_> {
                     .and_then(|on_it| {
                         on_it.active().find_map(|h| match h.kind {
                             ModifierKind::ItemBuff { item, .. }
-                                if h.kind.stat_buff().is_some_and(|(b, l)| {
+                                if modifiers.stat_buff(h).is_some_and(|(b, l)| {
                                     b.get(bota_core::Stat::AttackProcHeroMagic, l) > 0
                                         || b.get(bota_core::Stat::AttackProcCreepMagic, l) > 0
                                 }) =>
@@ -1406,9 +1407,18 @@ impl HitCx<'_> {
             prd,
         );
         if let HitEffect::FountainDamage { .. } = blow.effect
-            && let Some(on_it) = modifiers.get_mut(blow.target)
+            && let Some(on_it) = modifiers.get(blow.target)
         {
-            on_it.stack_fountain_damage(blow.source);
+            let stacks = on_it.fountain_damage_stacks().saturating_add(1);
+            modifiers.put_raw(
+                blow.target,
+                Modifier::new(
+                    ModifierKind::FountainDamage { stacks },
+                    blow.source,
+                    None,
+                    Some(rules::FOUNTAIN_STACK_TICKS),
+                ),
+            );
         }
         blocked_off
     }
@@ -1628,8 +1638,7 @@ impl HitCx<'_> {
             blocked_off,
         );
         let shred_source = self.shred_source(blow.source);
-        let wild_axes =
-            super::beastmaster::wild_axes_amp(*blow, self.owner, self.modifiers.get(blow.target));
+        let wild_axes = super::beastmaster::wild_axes_amp(*blow, self.owner, self.modifiers);
         let artifact_potency = self.artifact_potency(blow.target);
         let holder = self.owner.get(blow.target).copied();
         let guard = MagicGuard {
@@ -1988,14 +1997,15 @@ impl HitCx<'_> {
         {
             return None;
         }
-        if let Some(on_it) = self.modifiers.get_mut(target) {
-            on_it.put(Modifier::new(
+        self.modifiers.put_raw(
+            target,
+            Modifier::new(
                 ModifierKind::ComboBreaker,
                 Some(target),
                 Some(Inflictor::Item(ItemId::AEON_DISK)),
                 Some(disk.value_ticks("buff_duration").max(1)),
-            ));
-        }
+            ),
+        );
         if !self
             .triggers
             .iter()
@@ -2027,20 +2037,21 @@ impl HitCx<'_> {
             } else {
                 cooldown_after(base_cd, cooldown_rate_bp)
             };
-            if let Some(on_it) = modifiers.get_mut(target) {
+            if modifiers.contains(target) {
                 let invuln_ticks = FOWL_PLAY_V.invuln_duration.at(0).secs().ticks().max(1);
-                on_it.put(Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: bota_proto::EffectId::FOWL_PLAY_INVULN,
-                        dispel: bota_core::Dispel::No,
-                        stackable: false,
-                        delta: bota_core::StatDelta::ZERO,
-                        flags: bota_core::ModFlags::INVULNERABLE,
-                    },
-                    Some(target),
-                    Some(Inflictor::Ability(bota_proto::AbilityId::FOWL_PLAY)),
-                    Some(invuln_ticks),
-                ));
+                modifiers.put_raw(
+                    target,
+                    Modifier::new(
+                        ModifierKind::state(
+                            bota_proto::EffectId::FOWL_PLAY_INVULN,
+                            bota_core::Dispel::No,
+                            bota_core::ModFlags::INVULNERABLE,
+                        ),
+                        Some(target),
+                        Some(Inflictor::Ability(bota_proto::AbilityId::FOWL_PLAY)),
+                        Some(invuln_ticks),
+                    ),
+                );
             }
             if !triggers
                 .iter()
@@ -2086,20 +2097,19 @@ impl HitCx<'_> {
                 } else {
                     cooldown_after(base_cd, stat.cooldown_rate_bp)
                 };
-                if let Some(on_it) = modifiers.get_mut(target) {
-                    on_it.put(Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: bota_proto::EffectId::BORROWED_TIME,
-                            dispel: bota_core::Dispel::No,
-                            stackable: false,
-                            delta: bota_core::StatDelta::ZERO,
-                            flags: bota_core::ModFlags::NONE,
-                        },
+                modifiers.put_raw(
+                    target,
+                    Modifier::new(
+                        ModifierKind::state(
+                            bota_proto::EffectId::BORROWED_TIME,
+                            bota_core::Dispel::No,
+                            bota_core::ModFlags::NONE,
+                        ),
                         Some(target),
                         Some(Inflictor::Ability(bota_proto::AbilityId::BORROWED_TIME)),
                         Some(bt_ticks),
-                    ));
-                }
+                    ),
+                );
                 if !triggers.iter().any(
                     |trigger| matches!(trigger, HitTrigger::BorrowedTime(unit) if *unit == target),
                 ) {
@@ -2147,7 +2157,7 @@ impl HitCx<'_> {
                         target,
                     )
                     .is_some_and(|seat| seat.upgrades.scepter_blessing),
-                    modifiers: modifiers.get_mut(target),
+                    modifiers,
                 },
             )
         {
@@ -2351,7 +2361,7 @@ fn amplify_prickly(
     abilities: &Table<crate::game::AbilityBook>,
     transform: &Table<Transform>,
     illusion: &Table<Illusion>,
-    modifiers: &Table<Modifiers>,
+    modifiers: &crate::game::ModifierTable,
     level: &Table<crate::game::Level>,
     is_spell_immune: impl FnOnce(Option<Entity>) -> bool,
 ) {
@@ -2478,7 +2488,7 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
 
 fn ink_trail_damage_cut(
     blow: Hit,
-    modifiers: &Table<Modifiers>,
+    modifiers: &crate::game::ModifierTable,
     level: &Table<crate::game::Level>,
 ) -> i32 {
     if blow.removal {
@@ -2829,10 +2839,10 @@ fn lay(
     blow: Hit,
     struck: Struck<'_>,
     attacker_amp: i32,
-    on_it: Option<&mut Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
     tick: u32,
 ) -> Fixed {
-    let Some(on_it) = on_it else {
+    if modifiers.get_mut(blow.target).is_none() {
         return Fixed::ZERO;
     };
     let mut fresh_cut = Fixed::ZERO;
@@ -2842,10 +2852,16 @@ fn lay(
         && laid.magic_resist_cut_effect.is_some()
         && struck.takes(laid)
     {
-        let worn = on_it.active().find_map(|held| match held.kind {
-            ModifierKind::LaidMagicResist { item: had, potency } if had == mr_item => Some(potency),
-            _ => None,
-        });
+        let worn = modifiers
+            .get(blow.target)
+            .unwrap()
+            .active()
+            .find_map(|held| match held.kind {
+                ModifierKind::LaidMagicResist { item: had, potency } if had == mr_item => {
+                    Some(potency)
+                }
+                _ => None,
+            });
         let potency = blow.laid.potency;
         if super::item_wave_b::accepts_mr_potency(worn, potency) {
             let kind = ModifierKind::LaidMagicResist {
@@ -2858,12 +2874,15 @@ fn lay(
                 laid.magic_resist_cut_ticks,
                 attacker_amp,
             );
-            on_it.put(Modifier::new(
-                kind,
-                blow.source,
-                Some(Inflictor::Item(mr_item)),
-                Some(ticks),
-            ));
+            modifiers.put_raw(
+                blow.target,
+                Modifier::new(
+                    kind,
+                    blow.source,
+                    Some(Inflictor::Item(mr_item)),
+                    Some(ticks),
+                ),
+            );
         }
     }
     for item in blow.laid.items() {
@@ -2873,14 +2892,18 @@ fn lay(
         if laid.ticks == 0 || !struck.takes(laid) {
             continue;
         }
-        let worn = on_it.active().find_map(|held| match held.kind {
-            ModifierKind::Laid {
-                item: had,
-                since,
-                potency,
-            } if had == item => Some((since, potency)),
-            _ => None,
-        });
+        let worn = modifiers
+            .get(blow.target)
+            .unwrap()
+            .active()
+            .find_map(|held| match held.kind {
+                ModifierKind::Laid {
+                    item: had,
+                    since,
+                    potency,
+                } if had == item => Some((since, potency)),
+                _ => None,
+            });
         let potency = blow.laid.potency;
         if !accepts_item_application(worn.map(|(_, potency)| potency), potency) {
             continue;
@@ -2894,18 +2917,21 @@ fn lay(
             since: worn.map_or(tick, |(since, _)| since),
             potency,
         };
-        on_it.put(Modifier::new(
-            kind,
-            blow.source,
-            Some(Inflictor::Item(item)),
-            // One that beats holds the tick of its last beat too, so that beat lands before it
-            // lifts: three beats in three seconds (Liquipedia, Orb of Venom: "resulting in 3
-            // instances").
-            Some(
-                resisted_with_amp(Some(struck.stat), kind, laid.ticks, attacker_amp)
-                    + u32::from(laid.has_periodic_damage()),
+        modifiers.put_raw(
+            blow.target,
+            Modifier::new(
+                kind,
+                blow.source,
+                Some(Inflictor::Item(item)),
+                // One that beats holds the tick of its last beat too, so that beat lands before it
+                // lifts: three beats in three seconds (Liquipedia, Orb of Venom: "resulting in 3
+                // instances").
+                Some(
+                    resisted_with_amp(Some(struck.stat), kind, laid.ticks, attacker_amp)
+                        + u32::from(laid.has_periodic_damage()),
+                ),
             ),
-        ));
+        );
     }
     fresh_cut
 }
@@ -3267,7 +3293,7 @@ fn apply_attack_proc(
     _target: &Stats,
     kinds: &Table<UnitKind>,
     stats: &Table<Stats>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) {
     let Some(modifier) = proc.modifier else {
         return;
@@ -3284,14 +3310,10 @@ fn apply_attack_proc(
         proc.ticks,
         attacker_debuff_amp(stats, blow.source),
     );
-    if let Some(held) = modifiers.get_mut(blow.target) {
-        held.put(Modifier::new(
-            modifier,
-            blow.source,
-            Some(proc.inflictor),
-            Some(ticks),
-        ));
-    }
+    modifiers.put_raw(
+        blow.target,
+        Modifier::new(modifier, blow.source, Some(proc.inflictor), Some(ticks)),
+    );
 }
 
 /// The carried magic blocks of a blow's target, where they may answer to it.
@@ -3386,14 +3408,15 @@ fn blocked(taken: Damage, on_it: Option<&Modifiers>) -> Damage {
     taken.subtract(Damage::whole(block))
 }
 
-fn delay_promise_damage(modifiers: &mut Table<Modifiers>, blow: Hit, amount: i32) -> bool {
+fn delay_promise_damage(
+    modifiers: &mut crate::game::ModifierTable,
+    blow: Hit,
+    amount: i32,
+) -> bool {
     if blow.removal || blow.effect == HitEffect::PromiseSettlement || amount <= 0 {
         return false;
     }
-    let Some(ledger) = modifiers
-        .get_mut(blow.target)
-        .and_then(Modifiers::promise_ledger)
-    else {
+    let Some(ledger) = modifiers.promise_ledger(blow.target) else {
         return false;
     };
     let raw = i64::from(amount) << Fixed::FRAC_BITS;
@@ -3415,7 +3438,7 @@ fn heal_source(
     amount: i32,
     health: &mut Table<Health>,
     stats: &Table<Stats>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) {
     if let Some(source) = source.filter(|_| amount > 0) {
         super::restoration::heal_from(
@@ -3510,24 +3533,29 @@ fn dealt<const AMPLIFIED: bool>(blow: Hit, on_it: Option<&Modifiers>) -> Damage 
     }
 }
 
-fn stack_wild_axes(blow: Hit, stat: &Stats, attacker_amp: i32, modifiers: &mut Table<Modifiers>) {
+fn stack_wild_axes(
+    blow: Hit,
+    stat: &Stats,
+    attacker_amp: i32,
+    modifiers: &mut crate::game::ModifierTable,
+) {
     if let HitEffect::WildAxes { amp, duration } = blow.effect
         && let Some(source) = blow.source
         && let Some(mods) = modifiers.get_mut(blow.target)
     {
         let mut modifier = super::beastmaster::wild_axes_stack(mods, source, amp, duration);
-        modifier.ticks_left = Some(super::modifiers::resisted_with_amp(
+        modifier.modifier.ticks_left = Some(super::modifiers::resisted_with_amp(
             Some(stat),
-            modifier.kind,
+            modifier.modifier.kind,
             duration,
             attacker_amp,
         ));
-        mods.put(modifier);
+        modifiers.put_raw(blow.target, modifier);
     }
 }
 
 /// Applies a damaging hit's modifier to a surviving target.
-fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modifiers>) {
+fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut crate::game::ModifierTable) {
     match blow.effect {
         HitEffect::Shadowraze { slow_pct, .. } => {
             assert_eq!(blow.kind, DamageKind::Magical);
@@ -3546,8 +3574,17 @@ fn apply_hit_effect(blow: Hit, stats: &Table<Stats>, modifiers: &mut Table<Modif
             } else {
                 rules::RAZE_DEBUFF_TICKS
             };
-            if let Some(on_it) = modifiers.get_mut(blow.target) {
-                on_it.stack_raze_with(caster, blow.inflictor, slow_pct, ticks);
+            if let Some(on_it) = modifiers.get(blow.target) {
+                let stacks = on_it.raze_stacks(caster).saturating_add(1);
+                modifiers.put_raw(
+                    blow.target,
+                    Modifier::new(
+                        ModifierKind::Shadowraze { stacks, slow_pct },
+                        Some(caster),
+                        blow.inflictor,
+                        Some(ticks),
+                    ),
+                );
             }
         }
         HitEffect::Requiem { level, fear, .. } => {
@@ -3567,14 +3604,14 @@ fn frighten(
     level: usize,
     fear: Fear,
     stats: &Table<Stats>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) {
     assert_eq!(blow.kind, DamageKind::Magical);
     assert!(level < rules::REQUIEM_SLOW_PCT.len());
     assert!(fear.line > 0);
     assert!(fear.first >= fear.line);
     assert!(fear.most >= fear.first);
-    let Some(on_it) = modifiers.get_mut(blow.target) else {
+    if modifiers.get_mut(blow.target).is_none() {
         return;
     };
     let tear = fear.tear_pct;
@@ -3589,15 +3626,20 @@ fn frighten(
         if matches!(kind, ModifierKind::MagicBroken { .. }) && tear == 0 {
             continue;
         }
-        let share = if on_it.held_ticks(kind, blow.source) == 0 {
-            fear.first
-        } else {
-            fear.line
-        };
+        let held = modifiers
+            .get(blow.target)
+            .unwrap()
+            .held_ticks(kind, blow.source);
+        let share = if held == 0 { fear.first } else { fear.line };
         let ticks = resisted_with_amp(stats.get(blow.target), kind, share, attacker_amp);
-        on_it.extend(
-            Modifier::new(kind, blow.source, blow.inflictor, Some(ticks)),
-            fear.most,
+        modifiers.put_raw(
+            blow.target,
+            Modifier::new(
+                kind,
+                blow.source,
+                blow.inflictor,
+                Some(held.saturating_add(ticks).min(fear.most)),
+            ),
         );
     }
 }
@@ -3608,7 +3650,7 @@ fn hold(
     kind: ModifierKind,
     ticks: u32,
     stats: &Table<Stats>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) {
     let ticks = resisted_with_amp(
         stats.get(blow.target),
@@ -3616,14 +3658,10 @@ fn hold(
         ticks,
         attacker_debuff_amp(stats, blow.source),
     );
-    if let Some(on_it) = modifiers.get_mut(blow.target) {
-        on_it.put(Modifier::new(
-            kind,
-            blow.source,
-            blow.inflictor,
-            Some(ticks),
-        ));
-    }
+    modifiers.put_raw(
+        blow.target,
+        Modifier::new(kind, blow.source, blow.inflictor, Some(ticks)),
+    );
 }
 
 #[cfg(test)]

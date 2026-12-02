@@ -91,17 +91,16 @@ impl World {
             &NIGHT_STALKER_VOID_V.duration_day
         };
         let dur = self.lv_ticks(caster, duration, level);
-        let slow = ModifierKind::StatMod {
-            effect: EffectId::NIGHT_STALKER_VOID,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let slow = ModifierKind::stat_mod(
+            EffectId::NIGHT_STALKER_VOID,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: -(slow_ms as i16),
                 attack_speed: -(slow_as as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(victim, slow, Some(caster), AbilityId::VOID, Some(dur));
         if night {
             self.apply_ability_mod(
@@ -161,21 +160,13 @@ impl World {
         let dur = self.lv_ticks(caster, duration, level);
         self.put_modifier(
             caster,
-            Modifier {
-                cached_radius: Some(level as i32),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::CRIPPLING_FEAR_AURA,
-                        dispel: Dispel::No,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::CRIPPLING_FEAR)),
-                    Some(dur),
-                )
-            },
+            Modifier::new(
+                ModifierKind::state(EffectId::CRIPPLING_FEAR_AURA, Dispel::No, ModFlags::NONE),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::CRIPPLING_FEAR)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(level as i32)),
         );
         self.pulse_crippling_fear_silence(caster, level);
         true
@@ -186,13 +177,7 @@ impl World {
             return;
         };
         let radius = self.lv_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.radius, level);
-        let silence = ModifierKind::StatMod {
-            effect: EffectId::CRIPPLING_FEAR,
-            dispel: Dispel::No,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::SILENCED,
-            stackable: false,
-        };
+        let silence = ModifierKind::state(EffectId::CRIPPLING_FEAR, Dispel::No, ModFlags::SILENCED);
         // Build 6997: the aura keeps refreshing its silence on debuff-immune
         // enemies, dormant until immunity ends, so its linger can still land
         // (only spell-immune couriers are left out).
@@ -293,18 +278,17 @@ impl World {
         let bonus_dmg = self.lv_int(caster, &NIGHT_STALKER_DARKNESS_V.bonus_damage, level);
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::DARK_ASCENSION,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::DARK_ASCENSION,
+                Dispel::No,
+                StatDelta {
                     damage: bonus_dmg as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::FLIES
+                ModFlags::FLIES
                     .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING),
-                stackable: false,
-            },
+            ),
             Some(caster),
             AbilityId::DARK_ASCENSION,
             Some(dur),
@@ -327,7 +311,7 @@ impl World {
                 if held.kind.effect_id() == EffectId::CRIPPLING_FEAR_AURA
                     && let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total)
                 {
-                    let lvl = held.cached_radius.unwrap_or(0).max(0) as usize;
+                    let lvl = self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize;
                     active.push((e, lvl, total.saturating_sub(left)));
                 }
             }

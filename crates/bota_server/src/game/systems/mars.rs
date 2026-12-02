@@ -207,16 +207,15 @@ impl World {
             if self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::MARS_GODS_REBUKE_SLOW,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::MARS_GODS_REBUKE_SLOW,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: -slow_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(caster),
                     Ab::GODS_REBUKE,
                     Some(slow_ticks),
@@ -253,16 +252,15 @@ impl World {
             .clamp(0, 100) as i16;
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::MARS_BULWARK_ACTIVE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::MARS_BULWARK_ACTIVE,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: -slow_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::DISARMED.and(ModFlags::PHASED),
-            },
+                ModFlags::DISARMED.and(ModFlags::PHASED),
+            ),
             Some(caster),
             Ab::BULWARK,
             None,
@@ -459,16 +457,15 @@ impl World {
                     let pulse_dmg = (i64::from(sp.shard_dps) * i64::from(sp.shard_interval)
                         / i64::from(rules::TICKS_PER_SECOND))
                     .max(1) as i32;
-                    let burn = Mk::StatMod {
-                        effect: Ef::MARS_SPEAR_BURN,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    let burn = Mk::stat_mod(
+                        Ef::MARS_SPEAR_BURN,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: -sp.shard_slow_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    };
+                        ModFlags::NONE,
+                    );
                     self.spawn_ground_zone(GroundZone {
                         owner: sp.owner,
                         team: sp.team,
@@ -526,13 +523,7 @@ impl World {
                     sp.skewered.push(other);
                     self.apply_ability_mod(
                         other,
-                        Mk::StatMod {
-                            effect: Ef::MARS_SPEAR_IMPALE,
-                            dispel: CoreDispel::No,
-                            stackable: false,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::STUNNED,
-                        },
+                        Mk::state(Ef::MARS_SPEAR_IMPALE, CoreDispel::No, ModFlags::STUNNED),
                         Some(sp.owner),
                         Ab::MARS_SPEAR,
                         None,
@@ -642,13 +633,7 @@ impl World {
             if impale && self.alive(v) {
                 self.apply_ability_mod(
                     v,
-                    Mk::StatMod {
-                        effect: Ef::MARS_SPEAR_STUN,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    Mk::state(Ef::MARS_SPEAR_STUN, CoreDispel::Strong, ModFlags::STUNNED),
                     Some(sp.owner),
                     Ab::MARS_SPEAR,
                     Some(sp.stun_ticks),
@@ -710,16 +695,15 @@ impl World {
         for (ally, owner, regen_tenths) in regen_recipients {
             self.apply_ability_mod(
                 ally,
-                Mk::StatMod {
-                    effect: Ef::MARS_ARENA_REGEN,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::MARS_ARENA_REGEN,
+                    CoreDispel::No,
+                    StatDelta {
                         hp_regen_tenths: regen_tenths,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(owner),
                 Ab::ARENA_OF_BLOOD,
                 Some(2),
@@ -1017,16 +1001,15 @@ impl World {
                 .clamp(0, i64::from(i16::MAX)) as i16;
             self.apply_ability_stat_mod(
                 unit,
-                Mk::StatMod {
-                    effect: Ef::MARS_DAUNTLESS,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::MARS_DAUNTLESS,
+                    CoreDispel::No,
+                    StatDelta {
                         hp_regen_amp_pct: amp_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(unit),
                 Ab::DAUNTLESS,
                 None,

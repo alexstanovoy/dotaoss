@@ -128,13 +128,11 @@ impl World {
     fn silence_with_inner_fire(&mut self, caster: Entity, victim: Entity, disarm_ticks: u32) {
         self.apply_ability_stat_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::HUSKAR_INNER_FIRE_DISARM,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::SILENCED,
-            },
+            Mk::state(
+                Ef::HUSKAR_INNER_FIRE_DISARM,
+                CoreDispel::Basic,
+                ModFlags::SILENCED,
+            ),
             Some(caster),
             Ab::INNER_FIRE,
             Some(disarm_ticks),
@@ -317,13 +315,11 @@ impl World {
         );
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::HUSKAR_BERSERKERS_BLOOD_SHARD,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(
+                Ef::HUSKAR_BERSERKERS_BLOOD_SHARD,
+                CoreDispel::No,
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::BERSERKERS_BLOOD,
             Some(delay),
@@ -379,16 +375,15 @@ impl World {
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::HUSKAR_LIFE_BREAK_CHARGE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::HUSKAR_LIFE_BREAK_CHARGE,
+                CoreDispel::No,
+                StatDelta {
                     magic_resist_pct: imm_resist,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::DEBUFF_IMMUNE.and(ModFlags::FREE_PATHING),
-            },
+                ModFlags::DEBUFF_IMMUNE.and(ModFlags::FREE_PATHING),
+            ),
             Some(caster),
             Ab::LIFE_BREAK,
             Some(u32::from(LIFE_BREAK_MAX_TICKS)),
@@ -616,17 +611,16 @@ impl World {
 
         self.apply_ability_mod(
             leap.target,
-            Mk::StatMod {
-                effect: Ef::HUSKAR_LIFE_BREAK_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::HUSKAR_LIFE_BREAK_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -slow_pct,
                     attack_speed: -as_slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(leap.caster),
             Ab::LIFE_BREAK,
             Some(slow_dur),

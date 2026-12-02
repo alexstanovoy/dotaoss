@@ -232,3 +232,12 @@ impl<T> Table<T> {
         self.slots.iter().all(Option::is_none)
     }
 }
+
+impl<T: super::StateHash> Table<T> {
+    pub(crate) fn hash_row(&self, entity: Entity, tag: u8, fnv: &mut super::Fnv) {
+        if let Some(row) = self.get(entity) {
+            fnv.u8(tag);
+            row.state_hash(fnv);
+        }
+    }
+}

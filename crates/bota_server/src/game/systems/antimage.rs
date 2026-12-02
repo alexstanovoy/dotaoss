@@ -21,13 +21,7 @@ use bota_core::heroes::antimage::data::{
 pub(crate) const MAX_COUNTERSPELL_ILLUSIONS: usize = 8;
 
 const fn stat_mod(effect: Ef, dispel: Dispel, delta: StatDelta) -> Mk {
-    Mk::StatMod {
-        effect,
-        dispel,
-        stackable: false,
-        delta,
-        flags: ModFlags::NONE,
-    }
+    Mk::stat_mod(effect, dispel, delta, ModFlags::NONE)
 }
 
 impl World {

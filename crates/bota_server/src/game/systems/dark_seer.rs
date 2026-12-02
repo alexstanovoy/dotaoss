@@ -101,13 +101,7 @@ impl World {
             if !immune && self.alive(victim) {
                 self.apply_ability_mod(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::DARK_SEER_VACUUM,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    Mk::state(Ef::DARK_SEER_VACUUM, CoreDispel::Strong, ModFlags::STUNNED),
                     Some(caster),
                     Ab::VACUUM,
                     Some(duration),
@@ -162,7 +156,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::NONE,
             },
             Some(caster),
@@ -271,13 +265,11 @@ impl World {
     fn apply_surge_haste(&mut self, caster: Entity, ally: Entity, dur: u32) {
         self.apply_ability_stat_mod(
             ally,
-            Mk::StatMod {
-                effect: Ef::DARK_SEER_SURGE,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
-            },
+            Mk::state(
+                Ef::DARK_SEER_SURGE,
+                CoreDispel::Basic,
+                ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
+            ),
             Some(caster),
             Ab::SURGE,
             Some(dur),
@@ -399,13 +391,11 @@ impl World {
         {
             self.apply_ability_stat_mod(
                 on,
-                Mk::StatMod {
-                    effect: Ef::DARK_SEER_NORMAL_PUNCH_STUN,
-                    dispel: CoreDispel::Strong,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED,
-                },
+                Mk::state(
+                    Ef::DARK_SEER_NORMAL_PUNCH_STUN,
+                    CoreDispel::Strong,
+                    ModFlags::STUNNED,
+                ),
                 Some(by),
                 Ab::NORMAL_PUNCH,
                 Some(stun_ticks),
@@ -600,16 +590,15 @@ impl World {
                 tr.dist_accum += moved;
                 if tr.dist_accum >= step_thresh {
                     tr.dist_accum = Fixed::ZERO;
-                    let slow = Mk::StatMod {
-                        effect: Ef::DARK_SEER_SURGE_TRAIL,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    let slow = Mk::stat_mod(
+                        Ef::DARK_SEER_SURGE_TRAIL,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: -tr.trail_slow_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    };
+                        ModFlags::NONE,
+                    );
                     self.spawn_ground_zone(GroundZone {
                         owner: tr.owner,
                         team: tr.team,
@@ -756,16 +745,15 @@ impl World {
             // Wall of Replica has SPELL_IMMUNITY_ENEMIES_YES: slow pierces Debuff Immunity.
             self.apply_ability_stat_mod(
                 e,
-                Mk::StatMod {
-                    effect: Ef::DARK_SEER_WALL_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::DARK_SEER_WALL_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -wall.slow_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(wall.owner),
                 Ab::WALL_OF_REPLICA,
                 Some(wall.slow_ticks),

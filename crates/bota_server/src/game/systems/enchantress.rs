@@ -333,16 +333,15 @@ impl World {
         let data = &ENCHANTRESS_ENCHANT_V;
         let slow = self.lv_int(caster, &data.slow_movement_speed, level).abs();
         let duration = self.lv_ticks(caster, &data.slow_duration, level);
-        let debuff = Mk::StatMod {
-            effect: Ef::ENCHANT_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let debuff = Mk::stat_mod(
+            Ef::ENCHANT_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -(slow as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::ENCHANT, Some(duration));
     }
 
@@ -510,16 +509,15 @@ impl World {
         let dur = self.lv_ticks(c, &d.heal_duration, lvl);
         let interval = self.lv_ticks(c, &d.heal_interval, lvl).max(1);
         let ms = self.lv_int(c, &d.movespeed, lvl);
-        let buff = Mk::StatMod {
-            effect: Ef::NATURES_ATTENDANTS,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let buff = Mk::stat_mod(
+            Ef::NATURES_ATTENDANTS,
+            CoreDispel::No,
+            StatDelta {
                 move_speed: ms as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         // Dota 7.42a: the buff lasts `heal_duration + heal_interval` so the final scheduled pulse
         // fires before the modifier expires.
         self.apply_ability_stat_mod(
@@ -686,13 +684,7 @@ impl World {
         let root_ticks =
             bota_core::ticks_of_ms((root_base + root_per * creeps.len() as i32).min(max_root))
                 .max(1);
-        let root = Mk::StatMod {
-            effect: Ef::LITTLE_FRIENDS_ROOT,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::ROOTED,
-        };
+        let root = Mk::state(Ef::LITTLE_FRIENDS_ROOT, CoreDispel::No, ModFlags::ROOTED);
         self.apply_ability_stat_mod(
             uc.target,
             root,
@@ -707,17 +699,16 @@ impl World {
     fn frenzy_little_friends_creeps(&mut self, c: Entity, target: Entity, creeps: Vec<Entity>) {
         let d = &ENCHANTRESS_LITTLE_FRIENDS_V;
         let dur = self.lv_ticks(c, &d.duration, 0);
-        let frenzy = Mk::StatMod {
-            effect: Ef::LITTLE_FRIENDS,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let frenzy = Mk::stat_mod(
+            Ef::LITTLE_FRIENDS,
+            CoreDispel::No,
+            StatDelta {
                 attack_speed: self.lv_int(c, &d.bonus_attack_speed, 0) as i16,
                 move_speed: self.lv_int(c, &d.bonus_move_speed, 0) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let until_tick = self.tick + dur;
         for creep in creeps {
             self.clear_little_friend(creep);
@@ -797,16 +788,15 @@ impl World {
         let idx = usize::from(lvl - 1).min(2);
         let slow = self.lv_int(target, &d.slow_attack_speed, idx).abs();
         let dur = self.lv_ticks(target, &d.slow_duration, idx);
-        let debuff = Mk::StatMod {
-            effect: Ef::UNTOUCHABLE_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let debuff = Mk::stat_mod(
+            Ef::UNTOUCHABLE_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 attack_speed: -(slow as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_stat_mod(attacker, debuff, Some(target), Ab::UNTOUCHABLE, Some(dur));
     }
 

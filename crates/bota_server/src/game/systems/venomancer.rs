@@ -134,7 +134,7 @@ impl World {
                     kind: Dk::Magical,
                     is_heal: false,
                     lethal: true,
-                    delta: StatDelta::ZERO,
+                    delta: bota_core::PeriodicStats::ZERO,
                     flags: ModFlags::NONE,
                     since: self.tick,
                 },
@@ -218,13 +218,7 @@ impl World {
         };
         self.apply_ability_stat_mod(
             ward,
-            Mk::StatMod {
-                effect: Ef::VENOMANCER_PLAGUE_WARD,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags,
-            },
+            Mk::state(Ef::VENOMANCER_PLAGUE_WARD, CoreDispel::No, flags),
             Some(owner),
             Ab::PLAGUE_WARD,
             None,
@@ -296,10 +290,10 @@ impl World {
                 kind: Dk::Magical,
                 is_heal: false,
                 lethal: false,
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     move_speed_pct: -slow,
                     heal_amp_pct: -regen_cut,
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
                 since: self.tick,
@@ -448,16 +442,15 @@ impl World {
         if self.alive(victim) {
             self.apply_ability_mod(
                 victim,
-                Mk::StatMod {
+                Mk::stat_mod(
                     effect,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                    CoreDispel::No,
+                    StatDelta {
                         magic_resist_pct: -mres_reduce,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(owner),
                 Ab::NOXIOUS_PLAGUE,
                 Some(duration),
@@ -565,9 +558,9 @@ impl World {
                             kind: Dk::Magical,
                             is_heal: false,
                             lethal: true,
-                            delta: StatDelta {
+                            delta: bota_core::PeriodicStats {
                                 move_speed_pct: wave.slow_pct,
-                                ..StatDelta::ZERO
+                                ..bota_core::PeriodicStats::ZERO
                             },
                             flags: ModFlags::NONE,
                             since: self.tick,
@@ -683,16 +676,15 @@ impl World {
         for enemy in aura_victims {
             self.apply_ability_stat_mod(
                 enemy,
-                Mk::StatMod {
-                    effect: Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
+                    CoreDispel::No,
+                    StatDelta {
                         move_speed_pct: -host.slow_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(host.owner),
                 Ab::NOXIOUS_PLAGUE,
                 Some(2),

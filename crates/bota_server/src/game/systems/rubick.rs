@@ -17,26 +17,18 @@ use crate::game::{
 };
 
 const fn telekinesis_stun(effect: Ef) -> ModifierKind {
-    ModifierKind::StatMod {
-        effect,
-        dispel: Dispel::Strong,
-        delta: StatDelta::ZERO,
-        flags: ModFlags::STUNNED,
-        stackable: false,
-    }
+    ModifierKind::state(effect, Dispel::Strong, ModFlags::STUNNED)
 }
 
 /// An enemy aloft is stunned; a thrown ally or caster only stays put and cannot attack, so it
 /// may still pick its landing.
 const fn held_aloft(friendly: bool) -> ModifierKind {
     if friendly {
-        ModifierKind::StatMod {
-            effect: Ef::TELEKINESIS,
-            dispel: Dispel::Strong,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::ROOTED.and(ModFlags::DISARMED),
-            stackable: false,
-        }
+        ModifierKind::state(
+            Ef::TELEKINESIS,
+            Dispel::Strong,
+            ModFlags::ROOTED.and(ModFlags::DISARMED),
+        )
     } else {
         telekinesis_stun(Ef::TELEKINESIS)
     }
@@ -255,17 +247,16 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        let weakened = ModifierKind::StatMod {
-            effect: Ef::FADE_BOLT_DEBUFF,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let weakened = ModifierKind::stat_mod(
+            Ef::FADE_BOLT_DEBUFF,
+            Dispel::Basic,
+            StatDelta {
                 outgoing_damage_pct: -chain.reduction_pct,
                 spell_amp_pct: -chain.reduction_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         let ticks = Some(chain.debuff_ticks);
         self.apply_ability_stat_mod(victim, weakened, Some(caster), Ab::FADE_BOLT, ticks);
         chain.damage = chain.damage * (100 - chain.jump_cut_pct) / 100;
@@ -341,13 +332,8 @@ impl World {
         effect: Ef,
         delta: Option<StatDelta>,
     ) {
-        let kind = delta.map(|delta| ModifierKind::StatMod {
-            effect,
-            dispel: Dispel::No,
-            delta,
-            flags: ModFlags::NONE,
-            stackable: false,
-        });
+        let kind =
+            delta.map(|delta| ModifierKind::stat_mod(effect, Dispel::No, delta, ModFlags::NONE));
         let held = self.modifiers.get(unit).and_then(|on_it| {
             on_it
                 .active()

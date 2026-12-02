@@ -211,16 +211,15 @@ impl World {
         self.set_order(caster, crate::game::UnitOrder::Idle);
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::MELD,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::MELD,
+                CoreDispel::No,
+                StatDelta {
                     attack_range: range_bonus.clamp(0, i32::from(i16::MAX)) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::INVISIBLE,
-            },
+                ModFlags::INVISIBLE,
+            ),
             Some(caster),
             Ab::MELD,
             None,
@@ -337,17 +336,15 @@ impl World {
     fn set_trap_faded(&mut self, unit: Entity, owner: Entity, faded: bool) {
         self.apply_ability_stat_mod(
             unit,
-            Mk::StatMod {
-                effect: Ef::PSIONIC_TRAP_UNIT,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: if faded {
+            Mk::state(
+                Ef::PSIONIC_TRAP_UNIT,
+                CoreDispel::No,
+                if faded {
                     ModFlags::INVISIBLE
                 } else {
                     ModFlags::NONE
                 },
-            },
+            ),
             Some(owner),
             Ab::PSIONIC_TRAP,
             None,
@@ -485,9 +482,9 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta {
+            delta: bota_core::PeriodicStats {
                 move_speed_pct: -(slow as i16),
-                ..StatDelta::ZERO
+                ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
         };
@@ -812,17 +809,16 @@ impl World {
             let max = self.lv(unit, regen, 0).0.max(0);
             (i64::from(max) * i64::from(elapsed) / (i64::from(ramp) * 100)) as i16
         };
-        let peace = Mk::StatMod {
-            effect: Ef::INNER_PEACE,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let peace = Mk::stat_mod(
+            Ef::INNER_PEACE,
+            CoreDispel::No,
+            StatDelta {
                 hp_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_hp_regen),
                 mana_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_mana_regen),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         // The regen is the same tick after tick once ramped: putting it on
         // again would only re-derive the meditating unit.
         let held = self.modifiers.get(unit).is_some_and(|on_it| {

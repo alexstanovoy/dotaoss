@@ -531,12 +531,10 @@ pub(crate) const FOUNTAIN_EFFECT: ModifierKind = ModifierKind::Fountain {
 /// Whether a unit carries an effect of one kind right now, whatever there is
 /// of it.
 pub(crate) fn carries(world: &World, entity: Entity, kind: ModifierKind) -> bool {
-    let same = std::mem::discriminant(&kind);
-    world.modifiers.get(entity).is_some_and(|on_it| {
-        on_it
-            .active()
-            .any(|held| std::mem::discriminant(&held.kind) == same)
-    })
+    world
+        .modifiers
+        .get(entity)
+        .is_some_and(|on_it| on_it.active().any(|held| held.kind.same_kind(kind)))
 }
 
 /// A match world with its one hero beside its fountain and boots in the
@@ -1702,20 +1700,18 @@ pub(crate) fn put_fatal_bond(world: &mut World, source: Entity, target: Entity) 
     use bota_proto::{AbilityId, EffectId, Inflictor};
     world.put_modifier(
         target,
-        crate::game::Modifier {
-            cached_radius: Some(50),
-            ..crate::game::Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::FATAL_BONDS,
-                    dispel: Dispel::Basic,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
-                Some(source),
-                Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
-                Some(100),
-            )
-        },
+        crate::game::Modifier::new(
+            ModifierKind::StatMod {
+                effect: EffectId::FATAL_BONDS,
+                dispel: Dispel::Basic,
+                stackable: false,
+                delta: StatDelta::ZERO,
+                flags: ModFlags::NONE,
+            },
+            Some(source),
+            Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
+            Some(100),
+        )
+        .with_cached_radius(Some(50)),
     );
 }

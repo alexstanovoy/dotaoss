@@ -1,7 +1,7 @@
 //! Silencer (`npc_dota_hero_silencer`) abilities: Arcane Curse, Glaives of Wisdom,
 //! Last Word, Brain Drain (innate), and Global Silence.
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{Dispel, ModFlags, ModifierKind, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use crate::game::carriers::Carrier;
@@ -129,9 +129,9 @@ impl World {
                 kind: DamageKind::Magical,
                 is_heal: false,
                 lethal: true,
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     move_speed_pct: slow as i16,
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
                 since: self.tick,
@@ -458,13 +458,11 @@ impl World {
         );
         self.apply_ability_stat_mod(
             target,
-            ModifierKind::StatMod {
-                effect: EffectId::LAST_WORD_SILENCE,
-                dispel: Dispel::Basic,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::SILENCED,
-                stackable: false,
-            },
+            ModifierKind::state(
+                EffectId::LAST_WORD_SILENCE,
+                Dispel::Basic,
+                ModFlags::SILENCED,
+            ),
             Some(caster),
             AbilityId::LAST_WORD,
             Some(silence_ticks),
@@ -496,13 +494,7 @@ impl World {
         for (enemy, is_hero) in enemies {
             self.apply_ability_mod(
                 enemy,
-                ModifierKind::StatMod {
-                    effect: EffectId::GLOBAL_SILENCE,
-                    dispel: Dispel::Basic,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::SILENCED,
-                    stackable: false,
-                },
+                ModifierKind::state(EffectId::GLOBAL_SILENCE, Dispel::Basic, ModFlags::SILENCED),
                 Some(caster),
                 AbilityId::GLOBAL_SILENCE,
                 Some(dur_ticks),

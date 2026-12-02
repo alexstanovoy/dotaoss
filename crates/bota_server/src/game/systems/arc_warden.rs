@@ -99,26 +99,25 @@ impl World {
             ModFlags::NONE
         };
         let modifier = Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::FLUX_DEBUFF,
-                dispel: Dispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::FLUX_DEBUFF,
+                Dispel::Basic,
+                StatDelta {
                     move_speed_pct: -slow,
                     ..StatDelta::ZERO
                 },
                 flags,
-                stackable: false,
-            },
+            ),
             Some(burn.caster),
             Some(Inflictor::Ability(AbilityId::FLUX)),
             Some(burn.ends_at.saturating_sub(self.tick).max(1)),
         );
         self.put_stat_modifier(
             burn.target,
-            Modifier {
+            modifier.with_extra(crate::game::ModifierExtra {
                 runtime: burn.handed_from.map(ModifierRuntime::HandedFlux),
-                ..modifier
-            },
+                ..Default::default()
+            }),
         );
     }
 
@@ -127,7 +126,8 @@ impl World {
             worn.active().any(|held| {
                 held.kind.effect_id() == EffectId::FLUX_DEBUFF
                     && held.source == Some(burn.caster)
-                    && held.runtime == burn.handed_from.map(ModifierRuntime::HandedFlux)
+                    && self.modifiers.runtime(held)
+                        == burn.handed_from.map(ModifierRuntime::HandedFlux)
             })
         })
     }
@@ -237,16 +237,15 @@ impl World {
         });
         self.apply_ability_mod(
             ally,
-            ModifierKind::StatMod {
-                effect: EffectId::MAGNETIC_FIELD_BUFF,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::MAGNETIC_FIELD_BUFF,
+                Dispel::No,
+                StatDelta {
                     attack_speed: field.attack_speed,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(field.owner),
             AbilityId::MAGNETIC_FIELD,
             Some(FIELD_LINGER_TICKS),
@@ -397,16 +396,15 @@ impl World {
     }
 
     fn launch_wraith(&mut self, wraith: &SparkWraith, victim: Entity) {
-        let slow = ModifierKind::StatMod {
-            effect: EffectId::SPARK_WRAITH_SLOW,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let slow = ModifierKind::stat_mod(
+            EffectId::SPARK_WRAITH_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: -wraith.slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         let amp = self.outgoing_spell_amp_bp(Some(wraith.owner), DamageKind::Magical);
         let last_pos = self.pos(victim).unwrap_or(wraith.center);
         self.spawn_tracking_projectile(
@@ -654,23 +652,27 @@ impl World {
         let age = i64::from(self.tick - double.spawned_at).min(lifetime);
         let max = i64::from(double.max_penalty_pct);
         let miss = (max * age / lifetime) as i16;
-        let mut penalty = Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::TEMPEST_DOUBLE_PENALTY,
-                dispel: Dispel::No,
-                delta: StatDelta {
+        let penalty = Modifier::new(
+            ModifierKind::stat_mod(
+                EffectId::TEMPEST_DOUBLE_PENALTY,
+                Dispel::No,
+                StatDelta {
                     evasion_pct: -miss,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             None,
             Some(Inflictor::Ability(AbilityId::TEMPEST_DOUBLE)),
             None,
         );
-        penalty.move_speed_bp = -((max * 100 * age / lifetime) as i16);
-        self.put_modifier(body, penalty);
+        self.put_modifier(
+            body,
+            penalty.with_extra(crate::game::ModifierExtra {
+                move_speed_bp: -((max * 100 * age / lifetime) as i16),
+                ..Default::default()
+            }),
+        );
         self.ensure_stats(body);
     }
 
@@ -785,14 +787,12 @@ impl World {
             .collect();
         for unit in marked {
             self.merge_double_field_buff(unit, double, main);
-            if let Some(worn) = self.modifiers.get_mut(unit) {
-                for held in worn.0.iter_mut().filter(|held| handed(held)) {
-                    held.source = Some(main);
-                    if held.kind.effect_id() == EffectId::FLUX_DEBUFF {
-                        held.runtime = Some(ModifierRuntime::HandedFlux(double));
-                    }
+            self.modifiers.edit_matching(unit, handed, |held, extra| {
+                held.source = Some(main);
+                if held.kind.effect_id() == EffectId::FLUX_DEBUFF {
+                    extra.runtime = Some(ModifierRuntime::HandedFlux(double));
                 }
-            }
+            });
         }
     }
 

@@ -248,17 +248,16 @@ impl World {
         let stolen_dmg_pct = (atk_red * steal_pct / 100) as i16;
         self.apply_ability_stat_mod(
             owner,
-            Mk::StatMod {
-                effect: Ef::WAVE_OF_TERROR_BUFF,
-                dispel: Dispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::WAVE_OF_TERROR_BUFF,
+                Dispel::Basic,
+                StatDelta {
                     armor_tenths: stolen_armor_tenths,
                     outgoing_damage_pct: stolen_dmg_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(owner),
             Ab::WAVE_OF_TERROR,
             Some(dur_ticks),
@@ -392,16 +391,15 @@ impl World {
                 let pct = if ally == carrier { self_bonus } else { bonus };
                 self.apply_ability_mod(
                     ally,
-                    Mk::StatMod {
-                        effect: Ef::VENGEANCE_AURA,
-                        dispel: Dispel::No,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::VENGEANCE_AURA,
+                        Dispel::No,
+                        StatDelta {
                             damage_pct: pct as i16,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(carrier),
                     Ab::VENGEANCE_AURA,
                     Some(VENGEANCE_AURA_LINGER_TICKS),
@@ -442,13 +440,7 @@ impl World {
         self.clear_retribution_marks(fallen);
         self.apply_ability_mod(
             killer,
-            Mk::StatMod {
-                effect: Ef::RETRIBUTION_TRACKER,
-                dispel: Dispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::RETRIBUTION_TRACKER, Dispel::No, ModFlags::NONE),
             Some(fallen),
             Ab::RETRIBUTION,
             None,
@@ -500,13 +492,7 @@ impl World {
             .strong = true;
         self.apply_ability_stat_mod(
             illusion,
-            Mk::StatMod {
-                effect: Ef::VENGEANCE_HYBRID,
-                dispel: Dispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::VENGEANCE_HYBRID, Dispel::No, ModFlags::NONE),
             Some(fallen),
             Ab::VENGEANCE_AURA,
             None,

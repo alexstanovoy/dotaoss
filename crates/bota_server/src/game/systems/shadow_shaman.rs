@@ -209,13 +209,11 @@ impl World {
 
         self.apply_ability_stat_mod(
             uc.target,
-            Mk::StatMod {
-                effect: Ef::SHADOW_SHAMAN_SHACKLES,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(
+                Ef::SHADOW_SHAMAN_SHACKLES,
+                CoreDispel::Strong,
+                ModFlags::STUNNED,
+            ),
             Some(caster),
             Ab::SHACKLES,
             // One tick past the channel, so its last beat lands before the bind lifts: the
@@ -412,33 +410,31 @@ impl World {
             .clamp(0, 100) as i16;
         self.apply_ability_mod(
             hero,
-            Mk::StatMod {
-                effect: Ef::FOWL_PLAY_DAMAGE_REDUCTION,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::FOWL_PLAY_DAMAGE_REDUCTION,
+                CoreDispel::No,
+                StatDelta {
                     incoming_damage_pct: -dr_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(hero),
             Ab::FOWL_PLAY,
             Some(dr_ticks),
         );
-        let chicken = Mk::StatMod {
-            effect: Ef::FOWL_PLAY_CHICKEN,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let chicken = Mk::stat_mod(
+            Ef::FOWL_PLAY_CHICKEN,
+            CoreDispel::No,
+            StatDelta {
                 move_speed_pct: ms_bonus,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::HEXED
+            ModFlags::HEXED
                 .and(ModFlags::SILENCED)
                 .and(ModFlags::DISARMED)
                 .and(ModFlags::MUTED),
-        };
+        );
         self.apply_ability_stat_mod(hero, chicken, Some(hero), Ab::FOWL_PLAY, Some(hex_ticks));
         self.raise_fowl_play_images(hero, chicken, hex_ticks);
     }
@@ -578,16 +574,15 @@ impl World {
         }
         self.apply_ability_stat_mod(
             ward,
-            Mk::StatMod {
-                effect: Ef::SERPENT_WARD,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::SERPENT_WARD,
+                CoreDispel::No,
+                StatDelta {
                     attack_range: bonus_range,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(owner),
             ability,
             None,

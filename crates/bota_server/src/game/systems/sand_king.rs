@@ -170,13 +170,11 @@ impl World {
             }
             self.apply_ability_stat_mod(
                 e,
-                ModifierKind::StatMod {
-                    effect: EffectId::BURROWSTRIKE_STUN,
-                    dispel: CoreDispel::Strong,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED,
-                },
+                ModifierKind::state(
+                    EffectId::BURROWSTRIKE_STUN,
+                    CoreDispel::Strong,
+                    ModFlags::STUNNED,
+                ),
                 Some(caster),
                 ab,
                 Some(stun_ticks),
@@ -296,13 +294,7 @@ impl World {
         });
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::SAND_STORM,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(EffectId::SAND_STORM, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::SAND_STORM,
             Some(duration),
@@ -423,16 +415,15 @@ impl World {
         if self.alive(v) && slow_pct > 0 && slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 v,
-                ModifierKind::StatMod {
-                    effect: EffectId::SCORPION_STRIKE_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::SCORPION_STRIKE_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -slow_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 ab,
                 Some(slow_ticks),
@@ -462,13 +453,11 @@ impl World {
             .max(1);
         self.apply_ability_mod(
             def,
-            ModifierKind::StatMod {
-                effect: EffectId::CAUSTIC_FINALE_ORB,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(
+                EffectId::CAUSTIC_FINALE_ORB,
+                CoreDispel::Basic,
+                ModFlags::NONE,
+            ),
             Some(atk),
             AbilityId::CAUSTIC_FINALE,
             Some(dur),
@@ -560,13 +549,7 @@ impl World {
         });
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::EPICENTER,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(EffectId::EPICENTER, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::EPICENTER,
             Some(total_ticks),
@@ -601,17 +584,16 @@ impl World {
             }
             self.apply_ability_stat_mod(
                 e,
-                ModifierKind::StatMod {
-                    effect: EffectId::EPICENTER_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::EPICENTER_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: slow_ms,
                         attack_speed: slow_as,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::EPICENTER,
                 Some(slow_ticks),
@@ -693,17 +675,16 @@ impl World {
             if st.slow_pct > 0 || st.blind_pct > 0 {
                 self.apply_ability_stat_mod(
                     e,
-                    ModifierKind::StatMod {
-                        effect: EffectId::SAND_STORM_SLOW,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    ModifierKind::stat_mod(
+                        EffectId::SAND_STORM_SLOW,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: -st.slow_pct,
                             evasion_pct: -st.blind_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(st.owner),
                     AbilityId::SAND_STORM,
                     Some(15),

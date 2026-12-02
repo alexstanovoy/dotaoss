@@ -58,13 +58,7 @@ impl World {
                 });
             self.apply_ability_mod(
                 uc.target,
-                ModifierKind::StatMod {
-                    effect: EffectId::PURIFICATION_RECAST,
-                    dispel: Dispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::state(EffectId::PURIFICATION_RECAST, Dispel::No, ModFlags::NONE),
                 Some(caster),
                 AbilityId::PURIFICATION,
                 Some(recast_delay),
@@ -124,17 +118,16 @@ impl World {
         let mr = self.lv_int(caster, &REPEL_V.magic_resist, level);
         self.apply_ability_stat_mod(
             uc.target,
-            ModifierKind::StatMod {
-                effect: EffectId::OMNIKNIGHT_MARTYR,
-                dispel: Dispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::OMNIKNIGHT_MARTYR,
+                Dispel::Basic,
+                StatDelta {
                     magic_resist_pct: mr as i16,
                     hp_regen_tenths: (hp_regen * 10) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::DEBUFF_IMMUNE,
-            },
+                ModFlags::DEBUFF_IMMUNE,
+            ),
             Some(caster),
             AbilityId::REPEL,
             Some(duration),
@@ -278,16 +271,15 @@ impl World {
         if slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 target,
-                ModifierKind::StatMod {
-                    effect: EffectId::HAMMER_OF_PURITY_SLOW,
-                    dispel: Dispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::HAMMER_OF_PURITY_SLOW,
+                    Dispel::Basic,
+                    StatDelta {
                         move_speed_pct: -(slow_pct as i16),
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::HAMMER_OF_PURITY,
                 Some(slow_ticks),
@@ -314,7 +306,7 @@ impl World {
                     is_heal: true,
                     lethal: false,
                     since: self.tick,
-                    delta: StatDelta::ZERO,
+                    delta: bota_core::PeriodicStats::ZERO,
                     flags: ModFlags::NONE,
                 },
                 Some(caster),
@@ -333,13 +325,7 @@ impl World {
         let duration = self.lv_ticks(caster, &GUARDIAN_ANGEL_V.duration, level);
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::GUARDIAN_ANGEL_SELF,
-                dispel: Dispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(EffectId::GUARDIAN_ANGEL_SELF, Dispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::GUARDIAN_ANGEL,
             Some(duration),
@@ -397,16 +383,15 @@ impl World {
             })
             .collect();
 
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::GUARDIAN_ANGEL,
-            dispel: Dispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let kind = ModifierKind::stat_mod(
+            EffectId::GUARDIAN_ANGEL,
+            Dispel::No,
+            StatDelta {
                 heal_amp_pct: heal_amp as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::PHYSICAL_IMMUNE,
-        };
+            ModFlags::PHYSICAL_IMMUNE,
+        );
         for ally in allies {
             self.apply_ability_stat_mod(
                 ally,
@@ -452,16 +437,15 @@ impl World {
             for enemy in enemies {
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::StatMod {
-                        effect: EffectId::DEGEN_AURA_EFFECT,
-                        dispel: Dispel::No,
-                        stackable: false,
-                        delta: StatDelta {
+                    ModifierKind::stat_mod(
+                        EffectId::DEGEN_AURA_EFFECT,
+                        Dispel::No,
+                        StatDelta {
                             move_speed_pct: -(slow as i16),
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(carrier),
                     AbilityId::DEGEN_AURA,
                     Some(linger),

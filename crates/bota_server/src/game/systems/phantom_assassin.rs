@@ -22,13 +22,7 @@ use bota_core::heroes::phantom_assassin::data::{
 };
 
 const fn smod(effect: Ef, dispel: Dispel, delta: Sd, flags: Fl) -> Mk {
-    Mk::StatMod {
-        effect,
-        dispel,
-        stackable: false,
-        delta,
-        flags,
-    }
+    Mk::stat_mod(effect, dispel, delta, flags)
 }
 
 impl World {

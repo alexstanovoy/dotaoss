@@ -86,33 +86,31 @@ impl World {
 
         self.apply_ability_stat_mod(
             uc.target,
-            ModifierKind::StatMod {
-                effect: EffectId::GRAVE_CHILL_DEBUFF,
-                dispel: Dispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::GRAVE_CHILL_DEBUFF,
+                Dispel::Basic,
+                StatDelta {
                     move_speed_pct: -ms,
                     attack_speed: -aspd,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::GRAVE_CHILL,
             Some(dur),
         );
 
-        let buff = ModifierKind::StatMod {
-            effect: EffectId::GRAVE_CHILL_BUFF,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let buff = ModifierKind::stat_mod(
+            EffectId::GRAVE_CHILL_BUFF,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: ms,
                 attack_speed: aspd,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.apply_grave_chill_buff(caster, caster, buff, dur);
         let reach = rules::units(rad);
         for familiar in self.visage_familiars_of(caster) {
@@ -321,16 +319,15 @@ impl World {
         } else {
             ModFlags::FLIES.and(ModFlags::FLYING_VISION)
         };
-        let buff = ModifierKind::StatMod {
-            effect: EffectId::SILENT_AS_THE_GRAVE,
-            dispel: Dispel::No,
-            delta: StatDelta {
+        let buff = ModifierKind::stat_mod(
+            EffectId::SILENT_AS_THE_GRAVE,
+            Dispel::No,
+            StatDelta {
                 move_speed_pct: ms_pct,
                 ..StatDelta::ZERO
             },
             flags,
-            stackable: false,
-        };
+        );
         self.apply_silent_as_the_grave(caster, buff, dur);
         true
     }
@@ -383,16 +380,15 @@ impl World {
         if bonus_dmg <= 0 || bonus_dur == 0 {
             return;
         }
-        let bonus_mod = ModifierKind::StatMod {
-            effect: EffectId::SILENT_AS_THE_GRAVE_BONUS,
-            dispel: Dispel::No,
-            delta: StatDelta {
+        let bonus_mod = ModifierKind::stat_mod(
+            EffectId::SILENT_AS_THE_GRAVE_BONUS,
+            Dispel::No,
+            StatDelta {
                 damage_pct: bonus_dmg,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.apply_silent_as_the_grave(caster, bonus_mod, bonus_dur);
     }
 
@@ -908,31 +904,28 @@ impl World {
         let cur_cached = self.modifiers.get(owner).and_then(|m| {
             m.active().find_map(|h| {
                 (h.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK)
-                    .then_some(h.cached_radius.unwrap_or(-1))
+                    .then_some(self.modifiers.cached_radius(h).unwrap_or(-1))
             })
         });
         let desired = layers * 1000 + i32::from(total_dr);
         if layers > 0 && cur_cached != Some(desired) {
             self.put_stat_modifier(
                 owner,
-                Modifier {
-                    cached_radius: Some(desired),
-                    ..Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::GRAVEKEEPERS_CLOAK,
-                            dispel: Dispel::No,
-                            delta: StatDelta {
-                                incoming_damage_pct: -total_dr,
-                                ..StatDelta::ZERO
-                            },
-                            flags: ModFlags::NONE,
-                            stackable: false,
+                Modifier::new(
+                    ModifierKind::stat_mod(
+                        EffectId::GRAVEKEEPERS_CLOAK,
+                        Dispel::No,
+                        StatDelta {
+                            incoming_damage_pct: -total_dr,
+                            ..StatDelta::ZERO
                         },
-                        Some(owner),
-                        Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
-                        None,
-                    )
-                },
+                        ModFlags::NONE,
+                    ),
+                    Some(owner),
+                    Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
+                    None,
+                )
+                .with_cached_radius(Some(desired)),
             );
         } else if layers == 0 && cur_cached.is_some() {
             self.remove_stat_modifiers_where(owner, crate::game::RemovalReason::Teardown, |h| {
@@ -952,7 +945,7 @@ impl World {
             let cur = self.modifiers.get(fam).and_then(|m| {
                 m.active().find_map(|h| {
                     (h.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK_AURA)
-                        .then_some(h.cached_radius.unwrap_or(-1))
+                        .then_some(self.modifiers.cached_radius(h).unwrap_or(-1))
                 })
             });
             if cur != Some(i32::from(fam_dr)) {
@@ -964,25 +957,22 @@ impl World {
     fn apply_familiar_cloak(&mut self, familiar: Entity, owner: Entity, reduction: i16) {
         self.put_stat_modifier(
             familiar,
-            Modifier {
-                cached_radius: Some(i32::from(reduction)),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::GRAVEKEEPERS_CLOAK_AURA,
-                        dispel: Dispel::No,
-                        delta: StatDelta {
-                            incoming_damage_pct: -reduction,
-                            ..StatDelta::ZERO
-                        },
-                        flags: ModFlags::FLIES.and(ModFlags::FLYING_VISION),
-                        stackable: false,
+            Modifier::new(
+                ModifierKind::stat_mod(
+                    EffectId::GRAVEKEEPERS_CLOAK_AURA,
+                    Dispel::No,
+                    StatDelta {
+                        incoming_damage_pct: -reduction,
+                        ..StatDelta::ZERO
                     },
-                    Some(owner),
-                    Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
-                    None,
-                )
-                .with_breakable(true)
-            },
+                    ModFlags::FLIES.and(ModFlags::FLYING_VISION),
+                ),
+                Some(owner),
+                Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
+                None,
+            )
+            .with_breakable(true)
+            .with_cached_radius(Some(i32::from(reduction))),
         );
     }
 
@@ -1036,16 +1026,15 @@ impl World {
         };
         self.apply_ability_stat_mod(
             p.unit,
-            ModifierKind::StatMod {
+            ModifierKind::stat_mod(
                 effect,
-                dispel: Dispel::No,
-                delta: StatDelta {
+                Dispel::No,
+                StatDelta {
                     hp_regen_tenths: p.hp_regen_tenths,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
-                stackable: false,
-            },
+                ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
+            ),
             Some(p.owner),
             p.ability,
             Some(p.stone_ticks),

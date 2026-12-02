@@ -210,13 +210,7 @@ impl World {
         self.nyx.carapace.retain(|t| t.wearer != caster);
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::NYX_SPIKED_CARAPACE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::NYX_SPIKED_CARAPACE, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::SPIKED_CARAPACE,
             Some(dur),
@@ -233,13 +227,7 @@ impl World {
             for victim in victims {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::STUNNED,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    Mk::state(Ef::STUNNED, CoreDispel::Strong, ModFlags::STUNNED),
                     Some(caster),
                     Ab::SPIKED_CARAPACE,
                     Some(stun_ticks),
@@ -284,13 +272,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             trig.attacker,
-            Mk::StatMod {
-                effect: Ef::STUNNED,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(Ef::STUNNED, CoreDispel::Strong, ModFlags::STUNNED),
             Some(trig.wearer),
             Ab::SPIKED_CARAPACE,
             Some(stun_ticks),
@@ -310,18 +292,17 @@ impl World {
         self.forget_walk(caster);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::NYX_BURROW,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::NYX_BURROW,
+                CoreDispel::No,
+                StatDelta {
                     incoming_damage_pct: -dmg_red,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::ROOTED
+                ModFlags::ROOTED
                     .and(ModFlags::DISARMED)
                     .and(ModFlags::INVISIBLE),
-            },
+            ),
             Some(caster),
             Ab::BURROW,
             None,
@@ -363,17 +344,16 @@ impl World {
             .clamp(0, i32::from(i16::MAX)) as i16;
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::NYX_VENDETTA,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::NYX_VENDETTA,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: ms_pct,
                     attack_range: atk_range,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::INVISIBLE.and(ModFlags::PHASED),
-            },
+                ModFlags::INVISIBLE.and(ModFlags::PHASED),
+            ),
             Some(caster),
             Ab::VENDETTA,
             Some(dur),
@@ -393,16 +373,15 @@ impl World {
         if shard_dur > 0 {
             self.apply_ability_mod(
                 caster,
-                Mk::StatMod {
-                    effect: Ef::NYX_VENDETTA_FAST,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::NYX_VENDETTA_FAST,
+                    CoreDispel::No,
+                    StatDelta {
                         move_speed_pct: shard_ms,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::FREE_PATHING,
-                },
+                    ModFlags::FREE_PATHING,
+                ),
                 Some(caster),
                 Ab::VENDETTA,
                 Some(shard_dur),
@@ -505,13 +484,7 @@ impl World {
         if break_ticks > 0 {
             self.apply_ability_stat_mod(
                 target,
-                Mk::StatMod {
-                    effect: Ef::NYX_VENDETTA_BREAK,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::BROKEN,
-                },
+                Mk::state(Ef::NYX_VENDETTA_BREAK, CoreDispel::No, ModFlags::BROKEN),
                 Some(attacker),
                 Ab::VENDETTA,
                 Some(break_ticks),
@@ -600,13 +573,7 @@ impl World {
                 // L25R updates apply immediately without stale baked deltas.
                 self.apply_ability_stat_mod(
                     unit,
-                    Mk::StatMod {
-                        effect: Ef::NYX_SCARAB_METABOLISM,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    },
+                    Mk::state(Ef::NYX_SCARAB_METABOLISM, CoreDispel::No, ModFlags::NONE),
                     Some(unit),
                     Ab::SCARAB_METABOLISM,
                     None,
@@ -681,13 +648,7 @@ impl World {
                 );
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::NYX_IMPALE,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    Mk::state(Ef::NYX_IMPALE, CoreDispel::Strong, ModFlags::STUNNED),
                     Some(imp.owner),
                     Ab::NYX_IMPALE,
                     Some(imp.stun_ticks),

@@ -3,7 +3,7 @@
 use bota_core::ModifierKind;
 use bota_proto::{AbilityId, Fixed, Inflictor, ItemId};
 
-use crate::game::{Entity, Health, Modifier, ModifierRuntime, Modifiers, Stats, Table, World};
+use crate::game::{Entity, Health, Modifier, Modifiers, Stats, Table, World};
 
 /// A requested restoration after the two restoration channels, before the recipient's HP cap.
 pub(crate) struct Gain {
@@ -61,7 +61,7 @@ impl Changes {
 }
 
 /// The receiver callback reads its source's current active state, including during aura linger.
-pub(crate) fn effect(held: &Modifier, modifiers: &Table<Modifiers>) -> Option<Effect> {
+pub(crate) fn effect(held: &Modifier, modifiers: &crate::game::ModifierTable) -> Option<Effect> {
     let ModifierKind::ItemBuff { item, .. } = held.kind else {
         return None;
     };
@@ -128,7 +128,7 @@ pub(crate) fn heal_from(
     origin: Option<ItemId>,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
     let amount = outgoing_heal(source, target, amount, stats);
     heal(target, amount, origin, stats, health, modifiers)
@@ -141,7 +141,7 @@ pub(crate) fn lifesteal(
     requested: Fixed,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
     let Some(stat) = stats.get(target) else {
         return Fixed::ZERO;
@@ -162,7 +162,7 @@ pub(crate) fn heal(
     origin: Option<ItemId>,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
     heal_via(
         target,
@@ -180,7 +180,7 @@ pub(crate) fn heal_no_tether(
     requested: Fixed,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
     heal_via(
         target,
@@ -200,7 +200,7 @@ fn heal_via(
     route: RestoreRoute,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
     let Some(stat) = stats.get(target) else {
         return Fixed::ZERO;
@@ -228,7 +228,7 @@ pub(crate) fn heal_scaled(
     origin: Option<ItemId>,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
     heal_scaled_inner(
         target,
@@ -246,7 +246,7 @@ pub(super) fn settle_promise_healing(
     healing: Fixed,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
     if stats
         .get(target)
@@ -282,7 +282,7 @@ fn heal_scaled_inner(
     route: RestoreRoute,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
     let (Some(stat), Some(pool)) = (stats.get(target), health.get_mut_untracked(target)) else {
         return Fixed::ZERO;
@@ -291,23 +291,14 @@ fn heal_scaled_inner(
         return Fixed::ZERO;
     }
     // Pending Tether and False Promise healing changes neither derived stats nor carrier membership.
-    if gain.amount > Fixed::ZERO
-        && let Some(on_it) = modifiers.get_mut_untracked(target)
-    {
+    if gain.amount > Fixed::ZERO {
         if route == RestoreRoute::Ordinary
-            && let Some(pending) = on_it
-                .0
-                .iter_mut()
-                .filter(|held| held.ticks_left != Some(0))
-                .find_map(|held| match &mut held.runtime {
-                    Some(ModifierRuntime::TetherRestoration(pending)) => Some(pending),
-                    _ => None,
-                })
+            && let Some(pending) = modifiers.tether_restoration(target, true)
         {
             pending.raw = pending.raw.saturating_add(gain.amount.raw);
         }
         if route != RestoreRoute::PromiseSettlement
-            && let Some(ledger) = on_it.promise_ledger()
+            && let Some(ledger) = modifiers.promise_ledger(target)
         {
             ledger.healing = ledger.healing.saturating_add(i64::from(gain.amount.raw));
             return Fixed::ZERO;
@@ -348,7 +339,7 @@ fn credit(
     origin: Option<ItemId>,
     spell_immune: bool,
     health: &Table<Health>,
-    modifiers: &mut Table<Modifiers>,
+    modifiers: &mut crate::game::ModifierTable,
 ) {
     let destination = modifiers.get(target).and_then(|on_it| {
         on_it.active().find_map(|held| {

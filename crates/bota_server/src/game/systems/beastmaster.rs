@@ -404,17 +404,16 @@ impl World {
         let data = &BEASTMASTER_PRIMAL_ROAR_V;
         let damage = self.lv_int(caster, &data.side_damage, level);
         let radius = self.lv_int(caster, &data.damage_radius, level);
-        let slow = ModifierKind::StatMod {
-            effect: EffectId::PRIMAL_ROAR_SLOW,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let slow = ModifierKind::stat_mod(
+            EffectId::PRIMAL_ROAR_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: self.lv_int(caster, &data.slow_movement_speed_pct, level) as i16,
                 attack_speed: self.lv_int(caster, &data.slow_attack_speed_pct, level) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         let push_dist = self.lv_aoe(caster, &data.push_distance, level);
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, level);
         let push_ticks = self.lv_ticks(caster, &data.push_duration, level);
@@ -503,16 +502,15 @@ impl World {
             &BEASTMASTER_PRIMAL_ROAR_V.movement_speed_duration,
             level,
         );
-        let haste_mod = ModifierKind::StatMod {
-            effect: EffectId::PRIMAL_ROAR_SPEED,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let haste_mod = ModifierKind::stat_mod(
+            EffectId::PRIMAL_ROAR_SPEED,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: haste_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         let seat = self.owner.get(caster).copied();
         let owned: Vec<Entity> = self
             .entities
@@ -594,17 +592,16 @@ impl World {
         );
         self.apply_ability_stat_mod(
             on,
-            ModifierKind::StatMod {
-                effect: EffectId::BOAR_POISON,
-                dispel: Dispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::BOAR_POISON,
+                Dispel::Basic,
+                StatDelta {
                     move_speed_pct: -slow,
                     attack_speed: -slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(by),
             AbilityId::SUMMON_RAZORBACK,
             Some(dur),
@@ -847,16 +844,15 @@ impl World {
             if !self.controls_unit(bearer, ally) {
                 continue;
             }
-            let kind = ModifierKind::StatMod {
-                effect: EffectId::INNER_BEAST,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            let kind = ModifierKind::stat_mod(
+                EffectId::INNER_BEAST,
+                Dispel::No,
+                StatDelta {
                     attack_speed: speed as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            };
+                ModFlags::NONE,
+            );
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(ally),
                 Modifier::new(
@@ -1036,13 +1032,7 @@ impl World {
         );
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::StatMod {
-                effect: EffectId::RAPTOR_ROOT,
-                dispel: Dispel::Basic,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::ROOTED,
-                stackable: false,
-            },
+            ModifierKind::state(EffectId::RAPTOR_ROOT, Dispel::Basic, ModFlags::ROOTED),
             Some(raptor.entity),
             AbilityId::SUMMON_RAPTOR,
             Some(root),
@@ -1099,17 +1089,16 @@ impl World {
             );
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::StatMod {
-                    effect: EffectId::THUNDERHIDE_SLAM,
-                    dispel: Dispel::Basic,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::THUNDERHIDE_SLAM,
+                    Dispel::Basic,
+                    StatDelta {
                         move_speed_pct: -50,
                         attack_speed: -50,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(hide.entity),
                 AbilityId::SUMMON_THUNDERHIDE,
                 Some(duration),
@@ -1141,7 +1130,7 @@ pub(super) fn wild_axes_stack(
     caster: Entity,
     amp: i16,
     duration: u32,
-) -> Modifier {
+) -> crate::game::ModifierWithExtra {
     let stacks = mods
         .active()
         .find_map(|held| match held.kind {
@@ -1153,21 +1142,19 @@ pub(super) fn wild_axes_stack(
             _ => None,
         })
         .unwrap_or(0);
-    Modifier {
-        cached_radius: Some(i32::from(amp)),
-        ..Modifier::new(
-            ModifierKind::Stacks {
-                effect: EffectId::WILD_AXES_AMP,
-                dispel: Dispel::Basic,
-                stacks: stacks.saturating_add(1).min(MAX_AXES_AMP),
-                max_stacks: MAX_AXES_AMP,
-                per_stack: StatDelta::ZERO,
-            },
-            Some(caster),
-            Some(Inflictor::Ability(AbilityId::WILD_AXES)),
-            Some(duration),
-        )
-    }
+    Modifier::new(
+        ModifierKind::Stacks {
+            effect: EffectId::WILD_AXES_AMP,
+            dispel: Dispel::Basic,
+            stacks: stacks.saturating_add(1).min(MAX_AXES_AMP),
+            max_stacks: MAX_AXES_AMP,
+            per_stack: StatDelta::ZERO,
+        },
+        Some(caster),
+        Some(Inflictor::Ability(AbilityId::WILD_AXES)),
+        Some(duration),
+    )
+    .with_cached_radius(Some(i32::from(amp)))
 }
 
 fn add_drum_stack(hide: &mut ThunderhideClock, tick: u32) {
@@ -1197,9 +1184,9 @@ pub(super) fn drum_modifier(source: Entity, stacks: u16) -> Modifier {
 pub(super) fn wild_axes_amp(
     hit: Hit,
     owners: &crate::game::Table<bota_proto::SlotId>,
-    modifiers: Option<&crate::game::Modifiers>,
+    table: &crate::game::ModifierTable,
 ) -> i32 {
-    let (Some(source), Some(modifiers)) = (hit.source, modifiers) else {
+    let (Some(source), Some(modifiers)) = (hit.source, table.get(hit.target)) else {
         return 0;
     };
     if hit.removal {
@@ -1221,7 +1208,7 @@ pub(super) fn wild_axes_amp(
             let caster = held.source?;
             let from_group = caster == source || (seat.is_some() && owners.get(caster) == seat);
             (from_group && !crate::game::modifier_suppressed_by_immunity(held, immune))
-                .then_some(i32::from(stacks) * held.cached_radius.unwrap_or(0))
+                .then_some(i32::from(stacks) * table.cached_radius(held).unwrap_or(0))
         })
         .sum()
 }

@@ -149,8 +149,10 @@ impl SlarkState {
     }
 
     /// Builds the Saltwater Shiv `(debuff, buff)` `StatBuff` modifier pair for 0-based `level`.
-    pub fn saltwater_shiv_mods(level: usize) -> (bota_core::ModifierKind, bota_core::ModifierKind) {
-        use bota_core::{Buff, ModifierKind, Stat, rules};
+    pub(crate) fn saltwater_shiv_mods(
+        level: usize,
+    ) -> (crate::game::StatBuff, crate::game::StatBuff) {
+        use bota_core::{Buff, Stat, rules};
         use bota_proto::EffectId;
         let i = level.min(rules::SALTWATER_SHIV_MS_STEAL.len() - 1);
         let (ms, rg, rs) = (
@@ -159,7 +161,7 @@ impl SlarkState {
             rules::SALTWATER_SHIV_RESTORATION_STEAL[i],
         );
         (
-            ModifierKind::StatBuff {
+            crate::game::StatBuff {
                 effect: EffectId::SALTWATER_SHIV_DEBUFF,
                 buff: Buff::flat(&[
                     (Stat::MoveFlat, -ms),
@@ -168,7 +170,7 @@ impl SlarkState {
                 ]),
                 undispellable: false,
             },
-            ModifierKind::StatBuff {
+            crate::game::StatBuff {
                 effect: EffectId::SALTWATER_SHIV_BUFF,
                 buff: Buff::flat(&[
                     (Stat::MoveFlat, ms),
@@ -181,11 +183,11 @@ impl SlarkState {
     }
 
     /// Builds the Barracuda passive `StatBuff` modifier for 0-based Shadow Dance `level` and `regen`.
-    pub fn barracuda_mod(level: usize, regen: i32) -> bota_core::ModifierKind {
-        use bota_core::{Buff, ModifierKind, Stat, rules};
+    pub(crate) fn barracuda_mod(level: usize, regen: i32) -> crate::game::StatBuff {
+        use bota_core::{Buff, Stat, rules};
         use bota_proto::EffectId;
         let i = level.min(rules::SHADOW_DANCE_MOVE_PCT.len() - 1);
-        ModifierKind::StatBuff {
+        crate::game::StatBuff {
             effect: EffectId::SHADOW_DANCE_PASSIVE_REGEN,
             buff: Buff::flat(&[
                 (Stat::MovePct, rules::SHADOW_DANCE_MOVE_PCT[i]),

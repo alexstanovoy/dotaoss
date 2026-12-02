@@ -99,20 +99,19 @@ impl DemonicPurgeEntry {
     }
 
     fn modifier(self, slow: i16) -> Mk {
-        Mk::StatMod {
-            effect: self.effect(),
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        Mk::stat_mod(
+            self.effect(),
+            CoreDispel::No,
+            StatDelta {
                 move_speed_pct: -slow,
                 ..StatDelta::ZERO
             },
-            flags: if self.applies_break {
+            if self.applies_break {
                 ModFlags::BROKEN
             } else {
                 ModFlags::NONE
             },
-        }
+        )
     }
 }
 
@@ -238,13 +237,11 @@ impl World {
             let old = self.shadow_demon.disruptions.remove(0);
             self.remove_disruption(old, RemovalReason::Replaced);
         }
-        let kind = Mk::StatMod {
-            effect: Ef::SHADOW_DEMON_DISRUPTION,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::STUNNED.and(ModFlags::PHASED),
-        };
+        let kind = Mk::state(
+            Ef::SHADOW_DEMON_DISRUPTION,
+            CoreDispel::No,
+            ModFlags::STUNNED.and(ModFlags::PHASED),
+        );
         let duration = self.lv_ticks(caster, &SHADOW_DEMON_DISRUPTION_V.disruption_duration, idx);
         let modifier = Modifier::new(
             kind,
@@ -260,10 +257,7 @@ impl World {
         } else {
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(on),
-                Modifier {
-                    allegiance: Some(allegiance),
-                    ..modifier
-                },
+                modifier.with_allegiance(allegiance),
             );
         }
         let active = !hostile || !self.blocks_instant_effect(on, false);
@@ -310,13 +304,11 @@ impl World {
         let idx = level.min(3);
         let data = &SHADOW_DEMON_DISSEMINATE_V;
         let modifier = Modifier::new(
-            Mk::StatMod {
-                effect: Ef::SHADOW_DEMON_DISSEMINATE,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(
+                Ef::SHADOW_DEMON_DISSEMINATE,
+                CoreDispel::Basic,
+                ModFlags::NONE,
+            ),
             Some(caster),
             Some(Inflictor::Ability(Ab::DISSEMINATE)),
             Some(self.lv_ticks(caster, &data.duration, idx)),
@@ -703,16 +695,15 @@ impl World {
             }) {
                 self.apply_ability_stat_mod(
                     illusion,
-                    Mk::StatMod {
-                        effect: Ef::SHADOW_DEMON_DISRUPTION,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::SHADOW_DEMON_DISRUPTION,
+                        CoreDispel::No,
+                        StatDelta {
                             damage,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(entry.caster),
                     Ab::DISRUPTION,
                     Some(duration),

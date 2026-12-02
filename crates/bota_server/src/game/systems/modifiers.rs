@@ -186,26 +186,33 @@ impl World {
         &mut self,
         unit: Entity,
         reason: RemovalReason,
-        pred: impl FnMut(&Modifier) -> bool,
+        mut pred: impl FnMut(&Modifier) -> bool,
+    ) -> usize {
+        self.remove_modifiers_where_with_extra(unit, reason, |held, _| pred(held))
+    }
+
+    pub(super) fn remove_modifiers_where_with_extra(
+        &mut self,
+        unit: Entity,
+        reason: RemovalReason,
+        pred: impl FnMut(&Modifier, &crate::game::ModifierExtra) -> bool,
     ) -> usize {
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
         let mut removed = Vec::new();
-        let count = if let Some(on_it) = self.modifiers.get_mut(unit) {
-            on_it.extract_where(pred, &mut removed)
-        } else {
-            0
-        };
+        let count = self.modifiers.extract_where(unit, pred, &mut removed);
         if count == 0 {
             return 0;
         }
         let mut health_or_temp_mana = false;
         for held in &removed {
             changes.note(held.kind);
-            if reason != RemovalReason::Teardown && modifies_health_or_temp_mana(held.kind) {
+            if reason != RemovalReason::Teardown
+                && modifies_health_or_temp_mana(held.kind, self.modifiers.stat_buff(held))
+            {
                 health_or_temp_mana = true;
             }
         }
-        for held in &removed {
+        for held in &mut removed {
             if reason != RemovalReason::Teardown {
                 self.on_spirit_modifier_removed(unit, held, reason);
             }
@@ -213,6 +220,7 @@ impl World {
             if reason != RemovalReason::Teardown {
                 self.finish_hero_modifier(unit, held, reason);
             }
+            self.modifiers.release(held);
         }
         if health_or_temp_mana {
             self.faded_health_floor(unit);
@@ -880,13 +888,7 @@ impl World {
         modifier: Modifier,
         allegiance: crate::game::ModifierAllegiance,
     ) {
-        self.put_modifier(
-            target,
-            Modifier {
-                allegiance: Some(allegiance),
-                ..modifier
-            },
-        );
+        self.put_modifier(target, modifier.with_allegiance(allegiance));
     }
 
     /// Active modifiers on `entity` not currently suppressed by its Debuff Immunity.
@@ -917,14 +919,7 @@ impl World {
 
     /// Whether an entity is hexed (unsuppressed by Debuff Immunity).
     pub fn hexed(&self, entity: Entity) -> bool {
-        self.working_modifiers(entity).any(|m| {
-            matches!(m.kind, ModifierKind::Hexed { .. })
-                || matches!(
-                    m.kind,
-                    ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                        if flags.has(bota_core::ModFlags::HEXED)
-                )
-        })
+        self.wears_state(entity, ModifierKind::hexes)
     }
 
     /// Whether an entity is leashed (blocks TP/Blink without cancelling non-TP channels).
@@ -1027,14 +1022,7 @@ impl World {
     /// Whether an entity is feared: it runs from whoever put the fear on,
     /// and neither swings nor casts until it lifts.
     pub fn feared(&self, entity: Entity) -> bool {
-        self.working_modifiers(entity).any(|held| {
-            held.kind == ModifierKind::Feared
-                || matches!(
-                    held.kind,
-                    ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                        if flags.has(bota_core::ModFlags::FEARED)
-                )
-        })
+        self.wears_state(entity, ModifierKind::fears)
     }
 
     /// Whether an entity wears what keeps it from taking anybody on of its
@@ -1047,15 +1035,9 @@ impl World {
 
     /// Whoever a feared entity runs from, while that one is still known.
     pub fn flees_from(&self, entity: Entity) -> Option<Entity> {
-        self.working_modifiers(entity).find_map(|held| {
-            (held.kind == ModifierKind::Feared
-                || matches!(
-                    held.kind,
-                    ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                        if flags.has(bota_core::ModFlags::FEARED)
-                ))
-            .then_some(held.source)?
-        })
+        self.working_modifiers(entity)
+            .filter(|held| held.kind.fears())
+            .find_map(|held| held.source)
     }
 
     /// Whoever is currently taunting `entity`, if that taunter is still alive and targetable.
@@ -1121,7 +1103,11 @@ impl World {
     }
 
     /// Applies a modifier with its normal timer and immunity rules.
-    pub fn put_modifier(&mut self, target: Entity, modifier: Modifier) {
+    pub fn put_modifier(
+        &mut self,
+        target: Entity,
+        modifier: impl Into<crate::game::ModifierWithExtra>,
+    ) {
         self.apply_modifier(
             ApplyCtx {
                 target,
@@ -1133,20 +1119,29 @@ impl World {
     }
 
     /// Puts a modifier on and settles the recipient for consumers in the current phase.
-    pub(super) fn put_stat_modifier(&mut self, target: Entity, modifier: Modifier) {
+    pub(super) fn put_stat_modifier(
+        &mut self,
+        target: Entity,
+        modifier: impl Into<crate::game::ModifierWithExtra>,
+    ) {
         self.put_modifier(target, modifier);
         self.ensure_stats(target);
     }
 
     /// [`put_stat_modifier`](Self::put_stat_modifier) for an aura that puts the
     /// same modifier on every tick a unit stays in range.
-    pub(crate) fn renew_or_put_stat_modifier(&mut self, target: Entity, modifier: Modifier) {
+    pub(crate) fn renew_or_put_stat_modifier(
+        &mut self,
+        target: Entity,
+        modifier: impl Into<crate::game::ModifierWithExtra>,
+    ) {
+        let modifier = modifier.into();
         let ctx = ApplyCtx {
             target,
             resistance: SrRule::Apply,
             immunity: BkbRule::Dormant,
         };
-        if !self.renew_held_modifier(ctx, modifier) {
+        if !self.renew_modifier_input(ctx, &modifier) {
             self.put_stat_modifier(target, modifier);
         }
     }
@@ -1186,16 +1181,21 @@ impl World {
     /// timer. A timer is no stat input, so the target is not re-derived every
     /// tick it stays in range. False when there is nothing to renew, and the
     /// caller applies `fresh` as usual.
-    pub(super) fn renew_held_modifier(&mut self, ctx: ApplyCtx, mut fresh: Modifier) -> bool {
+    pub(super) fn renew_held_modifier(&mut self, ctx: ApplyCtx, fresh: Modifier) -> bool {
+        self.renew_modifier_input(ctx, &fresh.into())
+    }
+
+    fn renew_modifier_input(
+        &mut self,
+        ctx: ApplyCtx,
+        input: &crate::game::ModifierWithExtra,
+    ) -> bool {
+        let mut fresh = input.modifier;
         let on = ctx.target;
         if !self.resolve_admission(ctx, &mut fresh) {
             return false;
         }
-        let Some(held) = self
-            .modifiers
-            .get_mut_untracked(on)
-            .and_then(|on_it| on_it.renewable(&fresh))
-        else {
+        let Some(held) = self.modifiers.renewable(on, &fresh, input) else {
             return false;
         };
         held.ticks_left = fresh.ticks_left;
@@ -1206,7 +1206,13 @@ impl World {
         true
     }
 
-    pub(crate) fn apply_modifier(&mut self, ctx: ApplyCtx, mut modifier: Modifier) {
+    pub(crate) fn apply_modifier(
+        &mut self,
+        ctx: ApplyCtx,
+        input: impl Into<crate::game::ModifierWithExtra>,
+    ) {
+        let mut input = input.into();
+        let mut modifier = input.modifier;
         let on = ctx.target;
         if self.modifiers.get(on).is_none()
             || (matches!(modifier.kind, ModifierKind::ItemBuff { .. })
@@ -1214,8 +1220,8 @@ impl World {
         {
             return;
         }
-        if modifier.allegiance.is_none() && modifier.dynamic_allegiance() {
-            modifier.allegiance = Some(
+        if modifier.explicit_allegiance().is_none() && modifier.dynamic_allegiance() {
+            modifier = modifier.with_allegiance(
                 if modifier.source.is_some_and(|source| self.foes(source, on)) {
                     ModifierAllegiance::Hostile
                 } else {
@@ -1226,7 +1232,8 @@ impl World {
         if !self.resolve_admission(ctx, &mut modifier) {
             return;
         }
-        self.store_modifier(on, modifier);
+        input.modifier = modifier;
+        self.store_modifier(on, input);
     }
 
     pub(super) fn adjust_modifier_duration(&self, on: Entity, modifier: &mut Modifier) {
@@ -1285,11 +1292,12 @@ impl World {
 
     /// Stores an admitted modifier after its timer and immunity rules have
     /// been resolved, and credits effective harmful participation.
-    fn store_modifier(&mut self, on: Entity, mut modifier: Modifier) {
+    fn store_modifier(&mut self, on: Entity, mut input: crate::game::ModifierWithExtra) {
+        let modifier = input.modifier;
         if let Some(steal) =
             checked_item_modifier(modifier.kind).and_then(|template| template.movement_steal)
         {
-            modifier.cached_radius = Some(
+            input.extra.cached_radius = Some(
                 self.widened_of(modifier.source.unwrap_or(on), steal.radius)
                     .to_int(),
             );
@@ -1298,11 +1306,7 @@ impl World {
         self.record_mark_sight(on, &modifier);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);
-        let displaced = self
-            .modifiers
-            .get_mut(on)
-            .and_then(|on_it| on_it.put(modifier));
-        if let Some(displaced) = displaced {
+        if let Some(mut displaced) = self.modifiers.put(on, input) {
             self.remove_glaives_partner(on, &displaced);
             if let ModifierKind::Barrier {
                 effect: bota_proto::EffectId::REACTIVE_ARMOR_BOMB,
@@ -1312,17 +1316,15 @@ impl World {
             {
                 self.finish_reactive_bomb(on, remaining, RemovalReason::Replaced);
             }
+            self.modifiers.release(&mut displaced);
         }
         self.refresh_restoration(on, changes);
     }
 
     pub fn take_modifier(&mut self, on: Entity, like: ModifierKind, source: Option<Entity>) {
-        let same = std::mem::discriminant(&like);
         let effect = like.effect_id();
         self.remove_modifiers_where(on, RemovalReason::Removed, |held| {
-            std::mem::discriminant(&held.kind) == same
-                && held.kind.effect_id() == effect
-                && held.source == source
+            held.kind.same_kind(like) && held.kind.effect_id() == effect && held.source == source
         });
     }
 
@@ -1330,22 +1332,19 @@ impl World {
     pub(crate) fn apply_ability_mod(
         &mut self,
         on: Entity,
-        kind: ModifierKind,
+        kind: impl crate::game::AbilityModifier,
         source: Option<Entity>,
         ability: AbilityId,
         ticks: Option<u32>,
     ) {
-        self.put_modifier(
-            on,
-            Modifier::new(kind, source, Some(Inflictor::Ability(ability)), ticks),
-        );
+        self.put_modifier(on, kind.input(source, ability, ticks));
     }
 
     /// Applies an ability modifier and settles its recipient in the current phase.
     pub(super) fn apply_ability_stat_mod(
         &mut self,
         target: Entity,
-        kind: ModifierKind,
+        kind: impl crate::game::AbilityModifier,
         source: Option<Entity>,
         ability: AbilityId,
         ticks: Option<u32>,
@@ -1786,16 +1785,16 @@ impl World {
                         modifier.ticks_left == Some(1)
                             && matches!(modifier.kind, ModifierKind::ItemBuff { .. })
                     })
-                    .copied(),
+                    .map(|modifier| (*modifier, self.modifiers.cached_radius(modifier))),
             );
         }
-        for modifier in held.drain(..) {
-            self.tick_item_interval(entity, modifier);
+        for (modifier, radius) in held.drain(..) {
+            self.tick_item_interval(entity, modifier, radius);
         }
         self.modifier_scratch = held;
     }
 
-    fn tick_item_interval(&mut self, entity: Entity, modifier: crate::game::Modifier) {
+    fn tick_item_interval(&mut self, entity: Entity, modifier: Modifier, radius: Option<i32>) {
         let ModifierKind::ItemBuff {
             item,
             index,
@@ -1835,7 +1834,7 @@ impl World {
         }
         if let Some(steal) = template.movement_steal
             && elapsed.is_multiple_of(steal.period)
-            && let Some(radius) = modifier.cached_radius
+            && let Some(radius) = radius
         {
             self.steal_movement(entity, item, steal, radius);
         }
@@ -1942,10 +1941,17 @@ impl World {
             let Some(on_it) = self.modifiers.get(entity) else {
                 continue;
             };
-            held.extend(on_it.active().filter(|m| m.kind.needs_tick()).copied());
-            for modifier in held.drain(..) {
+            held.extend(
+                on_it
+                    .active()
+                    .filter(|m| m.kind.needs_tick())
+                    .map(|modifier| (*modifier, self.modifiers.cached_radius(modifier))),
+            );
+            for (modifier, radius) in held.drain(..) {
                 match modifier.kind {
-                    ModifierKind::ItemBuff { .. } => self.tick_item_interval(entity, modifier),
+                    ModifierKind::ItemBuff { .. } => {
+                        self.tick_item_interval(entity, modifier, radius)
+                    }
                     ModifierKind::MeteorBurn { .. } => self.tick_meteor_burn(entity, modifier),
                     ModifierKind::StarforgeFrostfireBurn { .. } => {
                         self.tick_starforge_frostfire_burn(entity, modifier)
@@ -2514,7 +2520,7 @@ impl World {
 
 /// Whether removing `kind` changes its wearer's maximum health pool or temporary mana cap
 /// and therefore needs an immediate `faded_health_floor` stat refresh.
-fn modifies_health_or_temp_mana(kind: ModifierKind) -> bool {
+fn modifies_health_or_temp_mana(kind: ModifierKind, buff: Option<(bota_core::Buff, u8)>) -> bool {
     matches!(
         kind,
         ModifierKind::UnholyStrength { .. }
@@ -2525,22 +2531,22 @@ fn modifies_health_or_temp_mana(kind: ModifierKind) -> bool {
                 effect: bota_proto::EffectId::TIDEHUNTER_LEVIATHANS_CATCH,
                 ..
             }
-    ) || matches!(
-        kind,
-        ModifierKind::StatMod { effect, delta, .. } | ModifierKind::Periodic { effect, delta, .. }
-            if delta.str_delta != 0
-                || matches!(
-                    effect,
-                    bota_proto::EffectId::FLESH_GOLEM
-                        | bota_proto::EffectId::SHAPESHIFT
-                        | bota_proto::EffectId::WOLF_BITE
-                )
-    ) || matches!(
-        kind,
-        ModifierKind::Stacks { per_stack, .. }
-            if per_stack.str_delta != 0
-    ) || kind
-        .stat_buff()
-        .is_some_and(|(buff, level)| buff.get(bota_core::Stat::MaxHpPct, level) != 0)
+    ) || matches!(kind, ModifierKind::StatMod { delta, .. } if delta.str_delta != 0)
+        || matches!(
+                kind,
+                ModifierKind::StatMod { effect, .. } | ModifierKind::Periodic { effect, .. }
+                    if matches!(
+                        effect,
+                        bota_proto::EffectId::FLESH_GOLEM
+                            | bota_proto::EffectId::SHAPESHIFT
+                            | bota_proto::EffectId::WOLF_BITE
+                    )
+        )
+        || matches!(
+            kind,
+            ModifierKind::Stacks { per_stack, .. }
+                if per_stack.str_delta != 0
+        )
+        || buff.is_some_and(|(buff, level)| buff.get(bota_core::Stat::MaxHpPct, level) != 0)
         || checked_item_modifier(kind).is_some_and(|template| template.temp_mana > 0)
 }

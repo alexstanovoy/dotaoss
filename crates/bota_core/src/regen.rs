@@ -45,7 +45,7 @@ fn share_a_tick(max: Fixed, pct: i32) -> Fixed {
 
 /// What one active modifier adds to regeneration, on pools of `max`.
 #[inline]
-fn from_modifier(kind: ModifierKind, max: Regen) -> Regen {
+fn from_modifier(kind: ModifierKind, buff: Option<(crate::Buff, u8)>, max: Regen) -> Regen {
     let (hp, mana) = match kind {
         ModifierKind::Recovery {
             health_pct,
@@ -84,7 +84,7 @@ fn from_modifier(kind: ModifierKind, max: Regen) -> Regen {
         ),
         ModifierKind::Spell { .. }
         | ModifierKind::ItemBuff { .. }
-        | ModifierKind::StatBuff { .. } => match kind.stat_buff() {
+        | ModifierKind::StatBuff { .. } => match buff {
             Some((buff, level)) => (
                 hundredths_per_second(10 * buff.get(Stat::HpRegen, level)),
                 hundredths_per_second(buff.get(Stat::ManaRegen, level)),
@@ -108,26 +108,23 @@ fn from_modifier(kind: ModifierKind, max: Regen) -> Regen {
             let per_tick = hundredths_per_second(i32::try_from(count).unwrap_or(i32::MAX) * 100);
             (per_tick, per_tick)
         }
-        ModifierKind::StatMod { delta, .. } | ModifierKind::Periodic { delta, .. } => (
-            hundredths_per_second(
-                i32::from(delta.hp_regen_tenths) * 10 + i32::from(delta.hp_regen_hundredths),
-            ),
-            hundredths_per_second(i32::from(delta.mana_regen_tenths) * 10),
-        ),
+        ModifierKind::StatMod { delta, .. } => stat_regen(delta),
+        ModifierKind::Periodic { delta, .. } => stat_regen(delta.delta()),
         ModifierKind::Stacks {
             stacks, per_stack, ..
-        } => {
-            let delta = per_stack.scaled(stacks);
-            (
-                hundredths_per_second(
-                    i32::from(delta.hp_regen_tenths) * 10 + i32::from(delta.hp_regen_hundredths),
-                ),
-                hundredths_per_second(i32::from(delta.mana_regen_tenths) * 10),
-            )
-        }
+        } => stat_regen(per_stack.scaled(stacks)),
         _ => (Fixed::ZERO, Fixed::ZERO),
     };
     Regen { hp, mana }
+}
+
+fn stat_regen(delta: crate::StatDelta) -> (Fixed, Fixed) {
+    (
+        hundredths_per_second(
+            i32::from(delta.hp_regen_tenths) * 10 + i32::from(delta.hp_regen_hundredths),
+        ),
+        hundredths_per_second(i32::from(delta.mana_regen_tenths) * 10),
+    )
 }
 
 /// What strength and intelligence mend each tick: every fraction of them pays (the game's
@@ -150,17 +147,34 @@ pub fn regen(
     max: Regen,
     modifiers: impl Iterator<Item = ModifierKind>,
 ) -> Regen {
+    regen_with_buffs(
+        base,
+        carried,
+        attributes,
+        max,
+        modifiers.map(|kind| (kind, kind.stat_buff())),
+    )
+}
+
+/// Regeneration from modifier kinds and their resolved buff payloads.
+pub fn regen_with_buffs(
+    base: Regen,
+    carried: Regen,
+    attributes: Attributes,
+    max: Regen,
+    modifiers: impl Iterator<Item = (ModifierKind, Option<(crate::Buff, u8)>)>,
+) -> Regen {
     let paid = attribute_regen(attributes);
     let mut total = Regen {
         hp: base.hp + carried.hp + paid.hp,
         mana: base.mana + carried.mana + paid.mana,
     };
     let mut cut_pct = 0;
-    for kind in modifiers {
-        let added = from_modifier(kind, max);
+    for (kind, buff) in modifiers {
+        let added = from_modifier(kind, buff, max);
         total.hp += added.hp;
         total.mana += added.mana;
-        if let Some((buff, level)) = kind.stat_buff() {
+        if let Some((buff, level)) = buff {
             cut_pct = cut_pct.max(buff.get(Stat::RegenCutPct, level));
         }
     }

@@ -63,16 +63,15 @@ impl World {
         let slow_ticks = self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_duration, lvl);
         let shard_swipes = self.lv_int(caster, &URSA_EARTHSHOCK_V.fury_swipe_stacks_on_hit, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let slow_mod = Mk::StatMod {
-            effect: Ef::EARTHSHOCK_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::EARTHSHOCK_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: slow_pct as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let has_swipes = self.carried_level(caster, Ab::FURY_SWIPES) > 0;
         for enemy in self.enemy_area_targets(caster, origin, radius, true) {
             self.push_spell_hit(
@@ -271,17 +270,16 @@ impl World {
         let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::URSA_ENRAGE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::URSA_ENRAGE,
+                CoreDispel::No,
+                StatDelta {
                     incoming_damage_pct: -(dmg_red as i16),
                     status_resist_pct: status_res as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::URSA_ENRAGE,
             Some(dur),

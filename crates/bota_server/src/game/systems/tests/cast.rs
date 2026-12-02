@@ -65,11 +65,10 @@ fn dismember(world: &mut World, mark: Entity) {
 
 /// Whether an entity carries a modifier of a kind put there by somebody.
 fn carries_from(world: &World, entity: Entity, kind: ModifierKind, by: Entity) -> bool {
-    let same = std::mem::discriminant(&kind);
     world.modifiers.get(entity).is_some_and(|on_it| {
         on_it
             .active()
-            .any(|held| std::mem::discriminant(&held.kind) == same && held.source == Some(by))
+            .any(|held| held.kind.same_kind(kind) && held.source == Some(by))
     })
 }
 

@@ -59,16 +59,15 @@ impl World {
             .lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
-        let armor_mod = Mk::StatMod {
-            effect: Ef::ACID_SPRAY,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let armor_mod = Mk::stat_mod(
+            Ef::ACID_SPRAY,
+            CoreDispel::No,
+            StatDelta {
                 armor_tenths: -(armor_red * 10) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.spawn_ground_zone(GroundZone {
             owner: caster,
             team: side,
@@ -117,16 +116,15 @@ impl World {
         });
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::UNSTABLE_CONCOCTION_BREW,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::UNSTABLE_CONCOCTION_BREW,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::UNSTABLE_CONCOCTION,
             Some(u32::from(explosion).saturating_add(1)),
@@ -438,17 +436,16 @@ impl World {
         let ms = self.lv_int(caster, &ALCHEMIST_CHEMICAL_RAGE_V.bonus_movespeed, lvl) as i16;
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::CHEMICAL_RAGE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::CHEMICAL_RAGE,
+                CoreDispel::No,
+                StatDelta {
                     hp_regen_tenths: (regen * 10) as i16,
                     move_speed: ms,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::CHEMICAL_RAGE,
             Some(dur),

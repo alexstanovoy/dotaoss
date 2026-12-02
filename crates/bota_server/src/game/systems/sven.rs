@@ -374,19 +374,15 @@ impl World {
         for ally in allies {
             self.put_modifier(
                 ally,
-                Modifier::new(
-                    ModifierKind::StatBuff {
-                        effect: bota_proto::EffectId::WARCRY,
-                        buff: bota_core::Buff::flat(&[
-                            (bota_core::Stat::Armor, armor),
-                            (bota_core::Stat::MovePct, move_pct),
-                        ]),
-                        undispellable: shard,
-                    },
-                    Some(caster),
-                    with,
-                    Some(duration),
-                ),
+                crate::game::StatBuff {
+                    effect: bota_proto::EffectId::WARCRY,
+                    buff: bota_core::Buff::flat(&[
+                        (bota_core::Stat::Armor, armor),
+                        (bota_core::Stat::MovePct, move_pct),
+                    ]),
+                    undispellable: shard,
+                }
+                .modifier(Some(caster), with, Some(duration)),
             );
             if shard {
                 self.put_modifier(
@@ -423,15 +419,15 @@ impl World {
             .int();
         self.put_stat_modifier(
             caster,
-            Modifier::new(
-                ModifierKind::StatBuff {
-                    effect: bota_proto::EffectId::GODS_STRENGTH,
-                    buff: bota_core::Buff::flat(&[
-                        (bota_core::Stat::DamagePct, damage_pct),
-                        (bota_core::Stat::SlowResistPct, slow_resist_pct),
-                    ]),
-                    undispellable: false,
-                },
+            crate::game::StatBuff {
+                effect: bota_proto::EffectId::GODS_STRENGTH,
+                buff: bota_core::Buff::flat(&[
+                    (bota_core::Stat::DamagePct, damage_pct),
+                    (bota_core::Stat::SlowResistPct, slow_resist_pct),
+                ]),
+                undispellable: false,
+            }
+            .modifier(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::GODS_STRENGTH)),
                 Some(rules::GODS_STRENGTH_DURATION_TICKS),

@@ -12,10 +12,10 @@ use crate::game::{
     AbilityBook, Action, AppliedModifiers, AuraScratch, Backdoor, Bounty, CampHome, Candidates,
     Def, Entity, EntityAllocator, Errand, Expiry, Exposure, Forest, Glyph, Handling, Health, Hit,
     HitCx, HitTrigger, Hook, Hull, Inventory, Landed, Lane, LaneAi, Level, Loot, Mana, March, Mark,
-    Missed, MissileCx, Modifier, Modifiers, Motion, NeutralAi, Orders, Place, Plan, Projectile,
-    Purpose, Rax, RequiemLine, Route, Seat, SightCx, SightScratch, SpawnModifier, Spots, Stats,
-    Target, Tier, Transform, UnitOrder, Upgrades, Visibility, hitting_system, missile_system,
-    regenerate, visibility_system,
+    Missed, MissileCx, Modifier, Motion, NeutralAi, Orders, Place, Plan, Projectile, Purpose, Rax,
+    RequiemLine, Route, Seat, SightCx, SightScratch, SpawnModifier, Spots, Stats, Target, Tier,
+    Transform, UnitOrder, Upgrades, Visibility, hitting_system, missile_system, regenerate,
+    visibility_system,
 };
 use crate::profile::{Phase, ScopeGuard};
 
@@ -562,7 +562,7 @@ world_tables! {
         /// Building tiers.
         pub tier: Tier;
         /// What is on each entity.
-        pub modifiers: Modifiers = stat_and_index_tracked;
+        pub modifiers: crate::game::Modifiers = stat_and_index_tracked, crate::game::ModifierTable;
         /// The hook each entity that is one is flying.
         pub hook: Hook;
         /// What each entity that is an ability's mark shows.
@@ -713,7 +713,7 @@ world_tables! {
         pub(crate) backwards: bool = false;
         /// Reused active-modifier buffer for systems that edit modifiers while
         /// reading them.
-        pub(crate) modifier_scratch: Vec<Modifier> = Vec::new();
+        pub(crate) modifier_scratch: Vec<(Modifier, Option<i32>)> = Vec::new();
         /// Units whose timed life ran out this tick, for the expiry pass to take
         /// away. Filled and emptied inside one tick.
         pub(crate) lapsed_lives: Vec<Entity> = Vec::new();

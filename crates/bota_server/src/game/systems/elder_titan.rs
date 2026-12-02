@@ -268,13 +268,11 @@ impl World {
         );
         let wake_damage = self.lv_int(caster, numbers.wake_damage_limit, level).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), damage_kind);
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::ECHO_STOMP_SLEEP,
-            dispel: Dispel::Strong,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::STUNNED,
-            stackable: false,
-        };
+        let kind = ModifierKind::state(
+            EffectId::ECHO_STOMP_SLEEP,
+            Dispel::Strong,
+            ModFlags::STUNNED,
+        );
         for enemy in self.enemy_area_targets(caster, origin, radius, true) {
             self.push_spell_hit(
                 Some(caster),
@@ -286,18 +284,19 @@ impl World {
             );
             self.put_stat_modifier(
                 enemy,
-                Modifier {
+                Modifier::new(
+                    kind,
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::ECHO_STOMP)),
+                    Some(duration),
+                )
+                .with_extra(crate::game::ModifierExtra {
                     echo_stomp_sleep: Some(EchoStompSleep {
                         wake_damage_left: wake_damage,
                         starts_at: self.tick.saturating_add(initial_stun),
                     }),
-                    ..Modifier::new(
-                        kind,
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::ECHO_STOMP)),
-                        Some(duration),
-                    )
-                },
+                    ..Default::default()
+                }),
             );
         }
     }
@@ -323,12 +322,8 @@ impl World {
 
     fn damage_echo_stomp_sleep(&mut self, target: Entity, damage: i32) -> bool {
         let tick = self.tick;
-        let Some(mods) = self.modifiers.get_mut(target) else {
-            return false;
-        };
-        let before = mods.0.len();
-        mods.0.retain_mut(|modifier| {
-            if let Some(sleep) = &mut modifier.echo_stomp_sleep
+        self.modifiers.retain_with_extra(target, |modifier, extra| {
+            if let Some(sleep) = &mut extra.echo_stomp_sleep
                 && modifier.ticks_left != Some(0)
                 && tick >= sleep.starts_at
             {
@@ -336,8 +331,7 @@ impl World {
                 return sleep.wake_damage_left > 0;
             }
             true
-        });
-        before != mods.0.len()
+        })
     }
 
     /// W — Astral Spirit: launches a controllable invulnerable spirit that deals Magical pass
@@ -546,28 +540,28 @@ impl World {
             / 100)
             .clamp(0, i64::from(i16::MAX)) as i16;
 
-        let buff_mod = ModifierKind::StatMod {
-            effect: EffectId::ANCESTRAL_SPIRIT_BUFF,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let buff_mod = ModifierKind::stat_mod(
+            EffectId::ANCESTRAL_SPIRIT_BUFF,
+            Dispel::Basic,
+            StatDelta {
                 damage: bonus_dmg,
                 armor_tenths,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.put_modifier(
             sp.caster,
-            Modifier {
+            Modifier::new(
+                buff_mod,
+                Some(sp.caster),
+                Some(Inflictor::Ability(AbilityId::ANCESTRAL_SPIRIT)),
+                Some(buff_ticks),
+            )
+            .with_extra(crate::game::ModifierExtra {
                 move_speed_bp: bonus_ms_bp,
-                ..Modifier::new(
-                    buff_mod,
-                    Some(sp.caster),
-                    Some(Inflictor::Ability(AbilityId::ANCESTRAL_SPIRIT)),
-                    Some(buff_ticks),
-                )
-            },
+                ..Default::default()
+            }),
         );
         self.apply_astral_spirit_scepter_immunity(sp.caster, sp.heroes_hit, idx);
         self.ensure_stats(sp.caster);
@@ -588,16 +582,15 @@ impl World {
         let mr = self
             .lv_int(caster, &data.immunity_resist, idx)
             .clamp(0, 100) as i16;
-        let imm_mod = ModifierKind::StatMod {
-            effect: EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
-            dispel: Dispel::No,
-            delta: StatDelta {
+        let imm_mod = ModifierKind::stat_mod(
+            EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
+            Dispel::No,
+            StatDelta {
                 magic_resist_pct: mr,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::DEBUFF_IMMUNE,
-            stackable: false,
-        };
+            ModFlags::DEBUFF_IMMUNE,
+        );
         self.apply_ability_mod(
             caster,
             imm_mod,
@@ -760,26 +753,18 @@ impl World {
         effect: EffectId,
         pct: i32,
     ) {
-        let kind = ModifierKind::StatMod {
-            effect,
-            dispel: Dispel::No,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let kind = ModifierKind::state(effect, Dispel::No, ModFlags::NONE);
         for enemy in self.nearby_spirit_enemies(caster, origin, radius, true) {
             self.put_stat_modifier(
                 enemy,
-                Modifier {
-                    cached_radius: Some(pct),
-                    ..Modifier::new(
-                        kind,
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::NATURAL_ORDER)),
-                        Some(NATURAL_ORDER_LINGER_TICKS),
-                    )
-                    .with_breakable(self.kind.get(caster) == Some(&UnitKind::Hero))
-                },
+                Modifier::new(
+                    kind,
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::NATURAL_ORDER)),
+                    Some(NATURAL_ORDER_LINGER_TICKS),
+                )
+                .with_breakable(self.kind.get(caster) == Some(&UnitKind::Hero))
+                .with_cached_radius(Some(pct)),
             );
         }
     }
@@ -818,16 +803,15 @@ impl World {
         let enemies = self.enemies_in_line(crack.caster, crack.start, crack.end, crack.width, true);
         let phys_amp = self.outgoing_spell_amp_bp(Some(crack.caster), DamageKind::Physical);
         let mag_amp = self.outgoing_spell_amp_bp(Some(crack.caster), DamageKind::Magical);
-        let slow_mod = ModifierKind::StatMod {
-            effect: EffectId::EARTH_SPLITTER,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::EARTH_SPLITTER,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: -crack.slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         for enemy in enemies {
             if let Some(epos) = self.pos(enemy)
                 && self.stats.get(enemy).is_some_and(|s| !s.forced_move_immune)

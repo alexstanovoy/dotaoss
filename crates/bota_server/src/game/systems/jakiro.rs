@@ -84,17 +84,16 @@ impl World {
             damage_kind: Dk::Magical,
             damage_amp_bp: rules::NOMINAL_BP,
             pierces_bkb: true,
-            modifier: Some(Mk::StatMod {
-                effect: Ef::DUAL_BREATH_SLOW,
-                dispel: Dispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            modifier: Some(Mk::stat_mod(
+                Ef::DUAL_BREATH_SLOW,
+                Dispel::Basic,
+                StatDelta {
                     move_speed_pct: move_slow as i16,
                     attack_speed: attack_slow as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            }),
+                ModFlags::NONE,
+            )),
             modifier_ticks: fire.duration_ticks,
             stun_ticks: 0,
             hit: Vec::new(),
@@ -335,9 +334,9 @@ impl World {
                     is_heal: false,
                     lethal: true,
                     since: self.tick,
-                    delta: StatDelta {
+                    delta: bota_core::PeriodicStats {
                         attack_speed: as_slow as i16,
-                        ..StatDelta::ZERO
+                        ..bota_core::PeriodicStats::ZERO
                     },
                     flags: ModFlags::NONE,
                 },
@@ -409,9 +408,9 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     move_speed_pct: -(ms_slow as i16),
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
             },
@@ -608,7 +607,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::NONE,
             }),
             modifier_ticks: f.duration_ticks,
@@ -695,13 +694,7 @@ impl World {
                     if path.stun_ticks > 0 {
                         self.apply_ability_stat_mod(
                             enemy,
-                            Mk::StatMod {
-                                effect: Ef::ICE_PATH_STUN,
-                                dispel: Dispel::Strong,
-                                stackable: false,
-                                delta: StatDelta::ZERO,
-                                flags: ModFlags::STUNNED,
-                            },
+                            Mk::state(Ef::ICE_PATH_STUN, Dispel::Strong, ModFlags::STUNNED),
                             Some(path.owner),
                             Ab::ICE_PATH,
                             Some(path.stun_ticks),
@@ -779,7 +772,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: since.unwrap_or(self.tick),
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::NONE,
             },
             Some(zone.owner),
@@ -791,16 +784,15 @@ impl World {
     fn apply_macropyre_ice_slow(&mut self, zone: &MacropyreZone, enemy: Entity) {
         self.apply_ability_stat_mod(
             enemy,
-            Mk::StatMod {
-                effect: Ef::MACROPYRE_ICE_SLOW,
-                dispel: Dispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::MACROPYRE_ICE_SLOW,
+                Dispel::No,
+                StatDelta {
                     move_speed_pct: zone.ice_edge_slow_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(zone.owner),
             Ab::MACROPYRE,
             Some(zone.ice_edge_linger_ticks.max(1)),

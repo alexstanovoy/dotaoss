@@ -66,8 +66,8 @@ use bota_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff,
     Carried, Growth, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS, ModifierKind, NeutralAbility, Odds,
     Regen, Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate, fixed,
-    intelligence_magic_resist_bp, item_def, regen, rules, scaled_primary_damage, soul_damage,
-    spell_buff, stat_talent,
+    intelligence_magic_resist_bp, item_def, rules, scaled_primary_damage, soul_damage, spell_buff,
+    stat_talent,
 };
 use bota_proto::{AbilityId, Attributes, EffectId, Fixed, ModifierSpec, TalentSlot};
 
@@ -97,7 +97,7 @@ pub struct StatsCx<'a> {
     pub(crate) inventory_role: &'a Table<crate::game::InventoryRole>,
     pub owner: &'a Table<bota_proto::SlotId>,
     pub team: &'a Table<bota_proto::Team>,
-    pub modifiers: &'a Table<Modifiers>,
+    pub modifiers: &'a crate::game::ModifierTable,
     pub applied: &'a Table<AppliedModifiers>,
     /// What each entity has learned, for what its passives are worth.
     pub abilities: &'a Table<AbilityBook>,
@@ -447,6 +447,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             &mut now,
             &mut bat,
             modifiers,
+            cx.modifiers,
             in_dragon_form,
             in_troll_melee,
         );
@@ -671,7 +672,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
         // A Break leaves the flesh heap whole, and the souls held work on.
         add_heap(&mut self.now, held(ModifierKind::flesh_heap), self.book);
         for m in self.working.iter() {
-            if let Some(crate::game::ModifierRuntime::AttributeShift(points)) = m.runtime {
+            if let Some(crate::game::ModifierRuntime::AttributeShift(points)) =
+                self.cx.modifiers.runtime(m)
+            {
                 self.now.attributes.strength -= points;
                 self.now.attributes.agility += points;
                 self.intermediate.attribute_shift_str -= points;
@@ -695,9 +698,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                         self.now.vision += Fixed::from_int((self.now.vision.to_int() * pct) / 100);
                     }
                 }
-                ModifierKind::Periodic { delta, .. } => {
-                    add_attributes(&mut self.now.attributes, delta);
-                }
+
                 ModifierKind::Stacks {
                     effect,
                     stacks,
@@ -820,7 +821,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let no_mr_pct = self
             .working
             .effect(EffectId::NATURAL_ORDER_MAGIC_RESIST)
-            .filter_map(|h| h.cached_radius)
+            .filter_map(|h| self.cx.modifiers.cached_radius(h))
             .max()
             .unwrap_or(0)
             .clamp(0, 100);
@@ -926,7 +927,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let no_armor_pct = self
             .working
             .effect(EffectId::NATURAL_ORDER_ARMOR)
-            .filter_map(|h| h.cached_radius)
+            .filter_map(|h| self.cx.modifiers.cached_radius(h))
             .max()
             .unwrap_or(0)
             .clamp(0, 100);
@@ -1175,6 +1176,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             &mut self.bat,
             self.working.iter(),
             self.book,
+            self.cx.modifiers,
         );
         self.now.damage +=
             visage_damage_bonus(self.entity, self.cx.abilities, self.cx.timed_summons);
@@ -1707,7 +1709,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .working
             .effect(EffectId::PHANTOM_RUSH_BOOST)
             .next()
-            .and_then(|held| held.cached_radius);
+            .and_then(|held| self.cx.modifiers.cached_radius(held));
         self.now.move_speed = match rush_speed.or(self.sums.absolute_pace) {
             Some(pace) => Fixed::from_int(pace),
             None => paced(
@@ -1763,6 +1765,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.working.iter(),
             self.cx.night,
             self.pace_scale_bp,
+            self.cx.modifiers,
         );
         for held in self.working.iter() {
             match held.kind {
@@ -2052,7 +2055,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .working
                 .effect(EffectId::ILLUSORY_ARMAMENTS_BUFF)
                 .next()
-                .and_then(|held| held.cached_radius)
+                .and_then(|held| self.cx.modifiers.cached_radius(held))
             {
                 apply_armaments_floor(&mut self.now, floor, illusion.dealt_bp);
             }
@@ -2114,7 +2117,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 ..self.now.attributes
             },
             max,
-            self.working.iter().map(|held| held.kind),
+            self.working
+                .iter()
+                .map(|held| (held.kind, self.cx.modifiers.stat_buff(held))),
             self.sums.mana_regen_amp_pct + extra_mana_regen_amp_pct,
         );
         self.intermediate.extra_mana_regen_amp_pct = extra_mana_regen_amp_pct;
@@ -2220,7 +2225,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         for held in self.working.iter() {
             let milli_pct = if held.kind.effect_id() == EffectId::WISP_OVERCHARGE
-                && let Some(crate::game::ModifierRuntime::OverchargeRegen(mp)) = held.runtime
+                && let Some(crate::game::ModifierRuntime::OverchargeRegen(mp)) =
+                    self.cx.modifiers.runtime(held)
             {
                 Some(mp)
             } else if held.kind.effect_id() == EffectId::MINIBOSS_ALLEVIATION_ACTIVE {
@@ -2429,6 +2435,7 @@ fn apply_attack_forms(
     now: &mut Stats,
     bat: &mut BatPlan,
     modifiers: Option<&Modifiers>,
+    table: &crate::game::ModifierTable,
     in_dragon_form: bool,
     in_troll_melee: bool,
 ) {
@@ -2448,7 +2455,7 @@ fn apply_attack_forms(
     let meta_level = modifiers.and_then(|on_it| {
         on_it.active().find_map(|h| {
             (h.kind.effect_id() == EffectId::METAMORPHOSIS)
-                .then(|| h.cached_radius.unwrap_or(0).max(0) as usize)
+                .then(|| table.cached_radius(h).unwrap_or(0).max(0) as usize)
         })
     });
     if let Some(meta_lvl) = meta_level {
@@ -2464,7 +2471,7 @@ fn apply_attack_forms(
         }
         now.damage += meta_data.bonus_damage.at(meta_lvl).int();
     }
-    crate::game::true_form_melee_stats(now, modifiers);
+    crate::game::true_form_melee_stats(now, modifiers, table);
 }
 
 fn add_attributes(attributes: &mut Attributes, delta: bota_core::StatDelta) {
@@ -2538,7 +2545,7 @@ struct WorkingModifiers<'a> {
 
 impl<'a> WorkingModifiers<'a> {
     fn new(
-        table: &Table<Modifiers>,
+        table: &crate::game::ModifierTable,
         row: Option<&'a Modifiers>,
         journey: Option<&'a Modifier>,
         bag: Option<&crate::game::Inventory>,
@@ -2579,7 +2586,7 @@ impl<'a> WorkingModifiers<'a> {
                 continue;
             }
             if working.len < rules::MAX_EFFECTS_PER_UNIT {
-                for (sources, value) in resistance.iter_mut().zip(resistance_values(held)) {
+                for (sources, value) in resistance.iter_mut().zip(resistance_values(held, table)) {
                     sources.add(value);
                 }
             }
@@ -2774,10 +2781,10 @@ fn settled_regen(
     carried: Option<Carried>,
     attributes: Attributes,
     max: Regen,
-    working: impl Iterator<Item = ModifierKind>,
+    working: impl Iterator<Item = (ModifierKind, Option<(Buff, u8)>)>,
     extra_mana_regen_amp_pct: i32,
 ) -> Regen {
-    let mut regen = regen(
+    let mut regen = bota_core::regen_with_buffs(
         Regen {
             hp: kind.hp_regen,
             mana: kind.mana_regen,
@@ -3345,17 +3352,18 @@ fn add_modifiers<'a>(
     working: impl Iterator<Item = &'a Modifier>,
     wearer: Wearer,
     entity: Entity,
-    modifiers: &Table<Modifiers>,
+    modifiers: &crate::game::ModifierTable,
     abilities: &Table<AbilityBook>,
     teams: &Table<bota_proto::Team>,
 ) {
     let mut asleep = false;
     for held in working {
-        sums.pace.change_bp(i32::from(held.move_speed_bp));
+        sums.pace
+            .change_bp(i32::from(modifiers.extra(held).move_speed_bp));
         match held.kind.effect_id() {
             EffectId::SONG_OF_THE_SIREN => asleep = true,
             EffectId::NAGA_EELSKIN => {
-                let milli_pct = held.cached_radius.unwrap_or(0).clamp(0, 100_000) as u32;
+                let milli_pct = modifiers.cached_radius(held).unwrap_or(0).clamp(0, 100_000) as u32;
                 now.evasion = now
                     .evasion
                     .or(Odds::parts(milli_pct * (Odds::WHOLE / 100_000)));
@@ -3402,7 +3410,7 @@ fn fold_modifier(
     sums: &mut Sums,
     held: &Modifier,
     wearer: Wearer,
-    modifiers: &Table<Modifiers>,
+    modifiers: &crate::game::ModifierTable,
 ) {
     match held.kind {
         ModifierKind::Spell {
@@ -3457,7 +3465,11 @@ fn fold_modifier(
                 None => {}
             }
         }
-        ModifierKind::StatBuff { buff, .. } => add_buff(now, sums, &buff, 1, wearer, false),
+        ModifierKind::StatBuff { .. } => {
+            if let Some((buff, level)) = modifiers.stat_buff(held) {
+                add_buff(now, sums, &buff, level, wearer, false);
+            }
+        }
         ModifierKind::StatMod {
             effect,
             delta,
@@ -3476,7 +3488,7 @@ fn fold_modifier(
             if effect == EffectId::BANE_ENFEEBLE {
                 sums.outgoing_attack_pct += i32::from(std::mem::take(&mut delta.damage_pct));
             }
-            add_stat_delta(now, sums, delta, flags, wearer);
+            add_stat_delta(now, sums, delta.delta(), flags, wearer);
         }
         ModifierKind::Stacks {
             effect,
@@ -4137,7 +4149,7 @@ fn item_buff_outranked(
     held: &Modifier,
     on_it: Option<&Modifiers>,
     spell_immune: bool,
-    modifiers: &Table<Modifiers>,
+    modifiers: &crate::game::ModifierTable,
 ) -> bool {
     let rank = |modifier: &Modifier| {
         let template = crate::game::checked_item_modifier(modifier.kind)?;
@@ -4838,7 +4850,7 @@ impl ResistanceSources {
     }
 }
 
-fn resistance_values(held: &Modifier) -> [i32; 3] {
+fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) -> [i32; 3] {
     match held.kind {
         ModifierKind::Spell { .. }
         | ModifierKind::ItemBuff { .. }
@@ -4848,7 +4860,7 @@ fn resistance_values(held: &Modifier) -> [i32; 3] {
                 Stat::StatusResistPct,
                 Stat::IllusionAttackReductionPct,
             ];
-            held.kind.stat_buff().map_or([0; 3], |(buff, level)| {
+            modifiers.stat_buff(held).map_or([0; 3], |(buff, level)| {
                 stats.map(|stat| buff.get(stat, level))
             })
         }
@@ -4861,7 +4873,7 @@ fn resistance_values(held: &Modifier) -> [i32; 3] {
             let slow = match effect {
                 EffectId::LARGO_DOUBLE_TIME_SLOWRES => LARGO_SONG_DOUBLE_TIME_V
                     .slow_resistance
-                    .at(held.cached_radius.unwrap_or(0).clamp(0, 2) as usize)
+                    .at(modifiers.cached_radius(held).unwrap_or(0).clamp(0, 2) as usize)
                     .int(),
                 EffectId::WARLOCK_GOLEM_IMMOLATION => {
                     WARLOCK_RAIN_OF_CHAOS_V.bonus_slow_resistance.at(0).int()
@@ -4870,7 +4882,6 @@ fn resistance_values(held: &Modifier) -> [i32; 3] {
             };
             [slow, i32::from(delta.status_resist_pct), 0]
         }
-        ModifierKind::Periodic { delta, .. } => [0, i32::from(delta.status_resist_pct), 0],
         ModifierKind::Stacks {
             effect,
             stacks,

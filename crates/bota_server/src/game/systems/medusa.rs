@@ -42,13 +42,7 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::MEDUSA_SPLIT_SHOT,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::MEDUSA_SPLIT_SHOT, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::SPLIT_SHOT,
             None,
@@ -339,16 +333,15 @@ impl World {
 
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::STONE_GAZE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::STONE_GAZE,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: speed_boost,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::STONE_GAZE,
             Some(duration),
@@ -575,7 +568,7 @@ impl World {
                             is_heal: false,
                             lethal: true,
                             since: now_tick,
-                            delta: StatDelta::ZERO,
+                            delta: bota_core::PeriodicStats::ZERO,
                             flags: ModFlags::ROOTED.and(ModFlags::REVEALED),
                         },
                         Some(g.owner),
@@ -627,17 +620,16 @@ impl World {
                 }
                 self.apply_ability_mod(
                     enemy,
-                    Mk::StatMod {
-                        effect: Ef::STONE_GAZE_FACING,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::STONE_GAZE_FACING,
+                        CoreDispel::No,
+                        StatDelta {
                             move_speed_pct: -g.slow_pct,
                             attack_speed: -g.slow_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(g.owner),
                     Ab::STONE_GAZE,
                     Some(2),
@@ -677,13 +669,7 @@ impl World {
         }
         self.apply_ability_mod(
             target,
-            Mk::StatMod {
-                effect: Ef::STONE_GAZE_STONE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(Ef::STONE_GAZE_STONE, CoreDispel::No, ModFlags::STUNNED),
             Some(caster),
             Ab::STONE_GAZE,
             Some(stone_ticks),

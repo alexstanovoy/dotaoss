@@ -407,9 +407,9 @@ impl World {
             {
                 continue;
             }
-            if let Some(on_it) = self.modifiers.get_mut(hero) {
+            if let Some(on_it) = self.modifiers.get(hero) {
                 let kept = on_it.count_of(ModifierKind::flesh_heap);
-                on_it.set_count(
+                self.modifiers.set_count(
                     ModifierKind::flesh_heap,
                     kept.saturating_add(1),
                     (hero, AbilityId::FLESH_HEAP),

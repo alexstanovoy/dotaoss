@@ -234,7 +234,7 @@ impl World {
                         is_heal: false,
                         lethal: true,
                         since,
-                        delta: StatDelta::ZERO,
+                        delta: bota_core::PeriodicStats::ZERO,
                         flags: ModFlags::NONE,
                     };
                     self.apply_ability_mod(enemy, burn, Some(owner), Ab::FIRESTORM, Some(burn_dur));
@@ -320,16 +320,15 @@ impl World {
 
         for enemy in self.enemy_area_targets(pit.owner, pit.center, pit.radius, true) {
             if slow_pct > 0 {
-                let slow = Mk::StatMod {
-                    effect: Ef::PIT_OF_MALICE_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                let slow = Mk::stat_mod(
+                    Ef::PIT_OF_MALICE_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -(slow_pct as i16),
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                };
+                    ModFlags::NONE,
+                );
                 self.apply_ability_stat_mod(
                     enemy,
                     slow,
@@ -346,13 +345,7 @@ impl World {
                 continue;
             }
             pit.root_ready.push((enemy, self.tick + interval));
-            let root = Mk::StatMod {
-                effect: Ef::PIT_OF_MALICE_ROOT,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::ROOTED,
-            };
+            let root = Mk::state(Ef::PIT_OF_MALICE_ROOT, CoreDispel::Basic, ModFlags::ROOTED);
             self.apply_ability_mod(
                 enemy,
                 root,
@@ -552,16 +545,15 @@ impl World {
             ((i64::from(max_hp) * i64::from(barrier_pct_milli) * i64::from(mult)) / 100_000) as i32;
         let ms_pct = ((i64::from(ms_milli) * i64::from(mult)) / 1000) as i16;
 
-        let ms_buff = Mk::StatMod {
-            effect: Ef::RAID_BOSS_BUFF,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let ms_buff = Mk::stat_mod(
+            Ef::RAID_BOSS_BUFF,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: ms_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(hero, ms_buff, Some(owner), Ab::RAID_BOSS, Some(dur));
         if barrier_hp > 0 {
             let barrier = Mk::Barrier {
@@ -669,16 +661,15 @@ impl World {
             }
         }
         if total > 0 && self.alive(owner) {
-            let buff = Mk::StatMod {
-                effect: Ef::ATROPHY_AURA_DAMAGE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            let buff = Mk::stat_mod(
+                Ef::ATROPHY_AURA_DAMAGE,
+                CoreDispel::No,
+                StatDelta {
                     damage: total.min(i32::from(i16::MAX)) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            };
+                ModFlags::NONE,
+            );
             self.apply_ability_mod(
                 owner,
                 buff,
@@ -729,16 +720,15 @@ impl World {
             let red = self
                 .lv_int(owner, &aura_data.damage_reduction_pct, idx)
                 .abs();
-            let debuff = Mk::StatMod {
-                effect: Ef::ATROPHY_AURA_DEBUFF,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            let debuff = Mk::stat_mod(
+                Ef::ATROPHY_AURA_DEBUFF,
+                CoreDispel::No,
+                StatDelta {
                     damage_pct: -(red as i16),
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            };
+                ModFlags::NONE,
+            );
             for enemy in self.enemy_area_targets(owner, pos, radius, false) {
                 self.apply_ability_stat_mod(enemy, debuff, Some(owner), Ab::ATROPHY_AURA, Some(15));
             }

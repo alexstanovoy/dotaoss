@@ -291,16 +291,15 @@ impl World {
             spec.item_potency = Some(ItemPotency::from_percent(potency));
             self.perform_instant_attack(spec);
             if slow_dur > 0 && slow_pct > 0 {
-                let slow_mod = Mk::StatMod {
-                    effect: Ef::SWASHBUCKLE_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                let slow_mod = Mk::stat_mod(
+                    Ef::SWASHBUCKLE_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -(slow_pct as i16),
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                };
+                    ModFlags::NONE,
+                );
                 self.apply_ability_mod(
                     enemy,
                     slow_mod,
@@ -353,13 +352,11 @@ impl World {
             elapsed: 0,
             total,
         });
-        let hop_mod = Mk::StatMod {
-            effect: Ef::SHIELD_CRASH_JUMP,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::FLIES.and(ModFlags::PHASED),
-        };
+        let hop_mod = Mk::state(
+            Ef::SHIELD_CRASH_JUMP,
+            CoreDispel::No,
+            ModFlags::FLIES.and(ModFlags::PHASED),
+        );
         self.apply_ability_mod(
             u,
             hop_mod,
@@ -489,17 +486,16 @@ impl World {
         let dur = self.lv_ticks(by, &d.duration, idx);
         let armor = self.lv_int(by, &d.armor, idx);
         let attack_slow = self.lv_int(by, &d.attack_slow, idx).abs();
-        let debuff = Mk::StatMod {
-            effect: Ef::LUCKY_SHOT,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let debuff = Mk::stat_mod(
+            Ef::LUCKY_SHOT,
+            CoreDispel::Basic,
+            StatDelta {
                 armor_tenths: -(armor * 10) as i16,
                 attack_speed: -(attack_slow as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_stat_mod(on, debuff, Some(by), Ab::LUCKY_SHOT, Some(dur));
     }
 
@@ -600,18 +596,17 @@ impl World {
     }
 
     fn gyroshell_mod(mr: i32) -> Mk {
-        Mk::StatMod {
-            effect: Ef::GYROSHELL,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        Mk::stat_mod(
+            Ef::GYROSHELL,
+            CoreDispel::No,
+            StatDelta {
                 magic_resist_pct: mr as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::DEBUFF_IMMUNE
+            ModFlags::DEBUFF_IMMUNE
                 .and(ModFlags::UNSLOWABLE)
                 .and(ModFlags::PHASED),
-        }
+        )
     }
 
     /// R — Rolling Thunder: basic dispel, debuff immunity, and steerable knockback/stun roll.
@@ -705,13 +700,7 @@ impl World {
         for (u, pos, radius) in bearers {
             let enemies = self.enemy_area_targets(u, pos, radius, true);
             for v in enemies {
-                let debuff = Mk::StatMod {
-                    effect: Ef::FORTUNE_FAVORS_THE_BOLD,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                };
+                let debuff = Mk::state(Ef::FORTUNE_FAVORS_THE_BOLD, CoreDispel::No, ModFlags::NONE);
                 self.apply_ability_stat_mod(
                     v,
                     debuff,
@@ -956,13 +945,7 @@ impl World {
             if damage > 0 {
                 self.push_spell_hit(Some(caster), ability, victim, damage, Dk::Physical, amp);
             }
-            let stun = Mk::StatMod {
-                effect: Ef::GYROSHELL_STUNNED,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            };
+            let stun = Mk::state(Ef::GYROSHELL_STUNNED, CoreDispel::Strong, ModFlags::STUNNED);
             self.apply_ability_mod(victim, stun, Some(caster), ability, Some(stun_ticks));
             if self.blocks_instant_effect(victim, false) {
                 continue;

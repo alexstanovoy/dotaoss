@@ -446,7 +446,7 @@ impl World {
     }
 
     fn grant_fissure_shard_pathing(&mut self, caster: Entity) {
-        let kind = ModifierKind::StatBuff {
+        let kind = crate::game::StatBuff {
             effect: EffectId::FISSURE_SHARD_PATHING,
             buff: Buff::EMPTY,
             undispellable: true,

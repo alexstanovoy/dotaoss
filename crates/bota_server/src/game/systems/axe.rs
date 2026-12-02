@@ -31,7 +31,7 @@ impl World {
             .trunc();
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatBuff {
+            crate::game::StatBuff {
                 effect: EffectId::BERSERKERS_CALL_ARMOR,
                 buff: bota_core::Buff::flat(&[(bota_core::Stat::Armor, armor)]),
                 undispellable: false,
@@ -176,7 +176,7 @@ impl World {
         if total > 0 {
             self.apply_ability_mod(
                 axe,
-                ModifierKind::StatBuff {
+                crate::game::StatBuff {
                     effect: EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
                     buff: bota_core::Buff::flat(&[(bota_core::Stat::MovePct, i32::from(total))]),
                     undispellable: false,
@@ -394,7 +394,7 @@ impl World {
             for ally in allies {
                 self.apply_ability_stat_mod(
                     ally,
-                    ModifierKind::StatBuff {
+                    crate::game::StatBuff {
                         effect: EffectId::CULLING_BLADE_BOOST,
                         buff: bota_core::Buff::flat(&[
                             (bota_core::Stat::Armor, armor),

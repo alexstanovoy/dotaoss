@@ -359,7 +359,7 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         is_heal: false,
         lethal: true,
         since: 0,
-        delta: StatDelta::ZERO,
+        delta: bota_core::PeriodicStats::ZERO,
         flags: ModFlags::NONE,
     };
     let foe_hp0 = f.hp(f.foe);

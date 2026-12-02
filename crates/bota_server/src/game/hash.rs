@@ -6,9 +6,9 @@ use bota_core::{
     NeutralKind, Pierces, PowerCycle, Stat, StatDelta, Striker,
 };
 use bota_proto::{
-    AbilityId, AbilitySlot, Attribute, ClockShift, CreepTier, DamageKind, EntityId, HeroId,
-    Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec, NeutralId, ObjectiveSet, Order,
-    ProjectileModel, RejectReason, RulePreset, SlotId, Talents, Target,
+    AbilityId, AbilitySlot, Attribute, ClockShift, CreepTier, DamageKind, EffectId, EntityId,
+    HeroId, Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec, NeutralId,
+    ObjectiveSet, Order, ProjectileModel, RejectReason, RulePreset, SlotId, Talents, Target,
 };
 use bota_proto::{PlantedTreeView, RuneSet, TreeKind};
 
@@ -212,6 +212,19 @@ impl crate::engine::Specimen for bota_core::ItemPotency {
     }
 }
 
+impl StateHash for bota_core::PeriodicStats {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.delta().state_hash(fnv);
+    }
+}
+
+pub(super) fn hash_stat_buff(effect: EffectId, buff: &Buff, undispellable: bool, fnv: &mut Fnv) {
+    fnv.u8(102);
+    effect.state_hash(fnv);
+    buff.state_hash(fnv);
+    undispellable.state_hash(fnv);
+}
+
 macro_rules! impl_modifier_state_hash {
     (
         $(
@@ -220,6 +233,16 @@ macro_rules! impl_modifier_state_hash {
     ) => {
         impl StateHash for ModifierKind {
             fn state_hash(&self, fnv: &mut Fnv) {
+                if let ModifierKind::StatBuff { effect, undispellable, .. } = *self {
+                    hash_stat_buff(effect, &Buff::EMPTY, undispellable, fnv);
+                    return;
+                }
+                if let ModifierKind::Marker { effect } = *self
+                    && let Some(tag) = ModifierKind::legacy_marker_tag(effect)
+                {
+                    fnv.u8(tag);
+                    return;
+                }
                 let tag = self.hash_tag();
                 if tag < 256 {
                     fnv.u8(tag as u8);

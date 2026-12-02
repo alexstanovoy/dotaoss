@@ -181,16 +181,15 @@ impl World {
         let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
         let slow_pct = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.impact_slow_percent, lvl) as i16;
         let slow_ticks = self.lv_ticks(caster, &MUERTA_DEAD_SHOT_V.impact_slow_duration, lvl);
-        let slow_mod = Mk::StatMod {
-            effect: Ef::DEAD_SHOT_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::DEAD_SHOT_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let missile = self.spawn_spell_projectile(
             caster,
             cast.target,
@@ -533,17 +532,16 @@ impl World {
         let slow_pct = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.slow_pct, 0) as i16;
         let mr_delta =
             self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.bonus_spell_damage_pct, 0) as i16;
-        let eth_mod = Mk::StatMod {
-            effect: Ef::SPECTRAL_SLUG_ETHEREAL,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let eth_mod = Mk::stat_mod(
+            Ef::SPECTRAL_SLUG_ETHEREAL,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: slow_pct,
                 magic_resist_pct: mr_delta,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::ETHEREAL,
-        };
+            ModFlags::ETHEREAL,
+        );
         self.spawn_spell_projectile(
             caster,
             cast.target,
@@ -614,16 +612,15 @@ impl World {
             self.lv_int(caster, &MUERTA_PIERCE_THE_VEIL_V.base_damage_percent, lvl) as i16;
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::PIERCE_THE_VEIL,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::PIERCE_THE_VEIL,
+                CoreDispel::No,
+                StatDelta {
                     damage_pct: dmg_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::ETHEREAL.and(ModFlags::PHASED),
-            },
+                ModFlags::ETHEREAL.and(ModFlags::PHASED),
+            ),
             Some(caster),
             Ab::PIERCE_THE_VEIL,
             Some(dur.saturating_add(transform)),
@@ -762,13 +759,7 @@ impl World {
         }
         let mut ricochets = std::mem::take(&mut self.muerta.ricochets);
         let mut kept = Vec::with_capacity(ricochets.len());
-        let fear_mod = Mk::StatMod {
-            effect: Ef::DEAD_SHOT_FEAR,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::FEARED,
-        };
+        let fear_mod = Mk::state(Ef::DEAD_SHOT_FEAR, CoreDispel::Basic, ModFlags::FEARED);
         for mut r in ricochets.drain(..) {
             if r.distance_left <= Fixed::ZERO {
                 continue;
@@ -869,13 +860,11 @@ impl World {
         }
         let mut zones = std::mem::take(&mut self.muerta.calling_zones);
         let mut kept = Vec::with_capacity(zones.len());
-        let silence_mod = Mk::StatMod {
-            effect: Ef::THE_CALLING_SILENCE,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::SILENCED,
-        };
+        let silence_mod = Mk::state(
+            Ef::THE_CALLING_SILENCE,
+            CoreDispel::Basic,
+            ModFlags::SILENCED,
+        );
         for mut z in zones.drain(..) {
             if z.remaining_ticks == 0 {
                 continue;
@@ -903,16 +892,15 @@ impl World {
         let orbit_r = self.widened_of(z.owner, z.orbit_radius);
         let hit_r = self.widened_of(z.owner, z.hit_radius);
         let aura_r = orbit_r + hit_r;
-        let slow_mod = Mk::StatMod {
-            effect: Ef::THE_CALLING_SLOW,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::THE_CALLING_SLOW,
+            CoreDispel::No,
+            StatDelta {
                 move_speed_pct: z.slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
 
         // Compute revenant positions deterministically using Angle + point_ahead.
         let n = u16::from(z.num_revenants.max(1));

@@ -11,8 +11,12 @@ use crate::game::Entity;
 pub const MAX_CLONE_HOPS: usize = 64;
 
 /// Constructs a `StatBuff` modifier kind for Crystal Maiden's slows and aura.
-pub fn cm_stat_buff(effect: EffectId, stats: &[(Stat, i32)], undispellable: bool) -> ModifierKind {
-    ModifierKind::StatBuff {
+pub(crate) fn cm_stat_buff(
+    effect: EffectId,
+    stats: &[(Stat, i32)],
+    undispellable: bool,
+) -> crate::game::StatBuff {
+    crate::game::StatBuff {
         effect,
         buff: Buff::flat(stats),
         undispellable,

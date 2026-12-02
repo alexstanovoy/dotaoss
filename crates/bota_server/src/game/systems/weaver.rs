@@ -234,16 +234,15 @@ impl World {
         let speed = self.lv_int(caster, &WEAVER_SHUKUCHI_V.speed, idx) as i16;
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::WEAVER_SHUKUCHI,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::WEAVER_SHUKUCHI,
+                CoreDispel::No,
+                StatDelta {
                     move_speed: speed,
                     ..StatDelta::ZERO
                 },
                 flags,
-            },
+            ),
             Some(caster),
             Ab::SHUKUCHI,
             Some(duration),
@@ -728,13 +727,11 @@ impl World {
             if mark > 0 {
                 self.apply_ability_mod(
                     enemy,
-                    Mk::StatMod {
-                        effect: Ef::SHUKUCHI_GEMINATE_MARK,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    },
+                    Mk::state(
+                        Ef::SHUKUCHI_GEMINATE_MARK,
+                        CoreDispel::Basic,
+                        ModFlags::NONE,
+                    ),
                     Some(cast.caster),
                     Ab::SHUKUCHI,
                     Some(mark),
@@ -893,13 +890,11 @@ impl World {
     fn mark_fate_thread(&mut self, thread: FateThread) {
         self.apply_ability_mod(
             thread.target,
-            Mk::StatMod {
-                effect: Ef::THREADS_OF_FATE_ESTABLISHED,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(
+                Ef::THREADS_OF_FATE_ESTABLISHED,
+                CoreDispel::No,
+                ModFlags::NONE,
+            ),
             Some(thread.caster),
             Ab::THREADS_OF_FATE,
             None,
@@ -912,16 +907,15 @@ impl World {
         let duration = self.lv_ticks(thread.caster, &data.slow_duration, 0);
         self.apply_ability_mod(
             thread.target,
-            Mk::StatMod {
-                effect: Ef::SHUKUCHI_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::SHUKUCHI_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(thread.caster),
             Ab::THREADS_OF_FATE,
             Some(duration),

@@ -797,16 +797,12 @@ fn sonic_wave_debuff_amp_extends_duration_and_fires_extra_ticks_at_base_rate() {
     // Grant QoP +15% debuff duration amp (42 * 115 / 100 = 48 ticks -> 15 beats at 45 Pure/beat = 675 Pure).
     world.put_modifier(
         qop,
-        Modifier::new(
-            ModifierKind::StatBuff {
-                effect: bota_proto::EffectId::LION_TO_HELL_AND_BACK_BUFF,
-                buff: bota_core::Buff::flat(&[(bota_core::Stat::DebuffAmpPct, 15)]),
-                undispellable: false,
-            },
-            Some(qop),
-            None,
-            Some(300),
-        ),
+        crate::game::StatBuff {
+            effect: bota_proto::EffectId::LION_TO_HELL_AND_BACK_BUFF,
+            buff: bota_core::Buff::flat(&[(bota_core::Stat::DebuffAmpPct, 15)]),
+            undispellable: false,
+        }
+        .modifier(Some(qop), None, Some(300)),
     );
     world.level.insert(foe, Level(25));
     super::support::put_on(&mut world, foe, ModifierKind::Rooted, 300);

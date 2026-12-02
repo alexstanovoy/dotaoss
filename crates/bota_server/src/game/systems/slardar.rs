@@ -67,16 +67,15 @@ impl World {
         } else {
             ModFlags::PHASED
         };
-        let buff = Mk::StatMod {
-            effect: Ef::SLARDAR_SPRINT,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let buff = Mk::stat_mod(
+            Ef::SLARDAR_SPRINT,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: bonus_speed,
                 ..StatDelta::ZERO
             },
             flags,
-        };
+        );
         self.apply_ability_mod(
             caster,
             buff,
@@ -173,17 +172,16 @@ impl World {
             );
         }
         if total_slow_ticks > 0 {
-            let slow = Mk::StatMod {
-                effect: Ef::SLITHEREEN_CRUSH_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            let slow = Mk::stat_mod(
+                Ef::SLITHEREEN_CRUSH_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: move_slow,
                     attack_speed: attack_slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            };
+                ModFlags::NONE,
+            );
             self.apply_ability_mod(
                 enemy,
                 slow,
@@ -234,16 +232,15 @@ impl World {
         } else {
             CoreDispel::Basic
         };
-        let debuff = Mk::StatMod {
-            effect: Ef::SLARDAR_AMPLIFY_DAMAGE,
+        let debuff = Mk::stat_mod(
+            Ef::SLARDAR_AMPLIFY_DAMAGE,
             dispel,
-            stackable: false,
-            delta: StatDelta {
+            StatDelta {
                 armor_tenths,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::REVEALED,
-        };
+            ModFlags::REVEALED,
+        );
         self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::CORROSIVE_HAZE, Some(duration));
 
         let puddle_radius = self.widened_of(

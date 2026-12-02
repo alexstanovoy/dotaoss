@@ -200,13 +200,7 @@ impl World {
             let delta = self.bladeform_linger_delta(u, stacks);
             self.apply_ability_stat_mod(
                 u,
-                Mk::StatMod {
-                    effect: Ef::BLADEFORM_LINGER,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta,
-                    flags: ModFlags::NONE,
-                },
+                Mk::stat_mod(Ef::BLADEFORM_LINGER, CoreDispel::No, delta, ModFlags::NONE),
                 Some(u),
                 Ab::BLADEFORM,
                 Some(dur),
@@ -364,7 +358,7 @@ impl World {
                     is_heal: true,
                     lethal: false,
                     since: prev_since.unwrap_or(self.tick),
-                    delta: StatDelta::ZERO,
+                    delta: bota_core::PeriodicStats::ZERO,
                     flags: ModFlags::NONE,
                 };
                 self.put_modifier(

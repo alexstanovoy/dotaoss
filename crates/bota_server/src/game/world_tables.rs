@@ -12,6 +12,9 @@
 /// proven to move the fingerprint when it changes. `state` and `scratch` fields start from their
 /// initialiser, which may name the fields before it.
 macro_rules! world_tables {
+    (@type $comp:ty, $custom:ty) => { $custom };
+    (@type $comp:ty) => { $crate::engine::Table<$comp> };
+    (@table $init:ident, $custom:ty) => { <$custom>::$init() };
     (@table $init:ident) => { $crate::engine::Table::$init() };
     (@table) => { $crate::engine::Table::new() };
 
@@ -28,7 +31,7 @@ macro_rules! world_tables {
         }
 
         tables {
-            $($(#[$tm:meta])* $tvis:vis $tname:ident : $comp:ty $(= $tinit:ident)?;)*
+            $($(#[$tm:meta])* $tvis:vis $tname:ident : $comp:ty $(= $tinit:ident $(, $tcustom:ty)?)?;)*
         }
 
         derived {
@@ -43,7 +46,7 @@ macro_rules! world_tables {
         pub struct World {
             $($(#[$sm])* $svis $sname: $sty,)*
             $($(#[$bm])* $bvis $bname: $crate::engine::Table<$bcomp>,)*
-            $($(#[$tm])* $tvis $tname: $crate::engine::Table<$comp>,)*
+            $($(#[$tm])* $tvis $tname: world_tables!(@type $comp $($(, $tcustom)?)?),)*
             $($(#[$dm])* $dvis $dname: $crate::engine::Table<$dcomp>,)*
             $($(#[$xm])* $xvis $xname: $xty,)*
         }
@@ -56,7 +59,7 @@ macro_rules! world_tables {
                 World {
                     $($sname,)*
                     $($bname: world_tables!(@table $($binit)?),)*
-                    $($tname: world_tables!(@table $($tinit)?),)*
+                    $($tname: world_tables!(@table $($tinit $(, $tcustom)?)?),)*
                     $($dname: world_tables!(@table $($dinit)?),)*
                     $($xname,)*
                 }
@@ -112,10 +115,7 @@ macro_rules! world_tables {
                         }
                     )*
                     $(
-                        if let Some(row) = self.$tname.get(entity) {
-                            fnv.u8(Row::$tname as u8);
-                            $crate::engine::StateHash::state_hash(row, &mut fnv);
-                        }
+                        self.$tname.hash_row(entity, Row::$tname as u8, &mut fnv);
                     )*
                 }
                 fnv.done()

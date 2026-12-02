@@ -813,13 +813,7 @@ fn reapers_scythe_during_borrowed_time_banks_promise_healing_and_keeps_aeon_read
     assert!(fx.world.cast_borrowed_time(ally, 2));
     assert!(fx.world.cast_reapers_scythe(fx.foe, 0, aim));
     fx.step(70);
-    let ledger = *fx
-        .world
-        .modifiers
-        .get_mut(ally)
-        .unwrap()
-        .promise_ledger()
-        .unwrap();
+    let ledger = *fx.world.modifiers.promise_ledger(ally).unwrap();
     assert!(ledger.healing > i64::from(Fixed::ONE.raw) * 100);
     assert_eq!(ledger.lethal_damage, 0);
     assert!(!super::support::slot_of(&fx.world, ally, 0).unwrap().touched);

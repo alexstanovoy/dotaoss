@@ -193,13 +193,7 @@ impl World {
             return;
         }
         let dur = self.lv_ticks(caster, &GRIMSTROKE_INK_TRAIL_V.debuff_duration, 0);
-        let trail = Mk::StatMod {
-            effect: Ef::INK_TRAIL_DEBUFF,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let trail = Mk::state(Ef::INK_TRAIL_DEBUFF, CoreDispel::Basic, ModFlags::NONE);
         self.apply_ability_mod(victim, trail, Some(caster), Ab::INK_TRAIL, Some(dur));
     }
 
@@ -347,16 +341,15 @@ impl World {
         if self.has_shard(grim) {
             self.dispel(uc.target, Dispel::Debuffs, DispelPower::Basic);
         }
-        let buff = Mk::StatMod {
-            effect: Ef::INK_SWELL_BUFF,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let buff = Mk::stat_mod(
+            Ef::INK_SWELL_BUFF,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: ms_pct as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_stat_mod(
             uc.target,
             buff,
@@ -417,17 +410,16 @@ impl World {
         ms_bonus: i32,
         mr_pct: i32,
     ) {
-        let buff = Mk::StatMod {
-            effect: Ef::DARK_PORTRAIT_BUFF,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let buff = Mk::stat_mod(
+            Ef::DARK_PORTRAIT_BUFF,
+            CoreDispel::No,
+            StatDelta {
                 move_speed_pct: ms_bonus as i16,
                 magic_resist_pct: mr_pct as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::DEBUFF_IMMUNE,
-        };
+            ModFlags::DEBUFF_IMMUNE,
+        );
         self.apply_ability_mod(illusion, buff, Some(grim), Ab::DARK_PORTRAIT, Some(dur));
         if self.carried_level(grim, Ab::INK_TRAIL) > 0
             && self.carried_level(illusion, Ab::INK_TRAIL) == 0
@@ -545,13 +537,7 @@ impl World {
             return;
         };
         pair.secondary = Some(secondary);
-        let leash = Mk::StatMod {
-            effect: Ef::SOULBIND,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::LEASHED,
-        };
+        let leash = Mk::state(Ef::SOULBIND, CoreDispel::No, ModFlags::LEASHED);
         for on in [pair.primary, secondary] {
             self.apply_ability_stat_mod(
                 on,
@@ -736,16 +722,15 @@ impl World {
         } else {
             wave.creeps_hit += 1;
         }
-        let slow = Mk::StatMod {
-            effect: Ef::STROKE_OF_FATE_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow = Mk::stat_mod(
+            Ef::STROKE_OF_FATE_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -(wave.slow_pct as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(
             victim,
             slow,
@@ -875,13 +860,11 @@ impl World {
 
     fn latch_phantom(&mut self, ph: &mut EmbracePhantom) {
         ph.phase = PhantomPhase::Latched;
-        let silence = Mk::StatMod {
-            effect: Ef::PHANTOMS_EMBRACE_DEBUFF,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::SILENCED,
-        };
+        let silence = Mk::state(
+            Ef::PHANTOMS_EMBRACE_DEBUFF,
+            CoreDispel::No,
+            ModFlags::SILENCED,
+        );
         self.apply_ability_mod(
             ph.target,
             silence,

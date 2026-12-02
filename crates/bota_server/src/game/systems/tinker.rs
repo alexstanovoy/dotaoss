@@ -254,16 +254,15 @@ impl World {
         self.push_spell_hit(Some(caster), Ab::LASER, victim, hit_dmg, Dk::Pure, amp);
         self.apply_ability_stat_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::TINKER_LASER_BLIND,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::TINKER_LASER_BLIND,
+                CoreDispel::Basic,
+                StatDelta {
                     evasion_pct: -(miss as i16),
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::LASER,
             Some(blind_ticks),
@@ -472,16 +471,15 @@ impl World {
         );
         self.apply_ability_stat_mod(
             target,
-            Mk::StatMod {
-                effect: Ef::TINKER_WARP_GRENADE,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::TINKER_WARP_GRENADE,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -(slow as i16),
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(owner),
             Ab::WARP_GRENADE,
             Some(warp.duration),
@@ -679,13 +677,7 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::TINKER_REARM,
-                dispel: CoreDispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+            Mk::state(Ef::TINKER_REARM, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::REARM,
             None,
@@ -892,7 +884,7 @@ impl World {
             is_heal: true,
             lethal: false,
             since,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         };
         self.apply_ability_mod(

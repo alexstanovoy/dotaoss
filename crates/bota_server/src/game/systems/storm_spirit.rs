@@ -251,13 +251,11 @@ impl World {
         };
 
         for victim in victims {
-            let vortex_kind = ModifierKind::StatMod {
-                effect: EffectId::ELECTRIC_VORTEX_PULL,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            };
+            let vortex_kind = ModifierKind::state(
+                EffectId::ELECTRIC_VORTEX_PULL,
+                CoreDispel::Strong,
+                ModFlags::STUNNED,
+            );
             if self.kind.get(victim) == Some(&UnitKind::Courier) {
                 continue;
             }
@@ -314,7 +312,7 @@ impl World {
             if !self.is_non_illusion_hero(ally) {
                 continue;
             }
-            let mut m = Modifier::new(
+            let m = Modifier::new(
                 ModifierKind::Stacks {
                     effect: EffectId::ELECTRIC_RAVE,
                     dispel: CoreDispel::Basic,
@@ -327,7 +325,7 @@ impl World {
                 Some(dur),
             );
             // Store bonus AS in cached_radius so stats.rs can apply flat +40 AS regardless of stack count.
-            m.cached_radius = Some(i32::from(bonus_as));
+            let m = m.with_cached_radius(Some(i32::from(bonus_as)));
             self.put_stat_modifier(ally, m);
         }
         true
@@ -345,13 +343,7 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::OVERLOAD,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(EffectId::OVERLOAD, CoreDispel::Basic, ModFlags::NONE),
             Some(caster),
             AbilityId::OVERLOAD,
             None,
@@ -481,17 +473,16 @@ impl World {
                 amp_bp,
             );
             if self.kind.get(enemy) != Some(&UnitKind::Courier) {
-                let slow_kind = ModifierKind::StatMod {
-                    effect: EffectId::OVERLOAD_DEBUFF,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                let slow_kind = ModifierKind::stat_mod(
+                    EffectId::OVERLOAD_DEBUFF,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: move_slow,
                         attack_speed: atk_slow,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                };
+                    ModFlags::NONE,
+                );
                 self.apply_ability_stat_mod(
                     enemy,
                     slow_kind,
@@ -531,13 +522,11 @@ impl World {
 
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::BALL_LIGHTNING,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE.and(ModFlags::FREE_PATHING),
-            },
+            ModifierKind::state(
+                EffectId::BALL_LIGHTNING,
+                CoreDispel::No,
+                ModFlags::INVULNERABLE.and(ModFlags::FREE_PATHING),
+            ),
             Some(caster),
             AbilityId::BALL_LIGHTNING,
             None,
@@ -711,16 +700,15 @@ impl World {
         let regen_tenths = ((total_milli + 50) / 100).clamp(0, i64::from(i16::MAX)) as i16;
 
         let mut m = Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::GALVANIZED,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::GALVANIZED,
+                CoreDispel::No,
+                StatDelta {
                     mana_regen_tenths: regen_tenths,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(unit),
             Some(Inflictor::Ability(AbilityId::GALVANIZED)),
             None,

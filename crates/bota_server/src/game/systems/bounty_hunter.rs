@@ -319,13 +319,7 @@ impl World {
         };
         self.apply_ability_mod(
             target,
-            Mk::StatMod {
-                effect: Ef::BOUNTY_HUNTER_WIND_WALK,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta,
-                flags,
-            },
+            Mk::stat_mod(Ef::BOUNTY_HUNTER_WIND_WALK, CoreDispel::No, delta, flags),
             Some(caster),
             ability,
             Some(dur),
@@ -410,16 +404,15 @@ impl World {
             .clamp(0, 200) as i16;
         self.apply_ability_stat_mod(
             on,
-            Mk::StatMod {
-                effect: Ef::BOUNTY_HUNTER_TRACK,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::BOUNTY_HUNTER_TRACK,
+                CoreDispel::Basic,
+                StatDelta {
                     incoming_damage_pct: dmg_amp,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::REVEALED,
-            },
+                ModFlags::REVEALED,
+            ),
             Some(caster),
             Ab::TRACK,
             Some(dur),
@@ -618,16 +611,15 @@ impl World {
                 if f.slow_ticks > 0 && f.slow_pct > 0 && self.alive(target) {
                     self.apply_ability_stat_mod(
                         target,
-                        Mk::StatMod {
-                            effect: Ef::BOUNTY_HUNTER_WIND_WALK_SLOW,
-                            dispel: CoreDispel::Basic,
-                            stackable: false,
-                            delta: StatDelta {
+                        Mk::stat_mod(
+                            Ef::BOUNTY_HUNTER_WIND_WALK_SLOW,
+                            CoreDispel::Basic,
+                            StatDelta {
                                 move_speed_pct: -f.slow_pct,
                                 ..StatDelta::ZERO
                             },
-                            flags: ModFlags::NONE,
-                        },
+                            ModFlags::NONE,
+                        ),
                         Some(f.owner),
                         Ab::SHURIKEN_TOSS,
                         Some(f.slow_ticks),

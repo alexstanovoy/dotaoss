@@ -76,21 +76,13 @@ impl World {
         for victim in linked {
             self.put_modifier(
                 victim,
-                Modifier {
-                    cached_radius: Some(share_pct),
-                    ..Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::FATAL_BONDS,
-                            dispel: Dispel::Basic,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::NONE,
-                            stackable: false,
-                        },
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
-                        Some(dur),
-                    )
-                },
+                Modifier::new(
+                    ModifierKind::state(EffectId::FATAL_BONDS, Dispel::Basic, ModFlags::NONE),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
+                    Some(dur),
+                )
+                .with_cached_radius(Some(share_pct)),
             );
         }
         true
@@ -122,7 +114,9 @@ impl World {
                 if held.kind.effect_id() != EffectId::FATAL_BONDS {
                     continue;
                 }
-                let (Some(caster), Some(share_pct)) = (held.source, held.cached_radius) else {
+                let (Some(caster), Some(share_pct)) =
+                    (held.source, self.modifiers.cached_radius(held))
+                else {
                     continue;
                 };
                 let shared =
@@ -231,9 +225,9 @@ impl World {
             is_heal,
             lethal: !is_heal,
             since: self.tick,
-            delta: StatDelta {
+            delta: bota_core::PeriodicStats {
                 move_speed_pct,
-                ..StatDelta::ZERO
+                ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
         }
@@ -418,25 +412,22 @@ impl World {
         let bonus_resist = self.lv_int(owner, &WARLOCK_RAIN_OF_CHAOS_V.bonus_damage_resist, lvl);
         self.put_stat_modifier(
             golem,
-            Modifier {
-                cached_radius: Some(lvl as i32),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::WARLOCK_GOLEM_IMMOLATION,
-                        dispel: Dispel::No,
-                        delta: StatDelta {
-                            armor_tenths: (bonus_armor * 10) as i16,
-                            incoming_damage_pct: -(bonus_resist as i16),
-                            ..StatDelta::ZERO
-                        },
-                        flags: ModFlags::NONE,
-                        stackable: false,
+            Modifier::new(
+                ModifierKind::stat_mod(
+                    EffectId::WARLOCK_GOLEM_IMMOLATION,
+                    Dispel::No,
+                    StatDelta {
+                        armor_tenths: (bonus_armor * 10) as i16,
+                        incoming_damage_pct: -(bonus_resist as i16),
+                        ..StatDelta::ZERO
                     },
-                    Some(owner),
-                    Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
-                    Some(dur),
-                )
-            },
+                    ModFlags::NONE,
+                ),
+                Some(owner),
+                Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(lvl as i32)),
         );
         golem
     }
@@ -469,16 +460,15 @@ impl World {
         if extra_ms != 0 {
             self.apply_ability_mod(
                 imp,
-                ModifierKind::StatMod {
-                    effect: EffectId::WARLOCK_IMP_SPEED,
-                    dispel: Dispel::No,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::WARLOCK_IMP_SPEED,
+                    Dispel::No,
+                    StatDelta {
                         move_speed: extra_ms as i16,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(owner),
                 AbilityId::ELDRITCH_SUMMONING,
                 Some(dur),
@@ -498,7 +488,7 @@ impl World {
         let Some(lvl) = self.modifiers.get(by).and_then(|m| {
             m.active().find_map(|h| {
                 (h.kind.effect_id() == EffectId::WARLOCK_GOLEM_IMMOLATION)
-                    .then_some(h.cached_radius.unwrap_or(0).max(0) as usize)
+                    .then_some(self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize)
             })
         }) else {
             return;
@@ -678,16 +668,15 @@ impl World {
             / i64::from(rules::TICKS_PER_SECOND)) as i32)
             .max(slow_per_sec / 2)
             .min(max_slow);
-        let slow_mod = ModifierKind::StatMod {
-            effect: EffectId::UPHEAVAL,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::UPHEAVAL,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: -(slow_pct as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         for enemy in self.enemy_area_targets(owner, center, radius, true) {
             self.apply_ability_mod(
                 enemy,
@@ -704,16 +693,15 @@ impl World {
                 / i64::from(rules::TICKS_PER_SECOND)) as i32)
                 .max(aspd_per_sec / 2)
                 .min(aspd_per_sec * 16);
-            let ally_mod = ModifierKind::StatMod {
-                effect: EffectId::UPHEAVAL_ALLY,
-                dispel: Dispel::Basic,
-                delta: StatDelta {
+            let ally_mod = ModifierKind::stat_mod(
+                EffectId::UPHEAVAL_ALLY,
+                Dispel::Basic,
+                StatDelta {
                     attack_speed: aspd as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            };
+                ModFlags::NONE,
+            );
             for ally in self.allies_in_radius(owner, center, radius, true) {
                 self.apply_ability_mod(
                     ally,
@@ -779,7 +767,7 @@ impl World {
                     let pos = self.pos(e)?;
                     let lvl = self.modifiers.get(e)?.active().find_map(|h| {
                         (h.kind.effect_id() == EffectId::WARLOCK_GOLEM_IMMOLATION)
-                            .then_some(h.cached_radius.unwrap_or(0).max(0) as usize)
+                            .then_some(self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize)
                     })?;
                     Some((e, lvl.min(2), pos))
                 })

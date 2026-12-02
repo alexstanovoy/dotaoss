@@ -433,16 +433,15 @@ impl World {
 
         let slow = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.slow, lvl) as i16;
         let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
-        let slow_mod = Mk::StatMod {
-            effect: Ef::HOODWINK_ACORN_SHOT_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::HOODWINK_ACORN_SHOT_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -slow,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(
             victim,
             slow_mod,
@@ -535,7 +534,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::STUNNED,
         };
 
@@ -638,16 +637,15 @@ impl World {
         let dur = self.lv_ticks(caster, &HOODWINK_SCURRY_V.duration, idx);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::HOODWINK_SCURRY_ACTIVE,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::HOODWINK_SCURRY_ACTIVE,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::PHASED.and(ModFlags::TREE_WALKING),
-            },
+                ModFlags::PHASED.and(ModFlags::TREE_WALKING),
+            ),
             Some(caster),
             Ab::HOODWINK_SCURRY,
             Some(dur.max(1)),
@@ -675,16 +673,15 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::HOODWINK_DECOY_INVIS,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::HOODWINK_DECOY_INVIS,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: ms,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::INVISIBLE.and(ModFlags::PHASED),
-            },
+                ModFlags::INVISIBLE.and(ModFlags::PHASED),
+            ),
             Some(caster),
             Ab::HOODWINK_DECOY,
             Some(dur),
@@ -704,13 +701,7 @@ impl World {
         }) {
             self.apply_ability_mod(
                 illusion,
-                Mk::StatMod {
-                    effect: Ef::HOODWINK_DECOY_ILLUSION,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                Mk::state(Ef::HOODWINK_DECOY_ILLUSION, CoreDispel::No, ModFlags::NONE),
                 Some(caster),
                 Ab::HOODWINK_DECOY,
                 Some(dur),
@@ -900,7 +891,7 @@ impl World {
             b.mark_ticks,
         );
         let spell_amp_bp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let mark_mod = Mk::StatBuff {
+        let mark_mod = crate::game::StatBuff {
             effect: Ef::HOODWINK_BOOMERANG_MARK,
             buff: Buff::flat(&[
                 (Stat::MovePct, -i32::from(slow)),
@@ -1000,13 +991,11 @@ impl World {
         });
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::HOODWINK_SHARPSHOOTER_WINDUP,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::DISARMED.and(ModFlags::ROOTED),
-            },
+            Mk::state(
+                Ef::HOODWINK_SHARPSHOOTER_WINDUP,
+                CoreDispel::No,
+                ModFlags::DISARMED.and(ModFlags::ROOTED),
+            ),
             Some(caster),
             Ab::HOODWINK_SHARPSHOOTER,
             Some(u32::from(misfire).saturating_add(1)),
@@ -1124,13 +1113,11 @@ impl World {
             });
             self.apply_ability_mod(
                 charge.caster,
-                Mk::StatMod {
-                    effect: Ef::HOODWINK_SHARPSHOOTER_RECOIL,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::FLIES,
-                },
+                Mk::state(
+                    Ef::HOODWINK_SHARPSHOOTER_RECOIL,
+                    CoreDispel::No,
+                    ModFlags::FLIES,
+                ),
                 Some(charge.caster),
                 Ab::HOODWINK_SHARPSHOOTER,
                 Some(u32::from(recoil_ticks).saturating_add(1)),
@@ -1228,16 +1215,15 @@ impl World {
             Dk::Magical,
             amp,
         ));
-        let debuff = Mk::StatMod {
-            effect: Ef::HOODWINK_SHARPSHOOTER_DEBUFF,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let debuff = Mk::stat_mod(
+            Ef::HOODWINK_SHARPSHOOTER_DEBUFF,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -bolt.slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::BROKEN,
-        };
+            ModFlags::BROKEN,
+        );
         self.apply_ability_mod(
             victim,
             debuff,

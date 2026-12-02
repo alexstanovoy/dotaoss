@@ -179,13 +179,7 @@ impl World {
         let dur = self.lv_ticks(c, &d.duration, lvl);
         self.apply_ability_mod(
             c,
-            Mk::StatMod {
-                effect: Ef::BATTERY_ASSAULT,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::BATTERY_ASSAULT, CoreDispel::No, ModFlags::NONE),
             Some(c),
             Ab::BATTERY_ASSAULT,
             Some(dur),
@@ -260,13 +254,7 @@ impl World {
         );
         self.apply_ability_mod(
             unit,
-            Mk::StatMod {
-                effect: Ef::POWER_COG,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::POWER_COG, CoreDispel::No, ModFlags::NONE),
             Some(owner),
             Ab::POWER_COGS,
             Some(duration),
@@ -376,13 +364,7 @@ impl World {
         let dur = self.lv_ticks(c, &RATTLETRAP_OVERCLOCKING_V.buff_duration, 0);
         self.apply_ability_stat_mod(
             c,
-            Mk::StatMod {
-                effect: Ef::OVERCLOCKING,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::OVERCLOCKING, CoreDispel::No, ModFlags::NONE),
             Some(c),
             Ab::OVERCLOCKING,
             Some(dur),
@@ -399,17 +381,16 @@ impl World {
         if dur > 0 {
             self.apply_ability_stat_mod(
                 unit,
-                Mk::StatMod {
-                    effect: Ef::OVERCLOCKING_DEBUFF,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::OVERCLOCKING_DEBUFF,
+                    CoreDispel::No,
+                    StatDelta {
                         move_speed_pct: -100,
                         attack_speed: -100,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(unit),
                 Ab::OVERCLOCKING,
                 Some(dur),
@@ -433,15 +414,14 @@ impl World {
         } else {
             self.lv_int(unit, &RATTLETRAP_JETPACK_V.bonus_speed, 0)
         };
-        Mk::StatMod {
-            effect: Ef::JETPACK,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        Mk::stat_mod(
+            Ef::JETPACK,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: if flying { speed as i16 } else { 0 },
                 ..StatDelta::ZERO
             },
-            flags: if flying {
+            if flying {
                 ModFlags::FLIES
                     .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING)
@@ -449,7 +429,7 @@ impl World {
             } else {
                 ModFlags::NONE
             },
-        }
+        )
     }
 
     pub(crate) fn cast_jetpack_toggle(&mut self, unit: Entity) -> bool {
@@ -769,13 +749,7 @@ impl World {
         }
         self.apply_ability_mod(
             enemy,
-            Mk::StatMod {
-                effect: Ef::POWER_COG_PUSH,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(Ef::POWER_COG_PUSH, CoreDispel::Strong, ModFlags::STUNNED),
             Some(ring.owner),
             Ab::POWER_COGS,
             Some(ring.push_ticks),
@@ -839,16 +813,15 @@ impl World {
 
     fn impact_rocket(&mut self, rocket: RocketProjectile) {
         self.rocket_vision(rocket, rocket.radius, rocket.vision_ticks);
-        let slow = Mk::StatMod {
-            effect: Ef::ROCKET_FLARE_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow = Mk::stat_mod(
+            Ef::ROCKET_FLARE_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -rocket.slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for enemy in self.enemy_area_targets(rocket.owner, rocket.target, rocket.radius, true) {
             self.push_spell_hit(
                 Some(rocket.owner),
@@ -902,13 +875,7 @@ impl World {
             hook.pull_until = self.tick + 2 * r::TICKS_PER_SECOND;
             self.apply_ability_mod(
                 hook.caster,
-                Mk::StatMod {
-                    effect: Ef::HOOKSHOT,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::PHASED,
-                },
+                Mk::state(Ef::HOOKSHOT, CoreDispel::No, ModFlags::PHASED),
                 Some(hook.caster),
                 Ab::HOOKSHOT,
                 None,

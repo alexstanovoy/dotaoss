@@ -302,23 +302,22 @@ impl World {
         } else {
             Some(self.lv_ticks(caster, &data.duration, idx).max(1))
         };
-        let mut m = Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::SCORCHED_EARTH,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+        let m = Modifier::new(
+            ModifierKind::stat_mod(
+                EffectId::SCORCHED_EARTH,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: ms_pct,
                     hp_regen_tenths,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::SCORCHED_EARTH)),
             dur,
         );
-        m.cached_radius = Some(self.tick as i32);
+        let m = m.with_cached_radius(Some(self.tick as i32));
         self.put_stat_modifier(caster, m);
         // Immediate pulse on cast.
         self.pulse_scorched_earth(caster, idx);
@@ -469,7 +468,7 @@ impl World {
                     is_heal: false,
                     lethal: true,
                     since: self.tick,
-                    delta: StatDelta::ZERO,
+                    delta: bota_core::PeriodicStats::ZERO,
                     flags: ModFlags::NONE,
                 },
                 Some(by),
@@ -518,13 +517,7 @@ impl World {
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(target),
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::LVL_PAIN_DEBUFF,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::state(EffectId::LVL_PAIN_DEBUFF, CoreDispel::Basic, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::LVL_PAIN)),
                 Some(duration),
@@ -628,13 +621,7 @@ impl World {
         if self_cast {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::StatMod {
-                    effect: EffectId::DOOM_AURA_SELF,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::state(EffectId::DOOM_AURA_SELF, CoreDispel::No, ModFlags::NONE),
                 Some(caster),
                 AbilityId::DOOM,
                 Some(dur),
@@ -700,7 +687,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags,
             },
             Some(caster),
@@ -749,7 +736,8 @@ impl World {
                     return None;
                 }
                 let since = self.modifiers.get(u)?.active().find_map(|h| {
-                    (h.kind.effect_id() == EffectId::SCORCHED_EARTH).then_some(h.cached_radius)
+                    (h.kind.effect_id() == EffectId::SCORCHED_EARTH)
+                        .then_some(self.modifiers.cached_radius(h))
                 })??;
                 let elapsed = self.tick.saturating_sub(since as u32);
                 if elapsed == 0 || !elapsed.is_multiple_of(rules::TICKS_PER_SECOND) {

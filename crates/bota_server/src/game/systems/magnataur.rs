@@ -249,16 +249,15 @@ impl World {
             .max(1);
         self.apply_ability_stat_mod(
             on,
-            Mk::StatMod {
-                effect: Ef::MAGNATAUR_EMPOWER,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::MAGNATAUR_EMPOWER,
+                CoreDispel::Basic,
+                StatDelta {
                     damage_pct: effective_pct.clamp(0, i32::from(i16::MAX)) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::EMPOWER,
             Some(dur),
@@ -493,13 +492,7 @@ impl World {
         self.forget_walk(victim);
         self.apply_ability_stat_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::MAGNATAUR_HORN_TOSS,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(Ef::MAGNATAUR_HORN_TOSS, CoreDispel::No, ModFlags::STUNNED),
             Some(toss.owner),
             Ab::HORN_TOSS,
             Some(u32::from(toss.total_ticks) + 1),
@@ -566,13 +559,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::MAGNATAUR_RP_STUN,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(Ef::MAGNATAUR_RP_STUN, CoreDispel::Strong, ModFlags::STUNNED),
             Some(caster),
             Ab::REVERSE_POLARITY,
             Some(stun_ticks),
@@ -692,16 +679,15 @@ impl World {
         }
         self.apply_ability_stat_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::MAGNATAUR_SHOCKWAVE,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::MAGNATAUR_SHOCKWAVE,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -wave.slow_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(wave.owner),
             Ab::SHOCKWAVE,
             Some(wave.slow_ticks),
@@ -741,13 +727,11 @@ impl World {
         });
         self.apply_ability_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::MAGNATAUR_SHOCKWAVE_PULL,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(
+                Ef::MAGNATAUR_SHOCKWAVE_PULL,
+                CoreDispel::Basic,
+                ModFlags::NONE,
+            ),
             Some(wave.owner),
             Ab::SHOCKWAVE,
             Some(wave.pull_ticks),
@@ -871,13 +855,11 @@ impl World {
             self.forget_walk(p.unit);
             self.apply_ability_mod(
                 p.unit,
-                Mk::StatMod {
-                    effect: Ef::MAGNATAUR_SKEWER_IMPACT,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED,
-                },
+                Mk::state(
+                    Ef::MAGNATAUR_SKEWER_IMPACT,
+                    CoreDispel::No,
+                    ModFlags::STUNNED,
+                ),
                 Some(skewer.owner),
                 Ab::SKEWER,
                 Some(2),
@@ -955,16 +937,15 @@ impl World {
                 );
                 self.apply_ability_mod(
                     p.unit,
-                    Mk::StatMod {
-                        effect: Ef::MAGNATAUR_SKEWER_SLOW,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::MAGNATAUR_SKEWER_SLOW,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: -sk.slow_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(sk.owner),
                     Ab::SKEWER,
                     Some(sk.slow_ticks),
@@ -1023,29 +1004,26 @@ impl World {
         );
         self.apply_ability_mod(
             ht.target,
-            Mk::StatMod {
-                effect: Ef::MAGNATAUR_HORN_TOSS,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(
+                Ef::MAGNATAUR_HORN_TOSS,
+                CoreDispel::Strong,
+                ModFlags::STUNNED,
+            ),
             Some(ht.owner),
             Ab::HORN_TOSS,
             Some(ht.stun_ticks),
         );
         self.apply_ability_stat_mod(
             ht.target,
-            Mk::StatMod {
-                effect: Ef::MAGNATAUR_HORN_TOSS_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::MAGNATAUR_HORN_TOSS_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -ht.slow_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(ht.owner),
             Ab::HORN_TOSS,
             Some(ht.slow_ticks),

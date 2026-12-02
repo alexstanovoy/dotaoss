@@ -472,7 +472,7 @@ fn solar_bind_reflection_uses_incoming_rank_and_checks_the_return_shield() {
         .unwrap();
     assert!(matches!(reflected.kind, ModifierKind::StatMod { delta, .. }
         if delta.magic_resist_pct == -32 && delta.move_speed_pct == 0));
-    assert_eq!(reflected.move_speed_bp, 0);
+    assert_eq!(world.modifiers.extra(reflected).move_speed_bp, 0);
     assert!(!world.begin_ability(fx.hero, AbilitySlot(SOLAR_BIND), target));
 }
 

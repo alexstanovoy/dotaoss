@@ -147,11 +147,11 @@ struct TimeDilationParams {
 }
 
 impl TimeDilationParams {
-    fn delta(self, stacks: i32) -> StatDelta {
-        StatDelta {
+    fn delta(self, stacks: i32) -> bota_core::PeriodicStats {
+        bota_core::PeriodicStats {
             move_speed_pct: -((self.ms_slow_per * stacks) as i16),
             attack_speed: -((self.as_slow_per * stacks) as i16),
-            ..StatDelta::ZERO
+            ..bota_core::PeriodicStats::ZERO
         }
     }
 }
@@ -282,13 +282,11 @@ impl World {
         self.disjoint(fv);
         self.cancel_action(fv);
         self.order_cast_off(fv);
-        let invuln = Mk::StatMod {
-            effect: Ef::TIME_WALK,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-        };
+        let invuln = Mk::state(
+            Ef::TIME_WALK,
+            CoreDispel::No,
+            ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+        );
         self.apply_ability_mod(fv, invuln, Some(fv), ability, Some(60));
         self.faceless_void.dashes.retain(|d| d.unit != fv);
         if self.faceless_void.dashes.len() >= MAX_TIME_WALK_DASHES {
@@ -332,17 +330,16 @@ impl World {
         if self.lv_int(fv, &d.self_buff, lvl) > 0 && stacks > 0 {
             let self_ms = self.lv_int(fv, &d.self_movespeed_tooltip, lvl);
             let self_as = self.lv_int(fv, &d.self_attackspeed_tooltip, lvl);
-            let self_buff = Mk::StatMod {
-                effect: Ef::TIME_DILATION_SELFBUFF,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            let self_buff = Mk::stat_mod(
+                Ef::TIME_DILATION_SELFBUFF,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: (self_ms * stacks).min(i32::from(i16::MAX)) as i16,
                     attack_speed: (self_as * stacks).min(i32::from(i16::MAX)) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            };
+                ModFlags::NONE,
+            );
             self.apply_ability_stat_mod(
                 fv,
                 self_buff,
@@ -499,24 +496,17 @@ impl World {
 
     fn apply_chronosphere_dome(&mut self, dome: ChronosphereDome) {
         let reach = r::units(dome.radius);
-        let freeze = Mk::StatMod {
-            effect: Ef::CHRONOSPHERE_FREEZE,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::STUNNED,
-        };
-        let self_buff = Mk::StatMod {
-            effect: Ef::CHRONOSPHERE_SELFBUFF,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let freeze = Mk::state(Ef::CHRONOSPHERE_FREEZE, CoreDispel::No, ModFlags::STUNNED);
+        let self_buff = Mk::stat_mod(
+            Ef::CHRONOSPHERE_SELFBUFF,
+            CoreDispel::No,
+            StatDelta {
                 move_speed: 1000,
                 attack_speed: dome.bonus_as,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
-        };
+            ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
+        );
         let units: Vec<Entity> = self
             .entities
             .iter()
@@ -617,13 +607,7 @@ impl World {
         let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
-        let stun = Mk::StatMod {
-            effect: Ef::TIME_LOCK_FREEZE,
-            dispel: CoreDispel::Strong,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::STUNNED,
-        };
+        let stun = Mk::state(Ef::TIME_LOCK_FREEZE, CoreDispel::Strong, ModFlags::STUNNED);
         self.apply_ability_mod(on, stun, Some(by), Ab::TIME_LOCK, Some(stun_ticks));
         if bonus_dmg > 0 {
             self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical, amp);
@@ -785,13 +769,7 @@ impl World {
                     origin: dash.origin,
                     expires_tick: now.saturating_add(REVERSE_WINDOW_TICKS),
                 });
-            let ready = Mk::StatMod {
-                effect: Ef::TIME_WALK_REVERSE_READY,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            };
+            let ready = Mk::state(Ef::TIME_WALK_REVERSE_READY, CoreDispel::No, ModFlags::NONE);
             self.apply_ability_mod(
                 dash.unit,
                 ready,

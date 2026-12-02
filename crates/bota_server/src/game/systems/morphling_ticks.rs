@@ -2,7 +2,7 @@
 //! Shift moving points, and Morph forms running out.
 
 use bota_core::heroes::morphling::data as d;
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{Dispel, ModFlags, ModifierKind, rules};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor};
 
 use crate::engine::Entity;
@@ -206,24 +206,19 @@ impl World {
         self.remove_modifiers_where(unit, crate::game::RemovalReason::Replaced, |m| {
             m.kind.effect_id() == Ef::ATTRIBUTE_SHIFT
         });
-        let shifted = ModifierKind::StatMod {
-            effect: Ef::ATTRIBUTE_SHIFT,
-            dispel: Dispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let shifted = ModifierKind::state(Ef::ATTRIBUTE_SHIFT, Dispel::No, ModFlags::NONE);
         self.put_modifier(
             unit,
-            crate::game::Modifier {
+            crate::game::Modifier::new(
+                shifted,
+                Some(unit),
+                Some(Inflictor::Ability(Ab::ATTRIBUTE_SHIFT_AGI)),
+                None,
+            )
+            .with_extra(crate::game::ModifierExtra {
                 runtime: Some(crate::game::ModifierRuntime::AttributeShift(agility)),
-                ..crate::game::Modifier::new(
-                    shifted,
-                    Some(unit),
-                    Some(Inflictor::Ability(Ab::ATTRIBUTE_SHIFT_AGI)),
-                    None,
-                )
-            },
+                ..Default::default()
+            }),
         );
         self.ensure_stats(unit);
     }

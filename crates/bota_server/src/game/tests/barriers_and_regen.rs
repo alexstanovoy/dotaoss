@@ -164,7 +164,7 @@ fn single_stage_barriers_absorb_post_damage_taken_bp_identically() {
         .position(|m| m.barrier.is_some())
         .expect("pipe barrier modifier") as u8;
 
-    let incoming_amp_buff = ModifierKind::StatBuff {
+    let incoming_amp_buff = crate::game::StatBuff {
         effect: EffectId::SHADOWRAZE,
         buff: Buff::of(Stat::IncomingDamagePct, [50; 4]),
         undispellable: false,
@@ -178,7 +178,7 @@ fn single_stage_barriers_absorb_post_damage_taken_bp_identically() {
         let (mut world, hero, foe) = spawn_pair();
         world.stats.get_mut(hero).expect("stats").max_hp = Fixed::from_int(2000);
         world.health.get_mut(hero).expect("hp").hp = Fixed::from_int(2000);
-        put_on(&mut world, hero, incoming_amp_buff, 300);
+        world.put_modifier(hero, incoming_amp_buff.modifier(None, None, Some(300)));
         put_on(&mut world, hero, barrier_kind, 300);
         world.refresh_stats();
 

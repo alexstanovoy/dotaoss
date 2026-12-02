@@ -33,13 +33,7 @@ pub(crate) const MAX_PHANTASM_ILLUSIONS: usize = 12;
 const REALITY_RIFT_ILLUSION_RADIUS: i32 = 1375;
 
 const fn stat_mod(effect: Ef, dispel: Dispel, delta: StatDelta, flags: ModFlags) -> Mk {
-    Mk::StatMod {
-        effect,
-        dispel,
-        stackable: false,
-        delta,
-        flags,
-    }
+    Mk::stat_mod(effect, dispel, delta, flags)
 }
 
 impl World {

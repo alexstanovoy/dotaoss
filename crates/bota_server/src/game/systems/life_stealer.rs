@@ -74,17 +74,16 @@ impl World {
         let ms = self.lv_int(caster, &LIFE_STEALER_RAGE_V.movespeed_bonus, lvl) as i16;
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::RAGE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::RAGE,
+                CoreDispel::No,
+                StatDelta {
                     magic_resist_pct: mr,
                     move_speed_pct: ms,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::DEBUFF_IMMUNE,
-            },
+                ModFlags::DEBUFF_IMMUNE,
+            ),
             Some(caster),
             Ab::RAGE,
             Some(dur),
@@ -104,16 +103,15 @@ impl World {
         let init_slow = LIFE_STEALER_OPEN_WOUNDS_V.slow_steps.at(0).int() as i16;
         self.apply_ability_stat_mod(
             uc.target,
-            Mk::StatMod {
-                effect: Ef::OPEN_WOUNDS,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::OPEN_WOUNDS,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: init_slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::OPEN_WOUNDS,
             Some(dur),
@@ -323,13 +321,7 @@ impl World {
         } = link;
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::INFEST,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE,
-            },
+            Mk::state(Ef::INFEST, CoreDispel::No, ModFlags::INVULNERABLE),
             Some(caster),
             Ab::INFEST,
             None,
@@ -489,7 +481,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         };
 

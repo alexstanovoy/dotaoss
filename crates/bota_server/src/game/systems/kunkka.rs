@@ -344,16 +344,15 @@ impl World {
             for victim in slow_targets {
                 self.apply_ability_stat_mod(
                     victim,
-                    ModifierKind::StatMod {
-                        effect: EffectId::TIDEBRINGER_SLOW,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    ModifierKind::stat_mod(
+                        EffectId::TIDEBRINGER_SLOW,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: slow_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(by),
                     ab,
                     Some(slow_ticks),
@@ -408,13 +407,7 @@ impl World {
         self.put_modifier_allegiant(
             on,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::X_MARKS_THE_SPOT,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::state(EffectId::X_MARKS_THE_SPOT, CoreDispel::No, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(ab)),
                 Some(dur),
@@ -662,17 +655,16 @@ impl World {
         }
         self.apply_ability_mod(
             target,
-            ModifierKind::StatMod {
-                effect: EffectId::GHOSTSHIP_RUM_ABSORB,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::GHOSTSHIP_RUM_ABSORB,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: ms_pct,
                     incoming_damage_pct: -absorb_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(source),
             ability,
             Some(remaining),
@@ -818,13 +810,11 @@ impl World {
         self.kunkka.rum_pools.push(pool);
         self.apply_ability_stat_mod(
             unit,
-            ModifierKind::StatMod {
-                effect: EffectId::GHOSTSHIP_RUM_DELAY,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(
+                EffectId::GHOSTSHIP_RUM_DELAY,
+                CoreDispel::No,
+                ModFlags::NONE,
+            ),
             Some(pool.source),
             AbilityId::ADMIRALS_RUM,
             Some(dur),
@@ -907,13 +897,11 @@ impl World {
             if !self.blocks_instant_effect(e, false) {
                 self.apply_ability_mod(
                     e,
-                    ModifierKind::StatMod {
-                        effect: EffectId::TORRENT_STUN,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    ModifierKind::state(
+                        EffectId::TORRENT_STUN,
+                        CoreDispel::Strong,
+                        ModFlags::STUNNED,
+                    ),
                     Some(tor.owner),
                     AbilityId::TORRENT,
                     Some(tor.stun_ticks),
@@ -921,16 +909,15 @@ impl World {
                 if tor.slow_pct < 0 && tor.slow_ticks > 0 {
                     self.apply_ability_mod(
                         e,
-                        ModifierKind::StatMod {
-                            effect: EffectId::TORRENT_SLOW,
-                            dispel: CoreDispel::Basic,
-                            stackable: false,
-                            delta: StatDelta {
+                        ModifierKind::stat_mod(
+                            EffectId::TORRENT_SLOW,
+                            CoreDispel::Basic,
+                            StatDelta {
                                 move_speed_pct: tor.slow_pct,
                                 ..StatDelta::ZERO
                             },
-                            flags: ModFlags::NONE,
-                        },
+                            ModFlags::NONE,
+                        ),
                         Some(tor.owner),
                         AbilityId::TORRENT,
                         Some(tor.stun_ticks.saturating_add(tor.slow_ticks)),

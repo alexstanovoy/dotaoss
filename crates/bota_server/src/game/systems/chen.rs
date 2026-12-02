@@ -44,17 +44,16 @@ impl World {
         else {
             return false;
         };
-        let debuff = ModifierKind::StatMod {
-            effect: EffectId::PENITENCE,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let debuff = ModifierKind::stat_mod(
+            EffectId::PENITENCE,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: self.lv_int(caster, &CHEN_PENITENCE_V.bonus_movement_speed, level)
                     as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.spawn_spell_projectile(
             caster,
             cast.target,
@@ -137,13 +136,7 @@ impl World {
         delta: StatDelta,
         flags: ModFlags,
     ) {
-        let kind = ModifierKind::StatMod {
-            effect,
-            dispel: Dispel::No,
-            delta,
-            flags,
-            stackable: false,
-        };
+        let kind = ModifierKind::stat_mod(effect, Dispel::No, delta, flags);
         let held = Modifier::new(
             kind,
             Some(caster),
@@ -323,13 +316,12 @@ impl World {
     }
 
     fn bless_convert(&mut self, caster: Entity, creep: Entity) {
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::HOLY_PERSUASION,
-            dispel: Dispel::No,
-            delta: self.zealot_delta(caster, self.is_anointed_zealot(creep)),
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let kind = ModifierKind::stat_mod(
+            EffectId::HOLY_PERSUASION,
+            Dispel::No,
+            self.zealot_delta(caster, self.is_anointed_zealot(creep)),
+            ModFlags::NONE,
+        );
         let inflictor = Some(Inflictor::Ability(AbilityId::ZEALOT));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(creep),
@@ -386,13 +378,11 @@ impl World {
             converts: converts.clone(),
         });
         for unit in converts {
-            let kind = ModifierKind::StatMod {
-                effect: EffectId::HOLY_PERSUASION_TELEPORT,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            };
+            let kind = ModifierKind::state(
+                EffectId::HOLY_PERSUASION_TELEPORT,
+                Dispel::No,
+                ModFlags::NONE,
+            );
             let inflictor = Some(Inflictor::Ability(AbilityId::HOLY_PERSUASION));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
@@ -496,13 +486,7 @@ impl World {
                 held.kind.effect_id() == EffectId::ANOINT
             });
         }
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::ANOINT,
-            dispel: Dispel::No,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let kind = ModifierKind::state(EffectId::ANOINT, Dispel::No, ModFlags::NONE);
         let inflictor = Some(Inflictor::Ability(AbilityId::ANOINT));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),
@@ -595,17 +579,16 @@ impl World {
             return false;
         };
         let armor = self.lv_int(caster, &CHEN_DIVINE_FAVOR_V.bonus_armor, level);
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::DIVINE_FAVOR,
-            dispel: Dispel::No,
-            delta: StatDelta {
+        let kind = ModifierKind::stat_mod(
+            EffectId::DIVINE_FAVOR,
+            Dispel::No,
+            StatDelta {
                 armor_tenths: armor.saturating_mul(10).clamp(0, i32::from(i16::MAX)) as i16,
                 heal_amp_pct: self.lv_int(caster, &CHEN_DIVINE_FAVOR_V.heal_amp, level) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         let duration = self.lv_ticks(caster, &CHEN_DIVINE_FAVOR_V.duration, level);
         // Cast on Chen, every unit he controls receives it too (6997 `creep_bonus` 1).
         let mut favored = vec![cast.target];
@@ -713,7 +696,7 @@ impl World {
             is_heal: true,
             lethal: false,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         }
     }

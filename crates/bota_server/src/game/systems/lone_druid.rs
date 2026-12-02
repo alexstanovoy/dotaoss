@@ -35,10 +35,15 @@ use crate::game::{
 /// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
 /// the projectile and cut to [`TRUE_FORM_ATTACK_RANGE`]. The unit definition itself is never
 /// replaced, so a drafted caster keeps his own.
-pub(crate) fn true_form_melee_stats(now: &mut Stats, modifiers: Option<&crate::game::Modifiers>) {
+pub(crate) fn true_form_melee_stats(
+    now: &mut Stats,
+    modifiers: Option<&crate::game::Modifiers>,
+    table: &crate::game::ModifierTable,
+) {
     if modifiers.is_some_and(|mods| {
         mods.active().any(|held| {
-            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM && held.cached_radius == Some(1)
+            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
+                && table.cached_radius(held) == Some(1)
         })
     }) {
         now.projectile_speed = None;
@@ -603,7 +608,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::ROOTED,
         };
         let ability = if source == druid {
@@ -654,13 +659,11 @@ impl World {
     }
 
     fn empower_with_entangle(&mut self, caster: Entity, ticks: u32) {
-        let buff = ModifierKind::StatMod {
-            effect: EffectId::LONE_DRUID_ENTANGLE_BUFF,
-            dispel: Dispel::No,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let buff = ModifierKind::state(
+            EffectId::LONE_DRUID_ENTANGLE_BUFF,
+            Dispel::No,
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(
             caster,
             buff,
@@ -712,16 +715,15 @@ impl World {
 
     /// The feared flee with increased movement speed (`modifier_lone_druid_savage_roar`).
     fn fear_toward_fountain(&mut self, roarer: Entity, enemy: Entity, pct: i32, ticks: u32) {
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let kind = ModifierKind::stat_mod(
+            EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: i16::try_from(pct).unwrap_or(0),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::FEARED,
-            stackable: false,
-        };
+            ModFlags::FEARED,
+        );
         self.apply_ability_stat_mod(
             enemy,
             kind,
@@ -783,24 +785,21 @@ impl World {
         self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
         });
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::LONE_DRUID_TRUE_FORM,
-            dispel: Dispel::No,
+        let kind = ModifierKind::stat_mod(
+            EffectId::LONE_DRUID_TRUE_FORM,
+            Dispel::No,
             delta,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.put_modifier(
             druid,
-            crate::game::Modifier {
-                cached_radius: transformed.then_some(1),
-                ..crate::game::Modifier::new(
-                    kind,
-                    Some(druid),
-                    Some(Inflictor::Ability(AbilityId::LONE_DRUID_TRUE_FORM)),
-                    Some(ticks.max(1)),
-                )
-            },
+            crate::game::Modifier::new(
+                kind,
+                Some(druid),
+                Some(Inflictor::Ability(AbilityId::LONE_DRUID_TRUE_FORM)),
+                Some(ticks.max(1)),
+            )
+            .with_cached_radius(transformed.then_some(1)),
         );
     }
 
@@ -948,16 +947,15 @@ impl World {
             held.kind.effect_id() == EffectId::LONE_DRUID_SPIRIT_LINK_SPEED
         });
         if want > 0 {
-            let kind = ModifierKind::StatMod {
-                effect: EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            let kind = ModifierKind::stat_mod(
+                EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
+                Dispel::No,
+                StatDelta {
                     move_speed: want,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            };
+                ModFlags::NONE,
+            );
             self.apply_ability_mod(
                 unit,
                 kind,

@@ -262,13 +262,7 @@ impl World {
         let duration = self.lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.buff_duration, 0);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::STONE_CALLER_BUFF,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+            ModifierKind::state(EffectId::STONE_CALLER_BUFF, Dispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::STONE_CALLER,
             Some(duration),
@@ -566,16 +560,15 @@ impl World {
         slow_pct: i16,
         slow_ticks: u32,
     ) {
-        let slow_mod = ModifierKind::StatMod {
-            effect: EffectId::BOULDER_SMASH_SLOW,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::BOULDER_SMASH_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: -slow_pct.abs(),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_stat_mod(
             victim,
             slow_mod,
@@ -593,13 +586,11 @@ impl World {
     }
 
     fn apply_geomagnetic_silence(&mut self, caster: Entity, victim: Entity, silence_ticks: u32) {
-        let sil_mod = ModifierKind::StatMod {
-            effect: EffectId::GEOMAGNETIC_GRIP_SILENCE,
-            dispel: Dispel::Basic,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::SILENCED,
-            stackable: false,
-        };
+        let sil_mod = ModifierKind::state(
+            EffectId::GEOMAGNETIC_GRIP_SILENCE,
+            Dispel::Basic,
+            ModFlags::SILENCED,
+        );
         self.apply_ability_stat_mod(
             victim,
             sil_mod,
@@ -851,13 +842,11 @@ impl World {
         let duration = self.lv_ticks(caster, &EARTH_SPIRIT_PETRIFY_V.duration, 0);
         self.apply_ability_mod(
             unit.entity,
-            ModifierKind::StatMod {
+            ModifierKind::state(
                 effect,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
-                stackable: false,
-            },
+                Dispel::No,
+                ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
+            ),
             Some(caster),
             AbilityId::PETRIFY,
             Some(duration),
@@ -960,13 +949,7 @@ impl World {
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect,
-                    dispel: Dispel::Basic,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                ModifierKind::state(effect, Dispel::Basic, ModFlags::NONE),
                 Some(source),
                 Some(Inflictor::Ability(AbilityId::MAGNETIZE)),
                 Some(duration),
@@ -1185,13 +1168,11 @@ impl World {
     fn start_rolling_boulder_travel(&mut self, caster: Entity) {
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::ROLLING_BOULDER_CASTER,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE,
-                stackable: false,
-            },
+            ModifierKind::state(
+                EffectId::ROLLING_BOULDER_CASTER,
+                Dispel::No,
+                ModFlags::INVULNERABLE,
+            ),
             Some(caster),
             AbilityId::ROLLING_BOULDER,
             None,

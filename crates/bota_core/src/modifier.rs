@@ -191,6 +191,40 @@ impl StatDelta {
     }
 }
 
+/// Stat changes applied while a periodic effect is active.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PeriodicStats {
+    pub move_speed_pct: i16,
+    pub attack_speed: i16,
+    pub damage_pct: i16,
+    pub incoming_damage_pct: i16,
+    pub hp_regen_tenths: i16,
+    pub heal_amp_pct: i16,
+}
+
+impl PeriodicStats {
+    pub const ZERO: Self = Self {
+        move_speed_pct: 0,
+        attack_speed: 0,
+        damage_pct: 0,
+        incoming_damage_pct: 0,
+        hp_regen_tenths: 0,
+        heal_amp_pct: 0,
+    };
+
+    pub const fn delta(self) -> StatDelta {
+        StatDelta {
+            move_speed_pct: self.move_speed_pct,
+            attack_speed: self.attack_speed,
+            damage_pct: self.damage_pct,
+            incoming_damage_pct: self.incoming_damage_pct,
+            hp_regen_tenths: self.hp_regen_tenths,
+            heal_amp_pct: self.heal_amp_pct,
+            ..StatDelta::ZERO
+        }
+    }
+}
+
 /// Bitflags for control states and movement/combat properties on declarative modifiers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ModFlags(pub u32);
@@ -280,9 +314,6 @@ macro_rules! with_modifier_kinds {
                 hp_pct: i32,
                 mana_pct: i32,
             },
-            4 =>
-            /// Cannot act at all: it neither walks, nor turns, nor swings, nor casts.
-            Stunned,
             5 =>
             /// Walks slower, by `pct` percent of what it would.
             Slowed {
@@ -300,12 +331,6 @@ macro_rules! with_modifier_kinds {
             Hastened {
                 pct: i32,
             },
-            8 =>
-            /// Nothing gets through: damage passes it by while it holds.
-            Shielded,
-            9 =>
-            /// Walks through the bodies in its way, and nothing eases it out of one.
-            Phased,
             10 =>
             /// Wears less armor, and keeps less magic out, for standing near a dark presence.
             ArmorBroken {
@@ -336,9 +361,6 @@ macro_rules! with_modifier_kinds {
                 level: u8,
                 since: u32,
             },
-            15 =>
-            /// Runs from whoever put it on, and neither swings nor casts, until it lifts.
-            Feared,
             16 =>
             /// Keeps less magic out for having been crossed by a requiem.
             MagicBroken {
@@ -349,12 +371,6 @@ macro_rules! with_modifier_kinds {
             BloodGrenade {
                 since: u32,
             },
-            18 =>
-            /// Cannot walk; it may still swing and cast.
-            Rooted,
-            19 =>
-            /// Cannot swing.
-            Disarmed,
             20 =>
             /// Its passives do nothing, its auras included.
             Broken,
@@ -377,12 +393,6 @@ macro_rules! with_modifier_kinds {
             MeatShield {
                 amount: i32,
             },
-            24 =>
-            /// A building's backdoor protection.
-            BackdoorProtection,
-            25 =>
-            /// Under its side's Glyph of Fortification (`modifier_fountain_glyph`).
-            Fortified,
             26 =>
             /// What Pudge's Flesh Heap has kept: one for every enemy hero that fell near him.
             FleshHeap {
@@ -404,9 +414,6 @@ macro_rules! with_modifier_kinds {
             FeastLinger {
                 souls: u16,
             },
-            30 =>
-            /// A unit that stands for a while (`modifier_kill`), gone when this runs out.
-            TimedLife,
             31 =>
             /// What the clock has raised a neutral by (`modifier_neutral_upgrade`).
             NeutralUpgrade {
@@ -420,23 +427,11 @@ macro_rules! with_modifier_kinds {
                 regen_cut_pct: u8,
                 since: u32,
             },
-            33 =>
-            /// What makes a unit an illusion (`modifier_illusion`).
-            Illusion,
             34 =>
             /// Dota's hasted movement: walks faster by `pct` percent, unslowable.
             Haste {
                 pct: i32,
             },
-            35 =>
-            /// Flies over closed ground, trees, and bodies (`modifier_courier_flying`).
-            Flying,
-            36 =>
-            /// Invulnerable and untargetable (`modifier_fountain_invulnerability`).
-            FountainInvulnerable,
-            37 =>
-            /// The fountain's passive (`modifier_fountain_passive`).
-            FountainPassive,
             38 =>
             /// The fountain's shots stacked on a unit.
             FountainDamage {
@@ -449,32 +444,11 @@ macro_rules! with_modifier_kinds {
                 day: i32,
                 night: i32,
             },
-            40 =>
-            /// A Watcher put out (`modifier_lamp_off`).
-            LampOff,
-            41 =>
-            /// An Outpost the other side may not capture yet (`modifier_watch_tower_invulnerable`).
-            CaptureGuard,
-            42 =>
-            /// A Shrine of Wisdom holding experience for whoever gathers it.
-            ShrineReady,
-            43 =>
-            /// A Haste Rune (`modifier_rune_haste`).
-            RuneHaste,
-            44 =>
-            /// An Amplify Damage Rune (`modifier_rune_doubledamage`).
-            RuneAmplifyDamage,
-            45 =>
-            /// An Arcane Rune (`modifier_rune_arcane`).
-            RuneArcane,
             46 =>
             /// A Regeneration Rune (`modifier_rune_regen`).
             RuneRegeneration {
                 damped: u16,
             },
-            47 =>
-            /// An Invisibility Rune (`modifier_rune_invis`).
-            RuneInvisibility,
             48 =>
             /// A Shield Rune (`modifier_rune_shield`): universal damage barrier.
             RuneShield {
@@ -524,12 +498,6 @@ macro_rules! with_modifier_kinds {
                 stops: u8,
                 throws: u8,
             },
-            56 =>
-            /// Meat Hook's followthrough on its thrower (`modifier_pudge_meat_hook_followthrough`).
-            HookFollowthrough,
-            57 =>
-            /// A Twin Gate a warp is channelled through (`modifier_twin_gate_fx`).
-            TwinGateActive,
             58 =>
             /// An aura's fractional armor bonus and its registered effect.
             BonusArmor {
@@ -550,23 +518,11 @@ macro_rules! with_modifier_kinds {
                 amount: i32,
                 since: u32,
             },
-            66 =>
-            /// A timed form of the simulator's spell-immunity predicate.
-            SpellImmunity,
-            67 =>
-            /// The Invisibility Rune's separate protection from True Sight.
-            RuneDisguise,
             68 =>
             /// An allied hero swallowed by Pudge's Aghanim's Shard Dismember.
             Swallowed {
                 lock_ticks: u16,
             },
-            72 =>
-            /// Sven's Wrath of God innate (`modifier_sven_wrath_of_god`).
-            WrathOfGod,
-            73 =>
-            /// Sven travelling with Aghanim's Scepter alt-cast Storm Hammer.
-            StormboltHide,
             74 =>
             /// Hexed into a critter (Lion Hex, Scythe of Vyse, Shadow Shaman).
             Hexed {
@@ -600,9 +556,6 @@ macro_rules! with_modifier_kinds {
                 splash_radius: i32,
                 grace_ticks: u32,
             },
-            79 =>
-            /// Lion's Finger of Death 3.0s kill-stack grace period.
-            FingerOfDeathGrace,
             81 =>
             /// Lion's empowered melee cleaving fist (`modifier_lion_finger_punch`).
             FingerPunch {
@@ -638,9 +591,6 @@ macro_rules! with_modifier_kinds {
                 total_ticks: u16,
                 step_done: u16,
             },
-            87 =>
-            /// Queen of Pain's Succubus innate (`modifier_queenofpain_succubus`): breakable.
-            Succubus,
             88 =>
             /// Reusable forced-attack taunt (e.g. Axe's Berserker's Call, Legion Commander's Duel).
             Taunted {
@@ -700,9 +650,6 @@ macro_rules! with_modifier_kinds {
                 spread_pct: u8,
                 spread_radius: i32,
             },
-            100 =>
-            /// Witch Doctor's Voodoo Switcheroo hidden invulnerability.
-            VoodooSwitcheroo,
             101 =>
             /// Witch Doctor's Gris-Gris gold accumulator (`modifier_item_grisgris_counter`).
             GrisGrisCounter {
@@ -713,8 +660,8 @@ macro_rules! with_modifier_kinds {
             /// Reusable stat buff/debuff or pure indicator modifier (`Buff` + `EffectId`).
             StatBuff {
                 effect: EffectId,
-                buff: Buff,
                 undispellable: bool,
+                slows: bool,
             },
             103 =>
             /// Reusable typed damage barrier (`BarrierKind`, remaining soak `remaining`, `EffectId`, `Dispel`).
@@ -778,12 +725,6 @@ macro_rules! with_modifier_kinds {
                 movable_speed: i32,
                 damage_amp_bp: i32,
             },
-            113 =>
-            /// Transferred Linken's Sphere single-charge spell block (`modifier_item_sphere_target`).
-            SpellBlock,
-            114 =>
-            /// Lotus Orb Echo Shell spell reflection (`modifier_item_lotus_orb_active`).
-            EchoShell,
             115 =>
             /// Reusable item invisibility with fade delay, speed, backstab, Break, and magic barrier.
             ItemInvis {
@@ -864,9 +805,6 @@ macro_rules! with_modifier_kinds {
                 left: i32,
                 stacks: u8,
             },
-            126 =>
-            /// Manta Style split invulnerability (`modifier_manta_phase`): hidden & invulnerable for 0.1s.
-            MantaPhase,
             127 =>
             /// Armlet of Mordiggian / Berserker's Sabatons active Unholy Strength toggle
             /// (`modifier_item_armlet_unholy_strength`).
@@ -875,9 +813,6 @@ macro_rules! with_modifier_kinds {
                 ramp_ticks: u8,
                 since: u32,
             },
-            128 =>
-            /// Aeon Disk Combo Breaker buff (`modifier_item_aeon_disk_buff`): 0 dmg in/out, 75% status resist.
-            ComboBreaker,
             129 =>
             /// Helm of the Dominator / Overlord dominated creep (`modifier_dominated`).
             Dominated {
@@ -946,9 +881,6 @@ macro_rules! with_modifier_kinds {
                 regen_milli: u16,
                 stacks: u8,
             },
-            139 =>
-            /// Necrophos hidden and invulnerable while traveling as Death Seeker.
-            DeathSeekerHide,
             140 =>
             /// Tidehunter's Kraken Shell passive damage accumulator for Strong Dispel.
             KrakenShell {
@@ -1008,12 +940,6 @@ macro_rules! with_modifier_kinds {
                 since: u32,
                 damage_amp_bp: i32,
             },
-            147 =>
-            /// Viper's Aghanim's Scepter Nose Dive flight state.
-            ViperNoseDive,
-            148 =>
-            /// Death Prophet's Witchcraft innate (`modifier_death_prophet_witchcraft`).
-            Witchcraft,
             149 =>
             /// Death Prophet's Spirit Siphon drain link on an enemy (`modifier_death_prophet_spirit_siphon_slow`).
             SpiritSiphon {
@@ -1031,9 +957,6 @@ macro_rules! with_modifier_kinds {
                 armor_reduction: u8,
                 block_targeting: bool,
             },
-            152 =>
-            /// Riki phased out and invulnerable during Tricks of the Trade.
-            TricksOfTheTradePhase,
             153 =>
             /// Riki's Cloak and Dagger permanent invisibility and L10 movement speed bonus.
             CloakAndDagger {
@@ -1041,9 +964,6 @@ macro_rules! with_modifier_kinds {
                 fade_left: u16,
                 bonus_ms_pct: u8,
             },
-            154 =>
-            /// Riki's innate Backstab marker.
-            RikiInnateBackstab,
             155 =>
             /// Slark's Dark Pact delay and 10-pulse Strong Dispel + AoE damage.
             DarkPact {
@@ -1074,9 +994,6 @@ macro_rules! with_modifier_kinds {
             EssenceShiftBuff {
                 agi: u8,
             },
-            159 =>
-            /// Slark's temporary Essence Shift all-attribute drain stack (`-1` STR/AGI/INT).
-            EssenceShiftDebuff,
             160 =>
             /// Slark's active Shadow Dance / Depth Shroud undetectable invisibility cloud.
             ShadowDance {
@@ -1100,9 +1017,6 @@ macro_rules! with_modifier_kinds {
             Afterburner {
                 half_ms: u16,
             },
-            164 =>
-            /// Razor's Unstable Current innate per-level movement speed bonus.
-            UnstableCurrent,
             165 =>
             /// Razor's Eye of the Storm active storm cloud (`modifier_razor_eye_of_the_storm`).
             EyeOfTheStorm {
@@ -1168,7 +1082,7 @@ macro_rules! with_modifier_kinds {
                 is_heal: bool,
                 lethal: bool,
                 since: u32,
-                delta: $crate::StatDelta,
+                delta: $crate::PeriodicStats,
                 flags: $crate::ModFlags,
             },
             258 =>
@@ -1288,6 +1202,9 @@ macro_rules! with_modifier_kinds {
                 damage_amp_bp: i32,
             },
             271 => PackHunterMark { owner: bota_proto::EntityId, side: bota_proto::Team },
+            272 =>
+            /// A named effect with no per-instance parameters beyond a modifier's normal fields.
+            Marker { effect: EffectId },
         }
     };
 }
@@ -1343,11 +1260,154 @@ macro_rules! define_modifier_enum {
 
 with_modifier_kinds!(define_modifier_enum);
 
+// Marker names keep intent at call sites. The numeric tags are the legacy fingerprint bytes.
+macro_rules! modifier_markers {
+    ($($(#[$meta:meta])* $name:ident => ($effect:expr, $tag:literal);)*) => {
+        #[allow(non_upper_case_globals)]
+        impl ModifierKind {
+            $(
+                $(#[$meta])*
+                pub const $name: Self = Self::Marker { effect: $effect };
+            )*
+
+            /// Former variant name used by the effect registry coverage test.
+            #[doc(hidden)]
+            pub fn legacy_marker_name(effect: EffectId) -> Option<&'static str> {
+                $(if effect == $effect { return Some(stringify!($name)); })*
+                None
+            }
+
+            /// Tags assigned when these markers were distinct variants.
+            pub const fn legacy_marker_tag(effect: EffectId) -> Option<u8> {
+                $(
+                    if effect.0 == $effect.0 {
+                        return Some($tag);
+                    }
+                )*
+                None
+            }
+        }
+    };
+}
+
+modifier_markers! {
+    /// Cannot act at all: it neither walks, nor turns, nor swings, nor casts.
+    Stunned => (EffectId::STUNNED, 4);
+    /// Nothing gets through: damage passes it by while it holds.
+    Shielded => (EffectId::SHIELDED, 8);
+    /// Walks through the bodies in its way, and nothing eases it out of one.
+    Phased => (EffectId::PHASED, 9);
+    /// Runs from whoever put it on, and neither swings nor casts, until it lifts.
+    Feared => (EffectId::FEARED, 15);
+    /// Cannot walk; it may still swing and cast.
+    Rooted => (EffectId::ROOTED, 18);
+    /// Cannot swing.
+    Disarmed => (EffectId::DISARMED, 19);
+    /// A building's backdoor protection.
+    BackdoorProtection => (EffectId::BACKDOOR_PROTECTION, 24);
+    /// Under its side's Glyph of Fortification (`modifier_fountain_glyph`).
+    Fortified => (EffectId::FORTIFIED, 25);
+    /// A unit that stands for a while (`modifier_kill`), gone when this runs out.
+    TimedLife => (EffectId::TIMED_LIFE, 30);
+    /// What makes a unit an illusion (`modifier_illusion`).
+    Illusion => (EffectId::ILLUSION, 33);
+    /// Flies over closed ground, trees, and bodies (`modifier_courier_flying`).
+    Flying => (EffectId::FLYING, 35);
+    /// Invulnerable and untargetable (`modifier_fountain_invulnerability`).
+    FountainInvulnerable => (EffectId::FOUNTAIN_INVULNERABLE, 36);
+    /// The fountain's passive (`modifier_fountain_passive`).
+    FountainPassive => (EffectId::FOUNTAIN_PASSIVE, 37);
+    /// A Watcher put out (`modifier_lamp_off`).
+    LampOff => (EffectId::LAMP_OFF, 40);
+    /// An Outpost the other side may not capture yet (`modifier_watch_tower_invulnerable`).
+    CaptureGuard => (EffectId::CAPTURE_GUARD, 41);
+    /// A Shrine of Wisdom holding experience for whoever gathers it.
+    ShrineReady => (EffectId::SHRINE_READY, 42);
+    /// A Haste Rune (`modifier_rune_haste`).
+    RuneHaste => (EffectId::RUNE_HASTE, 43);
+    /// An Amplify Damage Rune (`modifier_rune_doubledamage`).
+    RuneAmplifyDamage => (EffectId::RUNE_AMPLIFY_DAMAGE, 44);
+    /// An Arcane Rune (`modifier_rune_arcane`).
+    RuneArcane => (EffectId::RUNE_ARCANE, 45);
+    /// An Invisibility Rune (`modifier_rune_invis`).
+    RuneInvisibility => (EffectId::RUNE_INVISIBILITY, 47);
+    /// Meat Hook's followthrough on its thrower (`modifier_pudge_meat_hook_followthrough`).
+    HookFollowthrough => (EffectId::HOOK_FOLLOWTHROUGH, 56);
+    /// A Twin Gate a warp is channelled through (`modifier_twin_gate_fx`).
+    TwinGateActive => (EffectId::TWIN_GATE_ACTIVE, 57);
+    /// A timed form of the simulator's spell-immunity predicate.
+    SpellImmunity => (EffectId(122), 66);
+    /// The Invisibility Rune's separate protection from True Sight.
+    RuneDisguise => (EffectId::RUNE_DISGUISE, 67);
+    /// Sven's Wrath of God innate (`modifier_sven_wrath_of_god`).
+    WrathOfGod => (EffectId::WRATH_OF_GOD, 72);
+    /// Sven travelling with Aghanim's Scepter alt-cast Storm Hammer.
+    StormboltHide => (EffectId::STORMBOLT_HIDE, 73);
+    /// Lion's Finger of Death 3.0s kill-stack grace period.
+    FingerOfDeathGrace => (EffectId::LION_FINGER_OF_DEATH_DELAY, 79);
+    /// Queen of Pain's Succubus innate (`modifier_queenofpain_succubus`): breakable.
+    Succubus => (EffectId::QOP_SUCCUBUS, 87);
+    /// Witch Doctor's Voodoo Switcheroo hidden invulnerability.
+    VoodooSwitcheroo => (EffectId::VOODOO_SWITCHEROO, 100);
+    /// Transferred Linken's Sphere single-charge spell block (`modifier_item_sphere_target`).
+    SpellBlock => (EffectId::SPHERE_TARGET, 113);
+    /// Lotus Orb Echo Shell spell reflection (`modifier_item_lotus_orb_active`).
+    EchoShell => (EffectId::LOTUS_ORB_ACTIVE, 114);
+    /// Manta Style split invulnerability (`modifier_manta_phase`): hidden & invulnerable for 0.1s.
+    MantaPhase => (EffectId::MANTA_PHASE, 126);
+    /// Aeon Disk Combo Breaker buff (`modifier_item_aeon_disk_buff`): 0 dmg in/out, 75% status resist.
+    ComboBreaker => (EffectId::AEON_DISK_BUFF, 128);
+    /// Necrophos hidden and invulnerable while traveling as Death Seeker.
+    DeathSeekerHide => (EffectId::NECROPHOS_DEATH_SEEKER_HIDE, 139);
+    /// Viper's Aghanim's Scepter Nose Dive flight state.
+    ViperNoseDive => (EffectId::VIPER_NOSE_DIVE, 147);
+    /// Death Prophet's Witchcraft innate (`modifier_death_prophet_witchcraft`).
+    Witchcraft => (EffectId::WITCHCRAFT, 148);
+    /// Riki phased out and invulnerable during Tricks of the Trade.
+    TricksOfTheTradePhase => (EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE, 152);
+    /// Riki's innate Backstab marker.
+    RikiInnateBackstab => (EffectId::RIKI_INNATE_BACKSTAB, 154);
+    /// Slark's temporary Essence Shift all-attribute drain stack (`-1` STR/AGI/INT).
+    EssenceShiftDebuff => (EffectId::ESSENCE_SHIFT_DEBUFF, 159);
+    /// Razor's Unstable Current innate per-level movement speed bonus.
+    UnstableCurrent => (EffectId::UNSTABLE_CURRENT, 164);
+}
+
 impl ModifierKind {
+    /// An ordinary stat modifier with one instance per stacking identity.
+    pub const fn stat_mod(
+        effect: EffectId,
+        dispel: crate::Dispel,
+        delta: StatDelta,
+        flags: ModFlags,
+    ) -> Self {
+        Self::StatMod {
+            effect,
+            dispel,
+            stackable: false,
+            delta,
+            flags,
+        }
+    }
+
+    /// A state-only modifier with no numeric stat deltas.
+    pub const fn state(effect: EffectId, dispel: crate::Dispel, flags: ModFlags) -> Self {
+        Self::stat_mod(effect, dispel, StatDelta::ZERO, flags)
+    }
+
+    /// Type identity used when parameter values are irrelevant.
+    pub fn same_kind(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Marker { effect }, Self::Marker { effect: other }) => effect == other,
+            (this, other) => std::mem::discriminant(&this) == std::mem::discriminant(&other),
+        }
+    }
+
     /// The number the wire names this kind of modifier with.
     pub const fn effect_id(self) -> EffectId {
         match self {
-            ModifierKind::StatBuff { effect, .. }
+            ModifierKind::Marker { effect }
+            | ModifierKind::StatBuff { effect, .. }
             | ModifierKind::Barrier { effect, .. }
             | ModifierKind::Counter { effect, .. }
             | ModifierKind::Control { effect, .. }
@@ -1358,8 +1418,6 @@ impl ModifierKind {
             | ModifierKind::Periodic { effect, .. }
             | ModifierKind::Stacks { effect, .. } => effect,
             ModifierKind::AstralStepMark { .. } => EffectId::ASTRAL_STEP_DEBUFF,
-            ModifierKind::SpellImmunity => EffectId(122),
-            ModifierKind::RuneDisguise => EffectId::RUNE_DISGUISE,
             ModifierKind::ItemBuff { item, index, .. } => {
                 crate::ITEMS[item.0 as usize].modifiers[index as usize].effect
             }
@@ -1385,15 +1443,9 @@ impl ModifierKind {
             ModifierKind::Mending { effect, .. } => effect,
             ModifierKind::Clarity { .. } => EffectId::CLARITY,
             ModifierKind::Fountain { .. } => EffectId::FOUNTAIN,
-            ModifierKind::Stunned => EffectId::STUNNED,
-            ModifierKind::Shielded => EffectId::SHIELDED,
             ModifierKind::Slowed { .. } => EffectId::SLOWED,
             ModifierKind::Hastened { .. } | ModifierKind::Haste { .. } => EffectId::HASTENED,
             ModifierKind::Burning { .. } => EffectId::BURNING,
-            ModifierKind::Phased => EffectId::PHASED,
-            ModifierKind::Flying => EffectId::FLYING,
-            ModifierKind::FountainInvulnerable => EffectId::FOUNTAIN_INVULNERABLE,
-            ModifierKind::FountainPassive => EffectId::FOUNTAIN_PASSIVE,
             ModifierKind::FountainDamage { .. } => EffectId::FOUNTAIN_DAMAGE,
             ModifierKind::ArmorBroken { .. } => EffectId::ARMOR_BROKEN,
             ModifierKind::MagicBroken { .. } => EffectId::MAGIC_BROKEN,
@@ -1401,20 +1453,10 @@ impl ModifierKind {
             ModifierKind::Inspired { .. } => EffectId::INSPIRED,
             ModifierKind::Shadowraze { .. } => EffectId::SHADOWRAZE,
             ModifierKind::Rot { .. } | ModifierKind::Rotting { .. } => EffectId::ROT,
-            ModifierKind::Feared => EffectId::FEARED,
             ModifierKind::BloodGrenade { .. } => EffectId::BLOOD_GRENADE,
-            ModifierKind::Rooted => EffectId::ROOTED,
-            ModifierKind::Disarmed => EffectId::DISARMED,
             ModifierKind::Broken | ModifierKind::SilverEdgeBreak => EffectId::BROKEN,
-            ModifierKind::BackdoorProtection => EffectId::BACKDOOR_PROTECTION,
-            ModifierKind::TimedLife => EffectId::TIMED_LIFE,
-            ModifierKind::Illusion => EffectId::ILLUSION,
-            ModifierKind::Fortified => EffectId::FORTIFIED,
             ModifierKind::NeutralUpgrade { .. } => EffectId::NEUTRAL_UPGRADE,
             ModifierKind::VisionGrant { .. } => EffectId::VISION_GRANT,
-            ModifierKind::LampOff => EffectId::LAMP_OFF,
-            ModifierKind::CaptureGuard => EffectId::CAPTURE_GUARD,
-            ModifierKind::ShrineReady => EffectId::SHRINE_READY,
             ModifierKind::FleshHeap { .. } => EffectId::FLESH_HEAP,
             ModifierKind::Souls { .. } => EffectId::SOULS,
             ModifierKind::Feasting { .. } => EffectId::FEASTING,
@@ -1426,11 +1468,7 @@ impl ModifierKind {
             ModifierKind::Dismembered { .. } => EffectId::DISMEMBERED,
             ModifierKind::Swallowed { .. } => EffectId::PUDGE_SWALLOW_HIDE,
             ModifierKind::MeatShield { .. } => EffectId::MEAT_SHIELD,
-            ModifierKind::RuneHaste => EffectId::RUNE_HASTE,
-            ModifierKind::RuneAmplifyDamage => EffectId::RUNE_AMPLIFY_DAMAGE,
-            ModifierKind::RuneArcane => EffectId::RUNE_ARCANE,
             ModifierKind::RuneRegeneration { .. } => EffectId::RUNE_REGENERATION,
-            ModifierKind::RuneInvisibility => EffectId::RUNE_INVISIBILITY,
             ModifierKind::RuneShield { .. } => EffectId::RUNE_SHIELD,
             ModifierKind::BottleRegeneration { .. } => EffectId::BOTTLE_REGENERATION,
             ModifierKind::Laid { item, .. } => match crate::ITEMS[item.0 as usize].on_attack {
@@ -1438,20 +1476,14 @@ impl ModifierKind {
                 None => panic!("an item that lays nothing laid a modifier"),
             },
             ModifierKind::Ethereal { .. } => EffectId::GHOST_FORM,
-            ModifierKind::TwinGateActive => EffectId::TWIN_GATE_ACTIVE,
-            ModifierKind::HookFollowthrough => EffectId::HOOK_FOLLOWTHROUGH,
-            ModifierKind::WrathOfGod => EffectId::WRATH_OF_GOD,
-            ModifierKind::StormboltHide => EffectId::STORMBOLT_HIDE,
             ModifierKind::EarthSpikeStun { .. } => EffectId::LION_IMPALE,
             ModifierKind::ManaDrain { .. } => EffectId::LION_MANA_DRAIN,
             ModifierKind::ManaDrainImmunity { .. } => EffectId::LION_MANA_DRAIN_IMMUNITY,
             ModifierKind::FingerOfDeathDelay { .. } => EffectId::LION_FINGER_OF_DEATH,
-            ModifierKind::FingerOfDeathGrace => EffectId::LION_FINGER_OF_DEATH_DELAY,
             ModifierKind::FingerPunch { .. } => EffectId::LION_FINGER_PUNCH,
             ModifierKind::ShadowStrike { .. } => EffectId::QOP_SHADOW_STRIKE,
             ModifierKind::SonicWaveDamage { .. } => EffectId::QOP_SONIC_WAVE_DAMAGE,
             ModifierKind::SonicWaveKnockback { .. } => EffectId::QOP_SONIC_WAVE_KNOCKBACK,
-            ModifierKind::Succubus => EffectId::QOP_SUCCUBUS,
             ModifierKind::BattleHunger { .. } => EffectId::BATTLE_HUNGER,
             ModifierKind::CounterHelix { .. } => EffectId::COUNTER_HELIX,
             ModifierKind::CounterHelixDamageReduction { .. } => {
@@ -1461,7 +1493,6 @@ impl ModifierKind {
             ModifierKind::VoodooRestorationAura { .. } => EffectId::VOODOO_RESTORATION_AURA,
             ModifierKind::VoodooRestorationHeal { .. } => EffectId::VOODOO_RESTORATION_HEAL,
             ModifierKind::Maledict { .. } => EffectId::MALEDICT,
-            ModifierKind::VoodooSwitcheroo => EffectId::VOODOO_SWITCHEROO,
             ModifierKind::GrisGrisCounter { .. } => EffectId::GRISGRIS_COUNTER,
             ModifierKind::LaidMagicResist { item, .. } => {
                 match crate::ITEMS[item.0 as usize].on_attack {
@@ -1478,8 +1509,6 @@ impl ModifierKind {
             ModifierKind::OverwhelmingBlink { .. } => EffectId::OVERWHELMING_BLINK,
             ModifierKind::HurricanePikeRange { .. } => EffectId::HURRICANE_PIKE_RANGE,
             ModifierKind::Cyclone { effect, .. } => effect,
-            ModifierKind::SpellBlock => EffectId::SPHERE_TARGET,
-            ModifierKind::EchoShell => EffectId::LOTUS_ORB_ACTIVE,
             ModifierKind::ItemInvis { effect, .. } => effect,
             ModifierKind::PackHunterMark { .. } => EffectId::PACK_HUNTER_MARKED,
             ModifierKind::DustRevealed { .. } => EffectId::DUST_OF_APPEARANCE,
@@ -1492,9 +1521,7 @@ impl ModifierKind {
             | ModifierKind::HealAmpBuff { effect, .. } => effect,
             ModifierKind::BloodslingerDebuff { .. } => EffectId::BLOODSLINGER_DEBUFF,
             ModifierKind::ConsecratedBarrier { .. } => EffectId::CONSECRATED_WRAPS_BARRIER,
-            ModifierKind::MantaPhase => EffectId::MANTA_PHASE,
             ModifierKind::UnholyStrength { .. } => EffectId::UNHOLY_STRENGTH,
-            ModifierKind::ComboBreaker => EffectId::AEON_DISK_BUFF,
             ModifierKind::Dominated { .. } => EffectId::DOMINATED,
             ModifierKind::MeteorBurn { .. } => EffectId::METEOR_HAMMER_BURN,
             ModifierKind::StaticCharge { .. } => EffectId::MJOLLNIR_STATIC,
@@ -1505,7 +1532,6 @@ impl ModifierKind {
             ModifierKind::HeartstopperAura { .. } => EffectId::NECROPHOS_HEARTSTOPPER_AURA,
             ModifierKind::ReapersScythe { .. } => EffectId::NECROPHOS_REAPERS_SCYTHE,
             ModifierKind::SadistStack { .. } => EffectId::NECROPHOS_SADIST_COUNTER,
-            ModifierKind::DeathSeekerHide => EffectId::NECROPHOS_DEATH_SEEKER_HIDE,
             ModifierKind::KrakenShell { .. } => EffectId::TIDEHUNTER_KRAKEN_SHELL,
             ModifierKind::RavageStun { .. } => EffectId::TIDEHUNTER_RAVAGE,
             ModifierKind::DeadInTheWater { .. } => EffectId::TIDEHUNTER_DEAD_IN_THE_WATER,
@@ -1513,24 +1539,18 @@ impl ModifierKind {
             ModifierKind::ViperNethertoxin { .. } => EffectId::VIPER_NETHERTOXIN,
             ModifierKind::CorrosiveSkinSlow { .. } => EffectId::VIPER_CORROSIVE_SKIN_SLOW,
             ModifierKind::ViperStrike { .. } => EffectId::VIPER_STRIKE_SLOW,
-            ModifierKind::ViperNoseDive => EffectId::VIPER_NOSE_DIVE,
-            ModifierKind::Witchcraft => EffectId::WITCHCRAFT,
             ModifierKind::SpiritSiphon { .. } => EffectId::SPIRIT_SIPHON_SLOW,
             ModifierKind::Exorcism { .. } => EffectId::EXORCISM,
             ModifierKind::SmokeScreen { .. } => EffectId::RIKI_SMOKE_SCREEN,
-            ModifierKind::TricksOfTheTradePhase => EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE,
             ModifierKind::CloakAndDagger { .. } => EffectId::RIKI_BACKSTAB,
-            ModifierKind::RikiInnateBackstab => EffectId::RIKI_INNATE_BACKSTAB,
             ModifierKind::DarkPact { .. } => EffectId::DARK_PACT,
             ModifierKind::Pounce { .. } => EffectId::POUNCE,
             ModifierKind::PounceLeash { .. } => EffectId::POUNCE_LEASH,
             ModifierKind::EssenceShiftBuff { .. } => EffectId::ESSENCE_SHIFT_BUFF,
-            ModifierKind::EssenceShiftDebuff => EffectId::ESSENCE_SHIFT_DEBUFF,
             ModifierKind::ShadowDance { .. } => EffectId::SHADOW_DANCE,
             ModifierKind::RocketBarrage { .. } => EffectId::ROCKET_BARRAGE,
             ModifierKind::FlakCannon { .. } => EffectId::FLAK_CANNON,
             ModifierKind::Afterburner { .. } => EffectId::AFTERBURNER,
-            ModifierKind::UnstableCurrent => EffectId::UNSTABLE_CURRENT,
             ModifierKind::EyeOfTheStorm { .. } => EffectId::EYE_OF_THE_STORM,
             ModifierKind::Frostbite { .. } => EffectId::FROSTBITE,
             ModifierKind::FreezingField { .. } => EffectId::FREEZING_FIELD,
@@ -1596,6 +1616,21 @@ impl ModifierKind {
             } | ModifierKind::SilverEdgeBreak
                 | ModifierKind::IceBlast { .. }
         )
+    }
+
+    pub const fn declarative_flags(self) -> ModFlags {
+        match self {
+            Self::StatMod { flags, .. } | Self::Periodic { flags, .. } => flags,
+            _ => ModFlags::NONE,
+        }
+    }
+
+    pub const fn fears(self) -> bool {
+        matches!(self, Self::Feared) || self.declarative_flags().has(ModFlags::FEARED)
+    }
+
+    pub const fn hexes(self) -> bool {
+        matches!(self, Self::Hexed { .. }) || self.declarative_flags().has(ModFlags::HEXED)
     }
 
     /// Whether this modifier applies Break.
@@ -1843,23 +1878,7 @@ impl ModifierKind {
         match self {
             ModifierKind::AstralStepMark { .. } => StatusFlags::SLOWED,
             ModifierKind::StatMod { delta, flags, .. } => {
-                (if flags.has(ModFlags::STUNNED) {
-                    StatusFlags::STUNNED
-                } else {
-                    0
-                }) | (if flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE) {
-                    StatusFlags::MAGIC_IMMUNE
-                } else {
-                    0
-                }) | (if flags.has(ModFlags::FEARED) {
-                    StatusFlags::FEARED
-                } else {
-                    0
-                }) | (if delta.move_speed < 0 || delta.move_speed_pct < 0 {
-                    StatusFlags::SLOWED
-                } else {
-                    0
-                })
+                modifier_statuses(flags, delta.move_speed < 0 || delta.move_speed_pct < 0)
             }
             ModifierKind::Periodic {
                 amount,
@@ -1868,27 +1887,8 @@ impl ModifierKind {
                 flags,
                 ..
             } => {
-                (if flags.has(ModFlags::STUNNED) {
-                    StatusFlags::STUNNED
-                } else {
-                    0
-                }) | (if flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE) {
-                    StatusFlags::MAGIC_IMMUNE
-                } else {
-                    0
-                }) | (if flags.has(ModFlags::FEARED) {
-                    StatusFlags::FEARED
-                } else {
-                    0
-                }) | (if delta.move_speed < 0 || delta.move_speed_pct < 0 {
-                    StatusFlags::SLOWED
-                } else {
-                    0
-                }) | (if !is_heal && amount > 0 {
-                    StatusFlags::DOT
-                } else {
-                    0
-                })
+                modifier_statuses(flags, delta.move_speed_pct < 0)
+                    | status_if(!is_heal && amount > 0, StatusFlags::DOT)
             }
             ModifierKind::Stacks {
                 stacks, per_stack, ..
@@ -1963,13 +1963,7 @@ impl ModifierKind {
                 }
                 None => 0,
             },
-            ModifierKind::StatBuff { buff, .. } => {
-                if buff.get(crate::Stat::MovePct, 1) < 0 {
-                    StatusFlags::SLOWED
-                } else {
-                    0
-                }
-            }
+            ModifierKind::StatBuff { slows: true, .. } => StatusFlags::SLOWED,
             ModifierKind::ItemBuff { .. } => {
                 let template = crate::item_modifier(self);
                 let slow = self
@@ -2134,7 +2128,6 @@ impl ModifierKind {
     /// Stat representation selecting `ranged_buff` when present for ranged wearers.
     pub const fn stat_buff_for(self, ranged: bool) -> Option<(crate::Buff, u8)> {
         match self {
-            Self::StatBuff { buff, .. } => Some((buff, 1)),
             Self::ItemBuff {
                 item,
                 index,
@@ -2182,6 +2175,20 @@ impl ModifierKind {
             other => other,
         }
     }
+}
+
+fn modifier_statuses(flags: ModFlags, slowed: bool) -> u16 {
+    status_if(flags.has(ModFlags::STUNNED), StatusFlags::STUNNED)
+        | status_if(
+            flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE),
+            StatusFlags::MAGIC_IMMUNE,
+        )
+        | status_if(flags.has(ModFlags::FEARED), StatusFlags::FEARED)
+        | status_if(slowed, StatusFlags::SLOWED)
+}
+
+fn status_if(present: bool, status: u16) -> u16 {
+    if present { status } else { 0 }
 }
 
 /// The effect a spell's own modifier shows, if the spell leaves one.

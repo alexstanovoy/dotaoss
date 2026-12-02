@@ -471,13 +471,11 @@ impl World {
 
     /// Sets the souls an entity holds.
     pub(crate) fn set_souls(&mut self, entity: Entity, count: u32) {
-        if let Some(on_it) = self.modifiers.get_mut(entity) {
-            on_it.set_count(
-                ModifierKind::souls,
-                count,
-                (entity, AbilityId::NECROMASTERY),
-            );
-        }
+        self.modifiers.set_count(
+            ModifierKind::souls,
+            count,
+            (entity, AbilityId::NECROMASTERY),
+        );
     }
 
     /// Which level of an ability an entity has learned. Zero for one that

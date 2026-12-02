@@ -59,16 +59,15 @@ impl World {
         } else {
             to - from
         };
-        let debuff = Mk::StatMod {
-            effect: Ef::BREATHE_FIRE_REDUCTION,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let debuff = Mk::stat_mod(
+            Ef::BREATHE_FIRE_REDUCTION,
+            CoreDispel::Basic,
+            StatDelta {
                 outgoing_damage_pct: -(red as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.spawn_linear_wave(LinearWave {
             owner: dk,
             team: side,
@@ -181,7 +180,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         };
         self.spawn_ground_zone(GroundZone {
@@ -349,20 +348,19 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         });
-        let frost = ((frost_ms > 0 || frost_as > 0) && frost_dur > 0).then_some(Mk::StatMod {
-            effect: Ef::FROST_BREATH_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let frost = ((frost_ms > 0 || frost_as > 0) && frost_dur > 0).then_some(Mk::stat_mod(
+            Ef::FROST_BREATH_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -(frost_ms as i16),
                 attack_speed: -(frost_as as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        });
+            ModFlags::NONE,
+        ));
 
         for &v in affected {
             if !self.alive(v) {

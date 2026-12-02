@@ -8,8 +8,8 @@
 use bota_core::heroes::phoenix::PHOENIX_SUN_UNIT;
 use bota_core::heroes::phoenix::data::PHOENIX_SUN_RAY;
 use bota_core::{
-    Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
-    move_towards, point_ahead, rules as r, turn_towards,
+    Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, facing_towards, move_towards,
+    point_ahead, rules as r, turn_towards,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
@@ -302,13 +302,11 @@ impl World {
             cd_end_tick: 0,
             hit: Vec::new(),
         });
-        let dive_mod = Mk::StatMod {
-            effect: Ef::ICARUS_DIVE,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::FLIES.and(ModFlags::PHASED),
-        };
+        let dive_mod = Mk::state(
+            Ef::ICARUS_DIVE,
+            CoreDispel::No,
+            ModFlags::FLIES.and(ModFlags::PHASED),
+        );
         self.apply_ability_mod(
             u,
             dive_mod,
@@ -495,13 +493,11 @@ impl World {
             swapped: false,
             cd_end_tick: 0,
         });
-        let ray_mod = Mk::StatMod {
-            effect: Ef::SUN_RAY,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::DISARMED.and(ModFlags::FLIES),
-        };
+        let ray_mod = Mk::state(
+            Ef::SUN_RAY,
+            CoreDispel::No,
+            ModFlags::DISARMED.and(ModFlags::FLIES),
+        );
         self.apply_ability_stat_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
         true
     }
@@ -615,13 +611,11 @@ impl World {
     }
 
     fn hide_in_supernova(&mut self, p: Entity, caster: Entity, pos: Vec2, dur: u32) {
-        let hiding = Mk::StatMod {
-            effect: Ef::SUPERNOVA_HIDING,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-        };
+        let hiding = Mk::state(
+            Ef::SUPERNOVA_HIDING,
+            CoreDispel::No,
+            ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+        );
         self.dispel(p, Dispel::Debuffs, DispelPower::Strong);
         if self.is_phoenix_diving(p) {
             self.end_icarus_dive(p);
@@ -678,13 +672,7 @@ impl World {
             Some(hits),
             4,
         );
-        let sun_mod = Mk::StatMod {
-            effect: Ef::PHOENIX_SUN,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let sun_mod = Mk::state(Ef::PHOENIX_SUN, CoreDispel::No, ModFlags::NONE);
         self.apply_ability_mod(sun, sun_mod, Some(u), Ab::SUPERNOVA, Some(life));
         self.hide_in_supernova(u, u, pos, life);
         if let Some(a) = ally {
@@ -788,13 +776,7 @@ impl World {
         let damage = scale_hp(missing, percent, interval, r::TICKS_PER_SECOND);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in self.enemy_area_targets(caster, pos, radius, true) {
-            let debuff = Mk::StatMod {
-                effect: Ef::DYING_LIGHT_DEBUFF,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            };
+            let debuff = Mk::state(Ef::DYING_LIGHT_DEBUFF, CoreDispel::No, ModFlags::NONE);
             self.apply_ability_mod(
                 victim,
                 debuff,
@@ -833,9 +815,9 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     move_speed_pct: -(slow as i16),
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
             };
@@ -918,9 +900,9 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     attack_speed: as_slow as i16,
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
             };
@@ -1158,13 +1140,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(nova.caster), Dk::Magical);
         let enemies = self.enemy_area_targets(nova.caster, nova.pos, radius, true);
         for v in enemies {
-            let debuff = Mk::StatMod {
-                effect: Ef::PHOENIX_SUN_DEBUFF,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            };
+            let debuff = Mk::state(Ef::PHOENIX_SUN_DEBUFF, CoreDispel::No, ModFlags::NONE);
             self.apply_ability_mod(v, debuff, Some(nova.caster), Ab::SUPERNOVA, Some(15));
             if beat_dmg > 0 {
                 self.push_spell_hit(

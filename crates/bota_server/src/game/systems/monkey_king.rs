@@ -319,13 +319,11 @@ impl World {
             );
             self.apply_ability_mod(
                 unit,
-                ModifierKind::StatMod {
-                    effect: EffectId::TREE_DANCE_UNPERCHED_STUN,
-                    dispel: Dispel::Strong,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED,
-                    stackable: false,
-                },
+                ModifierKind::state(
+                    EffectId::TREE_DANCE_UNPERCHED_STUN,
+                    Dispel::Strong,
+                    ModFlags::STUNNED,
+                ),
                 Some(unit),
                 AbilityId::TREE_DANCE,
                 Some(stun_ticks.max(1)),
@@ -493,13 +491,11 @@ impl World {
     ) {
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::StatMod {
-                effect: EffectId::BOUNDLESS_STRIKE_STUN,
-                dispel: Dispel::Strong,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-                stackable: false,
-            },
+            ModifierKind::state(
+                EffectId::BOUNDLESS_STRIKE_STUN,
+                Dispel::Strong,
+                ModFlags::STUNNED,
+            ),
             Some(caster),
             AbilityId::BOUNDLESS_STRIKE,
             Some(stun_ticks),
@@ -717,16 +713,15 @@ impl World {
             if slow > 0 {
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::StatMod {
-                        effect: EffectId::PRIMAL_SPRING_SLOW,
-                        dispel: Dispel::Basic,
-                        delta: StatDelta {
+                    ModifierKind::stat_mod(
+                        EffectId::PRIMAL_SPRING_SLOW,
+                        Dispel::Basic,
+                        StatDelta {
                             move_speed_pct: -slow,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(caster),
                     AbilityId::PRIMAL_SPRING,
                     Some(slow_ticks),
@@ -790,12 +785,15 @@ impl World {
             self.remove_stat_modifiers_where(by, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF
             });
-        } else if let Some(mods) = self.modifiers.get_mut(by) {
-            for h in &mut mods.0 {
-                if h.ticks_left != Some(0) && h.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF {
-                    h.cached_radius = Some(next);
-                }
-            }
+        } else {
+            self.modifiers.edit_matching(
+                by,
+                |held| {
+                    held.ticks_left != Some(0)
+                        && held.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF
+                },
+                |_, extra| extra.cached_radius = Some(next),
+            );
         }
     }
 
@@ -830,24 +828,21 @@ impl World {
         };
         self.put_stat_modifier(
             by,
-            Modifier {
-                cached_radius: Some(charges),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::JINGU_MASTERY_BUFF,
-                        dispel,
-                        delta: StatDelta {
-                            damage: bonus_dmg,
-                            ..StatDelta::ZERO
-                        },
-                        flags: ModFlags::NONE,
-                        stackable: false,
+            Modifier::new(
+                ModifierKind::stat_mod(
+                    EffectId::JINGU_MASTERY_BUFF,
+                    dispel,
+                    StatDelta {
+                        damage: bonus_dmg,
+                        ..StatDelta::ZERO
                     },
-                    Some(by),
-                    Some(Inflictor::Ability(AbilityId::JINGU_MASTERY)),
-                    Some(max_dur),
-                )
-            },
+                    ModFlags::NONE,
+                ),
+                Some(by),
+                Some(Inflictor::Ability(AbilityId::JINGU_MASTERY)),
+                Some(max_dur),
+            )
+            .with_cached_radius(Some(charges)),
         );
     }
 
@@ -864,7 +859,7 @@ impl World {
         let active_charges = self.modifiers.get(by).and_then(|m| {
             m.active()
                 .find(|h| h.kind.effect_id() == EffectId::JINGU_MASTERY_BUFF)
-                .and_then(|h| h.cached_radius)
+                .and_then(|h| self.modifiers.cached_radius(h))
         });
         if let Some(charges) = active_charges {
             self.consume_jingu_charge(by, on, idx, dealt, charges);
@@ -893,29 +888,22 @@ impl World {
         self.disjoint(caster);
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::SHIELDED,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::DAMAGE_IMMUNE,
-                stackable: false,
-            },
+            ModifierKind::state(EffectId::SHIELDED, Dispel::No, ModFlags::DAMAGE_IMMUNE),
             Some(caster),
             AbilityId::MISCHIEF,
             Some(invul_ticks),
         );
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::MISCHIEF_TRANSFORM,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::MISCHIEF_TRANSFORM,
+                Dispel::No,
+                StatDelta {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::MISCHIEF,
             None,
@@ -971,17 +959,15 @@ impl World {
         );
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::WUKONGS_COMMAND_SOLDIER,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE
+            ModifierKind::state(
+                EffectId::WUKONGS_COMMAND_SOLDIER,
+                Dispel::No,
+                ModFlags::INVULNERABLE
                     .and(ModFlags::DISARMED)
                     .and(ModFlags::SILENCED)
                     .and(ModFlags::MUTED)
                     .and(ModFlags::ROOTED),
-                stackable: false,
-            },
+            ),
             Some(caster),
             AbilityId::TRANSFIGURATION,
             Some(duration),
@@ -1065,16 +1051,15 @@ impl World {
         let armor = self.lv_int(caster, &MONKEY_KING_WUKONGS_COMMAND_V.bonus_armor, idx);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::WUKONGS_COMMAND_BUFF,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::WUKONGS_COMMAND_BUFF,
+                Dispel::No,
+                StatDelta {
                     armor_tenths: (armor * 10) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::WUKONGS_COMMAND,
             Some(ticks.max(1)),
@@ -1305,15 +1290,13 @@ impl World {
         });
         self.apply_ability_stat_mod(
             unit,
-            ModifierKind::StatMod {
-                effect: EffectId::TREE_DANCE_PERCH,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::FLIES
+            ModifierKind::state(
+                EffectId::TREE_DANCE_PERCH,
+                Dispel::No,
+                ModFlags::FLIES
                     .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING),
-                stackable: false,
-            },
+            ),
             Some(unit),
             AbilityId::TREE_DANCE,
             None,

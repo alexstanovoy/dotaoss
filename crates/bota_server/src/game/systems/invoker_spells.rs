@@ -37,13 +37,7 @@ impl World {
             trigger: self.invoked_int(caster, &data.damage_trigger),
         };
         let duration = self.invoked_ticks(caster, &data.duration);
-        let mark = ModifierKind::StatMod {
-            effect: Ef::COLD_SNAP,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let mark = ModifierKind::state(Ef::COLD_SNAP, Dispel::Basic, ModFlags::NONE);
         self.apply_ability_mod(uc.target, mark, Some(caster), Ab::COLD_SNAP, Some(duration));
         self.invoker
             .cold_snaps
@@ -95,13 +89,7 @@ impl World {
             mana_regen_tenths: tenths(self.invoked_value(caster, &data.mana_regen)),
             ..StatDelta::ZERO
         };
-        let walk = ModifierKind::StatMod {
-            effect: Ef::GHOST_WALK,
-            dispel: Dispel::No,
-            stackable: false,
-            delta,
-            flags: ModFlags::INVISIBLE,
-        };
+        let walk = ModifierKind::stat_mod(Ef::GHOST_WALK, Dispel::No, delta, ModFlags::INVISIBLE);
         let duration = self.invoked_ticks(caster, &data.duration);
         self.apply_ability_mod(caster, walk, Some(caster), Ab::GHOST_WALK, Some(duration));
         self.ensure_stats(caster);

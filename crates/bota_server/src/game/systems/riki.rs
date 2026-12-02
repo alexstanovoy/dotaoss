@@ -109,7 +109,7 @@ impl World {
         }
         if !ally {
             let buff = Buff::flat(&[(Stat::MovePct, -BLINK_STRIKE_SLOW_PCT)]);
-            let slow = Mk::StatBuff {
+            let slow = crate::game::StatBuff {
                 effect: Ef::RIKI_BLINKSTRIKE_SLOW,
                 buff,
                 undispellable: false,
@@ -179,7 +179,7 @@ impl World {
         );
         if let Some(host) = ally {
             let buff = Buff::flat(&[(Stat::MovePct, TRICKS_OF_THE_TRADE_SCEPTER_MS_PCT)]);
-            let m = Mk::StatBuff {
+            let m = crate::game::StatBuff {
                 effect: Ef::RIKI_TRICKS_OF_THE_TRADE_ALLY,
                 buff,
                 undispellable: true,

@@ -557,13 +557,11 @@ impl World {
         let Some(growth) = kind.neutral().growth else {
             return;
         };
-        if let Some(on_it) = self.modifiers.get_mut(entity) {
-            on_it.set_count(
-                ModifierKind::neutral_upgrade,
-                count,
-                (entity, growth.ability.id()),
-            );
-        }
+        self.modifiers.set_count(
+            ModifierKind::neutral_upgrade,
+            count,
+            (entity, growth.ability.id()),
+        );
         self.raise_bounty(entity, kind.def(), count);
     }
 

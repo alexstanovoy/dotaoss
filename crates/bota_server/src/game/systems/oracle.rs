@@ -326,24 +326,23 @@ impl World {
             self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
         }
         if root_ticks > 0 {
-            let root_mod = ModifierKind::StatMod {
-                effect: EffectId::ORACLE_FORTUNES_END,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::ROOTED,
-                stackable: false,
-            };
+            let root_mod = ModifierKind::state(
+                EffectId::ORACLE_FORTUNES_END,
+                CoreDispel::Basic,
+                ModFlags::ROOTED,
+            );
             self.put_modifier(
                 enemy,
-                Modifier {
+                Modifier::new(
+                    root_mod,
+                    caster,
+                    Some(Inflictor::Ability(AbilityId::FORTUNES_END)),
+                    Some(root_ticks),
+                )
+                .with_extra(crate::game::ModifierExtra {
                     runtime: purge_constantly.then_some(ModifierRuntime::FortunesEndPurge),
-                    ..Modifier::new(
-                        root_mod,
-                        caster,
-                        Some(Inflictor::Ability(AbilityId::FORTUNES_END)),
-                        Some(root_ticks),
-                    )
-                },
+                    ..Default::default()
+                }),
             );
             if purge_constantly
                 && !self.oracle.constant_purge_targets.contains(&enemy)
@@ -373,24 +372,21 @@ impl World {
         let dur = self.lv_ticks(caster, &data.duration, idx);
         let mr_pct = self.lv_int(caster, &data.magic_damage_resistance_pct_tooltip, idx) as i16;
         let mod_kind = if ally {
-            ModifierKind::StatMod {
-                effect: EffectId::ORACLE_FATES_EDICT_RESISTANCE,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::ORACLE_FATES_EDICT_RESISTANCE,
+                CoreDispel::Basic,
+                StatDelta {
                     magic_resist_pct: mr_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            }
+                ModFlags::NONE,
+            )
         } else {
-            ModifierKind::StatMod {
-                effect: EffectId::ORACLE_FATES_EDICT,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::DISARMED,
-                stackable: false,
-            }
+            ModifierKind::state(
+                EffectId::ORACLE_FATES_EDICT,
+                CoreDispel::Basic,
+                ModFlags::DISARMED,
+            )
         };
         self.apply_ability_stat_mod(
             on,
@@ -454,7 +450,7 @@ impl World {
                 .raw,
                 kind: DamageKind::Magical,
                 is_heal: true,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 lethal: false,
                 since: self.tick,
             },
@@ -505,16 +501,15 @@ impl World {
         for ally in self.allies_in_radius(caster, center, radius, true) {
             self.apply_ability_stat_mod(
                 ally,
-                ModifierKind::StatMod {
-                    effect: EffectId::ORACLE_RAIN_OF_DESTINY,
-                    dispel: CoreDispel::No,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::ORACLE_RAIN_OF_DESTINY,
+                    CoreDispel::No,
+                    StatDelta {
                         heal_amp_pct: heal_amp,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::RAIN_OF_DESTINY,
                 Some(RAIN_LINGER_TICKS),
@@ -523,16 +518,15 @@ impl World {
         for enemy in self.enemy_area_targets(caster, center, radius, true) {
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::StatMod {
-                    effect: EffectId::ORACLE_RAIN_OF_DESTINY,
-                    dispel: CoreDispel::No,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::ORACLE_RAIN_OF_DESTINY,
+                    CoreDispel::No,
+                    StatDelta {
                         heal_amp_pct: -heal_amp,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 AbilityId::RAIN_OF_DESTINY,
                 Some(RAIN_LINGER_TICKS),
@@ -587,41 +581,37 @@ impl World {
         let heal_amp_pct = self.lv_int(caster, &data.heal_amp_pct, idx);
         let mut ledger = self
             .modifiers
-            .get_mut(on)
-            .and_then(|mods| mods.promise_ledger())
+            .promise_ledger(on)
             .copied()
             .unwrap_or_default();
         ledger.healing_bonus_pct = heal_amp_pct;
         self.put_modifier(
             on,
-            Modifier {
-                runtime: Some(ModifierRuntime::FalsePromise(ledger)),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::ORACLE_FALSE_PROMISE,
-                        dispel: CoreDispel::No,
-                        delta: StatDelta {
-                            armor_tenths: (bonus_armor * 10) as i16,
-                            ..StatDelta::ZERO
-                        },
-                        flags: ModFlags::NONE,
-                        stackable: false,
+            Modifier::new(
+                ModifierKind::stat_mod(
+                    EffectId::ORACLE_FALSE_PROMISE,
+                    CoreDispel::No,
+                    StatDelta {
+                        armor_tenths: (bonus_armor * 10) as i16,
+                        ..StatDelta::ZERO
                     },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::FALSE_PROMISE)),
-                    Some(dur),
-                )
-            },
+                    ModFlags::NONE,
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::FALSE_PROMISE)),
+                Some(dur),
+            )
+            .with_extra(crate::game::ModifierExtra {
+                runtime: Some(ModifierRuntime::FalsePromise(ledger)),
+                ..Default::default()
+            }),
         );
         if let Some(index) = self
             .oracle
             .false_promises
             .iter()
             .position(|fp| fp.target == on)
-            && let Some(active) = self
-                .modifiers
-                .get_mut(on)
-                .and_then(|mods| mods.promise_ledger())
+            && let Some(active) = self.modifiers.promise_ledger(on)
         {
             *active = self.oracle.false_promises.remove(index).ledger;
             active.healing_bonus_pct = heal_amp_pct;
@@ -630,7 +620,7 @@ impl World {
     }
 
     pub(crate) fn on_false_promise_expired(&mut self, target: Entity, removed: &Modifier) {
-        if let Some(ModifierRuntime::FalsePromise(ledger)) = removed.runtime
+        if let Some(ModifierRuntime::FalsePromise(ledger)) = self.modifiers.runtime(removed)
             && (ledger.healing > 0 || ledger.lethal_damage > 0 || ledger.nonlethal_damage > 0)
         {
             self.oracle.false_promises.push(PromiseSettlement {
@@ -744,40 +734,34 @@ impl World {
         });
         let data = &ORACLE_DIVINERS_DECK_V;
         let kind = match card {
-            CARD_DEATH => ModifierKind::StatMod {
-                effect: EffectId::ORACLE_DECK_DEATH,
-                dispel: CoreDispel::No,
-                delta: StatDelta {
+            CARD_DEATH => ModifierKind::stat_mod(
+                EffectId::ORACLE_DECK_DEATH,
+                CoreDispel::No,
+                StatDelta {
                     spell_amp_pct: self.lv_int(unit, &data.spell_amplification, 0) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
-            CARD_THE_FOOL => ModifierKind::StatMod {
-                effect: EffectId::ORACLE_DECK_THE_FOOL,
-                dispel: CoreDispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
-            CARD_THE_WORLD => ModifierKind::StatMod {
-                effect: EffectId::ORACLE_DECK_THE_WORLD,
-                dispel: CoreDispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
-            CARD_THE_LOVERS => ModifierKind::StatMod {
-                effect: EffectId::ORACLE_DECK_THE_LOVERS,
-                dispel: CoreDispel::No,
-                delta: StatDelta {
+                ModFlags::NONE,
+            ),
+            CARD_THE_FOOL => ModifierKind::state(
+                EffectId::ORACLE_DECK_THE_FOOL,
+                CoreDispel::No,
+                ModFlags::NONE,
+            ),
+            CARD_THE_WORLD => ModifierKind::state(
+                EffectId::ORACLE_DECK_THE_WORLD,
+                CoreDispel::No,
+                ModFlags::NONE,
+            ),
+            CARD_THE_LOVERS => ModifierKind::stat_mod(
+                EffectId::ORACLE_DECK_THE_LOVERS,
+                CoreDispel::No,
+                StatDelta {
                     outgoing_heal_amp_pct: self.lv_int(unit, &data.heal_amplification, 0) as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             _ => {
                 let barrier = self.lv_int(unit, &data.barrier_amount, 0).max(1);
                 ModifierKind::Barrier {
@@ -839,7 +823,7 @@ impl World {
                 && self.modifiers.get(e).is_some_and(|m| {
                     m.active().any(|h| {
                         h.kind.effect_id() == EffectId::ORACLE_FORTUNES_END
-                            && h.runtime == Some(ModifierRuntime::FortunesEndPurge)
+                            && self.modifiers.runtime(h) == Some(ModifierRuntime::FortunesEndPurge)
                     })
                 })
         });
@@ -909,13 +893,11 @@ impl World {
             {
                 self.apply_ability_mod(
                     hero,
-                    ModifierKind::StatMod {
-                        effect: EffectId::ORACLE_PROGNOSTICATE,
-                        dispel: CoreDispel::No,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
+                    ModifierKind::state(
+                        EffectId::ORACLE_PROGNOSTICATE,
+                        CoreDispel::No,
+                        ModFlags::NONE,
+                    ),
                     Some(hero),
                     AbilityId::PROGNOSTICATE,
                     None,

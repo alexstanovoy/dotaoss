@@ -16,7 +16,7 @@ use crate::imported_facts;
 use crate::item_data::str_eq;
 use crate::unit::NO_GROWTH;
 use crate::{
-    AbilityData, AbilityDef, Behavior, Buff, Growth, HERO, HeroDef, ModifierKind, Pierces, Talent,
+    AbilityData, AbilityDef, Behavior, Growth, HERO, HeroDef, ModifierKind, Pierces, Talent,
     TalentTree, TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, per_tick_of,
     stated_breakable,
 };
@@ -59,7 +59,7 @@ pub const EARTHSHAKER: UnitDef = UnitDef {
     },
     innate: &[ModifierKind::StatBuff {
         effect: EffectId::SLUGGER,
-        buff: Buff::EMPTY,
+        slows: false,
         undispellable: true,
     }],
     ..HERO

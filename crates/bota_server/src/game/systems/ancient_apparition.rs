@@ -384,16 +384,15 @@ impl World {
                 .max(1);
             self.apply_ability_stat_mod(
                 on,
-                Mk::StatMod {
-                    effect: Ef::CHILLING_TOUCH_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::CHILLING_TOUCH_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -slow,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(by),
                 Ab::CHILLING_TOUCH,
                 Some(slow_ticks),
@@ -636,13 +635,7 @@ impl World {
             if hail.shard_stun_ticks > 0 && self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::COLD_FEET_FREEZE,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    Mk::state(Ef::COLD_FEET_FREEZE, CoreDispel::Strong, ModFlags::STUNNED),
                     Some(hail.owner),
                     Ab::COLD_FEET,
                     Some(hail.shard_stun_ticks),
@@ -694,17 +687,16 @@ impl World {
     fn apply_ice_vortex_debuff(&mut self, victim: Entity, vortex: &IceVortexZone) {
         self.apply_ability_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::ICE_VORTEX,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::ICE_VORTEX,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: vortex.slow_pct,
                     magic_resist_pct: vortex.mr_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(vortex.owner),
             Ab::ICE_VORTEX,
             Some(ICE_VORTEX_LINGER_TICKS),
@@ -745,13 +737,7 @@ impl World {
             if self.alive(target) {
                 self.apply_ability_stat_mod(
                     target,
-                    Mk::StatMod {
-                        effect: Ef::COLD_FEET_FREEZE,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    Mk::state(Ef::COLD_FEET_FREEZE, CoreDispel::Strong, ModFlags::STUNNED),
                     caster,
                     Ab::COLD_FEET,
                     Some(stun_ticks),

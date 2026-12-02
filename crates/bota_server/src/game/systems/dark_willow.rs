@@ -293,16 +293,15 @@ impl World {
         self.disjoint(caster);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::SHADOW_REALM_BUFF,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::SHADOW_REALM_BUFF,
+                CoreDispel::No,
+                StatDelta {
                     attack_range: range_bonus as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::PHASED.and(ModFlags::UNTARGETABLE),
-            },
+                ModFlags::PHASED.and(ModFlags::UNTARGETABLE),
+            ),
             Some(caster),
             AbilityId::SHADOW_REALM,
             Some(duration),
@@ -379,13 +378,7 @@ impl World {
 
         self.apply_ability_mod(
             uc.target,
-            ModifierKind::StatMod {
-                effect: EffectId::CURSED_CROWN,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(EffectId::CURSED_CROWN, CoreDispel::Basic, ModFlags::NONE),
             Some(caster),
             AbilityId::CURSED_CROWN,
             Some(delay),
@@ -511,13 +504,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::DARK_WILLOW_BEDLAM,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(EffectId::DARK_WILLOW_BEDLAM, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::BEDLAM,
             Some(u32::from(duration)),
@@ -648,7 +635,7 @@ impl World {
                     is_heal: false,
                     lethal: true,
                     since: self.tick,
-                    delta: StatDelta::ZERO,
+                    delta: bota_core::PeriodicStats::ZERO,
                     flags: ModFlags::ROOTED,
                 },
                 Some(caster),
@@ -785,13 +772,11 @@ impl World {
                 }
                 self.apply_ability_stat_mod(
                     e,
-                    ModifierKind::StatMod {
-                        effect: EffectId::DARK_WILLOW_FEAR,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::FEARED,
-                    },
+                    ModifierKind::state(
+                        EffectId::DARK_WILLOW_FEAR,
+                        CoreDispel::Basic,
+                        ModFlags::FEARED,
+                    ),
                     Some(imp.caster),
                     AbilityId::TERRORIZE,
                     Some(u32::from(imp.fear_ticks)),

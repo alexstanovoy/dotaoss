@@ -53,6 +53,7 @@ pub(super) fn apply_lycan_form<'a>(
     active: impl Iterator<Item = &'a Modifier>,
     night: bool,
     pace_scale_bp: i32,
+    modifiers: &crate::game::ModifierTable,
 ) {
     let mut form = None;
     for held in active {
@@ -68,7 +69,7 @@ pub(super) fn apply_lycan_form<'a>(
         }
     }
     let Some(form) = form else { return };
-    let level = form.cached_radius.unwrap_or(0) as usize;
+    let level = modifiers.cached_radius(form).unwrap_or(0) as usize;
     let effect = form.kind.effect_id();
     let speed = LYCAN_SHAPESHIFT_V.speed.at(level).int();
     stats.move_speed = stats
@@ -283,17 +284,16 @@ impl World {
         let data = &LYCAN_WOLF_HIGHTAIL_V;
         self.apply_ability_mod(
             wolf,
-            ModifierKind::StatMod {
-                effect: EffectId::LYCAN_WOLF_HIGHTAIL,
-                dispel: Dispel::No,
-                flags: ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
-                stackable: false,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::LYCAN_WOLF_HIGHTAIL,
+                Dispel::No,
+                StatDelta {
                     evasion_pct: data.evasion.first().int() as i16,
                     attack_speed: data.bonus_attack_speed.first().int() as i16,
                     ..StatDelta::ZERO
                 },
-            },
+                ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
+            ),
             Some(wolf),
             AbilityId::LYCAN_WOLF_HIGHTAIL,
             Some(data.duration.first().secs().ticks()),
@@ -336,7 +336,10 @@ impl World {
         match held.kind.effect_id() {
             EffectId::LYCAN_WOLF_FADE => self.restore_lycan_wolf_invisibility(unit),
             EffectId::SHAPESHIFT_TRANSFORM if self.alive(unit) => {
-                self.finish_shapeshift(unit, held.cached_radius.unwrap_or(0) as usize);
+                self.finish_shapeshift(
+                    unit,
+                    self.modifiers.cached_radius(held).unwrap_or(0) as usize,
+                );
             }
             _ => {}
         }
@@ -366,13 +369,7 @@ impl World {
                 ..StatDelta::ZERO
             }
         };
-        let howl_mod = ModifierKind::StatMod {
-            effect: EffectId::HOWL,
-            dispel: Dispel::Basic,
-            delta,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let howl_mod = ModifierKind::stat_mod(EffectId::HOWL, Dispel::Basic, delta, ModFlags::NONE);
         let victims = self.howl_victims(caster, pos, radius, self.time_of_day().night);
         for victim in victims {
             self.apply_ability_stat_mod(victim, howl_mod, Some(caster), AbilityId::HOWL, Some(dur));
@@ -437,21 +434,17 @@ impl World {
         let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, ss_lvl);
         self.put_stat_modifier(
             uc.target,
-            Modifier {
-                cached_radius: Some(ss_lvl as i32),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::WOLF_BITE,
-                        dispel: Dispel::No,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
-                        stackable: false,
-                    },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::WOLF_BITE)),
-                    Some(dur),
-                )
-            },
+            Modifier::new(
+                ModifierKind::state(
+                    EffectId::WOLF_BITE,
+                    Dispel::No,
+                    ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::WOLF_BITE)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(ss_lvl as i32)),
         );
         true
     }
@@ -466,15 +459,13 @@ impl World {
         let delay = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.transformation_time, lvl);
         self.put_modifier(
             caster,
-            Modifier {
-                cached_radius: Some(lvl as i32),
-                ..Modifier::new(
-                    lycan_buff(EffectId::SHAPESHIFT_TRANSFORM, ModFlags::NONE),
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
-                    Some(delay),
-                )
-            },
+            Modifier::new(
+                lycan_buff(EffectId::SHAPESHIFT_TRANSFORM, ModFlags::NONE),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
+                Some(delay),
+            )
+            .with_cached_radius(Some(lvl as i32)),
         );
         true
     }
@@ -483,21 +474,17 @@ impl World {
         let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, lvl);
         self.put_modifier(
             caster,
-            Modifier {
-                cached_radius: Some(lvl as i32),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::SHAPESHIFT,
-                        dispel: Dispel::No,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
-                        stackable: false,
-                    },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
-                    Some(dur),
-                )
-            },
+            Modifier::new(
+                ModifierKind::state(
+                    EffectId::SHAPESHIFT,
+                    Dispel::No,
+                    ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(lvl as i32)),
         );
         self.pulse_shapeshift_speed(caster, lvl);
         self.ensure_stats(caster);
@@ -510,21 +497,17 @@ impl World {
             }
             self.put_stat_modifier(
                 unit,
-                Modifier {
-                    cached_radius: Some(lvl as i32),
-                    ..Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::SHAPESHIFT_SPEED,
-                            dispel: Dispel::No,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
-                            stackable: false,
-                        },
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
-                        Some(LYCAN_AURA_LINGER_TICKS),
-                    )
-                },
+                Modifier::new(
+                    ModifierKind::state(
+                        EffectId::SHAPESHIFT_SPEED,
+                        Dispel::No,
+                        ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
+                    ),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
+                    Some(LYCAN_AURA_LINGER_TICKS),
+                )
+                .with_cached_radius(Some(lvl as i32)),
             );
         }
     }
@@ -566,10 +549,10 @@ impl World {
             since: self.tick,
             effect: EffectId::LYCAN_WOLF_CRIPPLE,
             dispel: Dispel::Basic,
-            delta: StatDelta {
+            delta: bota_core::PeriodicStats {
                 move_speed_pct: -self.lv_int(owner, &data.maim_movement_speed, 0) as i16,
                 attack_speed: -data.maim_attack_speed.first().int() as i16,
-                ..StatDelta::ZERO
+                ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
         };
@@ -661,7 +644,7 @@ impl World {
             if let Some(lvl) = self.modifiers.get(e).and_then(|m| {
                 m.active().find_map(|h| {
                     (h.kind.effect_id() == EffectId::SHAPESHIFT)
-                        .then_some(h.cached_radius.unwrap_or(0).max(0) as usize)
+                        .then_some(self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize)
                 })
             }) {
                 shapeshifted.push((e, lvl));
@@ -701,13 +684,8 @@ impl World {
                 * 10) as i16,
             ..StatDelta::ZERO
         };
-        let modifier = ModifierKind::StatMod {
-            effect: EffectId::FERAL_IMPULSE,
-            dispel: Dispel::No,
-            delta,
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+        let modifier =
+            ModifierKind::stat_mod(EffectId::FERAL_IMPULSE, Dispel::No, delta, ModFlags::NONE);
         for unit in self.lycan_owned_units(caster) {
             self.apply_ability_stat_mod(
                 unit,
@@ -721,13 +699,7 @@ impl World {
 }
 
 fn lycan_buff(effect: EffectId, flags: ModFlags) -> ModifierKind {
-    ModifierKind::StatMod {
-        effect,
-        dispel: Dispel::No,
-        delta: StatDelta::ZERO,
-        flags,
-        stackable: false,
-    }
+    ModifierKind::state(effect, Dispel::No, flags)
 }
 
 fn wolf_ability(id: AbilityId) -> AbilityState {

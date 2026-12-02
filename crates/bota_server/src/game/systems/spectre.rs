@@ -391,16 +391,15 @@ impl World {
         for enemy in self.enemy_area_targets(caster, center, fear_aoe, true) {
             self.apply_ability_stat_mod(
                 enemy,
-                Mk::StatMod {
-                    effect: Ef::HAUNT_FEAR,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::HAUNT_FEAR,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -slow,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::FEARED,
-                },
+                    ModFlags::FEARED,
+                ),
                 Some(caster),
                 Ab::HAUNT,
                 Some(fear_ticks),
@@ -528,13 +527,7 @@ impl World {
             .max(1);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::DISPERSION_BOOST,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::DISPERSION_BOOST, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::DISPERSION,
             Some(dur),
@@ -622,13 +615,7 @@ impl World {
             if self.is_hero(enemy) {
                 self.apply_ability_mod(
                     enemy,
-                    Mk::StatMod {
-                        effect: Ef::SPECTRAL_DAGGER_TRACK,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    },
+                    Mk::state(Ef::SPECTRAL_DAGGER_TRACK, CoreDispel::Basic, ModFlags::NONE),
                     Some(d.caster),
                     Ab::SPECTRAL_DAGGER,
                     Some(d.hero_path_duration),
@@ -760,20 +747,19 @@ impl World {
     ) {
         self.apply_ability_mod(
             target,
-            Mk::StatMod {
+            Mk::stat_mod(
                 effect,
-                dispel: if speed < 0 {
+                if speed < 0 {
                     CoreDispel::Basic
                 } else {
                     CoreDispel::No
                 },
-                stackable: false,
-                delta: StatDelta {
+                StatDelta {
                     move_speed_pct: speed,
                     ..StatDelta::ZERO
                 },
                 flags,
-            },
+            ),
             Some(caster),
             ability,
             Some(ticks),

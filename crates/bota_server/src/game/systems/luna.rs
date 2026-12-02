@@ -99,17 +99,16 @@ impl World {
         let bonus_ms = self.lv_int(caster, &LUNA_LUNAR_ORBIT_V.bonus_movement_speed, level);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::LUNAR_ORBIT,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::LUNAR_ORBIT,
+                Dispel::No,
+                StatDelta {
                     incoming_damage_pct: -(dmg_red as i16),
                     move_speed_pct: bonus_ms as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::LUNAR_ORBIT,
             Some(duration),
@@ -259,21 +258,13 @@ impl World {
 
         self.put_modifier(
             host,
-            Modifier {
-                cached_radius: Some(level as i32),
-                ..Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::ECLIPSE,
-                        dispel: Dispel::No,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::ECLIPSE)),
-                    Some(eclipse_ticks),
-                )
-            },
+            Modifier::new(
+                ModifierKind::state(EffectId::ECLIPSE, Dispel::No, ModFlags::NONE),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::ECLIPSE)),
+                Some(eclipse_ticks),
+            )
+            .with_cached_radius(Some(level as i32)),
         );
         self.spawn_ground_zone(GroundZone {
             owner: caster,
@@ -421,7 +412,7 @@ impl World {
                     && let (Some(caster), Some(left), Some(total)) =
                         (held.source, held.ticks_left, held.ticks_total)
                 {
-                    let lvl = held.cached_radius.unwrap_or(0).max(0) as usize;
+                    let lvl = self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize;
                     let interval = self
                         .lv_ticks(caster, &LUNA_ECLIPSE_V.beam_interval, lvl)
                         .max(1);
@@ -462,16 +453,15 @@ impl World {
             for u in targets {
                 let dmg = if u == luna { self_dmg } else { ally_dmg };
                 let fresh = Modifier::new(
-                    ModifierKind::StatMod {
-                        effect: EffectId::LUNAR_BLESSING,
-                        dispel: Dispel::No,
-                        delta: StatDelta {
+                    ModifierKind::stat_mod(
+                        EffectId::LUNAR_BLESSING,
+                        Dispel::No,
+                        StatDelta {
                             damage: dmg as i16,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(luna),
                     Some(Inflictor::Ability(AbilityId::LUNAR_BLESSING)),
                     Some(rules::AURA_LINGER_TICKS),

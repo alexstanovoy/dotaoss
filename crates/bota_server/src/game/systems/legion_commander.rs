@@ -122,16 +122,15 @@ impl World {
         ) > 0;
         let amp_dmg = (i64::from(total_dmg) * i64::from(amp) / i64::from(rules::NOMINAL_BP)) as i32;
         let mut eligible_post_mr: i64 = 0;
-        let slow_mod = Mk::StatMod {
-            effect: Ef::OVERWHELMING_ODDS_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::OVERWHELMING_ODDS_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -(slow_pct as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for &victim in enemies {
             if count_non_hero || self.is_non_illusion_hero(victim) {
                 let post_mr = self.stats.get(victim).map_or(amp_dmg, |st| {
@@ -179,16 +178,15 @@ impl World {
         if bonus_as > 0 && dur > 0 {
             self.apply_ability_mod(
                 caster,
-                Mk::StatMod {
-                    effect: Ef::OVERWHELMING_ODDS,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::OVERWHELMING_ODDS,
+                    CoreDispel::Basic,
+                    StatDelta {
                         attack_speed: bonus_as as i16,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Ab::OVERWHELMING_ODDS,
                 Some(dur),
@@ -286,16 +284,15 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        let immunity_mod = (immunity_dur > 0).then_some(Mk::StatMod {
-            effect: Ef::PRESS_THE_ATTACK_IMMUNITY,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let immunity_mod = (immunity_dur > 0).then_some(Mk::stat_mod(
+            Ef::PRESS_THE_ATTACK_IMMUNITY,
+            CoreDispel::Basic,
+            StatDelta {
                 magic_resist_pct: immunity_resist,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::DEBUFF_IMMUNE,
-        });
+            ModFlags::DEBUFF_IMMUNE,
+        ));
         for ally in allies {
             self.dispel(ally, Dispel::Debuffs, DispelPower::Strong);
             self.apply_ability_mod(ally, buff, Some(caster), Ab::PRESS_THE_ATTACK, Some(dur));
@@ -510,13 +507,11 @@ impl World {
         );
         self.apply_ability_stat_mod(
             defender,
-            Mk::StatMod {
-                effect: Ef::MOMENT_OF_COURAGE_LIFESTEAL,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(
+                Ef::MOMENT_OF_COURAGE_LIFESTEAL,
+                CoreDispel::Basic,
+                ModFlags::NONE,
+            ),
             Some(defender),
             Ab::MOMENT_OF_COURAGE,
             Some(buff_dur),
@@ -557,38 +552,28 @@ impl World {
         let reward = self.lv_int(caster, &LEGION_COMMANDER_DUEL_V.reward_damage, lvl);
         let caster_flags = ModFlags::TAUNTED.and(ModFlags::MUTED);
         let target_flags = caster_flags.and(ModFlags::SILENCED);
-        let duel = |opponent: Entity, flags: ModFlags| Modifier {
-            cached_radius: Some(reward),
-            ..Modifier::new(
-                Mk::StatMod {
-                    effect: Ef::DUEL,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags,
-                },
+        let duel = |opponent: Entity, flags: ModFlags| {
+            Modifier::new(
+                Mk::state(Ef::DUEL, CoreDispel::No, flags),
                 Some(opponent),
                 Some(Inflictor::Ability(Ab::DUEL)),
                 Some(dur),
             )
+            .with_cached_radius(Some(reward))
         };
         // Build 6997: the challenged target's status resistance sets one
         // deadline that both duelists share.
         let mut on_target = duel(caster, target_flags);
-        self.adjust_modifier_duration(uc.target, &mut on_target);
+        self.adjust_modifier_duration(uc.target, &mut on_target.modifier);
         for (wearer, opponent, flags) in [
             (caster, uc.target, caster_flags),
             (uc.target, caster, target_flags),
         ] {
             self.cancel_action(wearer);
             self.order_cast_off(wearer);
-            self.apply_modifier(
-                ApplyCtx::fixed(wearer),
-                Modifier {
-                    ticks_left: on_target.ticks_left,
-                    ..duel(opponent, flags)
-                },
-            );
+            let mut modifier = duel(opponent, flags);
+            modifier.modifier.ticks_left = on_target.modifier.ticks_left;
+            self.apply_modifier(ApplyCtx::fixed(wearer), modifier);
             self.set_target(wearer, opponent);
             self.ensure_stats(wearer);
         }
@@ -625,7 +610,10 @@ impl World {
         let duel_info = self.modifiers.get(fallen).and_then(|m| {
             m.active().find_map(|h| {
                 if h.kind.effect_id() == Ef::DUEL {
-                    Some((h.source?, h.cached_radius.unwrap_or(10).max(0) as u32))
+                    Some((
+                        h.source?,
+                        self.modifiers.cached_radius(h).unwrap_or(10).max(0) as u32,
+                    ))
                 } else {
                     None
                 }

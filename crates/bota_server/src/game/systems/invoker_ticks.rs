@@ -468,13 +468,11 @@ impl World {
                     ticks,
                 );
             }
-            let disarm = ModifierKind::StatMod {
-                effect: Ef::DEAFENING_BLAST_DISARM,
-                dispel: Dispel::Basic,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::DISARMED,
-            };
+            let disarm = ModifierKind::state(
+                Ef::DEAFENING_BLAST_DISARM,
+                Dispel::Basic,
+                ModFlags::DISARMED,
+            );
             let disarm_ticks = Some(u32::try_from(front.secondary).unwrap_or(0));
             self.apply_ability_mod(
                 victim,
@@ -513,7 +511,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         };
         for &victim in victims.iter() {
@@ -583,16 +581,15 @@ impl World {
         });
         wall.inside.retain(|(unit, _)| victims.contains(unit));
         let amp = self.outgoing_spell_amp_bp(Some(wall.owner), DamageKind::Magical);
-        let slow = ModifierKind::StatMod {
-            effect: Ef::ICE_WALL_SLOW,
-            dispel: Dispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let slow = ModifierKind::stat_mod(
+            Ef::ICE_WALL_SLOW,
+            Dispel::No,
+            StatDelta {
                 move_speed_pct: i16::try_from(wall.slow_pct).unwrap_or(i16::MIN),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for &victim in victims.iter() {
             self.apply_ability_mod(
                 victim,
@@ -678,17 +675,16 @@ impl World {
         let data = &d::INVOKER_GHOST_WALK_V;
         let radius = self.invoked_radius(walker, &data.area_of_effect);
         let linger = self.invoked_ticks(walker, &data.aura_fade_time);
-        let slow = ModifierKind::StatMod {
-            effect: Ef::GHOST_WALK_SLOW,
-            dispel: Dispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let slow = ModifierKind::stat_mod(
+            Ef::GHOST_WALK_SLOW,
+            Dispel::No,
+            StatDelta {
                 move_speed_pct: i16::try_from(self.invoked_int(walker, &data.enemy_slow))
                     .unwrap_or(0),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let shard = self.invoked_int(walker, &data.apply_ice_wall_debuff) > 0;
         let victims = self.enemy_area_targets(walker, at, radius, false);
         for &victim in victims.iter() {
@@ -702,16 +698,15 @@ impl World {
 
     fn chill_from_ghost_walk(&mut self, walker: Entity, victim: Entity, linger: u32) {
         let wall = &d::INVOKER_ICE_WALL_V;
-        let slow = ModifierKind::StatMod {
-            effect: Ef::ICE_WALL_SLOW,
-            dispel: Dispel::No,
-            stackable: false,
-            delta: StatDelta {
+        let slow = ModifierKind::stat_mod(
+            Ef::ICE_WALL_SLOW,
+            Dispel::No,
+            StatDelta {
                 move_speed_pct: i16::try_from(self.invoked_int(walker, &wall.slow)).unwrap_or(0),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(victim, slow, Some(walker), Ab::GHOST_WALK, Some(linger));
         let interval = self.invoked_ticks(walker, &wall.tick_interval).max(1);
         if !self.tick.is_multiple_of(interval) {

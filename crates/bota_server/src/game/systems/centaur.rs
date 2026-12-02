@@ -69,13 +69,7 @@ impl World {
 
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::HOOF_STOMP_WINDUP,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::DISARMED,
-            },
+            Mk::state(Ef::HOOF_STOMP_WINDUP, CoreDispel::No, ModFlags::DISARMED),
             Some(caster),
             Ab::HOOF_STOMP,
             Some(u32::from(windup_ticks)),
@@ -219,16 +213,15 @@ impl World {
                 if shard_slow_pct > 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
-                        Mk::StatMod {
-                            effect: Ef::DOUBLE_EDGE_SLOW,
-                            dispel: CoreDispel::Basic,
-                            stackable: false,
-                            delta: StatDelta {
+                        Mk::stat_mod(
+                            Ef::DOUBLE_EDGE_SLOW,
+                            CoreDispel::Basic,
+                            StatDelta {
                                 move_speed_pct: -shard_slow_pct,
                                 ..StatDelta::ZERO
                             },
-                            flags: ModFlags::NONE,
-                        },
+                            ModFlags::NONE,
+                        ),
                         Some(caster),
                         Ab::DOUBLE_EDGE,
                         Some(shard_slow_ticks),
@@ -337,13 +330,7 @@ impl World {
         let duration = self.lv_ticks(caster, &WORK_HORSE_V.duration, 0).max(1);
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::CENTAUR_WORK_HORSE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::CENTAUR_WORK_HORSE, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::WORK_HORSE,
             Some(duration),
@@ -421,13 +408,11 @@ impl World {
         for runner in runners {
             self.apply_ability_stat_mod(
                 runner,
-                Mk::StatMod {
-                    effect: Ef::CENTAUR_STAMPEDE,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
-                },
+                Mk::state(
+                    Ef::CENTAUR_STAMPEDE,
+                    CoreDispel::No,
+                    ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
+                ),
                 Some(caster),
                 Ab::STAMPEDE,
                 Some(duration),
@@ -473,16 +458,15 @@ impl World {
 
         self.apply_ability_mod(
             ally,
-            Mk::StatMod {
-                effect: Ef::CENTAUR_CART,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::CENTAUR_CART,
+                CoreDispel::No,
+                StatDelta {
                     attack_range: range_bonus,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::INVULNERABLE,
-            },
+                ModFlags::INVULNERABLE,
+            ),
             Some(caster),
             Ab::CENTAUR_MOUNT,
             Some(duration),
@@ -661,16 +645,15 @@ impl World {
                 if self.alive(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
-                        Mk::StatMod {
-                            effect: Ef::CENTAUR_STAMPEDE_SLOW,
-                            dispel: CoreDispel::Basic,
-                            stackable: false,
-                            delta: StatDelta {
+                        Mk::stat_mod(
+                            Ef::CENTAUR_STAMPEDE_SLOW,
+                            CoreDispel::Basic,
+                            StatDelta {
                                 move_speed_pct: -st.slow_pct,
                                 ..StatDelta::ZERO
                             },
-                            flags: ModFlags::NONE,
-                        },
+                            ModFlags::NONE,
+                        ),
                         Some(st.owner),
                         Ab::STAMPEDE,
                         Some(st.slow_ticks),

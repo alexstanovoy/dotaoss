@@ -62,7 +62,7 @@ impl World {
         dur: Option<u32>,
     ) {
         let undispellable = effect == E::SHRAPNEL_SLOW || effect == E::ASSASSINATE_TARGET;
-        let k = MK::StatBuff {
+        let k = crate::game::StatBuff {
             effect,
             buff: Buff::flat(st),
             undispellable,

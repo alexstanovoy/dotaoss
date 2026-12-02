@@ -209,13 +209,7 @@ impl World {
             let Some(delta) = self.wanted_orb_delta(unit, at, counts[at]) else {
                 continue;
             };
-            let kind = ModifierKind::StatMod {
-                effect,
-                dispel: Dispel::No,
-                stackable: false,
-                delta,
-                flags: ModFlags::NONE,
-            };
+            let kind = ModifierKind::stat_mod(effect, Dispel::No, delta, ModFlags::NONE);
             self.apply_ability_mod(unit, kind, Some(unit), orb, None);
         }
         self.ensure_stats(unit);

@@ -1583,7 +1583,11 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
             6,
             3,
         ),
-        (RuneInvisibility, bota_core::INVISIBILITY_FADE_TICKS + 6, 1),
+        (
+            ModifierKind::RuneInvisibility,
+            bota_core::INVISIBILITY_FADE_TICKS + 6,
+            1,
+        ),
         (
             ShadowStrike {
                 slow_pct: 60,
@@ -1658,14 +1662,14 @@ fn ensuring_an_aura_receiver_notices_break_after_the_source_was_settled() {
     let mut world = World::new();
     let source = plain_creep(&mut world);
     let receiver = plain_creep(&mut world);
-    let aura = ModifierKind::StatBuff {
+    let aura = crate::game::StatBuff {
         effect: EffectId::BATTLE_HUNGER_SELF_MOVESPEED,
         buff: Buff::flat(&[(Stat::MaxHpPct, 50)]),
         undispellable: false,
     };
     world.put_modifier(
         receiver,
-        Modifier::new(aura, Some(source), None, None).with_breakable(true),
+        aura.modifier(Some(source), None, None).with_breakable(true),
     );
     world.flush_dirty_stats();
     world.ensure_stats(receiver);

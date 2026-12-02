@@ -250,17 +250,16 @@ impl World {
 
         self.pull_drinking_buddies(caster, on, uc.from, uc.to, min_dist, pull_ticks);
 
-        let buff = Mk::StatMod {
-            effect: Ef::TUSK_DRINKING_BUDDIES_BUFF,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let buff = Mk::stat_mod(
+            Ef::TUSK_DRINKING_BUDDIES_BUFF,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed: ms_bonus,
                 armor_tenths,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for recipient in [caster, on] {
             self.apply_ability_stat_mod(
                 recipient,
@@ -363,29 +362,26 @@ impl World {
         if self.alive(on) {
             self.apply_ability_mod(
                 on,
-                Mk::StatMod {
-                    effect: Ef::TUSK_WALRUS_KICK_AIR,
-                    dispel: CoreDispel::Strong,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::STUNNED,
-                },
+                Mk::state(
+                    Ef::TUSK_WALRUS_KICK_AIR,
+                    CoreDispel::Strong,
+                    ModFlags::STUNNED,
+                ),
                 Some(caster),
                 Ab::WALRUS_KICK,
                 Some(air_ticks),
             );
             self.apply_ability_stat_mod(
                 on,
-                Mk::StatMod {
-                    effect: Ef::TUSK_WALRUS_KICK_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::TUSK_WALRUS_KICK_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -slow_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Ab::WALRUS_KICK,
                 Some(slow_ticks),
@@ -513,29 +509,26 @@ impl World {
         }
         self.apply_ability_mod(
             target,
-            Mk::StatMod {
-                effect: Ef::TUSK_WALRUS_PUNCH_AIR,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(
+                Ef::TUSK_WALRUS_PUNCH_AIR,
+                CoreDispel::Strong,
+                ModFlags::STUNNED,
+            ),
             Some(caster),
             Ab::WALRUS_PUNCH,
             Some(air_ticks),
         );
         self.apply_ability_stat_mod(
             target,
-            Mk::StatMod {
-                effect: Ef::TUSK_WALRUS_PUNCH_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::TUSK_WALRUS_PUNCH_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -WALRUS_PUNCH_SLOW_PCT,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::WALRUS_PUNCH,
             Some(air_ticks),
@@ -590,16 +583,15 @@ impl World {
         if !self.is_spell_blocked(on, false) {
             self.apply_ability_stat_mod(
                 on,
-                Mk::StatMod {
-                    effect: Ef::TUSK_TAG_TEAM_SLOW,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::TUSK_TAG_TEAM_SLOW,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -aura.slow_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(aura.owner),
                 Ab::TAG_TEAM,
                 Some(aura.slow_ticks),
@@ -696,16 +688,15 @@ impl World {
             let pulse_dmg = (i64::from(sh.dps_damage) * i64::from(interval)
                 / i64::from(rules::TICKS_PER_SECOND))
             .max(0) as i32;
-            let slow_mod = (sh.dps_slow_pct > 0).then_some(Mk::StatMod {
-                effect: Ef::TUSK_ICE_SHARDS_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            let slow_mod = (sh.dps_slow_pct > 0).then_some(Mk::stat_mod(
+                Ef::TUSK_ICE_SHARDS_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -sh.dps_slow_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            });
+                ModFlags::NONE,
+            ));
             self.spawn_ground_zone(GroundZone {
                 owner: sh.owner,
                 team: sh.team,
@@ -885,15 +876,13 @@ impl World {
     fn apply_snowball_hide(&mut self, caster: Entity, unit: Entity, ticks: u32) {
         self.apply_ability_stat_mod(
             unit,
-            Mk::StatMod {
-                effect: Ef::TUSK_SNOWBALL_MOVEMENT,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::OUT_OF_WORLD
+            Mk::state(
+                Ef::TUSK_SNOWBALL_MOVEMENT,
+                CoreDispel::No,
+                ModFlags::OUT_OF_WORLD
                     .and(ModFlags::ROOTED)
                     .and(ModFlags::DISARMED),
-            },
+            ),
             Some(caster),
             Ab::SNOWBALL,
             Some(ticks.max(1)),
@@ -943,13 +932,7 @@ impl World {
                     }
                     self.apply_ability_mod(
                         v,
-                        Mk::StatMod {
-                            effect: Ef::TUSK_TAG_TEAM,
-                            dispel: CoreDispel::No,
-                            stackable: false,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::NONE,
-                        },
+                        Mk::state(Ef::TUSK_TAG_TEAM, CoreDispel::No, ModFlags::NONE),
                         Some(aura.owner),
                         Ab::TAG_TEAM,
                         Some(2),
@@ -989,16 +972,15 @@ impl World {
                 }
                 self.apply_ability_mod(
                     enemy,
-                    Mk::StatMod {
-                        effect: Ef::TUSK_BITTER_CHILL_SLOW,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::TUSK_BITTER_CHILL_SLOW,
+                        CoreDispel::No,
+                        StatDelta {
                             attack_speed: -slow,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(owner),
                     Ab::BITTER_CHILL,
                     Some(2),

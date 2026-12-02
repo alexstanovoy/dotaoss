@@ -117,21 +117,13 @@ impl World {
         let duration = self.lv_ticks(source, &data.duration, 0);
         self.put_modifier(
             illusion,
-            Modifier {
-                cached_radius: Some(floor),
-                ..Modifier::new(
-                    Mk::StatMod {
-                        effect: Ef::ILLUSORY_ARMAMENTS_BUFF,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    },
-                    Some(source),
-                    Some(Inflictor::Ability(Ab::ILLUSORY_ARMAMENTS)),
-                    Some(duration),
-                )
-            },
+            Modifier::new(
+                Mk::state(Ef::ILLUSORY_ARMAMENTS_BUFF, CoreDispel::No, ModFlags::NONE),
+                Some(source),
+                Some(Inflictor::Ability(Ab::ILLUSORY_ARMAMENTS)),
+                Some(duration),
+            )
+            .with_cached_radius(Some(floor)),
         );
     }
 
@@ -218,16 +210,15 @@ impl World {
         let speed = self.lv_int(caster, &d.lance_speed, lvl).max(1);
         let slow_pct = self.lv_int(caster, &d.movement_speed_pct, lvl);
         let slow_dur = self.lv_ticks(caster, &d.duration, lvl);
-        let slow_mod = Mk::StatMod {
-            effect: Ef::SPIRIT_LANCE_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::SPIRIT_LANCE_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: slow_pct as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let missile = self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -418,13 +409,11 @@ impl World {
     }
 
     fn banish_doppel_units(&mut self, caster: Entity, gathered: &[Entity], delay: u32) {
-        let banish_mod = Mk::StatMod {
-            effect: Ef::DOPPELGANGER_PHASE,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-        };
+        let banish_mod = Mk::state(
+            Ef::DOPPELGANGER_PHASE,
+            CoreDispel::No,
+            ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+        );
         self.apply_ability_stat_mod(
             caster,
             banish_mod,
@@ -618,16 +607,15 @@ impl World {
             return false;
         }
         self.reveal(caster, false);
-        let invis = Mk::StatMod {
-            effect: Ef::JUXTAPOSE_INVIS,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let invis = Mk::stat_mod(
+            Ef::JUXTAPOSE_INVIS,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: invis_ms as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::INVISIBLE.and(ModFlags::PHASED),
-        };
+            ModFlags::INVISIBLE.and(ModFlags::PHASED),
+        );
         self.apply_ability_mod(caster, invis, Some(caster), Ab::JUXTAPOSE, Some(invis_dur));
         self.call_off_aims_at(caster);
         self.ensure_stats(caster);
@@ -871,28 +859,25 @@ impl World {
             s.cooldown = cd;
         }
         let d = &PHANTOM_LANCER_PHANTOM_EDGE_V;
-        let boost = Mk::StatMod {
-            effect: Ef::PHANTOM_RUSH_BOOST,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let boost = Mk::stat_mod(
+            Ef::PHANTOM_RUSH_BOOST,
+            CoreDispel::Basic,
+            StatDelta {
                 agi_delta: self.lv_int(owner, &d.bonus_agility, lvl) as i16,
                 evasion_pct: self.lv_int(owner, &d.evasion, lvl) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::PHASED,
-        };
+            ModFlags::PHASED,
+        );
         self.put_stat_modifier(
             u,
-            Modifier {
-                cached_radius: Some(self.lv_int(owner, &d.bonus_speed, lvl)),
-                ..Modifier::new(
-                    boost,
-                    Some(owner),
-                    Some(Inflictor::Ability(Ab::PHANTOM_RUSH)),
-                    Some(PHANTOM_RUSH_BOOST_TICKS),
-                )
-            },
+            Modifier::new(
+                boost,
+                Some(owner),
+                Some(Inflictor::Ability(Ab::PHANTOM_RUSH)),
+                Some(PHANTOM_RUSH_BOOST_TICKS),
+            )
+            .with_cached_radius(Some(self.lv_int(owner, &d.bonus_speed, lvl))),
         );
         if self.phantom_lancer.rush_trackers.len() >= MAX_RUSH_TRACKERS {
             let old = self.phantom_lancer.rush_trackers.remove(0);

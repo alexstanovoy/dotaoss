@@ -44,7 +44,14 @@ impl World {
             })
     }
 
-    fn put_cm(&mut self, on: Entity, kind: Mk, cm: Entity, ab: Ab, dur: u32) {
+    fn put_cm(
+        &mut self,
+        on: Entity,
+        kind: impl crate::game::AbilityModifier,
+        cm: Entity,
+        ab: Ab,
+        dur: u32,
+    ) {
         self.apply_ability_mod(on, kind, Some(cm), ab, Some(dur));
     }
 
@@ -535,7 +542,8 @@ impl World {
                         &[(Stat::ManaRegen, regen)],
                         true,
                     );
-                    let m = Modifier::new(kind, Some(cm), inf, Some(r::AURA_LINGER_TICKS))
+                    let m = kind
+                        .modifier(Some(cm), inf, Some(r::AURA_LINGER_TICKS))
                         .with_breakable(true);
                     self.apply_modifier(super::modifiers::ApplyCtx::fixed(a), m);
                 }

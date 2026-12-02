@@ -41,7 +41,7 @@ impl World {
 
     fn slow(&mut self, v: Entity, src: Entity, ab: AbilityId, ef: EffectId, pct: i32, dt: u32) {
         let buff = Buff::flat(&[(Stat::MovePct, -pct)]);
-        let kind = ModifierKind::StatBuff {
+        let kind = crate::game::StatBuff {
             effect: ef,
             buff,
             undispellable: false,
@@ -346,7 +346,7 @@ impl World {
                     (Stat::Damage, s * link.stolen_damage),
                     (Stat::AttackSpeed, s * link.stolen_as),
                 ]);
-                let kind = ModifierKind::StatBuff {
+                let kind = crate::game::StatBuff {
                     effect,
                     buff,
                     undispellable: true,
@@ -432,7 +432,7 @@ impl World {
                             (Stat::Damage, sign * link.stolen_damage),
                             (Stat::AttackSpeed, sign * link.stolen_as),
                         ]);
-                        let kind = ModifierKind::StatBuff {
+                        let kind = crate::game::StatBuff {
                             effect: other_ef,
                             buff,
                             undispellable: true,

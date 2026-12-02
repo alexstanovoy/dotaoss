@@ -305,16 +305,15 @@ impl World {
             if self.alive(victim) && slow_pct > 0 {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::THUNDER_STRIKE_SLOW,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::THUNDER_STRIKE_SLOW,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: -i16::from(slow_pct),
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(caster),
                     Ab::THUNDER_STRIKE,
                     Some(u32::from(slow_ticks)),
@@ -867,13 +866,7 @@ impl World {
                 }
                 self.apply_ability_mod(
                     victim,
-                    Mk::StatMod {
-                        effect: Ef::STATIC_STORM,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags,
-                    },
+                    Mk::state(Ef::STATIC_STORM, CoreDispel::No, flags),
                     Some(storm.owner),
                     Ab::STATIC_STORM,
                     Some(2),

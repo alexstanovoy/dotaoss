@@ -318,13 +318,7 @@ impl World {
         self.phase_shift_attacks(caster);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::PHASE_SHIFT,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::INVULNERABLE,
-            },
+            Mk::state(Ef::PHASE_SHIFT, CoreDispel::No, ModFlags::INVULNERABLE),
             Some(caster),
             Ab::PHASE_SHIFT,
             Some(dur),

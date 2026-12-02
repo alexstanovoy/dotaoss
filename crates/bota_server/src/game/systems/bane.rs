@@ -184,9 +184,9 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     damage_pct: -dmg_red,
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
             },
@@ -336,13 +336,7 @@ impl World {
         ] {
             let Some(ticks) = ticks else { continue };
             let modifier = Modifier::new(
-                Mk::StatMod {
-                    effect,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags,
-                },
+                Mk::state(effect, CoreDispel::Basic, flags),
                 Some(entry.caster),
                 Some(Inflictor::Ability(Ab::NIGHTMARE)),
                 Some(ticks),
@@ -352,10 +346,7 @@ impl World {
             } else {
                 self.apply_modifier(
                     super::modifiers::ApplyCtx::fixed(entry.victim),
-                    Modifier {
-                        allegiance: Some(allegiance),
-                        ..modifier
-                    },
+                    modifier.with_allegiance(allegiance),
                 );
             }
         }
@@ -477,13 +468,7 @@ impl World {
             .max(1);
         self.apply_ability_stat_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::BANE_FIENDS_GRIP,
-                dispel: CoreDispel::Strong,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED,
-            },
+            Mk::state(Ef::BANE_FIENDS_GRIP, CoreDispel::Strong, ModFlags::STUNNED),
             Some(caster),
             Ab::FIENDS_GRIP,
             Some(duration),

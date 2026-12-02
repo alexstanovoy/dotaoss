@@ -480,16 +480,12 @@ fn status_resistance_negative_sr_debuff_amp_and_rot_exclusion() {
     // Give caster +15% Debuff Amp (Timeless Enhancement) via StatBuff.
     world.put_modifier(
         caster,
-        Modifier::new(
-            ModifierKind::StatBuff {
-                effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
-                buff: bota_core::Buff::flat(&[(Stat::DebuffAmpPct, 15)]),
-                undispellable: false,
-            },
-            Some(caster),
-            None,
-            Some(300),
-        ),
+        crate::game::StatBuff {
+            effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
+            buff: bota_core::Buff::flat(&[(Stat::DebuffAmpPct, 15)]),
+            undispellable: false,
+        }
+        .modifier(Some(caster), None, Some(300)),
     );
     world.settle();
     assert_eq!(stats_of(&world, victim).status_resist_bp, -1000);
@@ -700,16 +696,12 @@ fn hitting_direct_debuffs_apply_status_resist_and_debuff_amp() {
     world.applied.insert(victim, mods);
     world.put_modifier(
         attacker,
-        Modifier::new(
-            ModifierKind::StatBuff {
-                effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
-                buff: bota_core::Buff::flat(&[(Stat::DebuffAmpPct, 20)]),
-                undispellable: false,
-            },
-            Some(attacker),
-            None,
-            Some(600),
-        ),
+        crate::game::StatBuff {
+            effect: EffectId::LION_TO_HELL_AND_BACK_BUFF,
+            buff: bota_core::Buff::flat(&[(Stat::DebuffAmpPct, 20)]),
+            undispellable: false,
+        }
+        .modifier(Some(attacker), None, Some(600)),
     );
     world.settle();
 
@@ -860,7 +852,7 @@ fn periodic_dot_compresses_tick_period_under_status_resistance_to_preserve_total
                     is_heal: false,
                     lethal: true,
                     since: world.tick,
-                    delta: bota_core::StatDelta::ZERO,
+                    delta: bota_core::PeriodicStats::ZERO,
                     flags: bota_core::ModFlags::NONE,
                 },
                 Some(caster),

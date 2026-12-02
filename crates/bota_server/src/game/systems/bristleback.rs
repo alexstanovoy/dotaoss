@@ -333,16 +333,15 @@ impl World {
             .clamp(-100, 100) as i16;
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::BRISTLEBACK_ACTIVE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::BRISTLEBACK_ACTIVE,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: ms_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::DISARMED,
-            },
+                ModFlags::DISARMED,
+            ),
             Some(caster),
             Ab::BRISTLEBACK,
             Some(total_dur),

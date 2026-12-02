@@ -1,8 +1,10 @@
 //! What has been put on an entity: what it does, who put it on and with
 //! what, how long it holds.
 
+use std::num::NonZeroU32;
+
 use bota_core::{
-    ItemModifier, ModifierKind, NeutralAbility, StackPolicy, TickSchedule, item_def, rules,
+    Buff, ItemModifier, ModifierKind, NeutralAbility, StackPolicy, TickSchedule, item_def, rules,
     spell_effect,
 };
 use bota_proto::{AbilityId, Fixed, Inflictor};
@@ -103,7 +105,7 @@ impl crate::engine::StateHash for ModifierRuntime {
     }
 }
 
-/// Compact bitflags packed into a single `u16` on [`Modifier`] so `size_of::<Modifier>() <= 264`.
+/// Lifecycle flags and the resolved allegiance, packed into a single word.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct ModifierFlags(pub u16);
 
@@ -118,6 +120,9 @@ impl ModifierFlags {
     const TICK_SCHEDULE_SHIFT: u32 = 6;
     const TICK_SCHEDULE_MASK: u16 = 0b11 << Self::TICK_SCHEDULE_SHIFT;
     pub const LEASHED: Self = Self(1 << 8);
+    const FRIENDLY: u16 = 1 << 9;
+    const HOSTILE: u16 = 1 << 10;
+    const ALLEGIANCE_MASK: u16 = Self::FRIENDLY | Self::HOSTILE;
 
     #[inline]
     pub const fn has(self, flag: Self) -> bool {
@@ -162,12 +167,10 @@ impl ModifierFlags {
 }
 
 /// One modifier on an entity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct Modifier {
     /// What it does, and how much of it there is.
     pub kind: ModifierKind,
-    #[state_hash(ext = 0xB6)]
-    pub(crate) allegiance: Option<ModifierAllegiance>,
     /// Who put it on: the caster, or the bearer of an innate. Absent for the
     /// world's own.
     pub source: Option<Entity>,
@@ -181,18 +184,121 @@ pub struct Modifier {
     /// Packed lifecycle flags (`BREAKABLE`, `PIERCES_IMMUNITY`, `FIXED_DURATION`, `IGNORE_SR`,
     /// `REQUIRES_ACTIVE_ITEM`, `DYNAMIC_ALLEGIANCE`, and 2-bit `TickSchedule`).
     pub flags: ModifierFlags,
-    /// Resolved radius of a timed item callback, captured on creation or refresh.
-    #[state_hash(ext = 0xB5)]
-    pub cached_radius: Option<i32>,
-    #[state_hash(ext = 0x5A)]
-    pub move_speed_bp: i16,
-    #[state_hash(ext = 0x5A)]
-    pub echo_stomp_sleep: Option<EchoStompSleep>,
-    #[state_hash(ext = 0x5E)]
-    pub(crate) runtime: Option<ModifierRuntime>,
+    #[state_hash(skip = "storage handle")]
+    pub(crate) extra: Option<NonZeroU32>,
 }
 
-const _: () = assert!(std::mem::size_of::<Modifier>() <= 264);
+macro_rules! const_assert {
+    ($condition:expr) => {
+        const _: () = assert!($condition);
+    };
+}
+
+const_assert!(std::mem::size_of::<Modifier>() <= 104);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ModifierExtra {
+    pub cached_radius: Option<i32>,
+    pub move_speed_bp: i16,
+    pub echo_stomp_sleep: Option<EchoStompSleep>,
+    pub runtime: Option<ModifierRuntime>,
+    pub(crate) buff: Option<NonZeroU32>,
+}
+
+impl ModifierExtra {
+    const EMPTY: Self = Self {
+        cached_radius: None,
+        move_speed_bp: 0,
+        echo_stomp_sleep: None,
+        runtime: None,
+        buff: None,
+    };
+}
+
+/// Input for the few modifier builders that supply cold state.
+pub struct ModifierWithExtra {
+    pub(crate) modifier: Modifier,
+    pub(crate) extra: ModifierExtra,
+    pub(crate) buff: Option<Buff>,
+}
+
+impl ModifierWithExtra {
+    pub(crate) fn with_breakable(mut self, on: bool) -> Self {
+        self.modifier = self.modifier.with_breakable(on);
+        self
+    }
+}
+
+impl From<Modifier> for ModifierWithExtra {
+    fn from(modifier: Modifier) -> Self {
+        Self {
+            modifier,
+            extra: ModifierExtra::default(),
+            buff: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct StatBuff {
+    pub effect: bota_proto::EffectId,
+    pub buff: Buff,
+    pub undispellable: bool,
+}
+
+impl StatBuff {
+    pub(crate) fn kind(self) -> ModifierKind {
+        ModifierKind::StatBuff {
+            effect: self.effect,
+            undispellable: self.undispellable,
+            slows: self.buff.get(bota_core::Stat::MovePct, 1) < 0,
+        }
+    }
+
+    pub(crate) fn modifier(
+        self,
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        ticks: Option<u32>,
+    ) -> ModifierWithExtra {
+        ModifierWithExtra {
+            buff: Some(self.buff),
+            ..Modifier::new(self.kind(), source, inflictor, ticks).into()
+        }
+    }
+}
+
+/// The ability application helpers accept both ordinary kinds and stat buff templates.
+pub(crate) trait AbilityModifier {
+    fn input(
+        self,
+        source: Option<Entity>,
+        ability: AbilityId,
+        ticks: Option<u32>,
+    ) -> ModifierWithExtra;
+}
+
+impl AbilityModifier for ModifierKind {
+    fn input(
+        self,
+        source: Option<Entity>,
+        ability: AbilityId,
+        ticks: Option<u32>,
+    ) -> ModifierWithExtra {
+        Modifier::new(self, source, Some(Inflictor::Ability(ability)), ticks).into()
+    }
+}
+
+impl AbilityModifier for StatBuff {
+    fn input(
+        self,
+        source: Option<Entity>,
+        ability: AbilityId,
+        ticks: Option<u32>,
+    ) -> ModifierWithExtra {
+        self.modifier(source, Some(Inflictor::Ability(ability)), ticks)
+    }
+}
 
 impl Modifier {
     #[inline]
@@ -266,8 +372,40 @@ impl Modifier {
         self.flags.set(ModifierFlags::PIERCES_IMMUNITY, on);
     }
 
+    pub(crate) fn explicit_allegiance(&self) -> Option<ModifierAllegiance> {
+        match self.flags.0 & ModifierFlags::ALLEGIANCE_MASK {
+            ModifierFlags::FRIENDLY => Some(ModifierAllegiance::Friendly),
+            ModifierFlags::HOSTILE => Some(ModifierAllegiance::Hostile),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn with_allegiance(mut self, allegiance: ModifierAllegiance) -> Self {
+        let flag = match allegiance {
+            ModifierAllegiance::Friendly => ModifierFlags::FRIENDLY,
+            ModifierAllegiance::Hostile => ModifierFlags::HOSTILE,
+        };
+        self.flags.0 = (self.flags.0 & !ModifierFlags::ALLEGIANCE_MASK) | flag;
+        self
+    }
+
+    pub(crate) fn with_cached_radius(self, cached_radius: Option<i32>) -> ModifierWithExtra {
+        self.with_extra(ModifierExtra {
+            cached_radius,
+            ..Default::default()
+        })
+    }
+
+    pub(crate) fn with_extra(self, extra: ModifierExtra) -> ModifierWithExtra {
+        ModifierWithExtra {
+            modifier: self,
+            extra,
+            buff: None,
+        }
+    }
+
     pub(crate) fn allegiance(&self) -> ModifierAllegiance {
-        self.allegiance.unwrap_or_else(|| {
+        self.explicit_allegiance().unwrap_or_else(|| {
             if modifier_is_harmful(self.kind) {
                 ModifierAllegiance::Hostile
             } else {
@@ -356,17 +494,12 @@ impl Modifier {
         flags.set(ModifierFlags::LEASHED, kind_leashes(kind));
         Modifier {
             kind,
-            allegiance: None,
             source,
             inflictor,
             ticks_left,
             ticks_total: ticks_left,
             flags,
-            move_speed_bp: 0,
-            echo_stomp_sleep: None,
-            runtime: None,
-            cached_radius: item_mod
-                .and_then(|template| template.movement_steal.map(|steal| steal.radius)),
+            extra: None,
         }
     }
 }
@@ -570,8 +703,13 @@ fn stack_policy(kind: ModifierKind) -> StackPolicy {
 
 /// Whether putting `fresh` on takes `held` off, driven by declarative [`StackPolicy`]
 /// plus a small set of identity predicates where multiple variants or keys share a kind.
-fn replaces_instance(fresh: &Modifier, held: &Modifier) -> bool {
-    let same_kind = std::mem::discriminant(&held.kind) == std::mem::discriminant(&fresh.kind);
+fn replaces_instance(
+    fresh: &Modifier,
+    held: &Modifier,
+    fresh_runtime: Option<ModifierRuntime>,
+    runtime: &impl Fn(&Modifier) -> Option<ModifierRuntime>,
+) -> bool {
+    let same_kind = held.kind.same_kind(fresh.kind);
     if !same_kind {
         return false;
     }
@@ -597,7 +735,7 @@ fn replaces_instance(fresh: &Modifier, held: &Modifier) -> bool {
     }
     let effect = fresh.kind.effect_id();
     if effect == bota_proto::EffectId::FLUX_DEBUFF && held.kind.effect_id() == effect {
-        return held.source == fresh.source && held.runtime == fresh.runtime;
+        return held.source == fresh.source && runtime(held) == fresh_runtime;
     }
     let same_identity = match (held.kind, fresh.kind) {
         // Keep unlanded Earth Spike knock-ups independent so overlapping casts both deal damage.
@@ -675,7 +813,7 @@ fn replaces_instance(fresh: &Modifier, held: &Modifier) -> bool {
 /// Invariant: callers in `systems/` must remove modifiers through
 /// [`crate::game::World::remove_modifiers_where`] rather than mutating `.0` directly so
 /// cleanup hooks (`temp_mana`, restoration sync, health-pool floor, expiry triggers) always run.
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct Modifiers(pub Vec<Modifier>);
 
 impl Modifiers {
@@ -689,16 +827,6 @@ impl Modifiers {
     pub fn working(&self, immune: bool) -> impl Iterator<Item = &Modifier> {
         self.active()
             .filter(move |held| !modifier_suppressed_by_immunity(held, immune))
-    }
-
-    pub(crate) fn promise_ledger(&mut self) -> Option<&mut PromiseLedger> {
-        self.0
-            .iter_mut()
-            .filter(|held| held.ticks_left != Some(0))
-            .find_map(|held| match &mut held.runtime {
-                Some(ModifierRuntime::FalsePromise(ledger)) => Some(ledger),
-                _ => None,
-            })
     }
 
     /// Removes every modifier matching `remove` (preserving relative order of kept modifiers)
@@ -767,7 +895,12 @@ impl Modifiers {
     /// renewing what it holds. Kinds a put admits beside, or carries state
     /// over into, are never renewable, nor are those whose clock is a stat
     /// input.
-    pub(crate) fn renewable(&mut self, fresh: &Modifier) -> Option<&mut Modifier> {
+    fn renewable(
+        &mut self,
+        fresh: &Modifier,
+        fresh_runtime: Option<ModifierRuntime>,
+        runtime: impl Fn(&Modifier) -> Option<ModifierRuntime>,
+    ) -> Option<&mut Modifier> {
         if matches!(
             fresh.kind,
             ModifierKind::ItemBuff { .. } | ModifierKind::Periodic { .. }
@@ -777,8 +910,8 @@ impl Modifiers {
             return None;
         }
         let only = {
-            let mut replaced =
-                (0..self.0.len()).filter(|&at| replaces_instance(fresh, &self.0[at]));
+            let mut replaced = (0..self.0.len())
+                .filter(|&at| replaces_instance(fresh, &self.0[at], fresh_runtime, &runtime));
             let only = replaced.next()?;
             replaced.next().is_none().then_some(only)?
         };
@@ -786,6 +919,7 @@ impl Modifiers {
         let same = held.ticks_left.is_some_and(|left| left > 0)
             && *held
                 == Modifier {
+                    extra: held.extra,
                     ticks_left: held.ticks_left,
                     ticks_total: held.ticks_total,
                     ..*fresh
@@ -797,15 +931,25 @@ impl Modifiers {
     /// record, and a neutral's spell the same spell (the same source's, for
     /// those [`per_source`](bota_core::NeutralAbility::per_source) keeps
     /// apart). Its time left is its full length from here.
-    pub fn put(&mut self, mut modifier: Modifier) -> Option<Modifier> {
+    pub fn put(&mut self, modifier: Modifier) -> Option<Modifier> {
+        self.put_with(modifier, None, |_| None, |_| {}).1
+    }
+
+    fn put_with(
+        &mut self,
+        mut modifier: Modifier,
+        fresh_runtime: Option<ModifierRuntime>,
+        runtime: impl Fn(&Modifier) -> Option<ModifierRuntime>,
+        mut retire: impl FnMut(Modifier),
+    ) -> (bool, Option<Modifier>) {
         if matches!(modifier.kind, ModifierKind::ItemBuff { .. })
             && checked_item_modifier(modifier.kind).is_none()
         {
-            return None;
+            return (false, None);
         }
         let previous = self
             .active()
-            .find(|held| replaces_instance(&modifier, held));
+            .find(|held| replaces_instance(&modifier, held, fresh_runtime, &runtime));
         let prev_kind = previous.map(|held| held.kind);
         let prev_tango_timer = if modifier.kind.effect_id() == bota_proto::EffectId::TANGO_HEAL {
             previous.and_then(|held| held.ticks_left.map(|left| (left, held.ticks_total)))
@@ -820,7 +964,13 @@ impl Modifiers {
             amount,
         } = &mut modifier.kind
         {
-            let template = *item_def(*item)?.modifiers.get(usize::from(*index))?;
+            let template = checked_item_modifier(ModifierKind::ItemBuff {
+                item: *item,
+                index: *index,
+                since: *since,
+                amount: *amount,
+            })
+            .expect("item modifier was validated");
             if (template.pulse.is_some()
                 || template.collection_period.is_some()
                 || template.movement_steal.is_some()
@@ -850,7 +1000,13 @@ impl Modifiers {
             ticks_total,
             ..modifier
         };
-        self.0.retain(|held| !replaces_instance(&modifier, held));
+        self.0.retain(|held| {
+            let replaced = replaces_instance(&modifier, held, fresh_runtime, &runtime);
+            if replaced {
+                retire(*held);
+            }
+            !replaced
+        });
         if let ModifierKind::Shadowraze { stacks, .. } = modifier.kind {
             assert!(stacks > 0);
             let left = modifier.ticks_left.expect("a Shadowraze record runs out");
@@ -871,41 +1027,48 @@ impl Modifiers {
                     .min_by_key(|(_, held)| held.ticks_left.unwrap_or(u32::MAX))
                     .map(|(at, _)| at)
                     .expect("a full Shadowraze source set has an expiry");
-                self.0.remove(at);
+                retire(self.0.remove(at));
             }
         }
-        self.admit(modifier)
+        self.admit(modifier, |held| {
+            matches!(runtime(held), Some(ModifierRuntime::FalsePromise(_)))
+        })
     }
 
     /// Adds a modifier to a unit that may be full
     /// ([`rules::MAX_MODIFIERS_PER_UNIT`]): the modifier with the least time
     /// left, one that ran out first of all, makes room for it. A unit
     /// carrying nothing but untimed ones takes no more.
-    fn admit(&mut self, modifier: Modifier) -> Option<Modifier> {
+    fn admit(
+        &mut self,
+        modifier: Modifier,
+        protected: impl Fn(&Modifier) -> bool,
+    ) -> (bool, Option<Modifier>) {
         let displaced = if self.0.len() >= rules::MAX_MODIFIERS_PER_UNIT {
             let soonest = self
                 .0
                 .iter()
                 .enumerate()
-                .filter(|(_, held)| !matches!(held.runtime, Some(ModifierRuntime::FalsePromise(_))))
+                .filter(|(_, held)| !protected(held))
                 .filter_map(|(at, held)| held.ticks_left.map(|left| (left, at)))
                 .min();
-            let (_, at) = soonest?;
+            let Some((_, at)) = soonest else {
+                return (false, None);
+            };
             Some(self.0.remove(at))
         } else {
             None
         };
         self.0.push(modifier);
-        displaced
+        (true, displaced)
     }
 
     /// Ticks the modifier of `kind`'s kind from `source` still holds: none when it is not on.
     pub fn held_ticks(&self, kind: ModifierKind, source: Option<Entity>) -> u32 {
-        let same = std::mem::discriminant(&kind);
         let effect = kind.effect_id();
         self.active()
             .find(|held| {
-                std::mem::discriminant(&held.kind) == same
+                held.kind.same_kind(kind)
                     && held.kind.effect_id() == effect
                     && held.source == source
             })
@@ -928,14 +1091,18 @@ impl Modifiers {
     /// zero while none is on.
     pub fn count_of(&self, of: fn(u32) -> ModifierKind) -> u32 {
         let sample = of(0);
-        let like = std::mem::discriminant(&sample);
         let effect = sample.effect_id();
         self.active()
-            .find(|held| {
-                std::mem::discriminant(&held.kind) == like && held.kind.effect_id() == effect
-            })
+            .find(|held| held.kind.same_kind(sample) && held.kind.effect_id() == effect)
             .and_then(|held| held.kind.stacks())
             .unwrap_or(0)
+    }
+
+    fn count_position(&self, sample: ModifierKind) -> Option<usize> {
+        let effect = sample.effect_id();
+        self.0
+            .iter()
+            .position(|held| held.kind.same_kind(sample) && held.kind.effect_id() == effect)
     }
 
     /// Sets the count of a counted kind where it stands in the list: put on
@@ -947,12 +1114,7 @@ impl Modifiers {
         count: u32,
         (bearer, ability): (Entity, AbilityId),
     ) {
-        let sample = of(0);
-        let like = std::mem::discriminant(&sample);
-        let effect = sample.effect_id();
-        let at = self.0.iter().position(|held| {
-            std::mem::discriminant(&held.kind) == like && held.kind.effect_id() == effect
-        });
+        let at = self.count_position(of(0));
         match (at, count) {
             (Some(at), 0) => {
                 self.0.remove(at);
@@ -960,12 +1122,15 @@ impl Modifiers {
             (Some(at), _) => self.0[at].kind = of(count),
             (None, 0) => {}
             (None, _) => {
-                self.admit(Modifier::new(
-                    of(count),
-                    Some(bearer),
-                    Some(Inflictor::Ability(ability)),
-                    None,
-                ));
+                self.admit(
+                    Modifier::new(
+                        of(count),
+                        Some(bearer),
+                        Some(Inflictor::Ability(ability)),
+                        None,
+                    ),
+                    |_| false,
+                );
             }
         }
     }
@@ -973,12 +1138,9 @@ impl Modifiers {
     /// Takes off every modifier of one kind from one source, whatever there
     /// is of it.
     pub fn take(&mut self, like: ModifierKind, source: Option<Entity>) {
-        let same = std::mem::discriminant(&like);
         let effect = like.effect_id();
         self.0.retain(|held| {
-            std::mem::discriminant(&held.kind) != same
-                || held.kind.effect_id() != effect
-                || held.source != source
+            !held.kind.same_kind(like) || held.kind.effect_id() != effect || held.source != source
         });
     }
 
@@ -1004,7 +1166,7 @@ impl Modifiers {
     /// that works.
     pub fn outranks(&self, fresh: &Modifier, disabled: impl Fn(&Modifier) -> bool) -> bool {
         self.active().any(|held| {
-            replaces_instance(fresh, held)
+            replaces_instance(fresh, held, None, &|_| None)
                 && match (disabled(held), disabled(fresh)) {
                     (false, true) => true,
                     (true, false) => false,
@@ -1086,6 +1248,481 @@ mod size_tests {
     fn modifier_size_fits_budget() {
         let size = std::mem::size_of::<Modifier>();
         eprintln!("size_of::<Modifier>() = {size}");
-        assert!(size <= 264, "Modifier grew beyond 264 B: {size}");
+        assert!(size <= 104, "Modifier grew beyond 104 B: {size}");
+    }
+
+    #[test]
+    fn recycled_modifier_slots_hash_only_their_current_payloads() {
+        let input = |damage| {
+            StatBuff {
+                effect: bota_proto::EffectId::CRYSTAL_NOVA,
+                buff: Buff::flat(&[(bota_core::Stat::Damage, damage)]),
+                undispellable: false,
+            }
+            .modifier(None, None, Some(1))
+        };
+
+        let mut world = crate::game::World::new();
+        let temporary = world.spawn();
+        let bearer = world.spawn();
+        world.modifiers.insert(bearer, Modifiers::default());
+        let mut recycled = world.clone();
+        recycled.modifiers.insert(temporary, Modifiers::default());
+        recycled.modifiers.put_raw(temporary, input(1));
+        recycled.modifiers.put_raw(bearer, input(10));
+        recycled.modifiers.remove(temporary);
+
+        world.modifiers.put_raw(bearer, input(10));
+        assert_eq!(world.hash(), recycled.hash());
+        let different_payload = world.hash();
+        recycled.modifiers.put_raw(bearer, input(20));
+        assert_ne!(different_payload, recycled.hash());
+        assert_eq!(recycled.modifiers.buffs.slots.len(), 2);
+        assert_eq!(recycled.modifiers.extras.slots.len(), 2);
+    }
+}
+
+#[derive(Clone)]
+enum PayloadSlot<T> {
+    Occupied(T),
+    Vacant(Option<NonZeroU32>),
+}
+
+#[derive(Clone)]
+struct PayloadSlab<T> {
+    slots: Vec<PayloadSlot<T>>,
+    free: Option<NonZeroU32>,
+}
+
+impl<T> Default for PayloadSlab<T> {
+    fn default() -> Self {
+        Self {
+            slots: Vec::new(),
+            free: None,
+        }
+    }
+}
+
+impl<T> PayloadSlab<T> {
+    fn insert(&mut self, value: T) -> NonZeroU32 {
+        if let Some(index) = self.free {
+            let slot = &mut self.slots[index.get() as usize - 1];
+            let PayloadSlot::Vacant(next) = std::mem::replace(slot, PayloadSlot::Occupied(value))
+            else {
+                unreachable!("free-list entry is occupied");
+            };
+            self.free = next;
+            index
+        } else {
+            self.slots.push(PayloadSlot::Occupied(value));
+            NonZeroU32::new(
+                u32::try_from(self.slots.len()).expect("modifier payload capacity exceeded"),
+            )
+            .unwrap()
+        }
+    }
+
+    fn get(&self, index: NonZeroU32) -> &T {
+        let PayloadSlot::Occupied(value) = &self.slots[index.get() as usize - 1] else {
+            panic!("vacant modifier payload");
+        };
+        value
+    }
+
+    fn get_mut(&mut self, index: NonZeroU32) -> &mut T {
+        let PayloadSlot::Occupied(value) = &mut self.slots[index.get() as usize - 1] else {
+            panic!("vacant modifier payload");
+        };
+        value
+    }
+
+    fn remove(&mut self, index: NonZeroU32) -> T {
+        let slot = &mut self.slots[index.get() as usize - 1];
+        let PayloadSlot::Occupied(value) = std::mem::replace(slot, PayloadSlot::Vacant(self.free))
+        else {
+            panic!("vacant modifier payload");
+        };
+        self.free = Some(index);
+        value
+    }
+}
+
+/// A world's modifier rows and the payloads indexed by their compact slots.
+#[derive(Clone)]
+pub struct ModifierTable {
+    rows: Table<Modifiers>,
+    extras: PayloadSlab<ModifierExtra>,
+    buffs: PayloadSlab<Buff>,
+}
+
+impl std::ops::Deref for ModifierTable {
+    type Target = Table<Modifiers>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.rows
+    }
+}
+
+impl std::ops::DerefMut for ModifierTable {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.rows
+    }
+}
+
+impl ModifierTable {
+    pub(crate) fn stat_and_index_tracked() -> Self {
+        Self {
+            rows: Table::stat_and_index_tracked(),
+            extras: PayloadSlab::default(),
+            buffs: PayloadSlab::default(),
+        }
+    }
+
+    pub fn remove(&mut self, target: Entity) -> Option<Modifiers> {
+        let mut row = self.rows.remove(target)?;
+        for held in &mut row.0 {
+            self.release(held);
+        }
+        Some(row)
+    }
+
+    pub fn insert(&mut self, target: Entity, mut row: Modifiers) -> Option<Modifiers> {
+        for held in &mut row.0 {
+            if let Some(index) = held.extra {
+                let mut extra = *self.extras.get(index);
+                extra.buff = extra
+                    .buff
+                    .map(|index| self.buffs.insert(*self.buffs.get(index)));
+                held.extra = Some(self.extras.insert(extra));
+            }
+        }
+        let mut previous = self.rows.insert(target, row)?;
+        for held in &mut previous.0 {
+            self.release(held);
+        }
+        Some(previous)
+    }
+
+    pub(crate) fn extra(&self, held: &Modifier) -> &ModifierExtra {
+        held.extra
+            .map_or(&ModifierExtra::EMPTY, |index| self.extras.get(index))
+    }
+
+    pub(crate) fn extract_where(
+        &mut self,
+        target: Entity,
+        mut remove: impl FnMut(&Modifier, &ModifierExtra) -> bool,
+        removed: &mut Vec<Modifier>,
+    ) -> usize {
+        self.rows.get_mut(target).map_or(0, |row| {
+            row.extract_where(
+                |held| {
+                    let extra = held
+                        .extra
+                        .map_or(&ModifierExtra::EMPTY, |index| self.extras.get(index));
+                    remove(held, extra)
+                },
+                removed,
+            )
+        })
+    }
+
+    pub(crate) fn edit_extra(
+        &mut self,
+        target: Entity,
+        at: usize,
+        edit: impl FnOnce(&mut ModifierExtra),
+    ) {
+        let held = &mut self.rows.get_mut(target).expect("modifier row").0[at];
+        if let Some(index) = held.extra {
+            edit(self.extras.get_mut(index));
+        } else {
+            let mut extra = ModifierExtra::default();
+            edit(&mut extra);
+            if extra != ModifierExtra::default() {
+                held.extra = Some(self.extras.insert(extra));
+            }
+        }
+    }
+
+    pub(crate) fn edit_matching(
+        &mut self,
+        target: Entity,
+        mut matches: impl FnMut(&Modifier) -> bool,
+        mut edit: impl FnMut(&mut Modifier, &mut ModifierExtra),
+    ) {
+        let Some(row) = self.rows.get_mut(target) else {
+            return;
+        };
+        for held in row.0.iter_mut().filter(|held| matches(held)) {
+            if let Some(index) = held.extra {
+                edit(held, self.extras.get_mut(index));
+            } else {
+                let mut extra = ModifierExtra::default();
+                edit(held, &mut extra);
+                if extra != ModifierExtra::default() {
+                    held.extra = Some(self.extras.insert(extra));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn retain_with_extra(
+        &mut self,
+        target: Entity,
+        mut retain: impl FnMut(&Modifier, &mut ModifierExtra) -> bool,
+    ) -> bool {
+        let Some(row) = self.rows.get_mut(target) else {
+            return false;
+        };
+        let before = row.0.len();
+        row.0.retain(|held| {
+            let Some(index) = held.extra else {
+                return retain(held, &mut ModifierExtra::default());
+            };
+            let keep = retain(held, self.extras.get_mut(index));
+            if !keep {
+                Self::release_payload(&mut self.extras, &mut self.buffs, index);
+            }
+            keep
+        });
+        before != row.0.len()
+    }
+
+    pub(crate) fn tether_restoration(
+        &mut self,
+        target: Entity,
+        active_only: bool,
+    ) -> Option<&mut Fixed> {
+        let index = self.rows.get(target)?.0.iter().find_map(|held| {
+            if active_only && held.ticks_left == Some(0) {
+                return None;
+            }
+            match self.runtime(held) {
+                Some(ModifierRuntime::TetherRestoration(_)) => held.extra,
+                _ => None,
+            }
+        })?;
+        match self.extras.get_mut(index).runtime.as_mut() {
+            Some(ModifierRuntime::TetherRestoration(pending)) => Some(pending),
+            _ => unreachable!(),
+        }
+    }
+
+    pub fn cached_radius(&self, held: &Modifier) -> Option<i32> {
+        self.extra(held).cached_radius
+    }
+
+    pub(crate) fn runtime(&self, held: &Modifier) -> Option<ModifierRuntime> {
+        self.extra(held).runtime
+    }
+
+    pub(crate) fn promise_ledger(&mut self, target: Entity) -> Option<&mut PromiseLedger> {
+        let index = self
+            .rows
+            .get(target)?
+            .active()
+            .find_map(|held| match self.runtime(held) {
+                Some(ModifierRuntime::FalsePromise(_)) => held.extra,
+                _ => None,
+            })?;
+        match self.extras.get_mut(index).runtime.as_mut() {
+            Some(ModifierRuntime::FalsePromise(ledger)) => Some(ledger),
+            _ => unreachable!(),
+        }
+    }
+
+    pub(crate) fn stat_buff(&self, held: &Modifier) -> Option<(Buff, u8)> {
+        match held.kind {
+            ModifierKind::StatBuff { .. } => Some((self.buff(held), 1)),
+            kind => kind.stat_buff(),
+        }
+    }
+
+    fn buff(&self, held: &Modifier) -> Buff {
+        self.extra(held)
+            .buff
+            .map_or(Buff::EMPTY, |index| *self.buffs.get(index))
+    }
+
+    pub(crate) fn release(&mut self, held: &mut Modifier) {
+        if let Some(index) = held.extra.take() {
+            Self::release_payload(&mut self.extras, &mut self.buffs, index);
+        }
+    }
+
+    fn release_payload(
+        extras: &mut PayloadSlab<ModifierExtra>,
+        buffs: &mut PayloadSlab<Buff>,
+        index: NonZeroU32,
+    ) {
+        if let Some(buff) = extras.remove(index).buff {
+            buffs.remove(buff);
+        }
+    }
+
+    pub(crate) fn renewable(
+        &mut self,
+        target: Entity,
+        fresh: &Modifier,
+        input: &ModifierWithExtra,
+    ) -> Option<&mut Modifier> {
+        let held =
+            self.rows
+                .get_mut_untracked(target)?
+                .renewable(fresh, input.extra.runtime, |held| {
+                    held.extra.and_then(|index| self.extras.get(index).runtime)
+                })?;
+        let mut extra = held
+            .extra
+            .map_or_else(ModifierExtra::default, |index| *self.extras.get(index));
+        let buff = extra.buff.take().map(|index| self.buffs.get(index));
+        let input_buff = input.buff.as_ref().filter(|buff| **buff != Buff::EMPTY);
+        (extra == input.extra && buff == input_buff).then_some(held)
+    }
+
+    /// Copies a live modifier and its payload for independent application.
+    pub(crate) fn input_from(&self, mut modifier: Modifier) -> ModifierWithExtra {
+        let mut extra = *self.extra(&modifier);
+        let buff = extra.buff.take().map(|index| *self.buffs.get(index));
+        modifier.extra = None;
+        ModifierWithExtra {
+            modifier,
+            extra,
+            buff,
+        }
+    }
+
+    pub(crate) fn put(&mut self, target: Entity, mut input: ModifierWithExtra) -> Option<Modifier> {
+        let row = self.rows.get_mut(target)?;
+        input.modifier.extra = None;
+        input.extra.buff = input
+            .buff
+            .filter(|buff| *buff != Buff::EMPTY)
+            .map(|buff| self.buffs.insert(buff));
+        if input.extra != ModifierExtra::default() {
+            input.modifier.extra = Some(self.extras.insert(input.extra));
+        }
+
+        // Replacement skips removal hooks. Capacity eviction returns the still-valid record
+        // so the caller can run those hooks before releasing its payload.
+        let mut retired = [None; rules::MAX_MODIFIERS_PER_UNIT];
+        let mut retired_count = 0;
+        let (admitted, displaced) = row.put_with(
+            input.modifier,
+            input.extra.runtime,
+            |held| held.extra.and_then(|index| self.extras.get(index).runtime),
+            |held| {
+                if let Some(index) = held.extra {
+                    retired[retired_count] = Some(index);
+                    retired_count += 1;
+                }
+            },
+        );
+        for index in retired[..retired_count].iter().flatten().copied() {
+            Self::release_payload(&mut self.extras, &mut self.buffs, index);
+        }
+        if !admitted {
+            self.release(&mut input.modifier);
+        }
+        displaced
+    }
+
+    pub(crate) fn set_count(
+        &mut self,
+        of: fn(u32) -> ModifierKind,
+        count: u32,
+        (target, ability): (Entity, AbilityId),
+    ) {
+        let Some(row) = self.rows.get_mut(target) else {
+            return;
+        };
+        match (row.count_position(of(0)), count) {
+            (Some(at), 0) => {
+                let mut held = row.0.remove(at);
+                self.release(&mut held);
+            }
+            (Some(at), _) => row.0[at].kind = of(count),
+            (None, 0) => {}
+            (None, _) => self.put_raw(
+                target,
+                Modifier::new(
+                    of(count),
+                    Some(target),
+                    Some(Inflictor::Ability(ability)),
+                    None,
+                ),
+            ),
+        }
+    }
+
+    /// Puts an already admitted modifier from combat code, which has already resolved its duration.
+    pub(crate) fn put_raw(&mut self, target: Entity, modifier: impl Into<ModifierWithExtra>) {
+        if let Some(mut displaced) = self.put(target, modifier.into()) {
+            self.release(&mut displaced);
+        }
+    }
+
+    pub(crate) fn hash_row(&self, entity: Entity, tag: u8, fnv: &mut crate::engine::Fnv) {
+        let Some(row) = self.rows.get(entity) else {
+            return;
+        };
+        fnv.u8(tag);
+        row.0.len().state_hash(fnv);
+        for held in &row.0 {
+            let extra = self.extra(held);
+            let buff = extra
+                .buff
+                .map_or(&Buff::EMPTY, |index| self.buffs.get(index));
+            held.hash_with_extra(fnv, extra, buff);
+        }
+    }
+}
+
+impl StateHash for Modifier {
+    fn state_hash(&self, fnv: &mut crate::engine::Fnv) {
+        assert!(
+            self.extra.is_none(),
+            "stored modifier requires its payload for hashing"
+        );
+        self.hash_with_extra(fnv, &ModifierExtra::EMPTY, &Buff::EMPTY);
+    }
+}
+
+impl Modifier {
+    fn hash_with_extra(&self, fnv: &mut crate::engine::Fnv, extra: &ModifierExtra, buff: &Buff) {
+        if let ModifierKind::StatBuff {
+            effect,
+            undispellable,
+            ..
+        } = self.kind
+        {
+            crate::game::hash::hash_stat_buff(effect, buff, undispellable, fnv);
+        } else {
+            self.kind.state_hash(fnv);
+        }
+        self.source.state_hash(fnv);
+        self.inflictor.state_hash(fnv);
+        self.ticks_left.state_hash(fnv);
+        self.ticks_total.state_hash(fnv);
+        (self.flags.0 & !ModifierFlags::ALLEGIANCE_MASK).state_hash(fnv);
+        let allegiance = self.explicit_allegiance();
+        if allegiance.is_some() {
+            fnv.u8(0xB6);
+            allegiance.state_hash(fnv);
+        }
+        if extra.cached_radius.is_some() {
+            fnv.u8(0xB5);
+            extra.cached_radius.state_hash(fnv);
+        }
+        if extra.move_speed_bp != 0 || extra.echo_stomp_sleep.is_some() {
+            fnv.u8(0x5A);
+            extra.move_speed_bp.state_hash(fnv);
+            extra.echo_stomp_sleep.state_hash(fnv);
+        }
+        if extra.runtime.is_some() {
+            fnv.u8(0x5E);
+            extra.runtime.state_hash(fnv);
+        }
     }
 }

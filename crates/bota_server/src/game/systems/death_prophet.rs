@@ -87,7 +87,7 @@ impl World {
         self.push_spell_hit(Some(o), ab, v, damage, Dk::Magical, damage_amp_bp);
         if slow_pct > 0 && slow_ticks > 0 {
             let buff = Buff::flat(&[(Stat::MovePct, -i32::from(slow_pct))]);
-            let k = Mk::StatBuff {
+            let k = crate::game::StatBuff {
                 effect: EffectId::CRYPT_SWARM_SLOW,
                 buff,
                 undispellable: false,
@@ -303,7 +303,7 @@ impl World {
         self.dp_clear(c, |k| k.effect_id() == EffectId::SPIRIT_SIPHON);
         if stolen > 0 {
             let buff = Buff::flat(&[(Stat::AttackSpeed, stolen)]);
-            let k = Mk::StatBuff {
+            let k = crate::game::StatBuff {
                 effect: EffectId::SPIRIT_SIPHON,
                 buff,
                 undispellable: true,

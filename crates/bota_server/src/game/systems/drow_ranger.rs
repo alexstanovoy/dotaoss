@@ -151,16 +151,15 @@ impl World {
             .max(1);
         self.apply_ability_mod(
             on,
-            Mk::StatMod {
-                effect: Ef::FROST_ARROWS_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::FROST_ARROWS_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: slow_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::FROST_ARROWS,
             Some(dur),
@@ -232,16 +231,15 @@ impl World {
             if slow_pct > 0 && slow_dur > 0 && self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
-                    Mk::StatMod {
-                        effect: Ef::FROST_ARROWS_HYPOTHERMIA_SLOW,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::FROST_ARROWS_HYPOTHERMIA_SLOW,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: -slow_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(caster),
                     Ab::FROST_ARROWS,
                     Some(slow_dur),
@@ -299,16 +297,15 @@ impl World {
         if bonus_ms > 0 {
             self.apply_ability_stat_mod(
                 caster,
-                Mk::StatMod {
-                    effect: Ef::GUST_SELF_BUFF,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::GUST_SELF_BUFF,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: bonus_ms,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Ab::GUST,
                 Some(silence_ticks),
@@ -395,13 +392,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::MULTISHOT_CHANNEL,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::MULTISHOT_CHANNEL, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::MULTISHOT,
             Some(channel_ticks),
@@ -623,17 +614,16 @@ impl World {
     ) {
         self.apply_ability_mod(
             unit,
-            Mk::StatMod {
-                effect: Ef::GLACIER_HILLTOP,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::GLACIER_HILLTOP,
+                CoreDispel::No,
+                StatDelta {
                     attack_range,
                     damage_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(owner),
             Ab::GLACIER,
             Some(2),
@@ -758,13 +748,7 @@ impl World {
                 };
                 self.apply_ability_stat_mod(
                     other,
-                    Mk::StatMod {
-                        effect: Ef::GUST_SILENCE,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags,
-                    },
+                    Mk::state(Ef::GUST_SILENCE, CoreDispel::Basic, flags),
                     Some(w.owner),
                     Ab::GUST,
                     Some(w.silence_ticks),
@@ -1049,16 +1033,15 @@ impl World {
         for (target, owner, agi) in agi_grants {
             self.apply_ability_mod(
                 target,
-                Mk::StatMod {
-                    effect: Ef::PRECISION_AURA_BUFF,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::PRECISION_AURA_BUFF,
+                    CoreDispel::No,
+                    StatDelta {
                         agi_delta: agi,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(owner),
                 Ab::PRECISION_AURA,
                 Some(2),
@@ -1067,13 +1050,7 @@ impl World {
         for hero in marks_active {
             self.apply_ability_mod(
                 hero,
-                Mk::StatMod {
-                    effect: Ef::MARKSMANSHIP_ACTIVE,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                Mk::state(Ef::MARKSMANSHIP_ACTIVE, CoreDispel::No, ModFlags::NONE),
                 Some(hero),
                 Ab::MARKSMANSHIP,
                 Some(2),

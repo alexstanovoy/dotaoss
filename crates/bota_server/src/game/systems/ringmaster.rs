@@ -248,16 +248,15 @@ impl World {
             let mr = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.magic_resist, lvl);
             self.apply_ability_stat_mod(
                 caster,
-                ModifierKind::StatMod {
-                    effect: EffectId::RINGMASTER_WHIP_CHANNEL,
-                    dispel: Dispel::No,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::RINGMASTER_WHIP_CHANNEL,
+                    Dispel::No,
+                    StatDelta {
                         magic_resist_pct: mr as i16,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::DEBUFF_IMMUNE,
-                    stackable: false,
-                },
+                    ModFlags::DEBUFF_IMMUNE,
+                ),
                 Some(caster),
                 AbilityId::TAME_THE_BEASTS,
                 Some(u32::from(max_ticks) + 1),
@@ -337,13 +336,11 @@ impl World {
             );
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::StatMod {
-                    effect: EffectId::RINGMASTER_WHIP_FEAR,
-                    dispel: Dispel::Basic,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::FEARED,
-                    stackable: false,
-                },
+                ModifierKind::state(
+                    EffectId::RINGMASTER_WHIP_FEAR,
+                    Dispel::Basic,
+                    ModFlags::FEARED,
+                ),
                 Some(caster),
                 AbilityId::TAME_THE_BEASTS,
                 Some(fear_ticks),
@@ -404,17 +401,16 @@ impl World {
         }
         self.apply_ability_stat_mod(
             ally,
-            ModifierKind::StatMod {
-                effect: EffectId::RINGMASTER_ESCAPE_ACT,
-                dispel: Dispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::RINGMASTER_ESCAPE_ACT,
+                Dispel::Basic,
+                StatDelta {
                     move_speed_pct: ms_pct as i16,
                     magic_resist_pct: mr_pct as i16,
                     ..StatDelta::ZERO
                 },
                 flags,
-                stackable: false,
-            },
+            ),
             Some(caster),
             AbilityId::ESCAPE_ACT,
             Some(dur),
@@ -556,16 +552,15 @@ impl World {
         let slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
         self.apply_ability_mod(
             victim,
-            ModifierKind::StatMod {
-                effect: EffectId::RINGMASTER_IMPALEMENT_SLOW,
-                dispel: Dispel::Basic,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::RINGMASTER_IMPALEMENT_SLOW,
+                Dispel::Basic,
+                StatDelta {
                     move_speed_pct: -(slow_pct as i16),
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             AbilityId::IMPALEMENT_ARTS,
             Some(slow_dur),
@@ -592,7 +587,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::NONE,
             },
             Some(caster),
@@ -669,16 +664,15 @@ impl World {
                 }
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::StatMod {
-                        effect: EffectId::RINGMASTER_SPOTLIGHT_DEBUFF,
-                        dispel: Dispel::No,
-                        delta: StatDelta {
+                    ModifierKind::stat_mod(
+                        EffectId::RINGMASTER_SPOTLIGHT_DEBUFF,
+                        Dispel::No,
+                        StatDelta {
                             evasion_pct: -(miss as i16),
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                        stackable: false,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(zone.caster),
                     AbilityId::SPOTLIGHT,
                     Some(linger),
@@ -817,12 +811,16 @@ impl World {
 
     fn end_wheel(&mut self, wheel: &WheelBeacon) {
         for &unit in wheel.mesmerized.iter().chain(&wheel.aura_targets) {
-            if self.remove_modifiers_where(unit, crate::game::RemovalReason::Expired, |held| {
-                matches!(
-                    held.kind.effect_id(),
-                    EffectId::RINGMASTER_WHEEL_MESMERIZE | EffectId::RINGMASTER_WHEEL_SLOW
-                ) && held.cached_radius == Some(wheel.token)
-            }) != 0
+            if self.remove_modifiers_where_with_extra(
+                unit,
+                crate::game::RemovalReason::Expired,
+                |held, extra| {
+                    matches!(
+                        held.kind.effect_id(),
+                        EffectId::RINGMASTER_WHEEL_MESMERIZE | EffectId::RINGMASTER_WHEEL_SLOW
+                    ) && extra.cached_radius == Some(wheel.token)
+                },
+            ) != 0
             {
                 self.ensure_stats(unit);
             }
@@ -836,7 +834,7 @@ impl World {
         let mods = self.modifiers.get(unit)?;
         let token = mods.active().find_map(|held| {
             (held.kind.effect_id() == EffectId::RINGMASTER_WHEEL_MESMERIZE && !self.disabled(held))
-                .then_some(held.cached_radius)
+                .then_some(self.modifiers.cached_radius(held))
                 .flatten()
         })?;
         self.ringmaster
@@ -1095,16 +1093,15 @@ impl World {
         let lvl = i32::from(self.level.get(caster).map_or(1, |l| l.0));
         let dur = self.lv_ticks(caster, &RINGMASTER_STRONGMAN_TONIC_V.duration, 0);
         let speed = self.lv_int(caster, &RINGMASTER_STRONGMAN_TONIC_V.projectile_speed, 0);
-        let buff = ModifierKind::StatMod {
-            effect: EffectId::RINGMASTER_STRONGMAN_TONIC,
-            dispel: Dispel::Basic,
-            delta: StatDelta {
+        let buff = ModifierKind::stat_mod(
+            EffectId::RINGMASTER_STRONGMAN_TONIC,
+            Dispel::Basic,
+            StatDelta {
                 str_delta: (base_str + per_lvl * lvl) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-            stackable: false,
-        };
+            ModFlags::NONE,
+        );
         self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -1223,16 +1220,15 @@ impl World {
             affect_allies: false,
             pierces_bkb: false,
             heroes_only: false,
-            modifier: Some(ModifierKind::StatMod {
-                effect: EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            modifier: Some(ModifierKind::stat_mod(
+                EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW,
+                Dispel::No,
+                StatDelta {
                     move_speed_pct: slow as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            }),
+                ModFlags::NONE,
+            )),
             modifier_ticks: linger,
             vision_radius: 0,
         });
@@ -1254,13 +1250,11 @@ impl World {
             .map_or(310, |s| s.move_speed.to_int());
         self.apply_ability_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::RINGMASTER_UNICYCLE,
-                dispel: Dispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::UNBOUNDED_SPEED,
-                stackable: false,
-            },
+            ModifierKind::state(
+                EffectId::RINGMASTER_UNICYCLE,
+                Dispel::No,
+                ModFlags::UNBOUNDED_SPEED,
+            ),
             Some(caster),
             AbilityId::SUMMON_UNICYCLE,
             Some(dur),
@@ -1596,7 +1590,7 @@ impl World {
             self.modifiers.get(*unit).is_some_and(|mods| {
                 mods.active().any(|held| {
                     held.kind.effect_id() == EffectId::RINGMASTER_WHEEL_SLOW
-                        && held.cached_radius == Some(w.token)
+                        && self.modifiers.cached_radius(held) == Some(w.token)
                 })
             })
         });
@@ -1626,24 +1620,21 @@ impl World {
         if w.aura_targets.contains(&enemy) {
             self.put_modifier(
                 enemy,
-                crate::game::Modifier {
-                    cached_radius: Some(w.token),
-                    ..crate::game::Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::RINGMASTER_WHEEL_SLOW,
-                            dispel: Dispel::No,
-                            delta: StatDelta {
-                                move_speed_pct: aura_slow as i16,
-                                ..StatDelta::ZERO
-                            },
-                            flags: ModFlags::NONE,
-                            stackable: false,
+                crate::game::Modifier::new(
+                    ModifierKind::stat_mod(
+                        EffectId::RINGMASTER_WHEEL_SLOW,
+                        Dispel::No,
+                        StatDelta {
+                            move_speed_pct: aura_slow as i16,
+                            ..StatDelta::ZERO
                         },
-                        Some(w.caster),
-                        Some(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER)),
-                        Some(15),
-                    )
-                },
+                        ModFlags::NONE,
+                    ),
+                    Some(w.caster),
+                    Some(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER)),
+                    Some(15),
+                )
+                .with_cached_radius(Some(w.token)),
             );
         }
         if beat_dmg > 0 {
@@ -1694,24 +1685,22 @@ impl World {
             let rem = *w.detonate_ticks_left.get_or_insert(wheel_stun);
             self.put_modifier(
                 enemy,
-                crate::game::Modifier {
-                    cached_radius: Some(w.token),
-                    ..crate::game::Modifier::new(
-                        ModifierKind::StatMod {
-                            effect: EffectId::RINGMASTER_WHEEL_MESMERIZE,
-                            dispel: Dispel::No,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::SILENCED
-                                .and(ModFlags::MUTED)
-                                .and(ModFlags::DISARMED)
-                                .and(ModFlags::TAUNTED),
-                            stackable: true,
-                        },
-                        Some(w.caster),
-                        Some(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER)),
-                        Some(u32::from(rem).max(1)),
-                    )
-                },
+                crate::game::Modifier::new(
+                    ModifierKind::StatMod {
+                        effect: EffectId::RINGMASTER_WHEEL_MESMERIZE,
+                        dispel: Dispel::No,
+                        delta: StatDelta::ZERO,
+                        flags: ModFlags::SILENCED
+                            .and(ModFlags::MUTED)
+                            .and(ModFlags::DISARMED)
+                            .and(ModFlags::TAUNTED),
+                        stackable: true,
+                    },
+                    Some(w.caster),
+                    Some(Inflictor::Ability(AbilityId::WHEEL_OF_WONDER)),
+                    Some(u32::from(rem).max(1)),
+                )
+                .with_cached_radius(Some(w.token)),
             );
         }
     }

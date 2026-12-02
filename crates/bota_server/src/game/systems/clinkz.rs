@@ -158,13 +158,7 @@ impl World {
         );
         self.apply_ability_mod(
             archer,
-            Mk::StatMod {
-                effect: Ef::CLINKZ_BURNING_ARMY,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::CLINKZ_BURNING_ARMY, CoreDispel::No, ModFlags::NONE),
             Some(owner),
             Ab::SKELETON_WALK,
             Some(duration.max(1)),
@@ -223,17 +217,16 @@ impl World {
     fn apply_strafe(&mut self, owner: Entity, unit: Entity, speed: i16, range: i16, ticks: u32) {
         self.apply_ability_stat_mod(
             unit,
-            Mk::StatMod {
-                effect: Ef::CLINKZ_STRAFE,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::CLINKZ_STRAFE,
+                CoreDispel::Basic,
+                StatDelta {
                     attack_speed: speed,
                     attack_range: range,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(owner),
             Ab::STRAFE,
             Some(ticks),
@@ -343,13 +336,7 @@ impl World {
         });
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::CLINKZ_DEATH_PACT,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::CLINKZ_DEATH_PACT, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::DEATH_PACT,
             Some(duration),
@@ -432,13 +419,7 @@ impl World {
         });
         self.apply_ability_mod(
             c,
-            Mk::StatMod {
-                effect: Ef::CLINKZ_BURNING_BARRAGE,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::CLINKZ_BURNING_BARRAGE, CoreDispel::No, ModFlags::NONE),
             Some(c),
             Ab::BURNING_BARRAGE,
             Some(chan_ticks),
@@ -592,16 +573,15 @@ impl World {
         let ms_pct = self.lv_int(c, &d.move_speed_bonus_pct, lvl);
         self.apply_ability_stat_mod(
             c,
-            Mk::StatMod {
-                effect: Ef::CLINKZ_WIND_WALK,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::CLINKZ_WIND_WALK,
+                CoreDispel::No,
+                StatDelta {
                     move_speed_pct: ms_pct as i16,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::PHASED,
-            },
+                ModFlags::PHASED,
+            ),
             Some(c),
             Ab::SKELETON_WALK,
             Some(dur),

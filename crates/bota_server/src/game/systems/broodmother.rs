@@ -9,8 +9,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitK
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, Modifier, Modifiers, StatBonus, Stats, Table, TrackingPayload,
-    TrackingProjectile, World,
+    CooldownAdjust, Entity, Hit, Modifier, StatBonus, Stats, TrackingPayload, TrackingProjectile,
+    World,
 };
 use bota_core::heroes::broodmother::data::{
     BROODMOTHER_INCAPACITATING_BITE_V, BROODMOTHER_INSATIABLE_HUNGER_V,
@@ -384,7 +384,7 @@ impl World {
                         held.kind.effect_id() == EffectId::INCAPACITATING_BITE
                             && !crate::game::modifier_suppressed_by_immunity(held, immune)
                     })
-                    .and_then(|held| held.cached_radius)
+                    .and_then(|held| self.modifiers.cached_radius(held))
             })
             .unwrap_or(0)
     }
@@ -409,15 +409,13 @@ impl World {
         );
         self.put_stat_modifier(
             on,
-            Modifier {
-                cached_radius: Some(damage),
-                ..Modifier::new(
-                    kind,
-                    Some(by),
-                    Some(Inflictor::Ability(AbilityId::INCAPACITATING_BITE)),
-                    Some(dur),
-                )
-            },
+            Modifier::new(
+                kind,
+                Some(by),
+                Some(Inflictor::Ability(AbilityId::INCAPACITATING_BITE)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(damage)),
         );
     }
 
@@ -600,7 +598,7 @@ impl World {
                         is_heal: true,
                         lethal: false,
                         since: self.tick,
-                        delta: StatDelta::ZERO,
+                        delta: bota_core::PeriodicStats::ZERO,
                         flags: ModFlags::NONE,
                     },
                     Some(holder),
@@ -702,17 +700,16 @@ impl World {
         }
         self.apply_ability_stat_mod(
             unit,
-            ModifierKind::StatMod {
-                effect: EffectId::SPIN_WEB,
-                dispel: Dispel::No,
-                delta: StatDelta {
+            ModifierKind::stat_mod(
+                EffectId::SPIN_WEB,
+                Dispel::No,
+                StatDelta {
                     move_speed_pct: base_ms as i16,
                     hp_regen_tenths: (regen * 10) as i16,
                     ..StatDelta::ZERO
                 },
                 flags,
-                stackable: false,
-            },
+            ),
             Some(owner),
             AbilityId::SPIN_WEB,
             Some(2),
@@ -747,19 +744,19 @@ impl World {
         let data = &BROODMOTHER_INSATIABLE_HUNGER_V;
         let interval = self.lv_ticks(caster, &data.shard_damage_tick_interval, level);
         let step = self.lv_int(caster, &data.shard_damage_per_tick, level) as i16;
+        let extra = *self.modifiers.extra(&held);
+        let lifesteal = extra.cached_radius.unwrap_or(0);
         if interval > 0
             && self.tick > clock.started
             && (self.tick - clock.started).is_multiple_of(interval)
-            && let Some(mods) = self.modifiers.get_mut(caster)
         {
             let damage_pct = delta.damage_pct.saturating_add(step);
-            mods.put(Modifier {
-                kind: hunger_kind(damage_pct),
-                ..held
-            });
+            let mut modifier = held;
+            modifier.kind = hunger_kind(damage_pct);
+            self.modifiers.put_raw(caster, modifier.with_extra(extra));
             self.ensure_stats(caster);
         }
-        self.share_hunger_with_spiders(caster, level, held.cached_radius.unwrap_or(0));
+        self.share_hunger_with_spiders(caster, level, lifesteal);
         true
     }
 
@@ -834,7 +831,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: StatDelta::ZERO,
+                delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::ROOTED,
             },
             Some(snare.owner),
@@ -920,38 +917,34 @@ impl World {
 }
 
 fn brood_debuff(effect: EffectId, delta: StatDelta) -> ModifierKind {
-    ModifierKind::StatMod {
-        effect,
-        dispel: Dispel::Basic,
-        delta,
-        flags: ModFlags::NONE,
-        stackable: false,
-    }
+    ModifierKind::stat_mod(effect, Dispel::Basic, delta, ModFlags::NONE)
 }
 
 fn hunger_kind(damage_pct: i16) -> ModifierKind {
-    ModifierKind::StatMod {
-        effect: EffectId::INSATIABLE_HUNGER,
-        dispel: Dispel::No,
-        delta: StatDelta {
+    ModifierKind::stat_mod(
+        EffectId::INSATIABLE_HUNGER,
+        Dispel::No,
+        StatDelta {
             damage_pct,
             ..StatDelta::ZERO
         },
-        flags: ModFlags::NONE,
-        stackable: false,
-    }
+        ModFlags::NONE,
+    )
 }
 
-fn hunger_modifier(owner: Entity, damage_pct: i16, lifesteal: i32, duration: u32) -> Modifier {
-    Modifier {
-        cached_radius: Some(lifesteal),
-        ..Modifier::new(
-            hunger_kind(damage_pct),
-            Some(owner),
-            Some(Inflictor::Ability(AbilityId::INSATIABLE_HUNGER)),
-            Some(duration),
-        )
-    }
+fn hunger_modifier(
+    owner: Entity,
+    damage_pct: i16,
+    lifesteal: i32,
+    duration: u32,
+) -> crate::game::ModifierWithExtra {
+    Modifier::new(
+        hunger_kind(damage_pct),
+        Some(owner),
+        Some(Inflictor::Ability(AbilityId::INSATIABLE_HUNGER)),
+        Some(duration),
+    )
+    .with_cached_radius(Some(lifesteal))
 }
 
 pub(super) fn apply_broodmother_stats<'a>(
@@ -959,6 +952,7 @@ pub(super) fn apply_broodmother_stats<'a>(
     bat: &mut super::stats::BatPlan,
     active: impl Iterator<Item = &'a Modifier>,
     book: Option<&crate::game::AbilityBook>,
+    table: &crate::game::ModifierTable,
 ) {
     for held in active {
         match held.kind {
@@ -975,7 +969,7 @@ pub(super) fn apply_broodmother_stats<'a>(
                 effect: EffectId::INSATIABLE_HUNGER,
                 ..
             } => {
-                now.lifesteal_pct += held.cached_radius.unwrap_or(0);
+                now.lifesteal_pct += table.cached_radius(held).unwrap_or(0);
                 if let Some(book) = book
                     && book
                         .slots
@@ -1017,7 +1011,7 @@ impl BroodmotherState {
         stats: &Stats,
         kind: Option<UnitKind>,
         enemy: bool,
-        modifiers: &mut Table<Modifiers>,
+        modifiers: &mut crate::game::ModifierTable,
     ) {
         if !blow.attack
             || blow.reflected
@@ -1033,16 +1027,19 @@ impl BroodmotherState {
         if modifiers.get(source).is_some_and(crate::game::has_break) {
             return;
         }
-        if let Some(mods) = modifiers.get_mut(blow.target) {
+        if modifiers.contains(blow.target) {
             let kind = brood_debuff(EffectId::SPAWN_SPIDERITE_DEBUFF, StatDelta::ZERO);
             let duration =
                 super::modifiers::resisted_with_amp(Some(stats), kind, SPIDERITE_DEBUFF_TICKS, 0);
-            mods.put(Modifier::new(
-                kind,
-                Some(spider.owner),
-                Some(Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS)),
-                Some(duration),
-            ));
+            modifiers.put_raw(
+                blow.target,
+                Modifier::new(
+                    kind,
+                    Some(spider.owner),
+                    Some(Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS)),
+                    Some(duration),
+                ),
+            );
         }
     }
 }

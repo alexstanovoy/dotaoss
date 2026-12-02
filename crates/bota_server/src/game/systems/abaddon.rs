@@ -166,16 +166,15 @@ impl World {
             if effect_dur > 0 && ms_pct > 0 {
                 self.apply_ability_stat_mod(
                     target,
-                    Mk::StatMod {
-                        effect: Ef::MIST_COIL_ALLY_BUFF,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::MIST_COIL_ALLY_BUFF,
+                        CoreDispel::Basic,
+                        StatDelta {
                             move_speed_pct: ms_pct,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(caster),
                     Ab::MIST_COIL,
                     Some(effect_dur),
@@ -196,16 +195,15 @@ impl World {
         if effect_dur > 0 && ms_pct > 0 {
             self.apply_ability_stat_mod(
                 target,
-                Mk::StatMod {
-                    effect: Ef::MIST_COIL_EFFECT,
-                    dispel: CoreDispel::Basic,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::MIST_COIL_EFFECT,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -ms_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Ab::MIST_COIL,
                 Some(effect_dur),
@@ -503,9 +501,9 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: prev_since.unwrap_or(self.tick),
-                delta: StatDelta {
+                delta: bota_core::PeriodicStats {
                     move_speed_pct: -slow_pct,
-                    ..StatDelta::ZERO
+                    ..bota_core::PeriodicStats::ZERO
                 },
                 flags: ModFlags::NONE,
             };
@@ -538,16 +536,15 @@ impl World {
             if bonus_as > 0 {
                 self.apply_ability_stat_mod(
                     by,
-                    Mk::StatMod {
-                        effect: Ef::CURSE_OF_AVERNUS_BUFF,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::CURSE_OF_AVERNUS_BUFF,
+                        CoreDispel::Basic,
+                        StatDelta {
                             attack_speed: bonus_as,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(owner),
                     Ab::CURSE_OF_AVERNUS,
                     Some(dur),
@@ -603,16 +600,15 @@ impl World {
             if red > 0 {
                 self.apply_ability_stat_mod(
                     blow.target,
-                    Mk::StatMod {
-                        effect: Ef::WITHERING_MIST,
-                        dispel: CoreDispel::Basic,
-                        stackable: false,
-                        delta: StatDelta {
+                    Mk::stat_mod(
+                        Ef::WITHERING_MIST,
+                        CoreDispel::Basic,
+                        StatDelta {
                             heal_amp_pct: -red,
                             ..StatDelta::ZERO
                         },
-                        flags: ModFlags::NONE,
-                    },
+                        ModFlags::NONE,
+                    ),
                     Some(by),
                     Ab::WITHERING_MIST,
                     Some(dur),
@@ -639,13 +635,7 @@ impl World {
             .max(1);
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::BORROWED_TIME,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::BORROWED_TIME, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::BORROWED_TIME,
             Some(dur),

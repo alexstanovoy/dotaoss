@@ -243,16 +243,15 @@ impl World {
         self.put_modifier(
             uc.target,
             Modifier::new(
-                Mk::StatMod {
-                    effect: Ef::REACTIVE_TAZER,
-                    dispel: CoreDispel::Basic,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::REACTIVE_TAZER,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: bonus_ms as i16,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(Ab::REACTIVE_TAZER)),
                 Some(dur),
@@ -351,13 +350,11 @@ impl World {
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         self.apply_ability_mod(
             attacker,
-            Mk::StatMod {
-                effect: Ef::REACTIVE_TAZER_DISARMED,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::DISARMED,
-                stackable: false,
-            },
+            Mk::state(
+                Ef::REACTIVE_TAZER_DISARMED,
+                CoreDispel::Basic,
+                ModFlags::DISARMED,
+            ),
             Some(caster),
             Ab::REACTIVE_TAZER,
             Some(disarm_ticks),
@@ -387,13 +384,11 @@ impl World {
             );
             self.apply_ability_stat_mod(
                 enemy,
-                Mk::StatMod {
-                    effect: Ef::REACTIVE_TAZER_DISARMED,
-                    dispel: CoreDispel::Basic,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::DISARMED,
-                    stackable: false,
-                },
+                Mk::state(
+                    Ef::REACTIVE_TAZER_DISARMED,
+                    CoreDispel::Basic,
+                    ModFlags::DISARMED,
+                ),
                 Some(caster),
                 Ab::REACTIVE_TAZER,
                 Some(disarm_ticks),
@@ -425,15 +420,13 @@ impl World {
         });
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::BLAST_OFF_LEAP,
-                dispel: CoreDispel::No,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::STUNNED
+            Mk::state(
+                Ef::BLAST_OFF_LEAP,
+                CoreDispel::No,
+                ModFlags::STUNNED
                     .and(ModFlags::FLIES)
                     .and(ModFlags::FREE_PATHING),
-                stackable: false,
-            },
+            ),
             Some(caster),
             Ab::BLAST_OFF,
             Some(u32::from(total).saturating_add(2)),
@@ -804,16 +797,15 @@ impl World {
         let slow = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.slow, lvl);
         self.apply_ability_stat_mod(
             victim,
-            Mk::StatMod {
-                effect: Ef::STICKY_BOMB_SLOW,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::STICKY_BOMB_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -(slow as i16),
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(b.owner),
             Ab::STICKY_BOMB,
             Some(u32::from(b.countdown_ticks)),
@@ -842,16 +834,15 @@ impl World {
             self.push_spell_hit(Some(b.owner), Ab::STICKY_BOMB, enemy, dmg, Dk::Magical, amp);
             self.apply_ability_mod(
                 enemy,
-                Mk::StatMod {
-                    effect: Ef::STICKY_BOMB_SLOW_SECONDARY,
-                    dispel: CoreDispel::Basic,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::STICKY_BOMB_SLOW_SECONDARY,
+                    CoreDispel::Basic,
+                    StatDelta {
                         move_speed_pct: -(sec_slow as i16),
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                    stackable: false,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(b.owner),
                 Ab::STICKY_BOMB,
                 Some(sec_dur),
@@ -1082,16 +1073,15 @@ impl World {
         );
         self.apply_ability_stat_mod(
             enemy,
-            Mk::StatMod {
-                effect: Ef::PROXIMITY_MINE_BURN,
-                dispel: CoreDispel::Basic,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::PROXIMITY_MINE_BURN,
+                CoreDispel::Basic,
+                StatDelta {
                     magic_resist_pct: -(resist_cut as i16),
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-                stackable: false,
-            },
+                ModFlags::NONE,
+            ),
             Some(owner),
             Ab::PROXIMITY_MINES,
             Some(burn_duration),
@@ -1119,13 +1109,7 @@ impl World {
         if !matches_now {
             self.apply_ability_stat_mod(
                 mine,
-                Mk::StatMod {
-                    effect: Ef::PROXIMITY_MINE,
-                    dispel: CoreDispel::No,
-                    delta: StatDelta::ZERO,
-                    flags,
-                    stackable: false,
-                },
+                Mk::state(Ef::PROXIMITY_MINE, CoreDispel::No, flags),
                 Some(owner),
                 Ab::PROXIMITY_MINES,
                 None,

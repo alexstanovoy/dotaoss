@@ -1607,17 +1607,16 @@ impl World {
 
     fn land_rattlecage(&mut self, source: Entity, target: Entity, def: &ItemDef) {
         let slow = i16::try_from(def.value_int("slow").clamp(0, 100)).unwrap_or(0);
-        let kind = ModifierKind::StatMod {
-            effect: EffectId::SLOWED,
-            dispel: bota_core::Dispel::Basic,
-            stackable: false,
-            delta: bota_core::StatDelta {
+        let kind = ModifierKind::stat_mod(
+            EffectId::SLOWED,
+            bota_core::Dispel::Basic,
+            bota_core::StatDelta {
                 move_speed_pct: -slow,
                 attack_speed: -slow,
                 ..bota_core::StatDelta::ZERO
             },
-            flags: bota_core::ModFlags::NONE,
-        };
+            bota_core::ModFlags::NONE,
+        );
         let duration = def.value_ticks("slow_duration").max(1);
         let damage = self.neutral_value(source, def, "projectile_damage").max(0);
         self.push_reflected_hit(

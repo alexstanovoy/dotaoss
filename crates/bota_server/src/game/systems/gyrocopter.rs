@@ -31,7 +31,14 @@ impl World {
         self.push_spell_hit(Some(src), ab, on, dmg, Dk::Magical, amp);
     }
 
-    fn gmod(&mut self, on: Entity, mk: Mk, src: Entity, ab: Ab, dur: Option<u32>) {
+    fn gmod(
+        &mut self,
+        on: Entity,
+        mk: impl crate::game::AbilityModifier,
+        src: Entity,
+        ab: Ab,
+        dur: Option<u32>,
+    ) {
         self.apply_ability_mod(on, mk, Some(src), ab, dur);
     }
 
@@ -166,7 +173,7 @@ impl World {
             self.owner.insert(entity, slot);
         }
         self.ensure_stats(entity);
-        let mark = Mk::StatBuff {
+        let mark = crate::game::StatBuff {
             effect: Ef::HOMING_MISSILE,
             buff: Buff::EMPTY,
             undispellable: true,
@@ -372,7 +379,7 @@ impl World {
     }
 
     fn tick_call_downs(&mut self) {
-        let slow = Mk::StatBuff {
+        let slow = crate::game::StatBuff {
             effect: Ef::CALL_DOWN_SLOW,
             buff: SLOW_BUFF,
             undispellable: false,

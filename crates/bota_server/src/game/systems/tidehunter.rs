@@ -17,8 +17,8 @@ use crate::game::{
 
 use super::ground_wave::unit_dir_milli;
 
-fn sb(effect: Eff, stats: &[(Stat, i32)], undispellable: bool) -> Mk {
-    Mk::StatBuff {
+fn sb(effect: Eff, stats: &[(Stat, i32)], undispellable: bool) -> crate::game::StatBuff {
+    crate::game::StatBuff {
         effect,
         buff: Buff::flat(stats),
         undispellable,
@@ -31,7 +31,14 @@ impl World {
         Some((t.pos, t.facing, *self.team.get(u)?))
     }
 
-    fn tide_mod(&mut self, on: Entity, k: Mk, src: Entity, ab: Ab, dur: Option<u32>) {
+    fn tide_mod(
+        &mut self,
+        on: Entity,
+        k: impl crate::game::AbilityModifier,
+        src: Entity,
+        ab: Ab,
+        dur: Option<u32>,
+    ) {
         self.apply_ability_stat_mod(on, k, Some(src), ab, dur);
     }
 

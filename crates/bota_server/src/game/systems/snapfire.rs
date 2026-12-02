@@ -196,17 +196,16 @@ impl World {
         };
         self.apply_ability_mod(
             v,
-            Mk::StatMod {
-                effect: Ef::SNAPFIRE_SCATTERBLAST_SLOW,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::SNAPFIRE_SCATTERBLAST_SLOW,
+                CoreDispel::Basic,
+                StatDelta {
                     move_speed_pct: -ms_slow,
                     attack_speed: -as_slow,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::SCATTERBLAST,
             Some(slow_ticks),
@@ -314,17 +313,16 @@ impl World {
 
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
-                dispel: CoreDispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            Mk::stat_mod(
+                Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
+                CoreDispel::Basic,
+                StatDelta {
                     attack_speed: as_bonus,
                     attack_range: range_bonus,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::NONE,
-            },
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::LIL_SHREDDER,
             Some(dur),
@@ -516,26 +514,18 @@ impl World {
 
         self.apply_ability_mod(
             on,
-            Mk::StatMod {
-                effect: Ef::SNAPFIRE_GOBBLE_UP_UNIT,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
-            },
+            Mk::state(
+                Ef::SNAPFIRE_GOBBLE_UP_UNIT,
+                CoreDispel::No,
+                ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
+            ),
             Some(caster),
             Ab::GOBBLE_UP,
             Some(belly_ticks + 5),
         );
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::SNAPFIRE_GOBBLE_UP_BELLY,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::SNAPFIRE_GOBBLE_UP_BELLY, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::GOBBLE_UP,
             Some(belly_ticks),
@@ -683,13 +673,7 @@ impl World {
     fn show_mortimer_channel(&mut self, caster: Entity, dur_ticks: u32) {
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::SNAPFIRE_MORTIMER_KISSES,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            Mk::state(Ef::SNAPFIRE_MORTIMER_KISSES, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             Ab::MORTIMER_KISSES,
             Some(dur_ticks),
@@ -1034,16 +1018,15 @@ impl World {
         let pulse_dmg = (i64::from(g.burn_dps) * i64::from(g.burn_interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
-        let burn_slow = Mk::StatMod {
-            effect: Ef::SNAPFIRE_MAGMA_BURN_SLOW,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let burn_slow = Mk::stat_mod(
+            Ef::SNAPFIRE_MAGMA_BURN_SLOW,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -g.move_slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.spawn_ground_zone(GroundZone {
             owner: g.owner,
             team: g.team,

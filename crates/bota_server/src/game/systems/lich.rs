@@ -98,17 +98,16 @@ impl World {
         // Build 6997 gives the same attack slow to every victim of the burst.
         let as_slow = self.lv_int(caster, &LICH_FROST_NOVA_V.slow_attack_speed_primary, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let slow_mod = ModifierKind::StatMod {
-            effect: EffectId::LICH_FROSTNOVA_SLOW,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::LICH_FROSTNOVA_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: ms_slow.clamp(-100, 100) as i16,
                 attack_speed: as_slow.clamp(-1000, 1000) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.push_spell_hit(
             Some(caster),
             AbilityId::FROST_BLAST,
@@ -164,10 +163,10 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta {
+            delta: bota_core::PeriodicStats {
                 incoming_damage_pct: -(red.clamp(0, 100) as i16),
                 hp_regen_tenths: (regen.clamp(0, 1000) * 10) as i16,
-                ..StatDelta::ZERO
+                ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
         };
@@ -192,16 +191,15 @@ impl World {
         let ms_slow = self.lv_int(lich, &LICH_FROST_SHIELD_V.movement_slow, lvl);
         let slow_dur = self.lv_ticks(lich, &LICH_FROST_SHIELD_V.slow_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(lich), DamageKind::Magical);
-        let slow_mod = ModifierKind::StatMod {
-            effect: EffectId::LICH_FROST_SHIELD_SLOW,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::LICH_FROST_SHIELD_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: -(ms_slow.clamp(0, 100) as i16),
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for v in self.enemy_area_targets(lich, center, rad, true) {
             self.push_spell_hit(
                 Some(lich),
@@ -260,16 +258,15 @@ impl World {
                 .pos(v)
                 .map_or(0, |p| (isqrt64(cpos.distance_squared(p)) >> 16) as i32);
             let total_pull = (dist * dest_pct / 100).clamp(0, i32::from(i16::MAX)) as i16;
-            let kind = ModifierKind::StatMod {
-                effect: EffectId::LICH_SINISTER_GAZE,
-                dispel: Dispel::Basic,
-                stackable: false,
-                delta: StatDelta {
+            let kind = ModifierKind::stat_mod(
+                EffectId::LICH_SINISTER_GAZE,
+                Dispel::Basic,
+                StatDelta {
                     move_speed: total_pull,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::STUNNED,
-            };
+                ModFlags::STUNNED,
+            );
             self.apply_ability_mod(v, kind, Some(caster), AbilityId::SINISTER_GAZE, Some(dur));
             if !self.blocks_instant_effect(v, false) {
                 self.cancel_action(v);
@@ -388,7 +385,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: StatDelta::ZERO,
+            delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         };
         self.apply_ability_mod(spire, kind, Some(caster), AbilityId::ICE_SPIRE, None);
@@ -404,16 +401,15 @@ impl World {
             return;
         }
         let ms_slow = self.lv_int(lich, &LICH_ICE_SPIRE_V.bonus_movespeed, 0);
-        let debuff = ModifierKind::StatMod {
-            effect: EffectId::LICH_ICE_SPIRE_DEBUFF,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let debuff = ModifierKind::stat_mod(
+            EffectId::LICH_ICE_SPIRE_DEBUFF,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: ms_slow.clamp(-100, 100) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         for v in self.enemy_area_targets(lich, spos, rad, true) {
             self.apply_ability_mod(
                 v,
@@ -511,17 +507,16 @@ impl World {
         let ms_slow = self.lv_int(caster, &LICH_CHAIN_FROST_V.slow_movement_speed, lvl);
         let as_slow = self.lv_int(caster, &LICH_CHAIN_FROST_V.slow_attack_speed, lvl);
         let slow_dur = self.lv_ticks(caster, &LICH_CHAIN_FROST_V.slow_duration, lvl);
-        let slow_mod = ModifierKind::StatMod {
-            effect: EffectId::LICH_CHAINFROST_SLOW,
-            dispel: Dispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::LICH_CHAINFROST_SLOW,
+            Dispel::Basic,
+            StatDelta {
                 move_speed_pct: ms_slow.clamp(-100, 100) as i16,
                 attack_speed: as_slow.clamp(-1000, 1000) as i16,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         let proj = TrackingProjectile {
             owner: caster,
             target: on,

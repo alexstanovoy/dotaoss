@@ -335,17 +335,16 @@ impl World {
         };
         self.apply_ability_stat_mod(
             uc.target,
-            ModifierKind::StatMod {
-                effect: if ally {
+            ModifierKind::stat_mod(
+                if ally {
                     EffectId::PUGNA_DECREPIFY_ALLY
                 } else {
                     EffectId::PUGNA_DECREPIFY
                 },
-                dispel: CoreDispel::Basic,
-                stackable: false,
+                CoreDispel::Basic,
                 delta,
-                flags: ModFlags::DISARMED,
-            },
+                ModFlags::DISARMED,
+            ),
             Some(caster),
             AbilityId::DECREPIFY,
             Some(duration),
@@ -399,13 +398,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             ward,
-            ModifierKind::StatMod {
-                effect: EffectId::PUGNA_NETHER_WARD,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
-            },
+            ModifierKind::state(EffectId::PUGNA_NETHER_WARD, CoreDispel::No, ModFlags::NONE),
             Some(caster),
             AbilityId::NETHER_WARD,
             None,
@@ -565,13 +558,7 @@ impl World {
         ] {
             self.apply_ability_mod(
                 unit,
-                ModifierKind::StatMod {
-                    effect,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta::ZERO,
-                    flags: ModFlags::NONE,
-                },
+                ModifierKind::state(effect, CoreDispel::No, ModFlags::NONE),
                 Some(link.caster),
                 AbilityId::LIFE_DRAIN,
                 Some(duration),
@@ -797,13 +784,11 @@ impl World {
                 }
                 self.apply_ability_mod(
                     enemy,
-                    ModifierKind::StatMod {
-                        effect: EffectId::PUGNA_NETHER_WARD_AURA,
-                        dispel: CoreDispel::No,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    },
+                    ModifierKind::state(
+                        EffectId::PUGNA_NETHER_WARD_AURA,
+                        CoreDispel::No,
+                        ModFlags::NONE,
+                    ),
                     Some(ward.owner),
                     AbilityId::NETHER_WARD,
                     Some(aura_linger),

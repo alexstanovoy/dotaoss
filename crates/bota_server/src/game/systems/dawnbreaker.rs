@@ -140,13 +140,7 @@ impl World {
         };
         self.apply_ability_stat_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::STARBREAKER_CASTER,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta,
-                flags,
-            },
+            Mk::stat_mod(Ef::STARBREAKER_CASTER, CoreDispel::No, delta, flags),
             Some(caster),
             Ab::STARBREAKER,
             Some(u32::from(total_ticks) + 1),
@@ -622,13 +616,11 @@ impl World {
         self.handoff_forced_motion_to_owner(caster);
         self.apply_ability_mod(
             caster,
-            Mk::StatMod {
-                effect: Ef::SOLAR_GUARDIAN_AIR,
-                dispel: CoreDispel::No,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::OUT_OF_WORLD.and(ModFlags::FLIES),
-            },
+            Mk::state(
+                Ef::SOLAR_GUARDIAN_AIR,
+                CoreDispel::No,
+                ModFlags::OUT_OF_WORLD.and(ModFlags::FLIES),
+            ),
             Some(caster),
             Ab::SOLAR_GUARDIAN,
             Some(dur),
@@ -703,13 +695,11 @@ impl World {
             if self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
-                    Mk::StatMod {
-                        effect: Ef::SOLAR_GUARDIAN_STUN,
-                        dispel: CoreDispel::Strong,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::STUNNED,
-                    },
+                    Mk::state(
+                        Ef::SOLAR_GUARDIAN_STUN,
+                        CoreDispel::Strong,
+                        ModFlags::STUNNED,
+                    ),
                     Some(g.owner),
                     Ab::SOLAR_GUARDIAN,
                     Some(g.land_stun_ticks),
@@ -866,16 +856,15 @@ impl World {
                 self.put_stat_modifier(
                     victim,
                     Modifier::new(
-                        Mk::StatMod {
-                            effect: Ef::STARBREAKER_SLOW,
-                            dispel: CoreDispel::Basic,
-                            stackable: false,
-                            delta: StatDelta {
+                        Mk::stat_mod(
+                            Ef::STARBREAKER_SLOW,
+                            CoreDispel::Basic,
+                            StatDelta {
                                 move_speed_pct: -slow_pct,
                                 ..StatDelta::ZERO
                             },
-                            flags: ModFlags::NONE,
-                        },
+                            ModFlags::NONE,
+                        ),
                         Some(caster),
                         Some(Inflictor::Ability(Ab::STARBREAKER)),
                         Some(slow_ticks),
@@ -912,13 +901,11 @@ impl World {
                 self.put_stat_modifier(
                     victim,
                     Modifier::new(
-                        Mk::StatMod {
-                            effect: Ef::STARBREAKER_SMASH_STUN,
-                            dispel: CoreDispel::Strong,
-                            stackable: false,
-                            delta: StatDelta::ZERO,
-                            flags: ModFlags::STUNNED,
-                        },
+                        Mk::state(
+                            Ef::STARBREAKER_SMASH_STUN,
+                            CoreDispel::Strong,
+                            ModFlags::STUNNED,
+                        ),
                         Some(caster),
                         Some(Inflictor::Ability(Ab::STARBREAKER)),
                         Some(stun_ticks),
@@ -1059,16 +1046,15 @@ impl World {
         let pulse_dmg = (i64::from(h.burn_dps) * i64::from(h.burn_interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
-        let slow_mod = Mk::StatMod {
-            effect: Ef::CELESTIAL_HAMMER_BURN,
-            dispel: CoreDispel::Basic,
-            stackable: false,
-            delta: StatDelta {
+        let slow_mod = Mk::stat_mod(
+            Ef::CELESTIAL_HAMMER_BURN,
+            CoreDispel::Basic,
+            StatDelta {
                 move_speed_pct: -h.move_slow_pct,
                 ..StatDelta::ZERO
             },
-            flags: ModFlags::NONE,
-        };
+            ModFlags::NONE,
+        );
         self.spawn_ground_zone(GroundZone {
             owner: h.owner,
             team: h.team,
@@ -1195,17 +1181,16 @@ impl World {
             };
             self.apply_ability_mod(
                 unit,
-                Mk::StatMod {
-                    effect: Ef::BREAK_OF_DAWN,
-                    dispel: CoreDispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                Mk::stat_mod(
+                    Ef::BREAK_OF_DAWN,
+                    CoreDispel::No,
+                    StatDelta {
                         damage_pct: dmg_pct,
                         heal_amp_pct,
                         ..StatDelta::ZERO
                     },
-                    flags: ModFlags::NONE,
-                },
+                    ModFlags::NONE,
+                ),
                 Some(unit),
                 Ab::BREAK_OF_DAWN,
                 Some(2),

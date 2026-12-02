@@ -324,16 +324,15 @@ impl World {
         self.put_modifier_allegiant(
             on,
             Modifier::new(
-                ModifierKind::StatMod {
-                    effect: EffectId::ASTRAL_IMPRISONMENT_PRISON,
-                    dispel: Dispel::No,
-                    stackable: false,
-                    delta: StatDelta {
+                ModifierKind::stat_mod(
+                    EffectId::ASTRAL_IMPRISONMENT_PRISON,
+                    Dispel::No,
+                    StatDelta {
                         move_speed_pct: ms_delta,
                         ..StatDelta::ZERO
                     },
                     flags,
-                },
+                ),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                 Some(prison_ticks),
@@ -573,13 +572,7 @@ impl World {
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
                 Modifier::new(
-                    ModifierKind::StatMod {
-                        effect,
-                        dispel: Dispel::No,
-                        stackable: false,
-                        delta: StatDelta::ZERO,
-                        flags: ModFlags::NONE,
-                    },
+                    ModifierKind::state(effect, Dispel::No, ModFlags::NONE),
                     Some(steal.caster),
                     Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                     Some(steal.expires_tick.saturating_sub(self.tick)),

@@ -14,13 +14,7 @@ use crate::game::{
 
 /// A debuff of Kez's that a basic dispel removes.
 fn kez_debuff(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
-    ModifierKind::StatMod {
-        effect,
-        dispel: Dispel::Basic,
-        stackable: false,
-        delta,
-        flags,
-    }
+    ModifierKind::stat_mod(effect, Dispel::Basic, delta, flags)
 }
 
 impl World {
@@ -312,13 +306,7 @@ impl World {
     }
 
     pub(crate) fn mark_for_shodo_sai(&mut self, owner: Entity, target: Entity, ticks: u32) {
-        let mark = ModifierKind::StatMod {
-            effect: Ef::SHODO_SAI_MARK,
-            dispel: Dispel::Strong,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-        };
+        let mark = ModifierKind::state(Ef::SHODO_SAI_MARK, Dispel::Strong, ModFlags::NONE);
         self.apply_ability_mod(target, mark, Some(owner), Ab::SHODO_SAI, Some(ticks));
     }
 }
