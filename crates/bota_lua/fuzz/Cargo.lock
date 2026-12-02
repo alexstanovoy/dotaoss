@@ -85,6 +85,7 @@ version = "0.1.0"
 dependencies = [
  "bota_core",
  "bota_proto",
+ "bota_replay",
  "getrandom 0.4.3",
 ]
 
