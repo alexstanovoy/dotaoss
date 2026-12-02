@@ -2177,7 +2177,7 @@ impl ModifierKind {
     }
 }
 
-fn modifier_statuses(flags: ModFlags, slowed: bool) -> u16 {
+fn modifier_statuses(flags: ModFlags, slowed: bool) -> u32 {
     status_if(flags.has(ModFlags::STUNNED), StatusFlags::STUNNED)
         | status_if(
             flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE),
@@ -2187,7 +2187,7 @@ fn modifier_statuses(flags: ModFlags, slowed: bool) -> u16 {
         | status_if(slowed, StatusFlags::SLOWED)
 }
 
-fn status_if(present: bool, status: u16) -> u16 {
+fn status_if(present: bool, status: u32) -> u32 {
     if present { status } else { 0 }
 }
 
