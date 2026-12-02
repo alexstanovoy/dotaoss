@@ -306,7 +306,31 @@ pub fn read(key: &str, block: &Kv) -> Result<Item, String> {
     for (name, _) in items {
         coverage::admit(&POLICY, key, name)?;
     }
-    fields(key, Script(block)).map_err(fail)
+    let script = Script(block);
+    let bundle = key == "item_madstone_bundle";
+    for flag in ["ItemCastOnPickup", "AutoPickup"] {
+        let expected = i64::from(bundle);
+        if script.whole(flag, 0).map_err(fail)? != expected {
+            return Err(fail(format!(
+                "expected {flag} = {expected} for the implemented pickup rules"
+            )));
+        }
+    }
+    let item = fields(key, script).map_err(fail)?;
+    if bundle {
+        // Pickup consumes the bundle and awards Madstone before inventory insertion.
+        // Its inventory row has no active cast, charges or carried bonuses.
+        let empty = Kv::Block(Default::default());
+        return Ok(Item {
+            cost: item.cost,
+            purchasable: item.purchasable,
+            behavior: vec!["PASSIVE"],
+            sellable: false,
+            tempest_clonable: false,
+            ..fields(key, Script(&empty)).map_err(fail)?
+        });
+    }
+    Ok(item)
 }
 
 /// The keys of one item's block, read one at a time; an error names the key, not the item.
@@ -589,6 +613,34 @@ mod tests {
     use crate::install::Source;
 
     use super::{read, requirements};
+
+    #[test]
+    fn pickup_flags_must_match_the_implemented_madstone_transaction() {
+        for (key, flags, changed) in [
+            (
+                "item_madstone_bundle",
+                r#""ItemCastOnPickup" "0" "AutoPickup" "1""#,
+                "ItemCastOnPickup",
+            ),
+            (
+                "item_madstone_bundle",
+                r#""ItemCastOnPickup" "1""#,
+                "AutoPickup",
+            ),
+            (
+                "item_other",
+                r#""ItemCastOnPickup" "1""#,
+                "ItemCastOnPickup",
+            ),
+            ("item_other", r#""AutoPickup" "1""#, "AutoPickup"),
+        ] {
+            let text =
+                format!(r#""DOTAAbilities" {{ "{key}" {{ "ItemPurchasable" "0" {flags} }} }}"#);
+            let source = Source::new("fixture".into(), &text).unwrap();
+            let error = read(key, source.items().get(key).unwrap()).expect_err(changed);
+            assert!(error.contains(key) && error.contains(changed), "{error}");
+        }
+    }
 
     #[test]
     fn leading_interior_and_repeated_terminal_recipe_delimiters_are_refused() {
