@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bota_proto::{
-    AbilityId, EffectId, EntityId, EventKind, Fixed, HeroId, PlantedTreeView, SeenBy, ServerMsg,
-    SlotId, SlotOrder, StatusFlags, Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
+    PlantedTreeView, SeenBy, ServerMsg, SlotId, SlotOrder, Speaker, StatusFlags, Team, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 
 use crate::match_static::MatchStatic;
@@ -1379,21 +1380,20 @@ pub fn project_events_for_team_with_sight(
 /// For sequential `.brp` replay playback or training pipelines, prefer [`TeamProjector`], or
 /// pass the current tick's [`WorldView`] to [`project_msg_for_team_with_view`].
 #[must_use]
-pub fn project_msg_for_team(msg: &ServerMsg, team: Team) -> ServerMsg {
+pub fn project_msg_for_team(msg: &ServerMsg, team: Team) -> Option<ServerMsg> {
     project_msg_for_team_with_view(msg, None, team)
 }
 
 /// Projects a [`ServerMsg`] from a fogless spectator stream into a single-team perspective,
-/// using the current tick's [`WorldView`] when available to enforce full event and order FoW.
-/// When `view` is `None`, fails closed: omits orders and all view-dependent events so nothing
-/// can leak across teams without visibility context.
+/// using the current tick's [`WorldView`] for event, order and chat visibility. Returns `None`
+/// for chat outside the team's audience or requiring a viewer-local entity handle.
 #[must_use]
 pub fn project_msg_for_team_with_view(
     msg: &ServerMsg,
     view: Option<&WorldView>,
     team: Team,
-) -> ServerMsg {
-    match msg {
+) -> Option<ServerMsg> {
+    Some(match msg {
         ServerMsg::Snapshot { view } => ServerMsg::Snapshot {
             view: project_view_for_team(view, team),
         },
@@ -1435,8 +1435,40 @@ pub fn project_msg_for_team_with_view(
                 None => Vec::new(),
             },
         },
+        ServerMsg::Heard(heard) => ServerMsg::Heard(project_heard(
+            heard,
+            team,
+            |slot| view?.player(slot).map(|player| player.team),
+            |_| None,
+        )?),
         other => other.clone(),
+    })
+}
+
+fn project_heard(
+    heard: &Heard,
+    team: Team,
+    team_of: impl FnOnce(SlotId) -> Option<Team>,
+    visible_handle: impl Fn(EntityId) -> Option<EntityId>,
+) -> Option<Heard> {
+    let Speaker::Seat(slot) = heard.from else {
+        return None;
+    };
+    match heard.line.to {
+        Audience::Team if team != Team::Neutral && team_of(slot) == Some(team) => {}
+        Audience::All if matches!(heard.line.body, Body::Text(_)) => {}
+        _ => return None,
     }
+    let mut told = heard.clone();
+    let mut visible = true;
+    told.visit_ids(&mut |id| {
+        if let Some(local) = visible_handle(*id) {
+            *id = local;
+        } else {
+            visible = false;
+        }
+    });
+    visible.then_some(told)
 }
 
 /// Stateful, geometrically exact team-perspective FoW projector for fogless spectator `.brp`
@@ -1756,7 +1788,7 @@ impl TeamProjector {
                 None,
                 self.team,
             ) {
-                ServerMsg::Events { events, .. } => events,
+                Some(ServerMsg::Events { events, .. }) => events,
                 _ => Vec::new(),
             };
             self.assign_and_remap(|visit| {
@@ -1840,8 +1872,9 @@ impl TeamProjector {
     /// Projects a [`ServerMsg`] in sequence (initializing geometry on `MatchStart`, projecting
     /// `Snapshot`, `Events`, and `Orders` with stateful fog memory and per-team handle remapping).
     #[must_use]
-    pub fn project_msg(&mut self, msg: &ServerMsg) -> ServerMsg {
-        match msg {
+    /// Projects a replay message, omitting chat the viewer is unable to hear or resolve.
+    pub fn project_msg(&mut self, msg: &ServerMsg) -> Option<ServerMsg> {
+        Some(match msg {
             ServerMsg::MatchStart { info } => {
                 if self.next_local == 0 {
                     self.handle_rng ^= info.match_id.wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -1862,8 +1895,33 @@ impl TeamProjector {
                 tick: *tick,
                 orders: self.project_orders(orders),
             },
+            ServerMsg::Heard(heard) => ServerMsg::Heard(project_heard(
+                heard,
+                self.team,
+                |slot| {
+                    if let Some(statics) = &self.statics {
+                        statics
+                            .roster()
+                            .iter()
+                            .find(|pick| pick.slot == slot)
+                            .map(|pick| pick.team)
+                    } else {
+                        self.last_raw_view
+                            .as_ref()?
+                            .player(slot)
+                            .map(|player| player.team)
+                    }
+                },
+                |id| {
+                    let view = self.last_raw_view.as_ref()?;
+                    if heard.tick != Some(view.tick) || !self.curr_visible_units.contains(&id) {
+                        return None;
+                    }
+                    self.remapped_id(id)
+                },
+            )?),
             other => other.clone(),
-        }
+        })
     }
 }
 
@@ -2418,7 +2476,8 @@ mod tests {
                 },
             ],
         };
-        let ServerMsg::Events { events, .. } = project_msg_for_team(&evs, Team::Radiant) else {
+        let Some(ServerMsg::Events { events, .. }) = project_msg_for_team(&evs, Team::Radiant)
+        else {
             panic!("expected Events");
         };
         assert_eq!(events.len(), 1);
@@ -2708,7 +2767,7 @@ mod tests {
                 },
             ],
         };
-        let ServerMsg::Orders { orders, .. } =
+        let Some(ServerMsg::Orders { orders, .. }) =
             project_msg_for_team_with_view(&orders_msg, Some(&rad), Team::Radiant)
         else {
             panic!("expected Orders");
@@ -2927,7 +2986,7 @@ mod tests {
                 queue: false,
             }],
         };
-        let ServerMsg::Orders { orders, .. } =
+        let Some(ServerMsg::Orders { orders, .. }) =
             project_msg_for_team_with_view(&ord_msg, None, Team::Radiant)
         else {
             panic!("expected Orders");
@@ -3090,7 +3149,9 @@ mod tests {
             }],
             ..Default::default()
         };
-        let msg1 = proj.project_msg(&ServerMsg::Snapshot { view: snap1 });
+        let msg1 = proj
+            .project_msg(&ServerMsg::Snapshot { view: snap1 })
+            .expect("projected snapshot");
         let ServerMsg::Snapshot { view: v1 } = &msg1 else {
             panic!("expected Snapshot");
         };
@@ -3122,10 +3183,12 @@ mod tests {
         );
         seat.ingest(msg1, &mut ())
             .expect("seat accepts remapped snap 1");
-        let ev1 = proj.project_msg(&ServerMsg::Events {
-            tick: 1,
-            events: Vec::new(),
-        });
+        let ev1 = proj
+            .project_msg(&ServerMsg::Events {
+                tick: 1,
+                events: Vec::new(),
+            })
+            .expect("projected events");
         seat.ingest(ev1, &mut ()).expect("seat accepts events 1");
 
         // Tick 2: enemy hero + illusion appear on low ground; illusion wears real hero's sheet (level 7).
@@ -3157,7 +3220,9 @@ mod tests {
             players: vec![pl0.clone(), pl1.clone()],
             ..Default::default()
         };
-        let msg2 = proj.project_msg(&ServerMsg::Snapshot { view: snap2 });
+        let msg2 = proj
+            .project_msg(&ServerMsg::Snapshot { view: snap2 })
+            .expect("projected snapshot");
         let ServerMsg::Snapshot { view: v2 } = &msg2 else {
             panic!("expected Snapshot");
         };
@@ -3176,10 +3241,12 @@ mod tests {
         );
         seat.ingest(msg2, &mut ())
             .expect("seat accepts remapped snap 2");
-        let ev2 = proj.project_msg(&ServerMsg::Events {
-            tick: 2,
-            events: Vec::new(),
-        });
+        let ev2 = proj
+            .project_msg(&ServerMsg::Events {
+                tick: 2,
+                events: Vec::new(),
+            })
+            .expect("projected events");
         seat.ingest(ev2, &mut ()).expect("seat accepts events 2");
 
         // Tick 3: enemy returns to fog and levels up to 9 -> must stay frozen at level 7, seen_at Some(2)!
@@ -3192,7 +3259,9 @@ mod tests {
             players: vec![pl0, pl1],
             ..Default::default()
         };
-        let msg3 = proj.project_msg(&ServerMsg::Snapshot { view: snap3 });
+        let msg3 = proj
+            .project_msg(&ServerMsg::Snapshot { view: snap3 })
+            .expect("projected snapshot");
         let ServerMsg::Snapshot { view: v3 } = &msg3 else {
             panic!("expected Snapshot");
         };
@@ -3506,9 +3575,9 @@ mod tests {
             grown.is_empty(),
             "fogged EventKind::LotusGrown must not leak fogged pluck on full pool"
         );
-        let ServerMsg::Events {
+        let Some(ServerMsg::Events {
             events: none_grown, ..
-        } = project_msg_for_team_with_view(
+        }) = project_msg_for_team_with_view(
             &ServerMsg::Events {
                 tick: 101,
                 events: vec![EventKind::LotusGrown {
@@ -4095,6 +4164,109 @@ mod tests {
                 .mana_cost,
             "enemy item mana_cost must be normalized to nominal item cost"
         );
+    }
+
+    #[test]
+    fn team_ping_never_reaches_the_opposing_team() {
+        use bota_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker};
+        let raw = WorldView {
+            tick: 20,
+            players: vec![test_player(
+                SlotId(0),
+                Team::Radiant,
+                HeroId::PUDGE,
+                EntityId {
+                    idx: 9,
+                    generation: 1,
+                },
+            )],
+            ..Default::default()
+        };
+        let ping = ServerMsg::Heard(Heard {
+            tick: Some(raw.tick),
+            from: Speaker::Seat(SlotId(0)),
+            line: Line {
+                to: Audience::Team,
+                body: Body::Ping(Ping {
+                    kind: PingKind::Regular,
+                    at: PingAt::Spot(Vec2::ZERO),
+                }),
+            },
+        });
+        let mut opponent = TeamProjector::new(Team::Dire);
+        let _ = opponent.project_view(&raw);
+        assert_eq!(opponent.project_msg(&ping), None);
+        let mut teammate = TeamProjector::new(Team::Radiant);
+        let _ = teammate.project_view(&raw);
+        assert_eq!(teammate.project_msg(&ping), Some(ping));
+    }
+
+    #[test]
+    fn team_unit_ping_uses_the_visible_handle_and_drops_it_after_fog() {
+        use bota_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker};
+        let id = EntityId {
+            idx: 52,
+            generation: 7,
+        };
+        let mut raw = WorldView {
+            tick: 20,
+            units: vec![test_hero(
+                id,
+                Team::Dire,
+                SlotId(5),
+                HeroId::SVEN,
+                SeenBy {
+                    radiant: true,
+                    dire: true,
+                },
+            )],
+            players: vec![test_player(
+                SlotId(0),
+                Team::Radiant,
+                HeroId::PUDGE,
+                EntityId {
+                    idx: 9,
+                    generation: 1,
+                },
+            )],
+            ..Default::default()
+        };
+        let ping = |tick| {
+            ServerMsg::Heard(Heard {
+                tick: Some(tick),
+                from: Speaker::Seat(SlotId(0)),
+                line: Line {
+                    to: Audience::Team,
+                    body: Body::Ping(Ping {
+                        kind: PingKind::Danger,
+                        at: PingAt::Unit(id),
+                    }),
+                },
+            })
+        };
+        let mut projector = TeamProjector::new(Team::Radiant);
+        let local = projector.project_view(&raw).units[0].id;
+        let Some(ServerMsg::Heard(Heard {
+            line:
+                Line {
+                    body:
+                        Body::Ping(Ping {
+                            at: PingAt::Unit(told),
+                            ..
+                        }),
+                    ..
+                },
+            ..
+        })) = projector.project_msg(&ping(20))
+        else {
+            panic!("visible unit ping")
+        };
+        assert_eq!(told, local);
+
+        raw.tick = 21;
+        raw.units[0].seen_by.as_mut().unwrap().radiant = false;
+        assert!(projector.project_view(&raw).units.is_empty());
+        assert_eq!(projector.project_msg(&ping(21)), None);
     }
 
     #[test]

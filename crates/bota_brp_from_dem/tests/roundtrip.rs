@@ -85,6 +85,10 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
             reader.push(&chunk[..count]);
             continue;
         };
+        let record = match record {
+            ReplayRecord::Heard(heard) => ReplayRecord::Msg(ServerMsg::Heard(heard)),
+            other => other,
+        };
         match record {
             ReplayRecord::Header(hdr) => {
                 assert!(!header_seen, "Header must appear exactly once");
@@ -370,6 +374,7 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                         .into_iter()
                         .enumerate()
                 {
+                    let Some(team_msg) = team_msg else { continue };
                     match team_msg {
                         ServerMsg::Snapshot { view: tv } => {
                             assert!(tv.talents.iter().all(|talent| {
@@ -487,9 +492,11 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                     } else {
                         dire_msg.clone()
                     };
-                    seat_sess
-                        .ingest(team_msg, &mut ())
-                        .expect("ClientSession::seat must accept FoW-filtered perspective view");
+                    if let Some(team_msg) = team_msg {
+                        seat_sess.ingest(team_msg, &mut ()).expect(
+                            "ClientSession::seat must accept FoW-filtered perspective view",
+                        );
+                    }
                 }
                 session
                     .as_mut()
@@ -1187,6 +1194,42 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
         assert!(playback.error().is_none(), "rune witness playback failed");
     }
     panic!("rune witness ended before the horn");
+}
+
+#[test]
+fn real_location_ping_keeps_the_player_team_and_map_point() {
+    use bota_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker, Vec2};
+
+    let Some((_work, mut playback)) = round_four_witness("9106106650", "ping") else {
+        return;
+    };
+    let expected = Heard {
+        tick: Some(1340),
+        from: Speaker::Seat(SlotId(2)),
+        line: Line {
+            to: Audience::Team,
+            body: Body::Ping(Ping {
+                kind: PingKind::Regular,
+                at: PingAt::Spot(Vec2::from_ints(13_531, 5_827)),
+            }),
+        },
+    };
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            match msg {
+                ServerMsg::Heard(heard) if heard.line == expected.line => {
+                    assert_eq!(heard, expected);
+                    return;
+                }
+                ServerMsg::Snapshot { view } if view.tick > 1350 => {
+                    panic!("missing opening LocationPing: {expected:?}")
+                }
+                _ => {}
+            }
+        }
+        assert!(playback.error().is_none(), "ping witness playback failed");
+    }
+    panic!("ping witness ended before the ping");
 }
 
 /// Converts every selected replay twice and validates the resulting archive and team streams.

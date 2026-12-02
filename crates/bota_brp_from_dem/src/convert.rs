@@ -22,10 +22,14 @@ use bota_proto::{
     ServerMsg, SkippedTick, SlotId, SlotOrder, SlotStats, StatusFlags, StockView, TalentSlot,
     Talents, Team, TeleportView, TreeKind, UnitKind, UnitView, Vec2, WorldView,
 };
-use bota_proto::{NeutralEquipmentView, TimeOfDayOverride};
+use bota_proto::{
+    Audience, Body, Heard, Line, NeutralEquipmentView, Ping, PingAt, PingKind, Speaker,
+    TimeOfDayOverride,
+};
 use bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
 use bota_replay::writer::ReplayWriter;
 use dotadem::combat_log::{CombatLogBuffer, CombatLogNames};
+use dotadem::message::dota::{LocationPing, PingSource};
 use dotadem::{
     Classes, CombatLogEntry, DemoMessage, DemoReader, Entities, Entity, FieldPath, FrameKind,
     Handle, Limits, Message, Serializers, StringTables, TickClock,
@@ -1330,6 +1334,7 @@ struct BufferedTick {
     orders: Vec<SlotOrder>,
     view: WorldView,
     events: Vec<EventKind>,
+    heard: Vec<Heard>,
     leaves: Vec<SlotId>,
 }
 
@@ -1337,6 +1342,41 @@ struct BufferedTick {
 enum PregameItem {
     Tick(Box<BufferedTick>),
     Pause { tick: u32, pause: PauseView },
+}
+
+struct PendingPing {
+    player_id: i32,
+    kind: PingKind,
+    target: Option<Handle>,
+    spot: Option<Vec2>,
+}
+
+impl PendingPing {
+    fn from_message(message: &LocationPing<'_>, entities: Option<&Entities>) -> Option<Self> {
+        let player_id = message.player_id?;
+        let ping = message.location_ping().ok().flatten()?;
+        let kind = match (ping.ping_source, ping.ping_type) {
+            (Some(PingSource::WARNING), _) | (_, Some(1)) => PingKind::Danger,
+            _ => PingKind::Regular,
+        };
+        let target = if ping.direct_ping == Some(true)
+            && let Some(index) = ping.target.and_then(|id| u32::try_from(id).ok())
+        {
+            Some(entities?.get(index)?.handle())
+        } else {
+            None
+        };
+        let spot = ping
+            .x
+            .zip(ping.y)
+            .map(|(x, y)| source2_to_vec2(f64::from(x), f64::from(y)));
+        Some(Self {
+            player_id,
+            kind,
+            target,
+            spot,
+        })
+    }
 }
 
 /// One active Scan radar tracked for `EventKind::Scan`.
@@ -1413,6 +1453,7 @@ struct Converter {
     prev_bottled_rune: FxHashMap<SlotId, Option<RuneKind>>,
     rune_pickups: Vec<RunePickup>,
     rune_reports: RuneReports,
+    pings: Vec<PendingPing>,
     // Diff trackers for world events (RuneSpawned, LotusGrown/Plucked, Captured, MegaCreeps).
     prev_rune_ids: BTreeSet<EntityId>,
     prev_lotus_growth_cycles: u32,
@@ -1504,6 +1545,7 @@ impl Converter {
             prev_bottled_rune: FxHashMap::default(),
             rune_pickups: Vec::new(),
             rune_reports: RuneReports::default(),
+            pings: Vec::new(),
             prev_rune_ids: BTreeSet::new(),
             prev_lotus_growth_cycles: 0,
             pool_lotus_count: FxHashMap::default(),
@@ -1565,7 +1607,6 @@ impl Converter {
         }
     }
 
-    #[allow(dead_code)]
     fn peek_entity_id(&self, ent_idx: u32) -> Option<EntityId> {
         let idx = ent_idx as usize;
         let generation = *self.slot_generation.get(idx)?;
@@ -1693,6 +1734,13 @@ impl Converter {
                     && let Some(pickup) = RunePickup::from_chat(chat)
                 {
                     self.rune_pickups.push(pickup);
+                }
+            }
+            Message::LocationPing(ping) => {
+                if self.pings.len() < MAX_EVENTS_PER_BATCH
+                    && let Some(ping) = PendingPing::from_message(ping, entities.as_deref())
+                {
+                    self.pings.push(ping);
                 }
             }
             Message::TrackingProjectile(tp) => {
@@ -1932,6 +1980,7 @@ impl Converter {
     ) -> Result<(), ConvertError> {
         let Some(gr_handle) = self.gamerules.handle else {
             self.rune_pickups.clear();
+            self.pings.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -1939,6 +1988,7 @@ impl Converter {
         };
         let Some(gr_ent) = entities.by_handle(gr_handle) else {
             self.rune_pickups.clear();
+            self.pings.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -1998,6 +2048,7 @@ impl Converter {
             self.post_game_emitted = true;
             self.refresh_roster_and_stats(entities);
             self.rune_pickups.clear();
+            self.pings.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -2007,6 +2058,7 @@ impl Converter {
             DOTA_STATE_PRE_GAME | DOTA_STATE_GAME_IN_PROGRESS
         ) {
             self.rune_pickups.clear();
+            self.pings.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -2016,6 +2068,7 @@ impl Converter {
         // Refresh player roster from CDOTA_PlayerResource.
         let Some(seats) = self.read_roster(entities) else {
             self.rune_pickups.clear();
+            self.pings.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -2100,6 +2153,7 @@ impl Converter {
                 if combat_log_buf.is_empty()
                     && self.orders.is_empty()
                     && self.rune_pickups.is_empty()
+                    && self.pings.is_empty()
                     && resumed_from_pause.is_none()
                 {
                     return Ok(());
@@ -2241,6 +2295,7 @@ impl Converter {
         let tick = BufferedTick {
             tick: bota_tick,
             orders: tick_orders,
+            heard: self.project_pings(entities, &view),
             view,
             events,
             leaves: new_leaves,
@@ -2251,6 +2306,38 @@ impl Converter {
             self.pregame_buffer.push(PregameItem::Tick(Box::new(tick)));
         }
         Ok(())
+    }
+
+    fn project_pings(&mut self, entities: &Entities, view: &WorldView) -> Vec<Heard> {
+        std::mem::take(&mut self.pings)
+            .into_iter()
+            .filter_map(|ping| {
+                let &slot = self.player_id_to_slot.get(&ping.player_id)?;
+                let team = view.player(slot)?.team;
+                let at = if let Some(handle) = ping.target {
+                    let entity = entities.by_handle(handle)?;
+                    let id = self.peek_entity_id(entity.index())?;
+                    let unit = view.unit(id)?;
+                    if unit.team != team && !unit.seen_by.is_some_and(|seen| seen.by(team)) {
+                        return None;
+                    }
+                    PingAt::Unit(id)
+                } else {
+                    PingAt::Spot(ping.spot?)
+                };
+                Some(Heard {
+                    tick: Some(view.tick),
+                    from: Speaker::Seat(slot),
+                    line: Line {
+                        to: Audience::Team,
+                        body: Body::Ping(Ping {
+                            kind: ping.kind,
+                            at,
+                        }),
+                    },
+                })
+            })
+            .collect()
     }
 
     fn emit_pause_changed(&mut self, tick: u32, pause: PauseView, writer: &mut ReplayWriter) {
@@ -2317,6 +2404,7 @@ impl Converter {
             orders,
             view,
             events,
+            heard,
             leaves,
         } = frame;
         self.stats.events_emitted += view
@@ -2333,6 +2421,9 @@ impl Converter {
         writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot { view }));
         self.stats.events_emitted += events.len() as u64;
         writer.record(&ReplayRecord::Msg(ServerMsg::Events { tick, events }));
+        for line in heard {
+            writer.record(&ReplayRecord::Heard(line));
+        }
         for slot in leaves {
             self.stats.leaves_emitted += 1;
             writer.record(&ReplayRecord::Leave { tick, slot });
@@ -2418,6 +2509,7 @@ impl Converter {
         self.prev_bottled_rune.clear();
         self.rune_pickups.clear();
         self.rune_reports = RuneReports::default();
+        self.pings.clear();
         self.prev_rune_ids.clear();
         self.prev_lotus_growth_cycles = 0;
         self.pool_lotus_count.clear();
