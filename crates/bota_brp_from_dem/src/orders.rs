@@ -807,15 +807,13 @@ fn resolve_cast_or_use(
                 Target::Unit(_) if def.aim == Aim::Point && !def.point_or_unit => {
                     target_pos.map_or(target, Target::Pos)
                 }
-                // Vector-targeted variants (e.g. Dark Artistry facet, Wall of Replica) whose
-                // `bota_core` definition takes `Aim::Point` project to the cast origin `start`.
+                // Vector variants of point-only base abilities project to the cast origin.
                 Target::Vector { start, .. }
                     if bota_core::ability_aimed_right(def, &Target::Pos(start)) =>
                 {
                     Target::Pos(start)
                 }
-                // Unit-anchored vector spells (e.g. Dead Shot, Walrus Kick) whose `bota_core`
-                // definition takes `Aim::Unit` project to the anchor unit.
+                // Vector variants of unit-only base abilities project to their anchor unit.
                 Target::VectorUnit { unit, .. }
                     if bota_core::ability_aimed_right(def, &Target::Unit(unit)) =>
                 {
@@ -1373,7 +1371,7 @@ mod tests {
     }
 
     #[test]
-    fn cast_target_on_point_only_and_vector_on_non_vector_project_to_legal_target_kind() {
+    fn cast_targets_preserve_supported_vectors_and_fall_back_to_base_aim() {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let secret = Vec2::from_ints(4136, 11164);
@@ -1383,14 +1381,16 @@ mod tests {
         let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
             600 => Some((AbilitySlot(0), false)), // earthshaker_fissure (Aim::Point only)
-            601 => Some((AbilitySlot(3), false)), // dark_seer_wall_of_replica (Aim::Point in bota_core)
-            602 => Some((AbilitySlot(0), false)), // muerta_dead_shot (Aim::Unit in bota_core)
+            601 => Some((AbilitySlot(3), false)), // dark_seer_wall_of_replica (ground vector)
+            602 => Some((AbilitySlot(0), false)), // muerta_dead_shot (unit vector)
+            603 => Some((AbilitySlot(1), false)), // lion_voodoo (unit only)
             _ => None,
         };
         let ab_key = |ent: u32| match ent {
             600 => Some("earthshaker_fissure"),
             601 => Some("dark_seer_wall_of_replica"),
             602 => Some("muerta_dead_shot"),
+            603 => Some("lion_voodoo"),
             _ => None,
         };
         let it_slot = |_: SlotId, _: Option<u32>, _: u32| None;
@@ -1419,39 +1419,46 @@ mod tests {
         fiss.target_index = Some(888);
         dec.on_message(&fiss, &ctx, &mut cov);
 
-        // 2. VECTOR_TARGET_POSITION + CAST_POSITION on Aim::Point ability -> Target::Pos(start).
         let end_bytes = encode_vector_pos(500.0, 600.0);
         let start_bytes = encode_vector_pos(100.0, 200.0);
-        let mut vec_wall = SpectatorUnitOrders::decode(&end_bytes).expect("decode vec_wall");
-        vec_wall.entindex = Some(2);
-        vec_wall.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
-        vec_wall.ability_id = Some(601);
-        vec_wall.sequence_number = Some(1);
-        dec.on_message(&vec_wall, &ctx, &mut cov);
-        let mut cast_wall = SpectatorUnitOrders::decode(&start_bytes).expect("decode cast_wall");
-        cast_wall.entindex = Some(2);
-        cast_wall.order_type = Some(unit_orders::CAST_POSITION);
-        cast_wall.ability_id = Some(601);
-        cast_wall.sequence_number = Some(2);
-        dec.on_message(&cast_wall, &ctx, &mut cov);
+        let start = source2_to_vec2(100.0, 200.0);
+        let end = source2_to_vec2(500.0, 600.0);
+        let unit = EntityId {
+            idx: 999,
+            generation: 1,
+        };
+        let cases = [
+            (601, 3, false, Target::Vector { start, end }),
+            (602, 0, true, Target::VectorUnit { unit, end }),
+            (600, 0, false, Target::Pos(start)),
+            (603, 1, true, Target::Unit(unit)),
+        ];
+        for (index, (ability, _, unit_anchor, _)) in cases.into_iter().enumerate() {
+            let sequence = 2 * index as i32 + 1;
+            let mut vector = SpectatorUnitOrders::decode(&end_bytes).expect("vector end");
+            vector.entindex = Some(2);
+            vector.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
+            vector.ability_id = Some(ability);
+            vector.sequence_number = Some(sequence);
+            dec.on_message(&vector, &ctx, &mut cov);
 
-        // 3. VECTOR_TARGET_POSITION + CAST_TARGET on Aim::Unit ability -> Target::Unit(unit).
-        let mut vec_dead = SpectatorUnitOrders::decode(&end_bytes).expect("decode vec_dead");
-        vec_dead.entindex = Some(2);
-        vec_dead.order_type = Some(unit_orders::VECTOR_TARGET_POSITION);
-        vec_dead.ability_id = Some(602);
-        vec_dead.sequence_number = Some(3);
-        dec.on_message(&vec_dead, &ctx, &mut cov);
-        let mut cast_dead = SpectatorUnitOrders::decode(&[]).expect("decode cast_dead");
-        cast_dead.entindex = Some(2);
-        cast_dead.order_type = Some(unit_orders::CAST_TARGET);
-        cast_dead.ability_id = Some(602);
-        cast_dead.target_index = Some(999);
-        cast_dead.sequence_number = Some(4);
-        dec.on_message(&cast_dead, &ctx, &mut cov);
+            let mut cast =
+                SpectatorUnitOrders::decode(if unit_anchor { &[] } else { &start_bytes })
+                    .expect("vector anchor");
+            cast.entindex = Some(2);
+            cast.ability_id = Some(ability);
+            cast.sequence_number = Some(sequence + 1);
+            if unit_anchor {
+                cast.order_type = Some(unit_orders::CAST_TARGET);
+                cast.target_index = Some(unit.idx as i32);
+            } else {
+                cast.order_type = Some(unit_orders::CAST_POSITION);
+            }
+            dec.on_message(&cast, &ctx, &mut cov);
+        }
 
         let out = dec.drain_tick();
-        assert_eq!(out.len(), 3);
+        assert_eq!(out.len(), 1 + cases.len());
         assert_eq!(
             out[0].order,
             Order::Cast {
@@ -1459,23 +1466,16 @@ mod tests {
                 target: Target::Pos(source2_to_vec2(250.0, 350.0)),
             }
         );
-        assert_eq!(
-            out[1].order,
-            Order::Cast {
-                slot: AbilitySlot(3),
-                target: Target::Pos(source2_to_vec2(100.0, 200.0)),
-            }
-        );
-        assert_eq!(
-            out[2].order,
-            Order::Cast {
-                slot: AbilitySlot(0),
-                target: Target::Unit(EntityId {
-                    idx: 999,
-                    generation: 1
-                }),
-            }
-        );
+        for (out, (ability, slot, _, target)) in out[1..].iter().zip(cases) {
+            assert_eq!(
+                out.order,
+                Order::Cast {
+                    slot: AbilitySlot(slot),
+                    target
+                },
+                "ability {ability}"
+            );
+        }
     }
 
     #[test]
