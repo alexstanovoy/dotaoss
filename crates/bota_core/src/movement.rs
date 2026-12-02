@@ -28,7 +28,7 @@ pub fn move_towards(pos: Vec2, target: Vec2, step: Fixed) -> Vec2 {
     if dist <= i128::from(step.raw) {
         return target;
     }
-    offset_along(pos, dx, dy, dist, step)
+    offset_along(pos, dx, dy, dist, i128::from(step.raw))
 }
 
 /// The point `distance` away from `from` along the line towards `towards`.
@@ -38,16 +38,22 @@ pub fn move_towards(pos: Vec2, target: Vec2, step: Fixed) -> Vec2 {
 pub fn point_along(from: Vec2, towards: Vec2, distance: Fixed) -> Vec2 {
     let dx = i128::from(towards.x.raw) - i128::from(from.x.raw);
     let dy = i128::from(towards.y.raw) - i128::from(from.y.raw);
-    offset_along(from, dx, dy, (dx * dx + dy * dy).isqrt(), distance)
+    offset_along(
+        from,
+        dx,
+        dy,
+        (dx * dx + dy * dy).isqrt(),
+        i128::from(distance.raw),
+    )
 }
 
 #[inline]
-fn offset_along(from: Vec2, dx: i128, dy: i128, span: i128, distance: Fixed) -> Vec2 {
+pub(crate) fn offset_along(from: Vec2, dx: i128, dy: i128, span: i128, distance: i128) -> Vec2 {
     if span == 0 {
         return from;
     }
     let coordinate = |origin: Fixed, delta: i128| {
-        let raw = i128::from(origin.raw) + delta * i128::from(distance.raw) / span;
+        let raw = i128::from(origin.raw) + delta * distance / span;
         Fixed {
             raw: raw.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32,
         }
@@ -186,7 +192,13 @@ pub fn point_ahead(from: Vec2, facing: Angle, distance: Fixed) -> Vec2 {
     let heading = heading_of(facing);
     let dx = i128::from(heading.x.raw);
     let dy = i128::from(heading.y.raw);
-    offset_along(from, dx, dy, (dx * dx + dy * dy).isqrt(), distance)
+    offset_along(
+        from,
+        dx,
+        dy,
+        (dx * dx + dy * dy).isqrt(),
+        i128::from(distance.raw),
+    )
 }
 
 /// Keeps a position on the map.

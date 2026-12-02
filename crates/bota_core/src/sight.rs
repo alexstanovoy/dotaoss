@@ -16,16 +16,25 @@ use crate::{CellGrid, rules};
 /// check the resulting sight line against that viewer's terrain and obstructions.
 #[inline]
 pub fn circle_sight_probe(from: Vec2, reach: Fixed, center: Vec2, radius: i32) -> Option<Vec2> {
-    let extra = rules::units(radius.max(0));
-    if reach <= Fixed::ZERO || !from.within(center, reach + extra) {
+    if reach <= Fixed::ZERO {
         return None;
     }
-    Some(if radius <= 0 {
-        center
-    } else if from.within(center, extra) {
+    if radius <= 0 {
+        return from.within(center, reach).then_some(center);
+    }
+
+    let extra = i128::from(radius) << Fixed::FRAC_BITS;
+    let limit = i128::from(reach.raw) + extra;
+    let dx = i128::from(from.x.raw) - i128::from(center.x.raw);
+    let dy = i128::from(from.y.raw) - i128::from(center.y.raw);
+    let distance_squared = dx * dx + dy * dy;
+    if distance_squared > limit * limit {
+        return None;
+    }
+    Some(if distance_squared <= extra * extra {
         from
     } else {
-        crate::move_towards(center, from, extra)
+        crate::movement::offset_along(center, dx, dy, distance_squared.isqrt(), extra)
     })
 }
 
@@ -326,6 +335,26 @@ impl Axis {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn circle_sight_handles_combined_reach_beyond_fixed_range() {
+        let viewer = Vec2::from_ints(-20_000, 0);
+        let center = Vec2::from_ints(20_000, 0);
+        assert_eq!(
+            circle_sight_probe(viewer, Fixed::from_int(20_000), center, 20_000),
+            Some(Vec2::ZERO),
+        );
+    }
+
+    #[test]
+    fn circle_sight_handles_radius_beyond_fixed_range() {
+        let viewer = Vec2::from_ints(-30_000, 0);
+        let center = Vec2::from_ints(30_000, 0);
+        assert_eq!(
+            circle_sight_probe(viewer, Fixed::from_int(10_000), center, 50_000),
+            Some(Vec2::from_ints(-20_000, 0)),
+        );
+    }
 
     /// A ground with three tiers in bands and a few walls, so that tree
     /// heights and wall floors differ from cell to cell.

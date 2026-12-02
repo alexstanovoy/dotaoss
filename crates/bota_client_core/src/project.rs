@@ -1473,6 +1473,11 @@ fn project_heard(
         Audience::All if matches!(heard.line.body, Body::Text(_)) => {}
         _ => return None,
     }
+    if let Body::Ping(ping) = heard.line.body
+        && bota_core::ping_fault(ping)
+    {
+        return None;
+    }
     let mut told = heard.clone();
     let mut visible = true;
     told.visit_ids(&mut |id| {
@@ -4216,6 +4221,42 @@ mod tests {
     }
 
     #[test]
+    fn team_projection_drops_an_out_of_bounds_ping() {
+        use bota_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker};
+        let raw = WorldView {
+            tick: 20,
+            players: vec![test_player(
+                SlotId(0),
+                Team::Radiant,
+                HeroId::PUDGE,
+                EntityId {
+                    idx: 9,
+                    generation: 1,
+                },
+            )],
+            ..Default::default()
+        };
+        let ping = ServerMsg::Heard(Heard {
+            tick: Some(raw.tick),
+            from: Speaker::Seat(SlotId(0)),
+            line: Line {
+                to: Audience::Team,
+                body: Body::Ping(Ping {
+                    kind: PingKind::Regular,
+                    at: PingAt::Spot(Vec2::from_ints(-1, 0)),
+                }),
+            },
+        });
+        let mut projector = TeamProjector::new(Team::Radiant);
+        let _ = projector.project_view(&raw);
+        assert_eq!(projector.project_msg(&ping), None);
+        assert_eq!(
+            project_msg_for_team_with_view(&ping, Some(&raw), Team::Radiant),
+            None
+        );
+    }
+
+    #[test]
     fn team_unit_ping_uses_the_visible_handle_and_drops_it_after_fog() {
         use bota_proto::{Audience, Body, Heard, Line, Ping, PingAt, PingKind, Speaker};
         let id = EntityId {
@@ -4281,6 +4322,11 @@ mod tests {
         raw.units[0].seen_by.as_mut().unwrap().radiant = false;
         assert!(projector.project_view(&raw).units.is_empty());
         assert_eq!(projector.project_msg(&ping(21)), None);
+
+        raw.tick = 22;
+        raw.units[0].team = Team::Radiant;
+        assert!(projector.project_view(&raw).units.is_empty());
+        assert_eq!(projector.project_msg(&ping(22)), None);
     }
 
     #[test]

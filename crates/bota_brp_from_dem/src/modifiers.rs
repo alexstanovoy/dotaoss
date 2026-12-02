@@ -63,6 +63,78 @@ pub(crate) struct IllusionOrigin {
     pub inflictor: Inflictor,
 }
 
+fn select_illusion_birth<'a>(
+    parent: Handle,
+    now_secs: f32,
+    modifiers: impl Iterator<Item = (&'a str, &'a LiveModifier)>,
+    resolve_inflictor: impl Fn(u32) -> Option<Inflictor>,
+) -> Option<(u32, Option<IllusionOrigin>)> {
+    let mut generic_birth = None;
+    let mut origin = None;
+    for (name, modifier) in modifiers {
+        if !matches!(
+            name,
+            "modifier_illusion" | "modifier_terrorblade_conjureimage" | "modifier_manta"
+        ) || modifier.is_expired(now_secs)
+            || !modifier.creation_time.is_finite()
+            || modifier.creation_time <= 0.0
+        {
+            continue;
+        }
+        let created_at = modifier.creation_time.to_bits();
+        if name == "modifier_illusion" {
+            generic_birth = generic_birth.max(Some(created_at));
+            continue;
+        }
+        let inflictor = if name == "modifier_manta" {
+            Inflictor::Item(bota_proto::ItemId::MANTA)
+        } else {
+            Inflictor::Ability(AbilityId::CONJURE_IMAGE)
+        };
+        if let Some(caster) = modifier.caster_handle
+            && caster != parent.raw()
+            && Handle::from_raw(caster).is_valid()
+            && modifier.ability_handle.and_then(&resolve_inflictor) == Some(inflictor)
+            && origin.is_none_or(|old: IllusionOrigin| {
+                created_at > old.created_at
+                    || (created_at == old.created_at && matches!(inflictor, Inflictor::Item(_)))
+            })
+        {
+            origin = Some(IllusionOrigin {
+                created_at,
+                caster,
+                inflictor,
+            });
+        }
+    }
+    let created_at = generic_birth.or(origin.map(|origin| origin.created_at))?;
+    Some((
+        created_at,
+        origin.filter(|origin| origin.created_at == created_at),
+    ))
+}
+
+pub(crate) fn attribute_terrorblade_illusion(
+    effects: &mut [EffectView],
+    origin: Option<IllusionOrigin>,
+    resolve_caster: impl Fn(u32) -> Option<EntityId>,
+) {
+    for illusion in effects
+        .iter_mut()
+        .filter(|effect| effect.id == EffectId::ILLUSION)
+    {
+        if let Some(origin) = origin {
+            illusion.inflictor = Some(origin.inflictor);
+            illusion.caster = resolve_caster(origin.caster);
+        } else if illusion.inflictor == Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE)) {
+            // The generic modifier can name a spell used by the original hero.
+            // Only the creating modifier makes this body's origin public.
+            illusion.inflictor = None;
+            illusion.caster = None;
+        }
+    }
+}
+
 impl LiveModifier {
     /// Resolves the modifier name from `"ModifierNames"`.
     pub(crate) fn name<'a>(&self, tables: &'a StringTables) -> Option<&'a str> {
@@ -207,44 +279,21 @@ impl ModifierTracker {
             })
     }
 
-    /// The spawner's modifier and ability handle agree on how this body was created.
-    pub(crate) fn illusion_origin(
+    /// The generic modifier identifies the lifetime even if its creator is unknown.
+    pub(crate) fn illusion_birth(
         &self,
         parent: Handle,
         now_secs: f32,
         tables: &StringTables,
         resolve_inflictor: impl Fn(u32) -> Option<Inflictor>,
-    ) -> Option<IllusionOrigin> {
-        self.for_entity(parent.index(), parent.raw())
-            .filter_map(|modifier| {
-                let inflictor = match modifier.name(tables)? {
-                    "modifier_terrorblade_conjureimage" => {
-                        Inflictor::Ability(AbilityId::CONJURE_IMAGE)
-                    }
-                    "modifier_manta" => Inflictor::Item(bota_proto::ItemId::MANTA),
-                    _ => return None,
-                };
-                let caster = modifier.caster_handle?;
-                if caster == parent.raw()
-                    || modifier.is_expired(now_secs)
-                    || !modifier.creation_time.is_finite()
-                    || modifier.creation_time <= 0.0
-                    || resolve_inflictor(modifier.ability_handle?) != Some(inflictor)
-                {
-                    return None;
-                }
-                Some(IllusionOrigin {
-                    created_at: modifier.creation_time.to_bits(),
-                    caster,
-                    inflictor,
-                })
-            })
-            .max_by_key(|origin| {
-                (
-                    origin.created_at,
-                    matches!(origin.inflictor, Inflictor::Item(_)),
-                )
-            })
+    ) -> Option<(u32, Option<IllusionOrigin>)> {
+        select_illusion_birth(
+            parent,
+            now_secs,
+            self.for_entity(parent.index(), parent.raw())
+                .filter_map(|modifier| Some((modifier.name(tables)?, modifier))),
+            resolve_inflictor,
+        )
     }
 
     /// Checks whether `observer` has an active reveal / true-sight grant on `parent`.
@@ -724,6 +773,60 @@ pub(crate) fn is_slow_modifier_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn newer_generic_illusion_never_inherits_a_stale_conjure_image_modifier() {
+        let parent = Handle::new(42, 10);
+        let conjure = LiveModifier {
+            parent_index: parent.index(),
+            parent_handle: parent.raw(),
+            mod_index: 1,
+            serial_num: 1,
+            modifier_class: None,
+            ability_level: 1,
+            stack_count: 0,
+            creation_time: 100.0,
+            duration: 34.0,
+            channel_time: 0.0,
+            caster_handle: Some(Handle::new(50, 2).raw()),
+            aura_owner_handle: None,
+            ability_handle: Some(1234),
+            custom_entity_handle: None,
+            v_end: None,
+            subtle: false,
+        };
+        let rune = LiveModifier {
+            mod_index: 2,
+            creation_time: 102.0,
+            ability_handle: None,
+            ..conjure
+        };
+        let modifiers = [
+            ("modifier_terrorblade_conjureimage", &conjure),
+            ("modifier_illusion", &rune),
+        ];
+        let (created_at, origin) =
+            select_illusion_birth(parent, 103.0, modifiers.into_iter(), |_| {
+                Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE))
+            })
+            .expect("the generic modifier identifies the new body");
+        assert_eq!(created_at, 102.0f32.to_bits());
+        assert!(origin.is_none());
+    }
+
+    #[test]
+    fn terrorblade_illusion_needs_creation_evidence_to_keep_conjure_image_inflictor() {
+        let mut effects = [EffectView {
+            id: EffectId::ILLUSION,
+            ticks_left: Some(30),
+            stacks: None,
+            caster: None,
+            inflictor: Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE)),
+            ticks_total: Some(30),
+        }];
+        attribute_terrorblade_illusion(&mut effects, None, |_| None);
+        assert_eq!(effects[0].inflictor, None);
+    }
 
     #[test]
     fn has_shard_flag_on_enemy_debuff_never_marks_victim_as_shard_owner() {

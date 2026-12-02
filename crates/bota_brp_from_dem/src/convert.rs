@@ -51,7 +51,7 @@ use crate::kit::{
     read_hero_kit, read_item_view, resolve_item_id, rune_from_dota,
 };
 use crate::map_data::{build_match_info, dota_map_data, trm_to_bota_tree, world_tree_count};
-use crate::modifiers::ModifierTracker;
+use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
 use crate::orders::{OrderContext, OrderDecoder};
 use crate::projectiles::ProjectileTracker;
 use crate::stats::ConvertStats;
@@ -1631,16 +1631,20 @@ impl Converter {
         })
     }
 
-    fn note_illusion_birth(&mut self, handle: Handle, created_at: u32) {
+    fn note_illusion_birth(&mut self, handle: Handle, created_at: u32) -> bool {
         let index = handle.index();
-        let previous = self.illusion_births.insert(index, (handle, created_at));
-        if previous
-            .is_some_and(|(old_handle, old_time)| old_handle == handle && old_time != created_at)
+        if let Some(&(old_handle, old_time)) = self.illusion_births.get(&index)
+            && old_handle == handle
         {
+            if created_at <= old_time {
+                return created_at == old_time;
+            }
             // Source 2 reuses even the serial of some illusion slots. The creating
             // modifier identifies the new life before any references to it are emitted.
             self.slot_serial[index as usize] = None;
         }
+        self.illusion_births.insert(index, (handle, created_at));
+        true
     }
 
     fn process_packet(
@@ -2838,14 +2842,16 @@ impl Converter {
                 }
             }
             if layout_kind == ClassKind::Hero(Some(HeroId::TERRORBLADE))
-                && let Some(origin) = self.modifiers.illusion_origin(
-                    ent.handle(),
-                    now_secs,
-                    tables,
-                    resolve_inflictor,
-                )
+                && !self
+                    .active_seats
+                    .iter()
+                    .any(|seat| seat.hero_ent_idx == Some(idx))
+                && let Some((created_at, origin)) =
+                    self.modifiers
+                        .illusion_birth(ent.handle(), now_secs, tables, resolve_inflictor)
+                && self.note_illusion_birth(ent.handle(), created_at)
+                && let Some(origin) = origin
             {
-                self.note_illusion_birth(ent.handle(), origin.created_at);
                 illusion_origins.insert(idx, origin);
             }
             let eid = self.entity_id(ent);
@@ -3714,14 +3720,12 @@ impl Converter {
                 resolve_inflictor,
                 is_illusion_body,
             );
-            if is_illusion_body && let Some(origin) = illusion_origins.get(&idx) {
-                for illusion in effects
-                    .iter_mut()
-                    .filter(|effect| effect.id == EffectId::ILLUSION)
-                {
-                    illusion.inflictor = Some(origin.inflictor);
-                    illusion.caster = resolve_caster(origin.caster);
-                }
+            if is_illusion_body && hero_opt == Some(HeroId::TERRORBLADE) {
+                attribute_terrorblade_illusion(
+                    &mut effects,
+                    illusion_origins.get(&idx).copied(),
+                    resolve_caster,
+                );
             }
             self.stats.effects_mapped += eff_mapped;
             self.stats.effects_unmapped += eff_unmapped;
@@ -6120,6 +6124,58 @@ mod tests {
             converter.advance_scans(1090, 191, |_, _| false).0,
             [false; 2]
         );
+    }
+
+    #[test]
+    fn scan_expires_in_a_gap_longer_than_its_lifetime() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        converter.last_scan_clock = Some(1000);
+        converter.last_emitted_tick = Some(100);
+        for radars in &mut converter.active_radars {
+            for age in 0..MAX_SCAN_RADARS as u32 {
+                radars.push(ActiveRadar {
+                    at: Vec2::from_ints(age as i32, 0),
+                    ticks_left: rules::SCAN_DURATION_TICKS - age,
+                    next_look: rules::SCAN_LOOK_TICKS - age,
+                    found: false,
+                    last_sample: false,
+                });
+            }
+        }
+        let (now, between) = converter.advance_scans(2000, 1100, |_, _| {
+            panic!("an earlier look can only use the last sample")
+        });
+        assert_eq!(now, [false; 2]);
+        assert_eq!(between.last().map(|step| step.tick), Some(340));
+        assert!(between.len() <= bota_proto::MAX_SKIPPED_TICKS);
+        for (team, radars) in SCAN_TEAMS.into_iter().zip(&converter.active_radars) {
+            assert!(radars.is_empty());
+            for age in 0..MAX_SCAN_RADARS as u32 {
+                let at = Vec2::from_ints(age as i32, 0);
+                let first_missing = between
+                    .iter()
+                    .find(|step| {
+                        step.events.iter().any(|event| {
+                            matches!(event, EventKind::Scan { team: side, radars, .. }
+                                if *side == team && radars.iter().all(|radar| radar.at != at))
+                        })
+                    })
+                    .map(|step| step.tick);
+                assert_eq!(first_missing, Some(340 - age));
+            }
+        }
+    }
+
+    #[test]
+    fn older_illusion_modifier_does_not_reset_the_slot_generation() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        let handle = Handle::new(42, 10);
+        converter.slot_serial[42] = Some(handle.serial());
+        assert!(converter.note_illusion_birth(handle, 102.0f32.to_bits()));
+        assert!(!converter.note_illusion_birth(handle, 100.0f32.to_bits()));
+        assert_eq!(converter.slot_serial[42], Some(handle.serial()));
+        assert!(converter.note_illusion_birth(handle, 103.0f32.to_bits()));
+        assert_eq!(converter.slot_serial[42], None);
     }
 
     #[test]

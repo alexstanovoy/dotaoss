@@ -1246,6 +1246,12 @@ fn sample_ground_zone(owner: crate::game::Entity, center: Vec2) -> GroundZone {
 }
 
 #[test]
+fn a_wide_ground_zone_needs_a_live_sight_source() {
+    let world = crate::game::World::new();
+    assert!(!world.can_see_circle(Team::Neutral, Vec2::ZERO, i32::MAX));
+}
+
+#[test]
 fn ground_zone_views_bound_only_the_authorized_zones() {
     let mut world = crate::game::World::new();
     let near = Vec2::from_ints(4000, 4000);

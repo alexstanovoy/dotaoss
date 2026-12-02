@@ -1310,6 +1310,53 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
     panic!("illusion witness ended before the reused copy became visible");
 }
 
+#[test]
+fn real_sale_marks_only_emit_sell_for_the_living_carrier() {
+    let Some((_work, mut playback)) = round_four_witness("9113677806", "respawn-sale") else {
+        return;
+    };
+    let mut morphling = None;
+    let mut observed = Vec::new();
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            match msg {
+                ServerMsg::MatchStart { info } => {
+                    morphling = info
+                        .picks
+                        .iter()
+                        .find(|pick| pick.hero == bota_proto::HeroId::MORPHLING)
+                        .map(|pick| pick.slot);
+                    assert!(morphling.is_some());
+                }
+                ServerMsg::Orders { tick, orders }
+                    if (27_304..=27_308).contains(&tick) || tick == 29_290 =>
+                {
+                    for order in orders {
+                        if Some(order.slot) == morphling
+                            && order.order
+                                == (Order::Sell {
+                                    slot: bota_proto::ItemSlot(7),
+                                })
+                        {
+                            observed.push(tick);
+                        }
+                    }
+                }
+                ServerMsg::Snapshot { view } if view.tick == 29_290 => {
+                    assert_eq!(observed, [29_290], "the earlier mark was issued while dead");
+                    return;
+                }
+                _ => {}
+            }
+        }
+        assert!(
+            playback.error().is_none(),
+            "sale-mark witness playback failed"
+        );
+    }
+    panic!("sale-mark witness ended before the respawn order");
+}
+
 /// Converts every selected replay twice and validates the resulting archive and team streams.
 /// Set `BOTA_TEST_DEM_DIR` to a directory containing the selected `.dem` or `.dem.zst` files.
 #[test]

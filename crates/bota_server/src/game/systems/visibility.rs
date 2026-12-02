@@ -1274,12 +1274,12 @@ impl World {
         }) {
             return true;
         }
-        let extra = rules::units(radius.max(0));
         self.aether_remnant_sights().any(|(side, from, to, r, _)| {
+            let reach = (i128::from(r) + i128::from(radius.max(0))) << Fixed::FRAC_BITS;
             side == team
                 && bota_core::pit_sight_clear(self.map.boss_zones, from, center)
-                && bota_core::segment_distance_squared(center, from, to)
-                    <= (rules::units(r) + extra).squared_raw()
+                && i128::from(bota_core::segment_distance_squared(center, from, to))
+                    <= reach * reach
         })
     }
 
