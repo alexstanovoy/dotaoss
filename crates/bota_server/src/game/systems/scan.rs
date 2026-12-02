@@ -124,7 +124,7 @@ impl World {
     /// buildings are not heroes.
     fn enemy_hero_within(&self, side: Team, at: Vec2, radius: bota_proto::Fixed) -> bool {
         self.entities.iter().any(|entity| {
-            self.is_hero(entity)
+            (self.is_hero(entity) || self.is_spirit_bear(entity))
                 && self
                     .team
                     .get(entity)

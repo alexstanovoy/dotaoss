@@ -725,21 +725,28 @@ impl World {
                     };
                 }
                 if let Some(at) = self.pos(entity) {
-                    let vision = self.stats.get(entity).map_or_else(
-                        || {
-                            if self.time_of_day().night {
-                                rules::HERO_NIGHT_VISION
-                            } else {
-                                rules::HERO_DAY_VISION
-                            }
-                        },
-                        |stats| stats.vision.to_int(),
+                    let (base_day, base_night) = self.def.get(entity).map_or(
+                        (rules::HERO_DAY_VISION, rules::HERO_NIGHT_VISION),
+                        |crate::game::Def(def)| (def.day_vision, def.night_vision),
                     );
-                    if vision > 0 {
-                        self.add_ground_fow_viewer(
+                    let was_night = self.time_of_day().night;
+                    let live = self.stats.get(entity).map(|stats| stats.vision.to_int());
+                    let day_radius = if was_night {
+                        base_day
+                    } else {
+                        live.unwrap_or(base_day)
+                    };
+                    let night_radius = if was_night {
+                        live.unwrap_or(base_night)
+                    } else {
+                        base_night
+                    };
+                    if day_radius > 0 || night_radius > 0 {
+                        self.add_death_vision(
                             self.seats[index].team,
                             at,
-                            vision,
+                            day_radius,
+                            night_radius,
                             rules::HERO_DEATH_VISION_TICKS,
                         );
                     }

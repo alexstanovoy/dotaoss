@@ -418,10 +418,14 @@ impl World {
                 .iter()
                 .enumerate()
                 .filter_map(|(spawn_order, zone)| {
+                    let enemy = viewer.is_some_and(|team| zone.team != team);
                     if zone.remaining_ticks == 0
-                        || viewer.is_some_and(|team| {
-                            zone.team != team && !self.can_see_point(team, zone.center)
-                        })
+                        || (enemy
+                            && !self.can_see_circle(
+                                viewer.expect("enemy viewer"),
+                                zone.center,
+                                zone.radius,
+                            ))
                     {
                         return None;
                     }
@@ -431,7 +435,7 @@ impl World {
                         team: zone.team,
                         center: zone.center,
                         radius: zone.radius,
-                        remaining_ticks: zone.remaining_ticks,
+                        remaining_ticks: if enemy { 0 } else { zone.remaining_ticks },
                     })
                 }),
         );
@@ -466,18 +470,21 @@ impl World {
             .flat_map(|swoop| swoop.fires.iter().map(move |fire| (swoop, fire)))
             .filter(|(swoop, fire)| {
                 fire.until > now
-                    && viewer
-                        .is_none_or(|team| swoop.team == team || self.can_see_point(team, fire.at))
+                    && viewer.is_none_or(|team| {
+                        swoop.team == team
+                            || self.can_see_circle(team, fire.at, swoop.fire_radius.to_int())
+                    })
             });
         let first = views.len();
         for (order, (swoop, fire)) in fires.enumerate() {
+            let enemy = viewer.is_some_and(|team| swoop.team != team);
             views.push(bota_proto::GroundZoneView {
                 id: (first + order) as u32,
                 ability: swoop.ability,
                 team: swoop.team,
                 center: fire.at,
                 radius: swoop.fire_radius.to_int(),
-                remaining_ticks: fire.until - now,
+                remaining_ticks: if enemy { 0 } else { fire.until - now },
             });
         }
     }

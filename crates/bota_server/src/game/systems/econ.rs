@@ -4,7 +4,7 @@ use bota_core::{
     GoldRange, HERO, ModifierKind, assist_gold, denied_xp, fountain_landing_aim, fountain_pos,
     hero_bounty, hero_def, hero_kill_xp, kind_def, passive_gold_at, rules,
 };
-use bota_proto::{EventKind, Fixed, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
+use bota_proto::{EventKind, GoldAward, GoldAwardKind, Team, UnitKind, Vec2};
 
 use crate::game::{
     Bounty, Def, Entity, Event, EventVisibility, GoldPool, KILL_CREDIT_WINDOW_TICKS, Landed,
@@ -890,8 +890,8 @@ impl World {
     }
 
     /// Finds the allied hero that provided True Sight on a killed enemy Observer Ward
-    /// (Sentry Ward owner, Dust caster, or Gem carrier/caster), preferring `killer` if it
-    /// is itself a provider.
+    /// (Sentry Ward, Dust, Gem carrier/scan, ability True Sight, or lingering aura),
+    /// preferring `killer` if it is itself a provider.
     fn observer_ward_true_sight_provider(
         &self,
         ward: Entity,
@@ -899,55 +899,7 @@ impl World {
         killer_side: Team,
         killer: Option<Entity>,
     ) -> Option<Entity> {
-        let sentries = self.entities.iter().filter_map(|sentry| {
-            if self.team.get(sentry) != Some(&killer_side) || !self.alive(sentry) {
-                return None;
-            }
-            let Def(def) = self.def.get(sentry)?;
-            if def.kind != UnitKind::Ward || def.true_sight <= 0 {
-                return None;
-            }
-            let reach = self
-                .stats
-                .get(sentry)
-                .map_or(rules::units(def.true_sight), |stats| stats.true_sight);
-            if reach <= Fixed::ZERO || !self.pos(sentry)?.within(at, reach) {
-                return None;
-            }
-            self.modifiers
-                .get(sentry)?
-                .active()
-                .find(|held| held.kind == ModifierKind::TimedLife)?
-                .source
-        });
-        let dust = self.modifiers.get(ward).into_iter().flat_map(|mods| {
-            mods.active().filter_map(|held| {
-                matches!(held.kind, ModifierKind::DustRevealed { .. })
-                    .then_some(held.source)
-                    .flatten()
-            })
-        });
-        let held_gems = self.entities.iter().filter(|&carrier| {
-            self.has_hero_inventory(carrier)
-                && self.alive(carrier)
-                && self.team.get(carrier) == Some(&killer_side)
-                && self.stats.get(carrier).is_some_and(|stats| {
-                    stats.true_sight > Fixed::ZERO
-                        && self
-                            .pos(carrier)
-                            .is_some_and(|pos| pos.within(at, stats.true_sight))
-                })
-        });
-        let scanners = self.gem_scan_providers(killer_side, at);
-        sentries
-            .chain(dust)
-            .chain(held_gems)
-            .filter_map(|provider| self.owner_seat_of(provider))
-            .chain(scanners)
-            .filter_map(|slot| self.seat(slot))
-            .filter(|seat| seat.team == killer_side)
-            .filter_map(|seat| seat.unit)
-            .min_by_key(|&provider| Some(provider) != killer)
+        self.ward_true_sight_provider(ward, at, killer_side, killer)
     }
 
     pub(super) fn seat_of(&self, entity: Entity) -> Option<usize> {

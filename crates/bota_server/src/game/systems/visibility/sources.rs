@@ -20,62 +20,117 @@ impl SightSources {
         self.ordinary.clear();
         self.detection.clear();
         self.remnants.clear();
-        self.ordinary.extend(world.temporary_sights());
-        for entity in world.entities.iter() {
-            let Some(at) = world.pos(entity) else {
-                continue;
-            };
-            self.ordinary.extend(world.projectile_sights(entity, at));
-            self.ordinary.extend(world.dropped_gem_sight(entity, at));
-            world.gather_marked_sights(entity, at, self);
-        }
-        self.gather_zone_sights(world);
-        self.detection.extend(world.chronosphere_sights());
-        self.detection.extend(world.sticky_snare_sights());
+        world.visit_ordinary_sights(|side, at, radius, flying| {
+            self.ordinary.push((side, at, radius, flying));
+            false
+        });
+        world.visit_detection_sights(|sight| {
+            self.detection.push(sight);
+            false
+        });
         self.remnants.extend(world.aether_remnant_sights());
-    }
-
-    fn gather_zone_sights(&mut self, world: &World) {
-        self.ordinary.extend(world.item_wave_d_sights());
-        world.add_hoodwink_sights(&mut self.ordinary);
-        self.ordinary
-            .extend(world.pugna.drains.iter().filter_map(|link| {
-                if link.ally || !world.alive(link.caster) {
-                    return None;
-                }
-                Some((
-                    *world.team.get(link.caster)?,
-                    world.pos(link.target)?,
-                    1,
-                    true,
-                ))
-            }));
-        self.ordinary.extend(world.shrapnel_sights());
-        self.ordinary.extend(world.linear_wave_sights());
-        self.ordinary.extend(world.ground_zone_sights());
-        self.ordinary.extend(world.vine_sights());
-        self.ordinary
-            .extend(world.treant.eyes.iter().filter_map(|eye| {
-                (world.alive(eye.unit) && world.trees.spot(eye.tree).is_some()).then_some((
-                    eye.team,
-                    eye.at,
-                    eye.vision_radius,
-                    true,
-                ))
-            }));
-        self.ordinary
-            .extend(world.active_base_blockers().iter().map(|blocker| {
-                (
-                    blocker.team,
-                    blocker.at,
-                    bota_core::BASE_BLOCKER_VISION,
-                    false,
-                )
-            }));
     }
 }
 
 impl World {
+    /// Visits every dynamic ordinary sight source (`(team, at, radius, flying)`), stopping early
+    /// as soon as `visit` returns `true`. Shared by `SightSources::gather` and `side_sees_circle`.
+    pub(super) fn visit_ordinary_sights(
+        &self,
+        mut visit: impl FnMut(Team, Vec2, i32, bool) -> bool,
+    ) -> bool {
+        let night = self.time_of_day().night;
+        let death = self.death_visions.0.iter().any(|dv| {
+            let r = if night {
+                dv.night_radius
+            } else {
+                dv.day_radius
+            };
+            dv.until > self.tick && r > 0 && visit(dv.side, dv.at, r, false)
+        });
+        if death
+            || self
+                .temporary_sights()
+                .any(|(s, p, r, f)| visit(s, p, r, f))
+        {
+            return true;
+        }
+        let entities = self.entities.iter().any(|entity| {
+            let Some(at) = self.pos(entity) else {
+                return false;
+            };
+            self.projectile_sights(entity, at)
+                .any(|(s, p, r, f)| visit(s, p, r, f))
+                || self
+                    .dropped_gem_sight(entity, at)
+                    .is_some_and(|(s, p, r, f)| visit(s, p, r, f))
+                || self.visit_marked_sights(entity, at, &mut visit)
+        });
+        entities || self.visit_zone_sights(&mut visit)
+    }
+
+    fn visit_zone_sights(&self, visit: &mut impl FnMut(Team, Vec2, i32, bool) -> bool) -> bool {
+        if !self.hoodwink.bolts.is_empty() || !self.hoodwink.sharpshooters.is_empty() {
+            let mut hoodwink = Vec::new();
+            self.add_hoodwink_sights(&mut hoodwink);
+            if hoodwink.into_iter().any(|(s, p, r, f)| visit(s, p, r, f)) {
+                return true;
+            }
+        }
+        let drains = self.pugna.drains.iter().filter_map(|link| {
+            (!link.ally && self.alive(link.caster))
+                .then(|| {
+                    Some((
+                        *self.team.get(link.caster)?,
+                        self.pos(link.target)?,
+                        1,
+                        true,
+                    ))
+                })
+                .flatten()
+        });
+        let eyes = self.treant.eyes.iter().filter_map(|eye| {
+            (self.alive(eye.unit) && self.trees.spot(eye.tree).is_some()).then_some((
+                eye.team,
+                eye.at,
+                eye.vision_radius,
+                true,
+            ))
+        });
+        let blockers = self
+            .active_base_blockers()
+            .iter()
+            .map(|b| (b.team, b.at, bota_core::BASE_BLOCKER_VISION, false));
+        self.item_wave_d_sights()
+            .chain(drains)
+            .chain(self.shrapnel_sights())
+            .chain(self.linear_wave_sights())
+            .chain(self.ground_zone_sights())
+            .chain(self.vine_sights())
+            .chain(eyes)
+            .chain(blockers)
+            .any(|(side, at, radius, flying)| visit(side, at, radius, flying))
+    }
+
+    pub(super) fn visit_detection_sights(
+        &self,
+        mut visit: impl FnMut(DetectionSight) -> bool,
+    ) -> bool {
+        let chronos = self.chronosphere_sights().enumerate().any(
+            |(idx, (team, center, vision, radius, flying))| {
+                let provider = self
+                    .faceless_void
+                    .chronospheres
+                    .get(idx)
+                    .and_then(|dome| self.owner_seat_of(dome.caster));
+                visit((team, center, vision, radius, flying, provider))
+            },
+        );
+        chronos
+            || self
+                .sticky_snare_sights()
+                .any(|(s, at, v, ts, f)| visit((s, at, v, ts, f, None)))
+    }
     fn projectile_sights(
         &self,
         entity: Entity,
@@ -205,17 +260,22 @@ impl World {
         self.item_wave_c.mark_sights = live;
     }
 
-    fn gather_marked_sights(&self, entity: Entity, at: Vec2, out: &mut SightSources) {
+    fn visit_marked_sights(
+        &self,
+        entity: Entity,
+        at: Vec2,
+        visit: &mut impl FnMut(Team, Vec2, i32, bool) -> bool,
+    ) -> bool {
         if !self.alive(entity)
             || self
                 .stats
                 .get(entity)
                 .is_some_and(|stats| stats.true_sight_immune || stats.out_of_world)
         {
-            return;
+            return false;
         }
         let Some(modifiers) = self.modifiers.get(entity) else {
-            return;
+            return false;
         };
         let debuff_immune = crate::game::has_debuff_immunity(modifiers);
         for held in modifiers.active() {
@@ -242,8 +302,11 @@ impl World {
             } else {
                 base_vision
             };
-            out.ordinary.push((side, at, vision, true));
+            if visit(side, at, vision, true) {
+                return true;
+            }
         }
+        false
     }
 
     fn mark_reveal_info(

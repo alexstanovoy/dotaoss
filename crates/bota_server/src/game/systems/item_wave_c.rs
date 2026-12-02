@@ -111,7 +111,7 @@ pub(crate) struct GrapplePull {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemWaveCState {
     pub dust_zones: Vec<DustZone>,
-    gem_scans: Vec<(FowViewer, SlotId)>,
+    pub(super) gem_scans: Vec<(FowViewer, SlotId)>,
     attack_proc_waits: Vec<(Entity, ItemId, u32)>,
     pub smoke_spreads: Vec<SmokeSpread>,
     /// Per-entity passive Echo Strike (Echo Sabre / Harpoon) remaining cooldown ticks.
@@ -1775,7 +1775,8 @@ impl World {
             return false;
         }
         let radius = self.widened_units_of(user, active_radius);
-        self.add_fow_viewer_with_truesight(team, at, radius, rules::units(radius), duration);
+        // Live Dota 7.42a: Gem active (`modifier_truesight_fow`) reveals units without lighting terrain FoW.
+        self.add_fow_viewer_with_truesight(team, at, 0, rules::units(radius), duration);
         if let Some((&owner, &viewer)) = self.owner.get(user).zip(self.fow_viewers.last()) {
             self.prune_gem_scans();
             push_bounded(
@@ -1794,7 +1795,10 @@ impl World {
             .iter()
             .position(|(viewer, _)| *viewer == evicted)
         {
-            self.item_wave_c.gem_scans.remove(pos);
+            let (_, owner) = self.item_wave_c.gem_scans.remove(pos);
+            self.true_sight_lingers
+                .0
+                .retain(|e| !(e.side == evicted.side && e.provider == Some(owner)));
         }
     }
 
@@ -2064,9 +2068,7 @@ impl World {
                 .entities
                 .iter()
                 .filter(|&e| {
-                    self.team
-                        .get(e)
-                        .is_some_and(|&t| t != z.team && t != Team::Neutral)
+                    self.team.get(e).is_some_and(|&t| t != z.team)
                         && self.living_unit(e)
                         && self.pos(e).is_some_and(|p| p.within(z.at, reach))
                 })
@@ -2100,10 +2102,11 @@ impl World {
             scratch
                 .breakers
                 .extend(self.entities.iter().filter(|&entity| {
-                    matches!(
-                        self.kind.get(entity),
-                        Some(UnitKind::Hero | UnitKind::Tower | UnitKind::Fountain)
-                    )
+                    self.is_real_hero(entity)
+                        || matches!(
+                            self.kind.get(entity),
+                            Some(UnitKind::Tower | UnitKind::Fountain)
+                        )
                 }));
             self.break_smoke(&scratch);
             if !self.item_wave_c.smoke_spreads.is_empty() {

@@ -494,6 +494,11 @@ world_tables! {
         /// Tick until which Night Stalker's Dark Ascension forces artificial night (survives death).
         /// Zero by default, contributing zero bytes to the world fingerprint when unset.
         pub dark_ascension_until: DarkAscensionNight = DarkAscensionNight(0);
+        /// Post-death 3-second hero vision circles whose radius tracks Day/Night transitions.
+        pub death_visions: crate::game::DeathVisions = crate::game::DeathVisions::default();
+        /// Active 0.5-second True Sight aura linger timers per `(entity, side)`.
+        pub true_sight_lingers: crate::game::TrueSightLingers =
+            crate::game::TrueSightLingers::default();
     }
 
     body {
@@ -1100,6 +1105,9 @@ impl World {
         if full {
             self.clear_ability_charges(entity);
         }
+        self.true_sight_lingers
+            .0
+            .retain(|entry| entry.entity != entity);
         self.teardown_phoenix(entity, full);
         self.teardown_pangolier(entity, full);
         self.teardown_marci(entity, full);
@@ -1931,7 +1939,7 @@ impl World {
             self.clock().saturating_add(self.clock_shift.day),
             self.schedule(),
         );
-        if self.dawnbreaker.forces_day(self.tick) {
+        if self.dawnbreaker.forces_day(self.tick) || self.tick < self.phoenix.supernova_day_until {
             tod.night = false;
         } else if !tod.night {
             tod.night = self.has_eclipse_night() || self.tick < self.dark_ascension_until.0;
@@ -1960,10 +1968,12 @@ impl World {
             extra_true_sights: &sources.detection,
             remnant_sights: &sources.remnants,
             tick: self.tick,
+            true_sight_linger: &mut self.true_sight_lingers.0,
             visibility: &mut self.visibility,
             sight: &mut self.sight_scratch,
         });
         self.sight_sources = sources;
+        self.credit_true_sight();
         self.credit_viewers();
         self.sight_scratch.pass_shared = self.all_vision;
         if self.all_vision {

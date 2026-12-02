@@ -733,30 +733,37 @@ impl World {
         const TOTAL: u32 = bota_core::INVISIBILITY_RUNE_TICKS;
         const DISGUISE_TICKS: u32 = TOTAL - bota_core::INVISIBILITY_FADE_TICKS;
         let range = rules::units(bota_core::INVISIBILITY_DISGUISE_RADIUS);
-        for index in 0..self.seats.len() {
-            let Some(hero) = self.seats[index].unit.filter(|&hero| self.alive(hero)) else {
-                continue;
-            };
-            let Some(modifiers) = self.modifiers.get(hero) else {
-                continue;
-            };
-            let disguised = modifiers
-                .active()
-                .any(|held| held.kind == ModifierKind::RuneDisguise);
-            let just_faded = modifiers.active().any(|held| {
-                held.kind == ModifierKind::RuneInvisibility
-                    && held.ticks_total == Some(TOTAL)
-                    && held.ticks_left == Some(DISGUISE_TICKS)
-            });
-            if !disguised && !just_faded {
-                continue;
+        let mut updates = Vec::new();
+        for seat in &self.seats {
+            for hero in self.seat_bodies(seat.slot, crate::game::BodyFilter::KIT_CARRIERS) {
+                if !self.alive(hero) {
+                    continue;
+                }
+                let Some(modifiers) = self.modifiers.get(hero) else {
+                    continue;
+                };
+                let disguised = modifiers
+                    .active()
+                    .any(|held| held.kind == ModifierKind::RuneDisguise);
+                let just_faded = modifiers.active().any(|held| {
+                    held.kind == ModifierKind::RuneInvisibility
+                        && held.ticks_total == Some(TOTAL)
+                        && held.ticks_left == Some(DISGUISE_TICKS)
+                });
+                if !disguised && !just_faded {
+                    continue;
+                }
+                let Some(at) = self.pos(hero) else { continue };
+                let broken = self.enemy_breaks_disguise(seat.team, at, range);
+                if disguised && broken {
+                    updates.push((hero, false));
+                } else if just_faded && !disguised && !broken {
+                    updates.push((hero, true));
+                }
             }
-            let Some(at) = self.pos(hero) else { continue };
-            let side = self.seats[index].team;
-            let broken = self.enemy_breaks_disguise(side, at, range);
-            if disguised && broken {
-                self.end_disguise(hero);
-            } else if just_faded && !disguised && !broken {
+        }
+        for (hero, grant) in updates {
+            if grant {
                 self.put_stat_modifier(
                     hero,
                     Modifier::new(
@@ -766,6 +773,8 @@ impl World {
                         Some(DISGUISE_TICKS),
                     ),
                 );
+            } else {
+                self.end_disguise(hero);
             }
         }
     }
@@ -796,7 +805,7 @@ impl World {
         if self.kind.get(enemy) == Some(&UnitKind::Tower) {
             return place.distance_squared(at) < range.squared_raw();
         }
-        (self.is_non_illusion_hero(enemy) || self.kind.get(enemy) == Some(&UnitKind::Fountain))
+        (self.is_real_hero(enemy) || self.kind.get(enemy) == Some(&UnitKind::Fountain))
             && place.within(at, range)
     }
 

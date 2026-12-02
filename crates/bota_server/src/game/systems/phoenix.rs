@@ -171,6 +171,7 @@ pub struct PhoenixState {
     pub projectiles: Vec<FireSpiritProjectile>,
     pub rays: Vec<SunRayState>,
     pub novas: Vec<SupernovaState>,
+    pub supernova_day_until: u32,
 }
 
 impl PhoenixState {
@@ -185,12 +186,14 @@ impl PhoenixState {
             projectiles,
             rays,
             novas,
+            supernova_day_until,
         } = self;
         dives.is_empty()
             && spirits.is_empty()
             && projectiles.is_empty()
             && rays.is_empty()
             && novas.is_empty()
+            && *supernova_day_until == 0
     }
 }
 
@@ -687,6 +690,10 @@ impl World {
         if let Some(a) = ally {
             self.hide_in_supernova(a, u, pos, life);
         }
+        self.phoenix.supernova_day_until = self
+            .phoenix
+            .supernova_day_until
+            .max(self.tick.saturating_add(u32::from(dur)));
         self.phoenix.novas.push(SupernovaState {
             caster: u,
             ally,
@@ -712,6 +719,9 @@ impl World {
     }
 
     pub(crate) fn tick_phoenix(&mut self) {
+        if self.phoenix.supernova_day_until != 0 && self.tick >= self.phoenix.supernova_day_until {
+            self.phoenix.supernova_day_until = 0;
+        }
         self.anchor_supernova_passengers();
         self.tick_phoenix_dying_light();
         self.tick_phoenix_dives();
@@ -1289,7 +1299,7 @@ impl World {
     }
 
     /// Cleans up all Phoenix runtime state for `entity` on death, reincarnation, or `ResetHero`.
-    pub(crate) fn teardown_phoenix(&mut self, entity: Entity, _full: bool) {
+    pub(crate) fn teardown_phoenix(&mut self, entity: Entity, full: bool) {
         if let Some(d) = self.phoenix.dives.iter().find(|d| d.caster == entity) {
             let cd = d.cd_end_tick;
             self.swap_ability_slot_out(entity, Ab::ICARUS_DIVE_STOP, Ab::ICARUS_DIVE, cd);
@@ -1326,6 +1336,9 @@ impl World {
             if let Some(ally) = nova.ally {
                 self.release_supernova_passenger(ally, nova.pos);
             }
+        }
+        if full && self.phoenix.novas.is_empty() && self.has_ability_slot(entity, Ab::SUPERNOVA) {
+            self.phoenix.supernova_day_until = 0;
         }
     }
 }
