@@ -1303,7 +1303,8 @@ impl OrderContext<'_> {
 
 fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
     use bota_proto::limits::*;
-    view.units.len() <= MAX_VIEW_UNITS
+    usize::from(player.slot.0) < MAX_SEATS
+        && view.units.len() <= MAX_VIEW_UNITS
         && view.players.len() <= MAX_SEATS
         && view.loot.len() <= MAX_SNAPSHOT_LOOT
         && view.runes.len() <= MAX_SNAPSHOT_RUNES

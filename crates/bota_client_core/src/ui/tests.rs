@@ -758,6 +758,39 @@ fn a_started_app() -> App {
     app
 }
 
+#[test]
+fn wire_v2_shared_control_uses_the_selected_ally_for_purchases() {
+    use bota_proto::ServerMsg;
+
+    let mut app = a_silent_app();
+    app.my_slot = Some(SlotId(0));
+    let ServerMsg::MatchStart { mut info } = a_match_start() else {
+        unreachable!();
+    };
+    info.picks.push(bota_proto::Pick {
+        slot: SlotId(1),
+        team: Team::Radiant,
+        hero: HeroId::PUDGE,
+    });
+    app.handle(ServerMsg::MatchStart { info });
+    let own = owned(1, UnitKind::Hero, Some(SlotId(0)));
+    let own_id = own.id;
+    let mut ally = owned(2, UnitKind::Hero, Some(SlotId(1)));
+    let ally_id = ally.id;
+    ally.controllable_by = Some(1);
+    let mut abandoned = a_seat(SlotId(1), Some(ally_id));
+    abandoned.abandoned = true;
+    app.handle(snapshot_of(
+        1,
+        vec![own, ally],
+        vec![a_seat(SlotId(0), Some(own_id)), abandoned],
+    ));
+    assert!(!app.lost);
+    app.choose(Some(ally_id), false);
+    assert_eq!(app.ordering_unit(), Some(ally_id));
+    assert_eq!(app.buyer_slot(), Some(SlotId(1)));
+}
+
 /// The start of that match.
 fn a_match_start() -> bota_proto::ServerMsg {
     bota_proto::ServerMsg::MatchStart {

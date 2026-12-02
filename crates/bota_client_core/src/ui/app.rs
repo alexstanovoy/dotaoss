@@ -1193,7 +1193,8 @@ impl App {
             .and_then(|view| view.unit(id))
             .is_some_and(|body| {
                 if let (Some(mine), Some(mask)) = (self.my_slot, body.controllable_by) {
-                    mask & (1u16 << mine.0) != 0
+                    1u16.checked_shl(u32::from(mine.0))
+                        .is_some_and(|bit| mask & bit != 0)
                 } else {
                     body.owner.is_some_and(|owner| self.controls_seat(owner))
                 }
@@ -1217,10 +1218,11 @@ impl App {
     /// no selection. The scoreboard keeps that hero's identity while it is dead.
     pub fn controlled_hero(&self) -> Option<&PlayerView> {
         let selected = self.commanded()?;
-        self.view()?
-            .players
-            .iter()
-            .find(|player| player.unit == Some(selected) && self.controls_seat(player.slot))
+        let drives = self.drives(selected);
+        self.view()?.players.iter().find(|player| {
+            player.unit == Some(selected)
+                && (drives || (player.respawn_left > 0 && self.controls_seat(player.slot)))
+        })
     }
 
     /// Which unit an order names. The server addresses unnamed orders to our own hero.

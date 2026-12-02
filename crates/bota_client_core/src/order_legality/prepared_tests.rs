@@ -110,6 +110,32 @@ fn prepared_order_context_matches_fresh_verdicts_across_carriers_and_malformed_v
 }
 
 #[test]
+fn wire_v2_shared_control_rejects_an_out_of_range_seat_as_malformed() {
+    let map = bota_core::map_of(MapId(0));
+    let mut view = shop_view(map);
+    view.players[0].slot = SlotId(u8::MAX);
+    view.units[0].controllable_by = Some(1);
+    let context = OrderContext::new(
+        &view,
+        &view.players[0],
+        map,
+        bota_core::default_rules(map),
+        Catalogue::FULL,
+        false,
+    );
+    assert_eq!(
+        context.check(
+            None,
+            Order::Move {
+                target: Target::Pos(map.fountains[1]),
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::MalformedView)
+    );
+}
+
+#[test]
 fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
     let map = bota_core::map_of(MapId(0));
     let view = shop_view(map);
