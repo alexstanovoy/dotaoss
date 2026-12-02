@@ -617,3 +617,34 @@ fn an_autocast_chilling_touch_spends_soul_ring_mana_first() {
         Some(170 - cost)
     );
 }
+
+#[test]
+fn l25_aoe_cold_feet_projects_point_aim_and_casts_at_ground_point() {
+    let mut f = aa_arena(600);
+    set_aa_skills(&mut f, 25, 4, 0, 0, 0);
+    disarm_both(&mut f, 600);
+    let view_before = f.world.view(Team::Radiant);
+    assert_eq!(
+        view_before.unit(wire_id(f.hero)).expect("aa").abilities[0].aim,
+        bota_proto::Aim::Unit
+    );
+
+    grant_talent(&mut f.world, f.hero, 7); // L25R: 450 AoE Cold Feet
+    f.world.settle();
+    let view_after = f.world.view(Team::Radiant);
+    assert_eq!(
+        view_after.unit(wire_id(f.hero)).expect("aa").abilities[0].aim,
+        bota_proto::Aim::Point,
+        "L25 AoE Cold Feet must project Aim::Point"
+    );
+
+    let creep_pos = f.pos(f.foe) + Vec2::from_ints(200, 0);
+    let creep = spawn_creep(&mut f.world, Team::Dire, creep_pos);
+    let spot = f.pos(f.foe) + Vec2::from_ints(100, 0);
+    f.cast(0, 0, Target::Pos(spot));
+    f.step(5);
+    assert!(
+        f.has_effect(f.foe, EffectId::COLD_FEET) && f.has_effect(creep, EffectId::COLD_FEET),
+        "L25 AoE Cold Feet ground cast must hit all enemies within 450 AoE of target point"
+    );
+}

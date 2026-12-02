@@ -101,7 +101,9 @@ impl World {
         if id == AbilityId::VOODOO_RESTORATION && self.is_voodoo_restoration_on(entity) {
             return 0;
         }
-        if id == AbilityId::CLOAK_STONE_FORM {
+        if id == AbilityId::CLOAK_STONE_FORM
+            || (id == AbilityId::GRAVEKEEPERS_CLOAK && self.has_shard(entity))
+        {
             let base = self.lv_int(entity, &VISAGE_GRAVEKEEPERS_CLOAK_V.shard_manacost, 0);
             return self.cost_after_rate(entity, base);
         }
@@ -203,7 +205,9 @@ impl World {
             let base = self.lv_ticks(entity, &VISAGE_SILENT_AS_THE_GRAVE_V.ability_cooldown, 0);
             return self.cooldown_after_rate(entity, base);
         }
-        if id == AbilityId::CLOAK_STONE_FORM {
+        if id == AbilityId::CLOAK_STONE_FORM
+            || (id == AbilityId::GRAVEKEEPERS_CLOAK && self.has_shard(entity))
+        {
             let base = self.lv_ticks(entity, &VISAGE_GRAVEKEEPERS_CLOAK_V.shard_cooldown, 0);
             return self.cooldown_after_rate(entity, base);
         }

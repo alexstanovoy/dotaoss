@@ -590,3 +590,30 @@ fn oracle_w23b_mad_skips_aegis_and_reincarnation_and_fires_on_true_death() {
         "true death while Reincarnation is on cooldown must drop one M.A.D. barrel"
     );
 }
+
+#[test]
+fn reactive_tazer_can_target_allied_spirit_bear_creep_hero() {
+    let mut fx = techies_fixture(400);
+    fx.set_level_and_skills(fx.hero, 6, [0, 2, 0, 0, 0, 0, 0, 0]);
+    let bear_pos = fx.pos(fx.hero) + Vec2::from_ints(150, 0);
+    let bear = fx.world.spawn_unit(
+        &bota_core::heroes::lone_druid::SPIRIT_BEAR_UNIT,
+        Team::Radiant,
+        bear_pos,
+    );
+    fx.world.hero_body_role.insert(
+        bear,
+        crate::game::HeroBodyRole::SpiritBear {
+            main: fx.hero,
+            attack_leash: 1100,
+        },
+    );
+    fx.world.settle();
+    assert!(fx.world.is_creep_hero(bear));
+    fx.cast(0, REACTIVE_TAZER, Target::Unit(wire_id(bear)));
+    fx.step(6);
+    assert!(
+        fx.has_effect(bear, EffectId::REACTIVE_TAZER),
+        "Techies Reactive Tazer must accept allied Spirit Bear (Creep-Hero)"
+    );
+}

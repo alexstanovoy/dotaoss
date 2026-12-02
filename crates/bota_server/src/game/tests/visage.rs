@@ -541,3 +541,57 @@ fn familiar_last_hit_credits_visage_gold_and_cs() {
         "Familiar last hit must increment Visage's last-hit counter"
     );
 }
+
+#[test]
+fn shard_makes_gravekeepers_cloak_directly_castable_as_stone_form() {
+    let mut fx = visage_fixture(150);
+    fx.set_level_and_skills(fx.hero, 15, [1, 1, 4, 0, 1, 2, 0]);
+    let view_no_shard = fx.world.view(Team::Radiant);
+    let cloak_no_shard = view_no_shard
+        .unit(wire_id(fx.hero))
+        .expect("visage")
+        .abilities
+        .iter()
+        .find(|ab| ab.id == AbilityId::GRAVEKEEPERS_CLOAK)
+        .expect("cloak slot");
+    assert!(
+        cloak_no_shard.passive,
+        "Cloak is passive before Aghanim's Shard"
+    );
+
+    grant_shard(&mut fx.world, fx.hero);
+    fx.step(1);
+
+    let view_shard = fx.world.view(Team::Radiant);
+    let cloak_shard = view_shard
+        .unit(wire_id(fx.hero))
+        .expect("visage")
+        .abilities
+        .iter()
+        .find(|ab| ab.id == AbilityId::GRAVEKEEPERS_CLOAK)
+        .expect("cloak slot");
+    assert!(
+        !cloak_shard.passive,
+        "Shard makes Gravekeeper's Cloak active on the HUD"
+    );
+    assert_eq!(cloak_shard.mana_cost, 125);
+    assert_eq!(
+        fx.world
+            .ability_cooldown(fx.hero, AbilityId::GRAVEKEEPERS_CLOAK, 4),
+        65 * rules::TICKS_PER_SECOND
+    );
+
+    let cloak_slot = view_shard
+        .unit(wire_id(fx.hero))
+        .expect("visage")
+        .abilities
+        .iter()
+        .position(|ab| ab.id == AbilityId::GRAVEKEEPERS_CLOAK)
+        .expect("cloak index") as u8;
+    fx.cast(0, cloak_slot, Target::None);
+    fx.step(20);
+    assert!(
+        fx.has_effect(fx.hero, EffectId::VISAGE_STONE_FORM),
+        "casting Gravekeeper's Cloak directly with Shard must enter Stone Form"
+    );
+}

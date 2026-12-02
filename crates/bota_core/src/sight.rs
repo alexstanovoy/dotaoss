@@ -131,10 +131,17 @@ impl SightBlock {
         *slot = (*slot).max(height);
     }
 
+    /// Whether a cell holds a fog blocker wall that stops even near sight.
+    #[inline]
+    pub fn is_wall(&self, cell: (usize, usize)) -> bool {
+        CellGrid::index(cell.0, cell.1).is_none_or(|idx| self.floor[idx] == WALL_FLOOR)
+    }
+
     /// Whether a cell stops the line of a viewer standing on `viewer_tier`.
     #[inline]
     pub fn stops(&self, cell: (usize, usize), viewer_tier: u8) -> bool {
-        CellGrid::index(cell.0, cell.1).is_none_or(|idx| self.floor[idx] > viewer_tier)
+        CellGrid::index(cell.0, cell.1)
+            .is_none_or(|idx| self.floor[idx] == WALL_FLOOR || self.floor[idx] > viewer_tier)
     }
 
     /// Whether the ground sight line from a viewer on `viewer_tier` to a
@@ -142,20 +149,21 @@ impl SightBlock {
     ///
     /// The line visits every cell it passes through, and slips between two
     /// cells that only touch at a corner it runs through exactly. The
-    /// viewer's own cell and the target's never stop it, and neither does
-    /// anything around a target within [`rules::NEAR_SIGHT_CELLS_SQUARED`]
-    /// of the viewer's cell: Dota shows a unit its closest tiles even from
-    /// inside a forest.
+    /// viewer's own cell and the target's never stop it, and neither do trees
+    /// or ground rises within [`rules::NEAR_SIGHT_CELLS_SQUARED`] of the
+    /// viewer's cell (Dota shows a unit its closest tiles even from inside a
+    /// forest), while fog blocker walls always stop the line.
     #[inline]
     pub fn clear(&self, from: Vec2, viewer_tier: u8, to: Vec2) -> bool {
         let (Some(start), Some(end)) = (CellGrid::cell_of(from), CellGrid::cell_of(to)) else {
             return false;
         };
-        let cells_x = end.0.abs_diff(start.0) as i64;
-        let cells_y = end.1.abs_diff(start.1) as i64;
-        if cells_x * cells_x + cells_y * cells_y <= rules::NEAR_SIGHT_CELLS_SQUARED {
+        if start == end {
             return true;
         }
+        let cells_x = end.0.abs_diff(start.0) as i64;
+        let cells_y = end.1.abs_diff(start.1) as i64;
+        let near = cells_x * cells_x + cells_y * cells_y <= rules::NEAR_SIGHT_CELLS_SQUARED;
         let x = Axis::of(from.x, to.x, start.0);
         let y = Axis::of(from.y, to.y, start.1);
         // A border is crossed at `left / run` of the way along the line;
@@ -184,7 +192,12 @@ impl SightBlock {
             if at == end {
                 break;
             }
-            if self.stops(at, viewer_tier) {
+            let blocked = if near {
+                self.is_wall(at)
+            } else {
+                self.stops(at, viewer_tier)
+            };
+            if blocked {
                 return false;
             }
         }
@@ -426,5 +439,37 @@ mod tests {
         block.relay_trees(&terrain, &tier_at, (&[at], &[]), [], []);
         assert!(!held.same_layout(&block), "a holder must see a new layout");
         assert_eq!(held, terrain.with_trees(&tier_at, [at], []));
+    }
+
+    #[test]
+    fn near_sight_does_not_pierce_fog_blocker_walls() {
+        let walls = walls();
+        let flat = |_: Vec2| 1u8;
+        let terrain = SightBlock::of_terrain(&flat, &walls);
+        // Wall stands at x = 140, y in 100..110. (139, 105) -> (141, 105) is 2 cells apart
+        // (dx^2 + dy^2 = 4 <= NEAR_SIGHT_CELLS_SQUARED = 5) and crosses the wall at (140, 105).
+        let left = CellGrid::cell_center((139, 105));
+        let right = CellGrid::cell_center((141, 105));
+        assert!(
+            !terrain.clear(left, 1, right),
+            "near sight must not pierce a fog blocker wall"
+        );
+        // Diagonal 2-cell sight line across the wall (dx=2, dy=1 -> dist^2 = 5 <= 5).
+        let diag = CellGrid::cell_center((141, 106));
+        assert!(
+            !terrain.clear(left, 1, diag),
+            "diagonal near sight must not pierce a fog blocker wall"
+        );
+        // By contrast, a tree within near-sight range still allows seeing the adjacent tile past it.
+        let tree_at = CellGrid::cell_center((100, 105));
+        let with_tree = terrain.with_trees(&flat, [], [tree_at]);
+        assert!(
+            with_tree.clear(
+                CellGrid::cell_center((99, 105)),
+                1,
+                CellGrid::cell_center((101, 105))
+            ),
+            "near sight still sees past a planted tree within near-sight range"
+        );
     }
 }

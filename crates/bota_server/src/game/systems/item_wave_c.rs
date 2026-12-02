@@ -469,6 +469,35 @@ impl World {
         kind: ForceKind,
         reach: i32,
     ) -> bool {
+        if let (
+            ForceKind::Harpoon {
+                pull_ticks,
+                min_distance,
+                ..
+            },
+            Target::Pos(at),
+        ) = (kind, target)
+        {
+            let (Some(from), Some(side)) = (self.pos(user), self.team.get(user).copied()) else {
+                return false;
+            };
+            let Some((tree_at, _)) = self.trees.nearest_known(side, at, rules::units(150)) else {
+                return false;
+            };
+            let max_reach = self.reach_of(user, reach) + rules::CAST_RANGE_MOTION_BUFFER;
+            if !self.item_wave_c.reflecting && !from.within(tree_at, rules::units(max_reach)) {
+                return false;
+            }
+            let dist =
+                bota_core::isqrt64(from.distance_squared(tree_at)) / i64::from(Fixed::ONE.raw);
+            let pull_dist = (dist as i32 - min_distance).max(0);
+            if pull_dist > 0 {
+                let dir =
+                    super::cast_helpers::unit_dir_or_facing(from, tree_at, self.facing_of(user));
+                self.start_linear_push(user, item, user, Some(dir), pull_dist, pull_ticks);
+            }
+            return true;
+        }
         let Some(on) = self
             .item_unit_target(target)
             .filter(|&u| self.living_unit(u))

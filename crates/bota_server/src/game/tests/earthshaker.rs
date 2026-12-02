@@ -517,3 +517,29 @@ fn fissure_push_next_to_cliff_never_shoves_unit_into_impassable_terrain() {
         "push must stay bounded by fissure_max_distance_moved"
     );
 }
+
+#[test]
+fn scepter_enchant_totem_projects_point_aim_and_accepts_ground_and_self_targets() {
+    let mut fx = es_fixture(700);
+    fx.set_level_and_skills(fx.hero, 10, [0, 4, 1, 0]);
+    let view_no = fx.world.view(Team::Radiant);
+    let totem_no = view_no.unit(wire_id(fx.hero)).expect("es").abilities[TOTEM as usize];
+    assert_eq!(totem_no.aim, bota_proto::Aim::Own);
+
+    grant_scepter(&mut fx.world, fx.hero);
+    fx.world.settle();
+    let view_yes = fx.world.view(Team::Radiant);
+    let totem_yes = view_yes.unit(wire_id(fx.hero)).expect("es").abilities[TOTEM as usize];
+    assert_eq!(
+        totem_yes.aim,
+        bota_proto::Aim::Point,
+        "Scepter Enchant Totem must project Aim::Point"
+    );
+
+    // Self-cast via Target::Unit(self) must be admitted and empower without leaping.
+    let start = pos_of(&fx, fx.hero);
+    fx.cast(0, TOTEM, Target::Unit(wire_id(fx.hero)));
+    fx.step(20);
+    assert!(has_effect(&fx, fx.hero, EffectId::ENCHANT_TOTEM));
+    assert_eq!(pos_of(&fx, fx.hero), start);
+}

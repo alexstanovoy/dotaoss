@@ -21,20 +21,6 @@ impl World {
             return false;
         }
         let ab = AbilityId::SHADOW_STRIKE;
-        let Some((on, false)) = self.resolve_ability_unit_target(caster, ab, target, None, true)
-        else {
-            return false;
-        };
-        if !self.spell_reaches(ab, on) {
-            return false;
-        }
-        let (Some(from), Some(target_pos), Some(side)) = (
-            self.pos(caster),
-            self.pos(on),
-            self.team.get(caster).copied(),
-        ) else {
-            return false;
-        };
         let t_val = |v| self.talented(caster, v, level);
         let initial_damage =
             bota_core::ability_rank_value(&rules::SHADOW_STRIKE_INITIAL_DAMAGE, level);
@@ -49,6 +35,32 @@ impl World {
         let scepter_scream = t_val(rules::SHADOW_STRIKE_GENERATE_SCREAM_VALUE).trunc() > 0;
         let base_aoe = t_val(rules::SHADOW_STRIKE_AOE_VALUE).trunc();
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+
+        let (primary_unit, from, target_pos, side) = if base_aoe > 0
+            && matches!(target, Target::Pos(_))
+        {
+            let Some((from, to, side)) = self.validate_point_cast(caster, ab, target, None) else {
+                return false;
+            };
+            (None, from, to, side)
+        } else {
+            let Some((on, false)) =
+                self.resolve_ability_unit_target(caster, ab, target, None, true)
+            else {
+                return false;
+            };
+            if !self.spell_reaches(ab, on) {
+                return false;
+            }
+            let (Some(from), Some(target_pos), Some(side)) = (
+                self.pos(caster),
+                self.pos(on),
+                self.team.get(caster).copied(),
+            ) else {
+                return false;
+            };
+            (Some(on), from, target_pos, side)
+        };
 
         let reflected = self.item_wave_c.reflecting;
         let cast_level = (level + 1) as u8;
@@ -72,11 +84,13 @@ impl World {
                 reflected,
             },
         };
-        self.spawn_tracking_projectile(from, side, make(on, target_pos, true));
+        if let Some(on) = primary_unit {
+            self.spawn_tracking_projectile(from, side, make(on, target_pos, true));
+        }
         if base_aoe > 0 {
             let radius = self.widened_of(caster, base_aoe);
             for other in self.area_enemies(target_pos, side, radius, true) {
-                if other != on
+                if Some(other) != primary_unit
                     && self.can_see_of(caster, other)
                     && self.spell_reaches(AbilityId::SHADOW_STRIKE, other)
                     && let Some(pos) = self.pos(other)

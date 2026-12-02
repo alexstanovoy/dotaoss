@@ -80,6 +80,19 @@ pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
     ) {
         return matches!(target, Target::Pos(_) | Target::Vector { .. });
     }
+    if matches!(
+        def.id,
+        bota_proto::AbilityId::SHADOW_STRIKE
+            | bota_proto::AbilityId::COLD_FEET
+            | bota_proto::AbilityId::GUSH
+            | bota_proto::AbilityId::SINISTER_GAZE
+    ) && matches!(def.aim, Aim::Point)
+    {
+        return matches!(target, Target::Pos(_) | Target::Unit(_));
+    }
+    if matches!(def.id, bota_proto::AbilityId::ENCHANT_TOTEM) && matches!(def.aim, Aim::Point) {
+        return matches!(target, Target::None | Target::Pos(_) | Target::Unit(_));
+    }
     aimed_right(def.aim, target) || (def.point_or_unit && matches!(target, Target::Unit(_)))
 }
 
@@ -107,6 +120,7 @@ pub const fn item_aimed_right(def: &crate::ItemDef, aim: Aim, target: &Target) -
         || ((def.ally_target
             || (!matches!(aim, Aim::Tree) && def.behavior.has(crate::Behavior::UNIT_TARGET)))
             && matches!(target, Target::Unit(_)))
+        || (def.target_types.has(crate::UnitTargets::TREE) && matches!(target, Target::Pos(_)))
 }
 
 /// Whether a carried item can be used at all, before its cooldown or charges.
@@ -605,5 +619,71 @@ pub fn cheat_access(enabled: bool) -> Result<(), RejectReason> {
         Ok(())
     } else {
         Err(RejectReason::NoCheats)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::{AbilityId, EntityId, ItemId, Vec2};
+
+    #[test]
+    fn harpoon_allows_tree_position_and_unit_targets() {
+        let def = crate::item_def(ItemId::HARPOON).expect("Harpoon item def");
+        let aim = def.aim.expect("Harpoon has active aim");
+        let unit = Target::Unit(EntityId {
+            idx: 1,
+            generation: 1,
+        });
+        let tree_pos = Target::Pos(Vec2::from_ints(1000, 1000));
+        assert!(item_aimed_right(def, aim, &unit));
+        assert!(
+            item_aimed_right(def, aim, &tree_pos),
+            "Harpoon must accept tree position targets (Dota 7.42a)"
+        );
+        assert!(!item_aimed_right(def, aim, &Target::None));
+    }
+
+    #[test]
+    fn scepter_and_talent_point_aims_accept_point_and_unit() {
+        let unit = Target::Unit(EntityId {
+            idx: 2,
+            generation: 1,
+        });
+        let pos = Target::Pos(Vec2::from_ints(1200, 1200));
+
+        // QoP Shadow Strike: Unit without Scepter, Point or Unit with Scepter (Aim::Point).
+        let ss = crate::ability_def(AbilityId::SHADOW_STRIKE).expect("Shadow Strike");
+        assert!(ability_aimed_right(ss, &unit));
+        assert!(!ability_aimed_right(ss, &pos));
+        let ss_scepter = AbilityDef {
+            aim: Aim::Point,
+            ..*ss
+        };
+        assert!(ability_aimed_right(&ss_scepter, &pos));
+        assert!(ability_aimed_right(&ss_scepter, &unit));
+
+        // AA Cold Feet: Unit without L25 AoE talent, Point or Unit with Aim::Point.
+        let cf = crate::ability_def(AbilityId::COLD_FEET).expect("Cold Feet");
+        assert!(ability_aimed_right(cf, &unit));
+        assert!(!ability_aimed_right(cf, &pos));
+        let cf_aoe = AbilityDef {
+            aim: Aim::Point,
+            ..*cf
+        };
+        assert!(ability_aimed_right(&cf_aoe, &pos));
+        assert!(ability_aimed_right(&cf_aoe, &unit));
+
+        // Earthshaker Enchant Totem: Own without Scepter, Pos/None/Unit(self) with Aim::Point.
+        let et = crate::ability_def(AbilityId::ENCHANT_TOTEM).expect("Enchant Totem");
+        assert!(ability_aimed_right(et, &Target::None));
+        assert!(!ability_aimed_right(et, &pos));
+        let et_scepter = AbilityDef {
+            aim: Aim::Point,
+            ..*et
+        };
+        assert!(ability_aimed_right(&et_scepter, &pos));
+        assert!(ability_aimed_right(&et_scepter, &Target::None));
+        assert!(ability_aimed_right(&et_scepter, &unit));
     }
 }

@@ -962,3 +962,46 @@ fn scream_of_pain_on_invisible_enemy_projects_zero_projectiles_to_qop_team() {
         view.projectiles
     );
 }
+
+#[test]
+fn scepter_shadow_strike_casts_at_ground_point_and_projects_point_aim() {
+    let (mut world, qop, foe1) = qop_arena(400);
+    let mid = world.pos(qop).expect("qop pos");
+    let foe2 = spawn_seated(
+        &mut world,
+        2,
+        Team::Dire,
+        HeroId::SVEN,
+        mid + Vec2::from_ints(520, 80),
+    );
+    set_qop_level_and_skills(&mut world, qop, 12, [4, 1, 4, 2]);
+    let view_before = world.view(Team::Radiant);
+    let qop_before = view_before.unit(wire_id(qop)).expect("qop visible");
+    assert_eq!(qop_before.abilities[0].aim, bota_proto::Aim::Unit);
+
+    grant_scepter(&mut world, 0);
+    world.settle();
+    let view_after = world.view(Team::Radiant);
+    let qop_after = view_after.unit(wire_id(qop)).expect("qop visible");
+    assert_eq!(
+        qop_after.abilities[0].aim,
+        bota_proto::Aim::Point,
+        "Scepter Shadow Strike must project Aim::Point"
+    );
+
+    let spot = mid + Vec2::from_ints(450, 40);
+    cast_for(&mut world, 0, SHADOW_STRIKE, Target::Pos(spot));
+    for _ in 0..35 {
+        world.advance_trusted(&[]);
+    }
+    let struck = |w: &World, u: Entity| {
+        w.modifiers.get(u).is_some_and(|m| {
+            m.active()
+                .any(|h| matches!(h.kind, ModifierKind::ShadowStrike { .. }))
+        })
+    };
+    assert!(
+        struck(&world, foe1) && struck(&world, foe2),
+        "Scepter Shadow Strike ground cast must strike all enemies in 300 AoE"
+    );
+}

@@ -1423,6 +1423,17 @@ impl World {
         let scepter_gush_point = ability.id == bota_proto::AbilityId::GUSH
             && self.has_scepter(unit)
             && matches!(target, Target::Pos(_));
+        let scepter_shadow_strike_point = ability.id == bota_proto::AbilityId::SHADOW_STRIKE
+            && self.has_scepter(unit)
+            && matches!(target, Target::Pos(_));
+        let talent_cold_feet_point = ability.id == bota_proto::AbilityId::COLD_FEET
+            && self.lv_int(
+                unit,
+                &bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET_V
+                    .area_of_effect,
+                0,
+            ) > 0
+            && matches!(target, Target::Pos(_));
         let scepter_gaze_point = ability.id == bota_proto::AbilityId::SINISTER_GAZE
             && self.has_scepter(unit)
             && matches!(target, Target::Pos(_));
@@ -1447,8 +1458,13 @@ impl World {
         let shard_overload = ability.id == bota_proto::AbilityId::OVERLOAD
             && self.has_shard(unit)
             && matches!(adjusted, Target::None);
+        let shard_cloak = ability.id == bota_proto::AbilityId::GRAVEKEEPERS_CLOAK
+            && self.has_shard(unit)
+            && matches!(adjusted, Target::None);
         let allowed = scepter_totem
             || scepter_gush_point
+            || scepter_shadow_strike_point
+            || talent_cold_feet_point
             || scepter_gaze_point
             || tricks_ally_cast
             || scepter_eclipse
@@ -1457,6 +1473,7 @@ impl World {
             || scepter_vortex
             || remnant_in_place
             || shard_overload
+            || shard_cloak
             || bota_core::trap_cursor_cast(ability.id, ability.auto_cast, &adjusted)
             || bota_core::ability_aimed_right(def, &adjusted);
         if !allowed {

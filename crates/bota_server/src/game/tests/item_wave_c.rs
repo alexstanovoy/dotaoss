@@ -2438,3 +2438,27 @@ fn nullifier_cannot_acquire_airborne_self_cyclone_but_in_flight_missile_strips_i
         "already-launched Nullifier projectile must still strip self-Cyclone on impact"
     );
 }
+
+#[test]
+fn harpoon_targeting_a_tree_pulls_caster_to_the_tree() {
+    let (mut world, melee, _foe) = two_heroes(HeroId::SVEN, Team::Dire, HeroId::LION, 1200);
+    let start = world.pos(melee).expect("start pos");
+    let tree_pos = start + Vec2::from_ints(500, 0);
+    world.trees.plant(tree_pos, 300);
+    world.refresh_sight();
+    hand_item(&mut world, melee, ItemId::HARPOON, 0);
+    give_mana(&mut world, melee, 500);
+    world.settle();
+
+    let mut events = Vec::new();
+    assert!(
+        world.use_item(melee, 0, Target::Pos(tree_pos), &mut events),
+        "Harpoon must accept a tree target position (Dota 7.42a)"
+    );
+    step_ticks(&mut world, 15);
+    let after = world.pos(melee).expect("after pos");
+    assert!(
+        after.within(tree_pos, rules::units(120)),
+        "Harpoon tree cast must pull caster to the tree (start={start:?}, after={after:?}, tree={tree_pos:?})"
+    );
+}

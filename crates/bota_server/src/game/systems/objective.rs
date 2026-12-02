@@ -111,6 +111,9 @@ impl World {
             return true;
         }
         let own = self.team.get(caster).is_some() && self.team.get(caster) == self.team.get(mark);
+        if def.id == AbilityId::REACTIVE_TAZER && own && self.is_creep_hero(mark) {
+            return true;
+        }
         bota_core::ability_target_kind(def, self.kind.get(mark).copied(), own)
     }
 

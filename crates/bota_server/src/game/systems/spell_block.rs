@@ -86,7 +86,15 @@ impl World {
             Target::VectorUnit { unit, .. } if def.aim == bota_proto::Aim::Vector => unit,
             _ => {
                 return ((matches!(target, Target::Pos(_)) && def.point_or_unit)
-                    || (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster)))
+                    || (ability == AbilityId::SINISTER_GAZE && self.has_scepter(caster))
+                    || (ability == AbilityId::COLD_FEET
+                        && matches!(target, Target::Pos(_))
+                        && self.lv_int(
+                            caster,
+                            &bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET_V
+                                .area_of_effect,
+                            0,
+                        ) > 0))
                 .then_some(false);
             }
         };

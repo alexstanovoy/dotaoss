@@ -544,7 +544,11 @@ impl World {
         if ability.id == AbilityId::BERSERKERS_BLOOD && !self.has_shard(entity) {
             return Some(RejectReason::NotCastable);
         }
-        let effective_def = if ability.id == AbilityId::OVERLOAD && self.has_shard(entity) {
+        let effective_def = if matches!(
+            ability.id,
+            AbilityId::OVERLOAD | AbilityId::GRAVEKEEPERS_CLOAK
+        ) && self.has_shard(entity)
+        {
             bota_core::AbilityDef {
                 passive: false,
                 ..*def

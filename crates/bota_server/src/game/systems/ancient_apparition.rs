@@ -143,11 +143,22 @@ impl World {
     /// target unless they move beyond `break_distance`. L25R turns it into a 450 AoE around the target.
     pub(crate) fn cast_cold_feet(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
         let range = self.ability_cast_range(caster, Ab::COLD_FEET, (lvl + 1) as u8, false);
-        let Some(cast) = self.validate_unit_cast(caster, Ab::COLD_FEET, target, Some(range), false)
-        else {
-            return false;
+        let aoe = self.lv_int(caster, &ANCIENT_APPARITION_COLD_FEET_V.area_of_effect, lvl);
+        let (to, primary) = if aoe > 0 && matches!(target, Target::Pos(_)) {
+            let Some((_, to, _)) =
+                self.validate_point_cast(caster, Ab::COLD_FEET, target, Some(range))
+            else {
+                return false;
+            };
+            (to, None)
+        } else {
+            let Some(cast) =
+                self.validate_unit_cast(caster, Ab::COLD_FEET, target, Some(range), false)
+            else {
+                return false;
+            };
+            (cast.to, Some(cast.target))
         };
-        let on = cast.target;
 
         let dps = self
             .lv_int(
@@ -166,7 +177,6 @@ impl World {
             .lv_ticks(caster, &ANCIENT_APPARITION_COLD_FEET_V.stun_duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let leashed = self.lv_int(caster, &ANCIENT_APPARITION_COLD_FEET_V.leash, lvl) > 0;
-        let aoe = self.lv_int(caster, &ANCIENT_APPARITION_COLD_FEET_V.area_of_effect, lvl);
         let duration = self
             .lv_ticks(
                 caster,
@@ -177,9 +187,11 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let victims = if aoe > 0 {
-            self.enemy_area_targets(caster, cast.to, aoe, true)
-        } else {
+            self.enemy_area_targets(caster, to, aoe, true)
+        } else if let Some(on) = primary {
             self.area_targets_from([on])
+        } else {
+            return false;
         };
 
         for victim in victims {

@@ -1803,7 +1803,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     (AbilityId::EBB_AND_FLOW, INERT),
     cast_targeted!(AbilityId::GRAVE_CHILL, cast_grave_chill),
     cast_targeted!(AbilityId::SOUL_ASSUMPTION, cast_soul_assumption),
-    (AbilityId::GRAVEKEEPERS_CLOAK, INERT),
+    cast_self!(AbilityId::GRAVEKEEPERS_CLOAK, cast_cloak_stone_form),
     cast_self!(AbilityId::CLOAK_STONE_FORM, cast_cloak_stone_form),
     cast_targeted!(AbilityId::STONE_FORM_SELF_CAST, cast_stone_form_self_cast),
     cast_self!(AbilityId::SUMMON_FAMILIARS_RECALL, cast_familiar_recall),

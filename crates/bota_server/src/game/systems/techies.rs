@@ -225,7 +225,7 @@ impl World {
             return false;
         };
         if self.team.get(uc.target) != Some(&uc.side)
-            || self.kind.get(uc.target) != Some(&UnitKind::Hero)
+            || (self.kind.get(uc.target) != Some(&UnitKind::Hero) && !self.is_creep_hero(uc.target))
         {
             return false;
         }

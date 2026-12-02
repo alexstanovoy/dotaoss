@@ -137,6 +137,34 @@ fn a_backpack_swap_projects_mute_until_the_exact_boundary() {
 }
 
 #[test]
+fn enemy_projection_redacts_item_mute_left() {
+    let (mut world, hero) = match_hero();
+    let boots = ItemId::BOOTS;
+    world.seats[0].stash.slots[0] = Some(a_stack_of(boots, 0));
+    let pocket = rules::INVENTORY_SLOTS;
+    assert!(world.move_item(SlotId(0), hero, BAG_SLOTS, pocket));
+    world.inventory.get_mut(hero).expect("has a bag").slots[0] =
+        Some(a_stack_of(ItemId::IRON_BRANCH, 0));
+    world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(8000, 8000);
+    world.settle();
+    world.tick += rules::BACKPACK_GRACE_TICKS;
+    assert!(world.move_item(SlotId(0), hero, pocket, 0));
+    world.all_vision = true;
+    world.refresh_sight();
+
+    let own_item =
+        shown(&world, Some(Team::Radiant), hero).items[0].expect("own side sees carried item");
+    assert!(own_item.mute_left > 0, "own side sees active backpack mute");
+
+    let enemy_item =
+        shown(&world, Some(Team::Dire), hero).items[0].expect("enemy sees carried item");
+    assert_eq!(
+        enemy_item.mute_left, 0,
+        "enemy projection must redact ItemView::mute_left"
+    );
+}
+
+#[test]
 fn the_stash_sells_from_anywhere_and_a_bag_far_out_only_marks() {
     let (mut world, hero) = match_hero();
     let stack = a_stack_of(ItemId::BOOTS, 0);
