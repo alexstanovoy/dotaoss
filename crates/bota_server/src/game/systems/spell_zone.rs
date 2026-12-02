@@ -37,14 +37,7 @@ impl World {
         if zone.ability == bota_proto::AbilityId::ECLIPSE {
             return;
         }
-        if zone.ability == bota_proto::AbilityId::CHAOTIC_OFFERING {
-            self.land_chaotic_offering(
-                zone.owner,
-                zone.damage.max(0) as usize,
-                zone.center,
-                zone.radius,
-                zone.modifier_ticks,
-            );
+        if self.try_land_chaotic_offering(zone) {
             return;
         }
         let reach = self.widened_of(zone.owner, zone.radius);

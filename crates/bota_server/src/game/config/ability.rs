@@ -212,28 +212,8 @@ pub const INERT: AbilityHooks = AbilityHooks {
 
 /// The hooks of every hero's and courier's ability, each by its id.
 const HOOKS: &[(AbilityId, AbilityHooks)] = &[
-    (
-        AbilityId::MEAT_HOOK,
-        AbilityHooks {
-            on_cast: |world, caster, target| {
-                plain(world.cast_hook(
-                    caster,
-                    level_of(world, caster, AbilityId::MEAT_HOOK),
-                    target,
-                ))
-            },
-            ..INERT
-        },
-    ),
-    (
-        AbilityId::ROT,
-        AbilityHooks {
-            on_cast: |world, caster, _| {
-                plain(world.toggle_rot(caster, level_of(world, caster, AbilityId::ROT)))
-            },
-            ..INERT
-        },
-    ),
+    cast_targeted!(AbilityId::MEAT_HOOK, cast_hook),
+    cast_self!(AbilityId::ROT, toggle_rot),
     // An innate.
     (AbilityId::FLESH_HEAP, INERT),
     (
@@ -245,17 +225,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_complete: World::dismember_lets_go,
         },
     ),
-    (
-        AbilityId::MEAT_SHIELD,
-        AbilityHooks {
-            on_cast: |world, caster, _| {
-                plain(
-                    world.cast_meat_shield(caster, level_of(world, caster, AbilityId::MEAT_SHIELD)),
-                )
-            },
-            ..INERT
-        },
-    ),
+    cast_self!(AbilityId::MEAT_SHIELD, cast_meat_shield),
     (
         AbilityId::CAPTURE,
         AbilityHooks {
@@ -334,30 +304,10 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     // Passives.
     (AbilityId::NECROMASTERY, INERT),
     (AbilityId::PRESENCE, INERT),
-    (
-        AbilityId::FEAST_OF_SOULS,
-        AbilityHooks {
-            on_cast: |world, caster, _| {
-                plain(world.cast_feast(caster, level_of(world, caster, AbilityId::FEAST_OF_SOULS)))
-            },
-            ..INERT
-        },
-    ),
+    cast_self!(AbilityId::FEAST_OF_SOULS, cast_feast),
     // Retired: Throw Grenade.
     (AbilityId(16), INERT),
-    (
-        AbilityId::STORM_BOLT,
-        AbilityHooks {
-            on_cast: |world, caster, target| {
-                plain(world.cast_storm_bolt(
-                    caster,
-                    level_of(world, caster, AbilityId::STORM_BOLT),
-                    target,
-                ))
-            },
-            ..INERT
-        },
-    ),
+    cast_targeted!(AbilityId::STORM_BOLT, cast_storm_bolt),
     (AbilityId::GREAT_CLEAVE, INERT),
     (
         AbilityId::WARCRY,

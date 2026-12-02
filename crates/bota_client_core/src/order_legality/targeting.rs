@@ -98,9 +98,22 @@ pub(super) fn unit_target(
             });
         }
         AbilityId::DOOM => allied,
+        AbilityId::SPROUT => {
+            mark.kind == UnitKind::Courier
+                || mark
+                    .neutral
+                    .and_then(|id| bota_core::NEUTRALS.get(usize::from(id.0)))
+                    .is_some_and(|neutral| neutral.def.ancient)
+        }
+        AbilityId::FORTUNES_END => bota_core::ability_blocked_by_invulnerability(
+            AbilityId::FORTUNES_END,
+            mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+            mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
+        ),
         AbilityId::DEATH_CHARGE => {
             !allied
                 || self_target
+                || mark.kind == UnitKind::Courier
                 || mark
                     .neutral
                     .and_then(|id| bota_core::NEUTRALS.get(usize::from(id.0)))

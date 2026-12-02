@@ -18,6 +18,9 @@ pub(super) struct DirtyStats {
     invulnerability_overlays: Vec<Entity>,
     dynamic: SlotBits,
     next_dynamic: SlotBits,
+    in_water: SlotBits,
+    in_stream: SlotBits,
+    has_transform: SlotBits,
     batch: Vec<Entity>,
     #[cfg(test)]
     last_batch: SlotBits,
@@ -78,6 +81,14 @@ impl DirtyStats {
 fn mark(bits: &mut SlotBits, slot: Index) {
     bits.reserve_slots(slot.0 as usize + 1);
     bits.set(slot, true);
+}
+
+fn set_bit(bits: &mut SlotBits, slot: Index, value: bool) {
+    if value {
+        mark(bits, slot);
+    } else if bits.contains(slot) {
+        bits.set(slot, false);
+    }
 }
 
 // These tables have their own cursor. Carrier and spatial indexes can drain their
@@ -146,11 +157,43 @@ impl World {
                 .is_some_and(has_pre_rebase_pool_passive)
             || (self.dirty_stats.destroyed_towers != self.pugna.destroyed_towers
                 && self.abilities.get(entity).is_some_and(has_oblivion_savant))
-            || (!self.map.water_streams.is_empty()
-                && self
-                    .transform
-                    .get(entity)
-                    .is_some_and(|t| self.ground.water(t.pos)))
+            || self.transform_inputs_changed(entity, &self.dirty_stats)
+    }
+
+    fn in_water_stream(&self, pos: bota_proto::Vec2) -> bool {
+        !self.map.water_streams.is_empty()
+            && bota_core::stream_dir(self.map.water_streams, pos, true).is_some()
+    }
+
+    fn transform_inputs_changed(&self, entity: Entity, dirty: &DirtyStats) -> bool {
+        let slot = entity.index();
+        if !self.transform.stat_changed(slot) {
+            return false;
+        }
+        let transform = self.transform.get(entity);
+        let has_transform = transform.is_some();
+        if has_transform != dirty.has_transform.contains(slot) {
+            return true;
+        }
+        let now_water = transform.is_some_and(|t| self.ground.water(t.pos));
+        let was_water = dirty.in_water.contains(slot);
+        if now_water != was_water {
+            return true;
+        }
+        if !now_water {
+            return dirty.in_stream.contains(slot);
+        }
+        dirty.in_stream.contains(slot) || transform.is_some_and(|t| self.in_water_stream(t.pos))
+    }
+
+    fn record_transform_state(&self, dirty: &mut DirtyStats, entity: Entity) {
+        let slot = entity.index();
+        let transform = self.transform.get(entity);
+        let now_water = transform.is_some_and(|t| self.ground.water(t.pos));
+        let now_stream = now_water && transform.is_some_and(|t| self.in_water_stream(t.pos));
+        set_bit(&mut dirty.has_transform, slot, transform.is_some());
+        set_bit(&mut dirty.in_water, slot, now_water);
+        set_bit(&mut dirty.in_stream, slot, now_stream);
     }
 
     pub(super) fn settle_entity_stats(&mut self, entity: Entity) {
@@ -158,6 +201,16 @@ impl World {
             .stats
             .get(entity)
             .is_some_and(|stats| stats.spell_immune);
+        let transform = self.transform.get(entity).copied();
+        let now_water = transform.is_some_and(|t| self.ground.water(t.pos));
+        let now_stream = now_water && transform.is_some_and(|t| self.in_water_stream(t.pos));
+        set_bit(
+            &mut self.dirty_stats.has_transform,
+            entity.index(),
+            transform.is_some(),
+        );
+        set_bit(&mut self.dirty_stats.in_water, entity.index(), now_water);
+        set_bit(&mut self.dirty_stats.in_stream, entity.index(), now_stream);
         self.clear_stat_inputs(entity);
         self.derive_stat_batch(Some(&[entity]), false);
         if was_immune
@@ -207,6 +260,10 @@ impl World {
                 .filter(|&entity| self.def.contains(entity)),
         );
         self.derive_stat_batch(Some(&dirty.batch), verify_dirty_stats());
+        for i in 0..dirty.batch.len() {
+            let entity = dirty.batch[i];
+            self.record_transform_state(&mut dirty, entity);
+        }
         #[cfg(test)]
         {
             dirty.last_batch.clear();
@@ -251,6 +308,7 @@ impl World {
         stat_inputs!(clear);
         self.health.clear_stat_change(slot);
         self.mana.clear_stat_change(slot);
+        self.transform.clear_stat_change(slot);
     }
 
     fn clear_all_stat_inputs(&mut self) {
@@ -260,6 +318,7 @@ impl World {
         stat_inputs!(clear);
         self.health.clear_stat_changes();
         self.mana.clear_stat_changes();
+        self.transform.clear_stat_changes();
     }
 
     fn collect_stat_changes(&self, dirty: &mut DirtyStats) {
@@ -283,6 +342,13 @@ impl World {
         {
             if let Some(entity) = self.entities.at_slot(slot)
                 && self.pool_inputs_changed(entity)
+            {
+                mark(&mut dirty.pending, slot);
+            }
+        }
+        for slot in self.transform.stat_changed_slots() {
+            if let Some(entity) = self.entities.at_slot(slot)
+                && self.transform_inputs_changed(entity, dirty)
             {
                 mark(&mut dirty.pending, slot);
             }
@@ -356,13 +422,6 @@ impl World {
         for (entity, book) in self.abilities.iter() {
             if has_pre_rebase_pool_passive(book) {
                 mark(active, entity.index());
-            }
-        }
-        if !self.map.water_streams.is_empty() {
-            for (entity, t) in self.transform.iter() {
-                if self.ground.water(t.pos) {
-                    mark(active, entity.index());
-                }
             }
         }
         // A departing carrier still needs one pass to remove its old contribution.

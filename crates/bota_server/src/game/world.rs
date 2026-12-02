@@ -503,7 +503,7 @@ world_tables! {
 
     body {
         /// Where each entity stands.
-        pub transform: Transform = tracked;
+        pub transform: Transform = stat_and_index_tracked;
         /// The room each entity takes.
         pub hull: Hull = tracked;
         /// Applied stat changes on each entity.
@@ -1082,11 +1082,8 @@ impl World {
         let full = matches!(reason, TeardownReason::Reset | TeardownReason::Despawn);
         let reset = reason == TeardownReason::Reset;
 
-        if reset
-            && (self.has_ability_slot(entity, bota_proto::AbilityId::DARK_ASCENSION)
-                || self.wears_effect(entity, bota_proto::EffectId::DARK_ASCENSION))
-        {
-            self.dark_ascension_until = DarkAscensionNight(0);
+        if reset {
+            self.clear_dark_ascension_on_reset(entity);
         }
         self.teardown_active_combat_effects(entity, reason, full, reset);
         self.teardown_hero_runtime(entity, full, reset);
@@ -2385,9 +2382,7 @@ impl World {
                     absorbed,
                     source,
                 } => {
-                    if effect == bota_proto::EffectId::APHOTIC_SHIELD {
-                        self.on_aphotic_shield_absorbed(target, absorbed, source);
-                    }
+                    self.on_barrier_absorbed(target, effect, absorbed, source);
                 }
             }
         }

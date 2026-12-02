@@ -81,7 +81,7 @@ impl OrderContext<'_> {
                     id == body.id,
                     mark.is_some_and(|mark| mark.team == self.player.team),
                     mark.zip(item_in(body, slot))
-                        .is_some_and(|(mark, item)| self.receives(mark, item.id)),
+                        .is_some_and(|(mark, item)| self.receives_stack(mark, item)),
                 )
                 .into()
             }
@@ -94,6 +94,16 @@ impl OrderContext<'_> {
             has_hero_bag(body),
             item,
         )
+    }
+
+    fn receives_stack(&self, body: &UnitView, item: &ItemView) -> bool {
+        self.receives(body, item.id)
+            || (item.id == ItemId::RAPIER
+                && item.owner != bota_proto::SlotId(u8::MAX)
+                && has_bag(body)
+                && !copied_bag(self.view, body)
+                && body.kind == UnitKind::Courier
+                && body.owner == Some(item.owner))
     }
 
     pub(super) fn take(&self, body: &UnitView, target: Target) -> Verdict {

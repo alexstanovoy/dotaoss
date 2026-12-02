@@ -408,6 +408,19 @@ impl World {
         }
     }
 
+    /// Dispatches barrier-absorption hooks owned by hero kits (Shard Aphotic Shield).
+    pub(crate) fn on_barrier_absorbed(
+        &mut self,
+        target: Entity,
+        effect: Ef,
+        absorbed: i32,
+        source: Option<Entity>,
+    ) {
+        if effect == Ef::APHOTIC_SHIELD {
+            self.on_aphotic_shield_absorbed(target, absorbed, source);
+        }
+    }
+
     /// Shard Aphotic Shield: immediately reflects `absorb_to_damage_pct`% (75%) of absorbed
     /// damage as reflected Magical damage to visible enemies within `absorb_damage_aoe` (675).
     pub(crate) fn on_aphotic_shield_absorbed(

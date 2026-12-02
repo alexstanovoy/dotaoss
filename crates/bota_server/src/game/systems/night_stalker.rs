@@ -115,6 +115,15 @@ impl World {
         self.ensure_stats(victim);
     }
 
+    /// Clears Night Stalker's artificial Dark Ascension night when the caster resets.
+    pub(crate) fn clear_dark_ascension_on_reset(&mut self, entity: Entity) {
+        if self.has_ability_slot(entity, AbilityId::DARK_ASCENSION)
+            || self.wears_effect(entity, EffectId::DARK_ASCENSION)
+        {
+            self.dark_ascension_until = crate::game::DarkAscensionNight(0);
+        }
+    }
+
     /// Q — Void: Magical nuke + MS/AS slow (longer duration and 0.1s ministun at Night).
     /// With Aghanim's Shard (`cast_radius > 0`), becomes a ground/unit-targeted AoE spell.
     pub(crate) fn cast_void(&mut self, caster: Entity, level: usize, target: Target) -> bool {

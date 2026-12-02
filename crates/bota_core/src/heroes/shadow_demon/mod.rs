@@ -79,10 +79,13 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    debuff(
-        EffectId::SHADOW_DEMON_DISRUPTION.0,
-        "modifier_shadow_demon_disruption",
-    ),
+    EffectDef {
+        ignore_status_resistance: true,
+        ..debuff(
+            EffectId::SHADOW_DEMON_DISRUPTION.0,
+            "modifier_shadow_demon_disruption",
+        )
+    },
     dispellable_debuff(
         EffectId::SHADOW_DEMON_DISSEMINATE.0,
         "modifier_shadow_demon_disseminate",

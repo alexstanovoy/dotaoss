@@ -50,12 +50,22 @@ pub const fn cell_is_walkable(cell: u8) -> bool {
 
 /// Whether `pos` lies inside any segment tube of `corridors` (radius linearly interpolated).
 pub fn point_in_stream_corridors(corridors: &[&[StreamNode]], pos: Vec2) -> bool {
+    let (px64, py64) = (i64::from(pos.x.raw), i64::from(pos.y.raw));
     let (px, py) = (i128::from(pos.x.raw), i128::from(pos.y.raw));
     for corridor in corridors {
         for seg in corridor.windows(2) {
             let (a, b) = (seg[0], seg[1]);
-            let (ax, ay) = (i128::from(a.at.x.raw), i128::from(a.at.y.raw));
-            let (dx, dy) = (i128::from(b.at.x.raw) - ax, i128::from(b.at.y.raw) - ay);
+            let r_max = i64::from(a.radius.max(b.radius).max(0)) << Fixed::FRAC_BITS;
+            let (ax64, bx64) = (i64::from(a.at.x.raw), i64::from(b.at.x.raw));
+            if px64 < ax64.min(bx64) - r_max || px64 > ax64.max(bx64) + r_max {
+                continue;
+            }
+            let (ay64, by64) = (i64::from(a.at.y.raw), i64::from(b.at.y.raw));
+            if py64 < ay64.min(by64) - r_max || py64 > ay64.max(by64) + r_max {
+                continue;
+            }
+            let (ax, ay) = (i128::from(ax64), i128::from(ay64));
+            let (dx, dy) = (i128::from(bx64) - ax, i128::from(by64) - ay);
             let len_sq = dx * dx + dy * dy;
             let (t_num, t_den) = if len_sq == 0 {
                 (0, 1)
@@ -81,18 +91,29 @@ pub fn point_in_stream_corridors(corridors: &[&[StreamNode]], pos: Vec2) -> bool
 /// When `is_water` is true, allows a small flooded-bank margin so every water cell in the stream
 /// channel receives the stream's flow without reaching the central mid river.
 pub fn stream_dir(streams: &[&[StreamNode]], pos: Vec2, is_water: bool) -> Option<Vec2> {
+    let (px64, py64) = (i64::from(pos.x.raw), i64::from(pos.y.raw));
     let (px, py) = (i128::from(pos.x.raw), i128::from(pos.y.raw));
-    let bank = if is_water {
-        i128::from(STREAM_WATER_BANK_MARGIN) << Fixed::FRAC_BITS
+    let bank_units = if is_water {
+        STREAM_WATER_BANK_MARGIN
     } else {
         0
     };
+    let bank = i128::from(bank_units) << Fixed::FRAC_BITS;
     let mut best: Option<(i128, Vec2)> = None;
     for stream in streams {
         for seg in stream.windows(2) {
             let (a, b) = (seg[0], seg[1]);
-            let (ax, ay) = (i128::from(a.at.x.raw), i128::from(a.at.y.raw));
-            let (dx, dy) = (i128::from(b.at.x.raw) - ax, i128::from(b.at.y.raw) - ay);
+            let r_max = i64::from((a.radius.max(b.radius) + bank_units).max(0)) << Fixed::FRAC_BITS;
+            let (ax64, bx64) = (i64::from(a.at.x.raw), i64::from(b.at.x.raw));
+            if px64 < ax64.min(bx64) - r_max || px64 > ax64.max(bx64) + r_max {
+                continue;
+            }
+            let (ay64, by64) = (i64::from(a.at.y.raw), i64::from(b.at.y.raw));
+            if py64 < ay64.min(by64) - r_max || py64 > ay64.max(by64) + r_max {
+                continue;
+            }
+            let (ax, ay) = (i128::from(ax64), i128::from(ay64));
+            let (dx, dy) = (i128::from(bx64) - ax, i128::from(by64) - ay);
             let len_sq = dx * dx + dy * dy;
             if len_sq == 0 {
                 continue;

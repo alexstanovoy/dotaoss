@@ -551,15 +551,15 @@ pub fn place_shop_purchase_into<P: HeldItem>(
                 .filter(|_| hero_base)
                 .and_then(|s| s.place(buyer, item).map(Berth::Bag))
                 .or_else(|| stash.place(buyer, item).map(Berth::Stash))
+                .or_else(|| match hero.as_mut().filter(|_| hero_base) {
+                    Some(h) => combine_pair(buyer, h, &mut stash, part),
+                    None => combine_one(buyer, &mut stash, part, Berth::Stash),
+                })
                 .or_else(|| {
                     courier
                         .as_mut()
                         .filter(|_| courier_base)
                         .and_then(|s| s.place(buyer, item).map(Berth::Courier))
-                })
-                .or_else(|| match hero.as_mut().filter(|_| hero_base) {
-                    Some(h) => combine_pair(buyer, h, &mut stash, part),
-                    None => combine_one(buyer, &mut stash, part, Berth::Stash),
                 })
                 .or_else(|| {
                     courier

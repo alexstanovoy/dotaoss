@@ -34,7 +34,10 @@ pub const HERO: HeroEntry = HeroEntry {
             ..buff(242, "modifier_necrolyte_ghost_shroud_active")
         },
         debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect"),
-        debuff(244, "modifier_necrolyte_heartstopper_aura_effect"),
+        EffectDef {
+            ignore_status_resistance: true,
+            ..debuff(244, "modifier_necrolyte_heartstopper_aura_effect")
+        },
         EffectDef {
             ignore_status_resistance: true,
             ..debuff(245, "modifier_necrolyte_reapers_scythe")

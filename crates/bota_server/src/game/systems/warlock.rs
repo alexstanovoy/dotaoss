@@ -339,6 +339,20 @@ impl World {
         true
     }
 
+    pub(crate) fn try_land_chaotic_offering(&mut self, zone: &crate::game::GroundZone) -> bool {
+        if zone.ability != AbilityId::CHAOTIC_OFFERING {
+            return false;
+        }
+        self.land_chaotic_offering(
+            zone.owner,
+            zone.damage.max(0) as usize,
+            zone.center,
+            zone.radius,
+            zone.modifier_ticks,
+        );
+        true
+    }
+
     pub(crate) fn land_chaotic_offering(
         &mut self,
         caster: Entity,

@@ -425,6 +425,19 @@ impl World {
             if self.target_of(unit) == Some(mark) {
                 self.target.remove(unit);
             }
+            if let Some(action) = self.action.get_mut(unit)
+                && matches!(
+                    action.state,
+                    crate::game::ActionState::Attack {
+                        target,
+                        phase: crate::game::ActionPhase::Before { .. },
+                    } if target == mark
+                )
+            {
+                action.state = crate::game::ActionState::Ready;
+                action.attack_cooldown = 0;
+                action.orb = None;
+            }
             for queue in [self.queue.get_mut(unit), self.waiting.get_mut(unit)]
                 .into_iter()
                 .flatten()

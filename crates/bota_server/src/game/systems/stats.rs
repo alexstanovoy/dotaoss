@@ -331,6 +331,7 @@ struct Intermediate {
     dragon_blood_regen_milli: i32,
     equilibrium_heal_amp_bp: i32,
     horsepower_cap: bool,
+    nyx_burrowed: bool,
     scarab_multiplier: Option<i32>,
     pixie_hp_amp_pct: i32,
     pixie_mp_amp_pct: i32,
@@ -354,6 +355,7 @@ impl Default for Intermediate {
             dragon_blood_regen_milli: 0,
             equilibrium_heal_amp_bp: 0,
             horsepower_cap: false,
+            nyx_burrowed: false,
             scarab_multiplier: None,
             pixie_hp_amp_pct: 0,
             pixie_mp_amp_pct: 0,
@@ -1974,6 +1976,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.attack_point = 100;
         }
         if self.working.has(EffectId::NYX_BURROW) {
+            self.intermediate.nyx_burrowed = true;
             self.now.cast_range_bonus += NYX_ASSASSIN_BURROW_V.cast_range.first().int();
             let cdr_pct = NYX_ASSASSIN_BURROW_V
                 .cooldown_reduction
@@ -2135,7 +2138,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             );
         }
         if let Some(mult) = self.intermediate.scarab_multiplier {
-            let burrow_mult = if self.working.has(EffectId::NYX_BURROW) {
+            let burrow_mult = if self.intermediate.nyx_burrowed {
                 NYX_ASSASSIN_BURROW_V
                     .scarab_metabolism_multiplier
                     .first()
@@ -3807,14 +3810,15 @@ fn fold_modifier(
             phased,
             ..
         } => {
+            let glimmer = effect == EffectId::GLIMMER_CAPE_FADE;
             if fade_left == 0 {
                 now.hides = true;
                 now.phased |= phased;
-                if effect == EffectId::GLIMMER_CAPE_FADE && move_pct != 0 {
+                if glimmer && move_pct != 0 {
                     now.move_speed += Fixed::from_int(move_pct);
                 }
             }
-            if effect != EffectId::GLIMMER_CAPE_FADE && move_pct != 0 {
+            if !glimmer && move_pct != 0 {
                 sums.pace.change(move_pct);
             }
         }

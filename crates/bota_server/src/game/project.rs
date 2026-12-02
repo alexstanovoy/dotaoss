@@ -1912,9 +1912,9 @@ fn ability_view(
     upgrades: bota_proto::HeroUpgrades,
 ) -> AbilityView {
     let def = bota_core::ability_def(held.id);
-    let scepter_only_passive =
-        held.id == bota_proto::AbilityId::BRISTLEBACK && !upgrades.scepter_blessing;
-    let raw_mana = if held.id == bota_proto::AbilityId::BRISTLEBACK && upgrades.scepter_blessing {
+    let is_bristleback = held.id == bota_proto::AbilityId::BRISTLEBACK;
+    let scepter_only_passive = is_bristleback && !upgrades.scepter_blessing;
+    let raw_mana = if is_bristleback && upgrades.scepter_blessing {
         BRISTLEBACK_V
             .activation_manacost
             .at(usize::from(held.level.max(1) - 1))
@@ -2133,8 +2133,6 @@ impl World {
         if held.id == AbilityId::UNBURROW
             || (held.id == AbilityId::FREEZING_FIELD_STOP
                 && (!own_side || !self.has_freezing_field(entity)))
-            || (held.id == AbilityId::NOTHL_PROJECTION_END
-                && (!own_side || !self.is_in_nothl_projection(entity)))
             || (held.id == AbilityId::KUNKKA_RETURN
                 && (!own_side || !self.has_active_x_mark(entity)))
         {

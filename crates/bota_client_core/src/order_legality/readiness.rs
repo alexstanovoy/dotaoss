@@ -257,22 +257,18 @@ pub(super) fn item_control(unit: &UnitView) -> Verdict {
     }
 }
 
-/// Whether the shown pool proves a positive mana deficit. At a rounded maximum
-/// it cannot distinguish a full pool from a small remaining deficit.
+/// Whether the shown pool proves a non-zero mana capacity (Dota 7.42a: Enchanted Mango
+/// is usable even at full mana as long as the receiver has a positive maximum mana pool).
+/// At a floored zero maximum it cannot distinguish zero capacity from a small positive pool.
 pub fn mana_deficit(unit: &UnitView) -> Verdict {
     use bota_proto::RejectReason;
     if unit.max_mana < 0 || unit.mana < 0 {
         return Verdict::Illegal(RejectReason::NotReady);
     }
-    if unit.mana < unit.max_mana {
+    if unit.max_mana > 0 {
         return Verdict::Legal;
     }
-    // Maximum mana is floored, while any positive current pool shows at least one.
-    // Thus (shown current, maximum) = (1, 0) can still have a positive deficit.
-    if unit.mana == unit.max_mana || (unit.mana == 1 && unit.max_mana == 0) {
-        return Verdict::Unknown(UnknownReason::RoundedMana);
-    }
-    Verdict::Illegal(RejectReason::NotReady)
+    Verdict::Unknown(UnknownReason::RoundedMana)
 }
 
 /// Resource-only readiness for a slot hint or a projected mana budget. Caster state and

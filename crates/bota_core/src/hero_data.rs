@@ -15,10 +15,13 @@ use crate::{
     TargetFilter, UnitDef, rules,
 };
 
+/// Levels granting extra ability points to an Invoke carrier (Dota 7.42a: 6, 12, and 18).
+pub const INVOKE_BONUS_ABILITY_POINT_LEVELS: &[u8] = &[6, 12, 18];
+
 /// Hero levels that grant an extra ability point (Dota 7.42a: Invoker at 6, 12, and 18).
 pub const fn bonus_ability_point_levels(hero: bota_proto::HeroId) -> &'static [u8] {
     match hero {
-        bota_proto::HeroId::INVOKER => &[6, 12, 18],
+        bota_proto::HeroId::INVOKER => INVOKE_BONUS_ABILITY_POINT_LEVELS,
         _ => &[],
     }
 }

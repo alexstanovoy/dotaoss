@@ -52,10 +52,13 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    debuff(
-        EffectId::ASTRAL_IMPRISONMENT_PRISON.0,
-        "modifier_obsidian_destroyer_astral_imprisonment_prison",
-    ),
+    EffectDef {
+        ignore_status_resistance: true,
+        ..debuff(
+            EffectId::ASTRAL_IMPRISONMENT_PRISON.0,
+            "modifier_obsidian_destroyer_astral_imprisonment_prison",
+        )
+    },
     EffectDef {
         harmful: true,
         ..gathered(

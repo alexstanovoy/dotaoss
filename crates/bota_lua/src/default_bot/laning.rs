@@ -131,12 +131,17 @@ pub(super) fn pregame_target(
 }
 
 pub(crate) fn goal_on_line(line: &[Vec2], front: Vec2) -> Option<Vec2> {
-    if line.len() > MAX_LANE_POINTS {
+    if line.is_empty() || line.len() > MAX_LANE_POINTS {
         return None;
     }
-    let index = line.iter().position(|&point| point == front)?;
+    let (index, mut position) = if let Some(index) = line.iter().position(|&point| point == front) {
+        (index, front)
+    } else if line.len() >= 2 {
+        project_onto_line(line, front)?
+    } else {
+        return None;
+    };
     let mut remaining = FRONT_OFFSET;
-    let mut position = front;
     for &point in line[..index].iter().rev() {
         let length = Fixed {
             raw: bota_core::isqrt64(position.distance_squared(point)) as i32,
@@ -148,6 +153,35 @@ pub(crate) fn goal_on_line(line: &[Vec2], front: Vec2) -> Option<Vec2> {
         position = point;
     }
     Some(position)
+}
+
+fn project_onto_line(line: &[Vec2], target: Vec2) -> Option<(usize, Vec2)> {
+    let (tx, ty) = (i128::from(target.x.raw), i128::from(target.y.raw));
+    let mut best: Option<(i128, usize, Vec2)> = None;
+    for (seg, pair) in line.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        let (ax, ay) = (i128::from(a.x.raw), i128::from(a.y.raw));
+        let (dx, dy) = (i128::from(b.x.raw) - ax, i128::from(b.y.raw) - ay);
+        let len_sq = dx * dx + dy * dy;
+        let (px, py) = if len_sq == 0 {
+            (ax, ay)
+        } else {
+            let t = ((tx - ax) * dx + (ty - ay) * dy).clamp(0, len_sq);
+            (ax + dx * t / len_sq, ay + dy * t / len_sq)
+        };
+        let dist_sq = (tx - px) * (tx - px) + (ty - py) * (ty - py);
+        if best.is_none_or(|(d, _, _)| dist_sq < d) {
+            best = Some((
+                dist_sq,
+                seg + 1,
+                Vec2 {
+                    x: Fixed { raw: px as i32 },
+                    y: Fixed { raw: py as i32 },
+                },
+            ));
+        }
+    }
+    best.map(|(_, index, pos)| (index, pos))
 }
 
 #[cfg(test)]

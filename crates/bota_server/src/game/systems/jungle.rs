@@ -319,7 +319,8 @@ impl World {
                 .neutral
                 .get(entity)
                 .map_or(&bota_core::JUNGLE_HOME, |kind| kind.neutral().home);
-            let camp_home_ready = self.camp_all_home(entity, home.camp);
+            let needs_camp_check = ai.going_home || ai.leash_left != policy.window;
+            let camp_home_ready = !needs_camp_check || self.camp_all_home(entity, home.camp);
             if let Some(order) =
                 self.neutral_retreat_order(&mut ai, policy, at, home.home, camp_home_ready)
             {
@@ -359,14 +360,8 @@ impl World {
         let Some(camp) = camp else {
             return true;
         };
-        for beast in self.entities.iter() {
-            if beast == self_entity || !self.alive(beast) {
-                continue;
-            }
-            let Some(home) = self.camp_home.get(beast) else {
-                continue;
-            };
-            if home.camp != Some(camp) {
+        for (beast, home) in self.camp_home.iter() {
+            if beast == self_entity || home.camp != Some(camp) || !self.alive(beast) {
                 continue;
             }
             let Some(ai) = self.neutral_ai.get(beast) else {

@@ -623,7 +623,7 @@ impl AbilityBook {
     /// Total skill points earned at `hero_level`, including Invoker's bonus points at 6/12/18.
     pub fn ability_points_at(&self, hero_level: u8) -> u8 {
         let bonus = if self.slots.iter().any(|s| s.id == AbilityId::INVOKE) {
-            bota_core::bonus_ability_point_levels(bota_proto::HeroId::INVOKER)
+            bota_core::INVOKE_BONUS_ABILITY_POINT_LEVELS
                 .iter()
                 .filter(|&&at| hero_level >= at)
                 .count() as u8

@@ -55,12 +55,7 @@ impl ApplyCtx {
 /// other effects with `ignore_status_resistance`). Periodic DoTs compress tick intervals when
 /// shortened so total ticks and total damage are preserved.
 fn shortened_by_resistance(kind: ModifierKind) -> bool {
-    !matches!(
-        kind.effect_id(),
-        EffectId::ASTRAL_IMPRISONMENT_PRISON
-            | EffectId::SHADOW_DEMON_DISRUPTION
-            | EffectId::NECROPHOS_HEARTSTOPPER_AURA
-    ) && !bota_core::effect_def(kind.effect_id()).is_some_and(|d| d.ignore_status_resistance)
+    !bota_core::effect_def(kind.effect_id()).is_some_and(|d| d.ignore_status_resistance)
 }
 
 fn is_hard_disable_kind(kind: ModifierKind) -> bool {
@@ -95,16 +90,7 @@ fn compress_dot_period(modifier: &mut Modifier, base_ticks: u32, new_ticks: u32)
             interval_ticks,
             is_heal: false,
             ..
-        } if !matches!(
-            *effect,
-            EffectId::GORGON_GRASP_ROOT
-                | EffectId::ARCTIC_BURN_SLOW
-                | EffectId::ZEUS_CLOUD
-                | EffectId::LICH_FROST_SHIELD
-                | EffectId::LICH_ICE_SPIRE
-                | EffectId::DARK_SEER_ION_SHELL
-        ) =>
-        {
+        } if !bota_core::keeps_dot_interval(*effect) => {
             *interval_ticks = scale_dot_period(*interval_ticks, base_ticks, new_ticks);
         }
         ModifierKind::ShadowStrike { interval_ticks, .. } => {
