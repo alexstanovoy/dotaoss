@@ -411,6 +411,7 @@ impl Fnv {
                 digest_if_any!(h, 0x103, [int outgoing_damage_pct, int aoe_pct, flag unobstructed]),
             nz 0x104 => outgoing_heal_amp_bp,
             nz 0x10E => [attack_speed_pct, cast_time_reduction_pct],
+            nz 0x111 => all_knockback_resist_bp,
         })
     }
 

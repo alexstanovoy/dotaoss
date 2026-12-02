@@ -193,8 +193,10 @@ pub struct Carried {
     pub intelligence_pct: i32,
     /// Percent reduction to day and night vision radius (Manic enchantment: 20%).
     pub vision_reduce_pct: i32,
-    /// Knockback resistance in basis points (Tough L3: 4000, Stonefeather Satchel: 3000).
+    /// Enemy-only knockback resistance in basis points (Tough L3: 4000).
     pub knockback_resist_bp: i32,
+    /// Universal signed forced-movement resistance in basis points (Stonefeather Satchel: ±3000).
+    pub all_knockback_resist_bp: i32,
     /// Percent added to all outgoing damage (Partisan's Brand: 7%, Divine Regalia: 25%).
     pub outgoing_damage_pct: i32,
     /// Percent added to AoE radii (Dezun Bloodrite: 20%).
@@ -339,6 +341,7 @@ pub(crate) const NOTHING: Carried = Carried {
     intelligence_pct: 0,
     vision_reduce_pct: 0,
     knockback_resist_bp: 0,
+    all_knockback_resist_bp: 0,
     outgoing_damage_pct: 0,
     aoe_pct: 0,
     unobstructed: false,
@@ -1959,6 +1962,10 @@ fn sum_carried(total: &mut Carried, carried: &Carried, stack_charges: i32) {
     total.intelligence_pct += carried.intelligence_pct;
     total.vision_reduce_pct += carried.vision_reduce_pct;
     total.knockback_resist_bp = resist_both(total.knockback_resist_bp, carried.knockback_resist_bp);
+    total.all_knockback_resist_bp = resist_both(
+        total.all_knockback_resist_bp,
+        carried.all_knockback_resist_bp,
+    );
     total.outgoing_damage_pct += carried.outgoing_damage_pct;
     total.aoe_pct += carried.aoe_pct;
     total.unobstructed |= carried.unobstructed;

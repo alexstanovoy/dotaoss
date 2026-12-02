@@ -229,6 +229,38 @@ pub fn turn_towards(from: Angle, to: Angle, rate: u16) -> Angle {
     }
 }
 
+/// One tick of Valve's angular acceleration/deceleration turning curve:
+/// accelerates from `vel` (signed brads/tick) up to `rate` (`max_vel`) and snaps
+/// cleanly without overshoot upon reaching `to`. Returns `(next_facing, next_vel)`.
+#[inline]
+pub fn turn_step_curve(from: Angle, to: Angle, rate: u16, vel: i32) -> (Angle, i32) {
+    if rate == 0 {
+        return (from, 0);
+    }
+    let delta = angle_delta(from, to);
+    if delta == 0 {
+        return (to, 0);
+    }
+    let max_vel = i32::from(rate);
+    let start = (max_vel * 965 / 1000).max(1);
+    let accel = (max_vel * 20 / 1000).max(1);
+    let dir = delta.signum();
+    let dist = delta.abs();
+    let aligned = (vel * dir).max(0);
+    let speed = if aligned == 0 {
+        start
+    } else {
+        (aligned + accel).min(max_vel)
+    };
+    if dist <= speed {
+        return (to, 0);
+    }
+    let next = Angle {
+        brads: (i32::from(from.brads) + dir * speed) as u16,
+    };
+    (next, dir * speed)
+}
+
 /// How far a facing is from another, in brads, ignoring direction.
 #[inline]
 pub fn facing_gap(a: Angle, b: Angle) -> u16 {

@@ -82,16 +82,10 @@ impl ActionControl {
     }
 
     /// Controls that permit Io's delayed Relocate outbound countdown to continue
-    /// (stuns, hexes, fears, taunts, silences, roots, and leashes all cancel it).
+    /// (stuns, hexes, fears, taunts, and roots cancel it; silence and leash are
+    /// checked at the teleport completion moment in Dota 7.42a).
     pub const fn allows_relocate_delay(self) -> bool {
-        !self.dead
-            && !self.held
-            && !self.feared
-            && !self.taunted
-            && !self.hexed
-            && !self.silenced
-            && !self.rooted
-            && !self.leashed
+        !self.dead && !self.held && !self.feared && !self.taunted && !self.hexed && !self.rooted
     }
 
     /// Hard controls that interrupt an active channel (distinct from silence and leash).
@@ -355,11 +349,11 @@ mod tests {
 
         assert!(!leashed.allows_teleport());
         assert!(leashed.allows_running_teleport());
-        assert!(!leashed.allows_relocate_delay());
+        assert!(leashed.allows_relocate_delay());
 
         assert!(silenced.allows_teleport());
         assert!(silenced.allows_running_teleport());
-        assert!(!silenced.allows_relocate_delay());
+        assert!(silenced.allows_relocate_delay());
         assert!(!silenced.interrupts_channel());
     }
 
