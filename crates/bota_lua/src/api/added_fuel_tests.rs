@@ -865,7 +865,7 @@ fn direction_history_queries_pay_for_the_full_window_before_answer_or_decline() 
             if name == "StabilityComplete" {
                 vec![Value::Number(1.0)]
             } else {
-                vec![Value::Nil]
+                vec![Value::Number(0.0)]
             }
         );
         assert!(

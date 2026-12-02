@@ -23,7 +23,7 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
         true,
     )
     .unwrap();
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"stability_fixture",b"local frame=0 function Think() frame=frame+1;local b=GetBot();assert(type(b.GetMovementDirectionStability)=='function','stability API absent');local stability=b:GetMovementDirectionStability();if frame==1 then assert(stability==nil,'missing history must not be invented') end if frame>40 then assert(type(stability)=='number','fully observed history must answer') end if stability~=nil then assert(stability>=0 and stability<=1) end b:Action_MoveDirectly(Vector(-6000,-6500,0)) end").unwrap();
+    lua.add_script(SlotId(0),ScriptKind::Takeover,"stability_fixture",b"local frame=0 function Think() frame=frame+1;local b=GetBot();assert(type(b.GetMovementDirectionStability)=='function','stability API absent');local stability=b:GetMovementDirectionStability();if frame==1 then assert(stability==0,'missing history must return bounded 0') end if frame>40 then assert(type(stability)=='number' and stability>0,'fully observed history must answer') end assert(type(stability)=='number' and stability>=0 and stability<=1) b:Action_MoveDirectly(Vector(-6000,-6500,0)) end").unwrap();
     let start = sessions[0].own_hero().unwrap().pos;
     for _ in 0..90 {
         let turn = lua.think(&sessions[0]).unwrap();
@@ -84,7 +84,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let limits =
             bota_lua::native::NativeConfig::new(Team::Radiant, seats.to_vec(), keys).limits;
         let mut lua = LuaTeam::new(Team::Radiant, &seats, limits, keys).unwrap();
-        lua.add_script(SlotId(0),ScriptKind::Takeover,"hidden_history",b"local enemy local frame=0 function Think() frame=frame+1;if not enemy then enemy=GetUnitList(UNIT_LIST_ENEMY_HEROES)[1];assert(enemy) end local value=enemy:GetMovementDirectionStability();if frame>31 and frame<=40 then assert(type(value)=='number','visible window must fill') elseif frame>40 then assert(value==nil,'hidden or newly visible history must be unavailable') end GetBot():Action_MoveDirectly(Vector(-6000,-6500,0)) end").unwrap();
+        lua.add_script(SlotId(0),ScriptKind::Takeover,"hidden_history",b"local enemy local frame=0 function Think() frame=frame+1;if not enemy then enemy=GetUnitList(UNIT_LIST_ENEMY_HEROES)[1];assert(enemy) end local value=enemy:GetMovementDirectionStability();if frame>31 and frame<=40 then assert(type(value)=='number' and value>=0 and value<=1,'visible window must fill') elseif frame>40 then assert(value==0,'hidden or newly visible history must report bounded 0') end GetBot():Action_MoveDirectly(Vector(-6000,-6500,0)) end").unwrap();
         (local, sessions, lua)
     }
     let (mut a, mut sa, mut la) = setup();

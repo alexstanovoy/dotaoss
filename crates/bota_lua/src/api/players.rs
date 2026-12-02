@@ -397,13 +397,26 @@ fn opposing_team(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize
     vm.results(&[Value::Number(team_number(other))])
 }
 
+fn player_read_missing(name: &str) -> Value {
+    match name {
+        "GetTeamForPlayer" => Value::Number(5.0),
+        "IsHeroAlive" | "IsPlayerBot" => Value::Boolean(false),
+        _ => Value::Number(0.0),
+    }
+}
+
 fn player_read(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
     name: &'static str,
 ) -> Result<usize, LuaError> {
-    let id = bounded_integer(vm, args, 0, 0, 9)?;
+    let workshop = context.state.borrow().workshop_layout;
+    let id = if workshop {
+        bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+    } else {
+        bounded_integer(vm, args, 0, 0, 9)?
+    };
     let state = context.state.borrow();
     if let Some(lobby) = state
         .selection_lobby
@@ -412,9 +425,12 @@ fn player_read(
         && matches!(name, "IsPlayerBot" | "GetTeamForPlayer")
     {
         vm.charge_fuel(16)?;
-        let row = lobby
-            .player(id)
-            .ok_or_else(|| vm.error("player is not in the received roster"))?;
+        let Some(row) = (0..10).contains(&id).then(|| lobby.player(id)).flatten() else {
+            if workshop {
+                return vm.results(&[player_read_missing(name)]);
+            }
+            return Err(vm.error("player is not in the received roster"));
+        };
         let value = if name == "IsPlayerBot" {
             Value::Boolean(state.is_declared_bot(row.slot))
         } else {
@@ -423,8 +439,16 @@ fn player_read(
         return vm.results(&[value]);
     }
     let snapshot = roster(&state, vm)?;
-    let player =
-        player(snapshot, id).ok_or_else(|| vm.error("player is not in the received roster"))?;
+    let Some(player) = (0..10)
+        .contains(&id)
+        .then(|| player(snapshot, id))
+        .flatten()
+    else {
+        if workshop {
+            return vm.results(&[player_read_missing(name)]);
+        }
+        return Err(vm.error("player is not in the received roster"));
+    };
     let value = match name {
         "GetTeamForPlayer" => Value::Number(team_number(player.team)),
         "GetHeroLevel" => Value::Number(f64::from(player.level)),
@@ -457,11 +481,25 @@ fn player_id(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
 }
 
 fn last_seen(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let id = bounded_integer(vm, args, 0, 0, 9)?;
+    let workshop = context.state.borrow().workshop_layout;
+    let id = if workshop {
+        bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?
+    } else {
+        bounded_integer(vm, args, 0, 0, 9)?
+    };
     let state = context.state.borrow();
     let snapshot = roster(&state, vm)?;
-    let player =
-        player(snapshot, id).ok_or_else(|| vm.error("player is not in the received roster"))?;
+    let Some(player) = (0..10)
+        .contains(&id)
+        .then(|| player(snapshot, id))
+        .flatten()
+    else {
+        if workshop {
+            let table = vm.new_table()?;
+            return vm.results(&[Value::Table(table)]);
+        }
+        return Err(vm.error("player is not in the received roster"));
+    };
     vm.charge_fuel(16 + 2 * snapshot.units.len() as u64)?;
     let known = if player.unit.is_some() {
         player.last_seen.into_iter().collect::<Vec<_>>()

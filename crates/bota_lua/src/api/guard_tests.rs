@@ -454,8 +454,8 @@ fn power_treads_of_an_unseen_foreign_unit_are_minus_one_and_counted() {
         .unwrap();
     assert_eq!(
         rig.number("return treads:GetPowerTreadsStat()"),
-        1.0,
-        "a seen enemy shows its mode"
+        2.0,
+        "a seen enemy shows its mode (Valve toggle-cycle index: 0=STR, 1=INT, 2=AGI)"
     );
     assert_eq!(rig.declined(), []);
     rig.hide(70_001);

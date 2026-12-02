@@ -142,8 +142,8 @@ fn treads(state: &State, identity: Identity) -> Value {
     };
     Value::Number(f64::from(match mode {
         Attribute::Strength => 0,
-        Attribute::Agility => 1,
-        Attribute::Intelligence => 2,
+        Attribute::Intelligence => 1,
+        Attribute::Agility => 2,
     }))
 }
 
@@ -196,7 +196,11 @@ fn toggle_autocast(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     else {
         return Ok(0);
     };
-    if let Some(slot) = identity.active_slot(&state) {
+    if let Some(slot) = identity.active_slot(&state)
+        && let Some(ability) = identity.active_entry(&state)
+        && ability.level.is_some_and(|level| level > 0)
+        && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast)
+    {
         state.order(vm, IssuedOrder::hero(Order::ToggleAuto { slot }))?;
     }
     Ok(0)

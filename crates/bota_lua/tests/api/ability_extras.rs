@@ -62,7 +62,7 @@ fn power_treads_attribute_changes_after_real_item_uses() {
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"treads_modes",b"local n=0 function Think() local expected={ATTRIBUTE_STRENGTH,ATTRIBUTE_INTELLECT,ATTRIBUTE_AGILITY}; n=n+1; assert(GetBot():GetItemInSlot(0):GetPowerTreadsStat()==expected[n]) end").unwrap();
+    lua.add_script(SlotId(0),ScriptKind::Takeover,"treads_modes",b"local n=0 function Think() local expected={0,1,2}; n=n+1; assert(GetBot():GetItemInSlot(0):GetPowerTreadsStat()==expected[n]) end").unwrap();
     for phase in 0..3 {
         let turn = lua.think(&sessions[0]).unwrap();
         assert!(

@@ -19,7 +19,7 @@ fn courier_actions_states_and_availability_cover_workshop_errands() {
         assert(not IsFlyingCourier(courier) and not IsFlyingCourier(nil))
         assert(not bot:ActionImmediate_Courier(nil, COURIER_ACTION_SECRET_SHOP))
         assert(bot:ActionImmediate_Courier(courier, COURIER_ACTION_SECRET_SHOP))
-        assert(GetCourierState(courier) == COURIER_STATE_GOING_TO_SECRET_SHOP)
+        assert(GetCourierState(courier) == COURIER_STATE_MOVING)
         assert(bot:ActionImmediate_Courier(courier, COURIER_ACTION_TAKE_STASH_ITEMS))
         assert(GetCourierState(courier) == COURIER_STATE_DELIVERING_ITEMS)
         assert(bot:ActionImmediate_Courier(courier, COURIER_ACTION_ENEMY_SECRET_SHOP))
@@ -57,7 +57,7 @@ fn courier_actions_states_and_availability_cover_workshop_errands() {
         r#"
         local courier = GetCourier(0)
         assert(IsFlyingCourier(courier))
-        assert(GetCourierState(courier) == COURIER_STATE_AT_SECRET_SHOP)
+        assert(GetCourierState(courier) == COURIER_STATE_IDLE)
     "#,
     )
     .unwrap();
@@ -268,7 +268,42 @@ fn stage3_map_queries_expose_spawners_and_allow_pickup_of_observed_loot() {
 
 #[test]
 fn stage3_ability_reads_and_autocast_use_the_observed_ability_slots() {
-    let mut rig = Rig::new(|_, _| {});
+    let mut rig = Rig::new(|snapshot, own| {
+        let hero = snapshot
+            .units
+            .iter_mut()
+            .find(|u| u.unit.id == own)
+            .unwrap();
+        hero.unit.abilities.push(AbilityView {
+            id: AbilityId::POISON_ATTACK,
+            level: Some(1),
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: Some(20),
+            range: Some(600),
+            aim: Aim::Unit,
+            passive: false,
+            on: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+        });
+    });
+    let poison_slot = rig
+        .state
+        .borrow()
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .units
+        .iter()
+        .find(|u| u.unit.kind == UnitKind::Hero && u.unit.team == Team::Radiant)
+        .unwrap()
+        .unit
+        .abilities
+        .iter()
+        .position(|ab| ab.id == AbilityId::POISON_ATTACK)
+        .unwrap();
     rig.run(
         r#"
         local bot = GetBot()
@@ -278,15 +313,25 @@ fn stage3_ability_reads_and_autocast_use_the_observed_ability_slots() {
         local ult = bot:GetAbilityInSlot(5)
         assert(ult:GetHeroLevelRequiredToUpgrade() >= 6)
         raze:ToggleAutoCast()
-    "#,
+        local poison = bot:GetAbilityByName('viper_poison_attack')
+        assert(poison ~= nil)
+        poison:ToggleAutoCast()
+        "#,
     )
     .unwrap();
     let state = rig.state.borrow();
+    assert!(
+        !state.orders.iter().any(|o| matches!(
+            o.order,
+            Order::ToggleAuto {
+                slot: AbilitySlot(0)
+            }
+        )),
+        "non-autocast Shadowraze must not emit ToggleAuto"
+    );
     assert!(state.orders.iter().any(|o| matches!(
         o.order,
-        Order::ToggleAuto {
-            slot: AbilitySlot(0)
-        }
+        Order::ToggleAuto { slot } if usize::from(slot.0) == poison_slot
     )));
 }
 

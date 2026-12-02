@@ -70,6 +70,7 @@ pub(crate) struct UnitStatistics {
     pub attack_damage: i32,
     pub attack_range: bota_proto::Fixed,
     pub attack_time: u32,
+    pub attack_point: u32,
     /// The attack speed the server times with, its fraction included.
     pub attack_speed: bota_proto::Fixed,
     pub move_speed: bota_proto::Fixed,
@@ -92,6 +93,7 @@ impl From<&UnitView> for UnitStatistics {
             attack_damage: unit.attack_damage,
             attack_range: unit.attack_range,
             attack_time: unit.attack_time,
+            attack_point: unit.attack_point,
             attack_speed: bota_core::exact_attack_speed(unit),
             move_speed: unit.move_speed,
             bound: unit.bound,
@@ -155,6 +157,7 @@ pub(crate) struct Snapshot {
     pub item_uses: [Option<bota_client_core::ItemUseObservation>; 2],
     pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
     pub projectiles: Vec<bota_proto::ProjectileView>,
+    pub teleports: Vec<bota_proto::TeleportView>,
     pub runes: Vec<bota_proto::RuneView>,
     pub loot: Vec<bota_proto::LootView>,
     pub lairs: Vec<bota_proto::LairView>,
@@ -220,6 +223,7 @@ impl Snapshot {
             item_refusals: session.item_use_refusals(),
             action_impacts: action_impacts(session),
             projectiles: view.projectiles.clone(),
+            teleports: view.teleports.clone(),
             lane_fronts: std::cell::Cell::new([None; 12]),
             runes: visible_runes(session.team(), view),
             loot: visible_loot(session.team(), view),
@@ -358,6 +362,7 @@ fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Opti
         .checked_add(rows::<bota_proto::LootView>(view.loot.len())?)?
         .checked_add(rows::<bota_proto::LairView>(view.lairs.len())?)?
         .checked_add(rows::<bota_proto::ProjectileView>(view.projectiles.len())?)?
+        .checked_add(rows::<bota_proto::TeleportView>(view.teleports.len())?)?
         .checked_add(rows::<u32>(view.felled_trees.len())?)?
         .checked_add(rows::<bota_proto::Vec2>(view.planted_trees.len())?)?;
     let bytes = view.players.iter().try_fold(bytes, |bytes, player| {

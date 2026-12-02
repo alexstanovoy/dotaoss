@@ -49,6 +49,21 @@ fn attribute(value: Attribute) -> i32 {
     }
 }
 
+/// Recovers the base attack point (in ms) for units outside the static catalogue (such as hero
+/// summons and combat wards) by inverting [`bota_core::attack_duration`].
+fn inferred_base_attack_point(effective_ms: u32, attack_speed: bota_proto::Fixed) -> u32 {
+    if effective_ms == 0 {
+        return 0;
+    }
+    let min_raw = bota_proto::Fixed::from_int(bota_core::rules::MIN_ATTACK_SPEED).raw;
+    let max_raw = bota_proto::Fixed::from_int(bota_core::rules::MAX_ATTACK_SPEED).raw;
+    let speed_raw = u128::from(attack_speed.raw.clamp(min_raw, max_raw).unsigned_abs());
+    let base_raw =
+        u128::from(bota_core::rules::BASE_ATTACK_SPEED as u32) << bota_proto::Fixed::FRAC_BITS;
+    let rounded = (u128::from(effective_ms) * speed_raw + base_raw / 2) / base_raw;
+    u32::try_from(rounded).unwrap_or(u32::MAX)
+}
+
 fn read(
     context: &ApiContext,
     vm: &mut Vm,
@@ -90,11 +105,10 @@ fn read(
         "GetAttackDamage" => f64::from(unit.attack_damage),
         "GetAttackRange" => f64::from(unit.attack_range.to_int()),
         "GetSecondsPerAttack" => millis_f64(unit.attack_time),
-        "GetAttackPoint" => millis_f64(
-            super::unit_reads::base_definition(&state, id)
-                .ok_or_else(|| vm.error("unit base attack data is not known"))?
-                .attack_point,
-        ),
+        "GetAttackPoint" => millis_f64(super::unit_reads::base_definition(&state, id).map_or_else(
+            || inferred_base_attack_point(unit.attack_point, unit.attack_speed),
+            |definition| definition.attack_point,
+        )),
         "GetAttackSpeed" => attack_speed_ratio(unit.attack_speed),
         "GetCurrentMovementSpeed" => f64::from(unit.move_speed.to_int()),
         "GetBoundingRadius" => fixed_f64(unit.bound),

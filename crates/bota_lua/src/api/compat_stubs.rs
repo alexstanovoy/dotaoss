@@ -6,7 +6,8 @@ use super::{
     context::{
         ApiContext, register_global, register_globals, register_tagged_globals, register_unit,
     },
-    globals::{bounded_integer, string},
+    globals::{bounded_integer, seconds, string},
+    players,
 };
 use crate::BindingError;
 
@@ -15,7 +16,6 @@ enum Stub {
     Zero,
     MinusOne,
     Noop,
-    EmptyTable,
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
@@ -31,11 +31,11 @@ pub(super) fn install_workshop_extensions(
     context: &ApiContext,
 ) -> Result<(), BindingError> {
     register_global(lua, context, "IsCMPickedHero", cm_picked)?;
+    register_global(lua, context, "GetIncomingTeleports", incoming_teleports)?;
     register_tagged_globals(
         lua,
         context,
         &[
-            ("GetIncomingTeleports", Stub::EmptyTable),
             ("GetCMCaptain", Stub::MinusOne),
             ("GetCMPhaseTimeRemaining", Stub::Zero),
             ("DebugDrawCircle", Stub::Noop),
@@ -81,12 +81,31 @@ fn stub(_: &ApiContext, vm: &mut Vm, _: Args, kind: Stub) -> Result<usize, LuaEr
             vm.charge_fuel(super::CALL_FUEL)?;
             Ok(0)
         }
-        Stub::EmptyTable => {
-            vm.charge_fuel(16)?;
-            let table = vm.new_table()?;
-            vm.results(&[Value::Table(table)])
-        }
     }
+}
+
+fn incoming_teleports(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(16 + snapshot.teleports.len() as u64 * 8)?;
+    let table = vm.new_table()?;
+    let pid_key = vm.new_string(b"playerid")?;
+    let loc_key = vm.new_string(b"location")?;
+    let rem_key = vm.new_string(b"time_remaining")?;
+    for (index, teleport) in snapshot.teleports.iter().enumerate() {
+        let entry = vm.new_table()?;
+        let player = players::engine_id(snapshot, teleport.slot).unwrap_or(-1);
+        let location = context.vectors.location(vm, teleport.destination)?;
+        vm.raw_set(entry, pid_key, Value::Number(f64::from(player)))?;
+        vm.raw_set(entry, loc_key, location)?;
+        vm.raw_set(entry, rem_key, Value::Number(seconds(teleport.ticks_left)))?;
+        vm.raw_set(
+            table,
+            Value::Number((index + 1) as f64),
+            Value::Table(entry),
+        )?;
+    }
+    vm.results(&[Value::Table(table)])
 }
 
 fn most_recent_ping(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

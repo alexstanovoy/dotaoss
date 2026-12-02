@@ -112,7 +112,7 @@ fn inflictor_identity(
 }
 
 fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
-    let state = context.state.borrow();
+    let mut state = context.state.borrow_mut();
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(16 + snapshot.projectiles.len() as u64)?;
     let rows: Vec<_> = snapshot
@@ -121,21 +121,45 @@ fn linear_projectiles(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
         .filter(|proj| proj.target.is_none())
         .copied()
         .collect();
-    drop(state);
-    vm.charge_fuel(8 * rows.len() as u64)?;
     let table = vm.new_table()?;
+    if rows.is_empty() {
+        return vm.results(&[Value::Table(table)]);
+    }
     let loc_key = vm.new_string(b"location")?;
     let vel_key = vm.new_string(b"velocity")?;
     let rad_key = vm.new_string(b"radius")?;
+    let caster_key = vm.new_string(b"caster")?;
     let pid_key = vm.new_string(b"playerid")?;
-    for (index, proj) in rows.iter().enumerate() {
+    let ability_key = vm.new_string(b"ability")?;
+    for (index, proj) in rows.into_iter().enumerate() {
+        let snapshot = state.snapshot.as_ref().expect("checked current view");
+        let searches = match proj.inflictor {
+            Some(Inflictor::Item(_)) => 36,
+            Some(Inflictor::Ability(_)) => 12,
+            None => 2,
+        };
+        vm.charge_fuel(24 + searches * (snapshot.units.len() + snapshot.players.len()) as u64)?;
         let entry = vm.new_table()?;
         let loc = context.vectors.location(vm, proj.pos)?;
         let vel = context.vectors.value(vm, [0.0; 3])?;
+        let caster = state.handle(vm, proj.source)?;
+        let slot = proj.source.and_then(|id| state.owner_slot(id));
+        let player = slot
+            .and_then(|slot| {
+                players::engine_id(state.snapshot.as_ref().expect("checked view"), slot)
+            })
+            .unwrap_or(-1);
+        let identity = match proj.source.zip(proj.inflictor) {
+            Some((source, inflictor)) => inflictor_identity(vm, &state, source, inflictor)?,
+            None => None,
+        };
+        let ability = abilities::handle(vm, &mut state, identity)?;
         vm.raw_set(entry, loc_key, loc)?;
         vm.raw_set(entry, vel_key, vel)?;
         vm.raw_set(entry, rad_key, Value::Number(100.0))?;
-        vm.raw_set(entry, pid_key, Value::Number(-1.0))?;
+        vm.raw_set(entry, caster_key, caster)?;
+        vm.raw_set(entry, pid_key, Value::Number(f64::from(player)))?;
+        vm.raw_set(entry, ability_key, ability)?;
         vm.raw_set(
             table,
             Value::Number((index + 1) as f64),

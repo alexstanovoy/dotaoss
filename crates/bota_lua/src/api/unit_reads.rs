@@ -435,7 +435,7 @@ fn direction_stability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<
     if value.is_none() {
         state.decline("GetMovementDirectionStability_unobserved_window");
     }
-    vm.results(&[value.map_or(Value::Nil, |value| Value::Number(f64::from(value)))])
+    vm.results(&[Value::Number(value.map_or(0.0, f64::from))])
 }
 
 fn nearby_units(

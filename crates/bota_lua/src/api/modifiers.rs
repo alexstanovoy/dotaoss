@@ -83,10 +83,14 @@ fn read(
         "GetModifierName" | "GetModifierRemainingDuration" => {
             let index =
                 bounded_integer(vm, args, 1, 0, bota_proto::MAX_EFFECTS_PER_UNIT as i32 - 1)?;
-            let effect = unit
-                .effects
-                .get(index as usize)
-                .ok_or_else(|| vm.error("modifier index is not present"))?;
+            let Some(effect) = unit.effects.get(index as usize) else {
+                let empty = if name == "GetModifierName" {
+                    vm.new_string(b"")?
+                } else {
+                    Value::Number(0.0)
+                };
+                return vm.results(&[empty]);
+            };
             if name == "GetModifierName" {
                 let definition = bota_core::effect_def(effect.id)
                     .ok_or_else(|| vm.error("modifier definition is not known"))?;

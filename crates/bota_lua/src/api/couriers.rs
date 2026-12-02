@@ -130,13 +130,6 @@ fn classify_courier_state(state: &State, snapshot: &Snapshot, known: &KnownUnit)
         .and_then(|slot| state.seat_index(slot))
         .and_then(|seat| state.bots[seat].courier_command);
     let just_ordered = cmd.is_some_and(|(_, tick)| snapshot.tick.saturating_sub(tick) <= 2);
-    let at_secret =
-        snapshot.map.secret_shops.iter().any(|shop| {
-            bota_core::shop_zone_touches(shop.corners, known.unit.pos, known.unit.bound)
-        });
-    if at_secret && !moving && !just_ordered {
-        return 7.0;
-    }
     if bota_core::reaches_stash(snapshot.statics.as_ref(), known.unit.pos, known.unit.bound)
         && !moving
         && !just_ordered
@@ -145,7 +138,7 @@ fn classify_courier_state(state: &State, snapshot: &Snapshot, known: &KnownUnit)
     }
     if moving || just_ordered {
         return match cmd.map(|(action, _)| action) {
-            Some(1 | 7) => 6.0,
+            Some(1 | 7) => 2.0,
             Some(3 | 4 | 6) => 3.0,
             Some(0 | 2) => 4.0,
             _ if known.unit.items.iter().any(Option::is_some) => 3.0,
