@@ -31,13 +31,10 @@ fn wave(session: &mut ClientSession, first: u32, generation: u32, count: u32) {
         };
         unit.team = Team::Dire;
         unit.owner = None;
-        for ability in &mut unit.abilities {
-            ability.learnable = None;
-        }
+        support::redact_enemy_unit(&mut unit);
         unit.items.clear();
         unit.town_portal = None;
         unit.effects.clear();
-        unit.queue.clear();
         view.units.push(unit);
     }
     view.units.sort_by_key(|unit| unit.id);

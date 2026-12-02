@@ -696,6 +696,39 @@ pub fn ingest_tick(
         .expect("events");
 }
 
+/// Strips own-side-only fields from a synthetic enemy `UnitView` cloned from an own-side hero so
+/// `ClientSession::ingest`'s FoW validator accepts it as an enemy observation.
+#[allow(dead_code, reason = "shared synthetic enemy unit redaction helper")]
+pub fn redact_enemy_unit(unit: &mut bota_proto::UnitView) {
+    unit.queue.clear();
+    unit.ability_layout_epoch = 0;
+    unit.active_item = None;
+    unit.cast_rates = None;
+    unit.vision_grant = None;
+    for ability in &mut unit.abilities {
+        ability.cooldown_left = 0;
+        ability.learnable = None;
+        ability.charges = 0;
+        ability.charge_restore_left = 0;
+    }
+    for item in unit
+        .items
+        .iter_mut()
+        .flatten()
+        .chain(unit.town_portal.iter_mut())
+    {
+        item.cooldown_left = 0;
+        item.mute_left = 0;
+        item.selling = None;
+        item.locked = None;
+        item.disassembly = None;
+        item.rune = None;
+    }
+    unit.effects.retain(|effect| {
+        bota_core::effect_def(effect.id).is_none_or(|definition| !definition.own_side_only)
+    });
+}
+
 /// Asserts that the turn ran script hooks and none failed: a script that never ran would pass a check of its failures
 /// alone.
 #[allow(dead_code, reason = "shared clean script run assertion")]

@@ -72,26 +72,7 @@ fn body_like(model: &UnitView, id: u32, kind: UnitKind, team: Team, at: Vec2) ->
     unit.team = team;
     unit.pos = at;
     if team != model.team {
-        for ability in &mut unit.abilities {
-            ability.learnable = None;
-            ability.cooldown_left = 0;
-            ability.charges = 0;
-            ability.charge_restore_left = 0;
-        }
-        for item in unit.items.iter_mut().flatten().chain(&mut unit.town_portal) {
-            item.cooldown_left = 0;
-            item.mute_left = 0;
-            item.selling = None;
-            item.locked = None;
-            item.disassembly = None;
-            item.rune = None;
-        }
-        unit.effects.retain(|effect| {
-            bota_core::effect_def(effect.id).is_some_and(|definition| !definition.own_side_only)
-        });
-        unit.cast_rates = None;
-        unit.vision_grant = None;
-        unit.queue.clear();
+        support::redact_enemy_unit(&mut unit);
     }
     if kind == UnitKind::Hero && team != model.team {
         unit.owner = Some(SlotId(2));
