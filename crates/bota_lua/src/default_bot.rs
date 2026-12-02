@@ -23,7 +23,7 @@ use crate::{
     team::BOT_MODES,
 };
 use bota_client_core::IssuedOrder;
-use bota_proto::{Fixed, HeroId, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
+use bota_proto::{Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
 use luagee::{Lua, LuaError, Value, Vm};
 
 pub(crate) fn install(lua: &mut Lua, state: Shared) -> Result<Value, BindingError> {
@@ -61,7 +61,6 @@ pub(super) fn hero_context(state: &State, allow_workshop: bool) -> Option<(&Snap
     (own.hp > 0
         && own.max_hp > 0
         && own.kind == UnitKind::Hero
-        && (workshop || own.hero == Some(HeroId::SHADOW_FIEND))
         && own.team == state.team
         && own.owner == Some(state.current_slot)
         && state.player(own.id)?.respawn_left == 0)
@@ -93,10 +92,6 @@ fn supported(snapshot: &Snapshot) -> bool {
     snapshot.map.id == bota_core::DOTA_ID
         && snapshot.rules().preset == bota_proto::RulePreset::SoloMid
         && snapshot.players.len() == 2
-        && snapshot
-            .players
-            .iter()
-            .all(|player| player.hero == HeroId::SHADOW_FIEND)
         && snapshot
             .players
             .iter()
