@@ -1909,14 +1909,7 @@ fn redact_equipment<'a>(
     items: impl Iterator<Item = &'a mut ItemView>,
 ) {
     for ability in abilities {
-        ability.cooldown_left = 0;
-        ability.learnable = None;
-        ability.level = None;
-        ability.mana_cost = None;
-        ability.range = None;
-        ability.on &= bota_core::is_public_ability_toggle(ability.id);
-        ability.charges = 0;
-        ability.charge_restore_left = 0;
+        bota_core::redact_enemy_ability(ability);
     }
     for item in items {
         item.cooldown_left = 0;
@@ -1951,7 +1944,6 @@ fn ability_view(
 ) -> AbilityView {
     let def = bota_core::ability_def(held.id);
     let is_bristleback = held.id == bota_proto::AbilityId::BRISTLEBACK;
-    let scepter_only_passive = is_bristleback && !upgrades.scepter_blessing;
     let raw_mana = if is_bristleback && upgrades.scepter_blessing {
         BRISTLEBACK_V
             .activation_manacost
@@ -1970,11 +1962,7 @@ fn ability_view(
         mana_cost: Some(crate::game::cost_after(raw_mana, mana_rate_bp)),
         range: Some(bota_core::ability_range(held.id, upgrades)),
         aim: bota_core::ability_aim(held.id, upgrades),
-        passive: (def.is_some_and(|def| def.passive)
-            && !(held.id == AbilityId::OVERLOAD && upgrades.shard)
-            && !World::is_visage_shard_cloak(held.id, upgrades.shard))
-            || scepter_only_passive
-            || (held.id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !upgrades.shard),
+        passive: bota_core::ability_passive(held.id, upgrades),
         on,
         learnable: Some(can_level),
         charges: 0,

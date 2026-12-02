@@ -1,6 +1,6 @@
 //! Permanent hero upgrades from consumed items, and the ability rules they affect.
 
-use bota_proto::{AbilityId, HeroUpgrades, ItemId};
+use bota_proto::{AbilityId, AbilityView, HeroUpgrades, ItemId};
 
 pub const SCEPTER_ITEM: ItemId = upgrade_row("item_ultimate_scepter").id;
 const SHARD_COST: i32 = upgrade_row("item_aghanims_shard").cost;
@@ -116,6 +116,29 @@ pub fn ability_aim(id: AbilityId, upgrades: HeroUpgrades) -> bota_proto::Aim {
         }
     }
     crate::ability_def(id).map_or(bota_proto::Aim::Own, |def| def.aim)
+}
+
+/// Whether an ability has no active cast with these Aghanim upgrades.
+pub fn ability_passive(id: AbilityId, upgrades: HeroUpgrades) -> bool {
+    (crate::ability_def(id).is_some_and(|def| def.passive)
+        && !(matches!(id, AbilityId::OVERLOAD | AbilityId::GRAVEKEEPERS_CLOAK) && upgrades.shard))
+        || (id == AbilityId::BRISTLEBACK && !upgrades.scepter_blessing)
+        || (id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !upgrades.shard)
+}
+
+/// Public ability state shared by live views and projected spectator recordings.
+pub fn redact_enemy_ability(ability: &mut AbilityView) {
+    let upgrades = HeroUpgrades::default();
+    ability.cooldown_left = 0;
+    ability.learnable = None;
+    ability.level = None;
+    ability.mana_cost = None;
+    ability.range = None;
+    ability.aim = ability_aim(ability.id, upgrades);
+    ability.passive = ability_passive(ability.id, upgrades);
+    ability.on &= crate::is_public_ability_toggle(ability.id);
+    ability.charges = 0;
+    ability.charge_restore_left = 0;
 }
 
 /// Effective cast range of an ability given upgrades and whether the target is an ally.

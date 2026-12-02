@@ -872,23 +872,12 @@ pub(crate) fn read_hero_kit(
                 .unwrap_or(0)
         });
         let range = ab_def.map_or(0, |d| d.range);
-        // Match `bota_server/src/game/project.rs` Scepter/Shard aim and passive overrides.
-        let aim = if ab_id == AbilityId::SUPERNOVA && mod_flags.scepter_active {
-            bota_proto::Aim::Unit
-        } else if ab_id == AbilityId::ELECTRIC_VORTEX && mod_flags.scepter_active {
-            bota_proto::Aim::Own
-        } else if matches!(ab_id, AbilityId::SHADOW_STRIKE | AbilityId::ENCHANT_TOTEM)
-            && mod_flags.scepter_active
-        {
-            bota_proto::Aim::Point
-        } else {
-            ab_def.map_or(bota_proto::Aim::Own, |d| d.aim)
+        let upgrades = bota_proto::HeroUpgrades {
+            scepter_blessing: mod_flags.scepter_active,
+            ..mod_flags.upgrades
         };
-        let passive = (ab_def.is_some_and(|d| d.passive)
-            && !(ab_id == AbilityId::OVERLOAD && mod_flags.upgrades.shard)
-            && !(ab_id == AbilityId::GRAVEKEEPERS_CLOAK && mod_flags.upgrades.shard))
-            || (ab_id == AbilityId::BRISTLEBACK && !mod_flags.scepter_active)
-            || (ab_id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !mod_flags.upgrades.shard);
+        let aim = bota_core::ability_aim(ab_id, upgrades);
+        let passive = bota_core::ability_passive(ab_id, upgrades);
         if ab_id == AbilityId::GRAVEKEEPERS_CLOAK && mod_flags.upgrades.shard && mana_cost == 0 {
             mana_cost = 125;
         }

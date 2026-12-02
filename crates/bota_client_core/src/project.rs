@@ -490,14 +490,7 @@ fn project_view_inner(
                 u.cast = None;
             }
             for ab in &mut u.abilities {
-                ab.cooldown_left = 0;
-                ab.learnable = None;
-                ab.charges = 0;
-                ab.charge_restore_left = 0;
-                ab.level = None;
-                ab.mana_cost = None;
-                ab.range = None;
-                ab.on &= bota_core::is_public_ability_toggle(ab.id);
+                bota_core::redact_enemy_ability(ab);
             }
             for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
                 it.cooldown_left = 0;
@@ -4102,6 +4095,60 @@ mod tests {
                 .mana_cost,
             "enemy item mana_cost must be normalized to nominal item cost"
         );
+    }
+
+    #[test]
+    fn enemy_ability_aim_and_passive_use_the_base_ability() {
+        let id = EntityId {
+            idx: 42,
+            generation: 1,
+        };
+        for (hero, ability, aim, passive, base_aim, base_passive) in [
+            (
+                HeroId::EARTHSHAKER,
+                AbilityId::ENCHANT_TOTEM,
+                Aim::Point,
+                false,
+                Aim::Own,
+                false,
+            ),
+            (
+                HeroId::STORM_SPIRIT,
+                AbilityId::OVERLOAD,
+                Aim::Own,
+                false,
+                Aim::Own,
+                true,
+            ),
+        ] {
+            let mut unit = test_hero(
+                id,
+                Team::Dire,
+                SlotId(5),
+                hero,
+                SeenBy {
+                    radiant: true,
+                    dire: true,
+                },
+            );
+            unit.abilities[0].id = ability;
+            unit.abilities[0].aim = aim;
+            unit.abilities[0].passive = passive;
+            let raw = WorldView {
+                units: vec![unit],
+                ..Default::default()
+            };
+            let mut enemy = TeamProjector::new(Team::Radiant);
+            let projected = enemy.project_view(&raw);
+            let enemy_slot = projected.units[0].abilities[0];
+            assert_eq!(
+                (enemy_slot.aim, enemy_slot.passive),
+                (base_aim, base_passive),
+                "{ability:?}"
+            );
+            let own = TeamProjector::new(Team::Dire).project_view(&raw).units[0].abilities[0];
+            assert_eq!((own.aim, own.passive), (aim, passive));
+        }
     }
 
     #[test]
