@@ -373,9 +373,21 @@ fn award_kill_gold(
     deaths: &[HeroDeath],
     out: &mut [EventKind],
 ) {
+    let mut tempest_double_deaths = std::collections::BTreeSet::new();
     let mut gold = std::collections::BTreeMap::new();
     for entry in entries {
         if entry
+            .kind
+            .is_some_and(|kind| kind.raw() == combat_log::MODIFIER_REMOVE)
+            && entry.health == Some(0)
+            && names.get(entry.inflictor_name) == Some("modifier_arc_warden_tempest_double_debuff")
+            && let Some((_, _, owner_team)) =
+                names.get(entry.target_name).and_then(ctx.hero_slot_by_key)
+            && let Some(at) = combat_time(entry)
+        {
+            // Killing Arc Warden's Tempest Double emits GOLD(12) without a DEATH entry.
+            tempest_double_deaths.insert((at, owner_team.enemy()));
+        } else if entry
             .kind
             .is_some_and(|kind| kind.raw() == combat_log::GOLD)
             && entry.gold_reason == Some(12)
@@ -394,6 +406,14 @@ fn award_kill_gold(
         }
     }
     for ((recipient, hero, team, time), total) in gold {
+        if let Some(at) = time
+            && tempest_double_deaths.contains(&(at, team))
+            && !deaths
+                .iter()
+                .any(|death| death.team == team && death.time == Some(at))
+        {
+            continue;
+        }
         let evidence = |death: &HeroDeath| {
             let same_time = time.is_some() && time == death.time;
             let killer = death.killer == Some(hero);
@@ -1325,6 +1345,77 @@ mod tests {
         ]);
         assert_eq!(awards_by_seat(&out[0]), [(0, 226), (1, 47)]);
         assert_eq!(awards_by_seat(&out[1]), [(0, 225), (2, 45)]);
+    }
+
+    #[test]
+    fn tempest_double_kill_gold_does_not_inflate_another_hero_death_in_the_same_broadcast() {
+        // Table: 1=puck(R0), 2=luna(R1), 3=lion(R2), 4=sven(D5), 5=chen(D6), 6=tower, 7=tempest_debuff
+        let tables = test_tables_with_names(&[
+            "",
+            "puck",
+            "luna",
+            "lion",
+            "sven",
+            "chen",
+            "tower",
+            "modifier_arc_warden_tempest_double_debuff",
+        ]);
+        let lookup = |name: &str| {
+            let seat = match name {
+                "puck" => 0,
+                "luna" => 1,
+                "lion" => 2,
+                "sven" => 5,
+                "chen" => 6,
+                _ => return None,
+            };
+            let team = if seat < 5 { Team::Radiant } else { Team::Dire };
+            Some((
+                SlotId(seat),
+                EntityId {
+                    idx: u32::from(seat) + 100,
+                    generation: 1,
+                },
+                team,
+            ))
+        };
+        let ctx = EventContext {
+            hero_slot_by_key: &lookup,
+            summon_owner_by_name: &|_, _| None,
+            structure_by_name_team: &|_, _| None,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &|pid| u8::try_from(pid).ok().map(SlotId),
+        };
+        // At t = 1176.867: Dire sven (4) kills Radiant puck's (1) Tempest Double -> 220 GOLD(12)
+        // + MODIFIER_REMOVE of modifier_arc_warden_tempest_double_debuff at health 0 (no hero DEATH).
+        let mut clone_gold = kill_gold(4, 220);
+        clone_gold.timestamp_raw = Some(1176.867);
+        let mut clone_remove = combat_entry(combat_log::MODIFIER_REMOVE);
+        clone_remove.attacker_name = Some(1);
+        clone_remove.target_name = Some(1);
+        clone_remove.inflictor_name = Some(7);
+        clone_remove.health = Some(0);
+        clone_remove.timestamp_raw = Some(1176.867);
+
+        // At t = 1176.900 in the same broadcast: Dire chen (5) kills Radiant luna (2) with sven (4)
+        // assisting -> 250 GOLD(12) to chen and 70 GOLD(12) to sven.
+        let mut death = hero_death(5, 2, 5);
+        death.timestamp_raw = Some(1_176.9);
+        let mut killer_gold = kill_gold(5, 250);
+        killer_gold.timestamp_raw = Some(1_176.9);
+        let mut assist_gold = kill_gold(4, 70);
+        assist_gold.timestamp_raw = Some(1_176.9);
+
+        let mut out = Vec::new();
+        project_combat_log_batch(
+            &[clone_gold, clone_remove, death, killer_gold, assist_gold],
+            &CombatLogNames::new(&tables),
+            &ctx,
+            &mut out,
+        );
+        // Dire sven's 220 Tempest Double bounty from t=1176.867 must NOT inflate luna's death at t=1176.900.
+        assert_eq!(awards_by_seat(&out[0]), [(5, 70), (6, 250)]);
     }
 
     #[test]
