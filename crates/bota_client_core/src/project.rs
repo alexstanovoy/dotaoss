@@ -704,7 +704,12 @@ fn project_view_inner(
             Some(&(_, UnitKind::Fountain)) => {
                 visible_player_body_by_slot.contains(&tp.slot) || oracle.sees_point(tp.destination)
             }
-            Some(_) => true,
+            Some(_) => {
+                raw_unit_meta
+                    .get(&tp.building)
+                    .is_some_and(|meta| oracle.sees_point(meta.pos))
+                    || oracle.sees_point(tp.destination)
+            }
             None => false,
         }
     });
@@ -1138,7 +1143,12 @@ pub fn project_events_for_team_with_sight(
                         visible_player_body_by_slot.contains(&tp.slot)
                             || oracle.sees_point(tp.destination)
                     }
-                    Some(_) => true,
+                    Some(_) => {
+                        raw_unit_meta
+                            .get(&tp.building)
+                            .is_some_and(|meta| oracle.sees_point(meta.pos))
+                            || oracle.sees_point(tp.destination)
+                    }
                     None => false,
                 }
         })
@@ -2884,5 +2894,152 @@ mod tests {
         assert_eq!(v3.player(SlotId(1)).unwrap().seen_at, Some(2));
         seat.ingest(msg3, &mut ())
             .expect("seat accepts remapped snap 3");
+    }
+
+    #[test]
+    fn enemy_teleport_to_fogged_enemy_tower_is_hidden_in_view_and_events() {
+        let own_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let enemy_id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let tower_id = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let ward_id = EntityId {
+            idx: 4,
+            generation: 1,
+        };
+
+        let mut own = test_hero(
+            own_id,
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SeenBy {
+                radiant: true,
+                dire: false,
+            },
+        );
+        own.pos = Vec2::from_ints(2000, 2000);
+        own.vision_radius = Fixed::from_int(1800);
+
+        let mut enemy_fog = test_hero(
+            enemy_id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::LINA,
+            SeenBy {
+                radiant: false,
+                dire: true,
+            },
+        );
+        enemy_fog.pos = Vec2::from_ints(14000, 14000);
+
+        // Enemy tower is always present in `view.units` (static building on minimap),
+        // even when completely inside fog of war!
+        let mut dire_tower = test_hero(
+            tower_id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::LINA,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        dire_tower.kind = UnitKind::Tower;
+        dire_tower.hero = None;
+        dire_tower.owner = None;
+        dire_tower.pos = Vec2::from_ints(13500, 13500);
+        dire_tower.vision_radius = Fixed::from_int(1900);
+
+        let tp = TeleportView {
+            slot: SlotId(5),
+            team: Team::Dire,
+            building: tower_id,
+            destination: Vec2::from_ints(13400, 13400),
+            ticks_left: 45,
+            ticks_total: 90,
+        };
+        let raw_fog = WorldView {
+            tick: 100,
+            viewer: None,
+            units: vec![own.clone(), enemy_fog.clone(), dire_tower.clone()],
+            players: vec![
+                test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id),
+                test_player(SlotId(5), Team::Dire, HeroId::LINA, enemy_id),
+            ],
+            teleports: vec![tp],
+            ..Default::default()
+        };
+
+        let mut proj = TeamProjector::new(Team::Radiant);
+        let projected = proj.project_view(&raw_fog);
+        assert!(
+            projected.teleports.is_empty(),
+            "enemy TP to a fogged enemy tower must be hidden even though the tower is in units"
+        );
+        let events = proj.project_events(&[EventKind::Teleported {
+            slot: SlotId(5),
+            landed: true,
+        }]);
+        assert!(
+            events.is_empty(),
+            "Teleported event for a fogged enemy tower TP must be stripped"
+        );
+        // Stateless event projector must agree.
+        let stateless_ev = project_events_for_team(
+            &[EventKind::Teleported {
+                slot: SlotId(5),
+                landed: true,
+            }],
+            &raw_fog,
+            Team::Radiant,
+        );
+        assert!(
+            stateless_ev.is_empty(),
+            "stateless project_events_for_team must strip fogged enemy tower Teleported"
+        );
+
+        // Once Radiant has vision over the tower/landing spot (e.g. observer ward), both show.
+        let mut ward = test_hero(
+            ward_id,
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SeenBy {
+                radiant: true,
+                dire: false,
+            },
+        );
+        ward.kind = UnitKind::Ward;
+        ward.hero = None;
+        ward.pos = Vec2::from_ints(13300, 13300);
+        ward.vision_radius = Fixed::from_int(1600);
+        let raw_seen = WorldView {
+            tick: 101,
+            units: vec![own, enemy_fog, dire_tower, ward],
+            ..raw_fog
+        };
+        let projected_seen = proj.project_view(&raw_seen);
+        assert_eq!(
+            projected_seen.teleports.len(),
+            1,
+            "enemy TP to a sighted enemy tower must be visible"
+        );
+        let events_seen = proj.project_events(&[EventKind::Teleported {
+            slot: SlotId(5),
+            landed: true,
+        }]);
+        assert_eq!(
+            events_seen.len(),
+            1,
+            "Teleported event for a sighted enemy tower TP must be shown"
+        );
     }
 }
