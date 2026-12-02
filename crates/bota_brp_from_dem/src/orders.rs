@@ -89,6 +89,26 @@ impl OrderDecoder {
         self.recent_casts.clear();
     }
 
+    /// Retains only pause-legal seat management orders (shop, learning, item management) across
+    /// paused ticks while dropping movement/combat spam so `MAX_ORDERS_TOLD` never fills.
+    pub(crate) fn retain_pause_legal(&mut self) {
+        self.tick_orders.retain(|o| {
+            matches!(
+                o.order,
+                Order::Buy { .. }
+                    | Order::Sell { .. }
+                    | Order::Learn { .. }
+                    | Order::LearnTalent { .. }
+                    | Order::LearnAttributeBonus
+                    | Order::Swap { .. }
+                    | Order::Disassemble { .. }
+                    | Order::SetCombineLock { .. }
+                    | Order::CraftNeutral { .. }
+                    | Order::SwitchWard { .. }
+            )
+        });
+    }
+
     /// Consumes all orders accumulated during the current tick, sorted deterministically by
     /// `SlotId` (preserving per-slot issue order) and capped at [`MAX_ORDERS_TOLD`].
     /// Also ages out stale unconsumed vector-target staging entries.

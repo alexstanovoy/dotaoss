@@ -240,7 +240,7 @@ impl KitFieldCache {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NeutralSlotSnapshot {
     pub artifact: ItemId,
-    pub enchantment: ItemId,
+    pub enchantment: Option<ItemId>,
     pub enchantment_level: u8,
     pub tier: u8,
     pub cooldown_left: u32,
@@ -1114,7 +1114,10 @@ pub(crate) fn read_hero_kit(
     );
 
     let neutral = neutral_artifact.map(|(artifact, cooldown_left, mana_cost, active)| {
-        let (enchantment, enchantment_level) = neutral_enchant.unwrap_or((ItemId(0), 0));
+        let (enchantment, enchantment_level) = match neutral_enchant {
+            Some((ench, lvl)) => (Some(ench), lvl),
+            None => (None, 0),
+        };
         let tier = neutral_tier_of(artifact).unwrap_or(1);
         NeutralSlotSnapshot {
             artifact,
@@ -1549,6 +1552,7 @@ pub(crate) struct DerivedHeroStats {
     pub vision_radius: Fixed,
     pub true_sight_radius: Fixed,
     pub cast_rates: Option<(i32, i32)>,
+    pub slowed: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1599,10 +1603,13 @@ pub(crate) fn compute_hero_derived_stats(
             passive: true,
             mode: None,
         });
-        if n.enchantment != n.artifact {
+        if let Some(ench) = n.enchantment
+            && n.enchantment_level > 0
+            && ench != n.artifact
+        {
             carried_vec.push(CarriedItem {
-                id: n.enchantment,
-                level: n.enchantment_level.max(1),
+                id: ench,
+                level: n.enchantment_level,
                 charges: 0,
                 passive: true,
                 mode: None,
@@ -1840,7 +1847,7 @@ pub(crate) fn compute_hero_derived_stats(
                 eff_ms_pct -= (10 * stacks).min(50);
                 eff_slow_applied = true;
             }
-            Some(k) if k.contains("slow") && !k.contains("unslow") => {
+            Some(k) if crate::modifiers::is_slow_modifier_name(k) => {
                 eff_ms_pct -= 20;
                 eff_slow_applied = true;
             }
@@ -2090,6 +2097,7 @@ pub(crate) fn compute_hero_derived_stats(
         vision_radius,
         true_sight_radius,
         cast_rates,
+        slowed: eff_slow_applied || mod_flags.has_slow,
     }
 }
 
@@ -2964,7 +2972,7 @@ mod tests {
             &[],
             Some(NeutralSlotSnapshot {
                 artifact: manic_id,
-                enchantment: manic_id,
+                enchantment: Some(manic_id),
                 enchantment_level: 1,
                 tier: 5,
                 cooldown_left: 0,
@@ -3309,5 +3317,149 @@ mod tests {
         assert_eq!(packed[7].map(|i| i.id), Some(ItemId::TANGO));
         assert!(pmap.contains(&(106, 6, ItemId::IRON_BRANCH)));
         assert!(pmap.contains(&(107, 7, ItemId::TANGO)));
+    }
+
+    #[test]
+    fn a10_unenchanted_neutral_artifact_does_not_add_boots_move_speed() {
+        let base = compute_hero_derived_stats(
+            HeroId::LEGION_COMMANDER,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            Some(0.0),
+            Some(25.0),
+            330,
+            1800,
+            Some(1.7),
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[],
+        );
+        let unenchanted = NeutralSlotSnapshot {
+            artifact: ItemId(214), // item_divine_regalia (+25% damage, +0 MS)
+            enchantment: None,
+            enchantment_level: 0,
+            tier: 5,
+            cooldown_left: 0,
+            mana_cost: 0,
+            active: false,
+        };
+        let with_neutral = compute_hero_derived_stats(
+            HeroId::LEGION_COMMANDER,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            Some(0.0),
+            Some(25.0),
+            330,
+            1800,
+            Some(1.7),
+            &[],
+            Some(unenchanted),
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[],
+        );
+        assert_eq!(
+            with_neutral.move_speed, base.move_speed,
+            "unenchanted neutral artifact must NOT fabricate ItemId(0) (item_boots, +45 MS)"
+        );
+    }
+
+    #[test]
+    fn a11_largo_slowres_not_penalized_as_slow() {
+        let base = compute_hero_derived_stats(
+            HeroId::ANTIMAGE,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            Some(0.0),
+            Some(25.0),
+            310,
+            1800,
+            Some(1.4),
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[],
+        );
+        let slowres = EffectView {
+            id: EffectId::LARGO_DOUBLE_TIME_SLOWRES,
+            ticks_left: Some(60),
+            ticks_total: Some(60),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+        };
+        let derived = compute_hero_derived_stats(
+            HeroId::ANTIMAGE,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            Some(0.0),
+            Some(25.0),
+            310,
+            1800,
+            Some(1.4),
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[slowres],
+        );
+        assert_eq!(
+            derived.move_speed, base.move_speed,
+            "modifier_largo_song_speed_burst_slowres must NOT apply a -20% slow penalty"
+        );
+        assert!(
+            !derived.slowed,
+            "modifier_largo_song_speed_burst_slowres must NOT set slowed"
+        );
+
+        let frost = EffectView {
+            id: EffectId::FROST,
+            ticks_left: Some(60),
+            ticks_total: Some(60),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+        };
+        let frosted = compute_hero_derived_stats(
+            HeroId::ANTIMAGE,
+            false,
+            false,
+            false,
+            Attributes::ZERO,
+            Some(0.0),
+            Some(25.0),
+            310,
+            1800,
+            Some(1.4),
+            &[],
+            None,
+            None,
+            HeroUpgrades::default(),
+            UnitModifierFlags::default(),
+            &[frost],
+        );
+        assert!(
+            frosted.move_speed < Fixed::from_int(310),
+            "Orb of Frost must slow movement speed"
+        );
+        assert!(
+            frosted.slowed,
+            "Orb of Frost must set derived.slowed so StatusFlags::SLOWED is propagated"
+        );
     }
 }

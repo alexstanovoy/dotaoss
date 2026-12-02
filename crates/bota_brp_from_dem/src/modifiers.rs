@@ -465,7 +465,7 @@ impl ModifierTracker {
                     flags.banish_nodraw_exempt = true;
                 }
                 _ => {
-                    if name.contains("slow") && !name.contains("unslow") {
+                    if is_slow_modifier_name(name) {
                         flags.has_slow = true;
                     }
                     if name.contains("burn") || name.contains("poison") || name.contains("venom") {
@@ -653,6 +653,27 @@ fn is_reveal_modifier(name: &str) -> bool {
     )
 }
 
+/// Whether a Source 2 modifier name represents a movement slow debuff rather than a
+/// slow-resistance/immunity buff (such as `modifier_largo_song_speed_burst_slowres`).
+pub(crate) fn is_slow_modifier_name(name: &str) -> bool {
+    (name.contains("slow")
+        && !name.contains("unslow")
+        && !name.contains("slowres")
+        && !name.contains("slow_res")
+        && !name.contains("slow_immun"))
+        || matches!(
+            name,
+            "modifier_orb_of_frost_debuff"
+                | "modifier_item_orb_of_corrosion_debuff"
+                | "modifier_item_blood_grenade_debuff"
+                | "modifier_axe_battle_hunger"
+                | "modifier_batrider_sticky_napalm"
+                | "modifier_sandking_caustic_finale_orb"
+                | "modifier_phoenix_icarus_dive_burn"
+                | "modifier_ringmaster_impalement_arts_bleed"
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -838,5 +859,32 @@ mod tests {
             0,
             "ModifierEntry with active == Some(false) must not be tracked as live"
         );
+    }
+
+    #[test]
+    fn a11_slow_modifier_name_excludes_slow_resistance_buffs() {
+        for buff in [
+            "modifier_largo_song_speed_burst_slowres",
+            "modifier_slow_resist_buff",
+            "modifier_slow_resistance",
+            "modifier_slow_immunity",
+            "modifier_unslowable",
+        ] {
+            assert!(
+                !is_slow_modifier_name(buff),
+                "{buff} must NOT classify as a movement slow"
+            );
+        }
+        for debuff in [
+            "modifier_viper_poison_attack_slow",
+            "modifier_crystal_maiden_crystal_nova_slow",
+            "modifier_orb_of_frost_debuff",
+            "modifier_item_orb_of_corrosion_debuff",
+        ] {
+            assert!(
+                is_slow_modifier_name(debuff),
+                "{debuff} must classify as a movement slow"
+            );
+        }
     }
 }

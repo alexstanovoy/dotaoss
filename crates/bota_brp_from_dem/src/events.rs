@@ -188,20 +188,21 @@ pub(crate) fn project_combat_log_entry(
     project_combat_log_entry_inner(entry, names, ctx, false, out);
 }
 
-fn is_hp_removal_inflictor(name: &str) -> bool {
-    matches!(
-        name,
-        "necrolyte_heartstopper_aura"
-            | "item_armlet"
-            | "item_soul_ring"
-            | "huskar_burning_spear"
-            | "phoenix_icarus_dive"
-            | "phoenix_sun_ray"
-            | "undying_soul_rip"
-            | "oracle_false_promise"
-            | "terrorblade_sunder"
-            | "kunkka_ghostship"
-    )
+fn is_hp_removal_damage(name: &str, entry: &CombatLogEntry<'_>) -> bool {
+    match name {
+        "necrolyte_heartstopper_aura" | "oracle_false_promise" | "terrorblade_sunder" => true,
+        // Self-cost inflictors deal HP removal only to the caster (`target_is_self == true`),
+        // whereas their enemy hits are normal Magical/Physical spell damage.
+        "item_armlet"
+        | "item_soul_ring"
+        | "huskar_burning_spear"
+        | "phoenix_icarus_dive"
+        | "phoenix_sun_ray" => entry.target_is_self == Some(true),
+        // Soul Rip allied siphon and Ghostship delayed rum hangover report `damage_type == 0`
+        // (HP removal), whereas enemy hits report `damage_type == 2` (Magical).
+        "undying_soul_rip" | "kunkka_ghostship" => entry.damage_type == Some(0),
+        _ => false,
+    }
 }
 
 fn project_combat_log_entry_inner(
@@ -279,7 +280,7 @@ fn project_combat_log_entry_inner(
                 4 => DamageKind::Pure,
                 _ => DamageKind::Physical,
             };
-            let removal = inflictor_name.is_some_and(is_hp_removal_inflictor);
+            let removal = inflictor_name.is_some_and(|name| is_hp_removal_damage(name, entry));
             out.push(EventKind::Damaged {
                 source: attacker_hero.map(|(_, eid, _)| eid),
                 target,
@@ -292,7 +293,10 @@ fn project_combat_log_entry_inner(
         }
         combat_log::HEAL => {
             let amount = (entry.value.unwrap_or(0) as i32).clamp(0, MAX_RESTORATION_REPORT);
-            if amount <= 0 || entry.heal_from_regen.unwrap_or(false) {
+            if amount <= 0
+                || (entry.heal_from_regen.unwrap_or(false)
+                    && (inflictor.is_none() || entry.target_is_self == Some(true)))
+            {
                 return;
             }
             let Some((_, target, _)) = target_hero else {
@@ -852,5 +856,158 @@ mod tests {
             "hero death must populate Died::awards with killer + assist gold, got {:?}",
             out[1]
         );
+    }
+
+    #[test]
+    fn a15_hp_removal_distinguishes_self_cost_from_enemy_damage() {
+        let tables = test_tables_with_names(&[
+            "npc_dota_hero_huskar",
+            "npc_dota_hero_puck",
+            "huskar_burning_spear",
+            "phoenix_sun_ray",
+            "undying_soul_rip",
+            "kunkka_ghostship",
+            "necrolyte_heartstopper_aura",
+        ]);
+        let names = CombatLogNames::new(&tables);
+        let huskar_id = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let puck_id = EntityId {
+            idx: 20,
+            generation: 1,
+        };
+        let hero_lookup = |k: &str| match k {
+            "npc_dota_hero_huskar" => Some((SlotId(0), huskar_id, Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId(5), puck_id, Team::Dire)),
+            _ => None,
+        };
+        let summon_lookup = |_: &str, _: Team| None;
+        let struct_lookup = |_: &str, _: Team| None;
+        let slot_lookup = |_: i32| None;
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &summon_lookup,
+            structure_by_name_team: &struct_lookup,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &slot_lookup,
+        };
+
+        let mk_dmg = |target_idx: u32, inflictor_idx: u32, is_self: bool, dmg_type: u32| {
+            let mut e = CombatLogEntry::decode(&[]).expect("empty");
+            e.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DAMAGE));
+            e.attacker_name = Some(0);
+            e.target_name = Some(target_idx);
+            e.inflictor_name = Some(inflictor_idx);
+            e.target_is_self = Some(is_self);
+            e.damage_type = Some(dmg_type);
+            e.value = Some(50);
+            e
+        };
+
+        let entries = [
+            // 0: Huskar burning spear enemy burn -> NOT removal.
+            mk_dmg(1, 2, false, 2),
+            // 1: Huskar burning spear self HP cost -> removal.
+            mk_dmg(0, 2, true, 0),
+            // 2: Phoenix sun ray enemy damage -> NOT removal.
+            mk_dmg(1, 3, false, 2),
+            // 3: Undying soul rip magical enemy damage -> NOT removal.
+            mk_dmg(1, 4, false, 2),
+            // 4: Undying soul rip HP-removal siphon (dmg_type == 0) -> removal.
+            mk_dmg(0, 4, false, 0),
+            // 5: Kunkka ghostship crash (dmg_type == 2) -> NOT removal.
+            mk_dmg(1, 5, false, 2),
+            // 6: Kunkka ghostship rum hangover (dmg_type == 0) -> removal.
+            mk_dmg(0, 5, false, 0),
+            // 7: Heartstopper Aura -> always removal.
+            mk_dmg(1, 6, false, 0),
+        ];
+        let mut out = Vec::new();
+        project_combat_log_batch(&entries, &names, &ctx, &mut out);
+        let removals: Vec<bool> = out
+            .iter()
+            .map(|e| match *e {
+                EventKind::Damaged { removal, .. } => removal,
+                _ => panic!("expected Damaged"),
+            })
+            .collect();
+        assert_eq!(
+            removals,
+            vec![false, true, false, false, true, false, true, true],
+            "enemy spell damage must not be flagged removal: true"
+        );
+    }
+
+    #[test]
+    fn a16_heal_from_regen_preserves_ability_inflicted_allied_heals() {
+        let tables = test_tables_with_names(&[
+            "npc_dota_hero_juggernaut",
+            "npc_dota_hero_puck",
+            "juggernaut_healing_ward",
+        ]);
+        let names = CombatLogNames::new(&tables);
+        let jugg_id = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let puck_id = EntityId {
+            idx: 11,
+            generation: 1,
+        };
+        let hero_lookup = |k: &str| match k {
+            "npc_dota_hero_juggernaut" => Some((SlotId(0), jugg_id, Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId(1), puck_id, Team::Radiant)),
+            _ => None,
+        };
+        let summon_lookup = |_: &str, _: Team| None;
+        let struct_lookup = |_: &str, _: Team| None;
+        let slot_lookup = |_: i32| None;
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &summon_lookup,
+            structure_by_name_team: &struct_lookup,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &slot_lookup,
+        };
+
+        // 1. Allied ability-inflicted regen heal -> MUST be emitted.
+        let mut ally_ward_heal = CombatLogEntry::decode(&[]).expect("empty");
+        ally_ward_heal.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::HEAL));
+        ally_ward_heal.attacker_name = Some(0);
+        ally_ward_heal.target_name = Some(1);
+        ally_ward_heal.inflictor_name = Some(2);
+        ally_ward_heal.target_is_self = Some(false);
+        ally_ward_heal.heal_from_regen = Some(true);
+        ally_ward_heal.value = Some(42);
+
+        // 2. Passive base regen without inflictor -> MUST be skipped.
+        let mut base_regen = CombatLogEntry::decode(&[]).expect("empty");
+        base_regen.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::HEAL));
+        base_regen.attacker_name = Some(1);
+        base_regen.target_name = Some(1);
+        base_regen.target_is_self = Some(true);
+        base_regen.heal_from_regen = Some(true);
+        base_regen.value = Some(5);
+
+        let mut out = Vec::new();
+        project_combat_log_batch(&[ally_ward_heal, base_regen], &names, &ctx, &mut out);
+        assert_eq!(
+            out.len(),
+            1,
+            "expected only allied ability regen heal: {out:?}"
+        );
+        assert!(matches!(
+            out[0],
+            EventKind::Healed {
+                source: Some(s),
+                target: t,
+                amount: 42,
+                ..
+            } if s == jugg_id && t == puck_id
+        ));
     }
 }

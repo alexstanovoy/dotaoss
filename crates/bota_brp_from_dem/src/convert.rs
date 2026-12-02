@@ -15,8 +15,8 @@ use bota_proto::limits::{
 };
 use bota_proto::{
     AbilityId, AbilitySlot, AbortReason, Attribute, Attributes, BackpackView, BuybackView,
-    ClockShift, CreepScore, CreepTier, EffectId, EntityId, EventKind, Fixed, GlyphView, HeroId,
-    Inflictor, ItemId, ItemSlot, Kit, LairView, LootView, MAX_SCAN_RADARS, MatchLeave, MatchStats,
+    CreepScore, CreepTier, EffectId, EntityId, EventKind, Fixed, GlyphView, HeroId, Inflictor,
+    ItemId, ItemSlot, Kit, LairView, LootView, MAX_SCAN_RADARS, MatchLeave, MatchStats,
     NeutralCraftingView, NeutralEnchantmentView, NeutralId, ObjectiveKind, Order, PauseView, Pick,
     PlantedTreeView, PlayerView, PoolView, RadarView, ReplayRecord, RuneKind, RuneView, SeenBy,
     ServerMsg, SlotId, SlotOrder, SlotStats, StatusFlags, StockView, TalentSlot, Talents, Team,
@@ -462,6 +462,7 @@ enum ClassKind {
     Banner,
     Tormentor,
     Summon,
+    Additive,
     GroundItem,
     Rune,
     TempTree,
@@ -500,6 +501,7 @@ impl UnitClassLayout {
                 | ClassKind::Banner
                 | ClassKind::Tormentor
                 | ClassKind::Summon
+                | ClassKind::Additive
         );
         let is_thinker_base = class_name == "CDOTA_BaseNPC";
         let needs_pos = needs_unit
@@ -750,10 +752,11 @@ fn classify_class_name(class: &str) -> ClassKind {
         }
         "CDOTA_BaseNPC_HallofFame"
         | "CDOTA_BaseNPC_NeutralItemStash"
-        | "CDOTA_BaseNPC_Additive"
         | "CDOTA_Unit_LoopingSound"
         | "CDOTA_Unit_Side_Gunner"
         | "CDOTA_NPC_BaseBlocker" => ClassKind::Ignore,
+        "CDOTA_BaseNPC_Additive" => ClassKind::Additive,
+        "CODTA_Unit_Warlock_Imp" => ClassKind::Summon,
         "CDOTA_BaseNPC_Watch_Tower" => ClassKind::Outpost,
         "CDOTA_NPC_Lantern" => ClassKind::Watcher,
         "CDOTA_BaseNPC_XP_Fountain" => ClassKind::Shrine,
@@ -831,6 +834,8 @@ fn is_known_summon_class(class: &str) -> bool {
             | "CDOTA_Unit_Hero_Meepo"
             | "CDOTA_Unit_AghsFort_Creature"
             | "CDOTA_BaseNPC_SDKTower"
+            | "CODTA_Unit_Warlock_Imp"
+            | "CDOTA_BaseNPC_Additive"
     ) || class.contains("Ward")
         || class.contains("Mine")
         || class.contains("Trap")
@@ -849,6 +854,12 @@ fn is_known_summon_class(class: &str) -> bool {
         || class.contains("Eidolon")
         || class.contains("Wolf")
         || class.contains("HealingWard")
+}
+
+/// Returns whether a `CDOTA_BaseNPC_Additive` entity is a real combat unit (e.g. Clockwerk's
+/// `npc_dota_rattletrap_cog`) rather than a decorative `npc_dota_base_additive` prop.
+fn is_combat_additive(npc_name: Option<&str>) -> bool {
+    npc_name.is_some_and(|n| !n.is_empty() && n != "npc_dota_base_additive")
 }
 
 /// Non-damageable / zero-HP / `EF_NODRAW`-carrying tactical combat entities that must still be
@@ -1277,6 +1288,12 @@ struct BufferedTick {
     leaves: Vec<SlotId>,
 }
 
+/// Ordered pregame record buffered before `MatchStart` is flushed.
+enum PregameItem {
+    Tick(Box<BufferedTick>),
+    Pause { tick: u32, pause: PauseView },
+}
+
 /// One active Scan radar tracked for `EventKind::Scan`.
 #[derive(Clone, Copy, Debug)]
 struct ActiveRadar {
@@ -1357,10 +1374,9 @@ struct Converter {
     prev_lotuses_taken: FxHashMap<SlotId, u32>,
     prev_capturable_team: FxHashMap<EntityId, Team>,
     mega_creeps_emitted: [bool; 2],
-    // Monotonic day/night shift (`ClockShift::day`) to represent temporary night/day faithfully.
-    day_clock_shift: u32,
-    // Track pause transition so `ServerMsg::PauseChanged` is emitted once per pause entry.
-    was_paused: bool,
+    // Track pause state (`Some(tick)` while paused) so `ServerMsg::PauseChanged` is emitted on
+    // both pause entry and pause exit (matching `bota_server`'s pause protocol).
+    paused_at_tick: Option<u32>,
     // Live terrain + forest `SightBlock` for honest FoW on runes, loot, and projectiles.
     sight_block: SightBlock,
     prev_sight_felled: Vec<u32>,
@@ -1396,7 +1412,7 @@ struct Converter {
     active_picks: Vec<Pick>,
     active_seats: Vec<SeatInfo>,
     player_id_to_slot: FxHashMap<i32, SlotId>,
-    pregame_buffer: Vec<BufferedTick>,
+    pregame_buffer: Vec<PregameItem>,
     last_emitted_tick: Option<u32>,
     last_now_secs: Option<f32>,
     last_slot_stats: Vec<SlotStats>,
@@ -1447,8 +1463,7 @@ impl Converter {
             prev_lotuses_taken: FxHashMap::default(),
             prev_capturable_team: FxHashMap::default(),
             mega_creeps_emitted: [false; 2],
-            day_clock_shift: 0,
-            was_paused: false,
+            paused_at_tick: None,
             sight_block: dota_map_data().initial_sight_block.clone(),
             prev_sight_felled: Vec::new(),
             prev_sight_planted: Vec::new(),
@@ -1986,37 +2001,56 @@ impl Converter {
         );
         let raw_bota_tick = game_time_to_tick(now_secs, horn_time, pregame_ticks);
 
-        // Ensure strictly increasing tick; emit `PauseChanged` once on pause entry and skip
-        // paused duplicate ticks.
+        // Ensure strictly increasing tick; emit `PauseChanged` on both pause entry and unpause
+        // exit (matching `bota_server`'s pause protocol) while preserving pause-legal orders and
+        // combat-log purchases across paused ticks.
         if paused {
-            if !self.was_paused && self.match_started {
+            if self.paused_at_tick.is_none() {
                 let tick = self.last_emitted_tick.unwrap_or(raw_bota_tick);
-                writer.record(&ReplayRecord::Msg(ServerMsg::PauseChanged {
+                self.emit_pause_changed(
                     tick,
-                    pause: PauseView {
+                    PauseView {
                         paused_by: None,
                         resume_countdown_ticks: 0,
                         unpause_locked_ticks: 0,
                     },
-                }));
+                    writer,
+                );
+                self.paused_at_tick = Some(tick);
             }
-            self.was_paused = true;
-            combat_log_buf.clear();
-            let _ = self.orders.drain_tick();
+            self.orders.retain_pause_legal();
             let _ = self.orders.drain_scans();
             return Ok(());
         }
-        self.was_paused = false;
-        let bota_tick = match self.last_emitted_tick {
+        let resumed_from_pause = self.paused_at_tick.take();
+        if let Some(pause_tick) = resumed_from_pause {
+            self.emit_pause_changed(
+                pause_tick,
+                PauseView {
+                    paused_by: None,
+                    resume_countdown_ticks: bota_proto::PAUSE_RESUME_TICKS,
+                    unpause_locked_ticks: 0,
+                },
+                writer,
+            );
+        }
+        let mut bota_tick = match self.last_emitted_tick {
             Some(prev) if raw_bota_tick <= prev => {
-                // Skip duplicate sub-tick frame if no orders or combat log entries arrived.
-                if combat_log_buf.is_empty() && self.orders.is_empty() {
+                // Skip duplicate sub-tick frame if no orders, combat log entries, or pause exit
+                // arrived.
+                if combat_log_buf.is_empty()
+                    && self.orders.is_empty()
+                    && resumed_from_pause.is_none()
+                {
                     return Ok(());
                 }
                 prev.saturating_add(1)
             }
             _ => raw_bota_tick,
         };
+        if let Some(pause_tick) = resumed_from_pause {
+            bota_tick = bota_tick.max(pause_tick.saturating_add(1));
+        }
 
         // Ensure `MatchStart` has been flushed once `GAME_IN_PROGRESS` begins (or buffer full).
         if !self.match_started
@@ -2118,15 +2152,24 @@ impl Converter {
         if self.match_started {
             self.write_tick(bota_tick, tick_orders, view, events, &new_leaves, writer);
         } else {
-            self.pregame_buffer.push(BufferedTick {
-                tick: bota_tick,
-                orders: tick_orders,
-                view,
-                events,
-                leaves: new_leaves,
-            });
+            self.pregame_buffer
+                .push(PregameItem::Tick(Box::new(BufferedTick {
+                    tick: bota_tick,
+                    orders: tick_orders,
+                    view,
+                    events,
+                    leaves: new_leaves,
+                })));
         }
         Ok(())
+    }
+
+    fn emit_pause_changed(&mut self, tick: u32, pause: PauseView, writer: &mut ReplayWriter) {
+        if self.match_started {
+            writer.record(&ReplayRecord::Msg(ServerMsg::PauseChanged { tick, pause }));
+        } else {
+            self.pregame_buffer.push(PregameItem::Pause { tick, pause });
+        }
     }
 
     fn flush_match_start(&mut self, writer: &mut ReplayWriter) {
@@ -2170,14 +2213,21 @@ impl Converter {
 
         let buffered = std::mem::take(&mut self.pregame_buffer);
         for item in buffered {
-            self.write_tick(
-                item.tick,
-                item.orders,
-                item.view,
-                item.events,
-                &item.leaves,
-                writer,
-            );
+            match item {
+                PregameItem::Tick(tick) => {
+                    self.write_tick(
+                        tick.tick,
+                        tick.orders,
+                        tick.view,
+                        tick.events,
+                        &tick.leaves,
+                        writer,
+                    );
+                }
+                PregameItem::Pause { tick, pause } => {
+                    writer.record(&ReplayRecord::Msg(ServerMsg::PauseChanged { tick, pause }));
+                }
+            }
         }
     }
 
@@ -2289,8 +2339,7 @@ impl Converter {
         self.prev_lotuses_taken.clear();
         self.prev_capturable_team.clear();
         self.mega_creeps_emitted = [false; 2];
-        self.day_clock_shift = 0;
-        self.was_paused = false;
+        self.paused_at_tick = None;
         self.prev_felled_trees.clear();
         self.prev_sight_felled.clear();
         self.prev_sight_planted.clear();
@@ -2521,11 +2570,13 @@ impl Converter {
             let Some(ent) = entities.get(idx) else {
                 continue;
             };
-            let (layout_kind, team_path, is_thinker_base) = {
+            let (layout_kind, team_path, name_idx, unit_name_st_idx, is_thinker_base) = {
                 let layout = &self.layouts[&ent.class_id()];
                 (
                     layout.kind,
                     layout.team,
+                    layout.name_idx,
+                    layout.unit_name_st_idx,
                     layout.class_name == "CDOTA_BaseNPC",
                 )
             };
@@ -2539,6 +2590,13 @@ impl Converter {
             }
             if matches!(layout_kind, ClassKind::Ignore | ClassKind::PlayerController) {
                 continue;
+            }
+            if layout_kind == ClassKind::Additive {
+                let additive_name =
+                    unit_name(ent, unit_name_st_idx.as_ref(), name_idx.as_ref(), tables);
+                if !is_combat_additive(additive_name) {
+                    continue;
+                }
             }
             let eid = self.entity_id(ent);
             let team = read_i32(ent, team_path.as_ref())
@@ -2654,6 +2712,7 @@ impl Converter {
             match layout.kind {
                 ClassKind::Ignore | ClassKind::PlayerController => continue,
                 ClassKind::GroundItem | ClassKind::Rune | ClassKind::TempTree => continue,
+                ClassKind::Additive if !live_unit_ids.contains_key(&idx) => continue,
                 _ => {}
             }
             let life_state = read_u32(ent, layout.life_state.as_ref()).unwrap_or(0);
@@ -3028,6 +3087,17 @@ impl Converter {
                                 .entry(layout.class_name.clone())
                                 .or_insert(0) += 1;
                         }
+                        UnitKind::CreepNeutral
+                    }
+                }
+                ClassKind::Additive => {
+                    if team != Team::Neutral {
+                        owner_opt =
+                            self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
+                    }
+                    if npc_name == Some("npc_dota_rattletrap_cog") {
+                        UnitKind::Ward
+                    } else {
                         UnitKind::CreepNeutral
                     }
                 }
@@ -3493,6 +3563,7 @@ impl Converter {
                 None
             };
 
+            let mut derived_slowed = false;
             if unit_kind == UnitKind::Hero
                 && let Some(hid) = hero_opt
             {
@@ -3531,6 +3602,7 @@ impl Converter {
                 vision_radius = derived.vision_radius;
                 true_sight_radius = derived.true_sight_radius;
                 cast_rates = derived.cast_rates;
+                derived_slowed = derived.slowed;
             }
 
             let final_vision_int = vision_radius.to_int();
@@ -3582,47 +3654,14 @@ impl Converter {
             };
 
             // Build `StatusFlags` strictly consistent with `cast` and `channel`!
-            let mut status_bits = 0u16;
-            if state64 & unit_state::STUNNED != 0 {
-                status_bits |= StatusFlags::STUNNED;
-            }
-            if state64 & unit_state::SILENCED != 0 || state64 & unit_state::HEXED != 0 {
-                status_bits |= StatusFlags::SILENCED;
-            }
-            if state64 & unit_state::ROOTED != 0 {
-                status_bits |= StatusFlags::ROOTED;
-            }
-            if state64 & (unit_state::DISARMED | unit_state::ATTACK_IMMUNE | unit_state::HEXED) != 0
-            {
-                status_bits |= StatusFlags::DISARMED;
-            }
-            if state64 & unit_state::INVISIBLE != 0 {
-                status_bits |= StatusFlags::INVISIBLE;
-            }
-            if state64 & (unit_state::MAGIC_IMMUNE | unit_state::DEBUFF_IMMUNE) != 0 {
-                status_bits |= StatusFlags::MAGIC_IMMUNE;
-            }
-            if state64 & unit_state::INVULNERABLE != 0 {
-                status_bits |= StatusFlags::INVULNERABLE;
-            }
-            if state64 & unit_state::FEARED != 0 {
-                status_bits |= StatusFlags::FEARED;
-            }
-            if mod_flags.song_sleep && (status_bits & StatusFlags::INVULNERABLE != 0) {
-                status_bits |= StatusFlags::SONG_SLEEP_ONLY;
-            }
-            if mod_flags.has_slow {
-                status_bits |= StatusFlags::SLOWED;
-            }
-            if mod_flags.has_dot {
-                status_bits |= StatusFlags::DOT;
-            }
-            if cast.is_some() {
-                status_bits |= StatusFlags::CASTING;
-            }
-            if channel.is_some() {
-                status_bits |= StatusFlags::CHANNELLING;
-            }
+            let status_bits = compute_unit_status_bits(
+                state64,
+                mod_flags,
+                &effects,
+                derived_slowed,
+                cast.is_some(),
+                channel.is_some(),
+            );
 
             // Only emit `hit_health` for hit-pip units (Observer/Sentry/Serpent wards, Couriers);
             // real-HP wards like Venomancer Plague Wards (450 HP) use normal HP.
@@ -4169,19 +4208,11 @@ impl Converter {
             predicted_respawn_at,
         }];
 
-        // Keep `WorldView::clock` monotonic and aligned with temporary night/day overrides
-        // (Luna Eclipse, Night Stalker Dark Ascension, Phoenix Supernova) so `time_of_day` matches.
-        if bota_tick >= schedule.horn
-            && bota_core::time_of_day(bota_tick.saturating_add(self.day_clock_shift), schedule)
-                .night
-                != is_night
-        {
-            self.day_clock_shift = self.day_clock_shift.saturating_add(rules::HALF_DAY_TICKS);
-        }
-        let clock = (self.day_clock_shift > 0).then_some(ClockShift {
-            game: 0,
-            day: self.day_clock_shift,
-        });
+        // Match `bota_server`: `WorldView::clock` only encodes permanent cheat shifts (`-day` /
+        // `-night`), never temporary night/day overrides (Luna Eclipse, Night Stalker Dark
+        // Ascension, Phoenix Supernova), which are already represented via active modifiers and
+        // `is_night`-adjusted hero vision.
+        let clock = None;
 
         let pos_of_entity = |ent_idx: u32| -> Option<(f64, f64)> {
             let ent = entities.get(ent_idx)?;
@@ -5158,11 +5189,19 @@ impl Converter {
                 || p.tier != cur.tier
         });
         if equip_changed && events.len() < MAX_EVENTS_PER_BATCH {
+            // Wire format (`bota_proto::EventKind::NeutralEquipped`) carries a non-optional
+            // `enchantment: ItemId`. For unenchanted artifacts (`enchantment: None`), emit
+            // `enchantment: cur.artifact` with `enchantment_level: 0` rather than `ItemId(0)`
+            // (which collides with `item_boots`).
+            let (enchantment, enchantment_level) = match cur.enchantment {
+                Some(ench) => (ench, cur.enchantment_level),
+                None => (cur.artifact, 0),
+            };
             events.push(EventKind::NeutralEquipped {
                 slot,
                 artifact: cur.artifact,
-                enchantment: cur.enchantment,
-                enchantment_level: cur.enchantment_level,
+                enchantment,
+                enchantment_level,
                 tier: cur.tier,
             });
         }
@@ -5276,7 +5315,10 @@ impl Converter {
                         .unwrap_or(0)
                         .min(u8::MAX as usize) as u8;
                     let enchantment_idx = equipped
-                        .and_then(|eq| tier_enchs.iter().position(|e| e.item == eq.enchantment))
+                        .and_then(|eq| {
+                            let ench = eq.enchantment?;
+                            tier_enchs.iter().position(|e| e.item == ench)
+                        })
                         .or_else(|| {
                             read_i32(td, td_paths.selected_enhancements[ts][tier_idx].as_ref())
                                 .and_then(|i| usize::try_from(i).ok())
@@ -5457,7 +5499,11 @@ fn advance_lotus_pools(
                     } else {
                         0u8
                     };
-                    Some((p.id, (dist > 1600 * 1600, empty_penalty, dist)))
+                    // `dist_sq_vec2` returns Q32.32 (`world_units^2 << 32`).
+                    Some((
+                        p.id,
+                        (dist > ((1600u128 * 1600) << 32), empty_penalty, dist),
+                    ))
                 })
                 .min_by_key(|&(_, key)| key)
                 .map(|(id, _)| id)
@@ -5621,6 +5667,69 @@ fn unit_hull(
     }
 }
 
+/// Builds `StatusFlags` bits from Source 2 `m_nUnitState64`, modifier flags, projected effects,
+/// derived slow state, and active cast/channel state.
+fn compute_unit_status_bits(
+    state64: u64,
+    mod_flags: crate::modifiers::UnitModifierFlags,
+    effects: &[bota_proto::EffectView],
+    derived_slowed: bool,
+    has_cast: bool,
+    has_channel: bool,
+) -> u16 {
+    let mut status_bits = 0u16;
+    if state64 & unit_state::STUNNED != 0 {
+        status_bits |= StatusFlags::STUNNED;
+    }
+    if state64 & unit_state::SILENCED != 0 || state64 & unit_state::HEXED != 0 {
+        status_bits |= StatusFlags::SILENCED;
+    }
+    if state64 & unit_state::ROOTED != 0 {
+        status_bits |= StatusFlags::ROOTED;
+    }
+    // Muerta's Pierce the Veil (and Spectral Slug ethereal form) sets `ATTACK_IMMUNE` while
+    // still allowing the unit to attack (matching `bota_server::World::disarmed`).
+    let attack_immune_can_attack = effects.iter().any(|e| {
+        matches!(
+            e.id,
+            EffectId::PIERCE_THE_VEIL | EffectId::SPECTRAL_SLUG_ETHEREAL
+        )
+    });
+    if state64 & (unit_state::DISARMED | unit_state::HEXED) != 0
+        || (state64 & unit_state::ATTACK_IMMUNE != 0 && !attack_immune_can_attack)
+    {
+        status_bits |= StatusFlags::DISARMED;
+    }
+    if state64 & unit_state::INVISIBLE != 0 {
+        status_bits |= StatusFlags::INVISIBLE;
+    }
+    if state64 & (unit_state::MAGIC_IMMUNE | unit_state::DEBUFF_IMMUNE) != 0 {
+        status_bits |= StatusFlags::MAGIC_IMMUNE;
+    }
+    if state64 & unit_state::INVULNERABLE != 0 {
+        status_bits |= StatusFlags::INVULNERABLE;
+    }
+    if state64 & unit_state::FEARED != 0 {
+        status_bits |= StatusFlags::FEARED;
+    }
+    if mod_flags.song_sleep && (status_bits & StatusFlags::INVULNERABLE != 0) {
+        status_bits |= StatusFlags::SONG_SLEEP_ONLY;
+    }
+    if mod_flags.has_slow || derived_slowed {
+        status_bits |= StatusFlags::SLOWED;
+    }
+    if mod_flags.has_dot {
+        status_bits |= StatusFlags::DOT;
+    }
+    if has_cast {
+        status_bits |= StatusFlags::CASTING;
+    }
+    if has_channel {
+        status_bits |= StatusFlags::CHANNELLING;
+    }
+    status_bits
+}
+
 fn select_structure_entry(
     entries: &[StructureEntry],
     died_this_tick: &BTreeSet<EntityId>,
@@ -5714,7 +5823,7 @@ mod tests {
         let mut events = Vec::new();
         let snap = NeutralSlotSnapshot {
             artifact: ItemId(164),
-            enchantment: ItemId(176),
+            enchantment: Some(ItemId(176)),
             enchantment_level: 1,
             tier: 1,
             cooldown_left: 0,
@@ -5959,5 +6068,351 @@ mod tests {
                 ..
             }] if *pool == pool_a && *u == hero_id
         ));
+    }
+
+    #[test]
+    fn a6_warlock_imp_classified_as_known_summon() {
+        assert_eq!(
+            classify_class_name("CODTA_Unit_Warlock_Imp"),
+            ClassKind::Summon,
+            "Valve-misspelled CODTA_Unit_Warlock_Imp must classify as ClassKind::Summon"
+        );
+        assert!(
+            is_known_summon_class("CODTA_Unit_Warlock_Imp"),
+            "CODTA_Unit_Warlock_Imp must be recognized as a known summon class"
+        );
+        assert_eq!(
+            classify_class_name("CDOTA_BaseNPC_Additive"),
+            ClassKind::Additive,
+            "CDOTA_BaseNPC_Additive must classify as ClassKind::Additive"
+        );
+        assert!(is_combat_additive(Some("npc_dota_rattletrap_cog")));
+        assert!(!is_combat_additive(Some("npc_dota_base_additive")));
+        assert!(!is_combat_additive(None));
+    }
+
+    #[test]
+    fn a8_pause_retains_pause_legal_orders_and_emits_enter_exit() {
+        let mut dec = OrderDecoder::new();
+        dec.push_synthetic(
+            SlotId(0),
+            Order::Buy {
+                item: ItemId::TANGO,
+            },
+        );
+        dec.push_synthetic(
+            SlotId(0),
+            Order::Learn {
+                slot: AbilitySlot(0),
+            },
+        );
+        dec.push_synthetic(
+            SlotId(0),
+            Order::Move {
+                target: bota_proto::Target::Pos(Vec2::from_ints(1000, 1000)),
+            },
+        );
+        dec.push_synthetic(
+            SlotId(0),
+            Order::Attack {
+                target: bota_proto::Target::Pos(Vec2::from_ints(2000, 2000)),
+            },
+        );
+        dec.retain_pause_legal();
+        let kept = dec.drain_tick();
+        assert_eq!(
+            kept.len(),
+            2,
+            "retain_pause_legal must keep Buy + Learn and drop Move + Attack: {kept:?}"
+        );
+        assert!(matches!(kept[0].order, Order::Buy { .. }));
+        assert!(matches!(kept[1].order, Order::Learn { .. }));
+
+        // Verify Converter::emit_pause_changed buffers pregame pause enter + exit in order and
+        // flushes both after MatchStart (and ClientSession validates both cleanly).
+        let mut conv = Converter::new(&ConvertOptions::default());
+        conv.active_picks = vec![Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        }];
+        let path =
+            std::env::temp_dir().join(format!("bota_test_a8_pause_{}.brp", std::process::id()));
+        let mut writer = ReplayWriter::create(&path, None).expect("create replay");
+        conv.emit_pause_changed(
+            10,
+            PauseView {
+                paused_by: None,
+                resume_countdown_ticks: 0,
+                unpause_locked_ticks: 0,
+            },
+            &mut writer,
+        );
+        conv.emit_pause_changed(
+            10,
+            PauseView {
+                paused_by: None,
+                resume_countdown_ticks: bota_proto::PAUSE_RESUME_TICKS,
+                unpause_locked_ticks: 0,
+            },
+            &mut writer,
+        );
+        conv.flush_match_start(&mut writer);
+        assert!(!writer.finish(), "replay must not truncate");
+
+        let file = std::fs::File::open(&path).expect("open replay");
+        let mut unpacker = bota_client_core::UnpackedReplay::new(std::io::BufReader::new(file));
+        let mut reader = bota_proto::FrameReader::new();
+        let mut chunk = [0u8; 64 * 1024];
+        let mut pauses = Vec::new();
+        let mut session: Option<bota_client_core::ClientSession> = None;
+        loop {
+            while let Ok(Some(rec)) = reader.next_message::<ReplayRecord>() {
+                if let ReplayRecord::Msg(msg) = rec {
+                    if let ServerMsg::MatchStart { ref info } = msg {
+                        let statics =
+                            bota_client_core::MatchStatic::new(info).expect("match static");
+                        session = Some(bota_client_core::ClientSession::spectator(
+                            statics,
+                            bota_client_core::SessionOptions::default(),
+                        ));
+                    } else if let ServerMsg::PauseChanged { tick, pause } = msg {
+                        pauses.push((tick, pause));
+                        if let Some(s) = session.as_mut() {
+                            s.ingest(msg, &mut ())
+                                .expect("ClientSession must accept PauseChanged");
+                            assert_eq!(s.pause(), Some(pause));
+                        }
+                    }
+                }
+            }
+            let n = std::io::Read::read(&mut unpacker, &mut chunk).expect("read");
+            if n == 0 {
+                break;
+            }
+            reader.push(&chunk[..n]);
+        }
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(pauses.len(), 2, "must flush both pause entry and exit");
+        assert_eq!(pauses[0].1.resume_countdown_ticks, 0);
+        assert_eq!(
+            pauses[1].1.resume_countdown_ticks,
+            bota_proto::PAUSE_RESUME_TICKS
+        );
+    }
+
+    #[test]
+    fn a9_muerta_pierce_the_veil_is_not_marked_disarmed() {
+        let ptv = bota_proto::EffectView {
+            id: EffectId::PIERCE_THE_VEIL,
+            ticks_left: Some(100),
+            ticks_total: Some(180),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+        };
+        let bits_ptv = compute_unit_status_bits(
+            unit_state::ATTACK_IMMUNE,
+            crate::modifiers::UnitModifierFlags::default(),
+            &[ptv],
+            false,
+            false,
+            false,
+        );
+        assert_eq!(
+            bits_ptv & StatusFlags::DISARMED,
+            0,
+            "Muerta Pierce the Veil must NOT be marked DISARMED solely from ATTACK_IMMUNE"
+        );
+        let bits_ghost = compute_unit_status_bits(
+            unit_state::ATTACK_IMMUNE,
+            crate::modifiers::UnitModifierFlags::default(),
+            &[],
+            false,
+            false,
+            false,
+        );
+        assert_ne!(
+            bits_ghost & StatusFlags::DISARMED,
+            0,
+            "ordinary ATTACK_IMMUNE (e.g. Ghost Scepter) still sets DISARMED"
+        );
+        let bits_ptv_disarmed = compute_unit_status_bits(
+            unit_state::ATTACK_IMMUNE | unit_state::DISARMED,
+            crate::modifiers::UnitModifierFlags::default(),
+            &[ptv],
+            false,
+            false,
+            false,
+        );
+        assert_ne!(
+            bits_ptv_disarmed & StatusFlags::DISARMED,
+            0,
+            "explicit DISARMED still applies during Pierce the Veil"
+        );
+        // A11: derived_slowed propagates to StatusFlags::SLOWED even if mod_flags.has_slow is false.
+        let bits_slowed = compute_unit_status_bits(
+            0,
+            crate::modifiers::UnitModifierFlags::default(),
+            &[],
+            true,
+            false,
+            false,
+        );
+        assert_ne!(bits_slowed & StatusFlags::SLOWED, 0);
+    }
+
+    #[test]
+    fn a10_unenchanted_neutral_event_never_fabricates_item_boots() {
+        let mut conv = Converter::new(&ConvertOptions::default());
+        let mut events = Vec::new();
+        let snap = NeutralSlotSnapshot {
+            artifact: ItemId(214), // item_divine_regalia
+            enchantment: None,
+            enchantment_level: 0,
+            tier: 5,
+            cooldown_left: 0,
+            mana_cost: 0,
+            active: false,
+        };
+        conv.emit_neutral_diffs(SlotId(3), 500, Some(snap), &mut events);
+        assert!(
+            events.iter().any(|ev| matches!(
+                ev,
+                EventKind::NeutralEquipped {
+                    slot: SlotId(3),
+                    artifact,
+                    enchantment,
+                    enchantment_level: 0,
+                    tier: 5,
+                } if *artifact == ItemId(214) && *enchantment == ItemId(214) && *enchantment != ItemId(0)
+            )),
+            "unenchanted NeutralEquipped must not fabricate ItemId(0) (item_boots): {events:?}"
+        );
+    }
+
+    #[test]
+    fn a13_lotus_pool_prefers_near_empty_pool_over_far_non_empty_pool() {
+        let schedule = rules::Schedule::of(90 * rules::TICKS_PER_SECOND);
+        let pool_a = EntityId {
+            idx: 1017,
+            generation: 1,
+        };
+        let pool_b = EntityId {
+            idx: 1018,
+            generation: 1,
+        };
+        let hero_id = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let mk_pool_unit = |id: EntityId, pos: Vec2| UnitView {
+            id,
+            kind: UnitKind::LotusPool,
+            team: Team::Neutral,
+            pos,
+            facing: bota_proto::Angle::default(),
+            hp: 450,
+            max_hp: 450,
+            mana: 0,
+            max_mana: 0,
+            move_speed: Fixed::ZERO,
+            attack_damage: 0,
+            attack_damage_min: 0,
+            attack_damage_max: 0,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::ZERO,
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::from_int(80),
+            bound: Fixed::from_int(80),
+            vision_radius: Fixed::from_int(500),
+            true_sight_radius: Fixed::ZERO,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: None,
+            owner: None,
+            level: 1,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            channel: None,
+            town_portal: None,
+            neutral: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+            creep_tier: None,
+            action_phase: None,
+        };
+        let units = vec![
+            mk_pool_unit(pool_a, Vec2::from_ints(1500, 12000)),
+            mk_pool_unit(pool_b, Vec2::from_ints(14500, 3500)),
+        ];
+        let mut pools = vec![
+            PoolView {
+                id: pool_a,
+                tier: bota_proto::LotusTier::Healing,
+                lotuses: 0,
+                next_in: None,
+            },
+            PoolView {
+                id: pool_b,
+                tier: bota_proto::LotusTier::Healing,
+                lotuses: 1,
+                next_in: None,
+            },
+        ];
+        let mut counts = FxHashMap::default();
+        counts.insert(pool_a, 0);
+        counts.insert(pool_b, 1);
+        let mut prev_cycles = 1;
+        let t_after_3m = schedule.horn + bota_core::POOL_GROWTH.first + 30;
+        let mut events = Vec::new();
+        // Hero stands 500u from empty pool_a and >15,000u from non-empty pool_b.
+        // With the missing `<< 32` scale shift, both pools appear `> 1600*1600` in Q32.32 so
+        // `empty_penalty` falsely picks pool_b 15,000 units across the map!
+        advance_lotus_pools(
+            t_after_3m,
+            schedule,
+            &mut prev_cycles,
+            &mut counts,
+            &mut pools,
+            &units,
+            &[(
+                SlotId(0),
+                Some(hero_id),
+                Some(Vec2::from_ints(2000, 12000)),
+                1,
+            )],
+            &mut events,
+        );
+        assert!(
+            matches!(
+                events.as_slice(),
+                [EventKind::LotusPlucked {
+                    pool,
+                    unit: Some(u),
+                    ..
+                }] if *pool == pool_a && *u == hero_id
+            ),
+            "hero 500u from pool_a must pluck pool_a, not pool_b 15000u away: {events:?}"
+        );
     }
 }
