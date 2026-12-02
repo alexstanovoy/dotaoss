@@ -451,11 +451,7 @@ impl World {
             if let Some(book) = self.abilities.get_mut(k)
                 && let Some(slot) = book.slots.iter_mut().find(|s| s.id == A::ASSASSINATE)
             {
-                let idx = usize::from(slot.level.max(1) - 1)
-                    .min(r::ASSASSINATE_CD_REDUCTION_ON_KILL.len() - 1);
-                slot.cooldown = slot
-                    .cooldown
-                    .saturating_sub(r::ASSASSINATE_CD_REDUCTION_ON_KILL[idx]);
+                slot.cooldown = 0;
             }
         }
     }

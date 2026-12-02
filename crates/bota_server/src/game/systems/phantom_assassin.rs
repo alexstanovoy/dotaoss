@@ -1,6 +1,6 @@
 //! Phantom Assassin: Stifling Dagger, Phantom Strike, Immaterial, Coup de Grace, Blur, and Fan of Knives.
 
-use bota_core::rules::{self, units};
+use bota_core::rules::units;
 use bota_core::{
     Dispel, ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards, move_towards,
 };
@@ -202,8 +202,6 @@ impl World {
         };
         let radius = self.lv_int(c, &FAN_V.radius, 0);
         let pct_init = i64::from(self.lv_int(c, &FAN_V.pct_health_damage_initial, 0));
-        let pct_dot = i64::from(self.lv_int(c, &FAN_V.pct_health_damage, 0));
-        let degen = self.lv_int(c, &FAN_V.degen, 0) as i16;
         let dur = self.lv_ticks(c, &FAN_V.duration, 0);
         let amp = self.outgoing_spell_amp_bp(Some(c), DamageKind::Physical);
         for enemy in self.enemy_area_targets(c, center, radius, true) {
@@ -219,22 +217,8 @@ impl World {
                 self.hits.push_back(hit);
             }
             if dur > 0 {
-                let dot_dmg = (i64::from(max_hp) * pct_dot / 100) as i32;
-                let debuff = Mk::Periodic {
-                    effect: Ef::FAN_OF_KNIVES,
-                    dispel: Dispel::No,
-                    interval_ticks: rules::TICKS_PER_SECOND as u16,
-                    amount: dot_dmg,
-                    kind: DamageKind::Physical,
-                    is_heal: false,
-                    lethal: true,
-                    since: self.tick,
-                    delta: Sd {
-                        heal_amp_pct: degen,
-                        ..Sd::ZERO
-                    },
-                    flags: Fl::BROKEN,
-                };
+                // 7.42a: Fan of Knives deals only initial burst + Break (no DoT or heal reduction).
+                let debuff = smod(Ef::FAN_OF_KNIVES, Dispel::No, Sd::ZERO, Fl::BROKEN);
                 self.apply_ability_stat_mod(enemy, debuff, Some(c), Ab::FAN_OF_KNIVES, Some(dur));
             }
         }

@@ -7,11 +7,8 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, Fixed, ItemId, TalentSlot};
 
 use crate::game::{Entity, MAX_COMBINED_MODIFIER_SCALE, Stats, World};
-use bota_core::heroes::bounty_hunter::data::BOUNTY_HUNTER_SHURIKEN_TOSS_V as SHURIKEN_TOSS_V;
 use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
 use bota_core::heroes::dark_seer::data::DARK_SEER_WALL_OF_REPLICA_V as WALL_OF_REPLICA_V;
-use bota_core::heroes::dazzle::data::DAZZLE_SHADOW_WAVE_V;
-use bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V;
 use bota_core::heroes::largo::data::LARGO_CROAK_OF_GENIUS_V;
 use bota_core::heroes::marci::data::MARCI_UNLEASH_V;
 use bota_core::heroes::monkey_king::data::{MONKEY_KING_MISCHIEF_V, MONKEY_KING_WUKONGS_COMMAND_V};
@@ -140,14 +137,6 @@ impl World {
             let base = self.lv_int(entity, &SPECTRE_DISPERSION_V.activation_manacost, at);
             return self.cost_after_rate(entity, base);
         }
-        if id == AbilityId::ACTIVATE_FIRE_REMNANT && self.has_scepter(entity) {
-            let scepter_cost = self.lv_int(
-                entity,
-                &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V.scepter_mana_cost,
-                usize::from(level.max(1) - 1).min(2),
-            );
-            return self.cost_after_rate(entity, scepter_cost);
-        }
         if matches!(
             id,
             AbilityId::WHIRLING_AXES_RANGED | AbilityId::WHIRLING_AXES_MELEE
@@ -230,13 +219,6 @@ impl World {
             let base = self.lv_ticks(entity, &SPECTRE_DISPERSION_V.activation_cooldown, at);
             return self.cooldown_after_rate(entity, base);
         }
-        if id == AbilityId::SHURIKEN_TOSS && self.has_scepter(entity) {
-            let at = usize::from(level.max(1) - 1);
-            let scd = self.lv_ticks(entity, &SHURIKEN_TOSS_V.scepter_cooldown, at);
-            if scd > 0 {
-                return self.cooldown_after_rate(entity, scd);
-            }
-        }
         if id == AbilityId::NATURES_GUISE {
             let data = &TREANT_NATURES_GUISE_V;
             let duration = self.lv_ticks(entity, &data.ability_cooldown, 0);
@@ -264,13 +246,6 @@ impl World {
             base = base.saturating_sub(self.lv_ticks(
                 entity,
                 &MARCI_UNLEASH_V.scepter_cooldown_reduction,
-                idx,
-            ));
-        }
-        if id == AbilityId::SHADOW_WAVE && self.has_scepter(entity) {
-            base = base.saturating_add(self.lv_ticks(
-                entity,
-                &DAZZLE_SHADOW_WAVE_V.scepter_cd_increase,
                 idx,
             ));
         }

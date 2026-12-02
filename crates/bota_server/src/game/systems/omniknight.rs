@@ -109,8 +109,8 @@ impl World {
         }
     }
 
-    /// Casts Repel (`omniknight_martyr`) on a friendly hero: applies a Basic Dispel and grants
-    /// Debuff Immunity, +60% Magic Resistance, and bonus HP regeneration.
+    /// Casts Repel (`omniknight_martyr`) on a friendly hero: grants Debuff Immunity,
+    /// +60% Magic Resistance, and bonus HP regeneration (7.42a: no basic dispel).
     pub(crate) fn cast_repel(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(caster, AbilityId::REPEL, target, None, false)
         else {
@@ -119,11 +119,6 @@ impl World {
         if self.team.get(uc.target) != self.team.get(caster) || !self.is_hero(uc.target) {
             return false;
         }
-        self.dispel(
-            uc.target,
-            crate::game::Dispel::Debuffs,
-            crate::game::DispelPower::Basic,
-        );
         let hp_regen = self.lv_int(caster, &REPEL_V.base_hpregen, level);
         let duration = self.lv_ticks(caster, &REPEL_V.duration, level);
         let mr = self.lv_int(caster, &REPEL_V.magic_resist, level);

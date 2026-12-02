@@ -1,9 +1,13 @@
 //! Wards: standing them, and taking them away when their time is up.
 
-use bota_core::{UnitDef, UseSpec, item_def, rules};
-use bota_proto::{Inflictor, ItemId, Target};
+use bota_core::{ModifierKind, UnitDef, UseSpec, item_def, rules};
+use bota_proto::{Inflictor, ItemId, Target, Team, Vec2};
 
 use crate::game::{Entity, World};
+
+/// Patch 7.40: allied Observer Ward double-click protection radius (units) and window (1.0s).
+const OBSERVER_DOUBLE_CLICK_RADIUS: i32 = 300;
+const OBSERVER_DOUBLE_CLICK_TICKS: u32 = rules::TICKS_PER_SECOND;
 
 impl World {
     /// Runs down what stands for a time, and takes away whatever has run out.
@@ -51,6 +55,7 @@ impl World {
         if !from.within(pos, rules::units(range))
             || !self.clearance.stands_clear(pos)
             || !bota_core::ward_placement_allowed(self.map, pos)
+            || (item == ItemId::OBSERVER_WARD && self.has_recent_allied_observer(side, pos))
         {
             return false;
         }
@@ -78,6 +83,26 @@ impl World {
         }
         self.settle();
         true
+    }
+
+    fn has_recent_allied_observer(&self, side: Team, pos: Vec2) -> bool {
+        let radius = rules::units(OBSERVER_DOUBLE_CLICK_RADIUS);
+        self.observer_planters.iter().any(|(ward, _)| {
+            self.alive(ward)
+                && self.team.get(ward).copied() == Some(side)
+                && self.pos(ward).is_some_and(|wpos| wpos.within(pos, radius))
+                && self.modifiers.get(ward).is_some_and(|mods| {
+                    mods.active().any(|held| {
+                        held.kind == ModifierKind::TimedLife
+                            && held
+                                .ticks_total
+                                .zip(held.ticks_left)
+                                .is_some_and(|(total, left)| {
+                                    total.saturating_sub(left) < OBSERVER_DOUBLE_CLICK_TICKS
+                                })
+                    })
+                })
+        })
     }
 
     /// Plants the kind of ward a Ward Dispenser in a slot is switched to, by

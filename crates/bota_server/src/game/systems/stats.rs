@@ -4073,12 +4073,11 @@ fn fold_stat_mod(
                     / total.max(1) as i32) as i16;
             }
         }
-        EffectId::TOMBSTONE_BUNKER
-        | EffectId::PHASE_SHIFT
+        EffectId::PHASE_SHIFT
         | EffectId::DISSIMILATE_PHASE
         | EffectId::DOPPELGANGER_PHASE
         | EffectId::SUPERNOVA_HIDING => {
-            banish_out_of_world(now, effect == EffectId::TOMBSTONE_BUNKER);
+            banish_out_of_world(now, false);
         }
         EffectId::SLEIGHT_OF_FIST_CASTER => {
             now.invulnerable = true;

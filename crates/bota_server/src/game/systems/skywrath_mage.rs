@@ -140,10 +140,10 @@ impl World {
             true,
         );
 
-        let shard_extra =
+        // 7.36+: extra Arcane Bolts are granted by Aghanim's Shard only (not Scepter).
+        let extra_count =
             (self.lv_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.total_bolt_count, level) - 1).max(0)
                 as usize;
-        let extra_count = shard_extra + usize::from(self.has_scepter(caster));
         if extra_count > 0 {
             let search_r = self.lv_int(
                 caster,

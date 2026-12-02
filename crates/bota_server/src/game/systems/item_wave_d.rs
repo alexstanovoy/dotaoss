@@ -275,7 +275,8 @@ impl World {
         true
     }
 
-    /// Grants a self-death Vessel charge and selects one enemy death-charge recipient.
+    /// Grants a self-death Vessel charge, charges all nearby allied Urn of Shadows holders
+    /// (patch 7.40), and selects one nearest/empty upgraded Vessel/Distiller recipient.
     pub(crate) fn feed_death_charges(&mut self, fall: &crate::game::FallenBody) {
         if !self.is_primary_hero(fall.root) {
             return;
@@ -287,28 +288,43 @@ impl World {
         if !matches!(fallen_team, Team::Radiant | Team::Dire) {
             return;
         }
-        if let Some((slot, _, spec)) = self.death_charge_candidate(fallen, |spec| spec.self_death) {
+        if let Some((slot, _, spec)) =
+            self.death_charge_candidate(fallen, |_, spec| spec.self_death)
+        {
             self.add_death_charges(fallen, slot, spec);
         }
-        let winner = self
-            .entities
-            .iter()
-            .filter_map(|holder| {
-                if !self.alive(holder)
-                    || !self.is_non_illusion_hero(holder)
-                    || self.team.get(holder).copied() != Some(fallen_team.enemy())
-                {
-                    return None;
-                }
-                let pos = self.pos(holder)?;
-                let (slot, nonempty, spec) = self.death_charge_candidate(holder, |spec| {
-                    pos.within(at, self.widened_of(holder, spec.radius))
-                })?;
+        let mut urn_grants = Vec::new();
+        let mut upgraded_best: Option<(bool, i64, u32)> = None;
+        let mut upgraded_winner = None;
+        for holder in self.entities.iter() {
+            if !self.alive(holder)
+                || !self.is_non_illusion_hero(holder)
+                || self.team.get(holder).copied() != Some(fallen_team.enemy())
+            {
+                continue;
+            }
+            let Some(pos) = self.pos(holder) else {
+                continue;
+            };
+            if let Some((slot, _, spec)) = self.death_charge_candidate(holder, |id, spec| {
+                id == ItemId::URN_OF_SHADOWS && pos.within(at, self.widened_of(holder, spec.radius))
+            }) {
+                urn_grants.push((holder, slot, spec));
+            }
+            if let Some((slot, nonempty, spec)) = self.death_charge_candidate(holder, |id, spec| {
+                id != ItemId::URN_OF_SHADOWS && pos.within(at, self.widened_of(holder, spec.radius))
+            }) {
                 let key = (nonempty, pos.distance_squared(at), holder.index().0);
-                Some((key, holder, slot, spec))
-            })
-            .min_by_key(|(key, ..)| *key);
-        if let Some((_, holder, slot, spec)) = winner {
+                if upgraded_best.is_none_or(|best_key| key < best_key) {
+                    upgraded_best = Some(key);
+                    upgraded_winner = Some((holder, slot, spec));
+                }
+            }
+        }
+        for (holder, slot, spec) in urn_grants {
+            self.add_death_charges(holder, slot, spec);
+        }
+        if let Some((holder, slot, spec)) = upgraded_winner {
             self.add_death_charges(holder, slot, spec);
         }
     }
@@ -316,16 +332,15 @@ impl World {
     fn death_charge_candidate(
         &self,
         holder: Entity,
-        accepts: impl Fn(bota_core::DeathCharge) -> bool,
+        accepts: impl Fn(ItemId, bota_core::DeathCharge) -> bool,
     ) -> Option<(usize, bool, bota_core::DeathCharge)> {
         self.active_item_stacks(holder)
             .filter_map(|(slot, stack)| {
                 let spec = item_def(stack.id)?.death_charge?;
-                let base_item = stack.id == ItemId::URN_OF_SHADOWS;
-                accepts(spec).then_some(((stack.charges > 0, base_item, slot), spec))
+                accepts(stack.id, spec).then_some(((stack.charges > 0, slot), spec))
             })
             .min_by_key(|(key, _)| *key)
-            .map(|((nonempty, _, slot), spec)| (slot, nonempty, spec))
+            .map(|((nonempty, slot), spec)| (slot, nonempty, spec))
     }
 
     fn add_death_charges(&mut self, holder: Entity, slot: usize, spec: bota_core::DeathCharge) {

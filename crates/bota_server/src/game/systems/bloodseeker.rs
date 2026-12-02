@@ -156,7 +156,7 @@ impl World {
     }
 
     /// Attack-landed hook for Bloodrage Aghanim's Shard: deals `max_health_dmg_pct`% of the
-    /// target's max HP as bonus Pure damage and heals the attacker for the same amount.
+    /// target's max HP as bonus Pure damage (7.42a: no heal on attack).
     pub(crate) fn on_attack_landed_bloodseeker(&mut self, by: Entity, on: Entity) {
         if !self.alive(by)
             || !self.alive(on)
@@ -189,14 +189,6 @@ impl World {
         );
         hit.spell = false;
         self.hits.push_back(hit);
-        super::restoration::heal(
-            by,
-            Fixed::from_int(dmg),
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        );
     }
 
     /// Unit-death hook for Sanguivore innate (kill + nearby hero death half-heal) and Thirst

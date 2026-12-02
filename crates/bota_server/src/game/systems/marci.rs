@@ -16,8 +16,8 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Entity, Errand, InstantAttackSpec, Landed, Landing, Push,
-    PushPhase, RemovalReason, World,
+    CooldownAdjust, Dispel, DispelPower, Entity, Errand, Landed, Landing, Push, PushPhase,
+    RemovalReason, World,
 };
 use bota_core::heroes::marci::data::{
     MARCI_BODYGUARD_V, MARCI_COMPANION_RUN_V, MARCI_GRAPPLE_V, MARCI_SPECIAL_DELIVERY_V,
@@ -34,13 +34,6 @@ pub struct UnleashState {
     pub charges_left: u8,
     pub last_hit_tick: u32,
     pub cd_until: u32,
-}
-
-/// Per-unit Bodyguard counter-attack cooldown tracker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct BodyguardCounterCd {
-    pub unit: Entity,
-    pub ready_tick: u32,
 }
 
 /// A single barrier shared by the caster and the guarded ally.
@@ -83,7 +76,6 @@ impl BodyguardBarrier {
 #[state_hash(ext = 0x35)]
 pub struct MarciState {
     pub unleashes: Vec<UnleashState>,
-    pub bodyguard_cds: Vec<BodyguardCounterCd>,
     pub barriers: Vec<BodyguardBarrier>,
 }
 
@@ -91,10 +83,9 @@ impl MarciState {
     pub fn is_idle(&self) -> bool {
         let Self {
             unleashes,
-            bodyguard_cds,
             barriers,
         } = self;
-        unleashes.is_empty() && bodyguard_cds.is_empty() && barriers.is_empty()
+        unleashes.is_empty() && barriers.is_empty()
     }
 }
 impl World {
@@ -561,14 +552,6 @@ impl World {
 
     pub(crate) fn tick_marci(&mut self) {
         self.tick_marci_unleashes();
-        let tick = self.tick;
-        let entities = &self.entities;
-        let health = &self.health;
-        self.marci.bodyguard_cds.retain(|c| {
-            c.ready_tick > tick
-                && entities.contains(c.unit)
-                && health.get(c.unit).is_some_and(|h| h.hp > Fixed::ZERO)
-        });
         for index in (0..self.marci.barriers.len()).rev() {
             let pool = self.marci.barriers[index];
             if ![pool.caster, pool.ally].into_iter().any(|on| {
@@ -735,7 +718,6 @@ impl World {
 
     pub(crate) fn on_attack_landed_marci(&mut self, by: Entity, on: Entity, blow: &Landed) {
         self.on_unleash_attack(by, on, blow.at);
-        self.try_bodyguard_counter(by, on);
     }
 
     fn on_unleash_attack(&mut self, by: Entity, on: Entity, at: Vec2) {
@@ -781,55 +763,6 @@ impl World {
                 slot.cd_until = cd_until;
             }
         }
-    }
-
-    fn try_bodyguard_counter(&mut self, by: Entity, on: Entity) {
-        let guardian = self.modifiers.get(on).and_then(|m| {
-            m.active()
-                .find(|h| h.kind.effect_id() == Ef::MARCI_BODYGUARDED)
-                .and_then(|h| h.source)
-        });
-        let Some(marci) = guardian else {
-            return;
-        };
-        if marci == by
-            || !self.alive(marci)
-            || !self.alive(by)
-            || !self.foes(marci, by)
-            || self.held(marci)
-            || self.disarmed(marci)
-            || self.hexed(marci)
-            || self.feared(marci)
-            || self
-                .marci
-                .bodyguard_cds
-                .iter()
-                .any(|c| c.unit == marci && c.ready_tick > self.tick)
-        {
-            return;
-        }
-        let (Some(mp), Some(ap), Some(st)) = (self.pos(marci), self.pos(by), self.stats.get(marci))
-        else {
-            return;
-        };
-        let buf = self.lv_int(marci, &MARCI_BODYGUARD_V.bodyguard_attack_range_buffer, 0);
-        let reach = st.attack_range.to_int() + buf;
-        let dist = (isqrt64(mp.distance_squared(ap)) >> Fixed::FRAC_BITS) as i32;
-        if dist > reach {
-            return;
-        }
-        let cd_ticks = self
-            .lv_ticks(marci, &MARCI_BODYGUARD_V.counter_cooldown, 0)
-            .max(1);
-        self.marci.bodyguard_cds.retain(|c| c.unit != marci);
-        if self.marci.bodyguard_cds.len() >= MAX_MARCI_RECORDS {
-            self.marci.bodyguard_cds.remove(0);
-        }
-        self.marci.bodyguard_cds.push(BodyguardCounterCd {
-            unit: marci,
-            ready_tick: self.tick.saturating_add(cd_ticks),
-        });
-        self.perform_instant_attack(InstantAttackSpec::with_procs(marci, by));
     }
 
     /// Scepter Unleash: casting any other ability while Unleash is active emits an Unleash pulse.
@@ -913,6 +846,5 @@ impl World {
             }
         }
         self.marci.unleashes.retain(|u| u.unit != entity);
-        self.marci.bodyguard_cds.retain(|c| c.unit != entity);
     }
 }

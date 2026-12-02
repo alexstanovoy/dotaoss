@@ -319,7 +319,6 @@ impl World {
             caster,
             host,
             level,
-            is_enemy_hero,
             ..
         } = link;
         self.apply_ability_mod(
@@ -352,7 +351,7 @@ impl World {
             Mk::InfestHost {
                 bonus_hp,
                 bonus_ms_pct,
-                disarmed: is_enemy_hero,
+                disarmed: false,
             },
             Some(caster),
             Ab::INFEST,

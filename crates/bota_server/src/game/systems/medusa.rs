@@ -177,10 +177,13 @@ impl World {
         let base_damage = self.lv_int(caster, &MYSTIC_SNAKE_V.snake_damage, level);
         let scale_pct = self.lv_int(caster, &MYSTIC_SNAKE_V.snake_scale, level);
         let mana_steal_pct = self.lv_int(caster, &MYSTIC_SNAKE_V.snake_mana_steal, level);
-        let stone_base_ticks =
-            self.lv_ticks(caster, &MYSTIC_SNAKE_V.stone_form_scepter_base, level);
-        let stone_inc_ticks =
-            self.lv_ticks(caster, &MYSTIC_SNAKE_V.stone_form_scepter_increment, level);
+        // 7.42a: only Cold Blooded (Shard counter-snake) petrifies; normal Mystic Snake does not.
+        let stone_base_ticks = if from_cold_blooded {
+            self.lv_ticks(caster, &MYSTIC_SNAKE_V.stone_form_scepter_base, level)
+        } else {
+            0
+        };
+        let stone_inc_ticks = 0;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.medusa.snakes.len() >= MAX_MYSTIC_SNAKES {
@@ -471,22 +474,18 @@ impl World {
         );
 
         if self.alive(target) && !self.blocks_instant_effect(target, false) {
-            // What the snake brings back is a share of each victim's maximum mana, whatever
-            // the victim actually loses.
+            // 7.42a: Mystic Snake restores mana to Medusa based on each target's max mana without
+            // draining the target's mana pool.
             if let Some(max_mana) = self.stats.get(target).map(|st| st.max_mana)
                 && max_mana > Fixed::ZERO
                 && snake.mana_steal_pct > 0
             {
                 let steal =
                     (i64::from(max_mana.to_int()) * i64::from(snake.mana_steal_pct) / 100) as i32;
-                self.drain_mana(target, Fixed::from_int(steal.max(0)));
                 snake.mana_stored = snake.mana_stored.saturating_add(steal.max(0));
             }
             if snake.stone_base_ticks > 0 {
-                let stone_ticks = snake
-                    .stone_base_ticks
-                    .saturating_add(u32::from(snake.bounces_done) * snake.stone_inc_ticks);
-                self.apply_stone_gaze_petrify(snake.owner, target, stone_ticks);
+                self.apply_stone_gaze_petrify(snake.owner, target, snake.stone_base_ticks);
             }
         }
 

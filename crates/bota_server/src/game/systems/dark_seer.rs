@@ -505,9 +505,7 @@ impl World {
             x: Fixed { raw: -dir.y.raw },
             y: dir.x,
         };
-        let base_w = self.lv_int(caster, &WALL_OF_REPLICA_V.width, level);
-        let mult = self.lv_int(caster, &WALL_OF_REPLICA_V.scepter_length_multiplier, level);
-        let full_w = if mult > 1 { base_w * mult } else { base_w };
+        let full_w = self.lv_int(caster, &WALL_OF_REPLICA_V.width, level);
         let half_len = self.widened_of(caster, full_w) / Fixed::from_int(2);
         let half_vec = Vec2 {
             x: Fixed {

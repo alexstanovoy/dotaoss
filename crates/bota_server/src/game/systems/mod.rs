@@ -324,4 +324,4 @@ pub use wisp::*;
 mod tests;
 
 #[cfg(test)]
-pub(crate) use {grimstroke::DarkPortraitRecord, marci::BodyguardCounterCd};
+pub(crate) use grimstroke::DarkPortraitRecord;

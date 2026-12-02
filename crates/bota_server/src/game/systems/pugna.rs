@@ -658,16 +658,13 @@ impl World {
         let Some(stats) = self.stats.get(ally) else {
             return false;
         };
+        // 7.42a: `health_to_mana_rate = 0`, so draining a full-HP ally transfers nothing and deals
+        // no self-damage to Pugna.
         let full_health = self
             .health
             .get(ally)
             .is_some_and(|pool| pool.hp >= stats.max_hp);
-        if full_health
-            && self
-                .mana
-                .get(ally)
-                .is_none_or(|pool| pool.mana >= stats.max_mana)
-        {
+        if full_health {
             return true;
         }
         if !self.above_last_point(caster) {
@@ -680,7 +677,7 @@ impl World {
                 .max(0)
         });
         let amount = super::stats::scaled_bp(Fixed::from_int(amount), amp);
-        let transferred = self.heal_or_restore_mana_pugna(caster, ally, amount);
+        let transferred = self.heal_life_drain_pugna(caster, ally, amount);
         if transferred > Fixed::ZERO {
             // Damage uses whole points, including for transfers of fractional pools.
             let cost = (transferred.raw as u32).div_ceil(Fixed::ONE.raw as u32) as i32;
@@ -716,12 +713,7 @@ impl World {
         }
     }
 
-    fn heal_or_restore_mana_pugna(
-        &mut self,
-        caster: Entity,
-        recipient: Entity,
-        amount: Fixed,
-    ) -> Fixed {
+    fn heal_life_drain_pugna(&mut self, caster: Entity, recipient: Entity, amount: Fixed) -> Fixed {
         if amount <= Fixed::ZERO || !self.alive(recipient) {
             return Fixed::ZERO;
         }
@@ -741,19 +733,10 @@ impl World {
                 0,
             );
         }
-        let overflow = (amount - healed).max(Fixed::ZERO);
-        if overflow > Fixed::ZERO
-            && let Some(max_mp) = self.stats.get(recipient).map(|s| s.max_mana)
-            && let Some(mp) = self.mana.get_mut(recipient)
-        {
-            let before = mp.mana;
-            mp.mana = (mp.mana + overflow).min(max_mp);
-            return healed + (mp.mana - before).max(Fixed::ZERO);
-        }
         healed
     }
 
-    /// Heals Pugna (and overflows to mana when full HP) for actual Life Drain damage dealt.
+    /// Heals Pugna for actual Life Drain damage dealt (`health_to_mana_rate = 0` in 7.42a).
     pub(crate) fn on_damage_pugna(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.amount <= 0
@@ -765,7 +748,7 @@ impl World {
             let Some(caster) = blow.source.filter(|&c| self.alive(c)) else {
                 continue;
             };
-            self.heal_or_restore_mana_pugna(caster, caster, Fixed::from_int(blow.amount));
+            self.heal_life_drain_pugna(caster, caster, Fixed::from_int(blow.amount));
         }
     }
 

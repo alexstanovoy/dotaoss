@@ -1,7 +1,7 @@
 //! Undying (`npc_dota_hero_undying`):
 //! - Q — Decay (`undying_decay`)
 //! - W — Soul Rip (`undying_soul_rip`)
-//! - E — Tombstone (`undying_tombstone`) + Shard Grab Ally bunker + Deathlust Zombies
+//! - E — Tombstone (`undying_tombstone`) + Deathlust Zombies
 //! - D (Shard) — Undying Bite (`undying_bite`)
 //! - Innate — Ceaseless Dirge (`undying_ceaseless_dirge`)
 //! - R — Flesh Golem (`undying_flesh_golem`)
@@ -16,7 +16,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{Def, Modifier, RemovalReason, StatBonus, UnitOrder, World};
+use crate::game::{Def, Modifier, StatBonus, UnitOrder, World};
 use bota_core::heroes::undying::data::{
     UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
     UNDYING_SOUL_RIP_V, UNDYING_TOMBSTONE_V,
@@ -213,105 +213,14 @@ impl World {
         count * dmg_per_unit
     }
 
-    /// E — Tombstone: summons a Tombstone at target point (or bunkers an allied hero with Shard).
+    /// E — Tombstone: summons a Tombstone at target point (7.42+: Shard ally-bunker removed).
     pub(crate) fn cast_tombstone(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
-        let Some((_from, to, side)) = self.validate_point_cast(u, Ab::TOMBSTONE, target, None)
+        let Some((_from, to, _side)) = self.validate_point_cast(u, Ab::TOMBSTONE, target, None)
         else {
             return false;
         };
-        let tomb = self.spawn_tombstone_at(u, lvl, to);
-        if self.has_shard(u)
-            && let Target::Unit(wid) = target
-            && let Some(ally) = self.of_wire(wid)
-            && ally != u
-            && self.alive(ally)
-            && self.is_non_illusion_hero(ally)
-            && self.team.get(ally) == Some(&side)
-            && !self.has_tombstone_bunker_cd(ally)
-        {
-            self.bunker_ally_in_tombstone(tomb, ally);
-        }
+        self.spawn_tombstone_at(u, lvl, to);
         true
-    }
-
-    fn has_tombstone_bunker_cd(&self, u: Entity) -> bool {
-        self.modifiers.get(u).is_some_and(|m| {
-            m.active()
-                .any(|h| h.kind.effect_id() == Ef::TOMBSTONE_BUNKER_CD)
-        })
-    }
-
-    pub(crate) fn bunker_ally_in_tombstone(&mut self, tomb: Entity, ally: Entity) {
-        let dur = self
-            .modifiers
-            .get(tomb)
-            .and_then(|m| {
-                m.active()
-                    .find(|h| h.kind == Mk::TimedLife)
-                    .and_then(|h| h.ticks_left)
-            })
-            .unwrap_or(900);
-        let bunker = Mk::StatMod {
-            effect: Ef::TOMBSTONE_BUNKER,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-        };
-        self.cancel_action(ally);
-        self.order_cast_off(ally);
-        self.apply_ability_mod(
-            ally,
-            bunker,
-            Some(tomb),
-            Ab::TOMBSTONE,
-            Some(dur.saturating_add(2)),
-        );
-        if let Some(at) = self.pos(tomb)
-            && let Some(tr) = self.transform.get_mut(ally)
-        {
-            tr.pos = at;
-        }
-        self.set_order(ally, UnitOrder::Idle);
-        self.forget_walk(ally);
-        self.ensure_stats(ally);
-    }
-
-    pub(crate) fn eject_from_tombstone(&mut self, ally: Entity, stun_penalty: bool) {
-        let tomb = self.modifiers.get(ally).and_then(|m| {
-            m.active()
-                .find(|h| h.kind.effect_id() == Ef::TOMBSTONE_BUNKER)
-                .and_then(|h| h.source)
-        });
-        let origin = tomb.and_then(|t| self.pos(t)).or_else(|| self.pos(ally));
-        self.remove_modifiers_where(ally, RemovalReason::Replaced, |h| {
-            h.kind.effect_id() == Ef::TOMBSTONE_BUNKER
-        });
-        if let Some(from) = origin {
-            let landing = self.resolve_landing_for(ally, from);
-            if let Some(tr) = self.transform.get_mut(ally) {
-                tr.pos = landing.at;
-            }
-            self.forget_walk(ally);
-        }
-        let cd_ticks = self
-            .lv_ticks(ally, &UNDYING_TOMBSTONE_V.tombstone_bunker_cd, 0)
-            .max(60);
-        let cd_mod = Mk::StatMod {
-            effect: Ef::TOMBSTONE_BUNKER_CD,
-            dispel: CoreDispel::No,
-            stackable: false,
-            delta: StatDelta::ZERO,
-            flags: ModFlags::NONE,
-        };
-        self.apply_ability_mod(ally, cd_mod, tomb, Ab::TOMBSTONE, Some(cd_ticks));
-        if stun_penalty {
-            let stun_ticks = self
-                .lv_ticks(ally, &UNDYING_TOMBSTONE_V.tombstone_stun_penalty, 0)
-                .max(60);
-            self.apply_ability_mod(ally, Mk::Stunned, tomb, Ab::TOMBSTONE, Some(stun_ticks));
-        }
-        self.ensure_stats(ally);
     }
 
     pub(crate) fn spawn_tombstone_at(&mut self, u: Entity, lvl: usize, at: Vec2) -> Entity {
@@ -476,7 +385,7 @@ impl World {
         true
     }
 
-    /// Per-tick Undying update: periodic Tombstone zombie waves and Shard bunker maintenance.
+    /// Per-tick Undying update: periodic Tombstone zombie waves.
     pub(crate) fn tick_undying(&mut self) {
         let mut waves = Vec::new();
         for s in &self.timed_summons.0 {
@@ -500,37 +409,6 @@ impl World {
         }
         for (owner, tomb, lvl) in waves {
             self.spawn_tombstone_zombies(owner, tomb, lvl);
-        }
-
-        let mut eject = Vec::new();
-        for e in self.entities.iter() {
-            let Some((tomb, left, total)) = self.modifiers.get(e).and_then(|m| {
-                m.active().find_map(|h| {
-                    (h.kind.effect_id() == Ef::TOMBSTONE_BUNKER).then_some((
-                        h.source,
-                        h.ticks_left.unwrap_or(0),
-                        h.ticks_total.unwrap_or(0),
-                    ))
-                })
-            }) else {
-                continue;
-            };
-            let tomb_alive = tomb.is_some_and(|t| self.alive(t));
-            let wants_exit = total.saturating_sub(left) >= 60
-                && self.orders.get(e).is_some_and(|o| {
-                    o.pending.is_some()
-                        || o.immediate.is_some()
-                        || !matches!(o.current, UnitOrder::Idle | UnitOrder::Stand)
-                });
-            if !tomb_alive || wants_exit {
-                let destroyed = tomb.is_some_and(|t| {
-                    !self.alive(t) && self.health.get(t).is_some_and(|h| h.hp <= Fixed::ZERO)
-                });
-                eject.push((e, destroyed && !wants_exit));
-            }
-        }
-        for (ally, stun) in eject {
-            self.eject_from_tombstone(ally, stun);
         }
     }
 
@@ -629,25 +507,8 @@ impl World {
         }
     }
 
-    /// Handles Tombstone destruction bunker ejection and L25 "Tombstone on Death" talent.
+    /// Handles L25 "Tombstone on Death" talent.
     pub(crate) fn on_death_undying(&mut self, entity: Entity) {
-        if self.is_tombstone_unit(entity) {
-            let bunkered: Vec<Entity> = self
-                .entities
-                .iter()
-                .filter(|&e| {
-                    self.modifiers.get(e).is_some_and(|m| {
-                        m.active().any(|h| {
-                            h.kind.effect_id() == Ef::TOMBSTONE_BUNKER && h.source == Some(entity)
-                        })
-                    })
-                })
-                .collect();
-            for ally in bunkered {
-                self.eject_from_tombstone(ally, true);
-            }
-            return;
-        }
         if self.is_non_illusion_hero(entity)
             && self.carried_level(entity, Ab::TOMBSTONE) > 0
             && self.has_bonus_key(entity, "special_bonus_unique_undying_3")

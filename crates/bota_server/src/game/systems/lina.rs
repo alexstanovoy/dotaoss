@@ -130,8 +130,7 @@ impl World {
         true
     }
 
-    /// Casts Flame Cloak (Scepter): grants unobstructed movement, Magic Resistance, Spell Amp,
-    /// and maximum Fiery Soul stacks.
+    /// Casts Flame Cloak (Scepter): grants unobstructed movement, Magic Resistance, and Spell Amp.
     pub(crate) fn cast_flame_cloak(&mut self, caster: Entity, _level: usize) -> bool {
         if !self.alive(caster) {
             return false;
@@ -156,8 +155,6 @@ impl World {
             AbilityId::FLAME_CLOAK,
             Some(duration),
         );
-        let max_stacks = self.fiery_soul_max_stacks(caster);
-        self.grant_fiery_soul_stacks(caster, max_stacks);
         self.ensure_stats(caster);
         true
     }
