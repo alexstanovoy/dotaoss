@@ -761,7 +761,7 @@ impl OrderContext<'_> {
         if public_target.is_illegal() {
             return public_target;
         }
-        if (def.at_an_enemy
+        if def.at_an_enemy
             && !bota_core::hostile_body(
                 Some(body.team),
                 Some(mark.team),
@@ -771,12 +771,28 @@ impl OrderContext<'_> {
                     mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
                     mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
                 ),
-            ))
-            || !bota_core::ability_target_kind(def, Some(mark.kind), allied)
+            )
         {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        let ready = ready.and(public_target);
+        let kind_verdict = if bota_core::ability_target_kind(def, Some(mark.kind), allied) {
+            Verdict::Legal
+        } else if def.id == AbilityId::POISON_ATTACK
+            && !allied
+            && bota_core::kind_def(mark.kind).structure
+        {
+            // Aghanim's Shard allows Viper's Poison Attack to target enemy structures
+            // (matching `bota_server::World::valid_orb`).
+            upgrades.map_or(Verdict::Unknown(UnknownReason::HiddenState), |u| {
+                Verdict::from_check(u.shard, RejectReason::WrongTargetKind)
+            })
+        } else {
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        };
+        if kind_verdict.is_illegal() {
+            return kind_verdict;
+        }
+        let ready = ready.and(public_target).and(kind_verdict);
         // Addressability uses shows(), but hostile spells also require can_see().
         // A unit moved after the sight pass can be shown by the former while the
         // cached latter still excludes it. The snapshot does not carry that cache.
@@ -1701,6 +1717,153 @@ mod tests {
             ),
             Verdict::Illegal(RejectReason::NotCastable),
             "ConsumeEdda must not search backpack slots"
+        );
+    }
+
+    #[test]
+    fn a17_shard_poison_attack_allows_enemy_structures() {
+        let mut viper = dummy_body(500, false);
+        viper.id = EntityId {
+            idx: 1,
+            generation: 0,
+        };
+        viper.team = Team::Radiant;
+        viper.owner = Some(SlotId(0));
+        viper.hero = Some(HeroId::VIPER);
+        viper.abilities = vec![AbilityView {
+            id: AbilityId::POISON_ATTACK,
+            level: 4,
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: 24,
+            range: 600,
+            aim: Aim::Unit,
+            passive: false,
+            on: false,
+            can_level: false,
+            learnable: Some(false),
+            charges: 0,
+            charge_restore_left: 0,
+        }];
+        let mut enemy_tower = dummy_body(0, false);
+        enemy_tower.id = EntityId {
+            idx: 2,
+            generation: 0,
+        };
+        enemy_tower.kind = UnitKind::Tower;
+        enemy_tower.hero = None;
+        enemy_tower.team = Team::Dire;
+        let mut invuln_tower = enemy_tower.clone();
+        invuln_tower.id = EntityId {
+            idx: 3,
+            generation: 0,
+        };
+        invuln_tower.statuses.bits |= StatusFlags::INVULNERABLE;
+        let mut allied_tower = enemy_tower.clone();
+        allied_tower.id = EntityId {
+            idx: 4,
+            generation: 0,
+        };
+        allied_tower.team = Team::Radiant;
+        let check_for = |upgrades: Option<HeroUpgrades>, target: EntityId| {
+            let player = PlayerView {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::VIPER,
+                unit: Some(viper.id),
+                level: 15,
+                xp: 0,
+                gold: Some(600),
+                stash: Some(vec![None; 6]),
+                kit: None,
+                kills: 0,
+                deaths: 0,
+                assists: 0,
+                last_hits: 0,
+                denies: 0,
+                respawn_left: 0,
+                creep_score: None,
+                seen_at: Some(1),
+                backpack: None,
+                bought_back_at: None,
+                buyback: None,
+                upgrades,
+                scepter_active: None,
+                current_net_worth: None,
+                courier_bag: None,
+                courier_respawn_left: None,
+            };
+            let view = WorldView {
+                tick: 100,
+                viewer: Some(Team::Radiant),
+                players: vec![player.clone()],
+                units: vec![
+                    viper.clone(),
+                    enemy_tower.clone(),
+                    invuln_tower.clone(),
+                    allied_tower.clone(),
+                ],
+                ..Default::default()
+            };
+            let ctx = OrderContext::new(
+                &view,
+                &player,
+                bota_core::map_of(bota_core::DOTA_ID),
+                bota_core::rules_for(bota_core::DOTA_ID, RulePreset::SoloMid),
+                Catalogue::FULL,
+                false,
+            );
+            ctx.check(
+                None,
+                Order::Cast {
+                    slot: AbilitySlot(0),
+                    target: Target::Unit(target),
+                },
+                false,
+            )
+        };
+        // Without Shard: enemy tower is rejected.
+        assert_eq!(
+            check_for(Some(HeroUpgrades::default()), enemy_tower.id),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+        // With Shard: enemy tower is allowed (only HostilitySight unknown, matching enemy heroes).
+        assert_eq!(
+            check_for(
+                Some(HeroUpgrades {
+                    shard: true,
+                    ..Default::default()
+                }),
+                enemy_tower.id
+            ),
+            Verdict::Unknown(UnknownReason::HostilitySight),
+            "Shard Poison Attack must be accepted on enemy structures"
+        );
+        // With Shard: invulnerable or allied tower stays rejected.
+        assert_eq!(
+            check_for(
+                Some(HeroUpgrades {
+                    shard: true,
+                    ..Default::default()
+                }),
+                invuln_tower.id
+            ),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+        assert_eq!(
+            check_for(
+                Some(HeroUpgrades {
+                    shard: true,
+                    ..Default::default()
+                }),
+                allied_tower.id
+            ),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+        // Hidden upgrades: Unknown (not Illegal).
+        assert!(
+            matches!(check_for(None, enemy_tower.id), Verdict::Unknown(_)),
+            "unknown shard state on enemy structure must not be Illegal"
         );
     }
 }

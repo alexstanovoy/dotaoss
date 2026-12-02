@@ -519,3 +519,66 @@ fn viper_state_contributes_to_world_hash() {
 fn manual_poison_attack_matches_attack_windup_and_cadence() {
     super::hero_harness::assert_manual_orb_matches_attack_cycle(HeroId::VIPER, 9);
 }
+
+#[test]
+fn manual_poison_attack_on_building_requires_shard() {
+    let mut f = HeroTestFixture::new(HeroId::VIPER, 400);
+    set_viper_skills(&mut f, 15, 4, 0, 0, 0);
+    let enemy_tower = f.world.spawn_building(
+        bota_core::tower_def(1),
+        Team::Dire,
+        f.mid + Vec2::from_ints(0, 400),
+        Place::Tower { lane: 1, tier: 1 },
+    );
+    let allied_tower = f.world.spawn_building(
+        bota_core::tower_def(1),
+        Team::Radiant,
+        f.mid + Vec2::from_ints(0, -400),
+        Place::Tower { lane: 1, tier: 1 },
+    );
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+
+    // Without Shard: manual Cast on enemy tower is rejected.
+    let cast_enemy = Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::Unit(wire_id(enemy_tower)),
+    };
+    assert_eq!(
+        f.world
+            .check_order(bota_proto::SlotId(0), None, &cast_enemy, false),
+        Err(bota_proto::RejectReason::WrongTargetKind),
+        "manual Poison Attack on enemy tower without Shard must fail"
+    );
+
+    // With Shard: manual Cast on enemy tower is accepted and applies Poison Attack debuff.
+    grant_shard(&mut f.world, f.hero);
+    assert_eq!(
+        f.world
+            .check_order(bota_proto::SlotId(0), None, &cast_enemy, false),
+        Ok(()),
+        "manual Poison Attack on enemy tower with Shard must be accepted"
+    );
+    assert_eq!(
+        f.world.check_order(
+            bota_proto::SlotId(0),
+            None,
+            &Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Unit(wire_id(allied_tower)),
+            },
+            false,
+        ),
+        Err(bota_proto::RejectReason::WrongTargetKind),
+        "manual Poison Attack on allied tower stays rejected even with Shard"
+    );
+    f.cast(0, 0, Target::Unit(wire_id(enemy_tower)));
+    f.step(40);
+    assert!(
+        f.has_modifier(enemy_tower, |m| matches!(
+            m.kind,
+            ModifierKind::ViperPoisonAttack { .. }
+        )),
+        "manual Shard Poison Attack must apply debuff to enemy tower"
+    );
+}

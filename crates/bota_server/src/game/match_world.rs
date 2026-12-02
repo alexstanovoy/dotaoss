@@ -1623,11 +1623,22 @@ impl World {
             .kind
             .get(mark)
             .is_some_and(|&k| def.targets.takes(k, false));
-        let bypass = takes_kind
-            && ((ability.id == bota_proto::AbilityId::STORM_BOLT && self.has_scepter(unit))
-                || (ability.id == bota_proto::AbilityId::ARCANE_BOLT
-                    && self.lv_int(unit, &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity, 0)
-                        > 0));
+        let shard_poison_attack = ability.id == bota_proto::AbilityId::POISON_ATTACK
+            && self.has_shard(unit)
+            && !self.is_escape_boxed(mark)
+            && self
+                .kind
+                .get(mark)
+                .is_some_and(|&k| bota_core::kind_def(k).structure);
+        let bypass = shard_poison_attack
+            || (takes_kind
+                && ((ability.id == bota_proto::AbilityId::STORM_BOLT && self.has_scepter(unit))
+                    || (ability.id == bota_proto::AbilityId::ARCANE_BOLT
+                        && self.lv_int(
+                            unit,
+                            &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity,
+                            0,
+                        ) > 0)));
         if !bypass && !self.aimable(unit, def, mark) {
             return Err(RejectReason::WrongTargetKind);
         }
