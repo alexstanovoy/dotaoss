@@ -72,6 +72,19 @@ impl<'a> SightOracle<'a> {
             Self::Fallback { .. } => None,
         }
     }
+
+    fn pregame_ticks(&self) -> Option<u32> {
+        match self {
+            Self::Geometric { ground, .. } => Some(ground.statics().metadata().rules.pregame_ticks),
+            Self::Fallback { .. } => None,
+        }
+    }
+}
+
+fn unit_is_illusion(unit: &UnitView) -> bool {
+    unit.effects
+        .iter()
+        .any(|e| matches!(e.id, EffectId::ILLUSION | EffectId::REFLECTION_ILLUSION))
 }
 
 fn is_unrevealable_enemy(unit: &UnitView, team: Team, all_vision: bool) -> bool {
@@ -218,10 +231,15 @@ struct StatefulMemory<'a> {
 struct ProjectedMeta {
     visible_units: BTreeSet<EntityId>,
     visible_player_body_by_slot: BTreeSet<SlotId>,
+    enemy_visible_slots: BTreeSet<SlotId>,
     visible_teleport_slots: BTreeSet<SlotId>,
-    disguised_slots: BTreeSet<SlotId>,
+    raw_disguise_groups: BTreeMap<SlotId, BTreeSet<EntityId>>,
+    raw_mischief_slots: BTreeSet<SlotId>,
+    visible_mischief_units: BTreeSet<EntityId>,
+    visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
     disguise_bodies: BTreeSet<EntityId>,
     disguised_heroes: BTreeSet<EntityId>,
+    skipped_level_up_runs: Vec<Vec<core::ops::Range<usize>>>,
 }
 
 /// Projects a fogless spectator [`WorldView`] into a strict single-team FoW view for `team`.
@@ -318,7 +336,7 @@ fn project_view_inner(
                     team: u.team,
                     kind: u.kind,
                     pos: u.pos,
-                    is_illusion: u.effects.iter().any(|e| e.id == EffectId::ILLUSION),
+                    is_illusion: unit_is_illusion(u),
                 },
             )
         })
@@ -333,7 +351,8 @@ fn project_view_inner(
 
     let has_prognosticate = team_knows_prognosticate(src, team);
 
-    // Capture visible enemy heroes, disguising illusions (keyed by SlotId), and Mischief BEFORE
+    // Capture standing enemy disguises (illusions & Mischief across ALL `src.units`, matching
+    // `bota_server::World::has_same_side_illusion` and `Handles::learn_disguises`) BEFORE
     // stripping `own_side_only` effects or applying disguises.
     let mut real_enemy_slot_by_unit: BTreeMap<EntityId, SlotId> = BTreeMap::new();
     for pl in &src.players {
@@ -344,14 +363,44 @@ fn project_view_inner(
         }
     }
 
-    let mut visible_real_enemy_sheets: BTreeMap<SlotId, UnitView> = BTreeMap::new();
-    let mut enemy_has_disguising_illusion: BTreeSet<SlotId> = BTreeSet::new();
-    let mut enemy_mischief_slots: BTreeSet<SlotId> = BTreeSet::new();
-    let mut disguising_illusion_slots: BTreeMap<EntityId, SlotId> = BTreeMap::new();
-    let mut visible_enemy_unit_level: BTreeMap<SlotId, u8> = BTreeMap::new();
-    let mut visible_enemy_slots: BTreeSet<SlotId> = BTreeSet::new();
+    let mut raw_disguise_groups: BTreeMap<SlotId, BTreeSet<EntityId>> = BTreeMap::new();
+    let mut raw_mischief_slots: BTreeSet<SlotId> = BTreeSet::new();
     let mut disguise_bodies: BTreeSet<EntityId> = BTreeSet::new();
     let mut disguised_heroes: BTreeSet<EntityId> = BTreeSet::new();
+
+    for u in &src.units {
+        if u.team == team {
+            continue;
+        }
+        if let Some(&slot) = real_enemy_slot_by_unit.get(&u.id) {
+            if is_mischief_enemy(u, team, all_vision) {
+                raw_mischief_slots.insert(slot);
+                raw_disguise_groups.entry(slot).or_default().insert(u.id);
+                disguise_bodies.insert(u.id);
+                disguised_heroes.insert(u.id);
+            }
+        } else if u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
+            && !is_public_enemy_illusion(u)
+            && let Some(slot) = find_disguised_enemy_slot(u, &src.players, team)
+        {
+            let group = raw_disguise_groups.entry(slot).or_default();
+            group.insert(u.id);
+            disguise_bodies.insert(u.id);
+            if let Some(real_id) = src.player(slot).and_then(|p| p.unit) {
+                group.insert(real_id);
+                disguise_bodies.insert(real_id);
+                disguised_heroes.insert(real_id);
+            }
+        }
+    }
+
+    let mut visible_real_enemy_sheets: BTreeMap<SlotId, UnitView> = BTreeMap::new();
+    let mut visible_mischief_slots: BTreeSet<SlotId> = BTreeSet::new();
+    let mut visible_mischief_units: BTreeSet<EntityId> = BTreeSet::new();
+    let mut disguising_illusion_slots: BTreeMap<EntityId, SlotId> = BTreeMap::new();
+    let mut visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>> = BTreeMap::new();
+    let mut visible_enemy_unit_level: BTreeMap<SlotId, u8> = BTreeMap::new();
+    let mut visible_enemy_slots: BTreeSet<SlotId> = BTreeSet::new();
 
     for u in &v.units {
         if u.team == team {
@@ -359,9 +408,8 @@ fn project_view_inner(
         }
         if let Some(&slot) = real_enemy_slot_by_unit.get(&u.id) {
             if is_mischief_enemy(u, team, all_vision) {
-                enemy_mischief_slots.insert(slot);
-                disguise_bodies.insert(u.id);
-                disguised_heroes.insert(u.id);
+                visible_mischief_slots.insert(slot);
+                visible_mischief_units.insert(u.id);
             } else {
                 visible_real_enemy_sheets.insert(slot, u.clone());
                 visible_enemy_slots.insert(slot);
@@ -371,14 +419,14 @@ fn project_view_inner(
             && !is_public_enemy_illusion(u)
             && let Some(slot) = find_disguised_enemy_slot(u, &src.players, team)
         {
-            enemy_has_disguising_illusion.insert(slot);
             disguising_illusion_slots.insert(u.id, slot);
             visible_enemy_slots.insert(slot);
             visible_enemy_unit_level.entry(slot).or_insert(u.level);
-            disguise_bodies.insert(u.id);
             if let Some(real_id) = src.player(slot).and_then(|p| p.unit) {
-                disguise_bodies.insert(real_id);
-                disguised_heroes.insert(real_id);
+                visible_disguise_illusions
+                    .entry(real_id)
+                    .or_default()
+                    .push(u.id);
             }
         }
     }
@@ -448,7 +496,10 @@ fn project_view_inner(
                     .retain(|e| bota_core::effect_def(e.id).is_none_or(|d| !d.sighted_only));
                 match u.kind {
                     UnitKind::Shrine => u.gathering = None,
-                    UnitKind::Watcher => u.lit_for = None,
+                    UnitKind::Watcher => {
+                        u.lit_for = None;
+                        u.team = Team::Neutral;
+                    }
                     UnitKind::LotusPool if u.gathering.is_some_and(|g| g.side != team) => {
                         u.gathering = None;
                     }
@@ -583,6 +634,16 @@ fn project_view_inner(
                 mem.known_pools.insert(pool.id, pool.lotuses);
             } else {
                 pool.lotuses = mem.known_pools.get(&pool.id).copied().unwrap_or(0);
+                pool.next_in = if pool.lotuses >= bota_core::POOL_MAX_LOTUSES {
+                    None
+                } else {
+                    oracle.pregame_ticks().map(|pregame| {
+                        bota_core::next_growth_in(
+                            src.game_tick(),
+                            bota_core::rules::Schedule::of(pregame),
+                        )
+                    })
+                };
             }
         }
     } else {
@@ -601,6 +662,12 @@ fn project_view_inner(
                 .is_some_and(|m| oracle.sees_point(m.pos));
             if !sees_pool {
                 pool.lotuses = 0;
+                pool.next_in = oracle.pregame_ticks().map(|pregame| {
+                    bota_core::next_growth_in(
+                        src.game_tick(),
+                        bota_core::rules::Schedule::of(pregame),
+                    )
+                });
             }
         }
     }
@@ -614,18 +681,18 @@ fn project_view_inner(
                 visible_player_body_by_slot.insert(pl.slot);
             }
         } else {
-            let is_mischief = enemy_mischief_slots.contains(&pl.slot);
+            let is_mischief = visible_mischief_slots.contains(&pl.slot);
             let real_visible =
                 !is_mischief && pl.unit.is_some_and(|uid| visible_units.contains(&uid));
             if real_visible {
                 visible_player_body_by_slot.insert(pl.slot);
             }
-            let has_illusion = enemy_has_disguising_illusion.contains(&pl.slot);
+            let has_standing_disguise = raw_disguise_groups.contains_key(&pl.slot);
             let any_body_visible = real_visible || visible_enemy_slots.contains(&pl.slot);
             if any_body_visible {
                 visible_enemy_slots.insert(pl.slot);
             }
-            if !real_visible || has_illusion || is_mischief {
+            if !real_visible || has_standing_disguise || is_mischief {
                 pl.unit = None;
             }
             if let Some(mem) = state.as_mut() {
@@ -720,6 +787,7 @@ fn project_view_inner(
 
     let scoreboard_units: BTreeSet<EntityId> = src.players.iter().filter_map(|p| p.unit).collect();
 
+    let mut skipped_level_up_runs = Vec::with_capacity(v.skipped_ticks.len());
     if !v.skipped_ticks.is_empty() {
         let ev_ctx = EventProjectionCtx {
             team,
@@ -736,27 +804,31 @@ fn project_view_inner(
             scoreboard_units: &scoreboard_units,
             disguise_bodies: &disguise_bodies,
             disguised_heroes: &disguised_heroes,
+            visible_mischief_units: &visible_mischief_units,
+            visible_disguise_illusions: &visible_disguise_illusions,
             oracle: &oracle,
         };
         for skipped in &mut v.skipped_ticks {
-            skipped.events = project_events_inner(&skipped.events, &ev_ctx);
+            let (projected, runs) = project_events_inner(&skipped.events, &ev_ctx);
+            skipped.events = projected;
+            skipped_level_up_runs.push(runs);
         }
     }
-
-    let disguised_slots: BTreeSet<SlotId> = enemy_has_disguising_illusion
-        .union(&enemy_mischief_slots)
-        .copied()
-        .collect();
 
     (
         v,
         ProjectedMeta {
             visible_units,
             visible_player_body_by_slot,
+            enemy_visible_slots: visible_enemy_slots,
             visible_teleport_slots,
-            disguised_slots,
+            raw_disguise_groups,
+            raw_mischief_slots,
+            visible_mischief_units,
+            visible_disguise_illusions,
             disguise_bodies,
             disguised_heroes,
+            skipped_level_up_runs,
         },
     )
 }
@@ -776,6 +848,8 @@ struct EventProjectionCtx<'a> {
     scoreboard_units: &'a BTreeSet<EntityId>,
     disguise_bodies: &'a BTreeSet<EntityId>,
     disguised_heroes: &'a BTreeSet<EntityId>,
+    visible_mischief_units: &'a BTreeSet<EntityId>,
+    visible_disguise_illusions: &'a BTreeMap<EntityId, Vec<EntityId>>,
     oracle: &'a SightOracle<'a>,
 }
 
@@ -811,10 +885,29 @@ impl EventProjectionCtx<'_> {
     }
 }
 
-fn project_events_inner(events: &[EventKind], ctx: &EventProjectionCtx<'_>) -> Vec<EventKind> {
+fn sort_level_up_runs(events: &mut [EventKind], runs: &[core::ops::Range<usize>]) {
+    for run in runs {
+        if let Some(slice) = events.get_mut(run.clone()) {
+            slice.sort_unstable_by_key(|ev| match *ev {
+                EventKind::LevelUp { unit, .. } => unit,
+                _ => EntityId {
+                    idx: u32::MAX,
+                    generation: u32::MAX,
+                },
+            });
+        }
+    }
+}
+
+fn project_events_inner(
+    events: &[EventKind],
+    ctx: &EventProjectionCtx<'_>,
+) -> (Vec<EventKind>, Vec<core::ops::Range<usize>>) {
     let mut out = Vec::with_capacity(events.len());
+    let mut level_up_runs = Vec::new();
     for ev in events {
         let mut ev = ev.clone();
+        let mut extra_level_ups: Option<(u8, &[EntityId])> = None;
         let keep = match &mut ev {
             EventKind::Scan { team, .. } => *team == ctx.team,
             EventKind::ItemBought { slot, .. } => ctx.team_slots.contains(slot),
@@ -882,13 +975,30 @@ fn project_events_inner(events: &[EventKind], ctx: &EventProjectionCtx<'_>) -> V
                     if !is_real_hero && !is_own && !killed_by_own && awards.is_none() {
                         *bounty = None;
                         *assists = 0;
+                        if killer.is_none() {
+                            *credited_hero = None;
+                        }
                     }
                     true
                 }
             }
-            EventKind::AbilityCast { caster, .. } => ctx.visible_units.contains(caster),
-            EventKind::LevelUp { unit, .. } | EventKind::RuneActivated { unit, .. } => {
-                ctx.visible_units.contains(unit)
+            EventKind::AbilityCast { caster, .. } => {
+                ctx.visible_units.contains(caster) && !ctx.visible_mischief_units.contains(caster)
+            }
+            EventKind::LevelUp { unit, level } => {
+                if !ctx.visible_units.contains(unit) || ctx.visible_mischief_units.contains(unit) {
+                    false
+                } else {
+                    if let Some(ills) = ctx.visible_disguise_illusions.get(unit)
+                        && !ills.is_empty()
+                    {
+                        extra_level_ups = Some((*level, ills.as_slice()));
+                    }
+                    true
+                }
+            }
+            EventKind::RuneActivated { unit, .. } => {
+                ctx.visible_units.contains(unit) && !ctx.visible_mischief_units.contains(unit)
             }
             EventKind::RuneBottled { unit, .. } => ctx.is_own_unit(*unit),
             EventKind::Damaged {
@@ -980,7 +1090,24 @@ fn project_events_inner(events: &[EventKind], ctx: &EventProjectionCtx<'_>) -> V
             EventKind::RuneDenied { unit, team, at, .. } => {
                 *team == ctx.team || (ctx.visible_units.contains(unit) && ctx.sees_point(*at))
             }
-            EventKind::Captured { by, .. } | EventKind::ShrineActivated { by, .. } => {
+            EventKind::Captured {
+                unit,
+                team: cap_team,
+                by,
+            } => {
+                let is_watcher = ctx
+                    .raw_meta(*unit)
+                    .is_some_and(|m| m.kind == UnitKind::Watcher);
+                if is_watcher && *cap_team != ctx.team && !ctx.sees_unit_pos(*unit) {
+                    false
+                } else {
+                    if by.is_some_and(|b| !ctx.visible_units.contains(&b)) {
+                        *by = None;
+                    }
+                    true
+                }
+            }
+            EventKind::ShrineActivated { by, .. } => {
                 if by.is_some_and(|b| !ctx.visible_units.contains(&b)) {
                     *by = None;
                 }
@@ -994,6 +1121,7 @@ fn project_events_inner(events: &[EventKind], ctx: &EventProjectionCtx<'_>) -> V
                         .prev_visible_teleport_slots
                         .is_some_and(|prev| prev.contains(slot))
             }
+            EventKind::LotusGrown { pool, .. } => ctx.sees_unit_pos(*pool),
             EventKind::LotusPlucked { pool, unit, .. } => {
                 let own_plucker = unit.is_some_and(|u| ctx.is_own_unit(u));
                 if !own_plucker && !ctx.sees_unit_pos(*pool) {
@@ -1018,7 +1146,6 @@ fn project_events_inner(events: &[EventKind], ctx: &EventProjectionCtx<'_>) -> V
                 }
             }
             EventKind::StructureDestroyed { .. }
-            | EventKind::LotusGrown { .. }
             | EventKind::BossFell { .. }
             | EventKind::ItemDestroyed { .. }
             | EventKind::ItemTaken { .. }
@@ -1029,10 +1156,17 @@ fn project_events_inner(events: &[EventKind], ctx: &EventProjectionCtx<'_>) -> V
             | EventKind::RetiredItemState { .. } => true,
         };
         if keep {
+            let start = out.len();
             out.push(ev);
+            if let Some((level, ills)) = extra_level_ups {
+                for &ill in ills {
+                    out.push(EventKind::LevelUp { unit: ill, level });
+                }
+                level_up_runs.push(start..out.len());
+            }
         }
     }
-    out
+    (out, level_up_runs)
 }
 
 /// Projects an event batch against a tick's [`WorldView`] (either already team-projected or raw
@@ -1072,6 +1206,8 @@ pub fn project_events_for_team_with_sight(
     }
     let mut visible_enemy_slots = BTreeSet::new();
     let mut enemy_mischief_slots = BTreeSet::new();
+    let mut visible_mischief_units = BTreeSet::new();
+    let mut visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>> = BTreeMap::new();
     let mut disguise_bodies = BTreeSet::new();
     let mut disguised_heroes = BTreeSet::new();
 
@@ -1082,9 +1218,27 @@ pub fn project_events_for_team_with_sight(
                 team: u.team,
                 kind: u.kind,
                 pos: u.pos,
-                is_illusion: u.effects.iter().any(|e| e.id == EffectId::ILLUSION),
+                is_illusion: unit_is_illusion(u),
             },
         );
+        if u.team != team {
+            if let Some(&slot) = real_enemy_slot_by_unit.get(&u.id) {
+                if is_mischief_enemy(u, team, all_vision) {
+                    enemy_mischief_slots.insert(slot);
+                    disguise_bodies.insert(u.id);
+                    disguised_heroes.insert(u.id);
+                }
+            } else if u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
+                && !is_public_enemy_illusion(u)
+                && let Some(slot) = find_disguised_enemy_slot(u, &view.players, team)
+            {
+                disguise_bodies.insert(u.id);
+                if let Some(real_id) = view.player(slot).and_then(|p| p.unit) {
+                    disguise_bodies.insert(real_id);
+                    disguised_heroes.insert(real_id);
+                }
+            }
+        }
         let visible =
             u.seen_by.is_none_or(|s| s.by(team)) && !is_unrevealable_enemy(u, team, all_vision);
         if !visible {
@@ -1095,9 +1249,7 @@ pub fn project_events_for_team_with_sight(
         if u.team != team {
             if let Some(&slot) = real_enemy_slot_by_unit.get(&u.id) {
                 if is_mischief_enemy(u, team, all_vision) {
-                    enemy_mischief_slots.insert(slot);
-                    disguise_bodies.insert(u.id);
-                    disguised_heroes.insert(u.id);
+                    visible_mischief_units.insert(u.id);
                 } else {
                     visible_enemy_slots.insert(slot);
                 }
@@ -1106,10 +1258,11 @@ pub fn project_events_for_team_with_sight(
                 && let Some(slot) = find_disguised_enemy_slot(u, &view.players, team)
             {
                 visible_enemy_slots.insert(slot);
-                disguise_bodies.insert(u.id);
                 if let Some(real_id) = view.player(slot).and_then(|p| p.unit) {
-                    disguise_bodies.insert(real_id);
-                    disguised_heroes.insert(real_id);
+                    visible_disguise_illusions
+                        .entry(real_id)
+                        .or_default()
+                        .push(u.id);
                 }
             }
         }
@@ -1170,9 +1323,13 @@ pub fn project_events_for_team_with_sight(
         scoreboard_units: &scoreboard_units,
         disguise_bodies: &disguise_bodies,
         disguised_heroes: &disguised_heroes,
+        visible_mischief_units: &visible_mischief_units,
+        visible_disguise_illusions: &visible_disguise_illusions,
         oracle: &oracle,
     };
-    project_events_inner(events, &ctx)
+    let (mut out, runs) = project_events_inner(events, &ctx);
+    sort_level_up_runs(&mut out, &runs);
+    out
 }
 
 /// Projects a [`ServerMsg`] from a fogless spectator stream into a single-team perspective
@@ -1212,7 +1369,6 @@ pub fn project_msg_for_team_with_view(
                         | EventKind::BossRoared { .. }
                         | EventKind::MegaCreeps { .. }
                         | EventKind::BoughtBack { .. }
-                        | EventKind::LotusGrown { .. }
                         | EventKind::RetiredItemState { .. } => Some(ev.clone()),
                         _ => None,
                     })
@@ -1260,6 +1416,13 @@ pub fn project_msg_for_team_with_view(
 /// - tracks the previous and current tick's raw visibility state so `Events` (including non-hero
 ///   `Died` and finished `Teleported`) and `Orders` are projected cleanly without leaking global
 ///   handles or fogged facts.
+#[derive(Clone, Debug, Default)]
+struct ActiveDisguise {
+    bodies: BTreeSet<EntityId>,
+    exposed: bool,
+    mischief_exposed: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct TeamProjector {
     team: Team,
@@ -1268,8 +1431,8 @@ pub struct TeamProjector {
     // Per-team entity handle remapping (`raw -> local idx`, `generation = 0`).
     raw_to_local: BTreeMap<EntityId, u32>,
     next_local: u32,
-    prev_disguised_slots: BTreeSet<SlotId>,
-    disguise_slot_bodies: BTreeMap<SlotId, BTreeSet<EntityId>>,
+    handle_rng: u64,
+    active_disguises: BTreeMap<SlotId, ActiveDisguise>,
     // Stateful fog memory.
     enemy_seen_level: BTreeMap<SlotId, u8>,
     enemy_seen_at: BTreeMap<SlotId, u32>,
@@ -1284,10 +1447,21 @@ pub struct TeamProjector {
     prev_visible_units: BTreeSet<EntityId>,
     curr_visible_units: BTreeSet<EntityId>,
     curr_visible_player_body_by_slot: BTreeSet<SlotId>,
+    curr_enemy_visible_slots: BTreeSet<SlotId>,
     prev_visible_teleport_slots: BTreeSet<SlotId>,
     curr_visible_teleport_slots: BTreeSet<SlotId>,
+    curr_visible_mischief_units: BTreeSet<EntityId>,
+    curr_visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
     curr_disguise_bodies: BTreeSet<EntityId>,
     curr_disguised_heroes: BTreeSet<EntityId>,
+}
+
+fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 impl TeamProjector {
@@ -1295,14 +1469,19 @@ impl TeamProjector {
     /// [`ServerMsg::MatchStart`] is passed through [`Self::project_msg`].
     #[must_use]
     pub fn new(team: Team) -> Self {
+        let seed = match team {
+            Team::Radiant => 0x517C_C1B7_2722_0A95,
+            Team::Dire => 0x94D0_49BB_1331_11EB,
+            Team::Neutral => 0xBF58_476D_1CE4_E5B9,
+        };
         Self {
             team,
             statics: None,
             sight_ground: None,
             raw_to_local: BTreeMap::new(),
             next_local: 0,
-            prev_disguised_slots: BTreeSet::new(),
-            disguise_slot_bodies: BTreeMap::new(),
+            handle_rng: seed,
+            active_disguises: BTreeMap::new(),
             enemy_seen_level: BTreeMap::new(),
             enemy_seen_at: BTreeMap::new(),
             known_felled: BTreeSet::new(),
@@ -1315,8 +1494,11 @@ impl TeamProjector {
             prev_visible_units: BTreeSet::new(),
             curr_visible_units: BTreeSet::new(),
             curr_visible_player_body_by_slot: BTreeSet::new(),
+            curr_enemy_visible_slots: BTreeSet::new(),
             prev_visible_teleport_slots: BTreeSet::new(),
             curr_visible_teleport_slots: BTreeSet::new(),
+            curr_visible_mischief_units: BTreeSet::new(),
+            curr_visible_disguise_illusions: BTreeMap::new(),
             curr_disguise_bodies: BTreeSet::new(),
             curr_disguised_heroes: BTreeSet::new(),
         }
@@ -1333,6 +1515,14 @@ impl TeamProjector {
 
     /// Attaches [`MatchStatic`] geometry to enable geometric [`SightGround`] visibility.
     pub fn set_statics(&mut self, statics: Arc<MatchStatic>) {
+        if self.next_local == 0 {
+            let mut mix = u64::from(statics.metadata().map.0)
+                ^ (u64::from(statics.metadata().pregame_ticks) << 16);
+            for pick in statics.roster() {
+                mix = mix.rotate_left(7) ^ (u64::from(pick.slot.0) << 16) ^ u64::from(pick.hero.0);
+            }
+            self.handle_rng ^= mix.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        }
         self.sight_ground = SightGround::lay(&statics, None);
         self.statics = Some(statics);
     }
@@ -1362,48 +1552,73 @@ impl TeamProjector {
         }
     }
 
+    /// Mirrors `bota_server::Handles::unmask`: rotates enemy handles only when a disguise is
+    /// exposed to the viewer (and when an exposed disguise ends after all standing illusions
+    /// expire), never when illusions merely walk into fog or start and end unseen in fog.
     fn rotate_disguise_handles(&mut self, raw: &WorldView, meta: &ProjectedMeta) {
-        // Any opposing slot that just entered or exited a visible illusion/Mischief disguise
-        // drops its old aliases so the real hero and illusions are named afresh together.
-        for slot in self.prev_disguised_slots.difference(&meta.disguised_slots) {
-            if let Some(bodies) = self.disguise_slot_bodies.remove(slot) {
-                for body in bodies {
-                    self.raw_to_local.remove(&body);
-                }
-            }
-        }
-        for &slot in &meta.disguised_slots {
-            let mut bodies = BTreeSet::new();
-            if let Some(real_id) = raw.player(slot).and_then(|p| p.unit) {
-                bodies.insert(real_id);
-            }
-            for &id in &meta.disguise_bodies {
-                if raw.unit(id).is_some_and(|u| {
-                    find_disguised_enemy_slot(u, &raw.players, self.team) == Some(slot)
-                }) {
-                    bodies.insert(id);
-                }
-            }
-            let entry = self.disguise_slot_bodies.entry(slot).or_default();
-            let newly_disguised = !self.prev_disguised_slots.contains(&slot)
-                || bodies.iter().any(|b| !entry.contains(b));
-            if newly_disguised {
-                for body in entry.union(&bodies) {
+        let prev = std::mem::take(&mut self.active_disguises);
+        for (slot, old) in &prev {
+            if !meta.raw_disguise_groups.contains_key(slot) && old.exposed {
+                for body in &old.bodies {
                     self.raw_to_local.remove(body);
                 }
             }
-            *entry = bodies;
         }
-        self.prev_disguised_slots = meta.disguised_slots.clone();
+        for (&slot, bodies) in &meta.raw_disguise_groups {
+            let old = prev.get(&slot);
+            let currently_visible = bodies.iter().any(|id| meta.visible_units.contains(id));
+            let prev_exposed = old.is_some_and(|d| d.exposed);
+            let prev_mischief = old.is_some_and(|d| d.mischief_exposed);
+            let mischief_now = meta.raw_mischief_slots.contains(&slot);
+            let exposed = prev_exposed || currently_visible;
+            let mischief_exposed = mischief_now && (prev_mischief || currently_visible);
+
+            if ((mischief_now && currently_visible && !prev_mischief)
+                || (!mischief_now && prev_mischief))
+                && let Some(real_id) = raw.player(slot).and_then(|p| p.unit)
+            {
+                self.raw_to_local.remove(&real_id);
+            }
+
+            let new_body_appeared =
+                old.is_none_or(|d| bodies.iter().any(|b| !d.bodies.contains(b)));
+            if currently_visible && (!prev_exposed || new_body_appeared) {
+                if let Some(d) = old {
+                    for body in &d.bodies {
+                        self.raw_to_local.remove(body);
+                    }
+                }
+                for body in bodies {
+                    self.raw_to_local.remove(body);
+                }
+            }
+
+            self.active_disguises.insert(
+                slot,
+                ActiveDisguise {
+                    bodies: bodies.clone(),
+                    exposed,
+                    mischief_exposed,
+                },
+            );
+        }
     }
 
     fn assign_and_remap(&mut self, mut visit: impl FnMut(&mut dyn FnMut(&mut EntityId))) {
-        let mut fresh = BTreeSet::new();
+        let mut fresh = Vec::new();
         visit(&mut |id: &mut EntityId| {
             if !self.raw_to_local.contains_key(id) {
-                fresh.insert(*id);
+                fresh.push(*id);
             }
         });
+        fresh.sort_unstable();
+        fresh.dedup();
+        // Deterministically shuffle freshly introduced handles so simultaneous bodies (notably
+        // a real hero rotated alongside its illusions) never reveal raw allocator ordering.
+        for last in (1..fresh.len()).rev() {
+            let pick = (splitmix64(&mut self.handle_rng) % (last as u64 + 1)) as usize;
+            fresh.swap(last, pick);
+        }
         for raw in fresh {
             let idx = self.next_local;
             self.next_local = idx
@@ -1441,6 +1656,13 @@ impl TeamProjector {
 
         self.rotate_disguise_handles(raw, &meta);
         self.assign_and_remap(|visit| view.visit_ids(visit));
+        for (skipped, runs) in view
+            .skipped_ticks
+            .iter_mut()
+            .zip(&meta.skipped_level_up_runs)
+        {
+            sort_level_up_runs(&mut skipped.events, runs);
+        }
         view.canonicalize_after_rename();
 
         // Advance raw tracking for subsequent Events / Orders on this tick and next tick.
@@ -1455,7 +1677,7 @@ impl TeamProjector {
                         team: u.team,
                         kind: u.kind,
                         pos: u.pos,
-                        is_illusion: u.effects.iter().any(|e| e.id == EffectId::ILLUSION),
+                        is_illusion: unit_is_illusion(u),
                     },
                 )
             })
@@ -1463,10 +1685,13 @@ impl TeamProjector {
         self.prev_visible_units =
             std::mem::replace(&mut self.curr_visible_units, meta.visible_units);
         self.curr_visible_player_body_by_slot = meta.visible_player_body_by_slot;
+        self.curr_enemy_visible_slots = meta.enemy_visible_slots;
         self.prev_visible_teleport_slots = std::mem::replace(
             &mut self.curr_visible_teleport_slots,
             meta.visible_teleport_slots,
         );
+        self.curr_visible_mischief_units = meta.visible_mischief_units;
+        self.curr_visible_disguise_illusions = meta.visible_disguise_illusions;
         self.curr_disguise_bodies = meta.disguise_bodies;
         self.curr_disguised_heroes = meta.disguised_heroes;
         self.last_raw_view = Some(raw.clone());
@@ -1479,7 +1704,7 @@ impl TeamProjector {
     #[must_use]
     pub fn project_events(&mut self, events: &[EventKind]) -> Vec<EventKind> {
         let Some(raw) = self.last_raw_view.as_ref() else {
-            return match project_msg_for_team_with_view(
+            let mut out = match project_msg_for_team_with_view(
                 &ServerMsg::Events {
                     tick: 0,
                     events: events.to_vec(),
@@ -1490,10 +1715,15 @@ impl TeamProjector {
                 ServerMsg::Events { events, .. } => events,
                 _ => Vec::new(),
             };
+            self.assign_and_remap(|visit| {
+                for ev in &mut out {
+                    ev.visit_ids(visit);
+                }
+            });
+            return out;
         };
         let oracle = SightOracle::from_view(raw, self.team, self.sight_ground.as_ref());
         let mut team_slots = BTreeSet::new();
-        let mut enemy_visible_slots = BTreeSet::new();
         let mut scoreboard_units = BTreeSet::new();
         for pl in &raw.players {
             if let Some(uid) = pl.unit {
@@ -1501,15 +1731,6 @@ impl TeamProjector {
             }
             if pl.team == self.team {
                 team_slots.insert(pl.slot);
-            } else if self.curr_visible_player_body_by_slot.contains(&pl.slot)
-                || self
-                    .disguise_slot_bodies
-                    .get(&pl.slot)
-                    .is_some_and(|bodies| {
-                        bodies.iter().any(|id| self.curr_visible_units.contains(id))
-                    })
-            {
-                enemy_visible_slots.insert(pl.slot);
             }
         }
         let unit_meta: BTreeMap<EntityId, (Team, UnitKind)> = self
@@ -1521,7 +1742,7 @@ impl TeamProjector {
         let ctx = EventProjectionCtx {
             team: self.team,
             team_slots: &team_slots,
-            enemy_visible_slots: &enemy_visible_slots,
+            enemy_visible_slots: &self.curr_enemy_visible_slots,
             visible_player_body_by_slot: &self.curr_visible_player_body_by_slot,
             visible_teleport_slots: &self.curr_visible_teleport_slots,
             prev_visible_teleport_slots: Some(&self.prev_visible_teleport_slots),
@@ -1533,14 +1754,17 @@ impl TeamProjector {
             scoreboard_units: &scoreboard_units,
             disguise_bodies: &self.curr_disguise_bodies,
             disguised_heroes: &self.curr_disguised_heroes,
+            visible_mischief_units: &self.curr_visible_mischief_units,
+            visible_disguise_illusions: &self.curr_visible_disguise_illusions,
             oracle: &oracle,
         };
-        let mut out = project_events_inner(events, &ctx);
+        let (mut out, runs) = project_events_inner(events, &ctx);
         self.assign_and_remap(|visit| {
             for ev in &mut out {
                 ev.visit_ids(visit);
             }
         });
+        sort_level_up_runs(&mut out, &runs);
         out
     }
 
@@ -1576,6 +1800,9 @@ impl TeamProjector {
     pub fn project_msg(&mut self, msg: &ServerMsg) -> ServerMsg {
         match msg {
             ServerMsg::MatchStart { info } => {
+                if self.next_local == 0 {
+                    self.handle_rng ^= info.match_id.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                }
                 if let Ok(statics) = MatchStatic::new(info) {
                     self.set_statics(statics);
                 }
@@ -3040,6 +3267,475 @@ mod tests {
             events_seen.len(),
             1,
             "Teleported event for a sighted enemy tower TP must be shown"
+        );
+    }
+
+    #[test]
+    fn fogged_lotus_grown_and_pool_next_in_and_watcher_team_capture_do_not_leak() {
+        use bota_proto::{LotusTier, PoolView};
+
+        let own_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let pool_id = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let watcher_id = EntityId {
+            idx: 11,
+            generation: 1,
+        };
+        let outpost_id = EntityId {
+            idx: 12,
+            generation: 1,
+        };
+
+        let mut own = test_hero(
+            own_id,
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SeenBy {
+                radiant: true,
+                dire: false,
+            },
+        );
+        own.pos = Vec2::from_ints(1000, 1000);
+        own.vision_radius = Fixed::from_int(1800);
+
+        let mut pool_u = own.clone();
+        pool_u.id = pool_id;
+        pool_u.kind = UnitKind::LotusPool;
+        pool_u.team = Team::Neutral;
+        pool_u.hero = None;
+        pool_u.owner = None;
+        pool_u.pos = Vec2::from_ints(1200, 1000);
+        pool_u.vision_radius = Fixed::ZERO;
+        pool_u.vision_grant = None;
+        pool_u.effects.clear();
+        pool_u.seen_by = Some(SeenBy {
+            radiant: true,
+            dire: true,
+        });
+
+        let mut watcher_u = pool_u.clone();
+        watcher_u.id = watcher_id;
+        watcher_u.kind = UnitKind::Watcher;
+        watcher_u.team = Team::Dire;
+        watcher_u.lit_for = Some(Team::Dire);
+        watcher_u.pos = Vec2::from_ints(14000, 14000);
+
+        let mut outpost_u = pool_u.clone();
+        outpost_u.id = outpost_id;
+        outpost_u.kind = UnitKind::Outpost;
+        outpost_u.team = Team::Dire;
+        outpost_u.pos = Vec2::from_ints(14500, 14500);
+
+        let mut proj = TeamProjector::new(Team::Radiant);
+
+        // Tick 1: Radiant sees pool FULL (6 lotuses, next_in: None), Watcher is fogged Dire.
+        let raw1 = WorldView {
+            tick: 100,
+            viewer: None,
+            units: vec![
+                own.clone(),
+                pool_u.clone(),
+                watcher_u.clone(),
+                outpost_u.clone(),
+            ],
+            players: vec![test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id)],
+            pools: vec![PoolView {
+                id: pool_id,
+                tier: LotusTier::Healing,
+                lotuses: bota_core::POOL_MAX_LOTUSES,
+                next_in: None,
+            }],
+            ..Default::default()
+        };
+        let v1 = proj.project_view(&raw1);
+        assert_eq!(v1.pools[0].lotuses, bota_core::POOL_MAX_LOTUSES);
+        assert_eq!(v1.pools[0].next_in, None);
+        let sighted_grown = proj.project_events(&[EventKind::LotusGrown {
+            pool: pool_id,
+            tier: LotusTier::Healing,
+        }]);
+        assert_eq!(
+            sighted_grown.len(),
+            1,
+            "sighted LotusGrown must be delivered to a team with vision of the pool"
+        );
+        let w_remapped = proj.remapped_id(watcher_id).expect("watcher mapped");
+        let w_view = v1.unit(w_remapped).expect("watcher present");
+        assert_eq!(
+            w_view.team,
+            Team::Neutral,
+            "fogged enemy Watcher must not leak capturing team via UnitView::team"
+        );
+        assert_eq!(w_view.lit_for, None);
+
+        // Watcher capture in fog must be stripped, while Outpost capture remains public.
+        let cap_evs = proj.project_events(&[
+            EventKind::Captured {
+                unit: watcher_id,
+                team: Team::Dire,
+                by: None,
+            },
+            EventKind::Captured {
+                unit: outpost_id,
+                team: Team::Dire,
+                by: None,
+            },
+        ]);
+        assert_eq!(
+            cap_evs.len(),
+            1,
+            "fogged enemy Watcher Captured must be stripped while Outpost Captured stays public"
+        );
+
+        // Tick 2: Radiant moves away; enemy plucks full pool in fog (5 lotuses, next_in: Some(300))
+        // and later LotusGrown fires in fog.
+        own.pos = Vec2::from_ints(9000, 9000);
+        let raw2 = WorldView {
+            tick: 101,
+            viewer: None,
+            units: vec![own, pool_u, watcher_u, outpost_u],
+            players: vec![test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id)],
+            pools: vec![PoolView {
+                id: pool_id,
+                tier: LotusTier::Healing,
+                lotuses: bota_core::POOL_MAX_LOTUSES - 1,
+                next_in: Some(300),
+            }],
+            ..Default::default()
+        };
+        let v2 = proj.project_view(&raw2);
+        assert_eq!(v2.pools[0].lotuses, bota_core::POOL_MAX_LOTUSES);
+        assert_eq!(
+            v2.pools[0].next_in, None,
+            "fogged full pool must not leak pluck via PoolView::next_in flipping to Some"
+        );
+        let grown = proj.project_events(&[EventKind::LotusGrown {
+            pool: pool_id,
+            tier: LotusTier::Healing,
+        }]);
+        assert!(
+            grown.is_empty(),
+            "fogged EventKind::LotusGrown must not leak fogged pluck on full pool"
+        );
+        let ServerMsg::Events {
+            events: none_grown, ..
+        } = project_msg_for_team_with_view(
+            &ServerMsg::Events {
+                tick: 101,
+                events: vec![EventKind::LotusGrown {
+                    pool: pool_id,
+                    tier: LotusTier::Healing,
+                }],
+            },
+            None,
+            Team::Radiant,
+        )
+        else {
+            panic!("expected Events");
+        };
+        assert!(
+            none_grown.is_empty(),
+            "view == None must fail closed on EventKind::LotusGrown"
+        );
+    }
+
+    #[test]
+    fn illusion_fog_and_levelup_and_handle_order_do_not_leak_real_hero() {
+        let own_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let real_id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let ill1_id = EntityId {
+            idx: 500,
+            generation: 2,
+        };
+        let ill2_id = EntityId {
+            idx: 501,
+            generation: 2,
+        };
+
+        let mut own = test_hero(
+            own_id,
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SeenBy {
+                radiant: true,
+                dire: false,
+            },
+        );
+        own.pos = Vec2::from_ints(1000, 1000);
+        own.effects.clear();
+
+        let mut real = test_hero(
+            real_id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::LINA,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        real.pos = Vec2::from_ints(1200, 1000);
+        real.effects.clear();
+
+        let mut ill1 = test_hero(
+            ill1_id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::LINA,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        ill1.pos = Vec2::from_ints(1250, 1000);
+        ill1.effects.retain(|e| e.id == EffectId::ILLUSION);
+
+        let mut ill2 = ill1.clone();
+        ill2.id = ill2_id;
+        ill2.pos = Vec2::from_ints(1300, 1000);
+
+        let pl0 = test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id);
+        let pl5 = test_player(SlotId(5), Team::Dire, HeroId::LINA, real_id);
+
+        let mut proj = TeamProjector::new(Team::Radiant);
+
+        // Tick 1: real + 2 illusions visible together.
+        let raw1 = WorldView {
+            tick: 10,
+            viewer: None,
+            units: vec![own.clone(), real.clone(), ill1.clone(), ill2.clone()],
+            players: vec![pl0.clone(), pl5.clone()],
+            ..Default::default()
+        };
+        let v1 = proj.project_view(&raw1);
+        assert_eq!(v1.player(SlotId(5)).unwrap().unit, None);
+        let real_local_t1 = proj.remapped_id(real_id).expect("real mapped");
+        let ill1_local_t1 = proj.remapped_id(ill1_id).expect("ill1 mapped");
+        let ill2_local_t1 = proj.remapped_id(ill2_id).expect("ill2 mapped");
+
+        // LevelUp while disguised must emit for ALL visible bodies in the disguise group, sorted
+        // by remapped handle (not only for real_id!).
+        let lv_evs = proj.project_events(&[EventKind::LevelUp {
+            unit: real_id,
+            level: 8,
+        }]);
+        let lv_units: Vec<EntityId> = lv_evs
+            .iter()
+            .filter_map(|e| match *e {
+                EventKind::LevelUp { unit, level: 8 } => Some(unit),
+                _ => None,
+            })
+            .collect();
+        let mut expected_lv = vec![real_local_t1, ill1_local_t1, ill2_local_t1];
+        expected_lv.sort_unstable();
+        assert_eq!(
+            lv_units, expected_lv,
+            "disguised enemy LevelUp must emit for every visible body in sorted remapped handle order"
+        );
+
+        // Tick 2: both illusions walk into fog while still alive in raw.units, real stays visible.
+        // Neither pl.unit nor real's local handle may change when illusions merely step into fog!
+        let mut ill1_fog = ill1.clone();
+        ill1_fog.seen_by = Some(SeenBy {
+            radiant: false,
+            dire: true,
+        });
+        let mut ill2_fog = ill2.clone();
+        ill2_fog.seen_by = Some(SeenBy {
+            radiant: false,
+            dire: true,
+        });
+        let raw2 = WorldView {
+            tick: 11,
+            viewer: None,
+            units: vec![own.clone(), real.clone(), ill1_fog, ill2_fog],
+            players: vec![pl0.clone(), pl5.clone()],
+            ..Default::default()
+        };
+        let v2 = proj.project_view(&raw2);
+        assert_eq!(
+            v2.player(SlotId(5)).unwrap().unit,
+            None,
+            "pl.unit must remain None while same-side illusions still stand in fog"
+        );
+        assert_eq!(
+            proj.remapped_id(real_id),
+            Some(real_local_t1),
+            "real hero handle must not rotate merely because illusions stepped into fog"
+        );
+
+        // Tick 3: Monkey King under MISCHIEF_TRANSFORM must NOT emit EventKind::LevelUp!
+        let mut mk = real.clone();
+        mk.hero = Some(HeroId::MONKEY_KING);
+        mk.effects.push(EffectView {
+            id: EffectId::MISCHIEF_TRANSFORM,
+            ticks_left: None,
+            stacks: None,
+            caster: Some(real_id),
+            inflictor: None,
+            ticks_total: None,
+        });
+        let raw3 = WorldView {
+            tick: 12,
+            viewer: None,
+            units: vec![own.clone(), mk],
+            players: vec![pl0.clone(), pl5.clone()],
+            ..Default::default()
+        };
+        let _ = proj.project_view(&raw3);
+        let mk_lv = proj.project_events(&[EventKind::LevelUp {
+            unit: real_id,
+            level: 9,
+        }]);
+        assert!(
+            mk_lv.is_empty(),
+            "LevelUp must be suppressed while enemy hero is disguised by MISCHIEF_TRANSFORM"
+        );
+
+        // Across 16 independent disguise rotations, real hero (lowest raw idx=2) must NOT always
+        // receive the minimum local EntityId among itself + 2 illusions (idx=500, 501).
+        let mut real_was_not_min = false;
+        for round in 0..16u32 {
+            let r_id = EntityId {
+                idx: 2,
+                generation: 1,
+            };
+            let i1_id = EntityId {
+                idx: 500 + round * 2,
+                generation: 2,
+            };
+            let i2_id = EntityId {
+                idx: 501 + round * 2,
+                generation: 2,
+            };
+            let mut r = real.clone();
+            r.id = r_id;
+            let mut a = ill1.clone();
+            a.id = i1_id;
+            let mut b = ill2.clone();
+            b.id = i2_id;
+            let snap = WorldView {
+                tick: 20 + round,
+                viewer: None,
+                units: vec![own.clone(), r, a, b],
+                players: vec![
+                    pl0.clone(),
+                    test_player(SlotId(5), Team::Dire, HeroId::LINA, r_id),
+                ],
+                ..Default::default()
+            };
+            let _ = proj.project_view(&snap);
+            let lr = proj.remapped_id(r_id).unwrap().idx;
+            let la = proj.remapped_id(i1_id).unwrap().idx;
+            let lb = proj.remapped_id(i2_id).unwrap().idx;
+            if lr > la.min(lb) {
+                real_was_not_min = true;
+                break;
+            }
+        }
+        assert!(
+            real_was_not_min,
+            "fresh local EntityId assignment must shuffle disguised handles, not sort by raw EntityId"
+        );
+    }
+
+    #[test]
+    fn fail_closed_project_events_remaps_ids_and_reflection_died_is_hidden() {
+        let raw_tower = EntityId {
+            idx: 777,
+            generation: 4,
+        };
+        let mut proj = TeamProjector::new(Team::Radiant);
+        // Before any snapshot, StructureDestroyed still carries an EntityId and MUST be remapped.
+        let pre = proj.project_events(&[EventKind::StructureDestroyed {
+            unit: raw_tower,
+            team: Team::Dire,
+            kind: UnitKind::Tower,
+            lane: Some(0),
+            tier: Some(1),
+            ranged: None,
+        }]);
+        assert_eq!(pre.len(), 1);
+        let EventKind::StructureDestroyed { unit, .. } = pre[0] else {
+            panic!("expected StructureDestroyed");
+        };
+        assert_eq!(
+            unit.generation, 0,
+            "pre-snapshot project_events must still remap EntityIds to generation 0"
+        );
+        assert_ne!(unit, raw_tower);
+
+        // A fogged REFLECTION_ILLUSION-only enemy hero must NOT leak as a public real hero death.
+        let own_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let refl_id = EntityId {
+            idx: 888,
+            generation: 2,
+        };
+        let own = test_hero(
+            own_id,
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SeenBy {
+                radiant: true,
+                dire: false,
+            },
+        );
+        let mut refl = test_hero(
+            refl_id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::LINA,
+            SeenBy {
+                radiant: false,
+                dire: true,
+            },
+        );
+        refl.effects = vec![EffectView {
+            id: EffectId::REFLECTION_ILLUSION,
+            ticks_left: Some(30),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            ticks_total: Some(150),
+        }];
+        let raw = WorldView {
+            tick: 50,
+            viewer: None,
+            units: vec![own, refl],
+            players: vec![test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id)],
+            ..Default::default()
+        };
+        let _ = proj.project_view(&raw);
+        let died = proj.project_events(&[EventKind::Died {
+            unit: refl_id,
+            killer: None,
+            denied: false,
+            gold: 0,
+            bounty: None,
+            assists: 0,
+            awards: None,
+            credited_hero: None,
+        }]);
+        assert!(
+            died.is_empty(),
+            "fogged REFLECTION_ILLUSION death must not leak as a public real hero death"
         );
     }
 }
