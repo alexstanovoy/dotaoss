@@ -121,12 +121,26 @@ impl App {
         let Some(hero) = self.view().and_then(|view| view.unit(self.my_hero()?)) else {
             return false;
         };
+        let channel = hero.channel.map(|channel| channel.ability);
+        let oblivion_drain = channel == Some(AbilityId::LIFE_DRAIN)
+            && !hero
+                .effects
+                .iter()
+                .any(|e| matches!(e.id, EffectId::BROKEN | EffectId::ILLUSION))
+            && (hero
+                .hero
+                .and_then(bota_core::hero_def)
+                .and_then(|def| def.innate)
+                == Some(AbilityId::OBLIVION_SAVANT)
+                || hero
+                    .abilities
+                    .iter()
+                    .any(|a| a.id == AbilityId::OBLIVION_SAVANT && a.level > 0));
         match order {
             Order::Cast { slot, .. } => {
                 let Some(id) = hero.abilities.get(usize::from(slot.0)).map(|held| held.id) else {
                     return false;
                 };
-                let channel = hero.channel.map(|channel| channel.ability);
                 let tricks = id == AbilityId::SMOKE_SCREEN
                     && hero
                         .effects
@@ -142,11 +156,15 @@ impl App {
                     && scepter;
                 tricks
                     || scepter_gaze
+                    || (oblivion_drain && id != AbilityId::LIFE_DRAIN)
                     || bota_core::ability_def(id).is_some_and(|def| def.ignores_channel)
             }
-            Order::Use { slot, .. } => crate::orders::item_in(hero, slot)
-                .and_then(|held| bota_core::item_def(held.id))
-                .is_some_and(|def| def.ignores_channel),
+            Order::Use { slot, .. } => {
+                oblivion_drain
+                    || crate::orders::item_in(hero, slot)
+                        .and_then(|held| bota_core::item_def(held.id))
+                        .is_some_and(|def| def.ignores_channel)
+            }
             _ => false,
         }
     }

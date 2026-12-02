@@ -128,6 +128,7 @@ pub struct InventoryContext<'a> {
     owner: bota_proto::SlotId,
     shops: bota_core::ShopAccess,
     seat_dead: bool,
+    fallen_hero: bool,
     dead_sellable_slots: Option<u32>,
     respawning: bool,
 }
@@ -149,6 +150,7 @@ impl<'a> InventoryContext<'a> {
             owner,
             shops,
             seat_dead,
+            fallen_hero: false,
             dead_sellable_slots: None,
             respawning: false,
         }
@@ -182,6 +184,7 @@ impl<'a> InventoryContext<'a> {
             owner,
             shops: Default::default(),
             seat_dead: true,
+            fallen_hero: true,
             dead_sellable_slots: Some(kit.sellable_slots),
             respawning: !kit.reincarnating,
         }
@@ -230,12 +233,17 @@ impl<'a> InventoryContext<'a> {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
         let held = self.held(slot);
+        let bit_sellable =
+            |mask: u32| u32::from(slot.0) < u32::BITS && (mask & (1_u32 << slot.0)) != 0;
+        let at_shop = self.shops.base
+            || self.shops.secret
+            || (self.fallen_hero && self.dead_sellable_slots.is_some_and(bit_sellable));
         let checked: Verdict = bota_core::sale_refusal(
             usize::from(slot.0),
             self.copied,
             held.map(facts),
             self.owner,
-            self.shops.base || self.shops.secret,
+            at_shop,
         )
         .into();
         let refund_unknown = checked == Verdict::Illegal(RejectReason::Unsellable)
@@ -244,15 +252,12 @@ impl<'a> InventoryContext<'a> {
                 .is_some_and(|def| def.limits.initially_sellable);
         let charge_unknown = checked.is_legal()
             && held.is_some_and(|item| item.charges.is_some_and(|count| count > 0));
-        if self.seat_dead && (stash(slot) || self.shops.base || self.shops.secret) {
-            if stash(slot)
-                && let Some(mask) = self.dead_sellable_slots
-            {
-                let sellable = u32::from(slot.0) < u32::BITS && (mask & (1_u32 << slot.0)) != 0;
-                if sellable && checked.is_legal() {
+        if self.seat_dead && (self.fallen_hero || stash(slot)) {
+            if let Some(mask) = self.dead_sellable_slots {
+                if bit_sellable(mask) && (checked.is_legal() || refund_unknown) {
                     return Verdict::Legal;
                 }
-                if !sellable && checked.is_legal() && !charge_unknown {
+                if !bit_sellable(mask) && checked.is_legal() && !charge_unknown {
                     return Verdict::Illegal(RejectReason::HeroDead);
                 }
             } else if checked.is_legal() {

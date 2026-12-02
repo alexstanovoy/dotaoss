@@ -30,6 +30,8 @@ pub enum PurchaseAvailability {
     NoPlacement,
     NoShop,
     NothingToBuy,
+    /// Blocked by a permanent-upgrade restriction (e.g. already owns Aghanim's Shard).
+    Restricted,
 }
 
 impl PurchaseAvailability {
@@ -43,6 +45,7 @@ impl PurchaseAvailability {
             Self::NoPlacement => Why::InventoryFull,
             Self::NoShop => Why::NotAtShop,
             Self::NothingToBuy => Why::NothingToBuy,
+            Self::Restricted => Why::ItemRestricted,
         })
     }
 }
@@ -163,33 +166,32 @@ pub(crate) fn purchase_availability_for_team(
 ) -> PurchaseAvailability {
     use PurchaseAvailability::*;
     let catalogue = statics.catalogue();
-    if catalogue.sold(item).is_none() {
-        return NotOffered;
-    }
     let parts = missing_for(item, &held_items(view, player), primary_of(player));
-    if parts.is_empty() {
-        return NothingToBuy;
-    }
-    if !statics.metadata().rules.free_purchases
-        && player.gold.is_some_and(|gold| parts_price(&parts) > gold)
-    {
-        return InsufficientGold;
-    }
-    if !catalogue.sells_every(&parts) {
-        return NotOffered;
-    }
-    if !purchase_stock_available(&parts, |part| {
-        view.stock
-            .iter()
-            .find(|stock| Some(stock.team) == stock_team && stock.item == part)
-            .map(|stock| stock.left)
-    }) {
-        return OutOfStock;
-    }
-    match place_purchase_parts(view, player, statics, &parts) {
-        Ok(_) => Available,
-        Err(RejectReason::NotAtShop) => NoShop,
+    let affordable = statics.metadata().rules.free_purchases
+        || player.gold.is_none_or(|gold| parts_price(&parts) <= gold);
+    match bota_core::purchase_order_of_checks(
+        catalogue,
+        item,
+        player.upgrades,
+        &parts,
+        affordable,
+        || place_purchase_parts(view, player, statics, &parts).map(|_| ()),
+        || {
+            purchase_stock_available(&parts, |part| {
+                view.stock
+                    .iter()
+                    .find(|stock| Some(stock.team) == stock_team && stock.item == part)
+                    .map(|stock| stock.left)
+            })
+        },
+    ) {
+        Ok(()) => Available,
+        Err(RejectReason::UnknownItem) => NotOffered,
+        Err(RejectReason::ItemRestricted) => Restricted,
         Err(RejectReason::NothingToBuy) => NothingToBuy,
+        Err(RejectReason::NotEnoughGold) => InsufficientGold,
+        Err(RejectReason::NotAtShop) => NoShop,
+        Err(RejectReason::OutOfStock) => OutOfStock,
         Err(_) => NoPlacement,
     }
 }

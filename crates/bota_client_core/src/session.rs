@@ -985,14 +985,20 @@ impl ClientSession {
 
     /// A reusable order check for the seat's current snapshot.
     pub fn order_context(&self) -> Option<OrderContext<'_>> {
-        Some(OrderContext::new(
-            self.current()?,
-            self.own_player()?,
-            self.map(),
-            self.statics.metadata().rules,
-            self.statics.catalogue(),
-            self.statics.metadata().cheats,
-        ))
+        Some(
+            OrderContext::new(
+                self.current()?,
+                self.own_player()?,
+                self.map(),
+                self.statics.metadata().rules,
+                self.statics.catalogue(),
+                self.statics.metadata().cheats,
+            )
+            .with_neutral(
+                self.statics.metadata().neutral_items,
+                self.my_neutral_crafting(),
+            ),
+        )
     }
 
     /// Own live hero body from the current snapshot.

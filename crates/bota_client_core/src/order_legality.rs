@@ -257,6 +257,8 @@ pub struct OrderContext<'a> {
     ),
     bounded: bool,
     body: Option<&'a UnitView>,
+    neutral_items: Option<bool>,
+    neutral_crafting: Option<&'a NeutralCraftingView>,
     purchase: OnceLock<PurchaseContext<'a, ItemView>>,
     prepared_buy: OnceLock<purchase::PreparedBuy>,
 }
@@ -287,9 +289,24 @@ impl<'a> OrderContext<'a> {
             prepared_for: (view, player, map, rules),
             bounded,
             body,
+            neutral_items: None,
+            neutral_crafting: None,
             purchase: OnceLock::new(),
             prepared_buy: OnceLock::new(),
         }
+    }
+
+    /// Attaches the session's neutral-item rule flag and latest per-seat crafting state so
+    /// [`Order::CraftNeutral`] evaluates observable constraints instead of always `Unknown`.
+    #[must_use]
+    pub fn with_neutral(
+        mut self,
+        enabled: bool,
+        crafting: Option<&'a NeutralCraftingView>,
+    ) -> Self {
+        self.neutral_items = Some(enabled);
+        self.neutral_crafting = crafting;
+        self
     }
 
     pub(super) fn shop(&self) -> bota_core::MapShop<'a> {
@@ -344,8 +361,15 @@ impl OrderContext<'_> {
         if order == Order::Buyback {
             return self.buyback(unit);
         }
-        if matches!(order, Order::Scan { .. } | Order::CraftNeutral { .. }) {
+        if matches!(order, Order::Scan { .. }) {
             return Verdict::Unknown(UnknownReason::HiddenState);
+        }
+        if let Order::CraftNeutral {
+            artifact,
+            enchantment,
+        } = order
+        {
+            return self.craft_neutral(artifact, enchantment);
         }
         let body = self.resolve_body(unit);
         if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
@@ -463,11 +487,33 @@ impl OrderContext<'_> {
         self.unit(id).is_some() || self.loot(id).is_some() || self.rune(id).is_some()
     }
 
-    fn learn(&self, body: &UnitView, slot: AbilitySlot) -> Verdict {
-        if readiness::copied_bag(self.view, body) {
-            return Verdict::Illegal(RejectReason::NotAHero);
+    fn craft_neutral(&self, artifact: u8, enchantment: u8) -> Verdict {
+        let clock = self
+            .view
+            .tick
+            .saturating_add(self.view.clock.map_or(0, |shift| shift.game));
+        let game_seconds = bota_core::neutral_game_seconds(
+            clock,
+            bota_core::rules::Schedule::of(self.rules.pregame_ticks),
+        );
+        if let Some(reason) = bota_core::craft_neutral_observable(self.neutral_items, game_seconds)
+        {
+            return Verdict::Illegal(reason);
         }
-        let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
+        match self.neutral_items {
+            Some(enabled) => craft_neutral_legality(
+                enabled,
+                game_seconds,
+                self.neutral_crafting,
+                artifact,
+                enchantment,
+            ),
+            None => Verdict::Unknown(UnknownReason::HiddenState),
+        }
+    }
+
+    fn learn_in_abilities(abilities: &[AbilityView], slot: AbilitySlot) -> Verdict {
+        let Some(ability) = abilities.get(usize::from(slot.0)) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
         match ability.learnable {
@@ -475,6 +521,13 @@ impl OrderContext<'_> {
             Some(false) => Verdict::Illegal(RejectReason::CannotLearn),
             None => Verdict::Unknown(UnknownReason::HiddenState),
         }
+    }
+
+    fn learn(&self, body: &UnitView, slot: AbilitySlot) -> Verdict {
+        if readiness::copied_bag(self.view, body) {
+            return Verdict::Illegal(RejectReason::NotAHero);
+        }
+        Self::learn_in_abilities(&body.abilities, slot)
     }
 
     fn body_order(&self, body: &UnitView, order: Order) -> Verdict {
@@ -504,9 +557,11 @@ impl OrderContext<'_> {
             Order::Cheat { cheat } => self.cheat(cheat, true),
             Order::Glyph => self.glyph(),
             Order::Buyback => self.buyback(Some(body.id)),
-            Order::Scan { .. } | Order::CraftNeutral { .. } => {
-                Verdict::Unknown(UnknownReason::HiddenState)
-            }
+            Order::Scan { .. } => Verdict::Unknown(UnknownReason::HiddenState),
+            Order::CraftNeutral {
+                artifact,
+                enchantment,
+            } => self.craft_neutral(artifact, enchantment),
             Order::Patrol { .. } => Verdict::Illegal(RejectReason::NotCastable),
         };
         verdict.and(command_control(body, order))
@@ -1213,10 +1268,7 @@ impl OrderContext<'_> {
         let inventory =
             InventoryContext::fallen(kit, self.player.stash.as_deref(), self.player.slot);
         match order {
-            Order::Sell { slot } => Verdict::from_check(
-                u32::from(slot.0) < u32::BITS && kit.sellable_slots & (1_u32 << slot.0) != 0,
-                RejectReason::HeroDead,
-            ),
+            Order::Sell { slot } => inventory.sell(slot),
             Order::Swap { from, to } => inventory.swap(from, to),
             Order::Disassemble { slot } => inventory.disassemble(slot),
             Order::SetCombineLock { slot, .. } => inventory.lock(slot),
@@ -1227,19 +1279,13 @@ impl OrderContext<'_> {
         match order {
             Order::LearnTalent { talent } => self.talent_in_seat(talent),
             Order::LearnAttributeBonus => self.attribute_bonus_in_seat(),
-            Order::Learn { slot } => {
-                if self
-                    .player
-                    .kit
-                    .as_ref()
-                    .and_then(|kit| kit.abilities.get(usize::from(slot.0)))
-                    .is_some_and(|ability| ability.learnable == Some(true))
-                {
-                    Verdict::Legal
-                } else {
-                    Verdict::Unknown(UnknownReason::HiddenState)
-                }
-            }
+            Order::Learn { slot } => self
+                .player
+                .kit
+                .as_ref()
+                .map_or(Verdict::Unknown(UnknownReason::HiddenState), |kit| {
+                    Self::learn_in_abilities(&kit.abilities, slot)
+                }),
             _ => unreachable!("only learning orders reach this check"),
         }
     }

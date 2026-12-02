@@ -1,7 +1,7 @@
 //! Orders for the seat's personal courier, resolved against the latest snapshot.
 
-use bota_core::ShopGeometry;
-use bota_proto::{AbilityId, AbilitySlot, Order, Target, Team};
+use bota_core::{ShopGeometry, rules};
+use bota_proto::{AbilityId, AbilitySlot, Fixed, Order, Target, Team, Vec2};
 
 use crate::{ClientSession, IssuedOrder};
 
@@ -43,8 +43,24 @@ impl CourierCommand {
                 .secret_shops()
                 .iter()
                 .min_by_key(|shop| shop.pos.distance_squared(anchor))?;
+            // Dota 7.40+ (`CDOTA_Ability_Courier_GoToSecretShop`): flying couriers park at a
+            // hidden cliff/tree offset within Secret Shop reach rather than on top of the shop.
+            let dest = if courier.level >= rules::COURIER_FLYING_LEVEL {
+                let (dx, dy) = if courier.team == Team::Dire {
+                    (28_263, 13_301)
+                } else {
+                    (-31_423, 10_024)
+                };
+                let max = Fixed::from_int(rules::MAP_SIZE);
+                Vec2 {
+                    x: (shop.pos.x + Fixed::from_ratio(dx, 100)).clamp(Fixed::ZERO, max),
+                    y: (shop.pos.y + Fixed::from_ratio(dy, 100)).clamp(Fixed::ZERO, max),
+                }
+            } else {
+                shop.pos
+            };
             Order::Move {
-                target: Target::Pos(shop.pos),
+                target: Target::Pos(dest),
             }
         };
         Some(IssuedOrder::courier(courier.id, order))
