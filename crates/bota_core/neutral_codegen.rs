@@ -98,51 +98,10 @@ pub fn unit_kinds(
         }
     }
     let data = syn::parse_file(data).map_err(|error| error.to_string())?;
-    let mut slots = BTreeMap::new();
-    for item in &data.items {
-        let Item::Const(item) = item else { continue };
-        let Expr::Struct(unit) = &*item.expr else {
-            continue;
-        };
-        if !unit.path.is_ident("NeutralUnitData") {
-            continue;
-        }
-        let field = |name: &str| {
-            unit.fields
-                .iter()
-                .find(|field| matches!(&field.member, syn::Member::Named(field) if field == name))
-                .map(|field| &field.expr)
-        };
-        let Some(Expr::Lit(key)) = field("key") else {
-            return Err(format!("{} must have a literal key", item.ident));
-        };
-        let Lit::Str(key) = &key.lit else {
-            return Err("expected a neutral unit key".into());
-        };
-        let mut variants = Vec::new();
-        if let Some(value) = field("abilities") {
-            let Expr::Array(keys) = referenced_array(value)? else {
-                return Err(format!("{} must have an array of ability keys", item.ident));
-            };
-            for ability in &keys.elems {
-                let Expr::Lit(ability) = ability else {
-                    return Err("expected a neutral ability key".into());
-                };
-                let Lit::Str(ability) = &ability.lit else {
-                    return Err("expected a neutral ability key".into());
-                };
-                let key = ability.value();
-                if key != "neutral_upgrade" {
-                    variants.push(
-                        *abilities
-                            .get(key.as_str())
-                            .ok_or_else(|| format!("no neutral mechanic for {key}"))?,
-                    );
-                }
-            }
-        }
-        slots.insert(key.value(), variants);
-    }
+    let Expr::Array(unit_rows) = referenced_array(constant(&data, "UNIT_ROWS")?)? else {
+        return Err("expected UNIT_ROWS array".into());
+    };
+    let mut unit_rows = unit_rows.elems.iter();
     wire.sort_unstable();
     let mut variants = Vec::new();
     let mut specs = Vec::new();
@@ -155,11 +114,15 @@ pub fn unit_kinds(
         specs.push(if key == "npc_dota_roshan" {
             quote!((K::#kind, ROSHAN_DEF.abilities))
         } else {
-            let abilities = slots
-                .remove(key)
-                .ok_or_else(|| format!("no imported unit row for {key}"))?;
+            let row = unit_rows
+                .next()
+                .ok_or_else(|| format!("no UNIT_ROWS entry for {key}"))?;
+            let abilities = imported_slots(&data, row, key, &abilities)?;
             quote!((K::#kind, &[#(A::#abilities),*]))
         });
+    }
+    if unit_rows.next().is_some() {
+        return Err("UNIT_ROWS has more entries than the neutral registry".into());
     }
     Ok((
         parse_quote! {
@@ -172,6 +135,57 @@ pub fn unit_kinds(
             const NEUTRAL_SPECS: &[(NeutralKind, &[NeutralAbility])] = &[#(#specs),*];
         },
     ))
+}
+
+fn imported_slots(
+    data: &syn::File,
+    row: &Expr,
+    expected_key: &str,
+    abilities: &BTreeMap<&str, &Ident>,
+) -> Result<Vec<Ident>, String> {
+    let Expr::Reference(row) = row else {
+        return Err("expected a row reference in UNIT_ROWS".into());
+    };
+    let Expr::Path(path) = &*row.expr else {
+        return Err("expected a named unit row".into());
+    };
+    let name = path.path.get_ident().ok_or("expected a unit row name")?;
+    let Expr::Struct(unit) = constant(data, &name.to_string())? else {
+        return Err(format!("{name} must be an imported unit row"));
+    };
+    let field = |name: &str| {
+        unit.fields
+            .iter()
+            .find(|field| matches!(&field.member, syn::Member::Named(member) if member == name))
+            .map(|field| &field.expr)
+    };
+    let literal = |expr: &Expr| match expr {
+        Expr::Lit(value) if let Lit::Str(key) = &value.lit => Ok(key.value()),
+        _ => Err(format!("expected a literal key in {name}")),
+    };
+    let key = literal(field("key").ok_or_else(|| format!("no key for {name}"))?)?;
+    if key != expected_key {
+        return Err(format!(
+            "UNIT_ROWS has {key} where the registry names {expected_key}"
+        ));
+    }
+    let Some(slots) = field("abilities") else {
+        return Ok(Vec::new());
+    };
+    let Expr::Array(slots) = referenced_array(slots)? else {
+        return Err(format!("{name} must have an array of ability keys"));
+    };
+    let mut variants = Vec::new();
+    for slot in &slots.elems {
+        let key = literal(slot)?;
+        if key != "neutral_upgrade" {
+            let variant = abilities
+                .get(key.as_str())
+                .ok_or_else(|| format!("no neutral mechanic for {key}"))?;
+            variants.push((*variant).clone());
+        }
+    }
+    Ok(variants)
 }
 
 fn unit_kind(key: &str) -> Result<Ident, String> {
@@ -207,5 +221,31 @@ fn referenced_array(array: &Expr) -> Result<&Expr, String> {
     match array {
         Expr::Reference(reference) => Ok(&reference.expr),
         _ => Err("expected a reference to an array".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neutral_slots_follow_unit_rows_in_wire_order() {
+        let registry = "neutral 0 live npc_dota_neutral_first\nneutral 1 live npc_dota_neutral_second\nability 0 live stomp";
+        let data = r#"
+            const FIRST: NeutralUnitData = NeutralUnitData { key: "npc_dota_neutral_first", abilities: &["stomp"] };
+            const SECOND: NeutralUnitData = NeutralUnitData { key: "npc_dota_neutral_second", abilities: &[] };
+            const UNIT_ROWS: &[&NeutralUnitData] = &[&FIRST, &SECOND];
+        "#;
+        let abilities = [(0, format_ident!("Stomp"))];
+        let (_, expected) = unit_kinds(registry, data, &abilities).unwrap();
+        let unused = format!(
+            r#"{data}
+            const UNUSED: NeutralUnitData = NeutralUnitData {{ key: "npc_dota_neutral_first", abilities: &[] }};
+        "#
+        );
+        let (_, actual) = unit_kinds(registry, &unused, &abilities).unwrap();
+        assert_eq!(quote!(#expected).to_string(), quote!(#actual).to_string());
+        let swapped = data.replace("&FIRST, &SECOND", "&SECOND, &FIRST");
+        assert!(unit_kinds(registry, &swapped, &abilities).is_err());
     }
 }
