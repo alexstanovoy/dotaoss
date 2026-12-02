@@ -229,18 +229,10 @@ const ITEM_KEY_ALIASES: &[(&str, &str)] = &[
 ];
 
 /// Source 2 ability keys that alias a canonical `bota_core::ABILITIES` entry.
-const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[
-    // Courier abilities mapped to `bota_core::COURIER_ABILITIES`.
-    (
-        "courier_take_stash_and_transfer_items",
-        "courier_transfer_items",
-    ),
-    ("courier_return_stash_items", "courier_return_to_base"),
-    (
-        "courier_transfer_items_to_other_player",
-        "courier_transfer_items",
-    ),
-];
+/// Note: 7.42a courier abilities (`courier_go_to_secretshop`, `courier_autodeliver`,
+/// `courier_take_stash_and_transfer_items`, `courier_return_stash_items`,
+/// `courier_transfer_items_to_other_player`) are canonical `bota_core::ABILITIES` entries.
+const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[];
 
 /// Source 2 modifier keys whose Dota 7.42a runtime names differ from `bota_core::EFFECTS` keys.
 const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[

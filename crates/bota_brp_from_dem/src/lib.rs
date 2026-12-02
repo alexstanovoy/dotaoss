@@ -402,11 +402,19 @@ mod tests {
         );
         assert_eq!(
             cat.ability_by_key("courier_take_stash_and_transfer_items"),
-            Some(bota_proto::AbilityId::DELIVER)
+            Some(bota_proto::AbilityId::COURIER_TAKE_STASH_AND_TRANSFER)
         );
         assert_eq!(
             cat.ability_by_key("courier_return_stash_items"),
-            Some(bota_proto::AbilityId::RETURN_ITEMS)
+            Some(bota_proto::AbilityId::COURIER_RETURN_STASH)
+        );
+        assert_eq!(
+            cat.ability_by_key("courier_go_to_secretshop"),
+            Some(bota_proto::AbilityId::COURIER_GO_TO_SECRET_SHOP)
+        );
+        assert_eq!(
+            cat.ability_by_key("courier_autodeliver"),
+            Some(bota_proto::AbilityId::COURIER_AUTODELIVER)
         );
         assert_eq!(
             cat.effect_by_key("modifier_tower_aura_bonus"),

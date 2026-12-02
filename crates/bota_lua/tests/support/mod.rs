@@ -138,18 +138,51 @@ pub fn pregame_laning_goal_on_line(
     line: &[bota_proto::Vec2],
     front: bota_proto::Vec2,
 ) -> bota_proto::Vec2 {
-    let index = line
-        .iter()
-        .position(|&point| point == front)
-        .expect("front on lane");
-    let lengths: Vec<_> = line
+    let prefix: Vec<bota_proto::Vec2> =
+        if let Some(index) = line.iter().position(|&point| point == front) {
+            line[..=index].to_vec()
+        } else {
+            // On the 7.42 path_corner lane chains, towers sit beside the polyline; project onto the
+            // nearest segment so the prefix ends at the projected point on the lane.
+            let (tx, ty) = (i128::from(front.x.raw), i128::from(front.y.raw));
+            let mut best: Option<(i128, usize, bota_proto::Vec2)> = None;
+            for (seg, pair) in line.windows(2).enumerate() {
+                let (ax, ay) = (i128::from(pair[0].x.raw), i128::from(pair[0].y.raw));
+                let (dx, dy) = (
+                    i128::from(pair[1].x.raw) - ax,
+                    i128::from(pair[1].y.raw) - ay,
+                );
+                let len_sq = dx * dx + dy * dy;
+                let (px, py) = if len_sq == 0 {
+                    (ax, ay)
+                } else {
+                    let t = ((tx - ax) * dx + (ty - ay) * dy).clamp(0, len_sq);
+                    (ax + dx * t / len_sq, ay + dy * t / len_sq)
+                };
+                let dist_sq = (tx - px) * (tx - px) + (ty - py) * (ty - py);
+                if best.is_none_or(|(d, _, _)| dist_sq < d) {
+                    best = Some((
+                        dist_sq,
+                        seg,
+                        bota_proto::Vec2 {
+                            x: bota_proto::Fixed { raw: px as i32 },
+                            y: bota_proto::Fixed { raw: py as i32 },
+                        },
+                    ));
+                }
+            }
+            let (_, seg, proj) = best.expect("lane polyline has at least one segment");
+            let mut pts = line[..=seg].to_vec();
+            pts.push(proj);
+            pts
+        };
+    let lengths: Vec<_> = prefix
         .windows(2)
         .map(|pair| bota_core::isqrt64(pair[0].distance_squared(pair[1])))
         .collect();
-    let mut along = (lengths[..index].iter().sum::<i64>()
-        - i64::from(bota_proto::Fixed::from_int(300).raw))
-    .max(0);
-    for (pair, &length) in line.windows(2).zip(&lengths) {
+    let mut along =
+        (lengths.iter().sum::<i64>() - i64::from(bota_proto::Fixed::from_int(300).raw)).max(0);
+    for (pair, &length) in prefix.windows(2).zip(&lengths) {
         if along <= length {
             return bota_core::point_along(
                 pair[1],
@@ -161,7 +194,7 @@ pub fn pregame_laning_goal_on_line(
         }
         along -= length;
     }
-    *line.last().expect("lane endpoint")
+    *prefix.last().expect("lane endpoint")
 }
 
 pub fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<ClientSession> {

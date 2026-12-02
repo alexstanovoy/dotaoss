@@ -89,8 +89,9 @@ fn full_map_pregame_fronts_start_at_each_sides_living_lane_towers() {
                 for lane,tierOne in ipairs({TOWER_TOP_1, TOWER_MID_1, TOWER_BOT_1}) do
                     local tower = GetTower(GetTeam(), tierOne)
                     assert(tower)
+                    local proj = GetLocationAlongLane(lane, GetAmountAlongLane(lane, tower:GetLocation()).amount)
                     local front = GetLaneFrontLocation(GetTeam(), lane, 0)
-                    assert(GetUnitToLocationDistance(tower, front) < 1)
+                    assert(((front.x - proj.x)^2 + (front.y - proj.y)^2)^0.5 < 1)
                 end
             end
         "#,

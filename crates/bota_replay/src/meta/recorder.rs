@@ -683,8 +683,8 @@ fn is_illusion(unit: &bota_proto::UnitView) -> bool {
 /// - `0..9`: hero inventory (6) + backpack (3)
 /// - `9`: hero town portal scroll
 /// - `10..16`: home stash (6)
-/// - `16..22`: courier bag (6)
-/// - `22..24`: neutral artifact & enchantment (2)
+/// - `16..25`: courier bag (9)
+/// - `25..27`: neutral artifact & enchantment (2)
 fn carried(view: &WorldView, player: &PlayerView, neutral: [Option<u16>; 2]) -> Vec<Option<u16>> {
     use bota_proto::limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS, STASH_SLOTS};
 

@@ -11,10 +11,8 @@ use crate::game::{
     ActionPhase, ActionState, Entity, Seat, Stats, World, item_view, item_views, refill_items,
 };
 use crate::profile::Phase;
-use bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET_V;
 use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
 use bota_core::heroes::terrorblade::data::TERRORBLADE_CONJURE_IMAGE_V;
-use bota_core::heroes::visage::data::VISAGE_GRAVEKEEPERS_CLOAK_V;
 
 const _: () = assert!(rules::TOWN_PORTAL_SLOT < u32::BITS as usize);
 
@@ -1919,8 +1917,8 @@ fn ability_view(
             .activation_manacost
             .at(usize::from(held.level.max(1) - 1))
             .int()
-    } else if held.id == AbilityId::GRAVEKEEPERS_CLOAK && upgrades.shard {
-        VISAGE_GRAVEKEEPERS_CLOAK_V.shard_manacost.at(0).int()
+    } else if let Some(mana) = World::visage_cloak_shard_mana(held.id, upgrades.shard) {
+        mana
     } else {
         ability_mana_cost(held.id, held.level)
     };
@@ -1931,20 +1929,10 @@ fn ability_view(
         cooldown_left: held.cooldown,
         mana_cost: crate::game::cost_after(raw_mana, mana_rate_bp),
         range: bota_core::ability_range(held.id, upgrades),
-        aim: if held.id == AbilityId::SUPERNOVA && upgrades.scepter_blessing {
-            bota_proto::Aim::Unit
-        } else if held.id == AbilityId::ELECTRIC_VORTEX && upgrades.scepter_blessing {
-            bota_proto::Aim::Own
-        } else if matches!(held.id, AbilityId::SHADOW_STRIKE | AbilityId::ENCHANT_TOTEM)
-            && upgrades.scepter_blessing
-        {
-            bota_proto::Aim::Point
-        } else {
-            def.map_or(bota_proto::Aim::Own, |def| def.aim)
-        },
+        aim: bota_core::ability_aim(held.id, upgrades),
         passive: (def.is_some_and(|def| def.passive)
-            && !(matches!(held.id, AbilityId::OVERLOAD | AbilityId::GRAVEKEEPERS_CLOAK)
-                && upgrades.shard))
+            && !(held.id == AbilityId::OVERLOAD && upgrades.shard)
+            && !World::is_visage_shard_cloak(held.id, upgrades.shard))
             || scepter_only_passive
             || (held.id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !upgrades.shard),
         on,
@@ -2253,9 +2241,7 @@ impl World {
                 *points_spent.get_or_init(|| book.points_spent())
             });
         let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
-        if ability.id == AbilityId::COLD_FEET
-            && self.lv_int(entity, &ANCIENT_APPARITION_COLD_FEET_V.area_of_effect, 0) > 0
-        {
+        if self.is_aoe_cold_feet(entity, ability.id) {
             view.aim = bota_proto::Aim::Point;
         }
         view.max_level = book.max_level(ability.id);

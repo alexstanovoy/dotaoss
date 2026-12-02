@@ -153,7 +153,7 @@ fn a_backpack_swap_projects_mute_until_the_exact_boundary() {
 
 #[test]
 fn enemy_projection_redacts_item_mute_left() {
-    let (mut world, hero) = match_hero();
+    let (mut world, hero) = dota_hero_with_gold(0);
     let boots = ItemId::BOOTS;
     world.seats[0].stash.slots[0] = Some(a_stack_of(boots, 0));
     let pocket = rules::INVENTORY_SLOTS;

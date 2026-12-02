@@ -14,6 +14,9 @@ fn enemy_observation(body: &UnitView, id: EntityId, position: Vec2) -> UnitView 
     shown.pos = position;
     for ability in &mut shown.abilities {
         ability.learnable = None;
+        ability.cooldown_left = 0;
+        ability.charges = 0;
+        ability.charge_restore_left = 0;
     }
     for item in shown
         .items
@@ -21,11 +24,15 @@ fn enemy_observation(body: &UnitView, id: EntityId, position: Vec2) -> UnitView 
         .flatten()
         .chain(shown.town_portal.iter_mut())
     {
+        item.cooldown_left = 0;
+        item.mute_left = 0;
         item.selling = None;
         item.locked = None;
         item.disassembly = None;
         item.rune = None;
     }
+    shown.cast_rates = None;
+    shown.vision_grant = None;
     shown.effects.retain(|effect| {
         bota_core::effect_def(effect.id).is_some_and(|definition| !definition.own_side_only)
     });

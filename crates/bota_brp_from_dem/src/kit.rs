@@ -1203,9 +1203,7 @@ pub(crate) fn read_courier_kit(
         };
         if matches!(
             key,
-            "courier_go_to_secretshop"
-                | "courier_go_to_enemy_secretshop"
-                | "courier_autodeliver"
+            "courier_go_to_enemy_secretshop"
                 | "courier_go_to_sideshop"
                 | "courier_go_to_sideshop2"
                 | "courier_morph"
@@ -1216,17 +1214,23 @@ pub(crate) fn read_courier_kit(
         {
             continue;
         }
-        let Some(ab_id) = cat.ability_by_key(key) else {
+        let Some(mut ab_id) = cat.ability_by_key(key) else {
             abilities_unmapped += 1;
             continue;
         };
         abilities_mapped += 1;
+        // Source 2's combined "take stash & deliver" hotkey is not one of the 8 HUD slots
+        // in `bota_core::COURIER_ABILITIES`; bind its entity to the canonical `DELIVER` slot
+        // so `CAST_NO_TARGET` orders project cleanly onto `DELIVER`.
+        if ab_id == AbilityId::COURIER_TAKE_STASH_AND_TRANSFER {
+            ab_id = AbilityId::DELIVER;
+        }
         if !bota_core::COURIER_ABILITIES.contains(&ab_id) {
             continue;
         }
 
-        // Alias entities (e.g. `courier_take_stash_and_transfer_items` -> `DELIVER`,
-        // `courier_return_stash_items` -> `RETURN_ITEMS`) bind to the canonical courier slot.
+        // Alias entities (e.g. `courier_take_stash_and_transfer_items` -> `DELIVER`)
+        // bind to the canonical courier slot.
         let is_canonical_key = bota_core::ability_def(ab_id).is_some_and(|d| d.key == key);
         if !is_canonical_key {
             extra_aliases.push((ab_ent.index(), ab_id));
@@ -1287,10 +1291,8 @@ pub(crate) fn read_courier_kit(
         }
     }
 
-    // Source 2 couriers hold 9 slots (`0..6` active + `6..9` backpack/recipe overflow), whereas
-    // `bota_proto::COURIER_ITEM_SLOTS` caps courier inventory at 6 slots. Read all 9 slots and
-    // pack any non-empty `6..9` items into free slots of `items[0..6]` so no recipes or overflow
-    // items vanish.
+    // Source 2 couriers hold 9 slots (`0..6` active + `6..9` extra cargo), matching
+    // `bota_proto::COURIER_ITEM_SLOTS` (9) directly in Dota 7.42a.
     let mut raw_courier_slots: Vec<Option<(u32, ItemView)>> = vec![None; HERO_ITEM_SLOTS];
     let mut items_mapped = 0u64;
     let mut items_unmapped = 0u64;
@@ -1338,9 +1340,8 @@ pub(crate) fn read_courier_kit(
 
 type PackedCourierItems = (Vec<Option<ItemView>>, Vec<(u32, u8, ItemId)>);
 
-/// Packs up to 9 Source 2 courier item slots into the 6-slot `COURIER_ITEM_SLOTS` wire array,
-/// preserving slots `0..6` in place and placing non-empty overflow slots `6..9` into the first
-/// unoccupied indices.
+/// Maps up to 9 Source 2 courier item slots into the `COURIER_ITEM_SLOTS` (9) wire array,
+/// preserving slots `0..COURIER_ITEM_SLOTS` in place (and packing any overflow into free slots).
 fn pack_courier_items(raw_slots: Vec<Option<(u32, ItemView)>>) -> PackedCourierItems {
     let mut items = vec![None; COURIER_ITEM_SLOTS];
     let mut item_entity_to_slot = Vec::new();
@@ -3279,9 +3280,9 @@ mod tests {
         let (packed, pmap) = pack_courier_items(raw_slots);
         assert_eq!(packed.len(), COURIER_ITEM_SLOTS);
         assert_eq!(packed[0].map(|i| i.id), Some(ItemId::MAGIC_STICK));
-        assert_eq!(packed[1].map(|i| i.id), Some(ItemId::IRON_BRANCH));
-        assert_eq!(packed[2].map(|i| i.id), Some(ItemId::TANGO));
-        assert!(pmap.contains(&(106, 1, ItemId::IRON_BRANCH)));
-        assert!(pmap.contains(&(107, 2, ItemId::TANGO)));
+        assert_eq!(packed[6].map(|i| i.id), Some(ItemId::IRON_BRANCH));
+        assert_eq!(packed[7].map(|i| i.id), Some(ItemId::TANGO));
+        assert!(pmap.contains(&(106, 6, ItemId::IRON_BRANCH)));
+        assert!(pmap.contains(&(107, 7, ItemId::TANGO)));
     }
 }

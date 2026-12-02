@@ -97,15 +97,8 @@ tests = [{ crate = "bota_lua", features = ["local-arena"] }]
 
 [[group]]
 name = "client_core"
-about = "what clients share: sessions, sockets, replay files, the UI model"
-paths = [
-    "crates/bota_client_core/Cargo.toml",
-    "crates/bota_client_core/src/**",
-]
-tests = [
-    { crate = "bota_client_core", target = "lib" },
-    { crate = "bota_client_core", target = "doc" },
-]
+about = "what clients share: sessions, sockets, replay files, the UI model, and 7.42a client parity"
+tests = [{ crate = "bota_client_core" }]
 
 [[group]]
 name = "gym"
@@ -1230,7 +1223,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop
 
 [[route]]
 paths = ["crates/bota_server/tests/common/**"]
-groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism", "admitted_builds", "parity_742a"]
+groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism", "admitted_builds"]
 
 [[route]]
 paths = ["crates/bota_server/tests/proxy/**"]
@@ -1292,6 +1285,8 @@ paths = [
     "crates/bota_server/tests/gameplay_items/**",
     "crates/bota_server/tests/world_mechanics/**",
     "crates/bota_server/tests/view_contract/**",
+    "crates/bota_server/tests/parity_742a.rs",
+    "crates/bota_server/tests/parity_742a_core.rs",
 ]
 tests = [
     { crate = "bota_server", target = "test:match_lifecycle", filters = [
@@ -1310,6 +1305,8 @@ tests = [
     { crate = "bota_server", target = "test:gameplay_items" },
     { crate = "bota_server", target = "test:world_mechanics" },
     { crate = "bota_server", target = "test:view_contract" },
+    { crate = "bota_server", target = "test:parity_742a" },
+    { crate = "bota_server", target = "test:parity_742a_core" },
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).
 also_paths = [
@@ -1354,20 +1351,6 @@ name = "server_profile"
 about = "the tick's phase timing, which only the phase-profile feature builds"
 paths = ["crates/bota_server/src/profile/**"]
 tests = [{ crate = "bota_server", features = ["phase-profile"], target = "lib", filters = ["profile::"] }]
-
-[[group]]
-name = "parity_742a"
-about = "Dota 7.42a end-to-end parity suites (heroes/items + core mechanics audit, server + client)"
-paths = [
-    "crates/bota_server/tests/parity_742a.rs",
-    "crates/bota_server/tests/parity_742a_core.rs",
-    "crates/bota_client_core/tests/parity_742a_core_client.rs",
-]
-tests = [
-    { crate = "bota_server", target = "test:parity_742a" },
-    { crate = "bota_server", target = "test:parity_742a_core" },
-    { crate = "bota_client_core", features = ["ui"], target = "test:parity_742a_core_client" },
-]
 
 [[route]]
 paths = ["crates/bota_server/src/game/systems/reincarnation.rs"]

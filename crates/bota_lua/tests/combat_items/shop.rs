@@ -189,6 +189,13 @@ fn purchases_in_one_think_reserve_the_last_inventory_space() {
         let item = unit.items[0];
         unit.items = vec![item; 9];
         unit.items[8] = None;
+        if let Some(courier) = view
+            .units
+            .iter_mut()
+            .find(|u| u.kind == bota_proto::UnitKind::Courier && u.owner == Some(SlotId(0)))
+        {
+            courier.items = vec![item; bota_proto::limits::COURIER_ITEM_SLOTS];
+        }
         view.players
             .iter_mut()
             .find(|player| player.slot == SlotId(0))
@@ -298,6 +305,14 @@ fn down_shopper(
     let last = bag.slots.len() - 1;
     bag.slots[last] = None;
     world.seats[0].stash.slots.fill(Some(blocker));
+    if let Some(courier) = world.seats[0].courier {
+        world
+            .inventory
+            .get_mut(courier)
+            .expect("courier bag")
+            .slots
+            .fill(Some(blocker));
+    }
     let streams = local.step(&[&[], &[]]).expect("publish arranged respawn");
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);

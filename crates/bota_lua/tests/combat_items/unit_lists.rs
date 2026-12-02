@@ -44,6 +44,7 @@ fn sees_enemy(session: &ClientSession) -> bool {
 fn global_unit_lists_include_visible_units_and_drop_remembered_enemies_from_both_sides() {
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        local.world_mut().creeps_halted = true;
         let slot = SlotId(index as u8);
         let mut lua = team(side, slot);
         lua.add_script(slot, ScriptKind::Takeover, "visible_lists", br#"
@@ -115,8 +116,10 @@ fn global_unit_lists_include_visible_units_and_drop_remembered_enemies_from_both
             .find(|unit| unit.kind == UnitKind::Hero && unit.team == sessions[index].enemy())
             .expect("visible enemy")
             .id;
-        let mut positions = [center; 2];
-        positions[index] = bota_core::fountain_pos(sessions[index].map(), side);
+        let positions = [
+            bota_core::fountain_pos(sessions[index].map(), Team::Radiant),
+            bota_core::fountain_pos(sessions[index].map(), Team::Dire),
+        ];
         for _ in 0..1800 {
             if !sees_enemy(&sessions[index]) {
                 break;

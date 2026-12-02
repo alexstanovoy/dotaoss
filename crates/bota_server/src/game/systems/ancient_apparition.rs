@@ -963,6 +963,12 @@ impl World {
         }
     }
 
+    /// Whether `id` is Ancient Apparition's Cold Feet upgraded to point-targeted AoE by its L25 talent.
+    pub(crate) fn is_aoe_cold_feet(&self, entity: Entity, id: Ab) -> bool {
+        id == Ab::COLD_FEET
+            && self.lv_int(entity, &ANCIENT_APPARITION_COLD_FEET_V.area_of_effect, 0) > 0
+    }
+
     /// Cleans up Ancient Apparition runtime state on death, reincarnation, reset, or despawn.
     pub(crate) fn teardown_ancient_apparition(&mut self, entity: Entity, full: bool) {
         for hail in &mut self.ancient_apparition.hails {

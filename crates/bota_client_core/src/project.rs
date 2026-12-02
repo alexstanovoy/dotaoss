@@ -784,6 +784,11 @@ fn project_view_inner(
 
     v.ground_zones
         .retain(|z| z.team == team || oracle.sees_point(z.center));
+    for zone in &mut v.ground_zones {
+        if zone.team != team {
+            zone.remaining_ticks = 0;
+        }
+    }
 
     let scoreboard_units: BTreeSet<EntityId> = src.players.iter().filter_map(|p| p.unit).collect();
 
@@ -2077,6 +2082,7 @@ mod tests {
         dire_fountain.owner = None;
         dire_fountain.pos = Vec2::from_ints(14000, 14000);
 
+        let own_pos = own_hero.pos;
         let view = WorldView {
             tick: 50,
             viewer: None,
@@ -2204,14 +2210,32 @@ mod tests {
                 ticks_left: 60,
                 ticks_total: 90,
             }],
-            ground_zones: vec![GroundZoneView {
-                id: 0,
-                ability: AbilityId::MACROPYRE,
-                team: Team::Dire,
-                center: Vec2::from_ints(14000, 14000),
-                radius: 260,
-                remaining_ticks: 100,
-            }],
+            ground_zones: vec![
+                GroundZoneView {
+                    id: 0,
+                    ability: AbilityId::MACROPYRE,
+                    team: Team::Dire,
+                    center: Vec2::from_ints(14000, 14000),
+                    radius: 260,
+                    remaining_ticks: 100,
+                },
+                GroundZoneView {
+                    id: 1,
+                    ability: AbilityId::MACROPYRE,
+                    team: Team::Dire,
+                    center: own_pos,
+                    radius: 260,
+                    remaining_ticks: 100,
+                },
+                GroundZoneView {
+                    id: 2,
+                    ability: AbilityId::MACROPYRE,
+                    team: Team::Radiant,
+                    center: own_pos,
+                    radius: 260,
+                    remaining_ticks: 75,
+                },
+            ],
             ..Default::default()
         };
 
@@ -2264,7 +2288,17 @@ mod tests {
         assert_eq!(rad.lairs[0].predicted_respawn_at, None);
         assert_eq!(rad.predicted_power_rune, None);
         assert!(rad.teleports.is_empty());
-        assert!(rad.ground_zones.is_empty());
+        assert_eq!(rad.ground_zones.len(), 2);
+        assert_eq!(rad.ground_zones[0].id, 1);
+        assert_eq!(
+            rad.ground_zones[0].remaining_ticks, 0,
+            "visible enemy ground zone must redact remaining_ticks"
+        );
+        assert_eq!(rad.ground_zones[1].id, 2);
+        assert_eq!(
+            rad.ground_zones[1].remaining_ticks, 75,
+            "allied ground zone preserves remaining_ticks"
+        );
 
         // Event filtering keeps own Scan and strips enemy Scan.
         let evs = ServerMsg::Events {

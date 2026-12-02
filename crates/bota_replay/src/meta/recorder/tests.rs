@@ -679,10 +679,14 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
             _ => None,
         })
         .expect("inventory record");
+    let neutral_base = bota_proto::limits::HERO_ITEM_SLOTS
+        + 1
+        + bota_proto::limits::STASH_SLOTS
+        + bota_proto::limits::COURIER_ITEM_SLOTS;
     assert_eq!(inv[0], Some(bota_proto::ItemId::TANGO.0));
     assert_eq!(inv[9], Some(bota_proto::ItemId::TOWN_PORTAL_SCROLL.0));
     assert_eq!(inv[10], Some(bota_proto::ItemId::IRON_BRANCH.0));
     assert_eq!(inv[16], Some(bota_proto::ItemId::CLARITY.0));
-    assert_eq!(inv[22], Some(164));
-    assert_eq!(inv[23], Some(176));
+    assert_eq!(inv[neutral_base], Some(164));
+    assert_eq!(inv[neutral_base + 1], Some(176));
 }

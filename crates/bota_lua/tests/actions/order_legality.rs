@@ -69,12 +69,30 @@ fn fully_castable_accepts_one_charge_and_a_stored_rune_without_charges() {
 }
 
 #[test]
-fn fully_castable_rejects_mango_at_full_mana() {
-    // The fixture hero's full pool is supplied directly, without a tick of regeneration.
+fn fully_castable_accepts_mango_at_full_mana_and_rejects_zero_max_mana() {
+    // In Dota 7.42a, Enchanted Mango is usable at full mana when max_mana > 0, and rejected
+    // when the receiver has no proven mana pool (max_mana == 0).
     let (local, _) = support::opening(&[Team::Radiant, Team::Dire]);
     let hero = local.hero_of(0).expect("hero");
     let maximum = local.world().stats.get(hero).expect("stats").max_mana;
-    castable(ItemId::MANGO, 1, false, maximum, false);
+    castable(ItemId::MANGO, 1, false, maximum, true);
+    let session = session_with_view(|unit| {
+        unit.mana = 0;
+        unit.max_mana = 0;
+        let mut mango = unit.items[0].expect("catalogue item");
+        mango.id = ItemId::MANGO;
+        mango.aim = Some(bota_proto::Aim::Own);
+        mango.charges = Some(1);
+        mango.cooldown_left = 0;
+        mango.mute_left = 0;
+        mango.mana_cost = 0;
+        unit.items[0] = Some(mango);
+    });
+    assert_lua(
+        &session,
+        HeroId::SHADOW_FIEND,
+        br#"function Think() assert(not GetBot():GetItemInSlot(0):IsFullyCastable(), 'zero max mana') end"#,
+    );
 }
 
 #[test]

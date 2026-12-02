@@ -14,7 +14,7 @@ use syn::parse::{Parse, ParseStream, Parser};
 /// Keep separate ceilings so a reduction in one ID type cannot mask a new use of the other.
 const CEILINGS: [(&str, usize, usize); 11] = [
     ("config/ability.rs", 765, 0),
-    ("project.rs", 179, 7),
+    ("project.rs", 177, 7),
     ("systems/actions.rs", 57, 6),
     ("systems/cast.rs", 48, 0),
     ("systems/hitting.rs", 21, 27),
