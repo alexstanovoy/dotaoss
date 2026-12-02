@@ -246,8 +246,7 @@ struct RawUnitMeta {
 
 /// Optional stateful memory carried across ticks by [`TeamProjector`].
 struct StatefulMemory<'a> {
-    enemy_seen_level: &'a mut BTreeMap<SlotId, u8>,
-    enemy_seen_at: &'a mut BTreeMap<SlotId, u32>,
+    enemy_sightings: &'a mut BTreeMap<SlotId, (u8, u32)>,
     known_felled: &'a mut BTreeSet<u32>,
     known_planted: &'a mut BTreeSet<(i32, i32)>,
     known_planted_states: &'a mut BTreeMap<u32, PlantedTreeView>,
@@ -430,7 +429,6 @@ fn project_view_inner(
     let mut disguising_illusion_slots: BTreeMap<EntityId, SlotId> = BTreeMap::new();
     let mut visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>> = BTreeMap::new();
     let mut visible_enemy_unit_level: BTreeMap<SlotId, u8> = BTreeMap::new();
-    let mut visible_enemy_slots: BTreeSet<SlotId> = BTreeSet::new();
 
     for u in &v.units {
         if u.team == team {
@@ -442,7 +440,6 @@ fn project_view_inner(
                 visible_mischief_units.insert(u.id);
             } else {
                 visible_real_enemy_sheets.insert(slot, u.clone());
-                visible_enemy_slots.insert(slot);
                 visible_enemy_unit_level.insert(slot, u.level);
             }
         } else if u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
@@ -450,7 +447,6 @@ fn project_view_inner(
             && let Some(slot) = find_disguised_enemy_slot(u, &src.players, team)
         {
             disguising_illusion_slots.insert(u.id, slot);
-            visible_enemy_slots.insert(slot);
             visible_enemy_unit_level.entry(slot).or_insert(u.level);
             if let Some(real_id) = src.player(slot).and_then(|p| p.unit) {
                 visible_disguise_illusions
@@ -741,30 +737,26 @@ fn project_view_inner(
                 visible_player_body_by_slot.insert(pl.slot);
             }
             let has_standing_disguise = raw_disguise_groups.contains_key(&pl.slot);
-            let any_body_visible = real_visible || visible_enemy_slots.contains(&pl.slot);
-            if any_body_visible {
-                visible_enemy_slots.insert(pl.slot);
-            }
             if !real_visible || has_standing_disguise || is_mischief {
                 pl.unit = None;
             }
-            if let Some(mem) = state.as_mut() {
-                if any_body_visible {
-                    let lvl = visible_enemy_unit_level
-                        .get(&pl.slot)
-                        .copied()
-                        .unwrap_or(pl.level)
-                        .max(1);
-                    mem.enemy_seen_level.insert(pl.slot, lvl);
-                    mem.enemy_seen_at.insert(pl.slot, src.tick);
-                    pl.level = lvl;
-                    pl.seen_at = Some(src.tick);
+            let last_seen = state
+                .as_ref()
+                .and_then(|mem| mem.enemy_sightings.get(&pl.slot))
+                .copied();
+            pl.level = last_seen.map_or(1, |(level, _)| level);
+            pl.seen_at = last_seen.map(|(_, tick)| tick);
+            if let Some(&observed) = visible_enemy_unit_level.get(&pl.slot) {
+                // An illusion's spawn level can predate the last sighting of its hero.
+                pl.level = if real_visible {
+                    observed.max(1)
                 } else {
-                    pl.level = mem.enemy_seen_level.get(&pl.slot).copied().unwrap_or(1);
-                    pl.seen_at = mem.enemy_seen_at.get(&pl.slot).copied();
+                    pl.level.max(observed)
+                };
+                pl.seen_at = Some(src.tick);
+                if let Some(mem) = state.as_mut() {
+                    mem.enemy_sightings.insert(pl.slot, (pl.level, src.tick));
                 }
-            } else if !any_body_visible {
-                pl.seen_at = None;
             }
             pl.xp = 0;
             pl.creep_score = None;
@@ -1525,8 +1517,7 @@ pub struct TeamProjector {
     handle_rng: u64,
     active_disguises: BTreeMap<SlotId, ActiveDisguise>,
     // Stateful fog memory.
-    enemy_seen_level: BTreeMap<SlotId, u8>,
-    enemy_seen_at: BTreeMap<SlotId, u32>,
+    enemy_sightings: BTreeMap<SlotId, (u8, u32)>,
     known_felled: BTreeSet<u32>,
     known_planted: BTreeSet<(i32, i32)>,
     known_planted_states: BTreeMap<u32, PlantedTreeView>,
@@ -1574,8 +1565,7 @@ impl TeamProjector {
             next_local: 0,
             handle_rng: seed,
             active_disguises: BTreeMap::new(),
-            enemy_seen_level: BTreeMap::new(),
-            enemy_seen_at: BTreeMap::new(),
+            enemy_sightings: BTreeMap::new(),
             known_felled: BTreeSet::new(),
             known_planted: BTreeSet::new(),
             known_planted_states: BTreeMap::new(),
@@ -1735,8 +1725,7 @@ impl TeamProjector {
         self.refresh_sight(raw);
         let sight = self.sight_ground.as_ref();
         let state = StatefulMemory {
-            enemy_seen_level: &mut self.enemy_seen_level,
-            enemy_seen_at: &mut self.enemy_seen_at,
+            enemy_sightings: &mut self.enemy_sightings,
             known_felled: &mut self.known_felled,
             known_planted: &mut self.known_planted,
             known_planted_states: &mut self.known_planted_states,
@@ -2118,6 +2107,84 @@ mod tests {
         );
         let mut projector = TeamProjector::new(Team::Radiant);
         assert!(projector.project_view(&raw).felled_trees.is_empty());
+    }
+
+    #[test]
+    fn projection_without_history_uses_only_the_visible_enemy_level() {
+        let id = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let slot = SlotId(0);
+        let mut raw = WorldView {
+            tick: 60,
+            players: vec![test_player(slot, Team::Dire, HeroId::LINA, id)],
+            ..Default::default()
+        };
+        let sighting = |raw: &WorldView| {
+            let view = project_view_for_team(raw, Team::Radiant);
+            let enemy = view.player(slot).unwrap();
+            (enemy.level, enemy.seen_at)
+        };
+        assert_eq!(sighting(&raw), (1, None));
+        let mut hero = test_hero(
+            id,
+            Team::Dire,
+            slot,
+            HeroId::LINA,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        hero.level = 7;
+        raw.players[0].level = 7;
+        raw.units.push(hero);
+        assert_eq!(sighting(&raw), (7, Some(raw.tick)));
+    }
+
+    #[test]
+    fn projection_remembers_a_higher_enemy_level_when_only_an_older_illusion_is_seen() {
+        let id = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let slot = SlotId(0);
+        let mut copy = test_hero(
+            id,
+            Team::Dire,
+            slot,
+            HeroId::LINA,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        copy.id.idx += 1;
+        copy.level = 4;
+        let mut hero = copy.clone();
+        hero.id = id;
+        hero.level = 7;
+        hero.effects.clear();
+        let mut player = test_player(slot, Team::Dire, HeroId::LINA, id);
+        player.level = hero.level;
+        let mut raw = WorldView {
+            tick: 1,
+            units: vec![hero],
+            players: vec![player],
+            ..Default::default()
+        };
+        let mut projector = TeamProjector::new(Team::Radiant);
+        let _ = projector.project_view(&raw);
+        raw.tick += 1;
+        raw.units[0].seen_by.as_mut().unwrap().radiant = false;
+        raw.units.push(copy);
+        let view = projector.project_view(&raw);
+        let enemy = view.player(slot).unwrap();
+        assert_eq!((enemy.level, enemy.seen_at), (7, Some(raw.tick)));
+        let view = project_view_for_team(&raw, Team::Radiant);
+        let enemy = view.player(slot).unwrap();
+        assert_eq!((enemy.level, enemy.seen_at), (4, Some(raw.tick)));
     }
 
     #[test]
