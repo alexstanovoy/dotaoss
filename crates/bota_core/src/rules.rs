@@ -1441,10 +1441,8 @@ pub const ARMOR_SCALE: i32 = 6;
 
 /// Gold each seat starts the match with.
 pub const STARTING_GOLD: i32 = 600;
-/// Seconds of hero selection: Dota's default (Liquipedia, *Game Modes*: All
-/// Pick has 75 "instead of the default 60"; Solo Mid and Mid Only set none
-/// of their own).
-pub const PICK_SECS: u64 = 60;
+/// Seconds of hero selection: Dota 7.42a All Pick (`dota_heropicker_ap_select_time = 75`).
+pub const PICK_SECS: u64 = 75;
 /// Seconds past the selection time after which a seat still without a hero
 /// is given a random one (Liquipedia, *Game Modes*, Ranked All Pick: "if a
 /// player fails to pick a hero and loses gold for more than 30 seconds,

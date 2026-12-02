@@ -764,12 +764,15 @@ pub const COURIER: UnitDef = UnitDef {
 };
 
 /// The slots a courier carries, in the order they are shown: Dota's `Ability1..` of its unit.
-pub const COURIER_ABILITIES: [AbilityId; 5] = [
+pub const COURIER_ABILITIES: [AbilityId; 8] = [
     AbilityId::TAKE_STASH,
     AbilityId::RETURN_ITEMS,
     AbilityId::BURST,
     AbilityId::DELIVER,
     AbilityId::SHIELD,
+    AbilityId::COURIER_GO_TO_SECRET_SHOP,
+    AbilityId::COURIER_AUTODELIVER,
+    AbilityId::COURIER_RETURN_STASH,
 ];
 
 /// An observer ward: it sees far and the other side cannot see it.
