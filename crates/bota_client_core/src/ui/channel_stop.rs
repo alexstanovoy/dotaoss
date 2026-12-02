@@ -132,10 +132,9 @@ impl App {
                 .and_then(bota_core::hero_def)
                 .and_then(|def| def.innate)
                 == Some(AbilityId::OBLIVION_SAVANT)
-                || hero
-                    .abilities
-                    .iter()
-                    .any(|a| a.id == AbilityId::OBLIVION_SAVANT && a.level > 0));
+                || hero.abilities.iter().any(|a| {
+                    a.id == AbilityId::OBLIVION_SAVANT && a.level.is_some_and(|level| level > 0)
+                }));
         match order {
             Order::Cast { slot, .. } => {
                 let Some(id) = hero.abilities.get(usize::from(slot.0)).map(|held| held.id) else {

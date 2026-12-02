@@ -56,6 +56,7 @@ fn workshop_unit_reads_use_only_current_enemy_observations() {
             .unwrap();
         enemy.last_attack_at = Some(30);
         enemy.unit.items = vec![Some(treads_item(None))];
+        enemy.unit.statuses.bits |= bota_proto::StatusFlags::HEXED | bota_proto::StatusFlags::MUTED;
         enemy.unit.effects.push(EffectView {
             id: EffectId::LION_VOODOO,
             ticks_left: None,
@@ -69,7 +70,7 @@ fn workshop_unit_reads_use_only_current_enemy_observations() {
             .iter_mut()
             .find(|u| u.unit.id.idx == 502)
             .unwrap();
-        neutral.unit.neutral = Some(bota_core::NeutralKind::GraniteGolem.id());
+        neutral.unit.neutral_creep = Some(bota_core::NeutralKind::GraniteGolem.id());
     });
     rig.run(r#"
         local bot = GetBot()

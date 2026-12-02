@@ -90,9 +90,9 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
             .enumerate()
             .find(|(_, ability)| {
                 ability.id == id
-                    && ability.level > 0
+                    && ability.level.is_some_and(|level| level > 0)
                     && ability.cooldown_left == 0
-                    && ability.mana_cost.max(0) <= courier.mana
+                    && ability.mana_cost.unwrap_or(i32::MAX).max(0) <= courier.mana
             })
             .and_then(|(slot, _)| u8::try_from(slot).ok())
             .map(|slot| Order::Cast {

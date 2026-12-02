@@ -525,7 +525,11 @@ fn reflection_has_no_player_authority_or_shared_vision_and_shows_only_its_own_sh
     assert_eq!(copy.owner, None);
     assert_eq!(copy.hero, Some(HeroId::PUDGE));
     assert_eq!(copy.level, 1);
-    assert_eq!(copy.vision_radius, Fixed::ZERO);
+    assert_eq!(copy.vision_radius, None);
+    assert_eq!(
+        fx.world.view_full().unit(unit).unwrap().vision_radius,
+        Some(Fixed::ZERO)
+    );
     assert!(
         copy.effects
             .iter()

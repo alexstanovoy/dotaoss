@@ -666,7 +666,7 @@ fn told_and_hero_sight(world: &World, mark: Entity) -> (bool, i32) {
         .find(|u| u.kind == UnitKind::Hero)
         .expect("its own hero is always told");
     let told = view.units.iter().any(|u| u.id == wire_id(mark));
-    (told, hero.vision_radius.to_int())
+    (told, hero.vision_radius.unwrap().to_int())
 }
 
 #[test]
@@ -726,6 +726,7 @@ fn a_tier_one_tower_sees_less_far_by_night_than_the_towers_behind_it() {
             .find(|u| u.id == wire_id(tower))
             .expect("every building is told")
             .vision_radius
+            .unwrap()
             .to_int()
     };
     assert_eq!(sight_of(1), 800);
@@ -1751,24 +1752,24 @@ fn enemy_ability_cooldown_and_cheat_mana_cost_rate_stay_with_its_side() {
     let spec = shown(&world, None, enemy);
     let foe = shown(&world, Some(Team::Radiant), enemy);
     for (label, view) in [("own", &own), ("spectator", &spec)] {
-        assert_eq!(view.abilities[0].level, 1, "{label} level");
+        assert_eq!(view.abilities[0].level, Some(1), "{label} level");
         assert_eq!(view.abilities[0].cooldown_left, 90, "{label} cooldown");
         assert_eq!(
             view.abilities[0].mana_cost,
-            base_cost / 2,
+            Some(base_cost / 2),
             "{label} cheated mana cost"
         );
     }
     assert_eq!(
-        foe.abilities[0].level, 1,
-        "enemy ability level must remain public"
+        foe.abilities[0].level, None,
+        "enemy ability level is private"
     );
     assert_eq!(
         foe.abilities[0].cooldown_left, 0,
         "enemy ability cooldown_left must be zeroed"
     );
     assert_eq!(
-        foe.abilities[0].mana_cost, base_cost,
+        foe.abilities[0].mana_cost, None,
         "enemy ability mana_cost must not leak hidden cheat mana_cost_rate_bp"
     );
 }
@@ -2596,10 +2597,10 @@ fn visible_enemy_ability_view_hides_upgraded_range() {
             .expect("Enfeeble")
             .range
     };
-    assert_eq!(range_in(Team::Dire), expected_own);
+    assert_eq!(range_in(Team::Dire), Some(expected_own));
     assert_eq!(
         range_in(Team::Radiant),
-        static_base,
+        None,
         "enemy AbilityView.range must not leak hidden upgrades or learned level scaling"
     );
 }
@@ -3256,4 +3257,61 @@ fn cross_seat_disguising_illusion_masks_owner_slot_when_mimicked_hero_is_fogged(
         Some(bota_proto::SlotId(5)),
         "enemy view of cross-seat disguising illusion must mask owner to mimicked hero's slot"
     );
+}
+
+#[test]
+fn wire_observation_permissions_match_replay_projection() {
+    use bota_proto::{SlotId, StatusFlags, TimeOfDayOverride};
+    let mut world = World::new();
+    let at = Vec2::from_ints(1000, 1000);
+    seat_hero(&mut world, 0, Team::Radiant, at);
+    let enemy = seat_hero(&mut world, 1, Team::Dire, at + Vec2::from_ints(100, 0));
+    seat_hero(&mut world, 2, Team::Dire, at + Vec2::from_ints(200, 0));
+    world.settle();
+    world.seats[1].abandoned = true;
+    let stats = world.stats.get_mut(enemy).unwrap();
+    stats.flying_vision = true;
+    stats.true_sight_immune = true;
+    stats.true_sight = Fixed::from_int(500);
+    world.phoenix.supernova_day_until = world.tick + 30;
+
+    let raw = world.view_full();
+    let live = world.view(Team::Radiant);
+    let replay = bota_client_core::project_view_for_team(&raw, Team::Radiant);
+    let full_enemy = raw.unit(wire_id(enemy)).unwrap();
+    assert!(full_enemy.vision_radius.is_some());
+    assert_eq!(full_enemy.true_sight_radius, Some(Fixed::from_int(500)));
+    assert_eq!(full_enemy.controllable_by, Some(1 << 2));
+    assert_eq!(
+        full_enemy.statuses.bits & StatusFlags::PRIVATE,
+        StatusFlags::PRIVATE
+    );
+    for projected in [&live, &replay] {
+        let enemy = projected.unit(wire_id(enemy)).unwrap();
+        assert_eq!(
+            (
+                enemy.vision_radius,
+                enemy.true_sight_radius,
+                enemy.controllable_by
+            ),
+            (None, None, None)
+        );
+        assert_eq!(enemy.statuses.bits & StatusFlags::PRIVATE, 0);
+        assert_eq!(projected.player(SlotId(1)).unwrap().reliable_gold, None);
+        assert!(projected.player(SlotId(1)).unwrap().abandoned);
+        assert!(
+            projected
+                .talents
+                .iter()
+                .all(|talent| talent.slot == SlotId(0))
+        );
+        assert_eq!(projected.time_of_day_override, Some(TimeOfDayOverride::Day));
+    }
+    let allied = world.view(Team::Dire);
+    assert_eq!(
+        allied.unit(wire_id(enemy)).unwrap().controllable_by,
+        Some(1 << 2)
+    );
+    assert_eq!(allied.player(SlotId(1)).unwrap().reliable_gold, Some(0));
+    assert!(allied.talents.iter().all(|talent| talent.slot != SlotId(0)));
 }

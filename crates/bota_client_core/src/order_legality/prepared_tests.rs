@@ -15,7 +15,6 @@ fn shop_view(map: &MapDef) -> WorldView {
         mana_cost: 0,
         range: 1200,
         aim: Some(Aim::Point),
-        for_sale: false,
         owner: SlotId(0),
         selling: Some(false),
         dispenser: None,

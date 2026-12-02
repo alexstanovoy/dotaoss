@@ -161,7 +161,11 @@ impl PseudoQueue {
     /// Records the order `seq` given to `body` on the snapshot of `tick`, as the body stands in
     /// it. Orders to the unit's Shift queue are read from its view, not recorded here.
     pub fn give(&mut self, seq: u32, issued: IssuedOrder, tick: u32, body: &UnitView) {
-        self.give_with_neutral(seq, issued, tick, body, None);
+        let neutral = body
+            .neutral
+            .zip(body.owner)
+            .and_then(|(equipment, owner)| crate::neutral_as_item(equipment, owner));
+        self.give_with_neutral(seq, issued, tick, body, neutral.as_ref());
     }
 
     /// Like [`Self::give`], also resolving [`ItemSlot::NEUTRAL`] against `neutral` so immediate
@@ -340,7 +344,7 @@ impl OwedOrders {
     }
 }
 
-const fn has_status(unit: &UnitView, flag: u16) -> bool {
+const fn has_status(unit: &UnitView, flag: u32) -> bool {
     unit.statuses.bits & flag != 0
 }
 
@@ -423,7 +427,7 @@ pub(super) mod tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             town_portal: None,
-            neutral: None,
+            neutral_creep: None,
             cast: casting.then_some(CastView {
                 ability: Some(AbilityId::RAZE_NEAR),
                 goes_off_in: 5,
@@ -452,8 +456,8 @@ pub(super) mod tests {
             magic_resist: Fixed::from_ratio(25, 100),
             collision: Fixed::from_int(27),
             bound: Fixed::from_int(24),
-            vision_radius: Fixed::from_int(1800),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(1800)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -463,6 +467,8 @@ pub(super) mod tests {
             abilities: Vec::new(),
             items: vec![None; 9],
             effects: Vec::new(),
+            controllable_by: None,
+            neutral: None,
         }
     }
 
@@ -478,7 +484,6 @@ pub(super) mod tests {
             mana_cost: def.mana_cost,
             range: def.cast_range,
             aim: def.aim,
-            for_sale: false,
             owner: SlotId(0),
             selling: Some(false),
             dispenser: None,
@@ -538,15 +543,14 @@ pub(super) mod tests {
         let mut body = dummy_body(100, true);
         body.abilities.push(AbilityView {
             id: AbilityId::RAZE_NEAR,
-            level: 1,
+            level: Some(1),
             max_level: 4,
             cooldown_left: 0,
-            mana_cost: 75,
-            range: 200,
+            mana_cost: Some(75),
+            range: Some(200),
             aim: Aim::Own,
             passive: false,
             on: false,
-            can_level: false,
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,

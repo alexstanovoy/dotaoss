@@ -67,8 +67,6 @@ pub struct Recorder {
     /// The buildings seen on the map, with their kind and side.
     structures: HashMap<EntityId, (UnitKind, Team)>,
     structure_records: u32,
-    /// Latest equipped neutral `(artifact, enchantment)` per seat slot.
-    neutrals: [[Option<u16>; 2]; bota_proto::limits::MAX_SEATS],
     recorded_leaves: [bool; bota_proto::limits::MAX_SEATS],
     recorded_names: [bool; bota_proto::limits::MAX_SEATS],
     identities: [Option<SeatIdentity>; bota_proto::limits::MAX_SEATS],
@@ -93,7 +91,6 @@ impl Default for Recorder {
             heroes: HashMap::new(),
             structures: HashMap::new(),
             structure_records: 0,
-            neutrals: [[None; 2]; bota_proto::limits::MAX_SEATS],
             recorded_leaves: [false; bota_proto::limits::MAX_SEATS],
             recorded_names: [false; bota_proto::limits::MAX_SEATS],
             identities: std::array::from_fn(|_| None),
@@ -390,12 +387,7 @@ impl Recorder {
         let (last_hits, denies) = player
             .creep_score
             .map_or((0, 0), |c| (c.last_hits, c.denies));
-        let neutral = self
-            .neutrals
-            .get(usize::from(player.slot.0))
-            .copied()
-            .unwrap_or([None; 2]);
-        let items = carried(view, player, neutral);
+        let items = carried(view, player);
         let held = &mut self.seats[at];
         held.stats.clear();
         held.stats.extend([
@@ -477,17 +469,6 @@ impl Recorder {
                 credited_hero.as_deref().copied().or(*killer),
                 bounty.unwrap_or(0),
             ),
-            EventKind::NeutralEquipped {
-                slot,
-                artifact,
-                enchantment,
-                ..
-            } => {
-                if let Some(entry) = self.neutrals.get_mut(usize::from(slot.0)) {
-                    let opt = |id: bota_proto::ItemId| (id.0 != 0).then_some(id.0);
-                    *entry = [opt(*artifact), opt(*enchantment)];
-                }
-            }
             EventKind::ItemBought { slot, item } => {
                 self.out.push(
                     &MetaRecord::Purchase {
@@ -685,15 +666,19 @@ fn is_illusion(unit: &bota_proto::UnitView) -> bool {
 /// - `10..16`: home stash (6)
 /// - `16..25`: courier bag (9)
 /// - `25..27`: neutral artifact & enchantment (2)
-fn carried(view: &WorldView, player: &PlayerView, neutral: [Option<u16>; 2]) -> Vec<Option<u16>> {
+fn carried(view: &WorldView, player: &PlayerView) -> Vec<Option<u16>> {
     use bota_proto::limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS, STASH_SLOTS};
 
-    let (bag, town_portal) = if let Some(unit) = player.unit.and_then(|id| view.unit(id)) {
-        (unit.items.as_slice(), unit.town_portal.as_ref())
+    let (bag, town_portal, neutral) = if let Some(unit) = player.unit.and_then(|id| view.unit(id)) {
+        (
+            unit.items.as_slice(),
+            unit.town_portal.as_ref(),
+            unit.neutral,
+        )
     } else if let Some(kit) = player.kit.as_ref() {
-        (kit.items.as_slice(), kit.town_portal.as_ref())
+        (kit.items.as_slice(), kit.town_portal.as_ref(), kit.neutral)
     } else {
-        (&[][..], None)
+        (&[][..], None, None)
     };
     let stash = player.stash.as_deref().unwrap_or(&[]);
     let courier = view
@@ -719,6 +704,11 @@ fn carried(view: &WorldView, player: &PlayerView, neutral: [Option<u16>; 2]) -> 
     out.push(town_portal.map(|i| i.id.0));
     push_fixed(&mut out, stash, STASH_SLOTS);
     push_fixed(&mut out, courier, COURIER_ITEM_SLOTS);
-    out.extend(neutral);
+    out.push(neutral.map(|slot| slot.artifact.0));
+    out.push(
+        neutral
+            .and_then(|slot| slot.enchantment)
+            .map(|ench| ench.item.0),
+    );
     out
 }

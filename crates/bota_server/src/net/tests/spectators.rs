@@ -401,15 +401,11 @@ fn delayed_spectator_mid_match_join_and_view_as_rehydrate_neutral_state_without_
     // when Radiant crafted, and BEFORE `future_dire_tick` when Dire got 5 Madstone!).
     step(&mut c1, &mut c2);
     let target = step(&mut c1, &mut c2) - delay;
-    let (viewer, events1) = delayed_tick_events(&mut watcher, target);
+    let (viewer, equipment, events1) = delayed_tick_events(&mut watcher, target);
     assert_eq!(viewer, None);
     assert!(
-        events1.iter().any(|e| matches!(
-            e,
-            bota_proto::EventKind::NeutralEquipped { slot, tier, .. }
-                if *slot == SlotId(0) && *tier == 1
-        )),
-        "mid-match delayed spectator must receive Radiant NeutralEquipped catch-up: {events1:?}"
+        equipment.is_some(),
+        "delayed snapshot carries the crafted neutral"
     );
     assert!(
         !events1.iter().any(|e| matches!(
@@ -423,33 +419,34 @@ fn delayed_spectator_mid_match_join_and_view_as_rehydrate_neutral_state_without_
     watcher.send(&ClientMsg::ViewAs {
         seat: Some(SlotId(0)),
     });
-    let events2 = (0..delay)
+    let equipment2 = (0..delay)
         .find_map(|_| {
             let target = step(&mut c1, &mut c2) - delay;
-            let (viewer, events) = delayed_tick_events(&mut watcher, target);
-            (viewer == Some(Team::Radiant)).then_some(events)
+            let (viewer, equipment, _) = delayed_tick_events(&mut watcher, target);
+            (viewer == Some(Team::Radiant)).then_some(equipment)
         })
         .expect("delayed snapshot switched to Radiant");
-    assert!(
-        events2.iter().any(|e| matches!(
-            e,
-            bota_proto::EventKind::NeutralEquipped { slot, tier, .. }
-                if *slot == SlotId(0) && *tier == 1
-        )),
-        "delayed spectator ViewAs(Radiant) must re-hydrate Radiant NeutralEquipped: {events2:?}"
-    );
+    assert_eq!(equipment2.unwrap().artifact, equipment.unwrap().artifact);
 }
 
 /// Read the qualifying snapshot's events as well as events from any ticks the writer combined.
 fn delayed_tick_events(
     watcher: &mut TestClient,
     target: u32,
-) -> (Option<Team>, Vec<bota_proto::EventKind>) {
+) -> (
+    Option<Team>,
+    Option<bota_proto::NeutralEquipmentView>,
+    Vec<bota_proto::EventKind>,
+) {
     let mut messages = watcher.collect_through_tick(target);
     let Some(ServerMsg::Snapshot { view }) = messages.last() else {
         unreachable!("collected through the delayed snapshot");
     };
     let (viewer, tick) = (view.viewer, view.tick);
+    let equipment = view
+        .player(SlotId(0))
+        .and_then(|player| view.unit(player.unit?))
+        .and_then(|unit| unit.neutral);
     messages.extend(
         watcher
             .collect_until(|msg| matches!(msg, ServerMsg::Events { tick: at, .. } if *at == tick)),
@@ -468,7 +465,7 @@ fn delayed_tick_events(
             _ => {}
         }
     }
-    (viewer, events)
+    (viewer, equipment, events)
 }
 
 fn setup_crafted_lockstep_match(key: SeatKey) -> (std::net::SocketAddr, TestClient, TestClient) {
@@ -546,7 +543,8 @@ fn reconnecting_seat_receives_own_neutral_catchup_once_without_cross_team_leak()
 
     let mut dire_messages = collect_and_ack_snapshot(&mut c2);
 
-    let r_tick1 = rejoined.recv_until(snapshot).tick;
+    let rejoin_view = rejoined.recv_until(snapshot);
+    let r_tick1 = rejoin_view.tick;
     let events1 = rejoined.recv_until(|msg| match msg {
         ServerMsg::Events { tick, events } if tick == r_tick1 => Some(events),
         _ => None,
@@ -559,13 +557,8 @@ fn reconnecting_seat_receives_own_neutral_catchup_once_without_cross_team_leak()
         )),
         "rejoined seat must receive own NeutralCrafting on first tick: {events1:?}"
     );
-    assert!(
-        events1.iter().any(|e| matches!(
-            e,
-            bota_proto::EventKind::NeutralEquipped { slot, tier, .. } if *slot == SlotId(0) && *tier == 1
-        )),
-        "rejoined seat must receive own NeutralEquipped on first tick: {events1:?}"
-    );
+    let hero = rejoin_view.player(SlotId(0)).unwrap().unit.unwrap();
+    assert!(rejoin_view.unit(hero).unwrap().neutral.is_some());
     assert!(
         !events1.iter().any(|e| matches!(
             e,
@@ -582,11 +575,9 @@ fn reconnecting_seat_receives_own_neutral_catchup_once_without_cross_team_leak()
         _ => None,
     });
     assert!(
-        !events2.iter().any(|e| matches!(
-            e,
-            bota_proto::EventKind::NeutralCrafting(_)
-                | bota_proto::EventKind::NeutralEquipped { .. }
-        )),
+        !events2
+            .iter()
+            .any(|e| matches!(e, bota_proto::EventKind::NeutralCrafting(_))),
         "needs_neutral_sync must clear after first tick: {events2:?}"
     );
     dire_messages.extend(
@@ -596,16 +587,13 @@ fn reconnecting_seat_receives_own_neutral_catchup_once_without_cross_team_leak()
 }
 
 fn assert_no_radiant_neutral_catchup(dire_messages: Vec<ServerMsg>) {
-    // The heroes never see each other, so Dire receives no NeutralEquipped through vision either.
+    // The heroes start in fog, so Dire receives no Radiant hero equipment.
     for msg in dire_messages {
         if let ServerMsg::Events { tick, events } = msg {
             assert!(
                 !events.iter().any(|e| matches!(
                     e,
                     bota_proto::EventKind::NeutralCrafting(v) if v.slot == SlotId(0)
-                ) || matches!(
-                    e,
-                    bota_proto::EventKind::NeutralEquipped { slot, .. } if *slot == SlotId(0)
                 )),
                 "Dire seat must never receive Radiant neutral catch-up at tick {tick}: {events:?}"
             );

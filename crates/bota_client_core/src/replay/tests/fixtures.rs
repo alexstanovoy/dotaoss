@@ -58,8 +58,6 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 kills: 0,
                 deaths: 0,
                 assists: 0,
-                last_hits: 0,
-                denies: 0,
                 respawn_left: 0,
                 creep_score: Some(bota_proto::CreepScore {
                     last_hits: 0,
@@ -74,6 +72,8 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
                 current_net_worth: None,
                 courier_bag: None,
                 courier_respawn_left: None,
+                reliable_gold: None,
+                abandoned: false,
             }],
             ..Default::default()
         },

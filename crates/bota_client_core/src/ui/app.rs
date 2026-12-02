@@ -1190,8 +1190,14 @@ impl App {
     /// Whether a unit is one this seat drives.
     pub fn drives(&self, id: EntityId) -> bool {
         self.view()
-            .and_then(|view| view.unit(id)?.owner)
-            .is_some_and(|owner| self.controls_seat(owner))
+            .and_then(|view| view.unit(id))
+            .is_some_and(|body| {
+                if let (Some(mine), Some(mask)) = (self.my_slot, body.controllable_by) {
+                    mask & (1u16 << mine.0) != 0
+                } else {
+                    body.owner.is_some_and(|owner| self.controls_seat(owner))
+                }
+            })
     }
 
     fn controls_seat(&self, slot: SlotId) -> bool {
@@ -1275,25 +1281,6 @@ impl App {
         self.session()?.lair_status(index, self.fog_team())
     }
 
-    /// Whether the current viewer may observe `slot`'s equipped neutral item and slot state.
-    fn may_see_neutral_slot(&self, slot: SlotId) -> bool {
-        let Some(team) = self.fog_team() else {
-            return true;
-        };
-        let Some(player) = self.player(slot) else {
-            return false;
-        };
-        player.team == team
-            || self.view().is_some_and(|view| {
-                view.units.iter().any(|unit| {
-                    unit.team == player.team
-                        && unit.kind == UnitKind::Hero
-                        && unit.owner == Some(slot)
-                        && self.sees(unit.seen_by)
-                })
-            })
-    }
-
     /// A seat's private neutral crafting state (Madstone, cap, offers), gated by `fog_team()`.
     /// Full spectators and full replays see both teams; live players, `ViewAs` spectators, and
     /// replay POV see only the watched team.
@@ -1311,39 +1298,30 @@ impl App {
         self.neutral_crafting(self.panel_slot()?)
     }
 
-    /// A seat's equipped neutral item, visible to full spectators/replays, same-team viewers, or
-    /// when the hero unit is visible in the current view.
-    pub fn neutral_slot(&self, slot: SlotId) -> Option<crate::NeutralEquipped> {
-        self.may_see_neutral_slot(slot)
-            .then(|| self.session()?.neutral_slot(slot))
-            .flatten()
+    /// Neutral equipment of the seat's disclosed hero body or fallen kit.
+    pub fn neutral_slot(&self, slot: SlotId) -> Option<bota_proto::NeutralEquipmentView> {
+        let view = self.view()?;
+        if let Some(team) = self.fog_team()
+            && view.viewer.is_none()
+            && view.player(slot)?.team != team
+        {
+            let projected = crate::project_view_for_team(view, team);
+            return crate::session::neutral_in_view(&projected, slot);
+        }
+        crate::session::neutral_in_view(view, slot)
     }
 
     /// Equipped neutral item of the seat shown on the bottom panel.
-    pub fn panel_neutral_slot(&self) -> Option<crate::NeutralEquipped> {
+    pub fn panel_neutral_slot(&self) -> Option<bota_proto::NeutralEquipmentView> {
         self.neutral_slot(self.panel_slot()?)
     }
 
-    /// Runtime active/cooldown/cost state of a seat's neutral slot.
-    pub fn neutral_slot_state(&self, slot: SlotId) -> Option<crate::NeutralSlotState> {
-        self.may_see_neutral_slot(slot)
-            .then(|| self.session()?.neutral_slot_state(slot))
-            .flatten()
-    }
-
-    /// Runtime active/cooldown/cost state of the bottom panel seat's neutral slot.
-    pub fn panel_neutral_slot_state(&self) -> Option<crate::NeutralSlotState> {
-        self.neutral_slot_state(self.panel_slot()?)
-    }
-
-    /// Synthesized [`ItemView`] for a seat's equipped neutral artifact at the latest tick.
+    /// Equipped neutral artifact in inventory slot form.
     pub fn neutral_item_view(&self, slot: SlotId) -> Option<bota_proto::ItemView> {
-        self.may_see_neutral_slot(slot)
-            .then(|| self.session()?.neutral_item_view(slot))
-            .flatten()
+        crate::session::neutral_as_item(self.neutral_slot(slot)?, slot)
     }
 
-    /// Synthesized [`ItemView`] for the bottom panel seat's equipped neutral artifact.
+    /// Equipped neutral artifact of the bottom panel body in inventory slot form.
     pub fn panel_neutral_item_view(&self) -> Option<bota_proto::ItemView> {
         self.neutral_item_view(self.panel_slot()?)
     }

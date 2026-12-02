@@ -100,7 +100,10 @@ fn read(
         "GetBoundingRadius" => fixed_f64(unit.bound),
         "GetEvasion" => fixed_f64(unit.evasion),
         "GetFacing" => f64::from(i32::from(unit.facing.brads) * 360 / 65536),
-        "GetPrimaryAttribute" => f64::from(unit.primary.map_or(-1, attribute)),
+        "GetPrimaryAttribute" => f64::from(
+            unit.primary
+                .map_or(if state.hero(id).is_some() { 3 } else { -1 }, attribute),
+        ),
         "GetAttributeValue" => f64::from(
             unit.attributes
                 .of(match chosen {

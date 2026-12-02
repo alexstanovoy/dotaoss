@@ -85,7 +85,7 @@ fn goal(
         if let Some(item) = state.item(unit, ItemSlot(slot))
             && item.owner == state.current_slot
         {
-            held.push(*item);
+            held.push(item);
         }
     }
     if let Some(courier) = snapshot.units.iter().find(|known| {

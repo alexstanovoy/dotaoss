@@ -114,7 +114,6 @@ fn query_snapshot(
             pos: position,
             facing: bota_proto::Angle::default(),
             team: Team::Dire,
-            ability: None,
             source: None,
             target: populated.then_some(own),
             inflictor: None,

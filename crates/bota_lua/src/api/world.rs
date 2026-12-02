@@ -268,6 +268,13 @@ fn time_of_day(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaE
     vm.charge_fuel(8)?;
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
+    if let Some(override_) = snapshot.time_of_day_override {
+        let phase = match override_ {
+            bota_proto::TimeOfDayOverride::Day => 0.5,
+            bota_proto::TimeOfDayOverride::Night => 0.0,
+        };
+        return vm.results(&[Value::Number(phase)]);
+    }
     let (phase, cycle) = bota_core::day_phase(
         snapshot.day_tick,
         bota_core::rules::Schedule::of(snapshot.horn),

@@ -465,23 +465,29 @@ fn neutral_crafting_keeps_wire_tags_and_enforces_offer_bounds() {
     let too_many_enchantments =
         postcard::to_allocvec(&view(1, MAX_NEUTRAL_ENCHANTMENTS + 1)).expect("encode");
     assert!(postcard::from_bytes::<EventKind>(&too_many_enchantments).is_err());
-    let equipped = EventKind::NeutralEquipped {
-        slot: SlotId(1),
+}
+
+#[test]
+fn neutral_equipment_roundtrips_with_optional_enchantment_and_private_cost() {
+    let equipment = NeutralEquipmentView {
         artifact: ItemId(164),
-        enchantment: ItemId(176),
-        enchantment_level: 1,
-        tier: 1,
+        enchantment: Some(NeutralEnchantmentView {
+            item: ItemId(176),
+            level: 1,
+        }),
+        cooldown_left: 900,
+        mana_cost: Some(40),
+        active: true,
     };
-    assert_eq!(postcard::to_allocvec(&equipped).expect("encode")[0], 33);
-    assert_eq!(roundtrip(&equipped), equipped);
-    let slot_state = EventKind::NeutralSlotState {
-        slot: SlotId(1),
-        ready_at: 900,
+    assert_eq!(roundtrip(&equipment), equipment);
+    let unenchanted = NeutralEquipmentView {
+        enchantment: None,
+        cooldown_left: 0,
+        mana_cost: None,
         active: false,
-        mana_cost: 40,
+        ..equipment
     };
-    assert_eq!(postcard::to_allocvec(&slot_state).expect("encode")[0], 34);
-    assert_eq!(roundtrip(&slot_state), slot_state);
+    assert_eq!(roundtrip(&unenchanted), unenchanted);
 }
 
 #[test]

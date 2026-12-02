@@ -50,7 +50,11 @@ fn engine_api_reads_filtered_state_and_issues_purchase_and_learning_orders() {
         support::fold(session, stream);
     }
     let hero = sessions[0].own_hero().expect("hero");
-    assert!(hero.abilities.iter().any(|ability| ability.level > 0));
+    assert!(
+        hero.abilities
+            .iter()
+            .any(|ability| ability.level.is_some_and(|level| level > 0))
+    );
     assert!(hero.items.iter().any(Option::is_some));
 }
 
@@ -361,7 +365,11 @@ fn legacy_immediate_action_names_issue_the_same_purchase_and_learning_orders() {
         support::fold(session, stream);
     }
     let hero = sessions[0].own_hero().expect("hero");
-    assert!(hero.abilities.iter().any(|ability| ability.level > 0));
+    assert!(
+        hero.abilities
+            .iter()
+            .any(|ability| ability.level.is_some_and(|level| level > 0))
+    );
     assert!(hero.items.iter().any(Option::is_some));
 }
 

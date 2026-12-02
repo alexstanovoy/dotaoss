@@ -40,9 +40,9 @@ fn ability_session(id: AbilityId, level: u8) -> ClientSession {
             .expect("actor");
         let mut ability = actor.abilities[0];
         ability.id = id;
-        ability.level = level;
+        ability.level = Some(level);
         ability.cooldown_left = 0;
-        ability.mana_cost = bota_core::ability_mana_cost(id, level);
+        ability.mana_cost = Some(bota_core::ability_mana_cost(id, level));
         actor.abilities = vec![ability];
         actor.mana = actor.max_mana;
         actor.attack_damage = 0;
@@ -52,6 +52,7 @@ fn ability_session(id: AbilityId, level: u8) -> ClientSession {
             generation: 0,
         };
         target.team = Team::Dire;
+        support::redact_enemy_unit(&mut target);
         target.owner = None;
         target.abilities.clear();
         target.items.clear();

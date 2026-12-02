@@ -65,7 +65,6 @@ fn blank_item(id: ItemId, owner: SlotId) -> ItemView {
         mana_cost: 0,
         range: 0,
         aim: None,
-        for_sale: false,
         owner,
         selling: Some(false),
         dispenser: None,
@@ -80,15 +79,14 @@ fn blank_item(id: ItemId, owner: SlotId) -> ItemView {
 fn blank_ability(id: AbilityId, level: u8, learnable: Option<bool>) -> AbilityView {
     AbilityView {
         id,
-        level,
+        level: Some(level),
         max_level: 4,
         cooldown_left: 0,
-        mana_cost: 0,
-        range: 600,
+        mana_cost: Some(0),
+        range: Some(600),
         aim: Aim::Unit,
         passive: false,
         on: false,
-        can_level: learnable == Some(true),
         learnable,
         charges: 0,
         charge_restore_left: 0,
@@ -120,8 +118,8 @@ fn blank_unit(id: u32, kind: UnitKind, team: Team, pos: Vec2, owner: Option<Slot
         magic_resist: Fixed::from_ratio(1, 4),
         collision: Fixed::from_int(24),
         bound: Fixed::from_int(24),
-        vision_radius: Fixed::from_int(1800),
-        true_sight_radius: Fixed::ZERO,
+        vision_radius: Some(Fixed::from_int(1800)),
+        true_sight_radius: Some(Fixed::ZERO),
         statuses: StatusFlags::default(),
         attributes: Attributes::default(),
         primary: None,
@@ -136,7 +134,7 @@ fn blank_unit(id: u32, kind: UnitKind, team: Team, pos: Vec2, owner: Option<Slot
         hp_regen: Fixed::from_int(2),
         mana_regen: Fixed::from_int(1),
         town_portal: None,
-        neutral: None,
+        neutral_creep: None,
         cast: None,
         queue: Vec::new(),
         status_resist: Fixed::ZERO,
@@ -154,6 +152,8 @@ fn blank_unit(id: u32, kind: UnitKind, team: Team, pos: Vec2, owner: Option<Slot
         attack_speed_fraction: 0,
         ability_layout_epoch: 0,
         active_item: None,
+        controllable_by: None,
+        neutral: None,
     }
 }
 
@@ -171,8 +171,6 @@ fn blank_player(slot: SlotId, hero: HeroId, unit: Option<EntityId>) -> PlayerVie
         kills: 0,
         deaths: 0,
         assists: 0,
-        last_hits: 0,
-        denies: 0,
         respawn_left: 0,
         creep_score: None,
         seen_at: Some(10),
@@ -184,6 +182,8 @@ fn blank_player(slot: SlotId, hero: HeroId, unit: Option<EntityId>) -> PlayerVie
         current_net_worth: Some(5000),
         courier_bag: None,
         courier_respawn_left: None,
+        reliable_gold: None,
+        abandoned: false,
     }
 }
 
@@ -231,6 +231,7 @@ fn client_dead_sell_empty_slot_reports_empty_slot_not_hero_dead() {
         town_portal: None,
         sellable_slots: 0,
         reincarnating: false,
+        neutral: None,
     });
     let (_statics, session, _view) = make_session(&info, Vec::new(), vec![player], Vec::new());
 
@@ -266,6 +267,7 @@ fn client_learn_while_dead_reports_cannot_learn_when_kit_forbids() {
         town_portal: None,
         sellable_slots: 0,
         reincarnating: false,
+        neutral: None,
     });
     let (_statics, session, _view) = make_session(&info, Vec::new(), vec![player], Vec::new());
 
@@ -416,6 +418,7 @@ fn client_living_courier_sell_at_shop_while_hero_dead_is_legal() {
         town_portal: None,
         sellable_slots: 0,
         reincarnating: false,
+        neutral: None,
     });
     let (_statics, session, _view) = make_session(&info, vec![courier], vec![player], Vec::new());
 

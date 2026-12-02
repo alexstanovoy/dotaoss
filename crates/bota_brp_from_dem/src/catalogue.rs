@@ -57,6 +57,9 @@ impl CatalogueIndex {
         for ability in &bota_core::ABILITIES {
             abilities_by_key.insert(ability.key, ability.id);
         }
+        for (id, key) in bota_core::REPLAY_ABILITY_IDS {
+            abilities_by_key.insert(key, id);
+        }
         for &(alias, canonical) in ABILITY_KEY_ALIASES {
             if let Some(&id) = abilities_by_key.get(canonical) {
                 abilities_by_key.entry(alias).or_insert(id);

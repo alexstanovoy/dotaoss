@@ -21,12 +21,12 @@
 //! # let player = PlayerView {
 //! #     slot: SlotId(0), team: Team::Radiant, hero: HeroId::PUDGE, unit: None,
 //! #     level: 1, xp: 0, gold: Some(0), stash: Some(vec![None; 6]), kit: None,
-//! #     kills: 0, deaths: 0, assists: 0, last_hits: 0, denies: 0, respawn_left: 0,
+//! #     kills: 0, deaths: 0, assists: 0, respawn_left: 0, abandoned: false, reliable_gold: Some(0),
 //! #     creep_score: None, seen_at: Some(1), backpack: None, bought_back_at: None, buyback: None, upgrades: None, scepter_active: None, current_net_worth: None, courier_bag: None, courier_respawn_left: None,
 //! # };
 //! # let mut view = WorldView {
 //! #     tick: 1, viewer: Some(Team::Radiant), players: vec![player.clone()],
-//! #     glyphs: vec![GlyphView { team: Team::Radiant, ready_in: 0, active_for: 0, ready_after: Some(0), charges: Some(1) }],
+//! #     glyphs: vec![GlyphView { team: Team::Radiant, active_for: 0, ready_after: Some(0), charges: Some(1) }],
 //! #     ..Default::default()
 //! # };
 //! // Use the seat's received view and the match's public map/rules/catalogue parameters.
@@ -182,7 +182,8 @@ fn ally_supernova_target(ready: Verdict, allied: bool, target: &UnitView) -> Ver
 }
 
 fn is_astral_spirit_candidate(body: &UnitView) -> bool {
-    body.kind == UnitKind::CreepNeutral && body.statuses.bits & StatusFlags::INVULNERABLE != 0
+    matches!(body.kind, UnitKind::CreepNeutral | UnitKind::Summon)
+        && body.statuses.bits & StatusFlags::INVULNERABLE != 0
 }
 
 fn command_control(body: &UnitView, order: Order) -> Verdict {
@@ -342,6 +343,15 @@ impl OrderContext<'_> {
         }
     }
 
+    pub(super) fn controls(&self, body: &UnitView) -> bool {
+        body.team == self.player.team
+            && body
+                .controllable_by
+                .map_or(body.owner == Some(self.player.slot), |mask| {
+                    mask & (1u16 << self.player.slot.0) != 0
+                })
+    }
+
     pub(super) fn check_bounded(
         &self,
         unit: Option<EntityId>,
@@ -379,10 +389,8 @@ impl OrderContext<'_> {
         let Some(body) = body else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        if body.owner != Some(self.player.slot) {
-            // In a cheat match, every created hero is controllable by every player, and
-            // PlayerView does not distinguish created seats from other players' seats.
-            if self.cheats && body.owner.is_some() {
+        if !self.controls(body) {
+            if self.cheats && body.team != self.player.team && body.owner.is_some() {
                 return Verdict::Unknown(UnknownReason::HiddenState);
             }
             return Verdict::Illegal(RejectReason::NotYourUnit);
@@ -396,7 +404,22 @@ impl OrderContext<'_> {
         {
             return Verdict::Illegal(RejectReason::QueueFull);
         }
-        let verdict = self.body_order(body, order);
+        let verdict = if let Some(owner) = body.owner.and_then(|slot| self.view.player(slot))
+            && owner.slot != self.player.slot
+            && !matches!(order, Order::Cheat { .. })
+        {
+            Self::new(
+                self.view,
+                owner,
+                self.map,
+                self.rules,
+                self.catalogue,
+                self.cheats,
+            )
+            .body_order(body, order)
+        } else {
+            self.body_order(body, order)
+        };
         if body.cast.is_some()
             && (queue && bota_core::order_queues(order) || self.waits_for_cast(body, order))
         {
@@ -440,9 +463,13 @@ impl OrderContext<'_> {
                 .get(usize::from(slot.0))
                 .and_then(|ability| bota_core::ability_def(ability.id))
                 .is_some_and(|def| !def.immediate),
-            Order::Use { slot, .. } => item_in(body, slot)
-                .and_then(|item| item_def(item.id))
-                .is_some_and(|def| !def.immediate),
+            Order::Use { slot, .. } => (if slot == ItemSlot::NEUTRAL {
+                body.neutral.map(|item| item.artifact)
+            } else {
+                item_in(body, slot).map(|item| item.id)
+            })
+            .and_then(item_def)
+            .is_some_and(|def| !def.immediate),
             _ => bota_core::order_queues(order),
         }
     }
@@ -562,7 +589,7 @@ impl OrderContext<'_> {
                 artifact,
                 enchantment,
             } => self.craft_neutral(artifact, enchantment),
-            Order::Patrol { .. } => Verdict::Illegal(RejectReason::NotCastable),
+            Order::Patrol { .. } => Verdict::Legal,
         };
         verdict.and(command_control(body, order))
     }
@@ -689,7 +716,7 @@ impl OrderContext<'_> {
             return ready;
         }
         if ability.id == bota_proto::AbilityId::KEEN_TELEPORT {
-            return self.keen_conveyance(body, ability.level, target, ready);
+            return self.keen_conveyance(body, ability.level.unwrap_or(0), target, ready);
         }
         if matches!(
             ability.id,
@@ -899,72 +926,25 @@ impl OrderContext<'_> {
         None
     }
 
-    /// Checks admission of [`Order::Use`] for [`ItemSlot::NEUTRAL`] given whether neutral items
-    /// are enabled in this match and the folded neutral slot view (or `None` if no artifact is
-    /// equipped).
+    /// Checks the acting body's equipped neutral artifact from the current snapshot.
     pub fn check_use_neutral(
         &self,
         enabled: bool,
         unit: Option<EntityId>,
-        neutral: Option<&ItemView>,
         target: Target,
         queue: bool,
     ) -> Verdict {
         if !enabled {
             return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        if !self.bounded() {
-            return Verdict::Unknown(UnknownReason::MalformedView);
-        }
-        if self
-            .view
-            .viewer
-            .is_some_and(|side| side != self.player.team)
-        {
-            return Verdict::Unknown(UnknownReason::HiddenState);
-        }
-        let body = self.resolve_body(unit);
-        if self.player.respawn_left > 0 && unit.is_none_or(|named| self.player.unit == Some(named))
-        {
-            return Verdict::Illegal(RejectReason::HeroDead);
-        }
-        let Some(body) = body else {
-            return Verdict::Unknown(UnknownReason::HiddenState);
-        };
-        if body.owner != Some(self.player.slot) {
-            if self.cheats && body.owner.is_some() {
-                return Verdict::Unknown(UnknownReason::HiddenState);
-            }
-            return Verdict::Illegal(RejectReason::NotYourUnit);
-        }
-        if body.hp <= 0 {
-            return Verdict::Illegal(RejectReason::HeroDead);
-        }
-        if queue && body.queue.len() >= bota_core::rules::MAX_QUEUED_ORDERS {
-            return Verdict::Illegal(RejectReason::QueueFull);
-        }
-        if body.kind != UnitKind::Hero && !readiness::spirit_bear(body) {
-            return Verdict::Illegal(RejectReason::EmptySlot);
-        }
-        let verdict = match neutral {
-            Some(item) => self.use_item_view(body, ItemSlot::NEUTRAL, item, target),
-            None => Verdict::Illegal(RejectReason::EmptySlot),
-        }
-        .and(command_control(
-            body,
+        self.check(
+            unit,
             Order::Use {
                 slot: ItemSlot::NEUTRAL,
                 target,
             },
-        ));
-        let waits = neutral
-            .and_then(|item| item_def(item.id))
-            .is_some_and(|def| !def.immediate);
-        if body.cast.is_some() && (queue || waits) {
-            Verdict::Unknown(UnknownReason::QueueState).and(verdict)
-        } else {
-            verdict
-        }
+            queue,
+        )
     }
 
     fn use_item(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {
@@ -973,7 +953,21 @@ impl OrderContext<'_> {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         if slot == ItemSlot::NEUTRAL {
-            return Verdict::Unknown(UnknownReason::HiddenState);
+            if self.neutral_items == Some(false) {
+                return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
+            }
+            let Some(neutral) = body.neutral else {
+                return Verdict::Illegal(RejectReason::EmptySlot);
+            };
+            if neutral.mana_cost.is_none() {
+                return Verdict::Unknown(UnknownReason::HiddenState);
+            }
+            let Some(item) =
+                crate::session::neutral_as_item(neutral, body.owner.unwrap_or(self.player.slot))
+            else {
+                return Verdict::Unknown(UnknownReason::HiddenState);
+            };
+            return self.use_item_view(body, slot, &item, target);
         }
         let Some(item) = item_in(body, slot) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
@@ -1368,15 +1362,14 @@ mod tests {
     ) -> AbilityView {
         AbilityView {
             id,
-            level,
+            level: Some(level),
             max_level,
             cooldown_left: 0,
-            mana_cost: 50,
-            range: 200,
+            mana_cost: Some(50),
+            range: Some(200),
             aim: Aim::Own,
             passive,
             on: false,
-            can_level: false,
             learnable,
             charges: 0,
             charge_restore_left: 0,
@@ -1397,8 +1390,6 @@ mod tests {
             kills: 0,
             deaths: 0,
             assists: 0,
-            last_hits: 0,
-            denies: 0,
             respawn_left: 0,
             creep_score: None,
             seen_at: Some(1),
@@ -1410,6 +1401,8 @@ mod tests {
             current_net_worth: None,
             courier_bag: None,
             courier_respawn_left: None,
+            reliable_gold: None,
+            abandoned: false,
         }
     }
 
@@ -1468,15 +1461,14 @@ mod tests {
         let mut unit = dummy_body(500, false);
         let ability = AbilityView {
             id: root_blocked.id,
-            level: 1,
+            level: Some(1),
             max_level: root_blocked.max_level,
             cooldown_left: 0,
-            mana_cost: 50,
-            range: 1000,
+            mana_cost: Some(50),
+            range: Some(1000),
             aim: root_blocked.aim,
             passive: false,
             on: false,
-            can_level: false,
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
@@ -1499,15 +1491,14 @@ mod tests {
             let def = bota_core::ability_def(id);
             AbilityView {
                 id,
-                level: 1,
+                level: Some(1),
                 max_level: def.map_or(1, |d| d.max_level),
                 cooldown_left: 0,
-                mana_cost: 50,
-                range: def.map_or(0, |d| d.range),
+                mana_cost: Some(50),
+                range: Some(def.map_or(0, |d| d.range)),
                 aim: def.map_or(Aim::Own, |d| d.aim),
                 passive: false,
                 on: false,
-                can_level: false,
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
@@ -1570,8 +1561,6 @@ mod tests {
             kills: 0,
             deaths: 0,
             assists: 0,
-            last_hits: 0,
-            denies: 0,
             respawn_left: 0,
             creep_score: None,
             seen_at: Some(1),
@@ -1583,6 +1572,8 @@ mod tests {
             current_net_worth: None,
             courier_bag: None,
             courier_respawn_left: None,
+            reliable_gold: None,
+            abandoned: false,
         };
 
         let neutral_item = ItemView {
@@ -1594,7 +1585,6 @@ mod tests {
             mana_cost: 0,
             range: 1200,
             aim: Some(Aim::Point),
-            for_sale: false,
             owner: SlotId(0),
             selling: Some(false),
             dispenser: None,
@@ -1625,7 +1615,6 @@ mod tests {
             ctx.check_use_neutral(
                 true,
                 Some(courier.id),
-                Some(&neutral_item),
                 Target::Pos(Vec2::from_ints(500, 500)),
                 false,
             ),
@@ -1635,6 +1624,13 @@ mod tests {
 
         // 2. Hero under Infest cannot use neutral item (command_control).
         let mut infested_hero = hero.clone();
+        infested_hero.neutral = Some(bota_proto::NeutralEquipmentView {
+            artifact: neutral_item.id,
+            enchantment: None,
+            cooldown_left: 0,
+            mana_cost: Some(neutral_item.mana_cost),
+            active: true,
+        });
         infested_hero.effects.push(EffectView {
             id: EffectId::INFEST,
             ticks_left: None,
@@ -1659,13 +1655,7 @@ mod tests {
             false,
         );
         assert_eq!(
-            ctx_inf.check_use_neutral(
-                true,
-                None,
-                Some(&neutral_item),
-                Target::Pos(Vec2::from_ints(500, 500)),
-                false,
-            ),
+            ctx_inf.check_use_neutral(true, None, Target::Pos(Vec2::from_ints(500, 500)), false,),
             Verdict::Illegal(RejectReason::Disabled),
             "check_use_neutral must enforce command_control (Infest)"
         );
@@ -1674,15 +1664,14 @@ mod tests {
         let mut edda_hero = hero.clone();
         edda_hero.abilities = vec![AbilityView {
             id: AbilityId::MEAT_HOOK,
-            level: 4,
+            level: Some(4),
             max_level: 4,
             cooldown_left: 0,
-            mana_cost: 110,
-            range: 1300,
+            mana_cost: Some(110),
+            range: Some(1300),
             aim: Aim::Point,
             passive: false,
             on: false,
-            can_level: false,
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
@@ -1732,15 +1721,14 @@ mod tests {
         viper.hero = Some(HeroId::VIPER);
         viper.abilities = vec![AbilityView {
             id: AbilityId::POISON_ATTACK,
-            level: 4,
+            level: Some(4),
             max_level: 4,
             cooldown_left: 0,
-            mana_cost: 24,
-            range: 600,
+            mana_cost: Some(24),
+            range: Some(600),
             aim: Aim::Unit,
             passive: false,
             on: false,
-            can_level: false,
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
@@ -1779,8 +1767,6 @@ mod tests {
                 kills: 0,
                 deaths: 0,
                 assists: 0,
-                last_hits: 0,
-                denies: 0,
                 respawn_left: 0,
                 creep_score: None,
                 seen_at: Some(1),
@@ -1792,6 +1778,8 @@ mod tests {
                 current_net_worth: None,
                 courier_bag: None,
                 courier_respawn_left: None,
+                reliable_gold: None,
+                abandoned: false,
             };
             let view = WorldView {
                 tick: 100,

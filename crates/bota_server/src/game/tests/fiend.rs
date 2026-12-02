@@ -997,7 +997,7 @@ fn a_fallen_fiend_with_no_requiem_learned_lets_nothing_fly() {
 }
 
 /// The statuses a unit shows the whole world.
-fn own_statuses(world: &World, unit: Entity) -> u16 {
+fn own_statuses(world: &World, unit: Entity) -> u32 {
     world
         .view_full()
         .units

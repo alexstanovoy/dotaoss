@@ -322,15 +322,15 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
         hero.queue.clear();
         hero.statuses.bits = 0;
         for ability in &mut hero.abilities {
-            ability.level = 0;
+            ability.level = Some(0);
             ability.learnable = Some(false);
         }
         let ability = &mut hero.abilities[0];
         assert_eq!(ability.id, bota_proto::AbilityId::RAZE_NEAR);
-        ability.level = 1;
+        ability.level = Some(1);
         ability.passive = false;
         ability.cooldown_left = cooldown;
-        let cost = ability.mana_cost;
+        let cost = ability.mana_cost.unwrap();
         assert!(cost > 0);
         hero.mana = if enough { cost } else { cost - 1 };
         hero.max_mana = hero.max_mana.max(cost);

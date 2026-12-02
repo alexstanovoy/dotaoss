@@ -58,10 +58,11 @@ fn special_values_include_the_owners_learned_talents() {
         })
         .expect("Shadowraze")
         .level;
-    let base = bota_client_core::ability_value(AbilityId::RAZE_NEAR, level, "stack_bonus_damage")
-        .expect("a stack bonus")
-        .0
-        / 1000;
+    let base =
+        bota_client_core::ability_value(AbilityId::RAZE_NEAR, level.unwrap(), "stack_bonus_damage")
+            .expect("a stack bonus")
+            .0
+            / 1000;
     support::advance(&mut sessions[0], |view| {
         let own = view.talents.iter_mut().find(|row| row.slot == SlotId(0));
         let own = own.expect("own talents");
@@ -96,7 +97,7 @@ fn learned_invisibility_abilities_count_for_has_invisibility() {
             let hero = hero.expect("own hero in view");
             let mut learned = hero.abilities[0];
             learned.id = ability;
-            learned.level = 1;
+            learned.level = Some(1);
             hero.abilities[0] = learned;
         });
         run(

@@ -1468,7 +1468,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             let ab_lvls: u32 = u
                 .map(|u| u.abilities.as_slice())
                 .or_else(|| p.kit.as_ref().map(|k| k.abilities.as_slice()))
-                .map(|slice| slice.iter().map(|a| u32::from(a.level)).sum())
+                .map(|slice| slice.iter().filter_map(|a| a.level).map(u32::from).sum())
                 .unwrap_or(0);
             let talents_learned: u32 = view
                 .talents

@@ -552,8 +552,8 @@ fn wall_replica_projects_the_enemy_template_sheet() {
                 && f.world.hero.get(e) == Some(&HeroId::SVEN)
         })
         .expect("Sven crossed the wall");
-    let original = super::support::shown(&f.world, Some(Team::Dire), sven);
-    let copied = super::support::shown(&f.world, Some(Team::Dire), replica);
+    let original = super::support::shown(&f.world, None, sven);
+    let copied = super::support::shown(&f.world, None, replica);
     assert_eq!(copied.hero, original.hero);
     assert_eq!(copied.attributes, original.attributes);
     let skills = |unit: &bota_proto::UnitView| {
@@ -563,6 +563,13 @@ fn wall_replica_projects_the_enemy_template_sheet() {
             .collect::<Vec<_>>()
     };
     assert_eq!(skills(&copied), skills(&original));
+    let enemy_copy = super::support::shown(&f.world, Some(Team::Dire), replica);
+    assert!(
+        enemy_copy
+            .abilities
+            .iter()
+            .all(|skill| skill.level.is_none())
+    );
 }
 
 #[test]

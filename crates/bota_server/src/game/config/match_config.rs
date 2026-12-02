@@ -401,30 +401,6 @@ pub enum Event {
         visible_to: EventVisibility,
         target_told_to: EventVisibility,
     },
-    /// Equipped neutral item state whose public enemy view comes from the
-    /// real hero when visible or a visible illusion's frozen bag when fogged,
-    /// while own side and full spectators always see the real hero's state.
-    NeutralEquipped {
-        slot: bota_proto::SlotId,
-        team: Team,
-        own: Option<crate::game::NeutralEquippedKey>,
-        enemy: Option<crate::game::NeutralEquippedKey>,
-        visible_to: EventVisibility,
-    },
-    /// Runtime neutral-slot state whose cooldown expiry and modified mana cost
-    /// stay private to the owning side (enemies receive `ready_at: 0` and the
-    /// observed body's `enemy_active` / `enemy_nominal_mana_cost` via
-    /// `perspective::told_as`).
-    NeutralSlotState {
-        slot: bota_proto::SlotId,
-        team: Team,
-        ready_at: u32,
-        active: bool,
-        mana_cost: i32,
-        enemy_active: bool,
-        enemy_nominal_mana_cost: i32,
-        visible_to: EventVisibility,
-    },
 }
 
 impl Event {
@@ -449,34 +425,6 @@ impl Event {
                 at: *at,
                 target: *target,
             },
-            Self::NeutralEquipped { slot, own, .. } => match own {
-                Some(key) => EventKind::NeutralEquipped {
-                    slot: *slot,
-                    artifact: key.artifact,
-                    enchantment: key.enchantment,
-                    enchantment_level: key.enchantment_level,
-                    tier: key.tier,
-                },
-                None => EventKind::NeutralEquipped {
-                    slot: *slot,
-                    artifact: ItemId(0),
-                    enchantment: ItemId(0),
-                    enchantment_level: 0,
-                    tier: 0,
-                },
-            },
-            Self::NeutralSlotState {
-                slot,
-                ready_at,
-                active,
-                mana_cost,
-                ..
-            } => EventKind::NeutralSlotState {
-                slot: *slot,
-                ready_at: *ready_at,
-                active: *active,
-                mana_cost: *mana_cost,
-            },
         }
     }
 
@@ -484,17 +432,13 @@ impl Event {
         match self {
             Self::Fact { visible_to, .. }
             | Self::ItemUsed { visible_to, .. }
-            | Self::AttackLaunched { visible_to, .. }
-            | Self::NeutralEquipped { visible_to, .. }
-            | Self::NeutralSlotState { visible_to, .. } => *visible_to,
+            | Self::AttackLaunched { visible_to, .. } => *visible_to,
         }
     }
 
     pub fn source_told_to(&self) -> EventVisibility {
         match self {
-            Self::AttackLaunched { visible_to, .. }
-            | Self::NeutralEquipped { visible_to, .. }
-            | Self::NeutralSlotState { visible_to, .. } => *visible_to,
+            Self::AttackLaunched { visible_to, .. } => *visible_to,
             Self::Fact { source_told_to, .. } | Self::ItemUsed { source_told_to, .. } => {
                 *source_told_to
             }
@@ -506,18 +450,13 @@ impl Event {
             Self::Fact {
                 gold_hidden_from, ..
             } => *gold_hidden_from,
-            Self::ItemUsed { .. }
-            | Self::AttackLaunched { .. }
-            | Self::NeutralEquipped { .. }
-            | Self::NeutralSlotState { .. } => None,
+            Self::ItemUsed { .. } | Self::AttackLaunched { .. } => None,
         }
     }
 
     pub fn tell_to(&mut self, told: EventVisibility) {
         match self {
-            Self::AttackLaunched { visible_to, .. }
-            | Self::NeutralEquipped { visible_to, .. }
-            | Self::NeutralSlotState { visible_to, .. } => *visible_to = told,
+            Self::AttackLaunched { visible_to, .. } => *visible_to = told,
             Self::Fact {
                 visible_to,
                 source_told_to,

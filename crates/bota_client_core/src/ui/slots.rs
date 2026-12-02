@@ -155,11 +155,12 @@ impl App {
             if self.my_slot.is_none() || self.pov.is_some() || !self.controls_selection() {
                 return None;
             }
-            let is_hero = self
-                .slot_unit()
-                .is_some_and(|unit| unit.kind == bota_proto::UnitKind::Hero)
-                || self.dead_kit().is_some();
-            return is_hero.then(|| self.panel_neutral_item_view()).flatten();
+            let owner = self.panel_slot()?;
+            let neutral = match self.slot_unit() {
+                Some(body) => body.neutral,
+                None => self.dead_kit()?.neutral,
+            }?;
+            return crate::neutral_as_item(neutral, owner);
         }
         if slot == TOWN_PORTAL_SLOT {
             return match self.slot_unit() {
@@ -217,7 +218,7 @@ impl App {
                 .and_then(|unit| unit.abilities.get(usize::from(at)))
             && held.id == bota_proto::AbilityId::ARCANE_ORB
         {
-            return held.range;
+            return held.range.unwrap_or(0);
         }
         let bonus = self
             .slot_unit()
@@ -230,7 +231,8 @@ impl App {
             Slot::Ability(at) => self.slot_unit().map_or(0, |unit| {
                 unit.abilities
                     .get(usize::from(at))
-                    .map_or(0, |held| held.range)
+                    .and_then(|held| held.range)
+                    .unwrap_or(0)
             }),
             Slot::Item(at) => self.item_in(at).map_or(0, |item| item.range),
         }
@@ -250,7 +252,11 @@ impl App {
                     return 0;
                 };
                 let ctx = self.ability_eval_context(unit);
-                crate::ability_read::ability_area_radius(held.id, held.level.max(1), &ctx)
+                crate::ability_read::ability_area_radius(
+                    held.id,
+                    held.level.unwrap_or(0).max(1),
+                    &ctx,
+                )
             }
             Slot::Item(at) => self
                 .item_in(at)
@@ -419,7 +425,7 @@ pub fn ability_look(held: Option<&AbilityView>, mana: i32) -> Look {
     };
     Look {
         filled: true,
-        learned: held.level > 0,
+        learned: held.level.is_some_and(|level| level > 0),
         usable: crate::order_legality::ability_resources(held, mana).is_legal(),
         toggled: held.on,
         passive: held.passive,

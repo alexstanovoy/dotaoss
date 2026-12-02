@@ -35,7 +35,9 @@ use bota_proto::{
 
 pub use error::{IngestError, SessionError};
 pub use missiles::{LootTrack, MissileTrack};
-pub use neutral::{NeutralEquipped, NeutralSlotState};
+pub use neutral::neutral_as_item;
+#[cfg(feature = "ui")]
+pub(crate) use neutral::neutral_in_view;
 pub use scan::ScanSide;
 pub use tracks::{
     AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
@@ -221,7 +223,7 @@ pub struct ClientSession {
     stream: StreamState,
     ended: Option<SessionEnd>,
     scan: scan::ScanFacts,
-    neutral: neutral::NeutralFacts,
+    neutral: neutral::NeutralCrafting,
 }
 
 impl ClientSession {
@@ -291,7 +293,7 @@ impl ClientSession {
             stream: StreamState::default(),
             ended: None,
             scan: scan::ScanFacts::default(),
-            neutral: neutral::NeutralFacts::default(),
+            neutral: neutral::NeutralCrafting::default(),
         }
     }
 
@@ -1164,54 +1166,30 @@ impl ClientSession {
         Some((nc.offer_tier?, &nc.artifacts, &nc.enchantments))
     }
 
-    /// Whether the current viewer may observe `slot`'s equipped neutral item and slot state.
-    fn may_see_neutral_slot(&self, slot: SlotId) -> bool {
-        let Some(viewer) = self.viewer() else {
-            return true;
-        };
-        let Some(view) = self.current.as_ref() else {
-            return self.slot() == Some(slot);
-        };
-        neutral::slot_visible_to(view, slot, viewer)
+    /// Equipped neutral artifact of the seat's disclosed hero body or fallen kit.
+    pub fn neutral_slot(&self, slot: SlotId) -> Option<bota_proto::NeutralEquipmentView> {
+        neutral::neutral_in_view(self.current()?, slot)
     }
 
-    /// A seat's equipped neutral slot, if told on this stream and visible to the current viewer.
-    pub fn neutral_slot(&self, slot: SlotId) -> Option<NeutralEquipped> {
-        self.may_see_neutral_slot(slot)
-            .then(|| self.neutral.equipped(slot))
-            .flatten()
-    }
-
-    /// This seat's equipped neutral slot, if any.
-    pub fn my_neutral_slot(&self) -> Option<NeutralEquipped> {
+    /// This seat's equipped neutral artifact.
+    pub fn my_neutral_slot(&self) -> Option<bota_proto::NeutralEquipmentView> {
         self.neutral_slot(self.slot()?)
     }
 
-    /// Synthesizes an [`ItemView`] for a seat's equipped neutral artifact at the latest snapshot
-    /// tick, combining [`EventKind::NeutralEquipped`] and [`EventKind::NeutralSlotState`].
+    /// Item slot representation of a seat's equipped neutral artifact.
     pub fn neutral_item_view(&self, slot: SlotId) -> Option<bota_proto::ItemView> {
-        if !self.may_see_neutral_slot(slot) {
-            return None;
-        }
-        let tick = self.current.as_ref()?.tick;
-        self.neutral.item_view(slot, tick)
+        neutral_as_item(self.neutral_slot(slot)?, slot)
     }
 
-    /// This seat's equipped neutral artifact as an [`ItemView`], if any.
+    /// This seat's equipped neutral artifact as an item slot.
     pub fn my_neutral_item_view(&self) -> Option<bota_proto::ItemView> {
         self.neutral_item_view(self.slot()?)
     }
 
-    /// Whether a seat's equipped neutral artifact toggle is currently active (`true`), if known.
+    /// Whether a seat's neutral artifact toggle is active, when its runtime is disclosed.
     pub fn neutral_active(&self, slot: SlotId) -> Option<bool> {
-        self.neutral_slot_state(slot).map(|state| state.active)
-    }
-
-    /// Runtime active/cooldown/cost state of a seat's neutral slot, if visible to the viewer.
-    pub fn neutral_slot_state(&self, slot: SlotId) -> Option<NeutralSlotState> {
-        self.may_see_neutral_slot(slot)
-            .then(|| self.neutral.slot_state(slot))
-            .flatten()
+        let equipment = self.neutral_slot(slot)?;
+        equipment.mana_cost.map(|_| equipment.active)
     }
 
     /// Whether this seat may issue [`Order::Use`] for [`ItemSlot::NEUTRAL`] right now, using the
@@ -1238,7 +1216,6 @@ impl ClientSession {
                 crate::order_legality::UnknownReason::HiddenState,
             );
         };
-        let neutral = self.neutral.item_view(slot, view.tick);
         crate::order_legality::OrderContext::new(
             view,
             player,
@@ -1247,7 +1224,7 @@ impl ClientSession {
             self.statics.catalogue(),
             self.statics.metadata().cheats,
         )
-        .check_use_neutral(enabled, None, neutral.as_ref(), target, false)
+        .check_use_neutral(enabled, None, target, false)
     }
 
     /// Whether this seat may craft `(artifact, enchantment)` right now, using the shared
@@ -1370,8 +1347,8 @@ pub(crate) mod tests {
             evasion: Fixed::ZERO,
             collision: Fixed::from_int(24),
             bound: Fixed::from_int(24),
-            vision_radius: Fixed::from_int(1800),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(1800)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -1382,7 +1359,7 @@ pub(crate) mod tests {
             items: Vec::new(),
             effects: Vec::new(),
             town_portal: None,
-            neutral: None,
+            neutral_creep: None,
             cast: None,
             queue: Vec::new(),
             seen_by: None,
@@ -1397,6 +1374,8 @@ pub(crate) mod tests {
             action_phase: None,
             ability_layout_epoch: 0,
             active_item: None,
+            controllable_by: None,
+            neutral: None,
         }
     }
 
@@ -1422,8 +1401,6 @@ pub(crate) mod tests {
                 kills: 0,
                 deaths: 0,
                 assists: 0,
-                last_hits: 0,
-                denies: 0,
                 respawn_left: 0,
                 creep_score: None,
                 seen_at: Some(tick),
@@ -1435,6 +1412,8 @@ pub(crate) mod tests {
                 current_net_worth: None,
                 courier_bag: None,
                 courier_respawn_left: None,
+                reliable_gold: None,
+                abandoned: false,
             }],
             ..Default::default()
         }

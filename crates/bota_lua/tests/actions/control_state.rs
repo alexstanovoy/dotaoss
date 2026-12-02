@@ -33,9 +33,9 @@ fn projected_control_bits_equal_the_authoritative_predicates_instead_of_effect_i
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let hero = local.hero_of(0).unwrap();
     for (control, expected) in [
-        (Control::Silence, 1u16 << 13),
-        (Control::Root, 1u16 << 14),
-        (Control::Disarm, 1u16 << 15),
+        (Control::Silence, 1u32 << 13),
+        (Control::Root, 1u32 << 14),
+        (Control::Disarm, 1u32 << 15),
     ] {
         local.world_mut().put_modifier(
             hero,

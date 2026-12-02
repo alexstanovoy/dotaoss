@@ -15,44 +15,20 @@ const UNITS_1V1: u32 = 25;
 /// Ticks per second the server runs at.
 const TICK_RATE: usize = 30;
 
-/// A hero with a scroll in its town portal slot, in the cast point of a
-/// raze, with a move and an attack queued, some status resistance and
-/// evasion, and under two effects: a mend naming its caster, its item and its
-/// full length, and a count naming its ability. Before the cast is the
-/// neutral kind every unit carries, absent on a hero; a unit casting nothing
-/// takes one byte for it, one with nothing queued one byte for its queue, and
-/// one with no status resistance or evasion a byte for each (five bytes here).
-/// It is the whole map's view of it, so it says which sides see it (three
-/// bytes; a side's view spends one on its absence), and of each ability
-/// whether a point could go into it and of each item whether it is marked
-/// for sale (two bytes each, beside the retired byte; one where a side's view
-/// withholds them), a byte for the dispenser counts of each item, absent
-/// on all but a Ward Dispenser, two for whether each item is locked
-/// against combining and may be taken apart (a side's view withholds both
-/// behind one byte each), one for the rune of each, absent in all but a
-/// Bottle, and a byte for the exact health of a unit whose health counts hits,
-/// absent on a hero. The absent vision grant adds its one-byte option tag,
-/// raising the prior budget including absent cast rates to 282 bytes. Item lifetime tags add four
-/// bytes to this inventory; an active 300-second Aegis countdown adds two more.
-/// Four physical item level bytes raise that budget to 292. The absent forced-movement
-/// and ability-channel option tags add two bytes; the absent creep tier adds one more.
-/// The absent action-phase observation adds one byte. Transport burst limits are unchanged.
-/// The attack speed's fraction adds up to three bytes to a hero (one at a whole speed).
-/// The layout revision and active item slot add a byte each here. Each of the three abilities adds two.
+/// Full-view hero with three abilities, inventory, two effects and a queued order.
 #[test]
-fn a_hero_with_an_active_item_lifetime_stays_under_307_bytes() {
+fn a_hero_with_an_active_item_lifetime_fits_315_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("fixture item").expires_in = Some(300 * TICK_RATE as u32);
     let len = encoded_len(&hero);
-    assert!(len <= 307, "hero unit grew to {len} bytes");
+    assert!(len <= 315, "hero unit grew to {len} bytes");
 }
 
-/// Absent cast rates, gathering, lit-side, forced-motion and channel tags bring this budget
-/// to 88 bytes; a present creep tier adds two and the empty layout revision and active item slot add one each.
+/// Full-view creep with present vision and true-sight radii.
 #[test]
-fn a_creep_stays_under_92_bytes() {
+fn a_creep_fits_96_bytes() {
     let len = encoded_len(&creep_unit(1));
-    assert!(len <= 92, "creep unit grew to {len} bytes");
+    assert!(len <= 96, "creep unit grew to {len} bytes");
 }
 
 #[test]
@@ -173,12 +149,12 @@ fn an_empty_view_costs_almost_nothing() {
     // The missing power rune prediction also takes one byte.
     // The empty zone list and the absent pause take one byte each.
     // The semantic planted-tree metadata list adds its one-byte empty length.
-    assert!(len <= 31, "an empty snapshot cost {len} bytes");
+    assert!(len <= 32, "an empty snapshot cost {len} bytes");
 }
 
-/// The prior active-field budget gains the absent action-phase tag.
+/// The hero fixture with a forced-movement phase and an active channel.
 #[test]
-fn a_hero_with_active_motion_channel_and_item_lifetime_stays_under_315_bytes() {
+fn a_hero_with_active_motion_channel_and_item_lifetime_fits_323_bytes() {
     let mut hero = hero_unit();
     hero.items[0].as_mut().expect("item").expires_in = Some(300 * TICK_RATE as u32);
     hero.forced = Some(crate::ForcedView {
@@ -191,7 +167,7 @@ fn a_hero_with_active_motion_channel_and_item_lifetime_stays_under_315_bytes() {
         elapsed: 80,
     });
     let len = encoded_len(&hero);
-    assert!(len <= 315, "active hero unit grew to {len} bytes");
+    assert!(len <= 323, "active hero unit grew to {len} bytes");
 }
 
 #[test]

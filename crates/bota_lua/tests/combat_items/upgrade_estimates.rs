@@ -45,7 +45,7 @@ fn estimate(shard: bool) -> i32 {
             .expect("hero");
         let mut held = unit.abilities[0];
         held.id = ability;
-        held.level = 1;
+        held.level = Some(1);
         held.cooldown_left = 0;
         unit.abilities = vec![held];
         let player = view

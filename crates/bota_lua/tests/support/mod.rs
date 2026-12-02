@@ -705,9 +705,20 @@ pub fn redact_enemy_unit(unit: &mut bota_proto::UnitView) {
     unit.active_item = None;
     unit.cast_rates = None;
     unit.vision_grant = None;
+    unit.vision_radius = None;
+    unit.true_sight_radius = None;
+    unit.controllable_by = None;
+    unit.statuses.bits &= !bota_proto::StatusFlags::PRIVATE;
+    if let Some(neutral) = &mut unit.neutral {
+        bota_core::redact_neutral_runtime(neutral);
+    }
     for ability in &mut unit.abilities {
         ability.cooldown_left = 0;
         ability.learnable = None;
+        ability.level = None;
+        ability.range = None;
+        ability.mana_cost = None;
+        ability.on &= bota_core::is_public_ability_toggle(ability.id);
         ability.charges = 0;
         ability.charge_restore_left = 0;
     }
@@ -722,7 +733,9 @@ pub fn redact_enemy_unit(unit: &mut bota_proto::UnitView) {
         item.selling = None;
         item.locked = None;
         item.disassembly = None;
-        item.rune = None;
+        if let Some(rune) = &mut item.rune {
+            rune.ticks_left = None;
+        }
     }
     unit.effects.retain(|effect| {
         bota_core::effect_def(effect.id).is_none_or(|definition| !definition.own_side_only)

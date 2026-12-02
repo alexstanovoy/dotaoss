@@ -352,7 +352,7 @@ fn chakram_recall_replaces_its_projected_slot_in_a_full_draft_bar() {
             .position(|held| held.id == ability)
             .expect("slot on projected bar");
         if ability == AbilityId::RETURN_CHAKRAM {
-            assert_eq!(bar[index].level, 3);
+            assert_eq!(bar[index].level, Some(3));
             assert_eq!(bar[index].learnable, Some(false));
         }
         f.world.advance_checked(&[Command {

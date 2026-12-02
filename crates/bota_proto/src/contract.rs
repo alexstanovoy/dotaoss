@@ -144,28 +144,12 @@
 //! its [`PlayerView::creep_score`] (all absent). A hero the side sees shows
 //! its level in its [`UnitView`](crate::UnitView) as it is.
 //!
-//! Of a unit of the other side it sees, a side is told what Dota shows of
-//! it (abilities with their levels and cooldowns, items, effects) but not
-//! what is its owner's alone: [`AbilityView::learnable`] and
-//! [`ItemView::selling`] are absent, and so is an enemy hero's
-//! [`AggroView::draw_wait`]. [`AggroView`] tells nothing of a unit the view
-//! does not carry: neither whom a unit is set on or swings at, nor how long
-//! it holds such a target ([`AggroView::held_for`] is absent exactly when
-//! the target is). Of
-//! another side's seat, [`TalentView::may_learn`] and
-//! [`TalentView::may_learn_attribute_bonus`] are absent, and of a non-hero
-//! kill it earned, [`Died`]'s `bounty`. A client refuses a view that tells
-//! any of these to a side it withholds them from.
-//!
-//! [`TalentView::may_learn`]: crate::TalentView::may_learn
-//! [`TalentView::may_learn_attribute_bonus`]: crate::TalentView::may_learn_attribute_bonus
-//!
-//! [`PlayerView::seen_at`]: crate::PlayerView::seen_at
-//! [`PlayerView::creep_score`]: crate::PlayerView::creep_score
-//! [`AbilityView::learnable`]: crate::AbilityView::learnable
-//! [`ItemView::selling`]: crate::ItemView::selling
-//! [`AggroView::draw_wait`]: crate::AggroView::draw_wait
-//! [`AggroView::held_for`]: crate::AggroView::held_for
+//! An enemy body in sight shows its abilities, items, effects and equipped neutral artifact.
+//! Ability rank, mana cost, cast range, cooldown and autocast state are private. Public
+//! toggles and bottled rune kinds remain visible. Bottle timers, neutral artifact runtime,
+//! view radii, control permissions and the flying vision and true-sight immunity flags are
+//! private. A side sees only its own talent trees, reliable gold and fallen kits.
+//! An enemy hero's [`AggroView::draw_wait`] is also private.
 //! [`AggroView`]: crate::AggroView
 //!
 //! # What a side is told of the forest

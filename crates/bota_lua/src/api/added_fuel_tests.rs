@@ -207,7 +207,6 @@ mod pins {
             pos: bota_proto::Vec2::ZERO,
             facing: bota_proto::Angle::default(),
             team: Team::Radiant,
-            ability: None,
             source: Some(own),
             target: Some(own),
             inflictor,

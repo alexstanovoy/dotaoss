@@ -24,6 +24,7 @@ zstd = { workspace = true }
 [dev-dependencies]
 bota_client_core = { workspace = true, features = ["ui"] }
 bota_dev_features.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

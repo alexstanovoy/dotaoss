@@ -393,7 +393,7 @@ fn each_ward_stands_up_what_its_own_item_names() {
         );
         assert_eq!(stats.hides, def.hides, "and hides as it should");
         let shown = shown(&world, Some(Team::Radiant), ward);
-        assert_eq!(shown.true_sight_radius.to_int(), def.true_sight);
+        assert_eq!(shown.true_sight_radius.unwrap().to_int(), def.true_sight);
     }
 }
 

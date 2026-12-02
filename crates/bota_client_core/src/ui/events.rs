@@ -271,9 +271,7 @@ impl App {
             EventKind::GateWarped { .. }
             | EventKind::RetiredItemState { .. }
             | EventKind::Scan { .. }
-            | EventKind::NeutralCrafting(_)
-            | EventKind::NeutralEquipped { .. }
-            | EventKind::NeutralSlotState { .. } => {}
+            | EventKind::NeutralCrafting(_) => {}
         }
     }
 

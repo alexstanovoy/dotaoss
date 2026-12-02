@@ -383,24 +383,6 @@ pub enum EventKind {
     /// A seat's private neutral crafting state, restated per tick when neutral items are enabled.
     /// Told only to the seat's own side and to full spectators/replays, never to the opponent.
     NeutralCrafting(Box<NeutralCraftingView>),
-    /// A seat's equipped neutral slot, emitted on change (and on first sight for opponents)
-    /// while neutral items are enabled.
-    NeutralEquipped {
-        slot: SlotId,
-        artifact: ItemId,
-        enchantment: ItemId,
-        enchantment_level: u8,
-        tier: u8,
-    },
-    /// Runtime active/cooldown/cost state of a seat's equipped neutral artifact, emitted on change
-    /// (and on first sight for opponents) while neutral items are enabled. `ready_at` is the tick
-    /// at which cooldown finishes (`0` when ready so no event is emitted while cooling down).
-    NeutralSlotState {
-        slot: SlotId,
-        ready_at: u32,
-        active: bool,
-        mana_cost: i32,
-    },
 }
 
 /// One enchantment option offered in a neutral crafting choice.

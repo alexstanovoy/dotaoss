@@ -2757,7 +2757,7 @@ fn pit_a_courier_has_no_ground_or_flying_vision_inside_either_pit() {
                     .unit(crate::game::wire_id(courier))
                     .expect("own courier")
                     .vision_radius,
-                bota_proto::Fixed::ZERO,
+                Some(bota_proto::Fixed::ZERO),
                 "the client receives the same blind sight radius"
             );
             let outside = Vec2::from_ints(5000, 5000);

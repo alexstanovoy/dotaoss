@@ -2540,3 +2540,17 @@ ability 906 live courier_take_stash_and_transfer_items
 ability 907 live courier_return_stash_items
 ability 908 live courier_transfer_items_to_other_player
 item 363 live item_madstone_bundle
+ability 909 live abyssal_underlord_portal_warp
+ability 910 live lone_druid_spirit_bear_fetch
+ability 911 live lone_druid_spirit_bear_summon_druid
+ability 912 live beastmaster_boar_poison
+ability 913 live beastmaster_thunderhide_drum
+ability 914 live beastmaster_hawk_dive
+effect 1045 live modifier_kez_katana
+effect 1046 live modifier_largo_frogling
+effect 1047 live modifier_largo_amphibian_rhapsody_encore
+effect 1048 live modifier_silencer_brain_drain_permanent_debuff
+effect 1049 live modifier_ringmaster_dark_carnival_souvenirs
+effect 1050 live modifier_foragers_kit
+effect 1051 live modifier_frogmen_arm_of_the_deep_stun
+effect 1052 live modifier_dawnbreaker_luminosity

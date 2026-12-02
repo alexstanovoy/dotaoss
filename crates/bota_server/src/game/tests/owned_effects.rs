@@ -485,37 +485,36 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
 
 #[test]
 fn migrated_effects_replay_to_pinned_gameplay_streams() {
-    // Re-pinned for Dota 7.42a parity (build 6997, unified mechanics and retired IDs).
+    // These pins cover encoded snapshots and events on wire version 2.
     let cases: [(HeroId, Option<AbilityId>, u64); 5] = [
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
-            0x9cae_7692_b55f_e604,
+            0xfdc6_95d7_a07a_54d8,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
-            0x1bc3_0e0b_8741_b176,
+            0xe067_c223_98ae_7820,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            0x34ae_f25a_aece_2948,
+            0xfe0e_f5b2_7182_c778,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            0x2273_ccf1_5ff2_cfdf,
+            0x93e9_cc2d_fd3e_15e7,
         ),
-        (HeroId::SVEN, None, 0x85e4_2ee7_bdfd_fccc),
+        (HeroId::SVEN, None, 0xdb32_1392_da8b_2ef6),
     ];
-    for (hero, ability, expected) in cases {
-        assert_eq!(
-            migrated_effect_stream(hero, ability),
-            expected,
-            "gameplay stream changed for {hero:?} {ability:?}",
-        );
-    }
+    let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));
+    assert_eq!(
+        actual,
+        cases.map(|(_, _, expected)| expected),
+        "encoded effect gameplay streams"
+    );
 }
 
 fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {

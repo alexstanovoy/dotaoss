@@ -28,7 +28,14 @@ fn every_row_is_its_registry_line() {
     );
     rows_are_the_registry(
         IdSpace::Ability,
-        ABILITIES.iter().map(|row| (row.id.0, row.key, row.retired)),
+        ABILITIES
+            .iter()
+            .map(|row| (row.id.0, row.key, row.retired))
+            .chain(
+                crate::REPLAY_ABILITY_IDS
+                    .iter()
+                    .map(|(id, key)| (id.0, *key, false)),
+            ),
     );
     rows_are_the_registry(
         IdSpace::Item,

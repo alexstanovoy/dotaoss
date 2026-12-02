@@ -16,29 +16,35 @@ fn matches(category: i32, unit: &UnitView, side: Team) -> bool {
     let allied = unit.team == side;
     let enemy = unit.team == side.enemy();
     let definition = bota_core::kind_def(unit.kind);
+    let ward = matches!(
+        unit.kind,
+        UnitKind::Ward | UnitKind::WardSentry | UnitKind::WardCombat
+    );
     match category {
         0 => true,
         1 => allied,
         2 => allied && unit.kind == UnitKind::Hero,
         3 => allied && definition.creep,
-        4 => allied && unit.kind == UnitKind::Ward,
+        4 => allied && ward,
         5 => allied && definition.structure,
         6 => {
             allied
                 && !definition.creep
                 && !definition.structure
-                && !matches!(unit.kind, UnitKind::Hero | UnitKind::Ward)
+                && unit.kind != UnitKind::Hero
+                && !ward
         }
         7 => enemy,
         8 => enemy && unit.kind == UnitKind::Hero,
         9 => enemy && definition.creep,
-        10 => enemy && unit.kind == UnitKind::Ward,
+        10 => enemy && ward,
         11 => enemy && definition.structure,
         12 => {
             enemy
                 && !definition.creep
                 && !definition.structure
-                && !matches!(unit.kind, UnitKind::Hero | UnitKind::Ward)
+                && unit.kind != UnitKind::Hero
+                && !ward
         }
         13 => unit.team == Team::Neutral && definition.creep,
         _ => false,

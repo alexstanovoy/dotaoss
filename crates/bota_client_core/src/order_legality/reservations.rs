@@ -78,7 +78,8 @@ pub struct Reservations {
 
 impl Reservations {
     pub fn of(unit: &UnitView, owed: &OwedOrders) -> Self {
-        Self::of_with_neutral(unit, owed, None)
+        let neutral = snapshot_neutral_item(unit);
+        Self::of_with_neutral(unit, owed, neutral.as_ref())
     }
 
     pub fn of_with_neutral(unit: &UnitView, owed: &OwedOrders, neutral: Option<&ItemView>) -> Self {
@@ -248,7 +249,8 @@ fn mana_of(unit: &UnitView, neutral: Option<&ItemView>, spent: Spent) -> i64 {
             .iter()
             .take(bota_proto::limits::MAX_ABILITY_SLOTS)
             .find(|ability| ability.id == id)
-            .map_or(0, |ability| ability.mana_cost),
+            .and_then(|ability| ability.mana_cost)
+            .unwrap_or(0),
         Spent::Item(slot) => {
             item_in_with_neutral(unit, slot, neutral).map_or(0, |item| item.mana_cost)
         }
@@ -299,6 +301,10 @@ fn fold_mana_step(
     *sim_max_mana = new_max;
 }
 
+fn snapshot_neutral_item(unit: &UnitView) -> Option<ItemView> {
+    crate::session::neutral_as_item(unit.neutral?, unit.owner?)
+}
+
 pub fn item_in(unit: &UnitView, slot: ItemSlot) -> Option<&ItemView> {
     if slot == ItemSlot::TOWN_PORTAL {
         unit.town_portal.as_ref()
@@ -342,7 +348,8 @@ fn use_empties(item: &ItemView) -> bool {
 
 /// Whether the issue-time public mana budget covers this order after what is ahead of it.
 pub fn order_mana_is_affordable(unit: &UnitView, owed: &OwedOrders, order: Order) -> bool {
-    order_mana_is_affordable_with_neutral(unit, owed, None, order)
+    let neutral = snapshot_neutral_item(unit);
+    order_mana_is_affordable_with_neutral(unit, owed, neutral.as_ref(), order)
 }
 
 /// Like [`order_mana_is_affordable`], also resolving [`ItemSlot::NEUTRAL`] against `neutral`.
@@ -361,7 +368,9 @@ pub fn order_mana_is_affordable_with_neutral(
                 .is_some_and(|ability| {
                     let immediate =
                         bota_core::ability_def(ability.id).is_some_and(|def| def.immediate);
-                    owing.allows_cast(mana, ability.id, ability.mana_cost, immediate)
+                    ability
+                        .mana_cost
+                        .is_some_and(|cost| owing.allows_cast(mana, ability.id, cost, immediate))
                 })
         }
         Order::Use { slot, .. } => item_in_with_neutral(unit, slot, neutral)
@@ -392,7 +401,6 @@ mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            for_sale: false,
             owner: SlotId(0),
             selling: Some(false),
             dispenser: None,

@@ -185,7 +185,6 @@ fn tracking_spell_disjointability_is_independent_of_attack_classification() {
             pos: target.pos,
             facing: Angle::default(),
             team: Team::Dire,
-            ability: None,
             source: None,
             target: Some(target.id),
             inflictor: Some(Inflictor::Ability(AbilityId::STORM_BOLT)),

@@ -70,7 +70,7 @@ fn created(view: &WorldView) -> Option<&bota_proto::UnitView> {
 }
 
 /// The created hero's abilities a point raises, each as its level and its cap.
-fn created_learned(view: &WorldView) -> Option<Vec<(u8, u8)>> {
+fn created_learned(view: &WorldView) -> Option<Vec<(Option<u8>, u8)>> {
     let hero = created(view)?;
     Some(
         hero.abilities
@@ -184,13 +184,15 @@ fn steps() -> Vec<Step> {
         Step {
             asked: AtCreated(Cheat::MaxAbilities),
             holds: |v, _| {
-                created_learned(v).is_some_and(|levels| levels.iter().all(|(l, m)| l == m))
+                created_learned(v)
+                    .is_some_and(|levels| levels.iter().all(|(level, _)| level.is_none()))
             },
         },
         Step {
             asked: AtCreated(Cheat::UnlearnAbilities),
             holds: |v, _| {
-                created_learned(v).is_some_and(|levels| levels.iter().all(|(l, _)| *l == 0))
+                created_learned(v)
+                    .is_some_and(|levels| levels.iter().all(|(level, _)| level.is_none()))
             },
         },
         Step {
@@ -244,15 +246,21 @@ fn steps() -> Vec<Step> {
         Step {
             asked: Typed("-wtf"),
             holds: |v, _| {
-                my_hero(v)
-                    .is_some_and(|hero| hero.abilities.iter().all(|ability| ability.mana_cost == 0))
+                my_hero(v).is_some_and(|hero| {
+                    hero.abilities
+                        .iter()
+                        .all(|ability| ability.mana_cost == Some(0))
+                })
             },
         },
         Step {
             asked: Typed("-unwtf"),
             holds: |v, _| {
-                my_hero(v)
-                    .is_some_and(|hero| hero.abilities.iter().any(|ability| ability.mana_cost > 0))
+                my_hero(v).is_some_and(|hero| {
+                    hero.abilities
+                        .iter()
+                        .any(|ability| ability.mana_cost.is_some_and(|cost| cost > 0))
+                })
             },
         },
         // Pools brought low, then mended back over a second by shares of their maxima.
@@ -452,6 +460,23 @@ fn every_command_does_what_dotas_does_and_the_replay_keeps_them() {
             _ => None,
         })
         .collect();
+    let seen_levels: Vec<_> = records
+        .iter()
+        .filter_map(|record| match record {
+            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => created_learned(view),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        seen_levels
+            .iter()
+            .any(|book| book.iter().all(|(level, cap)| *level == Some(*cap)))
+    );
+    assert!(
+        seen_levels
+            .iter()
+            .any(|book| book.iter().all(|(level, _)| *level == Some(0)))
+    );
     let asked: Vec<Cheat> = steps().iter().map(|step| cheat_of(&step.asked)).collect();
     assert_eq!(cheats, asked, "every cheat used, in order");
 }

@@ -70,9 +70,7 @@ impl EventKind {
             | EventKind::MegaCreeps { .. }
             | EventKind::BoughtBack { .. }
             | EventKind::Scan { .. }
-            | EventKind::NeutralCrafting(_)
-            | EventKind::NeutralEquipped { .. }
-            | EventKind::NeutralSlotState { .. } => {}
+            | EventKind::NeutralCrafting(_) => {}
         }
     }
 }
@@ -174,6 +172,7 @@ impl WorldView {
             ground_zones: _,
             pause: _,
             planted_tree_states: _,
+            time_of_day_override: _,
         } = self;
         units.sort_unstable_by_key(|unit| unit.id);
         projectiles.sort_unstable_by_key(|shot| shot.id);

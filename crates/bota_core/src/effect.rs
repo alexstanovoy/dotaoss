@@ -418,6 +418,17 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(1042, "modifier_royale_with_cheese"),
     buff(1043, "modifier_item_seeds_of_serenity_active"),
     buff(1044, "modifier_temp_attack_speed_boosted"),
+    buff(1045, "modifier_kez_katana"),
+    buff(1046, "modifier_largo_frogling"),
+    buff(1047, "modifier_largo_amphibian_rhapsody_encore"),
+    EffectDef {
+        kept_through_death: true,
+        ..debuff(1048, "modifier_silencer_brain_drain_permanent_debuff")
+    },
+    gathered(1049, "modifier_ringmaster_dark_carnival_souvenirs"),
+    buff(1050, "modifier_foragers_kit"),
+    debuff(1051, "modifier_frogmen_arm_of_the_deep_stun"),
+    buff(1052, "modifier_dawnbreaker_luminosity"),
     EffectDef {
         retired: true,
         ..buff(399, "modifier_undying_tombstone_bunker_friendly")

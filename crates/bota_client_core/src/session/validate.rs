@@ -49,7 +49,6 @@ pub(crate) fn snapshot(expect: &Expect<'_>, view: &WorldView) -> Result<(), Sess
     lairs(expect, view)?;
     player_order(view)?;
     seen_by(view)?;
-    retired_fields(view)?;
     withheld(view)?;
     skipped_ticks(expect, view)?;
     snapshot_positions(expect.statics.metadata().terrain_cells, view)?;
@@ -109,43 +108,11 @@ fn seen_by(view: &WorldView) -> Result<(), SessionError> {
     }
 }
 
-fn retired_item_leaks<'a>(mut items: impl Iterator<Item = &'a bota_proto::ItemView>) -> bool {
-    items.any(|item| item.for_sale)
-}
-
-fn retired_fields(view: &WorldView) -> Result<(), SessionError> {
-    let player_bad = view.players.iter().any(|player| {
-        player.last_hits != 0
-            || player.denies != 0
-            || player
-                .stash
-                .iter()
-                .flat_map(|s| s.iter().flatten())
-                .any(|item| item.for_sale)
-            || player
-                .courier_bag
-                .iter()
-                .flat_map(|b| b.iter().flatten())
-                .any(|item| item.for_sale)
-            || player.kit.as_ref().is_some_and(|kit| {
-                kit.abilities.iter().any(|ability| ability.can_level)
-                    || retired_item_leaks(kit.items.iter().flatten().chain(&kit.town_portal))
-            })
-    });
-    let unit_bad = view.units.iter().any(|unit| {
-        unit.abilities.iter().any(|ability| ability.can_level)
-            || retired_item_leaks(unit.items.iter().flatten().chain(&unit.town_portal))
-    });
-    if player_bad || unit_bad {
-        return Err(SessionError::Stream("a retired view field is non-zero"));
-    }
-    Ok(())
-}
-
 fn enemy_player_leaks(player: &bota_proto::PlayerView) -> bool {
     player.xp != 0
         || player.creep_score.is_some()
         || player.gold.is_some()
+        || player.reliable_gold.is_some()
         || player.backpack.is_some()
         || player.buyback.is_some()
         || player.stash.is_some()
@@ -174,9 +141,20 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
         || unit.ability_layout_epoch != 0
         || unit.active_item.is_some()
         || unit.cast_rates.is_some()
+        || unit.vision_radius.is_some()
+        || unit.true_sight_radius.is_some()
+        || unit.controllable_by.is_some()
+        || unit.statuses.bits & StatusFlags::PRIVATE != 0
+        || unit
+            .neutral
+            .is_some_and(|slot| slot.cooldown_left != 0 || slot.mana_cost.is_some() || slot.active)
         || unit.abilities.iter().any(|ability| {
             ability.cooldown_left != 0
                 || ability.learnable.is_some()
+                || ability.level.is_some()
+                || ability.mana_cost.is_some()
+                || ability.range.is_some()
+                || (ability.on && !bota_core::is_public_ability_toggle(ability.id))
                 || ability.charges != 0
                 || ability.charge_restore_left != 0
         })
@@ -191,7 +169,7 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
                     || item.selling.is_some()
                     || item.locked.is_some()
                     || item.disassembly.is_some()
-                    || item.rune.is_some()
+                    || item.rune.is_some_and(|rune| rune.ticks_left.is_some())
             })
         || unit.effects.iter().any(|effect| {
             bota_core::effect_def(effect.id).is_some_and(|def| def.own_side_only)
@@ -248,10 +226,8 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
             glyph.team != team && (glyph.ready_after.is_some() || glyph.charges.is_some())
         })
         || view.talents.iter().any(|talents| {
-            (talents.may_learn.is_some() || talents.may_learn_attribute_bonus.is_some())
-                && view
-                    .player(talents.slot)
-                    .is_some_and(|player| player.team != team)
+            view.player(talents.slot)
+                .is_none_or(|player| player.team != team)
         })
         || view
             .units
@@ -618,6 +594,23 @@ pub(crate) fn validate_pause(
 /// the roster: what a client remembers is kept per seat.
 fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
     for (index, unit) in view.units.iter().enumerate() {
+        if unit.statuses.bits & !StatusFlags::KNOWN != 0 {
+            return Err(SessionError::Stream("unit has an unassigned status bit"));
+        }
+        if let Some(mask) = unit.controllable_by {
+            let team_slots = view
+                .players
+                .iter()
+                .filter(|player| player.team == unit.team)
+                .fold(0u16, |mask, player| {
+                    mask | 1u16.checked_shl(u32::from(player.slot.0)).unwrap_or(0)
+                });
+            if mask & !team_slots != 0 {
+                return Err(SessionError::Stream(
+                    "unit control includes a seat on another side",
+                ));
+            }
+        }
         if unit
             .active_item
             .is_some_and(|slot| !bota_core::valid_item_slot(usize::from(slot.0)))
@@ -799,7 +792,7 @@ fn projectiles(view: &WorldView) -> Result<(), SessionError> {
 
 /// How a unit's attack missile looks, as the server throws it.
 fn thrown_by(unit: &bota_proto::UnitView) -> Option<ProjectileModel> {
-    bota_core::projectile_model(unit.kind, unit.hero, unit.neutral)
+    bota_core::projectile_model(unit.kind, unit.hero, unit.neutral_creep)
 }
 
 /// Aggro entries sorted by attacker, naming visible unit or loot targets, with timers within the
@@ -830,7 +823,6 @@ fn aggro(view: &WorldView) -> Result<(), SessionError> {
         if !strikes_in_bounds
             || entry.held_for > Some(rules::ORDER_AGGRO_HOLD_TICKS)
             || entry.draw_wait > Some(rules::ORDER_AGGRO_COOLDOWN_TICKS)
-            || entry.chased_for.is_some()
         {
             return Err(SessionError::AggroOutOfRange(entry.unit));
         }
@@ -1130,7 +1122,6 @@ pub fn validate_snapshot(view: &WorldView) -> Result<(), SessionError> {
     }
     player_order(view)?;
     seen_by(view)?;
-    retired_fields(view)?;
     withheld(view)?;
     aggro(view)?;
     casts(view)?;
@@ -1193,7 +1184,6 @@ mod leak_tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            for_sale: false,
             owner: slot,
             selling: own.then_some(false),
             dispenser: None,
@@ -1208,15 +1198,14 @@ mod leak_tests {
     fn sample_ability() -> AbilityView {
         AbilityView {
             id: AbilityId::MEAT_HOOK,
-            level: 1,
+            level: Some(1),
             max_level: 4,
             cooldown_left: 0,
-            mana_cost: 110,
-            range: 1300,
+            mana_cost: Some(110),
+            range: Some(1300),
             aim: Aim::Point,
             passive: false,
             on: false,
-            can_level: false,
             learnable: None,
             charges: 0,
             charge_restore_left: 0,
@@ -1252,8 +1241,8 @@ mod leak_tests {
             evasion: Fixed::ZERO,
             collision: Fixed::from_int(24),
             bound: Fixed::from_int(24),
-            vision_radius: Fixed::from_int(1800),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(1800)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -1264,7 +1253,7 @@ mod leak_tests {
             items: vec![Some(sample_bottle(own, slot))],
             effects: Vec::new(),
             town_portal: None,
-            neutral: None,
+            neutral_creep: None,
             cast: None,
             queue: Vec::new(),
             seen_by: None,
@@ -1279,6 +1268,8 @@ mod leak_tests {
             action_phase: None,
             ability_layout_epoch: 0,
             active_item: None,
+            controllable_by: None,
+            neutral: None,
         }
     }
 
@@ -1297,8 +1288,6 @@ mod leak_tests {
             kills: 0,
             deaths: 0,
             assists: 0,
-            last_hits: 0,
-            denies: 0,
             respawn_left: 0,
             creep_score: None,
             seen_at: Some(1),
@@ -1310,12 +1299,21 @@ mod leak_tests {
             current_net_worth: own.then_some(600),
             courier_bag: None,
             courier_respawn_left: None,
+            reliable_gold: None,
+            abandoned: false,
         }
     }
 
     fn clean_view() -> WorldView {
         let r_unit = base_unit(1, Team::Radiant, SlotId(0));
-        let d_unit = base_unit(2, Team::Dire, SlotId(1));
+        let mut d_unit = base_unit(2, Team::Dire, SlotId(1));
+        d_unit.vision_radius = None;
+        d_unit.true_sight_radius = None;
+        for ability in &mut d_unit.abilities {
+            ability.level = None;
+            ability.mana_cost = None;
+            ability.range = None;
+        }
         WorldView {
             tick: 10,
             viewer: Some(Team::Radiant),
@@ -1335,6 +1333,7 @@ mod leak_tests {
             town_portal: None,
             sellable_slots: 0,
             reincarnating: false,
+            neutral: None,
         }
     }
 
@@ -1365,9 +1364,12 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 11] = [
+        let cases: [LeakCase; 12] = [
             ("enemy.xp", |v| v.players[1].xp = 120),
             ("enemy.gold", |v| v.players[1].gold = Some(600)),
+            ("enemy.reliable_gold", |v| {
+                v.players[1].reliable_gold = Some(100)
+            }),
             ("enemy.creep_score", |v| {
                 v.players[1].creep_score = Some(CreepScore {
                     last_hits: 1,
@@ -1409,9 +1411,7 @@ mod leak_tests {
         TalentView {
             slot: SlotId(1),
             learned: Talents { bits: 0 },
-            learnable: Talents { bits: 0 },
             attribute_bonus: 0,
-            attribute_bonus_learnable: false,
             may_learn,
             may_learn_attribute_bonus,
         }
@@ -1443,7 +1443,6 @@ mod leak_tests {
             ("enemy.glyph.ready_after", |v| {
                 v.glyphs.push(GlyphView {
                     team: Team::Dire,
-                    ready_in: 0,
                     active_for: 0,
                     ready_after: Some(100),
                     charges: None,
@@ -1486,7 +1485,7 @@ mod leak_tests {
             ("enemy.item.rune", |v| {
                 v.units[1].items[0].as_mut().unwrap().rune = Some(StoredRune {
                     kind: RuneKind::Haste,
-                    ticks_left: 90,
+                    ticks_left: Some(90),
                 })
             }),
             ("enemy.unit.queue", |v| {
@@ -1499,39 +1498,6 @@ mod leak_tests {
             }),
             ("own.unit.enemy_vision_grant", |v| {
                 v.units[0].vision_grant = Some((Team::Dire, Fixed::from_int(300)))
-            }),
-        ];
-        for (label, mutate) in cases {
-            let mut bad = clean.clone();
-            mutate(&mut bad);
-            assert_eq!(validate_snapshot(&bad), expected, "case {label}");
-        }
-    }
-
-    #[test]
-    fn validate_snapshot_rejects_retired_fields_carrying_data() {
-        let clean = clean_view();
-        let expected = Err(SessionError::Stream("a retired view field is non-zero"));
-        let cases: [LeakCase; 6] = [
-            ("player.last_hits", |v| v.players[0].last_hits = 1),
-            ("player.denies", |v| v.players[0].denies = 1),
-            ("unit.ability.can_level", |v| {
-                v.units[0].abilities[0].can_level = true
-            }),
-            ("unit.item.for_sale", |v| {
-                v.units[0].items[0].as_mut().unwrap().for_sale = true
-            }),
-            ("player.stash.for_sale", |v| {
-                let mut item = sample_bottle(true, SlotId(0));
-                item.for_sale = true;
-                v.players[0].stash = Some(vec![Some(item)]);
-            }),
-            ("player.kit.ability.can_level", |v| {
-                let mut ab = sample_ability();
-                ab.can_level = true;
-                let mut kit = empty_kit();
-                kit.abilities.push(ab);
-                v.players[0].kit = Some(kit);
             }),
         ];
         for (label, mutate) in cases {
@@ -1854,7 +1820,7 @@ mod leak_tests {
         let mut harpy = base_unit(3, Team::Radiant, SlotId(0));
         harpy.kind = UnitKind::CreepNeutral;
         harpy.hero = None;
-        harpy.neutral = Some(harpy_kind);
+        harpy.neutral_creep = Some(harpy_kind);
         harpy.abilities.clear();
         harpy.items.clear();
         dominated_visible.units.push(harpy);
@@ -1868,7 +1834,6 @@ mod leak_tests {
                 pos: Vec2::from_ints(520, 500),
                 facing: Angle::default(),
                 team: Team::Radiant,
-                ability: None,
                 source: Some(EntityId {
                     idx: 3,
                     generation: 1,

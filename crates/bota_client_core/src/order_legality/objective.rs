@@ -214,7 +214,7 @@ fn costs_shown(body: &UnitView) -> bool {
     body.abilities
         .iter()
         .take(bota_proto::limits::MAX_ABILITY_SLOTS)
-        .any(|ability| ability.mana_cost > 0)
+        .any(|ability| ability.mana_cost.is_some_and(|cost| cost > 0))
         || body
             .items
             .iter()
@@ -294,15 +294,14 @@ mod tests {
         let mut costed = unit.clone();
         costed.abilities.push(bota_proto::AbilityView {
             id: AbilityId::RAZE_NEAR,
-            level: 1,
+            level: Some(1),
             max_level: 4,
             cooldown_left: 0,
-            mana_cost: 75,
-            range: 0,
+            mana_cost: Some(75),
+            range: Some(0),
             aim: bota_proto::Aim::Own,
             passive: false,
             on: false,
-            can_level: false,
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,

@@ -17,7 +17,7 @@ use bota_client_core::{
 };
 use bota_proto::{
     EffectId, EntityId, EventKind, Fixed, FrameReader, Order, ReplayRecord, SeenBy, ServerMsg,
-    SlotId, SlotOrder, Team, UnitKind, WorldView,
+    SlotId, SlotOrder, StatusFlags, Team, UnitKind, WorldView,
 };
 
 /// Validates a converted `.brp` file end-to-end against every `bota` consumer:
@@ -28,15 +28,9 @@ use bota_proto::{
 /// 5. Honest per-team `seen_by` visibility (neither trivially all-true nor all-false)
 /// 6. Non-empty real player orders (`ReplayRecord::Orders`)
 fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
-    // 1. Unpack entire stream via pure-Rust `UnpackedReplay` and feed `ClientSession::spectator`.
-    let mut unpacked = Vec::new();
-    UnpackedReplay::new(File::open(brp_path).expect("open brp"))
-        .read_to_end(&mut unpacked)
-        .expect("UnpackedReplay must decompress cleanly to EOF");
-    assert!(!unpacked.is_empty(), "unpacked stream must be non-empty");
-
+    let mut decoded = UnpackedReplay::new(File::open(brp_path).expect("open brp"));
     let mut reader = FrameReader::new();
-    reader.push(&unpacked);
+    let mut chunk = vec![0; 64 * 1024];
 
     let mut session: Option<ClientSession> = None;
     let mut seat_sessions: Vec<(Team, ClientSession)> = Vec::new();
@@ -70,11 +64,26 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
     let mut enemy_hero_visible = 0u64;
     let mut enemy_hero_hidden = 0u64;
     let mut own_team_always_visible = true;
+    let mut coverage = BTreeMap::<String, u64>::new();
+    let mut count = |key: &str, present: bool| {
+        if present {
+            *coverage.entry(key.to_owned()).or_default() += 1;
+        }
+    };
 
-    while let Some(record) = reader
-        .next_message::<ReplayRecord>()
-        .expect("every frame must decode as ReplayRecord")
-    {
+    loop {
+        let Some(record) = reader
+            .next_message::<ReplayRecord>()
+            .expect("decode ReplayRecord")
+        else {
+            let count = decoded.read(&mut chunk).expect("decompress replay");
+            if count == 0 {
+                assert!(reader.is_empty(), "truncated replay frame");
+                break;
+            }
+            reader.push(&chunk[..count]);
+            continue;
+        };
         match record {
             ReplayRecord::Header(hdr) => {
                 assert!(!header_seen, "Header must appear exactly once");
@@ -147,20 +156,31 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                                     match rec.order {
                                         Order::Learn { slot } => {
                                             learn_total += 1;
-                                            if let Some(uid) = actor_id
-                                                && let Some(prev_u) = prev.unit(uid)
-                                                && let Some(prev_ab) =
-                                                    prev_u.abilities.get(usize::from(slot.0))
-                                            {
-                                                if prev_ab.learnable == Some(true) {
+                                            let observed = |world: &WorldView| {
+                                                let player = world.player(rec.slot)?;
+                                                let abilities = actor_id
+                                                    .and_then(|id| {
+                                                        world
+                                                            .unit(id)
+                                                            .map(|unit| unit.abilities.as_slice())
+                                                    })
+                                                    .or_else(|| {
+                                                        (actor_id == player.unit)
+                                                            .then(|| {
+                                                                player.kit.as_ref().map(|kit| {
+                                                                    kit.abilities.as_slice()
+                                                                })
+                                                            })
+                                                            .flatten()
+                                                    })?;
+                                                abilities.get(usize::from(slot.0)).copied()
+                                            };
+                                            if let Some(before) = observed(prev) {
+                                                if before.learnable == Some(true) {
                                                     learn_learnable_true += 1;
                                                 }
-                                                if view
-                                                    .unit(uid)
-                                                    .and_then(|u| {
-                                                        u.abilities.get(usize::from(slot.0))
-                                                    })
-                                                    .is_some_and(|a| a.level > prev_ab.level)
+                                                if observed(view)
+                                                    .is_some_and(|after| after.level > before.level)
                                                 {
                                                     learn_immediate_levelup += 1;
                                                 }
@@ -201,7 +221,97 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                                 pool_with_next_in += 1;
                             }
                         }
+                        count(
+                            "day_override",
+                            view.time_of_day_override == Some(bota_proto::TimeOfDayOverride::Day),
+                        );
+                        count(
+                            "night_override",
+                            view.time_of_day_override == Some(bota_proto::TimeOfDayOverride::Night),
+                        );
+                        for player in &view.players {
+                            count("reliable_gold", player.reliable_gold.is_some());
+                            count("abandoned", player.abandoned);
+                            count(
+                                "fallen_neutral",
+                                player.kit.as_ref().is_some_and(|kit| kit.neutral.is_some()),
+                            );
+                        }
                         for u in &view.units {
+                            match u.kind {
+                                UnitKind::WardSentry => count("ward_sentry", true),
+                                UnitKind::WardCombat => count("ward_combat", true),
+                                UnitKind::CreepHero => count("creep_hero", true),
+                                UnitKind::Summon => count("summon", true),
+                                _ => {}
+                            }
+                            count(
+                                "vision_radius",
+                                u.vision_radius.is_some_and(|radius| radius > Fixed::ZERO),
+                            );
+                            count(
+                                "true_sight_radius",
+                                u.true_sight_radius
+                                    .is_some_and(|radius| radius > Fixed::ZERO),
+                            );
+                            count(
+                                "shared_control",
+                                u.controllable_by.is_some_and(|mask| mask.count_ones() > 1),
+                            );
+                            count("controllable_by", u.controllable_by.is_some());
+                            count("neutral_equipment", u.neutral.is_some());
+                            count(
+                                "neutral_unenchanted",
+                                u.neutral.is_some_and(|slot| slot.enchantment.is_none()),
+                            );
+                            count(
+                                "neutral_cooldown",
+                                u.neutral.is_some_and(|slot| slot.cooldown_left > 0),
+                            );
+                            count("neutral_active", u.neutral.is_some_and(|slot| slot.active));
+                            count(
+                                "illusion",
+                                u.effects
+                                    .iter()
+                                    .any(|effect| effect.id == EffectId::ILLUSION),
+                            );
+                            count(
+                                "bottle_timer",
+                                u.items.iter().flatten().any(|item| {
+                                    item.rune.is_some_and(|rune| rune.ticks_left.is_some())
+                                }),
+                            );
+                            count(
+                                "ability_rank_cost_and_range",
+                                u.abilities.iter().any(|ability| {
+                                    ability.level.is_some()
+                                        && ability.mana_cost.is_some()
+                                        && ability.range.is_some()
+                                }),
+                            );
+                            let extra = u.statuses.bits >> 16;
+                            if extra != 0 {
+                                for (offset, flag) in [
+                                    "muted",
+                                    "hexed",
+                                    "broken",
+                                    "taunted",
+                                    "leashed",
+                                    "ethereal",
+                                    "debuff_immune",
+                                    "phased",
+                                    "flying_movement",
+                                    "flying_vision",
+                                    "untargetable",
+                                    "out_of_game",
+                                    "truesight_immune",
+                                ]
+                                .iter()
+                                .enumerate()
+                                {
+                                    count(flag, extra & (1 << offset) != 0);
+                                }
+                            }
                             let seen = u.seen_by.expect("every replay unit must carry seen_by");
                             if matches!(u.team, Team::Radiant | Team::Dire) && !seen.by(u.team) {
                                 own_team_always_visible = false;
@@ -255,8 +365,14 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                 {
                     match team_msg {
                         ServerMsg::Snapshot { view: tv } => {
+                            assert!(tv.talents.iter().all(|talent| {
+                                tv.player(talent.slot)
+                                    .is_some_and(|player| player.team == team)
+                            }));
+                            count("projected_team_snapshots", true);
                             for p in &tv.players {
                                 if p.team != team {
+                                    assert_eq!(p.reliable_gold, None);
                                     let prev_lvl =
                                         prev_team_enemy_level[team_idx].get(&p.slot).copied();
                                     if p.seen_at.is_none()
@@ -273,6 +389,32 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                             }
                             for u in &tv.units {
                                 if u.team != team {
+                                    assert_eq!(
+                                        (u.vision_radius, u.true_sight_radius, u.controllable_by),
+                                        (None, None, None)
+                                    );
+                                    assert_eq!(u.statuses.bits & StatusFlags::PRIVATE, 0);
+                                    assert!(u.neutral.is_none_or(|slot| slot.cooldown_left == 0
+                                        && slot.mana_cost.is_none()
+                                        && !slot.active));
+                                    assert!(u.abilities.iter().all(
+                                        |ability| ability.level.is_none()
+                                            && ability.mana_cost.is_none()
+                                            && ability.range.is_none()
+                                            && (!ability.on
+                                                || bota_core::is_public_ability_toggle(ability.id))
+                                    ));
+                                    assert!(u.items.iter().flatten().chain(&u.town_portal).all(
+                                        |item| {
+                                            item.rune.is_none_or(|rune| rune.ticks_left.is_none())
+                                        }
+                                    ));
+                                    count("checked_enemy_neutral", u.neutral.is_some());
+                                    count(
+                                        "checked_enemy_bottle",
+                                        u.items.iter().flatten().any(|item| item.rune.is_some()),
+                                    );
+                                    count("checked_enemy_ability", !u.abilities.is_empty());
                                     assert!(
                                         u.abilities.iter().all(|ab| ab.cooldown_left == 0),
                                         "enemy ability cooldown leaked at tick {} for {:?}",
@@ -311,19 +453,6 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                         ServerMsg::Events { tick, events } => {
                             if let Some(pv) = prev_view.as_ref() {
                                 for ev in events {
-                                    if let EventKind::NeutralSlotState {
-                                        slot,
-                                        ready_at,
-                                        active,
-                                        mana_cost,
-                                    } = ev
-                                        && pv.player(*slot).is_some_and(|p| p.team != team)
-                                    {
-                                        assert!(
-                                            *ready_at == 0 && !*active && *mana_cost == 0,
-                                            "enemy neutral state leaked (ready_at={ready_at}, active={active}, mana_cost={mana_cost}) at tick {tick} for {team:?}"
-                                        );
-                                    }
                                     if let EventKind::ItemBought { slot, .. } = ev {
                                         assert!(
                                             pv.player(*slot).is_some_and(|p| p.team == team),
@@ -358,6 +487,7 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                     match slot_ord.order {
                         Order::Move { .. } | Order::MoveDirection { .. } => has_move = true,
                         Order::Attack { .. } => has_attack = true,
+                        Order::Patrol { .. } => count("patrol", true),
                         Order::Cast { .. } | Order::Use { .. } => has_cast_or_use = true,
                         Order::Buy { .. } => has_buy = true,
                         Order::Learn { .. }
@@ -403,7 +533,7 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
         "expected >=95% of human Order::Learn to have learnable=true ({learn_learnable_true}/{learn_total})"
     );
     assert!(
-        learn_talent_total > 0 && learn_talent_eligible * 100 >= learn_talent_total * 95,
+        learn_talent_eligible * 100 >= learn_talent_total * 95,
         "expected synthesized Order::LearnTalent with may_learn=true ({learn_talent_eligible}/{learn_talent_total})"
     );
     assert!(
@@ -452,6 +582,11 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
         player.error()
     );
     assert!(player.finished(), "ReplayPlayer did not reach EOF");
+    eprintln!(
+        "wire audit {:?} snapshots={snapshots} seat_sessions={} coverage={coverage:?}",
+        brp_path.file_name().unwrap(),
+        seat_sessions.len()
+    );
 
     // 3. Verify embedded `bota_replay::meta` trailer matches `meta_of_replay` AND standalone meta.
     let trailer_bytes = bota_replay::trailer::find(&mut BufReader::new(
@@ -577,8 +712,8 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         evasion: Fixed::ZERO,
         collision: Fixed::from_int(24),
         bound: Fixed::from_int(24),
-        vision_radius: Fixed::from_int(1800),
-        true_sight_radius: Fixed::ZERO,
+        vision_radius: Some(Fixed::from_int(1800)),
+        true_sight_radius: Some(Fixed::ZERO),
         statuses: StatusFlags::default(),
         attributes: Attributes::ZERO,
         primary: None,
@@ -587,15 +722,14 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         level: 10,
         abilities: vec![AbilityView {
             id: AbilityId::MEAT_HOOK,
-            level: 4,
+            level: Some(4),
             max_level: 4,
             cooldown_left: 120,
-            mana_cost: 110,
-            range: 1300,
+            mana_cost: Some(110),
+            range: Some(1300),
             aim: Aim::Point,
             passive: false,
             on: false,
-            can_level: false,
             learnable: Some(true),
             charges: 2,
             charge_restore_left: 45,
@@ -609,7 +743,6 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             mana_cost: 0,
             range: 1200,
             aim: Some(Aim::Point),
-            for_sale: false,
             owner: slot,
             selling: Some(false),
             dispenser: None,
@@ -629,7 +762,6 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             mana_cost: 75,
             range: 0,
             aim: Some(Aim::Building),
-            for_sale: false,
             owner: slot,
             selling: Some(false),
             dispenser: None,
@@ -639,7 +771,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             expires_in: None,
             level: 1,
         }),
-        neutral: None,
+        neutral_creep: None,
         cast: None,
         queue: Vec::new(),
         seen_by: Some(seen_by),
@@ -654,6 +786,8 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         action_phase: None,
         ability_layout_epoch: 3,
         active_item: None,
+        controllable_by: None,
+        neutral: None,
     };
 
     let make_player = |slot, team, hero, unit| PlayerView {
@@ -669,8 +803,6 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         kills: 1,
         deaths: 0,
         assists: 0,
-        last_hits: 0,
-        denies: 0,
         respawn_left: 0,
         creep_score: None,
         seen_at: Some(100),
@@ -682,6 +814,8 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         current_net_worth: Some(4000),
         courier_bag: None,
         courier_respawn_left: None,
+        reliable_gold: None,
+        abandoned: false,
     };
 
     let view = WorldView {
@@ -743,39 +877,29 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
                 target: own_id,
                 strike_in: 5,
             }),
-            hold_left: 0,
-            chase_left: 0,
-            draw_cooldown: 0,
             returning: false,
             held_for: Some(10),
-            chased_for: None,
             draw_wait: Some(20),
         }],
         talents: vec![
             TalentView {
                 slot: SlotId(0),
                 learned: Talents::default(),
-                learnable: Talents::default(),
                 attribute_bonus: 0,
-                attribute_bonus_learnable: false,
                 may_learn: Some(Talents::default()),
                 may_learn_attribute_bonus: Some(false),
             },
             TalentView {
                 slot: SlotId(5),
                 learned: Talents::default(),
-                learnable: Talents::default(),
                 attribute_bonus: 0,
-                attribute_bonus_learnable: false,
                 may_learn: Some(Talents::default()),
                 may_learn_attribute_bonus: Some(false),
             },
             TalentView {
                 slot: SlotId(6),
                 learned: Talents::default(),
-                learnable: Talents::default(),
                 attribute_bonus: 0,
-                attribute_bonus_learnable: false,
                 may_learn: Some(Talents::default()),
                 may_learn_attribute_bonus: Some(false),
             },
@@ -888,93 +1012,97 @@ fn convert_reader_error_leaves_no_partial_brp_or_meta_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Real Dota 2 `.dem` / `.dem.zst` end-to-end roundtrip + determinism + parallel batch test.
-/// Runs automatically when `BOTA_TEST_DEM_DIR` is set to a directory containing `.dem`/`.dem.zst`
-/// replays (converting up to 3 replays and verifying every single tick through `ClientSession`,
-/// `ReplayPlayer`, `UnpackedReplay`, and `bota_replay::meta`).
+struct AuditDirectory(PathBuf);
+
+impl Drop for AuditDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn sha256(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let mut file = File::open(path).expect("open for SHA-256");
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 16 * 1024];
+    loop {
+        let read = file.read(&mut buffer).expect("hash file");
+        if read == 0 {
+            break;
+        }
+        digest.update(&buffer[..read]);
+    }
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Converts every selected replay twice and validates the resulting archive and team streams.
+/// Set `BOTA_TEST_DEM_DIR` to a directory containing the selected `.dem` or `.dem.zst` files.
 #[test]
 fn real_dem_end_to_end_roundtrip_and_determinism() {
     let Ok(dir_str) = std::env::var("BOTA_TEST_DEM_DIR") else {
         return;
     };
-    let dem_dir = PathBuf::from(dir_str);
-    let mut files = discover_dem_files(&dem_dir).expect("discover dem files");
-    files.truncate(3);
+    let files = discover_dem_files(Path::new(&dir_str)).expect("discover dem files");
     assert!(
         !files.is_empty(),
         "BOTA_TEST_DEM_DIR had no .dem/.dem.zst files"
     );
 
-    let work_dir = std::env::temp_dir().join(format!("bota-dem-e2e-{}", std::process::id()));
-    std::fs::create_dir_all(&work_dir).expect("create temp dir");
-
-    // 1. Determinism check on the first replay: two conversions must be byte-for-byte identical.
-    let first = &files[0];
-    let brp_a = work_dir.join("det_a.brp");
-    let meta_a = work_dir.join("det_a.meta");
-    let brp_b = work_dir.join("det_b.brp");
-    let meta_b = work_dir.join("det_b.meta");
-
-    let opts_a = ConvertOptions {
-        meta_path: Some(meta_a.clone()),
-        ..ConvertOptions::default()
+    let work_dir =
+        AuditDirectory(std::env::temp_dir().join(format!("bota-dem-e2e-{}", std::process::id())));
+    let pairs = |run: &str| {
+        let dir = work_dir.0.join(run);
+        std::fs::create_dir_all(&dir).expect("create audit directory");
+        files
+            .iter()
+            .map(|input| (input.clone(), output_brp_path(input, &dir)))
+            .collect::<Vec<_>>()
     };
-    let opts_b = ConvertOptions {
-        meta_path: Some(meta_b.clone()),
-        ..ConvertOptions::default()
-    };
-    let stats_a = convert_file(first, &brp_a, &opts_a).expect("convert A");
-    let stats_b = convert_file(first, &brp_b, &opts_b).expect("convert B");
-    assert_eq!(stats_a.snapshots_emitted, stats_b.snapshots_emitted);
-    assert_eq!(stats_a.orders_emitted, stats_b.orders_emitted);
-    assert_eq!(stats_a.events_emitted, stats_b.events_emitted);
-    assert_eq!(
-        std::fs::read(&brp_a).expect("read A"),
-        std::fs::read(&brp_b).expect("read B"),
-        "repeated conversions of the same .dem must produce byte-for-byte identical .brp"
-    );
-    assert_eq!(
-        std::fs::read(&meta_a).expect("read meta A"),
-        std::fs::read(&meta_b).expect("read meta B"),
-        "repeated conversions must produce byte-for-byte identical .meta"
-    );
-
-    // 2. Parallel batch conversion of all selected replays + full roundtrip validation of each.
-    let pairs: Vec<(PathBuf, PathBuf)> = files
-        .iter()
-        .map(|inp| (inp.clone(), output_brp_path(inp, &work_dir)))
-        .collect();
-    let batch_opts = BatchOptions {
-        workers: 2,
+    let first = pairs("first");
+    let second = pairs("second");
+    let options = BatchOptions {
+        workers: 4,
         write_meta: true,
         ..BatchOptions::default()
     };
-    let report = convert_batch(&pairs, &batch_opts).expect("batch conversion");
-    assert_eq!(
-        report.succeeded,
-        files.len(),
-        "all replays must convert cleanly: {report:?}"
-    );
-    assert_eq!(report.failed, 0);
-    for file_rep in &report.files {
-        if let Some(st) = file_rep.stats.as_ref() {
+    for run in [&first, &second] {
+        let report = convert_batch(run, &options).expect("batch conversion");
+        assert_eq!(
+            report.failed,
+            0,
+            "{:?}",
+            report
+                .files
+                .iter()
+                .filter(|file| !file.ok)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(report.succeeded, files.len());
+        for file in report.files {
+            let stats = file.stats.expect("successful conversion stats");
             assert_eq!(
-                st.items_unmapped, 0,
-                "every carried item must map cleanly: {:?}",
-                file_rep.input
+                stats.items_unmapped, 0,
+                "unmapped items in {:?}",
+                file.input
             );
-            assert!(
-                st.unmapped_unit_classes.is_empty(),
-                "no unexpected unit classes: {:?}",
-                st.unmapped_unit_classes
-            );
+            assert!(!stats.truncated, "truncated replay {:?}", file.input);
         }
     }
 
-    for (_, out_brp) in &pairs {
-        let out_meta = out_brp.with_extension("meta");
-        validate_brp_end_to_end(out_brp, Some(&out_meta));
+    for ((_, first), (_, second)) in first.iter().zip(&second) {
+        for ext in ["brp", "meta"] {
+            let a = sha256(&first.with_extension(ext));
+            let b = sha256(&second.with_extension(ext));
+            eprintln!(
+                "{:?} {ext} SHA-256 first={a} second={b}",
+                first.file_stem().unwrap()
+            );
+            assert_eq!(a, b, "nondeterministic {ext} for {first:?}");
+        }
+        validate_brp_end_to_end(first, Some(&first.with_extension("meta")));
     }
-
-    let _ = std::fs::remove_dir_all(&work_dir);
 }

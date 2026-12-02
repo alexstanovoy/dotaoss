@@ -227,8 +227,6 @@ fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> bota_proto:
                 kills: 0,
                 deaths: 0,
                 assists: 0,
-                last_hits: 0,
-                denies: 0,
                 respawn_left: 1,
                 creep_score: None,
                 seen_at: friendly.then_some(tick),
@@ -240,6 +238,8 @@ fn team_view(statics: &crate::MatchStatic, team: Team, tick: u32) -> bota_proto:
                 current_net_worth: None,
                 courier_bag: None,
                 courier_respawn_left: None,
+                reliable_gold: None,
+                abandoned: false,
             }
         })
         .collect();

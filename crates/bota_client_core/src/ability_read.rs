@@ -1360,8 +1360,8 @@ mod courier_handoff_tests {
             magic_resist: Fixed::from_ratio(25, 100),
             collision: Fixed::from_int(24),
             bound: Fixed::from_int(24),
-            vision_radius: Fixed::from_int(1800),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(1800)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes {
                 strength: Fixed::from_int(20),
@@ -1378,7 +1378,7 @@ mod courier_handoff_tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             town_portal: None,
-            neutral: None,
+            neutral_creep: None,
             cast: None,
             queue: Vec::new(),
             status_resist: Fixed::ZERO,
@@ -1393,6 +1393,8 @@ mod courier_handoff_tests {
             channel: None,
             creep_tier: None,
             action_phase: None,
+            controllable_by: None,
+            neutral: None,
         }
     }
 

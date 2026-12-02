@@ -204,7 +204,7 @@ fn unit_lists_classify_visible_creeps_wards_buildings_and_neutrals() {
             .expect("view")
             .units
             .iter()
-            .any(|unit| unit.kind == SENTRY_WARD.kind && unit.team == Team::Dire),
+            .any(|unit| unit.kind == bota_proto::UnitKind::WardSentry && unit.team == Team::Dire),
         "the fixture reveals the enemy ward"
     );
     let mut lua = team(Team::Radiant, SlotId(0));

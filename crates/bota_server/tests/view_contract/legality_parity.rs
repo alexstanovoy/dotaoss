@@ -237,7 +237,7 @@ fn swallow_and_astral_spirit_never_report_false_legal() {
         .seat_view(1)
         .units
         .iter()
-        .find(|u| u.owner == Some(SlotId(1)) && u.kind == bota_proto::UnitKind::CreepNeutral)
+        .find(|u| u.owner == Some(SlotId(1)) && u.kind == bota_proto::UnitKind::Summon)
         .expect("returning Astral Spirit must be present in seat 1 view")
         .id;
     let v = h.assert_order_parity(

@@ -3448,7 +3448,7 @@ fn manual_draft_book_appends_both_upgrade_grants_without_moving_existing_command
         .iter()
         .position(|slot| slot.id == AbilityId::LIGHTNING_HANDS)
         .unwrap();
-    assert_eq!(before[lightning].level, 1);
+    assert_eq!(before[lightning].level, Some(1));
     grant_scepter(&mut fixture.world, hero);
 
     let after = fixture.world.view(Team::Radiant);
@@ -3458,7 +3458,7 @@ fn manual_draft_book_appends_both_upgrade_grants_without_moving_existing_command
     assert!(
         after
             .iter()
-            .any(|slot| slot.id == AbilityId::NOSE_DIVE && slot.level == 1)
+            .any(|slot| slot.id == AbilityId::NOSE_DIVE && slot.level == Some(1))
     );
 }
 
@@ -3680,7 +3680,7 @@ fn simultaneous_scepter_grants_fit_reserved_slots_or_reject_the_kit() {
             .iter()
             .position(|held| held.id == id)
             .unwrap();
-        assert_eq!(view.abilities[slot].level, 1);
+        assert_eq!(view.abilities[slot].level, Some(1));
         assert_eq!(
             world.map_ability_order(
                 hero,
@@ -3875,7 +3875,7 @@ fn monkey_king_draft_buttons_match_encoded_snapshots_and_player_casts() {
     step_ticks(&mut world, 10);
     let (release, early) = draft_button(&world, hero, AbilityId::PRIMAL_SPRING_EARLY);
     assert_eq!(release, spring);
-    assert_eq!(early.level, 2);
+    assert_eq!(early.level, Some(2));
     draft_cast(&mut world, spring, Target::None);
     step_ticks(&mut world, 15);
     assert!(!world.is_tree_perched(hero));
@@ -3904,7 +3904,7 @@ fn monkey_king_draft_buttons_match_encoded_snapshots_and_player_casts() {
     draft_player_order(&mut world, Order::ToggleAuto { slot: ranged_axes });
     let (melee_axes, melee) = draft_button(&world, hero, AbilityId::WHIRLING_AXES_MELEE);
     assert_eq!(melee_axes, ranged_axes);
-    assert_eq!((melee.level, melee.cooldown_left), (2, 0));
+    assert_eq!((melee.level, melee.cooldown_left), (Some(2), 0));
     draft_cast(&mut world, melee_axes, Target::None);
     assert!(
         draft_button(&world, hero, AbilityId::WHIRLING_AXES_MELEE)

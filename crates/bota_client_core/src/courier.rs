@@ -28,10 +28,9 @@ impl CourierCommand {
     pub fn order(self, session: &ClientSession) -> Option<IssuedOrder> {
         let courier = session.own_courier().filter(|unit| unit.hp > 0)?;
         let order = if let Some(ability) = self.ability_id() {
-            let slot = courier
-                .abilities
-                .iter()
-                .position(|entry| entry.id == ability && entry.level > 0)?;
+            let slot = courier.abilities.iter().position(|entry| {
+                entry.id == ability && entry.level.is_some_and(|level| level > 0)
+            })?;
             Order::Cast {
                 slot: AbilitySlot(u8::try_from(slot).ok()?),
                 target: Target::None,

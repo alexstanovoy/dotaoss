@@ -119,7 +119,7 @@ pub(crate) fn a_unit() -> UnitView {
         hp_regen: Fixed::ZERO,
         mana_regen: Fixed::ZERO,
         town_portal: None,
-        neutral: None,
+        neutral_creep: None,
         cast: None,
         queue: Vec::new(),
         status_resist: Fixed::ZERO,
@@ -145,8 +145,8 @@ pub(crate) fn a_unit() -> UnitView {
         magic_resist: Fixed::from_ratio(25, 100),
         collision: Fixed::from_int(27),
         bound: Fixed::from_int(24),
-        vision_radius: Fixed::from_int(1800),
-        true_sight_radius: Fixed::ZERO,
+        vision_radius: Some(Fixed::from_int(1800)),
+        true_sight_radius: Some(Fixed::ZERO),
         statuses: StatusFlags::default(),
         attributes: Attributes::ZERO,
         primary: None,
@@ -156,6 +156,8 @@ pub(crate) fn a_unit() -> UnitView {
         abilities: Vec::new(),
         items: vec![None; 9],
         effects: Vec::new(),
+        controllable_by: None,
+        neutral: None,
     }
 }
 
@@ -206,15 +208,14 @@ fn a_press_means_what_its_slot_and_its_state_settle() {
 fn an_ability(level: u8, cooldown: u32, mana_cost: i32, passive: bool, on: bool) -> AbilityView {
     AbilityView {
         id: AbilityId::MEAT_HOOK,
-        level,
+        level: Some(level),
         max_level: 4,
         cooldown_left: cooldown,
-        mana_cost,
-        range: 600,
+        mana_cost: Some(mana_cost),
+        range: Some(600),
         aim: Aim::Unit,
         passive,
         on,
-        can_level: false,
         learnable: Some(false),
         charges: 0,
         charge_restore_left: 0,
@@ -267,7 +268,6 @@ fn an_item(charges: Option<u8>, cooldown: u32, mana_cost: i32, aim: Option<Aim>)
         mana_cost,
         range: 0,
         aim,
-        for_sale: false,
         owner: SlotId(0),
         selling: Some(false),
         dispenser: None,
@@ -382,8 +382,6 @@ fn a_player() -> PlayerView {
         kills: 0,
         deaths: 0,
         assists: 0,
-        last_hits: 0,
-        denies: 0,
         respawn_left: 0,
         creep_score: Some(bota_proto::CreepScore {
             last_hits: 0,
@@ -398,6 +396,8 @@ fn a_player() -> PlayerView {
         current_net_worth: None,
         courier_bag: None,
         courier_respawn_left: None,
+        reliable_gold: None,
+        abandoned: false,
     }
 }
 
@@ -629,12 +629,8 @@ fn a_view_of_extreme_numbers_is_taken_in_without_overflow() {
             target: target.id,
             strike_in: u32::MAX,
         }),
-        hold_left: 0,
-        chase_left: 0,
-        draw_cooldown: 0,
         returning: false,
         held_for: Some(0),
-        chased_for: None,
         draw_wait: Some(0),
     }];
     app.handle(bota_proto::ServerMsg::Snapshot { view });
@@ -721,7 +717,7 @@ fn a_unit_told_to_see_past_the_farthest_sight_there_is_lights_no_farther() {
     let centre = (rules::GRID_CELLS / 2, rules::GRID_CELLS / 2);
     let mut unit = a_unit();
     unit.pos = CellGrid::cell_center(centre);
-    unit.vision_radius = Fixed::MAX;
+    unit.vision_radius = Some(Fixed::MAX);
     let mut lit = vec![false; cells];
     let mut lit_without_the_unit = vec![false; cells];
     ground.lit(&a_tick(1, vec![unit], Vec::new()), Team::Radiant, &mut lit);
@@ -1150,9 +1146,7 @@ fn a_cast_point_shortens_while_a_feast_runs_on_a_hero_with_the_talent() {
     let told = bota_proto::TalentView {
         slot: SlotId(0),
         learned: bota_proto::Talents::default().with(bota_proto::TalentSlot(7)),
-        learnable: bota_proto::Talents::default(),
         attribute_bonus: 0,
-        attribute_bonus_learnable: false,
         may_learn: Some(bota_proto::Talents::default()),
         may_learn_attribute_bonus: Some(false),
     };
@@ -1955,13 +1949,13 @@ fn dismember_double_tap_shard_legality_and_area_of_widening() {
         AbilityView {
             id: AbilityId::ROT,
             aim: Aim::Own,
-            range: bota_core::rules::ROT_RADIUS,
+            range: Some(bota_core::rules::ROT_RADIUS),
             ..an_ability(1, 0, 0, false, false)
         },
         AbilityView {
             id: AbilityId::DISMEMBER,
             aim: Aim::Unit,
-            range: bota_core::rules::DISMEMBER_RANGE,
+            range: Some(bota_core::rules::DISMEMBER_RANGE),
             ..an_ability(1, 0, 100, false, false)
         },
     ];
@@ -2068,7 +2062,6 @@ fn a_side_view_that_tells_the_other_sides_creep_score_is_refused() {
 fn a_side_view_that_tells_the_other_sides_glyph_cooldown_is_refused() {
     let glyph = |ready_after, charges| bota_proto::GlyphView {
         team: Team::Dire,
-        ready_in: 0,
         active_for: 0,
         ready_after,
         charges,
@@ -2145,7 +2138,6 @@ fn a_missile_that_looks_as_something_other_than_what_let_it_go_is_refused() {
         pos: Vec2::from_ints(5000, 5000),
         facing: Angle::default(),
         team,
-        ability: None,
         source: None,
         target: None,
         inflictor,
@@ -2441,6 +2433,7 @@ fn a_dead_heros_bag_slots_read_its_kit() {
         town_portal: None,
         sellable_slots: 1,
         reincarnating: false,
+        neutral: None,
     });
     app.handle(snapshot_of(1, Vec::new(), vec![dead]));
     assert_eq!(app.item_in(0), Some(boots), "its kit, while it lies dead");
@@ -2676,6 +2669,7 @@ fn a_respawning_heros_kit_accepts_base_items_but_no_dead_carrier_grants_secret_a
             town_portal: None,
             sellable_slots: 0,
             reincarnating: false,
+            neutral: None,
         });
         let mut body = hero.clone();
         if courier {
@@ -3179,7 +3173,7 @@ fn a_declared_delayed_roar_windup_is_accepted_but_a_longer_one_breaks_the_stream
     boss.hero = None;
     boss.owner = None;
     boss.team = Team::Neutral;
-    boss.neutral = Some(bota_core::NeutralKind::Roshan.id());
+    boss.neutral_creep = Some(bota_core::NeutralKind::Roshan.id());
     boss.statuses.bits = StatusFlags::CASTING | StatusFlags::STUNNED;
     for (ticks, accepted) in [(15, true), (16, false)] {
         let mut app = a_started_app();
@@ -3652,7 +3646,7 @@ fn order_legality_slot_hints_require_proven_resources_and_accept_a_stored_rune()
     bottle.id = ItemId::BOTTLE;
     bottle.rune = Some(bota_proto::StoredRune {
         kind: bota_proto::RuneKind::Haste,
-        ticks_left: 100,
+        ticks_left: Some(100),
     });
     assert!(item_look(Some(&bottle), 0, 0).usable);
     bottle.rune = None;
@@ -4053,9 +4047,7 @@ fn talents_told(learned: &[u8], may_learn: &[u8], attribute_bonus: u8) -> bota_p
     bota_proto::TalentView {
         slot: SlotId(0),
         learned: set(learned),
-        learnable: bota_proto::Talents::default(),
         attribute_bonus,
-        attribute_bonus_learnable: false,
         may_learn: Some(set(may_learn)),
         may_learn_attribute_bonus: Some(false),
     }
@@ -4505,6 +4497,23 @@ fn spectator_and_replay_neutral_visibility_gates_by_viewer_and_pov() {
     dire_player.team = Team::Dire;
     dire_player.hero = HeroId::SHADOW_FIEND;
 
+    rad_unit.neutral = Some(bota_proto::NeutralEquipmentView {
+        artifact: cup,
+        enchantment: Some(NeutralEnchantmentView {
+            item: ench,
+            level: 1,
+        }),
+        cooldown_left: 190,
+        mana_cost: Some(40),
+        active: false,
+    });
+    dire_unit.neutral = rad_unit
+        .neutral
+        .map(|equipment| bota_proto::NeutralEquipmentView {
+            artifact: dice,
+            ..equipment
+        });
+
     let make_snapshot = |tick: u32, viewer: Option<Team>, units: Vec<UnitView>| {
         let mut msg = snapshot_of(tick, units, vec![rad_player.clone(), dire_player.clone()]);
         if let ServerMsg::Snapshot { view } = &mut msg {
@@ -4542,26 +4551,6 @@ fn spectator_and_replay_neutral_visibility_gates_by_viewer_and_pov() {
                 level: 1,
             }],
         })),
-        EventKind::NeutralEquipped {
-            slot: SlotId(0),
-            artifact: cup,
-            enchantment: ench,
-            enchantment_level: 1,
-            tier: 1,
-        },
-        EventKind::NeutralEquipped {
-            slot: SlotId(1),
-            artifact: dice,
-            enchantment: ench,
-            enchantment_level: 1,
-            tier: 1,
-        },
-        EventKind::NeutralSlotState {
-            slot: SlotId(0),
-            ready_at: 200,
-            active: false,
-            mana_cost: 40,
-        },
     ];
 
     // 1. Replay full -> sees BOTH teams; NextEyes (POV Radiant) -> hides Dire Madstone/offers & unseen slot.
@@ -4671,22 +4660,6 @@ fn spectator_and_replay_neutral_visibility_gates_by_viewer_and_pov() {
         ctrl: false,
     });
     assert_eq!(spec.aiming, None);
-
-    // Tier-0 NeutralEquipped clears an equipped neutral slot cleanly (ResetHero).
-    spec.handle(ServerMsg::Events {
-        tick: 11,
-        events: vec![EventKind::NeutralEquipped {
-            slot: SlotId(1),
-            artifact: ItemId(0),
-            enchantment: ItemId(0),
-            enchantment_level: 0,
-            tier: 0,
-        }],
-    });
-    assert!(
-        spec.neutral_slot(SlotId(1)).is_none(),
-        "tier-0 NeutralEquipped must clear equipped neutral slot"
-    );
 
     // Server sends ViewAs(Radiant) snapshot (viewer = Some(Radiant), Dire unit fogged out,
     // side-filtered snapshots carry `seen_by: None` and hide enemy private player fields).
@@ -4816,9 +4789,7 @@ fn data_driven_area_of_covers_all_heroes_and_bonuses() {
             view.talents.push(bota_proto::TalentView {
                 slot: SlotId(0),
                 learned,
-                learnable: bota_proto::Talents::default(),
                 attribute_bonus: 0,
-                attribute_bonus_learnable: false,
                 may_learn: None,
                 may_learn_attribute_bonus: None,
             });
@@ -5702,7 +5673,7 @@ fn a_point_or_unit_spell_clicked_on_a_unit_is_cast_at_the_unit() {
         hero.abilities = vec![an_ability(1, 0, 0, false, false)];
         hero.abilities[0].id = ability;
         hero.abilities[0].aim = Aim::Point;
-        hero.abilities[0].range = 2000;
+        hero.abilities[0].range = Some(2000);
         let mut enemy = owned(2, UnitKind::Hero, None);
         enemy.team = Team::Dire;
         let target = enemy.id;
@@ -5749,7 +5720,7 @@ fn require_stop_sends_the_casts_a_channel_goes_on_through() {
         hero.abilities = vec![an_ability(1, 0, 0, false, false)];
         hero.abilities[0].id = cast;
         hero.abilities[0].aim = Aim::Point;
-        hero.abilities[0].range = 2000;
+        hero.abilities[0].range = Some(2000);
         if tricks {
             hero.effects.push(bota_proto::EffectView {
                 id: bota_proto::EffectId::RIKI_TRICKS_OF_THE_TRADE_PHASE,

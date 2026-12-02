@@ -213,7 +213,7 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
     assert!(
         hero.abilities
             .first()
-            .is_some_and(|ability| ability.level == 1),
+            .is_some_and(|ability| ability.level == Some(1)),
         "the ability after the refused purchase was learned"
     );
 }
@@ -257,7 +257,7 @@ fn a_player_env_issues_several_orders_per_seat_per_turn() {
         assert!(
             hero.abilities
                 .first()
-                .is_some_and(|ability| ability.level == 1)
+                .is_some_and(|ability| ability.level == Some(1))
         );
     }
     // A full batch refuses one more.

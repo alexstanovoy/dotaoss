@@ -101,7 +101,7 @@ fn arctic_burn_grants_flying_range_current_hp_dot_and_scepter_toggle() {
     let view = f.world.view(Team::Radiant);
     let burn = &view.unit(wire_id(f.hero)).expect("wyvern").abilities[0];
     assert!(burn.on);
-    assert_eq!(burn.mana_cost, 0);
+    assert_eq!(burn.mana_cost, Some(0));
     assert!(f.has_effect(f.hero, EffectId::ARCTIC_BURN_FLIGHT));
     assert!(stats_of(&f.world, f.hero).move_speed.to_int() > ms_before);
 

@@ -784,7 +784,7 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
         .find(|unit| unit.id == hero)
         .expect("unit");
     unit.mana = i32::MIN;
-    unit.abilities[0].mana_cost = i32::MAX;
+    unit.abilities[0].mana_cost = Some(i32::MAX);
     assert!(ability_readiness(unit, &unit.abilities[0]).is_illegal());
     unit.items[0].as_mut().expect("item").mana_cost = i32::MIN;
     assert!(!item_readiness(unit, ItemSlot(0), unit.items[0].as_ref().expect("item")).is_legal());
@@ -2058,7 +2058,7 @@ fn projected_cast(
         .position(|held| held.id == ability)
         .expect("cast slot");
     assert!(
-        unit.abilities[slot].level > 0,
+        unit.abilities[slot].level.is_some_and(|level| level > 0),
         "{ability:?} must be learned"
     );
     Order::Cast {
@@ -2318,7 +2318,7 @@ fn a_dead_hero_can_learn_abilities_talents_and_attribute_bonuses() {
             .find(|held| held.id == learned_ability)
             .unwrap()
             .level,
-        initial_level + 1
+        initial_level.unwrap() + 1
     );
     assert!(book.talents.has(TalentSlot(0)));
     assert_eq!(book.attribute_bonus, 1);

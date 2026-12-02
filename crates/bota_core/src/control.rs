@@ -1,6 +1,6 @@
 //! Action permissions from resolved or observed control states.
 
-use bota_proto::{EffectId, Order, StatusFlags, UnitView, limits::MAX_EFFECTS_PER_UNIT};
+use bota_proto::{EffectId, Order, StatusFlags, UnitView};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
@@ -125,20 +125,18 @@ pub const fn proves_leash(effect: EffectId, immune: bool) -> bool {
 /// immunity the view shows might suppress.
 pub fn observed_control(unit: &UnitView) -> ActionControl {
     let has = |flag| unit.statuses.bits & flag != 0;
-    let mut control = ActionControl {
+    ActionControl {
         dead: unit.hp <= 0,
         held: has(StatusFlags::STUNNED),
         feared: has(StatusFlags::FEARED),
         rooted: has(StatusFlags::ROOTED),
         disarmed: has(StatusFlags::DISARMED),
         silenced: has(StatusFlags::SILENCED),
-        ..ActionControl::default()
-    };
-    for effect in unit.effects.iter().take(MAX_EFFECTS_PER_UNIT) {
-        control.taunted |= is_taunt_effect(effect.id);
-        control.leashed |= proves_leash(effect.id, has(StatusFlags::MAGIC_IMMUNE));
+        taunted: has(StatusFlags::TAUNTED),
+        leashed: has(StatusFlags::LEASHED),
+        hexed: has(StatusFlags::HEXED),
+        muted: has(StatusFlags::MUTED),
     }
-    control
 }
 
 #[cfg(test)]

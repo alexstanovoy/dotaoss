@@ -410,13 +410,13 @@ impl ProjectileTracker {
 
             // `model` is emitted strictly for basic attack projectiles (`p.is_attack && inflictor.is_none()`)
             // and MUST satisfy `matches!(model, ProjectileModel::Neutral(_)) == (team == Team::Neutral)`
-            // and `bota_core::projectile_model(unit.kind, unit.hero, unit.neutral) == Some(model)`.
+            // and `bota_core::projectile_model(unit.kind, unit.hero, unit.neutral_creep) == Some(model)`.
             // Linear spells and non-attack tracking projectiles always emit `model: None`.
             let (team, model) = if !p.is_attack || p.inflictor.is_some() {
                 let team = source_unit.map_or(p.team, |(_, u)| u.team);
                 (team, None)
             } else if let Some((_, u)) = source_unit {
-                let m = bota_core::projectile_model(u.kind, u.hero, u.neutral).filter(|m| {
+                let m = bota_core::projectile_model(u.kind, u.hero, u.neutral_creep).filter(|m| {
                     matches!(m, ProjectileModel::Neutral(_)) == (u.team == Team::Neutral)
                 });
                 (u.team, m)
@@ -449,7 +449,6 @@ impl ProjectileTracker {
                 pos,
                 facing,
                 team,
-                ability: None,
                 source,
                 target,
                 inflictor: p.inflictor,
@@ -492,8 +491,8 @@ mod tests {
             magic_resist: Fixed::ZERO,
             collision: Fixed::from_int(16),
             bound: Fixed::from_int(16),
-            vision_radius: Fixed::from_int(600),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(600)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -508,7 +507,7 @@ mod tests {
             hp_regen: Fixed::ZERO,
             mana_regen: Fixed::ZERO,
             town_portal: None,
-            neutral: Some(NeutralId(0)),
+            neutral_creep: Some(NeutralId(0)),
             cast: None,
             queue: Vec::new(),
             status_resist: Fixed::ZERO,
@@ -529,6 +528,8 @@ mod tests {
             attack_speed_fraction: 0,
             ability_layout_epoch: 0,
             active_item: None,
+            controllable_by: None,
+            neutral: None,
         }
     }
 

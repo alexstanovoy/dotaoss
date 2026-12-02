@@ -162,8 +162,6 @@ fn visible_events_raw(events: &[Event], viewing: Option<Team>) -> Vec<EventKind>
 const fn event_priority(event: &EventKind) -> u8 {
     match event {
         EventKind::NeutralCrafting(_)
-        | EventKind::NeutralEquipped { .. }
-        | EventKind::NeutralSlotState { .. }
         | EventKind::RetiredItemState { .. }
         | EventKind::Scan { .. }
         | EventKind::StructureDestroyed { .. }
@@ -270,47 +268,6 @@ fn redact_side_private(kind: &mut EventKind, event: &Event, mine: Team) {
         {
             *at = None;
             *target = None;
-        }
-        (
-            Event::NeutralEquipped { team, enemy, .. },
-            EventKind::NeutralEquipped {
-                artifact,
-                enchantment,
-                enchantment_level,
-                tier,
-                ..
-            },
-        ) if *team != mine => match enemy {
-            Some(key) => {
-                *artifact = key.artifact;
-                *enchantment = key.enchantment;
-                *enchantment_level = key.enchantment_level;
-                *tier = key.tier;
-            }
-            None => {
-                *artifact = bota_proto::ItemId(0);
-                *enchantment = bota_proto::ItemId(0);
-                *enchantment_level = 0;
-                *tier = 0;
-            }
-        },
-        (
-            Event::NeutralSlotState {
-                team,
-                enemy_active,
-                enemy_nominal_mana_cost,
-                ..
-            },
-            EventKind::NeutralSlotState {
-                ready_at,
-                active,
-                mana_cost,
-                ..
-            },
-        ) if *team != mine => {
-            *ready_at = 0;
-            *active = *enemy_active;
-            *mana_cost = *enemy_nominal_mana_cost;
         }
         _ => {}
     }
@@ -517,20 +474,7 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
             next_charge_in: _,
             radars: _,
         }
-        | EventKind::NeutralCrafting(_)
-        | EventKind::NeutralEquipped {
-            slot: _,
-            artifact: _,
-            enchantment: _,
-            enchantment_level: _,
-            tier: _,
-        }
-        | EventKind::NeutralSlotState {
-            slot: _,
-            ready_at: _,
-            active: _,
-            mana_cost: _,
-        } => {}
+        | EventKind::NeutralCrafting(_) => {}
         EventKind::AbilityCast { .. }
         | EventKind::Damaged { .. }
         | EventKind::Healed { .. }

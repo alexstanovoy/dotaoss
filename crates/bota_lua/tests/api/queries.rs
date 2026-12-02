@@ -145,6 +145,7 @@ fn creep_crowd_session(count: usize) -> bota_client_core::ClientSession {
             );
             creep.kind = bota_proto::UnitKind::CreepMelee;
             creep.team = Team::Dire;
+            support::redact_enemy_unit(&mut creep);
             creep.hero = None;
             creep.owner = None;
             creep.abilities.clear();

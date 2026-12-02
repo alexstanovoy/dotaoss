@@ -992,7 +992,6 @@ fn bulky_snapshot(tick: u32) -> Vec<u8> {
         pos: spot,
         facing: bota_proto::Angle::default(),
         team: Team::Radiant,
-        ability: None,
         source: None,
         target: None,
         inflictor: None,

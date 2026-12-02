@@ -10,7 +10,6 @@ pub struct UnitIdentity {
     pub neutral: Option<NeutralId>,
     pub team: Team,
     pub pos: Vec2,
-    pub true_sight_radius: Fixed,
 }
 /// O(1) catalogue lookup; structure locations scan at most the configured building table.
 pub fn unit_definition(map: &MapDef, unit: UnitIdentity) -> Option<&'static UnitDef> {
@@ -38,13 +37,8 @@ pub fn unit_definition(map: &MapDef, unit: UnitIdentity) -> Option<&'static Unit
         UnitKind::Fountain => &crate::FOUNTAIN,
         UnitKind::Filler => &crate::FILLER,
         UnitKind::Courier => &crate::COURIER,
-        UnitKind::Ward => {
-            if unit.true_sight_radius > bota_proto::Fixed::ZERO {
-                &crate::SENTRY_WARD
-            } else {
-                &crate::OBSERVER_WARD
-            }
-        }
+        UnitKind::Ward => &crate::OBSERVER_WARD,
+        UnitKind::WardSentry => &crate::SENTRY_WARD,
         UnitKind::Outpost => &crate::OUTPOST,
         UnitKind::Watcher => &crate::WATCHER,
         UnitKind::Shrine => &crate::SHRINE,

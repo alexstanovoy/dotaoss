@@ -77,8 +77,8 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
                 .iter_mut()
                 .find(|unit| unit.id == own)
                 .expect("hero");
-            unit.abilities[0].level = 1;
-            unit.abilities[0].mana_cost = 37;
+            unit.abilities[0].level = Some(1);
+            unit.abilities[0].mana_cost = Some(37);
             unit.abilities[0].cooldown_left = match phase {
                 1 => 75,
                 2 => 1,
@@ -103,6 +103,7 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
                     town_portal: unit.town_portal,
                     sellable_slots: 0,
                     reincarnating: false,
+                    neutral: None,
                 };
                 let player = view
                     .players

@@ -7,7 +7,7 @@
 
 use bota_client_core::{AbilityEvalContext, AbilityObservation, DamageCadence, OwnerUpgrades};
 use bota_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, UseSpec, rules};
-use bota_proto::{AbilityView, DamageKind, EntityId, StatusFlags, UnitKind, UnitView};
+use bota_proto::{DamageKind, EntityId, StatusFlags, UnitKind, UnitView};
 
 use super::{
     context::{ApiContext, register_unit},
@@ -175,9 +175,9 @@ fn spell_damage(
     let magic_reaches = magic_reaches(target);
     let mut mana = actor.mana.max(0);
     for ability in &actor.abilities {
-        if ability.level == 0 {
+        let (Some(level @ 1..), Some(mana_cost)) = (ability.level, ability.mana_cost) else {
             continue;
-        }
+        };
         let Some(definition) = bota_core::ability_def(ability.id) else {
             continue;
         };
@@ -190,7 +190,7 @@ fn spell_damage(
         }
         let Some(projection) = bota_client_core::ability_damage_projection_with(
             ability.id,
-            ability.level,
+            level,
             duration,
             observation,
             upgrades,
@@ -208,18 +208,20 @@ fn spell_damage(
             && !definition.passive
             && (!super::abilities::fully_castable(
                 bota_client_core::order_legality::ability_readiness(actor, ability),
-            ) || !budget_readiness(actor, mana, ability.mana_cost).is_legal())
+            ) || !budget_readiness(actor, mana, mana_cost).is_legal())
         {
             continue;
         }
         let casts = match projection.cadence {
-            DamageCadence::Cast => cast_count(ability, duration, available, mana),
+            DamageCadence::Cast => {
+                cast_count(ability.id, level, mana_cost, duration, available, mana)
+            }
             DamageCadence::Continuous => 1.0,
             DamageCadence::Attack => duration * 1000.0 / f64::from(actor.attack_time.max(1)),
         };
         if available {
             mana = mana.saturating_sub(
-                (casts * f64::from(ability.mana_cost.max(0))).min(f64::from(i32::MAX)) as i32,
+                (casts * f64::from(mana_cost.max(0))).min(f64::from(i32::MAX)) as i32,
             );
         }
         damage += mitigated(projection.amount * casts, projection.kind, target);
@@ -238,16 +240,23 @@ fn budget_readiness(
     bota_client_core::order_legality::mana_affordability(actor.mana, reserved.saturating_add(cost))
 }
 
-fn cast_count(ability: &AbilityView, duration: f64, available: bool, mana: i32) -> f64 {
-    let cooldown = f64::from(bota_core::ability_cooldown(ability.id, ability.level))
-        / f64::from(rules::TICKS_PER_SECOND);
+fn cast_count(
+    id: bota_proto::AbilityId,
+    level: u8,
+    mana_cost: i32,
+    duration: f64,
+    available: bool,
+    mana: i32,
+) -> f64 {
+    let cooldown =
+        f64::from(bota_core::ability_cooldown(id, level)) / f64::from(rules::TICKS_PER_SECOND);
     let casts = if cooldown > 0.0 {
         1.0 + (duration / cooldown).floor()
     } else {
         1.0
     };
-    if available && ability.mana_cost > 0 {
-        casts.min(f64::from(mana / ability.mana_cost))
+    if available && mana_cost > 0 {
+        casts.min(f64::from(mana / mana_cost))
     } else {
         casts
     }
@@ -317,7 +326,7 @@ mod tests {
         let mut actor = sessions[0].own_hero().expect("hero").clone();
         let mut ability = actor.abilities[0];
         ability.id = id;
-        ability.level = 1;
+        ability.level = Some(1);
         ability.cooldown_left = 0;
         actor.abilities = vec![ability];
         let mut target = actor.clone();

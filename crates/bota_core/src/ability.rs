@@ -399,6 +399,16 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
     every
 };
 
+/// Registered Source 2 abilities whose execution the simulator does not implement.
+pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 6] = [
+    (AbilityId(909), "abyssal_underlord_portal_warp"),
+    (AbilityId(910), "lone_druid_spirit_bear_fetch"),
+    (AbilityId(911), "lone_druid_spirit_bear_summon_druid"),
+    (AbilityId(912), "beastmaster_boar_poison"),
+    (AbilityId(913), "beastmaster_thunderhide_drum"),
+    (AbilityId(914), "beastmaster_hawk_dive"),
+];
+
 /// The non-hero abilities: objectives, couriers, and retired placeholders.
 const SYSTEM_ABILITIES: &[AbilityDef] = &[
     objective::CAPTURE,

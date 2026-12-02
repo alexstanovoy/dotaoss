@@ -16,15 +16,14 @@ fn fixed(units: i32) -> Fixed {
 pub fn ability_view(slot: u16) -> AbilityView {
     AbilityView {
         id: AbilityId(slot),
-        level: 2,
+        level: Some(2),
         max_level: 4,
         cooldown_left: 40,
-        mana_cost: 90,
-        range: 600,
+        mana_cost: Some(90),
+        range: Some(600),
         aim: Aim::Unit,
         passive: false,
         on: false,
-        can_level: false,
         learnable: Some(true),
         charges: 0,
         charge_restore_left: 0,
@@ -43,7 +42,6 @@ pub fn item_view(slot: u16) -> ItemView {
         mana_cost: 25,
         range: 400,
         aim: Some(Aim::Point),
-        for_sale: false,
         owner: SlotId(0),
         selling: Some(false),
         dispenser: None,
@@ -51,7 +49,7 @@ pub fn item_view(slot: u16) -> ItemView {
         disassembly: None,
         rune: (slot == 55).then_some(StoredRune {
             kind: RuneKind::Haste,
-            ticks_left: 900,
+            ticks_left: Some(900),
         }),
     }
 }
@@ -102,7 +100,7 @@ pub fn hero_unit() -> UnitView {
         hp_regen: Fixed::ZERO,
         mana_regen: Fixed::ZERO,
         town_portal: Some(item_view(8)),
-        neutral: None,
+        neutral_creep: None,
         cast: Some(CastView {
             ability: Some(AbilityId(9)),
             goes_off_in: 12,
@@ -143,8 +141,8 @@ pub fn hero_unit() -> UnitView {
         magic_resist: Fixed { raw: 16384 },
         collision: fixed(27),
         bound: fixed(24),
-        vision_radius: fixed(1800),
-        true_sight_radius: fixed(0),
+        vision_radius: Some(fixed(1800)),
+        true_sight_radius: Some(fixed(0)),
         statuses: StatusFlags {
             bits: StatusFlags::SLOWED | StatusFlags::DOT,
         },
@@ -173,6 +171,8 @@ pub fn hero_unit() -> UnitView {
                 ticks_total: None,
             },
         ],
+        controllable_by: None,
+        neutral: None,
     }
 }
 
@@ -194,7 +194,7 @@ pub fn creep_unit(idx: u32) -> UnitView {
         hp_regen: Fixed::ZERO,
         mana_regen: Fixed::ZERO,
         town_portal: None,
-        neutral: None,
+        neutral_creep: None,
         cast: None,
         queue: Vec::new(),
         status_resist: Fixed::ZERO,
@@ -222,8 +222,8 @@ pub fn creep_unit(idx: u32) -> UnitView {
         magic_resist: Fixed { raw: 0 },
         collision: fixed(36),
         bound: fixed(16),
-        vision_radius: fixed(1100),
-        true_sight_radius: fixed(0),
+        vision_radius: Some(fixed(1100)),
+        true_sight_radius: Some(fixed(0)),
         statuses: StatusFlags::default(),
         hero: None,
         owner: None,
@@ -231,6 +231,8 @@ pub fn creep_unit(idx: u32) -> UnitView {
         abilities: Vec::new(),
         items: Vec::new(),
         effects: Vec::new(),
+        controllable_by: None,
+        neutral: None,
     }
 }
 
@@ -240,7 +242,6 @@ pub fn projectile() -> ProjectileView {
         pos: Vec2::from_ints(3000, 3000),
         facing: Angle { brads: 32768 },
         team: Team::Radiant,
-        ability: None,
         source: Some(entity(1)),
         target: Some(entity(2)),
         inflictor: Some(Inflictor::Ability(AbilityId(2))),
@@ -270,12 +271,11 @@ pub fn player_view(slot: u8) -> PlayerView {
             town_portal: Some(item_view(8)),
             sellable_slots: 1,
             reincarnating: false,
+            neutral: None,
         }),
         kills: 3,
         deaths: 1,
         assists: 0,
-        last_hits: 0,
-        denies: 0,
         respawn_left: 0,
         creep_score: Some(CreepScore {
             last_hits: 42,
@@ -298,6 +298,8 @@ pub fn player_view(slot: u8) -> PlayerView {
         current_net_worth: Some(540),
         courier_bag: Some(vec![None, Some(item_view(9)), None, None, None, None]),
         courier_respawn_left: Some(1500),
+        reliable_gold: None,
+        abandoned: false,
     }
 }
 
@@ -334,9 +336,7 @@ pub fn world_view(creeps: u32) -> WorldView {
         talents: vec![TalentView {
             slot: SlotId(0),
             learned: Talents::default().with(TalentSlot(1)),
-            learnable: Talents::default(),
             attribute_bonus: 2,
-            attribute_bonus_learnable: false,
             may_learn: Some(Talents::default().with(TalentSlot(2)).with(TalentSlot(3))),
             may_learn_attribute_bonus: Some(true),
         }],
@@ -350,7 +350,6 @@ pub fn world_view(creeps: u32) -> WorldView {
         }],
         glyphs: vec![GlyphView {
             team: Team::Dire,
-            ready_in: 0,
             active_for: 120,
             ready_after: Some(9000),
             charges: Some(1),
@@ -400,6 +399,7 @@ pub fn world_view(creeps: u32) -> WorldView {
                 dire: false,
             },
         }],
+        time_of_day_override: None,
     }
 }
 
@@ -423,12 +423,8 @@ pub fn aggro_view(idx: u32) -> AggroView {
             target: entity(7),
             strike_in: 4,
         }),
-        hold_left: 0,
-        chase_left: 0,
-        draw_cooldown: 0,
         returning: false,
         held_for: Some(52),
-        chased_for: None,
         draw_wait: Some(72),
     }
 }
@@ -863,19 +859,6 @@ pub fn all_events() -> Vec<EventKind> {
                 level: 1,
             }],
         })),
-        EventKind::NeutralEquipped {
-            slot: SlotId(0),
-            artifact: ItemId(164),
-            enchantment: ItemId(176),
-            enchantment_level: 1,
-            tier: 1,
-        },
-        EventKind::NeutralSlotState {
-            slot: SlotId(0),
-            ready_at: 1200,
-            active: true,
-            mana_cost: 40,
-        },
     ]
 }
 

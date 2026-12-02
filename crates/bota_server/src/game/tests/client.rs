@@ -542,7 +542,6 @@ fn missile(idx: u32) -> ProjectileView {
         pos: Vec2::from_ints(0, 0),
         facing: Angle::default(),
         team: Team::Radiant,
-        ability: None,
         source: None,
         target: None,
         inflictor: None,
@@ -823,12 +822,8 @@ fn fighting(base: &WorldView) -> WorldView {
         unit: entity(10_000),
         target: Some(entity(10_001)),
         swing: None,
-        hold_left: 0,
-        chase_left: 0,
-        draw_cooldown: 0,
         returning: false,
         held_for: Some(0),
-        chased_for: None,
         draw_wait: None,
     }];
     view

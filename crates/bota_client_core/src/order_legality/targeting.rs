@@ -28,13 +28,15 @@ pub(super) fn toggle_auto(body: &UnitView, slot: AbilitySlot) -> Verdict {
     let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
         return Verdict::Illegal(RejectReason::EmptySlot);
     };
-    if (ability.level > 0 && matches!(ability.id, AbilityId::ENSNARE | AbilityId::SHADOW_POISON))
+    if (ability.level.is_some_and(|level| level > 0)
+        && matches!(ability.id, AbilityId::ENSNARE | AbilityId::SHADOW_POISON))
         || uncertain_book_slot(body, slot, ability.id)
     {
         return Verdict::Unknown(UnknownReason::HiddenState);
     }
     Verdict::from_check(
-        ability.level > 0 && ability_def(ability.id).is_some_and(|def| def.alt_cast),
+        ability.level.is_some_and(|level| level > 0)
+            && ability_def(ability.id).is_some_and(|def| def.alt_cast),
         RejectReason::NotCastable,
     )
 }
@@ -47,7 +49,9 @@ pub(super) fn cast_readiness(
 ) -> Verdict {
     let upgrades = owner.upgrades;
     match ability.id {
-        AbilityId::FREEZING_FIELD_STOP | AbilityId::NOTHL_PROJECTION_END if ability.level == 0 => {
+        AbilityId::FREEZING_FIELD_STOP | AbilityId::NOTHL_PROJECTION_END
+            if ability.level == Some(0) =>
+        {
             // The projected level is suppressed outside its channel or transformation,
             // but admission reads the rank kept in the book.
             return Verdict::Unknown(UnknownReason::HiddenState);
@@ -90,7 +94,14 @@ pub(super) fn unit_target(
     let rejected = match def.id {
         AbilityId::MANA_DRAIN | AbilityId::BLINK_STRIKE | AbilityId::PHANTOM_STRIKE => self_target,
         AbilityId::BLOODLUST | AbilityId::FIRE_SHIELD => {
-            !allied || matches!(mark.kind, UnitKind::Ward | UnitKind::Courier)
+            !allied
+                || matches!(
+                    mark.kind,
+                    UnitKind::Ward
+                        | UnitKind::WardSentry
+                        | UnitKind::WardCombat
+                        | UnitKind::Courier
+                )
         }
         AbilityId::DOOM if self_target => {
             return scepter().map_or(Verdict::Unknown(UnknownReason::HiddenState), |has| {
@@ -101,7 +112,7 @@ pub(super) fn unit_target(
         AbilityId::SPROUT => {
             mark.kind == UnitKind::Courier
                 || mark
-                    .neutral
+                    .neutral_creep
                     .and_then(|id| bota_core::NEUTRALS.get(usize::from(id.0)))
                     .is_some_and(|neutral| neutral.def.ancient)
         }
@@ -115,7 +126,7 @@ pub(super) fn unit_target(
                 || self_target
                 || mark.kind == UnitKind::Courier
                 || mark
-                    .neutral
+                    .neutral_creep
                     .and_then(|id| bota_core::NEUTRALS.get(usize::from(id.0)))
                     .is_some_and(|neutral| neutral.def.ancient)
         }
@@ -123,7 +134,13 @@ pub(super) fn unit_target(
         AbilityId::MARCI_DISPOSE | AbilityId::MARCI_REBOUND => {
             if self_target
                 || bota_core::kind_def(mark.kind).structure
-                || matches!(mark.kind, UnitKind::Ward | UnitKind::Courier)
+                || matches!(
+                    mark.kind,
+                    UnitKind::Ward
+                        | UnitKind::WardSentry
+                        | UnitKind::WardCombat
+                        | UnitKind::Courier
+                )
             {
                 return Verdict::Illegal(RejectReason::WrongTargetKind);
             }

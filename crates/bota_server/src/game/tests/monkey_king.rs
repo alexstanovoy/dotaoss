@@ -678,7 +678,14 @@ fn mischief_conceals_identity_talents_sighting_stats_and_aggro() {
         .expect("Monkey King visible before Mischief");
     let before_seen_at = before.players[0].seen_at;
     let before_level = before.players[0].level;
-    assert!(before.talents.iter().any(|t| t.slot == SlotId(0)));
+    assert!(!before.talents.iter().any(|t| t.slot == SlotId(0)));
+    assert!(
+        fx.world
+            .view(Team::Radiant)
+            .talents
+            .iter()
+            .any(|t| t.slot == SlotId(0))
+    );
 
     fx.world.seats[0].level = 12;
     fx.world.level.insert(fx.hero, crate::game::Level(12));

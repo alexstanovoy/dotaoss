@@ -12,6 +12,7 @@ use bota_proto::{
     Disassembly, DispenserView, EffectId, EffectView, Fixed, HeroId, HeroUpgrades, ItemId,
     ItemView, RuneKind, SlotId, StoredRune, TalentSlot, TalentView, Talents,
 };
+use bota_proto::{NeutralEnchantmentView, NeutralEquipmentView};
 use dotadem::{Entities, Entity, FieldPath, Handle, StringTables};
 use rustc_hash::FxHashMap;
 
@@ -236,18 +237,6 @@ impl KitFieldCache {
     }
 }
 
-/// Extracted neutral slot state from Source 2 slots 16 (artifact) and 17 (enchantment).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct NeutralSlotSnapshot {
-    pub artifact: ItemId,
-    pub enchantment: Option<ItemId>,
-    pub enchantment_level: u8,
-    pub tier: u8,
-    pub cooldown_left: u32,
-    pub mana_cost: i32,
-    pub active: bool,
-}
-
 /// Everything extracted from a hero's ability and item slots on one tick.
 pub(crate) struct HeroKitSnapshot {
     pub abilities: Vec<AbilityView>,
@@ -255,7 +244,7 @@ pub(crate) struct HeroKitSnapshot {
     pub stash: Vec<Option<ItemView>>,
     pub town_portal: Option<ItemView>,
     pub sellable_slots: u32,
-    pub neutral: Option<NeutralSlotSnapshot>,
+    pub neutral: Option<NeutralEquipmentView>,
     pub talents: TalentView,
     pub backpack: Option<BackpackView>,
     pub active_cast: Option<CastView>,
@@ -274,6 +263,7 @@ pub(crate) struct UnitKitSnapshot {
     pub abilities: Vec<AbilityView>,
     pub items: Vec<Option<ItemView>>,
     pub town_portal: Option<ItemView>,
+    pub neutral: Option<NeutralEquipmentView>,
     pub ability_entity_to_slot: Vec<(u32, u8)>,
     pub item_entity_to_slot: Vec<(u32, u8, ItemId)>,
     pub items_mapped: u64,
@@ -297,6 +287,29 @@ pub(crate) fn resolve_item_id(
     }
     let class_name = entities.classes().get(entity.class_id())?.name();
     cat.item_by_name(class_name)
+}
+
+fn neutral_artifact(
+    view: ItemView,
+    entity: &Entity,
+    paths: &ItemPaths,
+    tables: &StringTables,
+) -> NeutralEquipmentView {
+    let key = entity_name(entity, paths.name_idx.as_ref(), tables);
+    let active = match key {
+        Some("item_divine_regalia_broken") => false,
+        Some("item_stonefeather_satchel") => {
+            read_bool(entity, paths.toggle_state.as_ref()).unwrap_or(true)
+        }
+        _ => true,
+    };
+    NeutralEquipmentView {
+        artifact: view.id,
+        enchantment: None,
+        cooldown_left: view.cooldown_left,
+        mana_cost: Some(view.mana_cost),
+        active,
+    }
 }
 
 /// Resolves an ability entity's internal key from `EntityNames`.
@@ -412,7 +425,7 @@ pub(crate) fn read_item_view(
             };
             Some(StoredRune {
                 kind,
-                ticks_left: bottle_rune_ticks_left(stored_at, now_secs),
+                ticks_left: Some(bottle_rune_ticks_left(stored_at, now_secs)),
             })
         } else {
             bottle_rune_since.remove(&item_entity.index());
@@ -445,7 +458,6 @@ pub(crate) fn read_item_view(
         mana_cost,
         range: def.cast_range,
         aim: def.aim,
-        for_sale: false,
         owner,
         selling,
         dispenser,
@@ -942,15 +954,14 @@ pub(crate) fn read_hero_kit(
 
         let view = AbilityView {
             id: ab_id,
-            level,
+            level: Some(level),
             max_level,
             cooldown_left,
-            mana_cost,
-            range,
+            mana_cost: Some(mana_cost),
+            range: Some(range),
             aim,
             passive,
             on,
-            can_level: false,
             learnable,
             charges,
             charge_restore_left,
@@ -1001,8 +1012,8 @@ pub(crate) fn read_hero_kit(
     let mut items = vec![None; HERO_ITEM_SLOTS];
     let mut stash = vec![None; STASH_SLOTS];
     let mut town_portal = None;
-    let mut neutral_artifact: Option<(ItemId, u32, i32, bool)> = None;
-    let mut neutral_enchant: Option<(ItemId, u8)> = None;
+    let mut artifact = None;
+    let mut enchantment = None;
     let mut item_entity_to_slot = Vec::new();
     let mut items_mapped = 0u64;
     let mut items_unmapped = 0u64;
@@ -1095,12 +1106,12 @@ pub(crate) fn read_hero_kit(
             0..HERO_ITEM_SLOTS => items[slot_idx] = Some(view),
             HERO_ITEM_SLOTS..15 => stash[slot_idx - HERO_ITEM_SLOTS] = Some(view),
             15 => town_portal = Some(view),
-            16 => {
-                let active = read_bool(item_ent, item_paths.toggle_state.as_ref()).unwrap_or(false);
-                neutral_artifact = Some((view.id, view.cooldown_left, view.mana_cost, active));
-            }
+            16 => artifact = Some(neutral_artifact(view, item_ent, &item_paths, tables)),
             17 => {
-                neutral_enchant = Some((view.id, view.level));
+                enchantment = Some(NeutralEnchantmentView {
+                    item: view.id,
+                    level: view.level,
+                })
             }
             _ => {}
         }
@@ -1113,21 +1124,9 @@ pub(crate) fn read_hero_kit(
         },
     );
 
-    let neutral = neutral_artifact.map(|(artifact, cooldown_left, mana_cost, active)| {
-        let (enchantment, enchantment_level) = match neutral_enchant {
-            Some((ench, lvl)) => (Some(ench), lvl),
-            None => (None, 0),
-        };
-        let tier = neutral_tier_of(artifact).unwrap_or(1);
-        NeutralSlotSnapshot {
-            artifact,
-            enchantment,
-            enchantment_level,
-            tier,
-            cooldown_left,
-            mana_cost,
-            active,
-        }
+    let neutral = artifact.map(|artifact| NeutralEquipmentView {
+        enchantment,
+        ..artifact
     });
 
     let (may_learn, may_learn_attr) = compute_talent_eligibility(
@@ -1142,9 +1141,7 @@ pub(crate) fn read_hero_kit(
     let talents = TalentView {
         slot,
         learned: learned_talents,
-        learnable: Talents::default(),
         attribute_bonus,
-        attribute_bonus_learnable: false,
         may_learn: Some(may_learn),
         may_learn_attribute_bonus: Some(may_learn_attr),
     };
@@ -1260,15 +1257,14 @@ pub(crate) fn read_courier_kit(
                 ab_ent.index(),
                 AbilityView {
                     id: ab_id,
-                    level,
+                    level: Some(level),
                     max_level,
                     cooldown_left,
-                    mana_cost,
-                    range,
+                    mana_cost: Some(mana_cost),
+                    range: Some(range),
                     aim,
                     passive,
                     on,
-                    can_level: false,
                     learnable: Some(false),
                     charges: 0,
                     charge_restore_left: 0,
@@ -1332,6 +1328,7 @@ pub(crate) fn read_courier_kit(
         abilities,
         items,
         town_portal: None,
+        neutral: None,
         ability_entity_to_slot,
         item_entity_to_slot,
         items_mapped,
@@ -1439,15 +1436,14 @@ pub(crate) fn read_controllable_unit_kit(
         ability_entity_to_slot.push((ab_ent.index(), slot_idx));
         abilities.push(AbilityView {
             id: ab_id,
-            level,
+            level: Some(level),
             max_level,
             cooldown_left,
-            mana_cost,
-            range,
+            mana_cost: Some(mana_cost),
+            range: Some(range),
             aim,
             passive,
             on,
-            can_level: false,
             learnable: Some(false),
             charges,
             charge_restore_left,
@@ -1456,73 +1452,67 @@ pub(crate) fn read_controllable_unit_kit(
 
     let mut items = Vec::new();
     let mut town_portal = None;
+    let mut artifact = None;
+    let mut enchantment = None;
     let mut item_entity_to_slot = Vec::new();
     let mut items_mapped = 0u64;
     let mut items_unmapped = 0u64;
     if read_items {
         items.resize(HERO_ITEM_SLOTS, None);
         let default_owner = owner.unwrap_or(SlotId(0));
-        for (slot_idx, path_opt) in item_handle_paths.iter().take(HERO_ITEM_SLOTS).enumerate() {
-            let Some(path) = path_opt.as_ref() else {
+        for (slot, path) in item_handle_paths.iter().enumerate() {
+            if (HERO_ITEM_SLOTS..rules::TOWN_PORTAL_SLOT).contains(&slot) {
                 continue;
-            };
-            let Some(handle) = unit_entity.handle_at(path).filter(|h| h.is_valid()) else {
-                continue;
-            };
-            let Some(item_ent) = entities.by_handle(handle) else {
-                continue;
-            };
-            let item_paths = cache.item_paths(entities, item_ent.class_id());
-            if let Some(view) = read_item_view(
-                item_ent,
-                &item_paths,
-                entities,
-                tables,
-                default_owner,
-                now_secs,
-                player_id_to_slot,
-                bottle_rune_since,
-            ) {
-                item_entity_to_slot.push((item_ent.index(), slot_idx as u8, view.id));
-                items[slot_idx] = Some(view);
-                items_mapped += 1;
-            } else {
-                items_unmapped += 1;
             }
-        }
-        // Also read slot 15 (Town Portal Scroll, e.g. Spirit Bear in Dota 7.42a).
-        if let Some(Some(tp_path)) = item_handle_paths.get(rules::TOWN_PORTAL_SLOT)
-            && let Some(handle) = unit_entity.handle_at(tp_path).filter(|h| h.is_valid())
-            && let Some(item_ent) = entities.by_handle(handle)
-        {
-            let item_paths = cache.item_paths(entities, item_ent.class_id());
-            if let Some(view) = read_item_view(
-                item_ent,
-                &item_paths,
+            let Some(entity) = path
+                .as_ref()
+                .and_then(|path| unit_entity.handle_at(path))
+                .and_then(|handle| entities.by_handle(handle))
+            else {
+                continue;
+            };
+            let paths = cache.item_paths(entities, entity.class_id());
+            let Some(view) = read_item_view(
+                entity,
+                &paths,
                 entities,
                 tables,
                 default_owner,
                 now_secs,
                 player_id_to_slot,
                 bottle_rune_since,
-            ) {
-                item_entity_to_slot.push((
-                    item_ent.index(),
-                    rules::TOWN_PORTAL_SLOT as u8,
-                    view.id,
-                ));
-                town_portal = Some(view);
-                items_mapped += 1;
-            } else {
+            ) else {
                 items_unmapped += 1;
+                continue;
+            };
+            items_mapped += 1;
+            if slot <= 16 {
+                item_entity_to_slot.push((entity.index(), slot as u8, view.id));
+            }
+            match slot {
+                0..HERO_ITEM_SLOTS => items[slot] = Some(view),
+                15 => town_portal = Some(view),
+                16 => artifact = Some(neutral_artifact(view, entity, &paths, tables)),
+                17 => {
+                    enchantment = Some(NeutralEnchantmentView {
+                        item: view.id,
+                        level: view.level,
+                    })
+                }
+                _ => {}
             }
         }
     }
+    let neutral = artifact.map(|artifact| NeutralEquipmentView {
+        enchantment,
+        ..artifact
+    });
 
     UnitKitSnapshot {
         abilities,
         items,
         town_portal,
+        neutral,
         ability_entity_to_slot,
         item_entity_to_slot,
         items_mapped,
@@ -1568,7 +1558,7 @@ pub(crate) fn compute_hero_derived_stats(
     base_vision_s2: i32,
     bat_s2: Option<f32>,
     items: &[Option<ItemView>],
-    neutral: Option<NeutralSlotSnapshot>,
+    neutral: Option<NeutralEquipmentView>,
     talents: Option<Talents>,
     upgrades: HeroUpgrades,
     mod_flags: UnitModifierFlags,
@@ -1604,12 +1594,12 @@ pub(crate) fn compute_hero_derived_stats(
             mode: None,
         });
         if let Some(ench) = n.enchantment
-            && n.enchantment_level > 0
-            && ench != n.artifact
+            && ench.level > 0
+            && ench.item != n.artifact
         {
             carried_vec.push(CarriedItem {
-                id: ench,
-                level: n.enchantment_level,
+                id: ench.item,
+                level: ench.level,
                 charges: 0,
                 passive: true,
                 mode: None,
@@ -2101,17 +2091,6 @@ pub(crate) fn compute_hero_derived_stats(
     }
 }
 
-fn neutral_tier_of(artifact: ItemId) -> Option<u8> {
-    for (idx, tier) in bota_core::NEUTRAL_CRAFTING.tiers.iter().enumerate() {
-        for pool in tier.artifact_pools {
-            if pool.artifacts.iter().any(|a| a.item == artifact) {
-                return Some((idx + 1) as u8);
-            }
-        }
-    }
-    None
-}
-
 /// Lays out a hero's projected HUD ability bar and builds the `(entity_index, hud_slot)` order map.
 #[cfg_attr(not(test), allow(dead_code))]
 fn layout_hero_abilities(
@@ -2228,17 +2207,18 @@ fn layout_hero_abilities_with_context(
                     | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
             );
             let active_swap = if is_largo_song {
-                rhapsody_active || (!sub_s2_hidden && sub_view.level > 0)
+                rhapsody_active || (!sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0))
             } else if sub_view.id == AbilityId::PRIMAL_SPRING_EARLY {
-                primal_spring_channeling || (!sub_s2_hidden && sub_view.level > 0)
+                primal_spring_channeling
+                    || (!sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0))
             } else {
-                !sub_s2_hidden && sub_view.level > 0
+                !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0)
             };
             if active_swap {
                 let parent_learnable = out_abilities[parent_slot].learnable;
                 out_abilities[parent_slot] = AbilityView {
                     learnable: parent_learnable,
-                    level: sub_view.level.max(1),
+                    level: Some(sub_view.level.unwrap_or(0).max(1)),
                     ..sub_view
                 };
             }
@@ -2300,7 +2280,7 @@ fn layout_morphling_hud(
         // Slot 5: `MORPH_REPLICATE` (fall back to `MORPH` if toggle entity wasn't present).
         if let Some((rep_ent, _, rep_view, _)) = replicate_sub {
             hud_slots[5] = Some(AbilityView {
-                level: rep_view.level.max(1),
+                level: Some(rep_view.level.unwrap_or(0).max(1)),
                 ..rep_view
             });
             map.push((rep_ent, 5));
@@ -2342,11 +2322,11 @@ fn layout_morphling_hud(
             }
             if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
                 map.push((sub_ent, parent_slot as u8));
-                if !sub_s2_hidden && sub_view.level > 0 {
+                if !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0) {
                     let parent_learnable = abilities[parent_slot].learnable;
                     abilities[parent_slot] = AbilityView {
                         learnable: parent_learnable,
-                        level: sub_view.level.max(1),
+                        level: Some(sub_view.level.unwrap_or(0).max(1)),
                         ..sub_view
                     };
                 }
@@ -2372,11 +2352,11 @@ fn layout_morphling_hud(
         && let Some(morph_slot) = abilities.iter().position(|a| a.id == AbilityId::MORPH)
     {
         map.push((rep_ent, morph_slot as u8));
-        if !rep_hidden && rep_view.level > 0 {
+        if !rep_hidden && rep_view.level.is_some_and(|level| level > 0) {
             let parent_learnable = abilities[morph_slot].learnable;
             abilities[morph_slot] = AbilityView {
                 learnable: parent_learnable,
-                level: rep_view.level.max(1),
+                level: Some(rep_view.level.unwrap_or(0).max(1)),
                 ..rep_view
             };
         }
@@ -2454,11 +2434,11 @@ fn layout_rubick_hud(
     for &(sub_ent, sub_s2_hidden, sub_view, parent_id) in hidden_sub_entities {
         if let Some(parent_slot) = abilities.iter().position(|a| a.id == parent_id) {
             map.push((sub_ent, parent_slot as u8));
-            if !sub_s2_hidden && sub_view.level > 0 {
+            if !sub_s2_hidden && sub_view.level.is_some_and(|level| level > 0) {
                 let parent_learnable = abilities[parent_slot].learnable;
                 abilities[parent_slot] = AbilityView {
                     learnable: parent_learnable,
-                    level: sub_view.level.max(1),
+                    level: Some(sub_view.level.unwrap_or(0).max(1)),
                     ..sub_view
                 };
             }
@@ -2470,15 +2450,14 @@ fn layout_rubick_hud(
 const fn empty_ability_view() -> AbilityView {
     AbilityView {
         id: AbilityId::EMPTY,
-        level: 0,
+        level: Some(0),
         max_level: 0,
         cooldown_left: 0,
-        mana_cost: 0,
-        range: 0,
+        mana_cost: Some(0),
+        range: Some(0),
         aim: bota_proto::Aim::Own,
         passive: true,
         on: false,
-        can_level: false,
         learnable: None,
         charges: 0,
         charge_restore_left: 0,
@@ -2612,15 +2591,14 @@ fn layout_kez_hud(
 
     let empty_view = AbilityView {
         id: AbilityId::EMPTY,
-        level: 0,
+        level: Some(0),
         max_level: 0,
         cooldown_left: 0,
-        mana_cost: 0,
-        range: 0,
+        mana_cost: Some(0),
+        range: Some(0),
         aim: bota_proto::Aim::Own,
         passive: true,
         on: false,
-        can_level: false,
         learnable: None,
         charges: 0,
         charge_restore_left: 0,
@@ -2646,15 +2624,14 @@ mod tests {
     fn stub_ability(id: AbilityId) -> AbilityView {
         AbilityView {
             id,
-            level: 1,
+            level: Some(1),
             max_level: 4,
             cooldown_left: 0,
-            mana_cost: 0,
-            range: 0,
+            mana_cost: Some(0),
+            range: Some(0),
             aim: bota_proto::Aim::Own,
             passive: false,
             on: false,
-            can_level: false,
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,
@@ -2970,13 +2947,14 @@ mod tests {
             1800,
             None,
             &[],
-            Some(NeutralSlotSnapshot {
+            Some(NeutralEquipmentView {
                 artifact: manic_id,
-                enchantment: Some(manic_id),
-                enchantment_level: 1,
-                tier: 5,
+                enchantment: Some(NeutralEnchantmentView {
+                    item: manic_id,
+                    level: 1,
+                }),
                 cooldown_left: 0,
-                mana_cost: 0,
+                mana_cost: Some(0),
                 active: false,
             }),
             None,
@@ -3296,7 +3274,6 @@ mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            for_sale: false,
             owner: SlotId(0),
             selling: None,
             dispenser: None,
@@ -3339,13 +3316,11 @@ mod tests {
             UnitModifierFlags::default(),
             &[],
         );
-        let unenchanted = NeutralSlotSnapshot {
+        let unenchanted = NeutralEquipmentView {
             artifact: ItemId(214), // item_divine_regalia (+25% damage, +0 MS)
             enchantment: None,
-            enchantment_level: 0,
-            tier: 5,
             cooldown_left: 0,
-            mana_cost: 0,
+            mana_cost: Some(0),
             active: false,
         };
         let with_neutral = compute_hero_derived_stats(

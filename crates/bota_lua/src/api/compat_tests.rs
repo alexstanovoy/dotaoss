@@ -43,7 +43,6 @@ fn item(key: &str) -> ItemView {
         mana_cost: 0,
         range: 0,
         aim: None,
-        for_sale: false,
         owner: SlotId(0),
         selling: None,
         dispenser: None,
@@ -135,7 +134,7 @@ fn invisibility_comes_from_a_learned_ability_or_an_inventory_item() {
         }
         let mut walk = unit_mut(snapshot, own).abilities[0];
         walk.id = AbilityId::SHADOW_WALK;
-        walk.level = 1;
+        walk.level = Some(1);
         unit_mut(snapshot, entity(SUMMON)).abilities.push(walk);
         let backpack = unit_mut(snapshot, entity(ILLUSION));
         backpack.items = vec![None; 9];

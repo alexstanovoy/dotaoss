@@ -265,7 +265,7 @@ fn resolve_courier_order(
             let slot = state.ability_book(courier)?.iter().position(|entry| {
                 entry.id == ability
                     && (ability != AbilityId::BURST
-                        || (entry.level > 0 && entry.cooldown_left == 0))
+                        || (entry.level.is_some_and(|level| level > 0) && entry.cooldown_left == 0))
             })?;
             Some(Order::Cast {
                 slot: AbilitySlot(slot as u8),

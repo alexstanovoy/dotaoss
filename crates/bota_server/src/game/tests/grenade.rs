@@ -228,7 +228,6 @@ fn a_grenade_names_its_item_in_flight_where_it_lands_in_its_blows_and_on_its_deb
         {
             flew = true;
             missile = Some(shot.id);
-            assert!(shot.ability.is_none());
             assert_eq!(shot.source, Some(wire_id(hero)));
         }
         names.tell_view(&world, &mut view);

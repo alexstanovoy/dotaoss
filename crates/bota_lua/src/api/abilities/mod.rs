@@ -250,8 +250,8 @@ fn ability_view(
     if let Some(ability) = identity.active_entry(state) {
         return Some(View {
             key: definition.key,
-            level: ability.level,
-            range: ability.range,
+            level: ability.level.unwrap_or(0),
+            range: ability.range.unwrap_or(0),
             castable: Some(
                 alive
                     && unit.is_some_and(|unit| {
@@ -261,7 +261,7 @@ fn ability_view(
                     }),
             ),
             learnable: alive && ability.learnable == Some(true),
-            mana_cost: ability.mana_cost,
+            mana_cost: ability.mana_cost.unwrap_or(0),
             cooldown_left: Some(ability.cooldown_left),
             charges: ability.charges,
             charge_restore_left: ability.charge_restore_left,
@@ -273,7 +273,8 @@ fn ability_view(
     }
     let level = bota_core::linked_rank_parent(id)
         .and_then(|parent| book.iter().find(|entry| entry.id == parent))
-        .map_or(0, |entry| entry.level);
+        .and_then(|entry| entry.level)
+        .unwrap_or(0);
     Some(View {
         key: definition.key,
         level,
@@ -310,7 +311,7 @@ fn item_view(
             alive
                 && unit.is_some_and(|unit| {
                     fully_castable(bota_client_core::order_legality::item_readiness(
-                        unit, slot, item,
+                        unit, slot, &item,
                     ))
                 })
         }),
@@ -489,6 +490,20 @@ fn read_ability(
     vm.charge_fuel(crate::state::HANDLE_FUEL)?;
     let identity =
         identity(&state, vm.arg(args, 0)).ok_or_else(|| vm.error("ability handle expected"))?;
+    if matches!(
+        name,
+        "GetLevel"
+            | "GetCastRange"
+            | "GetManaCost"
+            | "IsTrained"
+            | "GetSpecialValueInt"
+            | "GetAbilityDamage"
+    ) && identity
+        .active_entry(&state)
+        .is_some_and(|ability| ability.level.is_none())
+    {
+        return vm.results(&[Value::Nil]);
+    }
     if matches!(name, "GetSpecialValueInt" | "GetAbilityDamage") {
         return read_statistic(vm, args, &state, identity, name == "GetAbilityDamage");
     }

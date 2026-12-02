@@ -207,17 +207,44 @@ pub const fn assert_distinct_bits_u64(bits: &[u64]) {
 }
 
 const _: () = assert_distinct_bits(&[
-    bota_proto::StatusFlags::STUNNED as u32,
-    bota_proto::StatusFlags::SLOWED as u32,
-    bota_proto::StatusFlags::DOT as u32,
-    bota_proto::StatusFlags::INVISIBLE as u32,
-    bota_proto::StatusFlags::MAGIC_IMMUNE as u32,
-    bota_proto::StatusFlags::SONG_SLEEP_ONLY as u32,
-    bota_proto::StatusFlags::INVULNERABLE as u32,
-    bota_proto::StatusFlags::CHANNELLING as u32,
-    bota_proto::StatusFlags::FEARED as u32,
-    bota_proto::StatusFlags::CASTING as u32,
-    bota_proto::StatusFlags::SILENCED as u32,
-    bota_proto::StatusFlags::ROOTED as u32,
-    bota_proto::StatusFlags::DISARMED as u32,
+    bota_proto::StatusFlags::STUNNED,
+    bota_proto::StatusFlags::SLOWED,
+    bota_proto::StatusFlags::DOT,
+    bota_proto::StatusFlags::INVISIBLE,
+    bota_proto::StatusFlags::MAGIC_IMMUNE,
+    bota_proto::StatusFlags::SONG_SLEEP_ONLY,
+    bota_proto::StatusFlags::INVULNERABLE,
+    bota_proto::StatusFlags::CHANNELLING,
+    bota_proto::StatusFlags::FEARED,
+    bota_proto::StatusFlags::CASTING,
+    bota_proto::StatusFlags::SILENCED,
+    bota_proto::StatusFlags::ROOTED,
+    bota_proto::StatusFlags::DISARMED,
+    bota_proto::StatusFlags::MUTED,
+    bota_proto::StatusFlags::HEXED,
+    bota_proto::StatusFlags::BROKEN,
+    bota_proto::StatusFlags::TAUNTED,
+    bota_proto::StatusFlags::LEASHED,
+    bota_proto::StatusFlags::ETHEREAL,
+    bota_proto::StatusFlags::DEBUFF_IMMUNE,
+    bota_proto::StatusFlags::PHASED,
+    bota_proto::StatusFlags::FLYING_MOVEMENT,
+    bota_proto::StatusFlags::FLYING_VISION,
+    bota_proto::StatusFlags::UNTARGETABLE,
+    bota_proto::StatusFlags::OUT_OF_GAME,
+    bota_proto::StatusFlags::TRUESIGHT_IMMUNE,
 ]);
+
+/// Whether a button's toggle state is public to the opposing team.
+pub fn is_public_ability_toggle(id: bota_proto::AbilityId) -> bool {
+    use bota_proto::AbilityId;
+    matches!(id, AbilityId::JETPACK_TOGGLE | AbilityId::ARCTIC_BURN)
+        || ability_def(id).is_some_and(|def| def.toggle && !def.alt_cast)
+}
+
+/// Keep the visible equipment identity while withholding the artifact's runtime.
+pub fn redact_neutral_runtime(neutral: &mut bota_proto::NeutralEquipmentView) {
+    neutral.cooldown_left = 0;
+    neutral.mana_cost = None;
+    neutral.active = false;
+}

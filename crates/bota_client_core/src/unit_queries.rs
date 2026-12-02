@@ -38,7 +38,7 @@ pub fn unspent_points(level: u8, abilities: &[AbilityView], attribute_bonus: u8)
             .iter()
             .any(|other| bota_core::learn_group(other.id) == group)
         {
-            spent = spent.saturating_add(u16::from(ability.level));
+            spent = spent.saturating_add(u16::from(ability.level.unwrap_or(0)));
         }
     }
     u16::from(level)

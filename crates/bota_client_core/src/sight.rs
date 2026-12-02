@@ -290,27 +290,9 @@ struct Viewer {
     flying: bool,
 }
 
-/// Whether `unit` currently has flying vision (native fliers, flying couriers, or flying-vision buffs).
-pub(crate) fn unit_has_flying_vision(map: &bota_core::MapDef, unit: &bota_proto::UnitView) -> bool {
-    if crate::unit_definition(map, unit).is_some_and(|def| def.flies) {
-        return true;
-    }
-    if unit.kind == bota_proto::UnitKind::Courier && unit.level >= rules::COURIER_FLYING_LEVEL {
-        return true;
-    }
-    unit.effects.iter().any(|e| {
-        matches!(
-            e.id,
-            bota_proto::EffectId::FLYING
-                | bota_proto::EffectId::FIREFLY
-                | bota_proto::EffectId::DARK_ASCENSION
-                | bota_proto::EffectId::ARCTIC_BURN_FLIGHT
-                | bota_proto::EffectId::SILENT_AS_THE_GRAVE
-                | bota_proto::EffectId::GRAVEKEEPERS_CLOAK_AURA
-                | bota_proto::EffectId::TREE_DANCE_PERCH
-                | bota_proto::EffectId::JETPACK
-        )
-    })
+/// Whether the authorized view reports flying vision for this body.
+pub(crate) fn unit_has_flying_vision(unit: &bota_proto::UnitView) -> bool {
+    unit.statuses.bits & bota_proto::StatusFlags::FLYING_VISION != 0
 }
 
 /// A grant contributes ground sight only to the team it names. No unit of the game sees farther than
@@ -346,13 +328,17 @@ fn unit_viewers<'a>(
             let pit_blind = crate::unit_definition(map, unit).is_some_and(|def| def.pit_blind)
                 || unit.kind == bota_proto::UnitKind::Courier;
             let own = if serves_team(unit.team, team, all_vision) {
-                let rad =
-                    bota_core::pit_vision(unit.vision_radius, pit_blind, unit.pos, map.boss_zones)
-                        .min(max_vis);
+                let rad = bota_core::pit_vision(
+                    unit.vision_radius.unwrap_or(Fixed::ZERO),
+                    pit_blind,
+                    unit.pos,
+                    map.boss_zones,
+                )
+                .min(max_vis);
                 (rad > Fixed::ZERO).then(|| Viewer {
                     from: unit.pos,
                     radius: rad,
-                    flying: unit_has_flying_vision(map, unit),
+                    flying: unit_has_flying_vision(unit),
                 })
             } else {
                 None
@@ -385,8 +371,8 @@ fn unit_viewers<'a>(
 mod tests {
     use super::*;
     use bota_proto::{
-        Angle, Attributes, CheatSwitches, EffectId, EffectView, EntityId, HeroId, MapId, MatchInfo,
-        ObjectiveSet, Pick, RulePreset, RuneSet, SlotId, StatusFlags, TickMode, UnitKind, UnitView,
+        Angle, Attributes, CheatSwitches, EntityId, HeroId, MapId, MatchInfo, ObjectiveSet, Pick,
+        RulePreset, RuneSet, SlotId, StatusFlags, TickMode, UnitKind, UnitView,
     };
 
     fn cliff_statics() -> Arc<MatchStatic> {
@@ -481,8 +467,8 @@ mod tests {
             evasion: Fixed::ZERO,
             collision: Fixed::from_int(24),
             bound: Fixed::from_int(24),
-            vision_radius: Fixed::from_int(vision),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(vision)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -493,7 +479,7 @@ mod tests {
             items: Vec::new(),
             effects: Vec::new(),
             town_portal: None,
-            neutral: None,
+            neutral_creep: None,
             cast: None,
             queue: Vec::new(),
             seen_by: None,
@@ -508,6 +494,8 @@ mod tests {
             action_phase: None,
             ability_layout_epoch: 0,
             active_item: None,
+            controllable_by: None,
+            neutral: None,
         }
     }
 
@@ -530,15 +518,7 @@ mod tests {
         };
         assert!(!ground.sees(&view, Team::Radiant, high));
 
-        // 2. Dark Ascension grants flying vision -> sees uphill!
-        rad.effects.push(EffectView {
-            id: EffectId::DARK_ASCENSION,
-            ticks_left: Some(300),
-            stacks: None,
-            caster: Some(rad.id),
-            inflictor: None,
-            ticks_total: Some(300),
-        });
+        rad.statuses.bits |= bota_proto::StatusFlags::FLYING_VISION;
         view.units[0] = rad;
         assert!(
             ground.sees(&view, Team::Radiant, high),

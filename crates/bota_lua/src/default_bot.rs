@@ -8,7 +8,7 @@ mod items;
 mod laning;
 mod workshop;
 const COMMAND_RETRY_TICKS: u32 = bota_core::rules::TICKS_PER_SECOND;
-pub(super) const BLOCKED_STATUS: u16 =
+pub(super) const BLOCKED_STATUS: u32 =
     StatusFlags::STUNNED | StatusFlags::FEARED | StatusFlags::CASTING | StatusFlags::CHANNELLING;
 pub(crate) use auxiliary::{AuxiliaryHook, install as install_auxiliary};
 pub(crate) use laning::Movement as LaningMovement;

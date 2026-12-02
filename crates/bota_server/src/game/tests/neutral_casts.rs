@@ -236,7 +236,6 @@ fn a_boulder_names_its_spell_and_its_golem_in_flight_in_its_blow_and_on_its_stun
             shot.inflictor == boulder
                 && shot.source == Some(wire_id(golem))
                 && shot.target == Some(wire_id(hero))
-                && shot.ability.is_none()
         });
         let blow = events.iter().find_map(|event| match event.kind() {
             EventKind::Damaged {

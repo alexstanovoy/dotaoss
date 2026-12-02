@@ -365,7 +365,7 @@ fn cost_and_cooldown_rates_scale_what_a_cast_charges_shows_and_sets() {
     let unit = shown(&world, None, hero);
     assert_eq!(
         unit.abilities[0].mana_cost,
-        base / 2,
+        Some(base / 2),
         "the projection shows what a cast pays"
     );
     let before = world.mana.get(hero).expect("has mana").mana;

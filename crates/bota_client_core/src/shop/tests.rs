@@ -63,6 +63,7 @@ fn normal_respawn_keeps_stash_access_and_reincarnation_does_not() {
         town_portal: None,
         sellable_slots: 0,
         reincarnating: false,
+        neutral: None,
     });
     assert!(stash_accessible(&view, &view.players[0], &statics));
     view.players[0].kit.as_mut().unwrap().reincarnating = true;

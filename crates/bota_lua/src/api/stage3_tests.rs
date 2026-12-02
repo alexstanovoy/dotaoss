@@ -87,15 +87,14 @@ fn workshop_slot_layout_never_exposes_four_ability_ultimate_in_bonus_slots() {
             .take(4)
             .map(|&id| AbilityView {
                 id,
-                level: 1,
+                level: Some(1),
                 max_level: 4,
                 cooldown_left: 0,
-                mana_cost: 0,
-                range: 300,
+                mana_cost: Some(0),
+                range: Some(300),
                 aim: Aim::Own,
                 passive: false,
                 on: false,
-                can_level: false,
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
@@ -135,7 +134,7 @@ fn linked_sub_abilities_resolve_hidden_and_activate_when_swapped_in() {
             .unwrap();
         hero.unit.hero = Some(phoenix);
         hero.unit.abilities[0].id = AbilityId::ICARUS_DIVE;
-        hero.unit.abilities[0].level = 1;
+        hero.unit.abilities[0].level = Some(1);
     });
     rig.run(
         r#"

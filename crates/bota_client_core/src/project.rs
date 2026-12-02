@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bota_proto::{
-    AbilityId, EffectId, EntityId, EventKind, Fixed, HeroId, ItemId, PlantedTreeView, SeenBy,
-    ServerMsg, SlotId, SlotOrder, StatusFlags, Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, EffectId, EntityId, EventKind, Fixed, HeroId, PlantedTreeView, SeenBy, ServerMsg,
+    SlotId, SlotOrder, StatusFlags, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_static::MatchStatic;
@@ -43,8 +43,8 @@ impl<'a> SightOracle<'a> {
                 || (all_vision
                     && team != Team::Neutral
                     && matches!(u.team, Team::Radiant | Team::Dire));
-            if serves && u.vision_radius > Fixed::ZERO {
-                sources.push((u.pos, u.vision_radius.min(max_vis)));
+            if serves && let Some(radius) = u.vision_radius.filter(|&radius| radius > Fixed::ZERO) {
+                sources.push((u.pos, radius.min(max_vis)));
             }
             if let Some((side, rad)) = u.vision_grant {
                 let grant_serves = side == team
@@ -162,14 +162,9 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
     *illusion = body;
 }
 
-fn is_public_enemy_toggle(id: AbilityId) -> bool {
-    matches!(id, AbilityId::JETPACK_TOGGLE | AbilityId::ARCTIC_BURN)
-        || bota_core::ability_def(id).is_some_and(|def| def.toggle && !def.alt_cast)
-}
-
 /// Disguises a Monkey King unit wearing `MISCHIEF_TRANSFORM` to enemies (matching
 /// `bota_server::project::disguise_mischief_unit`: `UnitKind::CreepMelee` lane creep template).
-fn disguise_mischief_unit(unit: &mut UnitView, night: bool) {
+fn disguise_mischief_unit(unit: &mut UnitView) {
     let def = bota_core::lane_creep_def(UnitKind::CreepMelee).expect("melee lane creep");
     let per_second = |per_tick: Fixed| Fixed {
         raw: per_tick
@@ -198,12 +193,9 @@ fn disguise_mischief_unit(unit: &mut UnitView, night: bool) {
     unit.evasion = Fixed::ZERO;
     unit.collision = Fixed::from_int(def.collision);
     unit.bound = Fixed::from_int(def.bound);
-    unit.vision_radius = Fixed::from_int(if night {
-        def.night_vision
-    } else {
-        def.day_vision
-    });
-    unit.true_sight_radius = Fixed::from_int(def.true_sight);
+    unit.vision_radius = None;
+    unit.true_sight_radius = None;
+    unit.controllable_by = None;
     unit.statuses = StatusFlags::default();
     unit.attributes = def.attributes;
     unit.primary = def.primary;
@@ -214,6 +206,7 @@ fn disguise_mischief_unit(unit: &mut UnitView, night: bool) {
     unit.items.clear();
     unit.effects.clear();
     unit.town_portal = None;
+    unit.neutral_creep = None;
     unit.neutral = None;
     unit.cast = None;
     unit.queue.clear();
@@ -228,14 +221,6 @@ fn disguise_mischief_unit(unit: &mut UnitView, night: bool) {
     unit.action_phase = None;
     unit.ability_layout_epoch = 0;
     unit.active_item = None;
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct NeutralEquippedKey {
-    artifact: ItemId,
-    enchantment: ItemId,
-    enchantment_level: u8,
-    tier: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -256,8 +241,6 @@ struct StatefulMemory<'a> {
     planted_raw_to_local: &'a mut BTreeMap<u32, u32>,
     next_planted_id: &'a mut u32,
     known_pools: &'a mut BTreeMap<EntityId, u8>,
-    latest_enemy_neutral: &'a mut BTreeMap<SlotId, NeutralEquippedKey>,
-    revealed_enemy_neutral: &'a mut BTreeMap<SlotId, NeutralEquippedKey>,
     prev_raw_units: &'a BTreeMap<EntityId, RawUnitMeta>,
     prev_visible_units: &'a BTreeSet<EntityId>,
     prev_visible_teleport_slots: &'a BTreeSet<SlotId>,
@@ -266,7 +249,6 @@ struct StatefulMemory<'a> {
 struct ProjectedMeta {
     visible_units: BTreeSet<EntityId>,
     visible_player_body_by_slot: BTreeSet<SlotId>,
-    enemy_visible_slots: BTreeSet<SlotId>,
     visible_teleport_slots: BTreeSet<SlotId>,
     raw_disguise_groups: BTreeMap<SlotId, BTreeSet<EntityId>>,
     raw_mischief_slots: BTreeSet<SlotId>,
@@ -466,21 +448,16 @@ fn project_view_inner(
         }
     }
 
-    let is_night = oracle.pregame_ticks().is_some_and(|pregame| {
-        bota_core::time_of_day(src.day_tick(), bota_core::rules::Schedule::of(pregame)).night
-    });
-
     for u in &mut v.units {
         if is_mischief_enemy(u, team, all_vision) {
             u.seen_by = None;
-            disguise_mischief_unit(u, is_night);
+            disguise_mischief_unit(u);
             continue;
         }
         // Mask visible disguising enemy illusion with the visible real hero's sheet before
         // redacting enemy private fields (if real hero is fogged, keep illusion's spawn sheet
         // while masking `owner` to the mimicked hero's slot so cross-seat illusions like Shadow
         // Demon Disruption of a teammate neither unmask their caster's slot nor desynchronize
-        // `visible_enemy_slots` from `ClientSession::NeutralFacts::slot_visible_to`).
         if let Some(&slot) = disguising_illusion_slots.get(&u.id) {
             if let Some(real_sheet) = visible_real_enemy_sheets.get(&slot) {
                 wear_sheet(u, real_sheet.clone());
@@ -503,6 +480,13 @@ fn project_view_inner(
         if u.team != team {
             let public_illusion = is_public_enemy_illusion(u);
             u.queue.clear();
+            u.vision_radius = None;
+            u.true_sight_radius = None;
+            u.controllable_by = None;
+            u.statuses.bits &= !StatusFlags::PRIVATE;
+            if let Some(neutral) = &mut u.neutral {
+                bota_core::redact_neutral_runtime(neutral);
+            }
             u.ability_layout_epoch = 0;
             u.active_item = None;
             u.cast_rates = None;
@@ -514,10 +498,10 @@ fn project_view_inner(
                 ab.learnable = None;
                 ab.charges = 0;
                 ab.charge_restore_left = 0;
-                if !is_public_enemy_toggle(ab.id) {
-                    ab.on = false;
-                }
-                ab.mana_cost = bota_core::ability_mana_cost(ab.id, ab.level);
+                ab.level = None;
+                ab.mana_cost = None;
+                ab.range = None;
+                ab.on &= bota_core::is_public_ability_toggle(ab.id);
             }
             for it in u.items.iter_mut().flatten().chain(&mut u.town_portal) {
                 it.cooldown_left = 0;
@@ -525,7 +509,9 @@ fn project_view_inner(
                 it.selling = None;
                 it.locked = None;
                 it.disassembly = None;
-                it.rune = None;
+                if let Some(rune) = &mut it.rune {
+                    rune.ticks_left = None;
+                }
                 it.mana_cost = bota_core::item_def(it.id).map_or(0, |def| def.mana_cost);
             }
             u.effects.retain(|e| {
@@ -780,6 +766,7 @@ fn project_view_inner(
             pl.xp = 0;
             pl.creep_score = None;
             pl.gold = None;
+            pl.reliable_gold = None;
             pl.backpack = None;
             pl.buyback = None;
             pl.stash = None;
@@ -802,14 +789,7 @@ fn project_view_inner(
         }
     }
 
-    v.talents
-        .retain(|t| team_slots.contains(&t.slot) || visible_enemy_slots.contains(&t.slot));
-    for t in &mut v.talents {
-        if !team_slots.contains(&t.slot) {
-            t.may_learn = None;
-            t.may_learn_attribute_bonus = None;
-        }
-    }
+    v.talents.retain(|t| team_slots.contains(&t.slot));
 
     v.tethers.retain(|t| t.viewer == team);
 
@@ -862,7 +842,6 @@ fn project_view_inner(
         let ev_ctx = EventProjectionCtx {
             team,
             team_slots: &team_slots,
-            enemy_visible_slots: &visible_enemy_slots,
             visible_player_body_by_slot: &visible_player_body_by_slot,
             visible_teleport_slots: &visible_teleport_slots,
             prev_visible_teleport_slots: state.as_ref().map(|m| m.prev_visible_teleport_slots),
@@ -879,15 +858,6 @@ fn project_view_inner(
             oracle: &oracle,
         };
         for skipped in &mut v.skipped_ticks {
-            if let Some(mem) = state.as_mut() {
-                record_enemy_neutral_events(
-                    &skipped.events,
-                    &team_slots,
-                    &visible_enemy_slots,
-                    mem.latest_enemy_neutral,
-                    mem.revealed_enemy_neutral,
-                );
-            }
             let (projected, runs) = project_events_inner(&skipped.events, &ev_ctx);
             skipped.events = projected;
             skipped_level_up_runs.push(runs);
@@ -899,7 +869,6 @@ fn project_view_inner(
         ProjectedMeta {
             visible_units,
             visible_player_body_by_slot,
-            enemy_visible_slots: visible_enemy_slots,
             visible_teleport_slots,
             raw_disguise_groups,
             raw_mischief_slots,
@@ -915,7 +884,6 @@ fn project_view_inner(
 struct EventProjectionCtx<'a> {
     team: Team,
     team_slots: &'a BTreeSet<SlotId>,
-    enemy_visible_slots: &'a BTreeSet<SlotId>,
     visible_player_body_by_slot: &'a BTreeSet<SlotId>,
     visible_teleport_slots: &'a BTreeSet<SlotId>,
     prev_visible_teleport_slots: Option<&'a BTreeSet<SlotId>>,
@@ -978,44 +946,6 @@ fn sort_level_up_runs(events: &mut [EventKind], runs: &[core::ops::Range<usize>]
     }
 }
 
-fn record_enemy_neutral_events(
-    events: &[EventKind],
-    team_slots: &BTreeSet<SlotId>,
-    enemy_visible_slots: &BTreeSet<SlotId>,
-    latest_enemy_neutral: &mut BTreeMap<SlotId, NeutralEquippedKey>,
-    revealed_enemy_neutral: &mut BTreeMap<SlotId, NeutralEquippedKey>,
-) {
-    for ev in events {
-        if let EventKind::NeutralEquipped {
-            slot,
-            artifact,
-            enchantment,
-            enchantment_level,
-            tier,
-        } = *ev
-            && !team_slots.contains(&slot)
-        {
-            if tier == 0 {
-                latest_enemy_neutral.remove(&slot);
-                if enemy_visible_slots.contains(&slot) {
-                    revealed_enemy_neutral.remove(&slot);
-                }
-            } else {
-                let key = NeutralEquippedKey {
-                    artifact,
-                    enchantment,
-                    enchantment_level,
-                    tier,
-                };
-                latest_enemy_neutral.insert(slot, key);
-                if enemy_visible_slots.contains(&slot) {
-                    revealed_enemy_neutral.insert(slot, key);
-                }
-            }
-        }
-    }
-}
-
 fn project_events_inner(
     events: &[EventKind],
     ctx: &EventProjectionCtx<'_>,
@@ -1029,26 +959,6 @@ fn project_events_inner(
             EventKind::Scan { team, .. } => *team == ctx.team,
             EventKind::ItemBought { slot, .. } => ctx.team_slots.contains(slot),
             EventKind::NeutralCrafting(view) => ctx.team_slots.contains(&view.slot),
-            EventKind::NeutralEquipped { slot, .. } => {
-                ctx.team_slots.contains(slot) || ctx.enemy_visible_slots.contains(slot)
-            }
-            EventKind::NeutralSlotState {
-                slot,
-                ready_at,
-                active,
-                mana_cost,
-            } => {
-                if ctx.team_slots.contains(slot) {
-                    true
-                } else if ctx.enemy_visible_slots.contains(slot) {
-                    *ready_at = 0;
-                    *active = false;
-                    *mana_cost = 0;
-                    true
-                } else {
-                    false
-                }
-            }
             EventKind::Died {
                 unit,
                 killer,
@@ -1313,8 +1223,8 @@ fn project_events_inner(
 }
 
 /// Projects an event batch against a tick's [`WorldView`] (either already team-projected or raw
-/// spectator) so enemy private events (`ItemBought`, `NeutralCrafting`, fogged `NeutralEquipped`,
-/// enemy `NeutralSlotState::{ready_at, active, mana_cost}`, fogged casts/damage/heals/trees/runes,
+/// spectator) so enemy private events (`ItemBought`, `NeutralCrafting`,
+/// fogged casts/damage/heals/trees/runes,
 /// fogged non-hero `Died`, fogged `Teleported`/`GateWarped`/`LotusPlucked`, opposing `Scan`,
 /// and opposing `Died::awards`) never leak across teams.
 #[must_use]
@@ -1454,7 +1364,6 @@ pub fn project_events_for_team_with_sight(
     let ctx = EventProjectionCtx {
         team,
         team_slots: &team_slots,
-        enemy_visible_slots: &visible_enemy_slots,
         visible_player_body_by_slot: &visible_player_body_by_slot,
         visible_teleport_slots: &visible_teleport_slots,
         prev_visible_teleport_slots: None,
@@ -1585,9 +1494,6 @@ pub struct TeamProjector {
     planted_raw_to_local: BTreeMap<u32, u32>,
     next_planted_id: u32,
     known_pools: BTreeMap<EntityId, u8>,
-    // Per-seat enemy neutral cache (mirrors `bota_server::neutral_crafting::emitted`).
-    latest_enemy_neutral: BTreeMap<SlotId, NeutralEquippedKey>,
-    revealed_enemy_neutral: BTreeMap<SlotId, NeutralEquippedKey>,
     // Previous & latest tick raw visibility state for event/order projection.
     last_raw_view: Option<WorldView>,
     prev_raw_units: BTreeMap<EntityId, RawUnitMeta>,
@@ -1595,7 +1501,6 @@ pub struct TeamProjector {
     prev_visible_units: BTreeSet<EntityId>,
     curr_visible_units: BTreeSet<EntityId>,
     curr_visible_player_body_by_slot: BTreeSet<SlotId>,
-    curr_enemy_visible_slots: BTreeSet<SlotId>,
     prev_visible_teleport_slots: BTreeSet<SlotId>,
     curr_visible_teleport_slots: BTreeSet<SlotId>,
     curr_visible_mischief_units: BTreeSet<EntityId>,
@@ -1638,15 +1543,12 @@ impl TeamProjector {
             planted_raw_to_local: BTreeMap::new(),
             next_planted_id: 0,
             known_pools: BTreeMap::new(),
-            latest_enemy_neutral: BTreeMap::new(),
-            revealed_enemy_neutral: BTreeMap::new(),
             last_raw_view: None,
             prev_raw_units: BTreeMap::new(),
             curr_raw_units: BTreeMap::new(),
             prev_visible_units: BTreeSet::new(),
             curr_visible_units: BTreeSet::new(),
             curr_visible_player_body_by_slot: BTreeSet::new(),
-            curr_enemy_visible_slots: BTreeSet::new(),
             prev_visible_teleport_slots: BTreeSet::new(),
             curr_visible_teleport_slots: BTreeSet::new(),
             curr_visible_mischief_units: BTreeSet::new(),
@@ -1802,19 +1704,11 @@ impl TeamProjector {
             planted_raw_to_local: &mut self.planted_raw_to_local,
             next_planted_id: &mut self.next_planted_id,
             known_pools: &mut self.known_pools,
-            latest_enemy_neutral: &mut self.latest_enemy_neutral,
-            revealed_enemy_neutral: &mut self.revealed_enemy_neutral,
             prev_raw_units: &self.curr_raw_units,
             prev_visible_units: &self.curr_visible_units,
             prev_visible_teleport_slots: &self.curr_visible_teleport_slots,
         };
         let (mut view, meta) = project_view_inner(raw, self.team, sight, Some(state));
-
-        // Clear enemy neutral revelation cache for seats currently in fog so re-entering vision
-        // re-emits `NeutralEquipped` + redacted `NeutralSlotState` (matching
-        // `bota_server::neutral_crafting` and `ClientSession::NeutralFacts::prune`).
-        self.revealed_enemy_neutral
-            .retain(|slot, _| meta.enemy_visible_slots.contains(slot));
 
         self.rotate_disguise_handles(raw, &meta);
         self.assign_and_remap(|visit| view.visit_ids(visit));
@@ -1847,7 +1741,6 @@ impl TeamProjector {
         self.prev_visible_units =
             std::mem::replace(&mut self.curr_visible_units, meta.visible_units);
         self.curr_visible_player_body_by_slot = meta.visible_player_body_by_slot;
-        self.curr_enemy_visible_slots = meta.enemy_visible_slots;
         self.prev_visible_teleport_slots = std::mem::replace(
             &mut self.curr_visible_teleport_slots,
             meta.visible_teleport_slots,
@@ -1904,7 +1797,6 @@ impl TeamProjector {
         let ctx = EventProjectionCtx {
             team: self.team,
             team_slots: &team_slots,
-            enemy_visible_slots: &self.curr_enemy_visible_slots,
             visible_player_body_by_slot: &self.curr_visible_player_body_by_slot,
             visible_teleport_slots: &self.curr_visible_teleport_slots,
             prev_visible_teleport_slots: Some(&self.prev_visible_teleport_slots),
@@ -1920,48 +1812,7 @@ impl TeamProjector {
             visible_disguise_illusions: &self.curr_visible_disguise_illusions,
             oracle: &oracle,
         };
-        record_enemy_neutral_events(
-            events,
-            &team_slots,
-            &self.curr_enemy_visible_slots,
-            &mut self.latest_enemy_neutral,
-            &mut self.revealed_enemy_neutral,
-        );
         let (mut out, runs) = project_events_inner(events, &ctx);
-        let mut emitted_enemy_slot_state: BTreeSet<SlotId> = BTreeSet::new();
-        for ev in &out {
-            if let EventKind::NeutralSlotState { slot, .. } = *ev
-                && !team_slots.contains(&slot)
-            {
-                emitted_enemy_slot_state.insert(slot);
-            }
-        }
-        for &slot in &self.curr_enemy_visible_slots {
-            if let Some(&key) = self.latest_enemy_neutral.get(&slot)
-                && self.revealed_enemy_neutral.get(&slot) != Some(&key)
-            {
-                if out.len() < bota_proto::limits::MAX_EVENTS_PER_BATCH {
-                    out.push(EventKind::NeutralEquipped {
-                        slot,
-                        artifact: key.artifact,
-                        enchantment: key.enchantment,
-                        enchantment_level: key.enchantment_level,
-                        tier: key.tier,
-                    });
-                    self.revealed_enemy_neutral.insert(slot, key);
-                }
-                if !emitted_enemy_slot_state.contains(&slot)
-                    && out.len() < bota_proto::limits::MAX_EVENTS_PER_BATCH
-                {
-                    out.push(EventKind::NeutralSlotState {
-                        slot,
-                        ready_at: 0,
-                        active: false,
-                        mana_cost: 0,
-                    });
-                }
-            }
-        }
         self.assign_and_remap(|visit| {
             for ev in &mut out {
                 ev.visit_ids(visit);
@@ -2070,8 +1921,8 @@ mod tests {
             evasion: Fixed::ZERO,
             collision: Fixed::from_int(24),
             bound: Fixed::from_int(24),
-            vision_radius: Fixed::from_int(1800),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(1800)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -2080,15 +1931,14 @@ mod tests {
             level: 10,
             abilities: vec![AbilityView {
                 id: AbilityId::MEAT_HOOK,
-                level: 4,
+                level: Some(4),
                 max_level: 4,
                 cooldown_left: 150,
-                mana_cost: 110,
-                range: 1300,
+                mana_cost: Some(110),
+                range: Some(1300),
                 aim: Aim::Point,
                 passive: false,
                 on: false,
-                can_level: false,
                 learnable: Some(true),
                 charges: 2,
                 charge_restore_left: 40,
@@ -2102,7 +1952,6 @@ mod tests {
                 mana_cost: 0,
                 range: 1200,
                 aim: Some(Aim::Point),
-                for_sale: false,
                 owner: slot,
                 selling: Some(true),
                 dispenser: None,
@@ -2129,7 +1978,6 @@ mod tests {
                 mana_cost: 75,
                 range: 0,
                 aim: Some(Aim::Building),
-                for_sale: false,
                 owner: slot,
                 selling: Some(false),
                 dispenser: None,
@@ -2139,7 +1987,7 @@ mod tests {
                 expires_in: None,
                 level: 1,
             }),
-            neutral: None,
+            neutral_creep: None,
             cast: Some(CastView {
                 ability: Some(AbilityId::MEAT_HOOK),
                 goes_off_in: 5,
@@ -2157,6 +2005,8 @@ mod tests {
             action_phase: None,
             ability_layout_epoch: 2,
             active_item: None,
+            controllable_by: None,
+            neutral: None,
         }
     }
 
@@ -2174,8 +2024,6 @@ mod tests {
             kills: 1,
             deaths: 0,
             assists: 0,
-            last_hits: 0,
-            denies: 0,
             respawn_left: 0,
             creep_score: None,
             seen_at: Some(50),
@@ -2187,6 +2035,8 @@ mod tests {
             current_net_worth: Some(3000),
             courier_bag: None,
             courier_respawn_left: None,
+            reliable_gold: Some(350),
+            abandoned: team == Team::Dire,
         }
     }
 
@@ -2244,6 +2094,29 @@ mod tests {
                 dire: true,
             },
         );
+        let neutral = bota_proto::NeutralEquipmentView {
+            artifact: ItemId::BLINK_DAGGER,
+            enchantment: Some(bota_proto::NeutralEnchantmentView {
+                item: ItemId::IRON_BRANCH,
+                level: 1,
+            }),
+            cooldown_left: 90,
+            mana_cost: Some(40),
+            active: true,
+        };
+        let rune = bota_proto::StoredRune {
+            kind: bota_proto::RuneKind::Haste,
+            ticks_left: Some(60),
+        };
+        for hero in [&mut own_hero, &mut enemy_real] {
+            hero.statuses.bits |= StatusFlags::MUTED | StatusFlags::PRIVATE;
+            hero.true_sight_radius = Some(Fixed::from_int(500));
+            hero.controllable_by = Some(1 << hero.owner.unwrap().0);
+            hero.neutral = Some(neutral);
+            let bottle = hero.items[0].as_mut().unwrap();
+            bottle.id = ItemId::BOTTLE;
+            bottle.rune = Some(rune);
+        }
         enemy_real.effects.clear();
         let enemy_ill = test_hero(
             enemy_ill_id,
@@ -2321,14 +2194,12 @@ mod tests {
             glyphs: vec![
                 GlyphView {
                     team: Team::Radiant,
-                    ready_in: 0,
                     active_for: 0,
                     ready_after: Some(0),
                     charges: Some(1),
                 },
                 GlyphView {
                     team: Team::Dire,
-                    ready_in: 0,
                     active_for: 0,
                     ready_after: Some(900),
                     charges: Some(0),
@@ -2338,27 +2209,21 @@ mod tests {
                 TalentView {
                     slot: SlotId(0),
                     learned: Talents::default(),
-                    learnable: Talents::default(),
                     attribute_bonus: 0,
-                    attribute_bonus_learnable: false,
                     may_learn: Some(Talents::default()),
                     may_learn_attribute_bonus: Some(false),
                 },
                 TalentView {
                     slot: SlotId(5),
                     learned: Talents::default(),
-                    learnable: Talents::default(),
                     attribute_bonus: 0,
-                    attribute_bonus_learnable: false,
                     may_learn: Some(Talents::default()),
                     may_learn_attribute_bonus: Some(false),
                 },
                 TalentView {
                     slot: SlotId(6),
                     learned: Talents::default(),
-                    learnable: Talents::default(),
                     attribute_bonus: 0,
-                    attribute_bonus_learnable: false,
                     may_learn: Some(Talents::default()),
                     may_learn_attribute_bonus: Some(false),
                 },
@@ -2370,12 +2235,8 @@ mod tests {
                     target: own_id,
                     strike_in: 4,
                 }),
-                hold_left: 0,
-                chase_left: 0,
-                draw_cooldown: 0,
                 returning: false,
                 held_for: Some(5),
-                chased_for: None,
                 draw_wait: Some(15),
             }],
             tethers: vec![TetherView {
@@ -2434,6 +2295,7 @@ mod tests {
                     remaining_ticks: 75,
                 },
             ],
+            time_of_day_override: Some(bota_proto::TimeOfDayOverride::Night),
             ..Default::default()
         };
 
@@ -2454,7 +2316,53 @@ mod tests {
             Some((Team::Radiant, Fixed::from_int(300)))
         );
 
+        assert!(own.vision_radius.is_some());
+        assert_eq!(own.true_sight_radius, Some(Fixed::from_int(500)));
+        assert_eq!(own.controllable_by, Some(1));
+        assert_eq!(
+            own.statuses.bits & StatusFlags::PRIVATE,
+            StatusFlags::PRIVATE
+        );
+        assert!(own.abilities[0].level.is_some());
+        assert_eq!(own.neutral, Some(neutral));
+        assert_eq!(own.items[0].unwrap().rune, Some(rune));
+        assert_eq!(rad.player(SlotId(0)).unwrap().reliable_gold, Some(350));
+        assert_eq!(rad.player(SlotId(5)).unwrap().reliable_gold, None);
+        assert!(rad.player(SlotId(5)).unwrap().abandoned);
+        assert_eq!(rad.time_of_day_override, view.time_of_day_override);
+
         let enemy = rad.unit(enemy_id).unwrap();
+        assert_eq!(
+            (
+                enemy.vision_radius,
+                enemy.true_sight_radius,
+                enemy.controllable_by
+            ),
+            (None, None, None)
+        );
+        assert_eq!(
+            enemy.statuses.bits & (StatusFlags::MUTED | StatusFlags::PRIVATE),
+            StatusFlags::MUTED
+        );
+        let mut disclosed = neutral;
+        bota_core::redact_neutral_runtime(&mut disclosed);
+        assert_eq!(enemy.neutral, Some(disclosed));
+        assert_eq!(rad.unit(enemy_ill_id).unwrap().neutral, Some(disclosed));
+        assert_eq!(
+            enemy.items[0].unwrap().rune,
+            Some(bota_proto::StoredRune {
+                ticks_left: None,
+                ..rune
+            })
+        );
+        assert_eq!(
+            (
+                enemy.abilities[0].level,
+                enemy.abilities[0].mana_cost,
+                enemy.abilities[0].range
+            ),
+            (None, None, None)
+        );
         assert_eq!(enemy.abilities[0].cooldown_left, 0);
         assert_eq!(enemy.abilities[0].learnable, None);
         assert_eq!(enemy.abilities[0].charges, 0);
@@ -2477,8 +2385,13 @@ mod tests {
         assert_eq!(rad.stock.len(), 1);
         assert_eq!(rad.glyphs[1].ready_after, None);
         assert_eq!(rad.glyphs[1].charges, None);
-        assert_eq!(rad.talents.len(), 2);
-        assert_eq!(rad.talents[1].may_learn, None);
+        assert_eq!(
+            rad.talents
+                .iter()
+                .map(|entry| entry.slot)
+                .collect::<Vec<_>>(),
+            [SlotId(0)]
+        );
         assert!(rad.aggro.is_empty());
         assert!(rad.tethers.is_empty());
         assert!(!rad.lairs[0].alive_known_by.dire);
@@ -2676,18 +2589,6 @@ mod tests {
                 artifacts: Vec::new(),
                 enchantments: Vec::new(),
             })),
-            EventKind::NeutralSlotState {
-                slot: SlotId(5),
-                ready_at: 999,
-                active: true,
-                mana_cost: 50,
-            },
-            EventKind::NeutralSlotState {
-                slot: SlotId(6),
-                ready_at: 888,
-                active: true,
-                mana_cost: 50,
-            },
             EventKind::AbilityCast {
                 caster: enemy_fog_id,
                 ability: AbilityId::LAGUNA_BLADE,
@@ -2776,27 +2677,6 @@ mod tests {
                 !evs.iter()
                     .any(|e| matches!(e, EventKind::NeutralCrafting(_))),
                 "enemy NeutralCrafting must be stripped"
-            );
-            assert!(
-                evs.iter().any(|e| matches!(
-                    e,
-                    EventKind::NeutralSlotState {
-                        slot: SlotId(5),
-                        ready_at: 0,
-                        ..
-                    }
-                )),
-                "visible enemy NeutralSlotState must have ready_at zeroed"
-            );
-            assert!(
-                !evs.iter().any(|e| matches!(
-                    e,
-                    EventKind::NeutralSlotState {
-                        slot: SlotId(6),
-                        ..
-                    }
-                )),
-                "fogged enemy NeutralSlotState must be stripped"
             );
             assert!(
                 !evs.iter()
@@ -3005,12 +2885,6 @@ mod tests {
         );
 
         let evs = vec![
-            EventKind::NeutralSlotState {
-                slot: SlotId(7),
-                ready_at: 500,
-                active: true,
-                mana_cost: 75,
-            },
             EventKind::Died {
                 unit: fog_creep_id,
                 killer: None,
@@ -3050,18 +2924,6 @@ mod tests {
                 .iter()
                 .all(|e| !matches!(e, EventKind::LotusPlucked { .. })),
             "fogged LotusPlucked must be stripped"
-        );
-        assert!(
-            projected.iter().all(|e| match e {
-                EventKind::NeutralSlotState {
-                    ready_at,
-                    active,
-                    mana_cost,
-                    ..
-                } => *ready_at == 0 && !*active && *mana_cost == 0,
-                _ => true,
-            }),
-            "visible enemy NeutralSlotState must zero active and mana_cost too"
         );
 
         // view == None must fail closed for Orders and enemy Events!
@@ -3385,7 +3247,7 @@ mod tests {
             },
         );
         own.pos = Vec2::from_ints(2000, 2000);
-        own.vision_radius = Fixed::from_int(1800);
+        own.vision_radius = Some(Fixed::from_int(1800));
 
         let mut enemy_fog = test_hero(
             enemy_id,
@@ -3415,7 +3277,7 @@ mod tests {
         dire_tower.hero = None;
         dire_tower.owner = None;
         dire_tower.pos = Vec2::from_ints(13500, 13500);
-        dire_tower.vision_radius = Fixed::from_int(1900);
+        dire_tower.vision_radius = Some(Fixed::from_int(1900));
 
         let tp = TeleportView {
             slot: SlotId(5),
@@ -3479,7 +3341,7 @@ mod tests {
         ward.kind = UnitKind::Ward;
         ward.hero = None;
         ward.pos = Vec2::from_ints(13300, 13300);
-        ward.vision_radius = Fixed::from_int(1600);
+        ward.vision_radius = Some(Fixed::from_int(1600));
         let raw_seen = WorldView {
             tick: 101,
             units: vec![own, enemy_fog, dire_tower, ward],
@@ -3534,7 +3396,7 @@ mod tests {
             },
         );
         own.pos = Vec2::from_ints(1000, 1000);
-        own.vision_radius = Fixed::from_int(1800);
+        own.vision_radius = Some(Fixed::from_int(1800));
 
         let mut pool_u = own.clone();
         pool_u.id = pool_id;
@@ -3543,7 +3405,7 @@ mod tests {
         pool_u.hero = None;
         pool_u.owner = None;
         pool_u.pos = Vec2::from_ints(1200, 1000);
-        pool_u.vision_radius = Fixed::ZERO;
+        pool_u.vision_radius = Some(Fixed::ZERO);
         pool_u.vision_grant = None;
         pool_u.effects.clear();
         pool_u.seen_by = Some(SeenBy {
@@ -4092,176 +3954,6 @@ mod tests {
     }
 
     #[test]
-    fn a3_fogged_enemy_neutral_is_revealed_upon_sight_and_resynthesized_after_fog() {
-        let mut proj = TeamProjector::new(Team::Radiant);
-        let own_id = EntityId {
-            idx: 1,
-            generation: 1,
-        };
-        let enemy_id = EntityId {
-            idx: 2,
-            generation: 1,
-        };
-        let own = test_hero(
-            own_id,
-            Team::Radiant,
-            SlotId(0),
-            HeroId::PUDGE,
-            SeenBy {
-                radiant: true,
-                dire: true,
-            },
-        );
-        let mut enemy_fog = test_hero(
-            enemy_id,
-            Team::Dire,
-            SlotId(5),
-            HeroId::LINA,
-            SeenBy {
-                radiant: false,
-                dire: true,
-            },
-        );
-        enemy_fog.effects.clear();
-
-        // Tick 1: enemy crafts neutral while in fog -> dropped on tick 1.
-        let raw1 = WorldView {
-            tick: 100,
-            viewer: None,
-            units: vec![own.clone(), enemy_fog.clone()],
-            players: vec![
-                test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id),
-                test_player(SlotId(5), Team::Dire, HeroId::LINA, enemy_id),
-            ],
-            ..Default::default()
-        };
-        let _ = proj.project_view(&raw1);
-        let ev1 = proj.project_events(&[
-            EventKind::NeutralEquipped {
-                slot: SlotId(5),
-                artifact: ItemId::BLINK_DAGGER,
-                enchantment: ItemId::IRON_BRANCH,
-                enchantment_level: 1,
-                tier: 1,
-            },
-            EventKind::NeutralSlotState {
-                slot: SlotId(5),
-                ready_at: 300,
-                active: true,
-                mana_cost: 50,
-            },
-        ]);
-        assert!(ev1.is_empty(), "fogged neutral craft must stay hidden");
-
-        // Tick 2: enemy walks into vision -> projector must synthesize NeutralEquipped + redacted NeutralSlotState.
-        let mut enemy_vis = enemy_fog.clone();
-        enemy_vis.seen_by = Some(SeenBy {
-            radiant: true,
-            dire: true,
-        });
-        let raw2 = WorldView {
-            tick: 102,
-            units: vec![own.clone(), enemy_vis.clone()],
-            ..raw1.clone()
-        };
-        let _ = proj.project_view(&raw2);
-        let ev2 = proj.project_events(&[]);
-        assert!(
-            ev2.iter().any(|e| matches!(
-                e,
-                EventKind::NeutralEquipped {
-                    slot: SlotId(5),
-                    artifact: ItemId::BLINK_DAGGER,
-                    tier: 1,
-                    ..
-                }
-            )),
-            "entering vision must synthesize enemy NeutralEquipped: {ev2:?}"
-        );
-        assert!(
-            ev2.iter().any(|e| matches!(
-                e,
-                EventKind::NeutralSlotState {
-                    slot: SlotId(5),
-                    ready_at: 0,
-                    active: false,
-                    mana_cost: 0,
-                }
-            )),
-            "entering vision must synthesize redacted enemy NeutralSlotState: {ev2:?}"
-        );
-
-        // Tick 3: still visible -> no duplicate emitted.
-        let raw3 = WorldView {
-            tick: 104,
-            ..raw2.clone()
-        };
-        let _ = proj.project_view(&raw3);
-        let ev3 = proj.project_events(&[]);
-        assert!(
-            ev3.is_empty(),
-            "staying visible must not duplicate NeutralEquipped: {ev3:?}"
-        );
-
-        // Tick 4: enemy returns to fog, Tick 5: re-enters vision -> re-synthesized so ClientSession repopulates after prune.
-        let raw4 = WorldView {
-            tick: 106,
-            ..raw1.clone()
-        };
-        let _ = proj.project_view(&raw4);
-        let _ = proj.project_events(&[]);
-        let raw5 = WorldView { tick: 108, ..raw2 };
-        let _ = proj.project_view(&raw5);
-        let ev5 = proj.project_events(&[]);
-        assert!(
-            ev5.iter().any(|e| matches!(
-                e,
-                EventKind::NeutralEquipped {
-                    slot: SlotId(5),
-                    tier: 1,
-                    ..
-                }
-            )),
-            "re-entering vision after fog must re-emit enemy NeutralEquipped: {ev5:?}"
-        );
-
-        // Enemy crafting while ALREADY visible must not emit duplicates.
-        let raw6 = WorldView { tick: 110, ..raw3 };
-        let _ = proj.project_view(&raw6);
-        let ev6 = proj.project_events(&[
-            EventKind::NeutralEquipped {
-                slot: SlotId(5),
-                artifact: ItemId::FORCE_STAFF,
-                enchantment: ItemId::IRON_BRANCH,
-                enchantment_level: 2,
-                tier: 2,
-            },
-            EventKind::NeutralSlotState {
-                slot: SlotId(5),
-                ready_at: 400,
-                active: true,
-                mana_cost: 80,
-            },
-        ]);
-        let eq_count = ev6
-            .iter()
-            .filter(|e| {
-                matches!(
-                    e,
-                    EventKind::NeutralEquipped {
-                        slot: SlotId(5),
-                        ..
-                    }
-                )
-            })
-            .count();
-        assert_eq!(
-            eq_count, 1,
-            "visible craft must emit exactly one NeutralEquipped: {ev6:?}"
-        );
-    }
-
-    #[test]
     fn a4_enemy_autocast_on_and_non_nominal_mana_costs_are_scrubbed() {
         let own_id = EntityId {
             idx: 1,
@@ -4284,30 +3976,28 @@ mod tests {
         own.abilities = vec![
             AbilityView {
                 id: AbilityId::TIDEBRINGER,
-                level: 4,
+                level: Some(4),
                 max_level: 4,
                 cooldown_left: 0,
-                mana_cost: 0,
-                range: 0,
+                mana_cost: Some(0),
+                range: Some(0),
                 aim: Aim::Unit,
                 passive: false,
                 on: true,
-                can_level: false,
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
             },
             AbilityView {
                 id: AbilityId::STORM_BOLT,
-                level: 4,
+                level: Some(4),
                 max_level: 4,
                 cooldown_left: 0,
-                mana_cost: 82,
-                range: 600,
+                mana_cost: Some(82),
+                range: Some(600),
                 aim: Aim::Unit,
                 passive: false,
                 on: false,
-                can_level: false,
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
@@ -4329,45 +4019,42 @@ mod tests {
         enemy.abilities = vec![
             AbilityView {
                 id: AbilityId::TIDEBRINGER,
-                level: 4,
+                level: Some(4),
                 max_level: 4,
                 cooldown_left: 0,
-                mana_cost: 0,
-                range: 0,
+                mana_cost: Some(0),
+                range: Some(0),
                 aim: Aim::Unit,
                 passive: false,
                 on: true,
-                can_level: false,
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
             },
             AbilityView {
                 id: AbilityId::PULSE_NOVA,
-                level: 3,
+                level: Some(3),
                 max_level: 3,
                 cooldown_left: 0,
-                mana_cost: 50,
-                range: 0,
+                mana_cost: Some(50),
+                range: Some(0),
                 aim: Aim::Own,
                 passive: false,
                 on: true,
-                can_level: false,
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
             },
             AbilityView {
                 id: AbilityId::STORM_BOLT,
-                level: 4,
+                level: Some(4),
                 max_level: 4,
                 cooldown_left: 0,
-                mana_cost: 82,
-                range: 600,
+                mana_cost: Some(82),
+                range: Some(600),
                 aim: Aim::Unit,
                 passive: false,
                 on: false,
-                can_level: false,
                 learnable: Some(false),
                 charges: 0,
                 charge_restore_left: 0,
@@ -4389,7 +4076,8 @@ mod tests {
         let own_v = rad.unit(own_id).unwrap();
         assert!(own_v.abilities[0].on, "own autocast state must remain");
         assert_eq!(
-            own_v.abilities[1].mana_cost, 82,
+            own_v.abilities[1].mana_cost,
+            Some(82),
             "own reduced ability mana_cost must remain"
         );
         assert_eq!(
@@ -4408,8 +4096,7 @@ mod tests {
             "enemy public toggle Pulse Nova ab.on must be preserved"
         );
         assert_eq!(
-            en_v.abilities[2].mana_cost,
-            bota_core::ability_mana_cost(AbilityId::STORM_BOLT, 4),
+            en_v.abilities[2].mana_cost, None,
             "enemy ability mana_cost must be normalized to nominal level cost"
         );
         assert_eq!(
@@ -4668,6 +4355,20 @@ mod tests {
             inflictor: None,
         }];
 
+        gyro_ill.neutral = Some(bota_proto::NeutralEquipmentView {
+            artifact: ItemId::BLINK_DAGGER,
+            enchantment: None,
+            cooldown_left: 45,
+            mana_cost: Some(40),
+            active: true,
+        });
+        gyro_fog.neutral = gyro_ill
+            .neutral
+            .map(|slot| bota_proto::NeutralEquipmentView {
+                artifact: ItemId::IRON_BRANCH,
+                ..slot
+            });
+
         let raw = WorldView {
             tick: 100,
             viewer: None,
@@ -4690,22 +4391,10 @@ mod tests {
             Some(SlotId(5)),
             "disguising illusion of fogged teammate must mask owner to mimicked hero's slot, not caster's slot"
         );
-        let evs = proj.project_events(&[EventKind::NeutralEquipped {
-            slot: SlotId(5),
-            artifact: ItemId::BLINK_DAGGER,
-            enchantment: ItemId::IRON_BRANCH,
-            enchantment_level: 1,
-            tier: 1,
-        }]);
-        assert!(
-            evs.iter().any(|e| matches!(
-                e,
-                EventKind::NeutralEquipped {
-                    slot: SlotId(5),
-                    ..
-                }
-            )),
-            "visible disguising illusion must allow NeutralEquipped for mimicked slot"
-        );
+        let equipment = vis_gyro.neutral.expect("visible illusion equipment");
+        assert_eq!(equipment.artifact, ItemId::BLINK_DAGGER);
+        assert_eq!(equipment.mana_cost, None);
+        assert_eq!(equipment.cooldown_left, 0);
+        assert!(!equipment.active);
     }
 }

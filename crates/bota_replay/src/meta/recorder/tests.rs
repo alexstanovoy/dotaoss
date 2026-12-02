@@ -189,8 +189,6 @@ fn test_player(slot: u8, team: Team, hero: bota_proto::HeroId, unit: EntityId) -
         kills: 0,
         deaths: 0,
         assists: 0,
-        last_hits: 0,
-        denies: 0,
         respawn_left: 0,
         creep_score: Some(bota_proto::CreepScore {
             last_hits: 0,
@@ -205,6 +203,8 @@ fn test_player(slot: u8, team: Team, hero: bota_proto::HeroId, unit: EntityId) -
         current_net_worth: Some(600),
         courier_bag: None,
         courier_respawn_left: None,
+        reliable_gold: None,
+        abandoned: false,
     }
 }
 
@@ -218,7 +218,6 @@ fn test_item(id: bota_proto::ItemId, owner: SlotId) -> bota_proto::ItemView {
         mana_cost: 0,
         range: 0,
         aim: None,
-        for_sale: false,
         owner,
         selling: Some(false),
         dispenser: None,
@@ -256,8 +255,8 @@ fn test_unit(
         magic_resist: bota_proto::Fixed::ZERO,
         collision: bota_proto::Fixed::from_int(24),
         bound: bota_proto::Fixed::from_int(24),
-        vision_radius: bota_proto::Fixed::from_int(1800),
-        true_sight_radius: bota_proto::Fixed::ZERO,
+        vision_radius: Some(bota_proto::Fixed::from_int(1800)),
+        true_sight_radius: Some(bota_proto::Fixed::ZERO),
         statuses: bota_proto::StatusFlags::default(),
         attributes: bota_proto::Attributes {
             strength: bota_proto::Fixed::from_int(20),
@@ -276,7 +275,7 @@ fn test_unit(
         hp_regen: bota_proto::Fixed::ZERO,
         mana_regen: bota_proto::Fixed::ZERO,
         town_portal: None,
-        neutral: None,
+        neutral_creep: None,
         cast: None,
         queue: Vec::new(),
         status_resist: bota_proto::Fixed::ZERO,
@@ -294,6 +293,8 @@ fn test_unit(
         attack_speed_fraction: 0,
         ability_layout_epoch: 0,
         active_item: None,
+        controllable_by: None,
+        neutral: None,
     }
 }
 
@@ -613,6 +614,16 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
         generation: 1,
     };
     let mut u_pl = test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId(0)));
+    u_pl.neutral = Some(bota_proto::NeutralEquipmentView {
+        artifact: bota_proto::ItemId(164),
+        enchantment: Some(bota_proto::NeutralEnchantmentView {
+            item: bota_proto::ItemId(176),
+            level: 1,
+        }),
+        cooldown_left: 0,
+        mana_cost: Some(0),
+        active: false,
+    });
     u_pl.items[0] = Some(test_item(bota_proto::ItemId::TANGO, SlotId(0)));
     u_pl.town_portal = Some(test_item(bota_proto::ItemId::TOWN_PORTAL_SCROLL, SlotId(0)));
     let mut u_cour = test_unit(courier, UnitKind::Courier, Team::Radiant, Some(SlotId(0)));
@@ -629,16 +640,6 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
         ..WorldView::default()
     };
     rec.view(&view);
-    rec.events(
-        10,
-        &[EventKind::NeutralEquipped {
-            slot: SlotId(0),
-            artifact: bota_proto::ItemId(164),
-            enchantment: bota_proto::ItemId(176),
-            enchantment_level: 1,
-            tier: 1,
-        }],
-    );
 
     // Tick 600 (horn => minute 0) and tick 1800 (600 + 1200 => minute 1 at 20 Hz).
     view.tick = 600;

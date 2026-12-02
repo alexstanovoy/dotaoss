@@ -181,6 +181,7 @@ fn remembered_enemy_heroes_and_neutrals_never_receive_native_attack_orders() {
             generation: 0,
         };
         enemy.team = Team::Dire;
+        support::redact_enemy_unit(&mut enemy);
         enemy.owner = if kind == UnitKind::Hero {
             Some(SlotId(1))
         } else {

@@ -145,10 +145,10 @@ fn casting(state: &State, snapshot: &Snapshot, own: &UnitView) -> Option<Order> 
         .map(|known| &known.unit)
         .min_by_key(|target| (distance(own.pos, target.pos), target.id));
     for (slot, ability) in state.ability_book(own.id)?.iter().enumerate() {
-        if ability.level == 0
+        if !ability.level.is_some_and(|level| level > 0)
             || ability.passive
             || ability.cooldown_left != 0
-            || ability.mana_cost.max(0) > own.mana
+            || ability.mana_cost.unwrap_or(i32::MAX).max(0) > own.mana
         {
             continue;
         }
@@ -161,7 +161,8 @@ fn casting(state: &State, snapshot: &Snapshot, own: &UnitView) -> Option<Order> 
                 .filter(|target| radial_fit(own, target, reach))
                 .or_else(|| {
                     creep.filter(|target| {
-                        i64::from(own.mana) >= i64::from(ability.mana_cost.max(0)) * 2
+                        i64::from(own.mana)
+                            >= i64::from(ability.mana_cost.unwrap_or(i32::MAX).max(0)) * 2
                             && radial_fit(own, target, reach)
                             && creep_cluster(snapshot, own, target) >= 2
                     })

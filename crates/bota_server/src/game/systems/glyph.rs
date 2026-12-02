@@ -120,7 +120,6 @@ impl World {
                 let own = viewer.is_none_or(|seen| seen == team);
                 Some(GlyphView {
                     team,
-                    ready_in: 0,
                     active_for: glyph.structures_until.saturating_sub(self.tick),
                     ready_after: own.then(|| glyph.ready_after(self.tick)),
                     charges: own.then(|| glyph.held(self.tick).charges),

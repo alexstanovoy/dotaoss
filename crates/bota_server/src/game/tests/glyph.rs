@@ -125,7 +125,6 @@ fn the_glyph_protects_structures_seven_seconds_and_creeps_three_then_its_charge_
         theirs[0],
         GlyphView {
             team: Team::Radiant,
-            ready_in: 0,
             active_for: mine[0].active_for,
             ready_after: None,
             charges: None,

@@ -2114,7 +2114,7 @@ fn consumed_upgrades_survive_death_and_are_private_in_fog() {
             .find(|ability| ability.id == AbilityId::MEAT_HOOK)
             .unwrap()
             .range,
-        rules::HOOK_RANGE + rules::HOOK_SHARD_RANGE
+        Some(rules::HOOK_RANGE + rules::HOOK_SHARD_RANGE)
     );
 }
 
@@ -2276,12 +2276,12 @@ fn a_visible_enemy_cannot_read_the_upgrade_flag_or_effective_hook_range() {
             .unwrap()
             .range
     };
-    assert_eq!(range(enemy_hero), rules::HOOK_RANGE);
+    assert_eq!(range(enemy_hero), None);
     let ally = world.view(Team::Radiant);
     assert!(ally.players[0].upgrades.unwrap().shard);
     assert_eq!(
         range(ally.unit(wire_id(pudge)).unwrap()),
-        rules::HOOK_RANGE + rules::HOOK_SHARD_RANGE
+        Some(rules::HOOK_RANGE + rules::HOOK_SHARD_RANGE)
     );
 }
 

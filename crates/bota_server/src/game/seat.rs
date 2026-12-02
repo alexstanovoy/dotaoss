@@ -306,6 +306,10 @@ impl Seat {
         }
     }
 
+    pub(crate) fn reliable_gold(&self) -> i32 {
+        self.reliable_gold
+    }
+
     /// Gold that may be lost on death.
     pub(crate) fn unreliable_gold(&self) -> i32 {
         self.gold.saturating_sub(self.reliable_gold).max(0)

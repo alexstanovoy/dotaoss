@@ -183,8 +183,8 @@ mod tests {
             evasion: Fixed::ZERO,
             collision: Fixed::from_int(24),
             bound: Fixed::from_int(24),
-            vision_radius: Fixed::from_int(1800),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(1800)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -205,7 +205,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             town_portal: None,
-            neutral: None,
+            neutral_creep: None,
             cast: None,
             queue: Vec::new(),
             seen_by: None,
@@ -220,6 +220,8 @@ mod tests {
             action_phase: None,
             ability_layout_epoch: 0,
             active_item: None,
+            controllable_by: None,
+            neutral: None,
         }
     }
 
@@ -237,8 +239,6 @@ mod tests {
             kills: 0,
             deaths: 0,
             assists: 0,
-            last_hits: 0,
-            denies: 0,
             respawn_left: 0,
             creep_score: None,
             seen_at: Some(1),
@@ -250,6 +250,8 @@ mod tests {
             current_net_worth: None,
             courier_bag: None,
             courier_respawn_left: None,
+            reliable_gold: None,
+            abandoned: false,
         }
     }
 

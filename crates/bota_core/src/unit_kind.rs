@@ -166,8 +166,21 @@ const fn objective(kind: UnitKind, takes_scrolls: bool) -> KindDef {
     }
 }
 
+const OBSERVER: KindDef = KindDef {
+    kind: UnitKind::Ward,
+    hit_count: Some(rules::WARD_HITS),
+
+    fixed: true,
+    leaves_a_death: false,
+    target_class: TargetClass::Ward,
+    struck_by_area_spells: false,
+    surely_struck: true,
+    deny_below_pct: Some(rules::WARD_DENY_HP_PCT),
+    ..PLAIN
+};
+
 /// Every kind of unit, indexed by its wire variant.
-pub const UNIT_KINDS: [KindDef; 21] = [
+pub const UNIT_KINDS: [KindDef; 25] = [
     KindDef {
         kind: UnitKind::Hero,
         attack_class: AttackClass::Hero,
@@ -204,18 +217,7 @@ pub const UNIT_KINDS: [KindDef; 21] = [
         ..building(UnitKind::Barracks, TargetClass::Barracks, true)
     },
     building(UnitKind::Fountain, TargetClass::Building, true),
-    KindDef {
-        kind: UnitKind::Ward,
-        hit_count: Some(rules::WARD_HITS),
-
-        fixed: true,
-        leaves_a_death: false,
-        target_class: TargetClass::Ward,
-        struck_by_area_spells: false,
-        surely_struck: true,
-        deny_below_pct: Some(rules::WARD_DENY_HP_PCT),
-        ..PLAIN
-    },
+    OBSERVER,
     KindDef {
         kind: UnitKind::Courier,
         hit_count: Some(rules::COURIER_HITS),
@@ -296,6 +298,25 @@ pub const UNIT_KINDS: [KindDef; 21] = [
         death_announced: true,
         ..PLAIN
     },
+    KindDef {
+        kind: UnitKind::WardSentry,
+        ..OBSERVER
+    },
+    KindDef {
+        kind: UnitKind::WardCombat,
+        hit_count: None,
+        deny_below_pct: None,
+        ..OBSERVER
+    },
+    KindDef {
+        kind: UnitKind::CreepHero,
+        ..PLAIN
+    },
+    KindDef {
+        kind: UnitKind::Summon,
+        creep: true,
+        ..PLAIN
+    },
 ];
 
 const _: () = {
@@ -338,7 +359,11 @@ const fn row(kind: UnitKind) -> usize {
         | UnitKind::Roshan
         | UnitKind::Banner
         | UnitKind::TwinGate
-        | UnitKind::Tormentor => kind as usize,
+        | UnitKind::Tormentor
+        | UnitKind::WardSentry
+        | UnitKind::WardCombat
+        | UnitKind::CreepHero
+        | UnitKind::Summon => kind as usize,
     }
 }
 

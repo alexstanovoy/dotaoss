@@ -23,7 +23,7 @@ fn sides() -> [Team; 2] {
 }
 
 #[test]
-fn a_bottled_runes_kind_is_private_even_when_the_enemy_sees_the_hero() {
+fn a_bottled_rune_shows_its_kind_and_withholds_its_timer_from_the_enemy() {
     for side in [Team::Radiant, Team::Dire] {
         let other = if side == Team::Radiant {
             Team::Dire
@@ -40,9 +40,12 @@ fn a_bottled_runes_kind_is_private_even_when_the_enemy_sees_the_hero() {
         let seen = enemy
             .unit(wire_id(taker))
             .expect("the enemy sees the bottling hero");
-        assert!(
-            seen.items[0].expect("the bottle is public").rune.is_none(),
-            "its contents are private"
+        assert_eq!(
+            seen.items[0].expect("the bottle is public").rune,
+            Some(bota_proto::StoredRune {
+                kind: RuneKind::Haste,
+                ticks_left: None,
+            })
         );
         let bottled = |event: &EventKind| {
             matches!(
@@ -67,7 +70,7 @@ fn a_bottled_runes_kind_is_private_even_when_the_enemy_sees_the_hero() {
             !crate::game::perspective::visible_events(&events, Some(other))
                 .iter()
                 .any(bottled),
-            "seeing the hero must not disclose what is in its bottle"
+            "opposing side does not receive the bottling event"
         );
     }
 }
@@ -347,7 +350,7 @@ fn a_hero_with_a_bottle_stores_the_rune_it_takes_and_lets_it_out_when_it_uses_th
     );
     assert!(lying(&world).is_empty());
     assert!(!carries(&world, taker, ModifierKind::RuneHaste));
-    // The hero's own side is told what the bottle holds; the other is not.
+    // The hero's own side sees the stored rune's timer.
     let shown = |team| {
         world
             .view(team)
@@ -358,7 +361,10 @@ fn a_hero_with_a_bottle_stores_the_rune_it_takes_and_lets_it_out_when_it_uses_th
     };
     let own = shown(Team::Radiant).expect("it sees itself");
     assert_eq!(own.map(|rune| rune.kind), Some(RuneKind::Haste));
-    assert_eq!(own.map(|rune| rune.ticks_left), Some(BOTTLE_RUNE_TICKS));
+    assert_eq!(
+        own.and_then(|rune| rune.ticks_left),
+        Some(BOTTLE_RUNE_TICKS)
+    );
     // Using the bottle lets the rune out and fills the bottle.
     let events = advance_validated(&mut world, None, drink());
     assert!(events.iter().any(|event| matches!(

@@ -54,7 +54,7 @@ pub(super) fn copied_bag(view: &WorldView, unit: &UnitView) -> bool {
 /// Whether `unit` is a non-hero specialist body that carries a hero-grade physical inventory
 /// (Lone Druid's Spirit Bear).
 pub(super) fn spirit_bear(unit: &UnitView) -> bool {
-    unit.kind == UnitKind::CreepNeutral
+    unit.kind == UnitKind::CreepHero
         && unit
             .abilities
             .iter()
@@ -77,7 +77,7 @@ pub(super) fn knows_ability(unit: &UnitView, id: AbilityId) -> bool {
     unit.abilities
         .iter()
         .take(bota_proto::limits::MAX_ABILITY_SLOTS)
-        .any(|ability| ability.id == id && ability.level > 0)
+        .any(|ability| ability.id == id && ability.level.is_some_and(|level| level > 0))
 }
 
 pub(super) fn active_items(unit: &UnitView) -> impl Iterator<Item = &ItemView> {
@@ -131,7 +131,7 @@ fn casts_while_held(unit: &UnitView, ability: &AbilityView, owner: crate::OwnerU
         return false;
     };
     let context = crate::AbilityEvalContext::from_unit(unit).with_owner(owner);
-    let rank = usize::from(ability.level.max(1) - 1);
+    let rank = usize::from(ability.level.unwrap_or(0).max(1) - 1);
     crate::eval_ability_value(value, rank, &context).0 > 0
 }
 
@@ -168,7 +168,7 @@ pub(super) fn ability_readiness_with_owner(
         &effective,
         CastConditions {
             illusion: illusion(unit) && !has_effect(unit, EffectId::VENGEANCE_HYBRID),
-            level: ability.level,
+            level: ability.level.unwrap_or(0),
             cooldown: ability.cooldown_left,
             held: control.held && !held_exempt,
             feared: control.feared || (control.taunted && !oo_in_duel),
@@ -274,12 +274,15 @@ pub fn mana_deficit(unit: &UnitView) -> Verdict {
 /// Resource-only readiness for a slot hint or a projected mana budget. Caster state and
 /// targets need the full readiness/order APIs. Unknown mana is deliberately retained.
 pub fn ability_resources(ability: &AbilityView, mana: i32) -> Verdict {
+    let (Some(level), Some(cost)) = (ability.level, ability.mana_cost) else {
+        return Verdict::Unknown(UnknownReason::HiddenState);
+    };
     if let Some(reason) =
-        bota_core::ability_resource_refusal(ability.passive, ability.level, ability.cooldown_left)
+        bota_core::ability_resource_refusal(ability.passive, level, ability.cooldown_left)
     {
         return Verdict::Illegal(reason);
     }
-    mana_affordability(mana, ability.mana_cost)
+    mana_affordability(mana, cost)
 }
 
 /// Resource-only ordinary item use. A stored rune needs no charge. This says nothing
@@ -343,7 +346,6 @@ mod tests {
             mana_cost: def.mana_cost,
             range: def.cast_range,
             aim: def.aim,
-            for_sale: false,
             owner: SlotId(0),
             selling: Some(false),
             dispenser: None,
@@ -362,15 +364,14 @@ mod tests {
         let hook = bota_core::ability_def(AbilityId::MEAT_HOOK).expect("Meat Hook");
         unit.abilities.push(AbilityView {
             id: hook.id,
-            level: 1,
+            level: Some(1),
             max_level: hook.max_level,
             cooldown_left: 0,
-            mana_cost: bota_core::ability_mana_cost(hook.id, 1),
-            range: hook.range,
+            mana_cost: Some(bota_core::ability_mana_cost(hook.id, 1)),
+            range: Some(hook.range),
             aim: hook.aim,
             passive: false,
             on: false,
-            can_level: false,
             learnable: Some(false),
             charges: 0,
             charge_restore_left: 0,

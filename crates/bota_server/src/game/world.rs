@@ -1936,12 +1936,21 @@ impl World {
             self.clock().saturating_add(self.clock_shift.day),
             self.schedule(),
         );
-        if self.dawnbreaker.forces_day(self.tick) || self.tick < self.phoenix.supernova_day_until {
-            tod.night = false;
-        } else if !tod.night {
-            tod.night = self.has_eclipse_night() || self.tick < self.dark_ascension_until.0;
+        if let Some(override_) = self.time_of_day_override() {
+            tod.night = override_ == bota_proto::TimeOfDayOverride::Night;
         }
         tod
+    }
+
+    pub(super) fn time_of_day_override(&self) -> Option<bota_proto::TimeOfDayOverride> {
+        use bota_proto::TimeOfDayOverride;
+        if self.dawnbreaker.forces_day(self.tick) || self.tick < self.phoenix.supernova_day_until {
+            Some(TimeOfDayOverride::Day)
+        } else if self.tick < self.dark_ascension_until.0 || self.has_eclipse_night() {
+            Some(TimeOfDayOverride::Night)
+        } else {
+            None
+        }
     }
 
     /// Who sees what, from where everything stands.

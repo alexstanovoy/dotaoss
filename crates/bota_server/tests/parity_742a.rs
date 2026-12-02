@@ -2075,10 +2075,10 @@ fn dragon_knight_elder_dragon_form_extends_fireball_cast_range_by_350() {
     m.level_and_max(0, 17);
     m.cheat(0, Cheat::ToggleUpgrade { scepter: false });
     m.advance(2);
-    let range_human = m.ability_view(0, "dragon_knight_fireball").range;
+    let range_human = m.ability_view(0, "dragon_knight_fireball").range.unwrap();
     m.cast(0, "dragon_knight_elder_dragon_form", Target::None);
     m.advance(5);
-    let range_dragon = m.ability_view(0, "dragon_knight_fireball").range;
+    let range_dragon = m.ability_view(0, "dragon_knight_fireball").range.unwrap();
     assert!(
         range_dragon >= range_human + 350,
         "Dota 7.42a: Elder Dragon Form must increase Fireball cast range by +350 (600 -> 950); got human={range_human}, dragon={range_dragon}"
@@ -2748,13 +2748,7 @@ fn demonicon_recast_kills_previous_summons() {
         },
     );
     m.advance(5);
-    let is_summon = |u: &&UnitView| {
-        u.team == Team::Radiant
-            && matches!(
-                u.kind,
-                UnitKind::CreepNeutral | UnitKind::CreepMelee | UnitKind::CreepRanged
-            )
-    };
+    let is_summon = |unit: &&UnitView| unit.team == Team::Radiant && unit.kind == UnitKind::Summon;
     let count_first = m.views[0].units.iter().filter(is_summon).count();
     assert_eq!(
         count_first, 4,
@@ -2793,13 +2787,7 @@ fn furion_treant_gold_bounty_is_18_to_24() {
     let treant_for_dire = m.views[1]
         .units
         .iter()
-        .find(|u| {
-            u.team == Team::Radiant
-                && matches!(
-                    u.kind,
-                    UnitKind::CreepNeutral | UnitKind::CreepMelee | UnitKind::CreepRanged
-                )
-        })
+        .find(|unit| unit.team == Team::Radiant && unit.kind == UnitKind::Summon)
         .expect("setup: Furion Treant must be summoned")
         .id;
     m.clear_facts();
@@ -2874,7 +2862,7 @@ fn witch_doctor_voodoo_switcheroo_does_nothing_when_death_ward_unlearned() {
     m.advance(2);
     assert_eq!(
         m.ability_view(0, "witch_doctor_death_ward").level,
-        0,
+        Some(0),
         "setup: Death Ward must remain unlearned (level 0)"
     );
     m.clear_facts();
@@ -2966,7 +2954,8 @@ fn bh_scepter_shuriken_cd_stays_5s_and_ember_scepter_remnant_stays_150_mana() {
         .cooldown_left;
     let ember_mana = m
         .ability_view(1, "ember_spirit_activate_fire_remnant")
-        .mana_cost;
+        .mana_cost
+        .unwrap();
     assert!(
         shuriken_cd <= 150 && ember_mana == 150,
         "Dota 7.42a: Scepter BH Shuriken CD must stay <=5.0s (150 ticks, got {shuriken_cd}) and Ember Activate Fire Remnant must stay 150 mana (got {ember_mana})"
@@ -4892,9 +4881,9 @@ fn moon_shard_night_vision_does_not_stack() {
     g.advance(2);
 
     g.give(0, "item_moon_shard");
-    let vis_one = g.hero(0).vision_radius.to_int();
+    let vis_one = g.hero(0).vision_radius.unwrap().to_int();
     g.give(0, "item_moon_shard");
-    let vis_two = g.hero(0).vision_radius.to_int();
+    let vis_two = g.hero(0).vision_radius.unwrap().to_int();
 
     assert_eq!(
         vis_two, vis_one,
@@ -7893,7 +7882,7 @@ fn crimson_guard_damage_block_does_not_block_plague_ward_attacks() {
     let ward_id = m.views[2]
         .units
         .iter()
-        .find(|u| u.team == Team::Dire && u.kind == UnitKind::Ward)
+        .find(|u| u.team == Team::Dire && u.kind == UnitKind::WardCombat)
         .expect("precondition: Plague Ward spawned")
         .id;
 
@@ -8360,7 +8349,7 @@ fn tiny_grow_reduces_attack_speed_by_percentage_not_flat_35() {
     // None of Tiny's other abilities modify attack_speed — only Grow does.
     m.cheat(0, Cheat::MaxAbilities);
     m.advance(2);
-    let grow_lvl = m.hero(0).abilities[usize::from(grow.0)].level;
+    let grow_lvl = m.hero(0).abilities[usize::from(grow.0)].level.unwrap();
     let as_after = m.hero(0).attack_speed;
     let armor_after = m.hero(0).armor;
     let drop = as_before - as_after;

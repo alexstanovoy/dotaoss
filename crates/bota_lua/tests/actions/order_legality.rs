@@ -224,9 +224,9 @@ fn session_with_view(mut change: impl FnMut(&mut bota_proto::UnitView)) -> Clien
 #[test]
 fn fully_castable_rejects_negative_mana_costs_from_a_server_view() {
     let session = session_with_view(|unit| {
-        unit.abilities[0].level = 1;
+        unit.abilities[0].level = Some(1);
         unit.abilities[0].cooldown_left = 0;
-        unit.abilities[0].mana_cost = -1;
+        unit.abilities[0].mana_cost = Some(-1);
         unit.items[0].as_mut().expect("grenade").mana_cost = -1;
     });
     assert_lua(
@@ -246,9 +246,9 @@ fn fully_castable_respects_an_abilitys_cast_while_stunned_exception() {
     let session = session_with_view(|unit| {
         let ability = &mut unit.abilities[0];
         ability.id = bota_proto::AbilityId(85);
-        ability.level = 1;
+        ability.level = Some(1);
         ability.cooldown_left = 0;
-        ability.mana_cost = 0;
+        ability.mana_cost = Some(0);
         unit.statuses.bits |= bota_proto::StatusFlags::STUNNED;
     });
     assert_lua(
@@ -283,7 +283,7 @@ fn available_damage_refuses_unproven_resources_and_disabled_casters() {
                 }
                 let cost = if state == 2 { -1 } else { 1 };
                 for ability in &mut unit.abilities {
-                    ability.level = 0;
+                    ability.level = Some(0);
                 }
                 if item {
                     let mut grenade = unit.items[0].expect("catalogue grenade");
@@ -296,9 +296,9 @@ fn available_damage_refuses_unproven_resources_and_disabled_casters() {
                     unit.items[0] = Some(grenade);
                 } else {
                     unit.items.fill(None);
-                    unit.abilities[0].level = 1;
+                    unit.abilities[0].level = Some(1);
                     unit.abilities[0].cooldown_left = 0;
-                    unit.abilities[0].mana_cost = cost;
+                    unit.abilities[0].mana_cost = Some(cost);
                 }
             });
             assert_lua(
@@ -330,10 +330,10 @@ fn available_damage_includes_passive_continuous_projections_even_when_the_caster
             let session = session_with_view(|unit| {
                 let mut ability = unit.abilities[0];
                 ability.id = id;
-                ability.level = level;
+                ability.level = Some(level);
                 ability.passive = true;
                 ability.cooldown_left = 0;
-                ability.mana_cost = 0;
+                ability.mana_cost = Some(0);
                 unit.abilities = vec![ability];
                 unit.items.fill(None);
                 unit.effects.clear();

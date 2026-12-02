@@ -6,15 +6,14 @@ use bota_proto::{AbilityView, Aim, SlotId, UnitKind, UnitView};
 fn ability(id: AbilityId, level: u8) -> AbilityView {
     AbilityView {
         id,
-        level,
+        level: Some(level),
         max_level: 1,
         cooldown_left: 0,
-        mana_cost: 0,
-        range: 0,
+        mana_cost: Some(0),
+        range: Some(0),
         aim: Aim::Own,
         passive: false,
         on: false,
-        can_level: false,
         learnable: None,
         charges: 0,
         charge_restore_left: 0,

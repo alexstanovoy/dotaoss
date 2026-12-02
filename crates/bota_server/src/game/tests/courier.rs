@@ -913,16 +913,20 @@ fn burst_opens_at_owner_level_ten_and_shield_at_twenty_and_no_point_buys_them() 
             world.validate_order(SlotId(0), Some(wire_id(courier)), &order),
             Err(RejectReason::NotLearned)
         );
-        assert_eq!(at(&world, courier, slot).level, 0, "shown shut");
+        assert_eq!(at(&world, courier, slot).level, Some(0), "shown shut");
         assert!(
-            !at(&world, courier, slot).can_level,
+            at(&world, courier, slot).learnable != Some(true),
             "and no point opens it"
         );
     }
     world.advance_trusted(&[crate::game::tests::support::cmd(0, Some(courier), learn)]);
-    assert_eq!(at(&world, courier, 2).level, 0, "a point bought nothing");
+    assert_eq!(
+        at(&world, courier, 2).level,
+        Some(0),
+        "a point bought nothing"
+    );
     let courier = raise_owner(&mut world, rules::COURIER_BURST_LEVEL);
-    assert_eq!(at(&world, courier, 2).level, 1);
+    assert_eq!(at(&world, courier, 2).level, Some(1));
     assert_eq!(
         world.validate_order(SlotId(0), Some(wire_id(courier)), &burst),
         Ok(())

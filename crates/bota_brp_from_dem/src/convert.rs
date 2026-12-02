@@ -22,6 +22,7 @@ use bota_proto::{
     ServerMsg, SlotId, SlotOrder, SlotStats, StatusFlags, StockView, TalentSlot, Talents, Team,
     TeleportView, TreeKind, UnitKind, UnitView, Vec2, WorldView,
 };
+use bota_proto::{NeutralEquipmentView, TimeOfDayOverride};
 use bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
 use bota_replay::writer::ReplayWriter;
 use dotadem::combat_log::{CombatLogBuffer, CombatLogNames};
@@ -40,8 +41,8 @@ use crate::fields::{
     source2_to_vec2, team_from_dota, unit_name, unit_state,
 };
 use crate::kit::{
-    KitFieldCache, NeutralSlotSnapshot, compute_hero_derived_stats, read_controllable_unit_kit,
-    read_courier_kit, read_hero_kit, read_item_view, resolve_item_id, rune_from_dota,
+    KitFieldCache, compute_hero_derived_stats, read_controllable_unit_kit, read_courier_kit,
+    read_hero_kit, read_item_view, resolve_item_id, rune_from_dota,
 };
 use crate::map_data::{build_match_info, dota_map_data, trm_to_bota_tree, world_tree_count};
 use crate::modifiers::ModifierTracker;
@@ -795,6 +796,47 @@ fn classify_class_name(class: &str) -> ClassKind {
     }
 }
 
+fn summoned_kind(class: &str, npc: Option<&str>) -> UnitKind {
+    let npc = npc.unwrap_or_default();
+    if matches!(
+        class,
+        "CDOTA_Unit_VisageFamiliar" | "CDOTA_BaseNPC_Warlock_Golem"
+    ) || class.starts_with("CDOTA_Unit_Brewmaster_Primal")
+        || npc.starts_with("npc_dota_brewmaster_")
+        || npc.starts_with("npc_dota_warlock_golem")
+        || npc.starts_with("npc_dota_visage_familiar")
+    {
+        UnitKind::CreepHero
+    } else if class.contains("Ward")
+        || matches!(
+            class,
+            "CDOTA_NPC_Lich_Ice_Spire"
+                | "CDOTA_NPC_TechiesMines"
+                | "CDOTA_Unit_Undying_Tombstone"
+                | "CDOTA_Unit_TemplarAssassin_PsionicTrap"
+                | "CDOTA_Unit_Rattletrap_Cog"
+                | "CDOTA_Unit_ZeusCloud"
+                | "CDOTA_BaseNPC_Tinker_Turret"
+                | "CDOTA_Unit_Clinkz_Skeleton_Army"
+                | "CDOTA_Unit_IngisFatuus"
+                | "CDOTA_Unit_IgnisFatuus"
+        )
+        || npc.contains("_ward")
+        || matches!(
+            npc,
+            "npc_dota_rattletrap_cog"
+                | "npc_dota_phoenix_sun"
+                | "npc_dota_gyrocopter_homing_missile"
+                | "npc_dota_weaver_swarm"
+                | "npc_dota_grimstroke_ink_creature"
+        )
+    {
+        UnitKind::WardCombat
+    } else {
+        UnitKind::Summon
+    }
+}
+
 /// Returns whether a `ClassKind::Summon` class is a known combat summon or ward-like unit
 /// explicitly handled by the converter (rather than an unexpected/unmapped entity class).
 fn is_known_summon_class(class: &str) -> bool {
@@ -1342,8 +1384,6 @@ struct Converter {
     hero_key_map: FxHashMap<&'static str, (SlotId, EntityId, Team)>,
     // Remember owned summon/ward/bear NPC name -> owning hero (SlotId, EntityId, Team) for combat log.
     summon_owner_map: FxHashMap<(String, Team), (SlotId, EntityId, Team)>,
-    // Remember last known neutral state per slot to emit NeutralEquipped / NeutralSlotState diffs.
-    prev_neutral: FxHashMap<SlotId, NeutralSlotSnapshot>,
     // Remember last known neutral crafting view & craft counts per slot (7.42a Madstone/offers).
     prev_neutral_crafting: FxHashMap<SlotId, NeutralCraftingView>,
     prev_neutral_crafts: FxHashMap<SlotId, [u16; 4]>,
@@ -1445,7 +1485,6 @@ impl Converter {
             hero_entity_id: FxHashMap::default(),
             hero_key_map: FxHashMap::default(),
             summon_owner_map: FxHashMap::default(),
-            prev_neutral: FxHashMap::default(),
             prev_neutral_crafting: FxHashMap::default(),
             prev_neutral_crafts: FxHashMap::default(),
             prev_hero_level: FxHashMap::default(),
@@ -2326,7 +2365,6 @@ impl Converter {
         self.prev_talents.clear();
         self.prev_ability_layout.clear();
         self.prev_hero_level.clear();
-        self.prev_neutral.clear();
         self.prev_neutral_crafting.clear();
         self.prev_neutral_crafts.clear();
         self.prev_teleports.clear();
@@ -2656,11 +2694,15 @@ impl Converter {
         let temp_night =
             read_bool(gr_ent, self.gamerules.is_temporary_night.as_ref()).unwrap_or(false);
         let temp_day = read_bool(gr_ent, self.gamerules.is_temporary_day.as_ref()).unwrap_or(false);
-        let is_night = if temp_day {
-            false
+        let time_of_day_override = if temp_day {
+            Some(TimeOfDayOverride::Day)
+        } else if ns_night || temp_night {
+            Some(TimeOfDayOverride::Night)
         } else {
-            base_night || ns_night || temp_night
+            None
         };
+        let is_night =
+            time_of_day_override.map_or(base_night, |phase| phase == TimeOfDayOverride::Night);
         let map_data = dota_map_data();
         let mut current_alive_structures: BTreeSet<EntityId> = BTreeSet::new();
 
@@ -2671,7 +2713,8 @@ impl Converter {
             FxHashMap::default();
         let mut hero_is_dead: FxHashMap<SlotId, bool> = FxHashMap::default();
         let mut seat_respawn_ticks: FxHashMap<SlotId, u32> = FxHashMap::default();
-        let mut seat_current_neutral: FxHashMap<SlotId, NeutralSlotSnapshot> = FxHashMap::default();
+        let mut seat_current_neutral: FxHashMap<SlotId, NeutralEquipmentView> =
+            FxHashMap::default();
         let mut dead_courier_info: FxHashMap<SlotId, (Vec<Option<bota_proto::ItemView>>, u32)> =
             FxHashMap::default();
         let mut seat_stash: FxHashMap<SlotId, Vec<Option<bota_proto::ItemView>>> =
@@ -2880,7 +2923,6 @@ impl Converter {
                 if let Some(ns) = kit_snap.neutral {
                     seat_current_neutral.insert(seat.slot, ns);
                 }
-                self.emit_neutral_diffs(seat.slot, bota_tick, kit_snap.neutral, &mut events);
                 dead_hero_kits.insert(
                     seat.slot,
                     Kit {
@@ -2889,6 +2931,7 @@ impl Converter {
                         town_portal: kit_snap.town_portal,
                         sellable_slots: kit_snap.sellable_slots,
                         reincarnating: mod_flags.reincarnating || s2_reincarnating,
+                        neutral: kit_snap.neutral,
                     },
                 );
             }
@@ -2998,7 +3041,7 @@ impl Converter {
                         owner_opt =
                             self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
                     }
-                    UnitKind::CreepNeutral
+                    UnitKind::CreepHero
                 }
                 ClassKind::LaneCreep => {
                     if team != Team::Neutral {
@@ -3048,9 +3091,14 @@ impl Converter {
                             self.stats.neutrals_unmapped += 1;
                         }
                     }
-                    UnitKind::CreepNeutral
+                    if neutral_opt.is_none() && team != Team::Neutral {
+                        summoned_kind(&layout.class_name, npc_name)
+                    } else {
+                        UnitKind::CreepNeutral
+                    }
                 }
-                ClassKind::WardObserver | ClassKind::WardSentry => UnitKind::Ward,
+                ClassKind::WardObserver => UnitKind::Ward,
+                ClassKind::WardSentry => UnitKind::WardSentry,
                 ClassKind::Tower => UnitKind::Tower,
                 ClassKind::Barracks => UnitKind::Barracks,
                 ClassKind::Ancient => UnitKind::Ancient,
@@ -3075,31 +3123,21 @@ impl Converter {
                         owner_opt =
                             self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
                     }
-                    if layout.class_name.contains("Ward")
-                        || layout.class_name == "CDOTA_NPC_Lich_Ice_Spire"
-                    {
-                        UnitKind::Ward
-                    } else {
-                        if !is_known_summon_class(&layout.class_name) {
-                            *self
-                                .stats
-                                .unmapped_unit_classes
-                                .entry(layout.class_name.clone())
-                                .or_insert(0) += 1;
-                        }
-                        UnitKind::CreepNeutral
+                    if !is_known_summon_class(&layout.class_name) {
+                        *self
+                            .stats
+                            .unmapped_unit_classes
+                            .entry(layout.class_name.clone())
+                            .or_insert(0) += 1;
                     }
+                    summoned_kind(&layout.class_name, npc_name)
                 }
                 ClassKind::Additive => {
                     if team != Team::Neutral {
                         owner_opt =
                             self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
                     }
-                    if npc_name == Some("npc_dota_rattletrap_cog") {
-                        UnitKind::Ward
-                    } else {
-                        UnitKind::CreepNeutral
-                    }
+                    summoned_kind(&layout.class_name, npc_name)
                 }
                 _ => continue,
             };
@@ -3187,7 +3225,7 @@ impl Converter {
             let mut town_portal = None;
             let mut cast = None;
             let mut channel = None;
-            let mut hero_neutral_snap: Option<NeutralSlotSnapshot> = None;
+            let mut hero_neutral_snap: Option<NeutralEquipmentView> = None;
             let mut hero_learned_talents: Option<Talents> = None;
 
             if is_primary_hero && let (Some(slot), Some(hid)) = (owner_opt, hero_opt) {
@@ -3261,7 +3299,6 @@ impl Converter {
                 }
                 hero_learned_talents = Some(kit_snap.talents.learned);
                 hero_talents.insert(slot, kit_snap.talents);
-                self.emit_neutral_diffs(slot, bota_tick, kit_snap.neutral, &mut events);
             } else if unit_kind == UnitKind::Hero
                 && let Some(hid) = hero_opt
             {
@@ -3386,6 +3423,7 @@ impl Converter {
                 abilities = ukit.abilities;
                 items = ukit.items;
                 town_portal = ukit.town_portal;
+                hero_neutral_snap = ukit.neutral;
             } else if layout.kind == ClassKind::Roshan && !layout.items.is_empty() {
                 // Read Roshan's carried drops (Aegis, Cheese, Refresher Shard, Aghanim's Blessing,
                 // Roshan's Banner) from `m_hItems.0000..0006`.
@@ -3605,12 +3643,14 @@ impl Converter {
                 derived_slowed = derived.slowed;
             }
 
+            let flying_courier = layout.kind == ClassKind::Courier && level >= 4;
+            let flying_vision = flying_courier
+                || mod_flags.flying_vision
+                || (state64 & (unit_state::FLYING | unit_state::FORCED_FLYING_VISION) != 0);
             let final_vision_int = vision_radius.to_int();
             if final_vision_int > 0 {
                 let tier = map_data.ground_tier(pos);
-                let is_flying = (layout.kind == ClassKind::Courier && level >= 4)
-                    || mod_flags.flying_vision
-                    || (state64 & (unit_state::FLYING | unit_state::FORCED_FLYING_VISION) != 0);
+                let is_flying = flying_vision;
                 match team {
                     Team::Radiant => {
                         team_vision_sources[0].push((pos, final_vision_int, tier, is_flying));
@@ -3622,15 +3662,7 @@ impl Converter {
                 }
             }
 
-            let (collision, bound) = unit_hull(
-                map,
-                unit_kind,
-                hero_opt,
-                neutral_opt,
-                team,
-                pos,
-                true_sight_radius,
-            );
+            let (collision, bound) = unit_hull(map, unit_kind, hero_opt, neutral_opt, team, pos);
 
             // Track per-entity visible ability layout epoch (increments on stolen/invoked/swapped
             // ability slots).
@@ -3654,7 +3686,7 @@ impl Converter {
             };
 
             // Build `StatusFlags` strictly consistent with `cast` and `channel`!
-            let status_bits = compute_unit_status_bits(
+            let mut status_bits = compute_unit_status_bits(
                 state64,
                 mod_flags,
                 &effects,
@@ -3663,9 +3695,34 @@ impl Converter {
                 channel.is_some(),
             );
 
+            if flying_vision {
+                status_bits |= StatusFlags::FLYING_VISION;
+            }
+            if flying_courier {
+                status_bits |= StatusFlags::FLYING_MOVEMENT;
+            }
+            let controllable_by = layout
+                .controllable_by_player64
+                .as_ref()
+                .and_then(|path| ent.u64(path))
+                .map(|raw| {
+                    self.active_seats
+                        .iter()
+                        .filter(|seat| {
+                            seat.team == team
+                                && seat.player_id < 64
+                                && raw & (1u64 << seat.player_id) != 0
+                        })
+                        .fold(0u16, |mask, seat| mask | (1u16 << seat.slot.0))
+                })
+                .filter(|mask| *mask != owner_opt.map_or(0, |slot| 1u16 << slot.0));
+
             // Only emit `hit_health` for hit-pip units (Observer/Sentry/Serpent wards, Couriers);
             // real-HP wards like Venomancer Plague Wards (450 HP) use normal HP.
-            let hit_health = if bota_core::kind_def(unit_kind).hit_count.is_some() && max_hp <= 48 {
+            let hit_health = if (bota_core::kind_def(unit_kind).hit_count.is_some()
+                || unit_kind == UnitKind::WardCombat)
+                && max_hp <= 48
+            {
                 Some(Fixed::from_int(hp))
             } else {
                 None
@@ -3719,8 +3776,8 @@ impl Converter {
                 magic_resist,
                 collision,
                 bound,
-                vision_radius,
-                true_sight_radius,
+                vision_radius: Some(vision_radius),
+                true_sight_radius: Some(true_sight_radius),
                 statuses: StatusFlags { bits: status_bits },
                 attributes,
                 primary,
@@ -3735,7 +3792,7 @@ impl Converter {
                 hp_regen,
                 mana_regen,
                 town_portal,
-                neutral: neutral_opt,
+                neutral_creep: neutral_opt,
                 cast,
                 queue: Vec::new(),
                 status_resist,
@@ -3753,6 +3810,8 @@ impl Converter {
                 attack_speed_fraction,
                 ability_layout_epoch,
                 active_item: None,
+                controllable_by,
+                neutral: hero_neutral_snap,
             });
         }
 
@@ -4102,6 +4161,7 @@ impl Converter {
                         town_portal: None,
                         sellable_slots: 0,
                         reincarnating: false,
+                        neutral: None,
                     })
                 })
             } else {
@@ -4143,8 +4203,6 @@ impl Converter {
                 kills,
                 deaths,
                 assists,
-                last_hits: 0,
-                denies: 0,
                 respawn_left,
                 creep_score: Some(CreepScore { last_hits, denies }),
                 seen_at: Some(bota_tick),
@@ -4160,6 +4218,9 @@ impl Converter {
                 current_net_worth: Some(current_net_worth),
                 courier_bag,
                 courier_respawn_left,
+                reliable_gold: td_ent
+                    .and_then(|td| read_i32(td, td_paths.reliable_gold[ts].as_ref())),
+                abandoned: self.abandoned_slots.contains(&seat.slot),
             });
 
             slot_stats.push(SlotStats {
@@ -4259,6 +4320,7 @@ impl Converter {
             ground_zones,
             pause: None,
             planted_tree_states,
+            time_of_day_override,
         };
 
         (view, events, new_leaves)
@@ -4931,7 +4993,10 @@ impl Converter {
                 }
                 Team::Neutral => {}
             }
-        } else if kind == UnitKind::Ward {
+        } else if matches!(
+            kind,
+            UnitKind::Ward | UnitKind::WardSentry | UnitKind::WardCombat
+        ) {
             match team {
                 Team::Radiant => {
                     self.stats.visibility.enemy_ward_obs_total += 1;
@@ -5074,7 +5139,6 @@ impl Converter {
             };
             GlyphView {
                 team,
-                ready_in: 0,
                 active_for,
                 ready_after: Some(ready_after),
                 charges: Some(charges),
@@ -5162,69 +5226,6 @@ impl Converter {
         count
     }
 
-    fn emit_neutral_diffs(
-        &mut self,
-        slot: SlotId,
-        tick: u32,
-        current: Option<NeutralSlotSnapshot>,
-        events: &mut Vec<EventKind>,
-    ) {
-        let Some(cur) = current else {
-            if self.prev_neutral.remove(&slot).is_some() && events.len() < MAX_EVENTS_PER_BATCH {
-                events.push(EventKind::NeutralEquipped {
-                    slot,
-                    artifact: ItemId(0),
-                    enchantment: ItemId(0),
-                    enchantment_level: 0,
-                    tier: 0,
-                });
-            }
-            return;
-        };
-        let prev = self.prev_neutral.insert(slot, cur);
-        let equip_changed = prev.is_none_or(|p| {
-            p.artifact != cur.artifact
-                || p.enchantment != cur.enchantment
-                || p.enchantment_level != cur.enchantment_level
-                || p.tier != cur.tier
-        });
-        if equip_changed && events.len() < MAX_EVENTS_PER_BATCH {
-            // Wire format (`bota_proto::EventKind::NeutralEquipped`) carries a non-optional
-            // `enchantment: ItemId`. For unenchanted artifacts (`enchantment: None`), emit
-            // `enchantment: cur.artifact` with `enchantment_level: 0` rather than `ItemId(0)`
-            // (which collides with `item_boots`).
-            let (enchantment, enchantment_level) = match cur.enchantment {
-                Some(ench) => (ench, cur.enchantment_level),
-                None => (cur.artifact, 0),
-            };
-            events.push(EventKind::NeutralEquipped {
-                slot,
-                artifact: cur.artifact,
-                enchantment,
-                enchantment_level,
-                tier: cur.tier,
-            });
-        }
-        let state_changed = prev.is_none_or(|p| {
-            (p.cooldown_left == 0) != (cur.cooldown_left == 0)
-                || p.active != cur.active
-                || p.mana_cost != cur.mana_cost
-        });
-        if state_changed && events.len() < MAX_EVENTS_PER_BATCH {
-            let ready_at = if cur.cooldown_left > 0 {
-                tick.saturating_add(cur.cooldown_left)
-            } else {
-                0
-            };
-            events.push(EventKind::NeutralSlotState {
-                slot,
-                ready_at,
-                active: cur.active,
-                mana_cost: cur.mana_cost,
-            });
-        }
-    }
-
     /// Reads Dota 7.42a `DataTeamPlayer_t` Madstone and Neutral Crafting choices from
     /// `CDOTA_DataRadiant` / `CDOTA_DataDire`, emitting `EventKind::NeutralCrafting` on change
     /// and synthesizing `Order::CraftNeutral` whenever `m_vecTimesCrafted[t]` increments.
@@ -5234,7 +5235,7 @@ impl Converter {
         schedule: rules::Schedule,
         rad_ent: Option<&Entity>,
         dire_ent: Option<&Entity>,
-        seat_current_neutral: &FxHashMap<SlotId, NeutralSlotSnapshot>,
+        seat_current_neutral: &FxHashMap<SlotId, NeutralEquipmentView>,
         events: &mut Vec<EventKind>,
     ) {
         let cat = catalogue();
@@ -5316,7 +5317,7 @@ impl Converter {
                         .min(u8::MAX as usize) as u8;
                     let enchantment_idx = equipped
                         .and_then(|eq| {
-                            let ench = eq.enchantment?;
+                            let ench = eq.enchantment?.item;
                             tier_enchs.iter().position(|e| e.item == ench)
                         })
                         .or_else(|| {
@@ -5630,7 +5631,6 @@ fn unit_hull(
     neutral: Option<NeutralId>,
     team: Team,
     pos: Vec2,
-    true_sight_radius: Fixed,
 ) -> (Fixed, Fixed) {
     if let Some(def) = bota_core::unit_definition(
         map,
@@ -5640,7 +5640,6 @@ fn unit_hull(
             neutral,
             team,
             pos,
-            true_sight_radius,
         },
     ) {
         return (Fixed::from_int(def.collision), Fixed::from_int(def.bound));
@@ -5660,7 +5659,9 @@ fn unit_hull(
         | UnitKind::CreepFlagbearer
         | UnitKind::CreepSiege
         | UnitKind::CreepNeutral => (Fixed::from_int(16), Fixed::from_int(16)),
-        UnitKind::Ward => (Fixed::from_int(8), Fixed::from_int(8)),
+        UnitKind::Ward | UnitKind::WardSentry | UnitKind::WardCombat => {
+            (Fixed::from_int(8), Fixed::from_int(8))
+        }
         UnitKind::Courier => (Fixed::from_int(16), Fixed::from_int(16)),
         UnitKind::Roshan => (Fixed::from_int(24), Fixed::from_int(24)),
         _ => (Fixed::from_int(24), Fixed::from_int(24)),
@@ -5676,8 +5677,36 @@ fn compute_unit_status_bits(
     derived_slowed: bool,
     has_cast: bool,
     has_channel: bool,
-) -> u16 {
-    let mut status_bits = 0u16;
+) -> u32 {
+    let mut status_bits = 0;
+    for (source, flag) in [
+        (unit_state::MUTED | unit_state::HEXED, StatusFlags::MUTED),
+        (unit_state::HEXED, StatusFlags::HEXED),
+        (unit_state::PASSIVES_DISABLED, StatusFlags::BROKEN),
+        (unit_state::TAUNTED, StatusFlags::TAUNTED),
+        (unit_state::TETHERED, StatusFlags::LEASHED),
+        (unit_state::ATTACK_IMMUNE, StatusFlags::ETHEREAL),
+        (unit_state::DEBUFF_IMMUNE, StatusFlags::DEBUFF_IMMUNE),
+        (unit_state::NO_UNIT_COLLISION, StatusFlags::PHASED),
+        (
+            unit_state::FLYING | unit_state::FLYING_FOR_PATHING,
+            StatusFlags::FLYING_MOVEMENT,
+        ),
+        (
+            unit_state::FLYING | unit_state::FORCED_FLYING_VISION,
+            StatusFlags::FLYING_VISION,
+        ),
+        (
+            unit_state::UNTARGETABLE | unit_state::UNTARGETABLE_ENEMY,
+            StatusFlags::UNTARGETABLE,
+        ),
+        (unit_state::OUT_OF_GAME, StatusFlags::OUT_OF_GAME),
+        (unit_state::TRUESIGHT_IMMUNE, StatusFlags::TRUESIGHT_IMMUNE),
+    ] {
+        if state64 & source != 0 {
+            status_bits |= flag;
+        }
+    }
     if state64 & unit_state::STUNNED != 0 {
         status_bits |= StatusFlags::STUNNED;
     }
@@ -5818,35 +5847,6 @@ mod tests {
     }
 
     #[test]
-    fn neutral_unequip_emits_tier_zero_clear_event() {
-        let mut conv = Converter::new(&ConvertOptions::default());
-        let mut events = Vec::new();
-        let snap = NeutralSlotSnapshot {
-            artifact: ItemId(164),
-            enchantment: Some(ItemId(176)),
-            enchantment_level: 1,
-            tier: 1,
-            cooldown_left: 0,
-            mana_cost: 0,
-            active: false,
-        };
-        conv.emit_neutral_diffs(SlotId(0), 100, Some(snap), &mut events);
-        events.clear();
-        conv.emit_neutral_diffs(SlotId(0), 102, None, &mut events);
-        assert!(
-            events.iter().any(|ev| matches!(
-                ev,
-                EventKind::NeutralEquipped {
-                    slot: SlotId(0),
-                    tier: 0,
-                    ..
-                }
-            )),
-            "unequipping a neutral item must emit NeutralEquipped with tier == 0"
-        );
-    }
-
-    #[test]
     fn structure_disambiguation_picks_died_tower4_over_surviving_sibling() {
         let t4_left = EntityId {
             idx: 101,
@@ -5916,8 +5916,8 @@ mod tests {
                 evasion: Fixed::ZERO,
                 collision: Fixed::from_int(80),
                 bound: Fixed::from_int(80),
-                vision_radius: Fixed::from_int(500),
-                true_sight_radius: Fixed::ZERO,
+                vision_radius: Some(Fixed::from_int(500)),
+                true_sight_radius: Some(Fixed::ZERO),
                 statuses: StatusFlags::default(),
                 attributes: Attributes::ZERO,
                 primary: None,
@@ -5928,7 +5928,7 @@ mod tests {
                 items: Vec::new(),
                 effects: Vec::new(),
                 town_portal: None,
-                neutral: None,
+                neutral_creep: None,
                 cast: None,
                 queue: Vec::new(),
                 seen_by: None,
@@ -5943,6 +5943,8 @@ mod tests {
                 action_phase: None,
                 ability_layout_epoch: 0,
                 active_item: None,
+                controllable_by: None,
+                neutral: None,
             },
             UnitView {
                 id: pool_b,
@@ -5971,8 +5973,8 @@ mod tests {
                 evasion: Fixed::ZERO,
                 collision: Fixed::from_int(80),
                 bound: Fixed::from_int(80),
-                vision_radius: Fixed::from_int(500),
-                true_sight_radius: Fixed::ZERO,
+                vision_radius: Some(Fixed::from_int(500)),
+                true_sight_radius: Some(Fixed::ZERO),
                 statuses: StatusFlags::default(),
                 attributes: Attributes::ZERO,
                 primary: None,
@@ -5983,7 +5985,7 @@ mod tests {
                 items: Vec::new(),
                 effects: Vec::new(),
                 town_portal: None,
-                neutral: None,
+                neutral_creep: None,
                 cast: None,
                 queue: Vec::new(),
                 seen_by: None,
@@ -5998,6 +6000,8 @@ mod tests {
                 action_phase: None,
                 ability_layout_epoch: 0,
                 active_item: None,
+                controllable_by: None,
+                neutral: None,
             },
         ];
         units.sort_unstable_by_key(|u| u.id);
@@ -6263,35 +6267,6 @@ mod tests {
     }
 
     #[test]
-    fn a10_unenchanted_neutral_event_never_fabricates_item_boots() {
-        let mut conv = Converter::new(&ConvertOptions::default());
-        let mut events = Vec::new();
-        let snap = NeutralSlotSnapshot {
-            artifact: ItemId(214), // item_divine_regalia
-            enchantment: None,
-            enchantment_level: 0,
-            tier: 5,
-            cooldown_left: 0,
-            mana_cost: 0,
-            active: false,
-        };
-        conv.emit_neutral_diffs(SlotId(3), 500, Some(snap), &mut events);
-        assert!(
-            events.iter().any(|ev| matches!(
-                ev,
-                EventKind::NeutralEquipped {
-                    slot: SlotId(3),
-                    artifact,
-                    enchantment,
-                    enchantment_level: 0,
-                    tier: 5,
-                } if *artifact == ItemId(214) && *enchantment == ItemId(214) && *enchantment != ItemId(0)
-            )),
-            "unenchanted NeutralEquipped must not fabricate ItemId(0) (item_boots): {events:?}"
-        );
-    }
-
-    #[test]
     fn a13_lotus_pool_prefers_near_empty_pool_over_far_non_empty_pool() {
         let schedule = rules::Schedule::of(90 * rules::TICKS_PER_SECOND);
         let pool_a = EntityId {
@@ -6333,8 +6308,8 @@ mod tests {
             evasion: Fixed::ZERO,
             collision: Fixed::from_int(80),
             bound: Fixed::from_int(80),
-            vision_radius: Fixed::from_int(500),
-            true_sight_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::from_int(500)),
+            true_sight_radius: Some(Fixed::ZERO),
             statuses: StatusFlags::default(),
             attributes: Attributes::ZERO,
             primary: None,
@@ -6346,7 +6321,7 @@ mod tests {
             effects: Vec::new(),
             channel: None,
             town_portal: None,
-            neutral: None,
+            neutral_creep: None,
             cast: None,
             queue: Vec::new(),
             seen_by: None,
@@ -6360,6 +6335,8 @@ mod tests {
             active_item: None,
             creep_tier: None,
             action_phase: None,
+            controllable_by: None,
+            neutral: None,
         };
         let units = vec![
             mk_pool_unit(pool_a, Vec2::from_ints(1500, 12000)),

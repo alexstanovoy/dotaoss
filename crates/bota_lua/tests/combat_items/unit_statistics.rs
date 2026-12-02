@@ -119,6 +119,7 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
             town_portal: body.town_portal,
             sellable_slots: 0,
             reincarnating: false,
+            neutral: None,
         });
     });
     let mut lua = support::seat_team(
@@ -215,7 +216,8 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
                     mana = enemy:GetMana()
                     ability = enemy:GetAbilityByName('nevermore_shadowraze1')
                     assert(ability and not ability:IsUltimate() and not ability:IsTalent())
-                    assert(type(ability:IsTrained()) == 'boolean')
+                    assert(ability:IsTrained() == nil and ability:GetLevel() == nil)
+                    assert(ability:GetManaCost() == nil and ability:GetCastRange() == nil)
                 elseif phase == 2 then
                     assert(not enemy:CanBeSeen() and enemy:GetMana() == mana)
                     assert(not ability:IsUltimate() and not ability:IsTalent())
@@ -274,4 +276,32 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
             }
         }
     }
+}
+
+#[test]
+fn universal_hero_reports_attribute_all() {
+    let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let slot = SlotId(0);
+    support::advance(&mut sessions[0], |view| {
+        let id = view.player(slot).unwrap().unit.unwrap();
+        view.units
+            .iter_mut()
+            .find(|unit| unit.id == id)
+            .unwrap()
+            .primary = None;
+    });
+    let mut lua = support::default_team(Team::Radiant, slot, HeroId::SHADOW_FIEND);
+    lua.add_script(
+        slot,
+        ScriptKind::Takeover,
+        "universal_primary",
+        br#"
+        function Think()
+            assert(GetBot():GetPrimaryAttribute() == 3)
+            GetBot():Action_MoveToLocation(Vector(123,456,0))
+        end
+    "#,
+    )
+    .expect("script");
+    assert_script_ran(&lua.think(&sessions[0]).expect("think"));
 }

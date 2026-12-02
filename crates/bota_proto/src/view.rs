@@ -2,8 +2,8 @@
 
 use crate::{
     AbilityId, Aim, Angle, Attribute, Attributes, CreepTier, EffectId, EntityId, EventKind, Fixed,
-    HeroId, Inflictor, ItemId, NeutralId, Order, PlayerId, ProjectileModel, RuneKind, SlotId,
-    StatusFlags, Talents, Team, UnitKind, Vec2,
+    HeroId, Inflictor, ItemId, NeutralEnchantmentView, NeutralId, Order, PlayerId, ProjectileModel,
+    RuneKind, SlotId, StatusFlags, Talents, Team, UnitKind, Vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -12,26 +12,23 @@ use serde::{Deserialize, Serialize};
 pub struct AbilityView {
     /// Which ability sits in this slot.
     pub id: AbilityId,
-    /// Current level. Zero means it has not been learned yet.
-    pub level: u8,
+    /// Current level, absent on the opposing side. Zero means unlearned.
+    pub level: Option<u8>,
     /// How far it may be levelled.
     pub max_level: u8,
     /// Ticks remaining before it can be cast again. Zero means ready.
     pub cooldown_left: u32,
-    /// Mana the next cast would cost at the current level.
-    pub mana_cost: i32,
+    /// Mana the next cast would cost at the current level, absent on the opposing side.
+    pub mana_cost: Option<i32>,
     /// How far the next cast would reach, in whole world units. Zero for one
-    /// that reaches nowhere.
-    pub range: i32,
+    /// that reaches nowhere. Absent on the opposing side.
+    pub range: Option<i32>,
     /// How a cast of it is aimed.
     pub aim: Aim,
     /// Whether it works on its own and is never cast.
     pub passive: bool,
     /// Whether it is a toggle that is currently on.
     pub on: bool,
-    /// Retired: always false. [`learnable`](Self::learnable) tells it, and
-    /// withholds it from another side.
-    pub can_level: bool,
     /// Whether a skill point could be spent on it right now. Absent on a
     /// unit of another side: its unspent points are its own.
     pub learnable: Option<bool>,
@@ -86,9 +83,6 @@ pub struct ItemView {
     pub range: i32,
     /// How a use of it is aimed. Absent for one that cannot be used at all.
     pub aim: Option<Aim>,
-    /// Retired: always false. [`selling`](Self::selling) tells it, and
-    /// withholds it from another side.
-    pub for_sale: bool,
     /// The seat that bought it.
     pub owner: SlotId,
     /// Whether it is marked to be sold when it next reaches the shop. Absent
@@ -106,7 +100,7 @@ pub struct ItemView {
     /// an item that cannot be taken apart now, and on a unit of another side.
     pub disassembly: Option<Disassembly>,
     /// The rune a Bottle holds. Absent for any other item and for a Bottle
-    /// holding none; told to the Bottle's own side alone.
+    /// holding none. Opponents see the rune kind but not its timer.
     pub rune: Option<StoredRune>,
     /// Remaining lifetime after pickup; absent for an item that does not expire.
     pub expires_in: Option<u32>,
@@ -130,8 +124,8 @@ pub enum Disassembly {
 pub struct StoredRune {
     /// Which rune it is.
     pub kind: RuneKind,
-    /// Ticks before it takes effect by itself.
-    pub ticks_left: u32,
+    /// Ticks before it takes effect by itself, absent on the opposing side.
+    pub ticks_left: Option<u32>,
 }
 
 /// Which lotus a Lotus Pool grows, by the time of the game.
@@ -278,10 +272,10 @@ pub struct UnitView {
     /// areas, in world units.
     pub bound: Fixed,
     /// How far this unit lights the fog for its own team at the moment, by
-    /// day or by night, in world units. Zero if it lights none.
-    pub vision_radius: Fixed,
-    /// How far it reveals what hides. Zero for whatever gives no true sight.
-    pub true_sight_radius: Fixed,
+    /// day or by night, in world units. Absent on the opposing side.
+    pub vision_radius: Option<Fixed>,
+    /// How far it reveals what hides. Absent on the opposing side.
+    pub true_sight_radius: Option<Fixed>,
     /// Conditions currently affecting it.
     pub statuses: StatusFlags,
     /// The three attributes, after items. All zero for anything that has none.
@@ -329,7 +323,7 @@ pub struct UnitView {
     pub town_portal: Option<ItemView>,
     /// Which neutral creep this is, when `kind` is
     /// [`UnitKind::CreepNeutral`].
-    pub neutral: Option<NeutralId>,
+    pub neutral_creep: Option<NeutralId>,
     /// The cast point it stands in, as Dota shows its caster's animation:
     /// present exactly while [`StatusFlags::CASTING`] is set.
     pub cast: Option<CastView>,
@@ -393,6 +387,10 @@ pub struct UnitView {
     pub ability_layout_epoch: u32,
     /// Item slot in its cast point or channel, to its own side and full viewers.
     pub active_item: Option<crate::ItemSlot>,
+    /// Shared control, by seat bit. Absent for owner-only control and on the opposing side.
+    pub controllable_by: Option<u16>,
+    /// The body's equipped neutral artifact, if any.
+    pub neutral: Option<NeutralEquipmentView>,
 }
 
 /// A body's current action stage, with no information about whom it acts on.
@@ -482,12 +480,6 @@ pub struct AggroView {
     /// Its swing in the windup. Absent between swings, in the recovery after
     /// one, and when the swing is at a unit this view does not carry.
     pub swing: Option<SwingView>,
-    /// Retired: always zero. [`held_for`](Self::held_for) tells it.
-    pub hold_left: u32,
-    /// Retired: always zero. A lane creep's chase has no end to tell.
-    pub chase_left: u32,
-    /// Retired: always zero. [`draw_wait`](Self::draw_wait) tells it.
-    pub draw_cooldown: u32,
     /// Whether this neutral walks back to its camp and takes nothing on.
     pub returning: bool,
     /// Ticks a lane creep keeps its target whatever else turns up, after an
@@ -495,9 +487,6 @@ pub struct AggroView {
     /// Absent exactly when `target` is: a hold on a unit the view does not
     /// carry is not told.
     pub held_for: Option<u32>,
-    /// Retired: always absent. A lane creep chases its target for as long
-    /// as it sees it and nothing else turns up, so there is no end to tell.
-    pub chased_for: Option<u32>,
     /// For a hero: ticks before its attack order at an enemy hero may draw
     /// lane creeps again, absent for a hero of another side (its wait is
     /// its own). For a tower: ticks before an enemy hero's attack order may
@@ -520,9 +509,6 @@ pub struct ProjectileView {
     pub facing: Angle,
     /// Which side launched it.
     pub team: Team,
-    /// Retired: always absent. [`inflictor`](Self::inflictor) names what let
-    /// it go.
-    pub ability: Option<AbilityId>,
     /// Who let it go, or whose ability shows it. Absent when that unit is not
     /// in the view.
     pub source: Option<EntityId>,
@@ -600,6 +586,21 @@ pub struct Kit {
     pub sellable_slots: u32,
     /// Waiting for reincarnation at the fall position rather than normal respawn.
     pub reincarnating: bool,
+    /// The fallen body's equipped neutral artifact, if any.
+    pub neutral: Option<NeutralEquipmentView>,
+}
+
+/// The equipped neutral artifact and its optional enchantment.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NeutralEquipmentView {
+    pub artifact: ItemId,
+    pub enchantment: Option<NeutralEnchantmentView>,
+    /// Ticks before it can be used again. Zero on the opposing side.
+    pub cooldown_left: u32,
+    /// Effective mana cost. Absent on the opposing side.
+    pub mana_cost: Option<i32>,
+    /// Whether the artifact's toggle is enabled. False on the opposing side.
+    pub active: bool,
 }
 
 /// The scoreboard entry for one seat.
@@ -646,10 +647,6 @@ pub struct PlayerView {
     pub deaths: u16,
     /// Kills assisted.
     pub assists: u16,
-    /// Retired: always zero. [`creep_score`](Self::creep_score) tells it.
-    pub last_hits: u16,
-    /// Retired: always zero. [`creep_score`](Self::creep_score) tells it.
-    pub denies: u16,
     /// Ticks until respawn. Zero when alive.
     pub respawn_left: u32,
     /// Its last hits and denies. Absent for the opposing team: Dota's
@@ -687,6 +684,10 @@ pub struct PlayerView {
     /// Ticks before the seat's dead courier stands again. Nonzero while the courier lies dead;
     /// absent while it stands, without a courier, and for the opposing team.
     pub courier_respawn_left: Option<u32>,
+    /// The reliable share of gold, absent on the opposing side.
+    pub reliable_gold: Option<i32>,
+    /// Whether this player has permanently abandoned the match.
+    pub abandoned: bool,
 }
 
 /// Upgrades already consumed by one hero.
@@ -786,14 +787,12 @@ pub struct StockView {
 }
 
 /// One side's Glyph of Fortification. A side is told its own in full; of the
-/// other side's it is told only that it is active, `ready_in` being zero, so
+/// other side's it is told only that it is active, so
 /// the other side's cooldown stays hidden.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlyphView {
     /// The side whose Glyph it is.
     pub team: Team,
-    /// Retired: always zero. [`ready_after`](Self::ready_after) tells it.
-    pub ready_in: u32,
     /// Ticks its structures still take no damage for; zero when it is not
     /// active.
     pub active_for: u32,
@@ -835,14 +834,8 @@ pub struct RelocateWarning {
 pub struct TalentView {
     pub slot: SlotId,
     pub learned: Talents,
-    /// Retired: always empty. [`may_learn`](Self::may_learn) tells it.
-    pub learnable: Talents,
     /// Levels of the Attribute Bonus learned, up to seven.
     pub attribute_bonus: u8,
-    /// Retired: always false.
-    /// [`may_learn_attribute_bonus`](Self::may_learn_attribute_bonus) tells
-    /// it.
-    pub attribute_bonus_learnable: bool,
     /// The talents that could be taken right now: empty for a hero that is
     /// down. Absent for a seat of the other side: its points are its own.
     pub may_learn: Option<Talents>,
@@ -913,9 +906,7 @@ pub struct WorldView {
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_VIEW_STOCK }>")]
     pub stock: Vec<StockView>,
     /// The talents of every seat of the viewing side whose hero has a tree,
-    /// fallen or standing, and of every other seat whose hero is one of
-    /// [`units`](Self::units); every seat with a tree in a view of
-    /// everything. Sorted by [`SlotId`].
+    /// fallen or standing. Full views carry every seat with a tree. Sorted by [`SlotId`].
     #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_SEATS }>")]
     pub talents: Vec<TalentView>,
     /// Every teleport being channelled, whichever side reads it: Dota shows
@@ -967,6 +958,15 @@ pub struct WorldView {
         deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_PLANTED_TREES }>"
     )]
     pub planted_tree_states: Vec<PlantedTreeView>,
+    /// Temporary global lighting, absent during the natural day/night cycle.
+    pub time_of_day_override: Option<TimeOfDayOverride>,
+}
+
+/// Temporary global lighting.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TimeOfDayOverride {
+    Day,
+    Night,
 }
 
 /// Gameplay creation kind; the renderer resolves its model from the local install.

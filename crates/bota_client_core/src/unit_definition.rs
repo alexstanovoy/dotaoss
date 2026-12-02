@@ -8,10 +8,9 @@ pub fn unit_definition(map: &MapDef, unit: &UnitView) -> Option<&'static UnitDef
         UnitIdentity {
             kind: unit.kind,
             hero: unit.hero,
-            neutral: unit.neutral,
+            neutral: unit.neutral_creep,
             team: unit.team,
             pos: unit.pos,
-            true_sight_radius: unit.true_sight_radius,
         },
     )
 }

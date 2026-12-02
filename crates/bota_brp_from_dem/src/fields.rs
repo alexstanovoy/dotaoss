@@ -493,15 +493,23 @@ pub(crate) mod unit_state {
     pub const DISARMED: u64 = 1 << 1;
     pub const ATTACK_IMMUNE: u64 = 1 << 2;
     pub const SILENCED: u64 = 1 << 3;
+    pub const MUTED: u64 = 1 << 4;
     pub const STUNNED: u64 = 1 << 5;
     pub const HEXED: u64 = 1 << 6;
     pub const INVISIBLE: u64 = 1 << 7;
     pub const INVULNERABLE: u64 = 1 << 8;
     pub const MAGIC_IMMUNE: u64 = 1 << 9;
     pub const FLYING: u64 = 1 << 26;
+    pub const NO_UNIT_COLLISION: u64 = 1 << 27;
+    pub const PASSIVES_DISABLED: u64 = 1 << 30;
     pub const OUT_OF_GAME: u64 = 1 << 33;
+    pub const FLYING_FOR_PATHING: u64 = 1 << 35;
     pub const TRUESIGHT_IMMUNE: u64 = 1 << 36;
+    pub const UNTARGETABLE: u64 = 1 << 37;
+    pub const UNTARGETABLE_ENEMY: u64 = 1 << 39;
+    pub const TETHERED: u64 = 1 << 45;
     pub const FEARED: u64 = 1 << 47;
+    pub const TAUNTED: u64 = 1 << 48;
     pub const FORCED_FLYING_VISION: u64 = 1 << 50;
     pub const DEBUFF_IMMUNE: u64 = 1 << 56;
 

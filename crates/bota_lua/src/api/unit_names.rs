@@ -16,7 +16,7 @@ pub(super) fn key(state: &State, id: EntityId) -> Option<String> {
         return Some(hero.key.to_owned());
     }
     let unit = state.unit(id)?;
-    if let Some(neutral) = unit.neutral {
+    if let Some(neutral) = unit.neutral_creep {
         return Some(
             bota_core::NEUTRALS
                 .get(usize::from(neutral.0))?
@@ -27,15 +27,10 @@ pub(super) fn key(state: &State, id: EntityId) -> Option<String> {
     if let Some(npc) = bota_core::kind_def(unit.kind).npc {
         return Some(npc.to_owned());
     }
-    if unit.kind == UnitKind::Ward {
-        return Some(
-            if unit.true_sight_radius > bota_proto::Fixed::ZERO {
-                "npc_dota_sentry_wards"
-            } else {
-                "npc_dota_observer_wards"
-            }
-            .to_owned(),
-        );
+    match unit.kind {
+        UnitKind::Ward => return Some("npc_dota_observer_wards".to_owned()),
+        UnitKind::WardSentry => return Some("npc_dota_sentry_wards".to_owned()),
+        _ => {}
     }
     let faction = match unit.team {
         Team::Radiant => "goodguys",

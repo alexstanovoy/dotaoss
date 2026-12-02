@@ -59,7 +59,7 @@ impl World {
         let WorldView {
             tick,
             viewer: viewed_as,
-            units,
+            units: _,
             projectiles: _,
             players,
             felled_trees,
@@ -83,11 +83,13 @@ impl World {
             ground_zones,
             pause,
             planted_tree_states,
+            time_of_day_override,
         } = view;
+        *time_of_day_override = self.time_of_day_override();
         *tick = self.tick;
         *viewed_as = viewer;
         talents.clear();
-        talents.extend(self.project_talents(viewer, units));
+        talents.extend(self.project_talents(viewer));
         self.project_players(viewer, players);
         self.project_forest(viewer, felled_trees, planted_trees);
         planted_tree_states.clear();
@@ -241,6 +243,8 @@ impl World {
             // A side is told its own gold, stash and what a fallen body
             // left, nobody else's.
             gold: own.then_some(seat.gold),
+            reliable_gold: own.then_some(seat.reliable_gold()),
+            abandoned: seat.abandoned,
             stash,
             kit: seat
                 .unit
@@ -249,8 +253,6 @@ impl World {
             kills: seat.kills,
             deaths: seat.deaths,
             assists: seat.assists,
-            last_hits: 0,
-            denies: 0,
             respawn_left: seat.respawn_left,
             creep_score: own.then_some(bota_proto::CreepScore {
                 last_hits: seat.last_hits,
@@ -376,6 +378,7 @@ impl World {
                 .filter(|at| self.sale_while_down(seat, *at).is_ok())
                 .fold(0u32, |mask, at| mask | (1u32 << at)),
             reincarnating: seat.reincarnating_at.is_some(),
+            neutral: self.project_neutral(hero),
         }
     }
 
@@ -503,71 +506,29 @@ impl World {
             })
     }
 
-    /// The talents of every seat whose hero has a tree that a viewer is told
-    /// of: its own side's, standing or fallen, and another side's while the
-    /// hero or an illusion of it is among the units it is told of. When only
-    /// an illusion is visible while the real hero is fogged, talents are read
-    /// from the visible illusion's frozen book rather than the fogged hero.
-    fn project_talents<'a>(
-        &'a self,
-        viewer: Option<Team>,
-        units: &'a [UnitView],
-    ) -> impl Iterator<Item = TalentView> + 'a {
+    /// Talents of allied seats, including fallen heroes, or all seats in a full view.
+    fn project_talents(&self, viewer: Option<Team>) -> impl Iterator<Item = TalentView> + '_ {
         self.seats.iter().filter_map(move |seat| {
-            let own = viewer.is_none_or(|team| team == seat.team);
-            let source = if own {
-                seat.unit?
-            } else {
-                self.talent_source_body(viewer, seat.team, seat.unit?, units)?
-            };
+            if viewer.is_some_and(|team| team != seat.team) {
+                return None;
+            }
+            let source = seat.unit?;
             let book = self.abilities.get(source)?;
             if !book.has_tree() {
                 return None;
             }
-            let learnable = if own {
-                (0..TalentSlot::COUNT)
-                    .map(TalentSlot)
-                    .filter(|slot| self.can_learn_talent(source, *slot))
-                    .fold(Talents::default(), Talents::with)
-            } else {
-                Talents::default()
-            };
-            let attribute_bonus_learnable = own && self.can_learn_attribute_bonus(source);
+            let learnable = (0..TalentSlot::COUNT)
+                .map(TalentSlot)
+                .filter(|slot| self.can_learn_talent(source, *slot))
+                .fold(Talents::default(), Talents::with);
             Some(TalentView {
                 slot: seat.slot,
                 learned: book.talents,
-                learnable: Talents::default(),
                 attribute_bonus: book.attribute_bonus,
-                attribute_bonus_learnable: false,
-                may_learn: own.then_some(learnable),
-                may_learn_attribute_bonus: own.then_some(attribute_bonus_learnable),
+                may_learn: Some(learnable),
+                may_learn_attribute_bonus: Some(self.can_learn_attribute_bonus(source)),
             })
         })
-    }
-
-    fn talent_source_body(
-        &self,
-        viewer: Option<Team>,
-        team: Team,
-        hero: Entity,
-        units: &[UnitView],
-    ) -> Option<Entity> {
-        let carried = |entity| {
-            self.team.get(entity) == Some(&team)
-                && self.shows_as(entity) == hero
-                && units
-                    .binary_search_by_key(&wire_id(entity), |shown| shown.id)
-                    .is_ok()
-        };
-        if !self.mischief_disguises(viewer, hero) && carried(hero) {
-            return Some(hero);
-        }
-        self.illusion
-            .iter()
-            .filter_map(|(entity, illusion)| {
-                (illusion.of == hero && carried(entity)).then_some(entity)
-            })
-            .min_by_key(|entity| entity.index().0)
     }
 
     /// Whether a viewer is shown an entity. `None` sees everything.
@@ -642,12 +603,8 @@ impl World {
             unit: wire_id(entity),
             target,
             swing,
-            hold_left: 0,
-            chase_left: 0,
-            draw_cooldown: 0,
             returning,
             held_for,
-            chased_for: None,
             draw_wait,
         })
     }
@@ -688,7 +645,6 @@ impl World {
             pos: at.pos,
             facing: at.facing,
             team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
-            ability: None,
             source: told(source),
             target: told(target),
             inflictor,
@@ -918,8 +874,7 @@ impl World {
             } else if self.team.get(shown) == self.team.get(entity) {
                 // Keep the illusion's spawn sheet while the mimicked hero is fogged, but mask
                 // `owner` to the mimicked teammate's slot so cross-seat illusions (e.g. Shadow
-                // Demon Disruption of an ally) do not unmask their caster's slot or desynchronize
-                // `ClientSession::NeutralFacts::slot_visible_to`.
+                // Demon Disruption of an ally) do not unmask their caster's slot.
                 unit.owner = self.owner.get(shown).copied();
             }
         }
@@ -1080,13 +1035,7 @@ impl World {
         if self.mischief_disguises(viewer, entity) {
             let def = bota_core::lane_creep_def(UnitKind::CreepMelee).expect("melee lane creep");
             let team = self.team.get(entity).copied().unwrap_or(Team::Neutral);
-            return Some(disguise_mischief_unit(
-                entity,
-                transform,
-                team,
-                def,
-                self.time_of_day().night,
-            ));
+            return Some(disguise_mischief_unit(entity, transform, team, def));
         }
         let buffers = previous.map_or_else(
             || scratch.units.pop().unwrap_or_default(),
@@ -1094,12 +1043,12 @@ impl World {
         );
         let mut view = self.project_body(entity, stats, transform, kind);
         buffers.put_into(&mut view);
-        view.vision_radius = bota_core::pit_vision(
+        view.vision_radius = Some(bota_core::pit_vision(
             stats.vision,
             stats.pit_blind,
             transform.pos,
             self.map.boss_zones,
-        );
+        ));
         view.owner = self
             .owner
             .get(entity)
@@ -1117,6 +1066,9 @@ impl World {
             );
         }
         let own_side = viewer.is_none_or(|side| side == view.team);
+        view.controllable_by = own_side
+            .then(|| self.project_control_mask(entity, &view))
+            .flatten();
         self.project_equipment(entity, own_side, &mut view, &mut scratch.ability_slots);
         view.seen_by = self.seen_by_sides(viewer, entity, true);
         view.statuses.bits = self.statuses_of(entity, stats);
@@ -1175,7 +1127,7 @@ impl World {
         let attack_point = self.vendetta_attack_point(entity, stats.attack_point);
         UnitView {
             id: wire_id(entity),
-            kind,
+            kind: self.project_unit_kind(entity, kind),
             team: self.team.get(entity).copied().unwrap_or(Team::Neutral),
             pos: transform.pos,
             facing: transform.facing,
@@ -1203,9 +1155,9 @@ impl World {
             hit_health: None,
             collision: hull.map_or(Fixed::ZERO, |h| h.collision),
             bound: hull.map_or(Fixed::ZERO, |h| h.bound),
-            vision_radius: Fixed::ZERO,
+            vision_radius: Some(Fixed::ZERO),
             vision_grant: stats.vision_grant,
-            true_sight_radius: stats.true_sight,
+            true_sight_radius: Some(stats.true_sight),
             statuses: StatusFlags::default(),
             attributes: stats.attributes,
             primary: stats.primary,
@@ -1214,7 +1166,7 @@ impl World {
             level: 0,
             lit_for: self.lit_for(entity),
             creep_tier: self.creep_tier_shown(entity),
-            neutral: self.neutral.get(entity).map(|kind| kind.id()),
+            neutral_creep: self.neutral.get(entity).map(|kind| kind.id()),
             seen_by: None,
             cast_rates: None,
             gathering: None,
@@ -1227,7 +1179,70 @@ impl World {
             items: Vec::new(),
             effects: Vec::new(),
             queue: Vec::new(),
+            controllable_by: None,
+            neutral: None,
         }
+    }
+
+    fn project_unit_kind(&self, entity: Entity, kind: UnitKind) -> UnitKind {
+        let Some(definition) = self.def.get(entity).map(|held| held.0) else {
+            return kind;
+        };
+        match kind {
+            UnitKind::Ward if *definition == bota_core::SENTRY_WARD => UnitKind::WardSentry,
+            UnitKind::Ward if *definition != bota_core::OBSERVER_WARD => UnitKind::WardCombat,
+            UnitKind::CreepNeutral if self.neutral.get(entity).is_none() => {
+                use bota_core::heroes::{brewmaster, lone_druid, visage, warlock};
+                if *definition == lone_druid::SPIRIT_BEAR_UNIT
+                    || visage::VISAGE_FAMILIAR_UNITS.contains(definition)
+                    || brewmaster::BREWLING_UNITS
+                        .iter()
+                        .any(|units| units.contains(definition))
+                    || warlock::WARLOCK_GOLEM_UNITS.contains(definition)
+                    || warlock::WARLOCK_GOLEM_SCEPTER_UNITS.contains(definition)
+                {
+                    UnitKind::CreepHero
+                } else {
+                    UnitKind::Summon
+                }
+            }
+            _ => kind,
+        }
+    }
+
+    fn project_control_mask(&self, entity: Entity, view: &UnitView) -> Option<u16> {
+        let owner = view.owner?;
+        let owner_seat = self.seat(owner)?;
+        if !owner_seat.abandoned && !(self.cheats && owner_seat.created) {
+            return None;
+        }
+        let mask = self
+            .seats
+            .iter()
+            .filter(|seat| {
+                seat.team == view.team && self.controlled_seat(seat.slot, wire_id(entity)).is_some()
+            })
+            .fold(0u16, |mask, seat| mask | (1u16 << seat.slot.0));
+        let mask = if owner_seat.abandoned {
+            mask
+        } else {
+            mask | (1u16 << owner.0)
+        };
+        (mask != 1u16 << owner.0).then_some(mask)
+    }
+
+    fn project_neutral(&self, entity: Entity) -> Option<bota_proto::NeutralEquipmentView> {
+        let slot = self.inventory.get(entity)?.neutral?;
+        Some(bota_proto::NeutralEquipmentView {
+            artifact: slot.artifact.id,
+            enchantment: Some(bota_proto::NeutralEnchantmentView {
+                item: slot.enchantment.id,
+                level: slot.enchantment.level,
+            }),
+            cooldown_left: slot.artifact.cooldown,
+            mana_cost: Some(self.item_mana_cost(entity, slot.artifact.id)),
+            active: slot.artifact.active,
+        })
     }
 
     fn project_equipment(
@@ -1267,6 +1282,7 @@ impl World {
             .abilities
             .get(entity)
             .map_or(0, crate::game::AbilityBook::layout_epoch);
+        view.neutral = self.project_neutral(entity);
         view.items.clear();
         let Some(bag) = self.inventory.get(entity) else {
             return;
@@ -1291,7 +1307,6 @@ fn disguise_mischief_unit(
     transform: &crate::game::Transform,
     team: Team,
     def: &bota_core::UnitDef,
-    night: bool,
 ) -> UnitView {
     UnitView {
         id: wire_id(entity),
@@ -1323,13 +1338,9 @@ fn disguise_mischief_unit(
         hit_health: None,
         collision: Fixed::from_int(def.collision),
         bound: Fixed::from_int(def.bound),
-        vision_radius: Fixed::from_int(if night {
-            def.night_vision
-        } else {
-            def.day_vision
-        }),
+        vision_radius: None,
         vision_grant: None,
-        true_sight_radius: Fixed::from_int(def.true_sight),
+        true_sight_radius: None,
         statuses: StatusFlags::default(),
         attributes: def.attributes,
         primary: def.primary,
@@ -1338,7 +1349,7 @@ fn disguise_mischief_unit(
         level: 0,
         lit_for: None,
         creep_tier: def.tier,
-        neutral: None,
+        neutral_creep: None,
         seen_by: None,
         cast_rates: None,
         gathering: None,
@@ -1351,6 +1362,8 @@ fn disguise_mischief_unit(
         items: Vec::new(),
         effects: Vec::new(),
         queue: Vec::new(),
+        controllable_by: None,
+        neutral: None,
     }
 }
 
@@ -1833,9 +1846,9 @@ fn keep_to_its_side(unit: &mut UnitView) {
         magic_resist: _,
         collision: _,
         bound: _,
-        vision_radius: _,
-        true_sight_radius: _,
-        statuses: _,
+        vision_radius,
+        true_sight_radius,
+        statuses,
         attributes: _,
         primary: _,
         hero: _,
@@ -1849,7 +1862,7 @@ fn keep_to_its_side(unit: &mut UnitView) {
         hp_regen: _,
         mana_regen: _,
         town_portal,
-        neutral: _,
+        neutral_creep: _,
         cast,
         queue,
         status_resist: _,
@@ -1867,7 +1880,16 @@ fn keep_to_its_side(unit: &mut UnitView) {
         attack_speed_fraction: _,
         ability_layout_epoch,
         active_item,
+        controllable_by,
+        neutral,
     } = unit;
+    *vision_radius = None;
+    *true_sight_radius = None;
+    *controllable_by = None;
+    statuses.bits &= !StatusFlags::PRIVATE;
+    if let Some(neutral) = neutral {
+        bota_core::redact_neutral_runtime(neutral);
+    }
     *ability_layout_epoch = 0;
     *active_item = None;
     queue.clear();
@@ -1884,6 +1906,10 @@ fn redact_equipment<'a>(
     for ability in abilities {
         ability.cooldown_left = 0;
         ability.learnable = None;
+        ability.level = None;
+        ability.mana_cost = None;
+        ability.range = None;
+        ability.on &= bota_core::is_public_ability_toggle(ability.id);
         ability.charges = 0;
         ability.charge_restore_left = 0;
     }
@@ -1893,7 +1919,9 @@ fn redact_equipment<'a>(
         item.selling = None;
         item.locked = None;
         item.disassembly = None;
-        item.rune = None;
+        if let Some(rune) = &mut item.rune {
+            rune.ticks_left = None;
+        }
     }
 }
 
@@ -1931,11 +1959,11 @@ fn ability_view(
     };
     AbilityView {
         id: held.id,
-        level: held.level,
+        level: Some(held.level),
         max_level: def.map_or(0, |def| def.max_level),
         cooldown_left: held.cooldown,
-        mana_cost: crate::game::cost_after(raw_mana, mana_rate_bp),
-        range: bota_core::ability_range(held.id, upgrades),
+        mana_cost: Some(crate::game::cost_after(raw_mana, mana_rate_bp)),
+        range: Some(bota_core::ability_range(held.id, upgrades)),
         aim: bota_core::ability_aim(held.id, upgrades),
         passive: (def.is_some_and(|def| def.passive)
             && !(held.id == AbilityId::OVERLOAD && upgrades.shard)
@@ -1943,7 +1971,6 @@ fn ability_view(
             || scepter_only_passive
             || (held.id == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !upgrades.shard),
         on,
-        can_level: false,
         learnable: Some(can_level),
         charges: 0,
         charge_restore_left: 0,
@@ -1988,15 +2015,14 @@ fn has_contextual_hud(book: &crate::game::AbilityBook) -> bool {
 fn empty_ability_view() -> AbilityView {
     AbilityView {
         id: AbilityId::EMPTY,
-        level: 0,
+        level: Some(0),
         max_level: 0,
         cooldown_left: 0,
-        mana_cost: 0,
-        range: 0,
+        mana_cost: Some(0),
+        range: Some(0),
         aim: bota_proto::Aim::Own,
         passive: true,
         on: false,
-        can_level: false,
         learnable: None,
         charges: 0,
         charge_restore_left: 0,
@@ -2253,7 +2279,7 @@ impl World {
         }
         view.max_level = book.max_level(ability.id);
         if !self.linked_command_active(entity, ability.id) {
-            view.level = 0;
+            view.level = Some(0);
         }
         if matches!(
             ability.id,
@@ -2268,13 +2294,13 @@ impl World {
                 | AbilityId::SHADOW_STEP
                 | AbilityId::REALITY
         ) {
-            view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
+            view.range = Some(self.ability_cast_range(entity, ability.id, ability.level, false));
         }
         (view.charges, view.charge_restore_left) = self.project_ability_charges(entity, ability);
         if let Some(def) = bota_core::ability_def(ability.id) {
             view.cooldown_left = self.cast_wait(entity, *ability, def);
         }
-        view.mana_cost = self.ability_mana_cost(entity, ability.id, ability.level);
+        view.mana_cost = Some(self.ability_mana_cost(entity, ability.id, ability.level));
         self.project_familiar_command(entity, &mut view);
         let edda_extended = ability.level == 5 && book.edda_level(ability.id) != 0;
         self.project_cast_range(entity, ability, &mut view, edda_extended);
@@ -2289,9 +2315,9 @@ impl World {
         edda_extended: bool,
     ) {
         if let Some(range) = self.ad_cast_range_override(ability.id) {
-            view.range = range;
+            view.range = Some(range);
         } else if ability.id == AbilityId::DEAD_SHOT || edda_extended {
-            view.range = self.ability_cast_range(entity, ability.id, ability.level, false);
+            view.range = Some(self.ability_cast_range(entity, ability.id, ability.level, false));
         }
     }
 
@@ -3049,7 +3075,7 @@ impl World {
     /// The [`StatusFlags`] bits of a unit: what each of its modifiers does to
     /// it ([`ModifierKind::statuses`](bota_core::ModifierKind::statuses)),
     /// and whether it hides, cannot be hurt or channels.
-    fn statuses_of(&self, entity: Entity, stats: &crate::game::Stats) -> u16 {
+    fn statuses_of(&self, entity: Entity, stats: &crate::game::Stats) -> u32 {
         let mut bits = 0;
         let debuff_immune = self
             .modifiers
@@ -3080,6 +3106,25 @@ impl World {
             (self.silenced(entity), StatusFlags::SILENCED),
             (self.rooted(entity), StatusFlags::ROOTED),
             (self.disarmed(entity), StatusFlags::DISARMED),
+            (self.muted(entity), StatusFlags::MUTED),
+            (self.hexed(entity), StatusFlags::HEXED),
+            (self.broken(entity), StatusFlags::BROKEN),
+            (self.taunted(entity), StatusFlags::TAUNTED),
+            (self.leashed(entity), StatusFlags::LEASHED),
+            (stats.ethereal, StatusFlags::ETHEREAL),
+            (debuff_immune, StatusFlags::DEBUFF_IMMUNE),
+            (stats.phased, StatusFlags::PHASED),
+            (
+                stats.flies || stats.unobstructed_movement,
+                StatusFlags::FLYING_MOVEMENT,
+            ),
+            (
+                stats.flies || stats.flying_vision,
+                StatusFlags::FLYING_VISION,
+            ),
+            (self.is_untargetable(entity), StatusFlags::UNTARGETABLE),
+            (stats.out_of_world, StatusFlags::OUT_OF_GAME),
+            (stats.true_sight_immune, StatusFlags::TRUESIGHT_IMMUNE),
         ] {
             if set {
                 bits |= flag;

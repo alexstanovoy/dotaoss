@@ -1874,7 +1874,7 @@ impl ModifierKind {
     }
 
     /// The [`StatusFlags`] bits it sets on whatever wears it.
-    pub fn statuses(self) -> u16 {
+    pub fn statuses(self) -> u32 {
         match self {
             ModifierKind::AstralStepMark { .. } => StatusFlags::SLOWED,
             ModifierKind::StatMod { delta, flags, .. } => {
@@ -2225,7 +2225,7 @@ pub const fn spell_effect(ability: NeutralAbility) -> Option<EffectId> {
 }
 
 /// The [`StatusFlags`] bits a neutral spell's own modifier sets at `level`.
-pub fn spell_statuses(ability: NeutralAbility, level: u8, amount: u16) -> u16 {
+pub fn spell_statuses(ability: NeutralAbility, level: u8, amount: u16) -> u32 {
     let slows = match ability {
         NeutralAbility::Purge => amount > 0,
         _ => spell_buff(ability).is_some_and(|buff| buff.get(crate::Stat::MovePct, level) < 0),

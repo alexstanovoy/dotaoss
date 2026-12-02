@@ -577,7 +577,7 @@ fn shard_makes_gravekeepers_cloak_directly_castable_as_stone_form() {
         !cloak_shard.passive,
         "Shard makes Gravekeeper's Cloak active on the HUD"
     );
-    assert_eq!(cloak_shard.mana_cost, 125);
+    assert_eq!(cloak_shard.mana_cost, Some(125));
     assert_eq!(
         fx.world
             .ability_cooldown(fx.hero, AbilityId::GRAVEKEEPERS_CLOAK, 4),

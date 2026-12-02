@@ -158,7 +158,6 @@ pub struct ResolvedCandidate {
 
 pub struct SeatCandidateTable<'a> {
     context: OrderContext<'a>,
-    neutral: Option<ItemView>,
     neutral_enabled: bool,
     schema_version: u32,
     descriptor_digest: u64,
@@ -206,14 +205,8 @@ impl<'a> SeatCandidateTable<'a> {
         if !context.bounded() {
             return None;
         }
-        let neutral = session.my_neutral_item_view();
         let neutral_enabled = session.statics().metadata().neutral_items;
-        let controlled_bodies = bodies(
-            &context,
-            neutral.as_ref(),
-            neutral_enabled,
-            session.own_courier(),
-        );
+        let controlled_bodies = bodies(&context, neutral_enabled, session.own_courier());
         assert!(controlled_bodies.len() <= MAX_CONTROLLED_BODIES);
         let active_body = match active {
             Some(id) => Some(
@@ -230,7 +223,6 @@ impl<'a> SeatCandidateTable<'a> {
         let seat_actions = seat_actions(session, &context);
         Some(Self {
             context,
-            neutral,
             neutral_enabled,
             schema_version: CANDIDATE_SCHEMA_VERSION,
             descriptor_digest: descriptor_digest(),
@@ -337,12 +329,7 @@ impl<'a> SeatCandidateTable<'a> {
             CandidateOrder::Glyph => self.seat_actions.glyph,
             CandidateOrder::Scan(_) => self.seat_actions.scan,
             CandidateOrder::CraftNeutral(index) => self.seat_actions.neutral_craft[index].legality,
-            _ => check(
-                &self.context,
-                self.neutral.as_ref(),
-                self.neutral_enabled,
-                issued,
-            ),
+            _ => check(&self.context, self.neutral_enabled, issued),
         };
         Some(ResolvedCandidate { issued, legality })
     }
@@ -448,7 +435,6 @@ fn has_effect(unit: &UnitView, effect: EffectId) -> bool {
 
 fn bodies(
     context: &OrderContext<'_>,
-    neutral: Option<&ItemView>,
     neutral_enabled: bool,
     courier: Option<&UnitView>,
 ) -> Vec<BodyCandidate> {
@@ -456,8 +442,11 @@ fn bodies(
     let mut bodies = Vec::new();
     if let Some(id) = main {
         if let Some(hero) = context.view.unit(id) {
-            bodies.push(live_body(context, hero, neutral, neutral_enabled));
+            bodies.push(live_body(context, hero, neutral_enabled));
         } else if let Some(kit) = &context.player.kit {
+            let neutral = kit
+                .neutral
+                .and_then(|eq| crate::neutral_as_item(eq, context.player.slot));
             bodies.push(body_row(
                 context,
                 None,
@@ -469,7 +458,7 @@ fn bodies(
                     abilities: &kit.abilities,
                     items: &kit.items,
                     scroll: kit.town_portal.as_ref(),
-                    neutral,
+                    neutral: neutral.as_ref(),
                 },
                 neutral_enabled,
             ));
@@ -477,13 +466,10 @@ fn bodies(
     }
     let courier_id = courier.map(|unit| unit.id);
     let owned = |unit: &&UnitView| {
-        unit.team == context.player.team
-            && unit.owner == Some(context.player.slot)
-            && Some(unit.id) != main
-            && !scripted_illusion(unit)
+        context.controls(unit) && Some(unit.id) != main && !scripted_illusion(unit)
     };
     if let Some(unit) = courier.filter(owned) {
-        bodies.push(live_body(context, unit, None, neutral_enabled));
+        bodies.push(live_body(context, unit, neutral_enabled));
     }
     bodies.extend(
         context
@@ -492,7 +478,7 @@ fn bodies(
             .iter()
             .filter(owned)
             .filter(|unit| Some(unit.id) != courier_id)
-            .map(|unit| live_body(context, unit, None, neutral_enabled)),
+            .map(|unit| live_body(context, unit, neutral_enabled)),
     );
     bodies
 }
@@ -531,13 +517,11 @@ impl<'a> BodyKit<'a> {
     }
 }
 
-fn live_body(
-    context: &OrderContext<'_>,
-    unit: &UnitView,
-    neutral: Option<&ItemView>,
-    neutral_enabled: bool,
-) -> BodyCandidate {
+fn live_body(context: &OrderContext<'_>, unit: &UnitView, neutral_enabled: bool) -> BodyCandidate {
     let named = (Some(unit.id) != context.player.unit).then_some(unit.id);
+    let neutral = unit
+        .neutral
+        .and_then(|eq| crate::neutral_as_item(eq, unit.owner.unwrap_or(context.player.slot)));
     body_row(
         context,
         named,
@@ -549,7 +533,7 @@ fn live_body(
             abilities: &unit.abilities,
             items: &unit.items,
             scroll: unit.town_portal.as_ref(),
-            neutral,
+            neutral: neutral.as_ref(),
         },
         neutral_enabled,
     )
@@ -577,7 +561,6 @@ fn body_row(
     let check_order = |order| {
         check(
             context,
-            kit.neutral,
             neutral_enabled,
             IssuedOrder {
                 unit,
@@ -636,7 +619,7 @@ fn ability_candidate(
         slot,
         descriptor_id: ability.id,
         aim: ability.aim,
-        range: ability.range,
+        range: ability.range.unwrap_or(0),
         target,
         readiness,
         legality: check(Order::Cast {
@@ -690,24 +673,13 @@ fn default_target(
     }
 }
 
-fn check(
-    context: &OrderContext<'_>,
-    neutral: Option<&ItemView>,
-    neutral_enabled: bool,
-    issued: IssuedOrder,
-) -> OrderLegality {
+fn check(context: &OrderContext<'_>, neutral_enabled: bool, issued: IssuedOrder) -> OrderLegality {
     if let Order::Use {
         slot: ItemSlot::NEUTRAL,
         target,
     } = issued.order
     {
-        return context.check_use_neutral(
-            neutral_enabled,
-            issued.unit,
-            neutral.filter(|_| issued.unit.is_none()),
-            target,
-            issued.queue,
-        );
+        return context.check_use_neutral(neutral_enabled, issued.unit, target, issued.queue);
     }
     context.check_bounded(issued.unit, issued.order, issued.queue)
 }

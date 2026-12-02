@@ -91,7 +91,7 @@ fn run(resist: i32, dire_at: i32) -> (Option<bota_proto::ActionPhaseView>, Vec<V
         .unwrap()
         .units
         .iter()
-        .find(|u| u.neutral.is_some())
+        .find(|u| u.neutral_creep.is_some())
         .map(|u| u.id)
         .expect("neutral in view");
     let cast = sessions[1]

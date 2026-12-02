@@ -4040,6 +4040,14 @@ pub enum UnitKind {
     TwinGate,
     /// A Tormentor (`npc_dota_miniboss`): an immobile ancient boss in the corner chasm.
     Tormentor,
+    /// A Sentry Ward.
+    WardSentry,
+    /// A ward-class unit created by an ability.
+    WardCombat,
+    /// A hero-like unit, such as Spirit Bear or a Brewling.
+    CreepHero,
+    /// A player-owned summoned creep.
+    Summon,
 }
 
 /// How strong a lane creep spawned: Dota's plain, super and mega creeps, each a unit of its own

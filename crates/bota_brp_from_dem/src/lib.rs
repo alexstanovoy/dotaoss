@@ -546,7 +546,6 @@ mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            for_sale: false,
             owner: SlotId(0),
             selling: Some(false),
             dispenser: None,

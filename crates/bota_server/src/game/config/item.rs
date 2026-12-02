@@ -68,7 +68,6 @@ pub fn item_view(
         }),
         range: def.map_or(0, |def| def.cast_range),
         aim: def.and_then(|def| def.aim),
-        for_sale: false,
         owner: stack.owner,
         selling: Some(stack.for_sale),
         dispenser: (stack.id == ItemId::WARD_DISPENSER).then_some(DispenserView {
@@ -80,7 +79,7 @@ pub fn item_view(
         disassembly: bota_core::disassembly(stack.id, stack.disassemble_until.saturating_sub(now)),
         rune: stack.rune.map(|rune| StoredRune {
             kind: rune.kind,
-            ticks_left: rune.ticks_left,
+            ticks_left: Some(rune.ticks_left),
         }),
     }
 }

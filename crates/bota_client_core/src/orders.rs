@@ -416,12 +416,8 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
             (unit.abilities.get(usize::from(slot.0)).map(|a| a.id), None)
         }
         (Order::Use { slot, .. }, Some(unit)) => {
-            let is_own_hero = issued.unit.is_none()
-                || session
-                    .own_hero()
-                    .is_some_and(|hero| Some(hero.id) == issued.unit);
-            let item = if slot == ItemSlot::NEUTRAL && is_own_hero {
-                session.my_neutral_slot().map(|eq| eq.artifact)
+            let item = if slot == ItemSlot::NEUTRAL {
+                unit.neutral.map(|eq| eq.artifact)
             } else {
                 item_in(unit, slot).map(|i| i.id)
             };
@@ -518,7 +514,6 @@ mod tests {
             mana_cost: 75,
             range: 0,
             aim: Some(bota_proto::Aim::Building),
-            for_sale: false,
             owner: bota_proto::SlotId(0),
             selling: Some(false),
             dispenser: None,
@@ -530,21 +525,15 @@ mod tests {
         };
         hero.town_portal = Some(tp);
         hero.items = vec![None, None, None, None, None, None, Some(tp)];
+        hero.neutral = Some(bota_proto::NeutralEquipmentView {
+            artifact: bota_proto::ItemId::BLINK_DAGGER,
+            enchantment: None,
+            cooldown_left: 0,
+            mana_cost: Some(0),
+            active: false,
+        });
         let view = crate::session::tests::view_at(10, vec![hero.clone()]);
         session.ingest_snapshot(view, &mut ()).unwrap();
-        session
-            .ingest_events(
-                10,
-                &[bota_proto::EventKind::NeutralEquipped {
-                    slot: bota_proto::SlotId(0),
-                    artifact: bota_proto::ItemId::BLINK_DAGGER,
-                    enchantment: bota_proto::ItemId(0),
-                    enchantment_level: 0,
-                    tier: 1,
-                }],
-                &mut (),
-            )
-            .unwrap();
 
         let explicit_tp = IssuedOrder {
             unit: Some(hero.id),

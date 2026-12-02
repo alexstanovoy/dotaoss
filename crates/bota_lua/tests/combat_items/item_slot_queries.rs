@@ -119,6 +119,7 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
             town_portal: body.town_portal,
             sellable_slots: 0,
             reincarnating: false,
+            neutral: None,
         };
         let player = view
             .players
@@ -216,14 +217,22 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
     let enchantment = bota_core::item_by_key("item_enhancement_quickened").unwrap();
     let mut view = session.current().unwrap().clone();
     view.tick += 1;
-    let events = vec![bota_proto::EventKind::NeutralEquipped {
-        slot,
+    let player_id = view.player(slot).unwrap().unit.unwrap();
+    view.units
+        .iter_mut()
+        .find(|unit| unit.id == player_id)
+        .unwrap()
+        .neutral = Some(bota_proto::NeutralEquipmentView {
         artifact,
-        enchantment,
-        enchantment_level: 1,
-        tier: 1,
-    }];
-    support::ingest_tick(session, view, events);
+        enchantment: Some(bota_proto::NeutralEnchantmentView {
+            item: enchantment,
+            level: 1,
+        }),
+        cooldown_left: 0,
+        mana_cost: (slot != SlotId(2)).then_some(0),
+        active: false,
+    });
+    support::ingest_tick(session, view, Vec::new());
     assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);
     let mut lua = team(
         Team::Radiant,
@@ -278,14 +287,22 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
     for slot in [enemy, ally] {
         let mut view = session.current().unwrap().clone();
         view.tick += 1;
-        let events = vec![bota_proto::EventKind::NeutralEquipped {
-            slot,
+        let player_id = view.player(slot).unwrap().unit.unwrap();
+        view.units
+            .iter_mut()
+            .find(|unit| unit.id == player_id)
+            .unwrap()
+            .neutral = Some(bota_proto::NeutralEquipmentView {
             artifact,
-            enchantment,
-            enchantment_level: 1,
-            tier: 1,
-        }];
-        support::ingest_tick(session, view, events);
+            enchantment: Some(bota_proto::NeutralEnchantmentView {
+                item: enchantment,
+                level: 1,
+            }),
+            cooldown_left: 0,
+            mana_cost: (slot != SlotId(2)).then_some(0),
+            active: false,
+        });
+        support::ingest_tick(session, view, Vec::new());
         assert_eq!(session.neutral_item_view(slot).unwrap().id, artifact);
         let turn = lua.think(session).unwrap();
         support::assert_ran_clean(&turn);

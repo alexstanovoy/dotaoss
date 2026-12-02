@@ -249,7 +249,8 @@ fn lich_edda_rank_five_sinister_gaze_never_trips_channel_bound() {
     let uid = h.seat_view(0).player(SlotId(0)).unwrap().unit.unwrap();
     let level = h.seat_view(0).unit(uid).unwrap().abilities[usize::from(gaze.0)].level;
     assert_eq!(
-        level, 5,
+        level,
+        Some(5),
         "Eldwurm's Edda must raise Sinister Gaze to level 5"
     );
     let foe = h.handle_of(0, h.local.hero_of(1).unwrap()).unwrap();

@@ -33,7 +33,7 @@ fn shown(world: &World, unit: Entity) -> Vec<(Ab, u8)> {
         .expect("own unit")
         .abilities
         .iter()
-        .map(|ability| (ability.id, ability.level))
+        .map(|ability| (ability.id, ability.level.unwrap()))
         .collect()
 }
 

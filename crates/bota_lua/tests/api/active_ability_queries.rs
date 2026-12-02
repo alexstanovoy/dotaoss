@@ -113,7 +113,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         );
         assert_eq!(
             sessions[caster].own_hero().expect("hero").abilities[0].level,
-            1
+            Some(1)
         );
         let mut readers = [
             reader(Team::Radiant, SlotId(0), caster),
@@ -280,7 +280,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                     .iter_mut()
                     .find(|entry| entry.id == AbilityId::DISMEMBER)
                     .expect("dismember slot")
-                    .level = 1;
+                    .level = Some(1);
                 unit.statuses.bits &=
                     !(bota_proto::StatusFlags::CHANNELLING | bota_proto::StatusFlags::CASTING);
                 unit.statuses.bits |= if phase == 1 {
@@ -312,6 +312,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
                     town_portal: unit.town_portal,
                     sellable_slots: 0,
                     reincarnating: false,
+                    neutral: None,
                 };
                 view.units.retain(|unit| unit.id != own);
                 view.aggro.clear();

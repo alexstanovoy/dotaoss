@@ -70,7 +70,7 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<ClientSession>, Entity, En
         .expect("actor view")
         .units
         .iter()
-        .filter(|unit| unit.neutral == Some(bota_core::NeutralKind::Kobold.id()))
+        .filter(|unit| unit.neutral_creep == Some(bota_core::NeutralKind::Kobold.id()))
         .min_by_key(|unit| {
             let x = i64::from(unit.pos.x.raw) - i64::from(at(observer, 9450, 9450).x.raw);
             let y = i64::from(unit.pos.y.raw) - i64::from(at(observer, 9450, 9450).y.raw);

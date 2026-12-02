@@ -103,6 +103,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
             "CanBeSeen",
             "GetLevel",
             "IsInvulnerable",
+            "GetStatusFlags",
             "IsMagicImmune",
             "IsChanneling",
             "IsUsingAbility",
@@ -267,6 +268,9 @@ fn unit_read(
     let unit = state.unit(id);
     let dead = state.is_dead_hero(id);
     let value = match name {
+        "GetStatusFlags" => state.visible_unit(id).map_or(Value::Nil, |known| {
+            Value::Number(f64::from(known.unit.statuses.bits))
+        }),
         "HasScepter" => Value::Boolean(
             state
                 .player(id)
@@ -774,9 +778,7 @@ fn compat_predicate(
         let unit = &known.unit;
         match name {
             // Controls kept by [`bota_core::projected_order_controls`] (Hex, Doom, Duel, Cyclone).
-            "IsMuted" => unit.effects.iter().any(|effect| {
-                bota_core::projected_order_controls(effect.id).has(bota_core::ModFlags::MUTED)
-            }),
+            "IsMuted" => unit.statuses.bits & StatusFlags::MUTED != 0,
             "IsNightmared" => unit
                 .effects
                 .iter()
@@ -795,7 +797,8 @@ fn compat_predicate(
             }
             "HasInvisibility" => {
                 let ability = unit.abilities.iter().any(|ability| {
-                    ability.level > 0 && INVISIBILITY_ABILITIES.contains(&ability.id)
+                    ability.level.is_some_and(|level| level > 0)
+                        && INVISIBILITY_ABILITIES.contains(&ability.id)
                 });
                 let item = unit
                     .items
@@ -846,30 +849,18 @@ fn workshop_unit_query(
             };
             Value::Number(f64::from(value))
         }
-        WorkshopUnitQuery::Hexed => {
-            let effects = known.map_or(&[][..], |known| &known.unit.effects);
-            vm.charge_fuel(effects.len() as u64)?;
-            Value::Boolean(effects.iter().any(|effect| hex_effect(effect.id)))
-        }
+        WorkshopUnitQuery::Hexed => Value::Boolean(
+            known.is_some_and(|known| known.unit.statuses.bits & StatusFlags::HEXED != 0),
+        ),
         WorkshopUnitQuery::Ancient => Value::Boolean(known.is_some_and(|known| {
             known
                 .unit
-                .neutral
+                .neutral_creep
                 .and_then(bota_core::NeutralKind::of)
                 .is_some_and(|kind| kind.def().ancient)
         })),
     };
     vm.results(&[value])
-}
-
-fn hex_effect(effect: EffectId) -> bool {
-    matches!(
-        effect,
-        EffectId::LION_VOODOO
-            | EffectId::SHADOW_SHAMAN_VOODOO
-            | EffectId::POISON_TOUCH_HEX
-            | EffectId(186)
-    )
 }
 
 fn stage3_unit_read(
@@ -922,7 +913,7 @@ fn stage3_unit_read(
 }
 
 fn attack_immune(unit: &UnitView) -> bool {
-    if unit.statuses.bits & StatusFlags::INVULNERABLE != 0 {
+    if unit.statuses.bits & (StatusFlags::INVULNERABLE | StatusFlags::ETHEREAL) != 0 {
         return true;
     }
     let ethereal = unit.effects.iter().any(|effect| {
@@ -954,7 +945,9 @@ fn numeric_stage3_read(unit: Option<&UnitView>, name: &str) -> f64 {
         "GetSpellAmp" => unit.map_or(0.0, |u| f64::from(carried_of(u).spell_amp_pct) / 100.0),
         "GetOffensivePower" => unit.map_or(0.0, offensive_power),
         "GetMagicResist" => unit.map_or(0.25, |u| fixed_f64(u.magic_resist)),
-        "GetCurrentVisionRange" => unit.map_or(0.0, |u| f64::from(u.vision_radius.to_int())),
+        "GetCurrentVisionRange" => unit.map_or(0.0, |u| {
+            f64::from(u.vision_radius.unwrap_or_default().to_int())
+        }),
         _ => 0.0,
     }
 }
@@ -992,8 +985,16 @@ fn offensive_power(unit: &UnitView) -> f64 {
     } else {
         unit.abilities
             .iter()
-            .filter(|ab| ab.level > 0 && ab.cooldown_left == 0 && ab.mana_cost <= unit.mana)
-            .map(|ab| f64::from(bota_client_core::ability_base_damage(ab.id, ab.level).max(0)))
+            .filter(|ab| {
+                ab.level.is_some_and(|level| level > 0)
+                    && ab.cooldown_left == 0
+                    && ab.mana_cost.is_some_and(|cost| cost <= unit.mana)
+            })
+            .map(|ab| {
+                f64::from(
+                    bota_client_core::ability_base_damage(ab.id, ab.level.unwrap_or(0)).max(0),
+                )
+            })
             .sum()
     };
     attack + spells

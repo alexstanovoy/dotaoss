@@ -162,10 +162,9 @@ fn effect(id: EffectId) -> EffectView {
     }
 }
 
-/// `IsMuted` as the server's control reads the effects a unit shows: Nullifier's dispel is no
-/// mute, while Doom, Duel and a Hex are.
+/// IsMuted uses the body's resolved condition alongside its reported effects.
 #[test]
-fn is_muted_follows_the_effects_that_keep_a_unit_from_its_items() {
+fn is_muted_reports_the_received_status_flag() {
     for (shown, muted) in [
         (vec![], false),
         (vec![effect(EffectId(191))], false),
@@ -183,11 +182,15 @@ fn is_muted_follows_the_effects_that_keep_a_unit_from_its_items() {
                 .find(|unit| unit.id == own)
                 .expect("hero");
             unit.effects = shown.clone();
+            if muted {
+                unit.statuses.bits |= bota_proto::StatusFlags::MUTED;
+            }
         });
         let mut lua = team();
         let script = format!(
             "function Think()
                 assert(GetBot():IsMuted() == {muted})
+                assert((math.floor(GetBot():GetStatusFlags() / 65536) % 2 ~= 0) == {muted})
                 GetBot():Action_MoveToLocation(Vector(123,456,0))
             end"
         );

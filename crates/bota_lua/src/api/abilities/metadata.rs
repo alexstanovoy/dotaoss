@@ -91,7 +91,10 @@ fn channel(state: &State, identity: Identity) -> Value {
     let time = if let Some(id) = identity.ability_id() {
         let level = match identity {
             Identity::Innate { .. } => 1,
-            _ => identity.active_entry(state).map_or(0, |a| a.level),
+            _ => identity
+                .active_entry(state)
+                .and_then(|a| a.level)
+                .unwrap_or(0),
         };
         bota_core::ability_channel_time(id, level)
     } else if let Some(id) = identity.item_id() {
@@ -443,7 +446,8 @@ fn required_hero_level(
             let current = state
                 .ability_book(unit)
                 .and_then(|book| book.iter().find(|entry| entry.id == group))
-                .map_or(raw_level, |entry| entry.level);
+                .and_then(|entry| entry.level)
+                .unwrap_or(raw_level);
             if current >= def.max_level {
                 200
             } else {

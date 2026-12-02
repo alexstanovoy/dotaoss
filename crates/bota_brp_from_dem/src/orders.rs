@@ -349,9 +349,10 @@ impl OrderDecoder {
                             target: Target::Pos(p),
                         })
                     }),
-                unit_orders::ATTACK_MOVE | unit_orders::PATROL => pos.map(|p| Order::Attack {
+                unit_orders::ATTACK_MOVE => pos.map(|p| Order::Attack {
                     target: Target::Pos(p),
                 }),
+                unit_orders::PATROL => pos.map(|to| Order::Patrol { to }),
                 unit_orders::ATTACK_TARGET => target_entity
                     .map(|id| Order::Attack {
                         target: Target::Unit(id),
@@ -882,6 +883,38 @@ fn opcode_name(opcode: i32) -> &'static str {
 mod tests {
     use super::*;
     use dotadem::message::dota::SpectatorUnitOrders;
+
+    #[test]
+    fn patrol_opcode_preserves_the_destination() {
+        let mut decoder = OrderDecoder::new();
+        let mut coverage = OrderCoverage::default();
+        let context = OrderContext {
+            slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            hero_of_slot: &|_| Some((100, HeroId::AXE)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|_| None,
+            item_slot_of_entity: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        let position = encode_vector_pos(100.0, 200.0);
+        let mut message = SpectatorUnitOrders::decode(&position).expect("patrol position");
+        message.entindex = Some(2);
+        message.order_type = Some(unit_orders::PATROL);
+        decoder.on_message(&message, &context, &mut coverage);
+        let orders = decoder.drain_tick();
+        assert_eq!(orders.len(), 1);
+        assert_eq!(
+            orders[0].order,
+            Order::Patrol {
+                to: source2_to_vec2(100.0, 200.0)
+            }
+        );
+        assert_eq!(coverage.unmapped_total, 0);
+    }
 
     #[test]
     fn move_item_proto3_default_target_zero_maps_to_slot_zero() {

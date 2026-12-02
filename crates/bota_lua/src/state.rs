@@ -38,7 +38,6 @@ pub(crate) struct Player {
     pub net_worth: Option<i32>,
     pub kit: Option<Kit>,
     pub stash: Option<Vec<Option<ItemView>>>,
-    neutral_item: Option<ItemView>,
     pub respawn_left: u32,
     /// The seat's buyback, as its own side is told it.
     pub buyback: Option<bota_proto::BuybackView>,
@@ -129,6 +128,7 @@ pub(crate) struct Snapshot {
     pub tick: u32,
     pub game_tick: u32,
     pub day_tick: u32,
+    pub time_of_day_override: Option<bota_proto::TimeOfDayOverride>,
     pub horn: u32,
     pub map: &'static bota_core::MapDef,
     pub players: Vec<Player>,
@@ -177,6 +177,7 @@ impl Snapshot {
             tick: view.tick,
             game_tick: view.game_tick(),
             day_tick: view.day_tick(),
+            time_of_day_override: view.time_of_day_override,
             horn: session.statics().metadata().rules.pregame_ticks,
             map: session.map(),
             players: view
@@ -288,9 +289,6 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
         net_worth: own.then_some(player.current_net_worth).flatten(),
         kit: own.then(|| player.kit.clone()).flatten(),
         stash: own.then(|| player.stash.clone()).flatten(),
-        neutral_item: own
-            .then(|| session.neutral_item_view(player.slot))
-            .flatten(),
         respawn_left: player.respawn_left,
         buyback: own.then_some(player.buyback).flatten(),
         scepter_active: own.then_some(player.scepter_active).flatten(),
@@ -805,28 +803,34 @@ impl State {
             .or_else(|| self.unit(id).map(|unit| unit.abilities.as_slice()))
     }
 
-    pub fn item(&self, id: EntityId, slot: ItemSlot) -> Option<&ItemView> {
+    pub fn item(&self, id: EntityId, slot: ItemSlot) -> Option<ItemView> {
         Self::item_on(self.player(id), self.unit(id), slot)
     }
 
-    pub fn item_on<'a>(
-        player: Option<&'a Player>,
-        unit: Option<&'a UnitView>,
+    pub fn item_on(
+        player: Option<&Player>,
+        unit: Option<&UnitView>,
         slot: ItemSlot,
-    ) -> Option<&'a ItemView> {
+    ) -> Option<ItemView> {
         let kit = player.and_then(|player| player.kit.as_ref());
         match usize::from(slot.0) {
             index @ 0..=8 => kit
                 .map(|kit| kit.items.as_slice())
                 .or_else(|| unit.map(|unit| unit.items.as_slice()))?
-                .get(index)?
-                .as_ref(),
-            index @ 9..=14 => player?.stash.as_ref()?.get(index - 9)?.as_ref(),
+                .get(index)
+                .copied()
+                .flatten(),
+            index @ 9..=14 => player?.stash.as_ref()?.get(index - 9).copied().flatten(),
             index if index == usize::from(ItemSlot::TOWN_PORTAL.0) => kit
                 .map(|kit| &kit.town_portal)
                 .or_else(|| unit.map(|unit| &unit.town_portal))?
-                .as_ref(),
-            index if index == usize::from(ItemSlot::NEUTRAL.0) => player?.neutral_item.as_ref(),
+                .to_owned(),
+            index if index == usize::from(ItemSlot::NEUTRAL.0) => {
+                let slot = player.map(|player| player.slot).or_else(|| unit?.owner)?;
+                let equipment = kit.and_then(|kit| kit.neutral).or_else(|| unit?.neutral)?;
+                equipment.mana_cost?;
+                bota_client_core::neutral_as_item(equipment, slot)
+            }
             _ => None,
         }
     }

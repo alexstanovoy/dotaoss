@@ -404,7 +404,7 @@ fn learned(unit: &UnitView) -> Vec<u8> {
     unit.abilities
         .iter()
         .filter(|ability| ability.max_level > 1)
-        .map(|ability| ability.level)
+        .map(|ability| ability.level.unwrap())
         .collect()
 }
 
@@ -435,6 +435,15 @@ fn a_player_orders_an_enemy_hero_the_panel_spawned_as_its_own() {
 fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
     let mut demo = Demo::hero_demo();
     let pudge = demo.spawn_enemy(HeroId::PUDGE);
+    let learned_enemy = |demo: &Demo| {
+        let world = demo.local.world();
+        learned(
+            world
+                .view_full()
+                .unit(crate::game::wire_id(world.seats[1].unit.unwrap()))
+                .unwrap(),
+        )
+    };
     demo.cheat_at(pudge, Cheat::Levels { count: 1 });
     assert_eq!(
         demo.row_of(pudge).level,
@@ -449,7 +458,7 @@ fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
         },
     );
     assert_eq!(
-        learned(demo.unit(pudge))[0],
+        learned_enemy(&demo)[0],
         1,
         "a point learned its first ability"
     );
@@ -467,16 +476,12 @@ fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
         .filter(|ability| ability.max_level > 1)
         .map(|ability| ability.max_level)
         .collect();
-    assert_eq!(
-        learned(demo.unit(pudge)),
-        maxed,
-        "LEVEL MAX learned everything"
-    );
+    assert_eq!(learned_enemy(&demo), maxed, "LEVEL MAX learned everything");
     demo.cheat_at(pudge, Cheat::UnlearnAbilities);
     assert!(
-        learned(demo.unit(pudge)).iter().all(|level| *level == 0),
+        learned_enemy(&demo).iter().all(|level| *level == 0),
         "every point came back: {:?}",
-        learned(demo.unit(pudge))
+        learned_enemy(&demo)
     );
     assert_eq!(
         demo.row_of(pudge).level,
@@ -490,7 +495,7 @@ fn a_player_levels_an_enemy_hero_and_learns_unlearns_and_maxes_its_abilities() {
         },
     );
     assert_eq!(
-        learned(demo.unit(pudge))[3],
+        learned_enemy(&demo)[3],
         1,
         "the points are there to spend again"
     );
@@ -1634,11 +1639,15 @@ fn unlearning_abilities_turns_off_active_rot_and_stops_its_burn() {
     );
 
     demo.cheat_at(pudge, Cheat::UnlearnAbilities);
+    let world = demo.local.world();
+    let real = world.seats[1].unit.expect("Pudge");
+    let sheet = world.view_full();
     assert_eq!(
-        demo.unit(pudge).abilities[usize::from(rot.0)].level,
-        0,
+        sheet.unit(crate::game::wire_id(real)).unwrap().abilities[usize::from(rot.0)].level,
+        Some(0),
         "Rot level was zeroed"
     );
+    assert_eq!(demo.unit(pudge).abilities[usize::from(rot.0)].level, None);
     assert!(
         !demo.unit(pudge).abilities[usize::from(rot.0)].on,
         "Rot toggle must be off after unlearning"
@@ -2688,7 +2697,11 @@ fn level_max_takes_the_attribute_bonus_to_its_last_level_for_pudge_and_shadow_fi
 fn a_learn_ability_cheat_raises_one_ability_of_the_selected_enemy_without_a_point() {
     let mut demo = Demo::hero_demo();
     let enemy = demo.spawn_enemy(HeroId::PUDGE);
-    let level_of = |demo: &Demo, slot: usize| demo.unit(enemy).abilities[slot].level;
+    let level_of = |demo: &Demo, slot: usize| {
+        let world = demo.local.world();
+        let body = world.seats[1].unit.unwrap();
+        world.abilities.get(body).unwrap().slots[slot].level
+    };
     assert_eq!(demo.unit(enemy).level, 1, "a hero of the first level");
     assert_eq!(level_of(&demo, 0), 0);
     let max = demo.unit(enemy).abilities[0].max_level;
@@ -2745,7 +2758,7 @@ fn a_free_level_leaves_the_heros_own_point_for_an_ordinary_learn_at_the_same_lev
             .expect("the hero")
             .abilities
             .iter()
-            .map(|ability| ability.level)
+            .map(|ability| ability.level.unwrap())
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -2783,7 +2796,12 @@ fn a_free_level_raises_the_whole_learn_group_of_the_slot_and_nothing_else() {
     );
     for (was, now) in before.iter().zip(after) {
         let together = bota_core::learn_group(was.id) == group;
-        assert_eq!(now.level, was.level + u8::from(together), "{:?}", was.id);
+        assert_eq!(
+            now.level,
+            was.level.map(|level| level + u8::from(together)),
+            "{:?}",
+            was.id
+        );
     }
 }
 

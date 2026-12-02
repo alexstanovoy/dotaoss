@@ -72,9 +72,7 @@ fn a_tier_opens_at_its_level_and_takes_one_talent_of_two_for_no_skill_point() {
         Some(TalentView {
             slot: SlotId(0),
             learned: Talents::default(),
-            learnable: Talents::default(),
             attribute_bonus: 0,
-            attribute_bonus_learnable: false,
             may_learn: Some(set(&[0, 1])),
             may_learn_attribute_bonus: Some(true),
         })
@@ -91,9 +89,7 @@ fn a_tier_opens_at_its_level_and_takes_one_talent_of_two_for_no_skill_point() {
         Some(TalentView {
             slot: SlotId(0),
             learned: set(&[1]),
-            learnable: Talents::default(),
             attribute_bonus: 0,
-            attribute_bonus_learnable: false,
             may_learn: Some(Talents::default()),
             may_learn_attribute_bonus: Some(true),
         }),
@@ -264,7 +260,7 @@ fn learning_a_talent_leaves_a_cast_point_under_way() {
 }
 
 #[test]
-fn the_other_side_sees_learned_talents_while_it_sees_the_hero_and_its_own_through_death() {
+fn talents_stay_private_even_in_sight_and_are_visible_to_allies_through_death() {
     let mut world = two_fiends_at(10);
     assert_eq!(ask_talent(&mut world, 1), Ok(()));
     assert_eq!(
@@ -277,19 +273,8 @@ fn the_other_side_sees_learned_talents_while_it_sees_the_hero_and_its_own_throug
     let beside = world.transform.get(radiant).expect("standing").pos + Vec2::from_ints(100, 0);
     world.transform.get_mut(dire).expect("standing").pos = beside;
     world.step();
-    assert_eq!(
-        told(&world, Some(Team::Dire), 0),
-        Some(TalentView {
-            slot: SlotId(0),
-            learned: set(&[1]),
-            learnable: Talents::default(),
-            attribute_bonus: 0,
-            attribute_bonus_learnable: false,
-            may_learn: None,
-            may_learn_attribute_bonus: None,
-        }),
-        "in sight, what is learned and nothing of what could be: withheld"
-    );
+    assert!(world.shows(Team::Dire, radiant));
+    assert_eq!(told(&world, Some(Team::Dire), 0), None);
     world.bury(vec![(radiant, Some(dire))], &mut Vec::new());
     world.step();
     assert_eq!(

@@ -428,7 +428,7 @@ fn a_kept_kit_is_projected_after_the_body_falls() {
     let unit = shown(&world, None, hero);
     assert_eq!(
         unit.abilities[0].mana_cost,
-        ability_mana_cost(AbilityId::RAZE_NEAR, 1) / 2,
+        Some(ability_mana_cost(AbilityId::RAZE_NEAR, 1) / 2),
         "the living view carries the rate"
     );
     assert_eq!(
@@ -447,7 +447,7 @@ fn a_kept_kit_is_projected_after_the_body_falls() {
     let kit = seat.kit.as_ref().expect("the kit outlives the body");
     assert_eq!(
         kit.abilities[0].mana_cost,
-        ability_mana_cost(AbilityId::RAZE_NEAR, 1),
+        Some(ability_mana_cost(AbilityId::RAZE_NEAR, 1)),
         "the modifier fell with the body, so the kept kit is nominal"
     );
     assert_eq!(kit.items[0].as_ref().map(|item| item.mana_cost), Some(0));
