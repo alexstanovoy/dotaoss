@@ -45,6 +45,19 @@ pub(crate) struct Player {
     pub upgrades: Option<bota_proto::HeroUpgrades>,
 }
 
+impl Player {
+    pub fn owner_upgrades(&self, talents: &[TalentView]) -> bota_client_core::OwnerUpgrades {
+        bota_client_core::OwnerUpgrades {
+            scepter_active: self.scepter_active,
+            upgrades: self.upgrades,
+            talents: talents
+                .iter()
+                .find(|row| row.slot == self.slot)
+                .map(|row| row.learned),
+        }
+    }
+}
+
 /// Scalar statistics received for a body; no inventory, effects or new hidden state.
 #[derive(Clone, Copy)]
 pub(crate) struct UnitStatistics {
@@ -849,42 +862,19 @@ impl State {
             return Ok(Value::Table(table));
         }
         let tracked = self.tracked(id);
-        if let Some(table) = self.unit_identities.table(vm, id)? {
-            if tracked {
-                if self.units.len() >= MAX_HANDLES {
-                    return Err(vm.error("unit handle limit exceeded"));
-                }
-                vm.pin(Value::Table(table))?;
-                self.units.push(id, table);
-            }
-            return Ok(Value::Table(table));
-        }
-        if !tracked {
-            return Ok(Value::Nil);
-        }
-        let methods = self.unit_methods.map_or(Value::Nil, Value::Table);
-        crate::handles::allocate_handle(
+        crate::handles::recover_handle(
             vm,
             &mut self.units,
             &mut self.unit_identities,
-            MAX_HANDLES,
-            "unit handle limit exceeded",
-            methods,
             id,
+            tracked,
+            "unit handle limit exceeded",
+            self.unit_methods.map_or(Value::Nil, Value::Table),
         )
     }
 
     pub fn tracked(&self, id: EntityId) -> bool {
-        self.snapshot.as_ref().is_some_and(|snapshot| {
-            snapshot
-                .units
-                .binary_search_by_key(&id, |known| known.unit.id)
-                .is_ok()
-                || snapshot
-                    .players
-                    .iter()
-                    .any(|player| player.unit == Some(id))
-        })
+        self.known_unit(id).is_some() || self.player(id).is_some()
     }
 
     pub fn retire_handles(&mut self) -> Vec<TableId> {

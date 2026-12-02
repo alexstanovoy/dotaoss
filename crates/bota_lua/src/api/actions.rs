@@ -135,42 +135,13 @@ fn direct_action(
     kind: DirectAction,
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let (action_type, order, once, mode, extra_fuel) = match kind {
-        DirectAction::MoveToLocation => (
-            BotActionType::MoveTo,
-            Order::Move {
-                target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
-            },
-            false,
-            BotActionMode::Replace,
-            0,
-        ),
-        DirectAction::MoveDirectly => (
-            BotActionType::MoveDirectly,
-            Order::Move {
-                target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
-            },
-            false,
-            BotActionMode::Replace,
-            0,
-        ),
-        DirectAction::QueueMoveToLocation => (
-            BotActionType::MoveTo,
-            Order::Move {
-                target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
-            },
-            false,
-            BotActionMode::Queue,
-            8,
-        ),
+    let (action_type, order, once) = match kind {
         DirectAction::MoveToUnit => (
             BotActionType::MoveTo,
             Order::Move {
                 target: Target::Unit(context.unit_id(vm, args, 1)?),
             },
             false,
-            BotActionMode::Replace,
-            0,
         ),
         DirectAction::QueueAttackUnit => {
             let target = context.unit_id(vm, args, 1)?;
@@ -181,14 +152,27 @@ fn direct_action(
                     target: Target::Unit(target),
                 },
                 once,
-                BotActionMode::Queue,
-                0,
             )
         }
+        _ => (
+            if matches!(kind, DirectAction::MoveDirectly) {
+                BotActionType::MoveDirectly
+            } else {
+                BotActionType::MoveTo
+            },
+            Order::Move {
+                target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
+            },
+            false,
+        ),
     };
-    if extra_fuel > 0 {
-        vm.charge_fuel(extra_fuel)?;
+    if matches!(kind, DirectAction::QueueMoveToLocation) {
+        vm.charge_fuel(8)?;
     }
+    let mode = match kind {
+        DirectAction::QueueMoveToLocation | DirectAction::QueueAttackUnit => BotActionMode::Queue,
+        _ => BotActionMode::Replace,
+    };
     context.state.borrow_mut().request_action(
         vm,
         id,

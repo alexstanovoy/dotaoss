@@ -126,22 +126,18 @@ fn install_named(
     names: &[&'static str],
     callback: NamedCallback,
 ) -> Result<(), BindingError> {
-    for &name in names {
-        install_fn(lua, context, table, name, move |ctx, vm, args| {
-            callback(ctx, vm, args, name)
-        })?;
-    }
-    Ok(())
+    let entries = names.iter().map(|&name| (name, name));
+    install_tagged(lua, context, table, entries, callback)
 }
 
 fn install_tagged<T: Copy + Send + Sync + 'static>(
     lua: &mut Lua,
     context: &ApiContext,
     table: Option<TableId>,
-    entries: &[(&'static str, T)],
+    entries: impl IntoIterator<Item = (&'static str, T)>,
     callback: TaggedCallback<T>,
 ) -> Result<(), BindingError> {
-    for &(name, tag) in entries {
+    for (name, tag) in entries {
         install_fn(lua, context, table, name, move |ctx, vm, args| {
             callback(ctx, vm, args, tag)
         })?;
@@ -181,7 +177,7 @@ pub(crate) fn register_tagged_globals<T: Copy + Send + Sync + 'static>(
     entries: &[(&'static str, T)],
     callback: TaggedCallback<T>,
 ) -> Result<(), BindingError> {
-    install_tagged(lua, context, None, entries, callback)
+    install_tagged(lua, context, None, entries.iter().copied(), callback)
 }
 
 pub(crate) fn register_unit(
@@ -220,7 +216,7 @@ pub(crate) fn register_tagged_units<T: Copy + Send + Sync + 'static>(
         lua,
         context,
         Some(context.unit_methods()?),
-        entries,
+        entries.iter().copied(),
         callback,
     )
 }

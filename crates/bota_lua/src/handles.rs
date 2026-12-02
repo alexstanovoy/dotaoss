@@ -180,27 +180,35 @@ impl<I: Copy + Eq + Hash> Pinned<I> {
     }
 }
 
-/// Allocates, configures, witnesses, pins, and registers a new handle table.
-/// Order (`set_metatable` -> `remember` -> `pin` -> `push`) prevents fuel failure from publishing
-/// an unmetatabled handle.
-pub(crate) fn allocate_handle<I: Copy + Eq + Hash + Send + Sync + 'static>(
+/// Recovers a witnessed table or creates one for a live handle. Publish it to the pinned
+/// index only after its metatable, witness, and VM pin have all been installed.
+pub(crate) fn recover_handle<I: Copy + Eq + Hash + Send + Sync + 'static>(
     vm: &mut Vm,
     pinned: &mut Pinned<I>,
     identities: &mut Identities<I>,
-    max_handles: usize,
+    id: I,
+    tracked: bool,
     limit_error: &'static str,
     index_target: Value,
-    id: I,
 ) -> Result<Value, LuaError> {
-    if pinned.len() >= max_handles {
+    let previous = identities.table(vm, id)?;
+    if !tracked {
+        return Ok(previous.map_or(Value::Nil, Value::Table));
+    }
+    if pinned.len() >= crate::state::MAX_HANDLES {
         return Err(vm.error(limit_error));
     }
-    let table = vm.new_table()?;
-    let meta = vm.new_table()?;
-    vm.raw_set_field(meta, b"__index", index_target)?;
-    vm.raw_set_field(meta, b"__metatable", Value::Boolean(false))?;
-    vm.set_metatable(table, Some(meta))?;
-    identities.remember(vm, table, meta, id)?;
+    let table = if let Some(table) = previous {
+        table
+    } else {
+        let table = vm.new_table()?;
+        let meta = vm.new_table()?;
+        vm.raw_set_field(meta, b"__index", index_target)?;
+        vm.raw_set_field(meta, b"__metatable", Value::Boolean(false))?;
+        vm.set_metatable(table, Some(meta))?;
+        identities.remember(vm, table, meta, id)?;
+        table
+    };
     vm.pin(Value::Table(table))?;
     pinned.push(id, table);
     Ok(Value::Table(table))

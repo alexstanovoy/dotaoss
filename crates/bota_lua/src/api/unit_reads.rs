@@ -613,19 +613,25 @@ fn sheet_read(
         return vm.results(&[Value::Number(fallback)]);
     }
     let value = match name {
-        "GetAbilityPoints" => ability_points(&state, snapshot, id, known, player),
-        "GetStashValue" => stash_value(&state, id),
+        "GetAbilityPoints" => ability_points(&state, snapshot, id, known, player).map(f64::from),
+        "GetStashValue" => stash_value(&state, id).map(f64::from),
         "GetAttackProjectileSpeed" => {
             if state.askable(id) {
-                base_definition(&state, id).map(|def| def.projectile_speed.unwrap_or(0))
+                base_definition(&state, id).map(|def| f64::from(def.projectile_speed.unwrap_or(0)))
             } else {
-                Some(-1)
+                Some(-1.0)
             }
         }
+        "GetBaseDamageVariance" => Some(
+            state
+                .askable(id)
+                .then(|| base_definition(&state, id))
+                .flatten()
+                .map_or(-1.0, |def| fixed_f64(bota_core::base_damage_variance(def))),
+        ),
         _ => unreachable!(),
     };
-    let value = value.map_or(Value::Nil, |value| Value::Number(f64::from(value)));
-    vm.results(&[value])
+    vm.results(&[value.map_or(Value::Nil, Value::Number)])
 }
 
 /// The reference sums a teammate bot's stash and answers `-1` (with a logged error) for anyone
@@ -740,26 +746,7 @@ fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
 }
 
 fn variance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let id = context.receiver(vm, args)?;
-    let state = context.state.borrow();
-    let snapshot = state.snapshot(vm)?;
-    vm.charge_fuel(
-        16 + snapshot.units.len() as u64
-            + snapshot.players.len() as u64
-            + snapshot.talents.len() as u64
-            + 64,
-    )?;
-    if !state.or_stale_unit(vm, state.tracked(id).then_some(true), false)? {
-        return vm.results(&[Value::Number(-1.0)]);
-    }
-    let value = if state.askable(id) {
-        base_definition(&state, id)
-            .map(bota_core::base_damage_variance)
-            .map_or(Value::Number(-1.0), |value| Value::Number(fixed_f64(value)))
-    } else {
-        Value::Number(-1.0)
-    };
-    vm.results(&[value])
+    sheet_read(context, vm, args, "GetBaseDamageVariance")
 }
 
 fn compat_predicate(
@@ -892,21 +879,17 @@ fn stage3_unit_read(
                 .iter()
                 .any(|e| matches!(e.id, EffectId::DOMINATED | EffectId::ENCHANT_DOMINATE))
         })),
-        "GetDayTimeVisionRange" => Value::Number(
-            known
-                .and_then(|_| base_definition(&state, id))
-                .map_or(0.0, |def| f64::from(def.day_vision)),
-        ),
-        "GetNightTimeVisionRange" => Value::Number(
-            known
-                .and_then(|_| base_definition(&state, id))
-                .map_or(0.0, |def| f64::from(def.night_vision)),
-        ),
-        "GetBaseMovementSpeed" => Value::Number(
-            known
-                .and_then(|_| base_definition(&state, id))
-                .map_or(0.0, |def| f64::from(def.move_speed)),
-        ),
+        "GetDayTimeVisionRange" | "GetNightTimeVisionRange" | "GetBaseMovementSpeed" => {
+            Value::Number(
+                known
+                    .and_then(|_| base_definition(&state, id))
+                    .map_or(0.0, |def| match name {
+                        "GetDayTimeVisionRange" => f64::from(def.day_vision),
+                        "GetNightTimeVisionRange" => f64::from(def.night_vision),
+                        _ => f64::from(def.move_speed),
+                    }),
+            )
+        }
         _ => Value::Number(numeric_stage3_read(known.map(|k| &k.unit), name)),
     };
     vm.results(&[value])

@@ -1,6 +1,8 @@
 use bota_client_core::AbilityEvalContext;
 use bota_client_core::order_legality::{UnknownReason, Verdict};
-use bota_proto::{AbilityId, AbilitySlot, EntityId, ItemId, ItemSlot, Order, TalentSlot, Target};
+use bota_proto::{
+    AbilityId, AbilitySlot, AbilityView, EntityId, ItemId, ItemSlot, Order, TalentSlot, Target,
+};
 
 use super::context::{ApiContext, register_named_abilities, register_named_units, register_units};
 use super::globals::{integer, seconds, string_bytes, string_id};
@@ -56,34 +58,30 @@ impl Identity {
         }
     }
 
-    pub(super) fn active_entry(self, state: &State) -> Option<&bota_proto::AbilityView> {
-        let book = state.ability_book(self.owner())?;
-        match self {
-            Self::Ability { slot, id, .. } => book
-                .get(usize::from(slot.0))
-                .filter(|entry| entry.id == id)
-                .or_else(|| book.iter().find(|entry| entry.id == id)),
-            Self::SubAbility { id, .. } => book.iter().find(|entry| entry.id == id),
-            _ => None,
-        }
-    }
-
-    pub(super) fn active_slot(self, state: &State) -> Option<AbilitySlot> {
-        let book = state.ability_book(self.owner())?;
+    fn active_position(self, book: &[AbilityView]) -> Option<usize> {
         match self {
             Self::Ability { slot, id, .. }
                 if book
                     .get(usize::from(slot.0))
                     .is_some_and(|entry| entry.id == id) =>
             {
-                Some(slot)
+                Some(usize::from(slot.0))
             }
             Self::Ability { id, .. } | Self::SubAbility { id, .. } => {
-                let pos = book.iter().position(|entry| entry.id == id)?;
-                u8::try_from(pos).ok().map(AbilitySlot)
+                book.iter().position(|entry| entry.id == id)
             }
             _ => None,
         }
+    }
+
+    pub(super) fn active_entry(self, state: &State) -> Option<&AbilityView> {
+        let book = state.ability_book(self.owner())?;
+        book.get(self.active_position(book)?)
+    }
+
+    pub(super) fn active_slot(self, state: &State) -> Option<AbilitySlot> {
+        let position = self.active_position(state.ability_book(self.owner())?)?;
+        u8::try_from(position).ok().map(AbilitySlot)
     }
 
     pub(super) fn order_in(self, state: &State, target: Target) -> Option<Order> {
@@ -120,6 +118,23 @@ pub(super) struct View {
     pub charges: u8,
     pub charge_restore_left: u32,
     pub hidden: bool,
+}
+
+impl View {
+    fn inactive(key: &'static str, level: u8) -> Self {
+        Self {
+            key,
+            level,
+            range: 0,
+            castable: Some(false),
+            learnable: false,
+            mana_cost: 0,
+            cooldown_left: Some(0),
+            charges: 0,
+            charge_restore_left: 0,
+            hidden: false,
+        }
+    }
 }
 
 fn hero_owns_ability(state: &State, unit: EntityId, target: AbilityId) -> bool {
@@ -160,16 +175,8 @@ pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
             .iter()
             .find(|loot| loot.id == id && loot.item == item)?;
         return Some(View {
-            key: bota_core::item_def(item)?.key,
-            level: loot.level,
-            range: 0,
-            castable: Some(false),
-            learnable: false,
-            mana_cost: 0,
-            cooldown_left: Some(0),
             charges: loot.charges.unwrap_or(0),
-            charge_restore_left: 0,
-            hidden: false,
+            ..View::inactive(bota_core::item_def(item)?.key, loot.level)
         });
     }
     let unit = state.unit(identity.owner());
@@ -203,16 +210,8 @@ fn talent_view(state: &State, unit: EntityId, slot: TalentSlot, alive: bool) -> 
             .copied()?
     };
     Some(View {
-        key,
-        level: u8::from(talent.learned.has(slot)),
-        range: 0,
-        castable: Some(false),
         learnable: alive && talent.may_learn.is_some_and(|slots| slots.has(slot)),
-        mana_cost: 0,
-        cooldown_left: Some(0),
-        charges: 0,
-        charge_restore_left: 0,
-        hidden: false,
+        ..View::inactive(key, u8::from(talent.learned.has(slot)))
     })
 }
 
@@ -223,17 +222,12 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
     }
     let definition = bota_core::ability_def(id)?;
     Some(View {
-        key: definition.key,
-        level: 1,
         range: bota_core::ability_cast_range(id, 1),
-        castable: Some(false),
-        learnable: false,
         mana_cost: bota_core::ability_mana_cost(id, 1),
         // Passive innates have no running cooldown. Active ones need a received slot.
         cooldown_left: definition.passive.then_some(0),
-        charges: 0,
-        charge_restore_left: 0,
         hidden: definition.hidden,
+        ..View::inactive(definition.key, 1)
     })
 }
 
@@ -247,7 +241,7 @@ fn ability_view(
     let owner = identity.owner();
     let definition = bota_core::ability_def(id)?;
     let book = state.ability_book(owner)?;
-    if let Some(ability) = identity.active_entry(state) {
+    if let Some(ability) = identity.active_position(book).and_then(|at| book.get(at)) {
         return Some(View {
             key: definition.key,
             level: ability.level.unwrap_or(0),
@@ -276,16 +270,10 @@ fn ability_view(
         .and_then(|entry| entry.level)
         .unwrap_or(0);
     Some(View {
-        key: definition.key,
-        level,
         range: bota_core::ability_cast_range(id, level),
-        castable: Some(false),
-        learnable: false,
         mana_cost: bota_core::ability_mana_cost(id, level.max(1)),
-        cooldown_left: Some(0),
-        charges: 0,
-        charge_restore_left: 0,
         hidden: true,
+        ..View::inactive(definition.key, level)
     })
 }
 
@@ -383,25 +371,20 @@ pub(super) fn handle(
     if let Some(table) = state.abilities.table(identity) {
         return Ok(Value::Table(table));
     }
+    const LIMIT_ERROR: &str = "ability handle limit exceeded";
     if state.abilities.len() >= crate::state::MAX_HANDLES {
-        return Err(vm.error("ability handle limit exceeded"));
+        return Err(vm.error(LIMIT_ERROR));
     }
-    if let Some(table) = state.ability_identities.table(vm, identity)? {
-        vm.pin(Value::Table(table))?;
-        state.abilities.push(identity, table);
-        return Ok(Value::Table(table));
-    }
-    let index = state
-        .ability_index
-        .unwrap_or_else(|| state.ability_methods.map_or(Value::Nil, Value::Table));
-    crate::handles::allocate_handle(
+    crate::handles::recover_handle(
         vm,
         &mut state.abilities,
         &mut state.ability_identities,
-        crate::state::MAX_HANDLES,
-        "ability handle limit exceeded",
-        index,
         identity,
+        true,
+        LIMIT_ERROR,
+        state
+            .ability_index
+            .unwrap_or_else(|| state.ability_methods.map_or(Value::Nil, Value::Table)),
     )
 }
 
@@ -509,12 +492,14 @@ fn read_ability(
     }
     let view = view(&state, identity);
     let value = match name {
-        "IsTrained" | "IsTalent" | "IsUltimate" => training(vm, &state, identity, view, name)?,
-        "GetManaCost"
+        "IsTrained"
+        | "IsTalent"
+        | "IsUltimate"
+        | "GetManaCost"
         | "GetCooldownTimeRemaining"
         | "IsCooldownReady"
         | "GetCurrentCharges"
-        | "GetChargeRestoreTimeRemaining" => read_timing(vm, &state, view, name)?,
+        | "GetChargeRestoreTimeRemaining" => read_observed(vm, &state, identity, view, name)?,
         "IsNull" => Value::Boolean(view.is_none()),
         "GetName" => vm.new_string(view.as_ref().map_or("", |view| view.key).as_bytes())?,
         "GetLevel" => Value::Number(view.as_ref().map_or(0.0, |view| f64::from(view.level))),
@@ -608,7 +593,7 @@ fn statistic_scan_passes(key: Option<&[u8]>) -> u64 {
     }
 }
 
-fn training(
+fn read_observed(
     vm: &mut Vm,
     state: &State,
     identity: Identity,
@@ -616,41 +601,24 @@ fn training(
     name: &str,
 ) -> Result<Value, LuaError> {
     let Some(view) = view else {
-        if state.workshop_layout {
-            return Ok(Value::Boolean(match name {
-                "IsTalent" => matches!(identity, Identity::Talent { .. }),
-                _ => false,
-            }));
+        if !state.workshop_layout {
+            return Err(vm.error("ability is no longer known"));
         }
-        return Err(vm.error("ability is no longer known"));
-    };
-    Ok(Value::Boolean(match name {
-        "IsTrained" => view.level > 0,
-        "IsTalent" => matches!(identity, Identity::Talent { .. }),
-        _ => identity
-            .ability_id()
-            .and_then(bota_core::ability_def)
-            .is_some_and(|definition| definition.ultimate),
-    }))
-}
-
-fn read_timing(
-    vm: &mut Vm,
-    state: &State,
-    view: Option<View>,
-    name: &str,
-) -> Result<Value, LuaError> {
-    let Some(view) = view else {
-        if state.workshop_layout {
-            return Ok(if name == "IsCooldownReady" {
-                Value::Boolean(false)
-            } else {
-                Value::Number(0.0)
-            });
-        }
-        return Err(vm.error("ability is no longer known"));
+        return Ok(match name {
+            "IsTalent" => Value::Boolean(matches!(identity, Identity::Talent { .. })),
+            "IsTrained" | "IsUltimate" | "IsCooldownReady" => Value::Boolean(false),
+            _ => Value::Number(0.0),
+        });
     };
     Ok(match name {
+        "IsTrained" => Value::Boolean(view.level > 0),
+        "IsTalent" => Value::Boolean(matches!(identity, Identity::Talent { .. })),
+        "IsUltimate" => Value::Boolean(
+            identity
+                .ability_id()
+                .and_then(bota_core::ability_def)
+                .is_some_and(|definition| definition.ultimate),
+        ),
         "GetManaCost" => Value::Number(f64::from(view.mana_cost)),
         "GetCurrentCharges" => Value::Number(f64::from(view.charges)),
         "GetChargeRestoreTimeRemaining" => Value::Number(seconds(view.charge_restore_left)),
@@ -951,15 +919,7 @@ pub(super) fn owner_context(state: &State, owner: EntityId) -> AbilityEvalContex
         context.talent_tree = bota_core::hero_def(player.hero).and_then(|hero| hero.talents);
         context.talent_keys = bota_core::hero_talent_keys(player.hero);
     }
-    context.with_owner(bota_client_core::OwnerUpgrades {
-        scepter_active: player.scepter_active,
-        upgrades: player.upgrades,
-        talents: snapshot
-            .talents
-            .iter()
-            .find(|row| row.slot == player.slot)
-            .map(|row| row.learned),
-    })
+    context.with_owner(player.owner_upgrades(&snapshot.talents))
 }
 
 /// A named special value at `level`, with what `context` knows of its owner's bonuses.

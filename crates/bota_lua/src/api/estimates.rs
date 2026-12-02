@@ -141,25 +141,17 @@ fn mitigated(amount: f64, kind: DamageKind, target: &UnitView) -> f64 {
 /// What the script's side is told of the upgrades and talents of the hero `actor` is: its own
 /// side's consumed Shard and active Scepter, every side's learned talents.
 fn owner_upgrades(snapshot: &crate::state::Snapshot, actor: &UnitView) -> OwnerUpgrades {
-    let Some(owner) = actor.owner else {
-        return OwnerUpgrades::default();
-    };
-    let Some(player) = snapshot
-        .players
-        .iter()
-        .find(|player| player.slot == owner && actor.hero == Some(player.hero))
-    else {
-        return OwnerUpgrades::default();
-    };
-    OwnerUpgrades {
-        scepter_active: player.scepter_active,
-        upgrades: player.upgrades,
-        talents: snapshot
-            .talents
-            .iter()
-            .find(|talent| talent.slot == owner)
-            .map(|talent| talent.learned),
-    }
+    actor
+        .owner
+        .and_then(|owner| {
+            snapshot
+                .players
+                .iter()
+                .find(|player| player.slot == owner && actor.hero == Some(player.hero))
+        })
+        .map_or_else(OwnerUpgrades::default, |player| {
+            player.owner_upgrades(&snapshot.talents)
+        })
 }
 
 fn spell_damage(
