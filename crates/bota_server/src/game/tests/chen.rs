@@ -209,8 +209,11 @@ fn a_persuaded_creep_pays_half_its_xp_with_chen_far_away_or_dead() {
 
 #[test]
 fn persuasion_refuses_a_creep_another_player_controls() {
-    let mut f = chen(2000, 7, [0, 4, 0, 1, 0]);
+    let mut f = HeroTestFixture::with_foe(HeroId::CHEN, HeroId::BEASTMASTER, 2000);
+    f.set_level_and_skills(f.hero, 7, [0, 4, 0, 1, 0]);
     let foe = f.foe;
+    // The Thunderhide needs a Scepter-bearing owner to survive Beastmaster's tick.
+    grant_scepter(&mut f.world, foe);
     let at = f.mid + Vec2::from_ints(200, 0);
     let summon = f.world.spawn_timed_summon(
         foe,
