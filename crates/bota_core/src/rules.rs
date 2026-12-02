@@ -1234,8 +1234,12 @@ pub const STORM_BOLT_SCEPTER_LANDING_MARGIN: i32 = 94;
 
 /// Base Town Portal Scroll channel duration when targeting an Outpost: 4.0s.
 pub const TELEPORT_OUTPOST_TICKS: u32 = 4 * TICKS_PER_SECOND;
-/// Radius within which recent allied teleports increase TP channel time: 1100u.
-pub const TELEPORT_MULTI_RADIUS: i32 = 1100;
+/// Radius within which recent allied teleports to towers/structures increase TP channel time: 1600u.
+pub const TELEPORT_MULTI_RADIUS: i32 = 1600;
+/// Radius within which recent allied teleports to Outposts increase TP channel time: 500u.
+pub const TELEPORT_MULTI_OUTPOST_RADIUS: i32 = 500;
+/// Teleports landing within this radius of the team's fountain are exempt from multi-TP penalty: 2200u.
+pub const TELEPORT_FOUNTAIN_EXEMPT_RADIUS: i32 = 2200;
 /// Window during which a recent allied teleport counts toward multi-TP penalty: 25s.
 pub const TELEPORT_MULTI_WINDOW_TICKS: u32 = 25 * TICKS_PER_SECOND;
 /// Channel penalty added for the first recent allied TP in range: +2.0s.
@@ -1411,7 +1415,10 @@ pub const SPELL_LIFESTEAL_CREEP_PCT: i32 = 20;
 /// Percent of the price a sale returns.
 pub const SELL_PCT: i32 = 50;
 /// Ticks after purchase in which an unused item refunds in full.
+/// Full-refund window after buying an untouched item: 10 seconds (`SELL_REFUND_TICKS`).
 pub const SELL_REFUND_TICKS: u32 = 300;
+/// Pregame full-refund grace window: 30s after pregame start (`dota_item_free_buyback_end_time`).
+pub const PREGAME_SELL_REFUND_TICKS: u32 = 30 * TICKS_PER_SECOND;
 /// Ticks after being combined in which an item whose rule is the default may be
 /// taken apart again: the ten seconds Dota's items can be disassembled in.
 pub const DISASSEMBLY_WINDOW_TICKS: u32 = 300;

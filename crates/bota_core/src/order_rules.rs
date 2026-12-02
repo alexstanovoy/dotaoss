@@ -473,7 +473,12 @@ pub fn disassembly_refusal(
 }
 
 pub fn lock_refusal(id: bota_proto::ItemId) -> Result<(), RejectReason> {
-    if crate::is_part_of_a_recipe(id) {
+    if crate::is_part_of_a_recipe(id)
+        || matches!(
+            id,
+            bota_proto::ItemId::OBSERVER_WARD | bota_proto::ItemId::SENTRY_WARD
+        )
+    {
         Ok(())
     } else {
         Err(RejectReason::CannotLockCombining)

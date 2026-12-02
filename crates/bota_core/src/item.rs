@@ -1295,37 +1295,61 @@ pub enum DisassembleRule {
     Never,
 }
 
+/// Dota 7.42a `ItemShareability` classification from `items.txt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemShareability {
+    NotShareable,
+    PartiallyShareable,
+    FullyShareable,
+}
+
 impl ItemDef {
+    /// Dota 7.42a `ItemShareability` class for this item.
+    pub fn shareability(&self) -> ItemShareability {
+        match self.key {
+            "item_bottle" => ItemShareability::PartiallyShareable,
+            "item_tango_single"
+            | "item_tpscroll"
+            | "item_ward_observer"
+            | "item_ward_sentry"
+            | "item_ward_dispenser"
+            | "item_smoke_of_deceit"
+            | "item_dust"
+            | "item_cheese"
+            | "item_royale_with_cheese"
+            | "item_refresher_shard"
+            | "item_famango"
+            | "item_great_famango"
+            | "item_greater_famango"
+            | "item_aegis"
+            | "item_gem"
+            | "item_aghanims_shard_roshan"
+            | "item_ultimate_scepter_roshan"
+            | "item_roshans_banner"
+            | "item_horn_of_battle_greater" => ItemShareability::FullyShareable,
+            _ => ItemShareability::NotShareable,
+        }
+    }
+
     /// Whether an item purchased by one seat still grants passive/active effects when carried by
-    /// another seat (Dota 7.42a fully/partially shareable consumables, wards, Gem, Aegis, Bottle).
+    /// an allied seat.
     pub fn shareable_with_allies(&self) -> bool {
-        matches!(
-            self.key,
-            "item_clarity"
-                | "item_flask"
-                | "item_tango"
-                | "item_tango_single"
-                | "item_enchanted_mango"
-                | "item_tpscroll"
-                | "item_ward_observer"
-                | "item_ward_sentry"
-                | "item_ward_dispenser"
-                | "item_smoke_of_deceit"
-                | "item_dust"
-                | "item_cheese"
-                | "item_royale_with_cheese"
-                | "item_refresher_shard"
-                | "item_blood_grenade"
-                | "item_famango"
-                | "item_great_famango"
-                | "item_greater_famango"
-                | "item_aegis"
-                | "item_gem"
-                | "item_bottle"
-                | "item_aghanims_shard_roshan"
-                | "item_ultimate_scepter_roshan"
-                | "item_roshans_banner"
-        )
+        self.shareability() != ItemShareability::NotShareable
+    }
+
+    /// Whether a foreign enemy carrier may use this item (Gem, Roshan drops, Healing Lotuses).
+    pub fn usable_by_enemies(&self) -> bool {
+        self.shareability() == ItemShareability::FullyShareable
+            && !matches!(
+                self.key,
+                "item_tango_single"
+                    | "item_tpscroll"
+                    | "item_ward_observer"
+                    | "item_ward_sentry"
+                    | "item_ward_dispenser"
+                    | "item_smoke_of_deceit"
+                    | "item_dust"
+            )
     }
 
     /// Whether a Tempest Double's bag gets a copy of it: never for what the script keeps from

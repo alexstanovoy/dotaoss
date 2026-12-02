@@ -64,7 +64,11 @@ pub fn merge_room(held: &impl HeldItem, incoming: &impl HeldItem, combine: bool)
         return 0;
     };
     let fits = o1.checked_add(o2).is_some() && s1.checked_add(s2).is_some();
-    if combine && fits { u8::MAX } else { 0 }
+    if combine && fits && !held.locked() && !incoming.locked() {
+        u8::MAX
+    } else {
+        0
+    }
 }
 
 /// One container of stacks, as far as placing a stack in it goes.
@@ -171,11 +175,13 @@ impl HeldItem for bota_proto::ItemView {
 }
 
 /// The stack facts needed to simulate a purchase, including any parts already placed.
+#[derive(Clone, Copy)]
 struct PlannedStack {
     counts: Counts,
     owner: SlotId,
     mode: Option<Attribute>,
     for_sale: bool,
+    locked: bool,
 }
 
 impl PlannedStack {
@@ -189,6 +195,7 @@ impl PlannedStack {
             owner: buyer,
             mode: def.mode,
             for_sale: false,
+            locked: false,
         }
     }
 
@@ -202,6 +209,7 @@ impl PlannedStack {
             owner: item.owner(),
             mode: item.mode(),
             for_sale: item.for_sale(),
+            locked: item.locked(),
         }
     }
 }
@@ -226,8 +234,237 @@ impl HeldItem for PlannedStack {
         self.for_sale
     }
     fn locked(&self) -> bool {
-        false
+        self.locked
     }
+}
+
+const MAX_SIM_SLOTS: usize = 16;
+
+struct SimShelf {
+    slots: [Option<PlannedStack>; MAX_SIM_SLOTS],
+    len: usize,
+    town_portal: Option<Option<PlannedStack>>,
+    combines: bool,
+    is_hero_bag: bool,
+}
+
+impl SimShelf {
+    fn from_shelf<P: HeldItem>(shelf: &Shelf<'_, P>, is_hero_bag: bool) -> Self {
+        let mut slots = [None; MAX_SIM_SLOTS];
+        let len = shelf.slots.len().min(MAX_SIM_SLOTS);
+        for (dst, src) in slots[..len].iter_mut().zip(&shelf.slots[..len]) {
+            *dst = src.as_ref().map(PlannedStack::held);
+        }
+        Self {
+            slots,
+            len,
+            town_portal: shelf
+                .town_portal
+                .map(|tp| tp.as_ref().map(PlannedStack::held)),
+            combines: shelf.combines,
+            is_hero_bag,
+        }
+    }
+
+    fn place(&mut self, buyer: SlotId, def: &crate::ItemDef) -> Option<usize> {
+        let incoming = PlannedStack::bought(buyer, def);
+        if def.id == ItemId::TOWN_PORTAL_SCROLL
+            && let Some(tp) = &mut self.town_portal
+        {
+            return match tp {
+                Some(held) if merge_room(held, &incoming, false) >= incoming.charges() => {
+                    let room = merge_room(held, &incoming, false);
+                    held.counts = merge_counts(held.counts, incoming.counts, room).0;
+                    Some(rules::TOWN_PORTAL_SLOT)
+                }
+                None => {
+                    *tp = Some(incoming);
+                    Some(rules::TOWN_PORTAL_SLOT)
+                }
+                _ => None,
+            };
+        }
+        let mut empty = None;
+        for at in 0..self.len {
+            if self.is_hero_bag && !def.limits.backpack && at >= rules::INVENTORY_SLOTS {
+                continue;
+            }
+            match &mut self.slots[at] {
+                Some(held)
+                    if def.stack_limit > 0
+                        && incoming.charges() > 0
+                        && merge_room(held, &incoming, self.combines) >= incoming.charges() =>
+                {
+                    let room = merge_room(held, &incoming, self.combines);
+                    held.counts = merge_counts(held.counts, incoming.counts, room).0;
+                    return Some(at);
+                }
+                None if empty.is_none() => empty = Some(at),
+                _ => {}
+            }
+        }
+        if let Some(at) = empty {
+            self.slots[at] = Some(incoming);
+        }
+        empty
+    }
+}
+
+/// Simulates auto-combining `incoming` into up to two full shelves belonging to `buyer`
+/// without heap allocation. Returns `(shelf_idx, landing_slot)` when a recipe completes.
+fn auto_combine_with_incoming(
+    buyer: SlotId,
+    shelves: &mut [&mut [Option<PlannedStack>]],
+    first_is_hero_bag: bool,
+    incoming: ItemId,
+) -> Option<(usize, usize)> {
+    let mut entries = [(0u8, 0u8, ItemId(0), 0u8); MAX_SIM_SLOTS * 2];
+    let mut n = 0;
+    for (si, shelf) in shelves.iter().enumerate() {
+        for (slot, stack) in shelf.iter().enumerate() {
+            if let Some(s) = stack
+                && s.owner == buyer
+                && !s.for_sale
+                && !s.locked
+            {
+                entries[n] = (si as u8, slot as u8, s.counts.id, s.counts.charges);
+                n += 1;
+            }
+        }
+    }
+    for def in crate::ITEMS.iter().filter(|d| !d.retired) {
+        for recipe in def.recipes() {
+            if recipe.parts.len() > crate::MAX_COMPONENTS || !recipe.parts.contains(&incoming) {
+                continue;
+            }
+            let (mut used, mut used_inc, mut matched) = ([0u8; MAX_SIM_SLOTS * 2], false, true);
+            for &part in recipe.parts {
+                if !used_inc && part == incoming {
+                    used_inc = true;
+                    continue;
+                }
+                let found = entries[..n].iter().enumerate().position(|(i, e)| {
+                    e.2 == part && (if recipe.by_charges { e.3 } else { 1 }) > used[i]
+                });
+                if let Some(i) = found {
+                    used[i] += 1;
+                } else {
+                    matched = false;
+                    break;
+                }
+            }
+            if !matched {
+                continue;
+            }
+            let assembled_upgrade = def
+                .permanent
+                .is_some_and(|g| g.on == crate::UpgradeOn::Assemble);
+            let landing = entries[..n]
+                .iter()
+                .enumerate()
+                .find_map(|(i, &(si, slot, id, ch))| {
+                    if used[i] == 0 {
+                        return None;
+                    }
+                    let vacated = if recipe.by_charges {
+                        ch <= used[i]
+                    } else {
+                        !crate::item_def(id).is_some_and(|p| p.stack_limit > 0) || ch <= 1
+                    };
+                    let ok = assembled_upgrade
+                        || (vacated
+                            && (def.limits.backpack
+                                || !(first_is_hero_bag
+                                    && si == 0
+                                    && usize::from(slot) >= rules::INVENTORY_SLOTS)));
+                    ok.then_some((usize::from(si), usize::from(slot)))
+                });
+            let Some((land_si, land_slot)) = landing else {
+                continue;
+            };
+            for (i, &(si, slot, id, _)) in entries[..n].iter().enumerate() {
+                if used[i] == 0 {
+                    continue;
+                }
+                let cell = &mut shelves[usize::from(si)][usize::from(slot)];
+                if let Some(s) = cell {
+                    let dec = if recipe.by_charges {
+                        used[i]
+                    } else if crate::item_def(id).is_some_and(|p| p.stack_limit > 0)
+                        && s.counts.charges > 1
+                    {
+                        1
+                    } else {
+                        s.counts.charges
+                    };
+                    s.counts.charges = s.counts.charges.saturating_sub(dec);
+                    if s.counts.charges == 0 {
+                        *cell = None;
+                    }
+                }
+            }
+            if !assembled_upgrade {
+                shelves[land_si][land_slot] = Some(PlannedStack::bought(buyer, def));
+            }
+            return Some((land_si, land_slot));
+        }
+    }
+    None
+}
+
+/// Whether delivering/buying `incoming` into a full container owned by `buyer` auto-combines
+/// with unlocked, non-for-sale components (reused by `M09B` courier delivery `COUR-04`).
+pub fn can_auto_combine_into_full_pool<P: HeldItem>(
+    buyer: SlotId,
+    slots: &[Option<P>],
+    is_hero_bag: bool,
+    incoming: ItemId,
+) -> bool {
+    let mut sim = [None; MAX_SIM_SLOTS];
+    let len = slots.len().min(MAX_SIM_SLOTS);
+    for (dst, src) in sim[..len].iter_mut().zip(&slots[..len]) {
+        *dst = src.as_ref().map(PlannedStack::held);
+    }
+    let slice: &mut [Option<PlannedStack>] = &mut sim[..len];
+    auto_combine_with_incoming(buyer, &mut [slice], is_hero_bag, incoming).is_some()
+}
+
+fn combine_one(
+    buyer: SlotId,
+    shelf: &mut SimShelf,
+    part: ItemId,
+    mk: fn(usize) -> Berth,
+) -> Option<Berth> {
+    let len = shelf.len;
+    auto_combine_with_incoming(
+        buyer,
+        &mut [&mut shelf.slots[..len]],
+        shelf.is_hero_bag,
+        part,
+    )
+    .map(|(_, slot)| mk(slot))
+}
+
+fn combine_pair(
+    buyer: SlotId,
+    hero: &mut SimShelf,
+    stash: &mut SimShelf,
+    part: ItemId,
+) -> Option<Berth> {
+    let (hlen, slen) = (hero.len, stash.len);
+    auto_combine_with_incoming(
+        buyer,
+        &mut [&mut hero.slots[..hlen], &mut stash.slots[..slen]],
+        true,
+        part,
+    )
+    .map(|(si, slot)| {
+        if si == 0 {
+            Berth::Bag(slot)
+        } else {
+            Berth::Stash(slot)
+        }
+    })
 }
 
 /// Resolve every missing part before charging gold or moving any item. Base-shop
@@ -256,110 +493,72 @@ pub fn place_shop_purchase_into<P: HeldItem>(
     if output.len() < parts.len() {
         return Err(RejectReason::InventoryFull);
     }
-    let mut count = 0;
-    for part in parts {
-        let item = sold(*part).ok_or(RejectReason::UnknownItem)?;
-        let reserved = parts.iter().copied().zip(output[..count].iter().copied());
+    let mut hero = context
+        .hero
+        .as_ref()
+        .map(|c| SimShelf::from_shelf(&c.bag, true));
+    let mut courier = context
+        .courier
+        .as_ref()
+        .map(|c| SimShelf::from_shelf(&c.bag, false));
+    let mut stash = SimShelf::from_shelf(&context.stash, false);
+    let hero_base = context
+        .hero
+        .as_ref()
+        .is_some_and(|c| c.shops.base || context.respawning);
+    let hero_secret = context.hero.as_ref().is_some_and(|c| c.shops.secret);
+    let courier_secret = context.courier.as_ref().is_some_and(|c| c.shops.secret);
+
+    for (count, &part) in parts.iter().enumerate() {
+        let item = sold(part).ok_or(RejectReason::UnknownItem)?;
         let berth = if item
             .permanent
-            .is_some_and(|grant| grant.on == crate::UpgradeOn::Purchase)
+            .is_some_and(|g| g.on == crate::UpgradeOn::Purchase)
         {
-            if context.hero.is_none() {
-                return Err(RejectReason::HeroDead);
-            }
+            context.hero.as_ref().ok_or(RejectReason::HeroDead)?;
             Some(Berth::Consumed)
         } else if item.secret_shop && !context.universal_shop {
-            let hero = context.hero.as_ref().filter(|carrier| carrier.shops.secret);
-            let courier = context
-                .courier
-                .as_ref()
-                .filter(|carrier| carrier.shops.secret);
-            if hero.is_none() && courier.is_none() {
+            if !hero_secret && !courier_secret {
                 return Err(RejectReason::NotAtShop);
             }
-            hero.and_then(|carrier| {
-                purchase_slot(buyer, item, &carrier.bag, Berth::Bag, reserved.clone())
-            })
-            .or_else(|| {
-                courier.and_then(|carrier| {
-                    purchase_slot(buyer, item, &carrier.bag, Berth::Courier, reserved.clone())
-                })
-            })
-        } else {
-            context
-                .hero
-                .as_ref()
-                .filter(|carrier| carrier.shops.base || context.respawning)
-                .and_then(|carrier| {
-                    purchase_slot(buyer, item, &carrier.bag, Berth::Bag, reserved.clone())
+            hero.as_mut()
+                .filter(|_| hero_secret)
+                .and_then(|s| s.place(buyer, item).map(Berth::Bag))
+                .or_else(|| {
+                    courier
+                        .as_mut()
+                        .filter(|_| courier_secret)
+                        .and_then(|s| s.place(buyer, item).map(Berth::Courier))
                 })
                 .or_else(|| {
-                    purchase_slot(buyer, item, &context.stash, Berth::Stash, reserved.clone())
+                    hero.as_mut().filter(|_| hero_secret).and_then(|h| {
+                        if hero_base {
+                            combine_pair(buyer, h, &mut stash, part)
+                        } else {
+                            combine_one(buyer, h, part, Berth::Bag)
+                        }
+                    })
+                })
+                .or_else(|| {
+                    courier
+                        .as_mut()
+                        .filter(|_| courier_secret)
+                        .and_then(|c| combine_one(buyer, c, part, Berth::Courier))
+                })
+        } else {
+            hero.as_mut()
+                .filter(|_| hero_base)
+                .and_then(|s| s.place(buyer, item).map(Berth::Bag))
+                .or_else(|| stash.place(buyer, item).map(Berth::Stash))
+                .or_else(|| match hero.as_mut().filter(|_| hero_base) {
+                    Some(h) => combine_pair(buyer, h, &mut stash, part),
+                    None => combine_one(buyer, &mut stash, part, Berth::Stash),
                 })
         }
         .ok_or(RejectReason::InventoryFull)?;
         output[count] = berth;
-        count += 1;
     }
-    Ok(count)
-}
-
-fn purchase_slot<P: HeldItem>(
-    buyer: SlotId,
-    def: &crate::ItemDef,
-    shelf: &Shelf<'_, P>,
-    berth: fn(usize) -> Berth,
-    reserved: impl Iterator<Item = (ItemId, Berth)> + Clone,
-) -> Option<Berth> {
-    let incoming = PlannedStack::bought(buyer, def);
-    let contents = |at, held: Option<&P>, combine| {
-        let mut stack = held.map(PlannedStack::held);
-        for (item, prior) in reserved.clone() {
-            if prior != at {
-                continue;
-            }
-            let bought = PlannedStack::bought(buyer, sold(item).expect("a planned part is sold"));
-            if let Some(held) = &mut stack {
-                let room = merge_room(held, &bought, combine);
-                held.counts = merge_counts(held.counts, bought.counts, room).0;
-            } else {
-                stack = Some(bought);
-            }
-        }
-        stack
-    };
-    let portal = shelf
-        .town_portal
-        .filter(|_| def.id == ItemId::TOWN_PORTAL_SCROLL);
-    if let Some(held) = portal {
-        let at = berth(rules::TOWN_PORTAL_SLOT);
-        if contents(at, held.as_ref(), false)
-            .is_none_or(|held| merge_room(&held, &incoming, false) >= incoming.charges())
-        {
-            return Some(at);
-        }
-    }
-    let mut empty = None;
-    let is_hero_bag = berth(0) == Berth::Bag(0);
-    for (at, held) in shelf.slots.iter().enumerate() {
-        if is_hero_bag && !def.limits.backpack && at >= rules::INVENTORY_SLOTS {
-            continue;
-        }
-        let at = berth(at);
-        match contents(at, held.as_ref(), shelf.combines) {
-            Some(held)
-                if portal.is_none()
-                    && def.stack_limit > 0
-                    && incoming.charges() > 0
-                    && merge_room(&held, &incoming, shelf.combines) >= incoming.charges() =>
-            {
-                return Some(at);
-            }
-            None if empty.is_none() => empty = Some(at),
-            _ => {}
-        }
-    }
-    empty
+    Ok(parts.len())
 }
 
 /// A stack's counts: what the rules of stacking move between two stacks. A Ward Dispenser's
