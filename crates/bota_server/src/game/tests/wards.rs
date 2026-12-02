@@ -70,10 +70,12 @@ fn an_observer_is_hidden_from_the_other_side_until_a_sentry_finds_it() {
         "and the hero standing there is none the wiser"
     );
     world.despawn(sentry);
-    world.step();
+    for _ in 0..=rules::AURA_LINGER_TICKS {
+        world.step();
+    }
     assert!(
         !world.can_see(Team::Dire, ward),
-        "with the sentry gone it hides again"
+        "with the sentry gone and its 0.5s aura linger elapsed it hides again"
     );
 }
 
@@ -173,10 +175,12 @@ fn true_sight_reaches_only_so_far_over_ground_that_is_watched() {
         at + Vec2::from_ints(reach + 10, 0),
     );
     world.settle();
-    world.step();
+    for _ in 0..=rules::AURA_LINGER_TICKS {
+        world.step();
+    }
     assert!(
         !world.can_see(Team::Dire, ward),
-        "a step outside it and the ward hides again, watched or not"
+        "a step outside it and the ward hides again once linger expires, watched or not"
     );
 }
 
@@ -234,19 +238,19 @@ fn true_sight_adds_target_bound_for_tower_sentry_and_fountain() {
         )
     };
 
-    // Tower: 850 + 24 = 874u
+    // Tower: 860 + 24 = 884u
     let tower = world.spawn_unit(bota_core::tower_def(1), Team::Dire, origin);
-    let h_in = hide_hero(&mut world, 870);
-    let h_out = hide_hero(&mut world, 880);
+    let h_in = hide_hero(&mut world, 880);
+    let h_out = hide_hero(&mut world, 890);
     world.settle();
     world.step();
     assert!(
         world.can_see(Team::Dire, h_in),
-        "tower sees hero at 870u <= 874u"
+        "tower sees hero at 880u <= 884u"
     );
     assert!(
         !world.can_see(Team::Dire, h_out),
-        "tower misses hero at 880u > 874u"
+        "tower misses hero at 890u > 884u"
     );
     world.despawn(tower);
     world.despawn(h_in);

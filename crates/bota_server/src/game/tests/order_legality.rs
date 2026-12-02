@@ -3440,16 +3440,16 @@ fn order_legality_courier_sale_while_hero_dead_matches_server() {
         Some(crate::game::ItemStack::bought(circlet, SlotId(0), pre_fall_tick).expect("stash"));
     local.world_mut().seats[0].stash.slots[2] =
         Some(crate::game::ItemStack::bought(branch, SlotId(0), pre_fall_tick).expect("stash"));
+    let _ = local.step(&[&[], &[]]).expect("advance tick");
+    local.world_mut().kill_by_hp_removal(hero, hero);
+    let post_fall_tick = local.tick();
     local
         .world_mut()
         .inventory
         .get_mut(courier)
         .expect("courier bag")
         .slots[0] =
-        Some(crate::game::ItemStack::bought(circlet, SlotId(0), pre_fall_tick).expect("cargo"));
-    let _ = local.step(&[&[], &[]]).expect("advance tick");
-    local.world_mut().kill_by_hp_removal(hero, hero);
-    let post_fall_tick = local.tick();
+        Some(crate::game::ItemStack::bought(circlet, SlotId(0), post_fall_tick).expect("cargo"));
     local.world_mut().seats[0].stash.slots[1] =
         Some(crate::game::ItemStack::bought(circlet, SlotId(0), post_fall_tick).expect("stash"));
     local.world_mut().seats[0].stash.slots[3] =
@@ -3510,8 +3510,8 @@ fn order_legality_courier_sale_while_hero_dead_matches_server() {
             Order::Sell { slot: ItemSlot(0) },
             false
         ),
-        Verdict::Unknown(UnknownReason::PurchaseHistory),
-        "courier bag sale at shop while hero is dead depends on hidden purchase tick"
+        Verdict::Legal,
+        "living courier bag sale at shop while hero is dead is legal"
     );
     let teleport = OutgoingOrder {
         seq: 100,

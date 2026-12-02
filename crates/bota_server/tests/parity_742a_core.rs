@@ -5203,20 +5203,28 @@ fn void_spirit_aether_remnant_true_sight_covers_gaze_segment_not_only_origin() {
     );
     h.level_to(0, 6);
     h.max_ability(0, "void_spirit_aether_remnant");
+    // Dota 7.42a: Aether Remnant True Sight (475u) is granted by Aghanim's Shard.
+    h.cheat(0, Cheat::ToggleUpgrade { scepter: false });
+    h.advance(1);
     h.level_to(1, 6);
     h.max_ability(1, "riki_backstab");
 
-    // Place Void Spirit at ARENA_A, move Riki invisible along the remnant gaze path 380u east of
-    // remnant start (remnant origin at +200, gaze pointing east 460u to +660; Riki at +560 is
-    // 360u from remnant origin > remnant watch radius, but directly on the gaze segment!).
-    let vs_pos = h.hero(0).pos;
-    let rem_start = vs_pos + Vec2::from_ints(200, 0);
-    let rem_dir = vs_pos + Vec2::from_ints(660, 0);
-    // Park Riki first out of the way, cast remnant, wait until remnant is active, then check Riki
-    // standing invisible near the tip of the gaze line (offset slightly so remnant doesn't pull Riki
-    // yet, or on the exact path tip -> true sight must reveal Riki!).
-    h.teleport(1, vs_pos + Vec2::from_ints(560, 40));
+    // Place Riki on open river and place Void Spirit's remnant exactly 620u away pointing at Riki:
+    // - 620u from remnant origin (> 475 + 24 = 499u origin-only True Sight circle, and
+    //   > 450 + 130 + 24 = 604u so neither the primary nor rotating Shard beam pulls/consumes it),
+    // - 170u past the 450u gaze tip (<= 200u watch_path_vision_radius, > 154u pull trigger reach,
+    //   and <= 499u gaze-segment True Sight).
+    h.teleport(0, RIVER);
+    h.teleport(1, RIVER + Vec2::from_ints(565, -565));
     h.advance(rules::TICKS_PER_SECOND * 5); // ensure Riki is fully invisible
+    let riki_pos = h.hero(1).pos;
+    let rem_start = bota_core::move_towards(riki_pos, RIVER, rules::units(620));
+    let rem_dir = riki_pos;
+    h.teleport(
+        0,
+        bota_core::move_towards(rem_start, RIVER, rules::units(200)),
+    );
+    h.advance(2);
     assert!(
         !h.game.world().can_see(Team::Radiant, h.hero_entity(1)),
         "precondition: invisible Riki is hidden from Radiant"
@@ -5426,17 +5434,12 @@ fn attacking_from_fog_exposes_attacker_on_same_tick() {
             target: Target::Unit(sven_h),
         },
     );
-    // Step tick-by-tick until the exact tick Sniper's attack projectile launches (`attack_cooldown > 0`).
+    // Step tick-by-tick until the exact tick Sniper's attack projectile launches.
     let sniper_ent = h.hero_entity(0);
     let mut launched_tick_seen = None;
     for _ in 0..30 {
         h.advance(1);
-        let fired = h
-            .game
-            .world()
-            .action
-            .get(sniper_ent)
-            .is_some_and(|a| a.attack_cooldown > 0);
+        let fired = !h.views[0].projectiles.is_empty();
         if fired {
             launched_tick_seen = Some(h.game.world().can_see(Team::Dire, sniper_ent));
             break;
@@ -5459,6 +5462,12 @@ fn true_sight_aura_lingers_for_half_second_after_leaving_radius() {
         false, // real vision
         96,
     );
+    // Pregame starts at night (800u vision); switch to daytime (1800u vision) so Axe's ordinary
+    // sight reaches 1200u and True Sight linger is what gates detection.
+    if h.game.world().time_of_day().night {
+        h.cheat(0, Cheat::TimeOfDay { night: false });
+        h.advance(2);
+    }
     h.level_to(1, 6);
     h.max_ability(1, "riki_backstab");
     h.teleport(0, ARENA_A);
@@ -5481,14 +5490,29 @@ fn true_sight_aura_lingers_for_half_second_after_leaving_radius() {
         "precondition: invisible Riki inside Radiant Sentry radius is revealed"
     );
 
-    // Move Riki just outside Sentry True Sight (1200u east, still inside Axe's 1800u day vision!)
+    // Move Riki just outside Sentry True Sight (1200u east) into ordinary Observer vision (no True Sight)
     // and check 5 ticks (~0.17s < 0.5s linger) later: Riki must STILL be revealed by True Sight linger.
-    h.teleport(1, ARENA_A + Vec2::from_ints(1200, 0));
+    let exit_spot = ARENA_A + Vec2::from_ints(1200, 0);
+    h.game.world_mut().spawn_ward(
+        &bota_core::OBSERVER_WARD,
+        (Team::Radiant, exit_spot),
+        360 * rules::TICKS_PER_SECOND,
+        (
+            Some(axe_ent),
+            Some(bota_proto::Inflictor::Item(ItemId::OBSERVER_WARD)),
+        ),
+    );
+    h.teleport(1, exit_spot);
     h.advance(5);
     let still_revealed = h.game.world().can_see(Team::Radiant, h.hero_entity(1));
     assert!(
         still_revealed,
         "VIS-09: invisible Riki must remain revealed for 0.5s True Sight aura linger after leaving Sentry Ward radius"
+    );
+    h.advance(15);
+    assert!(
+        !h.game.world().can_see(Team::Radiant, h.hero_entity(1)),
+        "VIS-09: invisible Riki must hide again once the 0.5s True Sight aura linger expires"
     );
 }
 

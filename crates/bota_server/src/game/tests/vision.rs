@@ -373,10 +373,10 @@ fn a_strike_from_high_ground_shows_the_striker_to_the_side_struck_for_two_second
         .map(|_| world.tick)
         .expect("the archer strikes within two seconds");
     assert!(
-        !shown(&world),
-        "the strike shows from the next sight pass on"
+        shown(&world),
+        "the strike exposes the attacker on the same tick it launches"
     );
-    for _ in 0..rules::STRIKE_REVEAL_TICKS {
+    for _ in 1..rules::STRIKE_REVEAL_TICKS {
         world.step();
         assert!(
             shown(&world),

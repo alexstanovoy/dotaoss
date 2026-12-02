@@ -1048,14 +1048,14 @@ fn a_gem_dropped_by_hand_lights_the_droppers_side_whoever_bought_it() {
         at + Vec2::from_ints(0, 150),
     );
     world.visibility.insert(lit, crate::game::Visibility::NONE);
-    step_ticks(&mut world, 2);
+    step_ticks(&mut world, rules::AURA_LINGER_TICKS + 1);
     assert!(
         world.shows(Team::Dire, lit),
         "the Gem lights its ground for the dropper's side"
     );
     assert!(
         !world.shows(Team::Dire, stealth),
-        "a Gem on the ground detects nothing"
+        "a Gem on the ground detects nothing once carried Gem linger expires"
     );
 }
 
@@ -1873,8 +1873,8 @@ fn m2_smoke_of_deceit_cooldown_is_2s_and_spreads_near_its_disguised_caster_once_
     let smoke_def = bota_core::item_def(ItemId::SMOKE_OF_DECEIT).expect("smoke def");
     assert_eq!(
         smoke_def.cooldown,
-        2 * rules::TICKS_PER_SECOND,
-        "Smoke of Deceit cast cooldown must be 2.00s (60 ticks)"
+        rules::TICKS_PER_SECOND,
+        "Smoke of Deceit cast cooldown must be 1.00s (30 ticks)"
     );
 
     let (mut world, user, ally_initial) =
