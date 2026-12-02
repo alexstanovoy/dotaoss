@@ -20,7 +20,7 @@ use crate::limits::{MAX_MINUTES, MAX_TRACKED};
 #[cfg(test)]
 mod tests;
 
-const MINUTE_TICKS: u32 = 60 * bota_core::rules::TICKS_PER_SECOND;
+const DEFAULT_MINUTE_TICKS: u32 = 60 * bota_core::rules::TICKS_PER_SECOND;
 
 /// Everything about one seat that the file counts up from events.
 #[derive(Clone, Copy, Default)]
@@ -53,20 +53,28 @@ enum Phase {
 pub struct Recorder {
     out: Writer,
     pregame: u32,
+    minute_ticks: u32,
     /// The seats, in the order the first view lists them.
     seats: Vec<Held>,
     tallies: Vec<Tally>,
-    /// Every hero body seen, with the seat that drove it (an index into `seats`).
+    /// Every real seat hero body seen, with the seat that drove it (an index into `seats`).
     bodies: HashMap<EntityId, usize>,
-    /// Every hero seen on the map, a created one and an illusion among them, with its side: what
+    /// Every unit controlled by a seat (hero body, illusion, summon, clone, ward, bear, courier).
+    owners: HashMap<EntityId, usize>,
+    /// Every non-illusion hero seen on the map (seat hero or spawned hero), with its side: what
     /// damage to a hero is counted against.
     heroes: HashMap<EntityId, Team>,
-    /// The buildings of the first view, with their kind and side.
+    /// The buildings seen on the map, with their kind and side.
     structures: HashMap<EntityId, (UnitKind, Team)>,
     structure_records: u32,
+    /// Latest equipped neutral `(artifact, enchantment)` per seat slot.
+    neutrals: [[Option<u16>; 2]; bota_proto::limits::MAX_SEATS],
     recorded_leaves: [bool; bota_proto::limits::MAX_SEATS],
     recorded_names: [bool; bota_proto::limits::MAX_SEATS],
     identities: [Option<SeatIdentity>; bota_proto::limits::MAX_SEATS],
+    pending_leaves: [Option<u32>; bota_proto::limits::MAX_SEATS],
+    pending_names: [Option<(String, bool)>; bota_proto::limits::MAX_SEATS],
+    pending_identities: [Option<SeatIdentity>; bota_proto::limits::MAX_SEATS],
     tick: u32,
     next_minute: u32,
     phase: Phase,
@@ -77,15 +85,21 @@ impl Default for Recorder {
         Recorder {
             out: Writer::default(),
             pregame: bota_core::rules::DOTA_PREGAME_TICKS,
+            minute_ticks: DEFAULT_MINUTE_TICKS,
             seats: Vec::new(),
             tallies: Vec::new(),
             bodies: HashMap::new(),
+            owners: HashMap::new(),
             heroes: HashMap::new(),
             structures: HashMap::new(),
             structure_records: 0,
+            neutrals: [[None; 2]; bota_proto::limits::MAX_SEATS],
             recorded_leaves: [false; bota_proto::limits::MAX_SEATS],
             recorded_names: [false; bota_proto::limits::MAX_SEATS],
             identities: std::array::from_fn(|_| None),
+            pending_leaves: [None; bota_proto::limits::MAX_SEATS],
+            pending_names: std::array::from_fn(|_| None),
+            pending_identities: std::array::from_fn(|_| None),
             tick: 0,
             next_minute: 0,
             phase: Phase::Waiting,
@@ -131,12 +145,20 @@ impl Recorder {
     }
 
     fn leave(&mut self, tick: u32, slot: u8) {
+        let Some(idx) = usize::from(slot)
+            .lt(&bota_proto::limits::MAX_SEATS)
+            .then_some(usize::from(slot))
+        else {
+            return;
+        };
+        if self.phase == Phase::Waiting {
+            self.pending_leaves[idx].get_or_insert(tick);
+            return;
+        }
         if !self.running() {
             return;
         }
-        let Some(recorded) = self.recorded_leaves.get_mut(usize::from(slot)) else {
-            return;
-        };
+        let recorded = &mut self.recorded_leaves[idx];
         if !*recorded {
             // A permanent departure must survive a full normal budget, including in an
             // abandoned match with no result. At most MAX_SEATS facts use the end reserve.
@@ -144,21 +166,28 @@ impl Recorder {
         }
     }
 
-    fn identity(&mut self, identity: &bota_proto::SeatIdentity) {
-        if !self.running() {
+    fn record_identity(&mut self, identity: SeatIdentity) {
+        let idx = usize::from(identity.slot.0);
+        if idx >= bota_proto::limits::MAX_SEATS {
             return;
         }
-        let Some(previous) = self.identities.get_mut(usize::from(identity.slot.0)) else {
-            return;
-        };
-        let identity = SeatIdentity::from(identity);
         let holds = identity.name.len() <= record::MAX_SEAT_NAME_BYTES
             && identity
                 .version
                 .as_deref()
                 .is_none_or(record::valid_seat_version);
-        if holds
-            && previous.as_ref() != Some(&identity)
+        if !holds {
+            return;
+        }
+        if self.phase == Phase::Waiting {
+            self.pending_identities[idx] = Some(identity);
+            return;
+        }
+        if !self.running() {
+            return;
+        }
+        let previous = &mut self.identities[idx];
+        if previous.as_ref() != Some(&identity)
             && self
                 .out
                 .push(&MetaRecord::SeatIdentity(identity.clone()), false)
@@ -167,14 +196,27 @@ impl Recorder {
         }
     }
 
+    fn identity(&mut self, identity: &bota_proto::SeatIdentity) {
+        self.record_identity(SeatIdentity::from(identity));
+    }
+
     fn name(&mut self, slot: u8, name: &str, bot: bool) {
+        let idx = usize::from(slot);
+        if idx >= bota_proto::limits::MAX_SEATS
+            || name.is_empty()
+            || name.len() > record::MAX_SEAT_NAME_BYTES
+        {
+            return;
+        }
+        if self.phase == Phase::Waiting {
+            self.pending_names[idx].get_or_insert_with(|| (name.to_owned(), bot));
+            return;
+        }
         if !self.running() {
             return;
         }
-        let Some(recorded) = self.recorded_names.get_mut(usize::from(slot)) else {
-            return;
-        };
-        if !*recorded && !name.is_empty() && name.len() <= record::MAX_SEAT_NAME_BYTES {
+        let recorded = &mut self.recorded_names[idx];
+        if !*recorded {
             *recorded = self.out.push(
                 &MetaRecord::SeatName {
                     slot,
@@ -193,6 +235,7 @@ impl Recorder {
         }
         self.phase = Phase::Running;
         self.pregame = info.rules.pregame_ticks;
+        self.minute_ticks = u32::from(info.tick_rate).max(1) * 60;
         let header = MetaHeader {
             magic: MetaHeader::MAGIC,
             schema: MetaHeader::SCHEMA,
@@ -235,6 +278,17 @@ impl Recorder {
             }),
             false,
         );
+        for slot in 0..bota_proto::limits::MAX_SEATS {
+            if let Some(identity) = self.pending_identities[slot].take() {
+                self.record_identity(identity);
+            }
+            if let Some((name, bot)) = self.pending_names[slot].take() {
+                self.name(slot as u8, &name, bot);
+            }
+            if let Some(tick) = self.pending_leaves[slot].take() {
+                self.leave(tick, slot as u8);
+            }
+        }
     }
 
     /// The whole-map view of a tick.
@@ -247,15 +301,36 @@ impl Recorder {
             self.seat_up(view);
         }
         for player in &view.players {
-            if let (Some(unit), Some(at)) = (player.unit, self.seat_of(player.slot))
-                && self.bodies.len() < MAX_TRACKED
-            {
-                self.bodies.insert(unit, at);
+            if let (Some(unit), Some(at)) = (player.unit, self.seat_of(player.slot)) {
+                if self.bodies.contains_key(&unit) || self.bodies.len() < MAX_TRACKED {
+                    self.bodies.insert(unit, at);
+                }
+                if self.owners.contains_key(&unit) || self.owners.len() < MAX_TRACKED {
+                    self.owners.insert(unit, at);
+                }
+                if self.heroes.contains_key(&unit) || self.heroes.len() < MAX_TRACKED {
+                    self.heroes.insert(unit, player.team);
+                }
             }
         }
-        for unit in view.units.iter().filter(|u| u.kind == UnitKind::Hero) {
-            if self.heroes.len() < MAX_TRACKED {
-                self.heroes.entry(unit.id).or_insert(unit.team);
+        for unit in &view.units {
+            if let Some(owner) = unit.owner.and_then(|slot| self.seat_of(slot))
+                && (self.owners.contains_key(&unit.id) || self.owners.len() < MAX_TRACKED)
+            {
+                self.owners.insert(unit.id, owner);
+            }
+            if unit.kind == UnitKind::Hero {
+                if is_illusion(unit) {
+                    self.heroes.remove(&unit.id);
+                } else if self.heroes.len() < MAX_TRACKED {
+                    self.heroes.entry(unit.id).or_insert(unit.team);
+                }
+            } else if bota_core::kind_def(unit.kind).structure
+                && self.structures.len() < MAX_TRACKED
+            {
+                self.structures
+                    .entry(unit.id)
+                    .or_insert((unit.kind, unit.team));
             }
         }
         for at in 0..self.seats.len() {
@@ -267,10 +342,12 @@ impl Recorder {
                 self.hold(view, player, at);
             }
         }
-        let minute = view.game_tick().saturating_sub(self.pregame) / MINUTE_TICKS;
-        while self.next_minute <= minute.min(MAX_MINUTES) {
-            self.sample(false);
-            self.next_minute += 1;
+        if view.game_tick() >= self.pregame {
+            let minute = (view.game_tick() - self.pregame) / self.minute_ticks;
+            while self.next_minute <= minute.min(MAX_MINUTES) {
+                self.sample(false);
+                self.next_minute += 1;
+            }
         }
     }
 
@@ -313,7 +390,12 @@ impl Recorder {
         let (last_hits, denies) = player
             .creep_score
             .map_or((0, 0), |c| (c.last_hits, c.denies));
-        let carried = carried(view, player);
+        let neutral = self
+            .neutrals
+            .get(usize::from(player.slot.0))
+            .copied()
+            .unwrap_or([None; 2]);
+        let items = carried(view, player, neutral);
         let held = &mut self.seats[at];
         held.stats.clear();
         held.stats.extend([
@@ -332,7 +414,7 @@ impl Recorder {
         if let Some(worth) = player.current_net_worth {
             held.stats.push((stat::NET_WORTH, i64::from(worth)));
         }
-        held.items = carried.iter().map(|i| i.as_ref().map(|i| i.id.0)).collect();
+        held.items = items;
     }
 
     /// A sample of every seat as of the latest view.
@@ -387,8 +469,25 @@ impl Recorder {
                 unit,
                 killer,
                 bounty,
+                credited_hero,
                 ..
-            } => self.death(tick, *unit, *killer, bounty.unwrap_or(0)),
+            } => self.death(
+                tick,
+                *unit,
+                credited_hero.as_deref().copied().or(*killer),
+                bounty.unwrap_or(0),
+            ),
+            EventKind::NeutralEquipped {
+                slot,
+                artifact,
+                enchantment,
+                ..
+            } => {
+                if let Some(entry) = self.neutrals.get_mut(usize::from(slot.0)) {
+                    let opt = |id: bota_proto::ItemId| (id.0 != 0).then_some(id.0);
+                    *entry = [opt(*artifact), opt(*enchantment)];
+                }
+            }
             EventKind::ItemBought { slot, item } => {
                 self.out.push(
                     &MetaRecord::Purchase {
@@ -448,7 +547,7 @@ impl Recorder {
     }
 
     fn damage(&mut self, source: EntityId, target: EntityId, amount: i32) {
-        let Some(&from) = self.bodies.get(&source) else {
+        let Some(&from) = self.owners.get(&source) else {
             return;
         };
         let amount = i64::from(amount);
@@ -464,7 +563,8 @@ impl Recorder {
     }
 
     fn heal(&mut self, source: EntityId, target: EntityId, amount: i32) {
-        if let (Some(&from), Some(&to)) = (self.bodies.get(&source), self.bodies.get(&target))
+        if let (Some(&from), Some(&to)) = (self.owners.get(&source), self.bodies.get(&target))
+            && from != to
             && self.seats[from].team == self.seats[to].team
             && amount > 0
         {
@@ -473,18 +573,16 @@ impl Recorder {
     }
 
     fn death(&mut self, tick: u32, unit: EntityId, killer: Option<EntityId>, gold: i32) {
-        let who = |recorder: &Recorder, id: EntityId| {
-            recorder
-                .bodies
-                .get(&id)
-                .map(|&at| Who::Hero(recorder.seats[at].slot))
-        };
-        let victim = match who(self, unit) {
-            Some(victim) => victim,
+        let victim = match self.bodies.get(&unit) {
+            Some(&at) => Who::Hero(self.seats[at].slot),
             None if self.heroes.contains_key(&unit) => Who::Other,
             None => return,
         };
-        let killer = killer.map(|k| who(self, k).unwrap_or(Who::Other));
+        let killer = killer.map(|k| {
+            self.owners
+                .get(&k)
+                .map_or(Who::Other, |&at| Who::Hero(self.seats[at].slot))
+        });
         self.out.push(
             &MetaRecord::Kill {
                 tick,
@@ -511,7 +609,20 @@ impl Recorder {
         if let Some(stats) = stats {
             for earned in &stats.slots {
                 if let Some(at) = self.seat_of(earned.slot) {
+                    self.tallies[at].hero_damage = i64::from(earned.hero_damage);
+                    self.tallies[at].structure_damage = i64::from(earned.structure_damage);
                     let held = &mut self.seats[at];
+                    for (id, value) in [
+                        (stat::KILLS, i64::from(earned.kills)),
+                        (stat::DEATHS, i64::from(earned.deaths)),
+                        (stat::ASSISTS, i64::from(earned.assists)),
+                        (stat::LAST_HITS, i64::from(earned.last_hits)),
+                        (stat::DENIES, i64::from(earned.denies)),
+                    ] {
+                        if let Some(entry) = held.stats.iter_mut().find(|(s, _)| *s == id) {
+                            entry.1 = value;
+                        }
+                    }
                     held.stats.retain(|(id, _)| *id != stat::NET_WORTH);
                     held.stats.extend([
                         (stat::NET_WORTH, i64::from(earned.current_net_worth)),
@@ -558,14 +669,56 @@ impl From<&bota_proto::SeatIdentity> for SeatIdentity {
     }
 }
 
-/// The items a seat's hero carries, inventory then backpack: those of its body, or of what it
-/// fell with.
-fn carried(view: &WorldView, player: &PlayerView) -> Vec<Option<bota_proto::ItemView>> {
-    if let Some(unit) = player.unit.and_then(|id| view.unit(id)) {
-        return unit.items.clone();
-    }
-    player
-        .kit
-        .as_ref()
-        .map_or_else(Vec::new, |kit| kit.items.clone())
+fn is_illusion(unit: &bota_proto::UnitView) -> bool {
+    unit.effects.iter().any(|e| {
+        matches!(
+            e.id,
+            bota_proto::EffectId::ILLUSION | bota_proto::EffectId::REFLECTION_ILLUSION
+        )
+    })
+}
+
+/// What a seat's hero held in this view, in fixed slot order fitting within `MetaRecord::Inventory`
+/// (max 32 slots):
+/// - `0..9`: hero inventory (6) + backpack (3)
+/// - `9`: hero town portal scroll
+/// - `10..16`: home stash (6)
+/// - `16..22`: courier bag (6)
+/// - `22..24`: neutral artifact & enchantment (2)
+fn carried(view: &WorldView, player: &PlayerView, neutral: [Option<u16>; 2]) -> Vec<Option<u16>> {
+    use bota_proto::limits::{COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS, STASH_SLOTS};
+
+    let (bag, town_portal) = if let Some(unit) = player.unit.and_then(|id| view.unit(id)) {
+        (unit.items.as_slice(), unit.town_portal.as_ref())
+    } else if let Some(kit) = player.kit.as_ref() {
+        (kit.items.as_slice(), kit.town_portal.as_ref())
+    } else {
+        (&[][..], None)
+    };
+    let stash = player.stash.as_deref().unwrap_or(&[]);
+    let courier = view
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Courier && u.owner == Some(player.slot))
+        .map(|u| u.items.as_slice())
+        .or(player.courier_bag.as_deref())
+        .unwrap_or(&[]);
+
+    let mut out = Vec::with_capacity(HERO_ITEM_SLOTS + 1 + STASH_SLOTS + COURIER_ITEM_SLOTS + 2);
+    let push_fixed = |out: &mut Vec<Option<u16>>, slice: &[Option<bota_proto::ItemView>], n| {
+        for idx in 0..n {
+            out.push(
+                slice
+                    .get(idx)
+                    .and_then(|slot| slot.as_ref())
+                    .map(|i| i.id.0),
+            );
+        }
+    };
+    push_fixed(&mut out, bag, HERO_ITEM_SLOTS);
+    out.push(town_portal.map(|i| i.id.0));
+    push_fixed(&mut out, stash, STASH_SLOTS);
+    push_fixed(&mut out, courier, COURIER_ITEM_SLOTS);
+    out.extend(neutral);
+    out
 }

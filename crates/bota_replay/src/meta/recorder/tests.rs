@@ -135,3 +135,554 @@ fn an_identity_schema_1_cannot_hold_is_not_recorded() {
         .collect();
     assert_eq!(names, ["engine"]);
 }
+
+fn test_info(tick_rate: u16, pregame_ticks: u32) -> MatchInfo {
+    let mut rules = bota_core::rules_for(bota_core::DOTA_ID, bota_proto::RulePreset::Default);
+    rules.pregame_ticks = pregame_ticks;
+    MatchInfo {
+        match_id: 42,
+        map: bota_core::DOTA_ID,
+        tick_rate,
+        trees: Vec::new(),
+        terrain_cells: 0,
+        terrain_rle: Vec::new(),
+        opaque_cells: Vec::new(),
+        mode: bota_proto::TickMode::Realtime,
+        picks: vec![
+            bota_proto::Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: bota_proto::HeroId::PHANTOM_LANCER,
+            },
+            bota_proto::Pick {
+                slot: SlotId(1),
+                team: Team::Radiant,
+                hero: bota_proto::HeroId::JUGGERNAUT,
+            },
+            bota_proto::Pick {
+                slot: SlotId(5),
+                team: Team::Dire,
+                hero: bota_proto::HeroId::AXE,
+            },
+        ],
+        shop: Vec::new(),
+        fountains: [bota_proto::Vec2::ZERO; 2],
+        cheats: false,
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+        secret_shops: Vec::new(),
+        neutral_items: true,
+        rules,
+    }
+}
+
+fn test_player(slot: u8, team: Team, hero: bota_proto::HeroId, unit: EntityId) -> PlayerView {
+    PlayerView {
+        slot: SlotId(slot),
+        team,
+        hero,
+        unit: Some(unit),
+        level: 1,
+        xp: 0,
+        gold: Some(600),
+        stash: Some(vec![None; bota_proto::limits::STASH_SLOTS]),
+        kit: None,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        last_hits: 0,
+        denies: 0,
+        respawn_left: 0,
+        creep_score: Some(bota_proto::CreepScore {
+            last_hits: 0,
+            denies: 0,
+        }),
+        seen_at: Some(0),
+        backpack: None,
+        bought_back_at: None,
+        buyback: None,
+        upgrades: None,
+        scepter_active: None,
+        current_net_worth: Some(600),
+        courier_bag: None,
+        courier_respawn_left: None,
+    }
+}
+
+fn test_item(id: bota_proto::ItemId, owner: SlotId) -> bota_proto::ItemView {
+    bota_proto::ItemView {
+        id,
+        charges: Some(1),
+        cooldown_left: 0,
+        mute_left: 0,
+        mode: None,
+        mana_cost: 0,
+        range: 0,
+        aim: None,
+        for_sale: false,
+        owner,
+        selling: Some(false),
+        dispenser: None,
+        locked: Some(false),
+        disassembly: None,
+        rune: None,
+        expires_in: None,
+        level: 1,
+    }
+}
+
+fn test_unit(
+    id: EntityId,
+    kind: UnitKind,
+    team: Team,
+    owner: Option<SlotId>,
+) -> bota_proto::UnitView {
+    bota_proto::UnitView {
+        id,
+        kind,
+        team,
+        pos: bota_proto::Vec2::ZERO,
+        facing: bota_proto::Angle { brads: 0 },
+        hp: 500,
+        max_hp: 500,
+        mana: 200,
+        max_mana: 200,
+        move_speed: bota_proto::Fixed::from_int(300),
+        attack_damage: 50,
+        attack_range: bota_proto::Fixed::from_int(150),
+        attack_time: 1700,
+        attack_point: 300,
+        attack_speed: 100,
+        armor: bota_proto::Fixed::ZERO,
+        magic_resist: bota_proto::Fixed::ZERO,
+        collision: bota_proto::Fixed::from_int(24),
+        bound: bota_proto::Fixed::from_int(24),
+        vision_radius: bota_proto::Fixed::from_int(1800),
+        true_sight_radius: bota_proto::Fixed::ZERO,
+        statuses: bota_proto::StatusFlags::default(),
+        attributes: bota_proto::Attributes {
+            strength: bota_proto::Fixed::from_int(20),
+            agility: bota_proto::Fixed::from_int(20),
+            intelligence: bota_proto::Fixed::from_int(20),
+        },
+        primary: None,
+        hero: None,
+        owner,
+        level: 1,
+        abilities: Vec::new(),
+        items: vec![None; bota_proto::limits::HERO_ITEM_SLOTS],
+        effects: Vec::new(),
+        attack_damage_min: 50,
+        attack_damage_max: 50,
+        hp_regen: bota_proto::Fixed::ZERO,
+        mana_regen: bota_proto::Fixed::ZERO,
+        town_portal: None,
+        neutral: None,
+        cast: None,
+        queue: Vec::new(),
+        status_resist: bota_proto::Fixed::ZERO,
+        evasion: bota_proto::Fixed::ZERO,
+        seen_by: None,
+        hit_health: None,
+        vision_grant: None,
+        cast_rates: None,
+        gathering: None,
+        lit_for: None,
+        forced: None,
+        channel: None,
+        creep_tier: None,
+        action_phase: None,
+        attack_speed_fraction: 0,
+        ability_layout_epoch: 0,
+        active_item: None,
+    }
+}
+
+fn final_stat(records: &[MetaRecord], slot: u8, id: u16) -> Option<i64> {
+    records.iter().rev().find_map(|r| match r {
+        MetaRecord::Sample { slot: s, stats, .. } if *s == slot => {
+            stats.iter().find(|(k, _)| *k == id).map(|(_, v)| *v)
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_illusions_are_not_heroes()
+ {
+    let mut rec = Recorder::new();
+    rec.start(&test_info(30, 0));
+
+    let pl = EntityId {
+        idx: 1,
+        generation: 1,
+    };
+    let pl_illu = EntityId {
+        idx: 2,
+        generation: 1,
+    };
+    let treant = EntityId {
+        idx: 3,
+        generation: 1,
+    };
+    let jugg = EntityId {
+        idx: 4,
+        generation: 1,
+    };
+    let healing_ward = EntityId {
+        idx: 5,
+        generation: 1,
+    };
+    let axe = EntityId {
+        idx: 6,
+        generation: 1,
+    };
+    let axe_illu = EntityId {
+        idx: 7,
+        generation: 1,
+    };
+    let dire_tower = EntityId {
+        idx: 8,
+        generation: 1,
+    };
+
+    let mut u_pl_illu = test_unit(pl_illu, UnitKind::Hero, Team::Radiant, Some(SlotId(0)));
+    u_pl_illu.effects.push(bota_proto::EffectView {
+        id: bota_proto::EffectId::ILLUSION,
+        ticks_left: Some(300),
+        stacks: None,
+        caster: Some(pl),
+        inflictor: None,
+        ticks_total: Some(300),
+    });
+    let mut u_axe_illu = test_unit(axe_illu, UnitKind::Hero, Team::Dire, Some(SlotId(5)));
+    u_axe_illu.effects.push(bota_proto::EffectView {
+        id: bota_proto::EffectId::ILLUSION,
+        ticks_left: Some(300),
+        stacks: None,
+        caster: Some(axe),
+        inflictor: None,
+        ticks_total: Some(300),
+    });
+
+    let view = WorldView {
+        tick: 10,
+        players: vec![
+            test_player(0, Team::Radiant, bota_proto::HeroId::PHANTOM_LANCER, pl),
+            test_player(1, Team::Radiant, bota_proto::HeroId::JUGGERNAUT, jugg),
+            test_player(5, Team::Dire, bota_proto::HeroId::AXE, axe),
+        ],
+        units: vec![
+            test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId(0))),
+            u_pl_illu,
+            test_unit(treant, UnitKind::CreepMelee, Team::Radiant, Some(SlotId(0))),
+            test_unit(jugg, UnitKind::Hero, Team::Radiant, Some(SlotId(1))),
+            test_unit(healing_ward, UnitKind::Ward, Team::Radiant, Some(SlotId(1))),
+            test_unit(axe, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+            u_axe_illu,
+            test_unit(dire_tower, UnitKind::Tower, Team::Dire, None),
+        ],
+        ..WorldView::default()
+    };
+    rec.view(&view);
+
+    rec.events(
+        10,
+        &[
+            // PL illusion hits real enemy Axe -> counts as PL hero damage (400).
+            EventKind::Damaged {
+                source: Some(pl_illu),
+                target: axe,
+                amount: 400,
+                kind: bota_proto::DamageKind::Physical,
+                inflictor: None,
+                removal: false,
+                critical: false,
+            },
+            // PL hits enemy Axe ILLUSION -> must NOT count as hero damage!
+            EventKind::Damaged {
+                source: Some(pl),
+                target: axe_illu,
+                amount: 999,
+                kind: bota_proto::DamageKind::Physical,
+                inflictor: None,
+                removal: false,
+                critical: false,
+            },
+            // PL summon (treant) hits Dire tower -> counts as PL structure damage (250).
+            EventKind::Damaged {
+                source: Some(treant),
+                target: dire_tower,
+                amount: 250,
+                kind: bota_proto::DamageKind::Physical,
+                inflictor: None,
+                removal: false,
+                critical: false,
+            },
+            // Jugg Healing Ward heals allied PL (300) AND heals Jugg himself (500):
+            // only allied heal (300) counts as HEALING, self-heal (500) is excluded!
+            EventKind::Healed {
+                source: Some(healing_ward),
+                target: pl,
+                amount: 300,
+                mana: 0,
+                inflictor: None,
+            },
+            EventKind::Healed {
+                source: Some(healing_ward),
+                target: jugg,
+                amount: 500,
+                mana: 0,
+                inflictor: None,
+            },
+            // Direct self-heal/lifesteal on PL -> must NOT count!
+            EventKind::Healed {
+                source: Some(pl),
+                target: pl,
+                amount: 1200,
+                mana: 0,
+                inflictor: None,
+            },
+            // Enemy illusion dies -> must NOT emit MetaRecord::Kill!
+            EventKind::Died {
+                unit: axe_illu,
+                killer: Some(pl),
+                denied: false,
+                gold: 0,
+                bounty: None,
+                assists: 0,
+                awards: None,
+                credited_hero: None,
+            },
+            // Real Axe killed by PL's summon -> killer must be Hero(0), not Other!
+            EventKind::Died {
+                unit: axe,
+                killer: Some(treant),
+                denied: false,
+                gold: 0,
+                bounty: Some(220),
+                assists: 0,
+                awards: None,
+                credited_hero: None,
+            },
+        ],
+    );
+
+    let records = frames(&rec.finish());
+    assert_eq!(final_stat(&records, 0, stat::HERO_DAMAGE), Some(400));
+    assert_eq!(final_stat(&records, 0, stat::STRUCTURE_DAMAGE), Some(250));
+    assert_eq!(final_stat(&records, 0, stat::HEALING), Some(0));
+    assert_eq!(final_stat(&records, 1, stat::HEALING), Some(300));
+
+    let kills: Vec<_> = records
+        .iter()
+        .filter_map(|r| match r {
+            MetaRecord::Kill {
+                victim,
+                killer,
+                gold,
+                ..
+            } => Some((*victim, *killer, *gold)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kills, vec![(Who::Hero(5), Some(Who::Hero(0)), 220)]);
+}
+
+#[test]
+fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
+    let mut rec = Recorder::new();
+    rec.start(&test_info(30, 0));
+
+    let pl = EntityId {
+        idx: 1,
+        generation: 1,
+    };
+    let axe = EntityId {
+        idx: 6,
+        generation: 1,
+    };
+    let rad_tower = EntityId {
+        idx: 9,
+        generation: 1,
+    };
+
+    let view = WorldView {
+        tick: 100,
+        players: vec![
+            test_player(0, Team::Radiant, bota_proto::HeroId::PHANTOM_LANCER, pl),
+            test_player(5, Team::Dire, bota_proto::HeroId::AXE, axe),
+        ],
+        units: vec![
+            test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId(0))),
+            test_unit(axe, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+            test_unit(rad_tower, UnitKind::Tower, Team::Radiant, None),
+        ],
+        ..WorldView::default()
+    };
+    rec.view(&view);
+    rec.events(
+        100,
+        &[EventKind::Died {
+            unit: axe,
+            killer: Some(rad_tower),
+            denied: false,
+            gold: 0,
+            bounty: Some(300),
+            assists: 0,
+            awards: None,
+            credited_hero: Some(Box::new(pl)),
+        }],
+    );
+
+    let stats = MatchStats {
+        duration: 100,
+        slots: vec![
+            bota_proto::SlotStats {
+                slot: SlotId(0),
+                kills: 1,
+                deaths: 0,
+                assists: 0,
+                last_hits: 10,
+                denies: 2,
+                net_worth: 5000,
+                current_net_worth: 4800,
+                hero_damage: 12345,
+                structure_damage: 6789,
+            },
+            bota_proto::SlotStats {
+                slot: SlotId(5),
+                kills: 0,
+                deaths: 1,
+                assists: 0,
+                last_hits: 5,
+                denies: 0,
+                net_worth: 3000,
+                current_net_worth: 2900,
+                hero_damage: 4321,
+                structure_damage: 111,
+            },
+        ],
+        leaves: Vec::new(),
+    };
+    rec.push(&ReplayRecord::Msg(ServerMsg::MatchOver {
+        winner: Team::Radiant,
+        stats,
+    }));
+
+    let records = frames(&rec.finish());
+    let kills: Vec<_> = records
+        .iter()
+        .filter_map(|r| match r {
+            MetaRecord::Kill { victim, killer, .. } => Some((*victim, *killer)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kills, vec![(Who::Hero(5), Some(Who::Hero(0)))]);
+    assert_eq!(final_stat(&records, 0, stat::HERO_DAMAGE), Some(12345));
+    assert_eq!(final_stat(&records, 0, stat::STRUCTURE_DAMAGE), Some(6789));
+    assert_eq!(final_stat(&records, 5, stat::HERO_DAMAGE), Some(4321));
+    assert_eq!(final_stat(&records, 5, stat::STRUCTURE_DAMAGE), Some(111));
+}
+
+#[test]
+fn minute_sampling_pre_match_start_and_full_inventory_slots() {
+    let mut rec = Recorder::new();
+    // Pre-MatchStart identity & name must be preserved instead of dropped.
+    rec.push(&ReplayRecord::Msg(ServerMsg::SeatIdentity(
+        bota_proto::SeatIdentity {
+            slot: SlotId(0),
+            name: "alpha".to_owned(),
+            bot: true,
+            version: Some("v1".to_owned()),
+        },
+    )));
+    rec.push(&ReplayRecord::SeatName {
+        slot: SlotId(1),
+        name: "beta".to_owned(),
+        bot: false,
+    });
+    // Non-default tick_rate (20 Hz => 1200 ticks/min) and pregame = 600 ticks.
+    rec.start(&test_info(20, 600));
+
+    let pl = EntityId {
+        idx: 1,
+        generation: 1,
+    };
+    let courier = EntityId {
+        idx: 20,
+        generation: 1,
+    };
+    let mut u_pl = test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId(0)));
+    u_pl.items[0] = Some(test_item(bota_proto::ItemId::TANGO, SlotId(0)));
+    u_pl.town_portal = Some(test_item(bota_proto::ItemId::TOWN_PORTAL_SCROLL, SlotId(0)));
+    let mut u_cour = test_unit(courier, UnitKind::Courier, Team::Radiant, Some(SlotId(0)));
+    u_cour.items = vec![None; bota_proto::limits::COURIER_ITEM_SLOTS];
+    u_cour.items[0] = Some(test_item(bota_proto::ItemId::CLARITY, SlotId(0)));
+    let mut p0 = test_player(0, Team::Radiant, bota_proto::HeroId::PHANTOM_LANCER, pl);
+    p0.stash.as_mut().unwrap()[0] = Some(test_item(bota_proto::ItemId::IRON_BRANCH, SlotId(0)));
+
+    // Tick 10 (pregame < 600): must NOT take the 0-minute sample yet!
+    let mut view = WorldView {
+        tick: 10,
+        players: vec![p0],
+        units: vec![u_pl, u_cour],
+        ..WorldView::default()
+    };
+    rec.view(&view);
+    rec.events(
+        10,
+        &[EventKind::NeutralEquipped {
+            slot: SlotId(0),
+            artifact: bota_proto::ItemId(164),
+            enchantment: bota_proto::ItemId(176),
+            enchantment_level: 1,
+            tier: 1,
+        }],
+    );
+
+    // Tick 600 (horn => minute 0) and tick 1800 (600 + 1200 => minute 1 at 20 Hz).
+    view.tick = 600;
+    rec.view(&view);
+    view.tick = 1800;
+    rec.view(&view);
+
+    let bytes = rec.finish();
+    let decoded = crate::meta::decode(&bytes).expect("meta must decode cleanly");
+    assert_eq!(decoded.skipped, 0);
+
+    let sample_ticks: Vec<u32> = decoded
+        .records
+        .iter()
+        .filter_map(|r| match r {
+            MetaRecord::Sample { tick, slot: 0, .. } => Some(*tick),
+            _ => None,
+        })
+        .collect();
+    // Minute 0 at tick 600, minute 1 at tick 1800, closing sample at tick 1800.
+    // Crucially NO premature sample at tick 10!
+    assert_eq!(sample_ticks, vec![600, 1800, 1800]);
+
+    assert!(decoded.records.iter().any(|r| matches!(
+        r,
+        MetaRecord::SeatIdentity(id) if id.slot.0 == 0 && id.name == "alpha"
+    )));
+    assert!(decoded.records.iter().any(|r| matches!(
+        r,
+        MetaRecord::SeatName { slot: 1, name, bot: false } if name == "beta"
+    )));
+
+    let inv = decoded
+        .records
+        .iter()
+        .find_map(|r| match r {
+            MetaRecord::Inventory { slot: 0, items, .. } => Some(items.clone()),
+            _ => None,
+        })
+        .expect("inventory record");
+    assert_eq!(inv[0], Some(bota_proto::ItemId::TANGO.0));
+    assert_eq!(inv[9], Some(bota_proto::ItemId::TOWN_PORTAL_SCROLL.0));
+    assert_eq!(inv[10], Some(bota_proto::ItemId::IRON_BRANCH.0));
+    assert_eq!(inv[16], Some(bota_proto::ItemId::CLARITY.0));
+    assert_eq!(inv[22], Some(164));
+    assert_eq!(inv[23], Some(176));
+}

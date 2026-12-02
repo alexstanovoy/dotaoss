@@ -413,17 +413,28 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
         (Who::Other, Some(Who::Hero(0))),
         "a hero made for no seat fell to seat 0"
     );
-    let held: Vec<u16> = meta
+    let inv: Vec<Option<u16>> = meta
         .records
         .iter()
         .find_map(|r| match r {
-            MetaRecord::Inventory { slot: 0, items, .. } => {
-                Some(items.iter().flatten().copied().collect())
-            }
+            MetaRecord::Inventory { slot: 0, items, .. } => Some(items.clone()),
             _ => None,
         })
         .expect("what the hero carried");
+    let held: Vec<u16> = inv
+        .iter()
+        .take(bota_proto::limits::HERO_ITEM_SLOTS)
+        .flatten()
+        .copied()
+        .collect();
     assert_eq!(held, BOUGHT.map(|item| item.0));
+    assert_eq!(
+        inv.get(bota_proto::limits::HERO_ITEM_SLOTS)
+            .copied()
+            .flatten(),
+        Some(ItemId::TOWN_PORTAL_SCROLL.0),
+        "dedicated town portal slot is recorded after inventory+backpack"
+    );
     assert!(meta.records.iter().any(|r| matches!(
         r,
         MetaRecord::Structure { kind, team: 1, .. } if *kind == UnitKind::Tower as u8

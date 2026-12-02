@@ -97,7 +97,8 @@ pub enum MetaRecord {
         /// The side that lost it: 0 Radiant, 1 Dire.
         team: u8,
     },
-    /// What a seat's hero carried at the end: the inventory then the backpack, an item's id.
+    /// What a seat's hero held at the end: hero inventory (6), backpack (3), town portal (1),
+    /// stash (6), courier (6), neutral artifact (1), neutral enchantment (1), each an item id.
     Inventory {
         tick: u32,
         slot: u8,
