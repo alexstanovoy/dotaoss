@@ -3,10 +3,12 @@
 use bota_proto::limits::{MAX_DEATH_GOLD_AWARDS, MAX_EVENTS_PER_BATCH};
 use bota_proto::{
     DamageKind, EntityId, EventKind, GoldAward, GoldAwardKind, HeroId, Inflictor, ObjectiveKind,
-    SlotId, Team, UnitKind, Vec2,
+    RuneKind, SlotId, Team, UnitKind, Vec2,
 };
 use dotadem::combat_log::{CombatLogEntry, CombatLogNames};
 use dotadem::kinds::combat_log;
+use dotadem::message::dota::{ChatEvent, ChatEventType};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
 use crate::fields::{source2_to_vec2, team_from_dota};
@@ -15,6 +17,204 @@ use crate::map_data::classify_structure;
 
 /// Matches `bota_client_core::limits::MAX_RESTORATION_REPORT`.
 const MAX_RESTORATION_REPORT: i32 = 100_000;
+
+pub(crate) struct RunePickup {
+    pub player_id: i32,
+    pub kind: RuneKind,
+    pub gold: Option<i32>,
+    pub source_time: Option<u32>,
+}
+
+impl RunePickup {
+    pub(crate) fn from_chat(chat: &ChatEvent) -> Option<Self> {
+        if chat.event_type != Some(ChatEventType::RUNE_PICKUP) {
+            return None;
+        }
+        // Wisdom shrine experience (source value 8) has no corresponding RuneKind.
+        let kind = rune_from_dota(i32::try_from(chat.value?).ok()?)?;
+        Some(Self {
+            player_id: chat.playerid_1?,
+            kind,
+            source_time: chat.time.filter(|time| time.is_finite()).map(f32::to_bits),
+            // The second value is gold per teammate. The third is gold for the whole team.
+            gold: chat
+                .value2
+                .filter(|_| kind == RuneKind::Bounty)
+                .and_then(|value| i32::try_from(value).ok()),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RuneActivation {
+    pub unit: EntityId,
+    pub kind: RuneKind,
+    pub bottled: bool,
+    pub gold: Option<i32>,
+    pub source_time: Option<u32>,
+}
+
+type RuneKey = (EntityId, RuneKind);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum PickupTime {
+    Source(u32),
+    Sample(u32),
+}
+
+/// Recent reports cover one broadcast interval when state and user messages straddle frames.
+#[derive(Default)]
+pub(crate) struct RuneReports {
+    bottled: FxHashMap<RuneKey, u32>,
+    activated: FxHashMap<RuneKey, (u32, bool)>,
+    chats: FxHashMap<(RuneKey, PickupTime, Option<i32>), u32>,
+}
+
+impl RuneReports {
+    pub(crate) fn merge(
+        &mut self,
+        tick: u32,
+        chat: impl Iterator<Item = RuneActivation>,
+        events: &mut Vec<EventKind>,
+    ) {
+        const BROADCAST_TICKS: u32 = 3;
+        let recent = |prior| tick.saturating_sub(prior) <= BROADCAST_TICKS;
+        self.bottled.retain(|_, prior| recent(*prior));
+        self.activated.retain(|_, (prior, _)| recent(*prior));
+        self.chats.retain(|_, prior| recent(*prior));
+        for event in &*events {
+            if let EventKind::RuneBottled { unit, kind } = *event {
+                self.bottled.insert((unit, kind), tick);
+            }
+        }
+        let chat: Vec<_> = chat.collect();
+        let chat_keys: FxHashSet<_> = chat
+            .iter()
+            .map(|pickup| (pickup.unit, pickup.kind))
+            .collect();
+        events.retain(|event| {
+            let EventKind::RuneActivated {
+                unit,
+                kind,
+                bottled,
+                ..
+            } = *event
+            else {
+                return true;
+            };
+            let key = (unit, kind);
+            if chat_keys.contains(&key)
+                || (!bottled && self.bottled.contains_key(&key))
+                || self.activated.contains_key(&key)
+            {
+                return false;
+            }
+            self.activated.insert(key, (tick, true));
+            true
+        });
+        for RuneActivation {
+            unit,
+            kind,
+            bottled,
+            gold,
+            source_time,
+        } in chat
+        {
+            let key = (unit, kind);
+            let time = source_time.map_or(PickupTime::Sample(tick), PickupTime::Source);
+            if (!bottled && self.bottled.contains_key(&key))
+                || self.chats.insert((key, time, gold), tick).is_some()
+            {
+                continue;
+            }
+            // A late chat report may describe a pickup already emitted from the combat log.
+            let prior = self.activated.insert(key, (tick, false));
+            if !prior.is_some_and(|(_, combat)| combat) && events.len() < MAX_EVENTS_PER_BATCH {
+                events.push(EventKind::RuneActivated {
+                    unit,
+                    kind,
+                    bottled,
+                    gold,
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod rune_tests {
+    use super::*;
+
+    #[test]
+    fn rune_reports_merge_combat_log_chat_and_bottle_transitions() {
+        let unit = EntityId {
+            idx: 25,
+            generation: 1,
+        };
+        let kind = RuneKind::Haste;
+        let activation = EventKind::RuneActivated {
+            unit,
+            kind,
+            bottled: false,
+            gold: None,
+        };
+        let chat = |bottled| RuneActivation {
+            unit,
+            kind,
+            bottled,
+            gold: None,
+            source_time: None,
+        };
+        let mut reports = RuneReports::default();
+        let mut events = vec![EventKind::RuneBottled { unit, kind }, activation.clone()];
+        reports.merge(100, [chat(false)].into_iter(), &mut events);
+        assert_eq!(events, [EventKind::RuneBottled { unit, kind }]);
+        events.clear();
+        reports.merge(102, [chat(true)].into_iter(), &mut events);
+        assert_eq!(
+            events,
+            [EventKind::RuneActivated {
+                unit,
+                kind,
+                bottled: true,
+                gold: None
+            }]
+        );
+        events = vec![activation.clone()];
+        reports.merge(104, std::iter::empty(), &mut events);
+        assert!(events.is_empty());
+        events = vec![activation.clone()];
+        reports.merge(106, [chat(false)].into_iter(), &mut events);
+        assert_eq!(events, [activation]);
+    }
+
+    #[test]
+    fn distinct_rune_pickups_in_one_broadcast_sample_are_kept() {
+        let unit = EntityId {
+            idx: 25,
+            generation: 1,
+        };
+        let chat = |time, gold| RuneActivation {
+            unit,
+            kind: RuneKind::Bounty,
+            bottled: false,
+            gold: Some(gold),
+            source_time: Some(time),
+        };
+        let mut reports = RuneReports::default();
+        let mut events = Vec::new();
+        let first = chat(101, 46);
+        let second = chat(102, 58);
+        reports.merge(103, [first, first, second].into_iter(), &mut events);
+        assert!(matches!(
+            &events[..],
+            [
+                EventKind::RuneActivated { gold: Some(46), .. },
+                EventKind::RuneActivated { gold: Some(58), .. },
+            ]
+        ));
+    }
+}
 
 pub(crate) type HeroLookupFn<'a> = &'a dyn Fn(&str) -> Option<(SlotId, EntityId, Team)>;
 pub(crate) type SummonOwnerLookupFn<'a> =

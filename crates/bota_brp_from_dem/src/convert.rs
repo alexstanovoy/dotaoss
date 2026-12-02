@@ -33,7 +33,9 @@ use dotadem::{
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
-use crate::events::{EventContext, project_combat_log_batch};
+use crate::events::{
+    EventContext, RuneActivation, RunePickup, RuneReports, project_combat_log_batch,
+};
 use crate::fields::{
     PosPaths, attack_timings_ms, deadline_to_ticks_left, entity_name, f32_to_fixed,
     game_time_to_tick, indexed, modifier_ticks, paths, pct_to_fixed, read_ability_id, read_bool,
@@ -1409,6 +1411,8 @@ struct Converter {
     prev_roshan_drops: FxHashMap<SlotId, BTreeSet<ItemId>>,
     // Remember each hero's currently bottled rune to emit `EventKind::RuneBottled` on transition.
     prev_bottled_rune: FxHashMap<SlotId, Option<RuneKind>>,
+    rune_pickups: Vec<RunePickup>,
+    rune_reports: RuneReports,
     // Diff trackers for world events (RuneSpawned, LotusGrown/Plucked, Captured, MegaCreeps).
     prev_rune_ids: BTreeSet<EntityId>,
     prev_lotus_growth_cycles: u32,
@@ -1498,6 +1502,8 @@ impl Converter {
             hero_died_at_secs: FxHashMap::default(),
             prev_roshan_drops: FxHashMap::default(),
             prev_bottled_rune: FxHashMap::default(),
+            rune_pickups: Vec::new(),
+            rune_reports: RuneReports::default(),
             prev_rune_ids: BTreeSet::new(),
             prev_lotus_growth_cycles: 0,
             pool_lotus_count: FxHashMap::default(),
@@ -1680,6 +1686,13 @@ impl Converter {
                 ) && let Some(ents) = entities.as_deref()
                 {
                     self.decode_order(ord, ents, tables);
+                }
+            }
+            Message::ChatEvent(chat) => {
+                if self.rune_pickups.len() < MAX_EVENTS_PER_BATCH
+                    && let Some(pickup) = RunePickup::from_chat(chat)
+                {
+                    self.rune_pickups.push(pickup);
                 }
             }
             Message::TrackingProjectile(tp) => {
@@ -1918,12 +1931,14 @@ impl Converter {
         writer: &mut ReplayWriter,
     ) -> Result<(), ConvertError> {
         let Some(gr_handle) = self.gamerules.handle else {
+            self.rune_pickups.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
             return Ok(());
         };
         let Some(gr_ent) = entities.by_handle(gr_handle) else {
+            self.rune_pickups.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -1982,6 +1997,7 @@ impl Converter {
         } else if game_state == DOTA_STATE_POST_GAME && self.match_started {
             self.post_game_emitted = true;
             self.refresh_roster_and_stats(entities);
+            self.rune_pickups.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -1990,6 +2006,7 @@ impl Converter {
             game_state,
             DOTA_STATE_PRE_GAME | DOTA_STATE_GAME_IN_PROGRESS
         ) {
+            self.rune_pickups.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -1998,6 +2015,7 @@ impl Converter {
 
         // Refresh player roster from CDOTA_PlayerResource.
         let Some(seats) = self.read_roster(entities) else {
+            self.rune_pickups.clear();
             combat_log_buf.clear();
             let _ = self.orders.drain_tick();
             let _ = self.orders.drain_scans();
@@ -2081,6 +2099,7 @@ impl Converter {
                 // arrived.
                 if combat_log_buf.is_empty()
                     && self.orders.is_empty()
+                    && self.rune_pickups.is_empty()
                     && resumed_from_pause.is_none()
                 {
                     return Ok(());
@@ -2104,6 +2123,8 @@ impl Converter {
         // Build full `WorldView`, `events`, and `leaves` for `bota_tick` BEFORE draining orders
         // so synthesized talent / attribute-bonus learn orders land in `Orders { tick: bota_tick }`
         // immediately before `Snapshot { view }` (matching `bota_server` pre-action causality).
+        let mut bottled_before =
+            (!self.rune_pickups.is_empty()).then(|| self.prev_bottled_rune.clone());
         let (mut view, mut events, new_leaves) =
             self.build_tick_state(bota_tick, now_secs, dt_secs, entities, tables, gr_ent);
         view.skipped_ticks = self.step_scans(effective_tick, gr_ent, &view, &mut events);
@@ -2167,6 +2188,32 @@ impl Converter {
             project_combat_log_batch(&decoded_entries, &names, &ctx, &mut events);
             combat_log_buf.clear();
         }
+        let pickups = self.rune_pickups.drain(..).filter_map(|pickup| {
+            let slot = self.player_id_to_slot.get(&pickup.player_id)?;
+            let &unit = self.hero_entity_id.get(slot)?;
+            view.unit(unit)?;
+            let bottled = self.prev_bottled_rune.get(slot) == Some(&None)
+                && bottled_before
+                    .as_mut()
+                    .and_then(|before| before.get_mut(slot))
+                    .is_some_and(|prior| {
+                        if *prior == Some(pickup.kind) {
+                            *prior = None;
+                            true
+                        } else {
+                            false
+                        }
+                    });
+            Some(RuneActivation {
+                unit,
+                kind: pickup.kind,
+                bottled,
+                gold: pickup.gold,
+                source_time: pickup.source_time,
+            })
+        });
+        self.rune_reports
+            .merge(effective_tick, pickups, &mut events);
         events.truncate(MAX_EVENTS_PER_BATCH);
 
         // Update high-level event stats & Roshan lair death tracking.
@@ -2369,6 +2416,8 @@ impl Converter {
         self.hero_died_at_secs.clear();
         self.prev_roshan_drops.clear();
         self.prev_bottled_rune.clear();
+        self.rune_pickups.clear();
+        self.rune_reports = RuneReports::default();
         self.prev_rune_ids.clear();
         self.prev_lotus_growth_cycles = 0;
         self.pool_lotus_count.clear();

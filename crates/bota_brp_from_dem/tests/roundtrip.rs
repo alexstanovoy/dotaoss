@@ -1067,31 +1067,33 @@ fn sha256(path: &Path) -> String {
         .collect()
 }
 
-#[test]
-fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
-    let Ok(input_dir) = std::env::var("BOTA_TEST_DEM_DIR") else {
-        return;
-    };
+fn round_four_witness(match_id: &str, test: &str) -> Option<(AuditDirectory, ReplayPlayer)> {
+    let input_dir = std::env::var_os("BOTA_TEST_DEM_DIR")?;
     let input = discover_dem_files(Path::new(&input_dir))
-        .expect("discover scan witness")
+        .expect("discover replay witnesses")
         .into_iter()
         .find(|path| {
             path.file_name()
                 .unwrap()
                 .to_string_lossy()
-                .starts_with("9106106650")
-        });
-    let Some(input) = input else {
+                .starts_with(match_id)
+        })?;
+    let work =
+        AuditDirectory(std::env::temp_dir().join(format!("bota-{test}-{}", std::process::id())));
+    std::fs::create_dir_all(&work.0).expect("create replay test directory");
+    let output = work.0.join("witness.brp");
+    convert_file(&input, &output, &ConvertOptions::default()).expect("convert replay witness");
+
+    let mut playback = ReplayPlayer::load(&output).expect("load replay witness");
+    playback.advance_ticks(f64::from(u32::MAX));
+    Some((work, playback))
+}
+
+#[test]
+fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
+    let Some((_work, mut playback)) = round_four_witness("9106106650", "scan") else {
         return;
     };
-    let work =
-        AuditDirectory(std::env::temp_dir().join(format!("bota-scan-{}", std::process::id())));
-    std::fs::create_dir_all(&work.0).expect("create scan test directory");
-    let output = work.0.join("scan.brp");
-    convert_file(&input, &output, &ConvertOptions::default()).expect("convert scan witness");
-
-    let mut playback = ReplayPlayer::load(&output).expect("load scan witness");
-    playback.advance_ticks(f64::from(u32::MAX));
     let mut scan = None;
     let mut looks = Vec::new();
     while !playback.finished() {
@@ -1140,6 +1142,51 @@ fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
         assert!(playback.error().is_none(), "scan witness playback failed");
     }
     panic!("Radiant Scan around tick 20276 did not complete");
+}
+
+#[test]
+fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
+    use bota_proto::{HeroId, RuneKind};
+
+    let Some((_work, mut playback)) = round_four_witness("9106106650", "rune") else {
+        return;
+    };
+    let mut hero = None;
+    let mut pick = Vec::new();
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            match msg {
+                ServerMsg::Snapshot { view } => {
+                    if view.tick > 2710 {
+                        assert_eq!(pick, [(2706, false, Some(40))]);
+                        return;
+                    }
+                    hero = view
+                        .players
+                        .iter()
+                        .find(|player| player.hero == HeroId::BREWMASTER)
+                        .and_then(|player| player.unit);
+                }
+                ServerMsg::Events { tick, events } if (2700..=2710).contains(&tick) => {
+                    for event in events {
+                        if let EventKind::RuneActivated {
+                            unit,
+                            kind: RuneKind::Bounty,
+                            bottled,
+                            gold,
+                        } = event
+                            && Some(unit) == hero
+                        {
+                            pick.push((tick, bottled, gold));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(playback.error().is_none(), "rune witness playback failed");
+    }
+    panic!("rune witness ended before the horn");
 }
 
 /// Converts every selected replay twice and validates the resulting archive and team streams.
