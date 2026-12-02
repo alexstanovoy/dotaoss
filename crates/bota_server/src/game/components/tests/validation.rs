@@ -104,7 +104,7 @@ fn buy_order_does_not_count_foreign_or_marked_stack_room() {
 }
 
 #[test]
-fn courier_named_buy_order_does_not_treat_courier_bag_as_purchase_capacity() {
+fn home_shop_buy_overflows_into_courier_at_home_shop_when_stash_is_full() {
     let (mut world, hero) = fixture();
     fill_storage(&mut world, hero);
     world.transform.get_mut(hero).unwrap().pos = AWAY;
@@ -112,6 +112,11 @@ fn courier_named_buy_order_does_not_treat_courier_bag_as_purchase_capacity() {
     world.settle();
     let courier = world.seats[0].courier.unwrap();
     assert!(world.at_shop(courier));
+    assert_eq!(
+        world.validate_order(OWNER, Some(wire_id(courier)), &BUY_MANGO),
+        Ok(())
+    );
+    world.transform.get_mut(courier).unwrap().pos = AWAY;
     assert_eq!(
         world.validate_order(OWNER, Some(wire_id(courier)), &BUY_MANGO),
         Err(RejectReason::InventoryFull)

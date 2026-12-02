@@ -194,7 +194,9 @@ fn invalid_courier_bag_destination_cannot_destroy_stash_stack() {
     let courier = world.seats[0].courier.unwrap();
     world.seats[0].stash.slots[0] = Some(mango(3));
     let before = world.hash();
-    assert!(!world.move_item(OWNER, courier, BAG_SLOTS, rules::INVENTORY_SLOTS));
+    // 9-slot courier accepts slots 0..9; out-of-range slot past stash cannot destroy stash stack.
+    let invalid = BAG_SLOTS + rules::STASH_SLOTS;
+    assert!(!world.move_item(OWNER, courier, BAG_SLOTS, invalid));
     assert_eq!(world.seats[0].stash.slots[0], Some(mango(3)));
     assert_eq!(world.hash(), before);
 }

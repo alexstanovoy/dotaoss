@@ -641,13 +641,13 @@ fn a_courier_sent_for_the_stash_carries_on_what_it_already_holds() {
 }
 
 #[test]
-fn what_an_owner_has_no_room_for_goes_back_to_the_stash() {
+fn what_an_owner_has_no_room_for_stays_aboard_the_courier() {
     let (mut world, hero, courier) = a_match();
     let stack = ItemStack {
         charges: 1,
         ..a_stack_of(ItemId::IRON_BRANCH, 0)
     };
-    // Every slot the hero has is taken, so there is nowhere to hand it.
+    // Every slot the hero has is taken, so undelivered cargo stays aboard the courier (`COUR-11`).
     world
         .inventory
         .get_mut(hero)
@@ -658,14 +658,14 @@ fn what_an_owner_has_no_room_for_goes_back_to_the_stash() {
     world.transform.get_mut(hero).expect("standing").pos = rules::DEMO_LANE_CORNERS[1];
     assert!(world.courier_deliver(courier));
     step_until(&mut world, 900, |world| {
-        world.seats[0].stash.held().count() > 0
+        world.errand.get(courier) == Some(&Errand::None)
     });
     assert_eq!(
         world.seats[0].stash.held().count(),
-        1,
-        "with nowhere to put it, it is carried back to the stash"
+        0,
+        "undelivered cargo stays aboard courier instead of returning to stash"
     );
-    assert_eq!(held(&world, courier), 0, "and the courier is empty again");
+    assert_eq!(held(&world, courier), 1, "courier still holds its cargo");
 }
 
 #[test]
@@ -1157,12 +1157,9 @@ fn load_mixed_lock_cargo(world: &mut World, courier: Entity) {
     }
 }
 
-/// Valve 7.23c excludes combine-locked items from Return Items. The June 24,
-/// 2025 correction permits their delivery, without removing the return restriction.
-/// https://www.dota2.com/patches/7.23c
-/// https://steamcommunity.com/games/dota2/announcements/detail/536605349656920750
+/// Dota 7.42a (`COUR-06`): both Return Items and automatic Deliver skip combine-locked cargo.
 #[test]
-fn return_items_keeps_locked_cargo_and_delivery_still_accepts_it() {
+fn return_items_and_delivery_skip_combine_locked_cargo() {
     let (mut world, hero, courier) = courier_with_mixed_lock_cargo();
     advance_validated(
         &mut world,
@@ -1185,19 +1182,10 @@ fn return_items_keeps_locked_cargo_and_delivery_still_accepts_it() {
     run(&mut world, 30);
     assert_eq!(
         held(&world, courier),
-        0,
-        "delivery accepts combine-locked components since June 2025"
+        2,
+        "delivery skips combine-locked components (COUR-06)"
     );
-    for item in [ItemId::BOOTS, ItemId::GLOVES] {
-        assert!(
-            world
-                .inventory
-                .get(hero)
-                .expect("hero bag")
-                .held()
-                .any(|stack| stack.id == item && stack.locked)
-        );
-    }
+    assert_eq!(held(&world, hero), 0);
 }
 
 fn assert_only_unlocked_cargo_returned(world: &World, courier: Entity) {
@@ -1280,10 +1268,9 @@ fn locked_return_after_owner_death_keeps_locked_cargo_aboard() {
     assert_only_unlocked_cargo_returned(&world, courier);
 }
 
-/// Pin the lock exclusion in the existing leftover return path; the general overflow
-/// destination remains a separate parity question.
+/// Dota 7.42a (`COUR-11`): a full living hero handoff keeps undelivered cargo aboard the courier.
 #[test]
-fn locked_return_after_a_full_bag_handoff_keeps_locked_cargo_aboard() {
+fn full_bag_handoff_keeps_all_undelivered_cargo_aboard_courier() {
     let (mut world, hero, courier) = courier_with_mixed_lock_cargo();
     the_courier_beside_its_hero(&mut world);
     world
@@ -1309,16 +1296,16 @@ fn locked_return_after_a_full_bag_handoff_keeps_locked_cargo_aboard() {
     world.advance_trusted(&[]);
     assert_eq!(
         world.errand.get(courier),
-        Some(&Errand::PutBack),
-        "undeliverable cargo takes the existing return path"
+        Some(&Errand::GoingHome),
+        "undeliverable cargo stays aboard courier on GoingHome (COUR-11)"
     );
     assert_eq!(held(&world, hero), BAG_SLOTS);
     assert_eq!(held(&world, courier), 3, "nothing could be handed over");
-    // Back to the stash from beside its hero, then on to its spawn.
     step_until(&mut world, 400, |world| {
         world.errand.get(courier) == Some(&Errand::None)
     });
-    assert_only_unlocked_cargo_returned(&world, courier);
+    assert_eq!(held(&world, courier), 3);
+    assert_eq!(world.seats[0].stash.held().count(), 0);
 }
 
 /// Dota 7.41f Transfer Items uses a 400-unit handoff distance.

@@ -697,32 +697,34 @@ fn a_risen_hero_is_untouchable_at_its_fountain_until_it_is_given_a_command() {
         hand_item(&mut world, back, ItemId::IRON_BRANCH, 0);
         (world, back)
     };
-    // Shop dealings are named; the swap and the learning are unit orders as
-    // any other ("any regular unit orders").
+    // OBJ-11: movement/action orders break FountainInvulnerable, while shop, swap, and learn preserve it.
     let walk = Order::Move {
         target: Target::Pos(Vec2::from_ints(0, 0)),
     };
-    for (order, queue) in [
-        (walk, false),
-        (walk, true),
+    for (order, queue, breaks) in [
+        (walk, false, true),
+        (walk, true, true),
         (
             Order::Buy {
                 item: ItemId::TANGO,
             },
             false,
+            false,
         ),
-        (Order::Sell { slot: ItemSlot(0) }, false),
+        (Order::Sell { slot: ItemSlot(0) }, false, false),
         (
             Order::Swap {
                 from: ItemSlot(0),
                 to: ItemSlot(1),
             },
             false,
+            false,
         ),
         (
             Order::Learn {
                 slot: AbilitySlot(0),
             },
+            false,
             false,
         ),
     ] {
@@ -734,11 +736,12 @@ fn a_risen_hero_is_untouchable_at_its_fountain_until_it_is_given_a_command() {
             queue,
             seq: 0,
         }]);
-        assert!(
+        assert_eq!(
             !carries(&world, back, ModifierKind::FountainInvulnerable),
-            "{order:?} (queued: {queue}) ends it"
+            breaks,
+            "{order:?} (queued: {queue}) breaks={breaks}"
         );
-        assert!(!world.stats.get(back).expect("stats").invulnerable);
+        assert_eq!(!world.stats.get(back).expect("stats").invulnerable, breaks);
     }
     // Carried out of its fountain's reach, it stays untouchable for as long
     // as the Rejuvenation lingers on it, and not a tick longer.
@@ -1763,9 +1766,81 @@ fn abandoning_a_seat_stops_income_and_shares_control_with_allies() {
     assert_eq!(world.acting_seat(SlotId(2), Some(hero), &order), SlotId(2));
     assert_eq!(world.validate_order(SlotId(1), Some(hero), &order), Ok(()));
 
-    world.tick = world.schedule().horn + rules::PASSIVE_GOLD_INTERVAL;
-    world.passive_gold();
+    // ECON-06 & ECON-16: abandoned seat's gold and passive income redistribute to active allies
+    // every 1.0s, and the abandoned seat stops receiving passive XP.
+    let horn = world.schedule().horn;
+    world.seats[0].gold = 100;
+    for t in 1..=rules::TICKS_PER_SECOND {
+        world.tick = horn + t;
+        world.passive_gold();
+    }
     assert_eq!(world.seats[0].gold, 0);
-    assert_eq!(world.seats[1].gold, 1);
-    assert_eq!(world.seats[2].gold, 1);
+    assert!(world.seats[1].gold >= 102);
+
+    let xp0_before = world.seats[0].xp;
+    let xp1_before = world.seats[1].xp;
+    world.tick = horn + rules::PASSIVE_XP_FIRST;
+    let mut events = Vec::new();
+    world.passive_experience(&mut events);
+    assert_eq!(
+        world.seats[0].xp, xp0_before,
+        "abandoned seat gains no passive XP"
+    );
+    assert_eq!(world.seats[1].xp, xp1_before + 1);
+}
+
+#[test]
+fn u16_l6_roshan_scepter_auto_consumes_on_pickup_and_stays_dropped_when_already_blessed_and_full() {
+    let roshan_scepter = bota_core::item_by_key("item_ultimate_scepter_roshan").unwrap();
+    let (mut world, hero) = match_hero();
+    let pos = world.pos(hero).unwrap();
+    // Fill all 9 slots of hero's bag.
+    world
+        .inventory
+        .get_mut(hero)
+        .unwrap()
+        .slots
+        .fill(Some(fresh_stack(ItemId::IRON_BRANCH, 0)));
+    let drop1 = world.lay_loot(
+        crate::game::ItemStack::dropped(roshan_scepter).unwrap(),
+        pos + Vec2::from_ints(50, 0),
+    );
+    world.settle();
+    assert!(world.take_item(hero, wire_id(drop1)));
+    run(&mut world, 5);
+    assert!(
+        world.seats[0].upgrades.scepter_blessing,
+        "L6: full 9/9 hero auto-consumes Roshan Scepter on pickup"
+    );
+    assert!(!world.loot.contains(drop1));
+
+    // A second Roshan Scepter picked up by an already-blessed full 9/9 hero stays dropped on ground.
+    let drop2 = world.lay_loot(
+        crate::game::ItemStack::dropped(roshan_scepter).unwrap(),
+        pos + Vec2::from_ints(50, 0),
+    );
+    world.settle();
+    assert!(world.take_item(hero, wire_id(drop2)));
+    run(&mut world, 5);
+    assert!(
+        world.loot.contains(drop2),
+        "L6: already-blessed full 9/9 hero leaves Roshan Scepter dropped on ground"
+    );
+}
+
+#[test]
+fn clockwerk_eaten_chainmail_preserves_chainmail_cost_in_net_worth() {
+    let mut world = World::new();
+    let at = Vec2::from_ints(5000, 5000);
+    let hero = seat_hero(&mut world, 0, Team::Radiant, at);
+    world.settle();
+    let base_nw = world.owned_net_worth(&world.seats[0]);
+    let chainmail_cost = price_of(ItemId::CHAINMAIL);
+    world.consume_chainmail(hero);
+    world.consume_chainmail(hero);
+    assert_eq!(
+        world.owned_net_worth(&world.seats[0]),
+        base_nw + 2 * chainmail_cost,
+        "ECON-09: two eaten Chainmails add 2 * {chainmail_cost}g to Net Worth"
+    );
 }

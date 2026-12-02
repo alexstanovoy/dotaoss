@@ -68,7 +68,7 @@ fn courier_has_no_mango_regen_and_cannot_use_without_mana_pool() {
 }
 
 #[test]
-fn full_hero_returns_intact_stack_instead_of_losing_charges() {
+fn full_hero_keeps_intact_stack_on_courier_instead_of_losing_charges() {
     let (mut world, hero) = fixture();
     fill_storage(&mut world, hero);
     world.seats[0].stash.slots[0] = None;
@@ -79,10 +79,10 @@ fn full_hero_returns_intact_stack_instead_of_losing_charges() {
     assert!(world.courier_deliver(courier));
     world.tick_couriers();
     assert_eq!(held(&world, courier, 0), mango(3));
-    assert_eq!(world.errand.get(courier), Some(&Errand::PutBack));
+    assert_eq!(world.errand.get(courier), Some(&Errand::GoingHome));
     world.tick_couriers();
-    assert_eq!(world.seats[0].stash.slots[0], Some(mango(3)));
-    assert_eq!(charges_in(world.inventory.get(courier).unwrap()), 0);
+    assert_eq!(held(&world, courier, 0), mango(3));
+    assert!(world.seats[0].stash.slots[0].is_none());
 }
 
 #[test]

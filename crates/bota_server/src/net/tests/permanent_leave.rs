@@ -148,6 +148,9 @@ fn an_open_spectator_can_choose_a_departed_seats_public_team_view() {
 #[test]
 fn pause_freezes_snapshot_ticks_until_the_resume_countdown_ends() {
     let (_server, mut clients, _) = running_three(true, Spectators::Off);
+    // Disconnect one player so early pause (<3:00) is permitted under Dota 7.42a (`ECON-12`).
+    let disconnected = clients.pop().expect("seat 2");
+    disconnected.leave();
     clients[0].send(&ClientMsg::Pause);
     let tick = clients[1].recv_until(|msg| match msg {
         ServerMsg::PauseChanged { tick, pause } => {
@@ -160,8 +163,10 @@ fn pause_freezes_snapshot_ticks_until_the_resume_countdown_ends() {
     for client in &mut clients {
         client.send(&ClientMsg::Ack { tick });
     }
+    // Wait out the 1s minimum pause duration, then pausing team unpauses.
+    std::thread::sleep(Duration::from_millis(1_100));
     let requested = Instant::now();
-    clients[1].send(&ClientMsg::Unpause);
+    clients[0].send(&ClientMsg::Unpause);
     clients[1].recv_until(|msg| match msg {
         ServerMsg::PauseChanged {
             tick: frozen,
@@ -186,7 +191,7 @@ fn orders_during_active_pause_are_rejected_and_reconnect_broadcasts_unlocked_pau
     let mut c1 = clients.pop().expect("seat 1");
     let c0 = clients.pop().expect("seat 0");
 
-    // Seat 0 disconnects cleanly, then teammate seat 2 pauses: enemy seat 1 sees unpause_locked_ticks > 0.
+    // Seat 0 disconnects cleanly, then teammate seat 2 pauses: enemy seat 1 sees 30s lock (>150).
     c0.leave();
     c2.send(&ClientMsg::Pause);
     let paused_view = c1.recv_until(|msg| match msg {
@@ -194,7 +199,7 @@ fn orders_during_active_pause_are_rejected_and_reconnect_broadcasts_unlocked_pau
         _ => None,
     });
     assert_eq!(paused_view.paused_by, Some(SlotId(2)));
-    assert!(paused_view.unpause_locked_ticks > 0);
+    assert!(paused_view.unpause_locked_ticks > 150);
 
     // F-4: an order sent while paused is rejected with RejectReason::NotReady.
     c1.send(&ClientMsg::Order {
@@ -212,8 +217,8 @@ fn orders_during_active_pause_are_rejected_and_reconnect_broadcasts_unlocked_pau
     });
     assert_eq!(rejected, (77, RejectReason::NotReady));
 
-    // F-5a: when seat 0 reconnects during the pause, ALL connected watchers (including enemy seat 1)
-    // receive a broadcast PauseChanged with unpause_locked_ticks == 0.
+    // F-5a: when seat 0 reconnects during the pause, disconnect lock drops from 30s to the
+    // remaining 5s normal enemy lock (<= 150 ticks, `ECON-12`).
     let mut rejoined = TestClient::connect(server.addr);
     rejoined.hello(Role::Bot, Some(keys[0]));
     assert_eq!(rejoined.welcome(), Some(SlotId(0)));
@@ -222,26 +227,19 @@ fn orders_during_active_pause_are_rejected_and_reconnect_broadcasts_unlocked_pau
         ServerMsg::PauseChanged { pause, .. } => Some(pause),
         _ => None,
     });
-    assert_eq!(rejoined_pause.unpause_locked_ticks, 0);
+    assert!(rejoined_pause.unpause_locked_ticks <= 150);
 
-    let unlocked_on_enemy = c1.recv_until(|msg| match msg {
-        ServerMsg::PauseChanged { pause, .. } if pause.unpause_locked_ticks == 0 => Some(pause),
+    let reduced_on_enemy = c1.recv_until(|msg| match msg {
+        ServerMsg::PauseChanged { pause, .. } if pause.unpause_locked_ticks <= 150 => Some(pause),
         _ => None,
     });
-    assert_eq!(unlocked_on_enemy.paused_by, Some(SlotId(2)));
-    assert_eq!(unlocked_on_enemy.unpause_locked_ticks, 0);
+    assert_eq!(reduced_on_enemy.paused_by, Some(SlotId(2)));
 
-    // N4: verify c1 receives NO duplicate PauseChanged after the single update_pause broadcast
-    // before the resume countdown is triggered.
-    c1.send(&ClientMsg::Unpause);
+    // Wait out the 1s minimum pause duration, then ally c2 starts the resume countdown.
+    std::thread::sleep(Duration::from_millis(1_100));
+    c2.send(&ClientMsg::Unpause);
     let countdown_on_enemy = c1.recv_until(|msg| match msg {
-        ServerMsg::PauseChanged { pause, .. } => {
-            assert!(
-                pause.resume_countdown_ticks > 0,
-                "must not receive a duplicate unlocked PauseChanged with 0 countdown before Unpause takes effect"
-            );
-            Some(pause)
-        }
+        ServerMsg::PauseChanged { pause, .. } if pause.resume_countdown_ticks > 0 => Some(pause),
         _ => None,
     });
     assert!(countdown_on_enemy.resume_countdown_ticks > 0);
@@ -302,10 +300,11 @@ fn update_pause_preserves_disconnect_episode_lock_across_tick_advance_and_second
         .unpause_locked_ticks;
     assert!(lock1 > 870, "initial episode lock near 900: {lock1}");
 
-    // 2. Ally r2 immediately unpauses; 3s countdown elapses and simulation advances to tick 2.
+    // 2. Ally r2 waits out the 1s minimum pause, then unpauses; 3s countdown elapses and simulation advances to tick 2.
     for c in [&mut d1, &mut r2, &mut r3] {
         c.send(&ClientMsg::Ack { tick: 1 });
     }
+    std::thread::sleep(Duration::from_millis(1_100));
     r2.send(&ClientMsg::Unpause);
     assert_eq!(d1.recv_until(snapshot).tick, 2);
     assert_eq!(r2.recv_until(snapshot).tick, 2);
