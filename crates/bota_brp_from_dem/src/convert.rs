@@ -1034,6 +1034,7 @@ struct TeamDataPaths {
     hero_damage: Vec<Option<FieldPath>>,
     tower_damage: Vec<Option<FieldPath>>,
     courier_handle: Vec<Option<FieldPath>>,
+    lotuses_taken: Vec<Option<FieldPath>>,
     // Dota 7.42a Neutral Crafting & Madstone paths per team slot (`0..5`).
     current_madstone: Vec<Option<FieldPath>>,
     trinket_choices: Vec<Vec<Option<FieldPath>>>,
@@ -1092,6 +1093,9 @@ impl TeamDataPaths {
                     .to_vec();
             self.courier_handle =
                 indexed::<TEAM_DATA_SLOTS>(entities, cls, "m_vecDataTeam", "m_hCourier").to_vec();
+            self.lotuses_taken =
+                indexed::<TEAM_DATA_SLOTS>(entities, cls, "m_vecDataTeam", "m_iLotusesTaken")
+                    .to_vec();
             self.current_madstone =
                 indexed::<TEAM_DATA_SLOTS>(entities, cls, "m_vecDataTeam", "m_nCurrentMadstone")
                     .to_vec();
@@ -1348,7 +1352,9 @@ struct Converter {
     prev_bottled_rune: FxHashMap<SlotId, Option<RuneKind>>,
     // Diff trackers for world events (RuneSpawned, LotusGrown/Plucked, Captured, MegaCreeps).
     prev_rune_ids: BTreeSet<EntityId>,
-    prev_pool_lotuses: FxHashMap<EntityId, u8>,
+    prev_lotus_growth_cycles: u32,
+    pool_lotus_count: FxHashMap<EntityId, u8>,
+    prev_lotuses_taken: FxHashMap<SlotId, u32>,
     prev_capturable_team: FxHashMap<EntityId, Team>,
     mega_creeps_emitted: [bool; 2],
     // Monotonic day/night shift (`ClockShift::day`) to represent temporary night/day faithfully.
@@ -1436,7 +1442,9 @@ impl Converter {
             prev_roshan_drops: FxHashMap::default(),
             prev_bottled_rune: FxHashMap::default(),
             prev_rune_ids: BTreeSet::new(),
-            prev_pool_lotuses: FxHashMap::default(),
+            prev_lotus_growth_cycles: 0,
+            pool_lotus_count: FxHashMap::default(),
+            prev_lotuses_taken: FxHashMap::default(),
             prev_capturable_team: FxHashMap::default(),
             mega_creeps_emitted: [false; 2],
             day_clock_shift: 0,
@@ -2276,7 +2284,9 @@ impl Converter {
         self.prev_roshan_drops.clear();
         self.prev_bottled_rune.clear();
         self.prev_rune_ids.clear();
-        self.prev_pool_lotuses.clear();
+        self.prev_lotus_growth_cycles = 0;
+        self.pool_lotus_count.clear();
+        self.prev_lotuses_taken.clear();
         self.prev_capturable_team.clear();
         self.mega_creeps_emitted = [false; 2];
         self.day_clock_shift = 0;
@@ -3899,40 +3909,18 @@ impl Converter {
         }
         self.prev_rune_ids = cur_rune_ids;
 
-        // Emit `EventKind::LotusGrown` / `EventKind::LotusPlucked` on Lotus Pool count transitions.
-        for pool in &pools {
-            let prev = self.prev_pool_lotuses.insert(pool.id, pool.lotuses);
-            if let Some(prev_count) = prev {
-                if pool.lotuses > prev_count && events.len() < MAX_EVENTS_PER_BATCH {
-                    events.push(EventKind::LotusGrown {
-                        pool: pool.id,
-                        tier: pool.tier,
-                    });
-                } else if pool.lotuses < prev_count && events.len() < MAX_EVENTS_PER_BATCH {
-                    let pool_pos = units
-                        .binary_search_by_key(&pool.id, |u| u.id)
-                        .ok()
-                        .map(|i| units[i].pos);
-                    let plucker = pool_pos.and_then(|pp| {
-                        let reach = rules::units(600);
-                        units
-                            .iter()
-                            .filter(|u| {
-                                u.kind == UnitKind::Hero
-                                    && !u.effects.iter().any(|e| e.id == EffectId::ILLUSION)
-                                    && u.pos.within(pp, reach)
-                            })
-                            .min_by_key(|u| dist_sq_vec2(u.pos, pp))
-                            .map(|u| u.id)
-                    });
-                    events.push(EventKind::LotusPlucked {
-                        pool: pool.id,
-                        unit: plucker,
-                        tier: pool.tier,
-                    });
-                }
-            }
-        }
+        // Track Lotus Pool growth (`bota_core::POOL_GROWTH` schedule) and plucks
+        // (`DataTeamPlayer_t::m_iLotusesTaken`), updating `PoolView::{lotuses, next_in}` and
+        // emitting `EventKind::LotusGrown` / `EventKind::LotusPlucked`.
+        self.step_lotus_pools(
+            bota_tick,
+            schedule,
+            &mut pools,
+            &units,
+            rad_ent,
+            dire_ent,
+            &mut events,
+        );
 
         // Synthesize `Order::LearnTalent` & `Order::LearnAttributeBonus` on entity transitions.
         self.synthesize_talent_orders(&hero_talents);
@@ -4603,6 +4591,62 @@ impl Converter {
                 events.push(EventKind::RuneBottled { unit, kind });
             }
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_lotus_pools(
+        &mut self,
+        bota_tick: u32,
+        schedule: rules::Schedule,
+        pools: &mut [PoolView],
+        units: &[UnitView],
+        rad_ent: Option<&Entity>,
+        dire_ent: Option<&Entity>,
+        events: &mut Vec<EventKind>,
+    ) {
+        if pools.is_empty() {
+            return;
+        }
+        let mut plucks: Vec<(SlotId, Option<EntityId>, Option<Vec2>, u32)> = Vec::new();
+        for seat in &self.active_seats {
+            let (td_paths, td_ent) = match seat.team {
+                Team::Radiant => (&self.radiant_data, rad_ent),
+                Team::Dire => (&self.dire_data, dire_ent),
+                Team::Neutral => continue,
+            };
+            let Some(td) = td_ent else { continue };
+            let Some(cur) = td_paths
+                .lotuses_taken
+                .get(seat.team_slot)
+                .and_then(|p| read_u32(td, p.as_ref()))
+            else {
+                continue;
+            };
+            let prev = self
+                .prev_lotuses_taken
+                .insert(seat.slot, cur)
+                .unwrap_or(cur);
+            if cur > prev {
+                let hero_eid = self.hero_entity_id.get(&seat.slot).copied();
+                let hero_pos = hero_eid.and_then(|eid| {
+                    units
+                        .binary_search_by_key(&eid, |u| u.id)
+                        .ok()
+                        .map(|i| units[i].pos)
+                });
+                plucks.push((seat.slot, hero_eid, hero_pos, cur - prev));
+            }
+        }
+        advance_lotus_pools(
+            bota_tick,
+            schedule,
+            &mut self.prev_lotus_growth_cycles,
+            &mut self.pool_lotus_count,
+            pools,
+            units,
+            &plucks,
+            events,
+        );
     }
 
     fn step_scans(
@@ -5353,6 +5397,98 @@ fn find_bottled_rune(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn advance_lotus_pools(
+    bota_tick: u32,
+    schedule: rules::Schedule,
+    prev_growth_cycles: &mut u32,
+    pool_counts: &mut FxHashMap<EntityId, u8>,
+    pools: &mut [PoolView],
+    units: &[UnitView],
+    plucks: &[(SlotId, Option<EntityId>, Option<Vec2>, u32)],
+    events: &mut Vec<EventKind>,
+) {
+    let tier = bota_core::grown_at(bota_tick, schedule);
+    let first = schedule.horn + bota_core::POOL_GROWTH.first;
+    let growths = if bota_tick < first {
+        0
+    } else {
+        1 + (bota_tick - first) / bota_core::POOL_GROWTH.period
+    };
+    for pool in pools.iter() {
+        let entry = pool_counts.entry(pool.id).or_insert(pool.lotuses);
+        if pool.lotuses > *entry {
+            *entry = pool.lotuses.min(bota_core::POOL_MAX_LOTUSES);
+        }
+    }
+    if growths > *prev_growth_cycles {
+        let cycles =
+            (growths - *prev_growth_cycles).min(u32::from(bota_core::POOL_MAX_LOTUSES)) as u8;
+        *prev_growth_cycles = growths;
+        for pool in pools.iter() {
+            let entry = pool_counts.entry(pool.id).or_insert(0);
+            let added = bota_core::POOL_MAX_LOTUSES
+                .saturating_sub(*entry)
+                .min(cycles);
+            *entry = entry.saturating_add(added);
+            for _ in 0..added {
+                if events.len() < MAX_EVENTS_PER_BATCH {
+                    events.push(EventKind::LotusGrown {
+                        pool: pool.id,
+                        tier,
+                    });
+                }
+            }
+        }
+    }
+    for &(_slot, hero_eid, hero_pos, delta) in plucks {
+        let target_pool = if let Some(hp) = hero_pos {
+            pools
+                .iter()
+                .filter_map(|p| {
+                    let ppos = units
+                        .binary_search_by_key(&p.id, |u| u.id)
+                        .ok()
+                        .map(|i| units[i].pos)?;
+                    let dist = dist_sq_vec2(hp, ppos);
+                    let empty_penalty = if pool_counts.get(&p.id).copied().unwrap_or(0) == 0 {
+                        1u8
+                    } else {
+                        0u8
+                    };
+                    Some((p.id, (dist > 1600 * 1600, empty_penalty, dist)))
+                })
+                .min_by_key(|&(_, key)| key)
+                .map(|(id, _)| id)
+        } else {
+            pools
+                .iter()
+                .max_by_key(|p| pool_counts.get(&p.id).copied().unwrap_or(0))
+                .map(|p| p.id)
+        };
+        if let Some(pid) = target_pool {
+            let entry = pool_counts.entry(pid).or_insert(0);
+            let count = delta.min(u32::from(bota_core::POOL_MAX_LOTUSES)) as u8;
+            *entry = entry.saturating_sub(count);
+            for _ in 0..count {
+                if events.len() < MAX_EVENTS_PER_BATCH {
+                    events.push(EventKind::LotusPlucked {
+                        pool: pid,
+                        unit: hero_eid,
+                        tier,
+                    });
+                }
+            }
+        }
+    }
+    for pool in pools.iter_mut() {
+        let lotuses = pool_counts.get(&pool.id).copied().unwrap_or(0);
+        pool.lotuses = lotuses;
+        pool.next_in = (lotuses < bota_core::POOL_MAX_LOTUSES)
+            .then(|| bota_core::next_growth_in(bota_tick, schedule));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn point_seen_by(
     pos: Vec2,
     ent_idx: u32,
@@ -5624,5 +5760,202 @@ mod tests {
             select_structure_entry(&entries, &BTreeSet::new()),
             Some((t4_left, UnitKind::Tower, Vec2::from_ints(1200, 1400)))
         );
+    }
+
+    #[test]
+    fn lotus_pool_tracks_scheduled_growth_and_player_plucks() {
+        let schedule = rules::Schedule::of(90 * rules::TICKS_PER_SECOND);
+        let pool_a = EntityId {
+            idx: 1017,
+            generation: 1,
+        };
+        let pool_b = EntityId {
+            idx: 1018,
+            generation: 1,
+        };
+        let hero_id = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let mut units = vec![
+            UnitView {
+                id: pool_a,
+                kind: UnitKind::LotusPool,
+                team: Team::Neutral,
+                pos: Vec2::from_ints(1500, 12000),
+                facing: bota_proto::Angle::default(),
+                hp: 450,
+                max_hp: 450,
+                mana: 0,
+                max_mana: 0,
+                move_speed: Fixed::ZERO,
+                attack_damage: 0,
+                attack_damage_min: 0,
+                attack_damage_max: 0,
+                hp_regen: Fixed::ZERO,
+                mana_regen: Fixed::ZERO,
+                attack_range: Fixed::ZERO,
+                attack_time: 1700,
+                attack_point: 300,
+                attack_speed: 100,
+                attack_speed_fraction: 0,
+                armor: Fixed::ZERO,
+                magic_resist: Fixed::ZERO,
+                status_resist: Fixed::ZERO,
+                evasion: Fixed::ZERO,
+                collision: Fixed::from_int(80),
+                bound: Fixed::from_int(80),
+                vision_radius: Fixed::from_int(500),
+                true_sight_radius: Fixed::ZERO,
+                statuses: StatusFlags::default(),
+                attributes: Attributes::ZERO,
+                primary: None,
+                hero: None,
+                owner: None,
+                level: 1,
+                abilities: Vec::new(),
+                items: Vec::new(),
+                effects: Vec::new(),
+                town_portal: None,
+                neutral: None,
+                cast: None,
+                queue: Vec::new(),
+                seen_by: None,
+                hit_health: None,
+                vision_grant: None,
+                cast_rates: None,
+                gathering: None,
+                lit_for: None,
+                forced: None,
+                channel: None,
+                creep_tier: None,
+                action_phase: None,
+                ability_layout_epoch: 0,
+                active_item: None,
+            },
+            UnitView {
+                id: pool_b,
+                kind: UnitKind::LotusPool,
+                team: Team::Neutral,
+                pos: Vec2::from_ints(14500, 3500),
+                facing: bota_proto::Angle::default(),
+                hp: 450,
+                max_hp: 450,
+                mana: 0,
+                max_mana: 0,
+                move_speed: Fixed::ZERO,
+                attack_damage: 0,
+                attack_damage_min: 0,
+                attack_damage_max: 0,
+                hp_regen: Fixed::ZERO,
+                mana_regen: Fixed::ZERO,
+                attack_range: Fixed::ZERO,
+                attack_time: 1700,
+                attack_point: 300,
+                attack_speed: 100,
+                attack_speed_fraction: 0,
+                armor: Fixed::ZERO,
+                magic_resist: Fixed::ZERO,
+                status_resist: Fixed::ZERO,
+                evasion: Fixed::ZERO,
+                collision: Fixed::from_int(80),
+                bound: Fixed::from_int(80),
+                vision_radius: Fixed::from_int(500),
+                true_sight_radius: Fixed::ZERO,
+                statuses: StatusFlags::default(),
+                attributes: Attributes::ZERO,
+                primary: None,
+                hero: None,
+                owner: None,
+                level: 1,
+                abilities: Vec::new(),
+                items: Vec::new(),
+                effects: Vec::new(),
+                town_portal: None,
+                neutral: None,
+                cast: None,
+                queue: Vec::new(),
+                seen_by: None,
+                hit_health: None,
+                vision_grant: None,
+                cast_rates: None,
+                gathering: None,
+                lit_for: None,
+                forced: None,
+                channel: None,
+                creep_tier: None,
+                action_phase: None,
+                ability_layout_epoch: 0,
+                active_item: None,
+            },
+        ];
+        units.sort_unstable_by_key(|u| u.id);
+        let mut pools = vec![
+            PoolView {
+                id: pool_a,
+                tier: bota_proto::LotusTier::Healing,
+                lotuses: 0,
+                next_in: None,
+            },
+            PoolView {
+                id: pool_b,
+                tier: bota_proto::LotusTier::Healing,
+                lotuses: 0,
+                next_in: None,
+            },
+        ];
+        let mut prev_cycles = 0u32;
+        let mut counts = FxHashMap::default();
+        let mut events = Vec::new();
+
+        // At 3:00 post-horn, both pools grow 1 Healing Lotus.
+        let t_3m = schedule.horn + bota_core::POOL_GROWTH.first;
+        advance_lotus_pools(
+            t_3m,
+            schedule,
+            &mut prev_cycles,
+            &mut counts,
+            &mut pools,
+            &units,
+            &[],
+            &mut events,
+        );
+        assert_eq!(pools[0].lotuses, 1);
+        assert_eq!(pools[1].lotuses, 1);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e, EventKind::LotusGrown { .. }))
+                .count(),
+            2
+        );
+
+        // Hero standing near pool_a plucks 1 lotus (`m_iLotusesTaken` delta = 1).
+        events.clear();
+        advance_lotus_pools(
+            t_3m + 30,
+            schedule,
+            &mut prev_cycles,
+            &mut counts,
+            &mut pools,
+            &units,
+            &[(
+                SlotId(0),
+                Some(hero_id),
+                Some(Vec2::from_ints(1550, 12050)),
+                1,
+            )],
+            &mut events,
+        );
+        assert_eq!(pools[0].lotuses, 0);
+        assert_eq!(pools[1].lotuses, 1);
+        assert!(matches!(
+            events.as_slice(),
+            [EventKind::LotusPlucked {
+                pool,
+                unit: Some(u),
+                ..
+            }] if *pool == pool_a && *u == hero_id
+        ));
     }
 }

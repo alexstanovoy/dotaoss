@@ -457,33 +457,28 @@ impl OrderDecoder {
                 ),
                 unit_orders::CAST_TOGGLE_AUTO | unit_orders::CAST_TOGGLE_ALT => {
                     let ab_ent = msg.ability_id.and_then(|a| u32::try_from(a).ok());
-                    let is_alt = opcode == unit_orders::CAST_TOGGLE_ALT;
                     ab_ent.and_then(|idx| {
                         if let Some((ab_slot, _)) =
                             (ctx.ability_slot_of_entity)(slot, actor_src, idx)
                         {
-                            if is_alt {
-                                // Only emit `Order::ToggleAuto` for `CAST_TOGGLE_ALT` when
-                                // `bota_core` defines the ability as alt-castable / autocastable;
-                                // ignore unmodeled 7.42a facet alt-casts cleanly.
-                                let supported = (ctx.ability_key_of_entity)(idx)
-                                    .and_then(|k| catalogue().ability_by_key(k))
-                                    .and_then(bota_core::ability_def)
-                                    .is_some_and(|def| {
-                                        def.alt_cast
-                                            || matches!(
-                                                def.id,
-                                                AbilityId::ENSNARE | AbilityId::SHADOW_POISON
-                                            )
-                                    });
-                                if supported {
-                                    Some(Order::ToggleAuto { slot: ab_slot })
-                                } else {
-                                    ignored_helper_ability = true;
-                                    None
-                                }
-                            } else {
+                            // Only emit `Order::ToggleAuto` when `bota_core` defines the ability
+                            // as autocastable / alt-castable; ignore non-autocast right-clicks
+                            // and unmodeled 7.42a facet alt-casts cleanly.
+                            let supported = (ctx.ability_key_of_entity)(idx)
+                                .and_then(|k| catalogue().ability_by_key(k))
+                                .and_then(bota_core::ability_def)
+                                .is_some_and(|def| {
+                                    def.alt_cast
+                                        || matches!(
+                                            def.id,
+                                            AbilityId::ENSNARE | AbilityId::SHADOW_POISON
+                                        )
+                                });
+                            if supported {
                                 Some(Order::ToggleAuto { slot: ab_slot })
+                            } else {
+                                ignored_helper_ability = true;
+                                None
                             }
                         } else if let Some((item_slot, item_id)) =
                             (ctx.item_slot_of_entity)(slot, actor_src, idx)
@@ -735,6 +730,13 @@ fn resolve_cast_or_use(
                 {
                     Target::Unit(unit)
                 }
+                // Techies Reactive Tazer is self-cast (`CAST_NO_TARGET`) without Aghanim's Shard
+                // in Dota 7.42a, while `bota_core` models it uniformly as `Aim::Unit` (self-cast
+                // represented as `Target::Unit(caster)`).
+                Target::None if def.id == AbilityId::REACTIVE_TAZER => actor_src
+                    .or_else(|| (ctx.hero_of_slot)(slot).map(|(h, _)| h))
+                    .and_then(ctx.entity_id_of_index)
+                    .map_or(target, Target::Unit),
                 _ => target,
             }
         }
@@ -1399,5 +1401,87 @@ mod tests {
         };
         assert_eq!(out[1].order, expected_vec);
         assert_eq!(out[2].order, expected_vec);
+    }
+
+    #[test]
+    fn cast_toggle_auto_non_autocast_and_reactive_tazer_self_cast() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let secret = Vec2::from_ints(4136, 11164);
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let non_roster = |_: i32| false;
+        let hero_of = |_: SlotId| Some((100, HeroId::TECHIES));
+        let eid_of = |idx: u32| Some(EntityId { idx, generation: 1 });
+        let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            600 => Some((AbilitySlot(0), false)), // abaddon_aphotic_shield (not autocast)
+            601 => Some((AbilitySlot(1), false)), // techies_reactive_tazer (Aim::Unit, self-castable)
+            602 => Some((AbilitySlot(2), false)), // drow_ranger_frost_arrows (autocast)
+            _ => None,
+        };
+        let ab_key = |ent: u32| match ent {
+            600 => Some("abaddon_aphotic_shield"),
+            601 => Some("techies_reactive_tazer"),
+            602 => Some("drow_ranger_frost_arrows"),
+            _ => None,
+        };
+        let it_slot = |_: SlotId, _: Option<u32>, _: u32| None;
+        let secret_fn = |_: SlotId, _: bool| secret;
+        let planted_fn = |_: u32| None;
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &non_roster,
+            hero_of_slot: &hero_of,
+            entity_id_of_index: &eid_of,
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &ab_slot,
+            ability_key_of_entity: &ab_key,
+            item_slot_of_entity: &it_slot,
+            secret_shop_pos: &secret_fn,
+            planted_tree_pos: &planted_fn,
+        };
+
+        // 1. CAST_TOGGLE_AUTO on non-autocast ability must be ignored, not ToggleAuto.
+        let mut bad_auto = SpectatorUnitOrders::decode(&[]).expect("empty");
+        bad_auto.entindex = Some(2);
+        bad_auto.order_type = Some(unit_orders::CAST_TOGGLE_AUTO);
+        bad_auto.ability_id = Some(600);
+        dec.on_message(&bad_auto, &ctx, &mut cov);
+
+        // 2. CAST_TOGGLE_AUTO on genuine autocast ability must emit Order::ToggleAuto.
+        let mut ok_auto = SpectatorUnitOrders::decode(&[]).expect("empty");
+        ok_auto.entindex = Some(2);
+        ok_auto.order_type = Some(unit_orders::CAST_TOGGLE_AUTO);
+        ok_auto.ability_id = Some(602);
+        dec.on_message(&ok_auto, &ctx, &mut cov);
+
+        // 3. CAST_NO_TARGET on techies_reactive_tazer must project to Target::Unit(self).
+        let mut tazer = SpectatorUnitOrders::decode(&[]).expect("empty");
+        tazer.entindex = Some(2);
+        tazer.order_type = Some(unit_orders::CAST_NO_TARGET);
+        tazer.ability_id = Some(601);
+        dec.on_message(&tazer, &ctx, &mut cov);
+
+        let out = dec.drain_tick();
+        assert_eq!(
+            out.len(),
+            2,
+            "expected ToggleAuto + self-target Tazer, got {out:?}"
+        );
+        assert_eq!(
+            out[0].order,
+            Order::ToggleAuto {
+                slot: AbilitySlot(2)
+            }
+        );
+        assert_eq!(
+            out[1].order,
+            Order::Cast {
+                slot: AbilitySlot(1),
+                target: Target::Unit(EntityId {
+                    idx: 100,
+                    generation: 1
+                }),
+            }
+        );
     }
 }
