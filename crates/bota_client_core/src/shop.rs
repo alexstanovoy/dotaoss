@@ -9,7 +9,7 @@ mod tests;
 
 use bota_core::{
     Berth, Catalogue, PurchaseCarrier, PurchaseContext, Shelf, hero_def, place_shop_purchase,
-    purchase_parts, purchase_pool, purchase_stock_available, shop_access, sold,
+    purchase_pool, purchase_stock_available, shop_access, sold,
 };
 use bota_proto::{
     Attribute, ItemId, ItemView, PlayerView, RejectReason, Team, UnitKind, UnitView, WorldView,
@@ -87,10 +87,8 @@ pub fn primary_of(p: &PlayerView) -> Option<Attribute> {
 }
 
 /// The parts a buy order of `item` buys for a seat holding `held`: its cheapest recipe, the one set
-/// to `primary` first among equals, without the parts held ([`purchase_parts`]).
-pub fn missing_for(item: ItemId, held: &[ItemId], primary: Option<Attribute>) -> Vec<ItemId> {
-    purchase_parts(item, held, primary)
-}
+/// to `primary` first among equals, without the parts held.
+pub use bota_core::purchase_parts as missing_for;
 
 /// What the shop asks a seat holding `held` for one item: an item without parts costs its whole
 /// price however many are held; a built one costs the parts not found in `held`, each spent

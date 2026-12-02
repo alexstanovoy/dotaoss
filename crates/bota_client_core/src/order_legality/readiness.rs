@@ -88,6 +88,10 @@ pub(super) fn active_items(unit: &UnitView) -> impl Iterator<Item = &ItemView> {
         .filter(|item| item.mute_left == 0)
 }
 
+pub(crate) fn carries_scepter(unit: &UnitView) -> bool {
+    active_items(unit).any(|item| item.id == bota_core::SCEPTER_ITEM)
+}
+
 pub(super) fn knows_ability_or_innate(unit: &UnitView, id: AbilityId) -> bool {
     knows_ability(unit, id)
         || (!illusion(unit)
@@ -126,7 +130,7 @@ fn casts_while_held(unit: &UnitView, ability: &AbilityView, owner: crate::OwnerU
     };
     let Some(value) = bota_core::ability_def(ability.id)
         .and_then(|def| bota_core::ability_data(def.key))
-        .and_then(|data| data.values.iter().find(|value| value.name == key))
+        .and_then(|data| data.find(key))
     else {
         return false;
     };
@@ -157,8 +161,8 @@ pub(super) fn ability_readiness_with_owner(
         passive: ability.passive,
         ..*def
     };
-    let enrage_while_held = ability.id == AbilityId::URSA_ENRAGE
-        && (has_blessing || active_items(unit).any(|item| item.id == bota_core::SCEPTER_ITEM));
+    let enrage_while_held =
+        ability.id == AbilityId::URSA_ENRAGE && (has_blessing || carries_scepter(unit));
     let oo_in_duel = ability.id == AbilityId::OVERWHELMING_ODDS && has_effect(unit, EffectId::DUEL);
     let held_exempt = enrage_while_held
         || self_petrified_smash(unit, ability)

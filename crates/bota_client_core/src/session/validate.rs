@@ -496,10 +496,10 @@ fn dynamic_handles(view: &WorldView) -> Result<(), SessionError> {
 
 /// Handles ascending strictly: `repeated` names the first that repeats its
 /// predecessor, `unsorted` stands for a list that falls.
-fn ascending<T>(
+fn ascending<T, K: Ord>(
     items: &[T],
-    id: impl Fn(&T) -> EntityId,
-    repeated: fn(EntityId) -> SessionError,
+    id: impl Fn(&T) -> K,
+    repeated: impl Fn(K) -> SessionError,
     unsorted: SessionError,
 ) -> Result<(), SessionError> {
     for pair in items.windows(2) {
@@ -625,14 +625,7 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
                 return Err(SessionError::UnsortedUnits);
             }
         }
-        check_limit(
-            "UnitView.abilities",
-            unit.abilities.len(),
-            MAX_ABILITY_SLOTS,
-        )?;
-        check_limit("UnitView.items", unit.items.len(), HERO_ITEM_SLOTS)?;
-        check_limit("UnitView.effects", unit.effects.len(), MAX_EFFECTS_PER_UNIT)?;
-        check_limit("UnitView.queue", unit.queue.len(), rules::MAX_QUEUED_ORDERS)?;
+        unit_limits(unit)?;
         if unit.action_phase.is_some_and(|phase| {
             phase.phase == bota_proto::UnitActionPhase::IdleMove && phase.elapsed != 0
         }) {
@@ -659,6 +652,17 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
         }
     }
     Ok(())
+}
+
+fn unit_limits(unit: &bota_proto::UnitView) -> Result<(), SessionError> {
+    check_limit(
+        "UnitView.abilities",
+        unit.abilities.len(),
+        MAX_ABILITY_SLOTS,
+    )?;
+    check_limit("UnitView.items", unit.items.len(), HERO_ITEM_SLOTS)?;
+    check_limit("UnitView.effects", unit.effects.len(), MAX_EFFECTS_PER_UNIT)?;
+    check_limit("UnitView.queue", unit.queue.len(), rules::MAX_QUEUED_ORDERS)
 }
 
 fn forced_movement(unit: &bota_proto::UnitView) -> Result<(), SessionError> {
@@ -833,15 +837,12 @@ fn aggro(view: &WorldView) -> Result<(), SessionError> {
 /// Players sorted by slot, each once: what every [`WorldView::player`] lookup relies on, so
 /// it is checked before any check that looks a player up.
 fn player_order(view: &WorldView) -> Result<(), SessionError> {
-    for pair in view.players.windows(2) {
-        if pair[0].slot == pair[1].slot {
-            return Err(SessionError::DuplicatePlayer(pair[1].slot.0));
-        }
-        if pair[0].slot > pair[1].slot {
-            return Err(SessionError::UnsortedPlayers);
-        }
-    }
-    Ok(())
+    ascending(
+        &view.players,
+        |player| player.slot.0,
+        SessionError::DuplicatePlayer,
+        SessionError::UnsortedPlayers,
+    )
 }
 
 fn players(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
@@ -949,8 +950,18 @@ fn own_state(owner: Owner, hero: Option<HeroId>, view: &WorldView) -> Result<(),
         player.kit.as_ref().map_or(0, |kit| kit.items.len())
     };
     own_hero_claims(owner, view, player.unit, player.hero)?;
-    own_courier(owner, view, player.courier_respawn_left)?;
-    own_item_slots(owner, view, body_items, stash_items)
+    let mut courier_items = 0;
+    if let Some(courier) = own_courier(owner, view, player.courier_respawn_left)? {
+        courier_items = courier.items.len();
+        check_limit("own courier items", courier_items, COURIER_ITEM_SLOTS)?;
+    }
+    check_limit(
+        "own hero, stash, and courier item slots",
+        body_items
+            .saturating_add(stash_items)
+            .saturating_add(courier_items),
+        OWN_ITEM_SLOTS,
+    )
 }
 
 fn own_hero_claims(
@@ -986,13 +997,13 @@ fn own_courier(
     owner: Owner,
     view: &WorldView,
     respawn_left: Option<u32>,
-) -> Result<(), SessionError> {
+) -> Result<Option<&bota_proto::UnitView>, SessionError> {
     if respawn_left == Some(0) {
         return Err(SessionError::Stream(
             "dead courier respawn wait must be positive",
         ));
     }
-    let mut courier = None;
+    let mut courier: Option<&bota_proto::UnitView> = None;
     for unit in &view.units {
         if !owner.owns_courier(unit) {
             continue;
@@ -1004,35 +1015,13 @@ fn own_courier(
         }
         if let Some(first) = courier {
             return Err(SessionError::AmbiguousOwnCourier {
-                first,
+                first: first.id,
                 second: unit.id,
             });
         }
-        courier = Some(unit.id);
+        courier = Some(unit);
     }
-    Ok(())
-}
-
-fn own_item_slots(
-    owner: Owner,
-    view: &WorldView,
-    body_items: usize,
-    stash_items: usize,
-) -> Result<(), SessionError> {
-    let mut courier_items = 0usize;
-    for unit in &view.units {
-        if owner.owns_courier(unit) {
-            check_limit("own courier items", unit.items.len(), COURIER_ITEM_SLOTS)?;
-            courier_items = courier_items.saturating_add(unit.items.len());
-        }
-    }
-    check_limit(
-        "own hero, stash, and courier item slots",
-        body_items
-            .saturating_add(stash_items)
-            .saturating_add(courier_items),
-        OWN_ITEM_SLOTS,
-    )
+    Ok(courier)
 }
 
 /// Every position difference to a tracked unit must fit the wire vector type.
@@ -1111,14 +1100,7 @@ pub fn validate_snapshot(view: &WorldView) -> Result<(), SessionError> {
         SessionError::UnsortedUnits,
     )?;
     for unit in &view.units {
-        check_limit(
-            "UnitView.abilities",
-            unit.abilities.len(),
-            MAX_ABILITY_SLOTS,
-        )?;
-        check_limit("UnitView.items", unit.items.len(), HERO_ITEM_SLOTS)?;
-        check_limit("UnitView.effects", unit.effects.len(), MAX_EFFECTS_PER_UNIT)?;
-        check_limit("UnitView.queue", unit.queue.len(), rules::MAX_QUEUED_ORDERS)?;
+        unit_limits(unit)?;
     }
     player_order(view)?;
     seen_by(view)?;

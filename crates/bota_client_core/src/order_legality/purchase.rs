@@ -33,7 +33,6 @@ impl PreparedBuy {
                 held_len += 1;
             }
         }
-        let primary = bota_core::hero_def(player.hero).and_then(|hero| hero.unit.primary);
         let mut indexed: Vec<(ItemId, usize, u8)> = view
             .stock
             .iter()
@@ -52,7 +51,7 @@ impl PreparedBuy {
             stacks_valid,
             held,
             held_len,
-            primary,
+            primary: crate::shop::primary_of(player),
             stock,
         }
     }
@@ -70,11 +69,7 @@ impl OrderContext<'_> {
         let Some(def) = self.catalogue.sold(item) else {
             return Verdict::Illegal(RejectReason::UnknownItem);
         };
-        if def
-            .permanent
-            .zip(self.player.upgrades)
-            .is_some_and(|(grant, upgrades)| grant.upgrade.refuses_another(upgrades))
-        {
+        if bota_core::purchase_upgrade_restricted(def, self.player.upgrades) {
             return Verdict::Illegal(RejectReason::ItemRestricted);
         }
         if self.player.stash.is_none() || self.player.gold.is_none() {

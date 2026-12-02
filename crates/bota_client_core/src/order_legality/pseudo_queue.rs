@@ -4,9 +4,11 @@
 //! subsequent observations reconcile the record. Shift queues are told by UnitView instead.
 
 use bota_core::{order_halts as is_halt, order_is_cast as is_cast, rules::MAX_QUEUED_ORDERS};
-use bota_proto::{AbilityId, CastView, EntityId, ItemSlot, ItemView, Order, StatusFlags, UnitView};
+use bota_proto::{
+    AbilityId, CastView, EntityId, ItemId, ItemSlot, ItemView, Order, StatusFlags, UnitView,
+};
 
-use super::reservations::{item_in_with_neutral, order_mana_is_affordable_with_neutral};
+use super::reservations::{item_in, order_mana_is_affordable_with_neutral};
 use crate::{ControlledUnit, IssuedOrder};
 
 /// One order a body owes: its sequence, the order, and the cast point it shows once it is
@@ -197,7 +199,8 @@ impl PseudoQueue {
             }
             _ => record.before = Some((tick, record.taken, record.owed.clone())),
         }
-        if immediate(body, neutral, issued.order) {
+        let cast = cast_def(body, neutral.map(|item| item.id), issued.order);
+        if cast.is_some_and(|def| def.immediate) {
             return;
         }
         let owed = Owed {
@@ -209,19 +212,19 @@ impl PseudoQueue {
                 neutral,
                 issued.order,
             ),
-            shows: shows(body, neutral, issued.order),
+            shows: cast.filter(|def| def.point > 0).map(|def| def.ability),
         };
         if is_halt(issued.order) {
             record.taken = None;
             record.owed = OwedOrders::default();
         } else if body.cast.is_some() {
             record.owed.wait(owed);
-        } else if has_status(body, StatusFlags::CHANNELLING)
-            && ignores_channel(body, neutral, owed.order)
-        {
-            record.taken = owed.casts().then_some(owed);
         } else {
-            record.owed.clear();
+            if !has_status(body, StatusFlags::CHANNELLING)
+                || !cast.is_some_and(|def| def.ignores_channel)
+            {
+                record.owed.clear();
+            }
             record.taken = owed.casts().then_some(owed);
         }
     }
@@ -349,7 +352,7 @@ const fn has_status(unit: &UnitView, flag: u32) -> bool {
 }
 
 /// The ability or item definition a cast or use names on `body`.
-fn cast_def(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> Option<CastDef> {
+pub(super) fn cast_def(body: &UnitView, neutral: Option<ItemId>, order: Order) -> Option<CastDef> {
     match order {
         Order::Cast { slot, .. } => {
             let id = body.abilities.get(usize::from(slot.0))?.id;
@@ -361,8 +364,12 @@ fn cast_def(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> Option
             })
         }
         Order::Use { slot, .. } => {
-            let held = item_in_with_neutral(body, slot, neutral)?;
-            bota_core::item_def(held.id).map(|def| CastDef {
+            let id = if slot == ItemSlot::NEUTRAL {
+                neutral?
+            } else {
+                item_in(body, slot)?.id
+            };
+            bota_core::item_def(id).map(|def| CastDef {
                 ability: None,
                 immediate: def.immediate,
                 ignores_channel: def.ignores_channel,
@@ -373,27 +380,12 @@ fn cast_def(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> Option
     }
 }
 
-struct CastDef {
+#[derive(Clone, Copy)]
+pub(super) struct CastDef {
     ability: Option<AbilityId>,
-    immediate: bool,
+    pub(super) immediate: bool,
     ignores_channel: bool,
     point: u32,
-}
-
-/// Whether what an order casts goes off beside whatever the body does: Dota's
-/// `DOTA_ABILITY_BEHAVIOR_IMMEDIATE`, which neither waits nor breaks anything off.
-fn immediate(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> bool {
-    cast_def(body, neutral, order).is_some_and(|def| def.immediate)
-}
-
-fn ignores_channel(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> bool {
-    cast_def(body, neutral, order).is_some_and(|def| def.ignores_channel)
-}
-
-fn shows(body: &UnitView, neutral: Option<&ItemView>, order: Order) -> Option<Option<AbilityId>> {
-    cast_def(body, neutral, order)
-        .filter(|def| def.point > 0)
-        .map(|def| def.ability)
 }
 
 #[cfg(test)]

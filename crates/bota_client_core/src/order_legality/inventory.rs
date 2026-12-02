@@ -23,7 +23,7 @@ fn facts(item: &ItemView) -> bota_core::OrderItemFacts {
 }
 
 impl OrderContext<'_> {
-    fn inventory<'a>(&'a self, body: &'a UnitView) -> InventoryContext<'a> {
+    pub(super) fn inventory<'a>(&'a self, body: &'a UnitView) -> InventoryContext<'a> {
         InventoryContext::new(
             body,
             self.player.stash.as_deref(),
@@ -37,22 +37,6 @@ impl OrderContext<'_> {
         )
         .with_dead_sellable_slots(self.player.kit.as_ref().map(|kit| kit.sellable_slots))
         .copying(copied_bag(self.view, body))
-    }
-
-    pub(super) fn switch(&self, body: &UnitView, slot: ItemSlot) -> Verdict {
-        self.inventory(body).switch(slot)
-    }
-    pub(super) fn swap(&self, body: &UnitView, from: ItemSlot, to: ItemSlot) -> Verdict {
-        self.inventory(body).swap(from, to)
-    }
-    pub(super) fn sell(&self, body: &UnitView, slot: ItemSlot) -> Verdict {
-        self.inventory(body).sell(slot)
-    }
-    pub(super) fn disassemble(&self, body: &UnitView, slot: ItemSlot) -> Verdict {
-        self.inventory(body).disassemble(slot)
-    }
-    pub(super) fn lock(&self, body: &UnitView, slot: ItemSlot) -> Verdict {
-        self.inventory(body).lock(slot)
     }
 
     pub(super) fn put(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {

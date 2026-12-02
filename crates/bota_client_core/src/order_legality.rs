@@ -54,7 +54,7 @@ mod objective;
 mod purchase;
 mod readiness;
 pub use inventory::InventoryContext;
-pub(crate) use readiness::clone_body;
+pub(crate) use readiness::{carries_scepter, clone_body};
 pub mod pseudo_queue;
 mod reservations;
 mod targeting;
@@ -458,18 +458,10 @@ impl OrderContext<'_> {
             return false;
         }
         match order {
-            Order::Cast { slot, .. } => body
-                .abilities
-                .get(usize::from(slot.0))
-                .and_then(|ability| bota_core::ability_def(ability.id))
-                .is_some_and(|def| !def.immediate),
-            Order::Use { slot, .. } => (if slot == ItemSlot::NEUTRAL {
-                body.neutral.map(|item| item.artifact)
-            } else {
-                item_in(body, slot).map(|item| item.id)
-            })
-            .and_then(item_def)
-            .is_some_and(|def| !def.immediate),
+            Order::Cast { .. } | Order::Use { .. } => {
+                pseudo_queue::cast_def(body, body.neutral.map(|item| item.artifact), order)
+                    .is_some_and(|def| !def.immediate)
+            }
             _ => bota_core::order_queues(order),
         }
     }
@@ -569,15 +561,17 @@ impl OrderContext<'_> {
             Order::Put { slot, target } => self.put(body, slot, target),
             Order::Take { target } => self.take(body, target),
             Order::Buy { item } => self.buy(item),
-            Order::Sell { slot } => self.sell(body, slot),
-            Order::Swap { from, to } => self.swap(body, from, to),
-            Order::SwitchWard { slot } => self.switch(body, slot).and(Verdict::from_check(
-                observed_control(body).allows(Act::Item),
-                RejectReason::Disabled,
-            )),
+            Order::Sell { slot } => self.inventory(body).sell(slot),
+            Order::Swap { from, to } => self.inventory(body).swap(from, to),
+            Order::SwitchWard { slot } => {
+                self.inventory(body).switch(slot).and(Verdict::from_check(
+                    observed_control(body).allows(Act::Item),
+                    RejectReason::Disabled,
+                ))
+            }
             Order::ToggleAuto { slot } => targeting::toggle_auto(body, slot),
-            Order::Disassemble { slot } => self.disassemble(body, slot),
-            Order::SetCombineLock { slot, .. } => self.lock(body, slot),
+            Order::Disassemble { slot } => self.inventory(body).disassemble(slot),
+            Order::SetCombineLock { slot, .. } => self.inventory(body).lock(slot),
             Order::ConsumeEdda { slot } => self.consume_edda(body, slot),
             Order::LearnTalent { talent } => self.talent(body, talent),
             Order::LearnAttributeBonus => self.attribute_bonus(body),
@@ -778,7 +772,7 @@ impl OrderContext<'_> {
         }
         let upgrades = self.upgrades_for(body);
         let scepter = || {
-            if readiness::active_items(body).any(|item| item.id == bota_core::SCEPTER_ITEM) {
+            if carries_scepter(body) {
                 Some(true)
             } else {
                 upgrades.map(|upgrades| upgrades.scepter_blessing)

@@ -30,12 +30,6 @@ pub struct AbilityEvalContext<'a> {
 impl AbilityEvalContext<'_> {
     /// Builds an evaluation context from public observations on `actor`.
     pub fn from_unit(actor: &UnitView) -> Self {
-        let scepter = actor
-            .items
-            .iter()
-            .take(rules::INVENTORY_SLOTS)
-            .flatten()
-            .any(|item| item.id == bota_core::SCEPTER_ITEM && item.mute_left == 0);
         let aoe_bonus = crate::lasthit::carried_of(actor).aoe_bonus;
         let talent_tree = actor
             .hero
@@ -44,7 +38,7 @@ impl AbilityEvalContext<'_> {
         let talent_keys = actor.hero.and_then(bota_core::hero_talent_keys);
         Self {
             hero_level: actor.level,
-            scepter,
+            scepter: crate::order_legality::carries_scepter(actor),
             shard: false,
             aoe_bonus,
             talent_tree,

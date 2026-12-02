@@ -38,7 +38,7 @@ impl AheadWait {
         let def = bota_core::item_def(item.id).filter(|def| def.cooldown > 0)?;
         Some(Self {
             slot,
-            waits_as: waits_as(item.id),
+            waits_as: bota_core::item_wait_key(item.id),
             owed_by_user: def.shared_wait,
         })
     }
@@ -46,7 +46,7 @@ impl AheadWait {
     /// Whether this use, once off, holds back the stack of `def` in `slot`.
     fn holds_back(&self, slot: ItemSlot, item: &ItemView, def: &bota_core::ItemDef) -> bool {
         self.slot != slot
-            && self.waits_as == waits_as(item.id)
+            && self.waits_as == bota_core::item_wait_key(item.id)
             && (!self.owed_by_user || def.shared_wait)
     }
 }
@@ -324,14 +324,6 @@ pub fn item_in_with_neutral<'a>(
     } else {
         item_in(unit, slot)
     }
-}
-
-/// The cooldown an item waits on: its own, or the one it shares by name (Dota's
-/// `AbilitySharedCooldown`), as the server keys it.
-fn waits_as(id: ItemId) -> ItemId {
-    bota_core::item_def(id)
-        .and_then(|def| def.wait_key)
-        .unwrap_or(id)
 }
 
 /// Whether one use of the item leaves nothing of it in its slot.
