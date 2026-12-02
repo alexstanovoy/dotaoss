@@ -627,8 +627,8 @@ fn project_view_inner(
                         .get(ti as usize)
                         .is_some_and(|&pos| oracle.sees_point(pos))
             });
-            v.felled_trees = mem.known_felled.iter().copied().collect();
         }
+        v.felled_trees = mem.known_felled.iter().copied().collect();
         let raw_planted: BTreeSet<(i32, i32)> = src
             .planted_trees
             .iter()
@@ -698,13 +698,12 @@ fn project_view_inner(
             }
         }
     } else {
-        if let Some(trees) = oracle.static_trees() {
-            v.felled_trees.retain(|&ti| {
-                trees
-                    .get(ti as usize)
-                    .is_some_and(|&pos| oracle.sees_point(pos))
-            });
-        }
+        let trees = oracle.static_trees();
+        v.felled_trees.retain(|&ti| {
+            trees
+                .and_then(|positions| positions.get(ti as usize))
+                .is_some_and(|&pos| oracle.sees_point(pos))
+        });
         v.planted_trees.retain(|&p| oracle.sees_point(p));
         v.planted_tree_states.retain(|st| oracle.sees_point(st.pos));
         for (idx, st) in v.planted_tree_states.iter_mut().enumerate() {
@@ -2104,6 +2103,21 @@ mod tests {
             reliable_gold: Some(350),
             abandoned: team == Team::Dire,
         }
+    }
+
+    #[test]
+    fn projection_without_tree_positions_withholds_raw_felled_indices() {
+        let raw = WorldView {
+            felled_trees: vec![0, 1],
+            ..Default::default()
+        };
+        assert!(
+            project_view_for_team(&raw, Team::Radiant)
+                .felled_trees
+                .is_empty()
+        );
+        let mut projector = TeamProjector::new(Team::Radiant);
+        assert!(projector.project_view(&raw).felled_trees.is_empty());
     }
 
     #[test]
