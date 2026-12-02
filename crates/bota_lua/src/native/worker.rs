@@ -538,6 +538,17 @@ fn build_from_sources(
     Ok((lua, seats))
 }
 
+pub(super) const MAX_DRAFT_FAILURES: u32 = 3;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct DraftOutcome {
+    pub complete: bool,
+    pub failures: u32,
+    pub fuel_exhaustions: u32,
+    pub init_failed: bool,
+    pub fallback: bool,
+}
+
 pub(super) fn replay_draft_frames(
     lua: &mut LuaTeam,
     map: MapId,
@@ -546,11 +557,15 @@ pub(super) fn replay_draft_frames(
 ) -> Result<(), NativeError> {
     lua.prepare_selection().map_err(setup)?;
     let mut lobby = bota_client_core::Lobby::default();
+    let mut failures = 0u32;
     for (index, frame) in frames.iter().enumerate() {
         lobby.observe(frame);
         lua.refresh_selection_lobby(map, rules, &lobby)
             .map_err(setup)?;
-        draft_frame(lua, index as u32 * 2)?;
+        let outcome = draft_frame(lua, index as u32 * 2, &mut failures)?;
+        if outcome.fallback {
+            break;
+        }
     }
     lua.finish_selection(crate::Picks::Recorded)
         .map_err(setup)?;
@@ -571,13 +586,15 @@ fn offline_picks(
             .map_err(setup)?;
         selection_step = 2;
     }
+    let mut failures = 0u32;
     for frame in 0..crate::api::world::SELECTION_TICKS / 2 {
         if input
             .is_some_and(|input| matches!(input.try_recv(), Err(mpsc::TryRecvError::Disconnected)))
         {
             return Err(NativeError::Closed);
         }
-        if draft_frame(&mut lua, frame * selection_step)? {
+        let outcome = draft_frame(&mut lua, frame * selection_step, &mut failures)?;
+        if outcome.complete || outcome.fallback {
             break;
         }
     }
@@ -594,20 +611,43 @@ pub(super) fn prepare_draft(
     Ok(lua)
 }
 
-pub(super) fn draft_frame(lua: &mut LuaTeam, tick: u32) -> Result<bool, NativeError> {
+/// Runs one `hero_selection.lua` tick with bounded recovery: chunk initialization failure triggers
+/// immediate fallback, while `Think()` errors/fuel exhaustions tolerate up to [`MAX_DRAFT_FAILURES`]
+/// failures before triggering fallback (preserving all already-submitted legal picks).
+pub(super) fn draft_frame(
+    lua: &mut LuaTeam,
+    tick: u32,
+    prior_failures: &mut u32,
+) -> Result<DraftOutcome, NativeError> {
     let turn = lua.select_heroes(tick).map_err(setup)?;
-    if let Some(failure) = turn.failures.first() {
-        let phase = if lua.selection_initialized() {
-            "Think"
-        } else {
-            "initialization"
-        };
-        return Err(NativeError::Setup(format!(
-            "hero selection at tick {tick} ({phase}): {}",
-            failure.error
-        )));
+    if turn.failures.is_empty() {
+        return Ok(DraftOutcome {
+            complete: turn.complete,
+            ..DraftOutcome::default()
+        });
     }
-    Ok(turn.complete)
+    let failures = u32::try_from(turn.failures.len()).unwrap_or(u32::MAX);
+    let fuel_exhaustions = u32::try_from(
+        turn.failures
+            .iter()
+            .filter(|failure| failure.fuel_budget.is_some())
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
+    let init_failed = !lua.selection_initialized()
+        || turn
+            .failures
+            .iter()
+            .any(|failure| failure.phase == "initialization");
+    *prior_failures = prior_failures.saturating_add(failures);
+    let fallback = init_failed || *prior_failures >= MAX_DRAFT_FAILURES;
+    Ok(DraftOutcome {
+        complete: turn.complete || fallback,
+        failures,
+        fuel_exhaustions,
+        init_failed,
+        fallback,
+    })
 }
 
 fn make_team(

@@ -31,6 +31,7 @@ pub(super) struct Reply {
     pub seats: Vec<SeatOrders>,
     pub fuel: u64,
     pub exhaustions: u64,
+    pub exhaustions_by_class: crate::FuelExhaustionsByClass,
     pub failures: u64,
     pub rejections: u64,
     pub cpu_ns: u64,
@@ -80,11 +81,16 @@ impl TeamHost {
             });
         }
         let (_, before) = self.lua.arena_fuel();
+        let before_by_class = self.lua.arena_fuel_by_class();
         let turn = self
             .lua
             .think_local_tick(&view, &mut self.sessions, messages)
             .map_err(binding)?;
         let (fuel, total) = self.lua.arena_fuel();
+        let exhaustions_by_class = self
+            .lua
+            .arena_fuel_by_class()
+            .saturating_sub(before_by_class);
         let failures = turn.failure_count();
         let seats = self
             .sessions
@@ -114,6 +120,7 @@ impl TeamHost {
             seats,
             fuel,
             exhaustions: total - before,
+            exhaustions_by_class,
             failures,
             rejections,
             cpu_ns: cpu_now() - began,

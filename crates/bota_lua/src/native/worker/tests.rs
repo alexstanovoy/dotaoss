@@ -467,7 +467,10 @@ fn the_match_result_and_the_summary_count_one_ledger_and_keep_discarded_turns_ap
     native.statistics = Some(Default::default());
     let failure = || crate::ScriptFailure {
         slot: SlotId(0),
+        script: "test".to_owned(),
+        phase: "Think",
         error: luagee::Error::Limit(luagee::Limit::FuelPerCall),
+        fuel_budget: Some(crate::FuelBudgetClass::PerCall),
         fuel_exhaustions: 0,
         report: false,
     };

@@ -424,8 +424,8 @@ mod tests {
         let mut modules = ModuleBank::new(SCRIPT_LIMITS);
         modules
             .insert(
-                "bots/hero_selection",
-                br#"function Think() error("bad\27[31mcolour\7\r\nnext") end"#,
+                "bots/bot_generic",
+                b"local x = 1 [[bad\x1b[31mcolour\x07\r\nnext]]",
             )
             .expect("source");
         let config = NativeConfig::new(
@@ -439,9 +439,14 @@ mod tests {
                 random: 23,
             },
         );
-        let error = NativeTeam::new(config, modules)
+        let compile_error = NativeTeam::new(config, modules)
             .err()
-            .expect("the script rejects startup");
+            .expect("syntax error in bot_generic rejects startup");
+        assert!(
+            !diagnostic(&compile_error).chars().any(char::is_control),
+            "compile startup diagnostics must not emit raw control characters"
+        );
+        let error = NativeError::Setup("bad\x1b[31mcolour\x07\r\nnext".to_owned());
         let raw = error.to_string();
         assert!(raw.contains('\x1b'), "the script supplied an escape byte");
         assert!(raw.contains('\x07'), "the script supplied a bell byte");

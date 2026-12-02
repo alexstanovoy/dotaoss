@@ -1,5 +1,5 @@
 use bota_proto::{Audience, Body, Heard, SlotId, Speaker};
-use luagee::{Error, Value};
+use luagee::Value;
 
 use super::LuaTeam;
 use crate::BindingError;
@@ -69,12 +69,15 @@ impl LuaTeam {
             .map_or_else(Vec::new, |inbox| std::mem::take(&mut inbox.inputs))
     }
 
-    pub(super) fn deliver_chat(&mut self, messages: &[Input]) -> Vec<Error> {
+    pub(super) fn deliver_chat(&mut self, messages: &[Input]) -> Vec<super::CallbackFailure> {
         let Some(dispatch) = self.incoming_chat.as_ref().map(|inbox| inbox.dispatch) else {
             return Vec::new();
         };
         let mut errors = Vec::new();
         for line in messages {
+            self.active_script.clear();
+            self.active_script.push_str("chat_callback");
+            self.active_phase = "ChatCallback";
             let result = self.lua.string(line.text.as_bytes()).and_then(|text| {
                 self.call_script(
                     dispatch,
@@ -88,7 +91,7 @@ impl LuaTeam {
             let seat = self.state.borrow().bot_index();
             self.state.borrow_mut().flush_actions(seat, false);
             if let Err(error) = result {
-                errors.push(error);
+                errors.push(self.capture_callback_failure(error));
             }
         }
         errors

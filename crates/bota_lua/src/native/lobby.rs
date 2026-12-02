@@ -126,6 +126,8 @@ struct LiveDraft {
     began: Instant,
     next_frame: Instant,
     frames: u32,
+    draft_failures: u32,
+    draft_abandoned: bool,
     recorded: Option<Vec<ServerMsg>>,
 }
 
@@ -141,6 +143,8 @@ impl LiveDraft {
             began: now,
             next_frame: now,
             frames: 0,
+            draft_failures: 0,
+            draft_abandoned: false,
             recorded: None,
         }
     }
@@ -285,9 +289,11 @@ impl LiveDraft {
     ) -> io::Result<(Vec<BotSeat>, bool)> {
         let mut proposals = Vec::new();
         let mut fallback = self.lua.is_none()
+            || self.draft_abandoned
             || self.frames >= MAX_FRAMES
             || matches!(self.lobby.pick, PickPhase::Late { .. });
         if let Some(lua) = &mut self.lua
+            && !self.draft_abandoned
             && self.frames < MAX_FRAMES
         {
             let (map, rules) = (
@@ -301,8 +307,15 @@ impl LiveDraft {
             lua.refresh_selection_lobby(map, rules, &self.lobby)
                 .map_err(setup)
                 .map_err(io::Error::other)?;
-            fallback |= draft_frame(lua, self.frames * 2).map_err(io::Error::other)?;
-            if let Some(recorded) = &mut self.recorded {
+            let outcome = draft_frame(lua, self.frames * 2, &mut self.draft_failures)
+                .map_err(io::Error::other)?;
+            if outcome.fallback {
+                self.draft_abandoned = true;
+            }
+            fallback |= outcome.complete || outcome.fallback;
+            if !outcome.init_failed
+                && let Some(recorded) = &mut self.recorded
+            {
                 recorded.push(ServerMsg::LobbyState {
                     slots: self.lobby.slots.clone(),
                     heroes: self.lobby.heroes.clone(),

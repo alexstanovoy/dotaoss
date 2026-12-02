@@ -201,3 +201,168 @@ fn initialization_fuel_can_be_lower_than_callback_fuel() {
     assert_eq!(low["ticks_without_fuel_exhaustion"], 0);
     assert_eq!(high["ticks_without_fuel_exhaustion"], 1);
 }
+
+#[test]
+fn draft_fuel_exhaustion_and_lua_error_fall_back_cleanly_with_determinism() {
+    // 1. Draft Think() infinite loop (fuel exhaustion) falls back cleanly and deterministically.
+    let make_fuel_pack = || {
+        let mut p = pack(WALK);
+        p.insert("hero_selection", b"function Think() while true do end end")
+            .unwrap();
+        p
+    };
+    let options = Options {
+        selection: HeroSelection::Pack,
+        same_heroes: false,
+        max_ticks: 4,
+        seed: 77,
+        ..Options::default()
+    };
+    let first = play(&options, [make_fuel_pack(), drafting_pack()])
+        .expect("draft fuel exhaustion must fall back instead of aborting");
+    let second =
+        play(&options, [make_fuel_pack(), drafting_pack()]).expect("second run must also succeed");
+    assert_eq!(
+        serde_json::to_vec(&first.deterministic).unwrap(),
+        serde_json::to_vec(&second.deterministic).unwrap(),
+        "draft fallback must be bit-identical across runs"
+    );
+    let picks: Vec<bota_proto::Pick> =
+        serde_json::from_value(first.deterministic["picks"].clone()).unwrap();
+    assert_eq!(picks.len(), 10);
+    assert!(
+        first.deterministic["radiant"]["draft_fuel_exhaustions"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "radiant must report draft_fuel_exhaustions: {}",
+        first.deterministic["radiant"]
+    );
+    assert_eq!(first.deterministic["radiant"]["draft_fallback"], true);
+    assert_eq!(first.deterministic["dire"]["draft_fallback"], false);
+
+    // 2. Partial legal pick followed by Lua error preserves seat 0's pick and falls back for the rest.
+    let mut partial_err_pack = pack(WALK);
+    partial_err_pack
+        .insert(
+            "hero_selection",
+            br#"
+            local step = 0
+            function Think()
+                step = step + 1
+                if step == 1 then
+                    local id = GetTeamPlayers(GetTeam())[1]
+                    if IsPlayerInHeroSelectionControl(id) then
+                        SelectHero(id, "npc_dota_hero_axe")
+                    end
+                    return
+                end
+                error("synthetic draft failure")
+            end
+            "#,
+        )
+        .unwrap();
+    let err_run = play(&options, [partial_err_pack, drafting_pack()])
+        .expect("partial draft Lua error must fall back cleanly");
+    let err_picks: Vec<bota_proto::Pick> =
+        serde_json::from_value(err_run.deterministic["picks"].clone()).unwrap();
+    assert_eq!(
+        err_picks[0].hero,
+        HeroId::AXE,
+        "already-submitted legal pick before draft failure must be preserved"
+    );
+    assert!(
+        err_run.deterministic["radiant"]["draft_failures"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "radiant must record draft_failures: {}",
+        err_run.deterministic["radiant"]
+    );
+    assert_eq!(err_run.deterministic["radiant"]["draft_fallback"], true);
+
+    // 3. Draft init fuel exhaustion falls back immediately without aborting.
+    let mut init_fuel_pack = pack(WALK);
+    init_fuel_pack
+        .insert("hero_selection", b"while true do end function Think() end")
+        .unwrap();
+    let mut low_init = options;
+    low_init.initialization_fuel = 1000;
+    let init_run = play(&low_init, [init_fuel_pack, drafting_pack()])
+        .expect("draft init fuel exhaustion must fall back cleanly");
+    assert!(
+        init_run.deterministic["radiant"]["draft_fuel_exhaustions"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "radiant must record init draft_fuel_exhaustions: {}",
+        init_run.deterministic["radiant"]
+    );
+    assert_eq!(init_run.deterministic["radiant"]["draft_fallback"], true);
+}
+
+#[test]
+fn solo_mid_arena_reports_tower_and_hero_deaths_terminal_reasons() {
+    // 1. Hero deaths terminal reason: Radiant walks into Dire T1 Mid until dying twice.
+    let suicide = pack(
+        br#"
+        function Think()
+            local bot = GetBot()
+            if not bot:IsAlive() then return end
+            local tower = GetTower(TEAM_DIRE, TOWER_MID_1)
+            if tower ~= nil then
+                bot:Action_MoveToLocation(tower:GetLocation())
+            end
+        end
+        "#,
+    );
+    let deaths_options = Options {
+        selection: HeroSelection::Fixed,
+        heroes: [HeroId::LINA, HeroId::VIPER],
+        map: bota_core::DOTA_ID,
+        rules: bota_proto::RulePreset::SoloMid,
+        max_ticks: 6_000,
+        ..Options::default()
+    };
+    let deaths_summary = play(&deaths_options, [suicide, pack(b"function Think() end")])
+        .expect("solo mid hero deaths")
+        .deterministic;
+    assert_eq!(deaths_summary["winner"], "dire");
+    assert_eq!(
+        deaths_summary["status"], "hero_deaths",
+        "Solo Mid ending via 2 hero deaths must report status='hero_deaths': {deaths_summary}"
+    );
+    assert!(
+        deaths_summary["radiant"]["deaths"].as_u64().unwrap_or(0) >= 2,
+        "radiant must have >= 2 deaths"
+    );
+    assert_eq!(deaths_summary["dire"]["towers"], 0);
+
+    // 2. Tower terminal reason: Native Solo Mid fallback (no bot_generic override) on Radiant Viper
+    // pushes mid against an idle Dire opponent and takes Dire T1 Mid cleanly.
+    let mut native_pusher = ModuleBank::new(SCRIPT_LIMITS);
+    native_pusher.prepare_workshop();
+    let tower_options = Options {
+        selection: HeroSelection::Fixed,
+        heroes: [HeroId::VIPER, HeroId::LINA],
+        map: bota_core::DOTA_ID,
+        rules: bota_proto::RulePreset::SoloMid,
+        max_ticks: 24_000,
+        ..Options::default()
+    };
+    let tower_summary = play(
+        &tower_options,
+        [native_pusher, pack(b"function Think() end")],
+    )
+    .expect("solo mid tower kill")
+    .deterministic;
+    assert_eq!(tower_summary["winner"], "radiant");
+    assert_eq!(
+        tower_summary["status"], "tower",
+        "Solo Mid ending via T1 mid destruction must report status='tower': {tower_summary}"
+    );
+    assert!(
+        tower_summary["radiant"]["towers"].as_u64().unwrap_or(0) >= 1,
+        "radiant must have >= 1 tower destroyed"
+    );
+}

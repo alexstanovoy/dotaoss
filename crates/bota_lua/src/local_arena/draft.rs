@@ -15,14 +15,26 @@ use crate::{
     },
 };
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct DraftStats {
+    pub failures: u64,
+    pub fuel_exhaustions: u64,
+    pub fallback: bool,
+}
+
 pub(super) struct Pack {
     side: usize,
     seats: Vec<BotSeat>,
     sources: Arc<Sources>,
     frames: Vec<ServerMsg>,
+    draft_stats: DraftStats,
 }
 
 impl Pack {
+    pub(super) fn draft_stats(&self) -> DraftStats {
+        self.draft_stats
+    }
+
     fn new(side: usize, lobby: &Lobby, modules: ModuleBank, options: &Options) -> Result<Self> {
         let seats = lobby
             .slots
@@ -38,6 +50,7 @@ impl Pack {
             seats,
             sources: modules.freeze(options.limits).map_err(binding)?,
             frames: Vec::new(),
+            draft_stats: DraftStats::default(),
         })
     }
 
@@ -104,6 +117,7 @@ fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Option
     for draft in &mut drafts {
         draft.prepare_selection().map_err(binding)?;
     }
+    let mut prior_failures = [0u32; 2];
     for frame in 0..MAX_FRAMES {
         let state = server.state(frame * 2000 / bota_core::rules::TICKS_PER_SECOND);
         let public = observed(&state);
@@ -122,15 +136,20 @@ fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Option
             draft
                 .refresh_selection_lobby(options.map, options.rules, &public)
                 .map_err(binding)?;
-            let complete = draft_frame(draft, frame * 2)?;
-            if pack.sources.prepare {
+            let outcome = draft_frame(draft, frame * 2, &mut prior_failures[pack.side])?;
+            pack.draft_stats.failures += u64::from(outcome.failures);
+            pack.draft_stats.fuel_exhaustions += u64::from(outcome.fuel_exhaustions);
+            if outcome.fallback {
+                pack.draft_stats.fallback = true;
+            }
+            if pack.sources.prepare && !outcome.init_failed {
                 pack.frames.push(state.clone());
             }
             submit(
                 server,
                 pack,
                 &draft.selection_proposals(),
-                complete || frame + 1 == MAX_FRAMES,
+                outcome.complete || outcome.fallback || frame + 1 == MAX_FRAMES,
             )?;
         }
     }

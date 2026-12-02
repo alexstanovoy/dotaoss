@@ -73,12 +73,15 @@ impl LuaTeam {
     }
 
     #[cfg(feature = "local-arena")]
-    pub(super) fn record_arena_fuel_failure(&mut self, error: &luagee::Error) {
-        if matches!(
-            error,
-            luagee::Error::Limit(luagee::Limit::FuelPerCall | luagee::Limit::FuelPerTick)
-        ) {
+    pub(crate) fn arena_fuel_by_class(&self) -> super::FuelExhaustionsByClass {
+        self.arena_fuel_by_class
+    }
+
+    #[cfg(feature = "local-arena")]
+    pub(super) fn record_arena_fuel_failure(&mut self, class: Option<super::FuelBudgetClass>) {
+        if let Some(class) = class {
             self.arena_fuel_exhaustions += 1;
+            self.arena_fuel_by_class.record(class);
         }
     }
 

@@ -1,10 +1,15 @@
-use bota_proto::{EventKind, MatchInfo, UnitKind};
+use bota_proto::{EventKind, MatchInfo, Team, UnitKind};
 use bota_server::local::{LocalMatch, LocalSharedStep};
 use serde::Serialize;
 use serde_json::{Number, Value, json};
 
-use super::{TEAMS, draft::team_name, host::Reply, options::Options};
-use crate::statistics::Histogram;
+use super::{
+    TEAMS,
+    draft::{DraftStats, team_name},
+    host::Reply,
+    options::Options,
+};
+use crate::{FuelExhaustionsByClass, statistics::Histogram};
 
 #[derive(Default, Serialize)]
 struct TeamSummary {
@@ -17,6 +22,10 @@ struct TeamSummary {
     orders_rejected: u64,
     callback_failures: u64,
     fuel_exhaustions: u64,
+    fuel_exhaustions_by_class: FuelExhaustionsByClass,
+    draft_failures: u64,
+    draft_fuel_exhaustions: u64,
+    draft_fallback: bool,
     turns_with_fuel_exhaustion: u32,
     fuel_per_turn: Histogram,
 }
@@ -37,12 +46,23 @@ pub(super) struct Summary {
 }
 
 impl Measurements {
+    pub fn new(draft: [DraftStats; 2]) -> Self {
+        let mut metrics = Self::default();
+        for (team, stats) in metrics.teams.iter_mut().zip(draft) {
+            team.draft_failures = stats.failures;
+            team.draft_fuel_exhaustions = stats.fuel_exhaustions;
+            team.draft_fallback = stats.fallback;
+        }
+        metrics
+    }
+
     pub fn record(&mut self, replies: &[Reply; 2], terminal: bool) {
         for (index, (team, reply)) in self.teams.iter_mut().zip(replies).enumerate() {
             team.orders_rejected += reply.rejections;
             if !terminal {
                 team.callback_failures += reply.failures;
                 team.fuel_exhaustions += reply.exhaustions;
+                team.fuel_exhaustions_by_class += reply.exhaustions_by_class;
                 team.turns_with_fuel_exhaustion += u32::from(reply.exhaustions != 0);
                 team.fuel_per_turn.record(reply.fuel);
                 self.cpu[index].record(reply.cpu_ns);
@@ -109,8 +129,9 @@ impl Measurements {
         }
         let tick = game.tick();
         let ticks_per_minute = u128::from(info.tick_rate) * 60;
+        let status = self.terminal_status(world.victor(), &info.rules);
         let deterministic = json!({
-            "status": if world.victor().is_some() { "ancient" } else { "tick_cap" },
+            "status": status,
             "final_tick": tick,
             "game_minutes": ratio(u128::from(tick.saturating_sub(info.rules.pregame_ticks)), ticks_per_minute),
             "simulation_minutes": ratio(u128::from(tick), ticks_per_minute),
@@ -134,6 +155,34 @@ impl Measurements {
             deterministic,
             tick,
             cpu: self.cpu,
+        }
+    }
+
+    fn terminal_status(
+        &self,
+        winner: Option<Team>,
+        rules: &bota_proto::MatchRules,
+    ) -> &'static str {
+        let Some(winner) = winner else {
+            return "tick_cap";
+        };
+        let losers: &[usize] = match winner {
+            Team::Radiant => &[1],
+            Team::Dire => &[0],
+            Team::Neutral => &[0, 1],
+        };
+        let tower_trigger =
+            rules.tower_ends_it && losers.iter().any(|&loser| self.teams[1 - loser].towers > 0);
+        let death_trigger = rules.death_limit > 0
+            && losers
+                .iter()
+                .any(|&loser| self.teams[loser].deaths >= u32::from(rules.death_limit));
+        if tower_trigger {
+            "tower"
+        } else if death_trigger {
+            "hero_deaths"
+        } else {
+            "ancient"
         }
     }
 }

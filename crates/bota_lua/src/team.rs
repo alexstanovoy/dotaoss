@@ -50,11 +50,80 @@ struct Script {
     function: Value,
     environment: TableId,
     name: Value,
+    label: String,
     initialized: bool,
     init_budget_used: bool,
     /// Loads that failed in a row, and the first tick the next may run.
     load_failures: u32,
     load_retry_at: u32,
+}
+
+/// Which fuel budget terminated a Lua call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FuelBudgetClass {
+    /// One-time chunk initialization budget (`initialization_fuel`).
+    Initialization,
+    /// Single-callback budget (`fuel_per_call`).
+    PerCall,
+    /// Team-hook reservation slice before seats run (`fuel_per_tick / (seats + 1)`).
+    TeamShare,
+    /// Per-seat reservation floor protecting later seats on a multi-seat team.
+    SeatShare,
+    /// Whole-team turn fuel budget (`fuel_per_tick`).
+    TeamTick,
+}
+
+/// Per-class fuel exhaustion counters for structured diagnostics.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "local-arena", derive(serde::Serialize))]
+pub struct FuelExhaustionsByClass {
+    pub initialization: u64,
+    pub per_call: u64,
+    pub team_share: u64,
+    pub seat_share: u64,
+    pub team_tick: u64,
+}
+
+impl FuelExhaustionsByClass {
+    #[cfg(feature = "local-arena")]
+    pub(crate) fn record(&mut self, class: FuelBudgetClass) {
+        match class {
+            FuelBudgetClass::Initialization => self.initialization += 1,
+            FuelBudgetClass::PerCall => self.per_call += 1,
+            FuelBudgetClass::TeamShare => self.team_share += 1,
+            FuelBudgetClass::SeatShare => self.seat_share += 1,
+            FuelBudgetClass::TeamTick => self.team_tick += 1,
+        }
+    }
+
+    #[cfg(feature = "local-arena")]
+    pub(crate) fn saturating_sub(self, earlier: Self) -> Self {
+        Self {
+            initialization: self.initialization.saturating_sub(earlier.initialization),
+            per_call: self.per_call.saturating_sub(earlier.per_call),
+            team_share: self.team_share.saturating_sub(earlier.team_share),
+            seat_share: self.seat_share.saturating_sub(earlier.seat_share),
+            team_tick: self.team_tick.saturating_sub(earlier.team_tick),
+        }
+    }
+}
+
+impl std::ops::AddAssign for FuelExhaustionsByClass {
+    fn add_assign(&mut self, rhs: Self) {
+        self.initialization = self.initialization.saturating_add(rhs.initialization);
+        self.per_call = self.per_call.saturating_add(rhs.per_call);
+        self.team_share = self.team_share.saturating_add(rhs.team_share);
+        self.seat_share = self.seat_share.saturating_add(rhs.seat_share);
+        self.team_tick = self.team_tick.saturating_add(rhs.team_tick);
+    }
+}
+
+pub(super) struct CallbackFailure {
+    slot: SlotId,
+    script: String,
+    phase: &'static str,
+    fuel_budget: Option<FuelBudgetClass>,
+    error: Error,
 }
 
 #[derive(Debug)]
@@ -67,7 +136,10 @@ pub struct BotTurn {
 #[derive(Debug)]
 pub struct ScriptFailure {
     pub slot: SlotId,
+    pub script: String,
+    pub phase: &'static str,
     pub error: Error,
+    pub fuel_budget: Option<FuelBudgetClass>,
     pub fuel_exhaustions: u64,
     /// Emit this diagnostic now; repeated fuel failures are reported once per thirty ticks.
     pub report: bool,
@@ -178,6 +250,10 @@ pub struct LuaTeam {
     separate_initialization: bool,
     tick_fuel: u64,
     seat_fuel: Option<u64>,
+    seat_fuel_class: Option<FuelBudgetClass>,
+    active_script: String,
+    active_phase: &'static str,
+    last_fuel_budget: Option<FuelBudgetClass>,
     source_bytes: usize,
     last_tick: Option<u32>,
     last_selection_tick: Option<u32>,
@@ -189,13 +265,15 @@ pub struct LuaTeam {
     default_auxiliary: Value,
     hook_activity: HookActivity,
     collect_callback_errors: bool,
-    callback_errors: Vec<(SlotId, Error)>,
+    callback_errors: Vec<CallbackFailure>,
     failed_initializations: Vec<bool>,
     /// Whether the current think has spent a script's one-time initialization fuel, which a tick's wall deadline is
     /// not sized for. Shared so that the native worker's caller can read it while the think runs.
     initializing: Arc<AtomicBool>,
     #[cfg(feature = "local-arena")]
     arena_fuel_exhaustions: u64,
+    #[cfg(feature = "local-arena")]
+    arena_fuel_by_class: FuelExhaustionsByClass,
 }
 
 const _: () = {
@@ -401,6 +479,10 @@ impl LuaTeam {
             separate_initialization,
             tick_fuel: limits.fuel_per_tick,
             seat_fuel: None,
+            seat_fuel_class: None,
+            active_script: String::new(),
+            active_phase: "",
+            last_fuel_budget: None,
             source_bytes: 0,
             last_tick: None,
             last_selection_tick: None,
@@ -417,6 +499,8 @@ impl LuaTeam {
             initializing: Arc::default(),
             #[cfg(feature = "local-arena")]
             arena_fuel_exhaustions: 0,
+            #[cfg(feature = "local-arena")]
+            arena_fuel_by_class: FuelExhaustionsByClass::default(),
         })
     }
 
@@ -522,6 +606,7 @@ impl LuaTeam {
                 .vm()
                 .raw_set_field(metatable, b"__index", Value::Table(globals))?;
             self.lua.vm().set_metatable(environment, Some(metatable))?;
+            let label = name.to_owned();
             let name = self.lua.string(name.as_bytes())?;
             self.lua.pin(name)?;
             roots.push(name);
@@ -532,6 +617,7 @@ impl LuaTeam {
                 function,
                 environment,
                 name,
+                label,
                 initialized: false,
                 init_budget_used: false,
                 load_failures: 0,
@@ -656,14 +742,14 @@ impl LuaTeam {
             // Reserve at least an equal share for the team's seats so team hooks cannot starve them.
             let team_share = self.limits.fuel_per_tick / (seats.len() as u64 + 1);
             self.seat_fuel = Some(team_share);
+            self.seat_fuel_class = Some(FuelBudgetClass::TeamShare);
         }
         if assign_lanes && let Err(error) = self.assign_lanes() {
             self.record_callback_error(error);
         }
-        if let Err(error) = self.run_team() {
-            self.record_callback_error(error);
-        }
+        self.run_team();
         self.seat_fuel = None;
+        self.seat_fuel_class = None;
         let reserve_per_seat = if seats.len() > 1 {
             self.tick_fuel / seats.len() as u64
         } else {
@@ -676,14 +762,15 @@ impl LuaTeam {
                 let later = (seats.len() - 1 - index) as u64;
                 let floor = later.saturating_mul(reserve_per_seat);
                 self.seat_fuel = Some(self.tick_fuel.saturating_sub(floor));
+                self.seat_fuel_class = Some(FuelBudgetClass::SeatShare);
             }
             self.state.borrow_mut().current_slot = seat.slot;
             self.module_scope.set(Some(seat.slot));
             if index != 0 {
                 self.prepare_seat_turn(index);
             }
-            for error in self.deliver_chat(&chat) {
-                self.record_callback_error(error);
+            for failure in self.deliver_chat(&chat) {
+                self.push_callback_failure(failure);
             }
             if let Err(error) = self.run_seat(index, seat.slot, tick) {
                 self.record_callback_error(error);
@@ -702,15 +789,16 @@ impl LuaTeam {
             });
         }
         self.seat_fuel = None;
+        self.seat_fuel_class = None;
         self.module_scope.set(None);
         self.collect_callback_errors = false;
         let mut errors = std::mem::take(&mut self.callback_errors);
-        for (slot, error) in errors.drain(..) {
+        for captured in errors.drain(..) {
             let index = seats
                 .iter()
-                .position(|seat| seat.slot == slot)
+                .position(|seat| seat.slot == captured.slot)
                 .expect("configured callback seat");
-            result.failures.push(self.failure(index, slot, tick, error));
+            result.failures.push(self.failure(index, tick, captured));
         }
         self.callback_errors = errors;
         result.hook_activity = self.hook_activity.since(activity_before);
@@ -790,15 +878,16 @@ impl LuaTeam {
             state.selection_tick = tick;
         }
         let chat = self.take_chat();
-        let errors = self.deliver_chat(&chat);
+        let mut captured = self.deliver_chat(&chat);
         let previous_calls = self.hook_activity.scripted;
         let ended = index.map_or(Ok(Vec::new()), |index| self.call_hook(index, "Think", &[]));
         self.state.borrow_mut().selecting = false;
-        let slot = self.state.borrow().seats[0].slot;
-        let failures = errors
+        if let Err(error) = ended {
+            captured.push(self.capture_callback_failure(error));
+        }
+        let failures = captured
             .into_iter()
-            .chain(ended.err())
-            .map(|error| self.failure(0, slot, tick, error))
+            .map(|failure| self.failure(0, tick, failure))
             .collect();
         let state = self.state.borrow();
         let complete = self.hook_activity.scripted == previous_calls
@@ -933,6 +1022,8 @@ impl LuaTeam {
             return Ok(());
         }
         self.hook_activity.initializations = self.hook_activity.initializations.saturating_add(1);
+        self.active_script = self.scripts[index].label.clone();
+        self.active_phase = "initialization";
         let function = self.scripts[index].function;
         let name = self.scripts[index].name;
         let values = if !self.scripts[index].init_budget_used && self.separate_initialization {
@@ -962,11 +1053,29 @@ impl LuaTeam {
         Ok(())
     }
 
-    fn record_callback_error(&mut self, mut error: Error) {
-        #[cfg(feature = "local-arena")]
-        self.record_arena_fuel_failure(&error);
+    pub(super) fn capture_callback_failure(&mut self, mut error: Error) -> CallbackFailure {
+        let fuel_budget = if matches!(error, Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick))
+        {
+            self.last_fuel_budget.or(Some(match error {
+                Error::Limit(Limit::FuelPerCall) => FuelBudgetClass::PerCall,
+                _ => FuelBudgetClass::TeamTick,
+            }))
+        } else {
+            None
+        };
         truncate_error(&mut error);
-        let failure = (self.state.borrow().current_slot, error);
+        CallbackFailure {
+            slot: self.state.borrow().current_slot,
+            script: self.active_script.clone(),
+            phase: self.active_phase,
+            fuel_budget,
+            error,
+        }
+    }
+
+    fn push_callback_failure(&mut self, failure: CallbackFailure) {
+        #[cfg(feature = "local-arena")]
+        self.record_arena_fuel_failure(failure.fuel_budget);
         if self.callback_errors.len() < MAX_CALLBACK_FAILURES {
             self.callback_errors.push(failure);
         } else {
@@ -977,6 +1086,11 @@ impl LuaTeam {
             // Retain the first diagnostics and the final failure (often tick fuel exhaustion).
             self.callback_errors[MAX_CALLBACK_FAILURES - 1] = failure;
         }
+    }
+
+    fn record_callback_error(&mut self, error: Error) {
+        let failure = self.capture_callback_failure(error);
+        self.push_callback_failure(failure);
     }
 
     fn call_hook(
@@ -1030,6 +1144,8 @@ impl LuaTeam {
         if function == Value::Nil {
             return Ok(Vec::new());
         }
+        self.active_script = self.scripts[index].label.clone();
+        self.active_phase = hook;
         self.hook_activity.scripted = self.hook_activity.scripted.saturating_add(1);
         let result = self.call_script(function, args);
         let index = self.state.borrow().bot_index();
@@ -1037,7 +1153,7 @@ impl LuaTeam {
         result
     }
 
-    fn run_team(&mut self) -> Result<(), Error> {
+    fn run_team(&mut self) {
         let baselines = {
             let state = self.state.borrow();
             state
@@ -1062,9 +1178,12 @@ impl LuaTeam {
             state.team_desires.baseline_farm = farm;
         }
         let Some(index) = index else {
-            return Ok(());
+            return;
         };
-        let mut first_error = self.call_hook(index, "TeamThink", &[]).err();
+        let mut first_error = None;
+        if let Err(error) = self.call_hook(index, "TeamThink", &[]) {
+            self.record_team_error(&mut first_error, error);
+        }
         let push = self.lane_desires(index, "UpdatePushLaneDesires");
         let defend = self.lane_desires(index, "UpdateDefendLaneDesires");
         match (push, defend) {
@@ -1104,7 +1223,9 @@ impl LuaTeam {
             }
             Err(error) => self.record_team_error(&mut first_error, error),
         }
-        first_error.map_or(Ok(()), Err)
+        if let Some(failure) = first_error {
+            self.push_callback_failure(failure);
+        }
     }
 
     fn decode_roam_desire(
@@ -1170,12 +1291,13 @@ impl LuaTeam {
         Ok(())
     }
 
-    fn record_team_error(&mut self, first: &mut Option<Error>, error: Error) {
+    fn record_team_error(&mut self, first: &mut Option<CallbackFailure>, error: Error) {
+        let captured = self.capture_callback_failure(error);
         if first.is_none() {
-            *first = Some(error);
+            *first = Some(captured);
         } else {
             #[cfg(feature = "local-arena")]
-            self.record_arena_fuel_failure(&error);
+            self.record_arena_fuel_failure(captured.fuel_budget);
             self.hook_activity.suppressed_team_errors =
                 self.hook_activity.suppressed_team_errors.saturating_add(1);
         }
@@ -1258,6 +1380,9 @@ impl LuaTeam {
     }
 
     fn call_auxiliary(&mut self, hook: crate::default_bot::AuxiliaryHook) -> Result<(), Error> {
+        self.active_script.clear();
+        self.active_script.push_str("default_bot");
+        self.active_phase = "default_auxiliary";
         self.hook_activity.native = self.hook_activity.native.saturating_add(1);
         let auxiliary = self.default_auxiliary;
         let result = self.call_script(auxiliary, &[Value::Number(f64::from(hook as u8))]);
@@ -1321,6 +1446,9 @@ impl LuaTeam {
     }
 
     fn call_default(&mut self, mode: u8, thinking: bool) -> Result<f64, Error> {
+        self.active_script.clear();
+        self.active_script.push_str("default_bot");
+        self.active_phase = "default_mode";
         self.hook_activity.native = self.hook_activity.native.saturating_add(1);
         let default_mode = self.default_mode;
         let result = self.call_script(
@@ -1352,6 +1480,8 @@ impl LuaTeam {
     fn begin_host_tick(&mut self) {
         self.tick_fuel = self.limits.fuel_per_tick;
         self.seat_fuel = None;
+        self.seat_fuel_class = None;
+        self.last_fuel_budget = None;
         self.lua.begin_tick();
     }
 
@@ -1359,16 +1489,26 @@ impl LuaTeam {
         self.limits.fuel_per_tick.saturating_sub(self.tick_fuel)
     }
 
-    fn call_budget(&self) -> (u64, Limit) {
-        let available = self
-            .seat_fuel
-            .map_or(self.tick_fuel, |seat| seat.min(self.tick_fuel));
-        let limit = if self.limits.fuel_per_call <= available {
-            Limit::FuelPerCall
-        } else {
-            Limit::FuelPerTick
+    fn call_budget(&self) -> (u64, Limit, FuelBudgetClass) {
+        let (available, seat_binding) = match self.seat_fuel {
+            Some(seat) if seat < self.tick_fuel => (seat, true),
+            _ => (self.tick_fuel, false),
         };
-        (self.limits.fuel_per_call.min(available), limit)
+        if self.limits.fuel_per_call <= available {
+            (
+                self.limits.fuel_per_call,
+                Limit::FuelPerCall,
+                FuelBudgetClass::PerCall,
+            )
+        } else if seat_binding {
+            (
+                available,
+                Limit::FuelPerTick,
+                self.seat_fuel_class.unwrap_or(FuelBudgetClass::SeatShare),
+            )
+        } else {
+            (available, Limit::FuelPerTick, FuelBudgetClass::TeamTick)
+        }
     }
 
     fn spend_fuel(&mut self, spent: u64) {
@@ -1383,20 +1523,27 @@ impl LuaTeam {
         function: Value,
         args: &[Value],
     ) -> Result<Vec<Value>, Error> {
-        let (budget, limit) = self.call_budget();
+        let (budget, limit, class) = self.call_budget();
         let (result, spent) = self
             .lua
             .call_with_budget(function, args, budget, limit, true);
         self.spend_fuel(spent);
+        self.last_fuel_budget = matches!(
+            result,
+            Err(Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick))
+        )
+        .then_some(class);
         result
     }
 
     fn call_init(&mut self, function: Value, args: &[Value]) -> Result<Vec<Value>, Error> {
         if self.initialization_fuel == 0 {
+            self.last_fuel_budget = Some(FuelBudgetClass::Initialization);
             return Err(Error::Limit(Limit::FuelPerCall));
         }
         self.initializing.store(true, Ordering::Release);
-        self.lua
+        let result = self
+            .lua
             .call_with_budget(
                 function,
                 args,
@@ -1404,16 +1551,27 @@ impl LuaTeam {
                 Limit::FuelPerCall,
                 false,
             )
-            .0
+            .0;
+        self.last_fuel_budget = matches!(
+            result,
+            Err(Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick))
+        )
+        .then_some(FuelBudgetClass::Initialization);
+        result
     }
 
     fn with_budget<T>(
         &mut self,
         f: impl FnOnce(&mut Vm) -> Result<T, LuaError>,
     ) -> Result<T, Error> {
-        let (budget, limit) = self.call_budget();
+        let (budget, limit, class) = self.call_budget();
         let (result, spent) = self.lua.with_budget(budget, limit, f);
         self.spend_fuel(spent);
+        self.last_fuel_budget = matches!(
+            result,
+            Err(Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick))
+        )
+        .then_some(class);
         result
     }
 
@@ -1526,16 +1684,13 @@ impl LuaTeam {
         Ok(())
     }
 
-    fn failure(
-        &mut self,
-        index: usize,
-        slot: SlotId,
-        tick: u32,
-        mut error: Error,
-    ) -> ScriptFailure {
-        truncate_error(&mut error);
+    fn failure(&mut self, index: usize, tick: u32, mut captured: CallbackFailure) -> ScriptFailure {
+        truncate_error(&mut captured.error);
         let schedule = &mut self.schedules[index];
-        let report = if matches!(error, Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick)) {
+        let report = if matches!(
+            captured.error,
+            Error::Limit(Limit::FuelPerCall | Limit::FuelPerTick)
+        ) {
             schedule.fuel_exhaustions = schedule.fuel_exhaustions.saturating_add(1);
             let report = schedule
                 .last_warning
@@ -1545,7 +1700,7 @@ impl LuaTeam {
             }
             report
         } else {
-            let mut message = error.to_string();
+            let mut message = captured.error.to_string();
             truncate(&mut message, MAX_DIAGNOSTIC_BYTES);
             let unseen = !self.diagnostics.contains(&message);
             if unseen && self.diagnostics.len() < MAX_DIAGNOSTICS {
@@ -1556,8 +1711,11 @@ impl LuaTeam {
             }
         };
         ScriptFailure {
-            slot,
-            error,
+            slot: captured.slot,
+            script: captured.script,
+            phase: captured.phase,
+            error: captured.error,
+            fuel_budget: captured.fuel_budget,
             fuel_exhaustions: schedule.fuel_exhaustions,
             report,
         }
