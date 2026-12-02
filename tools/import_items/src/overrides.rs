@@ -84,12 +84,6 @@ pub const OVERRIDES: &[Override] = &[
         value: "1",
         evidence: "Dota 7.42: Gem of True Sight starts with initial shop stock 1 (items.txt leaves ItemStockInitial unset)",
     },
-    Override {
-        item: "item_smoke_of_deceit",
-        field: Field::Cooldown,
-        value: "2.0",
-        evidence: "Dota 7.42: Smoke of Deceit cast cooldown is 2.0 s (items.txt holds 1.0)",
-    },
 ];
 
 /// `item` with the overrides that name it applied.

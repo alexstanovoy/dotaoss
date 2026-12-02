@@ -13,7 +13,6 @@
 //! - `item_ward_dispenser` Value("sentry_cost") 50: Dota 7.42: Sentry Ward costs 50 gold (items.txt retains 100 on the dispenser)
 //! - `item_ward_dispenser` Value("sentry_duration_minutes_tooltip") 7: Dota 7.42: Sentry Ward lasts 7 minutes / 420 s (items.txt retains 8 on the dispenser)
 //! - `item_gem` StockInitial 1: Dota 7.42: Gem of True Sight starts with initial shop stock 1 (items.txt leaves ItemStockInitial unset)
-//! - `item_smoke_of_deceit` Cooldown 2.0: Dota 7.42: Smoke of Deceit cast cooldown is 2.0 s (items.txt holds 1.0)
 
 use bota_proto::ItemId;
 
@@ -5160,7 +5159,7 @@ pub(crate) const ITEM_SMOKE_OF_DECEIT: ItemData = ItemData {
     cost: 50,
     behavior: B::NO_TARGET.and(B::DONT_RESUME_ATTACK),
     cast_range: 1200,
-    cooldown: Ms::secs("2"),
+    cooldown: Ms::secs("1"),
     charges: 1,
     stack: u8::MAX,
     stock: Some(StockData {

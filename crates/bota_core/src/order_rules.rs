@@ -317,6 +317,9 @@ pub fn sale_refusal(
     owner: bota_proto::SlotId,
     at_shop: bool,
 ) -> Result<(), RejectReason> {
+    if in_neutral(at) {
+        return Err(RejectReason::ItemRestricted);
+    }
     let held = owned_item(at, copied, held, owner)?;
     if crate::item_def(held.id).is_some_and(|def| !sellable_now(def.limits, held.fresh))
         || held.free_charges > 0
@@ -330,6 +333,67 @@ pub fn sale_refusal(
         return Err(RejectReason::NotAtShop);
     }
     Ok(())
+}
+
+/// Whether buying `def` is barred because the buyer already holds its permanent upgrade
+/// (e.g. a second Aghanim's Shard).
+pub fn purchase_upgrade_restricted(
+    def: &crate::ItemDef,
+    upgrades: Option<bota_proto::HeroUpgrades>,
+) -> bool {
+    def.permanent
+        .zip(upgrades)
+        .is_some_and(|(grant, u)| grant.upgrade.refuses_another(u))
+}
+
+/// Server-canonical purchase check priority shared between `bota_server` and `bota_client_core`:
+/// catalogue -> duplicate permanent upgrade -> non-empty parts -> gold -> parts in catalogue
+/// -> shop access & placement -> stock.
+pub fn purchase_order_of_checks(
+    catalogue: crate::Catalogue,
+    item: bota_proto::ItemId,
+    upgrades: Option<bota_proto::HeroUpgrades>,
+    parts: &[bota_proto::ItemId],
+    affordable: bool,
+    placement: impl FnOnce() -> Result<(), RejectReason>,
+    in_stock: impl FnOnce() -> bool,
+) -> Result<(), RejectReason> {
+    let def = catalogue.sold(item).ok_or(RejectReason::UnknownItem)?;
+    if purchase_upgrade_restricted(def, upgrades) {
+        return Err(RejectReason::ItemRestricted);
+    }
+    if parts.is_empty() {
+        return Err(RejectReason::NothingToBuy);
+    }
+    if !affordable {
+        return Err(RejectReason::NotEnoughGold);
+    }
+    if !catalogue.sells_every(parts) {
+        return Err(RejectReason::UnknownItem);
+    }
+    placement()?;
+    if !in_stock() {
+        return Err(RejectReason::OutOfStock);
+    }
+    Ok(())
+}
+
+/// Observable refusal for [`Order::CraftNeutral`](bota_proto::Order::CraftNeutral) before reading
+/// per-seat madstone/offer state.
+pub const fn craft_neutral_observable(
+    enabled: Option<bool>,
+    game_seconds: Option<u32>,
+) -> Option<RejectReason> {
+    if matches!(enabled, Some(false)) {
+        return Some(RejectReason::NeutralItemsDisabled);
+    }
+    if matches!(enabled, Some(true))
+        && game_seconds.is_some()
+        && !crate::neutral_tier_unlocked(1, game_seconds)
+    {
+        return Some(RejectReason::NeutralTierLocked);
+    }
+    None
 }
 
 /// Whether a shop buys back an item of these limits: always when it is sellable, and while

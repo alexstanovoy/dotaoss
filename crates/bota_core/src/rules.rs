@@ -856,7 +856,7 @@ pub const TOWER_TIER_BOUNTY: [GoldRange; 4] = [
 pub const TOWER_TIER_TEAM_BOUNTY: [i32; 4] = [75, 100, 125, 150];
 pub const TOWER_ATTACK_RANGE: i32 = 700;
 /// Tower true sight radius, world units (live Dota 7.42: 850 + target bound).
-pub const TOWER_TRUE_SIGHT: i32 = 850;
+pub const TOWER_TRUE_SIGHT: i32 = 860;
 /// Bound radius used for ward true-sight checks (live Dota 7.42: 8u).
 pub const WARD_TRUE_SIGHT_BOUND: i32 = 8;
 /// Ground vision radius granted temporarily when placing a Sentry Ward.

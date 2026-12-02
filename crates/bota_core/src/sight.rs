@@ -158,12 +158,17 @@ impl SightBlock {
         let (Some(start), Some(end)) = (CellGrid::cell_of(from), CellGrid::cell_of(to)) else {
             return false;
         };
-        if start == end {
-            return true;
-        }
         let cells_x = end.0.abs_diff(start.0) as i64;
         let cells_y = end.1.abs_diff(start.1) as i64;
-        let near = cells_x * cells_x + cells_y * cells_y <= rules::NEAR_SIGHT_CELLS_SQUARED;
+        if cells_x + cells_y <= 1 {
+            return true;
+        }
+        // Near-sight pierces trees and terrain elevation, but never hard FoW blocker walls.
+        let limit = if cells_x * cells_x + cells_y * cells_y <= rules::NEAR_SIGHT_CELLS_SQUARED {
+            WALL_FLOOR - 1
+        } else {
+            viewer_tier
+        };
         let x = Axis::of(from.x, to.x, start.0);
         let y = Axis::of(from.y, to.y, start.1);
         // A border is crossed at `left / run` of the way along the line;
@@ -192,12 +197,7 @@ impl SightBlock {
             if at == end {
                 break;
             }
-            let blocked = if near {
-                self.is_wall(at)
-            } else {
-                self.stops(at, viewer_tier)
-            };
-            if blocked {
+            if self.stops(at, limit) {
                 return false;
             }
         }
