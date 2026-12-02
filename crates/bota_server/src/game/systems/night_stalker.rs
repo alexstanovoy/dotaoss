@@ -17,6 +17,36 @@ const VOID_NIGHT_MINISTUN_TICKS: u32 = 3;
 /// Crippling Fear aura silence linger duration (0.5s = 15 ticks).
 const CRIPPLING_FEAR_LINGER_TICKS: u32 = 15;
 
+/// Resets basic ability cooldowns for a hero holding Hunter in the Night with Aghanim's Scepter
+/// upon scoring a hero kill (Dota 7.42a).
+pub(crate) fn reset_scepter_basic_cooldowns(book: &mut crate::game::AbilityBook, scepter: bool) {
+    let has_hunter = book
+        .slots
+        .iter()
+        .any(|s| s.id == AbilityId::HUNTER_IN_THE_NIGHT && s.level > 0);
+    if !has_hunter {
+        return;
+    }
+    let resets = NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V
+        .reset_cooldowns
+        .value
+        .talented(0, |key| {
+            (scepter && key == "special_bonus_scepter") || book.has_talent_key(key)
+        })
+        .int()
+        > 0;
+    if !resets {
+        return;
+    }
+    for state in &mut book.slots {
+        if state.id != AbilityId::CEASELESS_DIRGE
+            && ability_def(bota_core::learn_group(state.id)).is_some_and(|def| !def.ultimate)
+        {
+            state.cooldown = 0;
+        }
+    }
+}
+
 impl World {
     fn heal_with_restoration(&mut self, unit: Entity, amount: Fixed) {
         if amount <= Fixed::ZERO || !self.alive(unit) {
@@ -241,7 +271,7 @@ impl World {
     }
 
     /// R — Dark Ascension: forces artificial Night, grants flying movement/vision and bonus
-    /// attack damage. With Aghanim's Scepter, refreshes basic ability cooldowns.
+    /// attack damage.
     pub(crate) fn cast_dark_ascension(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) {
             return false;
@@ -270,18 +300,6 @@ impl World {
             AbilityId::DARK_ASCENSION,
             Some(dur),
         );
-        let reset_cds = self.carried_level(caster, AbilityId::HUNTER_IN_THE_NIGHT) > 0
-            && self.lv_int(
-                caster,
-                &NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V.reset_cooldowns,
-                0,
-            ) > 0;
-        if reset_cds {
-            self.refresh_allowed_cooldowns(caster, false, |id| {
-                id != AbilityId::CEASELESS_DIRGE
-                    && ability_def(bota_core::learn_group(id)).is_some_and(|def| !def.ultimate)
-            });
-        }
         self.refresh_stats();
         true
     }

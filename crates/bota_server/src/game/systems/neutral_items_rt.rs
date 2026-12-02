@@ -1952,11 +1952,12 @@ impl World {
             return;
         }
         self.spend_neutral_cooldown(attacker, SERRATED_SHIV);
-        let cur_hp = self.health.get(victim).map_or(0, |h| h.hp.to_int().max(0));
-        let mut dmg = cur_hp * self.neutral_value(attacker, def, "hp_dmg") / 100;
-        if self.kind.get(victim) == Some(&UnitKind::Roshan) {
-            dmg = dmg.min(self.neutral_value(attacker, def, "hp_dmg_rosh"));
-        }
+        let dmg = if self.kind.get(victim) == Some(&UnitKind::Roshan) {
+            self.neutral_value(attacker, def, "hp_dmg_rosh")
+        } else {
+            let cur_hp = self.health.get(victim).map_or(0, |h| h.hp.to_int().max(0));
+            cur_hp * self.neutral_value(attacker, def, "hp_dmg") / 100
+        };
         if dmg > 0 {
             self.push_splash_hit(
                 Some(attacker),

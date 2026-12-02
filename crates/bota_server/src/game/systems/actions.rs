@@ -390,7 +390,7 @@ impl World {
         entity: Entity,
         id: bota_proto::AbilityId,
         level: u8,
-        allied: bool,
+        _allied: bool,
     ) -> Option<i32> {
         use bota_proto::AbilityId as Ab;
         let idx = usize::from(level.max(1) - 1);
@@ -431,10 +431,6 @@ impl World {
                     level,
                 );
                 base + bonus
-            }
-            Ab::NYX_IMPALE | Ab::MIND_FLARE => {
-                bota_core::ability_range_for(id, self.effective_upgrades_of(entity), allied)
-                    + self.burrow_cast_range_bonus(entity, id)
             }
             Ab::DRAGON_TAIL | Ab::FIREBALL => self.dragon_form_cast_range(entity, id),
             Ab::TREE_DANCE => {
@@ -543,6 +539,10 @@ impl World {
                 {
                     if def.effect.ignores_cast_range_bonus() && !at_an_ally {
                         def.cast_range
+                    } else if !at_an_ally
+                        && matches!(def.effect, bota_core::UseSpec::Mend(m) if m.eats_a_tree)
+                    {
+                        self.tango_tree_reach(entity, target, self.reach_of(entity, def.cast_range))
                     } else {
                         self.reach_of(entity, def.cast_range)
                     }

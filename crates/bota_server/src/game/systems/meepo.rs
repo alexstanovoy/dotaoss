@@ -17,7 +17,7 @@ use crate::game::{
     Modifier, RemovalReason, World, level_of,
 };
 
-/// Where Divided We Stand's clones step out, around the main Meepo.
+/// Where Divided We Stand's clones step out, around the main Meepo (up to 4 clones at max level).
 const CLONE_OFFSETS: [(i32, i32); 4] = [(150, 0), (-150, 0), (0, 150), (0, -150)];
 
 /// The linked-death group a seat's Meepos share, keyed by its slot.

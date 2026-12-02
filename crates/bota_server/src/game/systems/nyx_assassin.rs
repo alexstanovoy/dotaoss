@@ -117,25 +117,6 @@ impl World {
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::NYX_BURROW))
     }
 
-    /// Bonus cast range granted by Burrow to Impale and Mind Flare (`+400`).
-    pub(crate) fn burrow_cast_range_bonus(&self, unit: Entity, id: Ab) -> i32 {
-        if matches!(id, Ab::NYX_IMPALE | Ab::MIND_FLARE) && self.is_burrowed(unit) {
-            self.lv_int(unit, &NYX_ASSASSIN_BURROW_V.cast_range, 0)
-        } else {
-            0
-        }
-    }
-
-    /// Cooldown reduction percentage granted by Burrow to Impale and Mind Flare (`25%`).
-    pub(crate) fn burrow_cooldown_reduction_pct(&self, unit: Entity, id: Ab) -> i32 {
-        if matches!(id, Ab::NYX_IMPALE | Ab::MIND_FLARE) && self.is_burrowed(unit) {
-            self.lv_int(unit, &NYX_ASSASSIN_BURROW_V.cooldown_reduction, 0)
-                .clamp(0, 99)
-        } else {
-            0
-        }
-    }
-
     /// Q — Impale: sends rock spikes in a straight line dealing Magical damage (hits BKB'd
     /// enemies) and knocking non-BKB enemies airborne (strong-dispellable stun).
     pub(crate) fn cast_nyx_impale(&mut self, caster: Entity, level: usize, target: Target) -> bool {
@@ -154,7 +135,8 @@ impl World {
             .max(1);
         let width = self.lv_aoe(caster, &NYX_ASSASSIN_IMPALE_V.width, level);
         let base_length = self.lv_int(caster, &NYX_ASSASSIN_IMPALE_V.length, level);
-        let length = (base_length + self.burrow_cast_range_bonus(caster, Ab::NYX_IMPALE)).max(1);
+        let length =
+            (base_length + self.stats.get(caster).map_or(0, |s| s.cast_range_bonus)).max(1);
         let damage = self.lv_int(caster, &NYX_ASSASSIN_IMPALE_V.impale_damage, level);
         let stun_ticks = self
             .lv_ticks(caster, &NYX_ASSASSIN_IMPALE_V.duration, level)
@@ -416,7 +398,7 @@ impl World {
                     dispel: CoreDispel::No,
                     stackable: false,
                     delta: StatDelta {
-                        move_speed: shard_ms,
+                        move_speed_pct: shard_ms,
                         ..StatDelta::ZERO
                     },
                     flags: ModFlags::FREE_PATHING,

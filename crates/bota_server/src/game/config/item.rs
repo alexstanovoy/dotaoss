@@ -190,6 +190,11 @@ impl World {
             UseSpec::None => false,
             UseSpec::Mend(drink) => {
                 let drink = self.shared_with_ally(user, def, target, drink);
+                let reach = if drink.eats_a_tree {
+                    self.tango_tree_reach(user, target, reach)
+                } else {
+                    reach
+                };
                 self.mend_with(
                     user,
                     target,

@@ -129,7 +129,10 @@ impl World {
             let cost = self.lv_int(entity, &STORM_SPIRIT_OVERLOAD_V.shard_manacost, idx);
             return self.cost_after_rate(entity, cost);
         }
-        if id == AbilityId::ARCTIC_BURN && self.has_scepter(entity) {
+        if id == AbilityId::ARCTIC_BURN
+            && self.has_scepter(entity)
+            && self.is_arctic_burn_active(entity)
+        {
             return 0;
         }
         if id == AbilityId::DISPERSION && self.has_shard(entity) {
@@ -278,10 +281,6 @@ impl World {
         } else {
             base
         };
-        let burrow_cut = self.burrow_cooldown_reduction_pct(entity, id);
-        if burrow_cut > 0 {
-            base = (u64::from(base) * u64::from((100 - burrow_cut) as u32) / 100) as u32;
-        }
         if id == AbilityId::COLD_EMBRACE {
             let cut = self.lv_ticks(
                 entity,

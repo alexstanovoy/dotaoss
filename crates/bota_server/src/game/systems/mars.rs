@@ -228,9 +228,10 @@ impl World {
         }
     }
 
-    /// E — Bulwark active toggle: locks facing direction, disarms, slows by 18%, and redirects
-    /// 70% of enemy ranged attack projectiles targeting nearby allies onto Mars.
-    pub(crate) fn toggle_bulwark(&mut self, caster: Entity, level: usize) -> bool {
+    /// E — Bulwark active toggle: point-targeted (faces target point on activation), locks facing
+    /// direction, grants phased movement, disarms, slows by 18%, and redirects 70% of enemy ranged
+    /// attack projectiles targeting nearby allies onto Mars.
+    pub(crate) fn toggle_bulwark(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         if !self.alive(caster) {
             return false;
         }
@@ -239,6 +240,13 @@ impl World {
                 h.kind.effect_id() == Ef::MARS_BULWARK_ACTIVE
             });
             return true;
+        }
+        if let Target::Pos(to) = target
+            && let Some(from) = self.pos(caster)
+            && to != from
+            && let Some(t) = self.transform.get_mut(caster)
+        {
+            t.facing = facing_towards(from, to);
         }
         let slow_pct = self
             .lv_int(caster, &BULWARK_V.redirect_speed_penatly, level)
@@ -253,7 +261,7 @@ impl World {
                     move_speed_pct: -slow_pct,
                     ..StatDelta::ZERO
                 },
-                flags: ModFlags::DISARMED,
+                flags: ModFlags::DISARMED.and(ModFlags::PHASED),
             },
             Some(caster),
             Ab::BULWARK,

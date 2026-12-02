@@ -941,14 +941,11 @@ impl World {
             } else {
                 0
             },
-            scepter_lifesteal_pct: self
-                .talented(caster, rules::DEATH_WARD_SCEPTER_LIFESTEAL_VALUE, lvl)
-                .int()
-                .clamp(0, 100) as u8,
+            scepter_lifesteal_pct: 0,
         });
     }
 
-    /// Resolves a Death Ward Pure-damage attack (50% True Strike, Scepter bounce + 10% lifesteal).
+    /// Resolves a Death Ward Pure-damage attack (50% True Strike, Scepter bounce, no lifesteal).
     pub(crate) fn death_ward_shot_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         let TrackingPayload::DeathWardShot {
             damage,
@@ -999,6 +996,7 @@ impl World {
             spell: false,
             reflected: true,
             pierces: true,
+            no_lifesteal: true,
             ..Hit::spell(
                 Some(proj.owner),
                 Some(Inflictor::Ability(ab)),
@@ -1010,13 +1008,6 @@ impl World {
             .with_pierces_immunity(true)
         };
         self.hits.push_back(blow);
-        if scepter_lifesteal_pct > 0 && self.alive(proj.owner) {
-            self.heal_entity(
-                Some(proj.owner),
-                proj.owner,
-                Fixed::from_ratio(damage * i32::from(scepter_lifesteal_pct), 100),
-            );
-        }
         if bounce_radius > 0
             && usize::from(hit_count) < hit.len()
             && let Some(side) = self.team.get(proj.owner).copied()
@@ -1122,21 +1113,6 @@ impl World {
                 .is_some_and(|n| n.artifact.id == ItemId::GRISGRIS)
                 || bag.slots.iter().flatten().any(|s| s.id == ItemId::GRISGRIS)
         })
-    }
-
-    fn heal_entity(&mut self, source: Option<Entity>, entity: Entity, amount: Fixed) {
-        if amount <= Fixed::ZERO {
-            return;
-        }
-        super::restoration::heal_from(
-            source,
-            entity,
-            amount,
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        );
     }
 
     /// Per-tick Witch Doctor maintenance: delayed Cask bounces, Death Ward attacks, and Gris-Gris.

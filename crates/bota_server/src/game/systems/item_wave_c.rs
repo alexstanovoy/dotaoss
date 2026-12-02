@@ -1059,6 +1059,21 @@ impl World {
         }
     }
 
+    /// Tango / Shared Tango can eat a planted Ironwood Tree from 450 units away (Dota 7.42a).
+    pub(crate) fn tango_tree_reach(&self, user: Entity, target: Target, base_reach: i32) -> i32 {
+        let Target::Pos(at) = target else {
+            return base_reach;
+        };
+        if matches!(
+            self.trees.nearest(at, rules::units(rules::TREE_RADIUS)),
+            Some(crate::game::Tree::Planted(_))
+        ) {
+            base_reach.max(self.reach_of(user, 450))
+        } else {
+            base_reach
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn use_cyclone(
         &mut self,

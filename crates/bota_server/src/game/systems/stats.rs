@@ -1674,6 +1674,33 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if stream_bonus > 0 {
             self.now.move_speed += Fixed::from_int(stream_bonus);
         }
+        if self.working.effect(EffectId::MENDING).any(|held| {
+            held.inflictor == Some(bota_proto::Inflictor::Item(bota_proto::ItemId(170)))
+        }) && self
+            .cx
+            .transform
+            .get(self.entity)
+            .is_some_and(|t| self.cx.ground.water(t.pos))
+        {
+            let pct = bota_core::item_def(bota_proto::ItemId(170))
+                .map_or(10, |def| def.value_int("water_movespeed"));
+            self.sums.pace.change(pct);
+        }
+        if !wearer.broken
+            && self.ranks.learned(AbilityId::GEOMANCY).is_some()
+            && self
+                .cx
+                .transform
+                .get(self.entity)
+                .is_some_and(|t| !self.cx.ground.water(t.pos))
+        {
+            let pct = bota_core::heroes::meepo::data::MEEPO_GEOMANCY
+                .values
+                .iter()
+                .find(|v| v.name == "dirt_move_speed")
+                .map_or(2, |v| v.levels[0].int());
+            self.sums.pace.change(pct);
+        }
         let rush_speed = self
             .working
             .effect(EffectId::PHANTOM_RUSH_BOOST)
@@ -1946,6 +1973,18 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
             self.now.attack_point = 100;
         }
+        if self.working.has(EffectId::NYX_BURROW) {
+            self.now.cast_range_bonus += NYX_ASSASSIN_BURROW_V.cast_range.first().int();
+            let cdr_pct = NYX_ASSASSIN_BURROW_V
+                .cooldown_reduction
+                .first()
+                .int()
+                .clamp(0, 99);
+            if cdr_pct > 0 {
+                self.now.cooldown_rate_bp =
+                    cut_rate(self.now.cooldown_rate_bp, cdr_pct * rules::NOMINAL_BP / 100);
+            }
+        }
         if self
             .working
             .iter()
@@ -2105,7 +2144,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             } else {
                 1
             };
-            let total_mult = mult * burrow_mult;
+            let total_mult = mult.max(burrow_mult);
             let denom = 100_000_i64 * i64::from(rules::TICKS_PER_SECOND);
             regen.hp += Fixed {
                 raw: (i64::from(self.now.max_hp.raw)
@@ -3757,6 +3796,7 @@ fn fold_modifier(
             now.invulnerable = true;
             now.phased = true;
             if movable_speed > 0 {
+                now.unobstructed_movement = true;
                 sums.absolute_pace = Some(movable_speed);
             }
         }

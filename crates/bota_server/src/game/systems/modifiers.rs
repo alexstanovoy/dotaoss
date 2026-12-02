@@ -325,27 +325,40 @@ impl World {
         match removed.kind {
             ModifierKind::Cyclone {
                 drop_damage,
+                movable_speed,
                 damage_amp_bp,
                 ..
-            } if drop_damage > 0
-                && matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled) =>
-            {
-                self.ensure_stats(unit);
-                match (removed.inflictor, removed.source) {
-                    (Some(Inflictor::Item(item)), Some(caster)) => {
-                        self.push_item_magic_hit(caster, item, unit, drop_damage, damage_amp_bp);
+            } => {
+                if movable_speed > 0 {
+                    self.ensure_stats(unit);
+                    self.settle_free_pathing_end(unit, None);
+                }
+                if drop_damage > 0
+                    && matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled)
+                {
+                    self.ensure_stats(unit);
+                    match (removed.inflictor, removed.source) {
+                        (Some(Inflictor::Item(item)), Some(caster)) => {
+                            self.push_item_magic_hit(
+                                caster,
+                                item,
+                                unit,
+                                drop_damage,
+                                damage_amp_bp,
+                            );
+                        }
+                        (Some(Inflictor::Ability(_)), _) => {
+                            self.hits.push_back(crate::game::Hit::spell(
+                                removed.source,
+                                removed.inflictor,
+                                unit,
+                                drop_damage,
+                                DamageKind::Magical,
+                                damage_amp_bp,
+                            ))
+                        }
+                        _ => {}
                     }
-                    (Some(Inflictor::Ability(_)), _) => {
-                        self.hits.push_back(crate::game::Hit::spell(
-                            removed.source,
-                            removed.inflictor,
-                            unit,
-                            drop_damage,
-                            DamageKind::Magical,
-                            damage_amp_bp,
-                        ))
-                    }
-                    _ => {}
                 }
             }
             ModifierKind::StatMod {
@@ -2433,8 +2446,8 @@ impl World {
             .is_some_and(|health| health.hp.to_int() > 1)
     }
 
-    /// A landed attack breaks only passives in the working inventory.
-    fn break_attack_passives(&mut self, unit: Entity) {
+    /// A landed attack breaks only passives in the working inventory (respecting `threshold` on incoming hits).
+    fn break_attack_passives(&mut self, unit: Entity, incoming_damage: Option<i32>) {
         let rate = self
             .stats
             .get(unit)
@@ -2447,7 +2460,9 @@ impl World {
                 .flatten()
                 .filter(|stack| stack.mute == 0)
             {
-                if let Some(passive) = item_def(stack.id).and_then(|def| def.attack_break) {
+                if let Some(passive) = item_def(stack.id).and_then(|def| def.attack_break)
+                    && incoming_damage.is_none_or(|dmg| dmg >= passive.threshold)
+                {
                     let recovery = cooldown_after(passive.ticks, rate);
                     stack.passive_wait = stack.passive_wait.max(recovery);
                     stack.cooldown = stack.cooldown.max(recovery);
@@ -2462,11 +2477,11 @@ impl World {
     pub fn break_on_blows(&mut self, felt: &[Landed]) {
         for blow in felt.iter().filter(|blow| !blow.removal) {
             if blow.attack && !blow.reflected {
-                self.break_attack_passives(blow.target);
+                self.break_attack_passives(blow.target, Some(blow.paid_damage()));
                 if self.kind.get(blow.target) == Some(&bota_proto::UnitKind::Hero)
                     && let Some(source) = blow.source
                 {
-                    self.break_attack_passives(source);
+                    self.break_attack_passives(source, None);
                 }
             }
             if blow.paid_damage() > 0

@@ -2166,7 +2166,50 @@ impl HitCx<'_> {
                 apply_hit_effect(blow, self.stats, self.modifiers);
             }
         }
+        if landed.fatal {
+            self.reset_night_stalker_scepter_on_hero_kill(landed);
+        }
         self.landed.push_back(landed);
+    }
+
+    fn reset_night_stalker_scepter_on_hero_kill(&mut self, landed: Landed) {
+        if self.kind.get(landed.target) != Some(&UnitKind::Hero)
+            || self.illusion.contains(landed.target)
+        {
+            return;
+        }
+        let Some(killer) = landed.source else {
+            return;
+        };
+        if self.team.get(killer) == Some(&landed.side)
+            || self.illusion.contains(killer)
+            || self
+                .modifiers
+                .get(killer)
+                .is_some_and(crate::game::has_break)
+        {
+            return;
+        }
+        let holder = self.owner.get(killer).copied();
+        let scepter = self.inventory.get(killer).is_some_and(|bag| {
+            bag.slots
+                .iter()
+                .take(rules::INVENTORY_SLOTS)
+                .flatten()
+                .any(|stack| {
+                    stack.mute == 0
+                        && stack.id == bota_core::SCEPTER_ITEM
+                        && !super::gear::item_muted_for_foreign_owner(holder, stack)
+                })
+        }) || crate::game::body_upgrade_seat(
+            self.seats,
+            self.hero_body_role.get(killer),
+            killer,
+        )
+        .is_some_and(|seat| seat.upgrades.scepter_blessing);
+        if scepter && let Some(book) = self.abilities.get_mut(killer) {
+            super::night_stalker::reset_scepter_basic_cooldowns(book, true);
+        }
     }
 
     fn record_paid_damage(&mut self, blow: Hit, side: Team, applied: i32) {

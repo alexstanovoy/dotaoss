@@ -148,6 +148,13 @@ pub struct ScepterTimer {
     pub ticks_left: u16,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct BoundlessJinguWaiver {
+    pub caster: Entity,
+    pub tick: u32,
+    pub remaining: u16,
+}
+
 /// Match-scoped Monkey King runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x3c)]
@@ -158,6 +165,7 @@ pub struct MonkeyKingState {
     pub arenas: Vec<WukongArena>,
     pub scepter_soldiers: Vec<ScepterSoldier>,
     pub scepter_timers: Vec<ScepterTimer>,
+    pub boundless_jingu_waivers: Vec<BoundlessJinguWaiver>,
 }
 
 impl MonkeyKingState {
@@ -169,6 +177,7 @@ impl MonkeyKingState {
             arenas,
             scepter_soldiers,
             scepter_timers,
+            boundless_jingu_waivers,
         } = self;
         perches.is_empty()
             && leaps.is_empty()
@@ -176,6 +185,7 @@ impl MonkeyKingState {
             && arenas.is_empty()
             && scepter_soldiers.is_empty()
             && scepter_timers.is_empty()
+            && boundless_jingu_waivers.is_empty()
     }
 }
 fn spawn_ring_soldiers(center: Vec2, radius: i32, count: usize, out: &mut Vec<WukongSoldier>) {
@@ -354,6 +364,9 @@ impl World {
         self.monkey_king
             .scepter_timers
             .retain(|t| t.owner != entity);
+        self.monkey_king
+            .boundless_jingu_waivers
+            .retain(|w| w.caster != entity);
         self.remove_modifiers_where(entity, RemovalReason::Consumed, |h| {
             matches!(
                 h.kind.effect_id(),
@@ -443,6 +456,19 @@ impl World {
         };
 
         let victims = self.boundless_strike_victims(caster, from, end, radius);
+        let extra = victims.len().saturating_sub(1);
+        if extra > 0 && self.has_effect(caster, EffectId::JINGU_MASTERY_BUFF) {
+            self.monkey_king
+                .boundless_jingu_waivers
+                .retain(|w| w.caster != caster && w.tick == self.tick);
+            self.monkey_king
+                .boundless_jingu_waivers
+                .push(BoundlessJinguWaiver {
+                    caster,
+                    tick: self.tick,
+                    remaining: extra.min(usize::from(u16::MAX)) as u16,
+                });
+        }
         for &victim in &victims {
             self.strike_with_staff(caster, victim, flat_dmg, crit_mult, stun_ticks);
         }
@@ -741,6 +767,23 @@ impl World {
                     );
                 }
             }
+        }
+        // Boundless Strike hitting multiple victims spends only one Jingu charge for the entire cast.
+        let tick = self.tick;
+        self.monkey_king
+            .boundless_jingu_waivers
+            .retain(|w| w.tick == tick && w.remaining > 0);
+        if let Some(pos) = self
+            .monkey_king
+            .boundless_jingu_waivers
+            .iter()
+            .position(|w| w.caster == by)
+        {
+            self.monkey_king.boundless_jingu_waivers[pos].remaining -= 1;
+            if self.monkey_king.boundless_jingu_waivers[pos].remaining == 0 {
+                self.monkey_king.boundless_jingu_waivers.remove(pos);
+            }
+            return;
         }
         let next = charges - 1;
         if next <= 0 {

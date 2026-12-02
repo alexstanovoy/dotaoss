@@ -147,17 +147,6 @@ impl World {
         {
             return;
         }
-        let scepter = self.has_scepter(by);
-        if !scepter && self.winter_wyvern.arctic_burn_hits.contains(&(by, on)) {
-            return;
-        }
-        if !scepter {
-            if self.winter_wyvern.arctic_burn_hits.len() >= MAX_ARCTIC_BURN_HITS {
-                self.winter_wyvern.arctic_burn_hits.remove(0);
-            }
-            self.winter_wyvern.arctic_burn_hits.push((by, on));
-        }
-
         let lvl = self.carried_level(by, AbilityId::ARCTIC_BURN).max(1);
         let idx = usize::from(lvl - 1).min(4);
         let data = &WINTER_WYVERN_ARCTIC_BURN_V;

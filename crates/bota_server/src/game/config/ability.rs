@@ -1053,7 +1053,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::MASS_SERPENT_WARD, cast_mass_serpent_ward),
     cast_targeted!(AbilityId::MARS_SPEAR, cast_mars_spear),
     cast_targeted!(AbilityId::GODS_REBUKE, cast_gods_rebuke),
-    cast_self!(AbilityId::BULWARK, toggle_bulwark),
+    cast_targeted!(AbilityId::BULWARK, toggle_bulwark),
     cast_targeted!(AbilityId::ARENA_OF_BLOOD, cast_arena_of_blood),
     cast_self!(AbilityId::OVERWHELMING_ODDS, cast_overwhelming_odds),
     cast_targeted!(AbilityId::PRESS_THE_ATTACK, cast_press_the_attack),
