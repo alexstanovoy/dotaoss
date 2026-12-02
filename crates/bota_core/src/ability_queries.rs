@@ -210,7 +210,7 @@ mod tests {
     }
     #[test]
     fn every_current_item_channel_retains_exact_whole_second_precision() {
-        for item in crate::ITEMS {
+        for item in &crate::ITEMS {
             assert!(
                 item.duration.is_multiple_of(rules::TICKS_PER_SECOND) || item.channel_ms != 0,
                 "{} needs imported millisecond channel metadata",
