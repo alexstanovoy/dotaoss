@@ -1811,6 +1811,16 @@ impl World {
             if self.ability_in(entity, slot) == AbilityId::TIDEBRINGER)
     }
 
+    /// Resolves the item definition of an active/pending item cast, preserving Town Portal Scroll
+    /// identity after its last charge is consumed on channel start (`C34`/`PATH-22`).
+    fn active_item_def(&self, entity: Entity, slot: usize) -> Option<&'static bota_core::ItemDef> {
+        self.item_def_in(entity, slot).or_else(|| {
+            self.teleport_of(entity)
+                .filter(|tp| tp.live)
+                .and_then(|_| bota_core::item_def(bota_proto::ItemId::TOWN_PORTAL_SCROLL))
+        })
+    }
+
     /// How long a cast holds the body. Absent when the slot holds nothing.
     fn timing_of(&self, entity: Entity, what: PendingCast) -> Option<Timing> {
         if self.is_tidebringer_cast(entity, what) {
@@ -1851,7 +1861,7 @@ impl World {
                 )
             }
             PendingCast::Item { slot, target } => {
-                let def = self.item_def_in(entity, usize::from(slot.0))?;
+                let def = self.active_item_def(entity, usize::from(slot.0))?;
                 let duration = if let bota_core::UseSpec::Teleport(scroll) = def.effect {
                     self.teleport_channel_ticks(entity, target, scroll, def.duration)
                 } else {
@@ -2014,7 +2024,7 @@ impl World {
             }
             PendingCast::Item { slot, .. } => {
                 let at = usize::from(slot.0);
-                let Some(def) = self.item_def_in(entity, at) else {
+                let Some(def) = self.active_item_def(entity, at) else {
                     return false;
                 };
                 self.use_goes_on(entity, def)
@@ -2035,7 +2045,7 @@ impl World {
             }
             PendingCast::Item { slot, .. } => {
                 let at = usize::from(slot.0);
-                if let Some(def) = self.item_def_in(entity, at) {
+                if let Some(def) = self.active_item_def(entity, at) {
                     self.use_breaks_off(entity, def);
                 }
             }
@@ -2055,7 +2065,7 @@ impl World {
             }
             PendingCast::Item { slot, .. } => {
                 let at = usize::from(slot.0);
-                if let Some(def) = self.item_def_in(entity, at) {
+                if let Some(def) = self.active_item_def(entity, at) {
                     self.use_completes(entity, at, def);
                 }
             }

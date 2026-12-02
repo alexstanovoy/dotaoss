@@ -135,7 +135,9 @@ impl ItemStack {
                     |ward, count| item_def(ward).map_or(0, |row| row.cost) * i32::from(count);
                 price(ItemId::OBSERVER_WARD, observers) + price(ItemId::SENTRY_WARD, sentries)
             }
-            None if def.stack_limit > 0 => {
+            None if def.stack_limit > 0
+                || (def.charges > 1 && def.max_charges == 0 && !def.kept_empty) =>
+            {
                 let paid = self.charges.saturating_sub(self.free_charges);
                 def.cost * i32::from(paid) / i32::from(def.charges.max(1))
             }
@@ -354,6 +356,8 @@ impl ItemStack {
         };
         let (merged, left) = bota_core::merge_counts(counts(self), counts(source), room);
         if self.id == source.id && item_def(self.id).is_some_and(|def| def.stack_limit > 0) {
+            let self_all_free = self.charges == self.free_charges;
+            let source_all_free = source.charges == source.free_charges;
             let moved = source.charges - left.charges;
             self.charges = merged.charges;
             source.charges = left.charges;
@@ -362,7 +366,16 @@ impl ItemStack {
             let free = moved.min(source.free_charges);
             self.free_charges += free;
             source.free_charges -= free;
+            let keep_bought = self.bought_tick;
+            let keep_touched = self.touched;
             self.settle(source);
+            if self_all_free && !source_all_free {
+                self.bought_tick = source.bought_tick;
+                self.touched = source.touched;
+            } else if !self_all_free && source_all_free {
+                self.bought_tick = keep_bought;
+                self.touched = keep_touched;
+            }
             assert!(self.free_charges <= self.charges);
             assert!(source.free_charges <= source.charges);
             return true;
@@ -717,7 +730,11 @@ impl From<ItemStack> for bota_core::OrderItemFacts {
             id: stack.id,
             owner: stack.owner,
             rune: stack.rune.is_some(),
-            free_charges: stack.free_charges,
+            free_charges: if stack.charges > stack.free_charges {
+                0
+            } else {
+                stack.free_charges
+            },
             fresh: false,
         }
     }

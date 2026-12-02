@@ -156,7 +156,23 @@ impl World {
         let far = rules::units(maximum);
         let span = centre.distance_squared(clicked);
         let toward = if clicked == centre {
-            self.pos(caster)?
+            if self.kind.get(building) != Some(&UnitKind::Fountain)
+                && let Some(side) = self.team.get(building).copied()
+                && let Some(ancient) = self
+                    .entities
+                    .iter()
+                    .find(|&e| {
+                        e != building
+                            && self.kind.get(e) == Some(&UnitKind::Ancient)
+                            && self.team.get(e) == Some(&side)
+                    })
+                    .and_then(|e| self.pos(e))
+                    .filter(|&pos| pos != centre)
+            {
+                ancient
+            } else {
+                self.pos(caster)?
+            }
         } else {
             clicked
         };
@@ -255,35 +271,8 @@ impl World {
         if let Some(at) = self.search_landing(aim, clear) {
             return Some(at);
         }
-        for step_ring in 3..=32 {
-            let out = i64::from(rules::units(step_ring * 128).raw);
-            let slant = (out * DIAGONAL_RAW) >> 16;
-            for (dx, dy) in [
-                (out, 0),
-                (slant, slant),
-                (0, out),
-                (-slant, slant),
-                (-out, 0),
-                (-slant, -slant),
-                (0, -out),
-                (slant, -slant),
-            ] {
-                let spot = clamp_to_map(Vec2 {
-                    x: Fixed {
-                        raw: (i64::from(aim.x.raw) + dx)
-                            .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
-                            as i32,
-                    },
-                    y: Fixed {
-                        raw: (i64::from(aim.y.raw) + dy)
-                            .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
-                            as i32,
-                    },
-                });
-                if clear(spot) {
-                    return Some(spot);
-                }
-            }
+        if let Some(at) = search_rings(aim, 3..=32, 128, clear) {
+            return Some(at);
         }
         let side = self.team.get(unit).copied().unwrap_or(Team::Radiant);
         let home = bota_core::fountain_landing_aim(self.map, side);
@@ -356,47 +345,29 @@ impl World {
         if clear(aim) {
             return Some(aim);
         }
-        for ring in 1..=rules::SCROLL_LANDING_RINGS {
-            let out = i64::from(rules::units(ring * rules::SCROLL_LANDING_STEP).raw);
-            let slant = (out * DIAGONAL_RAW) >> 16;
-            let offsets = [
-                (out, 0),
-                (slant, slant),
-                (0, out),
-                (-slant, slant),
-                (-out, 0),
-                (-slant, -slant),
-                (0, -out),
-                (slant, -slant),
-            ];
-            for (dx, dy) in offsets {
-                let spot = clamp_to_map(Vec2 {
-                    x: Fixed {
-                        raw: aim.x.raw.saturating_add(dx as i32),
-                    },
-                    y: Fixed {
-                        raw: aim.y.raw.saturating_add(dy as i32),
-                    },
-                });
-                if clear(spot) {
-                    return Some(spot);
-                }
-            }
-        }
-        None
+        search_rings(
+            aim,
+            1..=rules::SCROLL_LANDING_RINGS,
+            rules::SCROLL_LANDING_STEP,
+            clear,
+        )
+    }
+
+    fn is_outpost_tp_spot(&self, at: Vec2) -> bool {
+        let r = rules::units(rules::TELEPORT_MULTI_OUTPOST_RADIUS);
+        self.map.outposts.iter().any(|o| at.within(o.at, r))
+    }
+
+    fn exempt_from_multi_tp(&self, building: Entity, side: Team, landing: Vec2) -> bool {
+        self.kind.get(building) == Some(&UnitKind::Fountain)
+            || landing.within(
+                fountain_pos(self.map, side),
+                rules::units(rules::TELEPORT_FOUNTAIN_EXEMPT_RADIUS),
+            )
     }
 
     /// Computes the Dota 7.42 channel duration (in ticks) for `user` teleporting
     /// to `building` at `landing` with `base` ticks (usually `3.0s` = `90t`).
-    ///
-    /// - Boots of Travel 2: `2.0s` (`60t`), exempt from multi-TP penalty.
-    /// - Boots of Travel 1: `3.0s` (`90t`), exempt from multi-TP penalty.
-    /// - Fountain: always `base` (`3.0s`), exempt from multi-TP penalty.
-    /// - Outpost: `4.0s` (`120t`) base, plus multi-TP penalty.
-    /// - Tower / Barracks / Ancient: `3.0s` (`90t`) base, plus multi-TP penalty.
-    /// - Multi-TP penalty: for recent allied TPs started within `1100u` over the
-    ///   last `25s` (`750t`), `+2.0s` (`60t`) for the 1st and `+0.5s` (`15t`) for
-    ///   each additional (`3/5/5.5/6s` tower, `4/6/6.5/7s` Outpost).
     pub(crate) fn teleport_channel_ticks_for(
         &self,
         user: Entity,
@@ -404,14 +375,15 @@ impl World {
         landing: Vec2,
         base: u32,
     ) -> u32 {
+        let is_outpost = self.kind.get(building) == Some(&UnitKind::Outpost);
         if let Some(bot_ticks) = self.travel_boots_channel_ticks(user) {
-            return bot_ticks;
+            return if is_outpost {
+                bot_ticks + rules::TICKS_PER_SECOND
+            } else {
+                bot_ticks
+            };
         }
-        let kind = self.kind.get(building).copied();
-        if kind == Some(UnitKind::Fountain) {
-            return base;
-        }
-        let base_ticks = if kind == Some(UnitKind::Outpost) {
+        let base_ticks = if is_outpost {
             rules::TELEPORT_OUTPOST_TICKS
         } else {
             base
@@ -419,8 +391,15 @@ impl World {
         let Some(side) = self.team.get(user).copied() else {
             return base_ticks;
         };
+        if self.exempt_from_multi_tp(building, side, landing) {
+            return base_ticks;
+        }
         let caster_slot = self.teleport_seat(user).map(|i| self.seats[i].slot);
-        let radius = rules::units(rules::TELEPORT_MULTI_RADIUS);
+        let radius = rules::units(if is_outpost {
+            rules::TELEPORT_MULTI_OUTPOST_RADIUS
+        } else {
+            rules::TELEPORT_MULTI_RADIUS
+        });
         let recent = self
             .recent_teleports
             .0
@@ -429,6 +408,7 @@ impl World {
                 entry.team == side
                     && caster_slot != Some(entry.seat)
                     && self.tick.saturating_sub(entry.started) < rules::TELEPORT_MULTI_WINDOW_TICKS
+                    && self.is_outpost_tp_spot(entry.at) == is_outpost
                     && entry.at.within(landing, radius)
             })
             .count() as u32;
@@ -485,7 +465,8 @@ impl World {
         self.recent_teleports
             .0
             .retain(|entry| now.saturating_sub(entry.started) < rules::TELEPORT_MULTI_WINDOW_TICKS);
-        if self.kind.get(building) != Some(&UnitKind::Fountain) {
+        if self.travel_boots_tier(user) == 0 && !self.exempt_from_multi_tp(building, side, landing)
+        {
             self.recent_teleports.0.retain(|entry| entry.seat != slot);
             while self.recent_teleports.0.len() >= crate::game::MAX_RECENT_TELEPORTS {
                 self.recent_teleports.0.remove(0);
@@ -579,7 +560,7 @@ impl World {
     /// the landing spot, since something may have come to stand on it; where
     /// there is none the hero stays, with its scroll, and the channel is told
     /// as one that did not land.
-    pub fn teleport_to(&mut self, user: Entity, slot: usize) {
+    pub fn teleport_to(&mut self, user: Entity, _slot: usize) {
         let Some(teleport) = self.teleport_of(user).filter(|teleport| teleport.live) else {
             return;
         };
@@ -593,9 +574,6 @@ impl World {
             teleport.landing
         };
         if self.finish_teleport_at(user, aim) {
-            if self.travel_boots_tier(user) == 0 {
-                self.spend_charge(user, slot);
-            }
             self.on_ally_teleport_raid_boss(user, false);
         }
     }
@@ -772,4 +750,41 @@ impl World {
         });
         heroes.chain(bodies)
     }
+}
+
+fn search_rings(
+    aim: Vec2,
+    rings: std::ops::RangeInclusive<i32>,
+    step: i32,
+    clear: impl Fn(Vec2) -> bool,
+) -> Option<Vec2> {
+    for ring in rings {
+        let out = i64::from(rules::units(ring * step).raw);
+        let slant = (out * DIAGONAL_RAW) >> 16;
+        for (dx, dy) in [
+            (out, 0),
+            (slant, slant),
+            (0, out),
+            (-slant, slant),
+            (-out, 0),
+            (-slant, -slant),
+            (0, -out),
+            (slant, -slant),
+        ] {
+            let spot = clamp_to_map(Vec2 {
+                x: Fixed {
+                    raw: (i64::from(aim.x.raw) + dx).clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                        as i32,
+                },
+                y: Fixed {
+                    raw: (i64::from(aim.y.raw) + dy).clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                        as i32,
+                },
+            });
+            if clear(spot) {
+                return Some(spot);
+            }
+        }
+    }
+    None
 }

@@ -83,7 +83,14 @@ impl World {
                 .passive_wait
                 .max(bota_core::cooldown_after(passive.ticks, rate));
         }
-        let mut parts = self.parts_of_build(&built).into_iter();
+        let bought_tick = if self.seats[seat].dead() {
+            built
+                .bought_tick
+                .min(self.seats[seat].fell.saturating_sub(1))
+        } else {
+            built.bought_tick
+        };
+        let mut parts = self.parts_of_build(&built, bought_tick).into_iter();
         let (Some(first), Some((bag, local))) =
             (parts.next(), self.container_for_slot(unit, seat, at))
         else {
@@ -99,20 +106,43 @@ impl World {
                 left.push(part);
             }
         }
-        let spot = match self.pos(unit) {
-            Some(spot) => spot,
-            None => fountain_pos(self.map, self.seats[seat].team),
-        };
-        for part in left {
-            self.lay_loot(part, spot);
+        if !left.is_empty()
+            && in_stash(at)
+            && self.at_shop(unit)
+            && let Some(hero_bag) = self.inventory.get_mut(unit)
+        {
+            left.retain(|part| !hero_bag.receive(*part));
+        }
+        let spot = self
+            .pos(unit)
+            .unwrap_or_else(|| fountain_pos(self.map, self.seats[seat].team));
+        const DROP_OFFSETS: [(i32, i32); 8] = [
+            (150, 0),
+            (0, 150),
+            (-150, 0),
+            (0, -150),
+            (106, 106),
+            (-106, 106),
+            (-106, -106),
+            (106, -106),
+        ];
+        for (idx, part) in left.into_iter().enumerate() {
+            let drop_at = if in_stash(at) {
+                let (dx, dy) = DROP_OFFSETS[idx % DROP_OFFSETS.len()];
+                let aim = bota_core::clamp_to_map(spot + bota_proto::Vec2::from_ints(dx, dy));
+                self.open_landing_for(unit, aim).unwrap_or(spot)
+            } else {
+                spot
+            };
+            self.lay_loot(part, drop_at);
         }
         true
     }
 
     /// What a build comes apart into: a stack for every part of the recipe it
-    /// was built by, locked and retaining the build's waits. Stored charges
-    /// go back to eligible parts up to their respective capacities.
-    fn parts_of_build(&self, built: &ItemStack) -> Vec<ItemStack> {
+    /// was built by, locked, with active cooldown and backpack mute cleared
+    /// (preserving Tranquil Boots' attack-break wait per `REFUTED #30`).
+    fn parts_of_build(&self, built: &ItemStack, bought_tick: u32) -> Vec<ItemStack> {
         let mut gathered = item_def(built.id)
             .filter(|def| def.cast_charges > 0 || def.death_charge.is_some())
             .map_or(0, |_| built.charges);
@@ -127,7 +157,7 @@ impl World {
                 } else if def.death_charge.is_some() {
                     charges = std::mem::take(&mut gathered);
                 }
-                self.part_stack(def.id, def.mode, charges, built)
+                self.part_stack(def.id, def.mode, charges, built, bought_tick)
             })
             .collect()
     }
@@ -139,17 +169,19 @@ impl World {
         mode: Option<bota_proto::Attribute>,
         charges: u8,
         built: &ItemStack,
+        bought_tick: u32,
     ) -> ItemStack {
+        let keep_break = item_def(built.id).is_some_and(|def| def.attack_break.is_some());
         ItemStack {
-            passive_wait: built.passive_wait,
-            cooldown: built.cooldown,
-            mute: built.mute,
+            passive_wait: if keep_break { built.passive_wait } else { 0 },
+            cooldown: 0,
+            mute: 0,
             touched: built.touched,
             mode,
             locked: true,
             life: 0,
             backpack: built.backpack,
-            ..ItemStack::granted(id, built.owner, built.bought_tick, charges)
+            ..ItemStack::granted(id, built.owner, bought_tick, charges)
         }
     }
 

@@ -1,11 +1,78 @@
 //! Item, ability, and modifier clocks outside transaction settlement.
 
-use bota_core::{ModifierKind, NeutralAbility, UseSpec, effect_def, item_def, rules};
-use bota_proto::{AbilityId, EffectId, Inflictor, ItemId, UnitKind};
+use bota_core::{
+    ItemDef, ItemShareability, ModifierKind, NeutralAbility, UseSpec, effect_def, item_def, rules,
+};
+use bota_proto::{AbilityId, EffectId, Inflictor, ItemId, SlotId, UnitKind};
 
-use crate::game::{Entity, Inventory, ItemStack, Modifier, World, in_backpack, in_inventory};
+use crate::game::{Entity, Inventory, ItemStack, Modifier, World, in_inventory};
 
-/// Advances a slot's passive charge recharge by one tick. Returns `true` when a charge was gained.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CooldownContainer {
+    HeroBag,
+    CourierBag,
+    Stash,
+    Ground,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CooldownRate {
+    Paused,
+    Half,
+    Full,
+}
+
+impl CooldownRate {
+    const fn step(self, half: bool) -> u32 {
+        match self {
+            Self::Full => 1,
+            Self::Half => half as u32,
+            Self::Paused => 0,
+        }
+    }
+}
+
+/// Unified Dota 7.42a cooldown/charge tick rate across hero bags, couriers, stash, and ground.
+fn cooldown_rate(
+    container: CooldownContainer,
+    slot: usize,
+    holder: Option<SlotId>,
+    muted: bool,
+    stack: &ItemStack,
+) -> CooldownRate {
+    let def = item_def(stack.id);
+    if def.is_some_and(|d| d.cooldown_in_inventory) {
+        return if container == CooldownContainer::HeroBag && in_inventory(slot) {
+            CooldownRate::Full
+        } else {
+            CooldownRate::Paused
+        };
+    }
+    if stack.id == ItemId::TOWN_PORTAL_SCROLL {
+        return CooldownRate::Full;
+    }
+    match container {
+        CooldownContainer::HeroBag if in_inventory(slot) || slot == rules::TOWN_PORTAL_SLOT => {
+            if muted {
+                CooldownRate::Half
+            } else {
+                CooldownRate::Full
+            }
+        }
+        CooldownContainer::CourierBag if in_inventory(slot) => {
+            let owned = stack.owner == SlotId(u8::MAX) || holder == Some(stack.owner);
+            let shared =
+                !muted && def.is_some_and(|d| d.shareability() == ItemShareability::FullyShareable);
+            if owned || shared {
+                CooldownRate::Full
+            } else {
+                CooldownRate::Half
+            }
+        }
+        _ => CooldownRate::Half,
+    }
+}
+
 fn tick_slot_charge(stack: &mut ItemStack, max_charges: u8, period: u32) -> bool {
     let period = period.clamp(1, u32::from(u16::MAX)) as u16;
     if stack.charges >= max_charges {
@@ -33,6 +100,29 @@ fn extra_cooldown_tick(tick: u32, accel_pct: i32) -> u32 {
     now.saturating_sub(prev) as u32
 }
 
+fn wait_key_of(id: ItemId) -> ItemId {
+    item_def(id).and_then(|d| d.wait_key).unwrap_or(id)
+}
+
+fn tick_clocks_with_pause(clocks: &mut Vec<(ItemId, u32)>, paused: impl Fn(ItemId) -> bool) {
+    clocks.retain_mut(|(key, left)| {
+        if !paused(*key) {
+            *left = left.saturating_sub(1);
+        }
+        *left > 0
+    });
+}
+
+fn tick_charge_restore(stack: &mut ItemStack, def: &ItemDef, cd_rate: i32) {
+    if def.max_charges > 0 && def.charge_restore_ticks > 0 {
+        tick_slot_charge(
+            stack,
+            def.max_charges,
+            bota_core::cooldown_after(def.charge_restore_ticks, cd_rate),
+        );
+    }
+}
+
 #[derive(Default)]
 struct GearExpirations {
     items: Vec<(Entity, ItemStack)>,
@@ -41,51 +131,101 @@ struct GearExpirations {
 }
 
 impl World {
-    /// Runs down the waits a specialist body without a seat owes, as a seat's run down, and
-    /// forgets them once none is left. Time Dilation slows abilities alone: "Does not affect item
-    /// cooldowns" (Build 6997 tooltip), shared item waits included.
-    fn tick_body_item_clocks(&mut self, body: Entity) {
-        let Some(clocks) = self.body_item_clocks.get_mut(body) else {
-            return;
-        };
-        clocks.0.retain_mut(|(_, left)| {
-            *left = left.saturating_sub(1);
-            *left > 0
-        });
-        if clocks.0.is_empty() {
-            self.body_item_clocks.remove(body);
+    fn pauses_item_clock(
+        &self,
+        bag: Option<&Inventory>,
+        extra_bags: [Option<&Inventory>; 2],
+        key: ItemId,
+    ) -> bool {
+        if !item_def(key).is_some_and(|d| d.cooldown_in_inventory) {
+            return false;
         }
+        let matches = |s: &ItemStack| wait_key_of(s.id) == key;
+        if bag.is_some_and(|b| {
+            b.slots
+                .iter()
+                .take(rules::INVENTORY_SLOTS)
+                .flatten()
+                .any(matches)
+        }) {
+            return false;
+        }
+        bag.is_some_and(|b| {
+            b.slots
+                .iter()
+                .skip(rules::INVENTORY_SLOTS)
+                .flatten()
+                .any(matches)
+        }) || extra_bags
+            .into_iter()
+            .flatten()
+            .any(|b| b.slots.iter().flatten().any(matches))
     }
 
     /// Runs down ability and item cooldowns, inactivity, and timed modifiers,
     /// including the waits of dead heroes.
     pub fn tick_gear(&mut self) {
-        let half_rate_tick = (self.tick & 1) == 0;
-        for seat in &mut self.seats {
-            seat.item_clocks.retain_mut(|(_, left)| {
-                *left = left.saturating_sub(1);
-                *left > 0
+        let half = (self.tick & 1) == 0;
+        for seat_idx in 0..self.seats.len() {
+            let mut clocks = std::mem::take(&mut self.seats[seat_idx].item_clocks);
+            let seat = &self.seats[seat_idx];
+            let hero_bag = seat.unit.and_then(|u| self.inventory.get(u));
+            let courier_bag = seat.courier.and_then(|c| self.inventory.get(c));
+            tick_clocks_with_pause(&mut clocks, |k| {
+                self.pauses_item_clock(hero_bag, [Some(&seat.stash), courier_bag], k)
             });
-            for stack in seat.stash.slots.iter_mut().flatten() {
-                let paused = item_def(stack.id).is_some_and(|def| def.cooldown_in_inventory);
-                if !paused && half_rate_tick {
-                    stack.cooldown = stack.cooldown.saturating_sub(1);
+            let cd_rate = seat
+                .unit
+                .and_then(|u| self.stats.get(u))
+                .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
+            let seat = &mut self.seats[seat_idx];
+            seat.item_clocks = clocks;
+            for (slot, stack) in seat
+                .stash
+                .slots
+                .iter_mut()
+                .enumerate()
+                .filter_map(|(i, s)| Some((i, s.as_mut()?)))
+            {
+                let step = cooldown_rate(
+                    CooldownContainer::Stash,
+                    slot,
+                    Some(seat.slot),
+                    false,
+                    stack,
+                )
+                .step(half);
+                if step > 0 {
+                    stack.cooldown = stack.cooldown.saturating_sub(step);
+                    if let Some(def) = item_def(stack.id) {
+                        tick_charge_restore(stack, def, cd_rate);
+                    }
                 }
             }
             seat.stash.lapse();
         }
-        self.lapse_loot();
         let mut expired = GearExpirations::default();
         let entities = self.take_entity_snapshot();
+        self.lapse_loot(&entities, half);
         for entity in entities.iter().copied() {
-            self.tick_body_item_clocks(entity);
+            if !self.entities.contains(entity) {
+                continue;
+            }
+            if let Some(mut clocks) = self.body_item_clocks.remove(entity) {
+                let bag = self.inventory.get(entity);
+                tick_clocks_with_pause(&mut clocks.0, |k| {
+                    self.pauses_item_clock(bag, [None, None], k)
+                });
+                if !clocks.0.is_empty() {
+                    self.body_item_clocks.insert(entity, clocks);
+                }
+            }
             self.tick_expiring_item_intervals(entity);
             if self.time_dilation_allows_cd_tick(entity)
                 && let Some(book) = self.abilities.get_mut_untracked(entity)
             {
                 let mut range_changed = false;
                 for slot in &mut book.slots {
-                    // Chilling Touch's autocast range is available when its cooldown clears.
                     range_changed |= slot.id == AbilityId::CHILLING_TOUCH
                         && slot.auto_cast
                         && slot.level > 0
@@ -96,7 +236,7 @@ impl World {
                     self.abilities.mark_changed(entity);
                 }
             }
-            self.tick_bag_clocks(entity, &entities, &mut expired);
+            self.tick_bag_clocks(entity, &entities, half, &mut expired);
             self.tick_modifier_clocks(entity, &mut expired);
         }
         self.recycle_entity_snapshot(entities);
@@ -124,56 +264,70 @@ impl World {
         &mut self,
         entity: Entity,
         entities: &[Entity],
+        half: bool,
         expired: &mut GearExpirations,
     ) {
         let Some(bag) = self.inventory.get(entity) else {
             return;
         };
-        let mut stacks = bag.slots.iter().chain(&bag.town_portal).flatten();
-        let at_shop = stacks.any(|stack| stack.mute > 0) && self.at_any_shop(entity);
-        let half_rate_tick = (self.tick & 1) == 0;
+        let at_shop = bag
+            .slots
+            .iter()
+            .chain(&bag.town_portal)
+            .flatten()
+            .any(|stack| stack.mute > 0)
+            && self.at_any_shop(entity);
         let hero_bag = self.has_hero_inventory(entity);
+        let container = if hero_bag {
+            CooldownContainer::HeroBag
+        } else {
+            CooldownContainer::CourierBag
+        };
         let alive = self.alive(entity);
         let cd_rate = self
             .stats
             .get(entity)
             .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
-        let holder = self.owner.get(entity).copied();
-        let entity_pos = self.pos(entity);
-        let enemy_hero_close = self.near_cooldown_acceleration_enemy(entity, entities);
+        let (holder, holder_team, entity_pos) = (
+            self.owner.get(entity).copied(),
+            self.team.get(entity).copied(),
+            self.pos(entity),
+        );
+        let enemy_close = self.near_cooldown_acceleration_enemy(entity, entities);
+        let seats = &self.seats;
         let Some(bag) = self.inventory.get_mut_untracked(entity) else {
             return;
         };
-        // Cooldowns and recharge progress are visible directly from the bag.
-        let mut stats_changed = false;
-        let tp_slot = bag.slots.len();
-        let stacks = bag.slots.iter_mut().chain(&mut bag.town_portal);
-        for (slot, held) in stacks.enumerate() {
+        let (mut stats_changed, tp_slot) = (false, bag.slots.len());
+        for (slot, held) in bag.slots.iter_mut().chain(&mut bag.town_portal).enumerate() {
             let Some(stack) = held else { continue };
-            let charges = stack.charges;
-            let muted = stack.mute != 0;
+            let cslot = if slot == tp_slot {
+                rules::TOWN_PORTAL_SLOT
+            } else {
+                slot
+            };
+            let (charges, muted) = (stack.charges, stack.mute != 0);
+            let foreign = super::gear::stack_muted_for(holder, holder_team, seats, stack);
             let def = item_def(stack.id);
-            let active_slot = hero_bag && (in_inventory(slot) || slot == tp_slot);
-            let paused = def.is_some_and(|def| def.cooldown_in_inventory)
-                && !(hero_bag && in_inventory(slot));
-            if !paused && (active_slot || half_rate_tick) {
-                let extra = proximity_extra_tick(
-                    self.tick,
-                    enemy_hero_close && in_inventory(slot),
-                    holder,
-                    stack,
-                    def,
-                );
-                stack.cooldown = stack.cooldown.saturating_sub(1 + extra);
-            }
-            if hero_bag
-                && (in_inventory(slot) || (in_backpack(slot) && half_rate_tick))
-                && let Some(def) = def
-                && let Some((move_pct, ticks)) = recharge_stack(stack, def, alive, cd_rate, holder)
-                && in_inventory(slot)
-                && stack.mute == 0
-            {
-                expired.consecrated_speed.push((entity, move_pct, ticks));
+            let step = cooldown_rate(container, cslot, holder, foreign, stack).step(half);
+            if step > 0 {
+                let extra = if hero_bag && enemy_close && in_inventory(cslot) && !muted && !foreign
+                {
+                    def.and_then(|d| d.proximity_cooldown)
+                        .map_or(0, |p| extra_cooldown_tick(self.tick, p.accel_pct))
+                } else {
+                    0
+                };
+                stack.cooldown = stack.cooldown.saturating_sub(step + extra);
+                if let Some(def) = def
+                    && !foreign
+                    && let Some((pct, ticks)) =
+                        recharge_stack(stack, def, hero_bag && alive, cd_rate)
+                    && in_inventory(cslot)
+                    && !muted
+                {
+                    expired.consecrated_speed.push((entity, pct, ticks));
+                }
             }
             stack.mute = if at_shop {
                 0
@@ -183,10 +337,22 @@ impl World {
             stats_changed |=
                 charges != stack.charges || (muted && stack.mute == 0) || stack.passive_wait == 1;
         }
-        stats_changed |= finish_bag_clocks(bag, self.tick, entity, expired, || {
-            entity_pos.is_some_and(|pos| self.ground.water(pos))
-        });
-        if stats_changed {
+        if let Some(neutral) = bag.neutral.as_mut() {
+            let water_extra = if neutral.artifact.id == super::neutral_items_rt::MANA_DRAUGHT
+                && neutral.artifact.cooldown > 0
+                && entity_pos.is_some_and(|pos| self.ground.water(pos))
+                && let Some(def) = item_def(neutral.artifact.id)
+            {
+                extra_cooldown_tick(self.tick, def.value_int("water_acceleration"))
+            } else {
+                0
+            };
+            neutral.artifact.cooldown = neutral.artifact.cooldown.saturating_sub(1 + water_extra);
+            neutral.enchantment.cooldown = neutral.enchantment.cooldown.saturating_sub(1);
+        }
+        let before = expired.items.len();
+        bag.lapse_with(|stack| expired.items.push((entity, stack)));
+        if stats_changed || expired.items.len() != before {
             self.inventory.mark_changed(entity);
         }
     }
@@ -199,18 +365,13 @@ impl World {
         else {
             return false;
         };
-        let holder = self.owner.get(entity).copied();
         let radius = bag
             .slots
             .iter()
             .take(rules::INVENTORY_SLOTS)
             .flatten()
-            .filter(|stack| {
-                stack.cooldown > 0
-                    && stack.mute == 0
-                    && !super::gear::item_muted_for_foreign_owner(holder, stack)
-            })
-            .find_map(|stack| item_def(stack.id)?.proximity_cooldown.map(|p| p.radius));
+            .filter(|s| s.cooldown > 0 && s.mute == 0 && !self.item_muted_for(entity, s))
+            .find_map(|s| item_def(s.id)?.proximity_cooldown.map(|p| p.radius));
         radius.is_some_and(|radius| {
             let reach = rules::units(radius);
             entities.iter().copied().any(|other| {
@@ -227,8 +388,7 @@ impl World {
         let mut lapsed = false;
         let pause_dilation =
             !self.faceless_void.chronospheres.is_empty() && self.time_dilation_paused(entity);
-        let mut stats_changed = false;
-        let mut has_expired = false;
+        let (mut stats_changed, mut has_expired) = (false, false);
         if let Some(on_it) = self.modifiers.get_mut_untracked(entity) {
             for held in &mut on_it.0 {
                 if pause_dilation && held.kind.effect_id() == EffectId::TIME_DILATION_SLOW {
@@ -259,117 +419,47 @@ impl World {
         }
     }
 
-    /// Runs down the life of an item lying on the ground, and takes away one that has run out.
-    fn lapse_loot(&mut self) {
-        let half_rate_tick = self.tick.is_multiple_of(2);
-        let lying: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|entity| {
-                self.loot.get(*entity).is_some_and(|loot| {
-                    loot.0.life > 0
-                        || loot.0.passive_wait > 0
-                        || (half_rate_tick && loot.0.cooldown > 0)
-                })
-            })
-            .collect();
-        for entity in lying {
-            let gone = self.loot.get_mut(entity).is_some_and(|loot| {
-                loot.0.passive_wait = loot.0.passive_wait.saturating_sub(1);
-                if half_rate_tick
-                    && !item_def(loot.0.id).is_some_and(|def| def.cooldown_in_inventory)
-                {
-                    loot.0.cooldown = loot.0.cooldown.saturating_sub(1);
-                }
-                if loot.0.life == 0 {
-                    return false;
-                }
+    /// Runs down the life and cooldowns of ground loot using the tick's shared entity snapshot.
+    fn lapse_loot(&mut self, entities: &[Entity], half: bool) {
+        for &entity in entities {
+            let Some(loot) = self.loot.get_mut(entity) else {
+                continue;
+            };
+            loot.0.passive_wait = loot.0.passive_wait.saturating_sub(1);
+            let step = cooldown_rate(CooldownContainer::Ground, 0, None, false, &loot.0).step(half);
+            if step > 0 {
+                loot.0.cooldown = loot.0.cooldown.saturating_sub(step);
+            }
+            if loot.0.life > 0 {
                 loot.0.life -= 1;
-                loot.0.life == 0
-            });
-            if gone {
-                self.loot.remove(entity);
-                self.despawn(entity);
+                if loot.0.life == 0 {
+                    self.loot.remove(entity);
+                    self.despawn(entity);
+                }
             }
         }
     }
 }
 
-fn finish_bag_clocks(
-    bag: &mut Inventory,
-    tick: u32,
-    entity: Entity,
-    expired: &mut GearExpirations,
-    in_water: impl FnOnce() -> bool,
-) -> bool {
-    if let Some(neutral) = bag.neutral.as_mut() {
-        tick_neutral_cooldowns(neutral, tick, in_water);
-    }
-    let before = expired.items.len();
-    bag.lapse_with(|stack| expired.items.push((entity, stack)));
-    expired.items.len() != before
-}
-
-fn proximity_extra_tick(
-    tick: u32,
-    eligible_slot: bool,
-    holder: Option<bota_proto::SlotId>,
-    stack: &ItemStack,
-    def: Option<&bota_core::ItemDef>,
-) -> u32 {
-    if !eligible_slot || stack.mute != 0 || super::gear::item_muted_for_foreign_owner(holder, stack)
-    {
-        return 0;
-    }
-    def.and_then(|d| d.proximity_cooldown)
-        .map_or(0, |p| extra_cooldown_tick(tick, p.accel_pct))
-}
-
 fn recharge_stack(
     stack: &mut ItemStack,
-    def: &bota_core::ItemDef,
-    alive: bool,
+    def: &ItemDef,
+    hero_alive: bool,
     cd_rate: i32,
-    holder: Option<bota_proto::SlotId>,
 ) -> Option<(u8, u32)> {
-    if super::gear::item_muted_for_foreign_owner(holder, stack) {
-        return None;
-    }
     if let UseSpec::HolyLocket(spec) = def.effect {
-        if alive && spec.recharge_ticks > 0 {
+        if hero_alive && spec.recharge_ticks > 0 {
             tick_slot_charge(stack, def.cast_charges, spec.recharge_ticks);
         }
     } else if let Some(barrier) = def.charge_barrier {
-        if alive
+        if hero_alive
             && barrier.recharge_ticks > 0
             && tick_slot_charge(stack, barrier.max_charges, barrier.recharge_ticks)
         {
             return Some((barrier.move_speed_pct, barrier.duration_ticks));
         }
-    } else if def.max_charges > 0 && def.charge_restore_ticks > 0 {
-        tick_slot_charge(
-            stack,
-            def.max_charges,
-            bota_core::cooldown_after(def.charge_restore_ticks, cd_rate),
-        );
+    } else {
+        tick_charge_restore(stack, def, cd_rate);
     }
     None
-}
-
-fn tick_neutral_cooldowns(
-    neutral: &mut crate::game::NeutralSlot,
-    tick: u32,
-    in_water: impl FnOnce() -> bool,
-) {
-    let water_extra = if neutral.artifact.id == super::neutral_items_rt::MANA_DRAUGHT
-        && neutral.artifact.cooldown > 0
-        && in_water()
-        && let Some(def) = item_def(neutral.artifact.id)
-    {
-        extra_cooldown_tick(tick, def.value_int("water_acceleration"))
-    } else {
-        0
-    };
-    neutral.artifact.cooldown = neutral.artifact.cooldown.saturating_sub(1 + water_extra);
-    neutral.enchantment.cooldown = neutral.enchantment.cooldown.saturating_sub(1);
 }

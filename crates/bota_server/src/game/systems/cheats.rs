@@ -305,8 +305,9 @@ impl World {
                     .horn
                     .saturating_add(seconds.saturating_mul(rules::TICKS_PER_SECOND));
                 if target > self.clock() {
-                    self.clock_shift.game =
-                        self.clock_shift.game.saturating_add(target - self.clock());
+                    let ahead = target - self.clock();
+                    self.clock_shift.game = self.clock_shift.game.saturating_add(ahead);
+                    self.advance_shop_stock(ahead);
                 }
                 self.ensure_neutral_offers();
             }
@@ -808,6 +809,7 @@ impl World {
         }
         let ahead = horn - next;
         self.clock_shift.game = self.clock_shift.game.saturating_add(ahead);
+        self.advance_shop_stock(ahead);
         for glyph in &mut self.glyphs {
             if let Some(due) = &mut glyph.next_charge {
                 *due = due.saturating_sub(ahead);

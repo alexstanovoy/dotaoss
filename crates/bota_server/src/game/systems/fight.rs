@@ -692,7 +692,6 @@ impl World {
                     // carrier dies).
                     bag.slots.iter_mut().flatten().for_each(|stack| {
                         stack.touched = true;
-                        stack.for_sale = false;
                         // Nor does a build come apart (Dota: the window ends with its carrier).
                         stack.disassemble_until = 0;
                     });
@@ -702,21 +701,6 @@ impl World {
                     }
                 }
                 self.clear_bear_sale_marks(entity);
-                let owner_slot = self.seats[index].slot;
-                for stack in self.seats[index].stash.slots.iter_mut().flatten() {
-                    if stack.owner == owner_slot {
-                        stack.for_sale = false;
-                    }
-                }
-                if let Some(courier) = self.seats[index].courier
-                    && let Some(bag) = self.inventory.get_mut(courier)
-                {
-                    for stack in bag.slots.iter_mut().flatten() {
-                        if stack.owner == owner_slot {
-                            stack.for_sale = false;
-                        }
-                    }
-                }
                 self.seats[index].deaths += 1;
                 // This death pays what a buyback left owed; a reincarnation
                 // is no death and never comes here.

@@ -159,6 +159,8 @@ fn build_by_charges(
 
 /// Largest slot count a container of an assembly pool may have.
 const POOL_STRIDE: usize = 16;
+/// Sentinel slot index for an overflow newly-bought item assembling directly into a full pool.
+const INCOMING_SLOT: usize = 2 * POOL_STRIDE;
 
 /// Builds whatever a pool of containers holds the parts of, again for as long
 /// as a build hands the next its last part: the first item of the match's
@@ -192,6 +194,7 @@ fn assemble_pool(
             pool,
             receiver.as_deref_mut(),
             held,
+            None,
         ) {
             break;
         }
@@ -200,7 +203,9 @@ fn assemble_pool(
     changed
 }
 
-/// One build of [`assemble_pool`].
+/// One build of [`assemble_pool`]. When `extra` is `Some`, it must participate in the recipe
+/// (full-container purchase auto-combine `SHOP-03`).
+#[allow(clippy::too_many_arguments)]
 fn assemble_once(
     catalogue: Catalogue,
     owner: SlotId,
@@ -209,8 +214,12 @@ fn assemble_once(
     pool: &mut [&mut Inventory],
     mut receiver: Option<&mut bota_proto::HeroUpgrades>,
     held: &mut Vec<(usize, ItemStack)>,
+    extra: Option<ItemStack>,
 ) -> bool {
     held.clear();
+    if let Some(incoming) = extra {
+        held.push((INCOMING_SLOT, incoming));
+    }
     held.extend(
         pool.iter()
             .enumerate()
@@ -224,8 +233,6 @@ fn assemble_once(
             })
             .filter(|(_, stack)| stack.owner == owner && !stack.for_sale && !stack.locked),
     );
-    // A pool of finished items (the common case once a match is under way) builds nothing:
-    // it is not worth a pass over the catalogue every tick.
     if !held
         .iter()
         .any(|(_, stack)| bota_core::is_part_of_a_recipe(stack.id))
@@ -237,10 +244,15 @@ fn assemble_once(
             def.recipes()
                 .filter(|recipe| !recipe.by_charges)
                 .find_map(|recipe| {
-                    parts_in(held, recipe.parts, false).map(|spent| (spent, recipe.mode))
+                    if extra.is_some_and(|inc| !recipe.parts.contains(&inc.id)) {
+                        return None;
+                    }
+                    parts_in(held, recipe.parts, false)
+                        .filter(|spent| extra.is_none() || spent.count(INCOMING_SLOT) > 0)
+                        .map(|spent| (spent, recipe.mode))
                 })
         else {
-            if build_by_charges(owner, pool, held, def) {
+            if extra.is_none() && build_by_charges(owner, pool, held, def) {
                 return true;
             }
             continue;
@@ -256,7 +268,9 @@ fn assemble_once(
                 continue;
             }
             for (at, _) in spent.iter() {
-                *pool_slot(pool, at) = None;
+                if at != INCOMING_SLOT {
+                    *pool_slot(pool, at) = None;
+                }
             }
             return true;
         }
@@ -266,8 +280,11 @@ fn assemble_once(
                     .filter(|(at, _)| spent.count(*at) != 0)
                     .map(|(_, stack)| stack)
             };
-            let first = pool_slot(pool, spent.lowest().expect("recipe has parts"))
-                .expect("a consumed part lands the build");
+            let first = held
+                .iter()
+                .find(|(at, _)| *at == spent.lowest().expect("recipe has parts"))
+                .expect("a consumed part lands the build")
+                .1;
             let mut built = recipe_stack(def, owner, tick, fell, first, parts);
             built.mode = mode;
             land_recipe(pool, &spent, landing, built);
@@ -278,6 +295,9 @@ fn assemble_once(
 }
 
 fn slot_vacated_by_recipe(pool: &[&mut Inventory], at: usize) -> bool {
+    if at == INCOMING_SLOT {
+        return false;
+    }
     let bag = at / POOL_STRIDE;
     let slot = at % POOL_STRIDE;
     !pool[bag].slots[slot].is_some_and(|stack| {
@@ -376,6 +396,9 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
 
 fn land_recipe(pool: &mut [&mut Inventory], spent: &RecipeParts, landing: usize, built: ItemStack) {
     for (at, _) in spent.iter() {
+        if at == INCOMING_SLOT {
+            continue;
+        }
         let slot = pool_slot(pool, at);
         if let Some(stack) = slot
             && item_def(stack.id).is_some_and(|part| part.stack_limit > 0)
@@ -499,14 +522,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
         .map(|n| n.artifact.active);
     let neutral = equipped
         .iter()
-        .flat_map(|slot| [&slot.artifact, &slot.enchantment])
-        .filter(|stack| {
-            !(bauble.is_some()
-                && inventory
-                    .neutral
-                    .as_ref()
-                    .is_some_and(|n| stack.id == n.enchantment.id))
-        });
+        .flat_map(|slot| [&slot.artifact, &slot.enchantment]);
     let mut soul_stealer_damage = 0i32;
     let mut total = bota_core::carried_bonus_with(
         inventory
@@ -536,13 +552,23 @@ pub(super) fn carried_bonus_with_inventory_potency(
         |def, carried| {
             if equipped.is_some_and(|slot| slot.artifact.id == def.id) {
                 curio_carried(def, carried, potency)
+            } else if let Some(art_lvl) = bauble
+                && equipped.is_some_and(|slot| slot.enchantment.id == def.id)
+            {
+                super::neutral_items_rt::scale_enchantment_carried(carried, art_lvl, potency)
             } else {
                 carried
             }
         },
     );
     total.damage += soul_stealer_damage;
-    tweak_neutral_carried(&mut total, inventory, ranged, stonefeather, bauble, potency);
+    if let Some(active) = stonefeather {
+        let sf = super::neutral_items_rt::stonefeather_bonus(active, potency);
+        total.flat_move_speed += sf.flat_move_speed;
+        total.armor += sf.armor;
+        total.knockback_resist_bp =
+            bota_core::resist_both(total.knockback_resist_bp, sf.knockback_resist_bp);
+    }
     total
 }
 
@@ -569,7 +595,12 @@ pub(super) fn place_innate_neutral(bag: &mut Inventory, stack: ItemStack) -> boo
     }
 }
 
-pub(crate) fn item_muted_for_foreign_owner(holder: Option<SlotId>, stack: &ItemStack) -> bool {
+pub(crate) fn stack_muted_for(
+    holder: Option<SlotId>,
+    holder_team: Option<bota_proto::Team>,
+    seats: &[crate::game::Seat],
+    stack: &ItemStack,
+) -> bool {
     if stack.owner == SlotId(u8::MAX) {
         return false;
     }
@@ -579,7 +610,18 @@ pub(crate) fn item_muted_for_foreign_owner(holder: Option<SlotId>, stack: &ItemS
     if holder.is_none_or(|h| h == stack.owner) {
         return false;
     }
-    !item_def(stack.id).is_some_and(ItemDef::shareable_with_allies)
+    let same_team = holder_team
+        .zip(seats.iter().find(|s| s.slot == stack.owner).map(|s| s.team))
+        .is_none_or(|(a, b)| a == b);
+    if same_team {
+        !item_def(stack.id).is_some_and(ItemDef::shareable_with_allies)
+    } else {
+        !item_def(stack.id).is_some_and(ItemDef::usable_by_enemies)
+    }
+}
+
+pub(crate) fn item_muted_for_foreign_owner(holder: Option<SlotId>, stack: &ItemStack) -> bool {
+    stack_muted_for(holder, None, &[], stack)
 }
 
 fn curio_carried(def: &ItemDef, mut carried: Carried, potency: i32) -> Carried {
@@ -596,80 +638,6 @@ fn curio_carried(def: &ItemDef, mut carried: Carried, potency: i32) -> Carried {
     carried.mana_cost_cut_bp = scale("manacost_reduction", carried.mana_cost_cut_bp);
     carried.spell_lifesteal_pct = scale("spell_lifesteal", carried.spell_lifesteal_pct);
     carried
-}
-
-fn tweak_neutral_carried(
-    total: &mut Carried,
-    inventory: &Inventory,
-    ranged: bool,
-    stonefeather: Option<bool>,
-    bauble: Option<u8>,
-    potency: i32,
-) {
-    use super::neutral_items_rt::{scale_enchantment_carried, stonefeather_bonus};
-    if let Some(active) = stonefeather {
-        let sf = stonefeather_bonus(active, potency);
-        total.flat_move_speed += sf.flat_move_speed;
-        total.armor += sf.armor;
-        total.knockback_resist_bp =
-            bota_core::resist_both(total.knockback_resist_bp, sf.knockback_resist_bp);
-    }
-    if let (Some(art_lvl), Some(n)) = (bauble, inventory.neutral.as_ref())
-        && let Some(def) = item_def(n.enchantment.id)
-    {
-        let raw = *def.carried_at(ranged, n.enchantment.level);
-        let scaled = scale_enchantment_carried(raw, art_lvl, potency);
-        merge_scaled_enchantment(total, scaled);
-    }
-}
-
-fn merge_scaled_enchantment(total: &mut Carried, scaled: Carried) {
-    total.attributes += scaled.attributes;
-    total.move_speed = total.move_speed.max(scaled.move_speed);
-    total.flat_move_speed += scaled.flat_move_speed;
-    total.move_speed_pct += scaled.move_speed_pct;
-    total.damage += scaled.damage;
-    total.base_damage_pct += scaled.base_damage_pct;
-    total.attack_speed += scaled.attack_speed;
-    total.attack_speed_pct += scaled.attack_speed_pct;
-    total.armor += scaled.armor;
-    total.hp += scaled.hp;
-    total.hp_pct += scaled.hp_pct;
-    total.mana += scaled.mana;
-    total.mana_pct += scaled.mana_pct;
-    total.hp_regen += scaled.hp_regen;
-    total.mana_regen += scaled.mana_regen;
-    total.evasion = total.evasion.or(scaled.evasion);
-    total.magic_resist_bp = bota_core::resist_both(total.magic_resist_bp, scaled.magic_resist_bp);
-    total.lifesteal_pct += scaled.lifesteal_pct;
-    total.spell_lifesteal_pct += scaled.spell_lifesteal_pct;
-    total.restoration_amp_bp =
-        bota_core::diminishing_both(total.restoration_amp_bp, scaled.restoration_amp_bp);
-    total.spell_amp_pct += scaled.spell_amp_pct;
-    total.status_resist_bp =
-        bota_core::resist_both(total.status_resist_bp, scaled.status_resist_bp);
-    total.mana_cost_cut_bp =
-        bota_core::resist_both(total.mana_cost_cut_bp, scaled.mana_cost_cut_bp);
-    total.cast_speed_pct += scaled.cast_speed_pct;
-    total.cast_time_reduction_pct += scaled.cast_time_reduction_pct;
-    total.cast_range_bonus += scaled.cast_range_bonus;
-    total.cooldown_cut_bp = bota_core::resist_both(total.cooldown_cut_bp, scaled.cooldown_cut_bp);
-    total.melee_range += scaled.melee_range;
-    total.ranged_range += scaled.ranged_range;
-    total.night_vision += scaled.night_vision;
-    total.max_hp_regen_bp += scaled.max_hp_regen_bp;
-    total.bonus_gpm += scaled.bonus_gpm;
-    total.primary_stat += scaled.primary_stat;
-    total.primary_stat_universal += scaled.primary_stat_universal;
-    total.bonus_potency_pct += scaled.bonus_potency_pct;
-    total.debuff_amp_pct += scaled.debuff_amp_pct;
-    total.attack_magic_damage += scaled.attack_magic_damage;
-    total.incoming_damage_pct += scaled.incoming_damage_pct;
-    total.bat_reduce_pct += scaled.bat_reduce_pct;
-    total.intelligence_pct += scaled.intelligence_pct;
-    total.vision_reduce_pct += scaled.vision_reduce_pct;
-    total.knockback_resist_bp =
-        bota_core::resist_both(total.knockback_resist_bp, scaled.knockback_resist_bp);
 }
 
 impl World {
@@ -922,22 +890,114 @@ impl World {
     }
 
     fn place_purchase(&mut self, index: usize, berth: Berth, bought: ItemStack) {
-        let seat = &mut self.seats[index];
-        let (unit, at) = match berth {
+        let can_put = |held: Option<ItemStack>, combine: bool| {
+            held.is_none_or(|h| {
+                bought.charges > 0 && h.merge_room(&bought, combine) >= bought.charges
+            })
+        };
+        match berth {
             Berth::Consumed => {
-                let upgrade = item_def(bought.id)
+                let grant = item_def(bought.id)
                     .and_then(|def| def.permanent)
                     .expect("an immediately consumed purchase has an upgrade");
-                assert!(upgrade.upgrade.grant(&mut seat.upgrades));
-                return;
+                assert!(grant.upgrade.grant(&mut self.seats[index].upgrades));
             }
-            Berth::Stash(at) => return seat.stash.put_in(at, bought),
-            Berth::Bag(at) => (seat.unit, at),
-            Berth::Courier(at) => (seat.courier, at),
+            Berth::Stash(at)
+                if self.seats[index]
+                    .stash
+                    .slot(at)
+                    .is_some_and(|&h| can_put(h, false)) =>
+            {
+                self.seats[index].stash.put_in(at, bought);
+            }
+            Berth::Bag(at) | Berth::Courier(at)
+                if matches!(berth, Berth::Bag(_))
+                    .then_some(self.seats[index].unit)
+                    .unwrap_or(self.seats[index].courier)
+                    .and_then(|u| self.inventory.get(u))
+                    .and_then(|b| b.slot(at))
+                    .is_some_and(|&h| can_put(h, true)) =>
+            {
+                let unit = if matches!(berth, Berth::Bag(_)) {
+                    self.seats[index].unit
+                } else {
+                    self.seats[index].courier
+                };
+                unit.and_then(|u| self.inventory.get_mut(u))
+                    .expect("a carrier berth has a bag")
+                    .put_in(at, bought);
+            }
+            _ => self.combine_purchased_overflow(index, berth, bought),
+        }
+    }
+
+    fn combine_purchased_overflow(&mut self, seat: usize, berth: Berth, bought: ItemStack) {
+        let (cat, owner, tick, dead) = (
+            self.catalogue,
+            self.seats[seat].slot,
+            self.tick,
+            self.seats[seat].dead(),
+        );
+        let fell = dead.then_some(self.seats[seat].fell);
+        let mut held = std::mem::take(&mut self.recipe_scratch);
+        let (unit, courier) = (self.seats[seat].unit, self.seats[seat].courier);
+        let at_base = unit.is_some_and(|u| self.at_shop(u)) || dead;
+        let combined = if matches!(berth, Berth::Courier(_)) {
+            courier
+                .and_then(|c| self.inventory.get_mut(c))
+                .is_some_and(|bag| {
+                    assemble_once(
+                        cat,
+                        owner,
+                        tick,
+                        fell,
+                        &mut [bag],
+                        None,
+                        &mut held,
+                        Some(bought),
+                    )
+                })
+        } else {
+            let s = &mut self.seats[seat];
+            let hero = unit
+                .filter(|_| at_base || matches!(berth, Berth::Bag(_)))
+                .and_then(|u| self.inventory.get_mut(u));
+            match (hero, at_base) {
+                (Some(h), true) => assemble_once(
+                    cat,
+                    owner,
+                    tick,
+                    fell,
+                    &mut [h, &mut s.stash],
+                    Some(&mut s.upgrades),
+                    &mut held,
+                    Some(bought),
+                ),
+                (Some(h), false) => assemble_once(
+                    cat,
+                    owner,
+                    tick,
+                    fell,
+                    &mut [h],
+                    Some(&mut s.upgrades),
+                    &mut held,
+                    Some(bought),
+                ),
+                (None, _) => assemble_once(
+                    cat,
+                    owner,
+                    tick,
+                    fell,
+                    &mut [&mut s.stash],
+                    None,
+                    &mut held,
+                    Some(bought),
+                ),
+            }
         };
-        unit.and_then(|unit| self.inventory.get_mut(unit))
-            .expect("a carrier berth has a bag")
-            .put_in(at, bought);
+        held.clear();
+        self.recipe_scratch = held;
+        debug_assert!(combined, "planned overflow purchase must auto-combine");
     }
 
     /// Resolves each part's shop access and storage before changing the world.
@@ -1083,7 +1143,7 @@ impl World {
             return false;
         }
         if stack.id == bota_core::SCEPTER_ITEM
-            && !item_muted_for_foreign_owner(self.owner.get(entity).copied(), &stack)
+            && !self.item_muted_for(entity, &stack)
             && matches!(target, Target::Unit(_))
             && self.carried_level(entity, bota_proto::AbilityId::GOBLINS_GREED) > 0
             && !self.broken(entity)
@@ -1130,6 +1190,39 @@ impl World {
         true
     }
 
+    /// Starts cooldown for `item` on `entity`, always recording the shared wait by `wait_key`
+    /// (preserving `body_item_clocks` isolation for Tempest Double / Spirit Bear) and synchronizing
+    /// all carried stacks sharing that `wait_key`.
+    pub(crate) fn start_item_cooldown(&mut self, entity: Entity, item: ItemId, cooldown: u32) {
+        if cooldown == 0 {
+            return;
+        }
+        let def = item_def(item);
+        let waits_as = def.and_then(|d| d.wait_key).unwrap_or(item);
+        self.owe_wait(entity, waits_as, cooldown);
+        let seat_only = def.is_some_and(|d| d.shared_wait && !d.cooldown_in_inventory);
+        if !seat_only && let Some(bag) = self.inventory.get_mut(entity) {
+            for stack in bag.every_stack_mut() {
+                let other = item_def(stack.id)
+                    .and_then(|d| d.wait_key)
+                    .unwrap_or(stack.id);
+                if other == waits_as {
+                    stack.cooldown = stack.cooldown.max(cooldown);
+                }
+            }
+        }
+    }
+
+    /// Team-aware shareability check: foreign enemies cannot use ally-only shareable items.
+    pub(crate) fn item_muted_for(&self, unit: Entity, stack: &ItemStack) -> bool {
+        stack_muted_for(
+            self.owner.get(unit).copied(),
+            self.team.get(unit).copied(),
+            &self.seats,
+            stack,
+        )
+    }
+
     /// Pays for a use that went off: its mana and health, its cooldown or
     /// shared wait, and its charges. `used` is the stack as it was before.
     fn pay_for_use(
@@ -1143,35 +1236,22 @@ impl World {
     ) {
         self.pay_item_pools(entity, cost, def.health_cost, target);
         let cooldown = self.item_cooldown(entity, used.id);
-        let waits_as = def.wait_key.unwrap_or(used.id);
-        if def.shared_wait {
-            self.owe_wait(entity, waits_as, cooldown);
-        }
-        if (!def.shared_wait || def.cooldown_in_inventory)
-            && let Some(bag) = self.inventory.get_mut(entity)
-        {
-            // Every other stack the unit holds that waits as this one waits as long: an identical
-            // item, or one naming the same `AbilitySharedCooldown` (Dota: identical items share
-            // their cooldown; the Magic Stick and the Magic Wand share "magicwand").
-            for stack in bag.every_stack_mut() {
-                let waits_with = item_def(stack.id).and_then(|other| other.wait_key);
-                if waits_with.unwrap_or(stack.id) == waits_as {
-                    stack.cooldown = stack.cooldown.max(cooldown);
-                }
-            }
-        }
+        self.start_item_cooldown(entity, used.id, cooldown);
+        let seat_only = def.shared_wait && !def.cooldown_in_inventory;
         if let Some(bag) = self.inventory.get_mut(entity)
             && let Some(stack) = bag.usable_stack_mut(slot)
         {
-            stack.cooldown = if def.shared_wait && !def.cooldown_in_inventory {
-                0
-            } else {
-                cooldown
-            };
+            if !seat_only {
+                stack.cooldown = stack.cooldown.max(cooldown);
+            }
             stack.touched = true;
             stack.disassemble_until = 0;
         }
-        if used.rune.is_none() && def.spends != Spends::Nothing {
+        if matches!(def.effect, bota_core::UseSpec::Teleport(_)) {
+            if self.travel_boots_tier(entity) == 0 {
+                self.spend_charge(entity, slot);
+            }
+        } else if used.rune.is_none() && def.spends != Spends::Nothing {
             self.spend_item_use(entity, slot, used.id, def);
         }
     }
@@ -1231,7 +1311,7 @@ impl World {
         stack: &ItemStack,
         def: &ItemDef,
     ) -> Result<Aim, RejectReason> {
-        if item_muted_for_foreign_owner(self.owner.get(unit).copied(), stack) {
+        if self.item_muted_for(unit, stack) {
             return Err(RejectReason::ItemRestricted);
         }
         if def.permanent.is_some_and(|grant| {
@@ -1264,8 +1344,7 @@ impl World {
         gives: bool,
     ) -> Result<(), RejectReason> {
         bota_core::item_readiness(
-            stack.cooldown > 0
-                || (def.shared_wait && self.owes_wait(unit, def.wait_key.unwrap_or(stack.id))),
+            stack.cooldown > 0 || self.owes_wait(unit, def.wait_key.unwrap_or(stack.id)),
             gives,
             def.charges > 0 || def.cast_charges > 0 || def.death_charge.is_some(),
             stack.charges,
@@ -1861,8 +1940,18 @@ impl World {
             self.put_slot(unit, seat, at, Some(stack));
             return false;
         }
-        self.credit_sale(seat, &stack);
+        self.finish_sale_slot(unit, seat, at, stack);
         true
+    }
+
+    fn finish_sale_slot(&mut self, unit: Entity, seat: usize, at: usize, stack: ItemStack) {
+        self.credit_sale(seat, &stack);
+        if stack.free_charges > 0 {
+            let mut kept = stack;
+            kept.charges = kept.free_charges;
+            kept.for_sale = false;
+            self.put_slot(unit, seat, at, Some(kept));
+        }
     }
 
     /// Carries out a seat order or learning while its hero lies dead.
@@ -1872,46 +1961,41 @@ impl World {
         order: bota_proto::Order,
         events: &mut Vec<Event>,
     ) {
-        match order {
-            bota_proto::Order::Learn { slot: ability } => {
-                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
-                    self.learn(hero, usize::from(ability.0));
-                }
+        use bota_proto::Order;
+        let hero = self.seat(slot).and_then(|seat| seat.unit);
+        match (order, hero) {
+            (Order::Learn { slot: a }, Some(h)) => {
+                self.learn(h, usize::from(a.0));
             }
-            bota_proto::Order::LearnTalent { talent } => {
-                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
-                    self.learn_talent(hero, talent);
-                }
+            (Order::LearnTalent { talent }, Some(h)) => {
+                self.learn_talent(h, talent);
             }
-            bota_proto::Order::LearnAttributeBonus => {
-                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
-                    self.learn_attribute_bonus(hero);
-                }
+            (Order::LearnAttributeBonus, Some(h)) => {
+                self.learn_attribute_bonus(h);
             }
-            bota_proto::Order::Buy { item } => {
+            (Order::Buy { item }, _) => {
                 self.buy(slot, item, events);
             }
-            bota_proto::Order::Swap { from, to } => {
-                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
-                    self.move_item(slot, hero, usize::from(from.0), usize::from(to.0));
-                }
+            (Order::Swap { from, to }, Some(h)) => {
+                self.move_item(slot, h, usize::from(from.0), usize::from(to.0));
             }
-            bota_proto::Order::Sell { slot: at } => self.sell_while_down(slot, usize::from(at.0)),
-            bota_proto::Order::Disassemble { slot: at } => {
-                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
-                    self.disassemble_item(slot, hero, usize::from(at.0));
-                }
+            (Order::Sell { slot: at }, _) => self.sell_while_down(slot, usize::from(at.0)),
+            (Order::Disassemble { slot: at }, Some(h)) => {
+                self.disassemble_item(slot, h, usize::from(at.0));
             }
-            bota_proto::Order::SetCombineLock { slot: at, locked } => {
-                if let Some(hero) = self.seat(slot).and_then(|seat| seat.unit) {
-                    self.set_combine_lock(slot, hero, usize::from(at.0), locked);
-                }
+            (Order::SetCombineLock { slot: at, locked }, Some(h)) => {
+                self.set_combine_lock(slot, h, usize::from(at.0), locked);
             }
-            bota_proto::Order::CraftNeutral {
-                artifact,
-                enchantment,
-            } => self.craft_neutral(slot, artifact, enchantment),
-            bota_proto::Order::Cheat { cheat } => self.cheat(slot, None, cheat, events),
+            (
+                Order::CraftNeutral {
+                    artifact,
+                    enchantment,
+                },
+                _,
+            ) => {
+                self.craft_neutral(slot, artifact, enchantment);
+            }
+            (Order::Cheat { cheat }, _) => self.cheat(slot, None, cheat, events),
             _ => {}
         }
     }
@@ -1920,27 +2004,36 @@ impl World {
         let Some(seat) = self.seats.iter().position(|s| s.slot == slot) else {
             return;
         };
-        let Ok(at) = self.sale_while_down(&self.seats[seat], at) else {
-            return;
-        };
-        let Some(hero) = self.seats[seat].unit else {
+        let (Ok(at), Some(hero)) = (
+            self.sale_while_down(&self.seats[seat], at),
+            self.seats[seat].unit,
+        ) else {
             return;
         };
         if let Some(stack) = self.take_slot(hero, seat, at) {
-            self.credit_sale(seat, &stack);
+            self.finish_sale_slot(hero, seat, at, stack);
         }
     }
 
     fn credit_sale(&mut self, owner: usize, stack: &ItemStack) {
         let back = self.sale_price(stack);
         self.seats[owner].adjust_gold(back);
+        self.return_stack_to_stock(self.seats[owner].team, stack);
         self.on_helm_sold(self.seats[owner].slot, stack.id);
     }
 
-    /// Whether a stack is untouched and within [`rules::SELL_REFUND_TICKS`] of its purchase:
-    /// a sale refunds it in full, and an initially sellable item may be sold at all.
+    /// Whether a stack is untouched and within [`rules::SELL_REFUND_TICKS`] of its purchase
+    /// (or within the 30s pregame full-refund grace window `SHOP-11`).
     pub(crate) fn sells_fresh(&self, stack: &ItemStack) -> bool {
-        !stack.touched && self.tick.saturating_sub(stack.bought_tick) <= rules::SELL_REFUND_TICKS
+        if stack.touched {
+            return false;
+        }
+        if self.tick.saturating_sub(stack.bought_tick) <= rules::SELL_REFUND_TICKS {
+            return true;
+        }
+        let grace = rules::PREGAME_SELL_REFUND_TICKS.min(self.rules.pregame_ticks);
+        let bought_clock = stack.bought_tick.saturating_add(self.clock_shift.game);
+        bought_clock < grace && self.clock() <= grace
     }
 
     /// Whether a marked stack may still be sold on reaching the shop: an initially sellable

@@ -1120,7 +1120,9 @@ impl World {
                 if on == user {
                     return false;
                 }
-                self.put_item_modifier(user, item, on, ModifierKind::SpellBlock, duration);
+                let effective = self.item_cooldown(user, item);
+                let ticks = if effective > 0 { effective } else { duration };
+                self.put_item_modifier(user, item, on, ModifierKind::SpellBlock, ticks);
                 true
             }
             SpellShieldSpec::Reflect { duration } => {
@@ -1156,26 +1158,35 @@ impl World {
             return true;
         }
         // 2. Passive carried Linken's Sphere (real heroes only, unmuted, off cooldown).
-        if !self.is_non_illusion_hero(target) {
+        if !self.is_non_illusion_hero(target) || self.owes_wait(target, ItemId::LINKENS_SPHERE) {
             return false;
         }
-        let cooldown = self.item_cooldown(target, ItemId::LINKENS_SPHERE);
-        let holder = self.owner.get(target).copied();
-        let Some(bag) = self.inventory.get_mut(target) else {
+        let ready_slot = self.inventory.get(target).and_then(|bag| {
+            bag.slots
+                .iter()
+                .take(rules::INVENTORY_SLOTS)
+                .position(|held| {
+                    held.is_some_and(|stack| {
+                        stack.id == ItemId::LINKENS_SPHERE
+                            && stack.mute == 0
+                            && stack.cooldown == 0
+                            && !self.item_muted_for(target, &stack)
+                    })
+                })
+        });
+        let Some(slot) = ready_slot else {
             return false;
         };
-        for stack in bag.slots.iter_mut().take(rules::INVENTORY_SLOTS).flatten() {
-            if stack.id == ItemId::LINKENS_SPHERE
-                && stack.mute == 0
-                && stack.cooldown == 0
-                && !super::gear::item_muted_for_foreign_owner(holder, stack)
-            {
-                stack.cooldown = cooldown;
-                stack.touched = true;
-                return true;
-            }
+        let cooldown = self.item_cooldown(target, ItemId::LINKENS_SPHERE);
+        if let Some(stack) = self
+            .inventory
+            .get_mut(target)
+            .and_then(|bag| bag.slots[slot].as_mut())
+        {
+            stack.touched = true;
         }
-        false
+        self.start_item_cooldown(target, ItemId::LINKENS_SPHERE, cooldown);
+        true
     }
 
     /// Whether `target` currently has an active Lotus Orb Echo Shell or Anti-Mage Counterspell.

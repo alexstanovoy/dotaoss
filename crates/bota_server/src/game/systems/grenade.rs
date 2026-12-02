@@ -73,26 +73,66 @@ impl World {
         held.left -= 1;
     }
 
-    /// Runs every shelf that is not full one tick closer to gaining one
-    /// more.
-    pub fn restock_shops(&mut self) {
+    /// Returns `count` units of a limited-stock item to a side's shop shelf (up to `rule.max`).
+    pub fn return_to_stock(&mut self, team: Team, item: ItemId, count: u8) {
+        let Some(rule) = (count > 0).then(|| item_def(item)?.stock).flatten() else {
+            return;
+        };
+        if let Some(held) = self
+            .shop_stock
+            .iter_mut()
+            .find(|h| h.team == team && h.item == item)
+        {
+            held.left = held.left.saturating_add(count).min(rule.max);
+            if held.left >= rule.max {
+                held.restock_left = 0;
+            }
+        }
+    }
+
+    /// Returns any paid limited-stock charges of `stack` back to `team`'s shop (splitting
+    /// `item_ward_dispenser` into Observer + Sentry stock).
+    pub(crate) fn return_stack_to_stock(&mut self, team: Team, stack: &crate::game::ItemStack) {
+        if let Some((obs, sent)) = stack.ward_counts() {
+            self.return_to_stock(team, ItemId::OBSERVER_WARD, obs);
+            self.return_to_stock(team, ItemId::SENTRY_WARD, sent);
+        } else if let Some(def) = item_def(stack.id).filter(|d| d.stock.is_some()) {
+            let count = if def.stack_limit > 0 {
+                stack.charges.saturating_sub(stack.free_charges) / def.charges.max(1)
+            } else {
+                1
+            };
+            self.return_to_stock(team, stack.id, count);
+        }
+    }
+
+    /// Advances every non-full shelf by `delta` game-clock ticks.
+    pub(crate) fn advance_shop_stock(&mut self, delta: u32) {
         for held in self.shop_stock.iter_mut() {
             let rule = item_def(held.item)
                 .and_then(|def| def.stock)
                 .expect("a shelf holds a stocked item");
-            if held.left >= rule.max {
-                assert_eq!(held.restock_left, 0);
-                continue;
-            }
-            assert!(held.restock_left > 0);
-            held.restock_left -= 1;
-            if held.restock_left == 0 {
-                held.left += 1;
-                if held.left < rule.max {
-                    held.restock_left = rule.restock_ticks;
+            let mut rem = delta;
+            while rem > 0 && held.left < rule.max {
+                if rem >= held.restock_left {
+                    rem -= held.restock_left;
+                    held.left += 1;
+                    held.restock_left = if held.left < rule.max {
+                        rule.restock_ticks
+                    } else {
+                        0
+                    };
+                } else {
+                    held.restock_left -= rem;
+                    rem = 0;
                 }
             }
         }
+    }
+
+    /// Runs every shelf that is not full one tick closer to gaining one more.
+    pub fn restock_shops(&mut self) {
+        self.advance_shop_stock(1);
     }
 
     /// Throws a Blood Grenade, `item`, from its user at a spot within its

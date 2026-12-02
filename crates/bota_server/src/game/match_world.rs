@@ -1674,7 +1674,8 @@ impl World {
             return Err(RejectReason::ItemRestricted);
         }
         let stack = self.stack_at(unit, seat, at);
-        let at_shop = self.at_any_shop(unit);
+        let at_shop = self.at_any_shop(unit)
+            || (seat.dead() && stack.is_some_and(|s| !seat.unsellable_while_down(&s)));
         let held = stack.map(|stack| bota_core::OrderItemFacts {
             fresh: self.sells_fresh(&stack),
             ..stack.into()
