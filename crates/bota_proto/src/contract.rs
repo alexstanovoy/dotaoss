@@ -336,8 +336,9 @@
 //!   kind [`Hero`](crate::UnitKind::Hero) whose `owner` is the seat, as the
 //!   hero is.
 //! - An illusion shows the other side its hero's sheet: kind, hero, owner,
-//!   level, attributes, every stat, abilities, items, mana and regeneration
-//!   are the hero's on that tick. Its body is its own: where it stands and
+//!   level, attributes, every stat, abilities, equipment, mana and regeneration.
+//!   The sheet comes from the visible hero or the illusion's spawn state while the hero is
+//!   fogged. Its body is its own: where it stands and
 //!   faces, its health and maximum health, statuses, effects (less the
 //!   marker, which is told to its own side alone), cast, forced movement,
 //!   channel and aggro. What the bodies do (the damage an illusion takes and
@@ -350,9 +351,7 @@
 //!   exposed disguise ends, the hero is named afresh again before
 //!   `PlayerView::unit` names it, so that name says nothing of which body it
 //!   was; a disguise that starts and ends unseen in fog rotates nothing.
-//! - The other side's seat's [`TalentView`](crate::TalentView) is told while
-//!   the hero or any illusion of it is in the view, and a
-//!   [`LevelUp`](crate::EventKind::LevelUp) of a hero with illusions is told
+//! - A [`LevelUp`](crate::EventKind::LevelUp) of a hero with illusions is told
 //!   to the other side once for the hero and once for every illusion of it,
 //!   in the order of their names.
 //! - An illusion's death is told to everyone, as Dota shows it.

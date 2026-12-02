@@ -75,6 +75,68 @@ fn a_bottled_rune_shows_its_kind_and_withholds_its_timer_from_the_enemy() {
     }
 }
 
+#[test]
+fn wire_v2_bottled_runes_follow_the_visible_hero_sheet_on_enemy_illusions() {
+    use crate::game::{HeldRune, IllusionLifetime, IllusionSpec};
+
+    let mut world = World::new();
+    let at = Vec2::from_ints(4000, 4000);
+    seat_hero(&mut world, 0, Team::Radiant, at);
+    let hero = seat_hero(&mut world, 1, Team::Dire, at + Vec2::from_ints(200, 0));
+    bottled(&mut world, hero, 1);
+    let illusion = world
+        .spawn_illusion(IllusionSpec {
+            owner: hero,
+            template_unit: hero,
+            pos: at + Vec2::from_ints(0, 200),
+            facing: bota_proto::Angle::default(),
+            dealt_bp: 5000,
+            taken_bp: 20000,
+            item_potency: bota_core::ItemPotency::ILLUSION,
+            inflictor: None,
+            lifetime: IllusionLifetime::OnIllusion(300),
+            bounty_override: None,
+            copy_hp_mana: true,
+        })
+        .expect("spawn disguising illusion");
+    let bottle = world.inventory.get_mut(hero).unwrap().slots[0]
+        .as_mut()
+        .unwrap();
+    bottle.rune = Some(HeldRune {
+        kind: RuneKind::Haste,
+        ticks_left: BOTTLE_RUNE_TICKS,
+        gold: 0,
+        was_full: false,
+    });
+    world.settle();
+
+    let public_rune = Some(bota_proto::StoredRune {
+        kind: RuneKind::Haste,
+        ticks_left: None,
+    });
+    for (position, expected) in [
+        (at + Vec2::from_ints(200, 0), public_rune),
+        (Vec2::from_ints(14000, 14000), None),
+    ] {
+        place(&mut world, hero, position);
+        world.refresh_sight();
+        let raw = world.view_full();
+        assert_eq!(
+            raw.unit(wire_id(illusion)).unwrap().items[0].unwrap().rune,
+            None
+        );
+        assert_eq!(world.shows(Team::Radiant, hero), expected.is_some());
+
+        let live = world.view(Team::Radiant);
+        let replay = bota_client_core::project_view_for_team(&raw, Team::Radiant);
+        let observed = [live, replay].map(|view| {
+            let shown = view.unit(wire_id(illusion)).expect("visible illusion");
+            shown.items[0].unwrap().rune
+        });
+        assert_eq!(observed, [expected; 2]);
+    }
+}
+
 /// A bottle in the hero's first slot, `charges` full.
 fn bottled(world: &mut World, taker: Entity, charges: u8) {
     hand_item(world, taker, ItemId::BOTTLE, charges);

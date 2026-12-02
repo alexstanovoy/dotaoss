@@ -870,6 +870,8 @@ impl World {
                 let mut hero = sheet.body.clone();
                 hero.abilities = core::mem::take(&mut unit.abilities);
                 hero.abilities.clone_from(&sheet.abilities);
+                hero.items = core::mem::take(&mut unit.items);
+                hero.items.clone_from(&sheet.items);
                 wear_sheet(&mut unit, hero);
             } else if self.team.get(shown) == self.team.get(entity) {
                 // Keep the illusion's spawn sheet while the mimicked hero is fogged, but mask
@@ -931,9 +933,13 @@ impl World {
                 .flatten()
                 .map(|mut body| {
                     let abilities = core::mem::take(&mut body.abilities);
-                    // What the illusion shows of its own: the hero's are not worn.
+                    let items = core::mem::take(&mut body.items);
                     scratch.save(&mut body);
-                    Sheet { body, abilities }
+                    Sheet {
+                        body,
+                        abilities,
+                        items,
+                    }
                 });
                 scratch.sheets.push((hero, sheet));
                 scratch.sheets.len() - 1
@@ -1518,12 +1524,12 @@ pub(crate) struct ProjectScratch {
     sheets: Vec<(Entity, Option<Sheet>)>,
 }
 
-/// A hero as one side's view shows it, for its illusions to wear: its abilities apart,
-/// and nothing of what an illusion shows of its own (items, effects, queue).
+/// A hero's visible sheet, with its abilities and items held apart to reuse recipient buffers.
 #[derive(Clone)]
 struct Sheet {
     body: UnitView,
     abilities: Vec<AbilityView>,
+    items: Vec<Option<bota_proto::ItemView>>,
 }
 
 impl ProjectScratch {
@@ -1539,9 +1545,11 @@ impl ProjectScratch {
             if let Some(Sheet {
                 mut body,
                 abilities,
+                items,
             }) = sheet
             {
                 body.abilities = abilities;
+                body.items = items;
                 self.save(&mut body);
             }
         }
@@ -1794,9 +1802,8 @@ fn keep_within_bounds(viewer: Option<Team>, units: &mut Vec<UnitView>) -> bool {
 }
 
 /// Puts a hero's sheet on the view of an illusion of it: everything that
-/// says what the hero is and holds, leaving the illusion's own body and
-/// spawn-snapshotted inventory (where it stands and faces, its health, items,
-/// statuses, effects, cast, forced movement, channel and queue).
+/// says what the visible hero is and holds, leaving the illusion's own position,
+/// facing, health, statuses, effects, cast, forced movement, channel and queue.
 fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
     let body = UnitView {
         id: illusion.id,
@@ -1805,8 +1812,6 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         facing: illusion.facing,
         hp: illusion.hp,
         max_hp: illusion.max_hp,
-        items: core::mem::take(&mut illusion.items),
-        town_portal: illusion.town_portal.take(),
         statuses: illusion.statuses,
         effects: core::mem::take(&mut illusion.effects),
         cast: illusion.cast,

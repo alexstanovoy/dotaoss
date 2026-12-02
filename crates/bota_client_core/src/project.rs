@@ -146,8 +146,6 @@ fn wear_sheet(illusion: &mut UnitView, hero: UnitView) {
         facing: illusion.facing,
         hp: illusion.hp,
         max_hp: illusion.max_hp,
-        items: std::mem::take(&mut illusion.items),
-        town_portal: illusion.town_portal.take(),
         statuses: illusion.statuses,
         effects: std::mem::take(&mut illusion.effects),
         cast: illusion.cast,
@@ -454,10 +452,8 @@ fn project_view_inner(
             disguise_mischief_unit(u);
             continue;
         }
-        // Mask visible disguising enemy illusion with the visible real hero's sheet before
-        // redacting enemy private fields (if real hero is fogged, keep illusion's spawn sheet
-        // while masking `owner` to the mimicked hero's slot so cross-seat illusions like Shadow
-        // Demon Disruption of a teammate neither unmask their caster's slot nor desynchronize
+        // Use the visible hero's sheet before redacting private fields. In fog, keep the
+        // illusion's spawn sheet and mask its controller to the mimicked hero's slot.
         if let Some(&slot) = disguising_illusion_slots.get(&u.id) {
             if let Some(real_sheet) = visible_real_enemy_sheets.get(&slot) {
                 wear_sheet(u, real_sheet.clone());
