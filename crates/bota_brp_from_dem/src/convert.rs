@@ -1418,6 +1418,7 @@ struct Converter {
     // Stable `EntityId` generation per Source 2 entity index (1..).
     slot_serial: Vec<Option<u32>>,
     slot_generation: Vec<u32>,
+    illusion_births: FxHashMap<u32, (Handle, u32)>,
     // Track per-unit `(actor_ent_idx, ab_or_item_ent_idx)` and seat-level `(SlotId, ent_idx)`
     // mappings from the previous tick so orders resolve accurately for heroes, clones, couriers,
     // Spirit Bear, and controllable summons.
@@ -1531,6 +1532,7 @@ impl Converter {
             orders: OrderDecoder::new(),
             slot_serial: vec![None; MAX_ENTITY_SLOTS],
             slot_generation: vec![0; MAX_ENTITY_SLOTS],
+            illusion_births: FxHashMap::default(),
             unit_ability_entity_map: FxHashMap::default(),
             ability_entity_map: FxHashMap::default(),
             unit_item_entity_map: FxHashMap::default(),
@@ -1627,6 +1629,18 @@ impl Converter {
             idx: ent_idx,
             generation,
         })
+    }
+
+    fn note_illusion_birth(&mut self, handle: Handle, created_at: u32) {
+        let index = handle.index();
+        let previous = self.illusion_births.insert(index, (handle, created_at));
+        if previous
+            .is_some_and(|(old_handle, old_time)| old_handle == handle && old_time != created_at)
+        {
+            // Source 2 reuses even the serial of some illusion slots. The creating
+            // modifier identifies the new life before any references to it are emitted.
+            self.slot_serial[index as usize] = None;
+        }
     }
 
     fn process_packet(
@@ -2552,6 +2566,7 @@ impl Converter {
         self.prev_sight_planted.clear();
         self.sight_block = dota_map_data().initial_sight_block.clone();
         self.hero_entity_id.clear();
+        self.illusion_births.clear();
         self.hero_key_map.clear();
         self.summon_owner_map.clear();
         self.abandoned_slots.clear();
@@ -2774,6 +2789,22 @@ impl Converter {
         let mut live_unit_ids: FxHashMap<u32, EntityId> = FxHashMap::default();
         let mut handle_to_team: FxHashMap<u32, Team> = FxHashMap::default();
         let mut handle_to_eid: FxHashMap<u32, EntityId> = FxHashMap::default();
+        let mut illusion_origins = FxHashMap::default();
+        let resolve_inflictor = |raw| {
+            let handle = Handle::from_raw(raw);
+            if !handle.is_valid() {
+                return None;
+            }
+            let ability = entities.by_handle(handle)?;
+            let path = entities
+                .path(ability.class_id(), "m_pEntity.m_nameStringTableIndex")
+                .ok()?;
+            let key = entity_name(ability, Some(&path), tables)?;
+            let cat = catalogue();
+            cat.item_by_key(key)
+                .map(Inflictor::Item)
+                .or_else(|| cat.ability_by_key(key).map(Inflictor::Ability))
+        };
         for &idx in &active_indices {
             let Some(ent) = entities.get(idx) else {
                 continue;
@@ -2805,6 +2836,17 @@ impl Converter {
                 if !is_combat_additive(additive_name) {
                     continue;
                 }
+            }
+            if layout_kind == ClassKind::Hero(Some(HeroId::TERRORBLADE))
+                && let Some(origin) = self.modifiers.illusion_origin(
+                    ent.handle(),
+                    now_secs,
+                    tables,
+                    resolve_inflictor,
+                )
+            {
+                self.note_illusion_birth(ent.handle(), origin.created_at);
+                illusion_origins.insert(idx, origin);
             }
             let eid = self.entity_id(ent);
             let team = read_i32(ent, team_path.as_ref())
@@ -3663,22 +3705,7 @@ impl Converter {
             // Project unit `effects` (validating casters against `visible_handle_set`!) before
             // computing derived hero stats so active auras and combat buffs contribute accurately.
             let resolve_caster = |raw: u32| visible_handle_set.get(&raw).copied();
-            let resolve_inflictor = |raw: u32| -> Option<Inflictor> {
-                let h = Handle::from_raw(raw);
-                if !h.is_valid() {
-                    return None;
-                }
-                let ab_ent = entities.by_handle(h)?;
-                let path = entities
-                    .path(ab_ent.class_id(), "m_pEntity.m_nameStringTableIndex")
-                    .ok()?;
-                let key = entity_name(ab_ent, Some(&path), tables)?;
-                let cat = catalogue();
-                cat.item_by_key(key)
-                    .map(Inflictor::Item)
-                    .or_else(|| cat.ability_by_key(key).map(Inflictor::Ability))
-            };
-            let (effects, eff_mapped, eff_unmapped) = self.modifiers.project_effects(
+            let (mut effects, eff_mapped, eff_unmapped) = self.modifiers.project_effects(
                 idx,
                 ent.handle().raw(),
                 now_secs,
@@ -3687,6 +3714,15 @@ impl Converter {
                 resolve_inflictor,
                 is_illusion_body,
             );
+            if is_illusion_body && let Some(origin) = illusion_origins.get(&idx) {
+                for illusion in effects
+                    .iter_mut()
+                    .filter(|effect| effect.id == EffectId::ILLUSION)
+                {
+                    illusion.inflictor = Some(origin.inflictor);
+                    illusion.caster = resolve_caster(origin.caster);
+                }
+            }
             self.stats.effects_mapped += eff_mapped;
             self.stats.effects_unmapped += eff_unmapped;
 

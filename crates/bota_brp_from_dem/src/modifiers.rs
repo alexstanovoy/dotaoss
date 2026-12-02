@@ -56,6 +56,13 @@ pub(crate) struct ActiveTeleportMod {
     pub custom_entity_handle: Option<u32>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct IllusionOrigin {
+    pub created_at: u32,
+    pub caster: u32,
+    pub inflictor: Inflictor,
+}
+
 impl LiveModifier {
     /// Resolves the modifier name from `"ModifierNames"`.
     pub(crate) fn name<'a>(&self, tables: &'a StringTables) -> Option<&'a str> {
@@ -197,6 +204,46 @@ impl ModifierTracker {
                         .and_then(|s| s.as_ref())
                         .filter(|m| m.parent_handle == parent_handle)
                 })
+            })
+    }
+
+    /// The spawner's modifier and ability handle agree on how this body was created.
+    pub(crate) fn illusion_origin(
+        &self,
+        parent: Handle,
+        now_secs: f32,
+        tables: &StringTables,
+        resolve_inflictor: impl Fn(u32) -> Option<Inflictor>,
+    ) -> Option<IllusionOrigin> {
+        self.for_entity(parent.index(), parent.raw())
+            .filter_map(|modifier| {
+                let inflictor = match modifier.name(tables)? {
+                    "modifier_terrorblade_conjureimage" => {
+                        Inflictor::Ability(AbilityId::CONJURE_IMAGE)
+                    }
+                    "modifier_manta" => Inflictor::Item(bota_proto::ItemId::MANTA),
+                    _ => return None,
+                };
+                let caster = modifier.caster_handle?;
+                if caster == parent.raw()
+                    || modifier.is_expired(now_secs)
+                    || !modifier.creation_time.is_finite()
+                    || modifier.creation_time <= 0.0
+                    || resolve_inflictor(modifier.ability_handle?) != Some(inflictor)
+                {
+                    return None;
+                }
+                Some(IllusionOrigin {
+                    created_at: modifier.creation_time.to_bits(),
+                    caster,
+                    inflictor,
+                })
+            })
+            .max_by_key(|origin| {
+                (
+                    origin.created_at,
+                    matches!(origin.inflictor, Inflictor::Item(_)),
+                )
             })
     }
 

@@ -1232,6 +1232,84 @@ fn real_location_ping_keeps_the_player_team_and_map_point() {
     panic!("ping witness ended before the ping");
 }
 
+#[test]
+fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
+    use bota_proto::{AbilityId, Inflictor, ItemId};
+
+    let Some((_work, mut playback)) = round_four_witness("9107213874", "manta") else {
+        return;
+    };
+    let manta = EntityId {
+        idx: 2577,
+        generation: 1,
+    };
+    let mut projector = TeamProjector::new(Team::Radiant);
+    let mut saw_manta_birth = false;
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            match msg {
+                ServerMsg::MatchStart { info } => {
+                    projector.set_statics(MatchStatic::new(&info).unwrap())
+                }
+                ServerMsg::Snapshot { view } if (37_028..37_896).contains(&view.tick) => {
+                    let Some(copy) = view.unit(manta) else {
+                        continue;
+                    };
+                    assert!(
+                        copy.effects
+                            .iter()
+                            .any(|effect| effect.id == EffectId::ILLUSION
+                                && effect.inflictor == Some(Inflictor::Item(ItemId::MANTA)))
+                    );
+                    saw_manta_birth = true;
+                    let projected = projector.project_view(&view);
+                    if let Some(shown) = projector
+                        .remapped_id(manta)
+                        .and_then(|id| projected.unit(id))
+                    {
+                        assert!(
+                            shown
+                                .effects
+                                .iter()
+                                .all(|effect| effect.id != EffectId::ILLUSION)
+                        );
+                    }
+                }
+                ServerMsg::Snapshot { view } if view.tick == 37_896 => {
+                    assert!(saw_manta_birth);
+                    assert!(view.unit(manta).is_none());
+                    let conjure = view
+                        .units
+                        .iter()
+                        .find(|unit| unit.id.idx == manta.idx)
+                        .expect("reused Source 2 slot");
+                    assert!(conjure.id.generation > manta.generation);
+                    let projected = projector.project_view(&view);
+                    let local = projector
+                        .remapped_id(conjure.id)
+                        .expect("visible Conjure Image copy");
+                    let shown = projected.unit(local).unwrap();
+                    assert!(
+                        shown
+                            .effects
+                            .iter()
+                            .any(|effect| effect.id == EffectId::ILLUSION
+                                && effect.inflictor
+                                    == Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE)))
+                    );
+                    return;
+                }
+                _ => (),
+            }
+        }
+        assert!(
+            playback.error().is_none(),
+            "illusion witness playback failed"
+        );
+    }
+    panic!("illusion witness ended before the reused copy became visible");
+}
+
 /// Converts every selected replay twice and validates the resulting archive and team streams.
 /// Set `BOTA_TEST_DEM_DIR` to a directory containing the selected `.dem` or `.dem.zst` files.
 #[test]

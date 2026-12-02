@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bota_proto::{
-    AbilityId, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
+    AbilityId, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard, HeroId, Inflictor,
     PlantedTreeView, SeenBy, ServerMsg, SlotId, SlotOrder, Speaker, StatusFlags, Team, UnitKind,
     UnitView, Vec2, WorldView,
 };
@@ -118,15 +118,20 @@ fn is_mischief_enemy(unit: &UnitView, team: Team, all_vision: bool) -> bool {
 }
 
 fn is_public_enemy_illusion(unit: &UnitView) -> bool {
-    unit.effects
+    if unit
+        .effects
         .iter()
         .any(|e| e.id == EffectId::REFLECTION_ILLUSION)
-        || (unit.owner.is_none() && unit.statuses.bits & StatusFlags::INVULNERABLE != 0)
-        || (unit.hero == Some(HeroId::TERRORBLADE)
-            && unit
-                .abilities
-                .iter()
-                .any(|ab| ab.id == AbilityId::CONJURE_IMAGE))
+    {
+        return true;
+    }
+    if unit.hero == Some(HeroId::TERRORBLADE) {
+        return unit.effects.iter().any(|effect| {
+            effect.id == EffectId::ILLUSION
+                && effect.inflictor == Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE))
+        });
+    }
+    unit.owner.is_none() && unit.statuses.bits & StatusFlags::INVULNERABLE != 0
 }
 
 fn team_knows_prognosticate(raw: &WorldView, team: Team) -> bool {
@@ -4552,6 +4557,47 @@ mod tests {
         assert_eq!(mk_v.attack_damage_min, creep.damage);
         assert_eq!(mk_v.attack_damage_max, creep.damage + creep.damage_spread);
         assert_eq!(mk_v.hero, None);
+    }
+
+    #[test]
+    fn terrorblade_copy_needs_conjure_image_origin_to_show_illusion_to_the_enemy() {
+        let id = EntityId {
+            idx: 2577,
+            generation: 1,
+        };
+        let mut copy = test_hero(
+            id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::TERRORBLADE,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        copy.abilities[0].id = AbilityId::CONJURE_IMAGE;
+        for (inflictor, public) in [
+            (None, false),
+            (Some(Inflictor::Item(ItemId::MANTA)), false),
+            (Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE)), true),
+        ] {
+            copy.effects = vec![EffectView {
+                id: EffectId::ILLUSION,
+                ticks_left: None,
+                stacks: None,
+                caster: None,
+                inflictor,
+                ticks_total: None,
+            }];
+            let raw = WorldView {
+                units: vec![copy.clone()],
+                ..Default::default()
+            };
+            let other = TeamProjector::new(Team::Radiant).project_view(&raw);
+            assert_eq!(unit_is_illusion(&other.units[0]), public, "{inflictor:?}");
+            let own = TeamProjector::new(Team::Dire).project_view(&raw);
+            assert!(unit_is_illusion(&own.units[0]));
+        }
     }
 
     #[test]
