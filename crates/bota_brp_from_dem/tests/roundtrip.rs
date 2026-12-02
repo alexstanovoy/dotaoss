@@ -1098,6 +1098,215 @@ fn round_four_witness(match_id: &str, test: &str) -> Option<(AuditDirectory, Rep
 }
 
 #[test]
+fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_exported() {
+    let Some((_work, mut playback)) = round_four_witness("9106106650", "source-event-witness")
+    else {
+        return;
+    };
+    let mut found = [false; 8];
+    let mut check_events = |events: &[EventKind], tick| {
+        for event in events {
+            match *event {
+                EventKind::Captured {
+                    unit,
+                    team: Team::Dire,
+                    ..
+                } if unit.idx == 901 && tick == 2860 => found[2] = true,
+                EventKind::AttackLaunched {
+                    attacker,
+                    target: Some(target),
+                } if attacker.idx == 677 && target.idx == 673 && tick == 3410 => found[3] = true,
+                EventKind::Missed { target, .. } if target.idx == 1530 && tick == 4720 => {
+                    found[4] = true
+                }
+                EventKind::RuneDenied {
+                    unit,
+                    team: Team::Dire,
+                    kind: bota_proto::RuneKind::Regeneration,
+                    at,
+                } if unit.idx == 366
+                    && at == bota_proto::Vec2::from_ints(10396, 8000)
+                    && (53453..=53455).contains(&tick) =>
+                {
+                    found[5] = true
+                }
+                EventKind::ShrineActivated {
+                    unit,
+                    team: Team::Dire,
+                    xp: 200,
+                    by: Some(hero),
+                } if unit.idx == 957 && hero.idx == 409 && tick == 15392 => found[6] = true,
+                EventKind::GateWarped {
+                    from,
+                    to,
+                    unit: Some(hero),
+                } if from.idx == 1040
+                    && to.idx == 1041
+                    && hero.idx == 409
+                    && (17833..=17834).contains(&tick) =>
+                {
+                    found[7] = true
+                }
+                _ => {}
+            }
+        }
+    };
+    let mut snapshots = [false; 2];
+    while !playback.finished() {
+        assert!(playback.error().is_none(), "{:?}", playback.error());
+        for msg in playback.poll(0.0) {
+            match msg {
+                ServerMsg::Snapshot { view } => {
+                    if view.tick == 2700 {
+                        snapshots[0] = view
+                            .stock
+                            .iter()
+                            .any(|s| s.item == bota_proto::ItemId::OBSERVER_WARD)
+                            && view.stock.iter().all(|s| {
+                                bota_core::item_def(s.item).is_some_and(|i| i.stock.is_some())
+                            });
+                    }
+                    if view.tick == 3000 {
+                        snapshots[1] = view.units.iter().any(|u| {
+                            u.id.idx == 901
+                                && u.kind == UnitKind::Watcher
+                                && u.team == Team::Neutral
+                                && u.lit_for == Some(Team::Dire)
+                                && u.vision_grant
+                                    == Some((
+                                        Team::Dire,
+                                        Fixed::from_int(bota_core::WATCHER_DAY_VISION),
+                                    ))
+                        });
+                    }
+                    for step in view.skipped_ticks {
+                        check_events(&step.events, step.tick);
+                    }
+                }
+                ServerMsg::Events { tick, events } => check_events(&events, tick),
+                _ => {}
+            }
+        }
+    }
+    found[..2].copy_from_slice(&snapshots);
+    let missing: Vec<_> = [
+        "stock item ID",
+        "Watcher FoW team and radius",
+        "Watcher capture",
+        "ranged attack point",
+        "overhead miss",
+        "rune denial with known site",
+        "Wisdom Shrine XP",
+        "Twin Gate transit",
+    ]
+    .into_iter()
+    .zip(found)
+    .filter_map(|(property, seen)| (!seen).then_some(property))
+    .collect();
+    assert!(missing.is_empty(), "missing source evidence: {missing:?}");
+}
+
+#[test]
+fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
+    use bota_proto::{ItemId, ObjectiveKind};
+
+    let cases = [
+        ("9111731995", "banner-witness", 77568),
+        ("9111895157", "gem-witness", 66914),
+        ("9111810179", "roar-witness", 51141),
+        ("9106581599", "cancelled-teleport-witness", 27001),
+    ];
+    let mut missing = Vec::new();
+    for (match_id, name, witness) in cases {
+        let Some((_work, mut playback)) = round_four_witness(match_id, name) else {
+            continue;
+        };
+        let mut matches = Vec::new();
+        let mut private = false;
+        let mut banner_site = None;
+        let mut denied_while_dead = false;
+        while !playback.finished() {
+            assert!(playback.error().is_none(), "{:?}", playback.error());
+            for msg in playback.poll(0.0) {
+                let (tick, events) = match msg {
+                    ServerMsg::Snapshot { view } if name == "banner-witness" => {
+                        if let Some(banner) = view.units.iter().find(|u| {
+                            u.id.idx == 1907 && u.kind == UnitKind::Banner && u.team == Team::Dire
+                        }) {
+                            banner_site = Some(banner.pos);
+                        }
+                        continue;
+                    }
+                    ServerMsg::Events { tick, events } => (tick, events),
+                    _ => continue,
+                };
+                for event in events {
+                    if let EventKind::ItemTaken { item, .. } = event {
+                        private |= !bota_core::item_def(item).is_some_and(|def| def.public_loot);
+                    }
+                    if name == "banner-witness" && tick == 56764 {
+                        denied_while_dead |= matches!(event, EventKind::RuneDenied {
+                            unit, team: Team::Radiant, kind: bota_proto::RuneKind::Illusion, at,
+                        } if unit.idx == 1356 && at == bota_proto::Vec2::from_ints(7576, 10328));
+                    }
+                    if tick.abs_diff(witness) > 2 {
+                        continue;
+                    }
+                    let qualifies = match name {
+                        "banner-witness" => matches!(
+                            event,
+                            EventKind::ItemPlaced {
+                                item: ItemId::ROSHANS_BANNER,
+                                team: Team::Dire,
+                                at,
+                            } if banner_site == Some(at)
+                        ),
+                        "gem-witness" => matches!(
+                            event,
+                            EventKind::ItemTaken {
+                                item: ItemId::GEM_OF_TRUE_SIGHT,
+                                by: SlotId(5),
+                                team: Team::Dire
+                            }
+                        ),
+                        "roar-witness" => matches!(
+                            event,
+                            EventKind::BossRoared {
+                                objective: ObjectiveKind::Roshan,
+                                team: Team::Dire
+                            }
+                        ),
+                        _ => matches!(
+                            event,
+                            EventKind::Teleported {
+                                slot: SlotId(7),
+                                landed: false
+                            }
+                        ),
+                    };
+                    if qualifies {
+                        matches.push(tick);
+                    }
+                }
+            }
+        }
+        if name == "banner-witness" {
+            assert!(
+                denied_while_dead,
+                "the dead seat hero can still be credited with a rune denial"
+            );
+        }
+        if matches.len() != 1 || private {
+            missing.push((name, matches, private));
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "expected one source event and no private loot: {missing:?}"
+    );
+}
+
+#[test]
 fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
     let Some((_work, mut playback)) = round_four_witness("9106106650", "scan") else {
         return;

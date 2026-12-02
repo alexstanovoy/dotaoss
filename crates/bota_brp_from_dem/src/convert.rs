@@ -57,6 +57,9 @@ use crate::projectiles::ProjectileTracker;
 use crate::stats::ConvertStats;
 use crate::{ConvertError, ConvertOptions};
 
+mod source_events;
+use source_events::SourceEvents;
+
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
 const MAX_ZSTD_WINDOW_LOG: u32 = 27;
 const MAX_PREGAME_BUFFER_TICKS: usize = 3_600;
@@ -400,6 +403,7 @@ struct UnitClassLayout {
     name_idx: Option<FieldPath>,
     unit_name_st_idx: Option<FieldPath>,
     team: Option<FieldPath>,
+    watcher_fow_team: Option<FieldPath>,
     effects: Option<FieldPath>,
     unit_state64: Option<FieldPath>,
     life_state: Option<FieldPath>,
@@ -694,6 +698,9 @@ impl UnitClassLayout {
             name_idx,
             unit_name_st_idx,
             team,
+            watcher_fow_team: (kind == ClassKind::Watcher)
+                .then(|| entities.path(class_id, "m_nFoWTeam").ok())
+                .flatten(),
             effects,
             unit_state64,
             life_state,
@@ -1095,6 +1102,7 @@ struct TeamDataPaths {
     tower_damage: Vec<Option<FieldPath>>,
     courier_handle: Vec<Option<FieldPath>>,
     lotuses_taken: Vec<Option<FieldPath>>,
+    wisdom_shrines_taken: [Option<FieldPath>; TEAM_DATA_SLOTS],
     // Dota 7.42a Neutral Crafting & Madstone paths per team slot (`0..5`).
     current_madstone: Vec<Option<FieldPath>>,
     trinket_choices: Vec<Vec<Option<FieldPath>>>,
@@ -1116,6 +1124,8 @@ impl TeamDataPaths {
         self.world_tree_words =
             indexed::<WORLD_TREE_WORDS>(entities, cls, "m_bWorldTreeState", "").to_vec();
         if with_team_vec {
+            self.wisdom_shrines_taken =
+                indexed(entities, cls, "m_vecDataTeam", "m_iWisdomShrinesTaken");
             self.reliable_gold =
                 indexed::<TEAM_DATA_SLOTS>(entities, cls, "m_vecDataTeam", "m_iReliableGold")
                     .to_vec();
@@ -1397,6 +1407,11 @@ struct BagSaleMark {
     marked: bool,
 }
 
+struct TeleportSample {
+    view: TeleportView,
+    actor: Option<(EntityId, Vec2)>,
+}
+
 /// Cached identity, kind, and position of a structure entity for combat-log resolution.
 type StructureEntry = (EntityId, UnitKind, Vec2);
 
@@ -1453,12 +1468,11 @@ struct Converter {
     // Remember which items have passed through a hero's backpack (`(slot, item_ent_idx) -> true`).
     backpack_seen_items: FxHashMap<(SlotId, u32), bool>,
     // Remember active teleports from the previous tick to emit `EventKind::Teleported` diffs.
-    prev_teleports: BTreeMap<SlotId, TeleportView>,
+    prev_teleports: BTreeMap<SlotId, TeleportSample>,
     // Remember when each hero died (Source 2 GameTime_t) so `Kit::sellable_slots` marks items
     // purchased after death as refundable while dead (matching `bota_server::sale_while_down`).
     hero_died_at_secs: FxHashMap<SlotId, f32>,
-    // Remember Roshan drop items carried by each seat to emit `EventKind::ItemTaken` if omitted.
-    prev_roshan_drops: FxHashMap<SlotId, BTreeSet<ItemId>>,
+    source_events: SourceEvents,
     // Remember each hero's currently bottled rune to emit `EventKind::RuneBottled` on transition.
     prev_bottled_rune: FxHashMap<SlotId, Option<RuneKind>>,
     rune_pickups: Vec<RunePickup>,
@@ -1553,7 +1567,7 @@ impl Converter {
             backpack_seen_items: FxHashMap::default(),
             prev_teleports: BTreeMap::new(),
             hero_died_at_secs: FxHashMap::default(),
-            prev_roshan_drops: FxHashMap::default(),
+            source_events: SourceEvents::default(),
             prev_bottled_rune: FxHashMap::default(),
             rune_pickups: Vec::new(),
             rune_reports: RuneReports::default(),
@@ -1758,11 +1772,15 @@ impl Converter {
                 }
             }
             Message::ChatEvent(chat) => {
+                self.source_events.chat(chat);
                 if self.rune_pickups.len() < MAX_EVENTS_PER_BATCH
                     && let Some(pickup) = RunePickup::from_chat(chat)
                 {
                     self.rune_pickups.push(pickup);
                 }
+            }
+            Message::OverheadEvent(message) => {
+                self.source_events.miss(message, entities.as_deref())
             }
             Message::LocationPing(ping) => {
                 if self.pings.len() < MAX_EVENTS_PER_BATCH
@@ -1772,6 +1790,7 @@ impl Converter {
                 }
             }
             Message::TrackingProjectile(tp) => {
+                self.source_events.attack(tp);
                 if let Some(ents) = entities.as_deref() {
                     let now = self.last_now_secs.unwrap_or(0.0);
                     let layouts = &self.layouts;
@@ -2027,6 +2046,7 @@ impl Converter {
         writer: &mut ReplayWriter,
     ) -> Result<(), ConvertError> {
         let Some(gr_handle) = self.gamerules.handle else {
+            self.source_events.clear_pending();
             self.rune_pickups.clear();
             self.pings.clear();
             combat_log_buf.clear();
@@ -2035,6 +2055,7 @@ impl Converter {
             return Ok(());
         };
         let Some(gr_ent) = entities.by_handle(gr_handle) else {
+            self.source_events.clear_pending();
             self.rune_pickups.clear();
             self.pings.clear();
             combat_log_buf.clear();
@@ -2095,6 +2116,7 @@ impl Converter {
         } else if game_state == DOTA_STATE_POST_GAME && self.match_started {
             self.post_game_emitted = true;
             self.refresh_roster_and_stats(entities);
+            self.source_events.clear_pending();
             self.rune_pickups.clear();
             self.pings.clear();
             combat_log_buf.clear();
@@ -2105,6 +2127,7 @@ impl Converter {
             game_state,
             DOTA_STATE_PRE_GAME | DOTA_STATE_GAME_IN_PROGRESS
         ) {
+            self.source_events.clear_pending();
             self.rune_pickups.clear();
             self.pings.clear();
             combat_log_buf.clear();
@@ -2115,6 +2138,7 @@ impl Converter {
 
         // Refresh player roster from CDOTA_PlayerResource.
         let Some(seats) = self.read_roster(entities) else {
+            self.source_events.clear_pending();
             self.rune_pickups.clear();
             self.pings.clear();
             combat_log_buf.clear();
@@ -2201,6 +2225,7 @@ impl Converter {
                 if combat_log_buf.is_empty()
                     && self.orders.is_empty()
                     && self.rune_pickups.is_empty()
+                    && self.source_events.is_empty()
                     && self.pings.is_empty()
                     && resumed_from_pause.is_none()
                 {
@@ -2290,6 +2315,14 @@ impl Converter {
             project_combat_log_batch(&decoded_entries, &names, &ctx, &mut events);
             combat_log_buf.clear();
         }
+        self.project_source_events(
+            server_tick,
+            now_secs,
+            entities,
+            tables,
+            &mut view,
+            &mut events,
+        );
         let pickups = self.rune_pickups.drain(..).filter_map(|pickup| {
             let slot = self.player_id_to_slot.get(&pickup.player_id)?;
             let &unit = self.hero_entity_id.get(slot)?;
@@ -2553,7 +2586,7 @@ impl Converter {
         self.prev_neutral_crafts.clear();
         self.prev_teleports.clear();
         self.hero_died_at_secs.clear();
-        self.prev_roshan_drops.clear();
+        self.source_events = SourceEvents::default();
         self.prev_bottled_rune.clear();
         self.rune_pickups.clear();
         self.rune_reports = RuneReports::default();
@@ -2939,7 +2972,6 @@ impl Converter {
             FxHashMap::default();
         let mut seat_backpack: FxHashMap<SlotId, BackpackView> = FxHashMap::default();
         let mut seat_respawn_penalty: FxHashMap<SlotId, u32> = FxHashMap::default();
-        let mut seat_roshan_drops: FxHashMap<SlotId, BTreeSet<ItemId>> = FxHashMap::default();
         let mut seat_bottled_rune: FxHashMap<SlotId, Option<RuneKind>> = FxHashMap::default();
 
         // Reset entity->slot caches for orders (rebuilt from live & dead units below).
@@ -3136,7 +3168,6 @@ impl Converter {
                 if let Some(bp) = kit_snap.backpack {
                     seat_backpack.insert(seat.slot, bp);
                 }
-                record_roshan_drops(seat.slot, &kit_snap.items, &mut seat_roshan_drops);
                 hero_talents.insert(seat.slot, kit_snap.talents);
                 if let Some(ns) = kit_snap.neutral {
                     seat_current_neutral.insert(seat.slot, ns);
@@ -3382,7 +3413,15 @@ impl Converter {
                 events.push(EventKind::MegaCreeps { team });
             }
             // Emit `EventKind::Captured` when an Outpost or Watcher changes owning team.
+            let lit_for = read_i32(ent, layout.watcher_fow_team.as_ref())
+                .and_then(team_from_dota)
+                .filter(|&side| side != Team::Neutral);
             if matches!(unit_kind, UnitKind::Outpost | UnitKind::Watcher) {
+                let team = if unit_kind == UnitKind::Watcher {
+                    lit_for.unwrap_or(Team::Neutral)
+                } else {
+                    team
+                };
                 let prev_team = self.prev_capturable_team.insert(eid, team);
                 if let Some(prev) = prev_team
                     && prev != team
@@ -3502,7 +3541,6 @@ impl Converter {
                 if let Some(bp) = kit_snap.backpack {
                     seat_backpack.insert(slot, bp);
                 }
-                record_roshan_drops(slot, &items, &mut seat_roshan_drops);
                 town_portal = kit_snap.town_portal;
                 cast = kit_snap.active_cast;
                 if let Some(c) = cast
@@ -3938,12 +3976,6 @@ impl Converter {
                 None
             };
 
-            let lit_for = if unit_kind == UnitKind::Watcher && team != Team::Neutral {
-                Some(team)
-            } else {
-                None
-            };
-
             // Lotus Pool -> also emit `PoolView` using exact `bota_core` lotus rules (50:00 Greater).
             if unit_kind == UnitKind::LotusPool && pools.len() < MAX_LOTUS_POOLS {
                 let lotuses = self.read_lotus_count(ent, &layout.items, entities);
@@ -4009,7 +4041,14 @@ impl Converter {
                 evasion,
                 seen_by: Some(seen_by),
                 hit_health,
-                vision_grant: None,
+                vision_grant: lit_for.map(|side| {
+                    let radius = if is_night {
+                        bota_core::WATCHER_NIGHT_VISION
+                    } else {
+                        bota_core::WATCHER_DAY_VISION
+                    };
+                    (side, Fixed::from_int(radius))
+                }),
                 cast_rates,
                 gathering: None,
                 lit_for,
@@ -4062,6 +4101,7 @@ impl Converter {
         self.update_sight_block(&felled_trees, &planted_trees);
 
         // Ground items (`CDOTA_Item_Physical`) and runes (`CDOTA_Item_Rune`).
+        let mut public_ground = BTreeMap::new();
         for &idx in &active_indices {
             let Some(ent) = entities.get(idx) else {
                 continue;
@@ -4090,6 +4130,9 @@ impl Converter {
                     let Some(item_id) = resolve_item_id(item_ent, &ip, entities, tables) else {
                         continue;
                     };
+                    if bota_core::item_def(item_id).is_some_and(|d| d.public_loot) {
+                        public_ground.insert(item_h, item_id);
+                    }
                     let charges = read_i32(item_ent, ip.current_charges.as_ref())
                         .filter(|&c| c > 0)
                         .map(|c| c.min(i32::from(u8::MAX)) as u8);
@@ -4247,8 +4290,7 @@ impl Converter {
             &mut events,
         );
 
-        // Emit `EventKind::ItemTaken` for newly acquired Roshan drops (Aegis, Cheese, Refresher).
-        self.diff_roshan_drops(&seat_roshan_drops, &mut events);
+        self.diff_public_ground(bota_tick, public_ground, entities, &mut events);
 
         // Emit `EventKind::RuneBottled` when a hero stores a rune into Bottle.
         self.diff_bottled_runes(&seat_bottled_rune, &mut events);
@@ -4789,28 +4831,38 @@ impl Converter {
         units: &[UnitView],
         events: &mut Vec<EventKind>,
     ) {
-        let cur_slots: BTreeSet<SlotId> = current.iter().map(|t| t.slot).collect();
-        for (&slot, prev_tp) in &self.prev_teleports {
-            if cur_slots.contains(&slot) || events.len() >= MAX_EVENTS_PER_BATCH {
+        let hero = |slot| {
+            let id = *self.hero_entity_id.get(&slot)?;
+            let index = units.binary_search_by_key(&id, |u| u.id).ok()?;
+            Some((id, units[index].pos))
+        };
+        let next: BTreeMap<_, _> = current
+            .iter()
+            .map(|view| {
+                (
+                    view.slot,
+                    TeleportSample {
+                        view: *view,
+                        actor: hero(view.slot),
+                    },
+                )
+            })
+            .collect();
+        for (&slot, prev) in &self.prev_teleports {
+            if next.contains_key(&slot) || events.len() >= MAX_EVENTS_PER_BATCH {
                 continue;
             }
-            let landed = prev_tp.ticks_left <= 3
-                || self.hero_entity_id.get(&slot).is_some_and(|&eid| {
-                    units
-                        .binary_search_by_key(&eid, |u| u.id)
-                        .ok()
-                        .is_some_and(|i| {
-                            units[i]
-                                .pos
-                                .within(prev_tp.destination, Fixed::from_int(650))
-                        })
-                });
+            let landed =
+                prev.actor
+                    .zip(hero(slot))
+                    .is_some_and(|((before_id, before), (id, pos))| {
+                        before_id == id
+                            && !pos.within(before, Fixed::from_int(32))
+                            && pos.within(prev.view.destination, Fixed::from_int(800))
+                    });
             events.push(EventKind::Teleported { slot, landed });
         }
-        self.prev_teleports.clear();
-        for tp in current {
-            self.prev_teleports.insert(tp.slot, *tp);
-        }
+        self.prev_teleports = next;
     }
 
     fn synthesize_talent_orders(
@@ -4844,35 +4896,6 @@ impl Converter {
                 slot,
                 (tv.learned, tv.attribute_bonus, cur_may_learn, cur_may_attr),
             );
-        }
-    }
-
-    fn diff_roshan_drops(
-        &mut self,
-        current: &FxHashMap<SlotId, BTreeSet<ItemId>>,
-        events: &mut Vec<EventKind>,
-    ) {
-        for seat in &self.active_seats {
-            let cur_set = current.get(&seat.slot);
-            let prev_set = self.prev_roshan_drops.get(&seat.slot);
-            if let Some(cur) = cur_set {
-                for &item in cur {
-                    if prev_set.is_none_or(|p| !p.contains(&item))
-                        && events.len() < MAX_EVENTS_PER_BATCH
-                    {
-                        events.push(EventKind::ItemTaken {
-                            item,
-                            by: seat.slot,
-                            team: seat.team,
-                        });
-                    }
-                }
-            }
-            if let Some(cur) = cur_set {
-                self.prev_roshan_drops.insert(seat.slot, cur.clone());
-            } else {
-                self.prev_roshan_drops.remove(&seat.slot);
-            }
         }
     }
 
@@ -5474,7 +5497,8 @@ impl Converter {
             else {
                 continue;
             };
-            let Some(valve_id) = read_u32(gr_ent, self.gamerules.stock_item_id[i].as_ref()) else {
+            let Some(valve_id) = read_ability_id(gr_ent, self.gamerules.stock_item_id[i].as_ref())
+            else {
                 continue;
             };
             let Some(item) = cat.item_by_valve_id(valve_id) else {
@@ -5719,21 +5743,6 @@ fn nearest_rune_spot_kind(map: &bota_core::MapDef, pos: Vec2) -> bota_core::Rune
         .map_or(bota_core::RuneSpotKind::River, |spot| spot.kind)
 }
 
-fn record_roshan_drops(
-    slot: SlotId,
-    items: &[Option<bota_proto::ItemView>],
-    out: &mut FxHashMap<SlotId, BTreeSet<ItemId>>,
-) {
-    for item in items.iter().flatten() {
-        if matches!(
-            item.id,
-            ItemId::AEGIS | ItemId::CHEESE | ItemId::REFRESHER_SHARD | ItemId::ROSHANS_BANNER
-        ) {
-            out.entry(slot).or_default().insert(item.id);
-        }
-    }
-}
-
 fn find_bottled_rune(
     items: &[Option<bota_proto::ItemView>],
     stash: &[Option<bota_proto::ItemView>],
@@ -5912,7 +5921,13 @@ fn default_vision(kind: ClassKind, night: bool) -> i32 {
         ClassKind::LaneCreep | ClassKind::SiegeCreep => 750,
         ClassKind::Courier => 350,
         ClassKind::Outpost => 1400,
-        ClassKind::Watcher => 800,
+        ClassKind::Watcher => {
+            if night {
+                bota_core::WATCHER_NIGHT_VISION
+            } else {
+                bota_core::WATCHER_DAY_VISION
+            }
+        }
         _ => 600,
     }
 }
