@@ -276,8 +276,6 @@ impl World {
             .max(1);
         let height = self.lv_int(caster, &data.knockback_height, level);
         let distance = self.lv_aoe(caster, &data.knockback_distance, level);
-        let resist = self.stats.get(victim).map_or(0, |s| s.knockback_resist_bp);
-        let distance = distance * (r::NOMINAL_BP - resist).max(0) / r::NOMINAL_BP;
         let (dx, dy, _) = super::ground_wave::unit_dir_milli(shot.target, from, Angle::default());
         let aim = clamp_to_map(Vec2 {
             x: from.x + Fixed::from_ratio(dx * distance, 1000),

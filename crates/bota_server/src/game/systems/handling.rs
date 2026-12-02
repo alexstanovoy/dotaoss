@@ -132,9 +132,9 @@ impl World {
                 self.handling.remove(unit);
                 continue;
             }
-            // A unit that cannot act (stunned, carried, feared) does nothing of its errand, in
-            // reach or not, like every other order; the errand waits for it.
-            if self.held(unit) || self.feared(unit) {
+            // A unit that cannot act (stunned, carried, feared, hexed) does nothing of its errand,
+            // in reach or not, like every other order; the errand waits for it.
+            if self.held(unit) || self.feared(unit) || self.hexed(unit) {
                 continue;
             }
             let done = match errand {
@@ -392,7 +392,9 @@ impl World {
         {
             return true;
         }
-        self.set_order(unit, UnitOrder::Move { pos: to });
+        if !self.rooted(unit) {
+            self.set_order(unit, UnitOrder::Move { pos: to });
+        }
         false
     }
 

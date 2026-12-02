@@ -503,8 +503,10 @@ world_tables! {
         pub hull: Hull = tracked;
         /// Applied stat changes on each entity.
         pub applied: AppliedModifiers = stat_tracked;
-        /// The push each entity being carried is under.
+        /// The push each entity being carried is under (holds vertical arc when both slots active).
         pub push: crate::game::Push;
+        /// Concurrent horizontal push slot running alongside a vertical arc in `push`.
+        pub horizontal_push: crate::game::Push;
         /// Non-evictable per-source contact clocks.
         pub contacts: crate::game::Contacts;
         /// The feast of souls each entity that cast one has on it.

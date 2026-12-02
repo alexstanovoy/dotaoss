@@ -137,8 +137,11 @@ impl World {
     /// Solid Core innate: returns the forced-movement / knockback distance multiplier in percent
     /// (`50` when Solid Core is active and not broken, `100` otherwise).
     pub(crate) fn solid_core_knockback_scale_pct(&self, target: Entity) -> i32 {
-        let kb_resist = self.stats.get(target).map_or(0, |s| s.knockback_resist_bp);
-        (rules::NOMINAL_BP - kb_resist).clamp(0, rules::NOMINAL_BP) * 100 / rules::NOMINAL_BP
+        let kb_resist = self
+            .stats
+            .get(target)
+            .map_or(0, |s| s.knockback_resist_bp(true));
+        (rules::NOMINAL_BP - kb_resist).max(0) * 100 / rules::NOMINAL_BP
     }
 
     /// Q — Shockwave: launches a linear wave that deals Magical damage (hits BKB'd enemies),

@@ -45,6 +45,7 @@ pub struct RelocateSpec {
     pub respect_forced_move_immune: bool,
     pub destroy_trees_radius: i32,
     pub clamp_to_walls: bool,
+    pub skip_fissure: bool,
 }
 
 impl RelocateSpec {
@@ -55,6 +56,7 @@ impl RelocateSpec {
         respect_forced_move_immune: false,
         destroy_trees_radius: 0,
         clamp_to_walls: false,
+        skip_fissure: false,
     };
 }
 
@@ -155,6 +157,43 @@ impl Push {
             self.inflictor,
             Inflictor::Ability(AbilityId::MARCI_DISPOSE | AbilityId::MARCI_REBOUND)
         )
+    }
+
+    /// Whether this push is blocked by lock-in-place controls (Chronosphere, Duel, Black Hole, Root).
+    pub const fn respects_lock_in_place(self) -> bool {
+        use bota_proto::{AbilityId, ItemId};
+        matches!(
+            self.inflictor,
+            Inflictor::Item(ItemId::FORCE_STAFF | ItemId::HURRICANE_PIKE | ItemId::CADUCEUS)
+                | Inflictor::Ability(AbilityId::GEOMAGNETIC_GRIP)
+        )
+    }
+
+    /// Whether this push passes over Earthshaker Fissure walls.
+    pub const fn crosses_fissure(self) -> bool {
+        use bota_proto::ItemId;
+        matches!(
+            self.inflictor,
+            Inflictor::Item(ItemId::FORCE_STAFF | ItemId::HURRICANE_PIKE | ItemId::CADUCEUS)
+        )
+    }
+
+    /// Whether this push is a vertical arc motion controller (`height > 0`).
+    pub const fn is_vertical(self) -> bool {
+        matches!(self.phase, PushPhase::Arc { height, .. } if height > 0)
+    }
+
+    /// Whether this push is a purely horizontal motion controller (runs concurrently with vertical).
+    pub fn is_horizontal_only(self) -> bool {
+        !self.is_vertical()
+            && !self.is_marci_motion()
+            && matches!(self.phase, PushPhase::Arc { .. } | PushPhase::Ground)
+    }
+
+    /// Whether `self` and `other` occupy orthogonal (vertical + horizontal) motion controller slots.
+    pub fn is_orthogonal_to(self, other: Self) -> bool {
+        (self.is_vertical() && !self.is_marci_motion() && other.is_horizontal_only())
+            || (other.is_vertical() && !other.is_marci_motion() && self.is_horizontal_only())
     }
 
     /// Whether the phase uses the airborne hold and collision rules.

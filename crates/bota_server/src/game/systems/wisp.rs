@@ -1109,6 +1109,9 @@ impl World {
             self.wisp_teleport_pair(caster, relocate.origin, true);
             return false;
         }
+        if self.silenced(caster) {
+            return false;
+        }
         let Some(origin) = self.pos(caster) else {
             return false;
         };
@@ -1150,10 +1153,14 @@ impl World {
         if !moved {
             return false;
         }
+        self.target.remove(caster);
+        self.forget_walk(caster);
         if let Some(ally) = self.wisp_tether_ally(caster)
             && self.can_relocate_tethered_ally(caster, ally)
+            && self.land_unleashed_teleport(ally, destination)
         {
-            let _ = self.land_unleashed_teleport(ally, destination);
+            self.target.remove(ally);
+            self.forget_walk(ally);
         }
         true
     }

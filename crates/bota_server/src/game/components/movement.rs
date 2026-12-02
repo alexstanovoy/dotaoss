@@ -74,6 +74,9 @@ pub struct Motion {
     pub blocked: Option<Blocked>,
     /// The wall it traces round, while its short pather finds no way on.
     pub trace: Option<Trace>,
+    /// Current signed angular velocity in brads/tick for Valve's turn acceleration curve.
+    #[state_hash(ext = 0xE8)]
+    pub angular_vel: i32,
 }
 
 /// A walker tracing round what shuts it in, the short pather's

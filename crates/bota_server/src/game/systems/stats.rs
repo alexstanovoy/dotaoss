@@ -26,6 +26,7 @@ use bota_core::heroes::lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL_V;
 use bota_core::heroes::luna::data::LUNA_LUNAR_BLESSING_V;
 use bota_core::heroes::magnataur::data::{MAGNATAUR_EMPOWER_V, MAGNATAUR_SOLID_CORE_V};
 use bota_core::heroes::marci::data::MARCI_BODYGUARD_V;
+use bota_core::heroes::medusa::data::MEDUSA_STONE_GAZE_V;
 use bota_core::heroes::night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT_V;
 use bota_core::heroes::nyx_assassin::data::{
     NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_SCARAB_METABOLISM_V,
@@ -531,8 +532,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let kb_bp = (sc.knockback_reduction.first().int().clamp(0, 100) * rules::NOMINAL_BP
                 / 100)
                 .clamp(0, rules::NOMINAL_BP);
-            self.now.knockback_resist_bp =
-                bota_core::resist_both(self.now.knockback_resist_bp, kb_bp);
+            self.now.enemy_knockback_resist_bp =
+                bota_core::resist_both(self.now.enemy_knockback_resist_bp, kb_bp);
         }
         self.intermediate.slow_keep = slow_keep;
         self.now.slow_resist_bp = rules::NOMINAL_BP - slow_keep;
@@ -774,14 +775,26 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.attributes.strength =
                 self.now.attributes.strength * Fixed::from_ratio(100 + percent, 100);
         }
-        let turn_slow = self
-            .working
-            .effect(EffectId::STICKY_NAPALM)
-            .map(|held| napalm_turn_slow(held, self.cx.abilities))
-            .max()
-            .unwrap_or(0);
-        self.now.turn_rate = (i32::from(self.now.turn_rate) * (100 - turn_slow) / 100)
-            .max(i32::from(self.now.turn_rate > 0)) as u16;
+        let mut turn_rate = i32::from(self.now.turn_rate);
+        if turn_rate > 0 {
+            let napalm_slow = self
+                .working
+                .effect(EffectId::STICKY_NAPALM)
+                .map(|held| napalm_turn_slow(held, self.cx.abilities))
+                .max()
+                .unwrap_or(0);
+            if napalm_slow != 0 {
+                turn_rate = (turn_rate * (100 - napalm_slow) / 100).max(1);
+            }
+            if self.working.has(EffectId::STONE_GAZE_FACING) {
+                let gaze_slow = MEDUSA_STONE_GAZE_V.slow.first().int().clamp(0, 99);
+                turn_rate = (turn_rate * (100 - gaze_slow) / 100).max(1);
+            }
+            if self.working.has(EffectId::FOCUSFIRE) {
+                turn_rate = (turn_rate * 3).min(i32::from(u16::MAX));
+            }
+            self.now.turn_rate = turn_rate as u16;
+        }
         let (attribute_secondary_pct, attribute_damage_pct) =
             attribute_scales(self.book, self.broken, self.illusion);
         from_attributes(&mut self.now, attribute_secondary_pct, attribute_damage_pct);
@@ -3121,8 +3134,10 @@ fn add_carried(
     now.bonus_potency_pct = carried.bonus_potency_pct;
     now.debuff_amp_pct = now.debuff_amp_pct.saturating_add(carried.debuff_amp_pct);
     now.attack_magic_damage = kept(illusion, carried.attack_magic_damage);
-    now.knockback_resist_bp =
-        bota_core::resist_both(now.knockback_resist_bp, carried.knockback_resist_bp);
+    now.enemy_knockback_resist_bp =
+        bota_core::resist_both(now.enemy_knockback_resist_bp, carried.knockback_resist_bp);
+    now.all_knockback_resist_bp =
+        bota_core::resist_both(now.all_knockback_resist_bp, carried.all_knockback_resist_bp);
     if carried.incoming_damage_pct != 0 {
         sums.incoming_damage_bp += carried.incoming_damage_pct * 100;
     }
@@ -4671,7 +4686,8 @@ const BASE_STATS: Stats = Stats {
     bonus_gpm: 0,
     bonus_potency_pct: 0,
     attack_magic_damage: 0,
-    knockback_resist_bp: 0,
+    enemy_knockback_resist_bp: 0,
+    all_knockback_resist_bp: 0,
     cast_range_bonus: 0,
     damage_block: None,
     damage_blocks: [None; bota_core::MAX_DAMAGE_BLOCKS],

@@ -454,17 +454,17 @@ pub(crate) fn stonefeather_bonus(active: bool, potency: i32) -> bota_core::Carri
         potency,
     );
     if !active {
-        // Stones mode: +5 armor, +30% knockback resistance.
+        // Stones mode: +5 armor, +30% universal forced-movement resistance.
         bota_core::Carried {
             armor: Fixed::from_int(def.value_int("rocks_armor")),
-            knockback_resist_bp: resistance,
+            all_knockback_resist_bp: resistance,
             ..bota_core::Carried::default()
         }
     } else {
         // Feathers mode: +15 flat movement speed, forced movement 30% longer.
         bota_core::Carried {
             flat_move_speed: def.value_int("feather_movespeed"),
-            knockback_resist_bp: -resistance,
+            all_knockback_resist_bp: -resistance,
             ..bota_core::Carried::default()
         }
     }

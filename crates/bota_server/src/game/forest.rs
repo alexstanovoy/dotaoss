@@ -272,7 +272,14 @@ impl Forest {
         match tree {
             Tree::Rooted(index) => {
                 if let Some(back) = self.back.get_mut(index) {
-                    *back = now + rules::TREE_REGROW_TICKS;
+                    let jitter_span = rules::TICKS_PER_SECOND;
+                    let jitter = ((now.wrapping_mul(2_654_435_761)
+                        ^ (index as u32).wrapping_mul(2_246_822_519))
+                        % (2 * jitter_span + 1)) as i32
+                        - jitter_span as i32;
+                    *back = (now + rules::TREE_REGROW_TICKS)
+                        .saturating_add_signed(jitter)
+                        .max(now + 1);
                     if let Err(at) = self.down.binary_search(&(index as u32)) {
                         self.down.insert(at, index as u32);
                     }

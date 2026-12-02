@@ -16,7 +16,6 @@ use crate::game::{
 };
 
 /// Tree-felling radius along a forced-movement path (Force Staff, Hurricane Pike, Harpoon).
-const FORCE_TREE_RADIUS: i32 = 100;
 /// Glimmer Cape's fade back after its holder attacks or casts: `secondary_fade_delay`.
 fn glimmer_secondary_fade_ticks() -> u16 {
     let def = item_def(ItemId::GLIMMER_CAPE).expect("Glimmer Cape is catalogued");
@@ -532,6 +531,11 @@ impl World {
         }
         let effective_reach = match kind {
             ForceKind::Harpoon { .. } if !enemy => return false,
+            ForceKind::Force { .. } | ForceKind::Pike { .. }
+                if self.locked_in_place(on) || self.rooted(on) =>
+            {
+                return false;
+            }
             ForceKind::Force { .. } | ForceKind::Pike { .. } if enemy => item_def(item)
                 .map_or(reach, |def| {
                     self.reach_of(user, self.item_range_at(user, def, on))
@@ -607,7 +611,16 @@ impl World {
                 let dist =
                     bota_core::isqrt64(from.distance_squared(to)) / i64::from(Fixed::ONE.raw);
                 let gap = (dist as i32 - min_distance).clamp(0, max_distance);
-                let each = (gap * pull_distance_pct / 100).max(0);
+                let ranged = self
+                    .stats
+                    .get(user)
+                    .is_some_and(|s| s.projectile_speed.is_some());
+                let each = if ranged {
+                    gap * pull_distance_pct / 100
+                } else {
+                    gap / 2
+                }
+                .max(0);
                 if each > 0 {
                     self.push_item_pair(user, item, [user, on], (from, to), each, pull_ticks);
                 }
@@ -696,13 +709,11 @@ impl World {
         duration: u32,
     ) -> bool {
         let enemy_push = self.team.get(source) != self.team.get(on);
-        let distance = if enemy_push {
-            let kb_resist = self.stats.get(on).map_or(0, |s| s.knockback_resist_bp);
-            (i64::from(distance) * i64::from((rules::NOMINAL_BP - kb_resist).max(0))
-                / i64::from(rules::NOMINAL_BP)) as i32
-        } else {
+        let distance = if !enemy_push {
             let nullifier_cut = self.nullifier_force_reduction_pct(on);
             (i64::from(distance) * i64::from((100 - nullifier_cut).clamp(0, 100)) / 100) as i32
+        } else {
+            distance
         };
         let Some(tf) = self.transform.get(on).copied() else {
             return false;
@@ -719,6 +730,13 @@ impl World {
             None => bota_core::point_ahead(tf.pos, tf.facing, distance),
         });
         let team = self.team.get(source).copied().unwrap_or(Team::Neutral);
+        let tree_radius = if matches!(inflictor, Inflictor::Item(_)) {
+            self.hull
+                .get(on)
+                .map_or(rules::HERO_COLLISION, |h| h.collision.to_int())
+        } else {
+            0
+        };
         let push = Push {
             source,
             inflictor,
@@ -733,15 +751,27 @@ impl World {
                 started: self.tick,
                 duration: duration.max(1),
                 height: 0,
-                tree_radius: if matches!(inflictor, Inflictor::Item(_)) {
-                    FORCE_TREE_RADIUS
-                } else {
-                    0
-                },
+                tree_radius,
                 landing: None,
             },
         };
-        self.start_forced_motion(on, push)
+        let started = self.start_forced_motion(on, push);
+        if started
+            && matches!(
+                inflictor,
+                Inflictor::Item(ItemId::FORCE_STAFF | ItemId::HURRICANE_PIKE | ItemId::CADUCEUS)
+            )
+            && self.modifiers.get(on).is_some_and(|mods| {
+                mods.active()
+                    .any(|h| matches!(h.kind, ModifierKind::PounceLeash { .. }))
+            })
+        {
+            self.remove_stat_modifiers_where(on, crate::game::RemovalReason::Removed, |h| {
+                matches!(h.kind, ModifierKind::PounceLeash { .. })
+            });
+            self.ensure_stats(on);
+        }
+        started
     }
 
     /// Whether `attacker` currently has Hurricane Pike's unlimited-range buff against enemy `target`.

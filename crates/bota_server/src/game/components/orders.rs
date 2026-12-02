@@ -51,6 +51,12 @@ pub enum UnitOrder {
         /// Where it was last seen by this entity's side.
         last_seen: Vec2,
     },
+    /// Patrol back and forth between `from` and `to`, engaging enemies along the way.
+    Patrol {
+        from: Vec2,
+        to: Vec2,
+        returning: bool,
+    },
 }
 
 /// The order in hand, a cast waiting on it, and how soon an enemy hero's
@@ -169,6 +175,16 @@ impl StateHash for UnitOrder {
                 fnv.u8(7);
                 target.state_hash(fnv);
                 last_seen.state_hash(fnv);
+            }
+            UnitOrder::Patrol {
+                from,
+                to,
+                returning,
+            } => {
+                fnv.u8(8);
+                from.state_hash(fnv);
+                to.state_hash(fnv);
+                returning.state_hash(fnv);
             }
         }
     }

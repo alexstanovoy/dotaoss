@@ -35,13 +35,14 @@ impl World {
         }
         let aim = bota_core::clamp_to_map(dest);
         let aim = if spec.clamp_to_walls {
-            self.clamp_forced_step(unit, from, aim)
+            self.clamp_forced_step_for(unit, from, aim, spec.skip_fissure)
         } else {
             aim
         };
         let landing = self.resolve_landing_for(unit, aim);
         if !landing.cleared
-            || (spec.clamp_to_walls && !self.forced_path_clear(unit, from, landing.at))
+            || (spec.clamp_to_walls
+                && !self.forced_path_clear(unit, from, landing.at, spec.skip_fissure))
         {
             return RelocateOutcome::Blocked;
         }
@@ -87,8 +88,38 @@ impl World {
             .is_some_and(|stats| stats.forced_move_immune)
     }
 
+    /// Effective knockback/forced-movement resistance in basis points for `on` pushed by `source`.
+    pub(crate) fn knockback_resist_bp(&self, source: Entity, on: Entity) -> i32 {
+        let enemy = self.team.get(source) != self.team.get(on);
+        self.stats
+            .get(on)
+            .map_or(0, |s| s.knockback_resist_bp(enemy))
+    }
+
+    /// Scales an integer forced-movement distance by `on`'s knockback resistance against `source`.
+    pub(crate) fn scale_knockback_distance(
+        &self,
+        source: Entity,
+        on: Entity,
+        distance: i32,
+    ) -> i32 {
+        let resist = self.knockback_resist_bp(source, on);
+        (i64::from(distance) * i64::from((rules::NOMINAL_BP - resist).max(0))
+            / i64::from(rules::NOMINAL_BP)) as i32
+    }
+
     pub(super) fn clamp_forced_step(&self, unit: Entity, from: Vec2, to: Vec2) -> Vec2 {
-        if self.forced_path_clear(unit, from, to) {
+        self.clamp_forced_step_for(unit, from, to, false)
+    }
+
+    pub(super) fn clamp_forced_step_for(
+        &self,
+        unit: Entity,
+        from: Vec2,
+        to: Vec2,
+        skip_fissure: bool,
+    ) -> Vec2 {
+        if self.forced_path_clear(unit, from, to, skip_fissure) {
             return to;
         }
         let (mut low, mut high) = (0, Fixed::ONE.raw);
@@ -98,7 +129,7 @@ impl World {
         };
         for _ in 0..Fixed::FRAC_BITS {
             let middle = (low + high) / 2;
-            if self.forced_path_clear(unit, from, interpolate(middle)) {
+            if self.forced_path_clear(unit, from, interpolate(middle), skip_fissure) {
                 low = middle;
             } else {
                 high = middle;
@@ -107,7 +138,7 @@ impl World {
         interpolate(low)
     }
 
-    fn forced_path_clear(&self, unit: Entity, from: Vec2, to: Vec2) -> bool {
+    fn forced_path_clear(&self, unit: Entity, from: Vec2, to: Vec2, skip_fissure: bool) -> bool {
         let body = self.landing_body(unit);
         if body.pathing_flight {
             return true;
@@ -115,13 +146,13 @@ impl World {
         let walls = Obstacles {
             field: &self.clearance,
             extra: &[],
-            base_blockers: self.active_base_blockers(),
+            base_blockers: self.walking_base_blockers(unit),
             team: body.team,
             fissures: &self.fissures,
             skip_fissure_of: None,
         };
         walls.map_clear(from, to, body.radius)
-            && walls.fissure_clear(from, to, body.radius)
+            && (skip_fissure || walls.fissure_clear(from, to, body.radius))
             && self.forced_barriers_clear(unit, body.team, from, to)
     }
 
@@ -164,22 +195,89 @@ impl World {
         if !self.alive(on) || self.held_by_hook(on) || self.is_out_of_world(on) {
             return false;
         }
+        if push.respects_lock_in_place() && (self.locked_in_place(on) || self.rooted(on)) {
+            return false;
+        }
         let self_cast_carry = push.source == on && push.kind == PushKind::Carry;
         if !self_cast_carry && self.forced_move_immune(on) {
             return false;
         }
-        self.push
-            .get(on)
-            .copied()
-            .is_none_or(|existing| push.priority() >= existing.priority())
+        let Some(existing) = self.push.get(on).copied() else {
+            return true;
+        };
+        if existing.is_orthogonal_to(*push) {
+            if push.is_horizontal_only() {
+                return self
+                    .horizontal_push
+                    .get(on)
+                    .copied()
+                    .is_none_or(|h| push.priority() >= h.priority());
+            }
+            return true;
+        }
+        push.priority() >= existing.priority()
     }
 
-    /// Starts forced movement through one checked priority gate: higher priority preempts,
-    /// equal priority uses newest-wins, lower priority is rejected, and displaced leaps,
-    /// pounces, hops, or grabs are cleanly cancelled.
+    fn scale_push_knockback(&self, on: Entity, push: &mut Push) {
+        use bota_proto::AbilityId;
+        let enemy = self.team.get(push.source) != self.team.get(on);
+        let scales = !matches!(
+            push.phase,
+            PushPhase::Grip { .. } | PushPhase::ReboundDash { .. }
+        ) && !push.is_marci_motion()
+            && !matches!(
+                push.inflictor,
+                Inflictor::Ability(AbilityId::GODS_REBUKE | AbilityId::ARENA_OF_BLOOD)
+            )
+            && (enemy || matches!(push.inflictor, Inflictor::Item(_)));
+        if !scales {
+            return;
+        }
+        let resist = self.knockback_resist_bp(push.source, on);
+        if resist == 0 {
+            return;
+        }
+        let origin = match push.phase {
+            PushPhase::Arc { from, .. } => from,
+            _ => self.pos(on).unwrap_or(push.clear),
+        };
+        let keep = i64::from((rules::NOMINAL_BP - resist).max(0));
+        let nom = i64::from(rules::NOMINAL_BP);
+        let dx = i64::from(push.aim.x.raw) - i64::from(origin.x.raw);
+        let dy = i64::from(push.aim.y.raw) - i64::from(origin.y.raw);
+        push.aim = bota_core::clamp_to_map(Vec2 {
+            x: Fixed {
+                raw: (i64::from(origin.x.raw) + dx * keep / nom)
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+            },
+            y: Fixed {
+                raw: (i64::from(origin.y.raw) + dy * keep / nom)
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+            },
+        });
+    }
+
+    /// Starts forced movement through one checked priority gate: orthogonal horizontal and
+    /// vertical controllers run concurrently; same-axis controllers use priority + newest-wins.
     pub(crate) fn start_forced_motion(&mut self, on: Entity, mut push: Push) -> bool {
         if !self.can_start_forced_motion(on, &push) {
             return false;
+        }
+        self.scale_push_knockback(on, &mut push);
+        if let Some(existing) = self.push.get(on).copied()
+            && existing.is_orthogonal_to(push)
+        {
+            if push.kind == PushKind::Carry && self.is_channelling(on) {
+                self.cancel_action(on);
+            }
+            if push.is_vertical() {
+                self.horizontal_push.insert(on, existing);
+                self.push.insert(on, push);
+            } else {
+                self.horizontal_push.insert(on, push);
+            }
+            self.forget_walk(on);
+            return true;
         }
         let preserved = self.cancel_displaced_motion_inner(on, false);
         if !self.landing_clear(on, push.clear)
@@ -205,6 +303,7 @@ impl World {
     /// hook owner, preserving its clear-ground fallback for deferred landing settlement.
     pub(crate) fn handoff_forced_motion_to_owner(&mut self, on: Entity) {
         let had_motion = self.push.contains(on)
+            || self.horizontal_push.contains(on)
             || self
                 .item_wave_c
                 .grapple_pulls
@@ -225,7 +324,9 @@ impl World {
             .any(|pull| pull.owner == on)
             || self.kez.grapples.iter().any(|grapple| grapple.owner == on);
         let existing = self.push.remove(on);
+        let existing_h = self.horizontal_push.remove(on);
         let preserved = existing
+            .or(existing_h)
             .map(|push| push.clear)
             .filter(|&spot| self.landing_clear(on, spot));
         if let Some(existing) = existing {
@@ -251,7 +352,7 @@ impl World {
         }
         self.crystal_maiden.clone_hops.retain(|hop| hop.unit != on);
         if settle
-            && (existing.is_some() || had_grapple)
+            && (existing.is_some() || existing_h.is_some() || had_grapple)
             && let Some(at) = self.pos(on)
         {
             self.settle_displaced_landing(on, at, preserved);
@@ -480,18 +581,10 @@ impl World {
         }
         assert!(duration > 0);
         let age = self.tick.saturating_sub(started).min(duration);
-        let coordinate = |a: Fixed, b: Fixed| Fixed {
-            raw: (i64::from(a.raw)
-                + (i64::from(b.raw) - i64::from(a.raw)) * i64::from(age) / i64::from(duration))
-                as i32,
-        };
         let before = self.pos(on).unwrap_or(from);
-        let aim = Vec2 {
-            x: coordinate(from.x, push.aim.x),
-            y: coordinate(from.y, push.aim.y),
-        };
+        let aim = arc_step_aim(before, from, push.aim, age, duration);
         let next = if push.kind == PushKind::Displace {
-            self.clamp_forced_step(on, before, aim)
+            self.clamp_forced_step_for(on, before, aim, push.crosses_fissure())
         } else {
             aim
         };
@@ -507,6 +600,63 @@ impl World {
         } else {
             self.move_pushed_unit(on, next);
             self.push.insert(on, push);
+        }
+    }
+
+    /// Advances an orthogonal horizontal motion controller running alongside a vertical arc.
+    pub(super) fn tick_horizontal_push(&mut self, on: Entity) {
+        let Some(mut push) = self.horizontal_push.get(on).copied() else {
+            return;
+        };
+        let Some(before) = self.pos(on).filter(|_| self.alive(on)) else {
+            self.horizontal_push.remove(on);
+            return;
+        };
+        let (next, tree_radius, done) = match push.phase {
+            PushPhase::Arc {
+                from,
+                started,
+                duration,
+                tree_radius,
+                ..
+            } => {
+                let duration = duration.max(1);
+                let age = self.tick.saturating_sub(started).min(duration);
+                (
+                    arc_step_aim(before, from, push.aim, age, duration),
+                    tree_radius,
+                    age == duration,
+                )
+            }
+            PushPhase::Ground => {
+                let step =
+                    bota_core::move_towards(before, push.aim, bota_core::per_tick(push.speed));
+                (step, 0, step == before || step == push.aim)
+            }
+            _ => {
+                self.horizontal_push.remove(on);
+                return;
+            }
+        };
+        let next = if push.kind == PushKind::Displace {
+            self.clamp_forced_step_for(on, before, next, push.crosses_fissure())
+        } else {
+            next
+        };
+        if tree_radius > 0 {
+            self.fell_trees_along(before, next, tree_radius, push.source);
+        }
+        if self.landing_clear(on, next) {
+            push.clear = next;
+        }
+        self.move_pushed_unit(on, next);
+        if done {
+            self.horizontal_push.remove(on);
+            if !self.push.contains(on) {
+                self.settle_displaced_landing(on, next, Some(push.clear));
+            }
+        } else {
+            self.horizontal_push.insert(on, push);
         }
     }
 
@@ -560,7 +710,13 @@ impl World {
 
     pub(super) fn finish_push_position(&mut self, on: Entity, aim: Vec2) -> Vec2 {
         let push = self.push.remove(on);
+        if let Some(horiz) = self.horizontal_push.remove(on) {
+            self.move_pushed_unit(on, aim);
+            self.push.insert(on, horiz);
+            return aim;
+        }
         let displace = push.is_some_and(|push| push.kind == PushKind::Displace);
+        let skip_fissure = push.is_some_and(Push::crosses_fissure);
         let destroy_trees_radius = match push.map(|push| push.phase) {
             Some(PushPhase::Arc { tree_radius, .. }) => tree_radius,
             _ => 0,
@@ -569,6 +725,7 @@ impl World {
             respect_forced_move_immune: displace,
             destroy_trees_radius,
             clamp_to_walls: displace,
+            skip_fissure,
             ..Default::default()
         };
         let source = push.map_or(on, |push| push.source);
@@ -757,6 +914,25 @@ impl World {
             tidebringer: None,
         });
     }
+}
+
+/// Incremental arc step from `before` for tick `age` of `duration`, preserving exact endpoints
+/// when run alone and adding cleanly when composed with an orthogonal motion controller.
+fn arc_step_aim(before: Vec2, from: Vec2, aim: Vec2, age: u32, duration: u32) -> Vec2 {
+    let prev = age.saturating_sub(1);
+    let delta = |a: Fixed, b: Fixed| {
+        let span = i64::from(b.raw) - i64::from(a.raw);
+        (span * i64::from(age) / i64::from(duration) - span * i64::from(prev) / i64::from(duration))
+            as i32
+    };
+    bota_core::clamp_to_map(Vec2 {
+        x: Fixed {
+            raw: before.x.raw.saturating_add(delta(from.x, aim.x)),
+        },
+        y: Fixed {
+            raw: before.y.raw.saturating_add(delta(from.y, aim.y)),
+        },
+    })
 }
 
 /// How long a leap of `distance` takes, in milliseconds, starting at `speed` and speeding up by

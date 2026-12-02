@@ -220,8 +220,10 @@ pub struct Stats {
     pub bonus_potency_pct: i32,
     /// Bonus magical damage riding on landed attacks against enemy units (Audacious enchantment).
     pub attack_magic_damage: i32,
-    /// Knockback resistance in basis points (Tough L3, Stonefeather Satchel).
-    pub knockback_resist_bp: i32,
+    /// Enemy-only knockback resistance in basis points (Magnus Solid Core, Tough L3).
+    pub enemy_knockback_resist_bp: i32,
+    /// Universal signed forced-movement resistance in basis points (Stonefeather Satchel).
+    pub all_knockback_resist_bp: i32,
     /// World units added to the reach of its casts: what it carries
     /// ([`Carried::cast_range_bonus`](bota_core::Carried::cast_range_bonus)).
     pub cast_range_bonus: i32,
@@ -242,6 +244,18 @@ pub struct Stats {
 }
 
 impl Stats {
+    /// Effective forced-movement / knockback resistance in basis points (`10_000 = 100%`),
+    /// combining enemy-only sources (Solid Core, Tough) when `enemy` is true with universal
+    /// signed sources (Stonefeather Satchel).
+    pub fn knockback_resist_bp(&self, enemy: bool) -> i32 {
+        let base = if enemy {
+            self.enemy_knockback_resist_bp
+        } else {
+            0
+        };
+        bota_core::resist_both(base, self.all_knockback_resist_bp)
+    }
+
     /// An illusion's explicit spell damage is independent of its attack share.
     pub fn spell_damage_amp_bp(&self, kind: DamageKind) -> i32 {
         let base = match self.illusion_spell_amp_bp {

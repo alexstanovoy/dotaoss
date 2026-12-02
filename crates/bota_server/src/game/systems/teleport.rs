@@ -752,7 +752,7 @@ impl World {
     }
 }
 
-fn search_rings(
+pub(super) fn search_rings(
     aim: Vec2,
     rings: std::ops::RangeInclusive<i32>,
     step: i32,

@@ -566,8 +566,8 @@ pub(super) fn carried_bonus_with_inventory_potency(
         let sf = super::neutral_items_rt::stonefeather_bonus(active, potency);
         total.flat_move_speed += sf.flat_move_speed;
         total.armor += sf.armor;
-        total.knockback_resist_bp =
-            bota_core::resist_both(total.knockback_resist_bp, sf.knockback_resist_bp);
+        total.all_knockback_resist_bp =
+            bota_core::resist_both(total.all_knockback_resist_bp, sf.all_knockback_resist_bp);
     }
     total
 }
@@ -2189,7 +2189,13 @@ impl World {
     }
 
     pub(super) fn blink_on_line(&mut self, user: Entity, from: Vec2, aim: Vec2) -> Option<Vec2> {
-        let desired = self.open_ground_back(user, from, aim)?;
+        let desired = if self.landing_clear(user, aim) {
+            aim
+        } else {
+            self.find_clear_space_radial(user, aim, true)
+                .or_else(|| self.find_clear_space_radial(user, aim, false))
+                .or_else(|| self.open_ground_back(user, from, aim))?
+        };
         let landed = self
             .relocate_unit(user, desired, crate::game::RelocateSpec::TELEPORT)
             .landing()?;
@@ -2199,6 +2205,84 @@ impl World {
             transform.facing = bota_core::facing_towards(from, landed);
         }
         Some(landed)
+    }
+
+    /// Radial `FindClearSpaceForUnit` search around `aim` on 32u concentric rings.
+    pub(crate) fn find_clear_space_radial(
+        &self,
+        unit: Entity,
+        aim: Vec2,
+        avoid_bodies: bool,
+    ) -> Option<Vec2> {
+        let radius = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.collision);
+        let clear = |spot: Vec2| -> bool {
+            if !self.landing_clear(unit, spot)
+                || (radius > Fixed::ZERO && !self.clearance.point_clear(spot, radius))
+            {
+                return false;
+            }
+            if !avoid_bodies || radius <= Fixed::ZERO {
+                return true;
+            }
+            let mut blocked = false;
+            self.bodies.near(spot, radius, |body| {
+                blocked |= body.entity != unit
+                    && !self.phased(body.entity)
+                    && spot.within(body.at, radius + body.radius);
+            });
+            !blocked
+        };
+        if clear(aim) {
+            return Some(aim);
+        }
+        super::teleport::search_rings(aim, 1..=16, 32, clear)
+    }
+
+    /// Valve `ResolveNPCOverlaps(center, radius)`: radially pushes units within `radius` whose hull
+    /// now overlaps a newly created obstacle (e.g. planted Iron Branch tree) to clear space.
+    fn resolve_npc_overlaps(&mut self, center: Vec2, radius: i32) {
+        let reach = rules::units(radius);
+        let candidates: Vec<(Entity, Vec2)> = self
+            .entities
+            .iter()
+            .filter_map(|u| {
+                if !self.alive(u)
+                    || self.structure(u)
+                    || self.kind.get(u) == Some(&bota_proto::UnitKind::Ward)
+                    || self.is_out_of_world(u)
+                    || self.pathing_flight(u)
+                    || self.stats.get(u).is_some_and(|s| s.tree_walking)
+                {
+                    return None;
+                }
+                let col = self.hull.get(u).map_or(Fixed::ZERO, |h| h.collision);
+                if col <= Fixed::ZERO {
+                    return None;
+                }
+                let at = self.pos(u)?;
+                (at.within(center, reach)
+                    && (!self.landing_clear(u, at) || !self.clearance.point_clear(at, col)))
+                .then_some((u, at))
+            })
+            .collect();
+        let mut moved = false;
+        for (u, at) in candidates {
+            if let Some(spot) = self
+                .find_clear_space_radial(u, at, false)
+                .or_else(|| self.open_landing_for(u, at))
+                && spot != at
+            {
+                if let Some(t) = self.transform.get_mut(u) {
+                    t.pos = spot;
+                }
+                self.forget_walk(u);
+                moved = true;
+            }
+        }
+        if moved {
+            self.lay_bodies();
+            self.refresh_sight();
+        }
     }
 
     /// The spot nearest `aim` on the line back to `from` that is open ground.
@@ -2265,8 +2349,8 @@ impl World {
         }
         let until = self.tick + ticks;
         self.trees.plant(pos, until);
-        self.lay_sight_block();
-        self.lay_passability();
+        self.lay_forest();
+        self.resolve_npc_overlaps(pos, 80);
         true
     }
 

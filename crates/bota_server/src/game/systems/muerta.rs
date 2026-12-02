@@ -726,12 +726,7 @@ impl World {
             .is_some_and(|s| s.forced_move_immune);
         if !self.blocks_instant_effect(proj.target, false) && !forced_immune {
             let raw_kb = self.lv_int(proj.owner, &MUERTA_SPECTRAL_SLUG_V.knockback_distance, 0);
-            let kb_resist_bp = self
-                .stats
-                .get(proj.target)
-                .map_or(0, |s| s.knockback_resist_bp);
-            let kb_dist = (i64::from(raw_kb) * i64::from((rules::NOMINAL_BP - kb_resist_bp).max(0))
-                / i64::from(rules::NOMINAL_BP)) as i32;
+            let kb_dist = self.scale_knockback_distance(proj.owner, proj.target, raw_kb);
             if kb_dist > 0
                 && let (Some(from), Some(at)) = (self.pos(proj.owner), self.pos(proj.target))
             {

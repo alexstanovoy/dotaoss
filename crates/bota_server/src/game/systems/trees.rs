@@ -2,11 +2,9 @@
 //! told to the sides that see its spot.
 
 use bota_core::rules;
-use bota_proto::{EventKind, Team, Vec2};
+use bota_proto::{EventKind, Fixed, Team, Vec2};
 
-use crate::game::{
-    BodyIndex, Entity, Event, EventVisibility, Table, Transform, Tree, World, wire_id,
-};
+use crate::game::{Entity, Event, EventVisibility, Tree, World, wire_id};
 
 impl World {
     /// Brings a standing tree down by a unit's hand: what it stopped is
@@ -97,19 +95,34 @@ impl World {
     pub(crate) fn lay_forest(&mut self) {
         self.lay_sight_block();
         self.lay_passability();
-        if self.remove_eye_hosts() {
-            self.refresh_sight();
-        }
+        self.remove_eye_hosts();
+        self.refresh_sight();
     }
 
     /// The forest's tick: the map's trees whose time is up grow back where
     /// no unit stands within [`rules::TREE_REGROW_CLEAR`], and the trees put
     /// up whose time is up go, each told to the sides that see its spot.
     pub(crate) fn tick_forest(&mut self) {
-        let (bodies, transform) = (&self.bodies, &self.transform);
-        let change = self
-            .trees
-            .tick(self.tick, |at| someone_stands_by(bodies, transform, at));
+        let reach = rules::units(rules::TREE_REGROW_CLEAR);
+        let (entities, transform, health, loot, rune, stats) = (
+            &self.entities,
+            &self.transform,
+            &self.health,
+            &self.loot,
+            &self.rune,
+            &self.stats,
+        );
+        let change = self.trees.tick(self.tick, |at| {
+            entities.iter().any(|e| {
+                !loot.contains(e)
+                    && !rune.contains(e)
+                    && health.get(e).is_some_and(|h| h.hp > Fixed::ZERO)
+                    && !stats.get(e).is_some_and(|s| s.out_of_world)
+                    && transform
+                        .get(e)
+                        .is_some_and(|placed| placed.pos.within(at, reach))
+            })
+        });
         if !change.any() {
             return;
         }
@@ -140,16 +153,4 @@ impl World {
             });
         }
     }
-}
-
-/// Whether a unit stands within [`rules::TREE_REGROW_CLEAR`] of a spot.
-fn someone_stands_by(bodies: &BodyIndex, transform: &Table<Transform>, at: Vec2) -> bool {
-    let reach = rules::units(rules::TREE_REGROW_CLEAR);
-    let mut found = false;
-    bodies.near(at, reach, |body| {
-        found |= transform
-            .get(body.entity)
-            .is_some_and(|placed| placed.pos.within(at, reach));
-    });
-    found
 }

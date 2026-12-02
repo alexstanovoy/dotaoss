@@ -3,7 +3,7 @@
 
 use bota_core::{
     clamp_to_map, facing_gap, facing_towards, isqrt64, move_towards, per_tick, point_ahead,
-    point_along, rules, turn_towards,
+    point_along, rules, turn_step_curve,
 };
 use bota_proto::{Angle, Fixed, Target, Team, Vec2};
 
@@ -20,6 +20,8 @@ use crate::profile::Phase;
 const TRACE_HEADINGS: u16 = 16;
 /// A sixteenth of a turn in brads.
 const TRACE_TURN_BRADS: u16 = 4096;
+/// Dota `m_flFollowRange` (~100u): minimum stopping distance for `UnitOrder::Follow`.
+const FOLLOW_RANGE: i32 = 100;
 
 impl World {
     pub(crate) fn walking_field(&self, entity: Entity) -> &crate::game::Clearance {
@@ -44,7 +46,10 @@ impl World {
 
     /// 7.42 lets wild neutrals travel through either base's gates. Controlled creeps
     /// and summoned units still use the gate permissions of their side.
-    fn walking_base_blockers(&self, entity: Entity) -> &'static [bota_core::BaseBlockerDef] {
+    pub(crate) fn walking_base_blockers(
+        &self,
+        entity: Entity,
+    ) -> &'static [bota_core::BaseBlockerDef] {
         if self.neutral.contains(entity)
             && self.team.get(entity) == Some(&Team::Neutral)
             && !self.owner.contains(entity)
@@ -87,6 +92,7 @@ impl World {
     pub(crate) fn landing_deferred(&self, unit: Entity) -> bool {
         self.is_out_of_world(unit)
             || self.push.contains(unit)
+            || self.horizontal_push.contains(unit)
             || self.held_by_hook(unit)
             || self.is_tree_perched(unit)
             || self.is_cart_passenger(unit)
@@ -306,9 +312,15 @@ impl World {
 
     /// One entity's tick of walking, as its [`World::walk_goal`] says.
     fn walk_one(&mut self, entity: Entity, scratch: &mut LocalScratch) {
+        self.advance_patrol_waypoint(entity);
         match self.walk_goal(entity) {
             Goal::Flee(from) => self.flee(entity, from, scratch),
-            Goal::Stand => self.stand(entity),
+            Goal::Stand => {
+                if let Some(motion) = self.motion.get_mut(entity) {
+                    motion.angular_vel = 0;
+                }
+                self.stand(entity);
+            }
             Goal::Face(at) => {
                 if !self.acts_without_turning(entity) {
                     self.turn_to(entity, at);
@@ -317,6 +329,39 @@ impl World {
             }
             Goal::Walk(dest, arrive) => self.walk_toward(entity, dest, arrive, scratch),
             Goal::Straight(dest) => self.walk_straight(entity, dest),
+        }
+    }
+
+    fn advance_patrol_waypoint(&mut self, entity: Entity) {
+        let Some(UnitOrder::Patrol {
+            from,
+            to,
+            returning,
+        }) = self.orders.get(entity).map(|o| o.current)
+        else {
+            return;
+        };
+        if self.target_of(entity).is_some() {
+            return;
+        }
+        let waypoint = if returning { from } else { to };
+        let arrived = self.pos(entity).is_some_and(|at| {
+            at == waypoint
+                || at.within(waypoint, rules::units(rules::WAYPOINT_RADIUS))
+                || self
+                    .route
+                    .get(entity)
+                    .is_some_and(|r| r.done && r.goal == Some(waypoint))
+        });
+        if arrived {
+            if let Some(orders) = self.orders.get_mut(entity) {
+                orders.current = UnitOrder::Patrol {
+                    from,
+                    to,
+                    returning: !returning,
+                };
+            }
+            self.forget_walk(entity);
         }
     }
 
@@ -568,16 +613,20 @@ impl World {
     /// where it went.
     fn closing_on(&self, entity: Entity) -> Option<(Vec2, Fixed)> {
         let ordered_at = match self.orders.get(entity).map(|o| o.current) {
-            Some(
-                UnitOrder::Attack { target, last_seen } | UnitOrder::Follow { target, last_seen },
-            ) => Some((target, last_seen)),
+            Some(UnitOrder::Attack { target, last_seen }) => Some((target, last_seen, false)),
+            Some(UnitOrder::Follow { target, last_seen }) => Some((target, last_seen, true)),
             _ => None,
         };
         let chosen = self.target_of(entity).filter(|on| self.alive(*on));
-        let ordered = ordered_at.filter(|(on, _)| self.alive(*on));
+        let ordered = ordered_at.filter(|(on, _, _)| self.alive(*on));
         let (on, reach) = match (chosen, ordered) {
             (Some(on), _) => (on, self.attack_reach(entity, on)),
-            (None, Some((on, _))) => (on, self.touching_distance(entity, on)),
+            (None, Some((on, _, true))) => (
+                on,
+                self.touching_distance(entity, on)
+                    .max(rules::units(FOLLOW_RANGE) + self.collision(entity) + self.collision(on)),
+            ),
+            (None, Some((on, _, false))) => (on, self.touching_distance(entity, on)),
             (None, None) => return None,
         };
         let Some(side) = self.team.get(entity).copied() else {
@@ -585,7 +634,7 @@ impl World {
         };
         // An order's mark was in sight when the order was last tended; what
         // the unit chose itself, when the pass found it.
-        let tended = ordered.filter(|&(target, _)| target == on);
+        let tended = ordered.filter(|&(target, _, _)| target == on);
         let in_sight = match tended {
             Some(_) => self.seen_as_the_walk_began(side, on),
             None => !self.slipped_out_of_sight(side, on),
@@ -594,7 +643,7 @@ impl World {
             return Some((self.pos(on)?, reach));
         }
         let last_seen = tended
-            .map(|(_, at)| at)
+            .map(|(_, at, _)| at)
             .or_else(|| self.seen_at_last_pass(side, on))?;
         Some((last_seen, reach))
     }
@@ -628,6 +677,27 @@ impl World {
         }
     }
 
+    fn facing_locked(&self, entity: Entity) -> bool {
+        self.is_bulwark_active(entity)
+            || self.is_bristleback_scepter_active(entity)
+            || self.is_kez_parrying(entity)
+    }
+
+    fn turn_entity_towards(&mut self, entity: Entity, wanted: Angle, rate: u16) -> Angle {
+        let Some(from) = self.transform.get(entity).map(|t| t.facing) else {
+            return wanted;
+        };
+        let vel = self.motion.get(entity).map_or(0, |m| m.angular_vel);
+        let (facing, next_vel) = turn_step_curve(from, wanted, rate, vel);
+        if let Some(transform) = self.transform.get_mut(entity) {
+            transform.facing = facing;
+        }
+        if let Some(motion) = self.motion.get_mut(entity) {
+            motion.angular_vel = next_vel;
+        }
+        facing
+    }
+
     /// Comes round towards a spot without leaving the one it stands on.
     fn turn_to(&mut self, entity: Entity, dest: Vec2) {
         let casting = self.pending_cast(entity).is_some()
@@ -650,10 +720,7 @@ impl World {
         if from == dest {
             return;
         }
-        let wanted = facing_towards(from, dest);
-        if let Some(transform) = self.transform.get_mut(entity) {
-            transform.facing = turn_towards(transform.facing, wanted, rate);
-        }
+        self.turn_entity_towards(entity, facing_towards(from, dest), rate);
     }
 
     /// Forgets the way an entity was walking: what put it somewhere else
@@ -776,24 +843,15 @@ impl World {
     /// push of the bodies against each other, not a way the walker turns to:
     /// it keeps facing where it walks.
     fn step_heading(&mut self, entity: Entity, from: Vec2, heading: Vec2, to: Vec2) {
-        if self.is_bulwark_active(entity)
-            || self.is_bristleback_scepter_active(entity)
-            || self.is_kez_parrying(entity)
-        {
+        if self.facing_locked(entity) {
             self.moved(entity, from, to);
             return;
         }
-        let (Some(facing), Some(rate)) = (
-            self.transform.get(entity).map(|t| t.facing),
-            self.stats.get(entity).map(|stats| stats.turn_rate),
-        ) else {
+        let Some(rate) = self.stats.get(entity).map(|stats| stats.turn_rate) else {
             return;
         };
         let wanted = facing_towards(from, heading);
-        let facing = turn_towards(facing, wanted, rate);
-        if let Some(transform) = self.transform.get_mut(entity) {
-            transform.facing = facing;
-        }
+        let facing = self.turn_entity_towards(entity, wanted, rate);
         if facing_gap(facing, wanted) <= rules::MOVE_ANGLE_BRADS {
             self.moved(entity, from, to);
         }
@@ -830,7 +888,12 @@ impl World {
         // the walker in turn is not waited on: neither would ever move.
         let hit = self.stood_in_the_way(entity, from, next, collision);
         if let Some((body, centre, _)) = hit
-            && within_cone(from, next, centre, rules::UNIT_BLOCKED_COS_PERMILLE)
+            && within_cone(
+                from,
+                next,
+                centre,
+                rules::UNIT_BLOCKED_LOOK_AHEAD_COS_PERMILLE,
+            )
             && !self.waits_on(body, entity)
             && self.wait_on(entity, body)
         {
@@ -1415,10 +1478,8 @@ impl World {
             motion.blocked = None;
         }
         let rate = self.stats.get(entity).map_or(0, |stats| stats.turn_rate);
-        if !(self.is_bulwark_active(entity) || self.is_bristleback_scepter_active(entity))
-            && let Some(transform) = self.transform.get_mut(entity)
-        {
-            transform.facing = turn_towards(transform.facing, facing_towards(from, to), rate);
+        if !self.facing_locked(entity) {
+            self.turn_entity_towards(entity, facing_towards(from, to), rate);
         }
         self.moved(entity, from, to);
     }
@@ -1507,6 +1568,16 @@ impl World {
             return;
         };
         let from = at.pos;
+        let can_move = if self.facing_locked(entity) {
+            true
+        } else {
+            let wanted = facing_towards(from, dest);
+            let facing = self.turn_entity_towards(entity, wanted, rate);
+            facing_gap(facing, wanted) <= rules::MOVE_ANGLE_BRADS
+        };
+        if !can_move {
+            return;
+        }
         let step_allowed = |candidate: Vec2| -> bool {
             if !self.ground.blocks_flight(candidate) {
                 return true;
@@ -1540,21 +1611,8 @@ impl World {
             }
             None
         };
-        if self.is_bulwark_active(entity) || self.is_bristleback_scepter_active(entity) {
-            if let Some(next) = resolve_flight_step(move_towards(from, dest, step)) {
-                self.take_step(entity, from, next);
-            }
-            return;
-        }
-        let wanted = facing_towards(from, dest);
-        let facing = turn_towards(at.facing, wanted, rate);
-        if let Some(transform) = self.transform.get_mut(entity) {
-            transform.facing = facing;
-        }
-        if facing_gap(facing, wanted) <= rules::MOVE_ANGLE_BRADS
-            && let Some(next) = resolve_flight_step(move_towards(from, dest, step))
-        {
-            self.take_step(entity, from, next);
+        if let Some(next) = resolve_flight_step(move_towards(from, dest, step)) {
+            self.moved(entity, from, next);
         }
     }
 
@@ -1757,6 +1815,11 @@ fn ahead_along(from: Vec2, by: Vec2) -> Vec2 {
 fn destination(order: &UnitOrder) -> Option<Vec2> {
     match order {
         UnitOrder::Move { pos } | UnitOrder::AttackMove { pos } => Some(*pos),
+        UnitOrder::Patrol {
+            from,
+            to,
+            returning,
+        } => Some(if *returning { *from } else { *to }),
         UnitOrder::Idle
         | UnitOrder::Stand
         | UnitOrder::Hold
@@ -1876,7 +1939,7 @@ fn slide_along(from: Vec2, next: Vec2, centre: Vec2, reach: Fixed) -> Option<Vec
     // Off the centre by the tangent stretch, then out to the edge.
     let (ox, oy) = (nx + tx, ny + ty);
     let off = i128::from(isqrt64(i64::try_from(ox * ox + oy * oy).ok()?));
-    let edge = i128::from(reach.raw) + 1;
+    let edge = i128::from(reach.raw) + 4;
     let (ox, oy) = if off < edge && off > 0 {
         (ox * edge / off, oy * edge / off)
     } else {

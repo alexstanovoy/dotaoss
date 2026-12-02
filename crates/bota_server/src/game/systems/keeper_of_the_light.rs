@@ -478,8 +478,8 @@ impl World {
         };
         let radius = self.widened_of(caster, radius);
         let distance = (radius - distance(center, at)).max(rules::units(minimum));
-        let resist = self.stats.get(victim).map_or(0, |s| s.knockback_resist_bp);
-        let scale = rules::NOMINAL_BP - resist.clamp(0, rules::NOMINAL_BP);
+        let resist = self.knockback_resist_bp(caster, victim);
+        let scale = (rules::NOMINAL_BP - resist).max(0);
         let distance = distance * Fixed::from_ratio(scale, rules::NOMINAL_BP);
         if distance <= Fixed::ZERO {
             return;

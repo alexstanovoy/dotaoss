@@ -53,7 +53,8 @@ impl World {
             UnitOrder::Hold
             | UnitOrder::Direction { .. }
             | UnitOrder::Attack { .. }
-            | UnitOrder::Follow { .. } => false,
+            | UnitOrder::Follow { .. }
+            | UnitOrder::Patrol { .. } => false,
         }
     }
 

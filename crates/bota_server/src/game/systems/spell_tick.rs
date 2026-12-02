@@ -205,6 +205,9 @@ impl World {
         let entities = self.take_entity_snapshot();
         for on in entities.iter().copied() {
             self.tick_push(on);
+            if self.horizontal_push.contains(on) {
+                self.tick_horizontal_push(on);
+            }
         }
         self.recycle_entity_snapshot(entities);
         self.sweep_orphaned_grapple_pulls();

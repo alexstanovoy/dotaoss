@@ -559,6 +559,7 @@ impl World {
             } => named != wire_id(target),
             Order::Move { .. }
             | Order::MoveDirection { .. }
+            | Order::Patrol { .. }
             | Order::Attack { .. }
             | Order::Cast { .. }
             | Order::Use { .. } => true,
@@ -595,6 +596,19 @@ impl World {
                     UnitOrder::Stand
                 } else {
                     UnitOrder::Direction { by }
+                }
+            }
+            Order::Patrol { to } => {
+                let from = self.pos_of(unit);
+                let to = clamp_to_map(to);
+                if from == to {
+                    UnitOrder::Stand
+                } else {
+                    UnitOrder::Patrol {
+                        from,
+                        to,
+                        returning: false,
+                    }
                 }
             }
             Order::Move {
@@ -696,7 +710,6 @@ impl World {
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::Buy { .. }
-            | Order::Patrol { .. }
             | Order::Cheat { .. } => return,
         };
         self.set_order(unit, wanted);
@@ -947,7 +960,10 @@ impl World {
         if self.locks_trance_commands(unit)
             && matches!(
                 order,
-                Order::Move { .. } | Order::MoveDirection { .. } | Order::Attack { .. }
+                Order::Move { .. }
+                    | Order::MoveDirection { .. }
+                    | Order::Patrol { .. }
+                    | Order::Attack { .. }
             )
         {
             return Err(RejectReason::Disabled);
@@ -999,7 +1015,7 @@ impl World {
                 .map_or(Ok(()), Err),
             Order::Use { slot, target } => self.check_use(unit, seat, usize::from(slot.0), target),
             Order::ConsumeEdda { slot } => self.check_consume_edda(unit, usize::from(slot.0)),
-            Order::Patrol { .. } => Err(RejectReason::NotCastable),
+            Order::Patrol { .. } => Ok(()),
             _ if Act::of(order) == Act::Learn => self.check_learning(unit, order),
             _ => Ok(()),
         }
