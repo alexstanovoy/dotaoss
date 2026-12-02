@@ -2000,13 +2000,16 @@ pub(crate) enum By {
     /// Each kind of item on its own: several of one count once, and an item adds to what it is
     /// built of.
     Item,
+    /// Like [`By::Item`], except multiple copies of the listed items stack additively.
+    ItemExcept(&'static [ItemId]),
 }
 
-/// Where one item's bonus of a stat counts: its lineage, or a stacking group.
+/// Where one item's bonus of a stat counts: its lineage, a stacking group, or each copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
     Lineage(ItemId),
     Group(usize),
+    Copy,
 }
 
 impl StackingStat {
@@ -2015,6 +2018,12 @@ impl StackingStat {
         let root = match self.by {
             By::Lineage => lineage(item, ranged, self.get),
             By::Item => item,
+            By::ItemExcept(stacking) => {
+                if stacking.contains(&item) {
+                    return Source::Copy;
+                }
+                item
+            }
         };
         let key = item_def(root).map(|def| def.key);
         match self
@@ -2148,12 +2157,14 @@ pub(crate) const STACKING_STATS: [StackingStat; 19] = [
         groups: &[],
         by: By::Lineage,
     },
+    // 7.42: multiple Voodoo Masks stack spell lifesteal additively, while Bloodstone / Veil of
+    // Discord / other items still count once per item kind.
     StackingStat {
         get: |carried| carried.spell_lifesteal_pct,
         set: |carried, value| carried.spell_lifesteal_pct = value,
         stack: add,
         groups: &[],
-        by: By::Item,
+        by: By::ItemExcept(&[ItemId::VOODOO_MASK]),
     },
     StackingStat {
         get: |carried| carried.melee_range,
@@ -2222,7 +2233,11 @@ impl Lineages {
             return;
         }
         if let Some((_, best)) = self.best.iter_mut().flatten().find(|(of, _)| *of == root) {
-            *best = (*best).max(value);
+            if root == Source::Copy {
+                *best += value;
+            } else {
+                *best = (*best).max(value);
+            }
         } else if let Some(free) = self.best.iter_mut().find(|entry| entry.is_none()) {
             *free = Some((root, value));
         }

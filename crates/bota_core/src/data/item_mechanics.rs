@@ -2905,11 +2905,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             enemy_grants: &[0],
             ally_grants: &[],
             self_grants: &[],
-            enemy_damage: Some(EffectDamage {
-                base: int(&ITEM_ABYSSAL_BLADE, "bonus_chance_damage"),
-                kind: DamageKind::Physical,
-                caster_attributes_pct: 0,
-            }),
+            enemy_damage: None,
         }),
         ..from(&ITEM_ABYSSAL_BLADE)
     },

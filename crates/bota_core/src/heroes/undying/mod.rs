@@ -59,10 +59,7 @@ pub const DECAY: AbilityDef = ability_from_data(AbilityId::DECAY, &data::UNDYING
 pub const SOUL_RIP: AbilityDef = ability_from_data(AbilityId::SOUL_RIP, &data::UNDYING_SOUL_RIP)
     .with_at_an_enemy(false)
     .with_targets(TargetFilter::ANY);
-pub const TOMBSTONE: AbilityDef = ability_from_data(AbilityId::TOMBSTONE, &data::UNDYING_TOMBSTONE)
-    .with_point_or_unit(true)
-    .with_at_an_enemy(false)
-    .with_targets(TargetFilter::of(&[UnitKind::Hero], true));
+pub const TOMBSTONE: AbilityDef = ability_from_data(AbilityId::TOMBSTONE, &data::UNDYING_TOMBSTONE);
 pub const UNDYING_BITE: AbilityDef =
     ability_from_data(AbilityId::UNDYING_BITE, &data::UNDYING_BITE)
         .with_block(BlockTiming::Cast)
