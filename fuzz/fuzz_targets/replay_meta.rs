@@ -7,7 +7,7 @@
 
 use std::io::Cursor;
 
-use bota_client_core::{meta_in_replay, meta_of_replay};
+use bota_replay::reader::{meta_in_replay, meta_of_replay};
 use bota_proto::{ReplayHeader, ReplayRecord, encode_frame_to_vec};
 use bota_replay::limits::{END_RESERVE_BYTES, MAX_META_BYTES};
 use bota_replay::meta::{MetaRecord, decode, with_profiles};

@@ -5,12 +5,13 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
-use bota_client_core::{IssuedOrder, Link, Transport, UnpackedReplay, join, play};
+use bota_client_core::{IssuedOrder, Link, Transport, join, play};
 use bota_core::fountain_pos;
 use bota_proto::{
     ClientMsg, FrameReader, HeroId, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target, Team,
     Vec2,
 };
+use bota_replay::reader::UnpackedReplay;
 use bota_server::game::OrderDelay;
 use bota_server::game_loop::{MatchEnd, ServerOpts, run};
 use bota_server::lobby::ReservedSeat;

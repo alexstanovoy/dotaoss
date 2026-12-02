@@ -11,15 +11,15 @@ use std::sync::Arc;
 use bota_core::{CellGrid, SightBlock, rules};
 use bota_proto::{Fixed, Team, Vec2, WorldView};
 
-use crate::match_static::MatchStatic;
+use crate::match_info::MatchGeometry;
 
 /// The ground and the forest sight is worked over, as of one snapshot.
 ///
 /// Sight lines of the stream's own side only: the flight of a scroll's
 /// landing and the circle a strike shows are not on the wire.
 #[derive(Clone, Debug)]
-pub struct SightGround {
-    statics: Arc<MatchStatic>,
+pub struct SightGround<G = MatchGeometry> {
+    statics: Arc<G>,
     block: SightBlock,
     /// The map trees felled when the forest was laid, by index.
     felled: Vec<u32>,
@@ -27,12 +27,12 @@ pub struct SightGround {
     planted: Vec<Vec2>,
 }
 
-impl SightGround {
+impl<G: AsRef<MatchGeometry>> SightGround<G> {
     /// Refresh a received-forest cache during view preparation, not inside script callbacks.
     /// O(grid cells + trees) on a changed forest, O(forest changes) otherwise; no unit or hidden world state.
     pub fn refresh_forest(
         cache: &mut Option<Self>,
-        statics: &Arc<MatchStatic>,
+        statics: &Arc<G>,
         felled: &[u32],
         planted: &[Vec2],
     ) {
@@ -46,8 +46,8 @@ impl SightGround {
     /// The ground with the forest as `view` tells it; the map's own forest
     /// untouched without a view. Absent for a match on a grid of another
     /// size than the sight rule's.
-    pub fn lay(statics: &Arc<MatchStatic>, view: Option<&WorldView>) -> Option<Self> {
-        if statics.metadata().terrain_cells as usize != rules::GRID_CELLS {
+    pub fn lay(statics: &Arc<G>, view: Option<&WorldView>) -> Option<Self> {
+        if statics.as_ref().as_ref().terrain_cells() as usize != rules::GRID_CELLS {
             return None;
         }
         let (felled, planted) = view.map_or((Vec::new(), Vec::new()), |view| {
@@ -58,35 +58,32 @@ impl SightGround {
 
     /// O(GRID_CELLS² + static trees + planted trees); build once per received forest.
     /// Only the receiving seat's forest changes belong in these slices.
-    pub fn lay_forest(
-        statics: &Arc<MatchStatic>,
-        felled: &[u32],
-        planted: &[Vec2],
-    ) -> Option<Self> {
-        if statics.metadata().terrain_cells as usize != rules::GRID_CELLS
+    pub fn lay_forest(statics: &Arc<G>, felled: &[u32], planted: &[Vec2]) -> Option<Self> {
+        let geometry = statics.as_ref().as_ref();
+        if geometry.terrain_cells() as usize != rules::GRID_CELLS
             || felled.len() > bota_proto::limits::MAX_STATIC_TREES
             || planted.len() > bota_proto::limits::MAX_PLANTED_TREES
         {
             return None;
         }
         let mut walls = CellGrid::open();
-        for &(x, y) in statics.opaque_cells() {
+        for &(x, y) in geometry.opaque_cells() {
             walls.close_cell(usize::from(x), usize::from(y));
         }
-        let mut down = vec![false; statics.trees().len()];
+        let mut down = vec![false; geometry.trees().len()];
         for &index in felled {
             if let Some(down) = down.get_mut(index as usize) {
                 *down = true;
             }
         }
-        let standing = statics
+        let standing = geometry
             .trees()
             .iter()
             .zip(&down)
             .filter(|(_, down)| !**down)
             .map(|(at, _)| *at);
         let block = SightBlock::lay(
-            &|at| statics.ground_tier(at),
+            &|at| geometry.ground_tier(at),
             &walls,
             standing,
             planted.iter().copied(),
@@ -133,20 +130,20 @@ impl SightGround {
             return;
         }
         lit.fill(0);
-        let meta = self.statics.metadata();
+        let geometry = self.geometry();
         let last = rules::GRID_CELLS - 1;
         for viewer in unit_viewers(
             units,
             team,
             all_vision,
-            bota_core::map_of(meta.map),
-            &meta.rules,
+            bota_core::map_of(geometry.map()),
+            geometry.rules(),
         ) {
             let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
                 continue;
             };
             let reach = (viewer.radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
-            let tier = self.statics.ground_tier(viewer.from);
+            let tier = geometry.ground_tier(viewer.from);
             for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
                 let row = y * rules::GRID_CELLS;
                 for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
@@ -190,20 +187,20 @@ impl SightGround {
             return;
         }
         lit.fill(false);
-        let meta = self.statics.metadata();
+        let geometry = self.geometry();
         let all_vision = view.cheats.is_some_and(|c| c.all_vision);
         for viewer in viewers(
             view,
             team,
             all_vision,
-            bota_core::map_of(meta.map),
-            &meta.rules,
+            bota_core::map_of(geometry.map()),
+            geometry.rules(),
         ) {
             let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
                 continue;
             };
             let reach = (viewer.radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
-            let tier = self.statics.ground_tier(viewer.from);
+            let tier = geometry.ground_tier(viewer.from);
             let last = rules::GRID_CELLS - 1;
             for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
                 for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
@@ -257,20 +254,20 @@ impl SightGround {
         center: Vec2,
         radius: i32,
     ) -> bool {
-        let meta = self.statics.metadata();
+        let geometry = self.geometry();
         unit_viewers(
             units,
             team,
             all_vision,
-            bota_core::map_of(meta.map),
-            &meta.rules,
+            bota_core::map_of(geometry.map()),
+            geometry.rules(),
         )
         .any(|viewer| {
             bota_core::circle_sight_probe(viewer.from, viewer.radius, center, radius).is_some_and(
                 |at| {
                     self.clear_from(
                         viewer.from,
-                        self.statics.ground_tier(viewer.from),
+                        geometry.ground_tier(viewer.from),
                         viewer.flying,
                         at,
                     )
@@ -286,16 +283,14 @@ impl SightGround {
     }
 
     fn clear_from(&self, from: Vec2, tier: u8, flying: bool, at: Vec2) -> bool {
-        bota_core::pit_sight_clear(
-            bota_core::map_of(self.statics.metadata().map).boss_zones,
-            from,
-            at,
-        ) && (flying || (self.statics.ground_tier(at) <= tier && self.block.clear(from, tier, at)))
+        let geometry = self.geometry();
+        bota_core::pit_sight_clear(bota_core::map_of(geometry.map()).boss_zones, from, at)
+            && (flying || (geometry.ground_tier(at) <= tier && self.block.clear(from, tier, at)))
     }
 
     /// The static match metadata backing this sight ground.
-    pub(crate) fn statics(&self) -> &MatchStatic {
-        &self.statics
+    pub(crate) fn geometry(&self) -> &MatchGeometry {
+        self.statics.as_ref().as_ref()
     }
 }
 
@@ -307,7 +302,7 @@ struct Viewer {
 }
 
 /// Whether the authorized view reports flying vision for this body.
-pub(crate) fn unit_has_flying_vision(unit: &bota_proto::UnitView) -> bool {
+fn unit_has_flying_vision(unit: &bota_proto::UnitView) -> bool {
     unit.statuses.bits & bota_proto::StatusFlags::FLYING_VISION != 0
 }
 
@@ -391,7 +386,7 @@ mod tests {
         RulePreset, RuneSet, SlotId, StatusFlags, TickMode, UnitKind, UnitView,
     };
 
-    fn cliff_statics() -> Arc<MatchStatic> {
+    fn cliff_statics() -> Arc<MatchGeometry> {
         let mut cells = vec![0x80u8; rules::GRID_CELLS * rules::GRID_CELLS];
         // Make east half (x >= GRID_CELLS/2) cliff tier 2 (passable bit 0x80 | tier 2 = 0x82).
         for y in 0..rules::GRID_CELLS {
@@ -449,7 +444,7 @@ mod tests {
                 ..bota_core::rules_for(MapId(0), RulePreset::SoloMid)
             },
         };
-        MatchStatic::new(&info).expect("valid match static")
+        MatchGeometry::new(&info).expect("valid match geometry")
     }
 
     fn unit_at(id: u32, team: Team, pos: Vec2, vision: i32) -> UnitView {

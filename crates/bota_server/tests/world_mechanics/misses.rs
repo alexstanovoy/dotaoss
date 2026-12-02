@@ -13,13 +13,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use bota_client_core::{
-    Ingested, IssuedOrder, Link, Seat, SessionOptions, Transport, UnpackedReplay, greet,
-};
+use bota_client_core::{Ingested, IssuedOrder, Link, Seat, SessionOptions, Transport, greet};
 use bota_proto::{
     Cheat, ClientMsg, EntityId, EventKind, FrameReader, HeroId, ItemId, ModifierSpec, Order,
     ReplayRecord, Role, ServerMsg, Target, Team, UnitKind, UnitView, Vec2, WorldView,
 };
+use bota_replay::reader::UnpackedReplay;
 use bota_server::game_loop::{ServerOpts, run};
 use bota_server::spectators::Spectators;
 

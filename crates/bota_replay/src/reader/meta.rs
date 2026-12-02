@@ -3,9 +3,9 @@
 use std::io::{self, Read};
 
 use bota_proto::{FrameReader, ReplayRecord};
-use bota_replay::meta::Recorder;
 
-use crate::replay_file::replay_frames;
+use super::file::replay_frames;
+use crate::meta::Recorder;
 
 /// The metadata extracted from a replay's records, distinguishing a complete replay from one cut
 /// short mid-stream or mid-record.
@@ -108,7 +108,7 @@ pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
 
 /// The metadata file a replay file carries at its end, if it carries one.
 pub fn meta_in_replay(replay: &mut (impl Read + io::Seek)) -> io::Result<Option<Vec<u8>>> {
-    bota_replay::trailer::find(replay)
+    crate::trailer::find(replay)
 }
 
 #[cfg(test)]

@@ -128,7 +128,7 @@ fn wire_v2_bottled_runes_follow_the_visible_hero_sheet_on_enemy_illusions() {
         assert_eq!(world.shows(Team::Radiant, hero), expected.is_some());
 
         let live = world.view(Team::Radiant);
-        let replay = bota_client_core::project_view_for_team(&raw, Team::Radiant);
+        let replay = bota_replay::project::project_view_for_team(&raw, Team::Radiant);
         let observed = [live, replay].map(|view| {
             let shown = view.unit(wire_id(illusion)).expect("visible illusion");
             shown.items[0].unwrap().rune

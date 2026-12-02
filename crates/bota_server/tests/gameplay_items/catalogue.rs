@@ -183,9 +183,9 @@ fn play_replay(records: &[ReplayRecord]) -> Result<u32, SessionError> {
 
 #[test]
 fn a_counter_version_replay_is_refused_with_the_existing_error() {
-    use bota_client_core::{ReplayPlayer, ReplayRefusal};
     use bota_core::WIRE_FINGERPRINT;
     use bota_proto::{ReplayHeader, encode_frame_to_vec};
+    use bota_replay::reader::{ReplayPlayer, ReplayRefusal};
     let recorded = bota_proto::fnv1a(&[
         &bota_proto::REGISTRY_DIGEST.to_le_bytes(),
         &97_u32.to_le_bytes(),

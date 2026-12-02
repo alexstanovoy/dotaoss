@@ -66,7 +66,7 @@ fn a_replay_cut_short_gives_partial_metadata_up_to_there() {
     // A stream with a 1 KiB window holding stored blocks past the window, then a block header
     // promising bytes the file does not have.
     let frames = header_past_window();
-    let mut file = crate::ZSTD_MAGIC.to_vec();
+    let mut file = crate::reader::ZSTD_MAGIC.to_vec();
     // No single segment, no checksum, a window of 2^10 (1024) bytes.
     file.extend([0x00, 0x00]);
     append_raw_blocks(&mut file, &frames, 1024);
@@ -115,7 +115,7 @@ fn a_replay_corrupt_mid_stream_is_an_error_not_a_shorter_match() {
     // Valid blocks past the window so the header is decoded, followed by a reserved block type
     // (kind = 3) with trailing bytes still unread: corrupt, not cut short.
     let frames = header_past_window();
-    let mut file = crate::ZSTD_MAGIC.to_vec();
+    let mut file = crate::reader::ZSTD_MAGIC.to_vec();
     file.extend([0x00, 0x00]);
     append_raw_blocks(&mut file, &frames, 1024);
     // Reserved block type (3 << 1) with extra bytes after it so EOF is not reached.
@@ -133,7 +133,7 @@ fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
     let frames = header_past_window();
 
     // Case A: corrupt compressed block (kind = 2, last = true) right at EOF.
-    let mut bad_compressed = crate::ZSTD_MAGIC.to_vec();
+    let mut bad_compressed = crate::reader::ZSTD_MAGIC.to_vec();
     bad_compressed.extend([0x00, 0x00]);
     append_raw_blocks(&mut bad_compressed, &frames, 1024);
     let payload = [0xFFu8; 8];
@@ -145,7 +145,7 @@ fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
     assert_eq!(refused.kind(), ErrorKind::InvalidData, "{refused}");
 
     // Case B: reserved block (kind = 3, last = true) right at EOF with zero trailing bytes.
-    let mut bad_reserved = crate::ZSTD_MAGIC.to_vec();
+    let mut bad_reserved = crate::reader::ZSTD_MAGIC.to_vec();
     bad_reserved.extend([0x00, 0x00]);
     append_raw_blocks(&mut bad_reserved, &frames, 1024);
     bad_reserved.extend((1u32 | (3u32 << 1)).to_le_bytes()[..3].to_vec());
@@ -154,7 +154,7 @@ fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
 
     // Case C: compressed block whose literals/sequences are corrupt, delivered right up to EOF
     // through a single-byte reader so the last read reaches EOF cleanly.
-    let mut bad_compressed_nonlast = crate::ZSTD_MAGIC.to_vec();
+    let mut bad_compressed_nonlast = crate::reader::ZSTD_MAGIC.to_vec();
     bad_compressed_nonlast.extend([0x00, 0x00]);
     append_raw_blocks(&mut bad_compressed_nonlast, &frames, 1024);
     let hdr = (2u32 << 1) | ((payload.len() as u32) << 3);
@@ -166,7 +166,7 @@ fn a_corrupt_tail_at_eof_is_an_error_not_partial_metadata() {
 
     // Case D: corrupt compressed block whose raw-literals header declares 50 bytes inside a
     // 4-byte block right at EOF: the block is complete in the file, its internals are corrupt.
-    let mut bad_literals = crate::ZSTD_MAGIC.to_vec();
+    let mut bad_literals = crate::reader::ZSTD_MAGIC.to_vec();
     bad_literals.extend([0x00, 0x00]);
     append_raw_blocks(&mut bad_literals, &frames, 1024);
     // Raw literals block (type 0), 2-byte size format (size_format = 1): regen_size = 50 ->
@@ -196,7 +196,7 @@ fn a_packed_replay_cut_at_any_block_boundary_gives_partial_metadata() {
         .into_bytes();
 
     let base = || {
-        let mut file = crate::ZSTD_MAGIC.to_vec();
+        let mut file = crate::reader::ZSTD_MAGIC.to_vec();
         file.extend([0x00, 0x00]);
         append_raw_blocks(&mut file, &frames, 1024);
         file
@@ -235,7 +235,7 @@ fn a_packed_replay_cut_at_any_block_boundary_gives_partial_metadata() {
     );
 
     // 5. Cut mid-checksum (checksum flag set, last block complete, only 2 of 4 checksum bytes).
-    let mut cut_checksum = crate::ZSTD_MAGIC.to_vec();
+    let mut cut_checksum = crate::reader::ZSTD_MAGIC.to_vec();
     cut_checksum.extend([0x04, 0x00]);
     let chunks: Vec<&[u8]> = frames.chunks(1024).collect();
     for (idx, chunk) in chunks.iter().enumerate() {

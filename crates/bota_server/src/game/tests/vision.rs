@@ -3277,7 +3277,7 @@ fn wire_observation_permissions_match_replay_projection() {
 
     let raw = world.view_full();
     let live = world.view(Team::Radiant);
-    let replay = bota_client_core::project_view_for_team(&raw, Team::Radiant);
+    let replay = bota_replay::project::project_view_for_team(&raw, Team::Radiant);
     let full_enemy = raw.unit(wire_id(enemy)).unwrap();
     assert!(full_enemy.vision_radius.is_some());
     assert_eq!(full_enemy.true_sight_radius, Some(Fixed::from_int(500)));

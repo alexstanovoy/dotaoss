@@ -63,28 +63,20 @@ mod orders;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 mod ping;
 mod play;
-mod project;
 mod readiness;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 mod receipts;
 #[cfg(not(target_arch = "wasm32"))]
 mod redial;
-#[cfg(feature = "replay")]
+#[cfg(all(feature = "replay", feature = "transport"))]
 mod replay;
-#[cfg(feature = "replay")]
-mod replay_file;
-#[cfg(feature = "replay")]
-mod replay_meta;
 mod seat;
 mod session;
 pub mod shop;
-mod sight;
 mod tree_query;
-mod unit_definition;
 mod unit_queries;
 pub mod unit_state;
 pub use tree_query::TreeQuery;
-pub use unit_definition::unit_definition;
 pub use unit_queries::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod socket;
@@ -108,6 +100,13 @@ mod weight;
 mod ws_frame;
 
 pub use ability_read::*;
+#[cfg(feature = "ui")]
+pub use bota_replay::project::project_view_for_team;
+#[cfg(feature = "replay")]
+pub use bota_replay::reader::{
+    MAX_REPLAY_FILE_BYTES, MAX_REPLAY_WINDOW, ReplayPlayer, ReplayStatus,
+};
+pub use bota_replay::unit_definition;
 pub use catalog::*;
 pub use chat::*;
 pub use commands::*;
@@ -124,22 +123,16 @@ pub use orders::*;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 pub use ping::*;
 pub use play::*;
-pub use project::*;
 pub use readiness::*;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
 pub use receipts::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use redial::Redial;
-#[cfg(feature = "replay")]
-pub use replay::*;
-#[cfg(feature = "replay")]
-pub use replay_file::*;
-#[cfg(feature = "replay")]
-pub use replay_meta::*;
 pub use seat::*;
 pub use session::*;
 pub use shop::*;
-pub use sight::*;
+/// Sight over a live or replay session's ground and forest.
+pub type SightGround = bota_replay::sight::SightGround<MatchStatic>;
 #[cfg(not(target_arch = "wasm32"))]
 pub use socket::*;
 #[cfg(feature = "transport")]

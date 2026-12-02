@@ -5,11 +5,11 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use bota_client_core::UnpackedReplay;
 use bota_core::{Catalogue, map_of, rules_for};
 use bota_proto::{
     FrameReader, HeroId, MapId, Pick, ReplayRecord, RulePreset, SeatKey, SlotId, Team, TickMode,
 };
+use bota_replay::reader::UnpackedReplay;
 use bota_server::game::MatchConfig;
 use bota_server::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, ServerOpts, run};
 use bota_server::lobby::{ReservedSeat, VersionSource};

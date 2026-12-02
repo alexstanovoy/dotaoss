@@ -11,14 +11,15 @@ use bota_brp_from_dem::{
     BatchOptions, ConvertOptions, convert_batch, convert_file, convert_reader, discover_dem_files,
     output_brp_path,
 };
-use bota_client_core::{
-    ClientSession, MatchStatic, ReplayPlayer, SessionOptions, TeamProjector, UnpackedReplay,
-    meta_of_replay, project_view_for_team,
-};
+use bota_client_core::{ClientSession, MatchStatic, SessionOptions};
 use bota_proto::{
     EffectId, EntityId, EventKind, Fixed, FrameReader, Order, ReplayRecord, SeenBy, ServerMsg,
     SlotId, SlotOrder, StatusFlags, Team, UnitKind, WorldView,
 };
+
+use bota_replay::match_info::MatchGeometry;
+use bota_replay::project::{TeamProjector, project_view_for_team};
+use bota_replay::reader::{ReplayPlayer, UnpackedReplay, meta_of_replay};
 
 /// Validates a converted `.brp` file end-to-end against every `bota` consumer:
 /// 1. `UnpackedReplay` (pure-Rust `ruzstd` decompression) + `FrameReader` framing
@@ -117,11 +118,11 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                         }
                         rad_proj = Some(TeamProjector::with_statics(
                             Team::Radiant,
-                            Arc::clone(&statics),
+                            Arc::clone(statics.geometry()),
                         ));
                         dire_proj = Some(TeamProjector::with_statics(
                             Team::Dire,
-                            Arc::clone(&statics),
+                            Arc::clone(statics.geometry()),
                         ));
                         team_spectators = Some(std::array::from_fn(|_| {
                             ClientSession::spectator(
@@ -1249,7 +1250,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
         for msg in playback.poll(0.0) {
             match msg {
                 ServerMsg::MatchStart { info } => {
-                    projector.set_statics(MatchStatic::new(&info).unwrap())
+                    projector.set_statics(MatchGeometry::new(&info).unwrap())
                 }
                 ServerMsg::Snapshot { view } if (37_028..37_896).contains(&view.tick) => {
                     let Some(copy) = view.unit(manta) else {

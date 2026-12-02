@@ -5,16 +5,16 @@
 ```
 bota_proto        wire vocabulary and codec                deps: serde, postcard
 bota_core         rules a player may know                  deps: bota_proto
-bota_server       simulation, network, lobby, CLI          deps: bota_proto, bota_core
-bota_client_core  logic every client shares                deps: bota_proto, bota_core
-bota_replay       the match metadata format                deps: bota_proto, bota_core
+bota_server       simulation, network, lobby, CLI          deps: bota_proto, bota_core, bota_replay (server)
+bota_client_core  logic every client shares                deps: bota_proto, bota_core, bota_replay
+bota_replay       replay I/O, metadata and team sight      deps: bota_proto, bota_core
 bota_radovid      optional matchmaking helper              deps: bota_client_core, bota_proto, radovid
 bota_gym          in-process training and evaluation       deps: bota_server, bota_client_core, bota_replay, bota_core, bota_proto
 bota_lua          bot-script host                          deps: bota_client_core, bota_core, bota_proto, luagee
 ```
 
-Dependencies point one way: `bota_proto` <- `bota_core` <- `bota_server` and `bota_client_core`. The server and the
-client library don't depend on each other (the server's tests and examples use the client library).
+Both the server and client library build on `bota_proto`, `bota_core`, and `bota_replay`. Server tests and examples
+also use the client library.
 
 - `bota_proto`: ids, `Fixed` (Q16.16), `Vec2`, `Order`, `EventKind`, `WorldView`, `ClientMsg`, `ServerMsg`,
   `ReplayRecord`, length-prefixed postcard frames. A type is here only if it crosses the wire or is needed to read it.
@@ -22,12 +22,13 @@ client library don't depend on each other (the server's tests and examples use t
 - `bota_core`: hero, ability, item and unit tables, maps, and pure integer functions over them (mitigation,
   regeneration, prices, camps, waves). Hidden quantities enter only as parameters. No world, no randomness, no clock,
   no I/O.
-- `bota_server`: the `World` and its systems, the random streams, the lobby, the network loop, the replay writer, and
+- `bota_server`: the `World` and its systems, the random streams, the lobby, the network loop, replay recording, and
   `LocalMatch`. The binary is `bota_server`.
 - `bota_client_core`: the match reducer (`ClientSession`, `Seat`) and the native bot loop and TCP API
   (`Link`, `Net`, `join`, `play`). `transport` adds polling through `MatchSource`, `websocket` adds native WS/WSS,
   and `web` adds the browser's `WebSocketLink`. `replay` adds file and in-memory playback. `ui` adds the
   drawing-side parts and enables both `transport` and `replay`.
+- `bota_replay` reads and writes replay streams and metadata and provides timed playback and team sight.
 - `bota_radovid`: finds games through a radovid service (matchmaking, lobbies, tickets). Nothing else depends on it;
   it is outside the default members and behind its `radovid` feature. Its end-to-end tests
   (`cargo test -p bota_radovid --features e2e`) need a radovid checkout beside this one.
@@ -259,14 +260,15 @@ types in `bota_proto` cannot express it.
 
 A replay (`--replay FILE`) is one Zstandard stream of framed `ReplayRecord`s (some 4.5 MB for 20 minutes): a header
 with the wire fingerprint, then the fogless spectator messages, the accepted orders and the chat. It plays without a
-server and is not re-simulated; a player refuses a replay of another fingerprint, as Dota's replays go stale with a
-patch. The player (`bota_client_core`, feature `replay`) decodes in pure Rust, in the browser too, and bounds what a file
-can make it hold.
+server. The `bota_replay` crate's `reader` feature decodes in pure Rust, including in the browser, and caps playback
+memory. It plays the current wire and admitted wires. `TeamProjector` uses the recording's terrain and visibility
+data to produce a team's view. The `bota_client_core` feature `replay` enables this reader for client playback. The
+`bota_replay` feature `writer` enables recording on native targets.
 
 The metadata file (`--meta FILE`), like Dota's `.meta`, is a small log of the match (what each seat held and earned
 every minute, kills, purchases, levels, buildings, final items) in the `bota_replay` format, outside the wire
 fingerprint. Its records are append-only (`crates/bota_replay/registry/meta.txt`), and readers skip what they don't
-know, so every later build reads every earlier file. `bota_client_core::meta_of_replay` rebuilds the same bytes from a
+know, so every later build reads every earlier file. `bota_replay::reader::meta_of_replay` rebuilds the same bytes from a
 replay. `--meta-trailer` appends it to the replay as a Zstandard skippable frame; it stays off by default because
 older players refuse bytes after the stream.
 

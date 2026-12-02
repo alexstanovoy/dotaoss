@@ -10,12 +10,13 @@ use std::time::Duration;
 
 use std::path::{Path, PathBuf};
 
-use bota_client_core::{IssuedOrder, Link, Transport, UnpackedReplay};
+use bota_client_core::{IssuedOrder, Link, Transport};
 use bota_proto::{
     Cheat, FrameReader, HeroId, ItemId, MapId, Order, ReplayRecord, ServerMsg, Target, Team,
     UnitKind, Vec2,
 };
 use bota_replay::meta::{MetaRecord, Who, decode, stat};
+use bota_replay::reader::UnpackedReplay;
 use bota_server::game_loop::{ServerOpts, run};
 use bota_server::spectators::Spectators;
 
@@ -237,11 +238,11 @@ fn metadata_keeps_the_seated_player_name_for_a_standalone_replay() {
         "the identity is the one record of who sat"
     );
     let rebuilt =
-        bota_client_core::meta_of_replay(std::fs::File::open(&files.replay).expect("replay"))
+        bota_replay::reader::meta_of_replay(std::fs::File::open(&files.replay).expect("replay"))
             .expect("metadata from replay");
     assert_eq!(
         rebuilt,
-        bota_client_core::ReplayMeta::Whole(bytes),
+        bota_replay::reader::ReplayMeta::Whole(bytes),
         "names survive offline extraction"
     );
 }
@@ -314,11 +315,11 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     let carried = bota_replay::trailer::find(&mut replay).expect("reads");
     assert_eq!(carried.as_deref(), Some(&meta_file[..]));
     // A tool running the recorder over the replay afterwards writes the very same bytes.
-    let rebuilt = bota_client_core::meta_of_replay(std::fs::File::open(&left.replay).unwrap())
+    let rebuilt = bota_replay::reader::meta_of_replay(std::fs::File::open(&left.replay).unwrap())
         .expect("the replay records");
     assert_eq!(
         rebuilt,
-        bota_client_core::ReplayMeta::Whole(meta_file.clone()),
+        bota_replay::reader::ReplayMeta::Whole(meta_file.clone()),
         "the live recorder and the offline one agree"
     );
 
@@ -448,7 +449,7 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     ));
     // The player of this build plays a replay with the trailer to its end, as it plays one
     // without.
-    let mut player = bota_client_core::ReplayPlayer::load(&left.replay).expect("opens");
+    let mut player = bota_replay::reader::ReplayPlayer::load(&left.replay).expect("opens");
     player.advance_ticks(1.0e9);
     let mut played = 0;
     while !player.finished() && player.error().is_none() && played < 10_000_000 {

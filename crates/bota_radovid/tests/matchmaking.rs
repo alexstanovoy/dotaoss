@@ -736,7 +736,7 @@ fn a_finished_matchs_replay_is_served_only_by_a_service_that_keeps_replays() {
             // The whole stream unpacks: the server finished the file before the service kept it.
             let mut frames = Vec::new();
             std::io::Read::read_to_end(
-                &mut bota_client_core::UnpackedReplay::new(std::io::Cursor::new(bytes)),
+                &mut bota_replay::reader::UnpackedReplay::new(std::io::Cursor::new(bytes)),
                 &mut frames,
             )
             .expect("an unbroken stream, ended");

@@ -215,7 +215,6 @@ dependencies = [
  "getrandom 0.4.3",
  "js-sys",
  "rustls",
- "ruzstd",
  "tungstenite",
  "wasm-bindgen",
  "web-sys",
@@ -325,6 +324,7 @@ dependencies = [
  "bota_core",
  "bota_dev_features",
  "bota_proto",
+ "bota_replay",
  "js-sys",
  "radovid",
  "radovid_client",
@@ -338,9 +338,12 @@ dependencies = [
  "bota_core",
  "bota_dev_features",
  "bota_proto",
+ "quote",
  "radovid_proto",
+ "ruzstd",
  "serde",
  "serde-reflection",
+ "syn 2.0.119",
  "zstd",
 ]
 

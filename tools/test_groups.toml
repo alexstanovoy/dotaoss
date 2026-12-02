@@ -19,7 +19,7 @@
 [crate.bota_core]
 [crate.bota_derive]
 [crate.bota_replay]
-features = ["writer"]
+features = ["reader", "writer"]
 
 [crate.bota_lua]
 features = ["local-arena"]
@@ -87,8 +87,8 @@ tests = [{ crate = "bota_core" }]
 
 [[group]]
 name = "replay"
-about = "replay metadata and writing"
-tests = [{ crate = "bota_replay", features = ["writer"] }]
+about = "reading and writing replay streams and metadata, playback timing, and team projection"
+tests = [{ crate = "bota_replay" }]
 
 [[group]]
 name = "lua"
@@ -97,7 +97,7 @@ tests = [{ crate = "bota_lua", features = ["local-arena"] }]
 
 [[group]]
 name = "client_core"
-about = "what clients share: sessions, sockets, replay files, the UI model, and 7.42a client parity"
+about = "what clients share: sessions, sockets, playback adapters, the UI model, and 7.42a client parity"
 tests = [{ crate = "bota_client_core" }]
 
 [[group]]

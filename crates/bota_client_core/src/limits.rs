@@ -14,6 +14,7 @@ pub use bota_proto::limits::{
     MAX_SEATS, MAX_SHOP_COMPONENTS, MAX_SHOP_RECIPES, MAX_SKIPPED_TICKS, MAX_SNAPSHOT_LOOT,
     MAX_SNAPSHOT_RUNES, MAX_STATIC_TREES, MAX_TERRAIN_RUNS,
 };
+pub use bota_replay::match_info::{MAX_RECIPE_TREE, MAX_SHOP_ITEMS, MAX_TERRAIN_AXIS};
 
 /// A stash's slots.
 pub const STASH_ITEM_SLOTS: usize = rules::STASH_SLOTS;
@@ -27,17 +28,10 @@ pub const MAX_TRACKED_ENTITIES: usize = bota_proto::MAX_VIEW_UNITS;
 pub const PROJECTILE_MAP_MARGIN: i32 = 2_048;
 /// Number of own hero, stash, and courier item slots.
 pub const OWN_ITEM_SLOTS: usize = HERO_ITEM_SLOTS + STASH_ITEM_SLOTS + COURIER_ITEM_SLOTS;
-/// Maximum number of shop entries: one for each item there is.
-pub const MAX_SHOP_ITEMS: usize = bota_core::ITEMS.len();
-/// Most items one shop entry's first recipe lays out, itself and the parts of
-/// its parts included.
-pub const MAX_RECIPE_TREE: usize = 64;
 /// Maximum number of recent events retained.
 pub const MAX_RECENT_EVENTS: usize = 64;
 /// Largest accepted manual health or mana restoration report, in whole pool units.
 pub const MAX_RESTORATION_REPORT: i32 = 1_000_000;
-/// Maximum terrain axis accepted from match metadata.
-pub const MAX_TERRAIN_AXIS: u32 = 512;
 /// Messages a strict stream may deliver without a snapshot among them.
 pub const MAX_MESSAGES_WITHOUT_SNAPSHOT: usize = 4_096;
 

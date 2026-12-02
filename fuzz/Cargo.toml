@@ -15,7 +15,7 @@ cargo-fuzz = true
 bota_client_core = { path = "../crates/bota_client_core", features = ["ui"] }
 bota_core = { path = "../crates/bota_core" }
 bota_proto = { path = "../crates/bota_proto" }
-bota_replay = { path = "../crates/bota_replay" }
+bota_replay = { path = "../crates/bota_replay", features = ["reader"] }
 bota_server = { path = "../crates/bota_server" }
 libfuzzer-sys = "0.4"
 serde = "1"

@@ -6,47 +6,7 @@ use bota_proto::{
 };
 
 use super::fixtures::{counted, match_start, message, snapshot, wire};
-use crate::replay::{MAX_RECORDS_PER_POLL, ReplayPlayer};
-#[cfg(feature = "ui")]
-use crate::{App, Source};
-
-#[cfg(feature = "transport")]
-#[test]
-fn byte_backed_player_is_send_and_plays_on_a_headless_clock() {
-    use std::io::ErrorKind;
-    use std::time::Duration;
-
-    use crate::{MatchSource, ReplayStatus, SourceStatus};
-
-    fn sendable_source(player: impl MatchSource + Send + 'static) -> Box<dyn MatchSource + Send> {
-        Box::new(player)
-    }
-
-    let player = ReplayPlayer::from_bytes(wire(&[match_start(30), snapshot(0), snapshot(1)]));
-    let mut source = sendable_source(player);
-    let mut out = Vec::new();
-    assert_eq!(source.status(), SourceStatus::Replay(ReplayStatus::Loading));
-    source.poll(Duration::ZERO, &mut out);
-    assert_eq!(out.len(), 2);
-    assert_eq!(
-        source
-            .send(&bota_proto::ClientMsg::Pong)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::Unsupported
-    );
-    source.playback().unwrap().set_paused(true);
-    source.poll(Duration::from_secs(1), &mut out);
-    assert_eq!(source.status(), SourceStatus::Replay(ReplayStatus::Paused));
-    assert_eq!(out.len(), 2);
-    source.playback().unwrap().advance_ticks(1);
-    source.poll(Duration::ZERO, &mut out);
-    assert_eq!(out.pop(), Some(message(snapshot(1))));
-    assert_eq!(
-        source.status(),
-        SourceStatus::Replay(ReplayStatus::Finished)
-    );
-}
+use crate::reader::{MAX_RECORDS_PER_POLL, ReplayPlayer};
 
 fn started_player(rate: u16, ticks: u32) -> ReplayPlayer {
     let mut records = vec![match_start(rate)];
@@ -96,7 +56,7 @@ fn pause_freezes_elapsed_time_and_step_queues_one_tick_without_reading() {
     player.poll(0.0);
     player.poll(0.0);
     player.paused = true;
-    assert_eq!(player.status(), crate::ReplayStatus::Paused);
+    assert_eq!(player.status(), crate::reader::ReplayStatus::Paused);
     let before = (bytes.load(Ordering::Relaxed), calls.load(Ordering::Relaxed));
     for _ in 0..10 {
         assert!(player.poll(60.0).is_empty());
@@ -230,41 +190,6 @@ fn future_orders_block_following_events_until_their_tick() {
         player.poll(0.0),
         vec![message(future[2].clone()), message(future[1].clone())]
     );
-}
-
-#[cfg(feature = "ui")]
-#[test]
-fn stepping_delivers_orders_to_the_app_in_the_same_batch_as_their_events() {
-    let mut records = vec![match_start(30)];
-    records.extend(tick_records(0));
-    records.extend(tick_records(1));
-    let player = ReplayPlayer::from_reader(Cursor::new(wire(&records)));
-    let mut app = App::new(Source::Replay(Box::new(player)));
-    for message in app.source.poll(0.0) {
-        app.handle(message);
-    }
-    for message in app.source.poll(0.0) {
-        app.handle(message);
-    }
-    let Source::Replay(player) = &mut app.source else {
-        unreachable!()
-    };
-    player.paused = true;
-    player.advance_ticks(1.0);
-
-    for message in app.source.poll(60.0) {
-        app.handle(message);
-    }
-
-    assert!(
-        !app.lost,
-        "{:?}",
-        app.feed.iter().map(|l| l.kind.clone()).collect::<Vec<_>>()
-    );
-    assert_eq!(app.view().unwrap().tick, 1);
-    assert_eq!(app.shown_orders.len(), 1);
-    assert_eq!(app.shown_orders[0].tick, 1);
-    assert_eq!(app.feed.len(), 2);
 }
 
 #[test]

@@ -6,7 +6,7 @@ use bota_core::WIRE_FINGERPRINT;
 use bota_proto::{MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, fingerprint_to_hex};
 
 use super::fixtures::{counted, frames, snapshot, wire};
-use crate::replay::{MAX_READS_PER_POLL, ReplayPlayer, ReplayRefusal};
+use crate::reader::{MAX_READS_PER_POLL, ReplayPlayer, ReplayRefusal};
 
 fn assert_rejected(bytes: Vec<u8>, kind: io::ErrorKind, detail: &str) {
     assert_refused_at(bytes, kind, &format!("replay record 1 at byte 0: {detail}"));
@@ -38,7 +38,7 @@ fn assert_failed(bytes: Vec<u8>, check: impl FnOnce(&io::Error)) {
     check(player.error().expect("invalid input must be reported"));
     assert!(!player.finished());
     assert!(player.paused);
-    assert_eq!(player.status(), crate::ReplayStatus::Error);
+    assert_eq!(player.status(), crate::reader::ReplayStatus::Error);
     let before = (read.load(Ordering::Relaxed), calls.load(Ordering::Relaxed));
     player.advance_ticks(1.0);
     assert!(player.poll(1.0).is_empty());
@@ -173,7 +173,7 @@ fn clean_eof_is_terminal_and_is_not_an_error() {
 
     assert!(player.finished());
     assert!(player.error().is_none());
-    assert_eq!(player.status(), crate::ReplayStatus::Finished);
+    assert_eq!(player.status(), crate::reader::ReplayStatus::Finished);
     let before = (bytes.load(Ordering::Relaxed), calls.load(Ordering::Relaxed));
     assert!(player.poll(60.0).is_empty());
     assert_eq!(
@@ -214,7 +214,7 @@ fn repeated_interruptions_yield_at_the_read_budget_and_resume() {
     assert_eq!(calls.load(Ordering::Relaxed), MAX_READS_PER_POLL);
     assert_eq!(player.bytes_read(), 0);
     assert!(player.error().is_none());
-    assert_eq!(player.status(), crate::ReplayStatus::Loading);
+    assert_eq!(player.status(), crate::reader::ReplayStatus::Loading);
     assert_eq!(player.poll(60.0).len(), 1);
 }
 
@@ -359,7 +359,7 @@ fn plain_replay_of_len(total: u64) -> (PlainReplayStream, Arc<AtomicU64>) {
 
 #[test]
 fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
-    let ceiling = crate::MAX_REPLAY_FILE_BYTES;
+    let ceiling = crate::reader::MAX_REPLAY_FILE_BYTES;
     // Exact ceiling passes cleanly.
     let (stream, pulled) = plain_replay_of_len(ceiling);
     let mut player = ReplayPlayer::from_reader(stream);

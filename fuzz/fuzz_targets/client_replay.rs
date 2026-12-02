@@ -8,8 +8,8 @@
 //! trailer walk and its bounds).
 #![no_main]
 
-use bota_client_core::ZSTD_MAGIC;
 use bota_client_core::{App, ReplayPlayer, Source};
+use bota_replay::reader::ZSTD_MAGIC;
 use bota_proto::{ReplayHeader, ReplayRecord, encode_frame_to_vec};
 use libfuzzer_sys::fuzz_target;
 

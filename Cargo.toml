@@ -55,6 +55,7 @@ criterion = { version = "=0.8.2", default-features = false }
 bota_dev_features = { path = "crates/bota_dev_features" }
 # Source 2 `.dem` replay decoder, sibling workspace repository (used only by `bota_brp_from_dem`).
 dotadem = { path = "../dotadem", default-features = false }
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 zstd = { version = "0.14.3", default-features = false }
 
 [workspace.lints.clippy]

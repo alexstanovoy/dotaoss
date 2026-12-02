@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bota_proto::{EntityId, EventKind, MAX_PAYLOAD_LEN, ReplayRecord, ServerMsg, SlotId};
 
 use super::fixtures::{CountedRead, counted, frames, header, message, snapshot, wire};
-use crate::replay::{
+use crate::reader::{
     MAX_BYTES_PER_POLL, MAX_READS_PER_POLL, MAX_RECORDS_PER_POLL, REPLAY_BUFFER_CAPACITY,
     ReplayPlayer,
 };
@@ -245,7 +245,7 @@ fn maximum_payload_spans_polls_without_exceeding_byte_or_read_budgets() {
         }
     }
     assert_eq!(received, vec![message(record), message(snapshot(0))]);
-    assert_eq!(player.status(), crate::ReplayStatus::Playing);
+    assert_eq!(player.status(), crate::reader::ReplayStatus::Playing);
 }
 
 #[test]
@@ -259,7 +259,7 @@ fn read_call_budget_yields_with_a_partial_payload_and_preserves_loading_clock() 
     let mut player = ReplayPlayer::from_reader(reader);
     assert!(player.poll(60.0).is_empty());
     assert_eq!(calls.load(Ordering::Relaxed), MAX_READS_PER_POLL);
-    assert_eq!(player.status(), crate::ReplayStatus::Loading);
+    assert_eq!(player.status(), crate::reader::ReplayStatus::Loading);
     let mut received = Vec::new();
     for _ in 0..8 {
         let before = calls.load(Ordering::Relaxed);
@@ -283,7 +283,7 @@ fn queued_seek_completes_under_backpressure_without_adding_elapsed_time() {
     let mut received = Vec::new();
     for _ in 0..4 {
         received.extend(player.poll(60.0));
-        if player.status() != crate::ReplayStatus::CatchingUp {
+        if player.status() != crate::reader::ReplayStatus::CatchingUp {
             break;
         }
     }

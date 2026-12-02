@@ -125,7 +125,7 @@ fn friend_dropping_then_back(address: &str, back: &Sender<()>) -> (Team, u32) {
 fn recorded_leaves(path: &std::path::Path) -> Vec<bota_proto::MatchLeave> {
     use std::io::Read;
     let mut stream =
-        bota_client_core::UnpackedReplay::new(std::fs::File::open(path).expect("replay"));
+        bota_replay::reader::UnpackedReplay::new(std::fs::File::open(path).expect("replay"));
     let mut reader = bota_proto::FrameReader::new();
     let mut buffer = [0_u8; 64 * 1024];
     let mut last_snapshot = 0;
@@ -225,11 +225,12 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
     assert!(report.stats.leaves[1].tick < report.stats.duration);
     assert_eq!(recorded_leaves(&replay), report.stats.leaves);
     let bytes = std::fs::read(&meta).expect("metadata");
-    let rebuilt = bota_client_core::meta_of_replay(std::fs::File::open(&replay).expect("replay"))
-        .expect("offline metadata");
+    let rebuilt =
+        bota_replay::reader::meta_of_replay(std::fs::File::open(&replay).expect("replay"))
+            .expect("offline metadata");
     assert_eq!(
         rebuilt,
-        bota_client_core::ReplayMeta::Whole(bytes.clone()),
+        bota_replay::reader::ReplayMeta::Whole(bytes.clone()),
         "live and offline recording agree"
     );
     let recorded = bota_replay::meta::decode(&bytes).expect("read metadata");

@@ -22,7 +22,8 @@ thiserror = { version = "2.0.20", default-features = false }
 zstd = { workspace = true }
 
 [dev-dependencies]
-bota_client_core = { workspace = true, features = ["ui"] }
+bota_client_core.workspace = true
+bota_replay = { workspace = true, features = ["reader"] }
 bota_dev_features.workspace = true
 sha2.workspace = true
 

@@ -171,7 +171,7 @@ mod tests {
         }
         assert!(writer.finish(), "the size cap closed the replay");
         let size = std::fs::metadata(&path).expect("the replay").len();
-        let mut player = bota_client_core::ReplayPlayer::load(&path).expect("a player");
+        let mut player = bota_replay::reader::ReplayPlayer::load(&path).expect("a player");
         for _ in 0..100_000 {
             if player.finished() || player.error().is_some() {
                 break;
@@ -239,7 +239,7 @@ mod tests {
                 assert!(size <= cap, "cap {cap} seed {seed}: {size} > {cap}");
                 let mut unpacked = Vec::new();
                 std::io::Read::read_to_end(
-                    &mut bota_client_core::UnpackedReplay::new(
+                    &mut bota_replay::reader::UnpackedReplay::new(
                         std::fs::File::open(&path).expect("file"),
                     ),
                     &mut unpacked,

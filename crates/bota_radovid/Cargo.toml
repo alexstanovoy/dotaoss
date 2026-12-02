@@ -40,6 +40,7 @@ required-features = ["e2e"]
 bota_client_core = { workspace = true, features = ["ui"] }   # as the client core's own test build has it
 bota_dev_features.workspace = true
 bota_core = { workspace = true }
+bota_replay = { workspace = true, features = ["reader"] }
 
 [lints]
 workspace = true

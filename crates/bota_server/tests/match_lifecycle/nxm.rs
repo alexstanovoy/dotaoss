@@ -12,12 +12,13 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use bota_client_core::{ClientSession, IssuedOrder, Link, Outcome, Transport, UnpackedReplay};
+use bota_client_core::{ClientSession, IssuedOrder, Link, Outcome, Transport};
 use bota_core::{creep_spawn_pos, map_of, rules};
 use bota_proto::{
     Cheat, ClientMsg, CreepTier, EntityId, EventKind, FrameReader, HeroId, MapId, Order,
     ReplayRecord, SeatKey, ServerMsg, Target, Team, TickMode, UnitKind, Vec2,
 };
+use bota_replay::reader::UnpackedReplay;
 use bota_server::game_loop::{DEFAULT_IDLE_TIMEOUT, MatchEnd, ServerOpts, check_opts, run};
 use bota_server::lobby::ReservedSeat;
 

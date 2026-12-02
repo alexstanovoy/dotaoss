@@ -14,7 +14,7 @@ use bota_proto::{
     UnitView, Vec2, WorldView,
 };
 
-use crate::match_static::MatchStatic;
+use crate::match_info::MatchGeometry;
 use crate::sight::SightGround;
 
 /// Visibility query abstraction: uses geometric [`SightGround`] (terrain cliffs, `SightBlock`
@@ -78,14 +78,14 @@ impl<'a> SightOracle<'a> {
 
     fn static_trees(&self) -> Option<&[Vec2]> {
         match self {
-            Self::Geometric { ground, .. } => Some(ground.statics().trees()),
+            Self::Geometric { ground, .. } => Some(ground.geometry().trees()),
             Self::Fallback { .. } => None,
         }
     }
 
     fn pregame_ticks(&self) -> Option<u32> {
         match self {
-            Self::Geometric { ground, .. } => Some(ground.statics().metadata().rules.pregame_ticks),
+            Self::Geometric { ground, .. } => Some(ground.geometry().rules().pregame_ticks),
             Self::Fallback { .. } => None,
         }
     }
@@ -1490,6 +1490,13 @@ fn project_heard(
     visible.then_some(told)
 }
 
+#[derive(Clone, Debug, Default)]
+struct ActiveDisguise {
+    bodies: BTreeSet<EntityId>,
+    exposed: bool,
+    mischief_exposed: bool,
+}
+
 /// Stateful, geometrically exact team-perspective FoW projector for fogless spectator `.brp`
 /// streams.
 ///
@@ -1508,17 +1515,10 @@ fn project_heard(
 /// - tracks the previous and current tick's raw visibility state so `Events` (including non-hero
 ///   `Died` and finished `Teleported`) and `Orders` are projected cleanly without leaking global
 ///   handles or fogged facts.
-#[derive(Clone, Debug, Default)]
-struct ActiveDisguise {
-    bodies: BTreeSet<EntityId>,
-    exposed: bool,
-    mischief_exposed: bool,
-}
-
 #[derive(Clone, Debug)]
 pub struct TeamProjector {
     team: Team,
-    statics: Option<Arc<MatchStatic>>,
+    statics: Option<Arc<MatchGeometry>>,
     sight_ground: Option<SightGround>,
     // Per-team entity handle remapping (`raw -> local idx`, `generation = 0`).
     raw_to_local: BTreeMap<EntityId, u32>,
@@ -1598,20 +1598,20 @@ impl TeamProjector {
         }
     }
 
-    /// Creates a projector pre-initialized with [`MatchStatic`] for geometric [`SightGround`]
+    /// Creates a projector pre-initialized with [`MatchGeometry`] for geometric [`SightGround`]
     /// visibility from the first snapshot.
     #[must_use]
-    pub fn with_statics(team: Team, statics: Arc<MatchStatic>) -> Self {
+    pub fn with_statics(team: Team, statics: Arc<MatchGeometry>) -> Self {
         let mut p = Self::new(team);
         p.set_statics(statics);
         p
     }
 
-    /// Attaches [`MatchStatic`] geometry to enable geometric [`SightGround`] visibility.
-    pub fn set_statics(&mut self, statics: Arc<MatchStatic>) {
+    /// Attaches [`MatchGeometry`] to enable geometric [`SightGround`] visibility.
+    pub fn set_statics(&mut self, statics: Arc<MatchGeometry>) {
         if self.next_local == 0 {
-            let mut mix = u64::from(statics.metadata().map.0)
-                ^ (u64::from(statics.metadata().pregame_ticks) << 16);
+            let mut mix =
+                u64::from(statics.map().0) ^ (u64::from(statics.rules().pregame_ticks) << 16);
             for pick in statics.roster() {
                 mix = mix.rotate_left(7) ^ (u64::from(pick.slot.0) << 16) ^ u64::from(pick.hero.0);
             }
@@ -1898,7 +1898,7 @@ impl TeamProjector {
                 if self.next_local == 0 {
                     self.handle_rng ^= info.match_id.wrapping_mul(0x9E37_79B9_7F4A_7C15);
                 }
-                if let Ok(statics) = MatchStatic::new(info) {
+                if let Ok(statics) = MatchGeometry::new(info) {
                     self.set_statics(statics);
                 }
                 msg.clone()
@@ -3080,14 +3080,6 @@ mod tests {
                 ..bota_core::rules_for(MapId(0), RulePreset::SoloMid)
             },
         };
-        let statics = MatchStatic::new(&info).expect("valid statics");
-        let mut seat = crate::ClientSession::seat(
-            Arc::clone(&statics),
-            SlotId(0),
-            Some(HeroId::PUDGE),
-            crate::SessionOptions::default(),
-        )
-        .expect("seat session");
         let mut proj = TeamProjector::new(Team::Radiant);
         let _ = proj.project_msg(&ServerMsg::MatchStart { info });
 
@@ -3200,15 +3192,16 @@ mod tests {
                 .iter()
                 .all(|u| u.id.generation == 0 && u.id != own_raw)
         );
-        seat.ingest(msg1, &mut ())
-            .expect("seat accepts remapped snap 1");
-        let ev1 = proj
-            .project_msg(&ServerMsg::Events {
+        assert_eq!(
+            proj.project_msg(&ServerMsg::Events {
                 tick: 1,
-                events: Vec::new(),
-            })
-            .expect("projected events");
-        seat.ingest(ev1, &mut ()).expect("seat accepts events 1");
+                events: Vec::new()
+            }),
+            Some(ServerMsg::Events {
+                tick: 1,
+                events: Vec::new()
+            }),
+        );
 
         // Tick 2: enemy hero + illusion appear on low ground; illusion wears real hero's sheet (level 7).
         let mut enemy_vis = enemy_fog.clone();
@@ -3258,15 +3251,16 @@ mod tests {
             7,
             "wear_sheet must mask visible enemy illusion with real hero's sheet"
         );
-        seat.ingest(msg2, &mut ())
-            .expect("seat accepts remapped snap 2");
-        let ev2 = proj
-            .project_msg(&ServerMsg::Events {
+        assert_eq!(
+            proj.project_msg(&ServerMsg::Events {
                 tick: 2,
-                events: Vec::new(),
-            })
-            .expect("projected events");
-        seat.ingest(ev2, &mut ()).expect("seat accepts events 2");
+                events: Vec::new()
+            }),
+            Some(ServerMsg::Events {
+                tick: 2,
+                events: Vec::new()
+            }),
+        );
 
         // Tick 3: enemy returns to fog and levels up to 9 -> must stay frozen at level 7, seen_at Some(2)!
         enemy_fog.level = 9;
@@ -3290,8 +3284,6 @@ mod tests {
             "fogged enemy level must stay frozen at last seen level"
         );
         assert_eq!(v3.player(SlotId(1)).unwrap().seen_at, Some(2));
-        seat.ingest(msg3, &mut ())
-            .expect("seat accepts remapped snap 3");
     }
 
     #[test]

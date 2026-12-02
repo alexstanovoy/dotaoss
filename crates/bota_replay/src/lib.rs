@@ -8,14 +8,22 @@
 //! records a replay holds, in the server while the match runs, or in any tool over a replay of
 //! the same wire; the [`trailer`] carries it inside a replay without a record of its own.
 //!
-//! Nothing here is wording, layout or a derived number (a rate, a curve, a highlight): those are
-//! a client's.
+//! Enable `reader` for streaming playback, metadata recovery, and team perspective projection
+//! on native and wasm32 targets. Enable `writer` to record replays on native targets.
 
 #![forbid(unsafe_code)]
 
 pub mod limits;
+pub mod match_info;
 pub mod meta;
+#[cfg(feature = "reader")]
+pub mod project;
+#[cfg(feature = "reader")]
+pub mod reader;
+pub mod sight;
 pub mod trailer;
+mod unit_definition;
+pub use unit_definition::unit_definition;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 pub mod writer;
 

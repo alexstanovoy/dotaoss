@@ -4,9 +4,10 @@
 use std::net::TcpListener;
 use std::thread;
 
-use bota_client_core::{IssuedOrder, Link, UnpackedReplay, play};
+use bota_client_core::{IssuedOrder, Link, play};
 use bota_core::fountain_pos;
 use bota_proto::{FrameReader, HeroId, Order, ReplayRecord, ServerMsg, Target};
+use bota_replay::reader::UnpackedReplay;
 use bota_server::game_loop::{MatchEnd, ServerOpts, run};
 
 fn opts() -> ServerOpts {

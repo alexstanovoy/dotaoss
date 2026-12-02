@@ -9,11 +9,12 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bota_client_core::{ClientSession, IssuedOrder, Link, Transport, UnpackedReplay};
+use bota_client_core::{ClientSession, IssuedOrder, Link, Transport};
 use bota_proto::{
     Cheat, ClientMsg, EventKind, FrameReader, HeroId, Order, ReplayRecord, ServerMsg, Target, Team,
     UnitKind,
 };
+use bota_replay::reader::UnpackedReplay;
 use bota_server::game_loop::{MatchEnd, ServerOpts, run_with};
 use bota_server::outside::{LimitClock, ManualClock, Outside, StopRequest};
 

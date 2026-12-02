@@ -11,9 +11,9 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use bota_client_core::{ReplayPlayer, UnpackedReplay};
 use bota_core::{ADMITTED_WIRES, AdmittedWire};
 use bota_proto::{FrameReader, ItemId, ReplayRecord, ServerMsg, fingerprint_to_hex};
+use bota_replay::reader::{ReplayPlayer, UnpackedReplay};
 
 /// Where the corpora are kept, one directory a wire.
 fn corpora() -> PathBuf {

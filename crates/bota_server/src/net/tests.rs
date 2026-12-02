@@ -243,7 +243,7 @@ impl RunningServer {
 fn read_replay(path: &std::path::Path) -> Option<Vec<u8>> {
     let file = std::fs::File::open(path).ok()?;
     let mut bytes = Vec::new();
-    bota_client_core::UnpackedReplay::new(file)
+    bota_replay::reader::UnpackedReplay::new(file)
         .read_to_end(&mut bytes)
         .ok()?;
     Some(bytes)

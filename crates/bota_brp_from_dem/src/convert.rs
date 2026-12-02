@@ -6555,7 +6555,7 @@ mod tests {
         assert!(!writer.finish(), "replay must not truncate");
 
         let file = std::fs::File::open(&path).expect("open replay");
-        let mut unpacker = bota_client_core::UnpackedReplay::new(std::io::BufReader::new(file));
+        let mut unpacker = bota_replay::reader::UnpackedReplay::new(std::io::BufReader::new(file));
         let mut reader = bota_proto::FrameReader::new();
         let mut chunk = [0u8; 64 * 1024];
         let mut pauses = Vec::new();

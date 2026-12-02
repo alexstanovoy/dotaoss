@@ -24,15 +24,15 @@ pub const MAX_REPLAY_WINDOW: u64 = 8 << 20;
 pub const MAX_REPLAY_INFLATION: u64 = 1024;
 
 /// A replay unpacks to at most this many bytes, whatever its inflation: matches the server
-/// recorder's default unpacked ceiling (`bota_replay::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES`),
+/// recorder's default unpacked ceiling (`crate::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES`),
 /// covering `MAX_REPLAY_TICKS` (6 hours + 90 s pregame = 650,700 ticks) at
 /// `REPLAY_BYTES_PER_TICK_BUDGET` (24 KiB/tick, ~14.89 GiB) with headroom for match setup, chat
 /// and heavy teamfight ticks.
-pub const MAX_REPLAY_UNPACKED_BYTES: u64 = bota_replay::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES;
+pub const MAX_REPLAY_UNPACKED_BYTES: u64 = crate::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES;
 
 /// A replay file is read to at most this many bytes, the trailer included: matches the server
-/// recorder's default file cap (`bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES`, 256 MiB).
-pub const MAX_REPLAY_FILE_BYTES: u64 = bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
+/// recorder's default file cap (`crate::limits::DEFAULT_REPLAY_MAX_BYTES`, 256 MiB).
+pub const MAX_REPLAY_FILE_BYTES: u64 = crate::limits::DEFAULT_REPLAY_MAX_BYTES;
 
 /// The frames of a packed replay, unpacked as they are read.
 pub struct UnpackedReplay<R: Read = Box<dyn Read>> {
@@ -66,18 +66,17 @@ pub const MAX_TRAILER_FRAMES: usize = 4;
 
 // The reader's ceilings must never sit below what the server's default recorder writes.
 const _: () = {
-    assert!(MAX_REPLAY_UNPACKED_BYTES >= bota_replay::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES);
+    assert!(MAX_REPLAY_UNPACKED_BYTES >= crate::limits::DEFAULT_REPLAY_MAX_UNPACKED_BYTES);
     assert!(
         MAX_REPLAY_UNPACKED_BYTES
-            >= bota_replay::limits::MAX_REPLAY_TICKS
-                * bota_replay::limits::REPLAY_BYTES_PER_TICK_BUDGET
+            >= crate::limits::MAX_REPLAY_TICKS * crate::limits::REPLAY_BYTES_PER_TICK_BUDGET
     );
-    assert!(MAX_REPLAY_FILE_BYTES >= bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES);
+    assert!(MAX_REPLAY_FILE_BYTES >= crate::limits::DEFAULT_REPLAY_MAX_BYTES);
     assert!(
         MAX_TRAILER_BYTES
-            >= bota_replay::limits::MAX_META_BYTES
-                + bota_replay::limits::END_RESERVE_BYTES
-                + bota_replay::trailer::OVERHEAD
+            >= crate::limits::MAX_META_BYTES
+                + crate::limits::END_RESERVE_BYTES
+                + crate::trailer::OVERHEAD
     );
 };
 
@@ -95,7 +94,7 @@ impl<R: Read> Counted<R> {
     /// but at most [`MAX_TRAILER_FRAMES`] skippable frames (RFC 8878: magic
     /// `0x184D2A50..=0x184D2A5F`, a length, that many bytes) of [`MAX_TRAILER_BYTES`] together,
     /// which a decoder ignores. The metadata a replay carries is one (see
-    /// `bota_replay::trailer`).
+    /// `crate::trailer`).
     fn why_not_a_trailer(&mut self) -> io::Result<Option<String>> {
         let mut bytes_left = MAX_TRAILER_BYTES as u64;
         for frame in 0..=MAX_TRAILER_FRAMES {
