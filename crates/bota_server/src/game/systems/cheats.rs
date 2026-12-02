@@ -47,47 +47,25 @@ impl World {
                 target,
                 control,
                 ticks,
-            } => {
-                if let Some(mark) = unit.and_then(|unit| self.cheat_target(unit, target).ok()) {
-                    self.put_modifier(
-                        mark,
-                        crate::game::Modifier::new(
-                            bota_core::ModifierKind::Control {
-                                control,
-                                effect: bota_core::control_effect(control),
-                            },
-                            None,
-                            None,
-                            Some(ticks),
-                        ),
-                    );
-                }
-            }
+            } => self.cheat_put_modifier(
+                unit,
+                target,
+                bota_core::ModifierKind::Control {
+                    control,
+                    effect: bota_core::control_effect(control),
+                },
+                ticks,
+            ),
             Cheat::Stun { target, ticks } => {
-                if let Some(mark) = unit.and_then(|unit| self.cheat_target(unit, target).ok()) {
-                    self.put_modifier(
-                        mark,
-                        crate::game::Modifier::new(
-                            bota_core::ModifierKind::Stunned,
-                            None,
-                            None,
-                            Some(ticks),
-                        ),
-                    );
-                }
+                self.cheat_put_modifier(unit, target, bota_core::ModifierKind::Stunned, ticks);
             }
             Cheat::SpellImmunity { target, ticks } => {
-                if let Some(mark) = unit.and_then(|unit| self.cheat_target(unit, target).ok()) {
-                    self.put_modifier(
-                        mark,
-                        crate::game::Modifier::new(
-                            bota_core::ModifierKind::SpellImmunity,
-                            None,
-                            None,
-                            Some(ticks),
-                        ),
-                    );
-                }
+                self.cheat_put_modifier(
+                    unit,
+                    target,
+                    bota_core::ModifierKind::SpellImmunity,
+                    ticks,
+                );
             }
             Cheat::Damage {
                 target,
@@ -242,16 +220,12 @@ impl World {
                 }
             }
             Cheat::MaxAbilities => {
-                if let Some(seat) = hero_seat
-                    && let Some(hero) = self.seats[seat].unit
-                {
+                if let Some(hero) = hero_seat.and_then(|s| self.seats[s].unit) {
                     self.learn_all(hero);
                 }
             }
             Cheat::LearnAbility { slot } => {
-                if let Some(seat) = hero_seat
-                    && let Some(hero) = self.seats[seat].unit
-                {
+                if let Some(hero) = hero_seat.and_then(|s| self.seats[s].unit) {
                     self.raise_ability(hero, usize::from(slot));
                 }
             }
@@ -273,9 +247,7 @@ impl World {
                 }
             }
             Cheat::UnlearnAbilities => {
-                if let Some(seat) = hero_seat
-                    && let Some(hero) = self.seats[seat].unit
-                {
+                if let Some(hero) = hero_seat.and_then(|s| self.seats[s].unit) {
                     self.unlearn_all(hero);
                 }
             }
@@ -311,6 +283,21 @@ impl World {
                 }
                 self.ensure_neutral_offers();
             }
+        }
+    }
+
+    fn cheat_put_modifier(
+        &mut self,
+        unit: Option<Entity>,
+        target: Target,
+        kind: bota_core::ModifierKind,
+        ticks: u32,
+    ) {
+        if let Some(mark) = unit.and_then(|u| self.cheat_target(u, target).ok()) {
+            self.put_modifier(
+                mark,
+                crate::game::Modifier::new(kind, None, None, Some(ticks)),
+            );
         }
     }
 
@@ -448,10 +435,7 @@ impl World {
                     return Err(RejectReason::BadCheat);
                 }
             }
-            Cheat::ApplyModifier { target, .. } => {
-                self.cheat_target(living(unit)?, *target)?;
-            }
-            Cheat::ClearModifiers { target } => {
+            Cheat::ApplyModifier { target, .. } | Cheat::ClearModifiers { target } => {
                 self.cheat_target(living(unit)?, *target)?;
             }
             Cheat::Item { .. } => hero_unit(unit)?,
@@ -460,11 +444,7 @@ impl World {
                     return Err(RejectReason::BadCheat);
                 }
                 let side = if *enemy {
-                    if seat.team == Team::Radiant {
-                        Team::Dire
-                    } else {
-                        Team::Radiant
-                    }
+                    super::fight::other_side(seat.team)
                 } else {
                     seat.team
                 };
@@ -490,25 +470,19 @@ impl World {
             Cheat::RemoveHero => {
                 let unit = unit.ok_or(RejectReason::HeroDead)?;
                 hero_unit(Some(unit))?;
-                let created = self
+                if !self
                     .seats
                     .iter()
-                    .any(|seat| seat.created && seat.unit == Some(unit));
-                if !created {
+                    .any(|seat| seat.created && seat.unit == Some(unit))
+                {
                     return Err(RejectReason::BadCheat);
                 }
             }
-            Cheat::Restore { .. } => {
-                let unit = unit.ok_or(RejectReason::HeroDead)?;
-                hero_unit(Some(unit))?;
-                living(Some(unit))?;
-            }
-            Cheat::MaxAbilities | Cheat::UnlearnAbilities => {
-                let unit = unit.ok_or(RejectReason::HeroDead)?;
-                hero_unit(Some(unit))?;
-                living(Some(unit))?;
-            }
-            Cheat::ToggleUpgrade { .. } | Cheat::RefreshHero { .. } => {
+            Cheat::Restore { .. }
+            | Cheat::MaxAbilities
+            | Cheat::UnlearnAbilities
+            | Cheat::ToggleUpgrade { .. }
+            | Cheat::RefreshHero { .. } => {
                 let unit = unit.ok_or(RejectReason::HeroDead)?;
                 hero_unit(Some(unit))?;
                 living(Some(unit))?;
@@ -607,6 +581,20 @@ impl World {
     /// pools and nothing on cooldown, every seat's item waits gone, and both
     /// Glyphs ready. Buyback stays as it is: Dota's refresh calls none of
     /// its setters.
+    fn refresh_unit_spells(&mut self, unit: Entity) {
+        if let Some(book) = self.abilities.get_mut(unit) {
+            for slot in book.slots.iter_mut() {
+                slot.cooldown = 0;
+            }
+        }
+        if let Some(bag) = self.inventory.get_mut(unit) {
+            for stack in bag.every_stack_mut() {
+                refresh_item_stack(stack);
+            }
+        }
+        self.refresh_unit_internal_cooldowns(unit);
+    }
+
     fn refresh_all(&mut self) {
         let heroes: Vec<Entity> = self
             .entities
@@ -615,17 +603,7 @@ impl World {
             .collect();
         for unit in heroes {
             self.fill_pools(unit);
-            if let Some(book) = self.abilities.get_mut(unit) {
-                for slot in book.slots.iter_mut() {
-                    slot.cooldown = 0;
-                }
-            }
-            if let Some(bag) = self.inventory.get_mut(unit) {
-                for stack in bag.every_stack_mut() {
-                    refresh_item_stack(stack);
-                }
-            }
-            self.refresh_unit_internal_cooldowns(unit);
+            self.refresh_unit_spells(unit);
         }
         for seat in &mut self.seats {
             seat.item_clocks.clear();
@@ -633,8 +611,6 @@ impl World {
         self.body_item_clocks = crate::engine::Table::new();
         let now = self.tick;
         for glyph in &mut self.glyphs {
-            // The game's refresh cheat brings the next charge now and ends the wait between
-            // uses.
             let mut held = glyph.held(now);
             if held.charges < rules::GLYPH_MAX_CHARGES {
                 held.next_charge = Some(now);
@@ -651,17 +627,7 @@ impl World {
             self.fill_pools(hero);
         }
         if spells {
-            if let Some(book) = self.abilities.get_mut(hero) {
-                for slot in book.slots.iter_mut() {
-                    slot.cooldown = 0;
-                }
-            }
-            if let Some(bag) = self.inventory.get_mut(hero) {
-                for stack in bag.every_stack_mut() {
-                    refresh_item_stack(stack);
-                }
-            }
-            self.refresh_unit_internal_cooldowns(hero);
+            self.refresh_unit_spells(hero);
             if let Some(seat) = self.seats.iter_mut().find(|seat| seat.unit == Some(hero)) {
                 seat.item_clocks.clear();
             }
@@ -906,7 +872,7 @@ impl World {
             self.set_level(courier, 1);
             self.errand.insert(courier, crate::game::Errand::None);
             self.inventory
-                .insert(courier, Inventory::empty(rules::INVENTORY_SLOTS));
+                .insert(courier, Inventory::empty(bota_proto::COURIER_ITEM_SLOTS));
         }
         self.raise_fallen_hero(seat, at);
     }

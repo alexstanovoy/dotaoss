@@ -42,9 +42,9 @@ fn team_bounty_earners(side: Team, killer_team: Option<Team>) -> Option<Team> {
 }
 
 impl World {
-    /// Hands out the gold that arrives on its own, to every seat: what
-    /// [`passive_gold_at`] owes for this tick of the clock, plus any carried
-    /// `bonus_gpm` (e.g. Greedy neutral enchantment).
+    /// Hands out passive gold (and carried `bonus_gpm`) every tick after the horn, and
+    /// redistributes abandoned players' held gold and passive income to active teammates every 1s
+    /// (`ECON-06`: `dota_gold_redistribute_time = 1.0`).
     pub fn passive_gold(&mut self) {
         let horn = self.schedule().horn;
         if self.clock() <= horn {
@@ -55,6 +55,9 @@ impl World {
         let ticks_per_min = u64::from(rules::TICKS_PER_SECOND) * 60;
         for index in 0..self.seats.len() {
             if self.seats[index].abandoned {
+                if due > 0 {
+                    self.seats[index].earn_gold(due, GoldPool::Reliable);
+                }
                 continue;
             }
             let mut gain = due;
@@ -86,6 +89,37 @@ impl World {
                 self.award_gold(index, gain, GoldPool::Reliable);
             }
         }
+        if since.is_multiple_of(rules::TICKS_PER_SECOND) {
+            self.redistribute_abandoned_gold();
+        }
+    }
+
+    fn redistribute_abandoned_gold(&mut self) {
+        for index in 0..self.seats.len() {
+            if !self.seats[index].abandoned || self.seats[index].gold <= 0 {
+                continue;
+            }
+            let team = self.seats[index].team;
+            let mut allies = [0usize; bota_proto::MAX_SEATS];
+            let mut count = 0usize;
+            for (i, seat) in self.seats.iter().enumerate() {
+                if seat.team == team && !seat.abandoned {
+                    allies[count] = i;
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                continue;
+            }
+            let share = self.seats[index].gold / count as i32;
+            if share <= 0 {
+                continue;
+            }
+            self.seats[index].spend_gold(share * count as i32);
+            for &ally in &allies[..count] {
+                self.seats[ally].earn_gold(share, GoldPool::Reliable);
+            }
+        }
     }
 
     pub(crate) fn award_gold(&mut self, index: usize, amount: i32, pool: GoldPool) -> i32 {
@@ -108,7 +142,7 @@ impl World {
             return;
         }
         for index in 0..self.seats.len() {
-            if self.seats[index].unit.is_some() {
+            if self.seats[index].unit.is_some() && !self.seats[index].abandoned {
                 self.grant_xp(index, 1, events);
             }
         }
@@ -226,14 +260,14 @@ impl World {
             }
         }
         if side == Team::Neutral && self.kind.get(fallen) == Some(&UnitKind::CreepNeutral) {
-            self.grant_neutral_xp_around(at, xp, events);
+            self.grant_xp_around(at, None, xp, None, events);
             return (paid, awards);
         }
         let Some(earners) = killer_team else {
             return (paid, awards);
         };
         let killer_seat = fallen_seat.and(striker_seat);
-        self.grant_xp_around(at, earners, xp, killer_seat, events);
+        self.grant_xp_around(at, Some(earners), xp, killer_seat, events);
         if let Some(fallen_seat) = fallen_seat {
             self.award_cloak_and_dagger_xp(Some(fallen_seat), earners, killer_seat, events);
         } else if self.kind.get(fallen) == Some(&UnitKind::Courier) {
@@ -269,7 +303,7 @@ impl World {
             .get(fallen)
             .is_some_and(|&kind| kind_def(kind).lane_creep)
         {
-            self.grant_xp_around(at, other_side(side), denied_xp(xp), None, events);
+            self.grant_xp_around(at, Some(other_side(side)), denied_xp(xp), None, events);
         }
     }
 
@@ -426,12 +460,54 @@ impl World {
             .filter(|(entity, _)| self.entities.contains(*entity))
             .map(|(_, loot)| &loot.0)
             .filter(|item| {
-                item.id != bota_proto::ItemId::RAPIER
-                    && bota_core::item_def(item.id).is_none_or(|def| !def.drops_on_death)
+                !matches!(
+                    item.id,
+                    bota_proto::ItemId::RAPIER
+                        | bota_proto::ItemId::CHEESE
+                        | bota_proto::ItemId::REFRESHER_SHARD
+                        | bota_proto::ItemId::ROYALE_WITH_CHEESE
+                        | bota_proto::ItemId::ROSHANS_BANNER
+                        | bota_proto::ItemId::HORN_OF_BATTLE_GREATER
+                        | bota_proto::ItemId::AEGIS
+                ) && bota_core::item_def(item.id).is_none_or(|def| {
+                    !def.drops_on_death
+                        && def.key != "item_ultimate_scepter_roshan"
+                        && def.key != "item_aghanims_shard_roshan"
+                })
             });
+        let gifted_scepter_discount = if seat.upgrades.scepter_blessing && seat.scepter_gifted {
+            let blessing = bota_core::consumed_upgrade_value(bota_proto::HeroUpgrades {
+                scepter_blessing: true,
+                ..Default::default()
+            });
+            let scepter = bota_core::item_def(bota_core::SCEPTER_ITEM).map_or(4200, |d| d.cost);
+            blessing.saturating_sub(scepter)
+        } else {
+            0
+        };
+        let eaten_chainmail_worth = seat
+            .unit
+            .and_then(|u| self.modifiers.get(u))
+            .map_or(0, |m| {
+                m.active()
+                    .filter_map(|h| match h.kind {
+                        ModifierKind::Stacks { effect, stacks, .. }
+                            if effect == bota_proto::EffectId::ARMOR_POWER_CHAINMAIL =>
+                        {
+                            Some(i32::from(stacks))
+                        }
+                        _ => None,
+                    })
+                    .sum::<i32>()
+            })
+            .saturating_mul(
+                bota_core::item_def(bota_proto::ItemId::CHAINMAIL).map_or(550, |d| d.cost),
+            );
         let held = seat
             .gold
-            .saturating_add(bota_core::consumed_upgrade_value(seat.upgrades));
+            .saturating_add(bota_core::consumed_upgrade_value(seat.upgrades))
+            .saturating_sub(gifted_scepter_discount)
+            .saturating_add(eaten_chainmail_worth);
         let specialist_bags = self.inventory_role.iter().filter_map(|(unit, role)| {
             (role.counts_in_net_worth()
                 && self.team.get(unit) == Some(&seat.team)
@@ -878,39 +954,13 @@ impl World {
         self.seats.iter().position(|s| s.unit == Some(entity))
     }
 
-    /// Shares a fallen neutral creep's experience equally across ALL living heroes of BOTH teams
-    /// (`Radiant` and `Dire`) standing within [`rules::XP_RADIUS`].
-    fn grant_neutral_xp_around(&mut self, at: Vec2, amount: i32, events: &mut Vec<Event>) {
-        if amount <= 0 {
-            return;
-        }
-        let mut earners = self.seats_near(at, Team::Radiant, rules::XP_RADIUS, None);
-        earners.extend(self.seats_near(at, Team::Dire, rules::XP_RADIUS, None));
-        earners.retain(|&index| self.seats[index].unit.is_some_and(|unit| self.alive(unit)));
-        for index in 0..self.seats.len() {
-            if matches!(self.seats[index].team, Team::Radiant | Team::Dire)
-                && !earners.contains(&index)
-                && self
-                    .vengeance_illusion_pos(index)
-                    .is_some_and(|pos| pos.within(at, rules::units(rules::XP_RADIUS)))
-            {
-                earners.push(index);
-            }
-        }
-        if earners.is_empty() {
-            return;
-        }
-        let share = amount / earners.len() as i32;
-        for index in earners {
-            self.grant_xp(index, share, events);
-        }
-    }
-
-    /// Shares experience among a side's heroes standing near a spot.
+    /// Shares experience among living heroes near `at` (`team: None` shares across both sides for
+    /// neutral creeps; `Some(team)` shares within one side). Vengeful Spirit Scepter Strong
+    /// Illusion also earns XP for its dead owner within [`rules::XP_RADIUS`].
     fn grant_xp_around(
         &mut self,
         at: Vec2,
-        team: Team,
+        team: Option<Team>,
         amount: i32,
         always: Option<usize>,
         events: &mut Vec<Event>,
@@ -918,11 +968,21 @@ impl World {
         if amount <= 0 {
             return;
         }
-        let mut earners = self.seats_near(at, team, rules::XP_RADIUS, always);
+        let mut earners = match team {
+            Some(side) => self.seats_near(at, side, rules::XP_RADIUS, always),
+            None => {
+                let mut both = self.seats_near(at, Team::Radiant, rules::XP_RADIUS, None);
+                both.extend(self.seats_near(at, Team::Dire, rules::XP_RADIUS, None));
+                both
+            }
+        };
         earners.retain(|&index| self.seats[index].unit.is_some_and(|unit| self.alive(unit)));
-        // Vengeful Spirit Scepter Strong Illusion earns XP for its dead owner within XP_RADIUS.
         for index in 0..self.seats.len() {
-            if self.seats[index].team == team
+            let team_ok = match team {
+                Some(side) => self.seats[index].team == side,
+                None => matches!(self.seats[index].team, Team::Radiant | Team::Dire),
+            };
+            if team_ok
                 && !earners.contains(&index)
                 && self
                     .vengeance_illusion_pos(index)

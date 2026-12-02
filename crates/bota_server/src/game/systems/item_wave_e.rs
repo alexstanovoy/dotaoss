@@ -706,6 +706,19 @@ impl World {
         }
     }
 
+    /// U16 L6: `item_ultimate_scepter_roshan` auto-consumes on receipt by a hero without Scepter
+    /// Blessing (even with a full 9/9 bag); returns `false` when already blessed or non-hero.
+    pub(crate) fn try_auto_consume_roshan_scepter(&mut self, unit: Entity, item: ItemId) -> bool {
+        if !bota_core::item_def(item).is_some_and(|d| d.key == "item_ultimate_scepter_roshan")
+            || !self.grant_upgrade_on(unit, bota_core::HeroUpgrade::Scepter)
+        {
+            return false;
+        }
+        self.sync_shard_abilities();
+        self.ensure_stats(unit);
+        true
+    }
+
     pub(crate) fn receive_rapier(&self, unit: Entity, mut stack: ItemStack) -> ItemStack {
         if stack.id != ItemId::RAPIER {
             return stack;

@@ -264,12 +264,21 @@ impl World {
             cmd.order
         };
         let cmd = &Command { order, ..*cmd };
-        // Any command to a hero risen at its fountain ends its fountain
-        // invulnerability, a queued one too: moving, attacking, casting,
-        // and shop dealings alike ("until the respawning hero is issued a
-        // command", Liquipedia, *Hero (unit type)*). A cheat is no command
-        // to the hero.
-        if !matches!(cmd.order, Order::Cheat { .. })
+        // OBJ-11: Post-respawn FountainInvulnerable is stripped only by active unit orders
+        // (moving, attacking, casting, using/handling items), NOT by shop, learn, swap, or Glyph.
+        let breaks_fountain_invuln = matches!(
+            cmd.order,
+            Order::Move { .. }
+                | Order::MoveDirection { .. }
+                | Order::Patrol { .. }
+                | Order::Attack { .. }
+                | Order::Cast { .. }
+                | Order::Use { .. }
+                | Order::Put { .. }
+                | Order::Take { .. }
+                | Order::ConsumeEdda { .. }
+        );
+        if breaks_fountain_invuln
             && self
                 .seat(cmd.slot)
                 .is_some_and(|seat| seat.unit == Some(unit))
@@ -1441,17 +1450,17 @@ impl World {
         def: &bota_core::AbilityDef,
         target: &Target,
     ) -> Result<(Target, CastAimFlags), RejectReason> {
-        let scepter_totem = ability.id == bota_proto::AbilityId::ENCHANT_TOTEM
-            && self.has_scepter(unit)
+        use bota_proto::AbilityId as Ab;
+        let scepter = self.has_scepter(unit);
+        let id = ability.id;
+        let scepter_totem = id == Ab::ENCHANT_TOTEM
+            && scepter
             && (matches!(target, Target::None | Target::Pos(_))
-                || matches!(target, Target::Unit(id) if *id == wire_id(unit)));
-        let scepter_gush_point = ability.id == bota_proto::AbilityId::GUSH
-            && self.has_scepter(unit)
-            && matches!(target, Target::Pos(_));
-        let scepter_shadow_strike_point = ability.id == bota_proto::AbilityId::SHADOW_STRIKE
-            && self.has_scepter(unit)
-            && matches!(target, Target::Pos(_));
-        let talent_cold_feet_point = ability.id == bota_proto::AbilityId::COLD_FEET
+                || matches!(target, Target::Unit(u) if *u == wire_id(unit)));
+        let tricks_ally_cast =
+            id == Ab::TRICKS_OF_THE_TRADE && scepter && matches!(target, Target::Unit(_));
+        let scepter_eclipse = id == Ab::ECLIPSE && scepter;
+        let talent_cold_feet_point = id == Ab::COLD_FEET
             && self.lv_int(
                 unit,
                 &bota_core::heroes::ancient_apparition::data::ANCIENT_APPARITION_COLD_FEET_V
@@ -1459,54 +1468,32 @@ impl World {
                 0,
             ) > 0
             && matches!(target, Target::Pos(_));
-        let scepter_gaze_point = ability.id == bota_proto::AbilityId::SINISTER_GAZE
-            && self.has_scepter(unit)
-            && matches!(target, Target::Pos(_));
-        let tricks_ally_cast = ability.id == bota_proto::AbilityId::TRICKS_OF_THE_TRADE
-            && self.has_scepter(unit)
-            && matches!(target, Target::Unit(_));
-        let scepter_eclipse =
-            ability.id == bota_proto::AbilityId::ECLIPSE && self.has_scepter(unit);
-        let dead_shot_tree = ability.id == bota_proto::AbilityId::DEAD_SHOT
-            && matches!(target, Target::Pos(p) if self
-                .known_world(seat.team)
-                .nearest_known_tree(*p, bota_core::rules::units(150))
-                .is_some());
-        let grappling_claw_tree = ability.id == bota_proto::AbilityId::GRAPPLING_CLAW
-            && self.grappling_claw_tree_target(unit, *target).is_some();
-        let adjusted = self.ability_cast_target(unit, ability.id, *target);
-        let scepter_vortex = ability.id == bota_proto::AbilityId::ELECTRIC_VORTEX
-            && self.has_scepter(unit)
-            && matches!(adjusted, Target::None);
-        let remnant_in_place =
-            ability.id == bota_proto::AbilityId::STATIC_REMNANT && matches!(adjusted, Target::None);
-        let shard_overload = ability.id == bota_proto::AbilityId::OVERLOAD
-            && self.has_shard(unit)
-            && matches!(adjusted, Target::None);
-        let shard_cloak = ability.id == bota_proto::AbilityId::GRAVEKEEPERS_CLOAK
-            && self.has_shard(unit)
-            && matches!(adjusted, Target::None);
+        let adjusted = self.ability_cast_target(unit, id, *target);
         let allowed = scepter_totem
-            || scepter_gush_point
-            || scepter_shadow_strike_point
-            || talent_cold_feet_point
-            || scepter_gaze_point
             || tricks_ally_cast
             || scepter_eclipse
-            || dead_shot_tree
-            || grappling_claw_tree
-            || scepter_vortex
-            || remnant_in_place
-            || shard_overload
-            || shard_cloak
-            || bota_core::trap_cursor_cast(ability.id, ability.auto_cast, &adjusted)
+            || talent_cold_feet_point
+            || (scepter
+                && matches!(id, Ab::GUSH | Ab::SHADOW_STRIKE | Ab::SINISTER_GAZE)
+                && matches!(target, Target::Pos(_)))
+            || (id == Ab::DEAD_SHOT
+                && matches!(target, Target::Pos(p) if self
+                    .known_world(seat.team)
+                    .nearest_known_tree(*p, bota_core::rules::units(150))
+                    .is_some()))
+            || (id == Ab::GRAPPLING_CLAW
+                && self.grappling_claw_tree_target(unit, *target).is_some())
+            || (matches!(adjusted, Target::None)
+                && (id == Ab::STATIC_REMNANT
+                    || (id == Ab::ELECTRIC_VORTEX && scepter)
+                    || (matches!(id, Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK)
+                        && self.has_shard(unit))))
+            || bota_core::trap_cursor_cast(id, ability.auto_cast, &adjusted)
             || bota_core::ability_aimed_right(def, &adjusted);
         if !allowed {
             return Err(RejectReason::WrongTargetKind);
         }
-        if ability.id == bota_proto::AbilityId::TREE_DANCE
-            && self.tree_dance_target(unit, adjusted).is_none()
-        {
+        if id == Ab::TREE_DANCE && self.tree_dance_target(unit, adjusted).is_none() {
             return Err(RejectReason::UnknownTarget);
         }
         Ok((
@@ -1632,19 +1619,16 @@ impl World {
         def: &bota_core::AbilityDef,
         mark: Entity,
     ) -> Result<(), RejectReason> {
-        let scepter_storm_bolt = ability.id == bota_proto::AbilityId::STORM_BOLT
-            && self.has_scepter(unit)
-            && self
-                .kind
-                .get(mark)
-                .is_some_and(|&k| def.targets.takes(k, false));
-        let talent_arcane_bolt = ability.id == bota_proto::AbilityId::ARCANE_BOLT
-            && self.lv_int(unit, &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity, 0) > 0
-            && self
-                .kind
-                .get(mark)
-                .is_some_and(|&k| def.targets.takes(k, false));
-        if !scepter_storm_bolt && !talent_arcane_bolt && !self.aimable(unit, def, mark) {
+        let takes_kind = self
+            .kind
+            .get(mark)
+            .is_some_and(|&k| def.targets.takes(k, false));
+        let bypass = takes_kind
+            && ((ability.id == bota_proto::AbilityId::STORM_BOLT && self.has_scepter(unit))
+                || (ability.id == bota_proto::AbilityId::ARCANE_BOLT
+                    && self.lv_int(unit, &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity, 0)
+                        > 0));
+        if !bypass && !self.aimable(unit, def, mark) {
             return Err(RejectReason::WrongTargetKind);
         }
         Ok(())
@@ -1813,7 +1797,7 @@ impl World {
                 bota_core::put_recipient_refusal(
                     to == unit,
                     self.team.get(to) == Some(&seat.team),
-                    held.is_some_and(|held| self.may_receive_item(to, held.id)),
+                    held.is_some_and(|held| self.may_receive_stack(to, &held)),
                 )
             }
         }

@@ -600,6 +600,9 @@ impl World {
         if !self.grant_upgrade_on(ally, bota_core::HeroUpgrade::Scepter) {
             return false;
         }
+        if let Some(seat) = self.seats.iter_mut().find(|s| s.unit == Some(ally)) {
+            seat.scepter_gifted = true;
+        }
         if let Some(bag) = self.inventory.get_mut(caster)
             && let Some(held) = bag.slot_mut(slot)
         {

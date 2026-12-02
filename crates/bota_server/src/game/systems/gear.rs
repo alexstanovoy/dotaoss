@@ -697,49 +697,52 @@ impl World {
                 self.inventory.mark_changed(carrier);
             }
         }
-        let (catalogue, owner, tick) = (self.catalogue, self.seats[seat].slot, self.tick);
-        let dead = self.seats[seat].dead();
+        let (cat, owner, tick, dead) = (
+            self.catalogue,
+            self.seats[seat].slot,
+            self.tick,
+            self.seats[seat].dead(),
+        );
         let fell = dead.then_some(self.seats[seat].fell);
         if let Some(courier) = courier
             && let Some(bag) = self.inventory.get_mut_untracked(courier)
-            && assemble_pool(catalogue, owner, tick, fell, &mut [bag], None, held)
+            && assemble_pool(cat, owner, tick, fell, &mut [bag], None, held)
         {
             self.inventory.mark_changed(courier);
         }
-        let stash_in_reach = unit.is_some_and(|unit| self.at_shop(unit));
-        let seat = &mut self.seats[seat];
-        let stash = &mut seat.stash;
+        let stash_in_reach = unit.is_some_and(|u| self.at_shop(u));
+        let s = &mut self.seats[seat];
         if let Some(unit) = unit
             && let Some(hero) = self.inventory.get_mut_untracked(unit)
         {
             let changed = if stash_in_reach || dead {
                 assemble_pool(
-                    catalogue,
+                    cat,
                     owner,
                     tick,
                     fell,
-                    &mut [hero, stash],
-                    Some(&mut seat.upgrades),
+                    &mut [hero, &mut s.stash],
+                    Some(&mut s.upgrades),
                     held,
                 )
             } else {
-                let changed = assemble_pool(
-                    catalogue,
+                let c = assemble_pool(
+                    cat,
                     owner,
                     tick,
                     fell,
                     &mut [hero],
-                    Some(&mut seat.upgrades),
+                    Some(&mut s.upgrades),
                     held,
                 );
-                assemble_pool(catalogue, owner, tick, fell, &mut [stash], None, held);
-                changed
+                assemble_pool(cat, owner, tick, fell, &mut [&mut s.stash], None, held);
+                c
             };
             if changed {
                 self.inventory.mark_changed(unit);
             }
         } else {
-            assemble_pool(catalogue, owner, tick, fell, &mut [stash], None, held);
+            assemble_pool(cat, owner, tick, fell, &mut [&mut s.stash], None, held);
         }
     }
 
@@ -931,7 +934,36 @@ impl World {
         }
     }
 
+    /// Auto-combines an incoming stack from courier delivery into a full hero bag (`COUR-04`).
+    pub(super) fn try_combine_into_hero(
+        &mut self,
+        seat: usize,
+        hero: Entity,
+        incoming: ItemStack,
+    ) -> bool {
+        self.combine_incoming(seat, Some(hero), false, incoming)
+    }
+
     fn combine_purchased_overflow(&mut self, seat: usize, berth: Berth, bought: ItemStack) {
+        let dead = self.seats[seat].dead();
+        let (unit, courier) = (self.seats[seat].unit, self.seats[seat].courier);
+        let at_base = unit.is_some_and(|u| self.at_shop(u)) || dead;
+        let combined = if matches!(berth, Berth::Courier(_)) {
+            self.combine_incoming(seat, courier, false, bought)
+        } else {
+            let hero = unit.filter(|_| at_base || matches!(berth, Berth::Bag(_)));
+            self.combine_incoming(seat, hero, at_base || hero.is_none(), bought)
+        };
+        debug_assert!(combined, "planned overflow purchase must auto-combine");
+    }
+
+    fn combine_incoming(
+        &mut self,
+        seat: usize,
+        carrier: Option<Entity>,
+        with_stash: bool,
+        incoming: ItemStack,
+    ) -> bool {
         let (cat, owner, tick, dead) = (
             self.catalogue,
             self.seats[seat].slot,
@@ -939,65 +971,47 @@ impl World {
             self.seats[seat].dead(),
         );
         let fell = dead.then_some(self.seats[seat].fell);
+        let is_hero = carrier.is_some() && carrier == self.seats[seat].unit;
         let mut held = std::mem::take(&mut self.recipe_scratch);
-        let (unit, courier) = (self.seats[seat].unit, self.seats[seat].courier);
-        let at_base = unit.is_some_and(|u| self.at_shop(u)) || dead;
-        let combined = if matches!(berth, Berth::Courier(_)) {
-            courier
-                .and_then(|c| self.inventory.get_mut(c))
-                .is_some_and(|bag| {
-                    assemble_once(
-                        cat,
-                        owner,
-                        tick,
-                        fell,
-                        &mut [bag],
-                        None,
-                        &mut held,
-                        Some(bought),
-                    )
-                })
-        } else {
-            let s = &mut self.seats[seat];
-            let hero = unit
-                .filter(|_| at_base || matches!(berth, Berth::Bag(_)))
-                .and_then(|u| self.inventory.get_mut(u));
-            match (hero, at_base) {
-                (Some(h), true) => assemble_once(
-                    cat,
-                    owner,
-                    tick,
-                    fell,
-                    &mut [h, &mut s.stash],
-                    Some(&mut s.upgrades),
-                    &mut held,
-                    Some(bought),
-                ),
-                (Some(h), false) => assemble_once(
-                    cat,
-                    owner,
-                    tick,
-                    fell,
-                    &mut [h],
-                    Some(&mut s.upgrades),
-                    &mut held,
-                    Some(bought),
-                ),
-                (None, _) => assemble_once(
-                    cat,
-                    owner,
-                    tick,
-                    fell,
-                    &mut [&mut s.stash],
-                    None,
-                    &mut held,
-                    Some(bought),
-                ),
-            }
+        let s = &mut self.seats[seat];
+        let upgrades = is_hero.then_some(&mut s.upgrades);
+        let bag = carrier.and_then(|u| self.inventory.get_mut(u));
+        let combined = match (bag, with_stash) {
+            (Some(b), true) => assemble_once(
+                cat,
+                owner,
+                tick,
+                fell,
+                &mut [b, &mut s.stash],
+                upgrades,
+                &mut held,
+                Some(incoming),
+            ),
+            (Some(b), false) => assemble_once(
+                cat,
+                owner,
+                tick,
+                fell,
+                &mut [b],
+                upgrades,
+                &mut held,
+                Some(incoming),
+            ),
+            (None, true) => assemble_once(
+                cat,
+                owner,
+                tick,
+                fell,
+                &mut [&mut s.stash],
+                None,
+                &mut held,
+                Some(incoming),
+            ),
+            (None, false) => false,
         };
         held.clear();
         self.recipe_scratch = held;
-        debug_assert!(combined, "planned overflow purchase must auto-combine");
+        combined
     }
 
     /// Resolves each part's shop access and storage before changing the world.
@@ -1791,7 +1805,9 @@ impl World {
         }
         self.track_backpack(unit);
         if !in_stash(from) && !in_stash(to) {
-            let backpack_mute = if self.at_any_shop(unit) {
+            let backpack_mute = if self.at_any_shop(unit)
+                || self.kind.get(unit) == Some(&bota_proto::UnitKind::Courier)
+            {
                 0
             } else {
                 rules::BACKPACK_MUTE_TICKS
@@ -1842,6 +1858,9 @@ impl World {
         if from == bota_proto::NEUTRAL_SLOT || to == bota_proto::NEUTRAL_SLOT {
             return Some(bota_proto::RejectReason::ItemRestricted);
         }
+        let courier_stash = self.kind.get(unit) == Some(&bota_proto::UnitKind::Courier);
+        let at_stash =
+            self.at_shop(unit) && (!courier_stash || self.in_own_fountain(unit, seat.team));
         bota_core::swap_refusal(
             from,
             to,
@@ -1850,7 +1869,7 @@ impl World {
             bota_core::SwapConditions {
                 copied: self.copied_inventory(unit),
                 stash_slots: seat.stash.slots.len(),
-                stash_access: self.at_shop(unit)
+                stash_access: at_stash
                     || (seat.dead() && seat.reincarnating_at.is_none() && seat.unit == Some(unit)),
                 has_portal: self
                     .inventory
@@ -2081,29 +2100,29 @@ impl World {
                 SaleShelf::Stash(seat) => self.seats[seat].stash.slots[at],
                 SaleShelf::Bag(holder) => self.inventory.get(holder).and_then(|bag| bag.slots[at]),
             };
-            let Some(stack) = held.filter(|stack| stack.for_sale) else {
+            let Some(stack) = held.filter(|s| s.for_sale) else {
                 continue;
             };
             let owner = self.seats.iter().position(|s| s.slot == stack.owner);
-            let bought_before_death =
-                owner.is_some_and(|owner| self.seats[owner].unsellable_while_down(&stack));
-            if bought_before_death || !self.sale_still_allowed(&stack) {
-                let held = match shelf {
-                    SaleShelf::Stash(seat) => self.seats[seat].stash.slots[at].as_mut(),
-                    SaleShelf::Bag(holder) => self
-                        .inventory
-                        .get_mut(holder)
-                        .and_then(|bag| bag.slots[at].as_mut()),
+            let blocked = owner.is_some_and(|o| self.seats[o].unsellable_while_down(&stack))
+                || !self.sale_still_allowed(&stack);
+            if blocked {
+                let slot = match shelf {
+                    SaleShelf::Stash(s) => &mut self.seats[s].stash.slots[at],
+                    SaleShelf::Bag(h) => match self.inventory.get_mut(h) {
+                        Some(bag) => &mut bag.slots[at],
+                        None => continue,
+                    },
                 };
-                if let Some(held) = held {
-                    held.for_sale = false;
+                if let Some(s) = slot {
+                    s.for_sale = false;
                 }
                 continue;
             }
             match shelf {
-                SaleShelf::Stash(seat) => self.seats[seat].stash.slots[at] = None,
-                SaleShelf::Bag(holder) if owner.is_some() => {
-                    self.take_from_bag(holder, at);
+                SaleShelf::Stash(s) => self.seats[s].stash.slots[at] = None,
+                SaleShelf::Bag(h) if owner.is_some() => {
+                    self.take_from_bag(h, at);
                 }
                 SaleShelf::Bag(_) => continue,
             }

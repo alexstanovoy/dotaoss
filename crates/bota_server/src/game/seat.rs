@@ -210,6 +210,9 @@ pub struct Seat {
     /// Permanent departure. Allies can drive this seat's bodies.
     #[state_hash(ext = 0xDC)]
     pub abandoned: bool,
+    /// Whether `upgrades.scepter_blessing` was gifted by Alchemist (worth 4200g, not 5800g).
+    #[state_hash(ext = 0xDD)]
+    pub scepter_gifted: bool,
 }
 
 /// Damage within twenty seconds can credit a creep or tower finish to its sole
@@ -275,6 +278,7 @@ impl Seat {
             upgrades: bota_proto::HeroUpgrades::default(),
             bkb_uses: 0,
             abandoned: false,
+            scepter_gifted: false,
             xp: 0,
             level: 1,
             respawn_left: 0,

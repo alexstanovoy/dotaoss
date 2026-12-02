@@ -147,6 +147,18 @@ macro_rules! cast_adjust {
     };
 }
 
+macro_rules! courier_cast {
+    ($id:expr, $method:ident) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: |world, courier, _| $crate::game::plain(world.$method(courier)),
+                ..$crate::game::INERT
+            },
+        )
+    };
+}
+
 /// Registers a channeled ability hook (`on_cast`, `on_during`, `on_cancel`, `on_complete`).
 macro_rules! cast_channeled {
     ($id:expr, $on_cast:expr, $on_during:expr, $on_end:expr) => {
@@ -271,41 +283,11 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_complete: World::warp_completes,
         },
     ),
-    (
-        AbilityId::BURST,
-        AbilityHooks {
-            on_cast: |world, courier, _| plain(world.courier_burst(courier)),
-            ..INERT
-        },
-    ),
-    (
-        AbilityId::RETURN_ITEMS,
-        AbilityHooks {
-            on_cast: |world, courier, _| plain(world.courier_return_items(courier)),
-            ..INERT
-        },
-    ),
-    (
-        AbilityId::TAKE_STASH,
-        AbilityHooks {
-            on_cast: |world, courier, _| plain(world.courier_take_stash(courier)),
-            ..INERT
-        },
-    ),
-    (
-        AbilityId::DELIVER,
-        AbilityHooks {
-            on_cast: |world, courier, _| plain(world.courier_deliver(courier)),
-            ..INERT
-        },
-    ),
-    (
-        AbilityId::SHIELD,
-        AbilityHooks {
-            on_cast: |world, courier, _| plain(world.courier_shield(courier)),
-            ..INERT
-        },
-    ),
+    courier_cast!(AbilityId::BURST, courier_burst),
+    courier_cast!(AbilityId::RETURN_ITEMS, courier_return_items),
+    courier_cast!(AbilityId::TAKE_STASH, courier_take_stash),
+    courier_cast!(AbilityId::DELIVER, courier_deliver),
+    courier_cast!(AbilityId::SHIELD, courier_shield),
     (
         AbilityId::RAZE_NEAR,
         AbilityHooks {
@@ -1863,10 +1845,16 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::POOF, cast_poof),
     cast_self!(AbilityId::MEEPO_PETRIFY, cast_meepo_petrify),
     cast_targeted!(AbilityId::DIVIDED_WE_STAND, cast_divided_we_stand),
-    (AbilityId::COURIER_GO_TO_SECRET_SHOP, INERT),
-    (AbilityId::COURIER_AUTODELIVER, INERT),
-    (AbilityId::COURIER_TAKE_STASH_AND_TRANSFER, INERT),
-    (AbilityId::COURIER_RETURN_STASH, INERT),
+    courier_cast!(
+        AbilityId::COURIER_GO_TO_SECRET_SHOP,
+        courier_go_to_secret_shop
+    ),
+    courier_cast!(AbilityId::COURIER_AUTODELIVER, courier_take_stash),
+    courier_cast!(
+        AbilityId::COURIER_TAKE_STASH_AND_TRANSFER,
+        courier_take_stash
+    ),
+    courier_cast!(AbilityId::COURIER_RETURN_STASH, courier_return_items),
     (AbilityId::COURIER_TRANSFER_TO_OTHER, INERT),
     cast_targeted!(AbilityId::FLING_RELEASE, cast_fling_release),
 ];

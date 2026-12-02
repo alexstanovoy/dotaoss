@@ -25,7 +25,7 @@ impl World {
                 courier
             }
             None => {
-                let load = Inventory::empty(rules::INVENTORY_SLOTS);
+                let load = Inventory::empty(bota_proto::COURIER_ITEM_SLOTS);
                 let courier = self.spawn_courier(side, at, self.seats[seat].slot, load);
                 self.seats[seat].courier = Some(courier);
                 courier
@@ -50,7 +50,7 @@ impl World {
         })
     }
 
-    fn courier_effective_level(&self, seat: usize) -> u8 {
+    pub(crate) fn courier_effective_level(&self, seat: usize) -> u8 {
         let seat = &self.seats[seat];
         if self.special_delivery_team(seat.team) {
             let bonus = MARCI_SPECIAL_DELIVERY_V.bonus_levels.at(0).int() as u8;
@@ -136,13 +136,9 @@ impl World {
             .position(|seat| seat.courier == Some(courier))
     }
 
-    /// Makes a courier fly faster for a while.
+    /// Makes a courier fly faster for a while (castable even while already hasted, `COUR-15`).
     pub fn courier_burst(&mut self, courier: Entity) -> bool {
-        if self.modifiers.get(courier).is_some_and(|on_it| {
-            on_it
-                .active()
-                .any(|held| matches!(held.kind, ModifierKind::Haste { .. }))
-        }) {
+        if self.seat_of_courier(courier).is_none() {
             return false;
         }
         self.put_modifier(
@@ -156,6 +152,25 @@ impl World {
                 Some(rules::COURIER_BURST_TICKS),
             ),
         );
+        true
+    }
+
+    /// Sends a courier directly to its side's secret shop (`COUR-07`).
+    pub fn courier_go_to_secret_shop(&mut self, courier: Entity) -> bool {
+        let Some(seat) = self.seat_of_courier(courier) else {
+            return false;
+        };
+        let idx = usize::from(self.seats[seat].team == bota_proto::Team::Dire);
+        let Some(shop) = self
+            .map
+            .secret_shops
+            .get(idx)
+            .or_else(|| self.map.secret_shops.first())
+        else {
+            return false;
+        };
+        self.errand.insert(courier, Errand::None);
+        self.set_order(courier, UnitOrder::Move { pos: shop.pos });
         true
     }
 
@@ -258,6 +273,10 @@ impl World {
         false
     }
 
+    pub(super) fn courier_reaches_own_stash(&self, seat: usize, courier: Entity) -> bool {
+        self.at_shop(courier) && self.in_own_fountain(courier, self.seats[seat].team)
+    }
+
     pub(super) fn transfer_courier_stash(&mut self, seat: usize, courier: Entity) -> bool {
         if !self.courier_reaches_own_stash(seat, courier) {
             return false;
@@ -278,15 +297,15 @@ impl World {
         moved
     }
 
-    /// Puts back what a courier holds, from the spot by the shop.
-    ///
-    /// Holding nothing, it goes home instead.
+    fn bag_has_items(&self, unit: Entity) -> bool {
+        self.inventory
+            .get(unit)
+            .is_some_and(|bag| bag.held().next().is_some())
+    }
+
+    /// Puts back what a courier holds, from any home shop (`COUR-01`, `COUR-12`).
     fn put_the_stash_back(&mut self, seat: usize, courier: Entity) -> bool {
-        if self
-            .inventory
-            .get(courier)
-            .is_none_or(|bag| bag.held().count() == 0)
-        {
+        if !self.bag_has_items(courier) {
             self.errand.insert(courier, Errand::GoingHome);
             return false;
         }
@@ -294,12 +313,11 @@ impl World {
             return false;
         }
         let owner_slot = self.seats[seat].slot;
-        for at in 0..rules::INVENTORY_SLOTS {
+        let slots = self.inventory.get(courier).map_or(0, |b| b.slots.len());
+        for at in 0..slots {
             let Some(stack) = self.held_in_bag(courier, at) else {
                 continue;
             };
-            // Return Items keeps combine-locked cargo, teammates' items, and items the stash does
-            // not keep (such as the Aegis) aboard.
             if stack.locked
                 || stack.owner != owner_slot
                 || bota_core::item_def(stack.id).is_some_and(|def| !def.limits.stash())
@@ -315,11 +333,7 @@ impl World {
         false
     }
 
-    fn courier_reaches_own_stash(&self, seat: usize, courier: Entity) -> bool {
-        self.at_shop(courier) && self.in_own_fountain(courier, self.seats[seat].team)
-    }
-
-    /// Sends a courier home if it is outside its team's stash reach.
+    /// Sends a courier home if it is outside its team's home-shop stash reach (`COUR-12`).
     fn at_the_stash(&mut self, seat: usize, courier: Entity) -> bool {
         if self.courier_reaches_own_stash(seat, courier) {
             return true;
@@ -336,17 +350,13 @@ impl World {
         courier_home_pos(self.map, side, self.seat_team_slot(seat))
     }
 
-    /// Carries what it holds to its owner, hands it over, and takes aboard
-    /// whatever the owner has marked for sale.
-    ///
-    /// Holding nothing and with nothing marked, it goes home. With its owner
-    /// fallen, it turns round and puts what it holds back in the stash.
+    /// Carries cargo to its owner, hands it over (auto-combining into full bags, `COUR-04`,
+    /// skipping locked/teammate items, `COUR-06`), and collects items marked for sale.
+    /// Continues delivery while owner reincarnates (`COUR-10`), keeps undelivered cargo aboard
+    /// when a living hero's bag is full (`COUR-11`), and returns cargo to stash on real death.
     fn deliver(&mut self, seat: usize, courier: Entity) -> bool {
-        let empty = self
-            .inventory
-            .get(courier)
-            .is_none_or(|bag| bag.held().count() == 0);
-        let Some(owner) = self.seats[seat].unit.filter(|hero| self.alive(*hero)) else {
+        let empty = !self.bag_has_items(courier);
+        let Some(owner) = self.seats[seat].unit else {
             self.errand.insert(
                 courier,
                 if empty {
@@ -357,8 +367,23 @@ impl World {
             );
             return false;
         };
-        // A courier called with an empty bag still flies out while something
-        // is marked: the call is the ask.
+        if !self.alive(owner) {
+            if let Some(reinc_pos) = self.seats[seat].reincarnating_at {
+                if self.walk_into_reach(courier, reinc_pos, rules::COURIER_HANDOFF_RANGE) {
+                    self.set_order(courier, UnitOrder::Stand);
+                }
+                return false;
+            }
+            self.errand.insert(
+                courier,
+                if empty {
+                    Errand::GoingHome
+                } else {
+                    Errand::PutBack
+                },
+            );
+            return false;
+        }
         if empty && !self.holds_marked(owner) {
             self.errand.insert(courier, Errand::GoingHome);
             return false;
@@ -369,49 +394,30 @@ impl World {
         if !self.walk_into_reach(courier, to, rules::COURIER_HANDOFF_RANGE) {
             return false;
         }
-        self.hand_over(courier, owner);
+        self.hand_over(seat, courier, owner);
         self.collect_marked(courier, owner);
-        // What its owner had no room for, and what was marked, goes back to
-        // the stash.
-        let left = self
-            .inventory
-            .get(courier)
-            .is_some_and(|bag| bag.held().count() > 0);
-        self.errand.insert(
-            courier,
-            if left {
-                Errand::PutBack
-            } else {
-                Errand::GoingHome
-            },
-        );
+        self.errand.insert(courier, Errand::GoingHome);
         false
     }
 
     fn deliver_whistled(&mut self, seat: usize, courier: Entity) -> bool {
-        let Some(owner) = self.seats[seat].unit.filter(|&hero| self.alive(hero)) else {
+        let Some(owner) = self.seats[seat].unit else {
             return true;
         };
+        if !self.alive(owner) {
+            return self.seats[seat].reincarnating_at.is_none();
+        }
         let Some(pos) = self.pos(owner) else {
             return true;
         };
-        if self
-            .inventory
-            .get(courier)
-            .is_none_or(|bag| bag.held().next().is_none())
-        {
+        if !self.bag_has_items(courier) {
             return true;
         }
         if !self.walk_into_reach(courier, pos, rules::COURIER_HANDOFF_RANGE) {
             return false;
         }
-        let transferred = self.hand_over(courier, owner);
-        if transferred
-            && self
-                .inventory
-                .get(courier)
-                .is_none_or(|bag| bag.held().next().is_none())
-        {
+        let transferred = self.hand_over(seat, courier, owner);
+        if transferred && !self.bag_has_items(courier) {
             self.errand.insert(courier, Errand::GoingHome);
             return false;
         }
@@ -426,8 +432,7 @@ impl World {
         })
     }
 
-    /// Takes every stack a unit has marked for sale into a courier's free
-    /// slots.
+    /// Takes every stack a unit has marked for sale into a courier's free slots.
     fn collect_marked(&mut self, courier: Entity, owner: Entity) {
         let slots = self.inventory.get(owner).map_or(0, |bag| bag.slots.len());
         for at in 0..slots {
@@ -440,8 +445,7 @@ impl World {
         }
     }
 
-    /// Walks home, to the spot by the fountain it stands up at, and stands
-    /// there.
+    /// Walks home, to the spot by the fountain it stands up at, and stands there.
     fn go_home(&mut self, seat: usize, courier: Entity) -> bool {
         let home = self.courier_home(seat);
         if self.pos(courier) == Some(home) {
@@ -451,14 +455,35 @@ impl World {
         false
     }
 
-    /// Moves what a courier holds into whatever room its owner has. A stack with no room stays
-    /// aboard and the rest still go (build 6997: with a full bag and stash, a scroll behind a
-    /// Branch reaches the scroll slot).
-    fn hand_over(&mut self, courier: Entity, owner: Entity) -> bool {
+    /// Moves eligible cargo into the owner's bag, auto-combining completing components into a
+    /// full bag (`COUR-04`), auto-consuming Roshan Scepter (`L6`), and skipping combine-locked or
+    /// teammate-owned items (`COUR-06`).
+    fn hand_over(&mut self, seat: usize, courier: Entity, owner: Entity) -> bool {
+        let owner_slot = self.seats[seat].slot;
+        let slots = self.inventory.get(courier).map_or(0, |b| b.slots.len());
         let mut transferred = false;
-        for at in 0..rules::INVENTORY_SLOTS {
-            if self.held_in_bag(courier, at).is_some() && self.pass_on(courier, at, owner) {
-                transferred = true;
+        loop {
+            let mut combined = false;
+            for at in 0..slots {
+                let Some(stack) = self.held_in_bag(courier, at) else {
+                    continue;
+                };
+                if stack.locked || stack.owner != owner_slot {
+                    continue;
+                }
+                if self.try_auto_consume_roshan_scepter(owner, stack.id) {
+                    self.take_from_bag(courier, at);
+                    transferred = true;
+                } else if self.pass_on(courier, at, owner) {
+                    transferred = true;
+                } else if self.try_combine_into_hero(seat, owner, stack) {
+                    self.take_from_bag(courier, at);
+                    transferred = true;
+                    combined = true;
+                }
+            }
+            if !combined {
+                break;
             }
         }
         transferred

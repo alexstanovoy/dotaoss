@@ -2575,6 +2575,7 @@ impl Server {
             pause.sync_team_disconnect(team, self.has_disconnected(team));
         }
         let now = Instant::now();
+        pause.auto_resume_if_expired(now);
         if let Some(active) = &pause.active
             && active.resume_at.is_some_and(|when| now >= when)
         {
@@ -2658,7 +2659,7 @@ impl Server {
             match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
                 Ok(event) => {
                     if let Some((id, msg)) = self.hear(event, true) {
-                        if self.pause_message(id, &msg, world.tick, &mut inbox.pause) {
+                        if self.pause_message(id, &msg, world, &mut inbox.pause) {
                             return None;
                         }
                         self.receive_in_match(id, msg, world, cfg, inbox, replay);
@@ -2680,7 +2681,7 @@ impl Server {
         &self,
         id: PlayerId,
         msg: &ClientMsg,
-        tick: u32,
+        world: &World,
         pause: &mut pause::MatchPause,
     ) -> bool {
         if !matches!(msg, ClientMsg::Pause | ClientMsg::Unpause) {
@@ -2695,7 +2696,14 @@ impl Server {
         };
         let now = Instant::now();
         if matches!(msg, ClientMsg::Pause) {
-            return pause.start(seat.slot, seat.team, tick, now);
+            let any_dc = self.has_disconnected(Team::Radiant) || self.has_disconnected(Team::Dire);
+            let early_banned = !any_dc
+                && world.clock()
+                    < world
+                        .schedule()
+                        .horn
+                        .saturating_add(pause::EARLY_PAUSE_BAN_TICKS);
+            return pause.start(seat.slot, seat.team, world.tick, early_banned, now);
         }
         let Some(team) = pause.active.as_ref().map(|active| active.team) else {
             return false;

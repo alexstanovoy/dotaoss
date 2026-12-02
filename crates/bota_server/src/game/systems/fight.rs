@@ -676,14 +676,12 @@ impl World {
     }
 
     fn bury_seat(&mut self, entity: Entity, killer_team: Option<Team>) {
-        // A death credited to another playing unit grants a scroll. A neutral kill
-        // gives the hero at least the neutral respawn delay.
-        let scroll_due = matches!(killer_team, Some(Team::Radiant | Team::Dire));
         let by_neutrals = killer_team == Some(Team::Neutral);
         let mut fallen_hero_team = None;
         for index in 0..self.seats.len() {
             if self.seats[index].unit == Some(entity) {
                 let level = self.seats[index].level;
+                let enemy_kill = killer_team == Some(other_side(self.seats[index].team));
                 self.let_souls_go(entity);
                 self.requiem_on_death(entity);
                 if let Some(bag) = self.inventory.get_mut(entity) {
@@ -695,8 +693,15 @@ impl World {
                         // Nor does a build come apart (Dota: the window ends with its carrier).
                         stack.disassemble_until = 0;
                     });
-                    if scroll_due {
-                        // A town portal slot full to the byte keeps what it has.
+                    // ECON-07: no free TP scroll on suicide, allied deny, neutral death, or while
+                    // carrying Boots of Travel 1/2.
+                    let has_travel_boots = bag.held().any(|s| {
+                        matches!(
+                            s.id,
+                            bota_proto::ItemId::TRAVEL_BOOTS | bota_proto::ItemId::TRAVEL_BOOTS_2
+                        )
+                    });
+                    if enemy_kill && !has_travel_boots {
                         bag.receive(ItemStack::free_scroll(self.seats[index].slot, self.tick));
                     }
                 }
@@ -756,7 +761,7 @@ impl World {
                         stack.disassemble_until = 0;
                     });
                 }
-                let wait = rules::courier_respawn_ticks(self.seats[index].level);
+                let wait = rules::courier_respawn_ticks(self.courier_effective_level(index));
                 self.lay_courier_down(index, wait);
             }
         }

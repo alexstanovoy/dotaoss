@@ -694,6 +694,18 @@ impl World {
         (wait.min(delay), true)
     }
 
+    /// Whether `seat` is dead and awaiting Undying's Ceaseless Dirge 2.0s auto-respawn
+    /// (`ECON-08`: blocks `Order::Buyback`).
+    pub(crate) fn has_ceaseless_dirge_pending(&self, seat: &crate::game::Seat) -> bool {
+        seat.dead()
+            && seat.unit.is_some_and(|hero| {
+                self.modifiers.get(hero).is_some_and(|m| {
+                    m.active()
+                        .any(|h| h.kind.effect_id() == Ef::CEASELESS_DIRGE_BUFF)
+                })
+            })
+    }
+
     /// Marks a dead hero (after `lay_hero_down`) as respawning via Ceaseless Dirge.
     pub(crate) fn mark_ceaseless_dirge_pending(&mut self, entity: Entity, wait: u32) {
         let delay = self

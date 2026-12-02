@@ -30,6 +30,18 @@ impl World {
         )
     }
 
+    /// Whether `unit` may receive a specific stack via handoff (`Order::Put`), including an
+    /// owner's undropped Divine Rapier transferred to its own courier (`COUR-18`).
+    pub(crate) fn may_receive_stack(&self, unit: Entity, stack: &ItemStack) -> bool {
+        self.may_receive_item(unit, stack.id)
+            || (stack.id == bota_proto::ItemId::RAPIER
+                && stack.owner != bota_proto::SlotId(u8::MAX)
+                && self.physical_inventory(unit)
+                && self
+                    .seat_of_courier(unit)
+                    .is_some_and(|idx| self.seats[idx].slot == stack.owner))
+    }
+
     pub(crate) fn has_hero_inventory(&self, unit: Entity) -> bool {
         self.is_non_illusion_hero(unit)
             || self.inventory_role.get(unit) == Some(&crate::game::InventoryRole::BearWealth)
@@ -61,7 +73,7 @@ impl World {
                     || self.team.get(to) != self.team.get(unit)
                     || self
                         .held_in_bag(unit, slot)
-                        .is_none_or(|s| !self.may_receive_item(to, s.id))
+                        .is_none_or(|s| !self.may_receive_stack(to, &s))
                 {
                     return false;
                 }
@@ -182,7 +194,7 @@ impl World {
             || self.team.get(to) != self.team.get(unit)
             || self
                 .held_in_bag(unit, slot)
-                .is_none_or(|s| !self.may_receive_item(to, s.id))
+                .is_none_or(|s| !self.may_receive_stack(to, &s))
         {
             return true;
         }
@@ -196,6 +208,10 @@ impl World {
         let Some(mut stack) = self.held_in_bag(unit, slot) else {
             return true;
         };
+        if self.try_auto_consume_roshan_scepter(to, stack.id) {
+            self.take_from_bag(unit, slot);
+            return true;
+        }
         stack.touched = true;
         stack.backpack.leave();
         let handed = self.as_received_by(to, stack);
@@ -255,10 +271,11 @@ impl World {
                 ..stack
             },
         );
-        let taken = self
-            .inventory
-            .get_mut(unit)
-            .is_some_and(|bag| bag.receive(received));
+        let taken = self.try_auto_consume_roshan_scepter(unit, received.id)
+            || self
+                .inventory
+                .get_mut(unit)
+                .is_some_and(|bag| bag.receive(received));
         if !taken {
             return true;
         }

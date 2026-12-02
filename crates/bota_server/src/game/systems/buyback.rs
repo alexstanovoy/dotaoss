@@ -30,7 +30,7 @@ impl World {
             self.buyback_cost_of(seat),
             self.tick,
             seat.buyback.ready_at,
-            seat.reincarnating_at.is_some(),
+            seat.reincarnating_at.is_some() || self.has_ceaseless_dirge_pending(seat),
         )
     }
 
