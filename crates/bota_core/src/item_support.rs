@@ -4,10 +4,11 @@ use bota_proto::{DamageKind, EffectId, ItemId};
 
 use crate::{Aura, AuraModifier, Buff, ModifierKind, Reach, Whom, rules};
 
-/// A passive lost after receiving an attack or landing an attack on a hero.
+/// A passive lost after receiving an attack (meeting `threshold`) or landing an attack on a hero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackBreak {
     pub ticks: u32,
+    pub threshold: i32,
     pub broken: crate::Carried,
 }
 

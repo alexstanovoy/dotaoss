@@ -1617,6 +1617,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         attack_break: Some(crate::AttackBreak {
             ticks: ticks(&ITEM_TRANQUIL_BOOTS, "break_time"),
+            threshold: int(&ITEM_TRANQUIL_BOOTS, "break_threshold"),
             // 7.42's Respite "now provides 2 Health Regen while on cooldown instead of 0".
             broken: Carried {
                 move_speed: int(&ITEM_TRANQUIL_BOOTS, "broken_movement_speed"),
@@ -1849,8 +1850,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
     ),
     ItemDef {
-        // Ribbit raises regeneration for its whole duration: a mend of that many points over it,
-        // which damage does not put out. Its extra speed in water has no place in `Mend`.
+        // Ribbit raises regeneration for its whole duration (undispelled by damage); its +10%
+        // water movement speed is applied dynamically in `stats.rs`.
         effect: UseSpec::Mend(Mend {
             breaks: false,
             ..mend(
@@ -2815,7 +2816,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             team: ItemTargetTeam::Enemy,
             pierces_immunity: false,
             // Dota's Cripple projectile speed (not exposed in AbilityValues).
-            projectile_speed: Some(1750),
+            projectile_speed: Some(1900),
             disjointable: true,
             enemy_grants: &[0],
             ally_grants: &[],

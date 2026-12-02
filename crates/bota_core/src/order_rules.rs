@@ -93,6 +93,9 @@ pub const fn ability_aimed_right(def: &AbilityDef, target: &Target) -> bool {
     if matches!(def.id, bota_proto::AbilityId::ENCHANT_TOTEM) && matches!(def.aim, Aim::Point) {
         return matches!(target, Target::None | Target::Pos(_) | Target::Unit(_));
     }
+    if matches!(def.id, bota_proto::AbilityId::BULWARK) {
+        return matches!(target, Target::Pos(_) | Target::None);
+    }
     aimed_right(def.aim, target) || (def.point_or_unit && matches!(target, Target::Unit(_)))
 }
 

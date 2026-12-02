@@ -29,7 +29,7 @@ pub const GODS_REBUKE: AbilityDef = AbilityDef {
 };
 
 pub const BULWARK: AbilityDef = AbilityDef {
-    aim: Aim::Own,
+    aim: Aim::Point,
     immediate: true,
     toggle: true,
     range: 0,

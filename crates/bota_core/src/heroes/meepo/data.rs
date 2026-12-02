@@ -265,7 +265,7 @@ pub const MEEPO_DIVIDED_WE_STAND: AbilityData = AbilityData {
     key: "meepo_divided_we_stand",
     behavior: B::PASSIVE,
     ultimate: true,
-    max_level: 3,
+    max_level: 4,
     cast_point: &[Ms::secs("0.2")],
     target_team: Some(TargetTeam::Friendly),
     target_types: T::HERO.and(T::BASIC),

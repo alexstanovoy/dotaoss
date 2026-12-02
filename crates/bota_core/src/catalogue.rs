@@ -737,7 +737,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         nz 0xA5 => pickup_lifetime,
         some 0xA6 => reincarnation |h, delay| h.u64(delay as u64),
         some 0xA7 => expiry_recovery |h, r| digest_fields!(h, u64 r.ticks, int r.health_pct, int r.mana_pct),
-        some 0xE2 => attack_break |h, p| digest_fields!(h, u64 p.ticks, carried(p.broken)),
+        some 0xE2 => attack_break |h, p| digest_fields!(h, u64 p.ticks, int p.threshold, carried(p.broken)),
         slice 0xE0 => auras |h, a| h.item_aura(*a),
         slice 0xE1 => modifiers |h, m| h.item_modifier(*m),
         slice 0xD9 => carried_levels |h, c| h.carried(*c),
@@ -774,9 +774,9 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xc6a6_f31b_ae50_051e,
-                0x2821_df96_40a5_aa0f,
-                0xacf0_0391_4a27_9cc0,
-                0x2981_8911_8ba8_4e37,
+                0x514e_ac21_4fb3_770f,
+                0xc717_60bc_9b31_09c0,
+                0x951b_c186_f244_fb37,
             ]
         );
     }
