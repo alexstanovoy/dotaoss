@@ -1712,9 +1712,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             && transform.is_some()
             && !in_water
         {
-            let pct = bota_core::heroes::meepo::data::GEOMANCY_DIRT_MOVE_SPEED
-                .at(0)
-                .int();
+            let pct = super::meepo::GEOMANCY_DIRT_MOVE_SPEED.at(0).int();
             self.sums.pace.change(pct);
         }
         let rush_speed = self

@@ -400,7 +400,7 @@ TROLL_WARLORD_WHIRLING_AXES_RANGED_V: axe_count
 TUSK_DRINKING_BUDDIES_V: alt_cast_castrange_pct max_distance
 TUSK_ICE_SHARDS_V: aghs_shard_depth turn_rate_slow
 TUSK_SNOWBALL_V: snowball_windup_radius
-TUSK_WALRUS_KICK_V: creep_cooldown_reduction_pct search_radius
+TUSK_WALRUS_KICK_V: creep_cooldown_reduction_pct
 TUSK_WALRUS_PUNCH_V: push_length
 UNDYING_BITE_V: bonus_attack_range lunge_duration miss_distance zombie_bonus_damage
 UNDYING_DECAY_V: ability_duration shard_buff_duration str_scale_up
