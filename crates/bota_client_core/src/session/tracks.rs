@@ -219,6 +219,8 @@ impl Tracks {
         self.make_entity_room(view);
         for entity in &mut self.entities {
             entity.visible = false;
+            entity.fight = None;
+            entity.attackers = [0; 2];
         }
         let mut fresh = std::mem::take(&mut self.fresh);
         for (index, unit, tracked) in pair_tracked(&mut self.entities, &view.units) {
@@ -267,10 +269,6 @@ impl Tracks {
 
     /// Hands each entity what the snapshot tells of its fight and counts who is set on it.
     fn update_fights(&mut self, view: &WorldView, viewer: Option<Team>) {
-        for entity in &mut self.entities {
-            entity.fight = None;
-            entity.attackers = [0; 2];
-        }
         let index_of = |entities: &[EntityTrack], id| {
             entities
                 .binary_search_by_key(&id, |entity: &EntityTrack| entity.id)
@@ -351,6 +349,9 @@ impl Tracks {
     /// oldest first and a tick's cohort whole, until the units the snapshot
     /// brings fit under the bound.
     fn make_entity_room(&mut self, view: &WorldView) {
+        if self.entities.len().saturating_add(view.units.len()) <= MAX_TRACKED_ENTITIES {
+            return;
+        }
         let new_count = pair_tracked(&self.entities, &view.units)
             .filter(|(_, _, tracked)| tracked.is_none())
             .count();

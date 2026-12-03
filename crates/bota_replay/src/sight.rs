@@ -236,6 +236,53 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         self.sees_units_with_all_vision(view.units.iter(), team, all_vision, center, radius)
     }
 
+    pub(crate) fn prepare_viewers(&self, view: &WorldView, team: Team) -> SightViewers {
+        let geometry = self.geometry();
+        let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+        let mut viewers: Vec<_> = viewers(
+            view,
+            team,
+            all_vision,
+            bota_core::map_of(geometry.map()),
+            geometry.rules(),
+        )
+        .collect();
+        let max_radius = viewers
+            .iter()
+            .map(|viewer| viewer.radius.raw)
+            .max()
+            .unwrap_or(0);
+        viewers.sort_unstable_by_key(|viewer| viewer.from.x.raw);
+        SightViewers {
+            viewers,
+            max_radius,
+        }
+    }
+
+    pub(crate) fn sees_with_viewers(&self, eyes: &SightViewers, center: Vec2, radius: i32) -> bool {
+        // An eye outside this horizontal interval cannot reach even the closest rim.
+        let reach = i64::from(eyes.max_radius) + (i64::from(radius.max(0)) << Fixed::FRAC_BITS);
+        let x = i64::from(center.x.raw);
+        let first = eyes
+            .viewers
+            .partition_point(|viewer| i64::from(viewer.from.x.raw) < x - reach);
+        let geometry = self.geometry();
+        eyes.viewers[first..]
+            .iter()
+            .take_while(|viewer| i64::from(viewer.from.x.raw) <= x + reach)
+            .any(|viewer| {
+                bota_core::circle_sight_probe(viewer.from, viewer.radius, center, radius)
+                    .is_some_and(|at| {
+                        self.clear_from(
+                            viewer.from,
+                            geometry.ground_tier(viewer.from),
+                            viewer.flying,
+                            at,
+                        )
+                    })
+            })
+    }
+
     /// O(visible units × maximum sight ray length), bounded by the view and grid limits.
     pub fn sees_units<'a>(
         &self,
@@ -292,6 +339,11 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
     pub(crate) fn geometry(&self) -> &MatchGeometry {
         self.statics.as_ref().as_ref()
     }
+}
+
+pub(crate) struct SightViewers {
+    viewers: Vec<Viewer>,
+    max_radius: i32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -549,5 +601,35 @@ mod tests {
             ground.sees(&view, Team::Radiant, far_dire),
             "all_vision must expose both teams' sight"
         );
+    }
+
+    #[test]
+    fn prepared_viewers_match_full_sight_queries_at_point_and_circle_boundaries() {
+        let statics = cliff_statics();
+        let ground = SightGround::lay(&statics, None).expect("sight ground");
+        let mut view = WorldView {
+            units: vec![
+                unit_at(1, Team::Radiant, Vec2::from_ints(9000, 9000), 300),
+                unit_at(2, Team::Dire, Vec2::from_ints(9500, 9000), 1000),
+                unit_at(3, Team::Neutral, Vec2::from_ints(9750, 9050), 0),
+            ],
+            ..Default::default()
+        };
+        view.units[2].vision_grant = Some((Team::Radiant, Fixed::from_int(250)));
+        for team in [Team::Radiant, Team::Dire, Team::Neutral] {
+            let eyes = ground.prepare_viewers(&view, team);
+            for x in (8600..=10200).step_by(25) {
+                for y in [8700, 9000, 9300] {
+                    for radius in [-10, 0, 200, 400, i32::MAX] {
+                        let point = Vec2::from_ints(x, y);
+                        assert_eq!(
+                            ground.sees_with_viewers(&eyes, point, radius),
+                            ground.sees_circle(&view, team, point, radius),
+                            "{team:?} {point:?} radius {radius}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

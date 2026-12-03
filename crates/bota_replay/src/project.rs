@@ -5,6 +5,7 @@
 //! economy, aggro, tethers, talents, fogged forest/pool changes, global entity handles, or fogged
 //! units leak across teams.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use bota_proto::{
 };
 
 use crate::match_info::MatchGeometry;
-use crate::sight::SightGround;
+use crate::sight::{SightGround, SightViewers};
 
 /// Visibility query abstraction: uses geometric [`SightGround`] (terrain cliffs, `SightBlock`
 /// opaque walls and standing trees, Roshan pit, flying vision, `vision_grant`, and `all_vision`)
@@ -29,6 +30,7 @@ enum SightOracle<'a> {
         ground: &'a SightGround,
         raw: &'a WorldView,
         team: Team,
+        viewers: OnceCell<SightViewers>,
     },
     Fallback {
         sources: Vec<(Vec2, Fixed)>,
@@ -38,7 +40,12 @@ enum SightOracle<'a> {
 impl<'a> SightOracle<'a> {
     fn from_view(raw: &'a WorldView, team: Team, ground: Option<&'a SightGround>) -> Self {
         if let Some(ground) = ground {
-            return Self::Geometric { ground, raw, team };
+            return Self::Geometric {
+                ground,
+                raw,
+                team,
+                viewers: OnceCell::new(),
+            };
         }
         let all_vision = raw.cheats.is_some_and(|c| c.all_vision);
         let max_vis = Fixed::from_int(bota_core::MAX_VISION);
@@ -66,7 +73,7 @@ impl<'a> SightOracle<'a> {
 
     fn sees_point(&self, at: Vec2) -> bool {
         match self {
-            Self::Geometric { ground, raw, team } => ground.sees(raw, *team, at),
+            Self::Geometric { .. } => self.sees_circle(at, 0),
             Self::Fallback { sources } => sources.iter().any(|&(pos, rad)| pos.within(at, rad)),
         }
     }
@@ -74,14 +81,23 @@ impl<'a> SightOracle<'a> {
     /// Exact action coordinates need terrain sight or a viewer at that point.
     fn sees_action_point(&self, at: Vec2) -> bool {
         match self {
-            Self::Geometric { ground, raw, team } => ground.sees(raw, *team, at),
+            Self::Geometric { .. } => self.sees_circle(at, 0),
             Self::Fallback { sources } => sources.iter().any(|&(pos, _)| pos == at),
         }
     }
 
     fn sees_circle(&self, center: Vec2, radius: i32) -> bool {
         match self {
-            Self::Geometric { ground, raw, team } => ground.sees_circle(raw, *team, center, radius),
+            Self::Geometric {
+                ground,
+                raw,
+                team,
+                viewers,
+            } => ground.sees_with_viewers(
+                viewers.get_or_init(|| ground.prepare_viewers(raw, *team)),
+                center,
+                radius,
+            ),
             Self::Fallback { sources } => sources.iter().any(|&(from, reach)| {
                 bota_core::circle_sight_probe(from, reach, center, radius).is_some()
             }),
@@ -587,9 +603,10 @@ fn project_view_inner(
         if let Some(trees) = oracle.static_trees() {
             let raw_felled: BTreeSet<u32> = src.felled_trees.iter().copied().collect();
             for &ti in &raw_felled {
-                if trees
-                    .get(ti as usize)
-                    .is_some_and(|&pos| oracle.sees_point(pos))
+                if !mem.known_felled.contains(&ti)
+                    && trees
+                        .get(ti as usize)
+                        .is_some_and(|&pos| oracle.sees_point(pos))
                 {
                     mem.known_felled.insert(ti);
                 }
