@@ -1805,6 +1805,7 @@ pub fn item_casts_tracking_projectile(id: ItemId) -> bool {
     item_def(id).is_some_and(|def| match def.effect {
         UseSpec::TargetEffect(spec) => spec.projectile_speed.is_some(),
         UseSpec::AreaEffect(spec) => spec.projectile_speed.is_some(),
+        UseSpec::ForcePush(ForceKind::Harpoon { .. }) => true,
         UseSpec::NeutralActive(NeutralActive::Projectile) => true,
         _ => false,
     })
@@ -1814,8 +1815,10 @@ pub fn item_casts_tracking_projectile(id: ItemId) -> bool {
 /// when the wearer is damaged, so there is no matching player cast to infer it from.
 pub fn item_has_projectile(id: ItemId) -> bool {
     item_casts_tracking_projectile(id)
-        || id == ItemId::BLOODSLINGER
-        || item_def(id).is_some_and(|def| def.key == "item_rattlecage")
+        || item_def(id).is_some_and(|def| {
+            matches!(def.effect, UseSpec::Grenade(_) | UseSpec::Bloodslinger(_))
+                || def.key == "item_rattlecage"
+        })
 }
 
 /// The live item a Dota key names, if there is one.
@@ -2403,6 +2406,46 @@ impl UseSpec {
             Self::Ward { .. } | Self::Dispense => crate::ward_placement_allowed(map, at),
             Self::PlantTree { .. } => !map.boss_zones.iter().any(|zone| zone.contains(at)),
             _ => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod projectile_item_tests {
+    use super::{item_by_key, item_casts_tracking_projectile, item_has_projectile};
+
+    #[test]
+    fn projectile_item_classification_covers_tracking_and_thrown_items() {
+        for key in [
+            "item_harpoon",
+            "item_rod_of_atos",
+            "item_gungir",
+            "item_ethereal_blade",
+            "item_nullifier",
+            "item_crippling_crossbow",
+            "item_brick",
+        ] {
+            let id = item_by_key(key).expect(key);
+            assert!(item_casts_tracking_projectile(id), "{key} should track");
+            assert!(item_has_projectile(id), "{key} should have projectile");
+        }
+        for key in ["item_blood_grenade", "item_bloodslinger", "item_rattlecage"] {
+            let id = item_by_key(key).expect(key);
+            assert!(
+                !item_casts_tracking_projectile(id),
+                "{key} is not a cast tracking projectile"
+            );
+            assert!(item_has_projectile(id), "{key} should have projectile");
+        }
+        for key in [
+            "item_bottle",
+            "item_blink",
+            "item_witch_blade",
+            "item_devastator",
+        ] {
+            let id = item_by_key(key).expect(key);
+            assert!(!item_casts_tracking_projectile(id), "{key}");
+            assert!(!item_has_projectile(id), "{key}");
         }
     }
 }
