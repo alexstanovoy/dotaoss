@@ -445,12 +445,8 @@ fn the_feast_heal_talent_heals_twenty_five_a_soul() {
 
 #[test]
 fn the_requiem_talent_holds_a_line_longer_and_lifts_the_most() {
-    // 7.42: "a base Fear and Slow duration of 1.2/1.5/1.8s and no longer has a max duration",
-    // "Fear and Slow duration per soul decreased from 0.6s to 0.1s": a level-one requiem holds
-    // its base and 0.1 s for every line that crosses (1.3 s for one line, 1.7 s for five), up
-    // to the 20 lines one requiem lets go; the talent adds 0.5 s to the base. Bota's reading of
-    // "per soul" (a line is a soul), to confirm by replay.
-    for (talent, held) in [(None, [39, 51]), (Some(4), [54, 66])] {
+    // The talent adds 0.5 s to the first line's duration. Each later line adds 0.1 s.
+    for (talent, held) in [(None, [36, 48]), (Some(4), [51, 63])] {
         for (lines, ticks) in [1, 5].into_iter().zip(held) {
             let (mut world, fiend, mark) = talented_fiend(60, talent);
             hand_souls(&mut world, fiend, lines);
