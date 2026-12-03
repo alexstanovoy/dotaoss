@@ -1952,7 +1952,8 @@ def main() -> int:
             requested = list(options.groups)
             if options.affected:
                 _, paths = changed(options.base or default_base())
-                requested.extend(router.groups_of(paths))
+                affected, _, _ = plan(router, paths)
+                requested.extend(affected)
             if not requested and not options.affected:
                 raise Failure("specify group names or --affected (run `tools/test_groups.py list` to see groups)")
             unknown = [n for n in requested if n not in router.names]

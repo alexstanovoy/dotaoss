@@ -837,6 +837,23 @@ class FastIterationTest(unittest.TestCase):
         self.assertIn("game_combat", listed)
         self.assertIn("[heavy]", listed)
 
+    def test_run_affected_fast_only_selects_the_fast_planned_groups(self):
+        args = ["test_groups.py", "run", "--affected", "--base", "baseline", "--fast-only"]
+        moved = [f"{SERVER}/game/systems/walk.rs"]
+        with (
+            patch.object(sys, "argv", args),
+            patch.dict(os.environ, clear=True),
+            patch.object(test_groups, "changed", return_value=("baseline", moved)) as changed,
+            patch.object(test_groups, "run", return_value=True) as run,
+        ):
+            self.assertEqual(test_groups.main(), 0)
+
+        changed.assert_called_once_with("baseline")
+        chosen = run.call_args.args[1]
+        self.assertEqual({group.name for group in chosen}, {"game_world", "game_movement", "server_matches"})
+        profiles = {selector.build.profile for group in chosen for selector in group.selectors}
+        self.assertEqual(profiles, {"test-fast"})
+
     def test_cargo_env_disables_rustc_wrapper_only_for_test_fast(self):
         fast = test_groups.Build("bota_server", "test-fast", ())
         release = test_groups.Build("bota_server", "test-release", ())
