@@ -485,6 +485,7 @@ fn project_view_inner(
                 it.selling = None;
                 it.locked = None;
                 it.disassembly = None;
+                it.aim = bota_core::item_def(it.id).and_then(|def| def.aim);
                 if let Some(rune) = &mut it.rune {
                     rune.ticks_left = None;
                 }
@@ -1422,6 +1423,7 @@ pub struct TeamProjector {
     prev_visible_units: BTreeSet<EntityId>,
     prev_disguise_bodies: BTreeSet<EntityId>,
     curr_visible_units: BTreeSet<EntityId>,
+    curr_order_objects: BTreeSet<EntityId>,
     prev_teleports: Vec<TeleportView>,
     curr_visible_mischief_units: BTreeSet<EntityId>,
     curr_visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
@@ -1469,6 +1471,7 @@ impl TeamProjector {
             prev_visible_units: BTreeSet::new(),
             prev_disguise_bodies: BTreeSet::new(),
             curr_visible_units: BTreeSet::new(),
+            curr_order_objects: BTreeSet::new(),
             prev_teleports: Vec::new(),
             curr_visible_mischief_units: BTreeSet::new(),
             curr_visible_disguise_illusions: BTreeMap::new(),
@@ -1636,6 +1639,11 @@ impl TeamProjector {
         };
         let (mut view, meta) = project_view_inner(raw, self.team, sight, Some(state));
 
+        self.curr_order_objects.clear();
+        self.curr_order_objects
+            .extend(view.loot.iter().map(|item| item.id));
+        self.curr_order_objects
+            .extend(view.runes.iter().map(|rune| rune.id));
         self.rotate_disguise_handles(raw, &meta);
         self.assign_and_remap(|visit| view.visit_ids(visit));
         for (skipped, runs) in view
@@ -1728,7 +1736,7 @@ impl TeamProjector {
         out
     }
 
-    /// Projects an orders batch to this team's slots using handles already disclosed to the team.
+    /// Projects an order batch against the most recently projected team snapshot.
     #[must_use]
     pub fn project_orders(&mut self, orders: &[SlotOrder]) -> Vec<SlotOrder> {
         let Some(raw) = self.last_raw_view.as_ref() else {
@@ -1747,7 +1755,10 @@ impl TeamProjector {
             .filter_map(|mut order| {
                 let mut known = true;
                 order.visit_ids(&mut |id| {
-                    if let Some(local) = self.remapped_id(*id) {
+                    if (self.curr_visible_units.contains(id)
+                        || self.curr_order_objects.contains(id))
+                        && let Some(local) = self.remapped_id(*id)
+                    {
                         *id = local;
                     } else {
                         known = false;
@@ -1756,6 +1767,18 @@ impl TeamProjector {
                 known.then_some(order)
             })
             .collect()
+    }
+
+    /// Projects a recorded order batch and its accompanying successor snapshot.
+    #[must_use]
+    pub fn project_order_frame(
+        &mut self,
+        orders: &[SlotOrder],
+        raw: &WorldView,
+    ) -> (Vec<SlotOrder>, WorldView) {
+        let view = self.project_view(raw);
+        let orders = self.project_orders(orders);
+        (orders, view)
     }
 
     /// Projects a [`ServerMsg`] in sequence (initializing geometry on `MatchStart`, projecting
@@ -4361,7 +4384,94 @@ mod tests {
 
         raw.units[0].seen_by.as_mut().unwrap().radiant = false;
         let _ = projector.project_view(&raw);
-        assert_eq!(projector.project_orders(&[attack(target)]), [attack(local)]);
+        assert!(projector.project_orders(&[attack(target)]).is_empty());
+    }
+
+    #[test]
+    fn order_frame_can_name_a_rune_first_disclosed_in_its_snapshot() {
+        use bota_proto::{Order, RuneKind, RuneView, Target};
+        let mut projector = TeamProjector::new(Team::Radiant);
+        let player = test_player(
+            SlotId(0),
+            Team::Radiant,
+            HeroId::PUDGE,
+            EntityId {
+                idx: 4,
+                generation: 1,
+            },
+        );
+        let mut frame = WorldView {
+            tick: 2,
+            players: vec![player],
+            ..WorldView::default()
+        };
+        let _ = projector.project_view(&frame);
+        let rune = EntityId {
+            idx: 9,
+            generation: 4,
+        };
+        let order = SlotOrder {
+            slot: SlotId(0),
+            unit: None,
+            queue: false,
+            order: Order::Take {
+                target: Target::Unit(rune),
+            },
+        };
+        frame.tick = 4;
+        frame.runes.push(RuneView {
+            id: rune,
+            pos: Vec2::ZERO,
+            kind: RuneKind::Haste,
+            gold: None,
+            seen_by: Some(SeenBy {
+                radiant: true,
+                dire: false,
+            }),
+            expires_at: None,
+        });
+        let (orders, next) = projector.project_order_frame(&[order], &frame);
+        assert_eq!(
+            orders,
+            [SlotOrder {
+                order: Order::Take {
+                    target: Target::Unit(next.runes[0].id)
+                },
+                ..order
+            }]
+        );
+        frame.runes[0].seen_by = Some(SeenBy::default());
+        let (orders, next) = projector.project_order_frame(&[order], &frame);
+        assert!(orders.is_empty() && next.runes.is_empty());
+    }
+
+    #[test]
+    fn enemy_chainmail_keeps_the_catalogue_aim_without_the_carriers_upgrade() {
+        let id = EntityId {
+            idx: 4,
+            generation: 1,
+        };
+        let mut clockwerk = test_hero(
+            id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::RATTLETRAP,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        let item = clockwerk.items[0].as_mut().unwrap();
+        item.id = ItemId::CHAINMAIL;
+        item.aim = Some(Aim::Unit);
+        let raw = WorldView {
+            units: vec![clockwerk],
+            ..WorldView::default()
+        };
+        let own = TeamProjector::new(Team::Dire).project_view(&raw);
+        assert_eq!(own.units[0].items[0].as_ref().unwrap().aim, Some(Aim::Unit));
+        let enemy = TeamProjector::new(Team::Radiant).project_view(&raw);
+        assert_eq!(enemy.units[0].items[0].as_ref().unwrap().aim, None);
     }
 
     fn event_sight_fixture() -> WorldView {

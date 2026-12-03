@@ -2569,3 +2569,9 @@ effect 1064 live modifier_item_crippling_crossbow
 effect 1065 live modifier_item_vile_phial_poison
 effect 1066 live modifier_undying_bite
 effect 1067 live modifier_kez_switch_weapons_aghs
+ability 915 live item_dust
+ability 916 live item_seeds_of_serenity
+ability 917 live item_essence_distiller
+ability 918 live item_meteor_hammer
+ability 919 live item_gem
+ability 920 live warlock_imp_explode

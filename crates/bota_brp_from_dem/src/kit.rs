@@ -748,6 +748,38 @@ pub(crate) fn compute_talent_eligibility(
     (may_learn, may_learn_attr)
 }
 
+pub(crate) type BackpackHistory = FxHashMap<(SlotId, Handle), Option<f32>>;
+
+fn observe_backpack_item(
+    seen: &mut BackpackHistory,
+    owner: SlotId,
+    item: Handle,
+    slot: usize,
+    now_secs: f32,
+) -> (bool, u8) {
+    let key = (owner, item);
+    if !(INVENTORY_SLOTS..HERO_ITEM_SLOTS).contains(&slot) {
+        return (
+            seen.get_mut(&key).is_some_and(|entry| {
+                *entry = None;
+                true
+            }),
+            0,
+        );
+    }
+    if !seen.contains_key(&key) {
+        // Bound memory by the number of Source 2 entity indices, even on a long replay.
+        seen.retain(|&(seat, handle), _| seat != owner || handle.index() != item.index());
+        seen.insert(key, Some(now_secs));
+    }
+    let grace = seen[&key].map_or(0, |entry| {
+        #[allow(clippy::float_arithmetic, reason = "Source 2 timestamps are binary32")]
+        let elapsed = now_secs - entry;
+        rules::BACKPACK_GRACE_TICKS.saturating_sub(secs_to_ticks(elapsed)) as u8
+    });
+    (true, grace)
+}
+
 /// Reads a hero's complete ability list (aligned to `bota_core::hero_def(hero_id).abilities`),
 /// talent tree, inventory, backpack, stash, TP, and neutral item state.
 #[allow(clippy::too_many_arguments)]
@@ -768,7 +800,7 @@ pub(crate) fn read_hero_kit(
     now_secs: f32,
     player_id_to_slot: &dyn Fn(i32) -> Option<SlotId>,
     bottle_rune_since: &mut FxHashMap<u32, (RuneKind, f32)>,
-    backpack_seen_items: &mut FxHashMap<(SlotId, u32), bool>,
+    backpack_seen_items: &mut BackpackHistory,
 ) -> HeroKitSnapshot {
     let cat = catalogue();
     let expected_order = bota_core::hero_def(hero_id).map_or(&[][..], |d| d.abilities);
@@ -1076,20 +1108,15 @@ pub(crate) fn read_hero_kit(
         {
             sellable_slots |= 1u32 << slot_idx;
         }
-        if (INVENTORY_SLOTS..HERO_ITEM_SLOTS).contains(&slot_idx) {
-            backpack_seen_items.insert((slot, item_ent.index()), true);
-            let bp_idx = slot_idx - INVENTORY_SLOTS;
-            if view.mute_left > 0 {
-                backpack_grace[bp_idx] = view.mute_left.min(u32::from(u8::MAX)) as u8;
+        if can_learn_directly && slot_idx < rules::TOWN_PORTAL_SLOT {
+            let (used, grace) =
+                observe_backpack_item(backpack_seen_items, slot, handle, slot_idx, now_secs);
+            if used {
+                backpack_used_bits |= 1u16 << slot_idx;
             }
-        }
-        if slot_idx < rules::TOWN_PORTAL_SLOT
-            && backpack_seen_items
-                .get(&(slot, item_ent.index()))
-                .copied()
-                .unwrap_or(false)
-        {
-            backpack_used_bits |= 1u16 << slot_idx;
+            if grace != 0 {
+                backpack_grace[slot_idx - INVENTORY_SLOTS] = grace;
+            }
         }
         match slot_idx {
             0..HERO_ITEM_SLOTS => items[slot_idx] = Some(view),
@@ -1117,6 +1144,18 @@ pub(crate) fn read_hero_kit(
         enchantment,
         ..artifact
     });
+
+    let cast_range_bonus = carried_stats(&items, neutral, false, mod_flags.is_illusion)
+        .0
+        .cast_range_bonus;
+    project_cast_ranges(
+        &mut abilities,
+        talent_keys,
+        learned_talents,
+        hero_level,
+        mod_flags,
+        cast_range_bonus,
+    );
 
     let (may_learn, may_learn_attr) = compute_talent_eligibility(
         hero_id,
@@ -1497,6 +1536,18 @@ pub(crate) fn read_controllable_unit_kit(
         ..artifact
     });
 
+    let cast_range_bonus = carried_stats(&items, neutral, false, false)
+        .0
+        .cast_range_bonus;
+    project_cast_ranges(
+        &mut abilities,
+        None,
+        Talents::default(),
+        1,
+        UnitModifierFlags::default(),
+        cast_range_bonus,
+    );
+
     UnitKitSnapshot {
         abilities,
         items,
@@ -1511,6 +1562,123 @@ pub(crate) fn read_controllable_unit_kit(
     }
 }
 
+fn project_cast_ranges(
+    abilities: &mut [AbilityView],
+    talent_keys: Option<&[&str; 8]>,
+    talents: Talents,
+    hero_level: u8,
+    flags: UnitModifierFlags,
+    item_bonus: i32,
+) {
+    let learned = |key: &str| {
+        talent_keys.is_some_and(|keys| {
+            keys.iter()
+                .enumerate()
+                .any(|(slot, &candidate)| candidate == key && talents.has(TalentSlot(slot as u8)))
+        })
+    };
+    let talent_bonus = talent_keys
+        .into_iter()
+        .flatten()
+        .filter(|key| learned(key))
+        .filter_map(|key| match bota_core::stat_talent(key) {
+            Some(StatTalent::CastRange(bonus)) => Some(bonus),
+            _ => None,
+        })
+        .sum::<i32>();
+    let arcane_supremacy = abilities
+        .iter()
+        .find(|ability| ability.id == AbilityId::ARCANE_SUPREMACY)
+        .and_then(|ability| ability.level)
+        .filter(|&level| level > 0 && !flags.passives_disabled)
+        .map_or(0, |level| {
+            bota_core::heroes::rubick::data::RUBICK_ARCANE_SUPREMACY_V
+                .cast_range
+                .at(usize::from(level - 1))
+                .int()
+        });
+    let bonus = item_bonus + talent_bonus + arcane_supremacy;
+    let upgrades = HeroUpgrades {
+        scepter_blessing: flags.scepter_active,
+        ..flags.upgrades
+    };
+    for ability in abilities {
+        let Some(def) = bota_core::ability_def(ability.id) else {
+            continue;
+        };
+        let level = ability.level.unwrap_or(1).max(1);
+        let rank = usize::from(level - 1);
+        let base = match def.cast_range {
+            bota_core::CastRange::Base => bota_core::ability_range_for(ability.id, upgrades, false),
+            bota_core::CastRange::Value(value) => {
+                let at_rank = |rank| {
+                    let value = value.held_at_hero_level(rank, hero_level, |grant| match grant {
+                        bota_core::BonusRef::Talent { key, .. } => learned(key),
+                        bota_core::BonusRef::Scepter => upgrades.scepter_blessing,
+                        bota_core::BonusRef::Shard => upgrades.shard,
+                        _ => false,
+                    });
+                    i64::from(value.0)
+                };
+                bota_core::Dec(bota_core::edda_value(value.ranks(), rank, at_rank) as i32).trunc()
+            }
+            _ => bota_core::ability_cast_range(ability.id, level),
+        };
+        ability.range = Some(bota_core::lengthened_reach(base, bonus));
+    }
+}
+
+const DIVINE_REGALIA: ItemId = ItemId(214);
+
+fn carried_stats(
+    items: &[Option<ItemView>],
+    neutral: Option<NeutralEquipmentView>,
+    is_ranged: bool,
+    is_illusion: bool,
+) -> (bota_core::Carried, bool) {
+    let active_items = || {
+        items
+            .iter()
+            .take(INVENTORY_SLOTS)
+            .flatten()
+            .filter(|item| item.mute_left == 0)
+    };
+    let has_active_gem =
+        !is_illusion && active_items().any(|item| item.id == ItemId::GEM_OF_TRUE_SIGHT);
+    let carried = active_items()
+        .map(|item| CarriedItem {
+            id: item.id,
+            level: item.level,
+            charges: item.charges.unwrap_or(0),
+            passive: true,
+            mode: item.mode,
+        })
+        .chain(
+            neutral
+                .filter(|n| n.active || n.artifact != DIVINE_REGALIA)
+                .map(|n| CarriedItem {
+                    id: n.artifact,
+                    level: 1,
+                    charges: 0,
+                    passive: true,
+                    mode: None,
+                }),
+        )
+        .chain(neutral.and_then(|n| {
+            let ench = n
+                .enchantment
+                .filter(|ench| ench.level > 0 && ench.item != n.artifact)?;
+            Some(CarriedItem {
+                id: ench.item,
+                level: ench.level,
+                charges: 0,
+                passive: true,
+                mode: None,
+            })
+        }));
+    (bota_core::carried_bonus(carried, is_ranged), has_active_gem)
+}
+
 /// Derived hero combat stats aligned with `bota_core` / `bota_server` formulas.
 ///
 /// Source 2 replays network static base armor (`m_flPhysicalArmorValue`), static base magic
@@ -1519,6 +1687,7 @@ pub(crate) fn read_controllable_unit_kit(
 /// attributes, active inventory + neutral items, learned stat talents, consumed Moon Shard, and
 /// active effects eliminates train/serve skew against `bota_server`.
 pub(crate) struct DerivedHeroStats {
+    pub attributes: Attributes,
     pub armor: Fixed,
     pub attack_speed: i32,
     pub attack_speed_fraction: u16,
@@ -1534,9 +1703,20 @@ pub(crate) struct DerivedHeroStats {
     pub slowed: bool,
 }
 
+pub(crate) enum DerivedUnit {
+    Hero(HeroId),
+    SpiritBear { level: u8, needs_attributes: bool },
+}
+
+impl From<HeroId> for DerivedUnit {
+    fn from(id: HeroId) -> Self {
+        Self::Hero(id)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn compute_hero_derived_stats(
-    hero_id: HeroId,
+    body: impl Into<DerivedUnit>,
     is_ranged: bool,
     is_illusion: bool,
     is_night: bool,
@@ -1553,49 +1733,26 @@ pub(crate) fn compute_hero_derived_stats(
     mod_flags: UnitModifierFlags,
     effects: &[EffectView],
 ) -> DerivedHeroStats {
-    let hero_def = bota_core::hero_def(hero_id);
-    let unit_def = hero_def.map(|d| d.unit);
-
-    // Collect active non-muted inventory slots (0..6) plus neutral artifact & enchantment.
-    let mut carried_vec: Vec<CarriedItem> = Vec::with_capacity(INVENTORY_SLOTS + 2);
-    let mut has_active_gem = false;
-    for item in items.iter().take(INVENTORY_SLOTS).flatten() {
-        if item.mute_left > 0 {
-            continue;
+    let (carried, has_active_gem) = carried_stats(items, neutral, is_ranged, is_illusion);
+    let bear = &bota_core::heroes::lone_druid::SPIRIT_BEAR_UNIT;
+    let (hero_id, unit_def, attributes) = match body.into() {
+        DerivedUnit::Hero(id) => (
+            Some(id),
+            bota_core::hero_def(id).map(|d| d.unit),
+            attributes,
+        ),
+        DerivedUnit::SpiritBear {
+            level,
+            needs_attributes,
+        } => {
+            let attrs = if needs_attributes {
+                bota_core::attributes_at_level(bear, level) + carried.attributes
+            } else {
+                attributes
+            };
+            (None, Some(bear), attrs)
         }
-        if item.id == ItemId::GEM_OF_TRUE_SIGHT && !is_illusion && item.cooldown_left == 0 {
-            has_active_gem = true;
-        }
-        carried_vec.push(CarriedItem {
-            id: item.id,
-            level: item.level,
-            charges: item.charges.unwrap_or(0),
-            passive: true,
-            mode: item.mode,
-        });
-    }
-    if let Some(n) = neutral {
-        carried_vec.push(CarriedItem {
-            id: n.artifact,
-            level: 1,
-            charges: 0,
-            passive: true,
-            mode: None,
-        });
-        if let Some(ench) = n.enchantment
-            && ench.level > 0
-            && ench.item != n.artifact
-        {
-            carried_vec.push(CarriedItem {
-                id: ench.item,
-                level: ench.level,
-                charges: 0,
-                passive: true,
-                mode: None,
-            });
-        }
-    }
-    let carried = bota_core::carried_bonus(carried_vec.into_iter(), is_ranged);
+    };
 
     // Sum learned generic stat talents (`special_bonus_*`).
     let mut tal_armor = 0i32;
@@ -1607,7 +1764,7 @@ pub(crate) fn compute_hero_derived_stats(
     let mut tal_night_vision = 0i32;
     let mut tal_cdr_pct = 0i32;
     let mut tal_mana_cut_pct = 0i32;
-    if let (Some(learned), Some(keys)) = (talents, bota_core::hero_talent_keys(hero_id)) {
+    if let (Some(learned), Some(keys)) = (talents, hero_id.and_then(bota_core::hero_talent_keys)) {
         for (idx, &key) in keys.iter().enumerate() {
             if !learned.has(TalentSlot(idx as u8)) {
                 continue;
@@ -2064,6 +2221,7 @@ pub(crate) fn compute_hero_derived_stats(
         .then_some((cd_rate_bp, mana_rate_bp));
 
     DerivedHeroStats {
+        attributes,
         armor,
         attack_speed,
         attack_speed_fraction,
@@ -2447,7 +2605,7 @@ const fn empty_ability_view() -> AbilityView {
         aim: bota_proto::Aim::Own,
         passive: true,
         on: false,
-        learnable: None,
+        learnable: Some(false),
         charges: 0,
         charge_restore_left: 0,
     }
@@ -2578,23 +2736,9 @@ fn layout_kez_hud(
         ability_entity_to_slot.push((ent_idx, parry_slot));
     }
 
-    let empty_view = AbilityView {
-        id: AbilityId::EMPTY,
-        level: Some(0),
-        max_level: 0,
-        cooldown_left: 0,
-        mana_cost: Some(0),
-        range: Some(0),
-        aim: bota_proto::Aim::Own,
-        passive: true,
-        on: false,
-        learnable: None,
-        charges: 0,
-        charge_restore_left: 0,
-    };
     let abilities: Vec<AbilityView> = hud_slots
         .into_iter()
-        .map(|s| s.unwrap_or(empty_view))
+        .map(|s| s.unwrap_or_else(empty_ability_view))
         .collect();
     for &(sub_ent, parent_id) in hidden_sub_entities {
         if let Some(parent_slot) = abilities.iter().position(|a| {
@@ -2609,6 +2753,103 @@ fn layout_kez_hud(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gem_passive_works_while_active_reveal_is_on_cooldown() {
+        let item = ItemView {
+            id: ItemId::GEM_OF_TRUE_SIGHT,
+            charges: None,
+            cooldown_left: 35,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 0,
+            range: 0,
+            aim: None,
+            owner: SlotId(0),
+            selling: None,
+            dispenser: None,
+            locked: None,
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        };
+        assert!(carried_stats(&[Some(item)], None, false, false).1);
+        assert!(!carried_stats(&[Some(item)], None, false, true).1);
+    }
+
+    #[test]
+    fn broken_regalia_does_not_contribute_carried_damage() {
+        let mut neutral = NeutralEquipmentView {
+            artifact: ItemId(214),
+            enchantment: None,
+            cooldown_left: 0,
+            mana_cost: Some(0),
+            active: false,
+        };
+        assert_eq!(
+            carried_stats(&[], Some(neutral), false, false)
+                .0
+                .outgoing_damage_pct,
+            0
+        );
+        neutral.active = true;
+        assert!(
+            carried_stats(&[], Some(neutral), false, false)
+                .0
+                .outgoing_damage_pct
+                > 0
+        );
+    }
+
+    #[test]
+    fn backpack_grace_uses_first_entry_instead_of_item_mute() {
+        let mut seen = FxHashMap::default();
+        let seat = SlotId(0);
+        let item = Handle::new(5, 3);
+        let pack = INVENTORY_SLOTS;
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, item, pack, 100.0),
+            (true, rules::BACKPACK_GRACE_TICKS as u8)
+        );
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, item, pack + 1, 102.0),
+            (true, 90)
+        );
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, item, 0, 103.0),
+            (true, 0)
+        );
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, item, pack, 104.0),
+            (true, 0)
+        );
+    }
+
+    #[test]
+    fn recycled_item_index_does_not_inherit_backpack_history() {
+        let mut seen = FxHashMap::default();
+        let seat = SlotId(0);
+        let old = Handle::new(5, 3);
+        let new = Handle::new(5, 4);
+        observe_backpack_item(&mut seen, seat, old, INVENTORY_SLOTS, 100.0);
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, new, 1, 101.0),
+            (false, 0)
+        );
+    }
+
+    #[test]
+    fn empty_hero_and_kez_ability_slots_are_never_learnable() {
+        assert_eq!(empty_ability_view().learnable, Some(false));
+        let (abilities, _) = layout_kez_hud(&[], &[]);
+        assert!(!abilities.is_empty());
+        assert!(
+            abilities
+                .iter()
+                .all(|a| a.id == AbilityId::EMPTY && a.learnable == Some(false))
+        );
+    }
 
     fn stub_ability(id: AbilityId) -> AbilityView {
         AbilityView {

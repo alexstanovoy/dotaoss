@@ -535,6 +535,9 @@ impl OrderContext<'_> {
         let Some(ability) = abilities.get(usize::from(slot.0)) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
+        if ability.id == AbilityId::EMPTY {
+            return Verdict::Illegal(RejectReason::EmptySlot);
+        }
         match ability.learnable {
             Some(true) => Verdict::Legal,
             Some(false) => Verdict::Illegal(RejectReason::CannotLearn),
@@ -1397,6 +1400,7 @@ mod tests {
             sample_ability_slot(AbilityId::RAZE_NEAR, 0, 4, false, Some(true)),
             sample_ability_slot(AbilityId::NECROMASTERY, 4, 4, true, Some(false)),
             sample_ability_slot(AbilityId::REQUIEM, 0, 3, false, None),
+            sample_ability_slot(AbilityId::EMPTY, 0, 0, true, None),
         ];
         let player = sample_learn_player(hero.id);
         let view = WorldView {
@@ -1427,7 +1431,48 @@ mod tests {
         assert_eq!(check(0), Verdict::Legal);
         assert_eq!(check(1), Verdict::Illegal(RejectReason::CannotLearn));
         assert_eq!(check(2), Verdict::Unknown(UnknownReason::HiddenState));
+        assert_eq!(check(3), Verdict::Illegal(RejectReason::EmptySlot));
         assert_eq!(check(5), Verdict::Illegal(RejectReason::EmptySlot));
+    }
+
+    #[test]
+    fn grisgris_in_the_neutral_slot_can_be_consumed_under_wire_v2() {
+        let mut hero = dummy_body(300, false);
+        hero.neutral = Some(bota_proto::NeutralEquipmentView {
+            artifact: ItemId::GRISGRIS,
+            enchantment: None,
+            cooldown_left: 0,
+            mana_cost: Some(0),
+            active: false,
+        });
+        let player = sample_learn_player(hero.id);
+        let view = WorldView {
+            tick: 1,
+            viewer: Some(Team::Radiant),
+            units: vec![hero],
+            players: vec![player.clone()],
+            ..WorldView::default()
+        };
+        let map = bota_core::map_of(bota_core::DOTA_ID);
+        let ctx = OrderContext::new(
+            &view,
+            &player,
+            map,
+            bota_core::solo_mid_rules(map),
+            Catalogue::FULL,
+            false,
+        );
+        assert_eq!(
+            ctx.check(
+                None,
+                Order::Use {
+                    slot: ItemSlot::NEUTRAL,
+                    target: Target::None
+                },
+                false
+            ),
+            Verdict::Legal
+        );
     }
 
     #[test]

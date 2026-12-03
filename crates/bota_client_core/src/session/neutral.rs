@@ -75,7 +75,9 @@ pub fn neutral_as_item(eq: NeutralEquipmentView, owner: SlotId) -> Option<ItemVi
     let def = bota_core::item_def(eq.artifact)?;
     Some(ItemView {
         id: eq.artifact,
-        charges: None,
+        // When the equipped Gris-Gris is used its only charge removes the artifact.
+        // The accumulated gold is a modifier counter, never an item charge.
+        charges: (eq.artifact == bota_proto::ItemId::GRISGRIS).then_some(1),
         cooldown_left: eq.cooldown_left,
         mute_left: 0,
         mode: None,

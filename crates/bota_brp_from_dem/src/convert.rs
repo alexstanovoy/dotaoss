@@ -47,8 +47,9 @@ use crate::fields::{
     source2_to_vec2, team_from_dota, unit_name, unit_state,
 };
 use crate::kit::{
-    KitFieldCache, compute_hero_derived_stats, read_controllable_unit_kit, read_courier_kit,
-    read_hero_kit, read_item_view, resolve_item_id, rune_from_dota,
+    BackpackHistory, DerivedUnit, KitFieldCache, compute_hero_derived_stats,
+    read_controllable_unit_kit, read_courier_kit, read_hero_kit, read_item_view, resolve_item_id,
+    rune_from_dota,
 };
 use crate::map_data::{build_match_info, dota_map_data, trm_to_bota_tree, world_tree_count};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
@@ -1466,7 +1467,7 @@ struct Converter {
     // Remember Bottle stored rune timestamps (`item_ent_idx -> (rune_kind, stored_at_secs)`).
     bottle_rune_since: FxHashMap<u32, (RuneKind, f32)>,
     // Remember which items have passed through a hero's backpack (`(slot, item_ent_idx) -> true`).
-    backpack_seen_items: FxHashMap<(SlotId, u32), bool>,
+    backpack_seen_items: BackpackHistory,
     // Remember active teleports from the previous tick to emit `EventKind::Teleported` diffs.
     prev_teleports: BTreeMap<SlotId, TeleportSample>,
     // Remember when each hero died (Source 2 GameTime_t) so `Kit::sellable_slots` marks items
@@ -1897,6 +1898,38 @@ impl Converter {
         entities: &Entities,
         tables: &StringTables,
     ) {
+        use dotadem::kinds::unit_orders as op;
+        let entity_target = matches!(
+            ord.order_type,
+            Some(
+                op::ATTACK_TARGET
+                    | op::MOVE_TO_TARGET
+                    | op::CAST_TARGET
+                    | op::PICKUP_RUNE
+                    | op::PICKUP_ITEM
+                    | op::GIVE_ITEM
+                    | op::INTERACT
+            )
+        );
+        let target = ord.target_index.filter(|_| entity_target);
+        for index in ord
+            .units()
+            .filter_map(Result::ok)
+            .chain(target)
+            .filter_map(|idx| u32::try_from(idx).ok())
+        {
+            if let Some(entity) = entities.get(index).filter(|entity| entity.is_active())
+                && self.slot_serial.get(index as usize).copied().flatten() != Some(entity.serial())
+                && entities.class_of(entity).is_some_and(|class| {
+                    !matches!(
+                        classify_class_name(class.name()),
+                        ClassKind::Ignore | ClassKind::PlayerController
+                    )
+                })
+            {
+                self.entity_id(entity);
+            }
+        }
         let controller_to_pid = &self.controller_to_player_id;
         let controller_team = &self.controller_team;
         let pid_to_slot = &self.player_id_to_slot;
@@ -3212,6 +3245,18 @@ impl Converter {
                 let dead = life_state != 0 || respawn_secs > 0;
                 hero_is_dead.insert(seat.slot, dead);
                 if dead {
+                    if let Some(level) = read_u32(ent, layout.level.as_ref())
+                        .and_then(|level| u8::try_from(level).ok())
+                    {
+                        observe_hero_level(
+                            &mut self.prev_hero_level,
+                            seat.slot,
+                            eid,
+                            level,
+                            false,
+                            &mut events,
+                        );
+                    }
                     self.hero_died_at_secs.entry(seat.slot).or_insert(now_secs);
                     let rt = read_f32(ent, layout.respawn_time.as_ref()).unwrap_or(0.0);
                     if rt > 0.0 {
@@ -3640,9 +3685,10 @@ impl Converter {
                 .and_then(|p| ent.u64(p))
                 .unwrap_or(0);
             let effects_bits = read_u32(ent, layout.effects.as_ref()).unwrap_or(0);
-            let mod_flags = self
-                .modifiers
-                .unit_flags(idx, ent.handle().raw(), now_secs, tables);
+            let mut mod_flags =
+                self.modifiers
+                    .unit_flags(idx, ent.handle().raw(), now_secs, tables);
+            mod_flags.passives_disabled = state64 & unit_state::PASSIVES_DISABLED != 0;
 
             let level = read_u32(ent, layout.level.as_ref())
                 .unwrap_or(0)
@@ -3667,10 +3713,14 @@ impl Converter {
                 hero_upgrades.insert(slot, (mod_flags.upgrades, mod_flags.scepter_active));
 
                 // Emit LevelUp event if hero levelled up cleanly while alive.
-                let prev_lvl = self.prev_hero_level.insert(slot, level).unwrap_or(level);
-                if level > prev_lvl && level >= 2 && events.len() < MAX_EVENTS_PER_BATCH {
-                    events.push(EventKind::LevelUp { unit: eid, level });
-                }
+                observe_hero_level(
+                    &mut self.prev_hero_level,
+                    slot,
+                    eid,
+                    level,
+                    true,
+                    &mut events,
+                );
 
                 let kit_snap = read_hero_kit(
                     ent,
@@ -3999,18 +4049,19 @@ impl Converter {
             let mut vision_radius = Fixed::from_int(base_vision_int);
             let mut true_sight_radius = Fixed::from_int(default_true_sight(layout.kind));
 
-            let attributes = if unit_kind == UnitKind::Hero {
-                Attributes {
-                    strength: read_f32(ent, layout.str_total.as_ref())
-                        .map_or(Fixed::ZERO, f32_to_fixed),
-                    agility: read_f32(ent, layout.agi_total.as_ref())
-                        .map_or(Fixed::ZERO, f32_to_fixed),
-                    intelligence: read_f32(ent, layout.int_total.as_ref())
-                        .map_or(Fixed::ZERO, f32_to_fixed),
-                }
-            } else {
-                Attributes::ZERO
-            };
+            let mut attributes =
+                if unit_kind == UnitKind::Hero || layout.kind == ClassKind::SpiritBear {
+                    Attributes {
+                        strength: read_f32(ent, layout.str_total.as_ref())
+                            .map_or(Fixed::ZERO, f32_to_fixed),
+                        agility: read_f32(ent, layout.agi_total.as_ref())
+                            .map_or(Fixed::ZERO, f32_to_fixed),
+                        intelligence: read_f32(ent, layout.int_total.as_ref())
+                            .map_or(Fixed::ZERO, f32_to_fixed),
+                    }
+                } else {
+                    Attributes::ZERO
+                };
             let primary = if unit_kind == UnitKind::Hero {
                 match read_i32(ent, layout.primary_attr.as_ref()) {
                     Some(0) => Some(Attribute::Strength),
@@ -4022,17 +4073,27 @@ impl Converter {
                 None
             };
 
+            let derived_body = match unit_kind {
+                UnitKind::Hero => hero_opt.map(DerivedUnit::Hero),
+                UnitKind::CreepHero if layout.kind == ClassKind::SpiritBear => {
+                    Some(DerivedUnit::SpiritBear {
+                        level,
+                        needs_attributes: read_f32(ent, layout.agi_total.as_ref()).is_none(),
+                    })
+                }
+                _ => None,
+            };
             let mut derived_slowed = false;
-            if unit_kind == UnitKind::Hero
-                && let Some(hid) = hero_opt
-            {
+            if let Some(body) = derived_body {
                 let is_ranged = read_i32(ent, layout.attack_cap.as_ref())
                     .map(|c| c == 2)
                     .unwrap_or_else(|| {
-                        bota_core::hero_def(hid).is_some_and(|d| d.unit.projectile_speed.is_some())
+                        hero_opt
+                            .and_then(bota_core::hero_def)
+                            .is_some_and(|d| d.unit.projectile_speed.is_some())
                     });
                 let derived = compute_hero_derived_stats(
-                    hid,
+                    body,
                     is_ranged,
                     is_illusion_body,
                     is_night,
@@ -4049,6 +4110,7 @@ impl Converter {
                     mod_flags,
                     &effects,
                 );
+                attributes = derived.attributes;
                 armor = derived.armor;
                 attack_speed = derived.attack_speed;
                 attack_speed_fraction = derived.attack_speed_fraction;
@@ -4236,6 +4298,7 @@ impl Converter {
         self.stats.trees_felled_max = self.stats.trees_felled_max.max(felled_trees.len() as u32);
         self.emit_tree_diffs(&felled_trees, &mut events);
 
+        let mut acorn_sites = None;
         for &idx in &active_indices {
             if planted_trees.len() >= MAX_PLANTED_TREES {
                 break;
@@ -4250,11 +4313,27 @@ impl Converter {
             let Some(pos) = layout.pos.read_vec2(ent) else {
                 continue;
             };
+            let sites = acorn_sites.get_or_insert_with(|| {
+                self.modifiers.acorn_sites(now_secs, tables, |handle| {
+                    let thinker = entities.by_handle(handle).filter(|e| e.is_active())?;
+                    self.layouts
+                        .get(&thinker.class_id())?
+                        .pos
+                        .read_vec2(thinker)
+                })
+            });
+            let is_acorn = sites
+                .iter()
+                .any(|at| pos.within(*at, Fixed::from_ratio(1, 16)));
             planted_trees.push(pos);
             planted_tree_states.push(PlantedTreeView {
                 id: ent.index(),
                 pos,
-                kind: TreeKind::Ordinary,
+                kind: if is_acorn {
+                    TreeKind::Acorn
+                } else {
+                    TreeKind::Ordinary
+                },
             });
         }
         self.update_sight_block(&felled_trees, &planted_trees);
@@ -4696,9 +4775,18 @@ impl Converter {
         let relocate_warnings =
             self.modifiers
                 .active_relocate_warnings(now_secs, tables, pos_of_entity);
-        let ground_zones =
-            self.modifiers
-                .active_ground_zones(now_secs, tables, pos_of_entity, team_of_handle);
+        let ground_zones = self.modifiers.active_ground_zones(
+            now_secs,
+            tables,
+            |parent, thinker_only| {
+                let ent = entities.by_handle(parent).filter(|e| e.is_active())?;
+                if thinker_only && entities.class_of(ent)?.name() != "CDOTA_BaseNPC" {
+                    return None;
+                }
+                pos_of_entity(ent.index())
+            },
+            team_of_handle,
+        );
 
         let view = WorldView {
             tick: bota_tick,
@@ -6007,6 +6095,25 @@ fn advance_lotus_pools(
     }
 }
 
+fn observe_hero_level(
+    levels: &mut FxHashMap<SlotId, u8>,
+    slot: SlotId,
+    unit: EntityId,
+    level: u8,
+    standing: bool,
+    events: &mut Vec<EventKind>,
+) {
+    if level == 0 {
+        return;
+    }
+    let previous = levels.entry(slot).or_insert(level);
+    let gained = level > *previous;
+    *previous = (*previous).max(level);
+    if standing && gained && level >= 2 && events.len() < MAX_EVENTS_PER_BATCH {
+        events.push(EventKind::LevelUp { unit, level });
+    }
+}
+
 fn advancing_record_tick(nominal: u32, previous: Option<u32>, forced: bool) -> Option<u32> {
     match previous {
         Some(tick) if nominal <= tick => forced.then(|| tick.saturating_add(1)),
@@ -6270,6 +6377,27 @@ fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_level_gained_while_dead_is_not_emitted_on_respawn() {
+        let mut levels = FxHashMap::default();
+        let slot = SlotId(0);
+        let hero = EntityId {
+            idx: 10,
+            generation: 1,
+        };
+        let mut events = Vec::new();
+        for (level, standing) in [(3, true), (4, false), (4, true), (5, true)] {
+            observe_hero_level(&mut levels, slot, hero, level, standing, &mut events);
+        }
+        assert_eq!(
+            events,
+            [EventKind::LevelUp {
+                unit: hero,
+                level: 5
+            }]
+        );
+    }
 
     #[test]
     fn resumed_packets_cannot_increment_the_clock_while_source_time_catches_up() {

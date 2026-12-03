@@ -1098,6 +1098,99 @@ fn round_four_witness(match_id: &str, test: &str) -> Option<(AuditDirectory, Rep
 }
 
 #[test]
+fn real_round_two_lens_extends_shadow_demons_disruption_range() {
+    use bota_proto::{AbilityId, HeroId, ItemId};
+
+    let Some((_work, mut playback)) = round_four_witness("9106031971", "lens-cast-range") else {
+        return;
+    };
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            let ServerMsg::Snapshot { view } = msg else {
+                continue;
+            };
+            if let Some(ability) = view.units.iter().find_map(|unit| {
+                (unit.hero == Some(HeroId::SHADOW_DEMON)
+                    && unit
+                        .items
+                        .iter()
+                        .take(6)
+                        .flatten()
+                        .any(|item| item.id == ItemId::AETHER_LENS && item.mute_left == 0))
+                .then(|| {
+                    unit.abilities.iter().find(|ability| {
+                        ability.id == AbilityId::DISRUPTION && ability.level == Some(4)
+                    })
+                })
+                .flatten()
+            }) {
+                assert_eq!(
+                    ability.range,
+                    Some(875),
+                    "Aether Lens adds 200u to Disruption"
+                );
+                return;
+            }
+        }
+    }
+    panic!("the recorded Shadow Demon never equipped Aether Lens");
+}
+
+#[test]
+fn real_round_two_spirit_bear_uses_stats_from_its_own_inventory() {
+    use bota_proto::ItemId;
+
+    let Some((_work, mut playback)) = round_four_witness("9106063256", "spirit-bear-stats") else {
+        return;
+    };
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            let ServerMsg::Snapshot { view } = msg else {
+                continue;
+            };
+            if let Some(bear) = view.units.iter().find(|unit| {
+                unit.kind == UnitKind::CreepHero
+                    && unit
+                        .items
+                        .iter()
+                        .take(6)
+                        .flatten()
+                        .filter(|item| item.id == ItemId::IRON_BRANCH && item.mute_left == 0)
+                        .count()
+                        >= 3
+            }) {
+                assert!(
+                    bear.armor > Fixed::from_int(-1),
+                    "branches add agility armor"
+                );
+                return;
+            }
+        }
+    }
+    panic!("the recorded Bear never equipped its three Iron Branches");
+}
+
+#[test]
+fn real_round_two_hoodwink_acorn_tree_is_distinct_from_an_ordinary_tree() {
+    let Some((_work, mut playback)) = round_four_witness("9105837589", "acorn-tree") else {
+        return;
+    };
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            if let ServerMsg::Snapshot { view } = msg
+                && view
+                    .planted_tree_states
+                    .iter()
+                    .any(|tree| tree.kind == bota_proto::TreeKind::Acorn)
+            {
+                return;
+            }
+        }
+    }
+    panic!("Source 2 recorded Acorn Shot tree thinkers, but the replay never showed an Acorn tree");
+}
+
+#[test]
 fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_exported() {
     let Some((_work, mut playback)) = round_four_witness("9106106650", "source-event-witness")
     else {

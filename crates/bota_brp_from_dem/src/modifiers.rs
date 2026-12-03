@@ -16,7 +16,7 @@ use bota_proto::{
 use dotadem::modifiers::{ModifierEntry, ModifierEntryType};
 use dotadem::string_tables::Table;
 use dotadem::{Handle, StringTables};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
 use crate::fields::{deadline_to_ticks_left, modifier_ticks, source2_to_vec2};
@@ -136,6 +136,15 @@ pub(crate) fn attribute_terrorblade_illusion(
 }
 
 impl LiveModifier {
+    fn projected_stacks(&self, effect: EffectId, now_secs: f32) -> Option<u32> {
+        if effect == EffectId::UNHOLY_STRENGTH && self.creation_time.is_finite() {
+            #[allow(clippy::float_arithmetic, reason = "Source 2 timestamps are binary32")]
+            let age = crate::fields::secs_to_ticks(now_secs - self.creation_time);
+            return Some(age.min(u32::from(bota_core::UNHOLY_RAMP_TICKS)));
+        }
+        (self.stack_count > 0).then_some(self.stack_count as u32)
+    }
+
     /// Resolves the modifier name from `"ModifierNames"`.
     pub(crate) fn name<'a>(&self, tables: &'a StringTables) -> Option<&'a str> {
         let idx = usize::try_from(self.modifier_class?).ok()?;
@@ -418,10 +427,11 @@ impl ModifierTracker {
         &self,
         now_secs: f32,
         tables: &StringTables,
-        pos_of_entity: impl Fn(u32) -> Option<(f64, f64)>,
+        position: impl Fn(Handle, bool) -> Option<(f64, f64)>,
         team_of_handle: impl Fn(u32) -> Option<Team>,
     ) -> Vec<GroundZoneView> {
         let mut out = Vec::new();
+        let mut seen = FxHashSet::default();
         for m in self.slots.iter().flatten() {
             if out.len() >= MAX_GROUND_ZONES_VIEW {
                 break;
@@ -435,7 +445,9 @@ impl ModifierTracker {
             let Some((ability, radius)) = ground_zone_spec(name) else {
                 continue;
             };
-            let Some((x, y)) = pos_of_entity(m.parent_index) else {
+            let Some((x, y)) =
+                position(Handle::from_raw(m.parent_handle), is_tactical_thinker(name))
+            else {
                 continue;
             };
             let team = m
@@ -456,6 +468,9 @@ impl ModifierTracker {
             if remaining_ticks == 0 {
                 continue;
             }
+            if !seen.insert((m.parent_handle, ability, radius)) {
+                continue;
+            }
             let id = out.len() as u32;
             out.push(GroundZoneView {
                 id,
@@ -467,6 +482,30 @@ impl ModifierTracker {
             });
         }
         out
+    }
+
+    pub(crate) fn acorn_sites(
+        &self,
+        now_secs: f32,
+        tables: &StringTables,
+        position: impl Fn(Handle) -> Option<bota_proto::Vec2>,
+    ) -> Vec<bota_proto::Vec2> {
+        self.slots
+            .iter()
+            .flatten()
+            .filter(|m| {
+                !m.is_expired(now_secs)
+                    && matches!(
+                        m.name(tables),
+                        Some(
+                            "modifer_hoodwink_acorn_shot_tree_thinker"
+                                | "modifier_hoodwink_acorn_shot_tree_thinker"
+                        )
+                    )
+            })
+            .filter_map(|m| position(Handle::from_raw(m.parent_handle)))
+            .take(bota_proto::limits::MAX_PLANTED_TREES)
+            .collect()
     }
 
     /// Checks if the unit carries `modifier_illusion` or `modifier_reincarnating` and extracts
@@ -611,7 +650,7 @@ impl ModifierTracker {
                     Some((left, total)) => (Some(left), Some(total)),
                     None => (None, None),
                 };
-            let stacks = (m.stack_count > 0).then_some(m.stack_count as u32);
+            let stacks = m.projected_stacks(effect_id, now_secs);
             let caster = m.caster_handle.and_then(&resolve_caster);
             let inflictor = m.ability_handle.and_then(&resolve_inflictor);
             ordered.insert(
@@ -680,6 +719,7 @@ pub(crate) struct UnitModifierFlags {
     pub windrun: bool,
     pub pa_blur: bool,
     pub pa_blur_level: u8,
+    pub passives_disabled: bool,
     /// Active banish / phase / dash ability that sets Source 2 `EF_NODRAW` on a visible hero
     /// (Waveform, Disruption, Dissimilate, Astral Imprisonment, Phase Shift, Sleight of Fist, etc.).
     pub banish_nodraw_exempt: bool,
@@ -687,6 +727,7 @@ pub(crate) struct UnitModifierFlags {
 
 /// Maps well-known Source 2 ground-zone thinker modifiers to `(AbilityId, radius)`.
 fn ground_zone_spec(name: &str) -> Option<(AbilityId, i32)> {
+    use AbilityId as A;
     match name {
         "modifier_faceless_void_chronosphere" => Some((AbilityId::CHRONOSPHERE, 500)),
         "modifier_enigma_black_hole_thinker" => Some((AbilityId::BLACK_HOLE, 420)),
@@ -707,8 +748,73 @@ fn ground_zone_spec(name: &str) -> Option<(AbilityId, i32)> {
         "modifier_crystal_maiden_freezing_field" => Some((AbilityId::FREEZING_FIELD, 810)),
         "modifier_muerta_the_calling_aura" => Some((AbilityId::THE_CALLING, 500)),
         "modifier_pudge_rot" => Some((AbilityId::ROT, 250)),
+        "modifier_largo_frogstomp_treeshake" | "modifier_largo_frogstomp_thinker" => {
+            Some((A::FROGSTOMP, 350))
+        }
+        "modifier_tinker_march_thinker" => Some((A::MARCH_OF_THE_MACHINES, 900)),
+        "modifier_dark_willow_bramble_maze_thinker" => Some((A::BRAMBLE_MAZE, 90)),
+        "modifier_dark_willow_bramble_maze_creation_thinker" => Some((A::BRAMBLE_MAZE, 500)),
+        "modifier_rattletrap_rocket_flare" | "modifier_clockwerk_rocket_flare_thinker" => {
+            Some((A::ROCKET_FLARE, 600))
+        }
+        "modifier_item_dustofappearance_thinker" => Some((A::ITEM_DUST, 1050)),
+        "modifier_slardar_puddle_thinker" => Some((A::SLITHEREEN_CRUSH, 325)),
+        "modifier_void_spirit_aether_remnant_watch_thinker" => Some((A::AETHER_REMNANT, 130)),
+        "modifer_hoodwink_acorn_shot_tree_thinker"
+        | "modifier_hoodwink_acorn_shot_tree_thinker" => Some((A::HOODWINK_ACORN_SHOT, 0)),
+        "modifier_zuus_lightningbolt_vision_thinker" => Some((A::LIGHTNING_BOLT, 600)),
+        "modifier_arc_warden_spark_wraith_thinker" => Some((A::SPARK_WRAITH, 375)),
+        "modifier_arc_warden_magnetic_field_thinker_attack_speed"
+        | "modifier_arc_warden_magnetic_field_thinker_evasion" => Some((A::MAGNETIC_FIELD, 300)),
+        "modifier_arc_warden_magnetic_field_thinker_rune_magnet" => Some((A::MAGNETIC_FIELD, 800)),
+        "modifier_treant_natures_grasp_latch_thinker" => Some((A::NATURES_GRASP, 135)),
+        "modifier_treant_natures_grasp_creation_thinker" => Some((A::NATURES_GRASP, 135)),
+        "modifier_rattletrap_cog_thinker" | "modifier_rattletrap_cog_thinker_self_bonuses" => {
+            Some((A::POWER_COGS, 185))
+        }
+        "modifier_earthshaker_fissure_shard" => Some((A::FISSURE, 225)),
+        "modifier_item_seeds_of_serenity_active_aura" => Some((A::ITEM_SEEDS_OF_SERENITY, 400)),
+        "modifier_razor_plasma_field_thinker" => Some((A::PLASMA_FIELD, 700)),
+        "modifier_zuus_thundergodswrath_vision_thinker" => Some((A::THUNDERGODS_WRATH, 600)),
+        "modifier_keeper_of_the_light_illuminate" => Some((A::ILLUMINATE, 400)),
+        "modifier_item_essence_distiller_thinker"
+        | "modifier_item_essence_distiller_thinker_vfx" => Some((A::ITEM_ESSENCE_DISTILLER, 450)),
+        "modifier_invoker_sun_strike" => Some((A::SUN_STRIKE, 175)),
+        "modifier_mars_arena_of_blood_animation_aura" | "modifier_mars_arena_of_blood_thinker" => {
+            Some((A::ARENA_OF_BLOOD, 550))
+        }
+        "modifier_sandking_sand_storm_slow_aura_thinker" => Some((A::SAND_STORM, 475)),
+        "modifier_shredder_chakram_thinker" => Some((A::CHAKRAM, 200)),
+        "modifier_celestial_hammer_thinker" => Some((A::CELESTIAL_HAMMER, 200)),
+        "modifier_monkey_king_spring_thinker" => Some((A::PRIMAL_SPRING, 375)),
+        "modifier_gem_active_truesight" => Some((A::ITEM_GEM, 300)),
+        "modifier_windrunner_gale_force_aura" => Some((A::GALE_FORCE, 900)),
+        "modifier_abyssal_underlord_firestorm_thinker" => Some((A::FIRESTORM, 425)),
+        "modifier_miniboss_alleviation_active_aura" => Some((A::MINIBOSS_ALLEVIATION, 900)),
+        "modifier_slark_depth_shroud_thinker" => Some((A::DEPTH_SHROUD, 225)),
+        "modifier_faceless_void_chronosphere_freeze"
+        | "modifier_faceless_void_chronosphere_selfbuff" => Some((A::CHRONOSPHERE, 500)),
+        "modifier_dream_coil_thinker" => Some((A::DREAM_COIL, 375)),
+        "modifier_item_meteor_hammer_land" => Some((A::ITEM_METEOR_HAMMER, 400)),
+        "modifier_warlock_imp_explode_thinker" => Some((A::IMP_EXPLODE, 400)),
+        "modifier_dawnbreaker_solar_guardian_thinker" => Some((A::SOLAR_GUARDIAN, 500)),
+        "modifier_wisp_relocate_thinker" => Some((A::WISP_RELOCATE, 0)),
+        "modifier_kunkka_ghost_ship_fire_cannons" => Some((A::GHOSTSHIP, 450)),
+        "modifier_oracle_rain_of_destiny_aura" => Some((A::RAIN_OF_DESTINY, 650)),
         _ => None,
     }
+}
+
+fn is_tactical_thinker(name: &str) -> bool {
+    // Valve uses these names both on a ground thinker and on affected units.
+    matches!(
+        name,
+        "modifier_rattletrap_rocket_flare"
+            | "modifier_keeper_of_the_light_illuminate"
+            | "modifier_gem_active_truesight"
+            | "modifier_faceless_void_chronosphere_freeze"
+            | "modifier_faceless_void_chronosphere_selfbuff"
+    )
 }
 
 /// Side-bound reveal / true-sight modifier names verified on Dota 7.42a replays.
@@ -773,6 +879,44 @@ pub(crate) fn is_slow_modifier_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn march_thinker_projects_a_ground_zone() {
+        assert!(matches!(
+            ground_zone_spec("modifier_tinker_march_thinker"),
+            Some((AbilityId::MARCH_OF_THE_MACHINES, _))
+        ));
+    }
+
+    #[test]
+    fn unholy_strength_stacks_measure_the_visible_ramp() {
+        let modifier = LiveModifier {
+            parent_index: 10,
+            parent_handle: 10,
+            modifier_class: Some(0),
+            ability_level: 1,
+            creation_time: 100.0,
+            duration: -1.0,
+            stack_count: 0,
+            caster_handle: None,
+            ability_handle: None,
+            aura_owner_handle: None,
+            custom_entity_handle: None,
+            v_end: None,
+            channel_time: 0.0,
+            mod_index: 1,
+            serial_num: 1,
+            subtle: false,
+        };
+        assert_eq!(
+            modifier.projected_stacks(EffectId::UNHOLY_STRENGTH, 100.3),
+            Some(9)
+        );
+        assert_eq!(
+            modifier.projected_stacks(EffectId::UNHOLY_STRENGTH, 101.0),
+            Some(u32::from(bota_core::UNHOLY_RAMP_TICKS))
+        );
+    }
 
     #[test]
     fn newer_generic_illusion_never_inherits_a_stale_conjure_image_modifier() {

@@ -1987,7 +1987,7 @@ fn empty_ability_view() -> AbilityView {
         aim: bota_proto::Aim::Own,
         passive: true,
         on: false,
-        learnable: None,
+        learnable: Some(false),
         charges: 0,
         charge_restore_left: 0,
     }
