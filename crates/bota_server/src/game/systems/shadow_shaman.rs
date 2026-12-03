@@ -21,6 +21,14 @@ use bota_core::heroes::shadow_shaman::data::{
     SHADOW_SHAMAN_VOODOO_V as VOODOO_V,
 };
 
+/// Execute abilities bypass Fowl Play's lethal damage save.
+pub(super) fn fowl_play_can_save(inflictor: Option<Inflictor>) -> bool {
+    !matches!(
+        inflictor,
+        Some(Inflictor::Ability(Ab::REAPERS_SCYTHE | Ab::CULLING_BLADE))
+    )
+}
+
 /// The `beat`-th (one-based) of `beats` even shares of `total`: shares of whole damage that sum
 /// to exactly `total` over every beat.
 fn beat_share(total: i32, beats: i32, beat: i32) -> i32 {

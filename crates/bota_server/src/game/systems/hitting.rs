@@ -1885,10 +1885,7 @@ impl HitCx<'_> {
         if !landed.removal
             && !spared
             && hp - lost <= Fixed::ZERO
-            && !matches!(
-                landed.inflictor,
-                Some(Inflictor::Ability(bota_proto::AbilityId::REAPERS_SCYTHE))
-            )
+            && super::shadow_shaman::fowl_play_can_save(landed.inflictor)
             && !passives_broken
             && self.trigger_fowl_play(landed.target, stat.cooldown_rate_bp)
         {
