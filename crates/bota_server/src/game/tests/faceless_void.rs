@@ -509,9 +509,16 @@ fn time_dilation_uses_742a_damage_and_live_cooldowns_and_pauses_in_chronosphere(
         .owned_effects
         .records
         .ground_zones
-        .retain(|zone| zone.ability != Ab::CHRONOSPHERE);
+        .iter_mut()
+        .find(|zone| zone.ability == Ab::CHRONOSPHERE)
+        .expect("the active chronosphere")
+        .remaining_ticks = 1;
     f.step(1);
-    assert_eq!(dilation_on(&f.world, f.foe), (9, 174));
+    assert_eq!(
+        dilation_on(&f.world, f.foe),
+        (9, 174),
+        "the dilation countdown resumes on the tick the chronosphere expires"
+    );
 
     cooldown(&mut f.world, 100);
     f.world.apply_ability_mod(
