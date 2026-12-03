@@ -437,6 +437,7 @@ fn nightmare_survives_caster_death_and_reincarnation_until_full_teardown() {
         f.cast(0, nightmare, Target::Unit(wire_id(f.foe)));
         f.step(17);
         assert!(f.has_effect(f.foe, Ef::BANE_NIGHTMARE));
+        assert!(f.has_effect(f.foe, Ef::BANE_NIGHTMARE_INVULN));
         match lifecycle {
             "reset" => f.order(
                 0,
@@ -467,6 +468,11 @@ fn nightmare_survives_caster_death_and_reincarnation_until_full_teardown() {
         let alive_across_teardown = matches!(lifecycle, "death" | "aegis");
         assert_eq!(
             f.has_effect(f.foe, Ef::BANE_NIGHTMARE),
+            alive_across_teardown,
+            "{lifecycle}"
+        );
+        assert_eq!(
+            f.has_effect(f.foe, Ef::BANE_NIGHTMARE_INVULN),
             alive_across_teardown,
             "{lifecycle}"
         );
