@@ -1286,6 +1286,7 @@ paths = [
     "crates/bota_server/tests/parity_742a_core.rs",
     "crates/bota_server/tests/parity_v2_wave1.rs",
     "crates/bota_server/tests/parity_v2_wave2.rs",
+    "crates/bota_server/tests/parity_v2_wave3a.rs",
 ]
 tests = [
     { crate = "bota_server", target = "test:match_lifecycle", filters = [
@@ -1308,6 +1309,7 @@ tests = [
     { crate = "bota_server", target = "test:parity_742a_core" },
     { crate = "bota_server", target = "test:parity_v2_wave1" },
     { crate = "bota_server", target = "test:parity_v2_wave2" },
+    { crate = "bota_server", target = "test:parity_v2_wave3a" },
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).
 also_paths = [
