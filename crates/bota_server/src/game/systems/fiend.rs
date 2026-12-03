@@ -173,9 +173,9 @@ impl World {
         let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let hold = requiem_fear_ticks(level, self.has_talent(caster, Talent::RequiemFear));
         let fear = Fear {
-            first: hold.first - hold.line,
+            first: hold.first,
             line: hold.line,
-            most: hold.most - hold.line,
+            most: hold.most,
             tear_pct: rules::REQUIEM_MAGIC_BREAK_PCT[level],
         };
         // How far the lines fly and how wide they catch both take the caster's AoE bonus.

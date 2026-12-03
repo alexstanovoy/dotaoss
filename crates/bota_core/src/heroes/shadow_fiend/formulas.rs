@@ -110,10 +110,8 @@ pub fn requiem_line_damage(level: usize) -> i32 {
 }
 
 /// How a requiem of a level (counted from zero) holds what its lines cross in fear and slow,
-/// in ticks: the first line its hold by level and its share, each further line its share
-/// (7.42: "a base Fear and Slow duration of 1.2/1.5/1.8s and no longer has a max duration",
-/// "duration per soul ... 0.1s"); the level-20 talent lengthens the hold when `talented`. No
-/// more than every line crossing it can hold a unit.
+/// in ticks. The first line applies the base duration and the level-20 talent, if learned.
+/// Each additional line adds its own share, up to the number of lines the cast can release.
 pub fn requiem_fear_ticks(level: usize, talented: bool) -> RequiemHold {
     let base = rules::REQUIEM_HOLD_TICKS[level.min(rules::REQUIEM_HOLD_TICKS.len() - 1)]
         + if talented {
@@ -123,9 +121,9 @@ pub fn requiem_fear_ticks(level: usize, talented: bool) -> RequiemHold {
         };
     let line = rules::REQUIEM_TICKS_PER_LINE;
     RequiemHold {
-        first: base + line,
+        first: base,
         line,
-        most: base + line * rules::REQUIEM_LINES_MAX,
+        most: base + line * (rules::REQUIEM_LINES_MAX - 1),
     }
 }
 
