@@ -1288,6 +1288,7 @@ paths = [
     "crates/bota_server/tests/parity_v2_wave2.rs",
     "crates/bota_server/tests/parity_v2_wave3a.rs",
     "crates/bota_server/tests/parity_v2_wave3b.rs",
+    "crates/bota_server/tests/parity_v2_wave3c.rs",
     "crates/bota_server/tests/parity_v2_wave3d.rs",
     "crates/bota_server/tests/parity_v2_wave4b.rs",
 ]
@@ -1314,6 +1315,7 @@ tests = [
     { crate = "bota_server", target = "test:parity_v2_wave2" },
     { crate = "bota_server", target = "test:parity_v2_wave3a" },
     { crate = "bota_server", target = "test:parity_v2_wave3b" },
+    { crate = "bota_server", target = "test:parity_v2_wave3c" },
     { crate = "bota_server", target = "test:parity_v2_wave3d" },
     { crate = "bota_server", target = "test:parity_v2_wave4b" },
 ]
