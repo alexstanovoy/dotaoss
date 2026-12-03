@@ -1459,12 +1459,106 @@ struct TeleportSample {
 /// Cached identity, kind, and position of a structure entity for combat-log resolution.
 type StructureEntry = (EntityId, UnitKind, Vec2);
 
+#[derive(Clone, Copy)]
+struct UnitStats {
+    hp: Option<i32>,
+    max_mana: i32,
+    mana: i32,
+    hp_regen: Fixed,
+    mana_regen: Fixed,
+    move_speed: i32,
+    damage_min: i32,
+    damage_max: i32,
+    attack_range: Fixed,
+    base_attack_time: Option<f32>,
+    attack_speed: i32,
+    armor: Option<f32>,
+    magic_resist: Option<f32>,
+    day_vision: Option<i32>,
+    night_vision: Option<i32>,
+    attributes: Attributes,
+    agility_present: bool,
+    primary: Option<Attribute>,
+    attack_cap: Option<i32>,
+}
+
+impl UnitStats {
+    fn read(entity: &Entity, layout: &UnitClassLayout) -> Self {
+        let integer = |path: &Option<FieldPath>| read_i32(entity, path.as_ref());
+        let float = |path: &Option<FieldPath>| read_f32(entity, path.as_ref());
+        let mana = |path: &Option<FieldPath>| float(path).map_or(0, |v| v.max(0.0) as i32);
+        let max_mana = mana(&layout.max_mana);
+        let damage_bonus = integer(&layout.dmg_bonus).unwrap_or(0);
+        let damage_min = integer(&layout.dmg_min)
+            .unwrap_or(0)
+            .saturating_add(damage_bonus)
+            .max(0);
+        let damage_max = integer(&layout.dmg_max)
+            .unwrap_or(damage_min)
+            .saturating_add(damage_bonus)
+            .max(damage_min);
+        let (attributes, agility_present) =
+            if matches!(layout.kind, ClassKind::Hero(_) | ClassKind::SpiritBear) {
+                let agility = float(&layout.agi_total);
+                (
+                    Attributes {
+                        strength: float(&layout.str_total).map_or(Fixed::ZERO, f32_to_fixed),
+                        agility: agility.map_or(Fixed::ZERO, f32_to_fixed),
+                        intelligence: float(&layout.int_total).map_or(Fixed::ZERO, f32_to_fixed),
+                    },
+                    agility.is_some(),
+                )
+            } else {
+                (Attributes::ZERO, false)
+            };
+        let primary = if matches!(layout.kind, ClassKind::Hero(_)) {
+            match integer(&layout.primary_attr) {
+                Some(0) => Some(Attribute::Strength),
+                Some(1) => Some(Attribute::Agility),
+                Some(2) => Some(Attribute::Intelligence),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        Self {
+            hp: integer(&layout.hp),
+            max_mana,
+            mana: mana(&layout.mana).clamp(0, max_mana),
+            hp_regen: float(&layout.hp_regen)
+                .or_else(|| float(&layout.hp_regen_base))
+                .map_or(Fixed::ZERO, f32_to_fixed),
+            mana_regen: float(&layout.mana_regen)
+                .or_else(|| float(&layout.mana_regen_base))
+                .map_or(Fixed::ZERO, f32_to_fixed),
+            move_speed: integer(&layout.move_speed).unwrap_or(0).max(0),
+            damage_min,
+            damage_max,
+            attack_range: integer(&layout.attack_range)
+                .map_or(Fixed::ZERO, |v| Fixed::from_int(v.max(0))),
+            base_attack_time: float(&layout.bat),
+            attack_speed: float(&layout.attack_speed_pct)
+                .map_or(100, |v| (v as i32).clamp(20, 1000)),
+            armor: float(&layout.armor),
+            magic_resist: float(&layout.magic_resist),
+            day_vision: integer(&layout.day_vision),
+            night_vision: integer(&layout.night_vision),
+            attributes,
+            agility_present,
+            primary,
+            attack_cap: integer(&layout.attack_cap),
+        }
+    }
+}
+
 /// Core conversion state machine across ticks.
 struct Converter {
     stats: ConvertStats,
     unit_observations: FxHashMap<UnitKind, u64>,
     anonymize_names: bool,
     layouts: FxHashMap<u32, UnitClassLayout>,
+    // Inactive entities can update without an event. Cache only active snapshot units.
+    unit_stats: FxHashMap<u32, UnitStats>,
     kit_cache: KitFieldCache,
     gamerules: GamerulesPaths,
     radiant_data: TeamDataPaths,
@@ -1583,6 +1677,7 @@ impl Converter {
             unit_observations: FxHashMap::default(),
             anonymize_names: options.anonymize_names,
             layouts: FxHashMap::default(),
+            unit_stats: FxHashMap::default(),
             kit_cache: KitFieldCache::default(),
             gamerules: GamerulesPaths::default(),
             radiant_data: TeamDataPaths::default(),
@@ -1774,6 +1869,7 @@ impl Converter {
                     ents.apply_message(msg, tables)
                         .map_err(|e| ConvertError::Demo(e.to_string()))?;
                     for ev in ents.events() {
+                        self.unit_stats.remove(&ev.index);
                         let Some(ent) = ents.get(ev.index) else {
                             continue;
                         };
@@ -3511,6 +3607,10 @@ impl Converter {
             }
             let idx = ent.index();
             let layout = &self.layouts[&ent.class_id()];
+            let base = *self
+                .unit_stats
+                .entry(idx)
+                .or_insert_with(|| UnitStats::read(ent, layout));
             let pos = source2_to_vec2(sx, sy);
             let facing = layout.pos.read_facing(ent);
             let eid = visible_unit_set[&idx];
@@ -3590,9 +3690,7 @@ impl Converter {
                     });
                     if name.contains("flagbearer") {
                         UnitKind::CreepFlagbearer
-                    } else if name.contains("ranged")
-                        || read_i32(ent, layout.attack_cap.as_ref()).unwrap_or(1) == 2
-                    {
+                    } else if name.contains("ranged") || base.attack_cap.unwrap_or(1) == 2 {
                         UnitKind::CreepRanged
                     } else {
                         UnitKind::CreepMelee
@@ -3980,7 +4078,7 @@ impl Converter {
                     let item_paths = self.kit_cache.item_paths(entities, item_ent.class_id());
                     if let Some(view) = read_item_view(
                         item_ent,
-                        &item_paths,
+                        item_paths,
                         entities,
                         tables,
                         SlotId(u8::MAX),
@@ -4058,48 +4156,28 @@ impl Converter {
             self.stats.effects_mapped += eff_mapped;
             self.stats.effects_unmapped += eff_unmapped;
 
-            // Read base stats and compute derived combat stats for heroes.
             let max_hp = max_hp.max(1);
-            let hp = read_i32(ent, layout.hp.as_ref())
-                .unwrap_or(max_hp)
-                .clamp(1, max_hp);
-            let max_mana = read_f32(ent, layout.max_mana.as_ref()).map_or(0, |v| v.max(0.0) as i32);
-            let mana = read_f32(ent, layout.mana.as_ref())
-                .map_or(0, |v| v.max(0.0) as i32)
-                .clamp(0, max_mana);
-            let hp_regen = read_f32(ent, layout.hp_regen.as_ref())
-                .or_else(|| read_f32(ent, layout.hp_regen_base.as_ref()))
-                .map_or(Fixed::ZERO, f32_to_fixed);
-            let mana_regen = read_f32(ent, layout.mana_regen.as_ref())
-                .or_else(|| read_f32(ent, layout.mana_regen_base.as_ref()))
-                .map_or(Fixed::ZERO, f32_to_fixed);
-            let raw_move_speed = read_i32(ent, layout.move_speed.as_ref())
-                .unwrap_or(0)
-                .max(0);
+            let hp = base.hp.unwrap_or(max_hp).clamp(1, max_hp);
+            let max_mana = base.max_mana;
+            let mana = base.mana;
+            let hp_regen = base.hp_regen;
+            let mana_regen = base.mana_regen;
+            let raw_move_speed = base.move_speed;
             let mut move_speed = Fixed::from_int(raw_move_speed);
-            let dmg_bonus = read_i32(ent, layout.dmg_bonus.as_ref()).unwrap_or(0);
-            let dmg_min = read_i32(ent, layout.dmg_min.as_ref())
-                .unwrap_or(0)
-                .saturating_add(dmg_bonus)
-                .max(0);
-            let dmg_max = read_i32(ent, layout.dmg_max.as_ref())
-                .unwrap_or(dmg_min)
-                .saturating_add(dmg_bonus)
-                .max(dmg_min);
+            let dmg_min = base.damage_min;
+            let dmg_max = base.damage_max;
             let attack_damage = dmg_min + (dmg_max - dmg_min) / 2;
-            let attack_range = read_i32(ent, layout.attack_range.as_ref())
-                .map_or(Fixed::ZERO, |v| Fixed::from_int(v.max(0)));
-            let bat_opt = read_f32(ent, layout.bat.as_ref());
+            let attack_range = base.attack_range;
+            let bat_opt = base.base_attack_time;
             let bat = bat_opt.unwrap_or(1.7);
-            let mut attack_speed = read_f32(ent, layout.attack_speed_pct.as_ref())
-                .map_or(100, |v| (v as i32).clamp(20, 1000));
+            let mut attack_speed = base.attack_speed;
             let mut attack_speed_fraction = 0u16;
             let base_pt = hero_opt
                 .and_then(bota_core::hero_def)
                 .map_or(0.35, |d| crate::fields::ms_to_secs(d.unit.attack_point));
             let (mut attack_time, mut attack_point) = attack_timings_ms(bat, attack_speed, base_pt);
-            let base_armor_s2 = read_f32(ent, layout.armor.as_ref());
-            let base_mr_s2 = read_f32(ent, layout.magic_resist.as_ref());
+            let base_armor_s2 = base.armor;
+            let base_mr_s2 = base.magic_resist;
             let mut armor = base_armor_s2.map_or(Fixed::ZERO, f32_to_fixed);
             let mut magic_resist = base_mr_s2.map_or(Fixed::ZERO, pct_to_fixed);
             let mut status_resist = Fixed::ZERO;
@@ -4107,58 +4185,33 @@ impl Converter {
             let mut cast_rates = None;
 
             let base_vision_int = if is_night {
-                read_i32(ent, layout.night_vision.as_ref())
+                base.night_vision
             } else {
-                read_i32(ent, layout.day_vision.as_ref())
+                base.day_vision
             }
             .unwrap_or_else(|| default_vision(layout.kind, is_night))
             .max(0);
             let mut vision_radius = Fixed::from_int(base_vision_int);
             let mut true_sight_radius = Fixed::from_int(default_true_sight(layout.kind));
-
-            let mut attributes =
-                if unit_kind == UnitKind::Hero || layout.kind == ClassKind::SpiritBear {
-                    Attributes {
-                        strength: read_f32(ent, layout.str_total.as_ref())
-                            .map_or(Fixed::ZERO, f32_to_fixed),
-                        agility: read_f32(ent, layout.agi_total.as_ref())
-                            .map_or(Fixed::ZERO, f32_to_fixed),
-                        intelligence: read_f32(ent, layout.int_total.as_ref())
-                            .map_or(Fixed::ZERO, f32_to_fixed),
-                    }
-                } else {
-                    Attributes::ZERO
-                };
-            let primary = if unit_kind == UnitKind::Hero {
-                match read_i32(ent, layout.primary_attr.as_ref()) {
-                    Some(0) => Some(Attribute::Strength),
-                    Some(1) => Some(Attribute::Agility),
-                    Some(2) => Some(Attribute::Intelligence),
-                    _ => None, // Universal (3) -> None in bota_proto
-                }
-            } else {
-                None
-            };
-
+            let mut attributes = base.attributes;
+            let primary = base.primary;
             let derived_body = match unit_kind {
                 UnitKind::Hero => hero_opt.map(DerivedUnit::Hero),
                 UnitKind::CreepHero if layout.kind == ClassKind::SpiritBear => {
                     Some(DerivedUnit::SpiritBear {
                         level,
-                        needs_attributes: read_f32(ent, layout.agi_total.as_ref()).is_none(),
+                        needs_attributes: !base.agility_present,
                     })
                 }
                 _ => None,
             };
             let mut derived_slowed = false;
             if let Some(body) = derived_body {
-                let is_ranged = read_i32(ent, layout.attack_cap.as_ref())
-                    .map(|c| c == 2)
-                    .unwrap_or_else(|| {
-                        hero_opt
-                            .and_then(bota_core::hero_def)
-                            .is_some_and(|d| d.unit.projectile_speed.is_some())
-                    });
+                let is_ranged = base.attack_cap.map(|c| c == 2).unwrap_or_else(|| {
+                    hero_opt
+                        .and_then(bota_core::hero_def)
+                        .is_some_and(|d| d.unit.projectile_speed.is_some())
+                });
                 let derived = compute_hero_derived_stats(
                     body,
                     is_ranged,
@@ -4442,7 +4495,7 @@ impl Converter {
                         continue;
                     };
                     let ip = self.kit_cache.item_paths(entities, item_ent.class_id());
-                    let Some(item_id) = resolve_item_id(item_ent, &ip, entities, tables) else {
+                    let Some(item_id) = resolve_item_id(item_ent, ip, entities, tables) else {
                         continue;
                     };
                     if bota_core::item_def(item_id).is_some_and(|d| d.public_loot) {

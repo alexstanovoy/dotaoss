@@ -222,16 +222,14 @@ pub(crate) struct KitFieldCache {
 }
 
 impl KitFieldCache {
-    pub(crate) fn item_paths(&mut self, entities: &Entities, class_id: u32) -> ItemPaths {
-        *self
-            .items
+    pub(crate) fn item_paths(&mut self, entities: &Entities, class_id: u32) -> &ItemPaths {
+        self.items
             .entry(class_id)
             .or_insert_with(|| ItemPaths::resolve(entities, class_id))
     }
 
-    pub(crate) fn ability_paths(&mut self, entities: &Entities, class_id: u32) -> AbilityPaths {
-        *self
-            .abilities
+    pub(crate) fn ability_paths(&mut self, entities: &Entities, class_id: u32) -> &AbilityPaths {
+        self.abilities
             .entry(class_id)
             .or_insert_with(|| AbilityPaths::resolve(entities, class_id))
     }
@@ -827,7 +825,7 @@ pub(crate) fn read_hero_kit(
             continue;
         };
         let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
-        let Some(key) = resolve_ability_key(ab_ent, &ab_paths, tables) else {
+        let Some(key) = resolve_ability_key(ab_ent, ab_paths, tables) else {
             continue;
         };
         let level = read_u32(ab_ent, ab_paths.level.as_ref())
@@ -1051,7 +1049,7 @@ pub(crate) fn read_hero_kit(
         let item_paths = cache.item_paths(entities, item_ent.class_id());
         let Some(mut view) = read_item_view(
             item_ent,
-            &item_paths,
+            item_paths,
             entities,
             tables,
             slot,
@@ -1118,7 +1116,7 @@ pub(crate) fn read_hero_kit(
             0..HERO_ITEM_SLOTS => items[slot_idx] = Some(view),
             HERO_ITEM_SLOTS..15 => stash[slot_idx - HERO_ITEM_SLOTS] = Some(view),
             15 => town_portal = Some(view),
-            16 => artifact = Some(neutral_artifact(view, item_ent, &item_paths, tables)),
+            16 => artifact = Some(neutral_artifact(view, item_ent, item_paths, tables)),
             17 => {
                 enchantment = Some(NeutralEnchantmentView {
                     item: view.id,
@@ -1222,7 +1220,7 @@ pub(crate) fn read_courier_kit(
             continue;
         };
         let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
-        let Some(key) = resolve_ability_key(ab_ent, &ab_paths, tables) else {
+        let Some(key) = resolve_ability_key(ab_ent, ab_paths, tables) else {
             continue;
         };
         if matches!(
@@ -1332,7 +1330,7 @@ pub(crate) fn read_courier_kit(
         let item_paths = cache.item_paths(entities, item_ent.class_id());
         if let Some(view) = read_item_view(
             item_ent,
-            &item_paths,
+            item_paths,
             entities,
             tables,
             owner,
@@ -1424,7 +1422,7 @@ pub(crate) fn read_controllable_unit_kit(
             continue;
         };
         let ab_paths = cache.ability_paths(entities, ab_ent.class_id());
-        let Some(key) = resolve_ability_key(ab_ent, &ab_paths, tables) else {
+        let Some(key) = resolve_ability_key(ab_ent, ab_paths, tables) else {
             continue;
         };
         if key.starts_with("special_bonus_") || is_internal_or_cosmetic_ability(key) {
@@ -1504,7 +1502,7 @@ pub(crate) fn read_controllable_unit_kit(
             let paths = cache.item_paths(entities, entity.class_id());
             let Some(view) = read_item_view(
                 entity,
-                &paths,
+                paths,
                 entities,
                 tables,
                 default_owner,
@@ -1522,7 +1520,7 @@ pub(crate) fn read_controllable_unit_kit(
             match slot {
                 0..HERO_ITEM_SLOTS => items[slot] = Some(view),
                 15 => town_portal = Some(view),
-                16 => artifact = Some(neutral_artifact(view, entity, &paths, tables)),
+                16 => artifact = Some(neutral_artifact(view, entity, paths, tables)),
                 17 => {
                     enchantment = Some(NeutralEnchantmentView {
                         item: view.id,
