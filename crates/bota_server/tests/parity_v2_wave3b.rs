@@ -333,6 +333,8 @@ mod shard_01 {
         let mut m = Scenario::duel(HeroId::ARC_WARDEN, HeroId::AXE);
         m.level(0);
         m.item(0, "item_basher");
+        // Axe must survive the full observation window.
+        m.item(1, "item_heart");
         m.cheat(
             1,
             Cheat::ApplyModifier {
@@ -362,6 +364,8 @@ mod shard_01 {
                 .iter()
                 .any(|unit| unit.hero == Some(HeroId::ARC_WARDEN) && unit.id != m.hero(0).id)
         });
+        // The point-target cast ends the original's standing order.
+        m.stop(0);
         let clone = m
             .view(0)
             .units
@@ -445,36 +449,47 @@ mod shard_01 {
         m.attack(0, 2);
         m.until(195, |m| m.effect(2, debuff).is_some());
         m.stop(0);
-        m.events[0].clear();
-        let target = m.handle(0, 1);
         let source = m.handle(0, 2);
-        let minimum = m.hero(2).attack_damage_min;
+        let first_attack_damage = |m: &mut Scenario, defender| {
+            m.events[0].clear();
+            let target = m.handle(0, defender);
+            let damage = |m: &Scenario| {
+                m.events[0].iter().find_map(|event| match event {
+                    EventKind::Damaged {
+                        source: Some(by),
+                        target: on,
+                        inflictor: None,
+                        amount,
+                        ..
+                    } if *by == source && *on == target => Some(*amount),
+                    _ => None,
+                })
+            };
+            m.attack(2, defender);
+            m.until(60, |m| damage(m).is_some());
+            assert!(
+                m.effect(2, debuff).is_some(),
+                "setup: Lina is still debuffed"
+            );
+            damage(m).unwrap()
+        };
         assert_eq!(m.hero(1).armor, Fixed::ZERO, "setup: Tiny has no armor");
-        m.attack(2, 1);
-        m.until(60, |m| {
-            m.events[0].iter().any(|event| {
-                matches!(event,
-                    EventKind::Damaged { source: Some(by), target: on, inflictor: None, .. }
-                        if *by == source && *on == target
-                )
-            })
-        });
-        let damage = m.events[0]
-            .iter()
-            .find_map(|event| match event {
-                EventKind::Damaged {
-                    source: Some(by),
-                    target: on,
-                    inflictor: None,
-                    amount,
-                    ..
-                } if *by == source && *on == target => Some(*amount),
-                _ => None,
-            })
-            .unwrap();
+        // This seed rolls 57 base attack damage and Tiny's 16-point innate block.
+        const INNATE_BLOCK: i32 = 16;
+        assert_eq!(first_attack_damage(&mut m, 1), 57 - INNATE_BLOCK);
+
+        // With Rapier, even one Helix stack reduces damage more than any roll or innate block.
+        m.item(2, "item_rapier");
+        let full_damage_floor = bota_core::mitigate(
+            m.hero(2).attack_damage_min - INNATE_BLOCK,
+            bota_proto::DamageKind::Physical,
+            m.hero(0).armor,
+            0,
+        );
+        let axe_damage = first_attack_damage(&mut m, 0);
         assert!(
-            damage >= minimum,
-            "Counter Helix weakened Lina's attack on Tiny to {damage}, below her minimum {minimum}"
+            axe_damage < full_damage_floor,
+            "Lina dealt {axe_damage} to Axe despite Helix, with an unreduced minimum of {full_damage_floor}"
         );
     }
 }
@@ -3723,7 +3738,7 @@ mod shard_11 {
 
     #[test]
     fn shadow_demon_demonic_cleanse_heal_scales_with_holy_locket() {
-        let run_cleanse = |with_locket: bool| -> i32 {
+        let run_cleanse = |with_locket: bool| {
             let mut battle = Match::new(
                 &[
                     (Team::Radiant, HeroId::SHADOW_DEMON),
@@ -3752,19 +3767,34 @@ mod shard_11 {
             battle.advance(1);
             let hp_before = battle.hero(1).hp;
             let axe_handle = battle.handle(0, 1);
+            let caster = battle.handle(0, 0);
+            let events_before = battle.events[0].len();
             battle.cast(0, AbilityId::DEMONIC_CLEANSE, Target::Unit(axe_handle));
-            // Wait for Demonic Cleanse (7.0s = 210 ticks) to expire and apply its end heal.
+            // Wait past the cast point and the 5-second Cleanse.
             battle.advance(230);
-            battle.hero(1).hp - hp_before
+            let mut heals =
+                battle.events[0][events_before..]
+                    .iter()
+                    .filter_map(|event| match event {
+                        EventKind::Healed {
+                            source: Some(source),
+                            target,
+                            amount,
+                            inflictor: Some(Inflictor::Ability(AbilityId::DEMONIC_CLEANSE)),
+                            ..
+                        } if *source == caster && *target == axe_handle => Some(*amount),
+                        _ => None,
+                    });
+            let heal = heals.next().expect("Demonic Cleanse healed Axe");
+            assert!(heals.next().is_none(), "Cleanse heals once");
+            (heal, battle.hero(1).hp - hp_before)
         };
 
-        let base_gain = run_cleanse(false);
-        let locket_gain = run_cleanse(true);
-        // Demonic Cleanse level 1 heals 300; Holy Locket (+25% heal amp) should add ~75 HP.
-        assert!(
-            locket_gain >= base_gain + 50,
-            "Demonic Cleanse's end heal must scale with Shadow Demon's Holy Locket outgoing heal amp (base_gain={base_gain}, locket_gain={locket_gain})"
-        );
+        let (base_heal, base_gain) = run_cleanse(false);
+        let (locket_heal, locket_gain) = run_cleanse(true);
+        // Build 6997 heals 425 × 1.10 = 467.5 HP. The event truncates fractional HP.
+        assert_eq!((base_heal, locket_heal), (425, 467));
+        assert_eq!(locket_gain - base_gain, 43);
     }
 
     #[test]
