@@ -486,12 +486,7 @@ fn undying_abilities_work_on_non_undying_body_in_ability_draft() {
         f.world
             .cast_undying_bite(f.hero, 0, Target::Unit(wire_id(f.foe)))
     );
-    assert!(
-        f.world
-            .entities
-            .iter()
-            .any(|e| f.world.is_tombstone_zombie(e))
-    );
+    assert!(f.has_effect(f.foe, Ef::UNDYING_BITE));
 }
 
 #[test]

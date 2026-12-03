@@ -480,7 +480,7 @@ fn voodoo_switcheroo_requires_shard_hides_invulnerable_and_fires_at_dw_level_0()
 }
 
 #[test]
-fn maledict_fires_immediate_dot_tick_for_25_ticks_in_12s_33_in_16s_and_on_spread() {
+fn maledict_fires_immediate_dot_tick_and_25_ticks_in_12s_or_33_in_16s() {
     // Helper: cast L4 Maledict and record all Maledict Damaged tick offsets (with HP reset each
     // tick so lost-HP bursts deal 0 and only DoT ticks emit Damaged events).
     let collect_dot_dts = |with_l15_talent: bool, total_steps: u32| -> Vec<u32> {

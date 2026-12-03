@@ -436,7 +436,7 @@ fn scarab_metabolism_dynamic_ms_updates_on_level_up_and_l25r() {
         "L25R Scarab Metabolism MS should dynamically double to 340"
     );
 
-    // Lane creep damage does NOT break Scarab Metabolism (`breaks_regen` gate).
+    // Enemy lane creep damage breaks Scarab Metabolism.
     let mut f2 = nyx_arena(600);
     set_nyx_skills(&mut f2, 5, 1, 0, 0, 0);
     f2.world.put_modifier(
@@ -445,14 +445,15 @@ fn scarab_metabolism_dynamic_ms_updates_on_level_up_and_l25r() {
     );
     f2.world.refresh_stats();
     f2.step(2);
+    assert!(f2.has_effect(f2.hero, EffectId::NYX_SCARAB_METABOLISM));
     let hero_pos = f2.world.pos(f2.hero).unwrap();
     let creep = super::hero_harness::spawn_creep(&mut f2.world, bota_proto::Team::Dire, hero_pos);
     f2.world
         .push_hit(Some(creep), f2.hero, 20, DamageKind::Physical, None);
     f2.step(2);
     assert!(
-        f2.has_effect(f2.hero, EffectId::NYX_SCARAB_METABOLISM),
-        "Lane creep damage must NOT break Scarab Metabolism"
+        !f2.has_effect(f2.hero, EffectId::NYX_SCARAB_METABOLISM),
+        "enemy lane creep damage breaks Scarab Metabolism"
     );
 }
 

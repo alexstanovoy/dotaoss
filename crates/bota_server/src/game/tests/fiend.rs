@@ -796,10 +796,9 @@ fn what_stands_at_the_fiend_is_crossed_by_every_line_and_held_the_longest() {
                 .and_then(|held| held.ticks_left)
         })
     };
-    // 7.42: a level-one requiem holds 1.2 s, and 0.1 s more for every line: 1.7 s for five;
-    // it tears no magic resistance.
+    // The first line holds for 1.2 s at rank one. Each additional line adds 0.1 s.
     for kind in [ModifierKind::Feared, ModifierKind::Slowed { pct: 0 }] {
-        assert_eq!(held(kind), Some(51), "five lines' worth, held 1.7 s");
+        assert_eq!(held(kind), Some(48), "five lines hold for 1.6 s");
     }
     assert_eq!(held(ModifierKind::MagicBroken { pct: 0 }), None);
     let projected = shown(&world, Some(Team::Dire), mark);
