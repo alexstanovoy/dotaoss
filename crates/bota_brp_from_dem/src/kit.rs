@@ -1004,20 +1004,16 @@ pub(crate) fn read_hero_kit(
         }
     }
 
-    let rhapsody_active = mod_flags.largo_rhapsody
-        || raw_visible
-            .iter()
-            .any(|(_, _, ab)| ab.id == AbilityId::AMPHIBIAN_RHAPSODY && ab.on);
     let primal_spring_channeling = active_channel
         .as_ref()
         .is_some_and(|ch| ch.ability == AbilityId::PRIMAL_SPRING);
 
-    let (abilities, ability_entity_to_slot) = layout_hero_abilities_with_context(
+    let (mut abilities, ability_entity_to_slot) = layout_hero_abilities_with_context(
         hero_id,
         expected_order,
         raw_visible,
         &hidden_sub_entities,
-        rhapsody_active,
+        mod_flags.largo_rhapsody,
         primal_spring_channeling,
         &replicated_entities,
         &stolen_entities,
@@ -2251,14 +2247,14 @@ fn layout_hero_abilities(
     expected_order: &[AbilityId],
     raw_visible: Vec<(u32, bool, AbilityView)>,
     hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
-    rhapsody_active: bool,
+    rhapsody_modifier: bool,
 ) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
     layout_hero_abilities_with_context(
         hero_id,
         expected_order,
         raw_visible,
         hidden_sub_entities,
-        rhapsody_active,
+        rhapsody_modifier,
         false,
         &[],
         &[],
@@ -2271,11 +2267,18 @@ fn layout_hero_abilities_with_context(
     expected_order: &[AbilityId],
     raw_visible: Vec<(u32, bool, AbilityView)>,
     hidden_sub_entities: &[(u32, bool, AbilityView, AbilityId)],
-    rhapsody_active: bool,
+    rhapsody_modifier: bool,
     primal_spring_channeling: bool,
     replicated_entities: &[u32],
     stolen_entities: &[u32],
 ) -> (Vec<AbilityView>, Vec<(u32, u8)>) {
+    // The old modifier can stay live on the broadcast where Largo toggles off.
+    let rhapsody_active = raw_visible
+        .iter()
+        .find_map(|(_, hidden, ab)| {
+            (!hidden && ab.id == AbilityId::AMPHIBIAN_RHAPSODY).then_some(ab.on)
+        })
+        .unwrap_or(rhapsody_modifier);
     if hero_id == HeroId::KEZ {
         let sub_pairs: Vec<(u32, AbilityId)> = hidden_sub_entities
             .iter()
@@ -2988,6 +2991,42 @@ mod tests {
         assert!(map2.contains(&(21, 3)));
         assert!(map2.contains(&(22, 4)));
         assert!(map2.contains(&(15, 5)));
+    }
+
+    #[test]
+    fn largo_restores_native_hud_when_the_toggle_ends_before_the_modifier() {
+        let native = [
+            AbilityId::CATCHY_LICK,
+            AbilityId::FROGSTOMP,
+            AbilityId::CROAK_OF_GENIUS,
+        ];
+        let songs = [
+            AbilityId::LARGO_SONG_FIGHT_SONG,
+            AbilityId::LARGO_SONG_DOUBLE_TIME,
+            AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
+        ];
+        for (on, expected) in [(false, native), (true, songs)] {
+            let mut rhapsody = stub_ability(AbilityId::AMPHIBIAN_RHAPSODY);
+            rhapsody.on = on;
+            let mut raw = native
+                .into_iter()
+                .enumerate()
+                .map(|(slot, id)| (slot as u32 + 1, false, stub_ability(id)))
+                .collect::<Vec<_>>();
+            raw.push((4, false, rhapsody));
+            let hidden = native
+                .into_iter()
+                .zip(songs)
+                .enumerate()
+                .map(|(slot, (parent, song))| (slot as u32 + 5, true, stub_ability(song), parent))
+                .collect::<Vec<_>>();
+            let order = bota_core::hero_def(HeroId::LARGO).unwrap().abilities;
+            let (hud, _) = layout_hero_abilities(HeroId::LARGO, order, raw, &hidden, true);
+            assert_eq!(
+                hud[..3].iter().map(|ab| ab.id).collect::<Vec<_>>(),
+                expected
+            );
+        }
     }
 
     #[test]
