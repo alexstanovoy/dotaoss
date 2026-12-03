@@ -438,7 +438,7 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
     // L4 Counter Helix: triggers every 4 landed attacks, 160 Pure (+40 L20L = 200 Pure), 0.3s CD.
     fx.set_level_and_skills(fx.hero, 20, [0, 0, 4, 0]);
     grant_talent(&mut fx.world, fx.hero, Talent::CounterHelixDamage);
-    // Give Axe Vanguard so small attacks are 100% blocked: Counter Helix must STILL increment!
+    // Vanguard can fully block small attacks. They still advance Counter Helix.
     give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::VANGUARD);
     // Give foe Spell Immunity: Counter Helix Pure damage must pierce it!
     super::support::put_from(
@@ -458,7 +458,7 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
         fx.hp(fx.foe) >= foe_hp_0,
         "3 attacks must not trigger L4 Counter Helix (needs 4)"
     );
-    // 4th landed attack (100%-blocked by Vanguard) triggers 200 Pure Counter Helix!
+    // The fourth landed attack triggers 200 Pure Counter Helix.
     push_attack_hit(&mut fx.world, fx.foe, fx.hero, 10);
     fx.step(1);
     let lost = (foe_hp_0 - fx.hp(fx.foe)).to_int();
@@ -498,12 +498,12 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
         "Break must disable Counter Helix"
     );
 
-    // Aghanim's Scepter: removes CD, Axe's OWN attacks increment counter, applies -12% attack dmg stack (max 5).
+    // Scepter removes the cooldown and Axe's own attacks advance the counter.
     fx.step(65);
     grant_scepter(&mut fx.world, fx.hero);
     fx.world.immortal_heroes = true;
     let foe_dmg_before = stats_of(&fx.world, fx.foe).damage;
-    // 24 own attacks from Axe -> 6 spins -> capped at 5 stacks (-60% outgoing attack damage)!
+    // Six spins cap the debuff at five stacks.
     for _ in 0..24 {
         push_attack_hit(&mut fx.world, fx.hero, fx.foe, 1);
     }
@@ -520,22 +520,50 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
         .unwrap_or(0);
     assert_eq!(stacks, 5, "Scepter debuff caps at 5 stacks");
     assert_eq!(stats_of(&fx.world, fx.foe).damage, foe_dmg_before);
+}
+
+#[test]
+fn counter_helix_scepter_reduces_only_physical_damage_to_axe_after_block() {
+    use bota_proto::DamageKind;
+
+    let mut fx = axe_fixture(120);
     let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (400, 0));
-    for (target, expected) in [(fx.hero, 40), (ally, 100)] {
+    fx.world.put_modifier(
+        fx.foe,
+        Modifier::new(
+            ModifierKind::CounterHelixDamageReduction { stacks: 5 },
+            Some(fx.hero),
+            None,
+            Some(210),
+        ),
+    );
+    let axe = fx.world.stats.get_mut(fx.hero).unwrap();
+    axe.armor = Fixed::ZERO;
+    axe.magic_resist_bp = 0;
+    axe.damage_blocks[0] = Some(bota_core::DamageBlock {
+        amount: 50,
+        chance: bota_core::Odds::ALWAYS,
+    });
+    fx.world.stats.get_mut(ally).unwrap().armor = Fixed::ZERO;
+
+    for (target, kind, attack, expected) in [
+        (fx.hero, DamageKind::Physical, true, 20),
+        (fx.hero, DamageKind::Physical, false, 40),
+        (ally, DamageKind::Physical, false, 100),
+        (fx.hero, DamageKind::Magical, true, 100),
+        (fx.hero, DamageKind::Pure, true, 100),
+    ] {
         let hit = crate::game::Hit {
-            attack: true,
-            spell: false,
-            ..crate::game::Hit::spell(
-                Some(fx.foe),
-                None,
-                target,
-                100,
-                bota_proto::DamageKind::Pure,
-                rules::NOMINAL_BP,
-            )
+            attack,
+            spell: !attack,
+            ..crate::game::Hit::spell(Some(fx.foe), None, target, 100, kind, rules::NOMINAL_BP)
         };
         fx.world.resolve_single_hit_now(hit);
-        assert_eq!(fx.world.landed.back().unwrap().amount, expected);
+        assert_eq!(
+            fx.world.landed.pop_back().unwrap().amount,
+            expected,
+            "{kind:?} damage to {target:?}, attack={attack}"
+        );
     }
 }
 

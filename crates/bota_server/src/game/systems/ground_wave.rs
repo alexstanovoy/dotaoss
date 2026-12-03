@@ -1,8 +1,8 @@
 //! Shared directional ground-wave & expanding-cone system (`GroundWave`).
 
 use bota_core::{
-    DamageFlags, ModifierKind, facing_towards, kind_def, move_towards, per_tick, point_ahead, rules,
-    segment_distance_squared, turn_towards,
+    DamageFlags, ModifierKind, facing_towards, kind_def, move_towards, per_tick, point_ahead,
+    rules, segment_distance_squared, turn_towards,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor, Team, Vec2};
 

@@ -2986,7 +2986,6 @@ struct Sums {
     restoration_redirect_pct: i32,
     hp_regen_amp_pct: i32,
     mana_regen_amp_pct: i32,
-    /// Strongest corruption armor reduction laid by attack items (Blight Stone / OoC / Desolator).
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
     laid_slow_bp: i32,
     laid_attack_slow: i32,

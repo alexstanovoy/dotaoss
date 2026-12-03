@@ -4,7 +4,7 @@
 //! player keeps its hero standing with `-refresh`, and what lands is read from the events the
 //! match tells.
 //!
-//! Every chance rolls with Dota's pseudo-random distribution on a sequence of its source's own:
+//! Item procs roll with Dota's pseudo-random distribution on a sequence of their own:
 //! where a test says which swings proc, it draws the same hidden stream as an independent
 //! sequence of Dota's published constants C(P) (the n-th attempt since the last proc procs with
 //! n·C; a draw is made only where the attempt may fail), never a tolerance over a sample.
@@ -64,15 +64,10 @@ impl Prd {
     }
 }
 
-/// The run of a melee hero's own block ([`rules::MELEE_HERO_DAMAGE_BLOCK`]): a sequence of its
-/// own, rolled only on an attack no higher block took more of.
-fn innate_run(world: &World, unit: Entity) -> Prd {
-    Prd::new(
-        world,
-        unit,
-        129,
-        rules::MELEE_HERO_DAMAGE_BLOCK.chance.prd_step(),
-    )
+fn innate_rolls(world: &World, unit: Entity) -> impl FnMut() -> bool + use<> {
+    let mut stream = world.rng.for_unit(Purpose::ItemProc, wire_id(unit), 129);
+    let space = bota_core::Odds::WHOLE;
+    move || stream.below(space) < space / 2
 }
 
 /// Seat `slot` gives a cheat, validated as any order, and the world advances one tick.
@@ -1183,8 +1178,7 @@ fn vanguard_blocks_attacks_on_a_sixty_percent_run_fifty_melee_twenty_five_ranged
             Vec2::from_ints(150, 0),
         );
         let mut run = Prd::new(&world, hero, 128, C60);
-        // A melee carrier's own 16 rolls on its own run where the Vanguard did not proc.
-        let mut innate = (carrier == HeroId::PUDGE).then(|| innate_run(&world, hero));
+        let mut innate = (carrier == HeroId::PUDGE).then(|| innate_rolls(&world, hero));
         let (plain, blocked, own) = (
             taken_with(&world, enemy, hero, 100, 0),
             taken_with(&world, enemy, hero, 100, -amount),
@@ -1196,7 +1190,7 @@ fn vanguard_blocks_attacks_on_a_sixty_percent_run_fifty_melee_twenty_five_ranged
         for blow in blows {
             let vanguard = run.next();
             procs += usize::from(vanguard);
-            let own_block = !vanguard && innate.as_mut().is_some_and(Prd::next);
+            let own_block = innate.as_mut().is_some_and(|roll| roll());
             let span = match (vanguard, own_block) {
                 (true, _) => &blocked,
                 (false, true) => &own,
@@ -1514,7 +1508,7 @@ fn an_illusion_splits_no_shot() {
 fn an_illusions_vanguard_blocks_attacks_on_its_own_run() {
     let (mut world, _, illusion, enemy) = illusion_melee_duel(&[ItemId::VANGUARD]);
     let mut run = Prd::new(&world, illusion, 128, C60);
-    let mut innate = innate_run(&world, illusion);
+    let mut innate = innate_rolls(&world, illusion);
     let stats = world.stats.get(enemy).expect("derived");
     let (low, high) = (stats.damage, stats.damage + stats.damage_spread);
     let target = world.stats.get(illusion).expect("derived");
@@ -1534,9 +1528,10 @@ fn an_illusions_vanguard_blocks_attacks_on_its_own_run() {
     ) {
         let block = run.next();
         blocks += usize::from(block);
+        let own_block = innate();
         let span = if block {
             &blocked
-        } else if innate.next() {
+        } else if own_block {
             &own
         } else {
             &plain
@@ -1560,7 +1555,7 @@ fn a_vanguard_blocks_a_cleave_before_armor() {
     let struck = foe(&mut world, hero, HeroId::PUDGE, Vec2::from_ints(150, 0));
     cheat_item(&mut world, 1, ItemId::VANGUARD);
     let mut run = Prd::new(&world, carrier, 128, C60);
-    let mut innate = innate_run(&world, carrier);
+    let mut innate = innate_rolls(&world, carrier);
     let (low, high) = damage_range(&world, hero);
     let span = |less: i32| {
         physical_on(&world, carrier, low * 60 / 100 - less)
@@ -1577,9 +1572,10 @@ fn a_vanguard_blocks_a_cleave_before_armor() {
     {
         let block = run.next();
         blocks += usize::from(block);
+        let own_block = innate();
         let span = if block {
             &blocked
-        } else if innate.next() {
+        } else if own_block {
             &own
         } else {
             &plain
@@ -2215,14 +2211,14 @@ fn a_damage_block_answers_to_a_physical_cleave_and_nothing_else_that_is_not_an_a
             duel(HeroId::PUDGE, &[], HeroId::PUDGE, Vec2::from_ints(150, 0));
         cheat_item(&mut world, 1, ItemId::VANGUARD);
         let mut run = Prd::new(&world, enemy, 128, C60);
-        let mut innate = innate_run(&world, enemy);
+        let mut innate = innate_rolls(&world, enemy);
         let mut blocked = 0;
         for _ in 0..6 {
             world.push_hit(Some(hero), enemy, 100, kind, None);
             world.hits.back_mut().expect("a blow queued").category = category;
             let block = blocks && run.next();
             blocked += usize::from(block);
-            let own_block = blocks && !block && innate.next();
+            let own_block = blocks && innate();
             let left = match (block, own_block) {
                 (true, _) => 50,
                 (false, true) => 84,
@@ -2732,22 +2728,18 @@ fn innate_block_losses(fx: &mut super::hero_harness::HeroTestFixture, count: usi
 }
 
 #[test]
-fn a_melee_hero_blocks_16_of_about_half_of_the_attacks_on_it() {
-    // Build 6997: a melee hero of no items blocks 16 of an attack before its armor on a 50%
-    // pseudo-random chance (Battle Fury's spill on Axe of no armor: 139 x 18 and 155 x 6;
-    // direct hits 360 to 376).
+fn a_melee_hero_rolls_a_flat_chance_to_block_16_on_each_attack() {
     let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::AXE, 150);
+    let mut innate = innate_rolls(&fx.world, fx.hero);
     let losses = innate_block_losses(&mut fx, 40);
     let (whole, blocked) = (
         physical_on(&fx.world, fx.hero, 100),
         physical_on(&fx.world, fx.hero, 84),
     );
-    assert!(
-        losses.iter().all(|&loss| loss == whole || loss == blocked),
-        "{losses:?}"
-    );
-    let count = losses.iter().filter(|&&loss| loss == blocked).count();
-    assert!((14..=26).contains(&count), "{count} of 40 blocked");
+    let expected: Vec<_> = (0..40)
+        .map(|_| if innate() { blocked } else { whole })
+        .collect();
+    assert_eq!(losses, expected);
 }
 
 #[test]

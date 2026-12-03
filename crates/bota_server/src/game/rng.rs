@@ -430,7 +430,7 @@ impl StateHash for PseudoRandom {
     }
 }
 
-/// All pseudo-random sequences owned by one entity, stored in a generational
+/// All combat chance sequences owned by one entity, stored in a generational
 /// [`Table`](crate::engine::Table) so despawned entities never leak PRD state across slot reuse.
 #[derive(Clone, Debug, Default)]
 pub struct PrdBank {
@@ -445,8 +445,8 @@ pub struct PrdBank {
     /// Primary incoming physical damage block PRD sequence (source index 0).
     pub block: Option<PseudoRandom>,
     pub lucky_shot: Option<PseudoRandom>,
-    /// A melee hero's own damage block sequence, apart from its items' and buffs'.
-    pub innate_block: Option<PseudoRandom>,
+    /// Uniform damage block rolls for a melee hero, apart from its items' and buffs'.
+    pub innate_block: Option<Stream>,
     /// True-RNG stream for uphill miss rolls (25%, non-PRD).
     pub uphill: Option<Stream>,
     /// Attacker-side blind sequence, independent of target evasion PRD.

@@ -619,7 +619,7 @@ macro_rules! with_modifier_kinds {
                 ready_tick: u32,
             },
             93 =>
-            /// Axe's Counter Helix Scepter outgoing attack damage reduction (up to 5 stacks).
+            /// Axe's Counter Helix Scepter reduces physical damage taken from this unit (up to 5 stacks).
             CounterHelixDamageReduction {
                 stacks: u8,
             },

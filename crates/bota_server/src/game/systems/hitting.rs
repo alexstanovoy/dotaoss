@@ -423,7 +423,7 @@ struct HealthLoss {
 struct HitReductions {
     bulwark: u8,
     retribution: i32,
-    stone_gaze: i32,
+    physical_taken_pct: i32,
     bristleback: u8,
 }
 
@@ -1150,26 +1150,6 @@ impl HitCx<'_> {
             broodmother,
             ..
         } = self;
-        if blow.attack
-            && let Some(source) = blow.source
-            && let Some(held) = modifiers.get(source)
-            && let Some(stacks) = held
-                .working(stats.get(source).is_some_and(|stats| stats.spell_immune))
-                .find_map(|modifier| match modifier.kind {
-                    ModifierKind::CounterHelixDamageReduction { stacks }
-                        if modifier.source == Some(blow.target) =>
-                    {
-                        Some(stacks)
-                    }
-                    _ => None,
-                })
-        {
-            blow.amount = bota_core::amplify(
-                blow.amount,
-                rules::NOMINAL_BP
-                    - i32::from(stacks) * rules::COUNTER_HELIX_SCEPTER_DAMAGE_REDUCTION_PCT * 100,
-            );
-        }
         let tick = self.tick;
         // What the attack lays is on before its own damage lands (Dota: "The attacks first apply
         // the debuff, then their own attack damage"): armor it takes off that the target's stats
@@ -1641,8 +1621,9 @@ impl HitCx<'_> {
             modifiers.get(blow.target),
             illusion,
         );
-        let stone_phys_amp_pct =
-            stone_gaze_damage_amp(*blow, modifiers.get(blow.target), abilities);
+        let physical_taken_pct =
+            stone_gaze_damage_amp(*blow, modifiers.get(blow.target), abilities)
+                - counter_helix_damage_reduction(*blow, modifiers, stats);
         let mut bristleback_red_pct = 0;
         if enemy && !blow.removal {
             if !target_broken && illusion.get(blow.target).is_none() {
@@ -1667,7 +1648,7 @@ impl HitCx<'_> {
         HitReductions {
             bulwark,
             retribution: retribution_pct,
-            stone_gaze: stone_phys_amp_pct,
+            physical_taken_pct,
             bristleback: bristleback_red_pct,
         }
     }
@@ -1736,7 +1717,7 @@ impl HitCx<'_> {
             reductions.bulwark,
             borrowed || carapace.is_some(),
             reductions.retribution,
-            reductions.stone_gaze,
+            reductions.physical_taken_pct,
             reductions.bristleback,
             ink_cut,
             wild_axes,
@@ -2532,6 +2513,36 @@ fn stone_gaze_damage_amp(
     }
 }
 
+/// Axe's Scepter and Stone Gaze share the incoming physical multiplier in build 6997.
+fn counter_helix_damage_reduction(
+    blow: Hit,
+    modifiers: &crate::game::ModifierTable,
+    stats: &Table<Stats>,
+) -> i32 {
+    if blow.kind != DamageKind::Physical || blow.removal {
+        return 0;
+    }
+    let Some(attacker) = blow.source else {
+        return 0;
+    };
+    let immune = stats.get(attacker).is_some_and(|stats| stats.spell_immune);
+    modifiers
+        .get(attacker)
+        .and_then(|mods| {
+            mods.working(immune).find_map(|held| match held.kind {
+                ModifierKind::CounterHelixDamageReduction { stacks }
+                    if held.source == Some(blow.target) =>
+                {
+                    Some(stacks)
+                }
+                _ => None,
+            })
+        })
+        .map_or(0, |stacks| {
+            i32::from(stacks) * rules::COUNTER_HELIX_SCEPTER_DAMAGE_REDUCTION_PCT
+        })
+}
+
 /// Mana Shield drains mana before armor and resistance and stays active through Break.
 fn soak_mana_shield<const AMPLIFIED: bool>(
     blow: Hit,
@@ -2804,7 +2815,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     bulwark_red_pct: u8,
     skip_barriers: bool,
     retribution_pct: i32,
-    stone_phys_amp_pct: i32,
+    physical_taken_pct: i32,
     bristleback_red_pct: u8,
     ink_cut: i32,
     wild_axes_amp_tenths: i32,
@@ -2863,7 +2874,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     if retribution_pct > 0 && !blow.removal {
         taken = taken.percent(100 + retribution_pct);
     }
-    taken = taken.percent(100 + stone_phys_amp_pct);
+    taken = taken.percent(100 + physical_taken_pct);
     let (taken, fire_shield) =
         apply_attack_shield_reductions(taken, blow, on_it.as_deref_mut(), hero_attacker);
     let taken = taken.ratio(1000 + i64::from(wild_axes_amp_tenths), 1000);
@@ -3311,39 +3322,29 @@ fn blocked_attack(
     } else {
         0
     };
-    let blocked = item_block.max(kraken_block);
-    blocked.max(melee_hero_block(
-        blow.target,
-        target,
-        kinds,
-        blocked,
-        rng,
-        prd,
-    ))
+    let innate = melee_hero_block(blow.target, target, kinds, rng, prd);
+    item_block.max(kraken_block).max(innate)
 }
 
-/// The block a hero attacking in melee has of its own, whatever its form and illusions too
-/// ([`rules::MELEE_HERO_DAMAGE_BLOCK`]), rolled on a sequence of the target's own where no
-/// higher block took more already: of the blocks that proc the highest blocks, never two.
+/// Innate block follows the defender's current attack form, including for illusions.
 fn melee_hero_block(
     target_entity: Entity,
     target: &Stats,
     kinds: &Table<UnitKind>,
-    blocked: i32,
     rng: &MatchRng,
     prd: &mut Table<PrdBank>,
 ) -> i32 {
     let block = rules::MELEE_HERO_DAMAGE_BLOCK;
     let melee_hero =
         kinds.get(target_entity) == Some(&UnitKind::Hero) && target.projectile_speed.is_none();
-    if !melee_hero || blocked >= block.amount {
+    if !melee_hero {
         return 0;
     }
     let bank = prd.get_or_insert_with(target_entity, Default::default);
-    let source = bank.innate_block.get_or_insert_with(|| {
-        PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(target_entity), 129))
-    });
-    if source.roll(block.chance) {
+    let stream = bank
+        .innate_block
+        .get_or_insert_with(|| rng.for_unit(Purpose::ItemProc, wire_id(target_entity), 129));
+    if stream.below(Odds::WHOLE) < block.chance.get() {
         block.amount
     } else {
         0

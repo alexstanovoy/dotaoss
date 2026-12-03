@@ -1618,23 +1618,18 @@ impl<const N: usize> LocalDriver<N> {
     }
 }
 
-/// What a melee hero's own block ([`rules::MELEE_HERO_DAMAGE_BLOCK`]) takes off the next attack
-/// on `unit` that no higher block takes more of: its amount or nothing, read off the unit's own
-/// sequence without rolling it.
+/// What a melee hero's innate block would take off the next attack, read without advancing
+/// the unit's sequence.
 pub(crate) fn next_innate_block(world: &World, unit: Entity) -> i32 {
+    use crate::game::{Purpose, wire_id};
+
     let block = rules::MELEE_HERO_DAMAGE_BLOCK;
-    let mut source = world
+    let mut stream = world
         .prd
         .get(unit)
         .and_then(|bank| bank.innate_block.clone())
-        .unwrap_or_else(|| {
-            crate::game::PseudoRandom::new(world.rng.for_unit(
-                crate::game::Purpose::ItemProc,
-                crate::game::wire_id(unit),
-                129,
-            ))
-        });
-    if source.roll(block.chance) {
+        .unwrap_or_else(|| world.rng.for_unit(Purpose::ItemProc, wire_id(unit), 129));
+    if stream.below(bota_core::Odds::WHOLE) < block.chance.get() {
         block.amount
     } else {
         0
