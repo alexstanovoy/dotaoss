@@ -542,7 +542,12 @@ fn movespeed_paths(out: &mut String, e: &[Value]) -> Result<(), String> {
         match ms_type {
             "1" => streams.push((path, paired)),
             "2" => corridors.push((path, paired)),
-            other => return Err(format!("path {}: unknown MoveSpeedType {other:?}", path.id())),
+            other => {
+                return Err(format!(
+                    "path {}: unknown MoveSpeedType {other:?}",
+                    path.id()
+                ));
+            }
         }
     }
     if streams.is_empty() || corridors.is_empty() {
@@ -569,7 +574,7 @@ fn movespeed_paths(out: &mut String, e: &[Value]) -> Result<(), String> {
             "\n/// {doc}\npub const {constant}: &[&[StreamNode]] = &[\n"
         );
         for (entity, nodes) in list {
-            let _ = write!(out, "{}&[\n", cite(entity));
+            let _ = writeln!(out, "{}&[", cite(entity));
             for (x, y, r) in nodes {
                 let _ = writeln!(
                     out,

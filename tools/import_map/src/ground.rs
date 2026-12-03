@@ -57,7 +57,7 @@ pub fn cells(map: &Map, overrides: &[CellOverride]) -> Result<Vec<u8>, String> {
         }
         let flags = nav.flags(x, y);
         let walkable = flags.is_some_and(|f| f & 0x01 != 0);
-        let flight_blocked = flags.map_or(true, |f| (f & 0x04 != 0) && (f & 0x01 == 0));
+        let flight_blocked = flags.is_none_or(|f| (f & 0x04 != 0) && (f & 0x01 == 0));
         // Ground below the map's lowest step (pits at its edges) counts as step 0, as the first
         // table had it; no ground at all under the centre (the void past the edge) too.
         let steps = top[index].map_or(0.0, |z| ((z - lowest) / step + 0.5).floor().max(0.0));
