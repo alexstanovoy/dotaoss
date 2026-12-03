@@ -126,6 +126,7 @@ impl OrderDecoder {
     /// paused ticks while dropping movement/combat spam so `MAX_ORDERS_TOLD` never fills.
     pub(crate) fn retain_pause_legal(&mut self) {
         self.recent_casts.clear();
+        self.pending_vector.clear();
         self.tick_orders.retain(|o| {
             matches!(
                 o.order,

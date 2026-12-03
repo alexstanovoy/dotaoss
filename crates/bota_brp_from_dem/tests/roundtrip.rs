@@ -1638,3 +1638,149 @@ fn real_dem_end_to_end_roundtrip_and_determinism() {
         validate_brp_end_to_end(first, Some(&first.with_extension("meta")));
     }
 }
+
+#[test]
+fn real_terminal_pause_keeps_the_ancient_destroyed_at_the_freeze_boundary() {
+    let Some((_work, mut playback)) = round_four_witness("9106670085", "terminal-pause-ancient")
+    else {
+        return;
+    };
+    const FROZEN_TICK: u32 = 80_483;
+    const DEATH_TICK: u32 = 80_484;
+    let (mut paused, mut resumed, mut ancient) = (false, false, None);
+    while !playback.finished() {
+        for message in playback.poll(0.0) {
+            match message {
+                ServerMsg::PauseChanged {
+                    tick: FROZEN_TICK,
+                    pause,
+                } => {
+                    if pause.resume_countdown_ticks == 0 {
+                        paused = true;
+                    } else {
+                        assert!(paused, "the terminal pause must precede resume");
+                        resumed = true;
+                    }
+                }
+                ServerMsg::Snapshot { view } if paused && !resumed => {
+                    panic!("snapshot {} advanced during the terminal freeze", view.tick);
+                }
+                ServerMsg::Events { tick, events } => {
+                    for event in events {
+                        if let EventKind::StructureDestroyed {
+                            unit,
+                            team,
+                            kind: UnitKind::Ancient,
+                            ..
+                        } = event
+                        {
+                            assert!(resumed, "Ancient death must follow the terminal resume");
+                            assert!(ancient.replace((tick, team, unit.idx)).is_none());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(
+        playback.error().is_none(),
+        "terminal witness playback failed"
+    );
+    assert!(paused && resumed);
+    assert_eq!(
+        ancient,
+        Some((DEATH_TICK, Team::Radiant, 1002)),
+        "the source-confirmed Ancient death must survive the terminal pause"
+    );
+}
+
+#[test]
+fn real_pause_boundary_preserves_the_hero_death_and_its_kill_gold() {
+    assert_pause_boundary_death(
+        "9112717659",
+        118_219,
+        1382,
+        10,
+        290,
+        [(6, 162), (7, 522), (9, 162)],
+    );
+}
+
+#[test]
+fn real_pause_boundary_preserves_a_hero_death_after_earlier_pauses() {
+    assert_pause_boundary_death(
+        "9113661943",
+        46_936,
+        319,
+        11,
+        1417,
+        [(0, 100), (1, 100), (2, 350)],
+    );
+}
+
+fn assert_pause_boundary_death(
+    match_id: &str,
+    death_tick: u32,
+    victim: u32,
+    expected_deaths: u32,
+    expected_killer: u32,
+    expected_gold: [(u8, i32); 3],
+) {
+    let Some((_work, mut playback)) =
+        round_four_witness(match_id, &format!("pause-death-{match_id}"))
+    else {
+        return;
+    };
+    let mut deaths = 0;
+    let mut at_boundary = None;
+    while !playback.finished() {
+        for message in playback.poll(0.0) {
+            let ServerMsg::Events { tick, events } = message else {
+                continue;
+            };
+            for event in events {
+                let EventKind::Died {
+                    unit,
+                    killer,
+                    bounty,
+                    awards,
+                    ..
+                } = event
+                else {
+                    continue;
+                };
+                if unit.idx != victim {
+                    continue;
+                }
+                deaths += 1;
+                if tick == death_tick {
+                    assert!(at_boundary.replace((killer, bounty, awards)).is_none());
+                }
+            }
+        }
+    }
+    assert!(
+        playback.error().is_none(),
+        "paused hero death witness playback failed"
+    );
+    let (killer, bounty, awards) = at_boundary.expect("the hero's death at the freeze boundary");
+    assert_eq!(deaths, expected_deaths, "each real death must appear once");
+    assert_eq!(killer.map(|unit| unit.idx), Some(expected_killer));
+    assert_eq!(
+        bounty,
+        Some(
+            expected_gold
+                .iter()
+                .map(|&(_, amount)| amount)
+                .max()
+                .unwrap()
+        )
+    );
+    let amounts: BTreeMap<_, _> = awards
+        .expect("same-time source kill gold survives the pause")
+        .iter()
+        .map(|award| (award.recipient.0, award.amount))
+        .collect();
+    assert_eq!(amounts, BTreeMap::from(expected_gold));
+}

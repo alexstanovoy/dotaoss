@@ -1488,6 +1488,8 @@ struct Converter {
     // Track pause state (`Some(tick)` while paused) so `ServerMsg::PauseChanged` is emitted on
     // both pause entry and pause exit (matching `bota_server`'s pause protocol).
     paused_at_tick: Option<u32>,
+    pause_economy: Vec<CombatLogEntry<'static>>,
+    pause_boundary_deaths: Vec<EventKind>,
     // Live terrain + forest `SightBlock` for honest FoW on runes, loot, and projectiles.
     sight_block: SightBlock,
     prev_sight_felled: Vec<u32>,
@@ -1579,6 +1581,8 @@ impl Converter {
             prev_capturable_team: FxHashMap::default(),
             mega_creeps_emitted: [false; 2],
             paused_at_tick: None,
+            pause_economy: Vec::new(),
+            pause_boundary_deaths: Vec::new(),
             sight_block: dota_map_data().initial_sight_block.clone(),
             prev_sight_felled: Vec::new(),
             prev_sight_planted: Vec::new(),
@@ -1763,10 +1767,13 @@ impl Converter {
                 }
             }
             Message::SpectatorUnitOrders(ord) => {
-                if matches!(
+                if (matches!(
                     self.current_game_state,
                     DOTA_STATE_PRE_GAME | DOTA_STATE_GAME_IN_PROGRESS
-                ) && let Some(ents) = entities.as_deref()
+                ) || (self.current_game_state == DOTA_STATE_POST_GAME
+                    && self.match_started
+                    && !self.post_game_emitted))
+                    && let Some(ents) = entities.as_deref()
                 {
                     self.decode_order(ord, ents, tables);
                 }
@@ -2107,20 +2114,22 @@ impl Converter {
             (server_tick as i32).saturating_sub(total_paused).max(0) as u32
         };
         let now_secs = crate::fields::tick_to_secs(effective_tick);
-        let dt_secs = crate::fields::delta_secs(now_secs, self.last_now_secs);
-        self.last_now_secs = Some(now_secs);
 
         // Emit playable ticks only in PRE_GAME (4) and GAME_IN_PROGRESS (5).
         // Skip pre-match states including HERO_SELECTION (2), STRATEGY_TIME (3),
         // TEAM_SHOWCASE (8), PLAYER_DRAFT (9), and WAIT_FOR_MAP_TO_LOAD (10) where map
         // entities are not yet loaded.
-        // On the transition into POST_GAME (6) after the match started, allow one final tick
-        // when pending combat-log events exist (e.g. Ancient `StructureDestroyed` delivered on
-        // the same tick as the `POST_GAME` flip) so the decisive objective is never dropped.
+        // The first POST_GAME packet can still carry gameplay and the last pause transition.
         let is_post_game_flush = game_state == DOTA_STATE_POST_GAME
             && self.match_started
             && !self.post_game_emitted
-            && !combat_log_buf.is_empty();
+            && (!combat_log_buf.is_empty()
+                || !self.pause_economy.is_empty()
+                || !self.orders.is_empty()
+                || !self.source_events.is_empty()
+                || !self.rune_pickups.is_empty()
+                || !self.pings.is_empty()
+                || self.paused_at_tick.is_some());
         if is_post_game_flush {
             self.post_game_emitted = true;
         } else if game_state == DOTA_STATE_POST_GAME && self.match_started {
@@ -2137,6 +2146,7 @@ impl Converter {
             game_state,
             DOTA_STATE_PRE_GAME | DOTA_STATE_GAME_IN_PROGRESS
         ) {
+            self.last_now_secs = Some(now_secs);
             self.source_events.clear_pending();
             self.rune_pickups.clear();
             self.pings.clear();
@@ -2200,6 +2210,15 @@ impl Converter {
         // combat-log purchases across paused ticks.
         if paused {
             if self.paused_at_tick.is_none() {
+                if game_state == DOTA_STATE_GAME_IN_PROGRESS && pause_start > 0 {
+                    self.pause_boundary_deaths = self.deaths_at_freeze(
+                        pause_start as u32,
+                        total_paused.max(0) as u32,
+                        entities,
+                        tables,
+                        combat_log_buf,
+                    );
+                }
                 let tick = self.last_emitted_tick.unwrap_or(raw_bota_tick);
                 self.emit_pause_changed(
                     tick,
@@ -2212,8 +2231,8 @@ impl Converter {
                 );
                 self.paused_at_tick = Some(tick);
             }
-            self.orders.retain_pause_legal();
-            let _ = self.orders.drain_scans();
+            self.retain_pause_legal(combat_log_buf);
+            self.last_now_secs = Some(now_secs);
             return Ok(());
         }
         let resumed_from_pause = self.paused_at_tick.take();
@@ -2228,26 +2247,15 @@ impl Converter {
                 writer,
             );
         }
-        let mut bota_tick = match self.last_emitted_tick {
-            Some(prev) if raw_bota_tick <= prev => {
-                // Skip duplicate sub-tick frame if no orders, combat log entries, or pause exit
-                // arrived.
-                if combat_log_buf.is_empty()
-                    && self.orders.is_empty()
-                    && self.rune_pickups.is_empty()
-                    && self.source_events.is_empty()
-                    && self.pings.is_empty()
-                    && resumed_from_pause.is_none()
-                {
-                    return Ok(());
-                }
-                prev.saturating_add(1)
-            }
-            _ => raw_bota_tick,
+        let Some(bota_tick) = advancing_record_tick(
+            raw_bota_tick,
+            self.last_emitted_tick.or(resumed_from_pause),
+            resumed_from_pause.is_some() || is_post_game_flush,
+        ) else {
+            return Ok(());
         };
-        if let Some(pause_tick) = resumed_from_pause {
-            bota_tick = bota_tick.max(pause_tick.saturating_add(1));
-        }
+        let dt_secs = crate::fields::delta_secs(now_secs, self.last_now_secs);
+        self.last_now_secs = Some(now_secs);
 
         // Ensure `MatchStart` has been flushed once `GAME_IN_PROGRESS` begins (or buffer full).
         if !self.match_started
@@ -2268,61 +2276,14 @@ impl Converter {
         let tick_orders = self.orders.drain_tick();
 
         // Drain combat log entries for this tick.
-        if !combat_log_buf.is_empty() {
+        if !combat_log_buf.is_empty() || !self.pause_economy.is_empty() {
             let names = CombatLogNames::new(tables);
-            let mut decoded_entries: Vec<CombatLogEntry<'_>> = Vec::new();
+            let mut decoded_entries: Vec<CombatLogEntry<'_>> =
+                std::mem::take(&mut self.pause_economy);
             for entry in combat_log_buf.entries().flatten() {
                 decoded_entries.push(entry);
             }
-            let hero_key_map = &self.hero_key_map;
-            let summon_owner_map = &self.summon_owner_map;
-            let structure_index = &self.structure_index;
-            let died_structures = &self.died_structures_this_tick;
-            let pid_to_slot = &self.player_id_to_slot;
-            let hero_slot_by_key = |key: &str| hero_key_map.get(key).copied();
-            let summon_owner_by_name = |name: &str, team: Team| {
-                summon_owner_map
-                    .get(&(name.to_owned(), team))
-                    .copied()
-                    .or_else(|| {
-                        // Also match stripped numeric suffix variants (e.g. `npc_dota_lone_druid_bear1`).
-                        let trimmed = name.trim_end_matches(|c: char| c.is_ascii_digit());
-                        if trimmed != name {
-                            summon_owner_map
-                                .iter()
-                                .find(|((k, t), _)| *t == team && k.starts_with(trimmed))
-                                .map(|(_, &v)| v)
-                        } else {
-                            None
-                        }
-                    })
-            };
-            let structure_by_name_team = |name: &str, team: Team| {
-                structure_index
-                    .get(&(name.to_owned(), team))
-                    .and_then(|entries| select_structure_entry(entries, died_structures))
-                    .or_else(|| {
-                        // Fallback classify by combat log name prefix.
-                        let kind = structure_kind_from_name(name)?;
-                        let matching: Vec<(EntityId, UnitKind, Vec2)> = structure_index
-                            .iter()
-                            .filter(|((_, t), _)| *t == team)
-                            .flat_map(|(_, list)| list.iter().copied())
-                            .filter(|&(_, k, _)| k == kind)
-                            .collect();
-                        select_structure_entry(&matching, died_structures)
-                    })
-            };
-            let slot_from_player_id = |pid: i32| pid_to_slot.get(&pid).copied();
-            let ctx = EventContext {
-                hero_slot_by_key: &hero_slot_by_key,
-                summon_owner_by_name: &summon_owner_by_name,
-                structure_by_name_team: &structure_by_name_team,
-                roshan_entity: self.roshan_entity,
-                tormentor_entity: self.tormentor_entity,
-                slot_from_player_id: &slot_from_player_id,
-            };
-            project_combat_log_batch(&decoded_entries, &names, &ctx, &mut events);
+            self.project_combat_entries(&decoded_entries, &names, &mut events);
             combat_log_buf.clear();
         }
         self.project_source_events(
@@ -2359,6 +2320,15 @@ impl Converter {
         });
         self.rune_reports
             .merge(effective_tick, pickups, &mut events);
+        let mut staged = std::mem::take(&mut self.pause_boundary_deaths);
+        if !staged.is_empty() {
+            events.retain(|event| {
+                let unit = deceased_unit(event);
+                unit.is_none() || staged.iter().all(|death| deceased_unit(death) != unit)
+            });
+            staged.append(&mut events);
+            events = staged;
+        }
         events.truncate(MAX_EVENTS_PER_BATCH);
 
         // Update high-level event stats & Roshan lair death tracking.
@@ -2429,6 +2399,191 @@ impl Converter {
                 })
             })
             .collect()
+    }
+
+    fn project_combat_entries(
+        &self,
+        entries: &[CombatLogEntry<'_>],
+        names: &CombatLogNames<'_>,
+        events: &mut Vec<EventKind>,
+    ) {
+        let hero_key_map = &self.hero_key_map;
+        let summon_owner_map = &self.summon_owner_map;
+        let structure_index = &self.structure_index;
+        let died_structures = &self.died_structures_this_tick;
+        let pid_to_slot = &self.player_id_to_slot;
+        let hero_slot_by_key = |key: &str| hero_key_map.get(key).copied();
+        let summon_owner_by_name = |name: &str, team: Team| {
+            summon_owner_map
+                .get(&(name.to_owned(), team))
+                .copied()
+                .or_else(|| {
+                    // Also match stripped numeric suffix variants (e.g. `npc_dota_lone_druid_bear1`).
+                    let trimmed = name.trim_end_matches(|c: char| c.is_ascii_digit());
+                    if trimmed != name {
+                        summon_owner_map
+                            .iter()
+                            .find(|((k, t), _)| *t == team && k.starts_with(trimmed))
+                            .map(|(_, &v)| v)
+                    } else {
+                        None
+                    }
+                })
+        };
+        let structure_by_name_team = |name: &str, team: Team| {
+            structure_index
+                .get(&(name.to_owned(), team))
+                .and_then(|entries| select_structure_entry(entries, died_structures))
+                .or_else(|| {
+                    // Fallback classify by combat log name prefix.
+                    let kind = structure_kind_from_name(name)?;
+                    let matching: Vec<(EntityId, UnitKind, Vec2)> = structure_index
+                        .iter()
+                        .filter(|((_, t), _)| *t == team)
+                        .flat_map(|(_, list)| list.iter().copied())
+                        .filter(|&(_, k, _)| k == kind)
+                        .collect();
+                    select_structure_entry(&matching, died_structures)
+                })
+        };
+        let slot_from_player_id = |pid: i32| pid_to_slot.get(&pid).copied();
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_slot_by_key,
+            summon_owner_by_name: &summon_owner_by_name,
+            structure_by_name_team: &structure_by_name_team,
+            roshan_entity: self.roshan_entity,
+            tormentor_entity: self.tormentor_entity,
+            slot_from_player_id: &slot_from_player_id,
+        };
+        project_combat_log_batch(entries, names, &ctx, events);
+    }
+
+    fn deaths_at_freeze(
+        &self,
+        freeze_tick: u32,
+        paused_ticks: u32,
+        entities: &Entities,
+        tables: &StringTables,
+        batch: &CombatLogBuffer,
+    ) -> Vec<EventKind> {
+        use dotadem::kinds::combat_log as log;
+        let Some(previous) = self.last_now_secs else {
+            return Vec::new();
+        };
+        let previous = secs_to_ticks(previous).saturating_add(paused_ticks);
+        let names = CombatLogNames::new(tables);
+        let mut victims = BTreeSet::new();
+        let mut death_times = BTreeSet::new();
+        let mut entries = Vec::new();
+        for entry in batch.entries().flatten() {
+            if entry.kind.is_none_or(|kind| kind.0 != log::DEATH)
+                || entry.is_target_illusion == Some(true)
+                || entry.will_reincarnate == Some(true)
+            {
+                continue;
+            }
+            let Some(time) = entry.timestamp_raw.map(secs_to_ticks) else {
+                continue;
+            };
+            if time <= previous || time > freeze_tick {
+                continue;
+            }
+            if let Some(unit) = self.freeze_death_victim(&entry, &names, entities)
+                && victims.insert(unit)
+            {
+                death_times.insert(crate::events::combat_time(&entry));
+                entries.push(entry);
+            }
+        }
+        if victims.is_empty() {
+            return Vec::new();
+        }
+        entries.extend(batch.entries().flatten().filter(|entry| {
+            entry.kind.is_some_and(|kind| kind.0 == log::GOLD)
+                && entry.gold_reason == Some(12)
+                && death_times.contains(&crate::events::combat_time(entry))
+        }));
+        let mut deaths = Vec::new();
+        self.project_combat_entries(&entries, &names, &mut deaths);
+        deaths.retain(|event| deceased_unit(event).is_some_and(|unit| victims.contains(&unit)));
+        deaths
+    }
+
+    fn freeze_death_victim(
+        &self,
+        entry: &CombatLogEntry<'_>,
+        names: &CombatLogNames<'_>,
+        entities: &Entities,
+    ) -> Option<EntityId> {
+        let target = names.get(entry.target_name)?;
+        let team = entry
+            .target_team
+            .and_then(|value| team_from_dota(value as i32));
+        let corroborates = |unit: EntityId, team: Team, ancient: bool| {
+            let serial = self.slot_serial.get(unit.idx as usize).copied().flatten()?;
+            let body = entities
+                .by_handle(Handle::new(unit.idx, serial))
+                .filter(|e| e.is_active())?;
+            let layout = self.layouts.get(&body.class_id())?;
+            let kind_matches = if ancient {
+                layout.kind == ClassKind::Ancient
+            } else {
+                matches!(layout.kind, ClassKind::Hero(_))
+            };
+            (kind_matches
+                && read_i32(body, layout.team.as_ref()).and_then(team_from_dota) == Some(team)
+                && read_u32(body, layout.life_state.as_ref())? != 0
+                && read_i32(body, layout.hp.as_ref())? <= 0)
+                .then_some(unit)
+        };
+        if entry.is_target_building == Some(true) {
+            let team = match (target, team) {
+                ("npc_dota_goodguys_fort", Some(Team::Radiant)) => Team::Radiant,
+                ("npc_dota_badguys_fort", Some(Team::Dire)) => Team::Dire,
+                _ => return None,
+            };
+            return self
+                .prev_alive_structures
+                .iter()
+                .find_map(|&unit| corroborates(unit, team, true));
+        }
+        let &(slot, unit, body_team) = self.hero_key_map.get(target)?;
+        if entry.is_target_hero != Some(true)
+            || team.is_some_and(|team| team != body_team)
+            || self.hero_died_at_secs.contains_key(&slot)
+        {
+            return None;
+        }
+        corroborates(unit, body_team, false)
+    }
+
+    fn retain_pause_legal(&mut self, combat_log_buf: &mut CombatLogBuffer) {
+        self.orders.retain_pause_legal();
+        let _ = self.orders.drain_scans();
+        self.pings.clear();
+        self.rune_pickups.clear();
+        self.source_events.clear_pending();
+        let remaining = MAX_EVENTS_PER_BATCH.saturating_sub(self.pause_economy.len());
+        self.pause_economy.extend(
+            combat_log_buf
+                .entries()
+                .flatten()
+                .filter_map(|entry| {
+                    use dotadem::kinds::combat_log as log;
+                    if !matches!(entry.kind?.0, log::PURCHASE | log::BUYBACK) {
+                        return None;
+                    }
+                    // These economy records only name the hero, item or player ID.
+                    let mut saved = CombatLogEntry::decode(&[]).expect("empty combat log entry");
+                    saved.kind = entry.kind;
+                    saved.target_name = entry.target_name;
+                    saved.attacker_name = entry.attacker_name;
+                    saved.value = entry.value;
+                    Some(saved)
+                })
+                .take(remaining),
+        );
+        combat_log_buf.clear();
     }
 
     fn emit_pause_changed(&mut self, tick: u32, pause: PauseView, writer: &mut ReplayWriter) {
@@ -2608,6 +2763,8 @@ impl Converter {
         self.prev_capturable_team.clear();
         self.mega_creeps_emitted = [false; 2];
         self.paused_at_tick = None;
+        self.pause_economy.clear();
+        self.pause_boundary_deaths.clear();
         self.prev_felled_trees.clear();
         self.prev_sight_felled.clear();
         self.prev_sight_planted.clear();
@@ -2696,10 +2853,16 @@ impl Converter {
         rad.sort_unstable_by_key(|&(ts, pid, _, _)| (ts, pid));
         dire.sort_unstable_by_key(|&(ts, pid, _, _)| (ts, pid));
 
+        // Keep genuine team seats even when one side is short. Retain compact
+        // allocation for older replays without distinct, valid team-slot fields.
+        let canonical_slots = [&rad, &dire].into_iter().all(|side| {
+            side.last().is_some_and(|entry| entry.0 < TEAM_DATA_SLOTS)
+                && side.windows(2).all(|pair| pair[0].0 != pair[1].0)
+        });
         let mut seats = Vec::with_capacity(rad.len() + dire.len());
         for (i, (ts, pid, hero, ent_idx)) in rad.into_iter().enumerate() {
             seats.push(SeatInfo {
-                slot: SlotId(i as u8),
+                slot: SlotId(if canonical_slots { ts } else { i } as u8),
                 player_id: pid,
                 team: Team::Radiant,
                 team_slot: ts.min(TEAM_DATA_SLOTS - 1),
@@ -2710,7 +2873,11 @@ impl Converter {
         let rad_len = seats.len();
         for (i, (ts, pid, hero, ent_idx)) in dire.into_iter().enumerate() {
             seats.push(SeatInfo {
-                slot: SlotId((rad_len + i) as u8),
+                slot: SlotId(if canonical_slots {
+                    TEAM_DATA_SLOTS + ts
+                } else {
+                    rad_len + i
+                } as u8),
                 player_id: pid,
                 team: Team::Dire,
                 team_slot: ts.min(TEAM_DATA_SLOTS - 1),
@@ -5840,6 +6007,14 @@ fn advance_lotus_pools(
     }
 }
 
+fn advancing_record_tick(nominal: u32, previous: Option<u32>, forced: bool) -> Option<u32> {
+    match previous {
+        Some(tick) if nominal <= tick => forced.then(|| tick.saturating_add(1)),
+        _ => Some(nominal),
+    }
+}
+
+
 fn projectile_launch_hint<'a>(
     orders: &'a OrderDecoder,
     entities: &'a Entities,
@@ -6060,6 +6235,13 @@ fn compute_unit_status_bits(
     status_bits
 }
 
+fn deceased_unit(event: &EventKind) -> Option<EntityId> {
+    match event {
+        EventKind::Died { unit, .. } | EventKind::StructureDestroyed { unit, .. } => Some(*unit),
+        _ => None,
+    }
+}
+
 fn select_structure_entry(
     entries: &[StructureEntry],
     died_this_tick: &BTreeSet<EntityId>,
@@ -6088,6 +6270,47 @@ fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resumed_packets_cannot_increment_the_clock_while_source_time_catches_up() {
+        let forced = advancing_record_tick(100, Some(100), true);
+        assert_eq!(forced, Some(101));
+        assert_eq!(advancing_record_tick(101, forced, false), None);
+        assert_eq!(advancing_record_tick(102, forced, false), Some(102));
+    }
+
+    #[test]
+    fn pings_received_during_a_freeze_do_not_become_live_pings_after_resume() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        converter.pings.push(PendingPing {
+            player_id: 0,
+            target: None,
+            spot: Some(Vec2::ZERO),
+            kind: PingKind::Regular,
+        });
+        converter.retain_pause_legal(&mut CombatLogBuffer::default());
+        assert!(converter.pings.is_empty());
+    }
+
+    #[test]
+    fn pause_combat_buffer_releases_only_purchases_and_buybacks() {
+        use dotadem::kinds::{combat_log as log, dota_user_messages as op};
+        let mut buffer = CombatLogBuffer::new(Limits::default());
+        for kind in [log::DAMAGE, log::PURCHASE, log::HEAL, log::BUYBACK] {
+            buffer
+                .push_net_message(op::COMBAT_LOG_DATA_HLTV, &[0x08, kind as u8])
+                .unwrap();
+        }
+        let mut converter = Converter::new(&ConvertOptions::default());
+        converter.retain_pause_legal(&mut buffer);
+        assert!(buffer.is_empty());
+        let kinds: Vec<_> = converter
+            .pause_economy
+            .iter()
+            .filter_map(|entry| entry.kind.map(|kind| kind.0))
+            .collect();
+        assert_eq!(kinds, [log::PURCHASE, log::BUYBACK]);
+    }
 
     #[test]
     fn even_flying_point_vision_cannot_cross_a_roshan_pit_wall() {

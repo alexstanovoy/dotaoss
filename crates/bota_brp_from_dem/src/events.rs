@@ -274,7 +274,7 @@ pub(crate) fn project_combat_log_batch(
     }
 }
 
-fn combat_time(entry: &CombatLogEntry<'_>) -> Option<u32> {
+pub(crate) fn combat_time(entry: &CombatLogEntry<'_>) -> Option<u32> {
     entry
         .timestamp_raw
         .or(entry.timestamp)
