@@ -803,7 +803,7 @@ pub const SENTRY_WARD: UnitDef = UnitDef {
 };
 
 /// A projected, non-interactive Stone or Fire Remnant.
-pub const REMNANT_UNIT: UnitDef = UnitDef {
+pub static REMNANT_UNIT: UnitDef = UnitDef {
     kind: UnitKind::WardCombat,
     max_hp: 1,
     invulnerable: true,

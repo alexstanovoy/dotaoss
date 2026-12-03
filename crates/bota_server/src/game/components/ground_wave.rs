@@ -135,6 +135,11 @@ pub enum WaveArrival {
         level: u8,
         reflected: bool,
     },
+    #[state_hash(tag = 2)]
+    GrapplingClawTree {
+        tree: Option<crate::game::Tree>,
+        level: u8,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]

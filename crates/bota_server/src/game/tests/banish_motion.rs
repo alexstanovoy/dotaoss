@@ -588,6 +588,30 @@ fn grappling_claw_tree_rejection_spends_nothing() {
 }
 
 #[test]
+fn grappling_claw_waits_for_a_standing_tree_before_pulling() {
+    for fell_during_flight in [false, true] {
+        let mut fx = HeroTestFixture::new(HeroId::KEZ, 600);
+        fx.set_level_and_skills(fx.hero, 7, [1, 4, 4, 1]);
+        let tree_pos = fx.mid + Vec2::from_ints(0, 350);
+        fx.world.trees.plant(tree_pos, fx.world.tick + 600);
+        fx.world.lay_passability();
+        fx.step(1);
+        let tree = fx.world.trees.nearest(tree_pos, Fixed::ZERO).expect("tree");
+        let slot = fx.projected_slot(AbilityId::GRAPPLING_CLAW);
+        assert!(fx.world.begin_ability(fx.hero, slot, Target::Pos(tree_pos)));
+        assert!(!fx.world.push.contains(fx.hero), "the claw is still flying");
+        if fell_during_flight {
+            fx.world.fell_tree(tree, fx.foe);
+            fx.world.trees.plant(tree_pos, fx.world.tick + 600);
+        }
+        for _ in 0..5 {
+            fx.world.tick_ground_waves();
+        }
+        assert_eq!(fx.world.push.contains(fx.hero), !fell_during_flight);
+    }
+}
+
+#[test]
 fn grappling_claw_unit_pull_is_arbitrated_and_cancels_on_banish() {
     use crate::game::{PushKind, PushPhase};
 

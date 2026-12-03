@@ -110,6 +110,7 @@ impl World {
             .div_ceil(speed as u32)
             .max(1);
         let turn_rate = u32::from(facing_gap(heading, end_heading)).div_ceil(travel_ticks) as u16;
+        let vision_ticks = self.lv_ticks(caster, &data.vision_duration, lvl);
         let mut wave = GroundWave::new(
             caster,
             from,
@@ -125,14 +126,14 @@ impl World {
                 turn_rate,
                 damage,
                 damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-                vision_ticks: self.lv_ticks(caster, &data.vision_duration, lvl),
+                vision_ticks,
                 pulse_damage: damage * self.lv_int(caster, &data.damage_over_time_pct, lvl) / 100,
                 pulse_interval: interval,
                 next_pulse: self.tick + interval,
             }),
         );
         wave.vision_radius = self.lv_aoe(caster, &data.orb_vision, lvl);
-        wave.launch_at = self.tick;
+        self.add_fow_viewer(side, from, wave.vision_radius, vision_ticks);
         self.spawn_ground_wave(heading, side, wave);
         true
     }

@@ -17,11 +17,13 @@ use bota_proto::{PlantedTreeView, Team, TreeKind, Vec2};
 use crate::engine::{Fnv, Specimen, StateHash};
 
 /// One tree, whichever kind it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub enum Tree {
     /// One of the map's own, by its place in the map's list.
+    #[state_hash(tag = 0)]
     Rooted(usize),
     /// One put up during the match, by its stable planting order.
+    #[state_hash(tag = 1)]
     Planted(u32),
 }
 

@@ -319,6 +319,19 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
 }
 
 #[test]
+fn illusory_orb_leaves_vision_at_its_cast_point() {
+    let mut f = HeroTestFixture::new(HeroId::PUCK, 420);
+    let from = f.pos(f.hero);
+    assert!(
+        f.world
+            .cast_illusory_orb(f.hero, 0, Target::Pos(from + Vec2::from_ints(800, 0)),)
+    );
+    assert!(f.world.fow_viewers.iter().any(|sight| {
+        sight.side == Team::Radiant && sight.at == from && sight.until > f.world.tick
+    }));
+}
+
+#[test]
 fn orb_vector_bends_and_pulses_and_leaves_team_vision() {
     let mut f = HeroTestFixture::new(HeroId::PUCK, 420);
     set_puck_skills(&mut f, 7, 4, 0, 0, 0);

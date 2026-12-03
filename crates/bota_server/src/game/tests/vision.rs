@@ -3342,15 +3342,13 @@ fn projectiles_zones_remnants_and_wards_follow_live_and_replay_sight() {
     assert!(world.cast_stone_caller(earth, 0, Target::Pos(center + Vec2::from_ints(270, 0))));
     assert!(world.cast_fire_remnant(ember, 0, aim).is_some());
     assert!(world.death_ward_begins(doctor, aim).is_some());
-    let units = [
-        world.earth_spirit.stones[0].id,
-        world.ember_spirit.remnants[0].id,
-        world
-            .timed_summons
-            .last()
-            .expect("Death Ward summon")
-            .entity,
-    ];
+    let stone = world.earth_spirit.stones[0].id;
+    let fire = world.ember_spirit.remnants[0].id;
+    let ward = world
+        .timed_summons
+        .last()
+        .expect("Death Ward summon")
+        .entity;
     world.spawn_ground_wave(
         Angle::default(),
         Team::Radiant,
@@ -3398,14 +3396,15 @@ fn projectiles_zones_remnants_and_wards_follow_live_and_replay_sight() {
             let live = world.view(side);
             let replay = bota_replay::project::TeamProjector::new(side).project_view(&full);
             for view in [live, replay] {
-                for unit in units {
+                for (unit, expected) in [(stone, own), (fire, own), (ward, visible)] {
                     let body = world
                         .pos(unit)
                         .zip(world.kind.get(unit).copied())
                         .expect("summoned body");
                     assert_eq!(
                         view.units.iter().any(|unit| (unit.pos, unit.kind) == body),
-                        visible
+                        expected,
+                        "{side:?} sees {unit:?} at {body:?}",
                     );
                 }
                 for (inflictor, expected) in [

@@ -370,6 +370,32 @@ impl World {
         ) {
             return false;
         }
+        let frame = (from, tree_at, side);
+        let push = self.grappling_claw_tree_push(caster, level, frame);
+        if !self.can_start_forced_motion(caster, &push) {
+            return false;
+        }
+        let tree = self.trees.nearest(tree_at, Fixed::ZERO);
+        self.spawn_ground_missile(
+            caster,
+            frame,
+            Ab::GRAPPLING_CLAW,
+            self.lv_int(caster, &d::KEZ_GRAPPLING_CLAW_V.projectile_speed, level),
+            self.tick,
+            crate::game::WaveArrival::GrapplingClawTree {
+                tree,
+                level: level as u8,
+            },
+        );
+        true
+    }
+
+    pub(super) fn grappling_claw_tree_push(
+        &self,
+        caster: Entity,
+        level: usize,
+        (from, tree_at, side): (Vec2, Vec2, Team),
+    ) -> crate::game::Push {
         let data = &d::KEZ_GRAPPLING_CLAW_V;
         let land_dist = rules::units(self.lv_int(caster, &data.land_distance, level).max(0));
         let dest = if from.within(tree_at, land_dist) {
@@ -378,7 +404,7 @@ impl World {
             bota_core::clamp_to_map(bota_core::move_towards(tree_at, from, land_dist))
         };
         let speed = Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1));
-        let push = crate::game::Push {
+        crate::game::Push {
             source: caster,
             inflictor: bota_proto::Inflictor::Ability(Ab::GRAPPLING_CLAW),
             team: side,
@@ -388,8 +414,7 @@ impl World {
             effect: None,
             kind: crate::game::PushKind::Carry,
             phase: crate::game::PushPhase::Ground,
-        };
-        self.start_forced_motion(caster, push)
+        }
     }
 
     /// Grappling Claw: Kez flies to an enemy or tree; on an enemy he slows and attacks on arrival.

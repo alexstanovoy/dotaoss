@@ -536,7 +536,14 @@ impl World {
 
     /// Whether a viewer is shown an entity. `None` sees everything.
     fn viewer_sees(&self, viewer: Option<Team>, entity: Entity) -> bool {
-        viewer.is_none_or(|team| self.shows(team, entity))
+        viewer.is_none_or(|team| {
+            (self.own_to(Some(team), entity)
+                || !self
+                    .def
+                    .get(entity)
+                    .is_some_and(|def| core::ptr::eq(def.0, &bota_core::REMNANT_UNIT)))
+                && self.shows(team, entity)
+        })
     }
 
     /// Whether an entity is of a viewer's own side.
