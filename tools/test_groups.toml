@@ -103,7 +103,7 @@ tests = [{ crate = "bota_client_core" }]
 [[group]]
 name = "gym"
 about = "in-process training and evaluation: real matches through the drivers, determinism over worker counts"
-tests = [{ crate = "bota_gym" }]
+tests = [{ crate = "bota_gym", args = ["--include-ignored"] }]
 
 [[group]]
 name = "brp_from_dem"
@@ -1216,7 +1216,7 @@ paths = [
     "crates/bota_server/tests/tls/**",
     "crates/bota_server/src/outside.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::", "outside::", "replay::", "chat::spot_ping_grid"] }]
+tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::", "outside::", "replay::", "chat::spot_ping_grid"], args = ["--include-ignored"] }]
 
 [[route]]
 paths = ["crates/bota_server/tests/common/**"]
