@@ -100,6 +100,8 @@ pub const POLICY: Policy = Policy {
             UNMODELLED,
         ),
         ("morphling_waveform.AbilityCharges", UNMODELLED),
+        // Ringmaster's maximum damage tooltip is separate from the whip's multiplier curve.
+        ("ringmaster_tame_the_beasts.damage_max", TOOLTIP),
         // Rubick: Telekinesis's fall and the zero numbers of Fade Bolt's and Spell Steal's
         // unmodelled bonuses are left out; the landing radius is Telekinesis's own, and the
         // Shard's reach is its `max_land_distance`. Its Shard cooldown cut is not modelled.

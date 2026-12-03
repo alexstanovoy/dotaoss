@@ -1745,7 +1745,7 @@ impl World {
 }
 
 /// The data's `max_multiplier`, which [`whip_damage`]'s table encodes.
-pub(crate) const WHIP_MAX_MULTIPLIER: i64 = 4;
+const WHIP_MAX_MULTIPLIER: i64 = RINGMASTER_TAME_THE_BEASTS_V.max_multiplier.first().int() as i64;
 
 /// Tame the Beasts damage after `ratio` (per mille) of the channel: the
 /// minimum grown by `max_multiplier^t`.

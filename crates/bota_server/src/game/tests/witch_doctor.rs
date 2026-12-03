@@ -309,7 +309,10 @@ fn maledict_dot_lost_hp_bursts_undispellable_l15_and_l20_burst_spread() {
     set_wd_skills(&mut fx, 20, [0, 0, 4, 0]);
     grant_talent(&mut fx.world, fx.hero, Talent::MaledictDuration);
     grant_talent(&mut fx.world, fx.hero, Talent::MaledictSpread);
-    let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (600, 0));
+    let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (800, 0));
+    for unit in [fx.hero, fx.foe, foe2] {
+        fx.world.set_order(unit, crate::game::UnitOrder::Stand);
+    }
 
     let foe_pos = fx.world.pos(fx.foe).expect("foe pos");
     fx.cast(0, E_MALEDICT, Target::Pos(foe_pos));
@@ -331,6 +334,7 @@ fn maledict_dot_lost_hp_bursts_undispellable_l15_and_l20_burst_spread() {
     fx.world.immortal_heroes = true;
     fx.world.health.get_mut(fx.foe).expect("hp").hp -= Fixed::from_int(300);
     let hp_before_burst = hp_of(&fx.world, fx.foe).to_int();
+    assert!(!fx.has_modifier(foe2, |m| matches!(m.kind, ModifierKind::Maledict { .. })));
     let side_hp = hp_of(&fx.world, foe2);
     fx.step(120); // 4s burst
     let burst_loss = hp_before_burst - hp_of(&fx.world, fx.foe).to_int();

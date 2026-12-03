@@ -672,10 +672,17 @@ fn an_item_use_preserves_rot_as_the_last_stealable_spell() {
     assert_eq!(stolen(&f.world, f.hero), [Ab::ROT]);
     let rot = book_entry(&f.world, f.hero, Ab::ROT).unwrap() as u8;
     cast(&mut f.world, f.hero, rot, Target::None);
-    assert!(f.has_effect(f.hero, bota_proto::EffectId::ROT));
+    assert!(f.has_modifier(f.hero, |held| matches!(
+        held.kind,
+        bota_core::ModifierKind::Rot { .. }
+    )));
 
     assert!(f.world.grant_stolen_spell(f.hero, Ab::MEAT_HOOK, 1, [0; 3]));
-    assert!(!f.has_effect(f.hero, bota_proto::EffectId::ROT));
+    assert_eq!(stolen(&f.world, f.hero), [Ab::MEAT_HOOK]);
+    assert!(!f.has_modifier(f.hero, |held| matches!(
+        held.kind,
+        bota_core::ModifierKind::Rot { .. }
+    )));
     assert!(f.world.mark_of(f.hero, Ab::ROT).is_none());
 }
 

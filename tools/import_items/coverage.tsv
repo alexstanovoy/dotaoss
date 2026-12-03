@@ -124,6 +124,7 @@ ability_value	morphling_replicate.scepter_echo_min_model_scale	left_out:presenta
 ability_value	morphling_replicate.scepter_echo_retarget_radius	left_out:unmodelled	1
 ability_value	morphling_replicate.scepter_echo_visible_duration	left_out:unmodelled	1
 ability_value	morphling_waveform.AbilityCharges	left_out:unmodelled	1
+ability_value	ringmaster_tame_the_beasts.damage_max	left_out:presentation	1
 ability_value	rubick_fade_bolt.steals_damage	left_out:unmodelled	1
 ability_value	rubick_spell_steal.stolen_debuff_amp	left_out:unmodelled	1
 ability_value	rubick_telekinesis.fall_duration	left_out:unmodelled	1

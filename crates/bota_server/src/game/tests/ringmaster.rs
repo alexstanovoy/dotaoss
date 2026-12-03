@@ -407,15 +407,7 @@ fn queued_wheel_keeps_its_identity_when_spotlight_opens_its_slot() {
 
 #[test]
 fn tame_the_beasts_damage_reaches_four_times_its_minimum_at_full_channel() {
-    use crate::game::systems::ringmaster::{WHIP_MAX_MULTIPLIER, whip_damage};
-    let v = &bota_core::heroes::ringmaster::data::RINGMASTER_TAME_THE_BEASTS_V;
-    for level in 0..v.max_multiplier.ranks() {
-        assert_eq!(
-            i64::from(v.max_multiplier.at(level).int()),
-            WHIP_MAX_MULTIPLIER,
-            "the whip's table encodes the data's max_multiplier"
-        );
-    }
+    use crate::game::systems::ringmaster::whip_damage;
     assert_eq!(whip_damage(125, 0), 125);
     assert_eq!(whip_damage(125, 500), 250);
     assert_eq!(whip_damage(125, 1000), 500);

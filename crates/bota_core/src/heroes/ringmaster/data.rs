@@ -154,8 +154,6 @@ pub struct RingmasterTameTheBeastsValues {
     pub end_width: Lv,
     /// `damage_min`.
     pub damage_min: Lv,
-    /// `damage_max`.
-    pub damage_max: Lv,
     /// `crack_duration`.
     pub crack_duration: Lv,
     /// `max_multiplier`.
@@ -187,10 +185,6 @@ pub const RINGMASTER_TAME_THE_BEASTS_V: RingmasterTameTheBeastsValues =
         ),
         damage_min: Lv::new(
             &RINGMASTER_TAME_THE_BEASTS.values[2],
-            &[R::talent(4, "special_bonus_unique_ringmaster_whip_damage")],
-        ),
-        damage_max: Lv::new(
-            &RINGMASTER_TAME_THE_BEASTS.values[3],
             &[R::talent(4, "special_bonus_unique_ringmaster_whip_damage")],
         ),
         crack_duration: Lv::plain(&RINGMASTER_TAME_THE_BEASTS.values[4]),
