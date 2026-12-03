@@ -10,11 +10,11 @@
 #                crates/bota_lua, with all its features too)
 #   feature-forks  every test build resolves each dependency with the same features (tools/feature_forks.py; reads Cargo's
 #                graph, builds nothing)
-#   test-groups  every test in exactly one group and every file routed (the gate's check)
+#   test-groups  every test in exactly one group and every file routed (source-level --no-build check; the gate runs the compiled check)
 #   fuzz-check   the fuzz targets of every fuzz crate (fuzz/, crates/*/fuzz/) compile (compile only, as in the gate), when a
 #                crate they build on or they changed
 #   test         the test groups the change runs; the groups that failed in the last run go first, and the run stops at the
-#                first failure
+#                first failure (set PRECHECK_FAST=1 to build test groups with --profile test-fast for inner-loop speed)
 #   wasm         the browser build checks, only when a crate they cover changed
 # A warm checkout takes a few minutes at most for a typical change. The gate stays the confirmation: a failure there that
 # this would have caught is a process bug. PRECHECK_ALL=1 takes everything. The groups that failed are kept in
@@ -60,8 +60,11 @@ echo "precheck: crates ${crates:-none}; groups ${groups:-none}; fuzz targets $([
 run_steps < <(lint_steps "$crates") || exit 1
 # shellcheck disable=SC2086
 step feature-forks python3 tools/feature_forks.py || exit 1
-step test-groups python3 tools/test_groups.py check $selection || exit 1
+step test-groups python3 tools/test_groups.py check --no-build $selection || exit 1
 run_steps < <(fuzz_steps "$fuzz") || exit 1
+
+run_profile=()
+[ "${PRECHECK_FAST:-0}" = 1 ] && run_profile=(--profile test-fast)
 
 run_groups() { # the groups that failed last time first, then the rest
     local first=() rest=() g
@@ -70,9 +73,9 @@ run_groups() { # the groups that failed last time first, then the rest
     done
     if [ ${#first[@]} -gt 0 ]; then
         echo "   first, the groups that failed last time: ${first[*]}"
-        python3 tools/test_groups.py run --record "$record" "${first[@]}" || return 1
+        python3 tools/test_groups.py run "${run_profile[@]}" --record "$record" "${first[@]}" || return 1
     fi
-    if [ ${#rest[@]} -gt 0 ]; then python3 tools/test_groups.py run --record "$record" "${rest[@]}" || return 1; fi
+    if [ ${#rest[@]} -gt 0 ]; then python3 tools/test_groups.py run "${run_profile[@]}" --record "$record" "${rest[@]}" || return 1; fi
     rm -f "$record"
 }
 if [ -n "$groups" ]; then step test run_groups || exit 1; fi

@@ -259,6 +259,23 @@ class GateFlow(unittest.TestCase):
         self.assertNotIn("test_groups check", self.trace.read_text())
         self.refused("gate", 3, "already passed", GATE_PRECHECKED="1")
 
+    def test_the_precheck_uses_source_level_group_check_and_the_gate_keeps_the_full_check(self):
+        self.passes("precheck")
+        precheck_checks = self.traced("test_groups check")
+        self.assertEqual(len(precheck_checks), 1, precheck_checks)
+        self.assertIn("--no-build", precheck_checks[0].split())
+        self.trace.write_text("")
+        self.passes("gate")
+        gate_checks = self.traced("test_groups check")
+        self.assertEqual(len(gate_checks), 1, gate_checks)
+        self.assertNotIn("--no-build", gate_checks[0].split())
+
+    def test_precheck_fast_passes_test_fast_profile_to_test_groups_run(self):
+        self.passes("precheck", PRECHECK_FAST="1")
+        runs = self.traced("test_groups run")
+        self.assertEqual(len(runs), 1, runs)
+        self.assertIn("--profile test-fast", runs[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,10 +4,11 @@
     tools/test_groups.py check [--base REV | --all] [--no-build]
                                                       every test in exactly one group, every file routed, at most 30 groups
     tools/test_groups.py plan [--base REV | --all]    the groups and crates the change since the merge-base with REV affects
-    tools/test_groups.py run [--record FILE] [--cpus N] GROUP...
+    tools/test_groups.py run [--record FILE] [--cpus N] [--profile PROFILE] GROUP...
                                                       the groups' tests and commands side by side, their threads within
                                                       N CPUs (TEST_GROUPS_CPUS; default: the CPUs the run may use),
-                                                      stopping at the first failure
+                                                      optionally overriding the default test-release profile
+                                                      (TEST_GROUPS_PROFILE, e.g. test-fast), stopping at the first failure
 
 REV defaults to origin/main (main where there is no origin). `check` lists the tests of the crates the change can touch
 (every crate with --all) by building their test targets in each build the groups use and with all their features; a crate
@@ -42,7 +43,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 ROOT = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip())
@@ -451,13 +452,43 @@ def test_binary_ld_path(executable: Path, current: str | None = None) -> str:
     return os.pathsep.join(entries)
 
 
-def list_build(crates: dict[str, Crate], build: Build) -> Listed:
+def cargo_env(build: Build) -> dict[str, str]:
+    """Environment for cargo invocations of `build`; test-fast uses incremental compilation so sccache cannot cache it."""
+    env = dict(os.environ)
+    if build.profile == "test-fast":
+        env["RUSTC_WRAPPER"] = ""
+    return env
+
+
+def with_profile(chosen: list[Group], profile: str | None) -> list[Group]:
+    """Replaces the default `PROFILE` (`test-release`) on selectors with `profile`, keeping explicit release/unittest builds."""
+    if not profile or profile == PROFILE:
+        return chosen
+    replaced = []
+    for group in chosen:
+        selectors = tuple(
+            Selector(
+                Build(s.build.crate, profile if s.build.profile == PROFILE else s.build.profile, s.build.features),
+                s.target,
+                s.filters,
+                s.args,
+                s.env,
+                s.before,
+            )
+            for s in group.selectors
+        )
+        replaced.append(replace(group, selectors=selectors))
+    return replaced
+
+
+def list_build(crates: dict[str, Crate], build: Build, include_doc: bool = True) -> Listed:
     """Builds the test targets of `build` and asks each for its tests (libtest's `--list`), the doc tests too."""
     if build.profile == UNITTEST:
         return list_unittest(build.crate)
     crate = crates[build.crate]
     command = cargo_test(crates, build) + ["--no-run", "--message-format=json-render-diagnostics"]
-    built = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    env = cargo_env(build)
+    built = subprocess.run(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
     if built.returncode != 0:
         raise Failure(f"building the tests of {build} failed: {' '.join(command)}")
     listed = Listed({}, {})
@@ -481,8 +512,8 @@ def list_build(crates: dict[str, Crate], build: Build) -> Listed:
         listed.roots[name] = Path(target["src_path"])
         listed.executables[name] = Path(message["executable"])
         listed.sources |= dep_info(Path(message["executable"]).with_suffix(".d"), crate)
-    if has_doc:
-        doc = subprocess.run(cargo_test(crates, build) + ["--doc", "--", "--list", "--format", "terse"], cwd=ROOT, capture_output=True, text=True)
+    if include_doc and has_doc:
+        doc = subprocess.run(cargo_test(crates, build) + ["--doc", "--", "--list", "--format", "terse"], cwd=ROOT, env=env, capture_output=True, text=True)
         if doc.returncode != 0:
             raise Failure(f"listing the doc tests of {build} failed:\n{doc.stderr[-2000:]}")
         listed.tests["doc"] = tests_of(doc.stdout)
@@ -1480,9 +1511,17 @@ def invocations(crates: dict[str, Crate], chosen: list[Group], places: dict[str,
                 filters, owners = targets.get(target, (set(), set()))
                 merged = None if filters is None or not selector.filters else filters | set(selector.filters)
                 targets[target] = (merged, owners | {group.name})
+    needs_doc: set[Build] = set()
+    for (build, _, _), targets in keyed.items():
+        if "*" in targets or "doc" in targets:
+            needs_doc.add(build)
+    listed_by_build: dict[Build, Listed] = {}
     runs = []
     for (build, args, env), targets in keyed.items():
-        listed = list_build(crates, build)
+        listed = listed_by_build.get(build)
+        if listed is None:
+            listed = list_build(crates, build, include_doc=build in needs_doc)
+            listed_by_build[build] = listed
         if build.profile == UNITTEST:
             owners = {o for _, owned in targets.values() for o in owned}
             runs.append(Invocation(f"unittest {build.crate}", unittest_command(build.crate), ROOT, {}, len(listed.tests[UNITTEST]), owners))
@@ -1509,6 +1548,8 @@ def invocation(crates: dict[str, Crate], listed: Listed, target: Target, owners:
     key = " ".join([build.crate, build.profile, ",".join(build.features), target.name, *target.filters, *target.args])
     env = {k: v.format(**places) for k, v in target.env}
     if target.name == "doc":  # rustdoc builds and runs them: only cargo can
+        if build.profile == "test-fast":
+            env.setdefault("RUSTC_WRAPPER", "")
         command = cargo_test(crates, build) + ["--doc", "--", *target.filters, *target.args]
         return Invocation(key, command, ROOT, env, expected, owners)
     crate = crates[build.crate]
@@ -1817,6 +1858,8 @@ def main() -> int:
     running.add_argument("--record", type=Path, help="write the names of the groups that failed here")
     running.add_argument("--cpus", default=os.environ.get("TEST_GROUPS_CPUS"),
                          help="the CPU share the run's test threads keep within (default TEST_GROUPS_CPUS, else the CPUs it may use)")
+    running.add_argument("--profile", default=os.environ.get("TEST_GROUPS_PROFILE"),
+                         help="override the default test-release Cargo profile (default TEST_GROUPS_PROFILE, e.g. test-fast)")
     running.add_argument("groups", nargs="+")
     options = parser.parse_args()
     try:
@@ -1829,7 +1872,11 @@ def main() -> int:
             cpus = None if options.cpus is None else options.cpus.strip()
             if cpus is not None and (not cpus.isdigit() or int(cpus) < 1):
                 raise Failure(f"--cpus or TEST_GROUPS_CPUS {options.cpus!r}: a whole number of at least one")
-            return 0 if run(crates, [g for g in groups if g.name in options.groups], options.record, int(cpus) if cpus else None) else 1
+            profile = None if options.profile is None else options.profile.strip()
+            if profile is not None and not re.fullmatch(r"[A-Za-z0-9_-]+", profile):
+                raise Failure(f"--profile or TEST_GROUPS_PROFILE {options.profile!r}: invalid Cargo profile name")
+            chosen = with_profile([g for g in groups if g.name in options.groups], profile)
+            return 0 if run(crates, chosen, options.record, int(cpus) if cpus else None) else 1
         merge_base, paths = (None, None) if options.all else changed(options.base or default_base())
         if options.action == "plan":
             print("\n".join(plan_report(router, merge_base, paths)))

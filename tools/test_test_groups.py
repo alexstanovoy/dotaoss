@@ -776,5 +776,45 @@ class TestBinaryLdPathTest(unittest.TestCase):
         )
 
 
+class FastIterationTest(unittest.TestCase):
+    def test_invocations_lists_each_build_once_across_env_and_arg_variants(self):
+        chosen = [g for g in GROUPS if g.name in ("game_heroes", "game_world")]
+        calls = []
+
+        def fake_list_build(crates, build, include_doc=True):
+            calls.append((build, include_doc))
+            return test_groups.Listed(
+                tests={"lib": ["game::tests::kit_gates::sample", "game::tests::world::sample"]},
+                roots={"lib": test_groups.ROOT / "crates/bota_server/src/lib.rs"},
+                executables={"lib": Path("/fake/target/deps/bota_server-deadbeef")},
+                sources=set(),
+            )
+
+        with patch.object(test_groups, "list_build", side_effect=fake_list_build):
+            runs = test_groups.invocations(CRATES, chosen, {"target_dir": "/fake/target"})
+        server_calls = [(b, doc) for b, doc in calls if b.crate == "bota_server"]
+        derive_calls = [(b, doc) for b, doc in calls if b.crate == "bota_derive"]
+        self.assertEqual(len(server_calls), 1, calls)
+        self.assertFalse(server_calls[0][1], "targeted non-doc invocations should not list doc tests")
+        self.assertEqual(len(derive_calls), 1, calls)
+        self.assertTrue(derive_calls[0][1], "whole-crate invocations should still list doc tests")
+        self.assertGreaterEqual(len(runs), 2)
+
+    def test_run_profile_override_replaces_default_profile_only(self):
+        chosen = [g for g in GROUPS if g.name in ("proto", "game_heroes", "tooling")]
+        overridden = test_groups.with_profile(chosen, "test-fast")
+        by_name = {g.name: g for g in overridden}
+        self.assertEqual([s.build.profile for s in by_name["proto"].selectors], ["test-fast", "release"])
+        self.assertEqual([s.build.profile for s in by_name["game_heroes"].selectors], ["test-fast"])
+        self.assertEqual([s.build.profile for s in by_name["tooling"].selectors], [test_groups.UNITTEST])
+
+    def test_cargo_env_disables_rustc_wrapper_only_for_test_fast(self):
+        fast = test_groups.Build("bota_server", "test-fast", ())
+        release = test_groups.Build("bota_server", "test-release", ())
+        with patch.dict(os.environ, {"RUSTC_WRAPPER": "/usr/bin/sccache"}, clear=False):
+            self.assertEqual(test_groups.cargo_env(fast)["RUSTC_WRAPPER"], "")
+            self.assertEqual(test_groups.cargo_env(release)["RUSTC_WRAPPER"], "/usr/bin/sccache")
+
+
 if __name__ == "__main__":
     unittest.main()
