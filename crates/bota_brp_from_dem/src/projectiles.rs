@@ -135,14 +135,9 @@ impl ProjectileTracker {
             p.ability.filter(|&raw| Handle::from_raw(raw).is_valid()),
         ) {
             (true, _) => None,
-            (false, Some(ability)) => {
-                resolve_inflictor(ability).filter(|inflictor| match inflictor {
-                    Inflictor::Ability(id) => {
-                        bota_core::ability_def(*id).is_none_or(|def| !def.passive)
-                    }
-                    Inflictor::Item(id) => bota_core::item_has_projectile(*id),
-                })
-            }
+            // Source 2's explicit ability handle is ground truth, including passive-base
+            // abilities upgraded to active throws (e.g. Shard Liquid Courage) and proc launches.
+            (false, Some(ability)) => resolve_inflictor(ability),
             (false, None) => {
                 source_idx.and_then(|source| recent_cast_of_source(source, false, target_idx))
             }
@@ -753,5 +748,41 @@ mod tests {
             }),
             "fogged enemy projectile targeting an ally must stay hidden from Radiant until seen"
         );
+    }
+
+    #[test]
+    fn explicit_source_tracking_ability_preserves_shard_passive_throws() {
+        let liquid_courage = crate::catalogue::catalogue()
+            .ability_by_key("brewmaster_liquid_courage")
+            .expect("brewmaster_liquid_courage in catalogue");
+        assert!(
+            bota_core::ability_def(liquid_courage).is_some_and(|def| def.passive),
+            "base brewmaster_liquid_courage is flagged passive before Shard upgrade"
+        );
+        let mut tracker = ProjectileTracker::new();
+        let valid_ability_handle = 100u32;
+        let mut p = dotadem::message::dota::Projectile::decode(&[]).expect("empty projectile");
+        p.source = Some(10);
+        p.target = Some(11);
+        p.move_speed = Some(1000);
+        p.is_attack = Some(false);
+        p.dodgeable = Some(false);
+        p.handle = Some(77);
+        p.ability = Some(valid_ability_handle);
+        p.expire_time = Some(20.0);
+        let msg = TrackingProjectile::Entity(p);
+        tracker.on_tracking(
+            &msg,
+            10.0,
+            &|idx| match idx {
+                10 => Some(((0.0, 0.0), Team::Radiant)),
+                11 => Some(((500.0, 0.0), Team::Radiant)),
+                _ => None,
+            },
+            &|raw| (raw == valid_ability_handle).then_some(Inflictor::Ability(liquid_courage)),
+            &|_, _, _| panic!("explicit Source 2 ability must not fall back to recent casts"),
+        );
+        let proj = tracker.tracking_by_handle.get(&77).expect("inserted");
+        assert_eq!(proj.inflictor, Some(Inflictor::Ability(liquid_courage)));
     }
 }
