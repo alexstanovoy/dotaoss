@@ -342,10 +342,9 @@ impl World {
             .lv_int(caster, &ZUUS_CLOUD_V.tooltip_fragile_pips, 0)
             .max(1) as u16;
         let rad = self.lv_int(caster, &ZUUS_CLOUD_V.cloud_radius, 0);
-        let base_int = self
+        let interval = self
             .lv_ticks(caster, &ZUUS_CLOUD_V.cloud_bolt_interval, 0)
-            .max(1);
-        let interval = self.cooldown_after_rate(caster, base_int).max(1) as u16;
+            .max(1) as u16;
         let cloud = self.spawn_timed_summon(
             caster,
             AbilityId::NIMBUS,

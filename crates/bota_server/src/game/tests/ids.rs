@@ -236,7 +236,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             total_bursts: 3,
             since: 1,
             damage_amp_bp: 10_000,
-            spread_on_death: false,
             spread_pct: 0,
             spread_radius: 0,
         },

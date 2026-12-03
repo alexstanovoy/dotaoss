@@ -223,7 +223,7 @@ impl World {
     }
 
     /// Innate — Poison Sting: attacks by a carrier of `POISON_STING` (100% potency) or its
-    /// Plague Wards (`poison_sting_potency`%, 50%) apply slow, non-lethal Magical DoT, and
+    /// Plague Wards (`poison_sting_potency`%, 50%) apply slow, Magical DoT, and
     /// L10 HP regen reduction. Respects Break.
     pub(crate) fn on_attack_landed_venomancer(&mut self, by: Entity, on: Entity) {
         if !self.alive(on)
@@ -283,7 +283,7 @@ impl World {
                 amount: dps,
                 kind: Dk::Magical,
                 is_heal: false,
-                lethal: false,
+                lethal: !from_ward,
                 delta: bota_core::PeriodicStats {
                     move_speed_pct: -slow,
                     heal_amp_pct: -regen_cut,

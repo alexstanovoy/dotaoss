@@ -1630,7 +1630,8 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         AbilityId::TAME_THE_BEASTS,
         World::tame_the_beasts_begins,
         World::tame_the_beasts_holds,
-        World::tame_the_beasts_ends
+        World::tame_the_beasts_ends,
+        World::tame_the_beasts_completes
     ),
     cast_self!(no_level: AbilityId::TAME_THE_BEASTS_CRACK, cast_tame_the_beasts_crack),
     cast_adjust!(AbilityId::ESCAPE_ACT, cast_escape_act),

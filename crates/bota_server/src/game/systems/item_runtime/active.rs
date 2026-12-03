@@ -346,7 +346,6 @@ impl World {
         match def.effect {
             UseSpec::Teleport(_) => self.teleport_to(user, slot),
             UseSpec::Meteor { .. } => self.complete_meteor(user),
-            UseSpec::NeutralActive(_) => self.complete_neutral_active(user, def.id),
             _ => {}
         }
     }

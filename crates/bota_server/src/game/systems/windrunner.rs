@@ -60,7 +60,7 @@ pub struct PowershotArrow {
     pub vision_ticks: u16,
     pub base_damage: i32,
     pub damage_reduction_pct: i32,
-    pub slow_pct: i16,
+    pub slow_pct: i32,
     pub slow_ticks: u32,
     pub execute_pct: i32,
     pub amp_bp: i32,
@@ -413,7 +413,7 @@ impl World {
             vision_ticks: ticks(&shot.vision_duration).min(u32::from(u16::MAX)) as u16,
             base_damage: scale(i64::from(int(&shot.powershot_damage))) as i32,
             damage_reduction_pct: int(&shot.damage_reduction).clamp(0, 100),
-            slow_pct: int(&shot.slow) as i16,
+            slow_pct: (i64::from(int(&shot.slow)) * charge / 100) as i32,
             slow_ticks: scale(i64::from(ticks(&shot.slow_duration))) as u32,
             execute_pct,
             amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
@@ -730,20 +730,23 @@ impl World {
     fn hit_powershot_target(&mut self, arrow: &mut PowershotArrow, target: Entity) {
         arrow.struck.push(target);
         let mut damage = i64::from(arrow.base_damage);
+        let mut slow = i64::from(arrow.slow_pct);
         let keep = i64::from(100 - arrow.damage_reduction_pct);
         for _ in 0..arrow.hits {
             damage = damage * keep / 100;
+            slow = slow * keep / 100;
         }
         arrow.hits = arrow.hits.saturating_add(1);
         let damage = damage.max(0) as i32;
         self.queue_powershot_hit(arrow, target, damage);
-        if arrow.slow_ticks > 0 && arrow.slow_pct > 0 {
+        let slow_pct = (slow / 100) as i16;
+        if arrow.slow_ticks > 0 && slow_pct > 0 {
             self.apply_ability_stat_mod(
                 target,
                 Mk::stat_mod(
                     Ef::POWERSHOT_SLOW,
                     StatDelta {
-                        move_speed_pct: -arrow.slow_pct,
+                        move_speed_pct: -slow_pct,
                         ..StatDelta::ZERO
                     },
                     ModFlags::NONE,

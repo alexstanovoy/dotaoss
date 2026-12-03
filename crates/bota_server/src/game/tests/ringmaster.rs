@@ -406,7 +406,7 @@ fn queued_wheel_keeps_its_identity_when_spotlight_opens_its_slot() {
 }
 
 #[test]
-fn tame_the_beasts_damage_grows_from_its_minimum_and_caps_at_its_maximum() {
+fn tame_the_beasts_damage_reaches_four_times_its_minimum_at_full_channel() {
     use crate::game::systems::ringmaster::{WHIP_MAX_MULTIPLIER, whip_damage};
     let v = &bota_core::heroes::ringmaster::data::RINGMASTER_TAME_THE_BEASTS_V;
     for level in 0..v.max_multiplier.ranks() {
@@ -416,15 +416,10 @@ fn tame_the_beasts_damage_grows_from_its_minimum_and_caps_at_its_maximum() {
             "the whip's table encodes the data's max_multiplier"
         );
     }
-    // L4: 125 minimum, 480 maximum.
-    assert_eq!(whip_damage(125, 480, 0), 125);
-    assert_eq!(whip_damage(125, 480, 500), 250);
-    assert_eq!(
-        whip_damage(125, 480, 1000),
-        480,
-        "a full channel caps at damage_max, not 4x the minimum"
-    );
-    // The L20 talent adds 75 to the minimum and 300 to the maximum.
-    assert_eq!(whip_damage(200, 780, 1000), 780);
-    assert_eq!(whip_damage(200, 780, 500), 400);
+    assert_eq!(whip_damage(125, 0), 125);
+    assert_eq!(whip_damage(125, 500), 250);
+    assert_eq!(whip_damage(125, 1000), 500);
+    // The L20 talent adds 75 to the minimum.
+    assert_eq!(whip_damage(200, 1000), 800);
+    assert_eq!(whip_damage(200, 500), 400);
 }

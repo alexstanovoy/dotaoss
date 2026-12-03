@@ -62,8 +62,8 @@ impl World {
         let mut credited = [None; MAX_CURIOSITY_HOLDERS];
         let mut count = 0;
         charges.retain_mut(|charge| {
+            charge.damaged_at = self.curiosity_damage_at(*charge).or(charge.damaged_at);
             if self.alive(charge.from) {
-                charge.damaged_at = self.curiosity_damage_at(*charge).or(charge.damaged_at);
                 return charge.expires_at > now;
             }
             let grace = self.lv_ticks(charge.holder, &RUBICK_CURIOSITY_V.grace_period, 0);
@@ -82,6 +82,15 @@ impl World {
             false
         });
         charges.append(&mut self.rubick.curiosity);
+        self.rubick.curiosity = charges;
+    }
+
+    /// Keeps damage from killing blows before the fall spends the seat's damage ledger.
+    pub(crate) fn remember_curiosity_damage(&mut self) {
+        let mut charges = std::mem::take(&mut self.rubick.curiosity);
+        for charge in &mut charges {
+            charge.damaged_at = self.curiosity_damage_at(*charge).or(charge.damaged_at);
+        }
         self.rubick.curiosity = charges;
     }
 

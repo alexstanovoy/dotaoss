@@ -16,11 +16,28 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{AreaQuery, Def, Modifier, Pierce, StatBonus, UnitOrder, World};
+use crate::game::{AreaQuery, Def, Landed, Modifier, Pierce, StatBonus, UnitOrder, World};
 use bota_core::heroes::undying::data::{
     UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
     UNDYING_SOUL_RIP_V, UNDYING_TOMBSTONE_V,
 };
+
+pub(super) fn apply_bite_attack_form(
+    stats: &mut crate::game::Stats,
+    modifiers: Option<&crate::game::Modifiers>,
+) {
+    if stats.projectile_speed.is_some()
+        && modifiers.is_some_and(|mods| {
+            !crate::game::has_debuff_immunity(mods)
+                && mods
+                    .active()
+                    .any(|held| held.kind.effect_id() == Ef::UNDYING_BITE)
+        })
+    {
+        stats.projectile_speed = None;
+        stats.attack_range = Fixed::from_int(150);
+    }
+}
 
 impl World {
     /// Whether `entity` is an Undying Tombstone summon.
@@ -302,8 +319,8 @@ impl World {
         Some(z)
     }
 
-    /// D (Shard) — Undying Bite: lunges toward an enemy unit, deals Physical damage, slows/reduces
-    /// target damage, and spawns a 3-pip Zombie (`3s` vs heroes, `20s` vs creeps).
+    /// D (Shard) — Undying Bite: turns bitten heroes into zombies temporarily and converts
+    /// non-Ancient creeps into controllable zombies.
     pub(crate) fn cast_undying_bite(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
         if !self.has_shard(u) {
             return false;
@@ -321,38 +338,65 @@ impl World {
             }
             self.forget_walk(u);
         }
-        let dmg = self.lv_int(u, &d.damage, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Physical);
-        self.push_spell_hit(Some(u), Ab::UNDYING_BITE, uc.target, dmg, Dk::Physical, amp);
-        let z_dur = if self.is_hero(uc.target) {
-            self.lv_ticks(u, &d.zombie_duration, lvl)
-        } else {
-            self.lv_ticks(u, &d.creep_zombie_duration, lvl)
+        if !self.is_ancient_or_creep_hero(uc.target)
+            && self
+                .kind
+                .get(uc.target)
+                .is_some_and(|&kind| bota_core::kind_def(kind).creep)
+            && self.spell_can_hit(Ab::UNDYING_BITE, uc.target)
+        {
+            let duration = self.lv_ticks(u, &d.creep_zombie_duration, lvl).max(1);
+            let hits = self.lv_int(u, &d.zombie_health, lvl).max(1) as u16;
+            self.spawn_timed_summon(
+                u,
+                Ab::UNDYING_BITE,
+                &TOMBSTONE_ZOMBIE_UNIT,
+                uc.to,
+                duration,
+                Some(hits),
+                24,
+            );
+            self.kill_by_hp_removal(u, uc.target);
+            return true;
         }
-        .max(30);
-        let z_hits = self.lv_int(u, &d.zombie_health, lvl).max(1) as u16;
-        let z_slow = self.lv_int(u, &d.zombie_slow, lvl).abs();
-        let z_dmg_red = self.lv_int(u, &d.zombie_damage_reduction, lvl).abs();
-        if z_slow > 0 || z_dmg_red > 0 {
-            let bite_debuff = Mk::stat_mod(
-                Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
+
+        let damage =
+            self.lv_int(u, &d.damage, lvl) + self.stats.get(u).map_or(0, |stats| stats.damage);
+        let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Physical);
+        self.push_spell_hit(
+            Some(u),
+            Ab::UNDYING_BITE,
+            uc.target,
+            damage,
+            Dk::Physical,
+            amp,
+        );
+        if self.is_hero(uc.target) {
+            let bite = Mk::stat_mod(
+                Ef::UNDYING_BITE,
                 StatDelta {
-                    move_speed_pct: -(z_slow as i16),
-                    damage_pct: -(z_dmg_red as i16),
+                    move_speed_pct: -(self.lv_int(u, &d.zombie_slow, lvl) as i16),
+                    damage_pct: -(self.lv_int(u, &d.zombie_damage_reduction, lvl) as i16),
                     ..StatDelta::ZERO
                 },
-                ModFlags::NONE,
+                ModFlags::SILENCED,
             );
-            self.apply_ability_stat_mod(
-                uc.target,
-                bite_debuff,
-                Some(u),
-                Ab::UNDYING_BITE,
-                Some(z_dur),
-            );
+            let duration = self.lv_ticks(u, &d.zombie_duration, lvl);
+            self.apply_ability_stat_mod(uc.target, bite, Some(u), Ab::UNDYING_BITE, Some(duration));
         }
-        self.spawn_zombie_for_target(u, uc.target, z_dur, z_hits);
         true
+    }
+
+    pub(crate) fn on_damage_undying_bite(&mut self, felt: &[Landed]) {
+        for blow in felt {
+            if blow.inflictor == Some(Inflictor::Ability(Ab::UNDYING_BITE))
+                && !blow.removal
+                && let Some(caster) = blow.source.filter(|&caster| self.alive(caster))
+            {
+                let amount = Fixed::from_int(blow.amount).min(blow.target_hp_before);
+                self.heal_from_ability(caster, caster, Ab::UNDYING_BITE, amount);
+            }
+        }
     }
 
     /// R — Flesh Golem: transforms Undying for 40s, granting percentage Strength, MS, and plague attacks.

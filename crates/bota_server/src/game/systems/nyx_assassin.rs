@@ -467,7 +467,7 @@ impl World {
         }
     }
 
-    /// Records non-removal `breaks_regen` enemy damage for Scarab Metabolism's out-of-combat timer.
+    /// Records enemy damage for Scarab Metabolism's out-of-combat timer.
     pub(crate) fn on_damage_nyx_assassin(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.amount <= 0 || blow.removal {
@@ -477,14 +477,6 @@ impl World {
                 continue;
             };
             if src == blow.target || !self.foes(src, blow.target) {
-                continue;
-            }
-            let breaks = self
-                .kind
-                .get(src)
-                .zip(self.team.get(src))
-                .is_some_and(|(&k, &s)| bota_core::breaks_regen(k, s, blow.side));
-            if !breaks {
                 continue;
             }
             if self.carried_level(blow.target, Ab::SCARAB_METABOLISM) == 0 {

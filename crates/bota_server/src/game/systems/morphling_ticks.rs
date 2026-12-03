@@ -15,6 +15,7 @@ impl World {
         self.tick_adaptive_strikes();
         self.tick_attribute_shifts();
         self.tick_morph_forms();
+        self.tick_morph_echoes();
     }
 
     fn tick_waveforms(&mut self) {

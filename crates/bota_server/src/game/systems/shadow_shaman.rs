@@ -12,8 +12,7 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{
     ActionPhase, ActionState, Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER,
-    MAX_SHACKLES, MAX_URNACONDAS, Prefer, RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight,
-    World,
+    MAX_SHACKLES, MAX_URNACONDAS, RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight, World,
 };
 use bota_core::heroes::shadow_shaman::data::{
     SHADOW_SHAMAN_ETHER_SHOCK_V as ETHER_SHOCK_V, SHADOW_SHAMAN_FOWL_PLAY_V as FOWL_PLAY_V,
@@ -279,15 +278,20 @@ impl World {
                     && let Some(vpos) = self.pos(link.victim)
                 {
                     let es_lvl = usize::from(es_level - 1);
-                    let shock_target = self
-                        .enemy_area_query(caster, vpos, link.scepter_shock_radius, true)
-                        .and_then(|query| self.acquire(caster, query, Prefer::HeroThenNearest));
-                    if let Some(target_e) = shock_target {
-                        self.fire_ether_shock_at(
-                            caster,
-                            target_e,
-                            es_lvl,
-                            i32::from(link.scepter_shock_pct),
+                    let damage = self.lv_int(caster, &ETHER_SHOCK_V.damage, es_lvl)
+                        * i32::from(link.scepter_shock_pct)
+                        / 100;
+                    let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+                    for enemy in
+                        self.enemy_area_targets(caster, vpos, link.scepter_shock_radius, true)
+                    {
+                        self.push_spell_hit(
+                            Some(caster),
+                            Ab::ETHER_SHOCK,
+                            enemy,
+                            damage,
+                            Dk::Magical,
+                            amp,
                         );
                     }
                 }

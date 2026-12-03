@@ -947,7 +947,7 @@ impl World {
             if r.is_primary && r.fragment_dist > 0 {
                 let aim = facing_towards(r.origin, r.target);
                 let dist = rules::units(r.fragment_dist);
-                for offset in [16_384u16, 49_152u16] {
+                for offset in [0u16, 16_384, 49_152] {
                     let angle = Angle {
                         brads: aim.brads.wrapping_add(offset),
                     };

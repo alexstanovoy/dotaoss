@@ -2588,22 +2588,31 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     );
     assert_eq!(world.stats.get(rad).unwrap().all_knockback_resist_bp, 3000);
 
-    // Forager's Kit: grants +30 reliable gold on channel completion (not at begin_item).
+    // Forager's Kit starts its cooldown only after standing beside a tree.
     equip(
         &mut world,
         rad,
         "item_foragers_kit",
         "item_enhancement_vital",
     );
-    let gold_before = world.seats[0].gold;
-    assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
-    assert_eq!(
-        world.seats[0].gold, gold_before,
-        "Forager's Kit must not grant gold before channel completes"
-    );
-    let fk_def = item_def(item_by_key("item_foragers_kit").unwrap()).unwrap();
-    world.use_completes(rad, bota_proto::NEUTRAL_SLOT, fk_def);
-    assert_eq!(world.seats[0].gold, gold_before + 30);
+    world.set_order(rad, crate::game::UnitOrder::Stand);
+    let at = world.pos(rad).unwrap() + Vec2::from_ints(50, 0);
+    world.trees.plant(at, world.tick + 120);
+    assert!(!world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
+    let cooldown = |world: &World| {
+        world
+            .inventory
+            .get(rad)
+            .unwrap()
+            .neutral
+            .unwrap()
+            .artifact
+            .cooldown
+    };
+    run(&mut world, 12);
+    assert_eq!(cooldown(&world), 0, "Forage has not finished");
+    run(&mut world, 12);
+    assert!(cooldown(&world) > 0, "Forage finished at a standing tree");
 
     // Seeds of Serenity: spawns healing zone and heals damaged hero.
     equip(

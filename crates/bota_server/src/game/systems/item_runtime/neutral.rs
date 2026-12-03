@@ -15,7 +15,7 @@ use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
     AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, Pierce,
-    Purpose, Radius, RemovalReason, World, wire_id,
+    PseudoRandom, Purpose, Radius, RemovalReason, Tree, World, wire_id,
 };
 
 use crate::game::systems::hitting::DamageSourceClass;
@@ -25,7 +25,6 @@ pub(crate) const DORMANT_CURIO: ItemId = ItemId(167);
 pub(crate) const RED_LEDGER: ItemId = ItemId(168);
 #[cfg(test)]
 pub(crate) const SEEDS_OF_SERENITY: ItemId = ItemId(171);
-#[cfg(test)]
 pub(crate) const FORAGERS_KIT: ItemId = ItemId(172);
 pub(crate) const STONEFEATHER_SATCHEL: ItemId = ItemId(174);
 #[cfg(test)]
@@ -153,14 +152,6 @@ neutral_row! {
         pub ends_at: u32,
     }
 
-    /// Damage accumulator for Rattlecage or Conjurer's Catalyst.
-    pub struct DamageAccum {
-        pub entity: Entity,
-        pub accum: i32,
-        pub reset_at: u32,
-        pub ready_at: u32,
-    }
-
     /// Delayed meteor landing for Fallen Sky.
     pub struct FallenSkyDrop {
         pub caster: Entity,
@@ -169,6 +160,40 @@ neutral_row! {
         pub land_tick: u32,
         pub amp_bp: i32,
     }
+}
+
+/// Damage accumulator for Rattlecage or Conjurer's Catalyst.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash)]
+pub struct DamageAccum {
+    pub entity: Entity,
+    #[state_hash(ext = 0xEA)]
+    pub target: Option<Entity>,
+    pub accum: i32,
+    pub reset_at: u32,
+    pub ready_at: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash)]
+#[state_hash(as_u8)]
+enum ForagedItem {
+    Toadstool,
+    Nut,
+    Ringcap,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash)]
+struct Foraging {
+    trees: Vec<Tree>,
+    refresh_at: u32,
+    standing: Option<ForageStand>,
+    reward: Option<ForagedItem>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash)]
+struct ForageStand {
+    tree: Tree,
+    at: Vec2,
+    since: u32,
 }
 
 /// The capacity left of a barrier of `class`; none for a modifier that is no such barrier. An
@@ -256,6 +281,7 @@ pub struct NeutralItemsState {
     pub dots: Vec<NeutralDot>,
     pub rattlecages: Vec<DamageAccum>,
     pub catalysts: Vec<DamageAccum>,
+    foraging: Vec<(Entity, Foraging)>,
     pub fallen_skies: Vec<FallenSkyDrop>,
     /// Heroes whose Divine Regalia broke on death (M4).
     pub broken_regalia: Vec<Entity>,
@@ -309,22 +335,32 @@ fn push_owned<T>(entries: &mut Vec<T>, limit: usize, entry: T, owner: impl Fn(&T
 impl DamageAccum {
     fn add(
         entries: &mut Vec<Self>,
-        entity: Entity,
+        (entity, target): (Entity, Option<Entity>),
         amount: i32,
         def: &ItemDef,
         now: u32,
         reset_ticks: u32,
         cooldown: u32,
     ) -> u32 {
-        let entry = if let Some(entry) = entries.iter_mut().find(|e| e.entity == entity) {
+        let entry = if let Some(entry) = entries
+            .iter_mut()
+            .find(|e| e.entity == entity && e.target == target)
+        {
             entry
         } else {
-            entries.push(Self {
-                entity,
-                accum: 0,
-                reset_at: 0,
-                ready_at: 0,
-            });
+            const MAX_TARGETS_PER_CASTER: usize = 128;
+            push_owned(
+                entries,
+                MAX_TARGETS_PER_CASTER,
+                Self {
+                    entity,
+                    target,
+                    accum: 0,
+                    reset_at: 0,
+                    ready_at: 0,
+                },
+                |entry| entry.entity,
+            );
             entries.last_mut().expect("just pushed")
         };
         entry.accum = entry.accum.saturating_add(amount);
@@ -436,6 +472,10 @@ impl StateHash for NeutralItemsState {
         hash_entries(&self.dots, fnv);
         hash_entries(&self.rattlecages, fnv);
         hash_entries(&self.catalysts, fnv);
+        if !self.foraging.is_empty() {
+            fnv.u8(0xEA);
+            hash_entries(&self.foraging, fnv);
+        }
         hash_entries(&self.fallen_skies, fnv);
         hash_entries(&self.broken_regalia, fnv);
         hash_entries(&self.curio_boost, fnv);
@@ -573,11 +613,13 @@ impl World {
         rt.pendulums.retain(|p| p.entity != entity);
         rt.dots.retain(|d| d.source != entity && d.target != entity);
         rt.rattlecages.retain(|r| r.entity != entity);
-        rt.catalysts.retain(|c| c.entity != entity);
+        rt.catalysts
+            .retain(|c| c.entity != entity && c.target != Some(entity));
         rt.fallen_skies.retain(|f| f.caster != entity);
         rt.trample_next.retain(|&(e, _)| e != entity);
         rt.flicker_struck.retain(|&(e, _)| e != entity);
         if !keep_persistent {
+            rt.foraging.retain(|&(owner, _)| owner != entity);
             rt.broken_regalia.retain(|&e| e != entity);
             rt.red_ledger_marks.retain(|&(_, target)| target != entity);
             if let Some(s) = slot {
@@ -627,15 +669,6 @@ impl World {
         .max(0) as u32
     }
 
-    /// Completes a channelled neutral artifact active (`Forager's Kit`).
-    pub(crate) fn complete_neutral_active(&mut self, user: Entity, item: ItemId) {
-        if let Some(def) = item_def(item)
-            && matches!(def.effect, UseSpec::NeutralActive(NeutralActive::Forage))
-        {
-            self.complete_foragers_kit(user, def);
-        }
-    }
-
     /// Returns the equipped artifact ID when the carrier is allowed to trigger it (non-illusions,
     /// plus illusions for artifacts declaring [`ItemDef::works_on_illusions`]).
     fn equipped_neutral_artifact(&self, entity: Entity) -> Option<ItemId> {
@@ -661,8 +694,8 @@ impl World {
         };
         match active {
             NeutralActive::Leap => self.use_pogo_stick(user, def).is_some(),
-            NeutralActive::GoldMark => self.use_red_ledger(user).is_some(),
-            NeutralActive::Forage => self.seat_of(user).is_some(),
+            NeutralActive::GoldMark => self.use_red_ledger(user, def).is_some(),
+            NeutralActive::Forage => self.use_foraged_item(user).is_some(),
             NeutralActive::RegenZone => self
                 .use_seeds_of_serenity(user, def, target, reach)
                 .is_some(),
@@ -716,13 +749,17 @@ impl World {
         let mut carriers = self.entity_scratch.take();
         carriers.extend(self.inventory.iter().filter_map(|(entity, bag)| {
             let item = bag.neutral?.artifact.id;
-            let passive = item_def(item)?.neutral_passive?;
-            (matches!(
-                passive,
-                NeutralPassive::RegeneratingBarrier
-                    | NeutralPassive::Lightning
-                    | NeutralPassive::Trample
-            ) && self.alive(entity))
+            let passive = item_def(item)?.neutral_passive;
+            (self.alive(entity)
+                && (item == FORAGERS_KIT
+                    || matches!(
+                        passive,
+                        Some(
+                            NeutralPassive::RegeneratingBarrier
+                                | NeutralPassive::Lightning
+                                | NeutralPassive::Trample
+                        )
+                    )))
             .then_some(entity)
         }));
         carriers
@@ -753,7 +790,7 @@ impl World {
         self.start_forced_motion(user, push).then_some(())
     }
 
-    fn use_red_ledger(&mut self, user: Entity) -> Option<()> {
+    fn use_red_ledger(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
         let slot = *self.owner.get(user)?;
         let side = *self.team.get(user)?;
         let mut enemies: Vec<(u8, Entity)> = self
@@ -767,28 +804,209 @@ impl World {
             })
             .collect();
         enemies.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        let first = enemies.first()?.1;
-        let marks = &mut self.neutral_items_rt.red_ledger_marks;
-        if let Some((_, marked)) = marks.iter_mut().find(|(held, _)| *held == slot) {
-            *marked = if *marked == first {
-                enemies.get(1).map_or(first, |&(_, second)| second)
-            } else {
-                first
-            };
-        } else {
-            marks.push((slot, first));
+        if enemies.is_empty() {
+            return None;
         }
+        let limit = def.value_int("min_hit_list_size").max(1) as usize;
+        let marks = &mut self.neutral_items_rt.red_ledger_marks;
+        marks.retain(|&(holder, _)| holder != slot);
+        marks.extend(
+            enemies
+                .into_iter()
+                .take(limit)
+                .map(|(_, target)| (slot, target)),
+        );
         Some(())
     }
 
-    fn complete_foragers_kit(&mut self, user: Entity, def: &ItemDef) {
-        let Some(seat_idx) = self.seat_of(user) else {
+    fn tick_foragers_kit(&mut self, carriers: &[Entity]) {
+        let Some(def) = item_def(FORAGERS_KIT) else {
             return;
         };
-        let gold = self.neutral_value(user, def, "gold_amount");
-        if gold > 0 {
-            self.award_gold(seat_idx, gold, GoldPool::Reliable);
+        let mut states = std::mem::take(&mut self.neutral_items_rt.foraging);
+        states.retain(|&(user, _)| {
+            self.neutral_artifact(user)
+                .is_some_and(|kit| kit.id == FORAGERS_KIT)
+        });
+        for &user in carriers {
+            if self.equipped_neutral_artifact(user) != Some(FORAGERS_KIT)
+                || self.is_out_of_world(user)
+            {
+                continue;
+            }
+            let Some(seat) = self.seat_of(user) else {
+                continue;
+            };
+            let index = states
+                .iter()
+                .position(|(owner, _)| *owner == user)
+                .unwrap_or_else(|| {
+                    states.push((user, Foraging::default()));
+                    states.len() - 1
+                });
+            let state = &mut states[index].1;
+            if !self
+                .neutral_artifact(user)
+                .is_some_and(|kit| kit.cooldown == 0)
+                || state.reward.is_some()
+            {
+                state.standing = None;
+                continue;
+            }
+            if let Some(at) = self.pos(user)
+                && self.forage_tree(def, state, at)
+            {
+                let mut roll = self
+                    .rng
+                    .for_unit_at_tick(Purpose::Forage, wire_id(user), self.tick);
+                state.reward = match roll.below(4) {
+                    0 => {
+                        self.award_gold(seat, def.value_int("gold_amount"), GoldPool::Reliable);
+                        None
+                    }
+                    1 => Some(ForagedItem::Toadstool),
+                    2 => Some(ForagedItem::Nut),
+                    _ => Some(ForagedItem::Ringcap),
+                };
+                let cooldown = self.item_cooldown(user, FORAGERS_KIT);
+                self.start_item_cooldown(user, FORAGERS_KIT, cooldown);
+            }
         }
+        self.neutral_items_rt.foraging = states;
+    }
+
+    fn forage_tree(&self, def: &ItemDef, state: &mut Foraging, at: Vec2) -> bool {
+        let near = rules::units(def.value_int("tree_radius"));
+        if self.tick >= state.refresh_at {
+            let radius = rules::units(def.value_int("radius"));
+            let forget = rules::units(def.value_int("old_destroy_radius"));
+            let count = def.value_int("max_trees").max(0) as usize;
+            state.trees.retain(|&tree| {
+                self.trees
+                    .spot(tree)
+                    .is_some_and(|pos| pos.within(at, forget))
+            });
+            let missing = count.saturating_sub(state.trees.len());
+            if missing > 0 {
+                let mut nearby: Vec<_> = self
+                    .trees
+                    .rooted_near(at, i64::from(radius.raw))
+                    .map(Tree::Rooted)
+                    .chain(
+                        self.trees
+                            .planted()
+                            .iter()
+                            .map(|tree| Tree::Planted(tree.id)),
+                    )
+                    .filter(|tree| !state.trees.contains(tree))
+                    .filter_map(|tree| {
+                        let pos = self.trees.spot(tree)?;
+                        pos.within(at, radius)
+                            .then_some((at.distance_squared(pos), tree))
+                    })
+                    .collect();
+                nearby.sort_by_key(|&(distance, _)| distance);
+                state
+                    .trees
+                    .extend(nearby.into_iter().take(missing).map(|(_, tree)| tree));
+            }
+            state.refresh_at = self.tick + def.value_ticks("tree_creation_interval");
+        }
+        let tree = state
+            .trees
+            .iter()
+            .copied()
+            .filter_map(|tree| Some((self.trees.spot(tree)?.distance_squared(at), tree)))
+            .filter(|&(distance, _)| distance <= near.squared_raw())
+            .min_by_key(|&(distance, _)| distance)
+            .map(|(_, tree)| tree);
+        let Some(tree) = tree else {
+            state.standing = None;
+            return false;
+        };
+        if let Some(standing) = state.standing
+            && standing.tree == tree
+            && standing.at == at
+        {
+            if self.tick - standing.since + 1 < ticks_of_ms(def.channel_ms as i32) {
+                return false;
+            }
+            state.trees.retain(|&offered| offered != tree);
+            state.standing = None;
+            return true;
+        }
+        state.standing = Some(ForageStand {
+            tree,
+            at,
+            since: self.tick,
+        });
+        false
+    }
+
+    fn use_foraged_item(&mut self, user: Entity) -> Option<()> {
+        let max = self.stats.get(user)?.max_mana;
+        let state = self
+            .neutral_items_rt
+            .foraging
+            .iter_mut()
+            .find(|(owner, _)| *owner == user)?;
+        let reward = state.1.reward.take()?;
+        match reward {
+            ForagedItem::Toadstool => {
+                let hp = self.stats.get(user)?.max_hp.to_int();
+                self.put_item_modifier(
+                    user,
+                    FORAGERS_KIT,
+                    user,
+                    ModifierKind::stat_mod(
+                        EffectId(1050),
+                        bota_core::StatDelta {
+                            hp_regen_tenths: (hp / 10) as i16,
+                            ..bota_core::StatDelta::ZERO
+                        },
+                        bota_core::ModFlags::NONE,
+                    ),
+                    10 * rules::TICKS_PER_SECOND,
+                );
+            }
+            ForagedItem::Nut => {
+                use bota_proto::Attribute;
+                let mut delta = bota_core::StatDelta::ZERO;
+                match self.stats.get(user)?.primary {
+                    Some(Attribute::Strength) => delta.str_delta = 1,
+                    Some(Attribute::Agility) => delta.agi_delta = 1,
+                    Some(Attribute::Intelligence) => delta.int_delta = 1,
+                    _ => {
+                        delta = bota_core::StatDelta {
+                            str_delta: 1,
+                            agi_delta: 1,
+                            int_delta: 1,
+                            ..delta
+                        }
+                    }
+                }
+                self.put_stat_modifier(
+                    user,
+                    Modifier::new(
+                        ModifierKind::StatMod {
+                            effect: EffectId(1050),
+                            stackable: true,
+                            delta,
+                            flags: bota_core::ModFlags::NONE,
+                        },
+                        Some(user),
+                        Some(Inflictor::Item(FORAGERS_KIT)),
+                        None,
+                    ),
+                );
+            }
+            ForagedItem::Ringcap => {
+                self.mana
+                    .get_mut(user)?
+                    .restore(Fixed::from_int(50) + max * Fixed::from_ratio(5, 100), max);
+            }
+        }
+        Some(())
     }
 
     fn neutral_point(&self, user: Entity, target: Target, reach: i32) -> Option<(Vec2, Team)> {
@@ -1238,6 +1456,7 @@ impl World {
         self.tick_neutral_dots();
         self.tick_stormcrafter(&carriers);
         self.tick_giants_ring(&carriers);
+        self.tick_foragers_kit(&carriers);
         self.recycle_entity_snapshot(carriers);
         self.tick_fallen_skies();
         let now = self.tick;
@@ -1945,7 +2164,7 @@ impl World {
         };
         let reset = def.value_ticks("damage_reset_interval").max(1);
         let entries = &mut self.neutral_items_rt.rattlecages;
-        let procs = DamageAccum::add(entries, victim, amount, def, self.tick, reset, 0);
+        let procs = DamageAccum::add(entries, (victim, None), amount, def, self.tick, reset, 0);
         for _ in 0..procs {
             self.rattlecage_burst(victim, def);
         }
@@ -1958,15 +2177,30 @@ impl World {
         let reset = def.value_ticks("duration").max(1);
         let cooldown = def.value_ticks("cooldown").max(1);
         let entries = &mut self.neutral_items_rt.catalysts;
-        let procs = DamageAccum::add(entries, caster, amount, def, self.tick, reset, cooldown);
+        let procs = DamageAccum::add(
+            entries,
+            (caster, Some(target)),
+            amount,
+            def,
+            self.tick,
+            reset,
+            cooldown,
+        );
         if procs == 0 {
             return;
         }
         let Some(at) = self.pos(target) else {
             return;
         };
-        let hero_dmg = self.neutral_value(caster, def, "damage");
-        let creep_dmg = self.neutral_value(caster, def, "damage_creep");
+        let key = if self.is_hero(target) {
+            "damage"
+        } else {
+            "damage_creep"
+        };
+        let damage = self.neutral_value(caster, def, key);
+        if damage <= 0 {
+            return;
+        }
         let amp_bp = self.item_magic_amp(caster);
         let foes =
             self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false);
@@ -1975,25 +2209,18 @@ impl World {
                 if foe == target {
                     continue;
                 }
-                let dmg = if self.kind.get(foe) == Some(&UnitKind::Hero) {
-                    hero_dmg
-                } else {
-                    creep_dmg
-                };
-                if dmg > 0 {
-                    self.hits.push_back(
-                        Hit::spell(
-                            Some(caster),
-                            Some(Inflictor::Item(CONJURERS_CATALYST)),
-                            foe,
-                            dmg,
-                            DamageKind::Magical,
-                            amp_bp,
-                        )
-                        .with_reactive()
-                        .with_pierces_immunity(true),
-                    );
-                }
+                self.hits.push_back(
+                    Hit::spell(
+                        Some(caster),
+                        Some(Inflictor::Item(CONJURERS_CATALYST)),
+                        foe,
+                        damage,
+                        DamageKind::Magical,
+                        amp_bp,
+                    )
+                    .with_reactive()
+                    .with_pierces_immunity(true),
+                );
             }
         }
     }
@@ -2179,6 +2406,9 @@ impl World {
         });
         if marks.len() == before {
             return;
+        }
+        if !marks.iter().any(|&(holder, _)| holder == slot) {
+            self.use_red_ledger(hero, def);
         }
         let level = |unit| i32::from(self.level.get(unit).map_or(1, |l| l.0));
         let full = self.neutral_value(hero, def, "base_gold")

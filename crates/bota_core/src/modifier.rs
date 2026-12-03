@@ -652,7 +652,6 @@ macro_rules! with_modifier_kinds {
                 total_bursts: u8,
                 since: u32,
                 damage_amp_bp: i32,
-                spread_on_death: bool,
                 spread_pct: u8,
                 spread_radius: i32,
             },

@@ -85,6 +85,7 @@ pub struct TetherLink {
     pub ally: Entity,
     pub level: u8,
     pub latching: bool,
+    pub base_speed: Fixed,
     pub last_beam_dmg_tick: u32,
 }
 
@@ -133,6 +134,7 @@ pub struct RelocateState {
 pub struct WispState {
     pub tethers: Vec<TetherLink>,
     pub spirits: Vec<SpiritOrbit>,
+    pub spirit_radii: Vec<(Entity, Fixed)>,
     pub relocates: Vec<RelocateState>,
     pub tether_attacking: bool,
 }
@@ -142,10 +144,15 @@ impl WispState {
         let Self {
             tethers,
             spirits,
+            spirit_radii,
             relocates,
             tether_attacking,
         } = self;
-        tethers.is_empty() && spirits.is_empty() && relocates.is_empty() && !*tether_attacking
+        tethers.is_empty()
+            && spirits.is_empty()
+            && spirit_radii.is_empty()
+            && relocates.is_empty()
+            && !*tether_attacking
     }
 }
 fn tether_share(amount: Fixed, percent: i32) -> Fixed {
@@ -267,14 +274,7 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                ModifierKind::stat_mod(
-                    EffectId::WISP_TETHER,
-                    StatDelta {
-                        move_speed_pct: ms_bonus,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                ModifierKind::stat_mod(EffectId::WISP_TETHER, StatDelta::ZERO, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::WISP_TETHER)),
                 None,
@@ -303,6 +303,10 @@ impl World {
             ally,
             level: (idx + 1) as u8,
             latching,
+            base_speed: self
+                .def
+                .get(caster)
+                .map_or(Fixed::ZERO, |def| Fixed::from_int(def.0.move_speed)),
             last_beam_dmg_tick: 0,
         });
         if let Some(pool) = self.mana.get_mut(caster) {
@@ -387,7 +391,7 @@ impl World {
 
     fn start_timed_spirits(&mut self, caster: Entity, index: usize) {
         let data = &WISP_SPIRITS_V;
-        let radius = self.lv_fixed(caster, &data.default_radius, index);
+        let radius = self.selected_spirits_radius(caster, index);
         let duration = self.lv_ticks(caster, &data.spirit_duration, index).max(1);
         let count = self.lv_int(caster, &data.spirit_amount, index).clamp(1, 5) as u8;
         let first = SpiritParticle {
@@ -875,11 +879,7 @@ impl World {
         if self.wisp.spirits.len() >= MAX_WISP_SPIRITS {
             return;
         }
-        let radius = self.lv_fixed(
-            caster,
-            &WISP_SPIRITS_V.default_radius,
-            usize::from(level - 1).min(3),
-        );
+        let radius = self.selected_spirits_radius(caster, usize::from(level - 1).min(3));
         self.wisp.spirits.push(SpiritOrbit {
             caster,
             level,
@@ -892,6 +892,22 @@ impl World {
             pending_spawns: 0,
             wisps: Default::default(),
         });
+    }
+
+    fn selected_spirits_radius(&self, caster: Entity, index: usize) -> Fixed {
+        self.wisp
+            .spirit_radii
+            .iter()
+            .find(|&&(owner, _)| owner == caster)
+            .map_or_else(
+                || self.lv_fixed(caster, &WISP_SPIRITS_V.default_radius, index),
+                |&(_, radius)| {
+                    let min = self.lv_fixed(caster, &WISP_SPIRITS_V.min_range, index);
+                    let max =
+                        Fixed::from_int(self.lv_aoe(caster, &WISP_SPIRITS_V.max_range, index));
+                    radius.max(min).min(max)
+                },
+            )
     }
 
     fn tick_wisp_spirits(&mut self, candidates: &Candidates) {
@@ -918,7 +934,19 @@ impl World {
         if !passive && orbit.remaining_ticks == 0 {
             return false;
         }
+        let old_radius = orbit.radius;
         self.advance_spirit_spawns_and_radius(orbit, index);
+        if orbit.radius != old_radius {
+            let radii = &mut self.wisp.spirit_radii;
+            if let Some((_, radius)) = radii.iter_mut().find(|(owner, _)| *owner == orbit.caster) {
+                *radius = orbit.radius;
+            } else {
+                if radii.len() >= MAX_WISP_SPIRITS {
+                    radii.remove(0);
+                }
+                radii.push((orbit.caster, orbit.radius));
+            }
+        }
         orbit.remaining_ticks = orbit.remaining_ticks.saturating_sub(1);
         let expired = !passive && orbit.remaining_ticks == 0;
         for spirit in &mut orbit.wisps {
@@ -1142,7 +1170,7 @@ impl World {
             })
     }
 
-    pub(crate) fn teardown_wisp(&mut self, entity: Entity, _full: bool) {
+    pub(crate) fn teardown_wisp(&mut self, entity: Entity, full: bool) {
         self.break_wisp_tether(entity);
         let linked_casters: Vec<Entity> = self
             .wisp
@@ -1156,6 +1184,9 @@ impl World {
         }
         self.wisp.spirits.retain(|s| s.caster != entity);
         self.wisp.relocates.retain(|r| r.caster != entity);
+        if full {
+            self.wisp.spirit_radii.retain(|&(owner, _)| owner != entity);
+        }
     }
 }
 
@@ -1167,9 +1198,8 @@ pub(crate) fn match_tether_speeds(
         if let (Some(ally_ms), Some(caster_st)) = (
             stats.get(link.ally).map(|s| s.move_speed),
             stats.get_mut_untracked(link.caster),
-        ) && ally_ms > caster_st.move_speed
-        {
-            caster_st.move_speed = ally_ms;
+        ) {
+            caster_st.move_speed = ally_ms.max(link.base_speed);
         }
     }
 }

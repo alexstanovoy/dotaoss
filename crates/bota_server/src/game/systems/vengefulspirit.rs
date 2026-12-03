@@ -125,6 +125,7 @@ impl World {
     fn bounce_magic_missile(&mut self, mut proj: TrackingProjectile, side: Team) {
         let level = usize::from(self.carried_level(proj.owner, Ab::MAGIC_MISSILE).max(1) - 1);
         let range = self.lv_int(proj.owner, &MAGIC_MISSILE_V.ability_cast_range, level);
+        let range = self.reach_of(proj.owner, range);
         let percent = self.lv_int(proj.owner, &MAGIC_MISSILE_V.bounce_range_pct, level);
         let radius = (i64::from(range) * i64::from(percent) / 100) as i32;
         let center = self.pos(proj.target).unwrap_or(proj.last_pos);

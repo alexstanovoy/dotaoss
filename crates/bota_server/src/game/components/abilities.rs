@@ -881,6 +881,9 @@ impl crate::game::World {
     pub(crate) fn on_ability_lost(&mut self, unit: crate::game::Entity, ability: AbilityId) {
         use bota_core::heroes::invoker::ORBS;
         use bota_proto::Inflictor;
+        if ability == AbilityId::ROT {
+            self.rot_goes_out(unit);
+        }
         self.teardown_unit_combat_state(unit, crate::game::TeardownReason::SpellLost(ability));
         let removed =
             self.remove_modifiers_where(unit, crate::game::RemovalReason::Removed, |held| {

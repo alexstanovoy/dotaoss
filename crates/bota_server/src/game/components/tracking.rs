@@ -74,14 +74,7 @@ pub enum TrackingPayload {
         reflected: bool,
     },
     #[state_hash(tag = 4)]
-    MaledictSpread {
-        dps: i32,
-        burst_pct: u8,
-        burst_interval: u16,
-        total_bursts: u8,
-        duration_ticks: u16,
-        damage_amp_bp: i32,
-    },
+    MaledictSpread { damage: i32, damage_amp_bp: i32 },
     #[state_hash(tag = 5)]
     DeathWardShot {
         damage: i32,

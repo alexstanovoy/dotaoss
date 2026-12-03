@@ -10,7 +10,8 @@ use bota_proto::{
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, ItemStack, Modifier, RemovalReason, TrackingPayload, TrackingProjectile, World,
+    CooldownAdjust, Dispel, DispelPower, ItemStack, Modifier, RemovalReason, TrackingPayload,
+    TrackingProjectile, World,
 };
 use bota_core::heroes::winter_wyvern::data::{
     WINTER_WYVERN_ARCTIC_BURN_V, WINTER_WYVERN_COLD_EMBRACE_V, WINTER_WYVERN_ELDWURMS_EDDA_V,
@@ -534,6 +535,7 @@ impl World {
             duration_ms: base_ms,
         });
 
+        self.dispel(on, Dispel::Buffs, DispelPower::Basic);
         self.cancel_action(on);
         let curse = Modifier::new(
             ModifierKind::state(EffectId::WINTERS_CURSE_AURA, ModFlags::STUNNED),
@@ -863,12 +865,14 @@ impl World {
         if self.check_consume_edda(hero, slot).is_err() {
             return;
         }
-        let Some((item_slot, definition)) = self.edda_slot(hero).zip(self.def.get(hero)) else {
+        let Some(item_slot) = self.edda_slot(hero) else {
             return;
         };
-        let levels = i32::from(self.level.get(hero).map_or(1, |level| level.0.max(1)) - 1);
-        let base_int = definition.0.attributes.intelligence
-            + definition.0.per_level.attributes.intelligence * Fixed::from_int(levels);
+        self.ensure_stats(hero);
+        let base_int = self
+            .stats
+            .get(hero)
+            .map_or(Fixed::ZERO, |stats| stats.attributes.intelligence);
         let pct = self.lv_int(hero, &WINTER_WYVERN_ELDWURMS_EDDA_V.tooltip_int_pct, 0);
         let bonus_int = (base_int * Fixed::from_ratio(pct, 100)).to_int() as i16;
         let Some(book) = self.abilities.get_mut(hero) else {

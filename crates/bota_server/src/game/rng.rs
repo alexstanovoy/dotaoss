@@ -88,6 +88,7 @@ pub enum Purpose {
     /// Neutral artifact relocation and projectile targets use independent tick streams.
     Flicker = 35,
     Rattlecage = 36,
+    Forage = 37,
 }
 
 /// The purposes with a stream of the match as a whole, whose draws the

@@ -773,6 +773,12 @@ mod shard_07 {
 
         fn place(&mut self, seat: usize, at: Vec2) {
             self.cheat(seat, Cheat::Teleport { at });
+            self.order(
+                seat,
+                Order::Move {
+                    target: Target::None,
+                },
+            );
         }
 
         fn max_abilities(&mut self, seat: usize) {
@@ -1426,9 +1432,9 @@ mod shard_11 {
 
     use bota_core::{DOTA_ID, item_by_key, rules};
     use bota_proto::{
-        AbilityId, AbilitySlot, Cheat, EffectId, EntityId, EventKind, HeroId, Inflictor, ItemId,
-        ItemSlot, Order, OutgoingOrder, RejectReason, RulePreset, ServerMsg, SlotId, Target, Team,
-        UnitView, Vec2, WorldView,
+        AbilityId, AbilitySlot, Cheat, EffectId, EffectView, EntityId, EventKind, HeroId,
+        Inflictor, ItemId, ItemSlot, Order, OutgoingOrder, RejectReason, RulePreset, ServerMsg,
+        SlotId, Target, Team, UnitView, Vec2, WorldView,
     };
     use bota_server::{
         game::{ItemStack, NeutralSlot, OrderDelay},
@@ -1441,6 +1447,7 @@ mod shard_11 {
         game: LocalMatch,
         streams: Vec<Vec<ServerMsg>>,
         events: Vec<Vec<EventKind>>,
+        hero_views: Vec<Option<UnitView>>,
     }
 
     impl Match {
@@ -1463,6 +1470,7 @@ mod shard_11 {
                 game,
                 streams,
                 events: vec![Vec::new(); picks.len()],
+                hero_views: vec![None; picks.len()],
             };
             battle.cheat(0, Cheat::CreepSpawning { on: false });
             if all_vision {
@@ -1480,8 +1488,20 @@ mod shard_11 {
             self.streams = self.game.step(&refs).expect("advance lockstep match");
             for (seat, stream) in self.streams.iter().enumerate() {
                 for message in stream {
-                    if let ServerMsg::Events { events, .. } = message {
-                        self.events[seat].extend_from_slice(events);
+                    match message {
+                        ServerMsg::Events { events, .. } => {
+                            self.events[seat].extend_from_slice(events)
+                        }
+                        ServerMsg::Snapshot { view } => {
+                            if let Some(hero) = view
+                                .player(SlotId(seat as u8))
+                                .and_then(|player| player.unit)
+                                .and_then(|id| view.unit(id))
+                            {
+                                self.hero_views[seat] = Some(hero.clone());
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -1552,10 +1572,39 @@ mod shard_11 {
                 .expect("hero is visible")
         }
 
-        fn hero(&self, seat: usize) -> &UnitView {
-            self.view(seat)
-                .unit(self.handle(seat, seat))
-                .expect("seat sees its hero")
+        fn hero(&self, seat: usize) -> UnitView {
+            if let Some(hero) = self.view(seat).unit(self.handle(seat, seat)) {
+                return hero.clone();
+            }
+            // A dead hero has a scoreboard row and no on-map snapshot.
+            assert!(
+                self.view(seat)
+                    .player(SlotId(seat as u8))
+                    .unwrap()
+                    .respawn_left
+                    > 0
+            );
+            let mut hero = self.hero_views[seat]
+                .clone()
+                .expect("previous hero snapshot");
+            let entity = self.game.hero_of(seat).expect("hero entity survives death");
+            hero.effects = self
+                .game
+                .world()
+                .modifiers
+                .get(entity)
+                .into_iter()
+                .flat_map(|mods| mods.active())
+                .map(|held| EffectView {
+                    id: held.kind.effect_id(),
+                    ticks_left: held.ticks_left,
+                    ticks_total: held.ticks_total,
+                    inflictor: held.inflictor,
+                    caster: None,
+                    stacks: held.kind.stacks(),
+                })
+                .collect();
+            hero
         }
 
         fn place(&mut self, offsets: &[(i32, i32)]) {
@@ -1575,7 +1624,7 @@ mod shard_11 {
         }
 
         fn learn(&mut self, seat: usize, ability: AbilityId) {
-            let slot = Self::slot(self.hero(seat), ability);
+            let slot = Self::slot(&self.hero(seat), ability);
             self.cheat(seat, Cheat::LearnAbility { slot: slot.0 });
         }
 
@@ -1595,7 +1644,7 @@ mod shard_11 {
         }
 
         fn cast(&mut self, seat: usize, ability: AbilityId, target: Target) {
-            let slot = Self::slot(self.hero(seat), ability);
+            let slot = Self::slot(&self.hero(seat), ability);
             self.order(seat, None, Order::Cast { slot, target });
         }
 
@@ -1674,6 +1723,7 @@ mod shard_11 {
             );
             let target = self.handle(0, victim);
             let before = self.gold(0);
+            let events_before = self.events[0].len();
             self.cast(0, AbilityId::LAGUNA_BLADE, Target::Unit(target));
             self.advance(30);
             assert!(
@@ -1684,7 +1734,15 @@ mod shard_11 {
                     > 0,
                 "setup: Laguna Blade killed the bounty target"
             );
-            self.gold(0) - before
+            // Ledger gold changes net worth and can change the next ordinary kill bounty.
+            let bounty = self.events[0][events_before..]
+                .iter()
+                .find_map(|event| match event {
+                    EventKind::Died { unit, bounty, .. } if *unit == target => *bounty,
+                    _ => None,
+                })
+                .expect("Laguna Blade kill reports its ordinary bounty");
+            self.gold(0) - before - bounty
         }
     }
 
@@ -2334,6 +2392,7 @@ mod shard_14 {
             let mut game = Self::new(&[(Team::Radiant, radiant), (Team::Dire, dire)]);
             game.place(0, ARENA);
             game.place(1, east(200));
+            game.advance(bota_core::rules::FOUNTAIN_HEAL_LINGER_TICKS + 2);
             game
         }
 
@@ -2892,6 +2951,30 @@ mod shard_15 {
         }
 
         fn order(&mut self, seat: usize, order: Order) {
+            // The source scenario selects the L20 spread talent in slot 4. The
+            // imported 6997 tree places that talent in slot 5.
+            let order = match order {
+                Order::LearnTalent {
+                    talent: bota_proto::TalentSlot(4),
+                } if self.views[seat]
+                    .player(bota_proto::SlotId(seat as u8))
+                    .is_some_and(|player| player.hero == HeroId::WITCH_DOCTOR) =>
+                {
+                    let key = bota_core::Talent::MaledictSpread.key();
+                    let tree = bota_core::hero_def(HeroId::WITCH_DOCTOR)
+                        .unwrap()
+                        .talents
+                        .unwrap();
+                    let index = tree
+                        .iter()
+                        .position(|talent| talent.key() == key)
+                        .expect("Maledict spread talent");
+                    Order::LearnTalent {
+                        talent: bota_proto::TalentSlot(index as u8),
+                    }
+                }
+                order => order,
+            };
             let rej = self.try_order_reasons(seat, order);
             assert!(
                 rej.is_empty(),

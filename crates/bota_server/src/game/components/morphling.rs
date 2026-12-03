@@ -81,6 +81,18 @@ pub struct MorphedChargeHistory {
     pub charges: crate::game::RememberedCharges,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct MorphEcho {
+    pub caster: Entity,
+    pub target: Entity,
+    pub ability: bota_proto::AbilityId,
+    pub due_at: u32,
+    pub potency: i32,
+    pub retarget_radius: bota_proto::Fixed,
+    pub center: bota_proto::Vec2,
+    pub side: bota_proto::Team,
+}
+
 /// Match-scoped Morphling runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x84)]
@@ -90,6 +102,8 @@ pub struct MorphlingState {
     pub shifted: Vec<ShiftedPoints>,
     pub forms: Vec<MorphForm>,
     pub charge_history: Vec<MorphedChargeHistory>,
+    pub echoes: Vec<MorphEcho>,
+    pub echo_cast: Option<(Entity, i32)>,
 }
 
 impl MorphlingState {
@@ -102,8 +116,15 @@ impl MorphlingState {
             shifted: _,
             forms,
             charge_history,
+            echoes,
+            echo_cast,
         } = self;
-        waveforms.is_empty() && strikes.is_empty() && forms.is_empty() && charge_history.is_empty()
+        waveforms.is_empty()
+            && strikes.is_empty()
+            && forms.is_empty()
+            && charge_history.is_empty()
+            && echoes.is_empty()
+            && echo_cast.is_none()
     }
 
     pub fn remember_charges(&mut self, held: MorphedChargeHistory) {

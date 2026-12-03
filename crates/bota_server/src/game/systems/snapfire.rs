@@ -185,19 +185,18 @@ impl World {
         let debuff_ticks = self
             .lv_ticks(caster, &SCATTERBLAST_V.debuff_duration, level)
             .max(1);
-        let ms_slow = self
-            .lv_int(caster, &SCATTERBLAST_V.movement_slow_pct, level)
-            .clamp(0, 100) as i16;
-        let as_slow = self
-            .lv_int(caster, &SCATTERBLAST_V.attack_slow_pct, level)
-            .clamp(0, 500) as i16;
-        let pb_dur_pct = self.lv_int(
+        let pb_debuff_pct = self.lv_int(
             caster,
             &SCATTERBLAST_V.point_blank_debuff_duration_pct,
             level,
         );
+        let scale = 100 + if point_blank { pb_debuff_pct } else { 0 };
+        let slow =
+            |value, max| (self.lv_int(caster, value, level) * scale / 100).clamp(0, max) as i16;
+        let ms_slow = slow(&SCATTERBLAST_V.movement_slow_pct, 100);
+        let as_slow = slow(&SCATTERBLAST_V.attack_slow_pct, 500);
         let slow_ticks = if point_blank {
-            debuff_ticks * (100 + pb_dur_pct.max(0) as u32) / 100
+            debuff_ticks * (100 + pb_debuff_pct.max(0) as u32) / 100
         } else {
             debuff_ticks
         };

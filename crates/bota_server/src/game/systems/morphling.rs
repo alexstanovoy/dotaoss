@@ -5,11 +5,13 @@ use bota_core::heroes::morphling::{MORPH_HUD, SHIFT_HUD, data as d};
 use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Target};
 
+const MAX_MORPH_ECHOES: usize = 4 * MAX_MORPHLINGS;
+
 use crate::engine::Entity;
 use crate::game::{
     AbilityBook, AbilityState, AdaptiveStrike, HudSlots, MAX_ADAPTIVE_STRIKES, MAX_MORPHLINGS,
-    MAX_WAVEFORMS, MorphForm, ShiftedPoints, SlotProvenance, StatOverlay, Waveform, World,
-    in_batch,
+    MAX_WAVEFORMS, MorphEcho, MorphForm, ShiftedPoints, SlotProvenance, StatOverlay, Waveform,
+    World, in_batch,
 };
 
 /// HUD slots a body's other visible abilities fill around the two shifts and its ultimate.
@@ -272,8 +274,8 @@ impl World {
 impl World {
     /// Morph: lays the target hero's basic abilities, at their ranks, over Morphling's HUD
     /// slots 0, 1 and 2, its innate hidden behind them and the toggle at 5. Its ultimate is not
-    /// copied, and Morphling keeps its own body. Aghanim's Scepter's echoes are not modelled
-    /// (see [`bota_core::heroes::morphling::MORPH`]).
+    /// copied, and Morphling keeps its own body. With Scepter the copied unit-target spells
+    /// are echoed after a short delay.
     pub(crate) fn cast_morph(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(caster, Ab::MORPH, target, None, false) else {
             return false;
@@ -327,6 +329,116 @@ impl World {
         });
         self.ensure_stats(caster);
         true
+    }
+
+    pub(super) fn queue_morph_echoes(
+        &mut self,
+        caster: Entity,
+        slot: usize,
+        ability: Ab,
+        target: Target,
+    ) {
+        let Some(target) = self
+            .unit_aimed_at(target)
+            .filter(|_| matches!(target, Target::Unit(_)))
+        else {
+            return;
+        };
+        if !self.abilities.get(caster).is_some_and(|book| {
+            matches!(book.provenance(slot), SlotProvenance::MorphedOverlay { .. })
+        }) || !self
+            .morphling
+            .forms
+            .iter()
+            .any(|form| form.owner == caster && form.worn)
+            || !self.has_scepter(caster)
+        {
+            return;
+        }
+
+        let value = |key| self.talented(caster, d::MORPHLING_REPLICATE.value(key), 0);
+        let count = value("scepter_echo_count").int().clamp(0, 2);
+        let delay = value("scepter_echo_cast_delay").secs().ticks();
+        let first = value("scepter_echo_damage_outgoing_pct").int();
+        let falloff = value("scepter_echo_damage_falloff_pct").int();
+        let retarget_radius = rules::units(value("scepter_echo_retarget_radius").int());
+        let Some((center, side)) = self.pos(target).zip(self.team.get(target).copied()) else {
+            return;
+        };
+        for index in 0..count {
+            if self.morphling.echoes.len() >= MAX_MORPH_ECHOES {
+                break;
+            }
+            self.morphling.echoes.push(MorphEcho {
+                caster,
+                target,
+                ability,
+                due_at: self.tick + (index as u32 + 1) * delay,
+                potency: (first - index * falloff).clamp(0, 100),
+                retarget_radius,
+                center,
+                side,
+            });
+        }
+    }
+
+    pub(super) fn tick_morph_echoes(&mut self) {
+        let mut echoes = std::mem::take(&mut self.morphling.echoes);
+        echoes.retain(|&echo| {
+            if echo.due_at > self.tick {
+                return true;
+            }
+            let level = self.carried_level(echo.caster, echo.ability);
+            if level > 0
+                && self.alive(echo.caster)
+                && self
+                    .morphling
+                    .forms
+                    .iter()
+                    .any(|form| form.owner == echo.caster && form.worn)
+            {
+                self.morphling.echo_cast = Some((echo.caster, echo.potency));
+                self.cast_morph_echo(echo, level);
+                self.morphling.echo_cast = None;
+            }
+            false
+        });
+        self.morphling.echoes = echoes;
+    }
+
+    fn cast_morph_echo(&mut self, echo: MorphEcho, level: u8) {
+        let center = self.pos(echo.target).unwrap_or(echo.center);
+        let side = self.team.get(echo.target).copied().unwrap_or(echo.side);
+        let aim = |unit| Target::Unit(crate::game::wire_id(unit));
+        let valid = |unit| {
+            self.can_see_of(echo.caster, unit)
+                && self
+                    .validate_unit_cast(echo.caster, echo.ability, aim(unit), None, false)
+                    .is_some()
+        };
+        let other = self
+            .positioned_within(center, echo.retarget_radius)
+            .into_iter()
+            .filter(|&unit| {
+                unit != echo.target
+                    && unit != echo.caster
+                    && self.team.get(unit) == Some(&side)
+                    && valid(unit)
+            })
+            .min_by_key(|&unit| self.pos(unit).map(|at| at.distance_squared(center)));
+        let Some(target) = other
+            .or_else(|| valid(echo.target).then_some(echo.target))
+            .map(aim)
+        else {
+            return;
+        };
+        if let Some(def) = bota_core::ability_def(echo.ability)
+            && self
+                .block_aimed_ability(echo.caster, def, target, false)
+                .is_some_and(|shield| !shield.blocked)
+        {
+            self.apply_ability_cast(echo.caster, echo.ability, level, target);
+        }
     }
 
     /// What Morph copies from `hero` onto `caster`: its first three shown non-ultimate spells at
@@ -462,6 +574,7 @@ impl World {
             return;
         };
         let form = self.morphling.forms.remove(at);
+        self.morphling.echoes.retain(|echo| echo.caster != unit);
         let mut own = form.own_hud;
         let find = |book: &AbilityBook, id: Ab| {
             book.slots

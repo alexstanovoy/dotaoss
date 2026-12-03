@@ -624,10 +624,30 @@ impl World {
             } else {
                 0
             };
-            let victim_int = self
-                .stats
-                .get(fall.root)
-                .map_or(0, |stats| stats.attributes.intelligence.to_int());
+            let victim = fall.root;
+            let levels = self
+                .level
+                .get(victim)
+                .map_or(0, |level| i32::from(level.0.saturating_sub(1)));
+            let growth = self.def.get(victim).map_or(Fixed::ZERO, |def| {
+                def.0.attributes.intelligence
+                    + def.0.per_level.attributes.intelligence * Fixed::from_int(levels)
+            });
+            let learned = self.abilities.get(victim).map_or(0, |book| {
+                rules::ATTRIBUTE_BONUS_POINTS * i32::from(book.attribute_bonus)
+            });
+            let stolen = self.modifiers.get(victim).map_or(0, |mods| {
+                mods.active()
+                    .filter_map(|held| match held.kind {
+                        ModifierKind::Counter {
+                            effect: EffectId::BRAIN_DRAIN_LOSS,
+                            count,
+                        } => Some(count),
+                        _ => None,
+                    })
+                    .sum::<u32>() as i32
+            });
+            let victim_int = growth.to_int() + learned - stolen;
             let amount = (base + bonus).min(victim_int - 1).max(0) as u32;
             if amount == 0 {
                 continue;

@@ -302,6 +302,7 @@ impl World {
         );
         self.record_warp_payment(entity, ability.id, paid);
         self.on_visible_cast(entity, ability.id, def);
+        self.queue_morph_echoes(entity, at, ability.id, target);
         if !blocked {
             self.finish_successful_slot_cast(entity, ability.id, target);
         }

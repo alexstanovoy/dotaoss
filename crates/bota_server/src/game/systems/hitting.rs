@@ -1885,6 +1885,10 @@ impl HitCx<'_> {
         if !landed.removal
             && !spared
             && hp - lost <= Fixed::ZERO
+            && !matches!(
+                landed.inflictor,
+                Some(Inflictor::Ability(bota_proto::AbilityId::REAPERS_SCYTHE))
+            )
             && !passives_broken
             && self.trigger_fowl_play(landed.target, stat.cooldown_rate_bp)
         {

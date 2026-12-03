@@ -102,9 +102,10 @@ impl World {
         {
             return false;
         }
-        let carrying_sven = scepter && !self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
+        let scepter_charge = scepter && !self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
+        let carrying_sven = scepter_charge && self.morphling.echo_cast.is_none();
         let damage = bota_core::ability_rank_value(&rules::STORM_BOLT_DAMAGE, level)
-            + if carrying_sven {
+            + if scepter_charge {
                 rules::STORM_BOLT_SCEPTER_BONUS_DAMAGE
             } else {
                 0

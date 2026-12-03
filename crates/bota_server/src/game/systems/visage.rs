@@ -349,12 +349,10 @@ impl World {
         }) else {
             return false;
         };
-        for unit in std::iter::once(caster).chain(self.visage_familiars_of(caster)) {
-            self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == EffectId::SILENT_AS_THE_GRAVE && h.source == Some(caster)
-            });
-        }
-        self.grant_silent_as_the_grave_bonus(caster);
+        self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
+            h.kind.effect_id() == EffectId::SILENT_AS_THE_GRAVE && h.source == Some(caster)
+        });
+        self.grant_silent_as_the_grave_bonus(caster, unit);
         true
     }
 
@@ -371,7 +369,7 @@ impl World {
         }
     }
 
-    fn grant_silent_as_the_grave_bonus(&mut self, caster: Entity) {
+    fn grant_silent_as_the_grave_bonus(&mut self, caster: Entity, unit: Entity) {
         let bonus_dmg = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.bonus_damage, 0) as i16;
         let bonus_dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.bonus_duration, 0);
         if bonus_dmg <= 0 || bonus_dur == 0 {
@@ -385,7 +383,13 @@ impl World {
             },
             ModFlags::NONE,
         );
-        self.apply_silent_as_the_grave(caster, bonus_mod, bonus_dur);
+        self.apply_ability_stat_mod(
+            unit,
+            bonus_mod,
+            Some(caster),
+            AbilityId::SILENT_AS_THE_GRAVE,
+            Some(bonus_dur),
+        );
     }
 
     pub(crate) fn cast_summon_familiars(&mut self, caster: Entity, level: usize) -> bool {

@@ -597,7 +597,6 @@ impl World {
                     total_bursts: bursts,
                     since: self.tick,
                     damage_amp_bp: amp,
-                    spread_on_death: spread_pct > 0 && spread_radius > 0,
                     spread_pct,
                     spread_radius,
                 };
@@ -634,7 +633,8 @@ impl World {
             total_bursts,
             since,
             damage_amp_bp,
-            ..
+            spread_pct,
+            spread_radius,
         } = modifier.kind
         else {
             return;
@@ -675,6 +675,41 @@ impl World {
                         DamageKind::Magical,
                         damage_amp_bp,
                     );
+                    if let Some(caster) = modifier.source
+                        && let Some(from) = self.pos(entity)
+                        && let Some(side) = self.team.get(caster).copied()
+                        && spread_pct > 0
+                        && spread_radius > 0
+                    {
+                        let damage = dmg * i32::from(spread_pct) / 100;
+                        for target in self.area_targets(AreaQuery::enemies(
+                            side,
+                            from,
+                            rules::units(spread_radius),
+                            Pierce::NoBkb,
+                        )) {
+                            if target != entity
+                                && damage > 0
+                                && let Some(last_pos) = self.pos(target)
+                            {
+                                self.spawn_tracking_projectile(
+                                    from,
+                                    side,
+                                    TrackingProjectile {
+                                        owner: caster,
+                                        target,
+                                        last_pos,
+                                        speed: rules::MALEDICT_SPREAD_SPEED,
+                                        disjointable: false,
+                                        payload: TrackingPayload::MaledictSpread {
+                                            damage,
+                                            damage_amp_bp,
+                                        },
+                                    },
+                                );
+                            }
+                        }
+                    }
                 }
             }
             if let Some(on_it) = self.modifiers.get_mut(entity)
@@ -692,81 +727,9 @@ impl World {
         }
     }
 
-    /// L20 left talent: spreads a `75%` strength/duration Maledict projectile (`1200` speed) on death.
-    pub(crate) fn on_death_maledict_spread(&mut self, victim: Entity) {
-        let Some(from) = self.pos(victim) else { return };
-        let spreads: Vec<_> = self
-            .modifiers
-            .get(victim)
-            .into_iter()
-            .flat_map(|m| m.active())
-            .filter_map(|h| match h.kind {
-                ModifierKind::Maledict {
-                    spread_on_death: true,
-                    ..
-                } => Some((
-                    h.source?,
-                    h.kind,
-                    h.ticks_total.map(|t| t.saturating_sub(1)).unwrap_or(360),
-                )),
-                _ => None,
-            })
-            .collect();
-        for (caster, kind, total_ticks) in spreads {
-            let ModifierKind::Maledict {
-                dps,
-                burst_pct,
-                total_bursts,
-                damage_amp_bp,
-                spread_pct,
-                spread_radius,
-                ..
-            } = kind
-            else {
-                continue;
-            };
-            let Some(side) = self.team.get(caster).copied() else {
-                continue;
-            };
-            let next = self
-                .area_targets(
-                    AreaQuery::enemies(side, from, rules::units(spread_radius), Pierce::NoBkb)
-                        .seen_by(side),
-                )
-                .into_iter()
-                .filter(|&e| e != victim && self.is_non_illusion_hero(e))
-                .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(from)));
-            let Some((target, to)) = next.and_then(|t| Some((t, self.pos(t)?))) else {
-                continue;
-            };
-            let pct = i32::from(spread_pct);
-            let dur = ((i64::from(total_ticks) * i64::from(pct)) / 100).max(1) as u16;
-            let proj = TrackingProjectile {
-                owner: caster,
-                target,
-                last_pos: to,
-                speed: rules::MALEDICT_SPREAD_SPEED,
-                disjointable: false,
-                payload: TrackingPayload::MaledictSpread {
-                    dps: dps * pct / 100,
-                    burst_pct: (i32::from(burst_pct) * pct / 100) as u8,
-                    burst_interval: (u32::from(dur) / u32::from(total_bursts.max(1))).max(1) as u16,
-                    total_bursts,
-                    duration_ticks: dur,
-                    damage_amp_bp,
-                },
-            };
-            self.spawn_tracking_projectile(from, side, proj);
-        }
-    }
-
     pub(crate) fn maledict_spread_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         let TrackingPayload::MaledictSpread {
-            dps,
-            burst_pct,
-            burst_interval,
-            total_bursts,
-            duration_ticks,
+            damage,
             damage_amp_bp,
         } = proj.payload
         else {
@@ -781,36 +744,14 @@ impl World {
             proj.last_pos,
         );
         if self.alive(proj.target) && !self.is_spell_blocked(proj.target, false) {
-            let kind = ModifierKind::Maledict {
-                dps,
-                burst_pct,
-                start_hp: self.health.get(proj.target).map_or(0, |h| h.hp.to_int()),
-                burst_interval,
-                bursts_done: 0,
-                total_bursts,
-                since: self.tick,
-                damage_amp_bp,
-                spread_on_death: false,
-                spread_pct: 0,
-                spread_radius: 0,
-            };
-            self.apply_ability_mod(
-                proj.target,
-                kind,
+            self.push_spell_hit(
                 Some(proj.owner),
                 ab,
-                Some(u32::from(duration_ticks) + 1),
+                proj.target,
+                damage,
+                DamageKind::Magical,
+                damage_amp_bp,
             );
-            if dps / 2 > 0 {
-                self.push_spell_hit(
-                    Some(proj.owner),
-                    ab,
-                    proj.target,
-                    dps / 2,
-                    DamageKind::Magical,
-                    damage_amp_bp,
-                );
-            }
         }
     }
 

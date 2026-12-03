@@ -2115,6 +2115,9 @@ impl World {
         let mut felt = self.drain_damage_waves();
         self.on_damage_dazzle(&mut felt);
         self.note_hurt(&felt);
+        if !self.rubick.curiosity.is_empty() && felt.iter().any(|hit| hit.fatal) {
+            self.remember_curiosity_damage();
+        }
         self.tell_of(&felt, events);
         self.settle_misses(events);
         let fallen: Vec<(Entity, Option<Entity>)> = felt
@@ -2236,6 +2239,7 @@ impl World {
         self.on_damage_wraith_king(felt);
         self.on_damage_juggernaut(felt);
         self.on_damage_shadow_shaman(felt);
+        self.on_damage_undying_bite(felt);
         self.apply_dominate_damage_cooldown(felt);
         self.on_damage_ogre_magi(felt);
         self.on_damage_abaddon(felt);

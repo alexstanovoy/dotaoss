@@ -603,7 +603,7 @@ fn the_process_procs_talent_makes_waveform_attack_what_it_passes() {
 }
 
 #[test]
-fn pinned_gap_scepter_does_not_echo_a_copied_spell() {
+fn scepter_does_not_echo_a_copied_point_target_spell() {
     // Dragon Slave has no Scepter upgrade of its own, so only echoes could change its damage.
     let slave_damage = |scepter: bool| {
         let mut fx = morphling(400);
@@ -625,7 +625,11 @@ fn pinned_gap_scepter_does_not_echo_a_copied_spell() {
     };
     let plain = slave_damage(false);
     assert!(plain > Fixed::ZERO);
-    assert_eq!(slave_damage(true), plain, "Scepter echoes are not modelled");
+    assert_eq!(
+        slave_damage(true),
+        plain,
+        "Scepter echoes only unit-targeted spells"
+    );
 }
 
 fn invoker_to_copy(fx: &mut HeroTestFixture) -> Entity {

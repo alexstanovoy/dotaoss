@@ -304,7 +304,7 @@ fn voodoo_restoration_heals_allies_respects_talents_auto_offs_and_ignores_channe
 }
 
 #[test]
-fn maledict_dot_lost_hp_bursts_undispellable_l15_and_l20_death_spread() {
+fn maledict_dot_lost_hp_bursts_undispellable_l15_and_l20_burst_spread() {
     let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
     set_wd_skills(&mut fx, 20, [0, 0, 4, 0]);
     grant_talent(&mut fx.world, fx.hero, Talent::MaledictDuration);
@@ -331,6 +331,7 @@ fn maledict_dot_lost_hp_bursts_undispellable_l15_and_l20_death_spread() {
     fx.world.immortal_heroes = true;
     fx.world.health.get_mut(fx.foe).expect("hp").hp -= Fixed::from_int(300);
     let hp_before_burst = hp_of(&fx.world, fx.foe).to_int();
+    let side_hp = hp_of(&fx.world, foe2);
     fx.step(120); // 4s burst
     let burst_loss = hp_before_burst - hp_of(&fx.world, fx.foe).to_int();
     assert!(
@@ -338,20 +339,18 @@ fn maledict_dot_lost_hp_bursts_undispellable_l15_and_l20_death_spread() {
         "Maledict DoT + 4s lost-HP burst must deal heavy damage, lost={burst_loss}"
     );
 
+    fx.step(15);
+    assert!(
+        hp_of(&fx.world, foe2) < side_hp,
+        "the L20 burst projectile damages nearby enemies"
+    );
+    assert!(!fx.has_modifier(foe2, |m| matches!(m.kind, ModifierKind::Maledict { .. })));
+
     // Verify L15R +4s duration: still active after 12s (360 ticks) of total time!
-    fx.step(250);
+    fx.step(235);
     assert!(
         fx.has_modifier(fx.foe, |m| matches!(m.kind, ModifierKind::Maledict { .. })),
         "L15R +4s talent must keep Maledict active past 12s"
-    );
-
-    // Kill cursed hero -> L20L spreads 75% Maledict projectile to foe2 within 800!
-    fx.world.immortal_heroes = false;
-    fx.world.kill_by_hp_removal(fx.hero, fx.foe);
-    fx.step(25);
-    assert!(
-        fx.has_modifier(foe2, |m| matches!(m.kind, ModifierKind::Maledict { .. })),
-        "L20L talent must spread Maledict to nearby enemy hero on death"
     );
 }
 
@@ -534,42 +533,6 @@ fn maledict_fires_immediate_dot_tick_for_25_ticks_in_12s_33_in_16s_and_on_spread
     assert_eq!(
         dts_16s, expected_16s,
         "16s Maledict (L15 talent) must deal 33 DoT ticks (dt=0, 15, ..., 480)"
-    );
-
-    // L20 Maledict spread impact also fires an immediate dt=0 DoT tick on arrival.
-    let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 300);
-    set_wd_skills(&mut fx, 20, [0, 0, 4, 0]);
-    grant_talent(&mut fx.world, fx.hero, Talent::MaledictSpread);
-    let foe2 = fx.spawn_seated(2, Team::Dire, HeroId::PUDGE, (600, 0));
-    fx.world.set_order(fx.hero, UnitOrder::Hold);
-    fx.world.set_order(fx.foe, UnitOrder::Hold);
-    fx.world.set_order(foe2, UnitOrder::Hold);
-    let foe_pos = fx.world.pos(fx.foe).expect("foe pos");
-    fx.cast(0, E_MALEDICT, Target::Pos(foe_pos));
-    fx.step(12);
-    fx.world.kill_by_hp_removal(fx.hero, fx.foe);
-
-    let mut immediate_spread_dot = false;
-    for _ in 0..30 {
-        let events = fx.world.step();
-        if fx.has_modifier(foe2, |m| matches!(m.kind, ModifierKind::Maledict { .. })) {
-            immediate_spread_dot = events.iter().any(|ev| {
-                matches!(
-                    ev.kind(),
-                    EventKind::Damaged {
-                        target,
-                        inflictor: Some(Inflictor::Ability(AbilityId::MALEDICT)),
-                        amount,
-                        ..
-                    } if target == wire_id(foe2) && amount > 0
-                )
-            });
-            break;
-        }
-    }
-    assert!(
-        immediate_spread_dot,
-        "Maledict spread impact must deal an immediate +0.0s DoT tick"
     );
 }
 

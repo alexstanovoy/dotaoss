@@ -59,6 +59,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(debuff, DECAY_DEBUFF),
     effect!(buff, DECAY_BUFF),
     effect!(dispellable_debuff, TOMBSTONE_ZOMBIE_DEATHLUST),
+    effect!(strong_debuff, UNDYING_BITE),
     effect!(buff, FLESH_GOLEM),
     effect!(dispellable_debuff, FLESH_GOLEM_PLAGUE),
     effect!(buff, CEASELESS_DIRGE_BUFF),

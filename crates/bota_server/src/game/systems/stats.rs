@@ -2482,6 +2482,7 @@ fn apply_attack_forms(
         now.damage += meta_data.bonus_damage.at(meta_lvl).int();
     }
     crate::game::true_form_melee_stats(now, modifiers, table);
+    super::undying::apply_bite_attack_form(now, modifiers);
 }
 
 fn add_attributes(attributes: &mut Attributes, delta: bota_core::StatDelta) {

@@ -41,8 +41,9 @@ pub(crate) struct StolenSpell {
 pub(crate) fn stealable(ability: Ab) -> bool {
     !is_hero_innate(ability)
         && bota_core::NeutralAbility::of(ability).is_none()
-        && ability_def(ability)
-            .is_some_and(|def| def.stealable && !def.passive && !def.toggle() && !def.retired)
+        && ability_def(ability).is_some_and(|def| {
+            def.stealable && !def.passive && (!def.toggle() || ability == Ab::ROT) && !def.retired
+        })
 }
 
 /// Whether `book` has room for `ability` stolen with its companion actions: none of them is

@@ -566,13 +566,11 @@ impl World {
         self.feel_fall_by_kits(fallen, credit);
     }
 
-    /// The fall's Rapier and Gem drop where each carrier fell, Maledict spreads from the body,
-    /// and only then does a Spirit Bear's bag go to its druid's keeping.
+    /// Drops each body's Rapier and Gem, then transfers a fallen Spirit Bear's bag to its druid.
     fn drop_owned_on_death(&mut self, fallen: &FallenBody) {
         for unit in fallen.bodies() {
             self.drop_rapiers_on_death(unit);
         }
-        self.on_death_maledict_spread(fallen.body);
         for unit in fallen.bodies() {
             self.on_death_drop_gem(unit);
         }

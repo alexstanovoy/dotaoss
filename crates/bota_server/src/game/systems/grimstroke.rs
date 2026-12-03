@@ -583,7 +583,9 @@ impl World {
     }
 
     pub(super) fn unrestricted_cast_target(&self) -> bool {
-        self.item_wave_c.reflecting || self.grimstroke.duplicating_soulbind
+        self.item_wave_c.reflecting
+            || self.grimstroke.duplicating_soulbind
+            || self.morphling.echo_cast.is_some()
     }
 
     fn soulbind_copy_target(&self, caster: Entity, target: Target) -> Option<(Target, i32)> {

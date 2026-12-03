@@ -45,6 +45,7 @@ pub struct Shockwave {
     pub pull_distance: i32,
     pub pull_ticks: u32,
     pub return_damage_pct: i32,
+    pub return_offset: Vec2,
     pub returning: bool,
     pub hit: Vec<Entity>,
 }
@@ -145,8 +146,8 @@ impl World {
     }
 
     /// Q — Shockwave: launches a linear wave that deals Magical damage (hits BKB'd enemies),
-    /// pulls non-BKB enemies toward Magnus, and slows them. With L25R talent, travels +200
-    /// further and returns back to Magnus dealing full damage/pull/slow a second time.
+    /// pulls non-BKB enemies toward Magnus, and slows them. With L25R talent, it returns
+    /// through Magnus and travels another 200 units, hitting enemies again on the way back.
     pub(crate) fn cast_shockwave(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let Some((from, to, side)) =
             self.validate_point_cast(caster, Ab::SHOCKWAVE, target, Some(0))
@@ -185,7 +186,6 @@ impl World {
             .first()
             .copied()
             .unwrap_or(1200);
-        let total_dist = (base_range + bonus_dist).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.magnataur.waves.len() >= MAX_SHOCKWAVES {
@@ -197,7 +197,7 @@ impl World {
             pos: from,
             origin: from,
             dir,
-            distance_left: rules::units(total_dist),
+            distance_left: rules::units(base_range.max(1)),
             speed_per_tick: per_tick(rules::units(speed)),
             width,
             damage,
@@ -207,6 +207,7 @@ impl World {
             pull_distance,
             pull_ticks,
             return_damage_pct,
+            return_offset: step_in_direction(Vec2::ZERO, dir, rules::units(-bonus_dist)),
             returning: false,
             hit: Vec::new(),
         });
@@ -618,7 +619,9 @@ impl World {
     fn tick_shockwave(&mut self, wave: &mut Shockwave) -> bool {
         let prev = wave.pos;
         if wave.returning {
-            let goal = self.pos(wave.owner).unwrap_or(wave.origin);
+            let goal = bota_core::clamp_to_map(
+                self.pos(wave.owner).unwrap_or(wave.origin) + wave.return_offset,
+            );
             wave.dir = unit_direction(prev, goal, Angle::default());
             let rem = Fixed {
                 raw: isqrt64((goal - prev).length_squared()) as i32,
@@ -660,7 +663,9 @@ impl World {
         wave.returning = true;
         wave.hit.clear();
         wave.damage = wave.damage * wave.return_damage_pct / 100;
-        let goal = self.pos(wave.owner).unwrap_or(wave.origin);
+        let goal = bota_core::clamp_to_map(
+            self.pos(wave.owner).unwrap_or(wave.origin) + wave.return_offset,
+        );
         wave.distance_left = Fixed {
             raw: isqrt64((goal - wave.pos).length_squared()) as i32,
         };
