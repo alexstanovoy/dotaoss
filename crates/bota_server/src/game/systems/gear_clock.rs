@@ -441,6 +441,8 @@ impl World {
                 && self.team.get(other).is_some_and(|team| team != side)
                 && self.stats.get(other).is_some_and(|stats| !stats.hides)
                 && self.pos(other).is_some_and(|p| p.within(at, reach))
+                && self.shows(*side, other)
+                && !self.mischief_disguises(Some(*side), other)
         })
     }
 

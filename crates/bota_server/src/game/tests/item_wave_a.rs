@@ -492,6 +492,36 @@ fn skypiercer_disarms_enemy_and_accelerates_cooldown_near_enemy_hero() {
 }
 
 #[test]
+fn skypiercer_clocks_tick_at_normal_rate_with_a_nearby_hero_in_fog() {
+    use super::hero_harness::spawn_seated;
+    use crate::game::World;
+
+    let mut world = World::on_map(bota_core::map_of(bota_core::DOTA_ID));
+    let low = Vec2::from_ints(7906, 10338);
+    let high = Vec2::from_ints(8192, 10624);
+    let hero = spawn_seated(&mut world, 0, Team::Radiant, HeroId::SVEN, low);
+    let foe = spawn_seated(&mut world, 1, Team::Dire, HeroId::PUDGE, high);
+    let item = item_by_key("item_skypiercer").unwrap();
+    give_item(&mut world, hero, 0, "item_skypiercer");
+    world.settle();
+    assert!(low.within(high, rules::units(500)));
+    assert!(!world.stats.get(foe).unwrap().hides);
+    assert!(world.view(Team::Radiant).unit(wire_id(foe)).is_none());
+
+    world.start_item_cooldown(hero, item, 100);
+    world.step();
+
+    let wait_key = bota_core::item_wait_key(item);
+    assert_eq!(world.item_clocks_of(hero), &[(wait_key, 99)]);
+    assert_eq!(
+        world.inventory.get(hero).unwrap().slots[0]
+            .unwrap()
+            .cooldown,
+        99
+    );
+}
+
+#[test]
 fn rod_of_atos_launches_tracking_projectile_that_roots_enemy() {
     let mut fx = HeroTestFixture::new(HeroId::LION, 500);
     give_item(&mut fx.world, fx.hero, 0, "item_rod_of_atos");
