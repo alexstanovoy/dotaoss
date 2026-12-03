@@ -163,7 +163,7 @@ neutral_row! {
 }
 
 /// Damage accumulator for Rattlecage or Conjurer's Catalyst.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub struct DamageAccum {
     pub entity: Entity,
     #[state_hash(ext = 0xEA)]
@@ -173,7 +173,7 @@ pub struct DamageAccum {
     pub ready_at: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(as_u8)]
 enum ForagedItem {
     Toadstool,
@@ -181,7 +181,7 @@ enum ForagedItem {
     Ringcap,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 struct Foraging {
     trees: Vec<Tree>,
     refresh_at: u32,
@@ -189,7 +189,7 @@ struct Foraging {
     reward: Option<ForagedItem>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
 struct ForageStand {
     tree: Tree,
     at: Vec2,
@@ -845,9 +845,9 @@ impl World {
                     states.len() - 1
                 });
             let state = &mut states[index].1;
-            if !self
+            if self
                 .neutral_artifact(user)
-                .is_some_and(|kit| kit.cooldown == 0)
+                .is_none_or(|kit| kit.cooldown != 0)
                 || state.reward.is_some()
             {
                 state.standing = None;
