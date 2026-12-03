@@ -410,7 +410,7 @@ fn death_ward_pure_pierces_bkb_true_strike_scepter_bounce_lifesteal_and_cancel()
     );
     fx.step(1);
     assert!(
-        fx.world.witch_doctor.death_wards.is_empty(),
+        fx.world.death_ward_attack.is_empty(),
         "Stopping channel must remove Death Ward immediately"
     );
 }
@@ -433,8 +433,7 @@ fn voodoo_switcheroo_requires_shard_hides_invulnerable_and_fires_at_dw_level_0()
     }]);
     fx.step(5);
     assert!(
-        !fx.wears(fx.hero, ModifierKind::VoodooSwitcheroo)
-            && fx.world.witch_doctor.death_wards.is_empty(),
+        !fx.wears(fx.hero, ModifierKind::VoodooSwitcheroo) && fx.world.death_ward_attack.is_empty(),
         "Voodoo Switcheroo must not activate without Shard"
     );
 
@@ -444,8 +443,7 @@ fn voodoo_switcheroo_requires_shard_hides_invulnerable_and_fires_at_dw_level_0()
     fx.cast(0, D_SWITCHEROO, Target::None);
     fx.step(5);
     assert!(
-        !fx.wears(fx.hero, ModifierKind::VoodooSwitcheroo)
-            && fx.world.witch_doctor.death_wards.is_empty(),
+        !fx.wears(fx.hero, ModifierKind::VoodooSwitcheroo) && fx.world.death_ward_attack.is_empty(),
         "Voodoo Switcheroo must do nothing when Death Ward is unlearned (level 0)"
     );
 

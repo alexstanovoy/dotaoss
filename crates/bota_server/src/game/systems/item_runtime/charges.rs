@@ -1,19 +1,13 @@
 //! Charge-based recovery, death-charge passives, and their ground effects.
 
-use bota_core::{
-    Bloodslinger, HolyLocket, ModifierKind, SoulRelease, clamp_to_map, item_def, kind_def,
-    move_towards, per_tick, rules,
-};
-use bota_proto::{
-    DamageKind, EffectId, EventKind, Inflictor, ItemId, Target, Team, UnitKind, Vec2,
-};
+use bota_core::{HolyLocket, ModifierKind, SoulRelease, clamp_to_map, item_def, rules};
+use bota_proto::{EffectId, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
 use super::push_bounded;
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::{Entity, Event, Landed, World, wire_id};
+use crate::game::{Entity, Landed, World};
 
 const MAX_GROUND_DISTILLERS: usize = 32;
-const MAX_BLOODSLINGERS: usize = 32;
 
 /// Dormant or vision-lingering ground soul bottle dropped by Essence Distiller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
@@ -33,30 +27,10 @@ pub struct GroundDistiller {
     pub damage_amp_bp: i32,
 }
 
-/// In-flight Bloodslinger projectile.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
-pub struct BloodslingerShot {
-    pub owner: Entity,
-    pub team: Team,
-    pub item: ItemId,
-    pub pos: Vec2,
-    pub aim: Vec2,
-    pub speed: i32,
-    pub radius: i32,
-    pub impact_damage: i32,
-    pub dps: i32,
-    pub slow_min_pct: u8,
-    pub slow_max_pct: u8,
-    pub debuff_ticks: u32,
-    pub damage_amp_bp: i32,
-}
-
-/// Match state for ground distillers and Bloodslinger. Contributes zero bytes to the
-/// world fingerprint when empty so existing match digests stay unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0xa0)]
 pub struct ItemWaveDState {
     pub ground_distillers: Vec<GroundDistiller>,
-    pub bloodslingers: Vec<BloodslingerShot>,
 }
 
 impl StateHash for GroundDistiller {
@@ -74,19 +48,6 @@ impl StateHash for GroundDistiller {
         self.duration_ticks.state_hash(fnv);
         self.damage_effect.0.state_hash(fnv);
         self.damage_amp_bp.state_hash(fnv);
-    }
-}
-
-impl StateHash for ItemWaveDState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.ground_distillers.is_empty() {
-            fnv.u8(0xa0);
-            self.ground_distillers.state_hash(fnv);
-        }
-        if !self.bloodslingers.is_empty() {
-            fnv.u8(0xa1);
-            self.bloodslingers.state_hash(fnv);
-        }
     }
 }
 
@@ -232,48 +193,6 @@ impl World {
         true
     }
 
-    /// Active handler for Bloodslinger: reusable projectile grenade.
-    pub(crate) fn throw_bloodslinger(
-        &mut self,
-        user: Entity,
-        item: ItemId,
-        target: Target,
-        spec: Bloodslinger,
-    ) -> bool {
-        let Target::Pos(aim) = target else {
-            return false;
-        };
-        let Some((from, side)) = self.item_origin(user) else {
-            return false;
-        };
-        let aim = clamp_to_map(aim);
-        let reach = self.item_cast_reach(user, item);
-        if !self.alive(user) || !from.within(aim, rules::units(reach)) {
-            return false;
-        }
-        let amp_bp = self.item_magic_amp(user);
-        push_bounded(
-            &mut self.item_wave_d.bloodslingers,
-            MAX_BLOODSLINGERS,
-            BloodslingerShot {
-                owner: user,
-                team: side,
-                item,
-                pos: from,
-                aim,
-                speed: spec.speed,
-                radius: spec.radius,
-                impact_damage: spec.impact_damage,
-                dps: spec.damage_per_second,
-                slow_min_pct: spec.slow_min_pct.clamp(0, 100) as u8,
-                slow_max_pct: spec.slow_max_pct.clamp(0, 100) as u8,
-                debuff_ticks: spec.debuff_ticks,
-                damage_amp_bp: amp_bp,
-            },
-        );
-        true
-    }
-
     /// Grants a self-death Vessel charge, charges all nearby allied Urn of Shadows holders
     /// (patch 7.40), and selects one nearest/empty upgraded Vessel/Distiller recipient.
     pub(crate) fn feed_death_charges(&mut self, fall: &crate::game::FallenBody) {
@@ -415,84 +334,7 @@ impl World {
         );
     }
 
-    /// Periodic tick for Bloodslinger shots and Essence Distiller ground bottles.
-    pub(crate) fn tick_item_charge_effects(&mut self) {
-        self.tick_bloodslingers();
-        self.tick_ground_distillers();
-    }
-
-    fn tick_bloodslingers(&mut self) {
-        self.retain_item_records(
-            |world| &mut world.item_wave_d.bloodslingers,
-            |world, shot| {
-                shot.pos = move_towards(shot.pos, shot.aim, per_tick(rules::units(shot.speed)));
-                if shot.pos == shot.aim {
-                    world.burst_bloodslinger(shot);
-                    false
-                } else {
-                    true
-                }
-            },
-        );
-    }
-
-    fn burst_bloodslinger(&mut self, shot: &BloodslingerShot) {
-        let with = Inflictor::Item(shot.item);
-        self.events.push(Event::Fact {
-            kind: EventKind::Landed {
-                inflictor: with,
-                caster: Some(wire_id(shot.owner)),
-                at: shot.aim,
-                missile: None,
-            },
-            visible_to: self.who_sees_spot(shot.aim, shot.team),
-            gold_hidden_from: None,
-            source_told_to: self.who_may_name(Some(shot.owner)),
-        });
-        let reach = self.widened_of(shot.owner, shot.radius);
-        let struck: Vec<Entity> = self
-            .item_foes_at(shot.team, shot.aim, reach)
-            .filter(|&other| {
-                !self.stats.get(other).is_some_and(|s| s.invulnerable)
-                    && self
-                        .kind
-                        .get(other)
-                        .copied()
-                        .is_some_and(|kind| kind == UnitKind::Hero || kind_def(kind).creep)
-            })
-            .collect();
-        for other in struck {
-            let since = self
-                .modifiers
-                .get(other)
-                .and_then(|on_it| {
-                    on_it.active().find_map(|h| match h.kind {
-                        ModifierKind::BloodslingerDebuff { since, .. } => Some(since),
-                        _ => None,
-                    })
-                })
-                .unwrap_or(self.tick);
-            let kind = ModifierKind::BloodslingerDebuff {
-                slow_min_pct: shot.slow_min_pct,
-                slow_max_pct: shot.slow_max_pct,
-                total_ticks: shot.debuff_ticks.min(u32::from(u16::MAX)) as u16,
-                dps: shot.dps,
-                since,
-                damage_amp_bp: shot.damage_amp_bp,
-            };
-            self.put_item_modifier(shot.owner, shot.item, other, kind, shot.debuff_ticks);
-            self.push_hit_with_amp(
-                Some(shot.owner),
-                other,
-                shot.impact_damage,
-                DamageKind::Magical,
-                shot.damage_amp_bp,
-                Some(with),
-            );
-        }
-    }
-
-    fn tick_ground_distillers(&mut self) {
+    pub(crate) fn tick_ground_distillers(&mut self) {
         self.retain_item_records(
             |world| &mut world.item_wave_d.ground_distillers,
             |world, bottle| {

@@ -232,10 +232,10 @@ impl World {
     fn step_axe_to_mars(&mut self) {
         tick!(self, tick_axe, ; Ability(Ab::BATTLE_HUNGER), Effect(Ef::ONE_MAN_ARMY), Effect(Ef::BATTLE_HUNGER), Effect(Ef::BATTLE_HUNGER_SELF_MOVESPEED), BattleHungerMoveSpeedTalent);
         tick!(self, tick_earthshaker, !self.fissures.is_idle());
-        tick!(self, tick_witch_doctor, !self.witch_doctor.is_idle(); Effect(Ef::GRISGRIS_COUNTER));
+        tick!(self, tick_witch_doctor, !self.witch_doctor.is_idle(), !self.death_ward_attack.is_empty(); Effect(Ef::GRISGRIS_COUNTER));
         #[cfg(test)]
         self.flush_kit_gate_batch();
-        self.tick_item_charge_effects();
+        self.tick_ground_distillers();
         self.tick_special_items();
         tick!(self, tick_necrophos, ; Ability(Ab::HEARTSTOPPER_AURA), Effect(Ef::NECROPHOS_GHOST_SHROUD));
         tick!(self, tick_sniper, !self.sniper.is_idle(), !self.owned_effects.records.shrapnel_zones.is_empty(); Effect(Ef::ASSASSINATE_TARGET));
@@ -248,7 +248,7 @@ impl World {
             !self.owned_effects.records.nethertoxin_pools.is_empty()
         );
         tick!(self, tick_death_prophet, !self.death_prophet.is_idle(); Ability(Ab::SPIRIT_SIPHON), Ability(Ab::CRYPT_SWARM));
-        tick!(self, tick_riki, !self.riki.is_idle(), !self.owned_effects.records.smoke_clouds.is_empty(); Ability(Ab::CLOAK_AND_DAGGER));
+        tick!(self, tick_riki, !self.riki.is_idle(); Ability(Ab::CLOAK_AND_DAGGER));
         tick!(self, tick_slark, !self.slark.is_idle(), !self.owned_effects.records.shrouds.is_empty(); Ability(Ab::SHADOW_DANCE), Effect(Ef::DARK_PACT), Effect(Ef::POUNCE));
         tick!(self, tick_gyrocopter, !self.gyrocopter.is_idle(), !self.owned_effects.records.call_downs.is_empty(); Ability(Ab::SIDE_GUNNER), Ability(Ab::FLAK_CANNON));
         tick!(self, tick_razor, !self.razor.is_idle(), !self.owned_effects.records.plasma_rings.is_empty(), !self.owned_effects.records.delayed_plasma_rings.is_empty(); Effect(Ef::EYE_OF_THE_STORM));

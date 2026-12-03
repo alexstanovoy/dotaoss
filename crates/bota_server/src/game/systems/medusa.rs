@@ -305,6 +305,7 @@ impl World {
             damage_interval,
             root_ticks,
             damage_amp_bp: amp,
+            struck: Default::default(),
         });
         true
     }
@@ -546,7 +547,7 @@ impl World {
             let ring_radius = g.base_radius + i32::from(g.volleys_done) * g.radius_grow;
             let victims = self.enemy_area_targets(g.owner, g.center, ring_radius, true);
             let now_tick = self.tick;
-            for enemy in victims {
+            for enemy in victims.into_iter().filter(|&enemy| g.struck.insert(enemy)) {
                 self.push_spell_hit(
                     Some(g.owner),
                     Ab::GORGON_GRASP,

@@ -3,11 +3,11 @@
 
 use bota_core::rules;
 use bota_core::{Control, Dispel, ModFlags, ModifierKind, StatDelta};
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target};
 
 use crate::engine::Entity;
 use crate::game::{
-    Hit, Landed, LinearWave, MAX_PENDING_LAGUNA, MAX_PENDING_LSA, PendingLaguna, PendingLsa, World,
+    Hit, Landed, MAX_PENDING_LAGUNA, MAX_PENDING_LSA, PendingLaguna, PendingLsa, WaveSpell, World,
 };
 use bota_core::heroes::lina::data::{
     LINA_DRAGON_SLAVE_V as DRAGON_SLAVE_V, LINA_FIERY_SOUL_V as FIERY_SOUL_V,
@@ -36,48 +36,20 @@ impl World {
         let start_r = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_width_initial, level);
         let end_r = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_width_end, level);
         let distance = self.lv_int(caster, &DRAGON_SLAVE_V.dragon_slave_distance, level);
-        let dir = Vec2 {
-            x: to.x - from.x,
-            y: to.y - from.y,
-        };
-        let dir = if dir.x == Fixed::ZERO && dir.y == Fixed::ZERO {
-            let facing = self
-                .transform
-                .get(caster)
-                .map_or(bota_proto::Angle { brads: 0 }, |t| t.facing);
-            let ahead = bota_core::point_ahead(from, facing, rules::units(100));
-            Vec2 {
-                x: ahead.x - from.x,
-                y: ahead.y - from.y,
-            }
-        } else {
-            dir
-        };
+
+        let radii = (
+            self.widened_units_of(caster, start_r),
+            self.widened_units_of(caster, end_r),
+        );
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        self.spawn_linear_wave(LinearWave {
-            owner: caster,
-            team,
-            ability: AbilityId::DRAGON_SLAVE,
-            origin: from,
-            pos: from,
-            dir,
-            speed_per_tick: rules::units(speed) / Fixed::from_int(rules::TICKS_PER_SECOND as i32),
-            distance_left: rules::units(distance),
-            total_distance: rules::units(distance),
-            start_radius: start_r,
-            end_radius: end_r,
-            damage,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: amp,
-            stun_ticks: 0,
-            modifier: None,
-            modifier_ticks: 0,
-            // Dota 7.42: Magical spell damage hits BKB'd enemies (mitigated by BKB +60% MR).
-            pierces_bkb: true,
-            hit: Vec::new(),
-            shadow_poison_level: None,
-            vision_radius: 0,
-        });
+        self.spawn_spell_wave(
+            caster,
+            (from, to, team),
+            (distance, speed),
+            radii,
+            WaveSpell::magical(AbilityId::DRAGON_SLAVE, damage, amp),
+            true,
+        );
         true
     }
 

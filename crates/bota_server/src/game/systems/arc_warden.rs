@@ -844,25 +844,18 @@ impl World {
 
 fn wraith_vision_zone(wraith: &SparkWraith, vision: i32, lifetime: u32) -> GroundZone {
     GroundZone {
-        owner: wraith.owner,
-        team: wraith.team,
-        ability: AbilityId::SPARK_WRAITH,
-        center: wraith.center,
-        radius: 0,
-        remaining_ticks: lifetime,
         // A zone that never pulses: it exists to give its side sight of the wraith.
         interval_ticks: u16::MAX,
         next_tick_in: u16::MAX,
-        damage: 0,
-        damage_kind: DamageKind::Magical,
         damage_amp_bp: 0,
-        is_heal: false,
-        affect_enemies: false,
-        affect_allies: false,
-        pierces_bkb: false,
-        heroes_only: false,
-        modifier: None,
-        modifier_ticks: 0,
         vision_radius: vision,
+        ..GroundZone::new(
+            wraith.owner,
+            wraith.team,
+            AbilityId::SPARK_WRAITH,
+            wraith.center,
+            0,
+            lifetime,
+        )
     }
 }

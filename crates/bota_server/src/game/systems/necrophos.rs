@@ -259,21 +259,19 @@ impl World {
         if on == caster {
             return false;
         }
-        let payload = Tp::DeathSeeker {
-            death_pulse_level: self.carried_level(caster, Ab::DEATH_PULSE),
-            ethereal_ticks: r::DEATH_SEEKER_ETHEREAL_TICKS as u16,
-            magic_resist_cut_pct: r::DEATH_SEEKER_MAGIC_RESIST_CUT as u8,
+        let arrival = crate::game::WaveArrival::DeathSeeker {
+            target: on,
+            level: self.carried_level(caster, Ab::DEATH_PULSE),
             reflected: self.item_wave_c.reflecting,
         };
-        let proj = Proj {
-            owner: caster,
-            target: on,
-            last_pos: to,
-            speed: r::DEATH_SEEKER_SPEED,
-            disjointable: false,
-            payload,
-        };
-        self.spawn_tracking_projectile(from, side, proj);
+        self.spawn_ground_missile(
+            caster,
+            (from, to, side),
+            ab,
+            r::DEATH_SEEKER_SPEED,
+            self.tick,
+            arrival,
+        );
         self.apply_ability_mod(caster, Mk::DeathSeekerHide, Some(caster), ab, None);
         self.forget_walk(caster);
         self.ensure_stats(caster);
@@ -300,32 +298,25 @@ impl World {
         self.ensure_stats(necro);
     }
 
-    pub(crate) fn death_seeker_impact(&mut self, missile: Entity, proj: Proj) {
-        let Tp::DeathSeeker {
-            death_pulse_level: dp_lvl,
-            ethereal_ticks: eth_ticks,
-            magic_resist_cut_pct: mr_cut,
-            reflected,
-        } = proj.payload
-        else {
-            return;
-        };
-        let (ab, t) = (Ab::DEATH_SEEKER, proj.target);
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ab),
-            proj.owner,
-            t,
-            proj.last_pos,
-        );
-        self.release_death_seeker(proj.owner, proj.last_pos);
+    pub(super) fn death_seeker_impact(
+        &mut self,
+        missile: Entity,
+        owner: Entity,
+        t: Entity,
+        at: Vec2,
+        level: u8,
+        reflected: bool,
+    ) {
+        let ab = Ab::DEATH_SEEKER;
+        let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
+        self.emit_point_projectile_landed(missile, Inflictor::Ability(ab), owner, at, source_team);
+        self.release_death_seeker(owner, at);
         if self.alive(t) && !self.stats.get(t).is_some_and(|s| s.invulnerable) {
-            let ally = self.team.get(proj.owner) == self.team.get(t);
-            let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
+            let ally = self.team.get(owner) == self.team.get(t);
             if !ally
                 && self.resolve_projectile_spell_shield(
                     missile,
-                    proj.owner,
+                    owner,
                     t,
                     ab,
                     source_team,
@@ -336,20 +327,20 @@ impl World {
             }
             if ally || !self.is_spell_blocked(t, false) {
                 let kind = Mk::Ethereal {
-                    pct: i32::from(mr_cut),
+                    pct: r::DEATH_SEEKER_MAGIC_RESIST_CUT,
                 };
                 self.apply_ability_stat_mod(
                     t,
                     kind,
-                    Some(proj.owner),
+                    Some(owner),
                     ab,
-                    Some(u32::from(eth_ticks)),
+                    Some(r::DEATH_SEEKER_ETHEREAL_TICKS),
                 );
             }
         }
-        if dp_lvl > 0 && self.alive(proj.owner) {
-            let origin = self.pos(proj.owner).unwrap_or(proj.last_pos);
-            self.emit_death_pulse(proj.owner, usize::from(dp_lvl - 1), origin);
+        if level > 0 && self.alive(owner) {
+            let origin = self.pos(owner).unwrap_or(at);
+            self.emit_death_pulse(owner, usize::from(level - 1), origin);
         }
     }
 

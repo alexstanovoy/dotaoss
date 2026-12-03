@@ -199,6 +199,22 @@ impl World {
         if !self.item_wave_c.reflecting && !self.item_in_reach(user, on, effective_reach) {
             return false;
         }
+        if matches!(kind, ForceKind::Harpoon { .. })
+            && let Some(def) = item_def(item)
+            && def.value_int("projectile_speed") > 0
+        {
+            return self.spawn_unit_tracking(
+                user,
+                on,
+                def.value_int("projectile_speed"),
+                crate::game::TrackingPayload::ItemEffect {
+                    item,
+                    source_team: self.team.get(user).copied().unwrap_or(Team::Neutral),
+                    blockable: true,
+                    reflected: self.item_wave_c.reflecting,
+                },
+            );
+        }
         if enemy && self.check_item_spell_shield(user, on, item) {
             return true;
         }
@@ -206,7 +222,7 @@ impl World {
         self.apply_force_push(user, item, on, kind, enemy)
     }
 
-    fn apply_force_push(
+    pub(in crate::game::systems) fn apply_force_push(
         &mut self,
         user: Entity,
         item: ItemId,

@@ -837,22 +837,8 @@ impl World {
                 * i64::from(self.neutral_value(user, def, "aura_health_regen_pct"))
                 / 100) as i32;
         self.spawn_ground_zone(crate::game::GroundZone {
-            owner: user,
-            team,
-            ability: bota_proto::AbilityId(0),
-            center,
-            radius: def.value_int("radius"),
-            remaining_ticks: def.value_ticks("duration").max(1),
-            interval_ticks: 1,
-            next_tick_in: 1,
-            damage: 0,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            is_heal: false,
-            affect_enemies: false,
             affect_allies: true,
             pierces_bkb: true,
-            heroes_only: false,
             modifier: Some(ModifierKind::StatMod {
                 effect: EffectId::SEEDS_OF_SERENITY_AURA,
                 stackable: false,
@@ -865,7 +851,14 @@ impl World {
                 flags: bota_core::ModFlags::NONE,
             }),
             modifier_ticks: rules::TICKS_PER_SECOND / 2,
-            vision_radius: 0,
+            ..crate::game::GroundZone::new(
+                user,
+                team,
+                bota_proto::AbilityId(0),
+                center,
+                def.value_int("radius"),
+                def.value_ticks("duration").max(1),
+            )
         });
         Some(())
     }

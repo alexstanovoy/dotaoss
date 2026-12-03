@@ -1024,25 +1024,20 @@ impl World {
             ModFlags::NONE,
         );
         self.spawn_ground_zone(GroundZone {
-            owner: g.owner,
-            team: g.team,
-            ability,
-            center: g.target_pos,
-            radius: g.impact_radius,
-            remaining_ticks: g.burn_ground_ticks,
             interval_ticks: g.burn_interval,
-            next_tick_in: 1,
             damage: pulse_dmg,
-            damage_kind: Dk::Magical,
             damage_amp_bp: g.damage_amp_bp,
-            is_heal: false,
             affect_enemies: true,
-            affect_allies: false,
-            pierces_bkb: false,
-            heroes_only: false,
             modifier: Some(burn_slow),
             modifier_ticks: g.burn_linger_ticks,
-            vision_radius: 0,
+            ..GroundZone::new(
+                g.owner,
+                g.team,
+                ability,
+                g.target_pos,
+                g.impact_radius,
+                g.burn_ground_ticks,
+            )
         });
     }
 

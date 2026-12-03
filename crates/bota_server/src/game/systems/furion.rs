@@ -160,25 +160,12 @@ impl World {
             self.lay_forest();
         }
         self.spawn_ground_zone(GroundZone {
-            owner: np,
-            team: side,
-            ability: Ab::SPROUT,
-            center,
-            radius: 0,
-            remaining_ticks: dur,
             interval_ticks: dur.max(1) as u16,
             next_tick_in: dur.max(1) as u16,
-            damage: 0,
-            damage_kind: Dk::Magical,
             damage_amp_bp: 0,
-            is_heal: false,
-            affect_enemies: false,
-            affect_allies: false,
             pierces_bkb: true,
-            heroes_only: false,
-            modifier: None,
-            modifier_ticks: 0,
             vision_radius: vision_r,
+            ..GroundZone::new(np, side, Ab::SPROUT, center, 0, dur)
         });
     }
 

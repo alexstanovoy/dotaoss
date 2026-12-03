@@ -10,8 +10,7 @@ use bota_core::heroes::vengefulspirit::data::{
     VENGEFULSPIRIT_WAVE_OF_TERROR_V as WAVE_OF_TERROR_V,
 };
 use bota_core::{
-    BarrierKind, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, per_tick,
-    point_ahead, rules,
+    BarrierKind, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_ahead,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -19,7 +18,7 @@ use bota_proto::{
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::Entity;
-use crate::game::{Hit, LinearWave, Prefer, TrackingPayload, TrackingProjectile, UnitOrder, World};
+use crate::game::{Hit, Prefer, TrackingPayload, TrackingProjectile, UnitOrder, WaveSpell, World};
 
 /// Tree destruction radius at Nether Swap destinations (matches Dota 7.42).
 const NETHER_SWAP_TREE_RADIUS: i32 = 300;
@@ -172,8 +171,6 @@ impl World {
             .copied()
             .unwrap_or(1400);
         let range = self.reach_of(caster, base_range);
-        let total_distance = rules::units(range.max(1));
-        let dir = direction_or_facing(self, caster, from, to);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let debuff = Mk::StatMod {
@@ -187,29 +184,17 @@ impl World {
             },
             flags: ModFlags::NONE,
         };
-        self.spawn_linear_wave(LinearWave {
-            owner: caster,
-            team: side,
-            ability: Ab::WAVE_OF_TERROR,
-            origin: from,
-            pos: from,
-            dir,
-            speed_per_tick: per_tick(rules::units(speed)),
-            distance_left: total_distance,
-            start_radius: width,
-            end_radius: width,
-            total_distance,
-            damage,
-            damage_kind: Dk::Magical,
-            damage_amp_bp: amp,
-            pierces_bkb: true,
-            modifier: Some(debuff),
-            modifier_ticks: dur_ticks,
-            stun_ticks: 0,
-            hit: Vec::new(),
-            shadow_poison_level: None,
-            vision_radius: 0,
-        });
+        let mut spell = WaveSpell::magical(Ab::WAVE_OF_TERROR, damage, amp);
+        spell.modifier = Some((debuff, dur_ticks));
+        let radius = self.widened_units_of(caster, width);
+        self.spawn_spell_wave(
+            caster,
+            (from, to, side),
+            (range.max(1), speed),
+            (radius, radius),
+            spell,
+            true,
+        );
         true
     }
 

@@ -299,7 +299,7 @@ impl World {
             } => self.use_smoke(user, item, radius, break_radius, move_pct, ticks),
             UseSpec::SoulRelease(spec) => self.use_soul_release(user, item, target, spec),
             UseSpec::HolyLocket(spec) => self.use_holy_locket(user, slot, item, target, spec),
-            UseSpec::Bloodslinger(spec) => self.throw_bloodslinger(user, item, target, spec),
+            UseSpec::Bloodslinger(_) => self.throw_grenade(user, target, item),
             UseSpec::Manta => self.begin_manta(user),
             UseSpec::UnholyToggle => self.toggle_unholy_strength(user, slot, item),
             UseSpec::Transmute => self.cast_transmute(user, target, reach),

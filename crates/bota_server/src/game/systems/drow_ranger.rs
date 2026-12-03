@@ -14,9 +14,8 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, DrowGlacier, DrowGustWave, Hit, HitEffect, MAX_DROW_GLACIERS,
-    MAX_DROW_GLACIERS_PER_OWNER, MAX_DROW_GUSTS, MAX_MULTISHOT_ARROWS, MAX_MULTISHOT_CHANNELS,
-    MultishotArrow, MultishotChannel, MultishotWaveHits, PseudoRandom, Purpose, RemovalReason,
-    World, wire_id,
+    MAX_DROW_GLACIERS_PER_OWNER, MAX_DROW_GUSTS, MAX_MULTISHOT_CHANNELS, MultishotChannel,
+    PseudoRandom, Purpose, RemovalReason, WaveSpell, World, wire_id,
 };
 
 use super::strike::Boost;
@@ -133,7 +132,7 @@ impl World {
             .unwrap_or(0)
     }
 
-    fn apply_frost_arrows_debuffs(
+    pub(super) fn apply_frost_arrows_debuffs(
         &mut self,
         caster: Entity,
         on: Entity,
@@ -411,7 +410,6 @@ impl World {
             arrow_damage_pct,
             frost_level,
             scepter,
-            next_wave_seq: 0,
         };
         // Fire the first wave immediately on cast.
         self.fire_multishot_wave(&mut ch);
@@ -468,8 +466,7 @@ impl World {
         };
         ch.waves_left -= 1;
         ch.next_wave_in = ch.wave_interval;
-        self.drow_ranger.wave_seq = self.drow_ranger.wave_seq.wrapping_add(1);
-        let wave_id = self.drow_ranger.wave_seq;
+        let group = self.new_wave_hit_set();
         let atk_dmg = self.stats.get(ch.caster).map_or(0, |s| s.damage);
         let dmg = (i64::from(atk_dmg) * i64::from(ch.arrow_damage_pct) / 100).max(1) as i32;
         let amp = self.outgoing_damage_amp_bp(Some(ch.caster), Dk::Physical);
@@ -491,24 +488,27 @@ impl World {
             let angle = Angle {
                 brads: ch.aim_facing.brads.wrapping_add(offset as u16),
             };
-            let dir = point_ahead(Vec2::ZERO, angle, Fixed::ONE);
-            if self.drow_ranger.arrows.len() >= MAX_MULTISHOT_ARROWS {
-                self.drow_ranger.arrows.remove(0);
-            }
-            self.drow_ranger.arrows.push(MultishotArrow {
-                owner: ch.caster,
-                team: ch.team,
-                wave_id,
-                pos: origin,
-                dir,
-                distance_left: rules::units(ch.arrow_range),
-                speed_per_tick: per_tick(rules::units(ch.arrow_speed)),
-                width: ch.arrow_width,
+            let aim = point_ahead(origin, angle, rules::units(100));
+            let spell = WaveSpell {
+                ability: Ab::MULTISHOT,
                 damage: dmg,
+                damage_kind: Dk::Physical,
                 damage_amp_bp: amp,
-                frost_level: ch.frost_level,
+                modifier: None,
+                level: ch.frost_level,
                 scepter: ch.scepter,
-            });
+            };
+            let arrow = self.spawn_spell_wave(
+                ch.caster,
+                (origin, aim, ch.team),
+                (ch.arrow_range, ch.arrow_speed),
+                (ch.arrow_width, ch.arrow_width),
+                spell,
+                true,
+            );
+            let wave = self.ground_wave.get_mut(arrow).expect("active arrow");
+            wave.dedup_group = Some(group);
+            wave.stop_on_first_hit = true;
         }
     }
 
@@ -691,7 +691,6 @@ impl World {
     /// Precision Aura (innate), and Marksmanship active indicator.
     pub(crate) fn tick_drow_ranger(&mut self) {
         self.tick_drow_gusts();
-        self.tick_multishot_arrows();
         self.tick_drow_glaciers();
         self.tick_drow_passives();
     }
@@ -771,117 +770,6 @@ impl World {
             }
         }
         self.drow_ranger.gusts = kept;
-    }
-
-    fn tick_multishot_arrows(&mut self) {
-        if self.drow_ranger.arrows.is_empty() {
-            self.drow_ranger.wave_hits.clear();
-            return;
-        }
-        let arrows = std::mem::take(&mut self.drow_ranger.arrows);
-        let mut kept = Vec::with_capacity(arrows.len());
-        for mut arrow in arrows {
-            if arrow.distance_left <= Fixed::ZERO {
-                continue;
-            }
-            let prev = arrow.pos;
-            let step = arrow
-                .speed_per_tick
-                .min(arrow.distance_left)
-                .max(Fixed::EPSILON);
-            let next = bota_core::clamp_to_map(Vec2 {
-                x: Fixed {
-                    raw: prev.x.raw
-                        + ((i64::from(arrow.dir.x.raw) * i64::from(step.raw)) >> Fixed::FRAC_BITS)
-                            as i32,
-                },
-                y: Fixed {
-                    raw: prev.y.raw
-                        + ((i64::from(arrow.dir.y.raw) * i64::from(step.raw)) >> Fixed::FRAC_BITS)
-                            as i32,
-                },
-            });
-            arrow.pos = next;
-            arrow.distance_left = (arrow.distance_left - step).max(Fixed::ZERO);
-
-            let reach = rules::units(arrow.width);
-            let candidates = self.take_entity_snapshot();
-            let mut hit_target: Option<(i64, u32, Entity)> = None;
-            for other in candidates.iter().copied() {
-                if !self.valid_area_enemy(arrow.team, other, true) {
-                    continue;
-                }
-                let Some(vpos) = self.pos(other) else {
-                    continue;
-                };
-                let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
-                if segment_distance_squared(vpos, prev, next) <= (reach + hull).squared_raw() {
-                    let d2 = vpos.distance_squared(prev);
-                    if hit_target.is_none_or(|(bd2, bidx, _)| (d2, other.index().0) < (bd2, bidx)) {
-                        hit_target = Some((d2, other.index().0, other));
-                    }
-                }
-            }
-            self.recycle_entity_snapshot(candidates);
-
-            if let Some((_, _, victim)) = hit_target {
-                let already_hit_in_wave = self
-                    .drow_ranger
-                    .wave_hits
-                    .iter()
-                    .find(|wh| wh.owner == arrow.owner && wh.wave_id == arrow.wave_id)
-                    .is_some_and(|wh| wh.victims.contains(&victim));
-                if !already_hit_in_wave {
-                    if let Some(wh) = self
-                        .drow_ranger
-                        .wave_hits
-                        .iter_mut()
-                        .find(|wh| wh.owner == arrow.owner && wh.wave_id == arrow.wave_id)
-                    {
-                        wh.victims.push(victim);
-                    } else {
-                        self.drow_ranger.wave_hits.push(MultishotWaveHits {
-                            owner: arrow.owner,
-                            wave_id: arrow.wave_id,
-                            victims: vec![victim],
-                        });
-                    }
-                    let mut hit = Hit::spell(
-                        Some(arrow.owner),
-                        Some(Inflictor::Ability(Ab::MULTISHOT)),
-                        victim,
-                        arrow.damage,
-                        Dk::Physical,
-                        arrow.damage_amp_bp,
-                    );
-                    hit.pierces_immunity = true;
-                    self.hits.push_back(hit);
-                    if arrow.frost_level > 0 {
-                        self.apply_frost_arrows_debuffs(
-                            arrow.owner,
-                            victim,
-                            usize::from(arrow.frost_level - 1),
-                            arrow.scepter,
-                        );
-                    }
-                }
-                // Arrow is blocked by the first enemy hit.
-                continue;
-            }
-            if arrow.distance_left > Fixed::ZERO {
-                kept.push(arrow);
-            }
-        }
-        self.drow_ranger.arrows = kept;
-        let live_waves: Vec<(Entity, u32)> = self
-            .drow_ranger
-            .arrows
-            .iter()
-            .map(|a| (a.owner, a.wave_id))
-            .collect();
-        self.drow_ranger
-            .wave_hits
-            .retain(|wh| live_waves.contains(&(wh.owner, wh.wave_id)));
     }
 
     fn tick_drow_glaciers(&mut self) {
@@ -1078,8 +966,6 @@ impl World {
         self.multishot_ends(entity, Target::None);
         if full {
             self.drow_ranger.gusts.retain(|g| g.owner != entity);
-            self.drow_ranger.arrows.retain(|a| a.owner != entity);
-            self.drow_ranger.wave_hits.retain(|w| w.owner != entity);
             self.drow_ranger.glaciers.retain(|g| g.owner != entity);
         }
     }

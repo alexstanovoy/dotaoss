@@ -1,6 +1,6 @@
 use bota_proto::{Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
+use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
 
 /// A homing spell projectile flying towards a target unit.
@@ -24,9 +24,10 @@ pub struct SpiritLanceSummon {
 }
 
 /// Ability-specific payload carried by a [`TrackingProjectile`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 #[specimen(low = ScreamBolt, high = SpellHit)]
 pub enum TrackingPayload {
+    #[state_hash(tag = 0)]
     StormBolt {
         damage: i32,
         stun_ticks: u32,
@@ -37,6 +38,7 @@ pub enum TrackingPayload {
         level: u8,
         reflected: bool,
     },
+    #[state_hash(tag = 1)]
     QopDagger {
         initial_damage: i32,
         dot_damage: i32,
@@ -50,11 +52,13 @@ pub enum TrackingPayload {
         level: u8,
         reflected: bool,
     },
+    #[state_hash(tag = 2)]
     ScreamBolt {
         damage: i32,
         damage_amp_bp: i32,
         reflect_to_self: bool,
     },
+    #[state_hash(tag = 3)]
     ParalyzingCask {
         bounces_left: u8,
         bounce_index: u8,
@@ -69,6 +73,7 @@ pub enum TrackingPayload {
         level: u8,
         reflected: bool,
     },
+    #[state_hash(tag = 4)]
     MaledictSpread {
         dps: i32,
         burst_pct: u8,
@@ -77,6 +82,7 @@ pub enum TrackingPayload {
         duration_ticks: u16,
         damage_amp_bp: i32,
     },
+    #[state_hash(tag = 5)]
     DeathWardShot {
         damage: i32,
         scepter_lifesteal_pct: u8,
@@ -84,28 +90,23 @@ pub enum TrackingPayload {
         hit_count: u8,
         hit: [Entity; 8],
     },
+    #[state_hash(tag = 6)]
     ItemEffect {
         item: bota_proto::ItemId,
         source_team: Team,
         blockable: bool,
         reflected: bool,
     },
-    EchoSlam {
-        damage: i32,
-        damage_amp_bp: i32,
-    },
+    #[state_hash(tag = 7)]
+    EchoSlam { damage: i32, damage_amp_bp: i32 },
+    #[state_hash(tag = 8)]
     DeathPulse {
         damage: i32,
         heal: i32,
         damage_amp_bp: i32,
         ally: bool,
     },
-    DeathSeeker {
-        death_pulse_level: u8,
-        ethereal_ticks: u16,
-        magic_resist_cut_pct: u8,
-        reflected: bool,
-    },
+    #[state_hash(tag = 10)]
     Assassinate {
         bonus_damage: i32,
         attack_damage: i32,
@@ -114,6 +115,7 @@ pub enum TrackingPayload {
         physical_amp_bp: i32,
         source_team: Team,
     },
+    #[state_hash(tag = 11)]
     ConcussiveGrenade {
         damage: i32,
         radius: i32,
@@ -121,10 +123,11 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         source_team: Team,
     },
+    #[state_hash(tag = 12)]
     Gush(crate::game::GushPayload),
-    DeadInTheWater {
-        duration_ticks: u32,
-    },
+    #[state_hash(tag = 13)]
+    DeadInTheWater { duration_ticks: u32 },
+    #[state_hash(tag = 14)]
     ViperStrike {
         dps: i32,
         move_slow_pct: u8,
@@ -133,20 +136,26 @@ pub enum TrackingPayload {
         damage_amp_bp: i32,
         source_team: Team,
     },
+    #[state_hash(tag = 15)]
     RocketBarrage {
         damage: i32,
         damage_amp_bp: i32,
         shard_missile: bool,
     },
+    #[state_hash(tag = 0x6a)]
     SplinterBlast {
         level: u8,
         source_team: Team,
         blockable: bool,
         reflected: bool,
     },
+    #[state_hash(tag = 0x49)]
     Spiderlings(crate::game::SpiderlingPayload),
+    #[state_hash(tag = 0x57)]
     WarpFlare(crate::game::WarpFlare),
+    #[state_hash(tag = 17)]
     FortunesEnd(FortunesEndImpact),
+    #[state_hash(tag = 16)]
     SpellHit {
         ability: bota_proto::AbilityId,
         damage: i32,
@@ -160,8 +169,18 @@ pub enum TrackingPayload {
         blockable: bool,
         reflected: bool,
         source_team: Team,
+        #[state_hash(ext = 0x45)]
         lance_summon: Option<SpiritLanceSummon>,
     },
+    #[state_hash(tag = 27)]
+    Neutral {
+        ability: bota_proto::AbilityId,
+        level: u8,
+        reflected: bool,
+        damage_amp_bp: i32,
+    },
+    #[state_hash(tag = 28)]
+    GrapplingClaw { level: u8, reflected: bool },
 }
 
 impl TrackingPayload {
@@ -169,7 +188,13 @@ impl TrackingPayload {
     pub(crate) const fn hides_fogged_target(&self) -> bool {
         matches!(
             self,
-            Self::ScreamBolt { .. }
+            Self::Neutral { .. }
+                | Self::GrapplingClaw { .. }
+                | Self::ItemEffect {
+                    item: bota_proto::ItemId::HARPOON,
+                    ..
+                }
+                | Self::ScreamBolt { .. }
                 | Self::DeathPulse { .. }
                 | Self::EchoSlam { .. }
                 | Self::RocketBarrage { .. }
@@ -203,6 +228,8 @@ impl TrackingPayload {
     pub const fn inflictor(&self) -> bota_proto::Inflictor {
         use bota_proto::{AbilityId, Inflictor};
         match *self {
+            Self::Neutral { ability, .. } => Inflictor::Ability(ability),
+            Self::GrapplingClaw { .. } => Inflictor::Ability(AbilityId::GRAPPLING_CLAW),
             Self::StormBolt { .. } => Inflictor::Ability(AbilityId::STORM_BOLT),
             Self::QopDagger { .. } => Inflictor::Ability(AbilityId::SHADOW_STRIKE),
             Self::ScreamBolt { .. } => Inflictor::Ability(AbilityId::SCREAM_OF_PAIN),
@@ -212,7 +239,6 @@ impl TrackingPayload {
             Self::ItemEffect { item, .. } => Inflictor::Item(item),
             Self::EchoSlam { .. } => Inflictor::Ability(AbilityId::ECHO_SLAM),
             Self::DeathPulse { .. } => Inflictor::Ability(AbilityId::DEATH_PULSE),
-            Self::DeathSeeker { .. } => Inflictor::Ability(AbilityId::DEATH_SEEKER),
             Self::Assassinate { .. } => Inflictor::Ability(AbilityId::ASSASSINATE),
             Self::ConcussiveGrenade { .. } => Inflictor::Ability(AbilityId::CONCUSSIVE_GRENADE),
             Self::Gush(_) => Inflictor::Ability(AbilityId::GUSH),
@@ -237,292 +263,4 @@ pub struct FortunesEndImpact {
     pub purge_constantly: bool,
     pub reflected: bool,
     pub source_team: Team,
-}
-
-impl StateHash for TrackingPayload {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        match *self {
-            Self::StormBolt {
-                damage,
-                stun_ticks,
-                aoe,
-                damage_amp_bp,
-                scepter,
-                carrying_sven,
-                level,
-                reflected,
-            } => {
-                fnv.u8(0);
-                damage.state_hash(fnv);
-                stun_ticks.state_hash(fnv);
-                aoe.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                scepter.state_hash(fnv);
-                carrying_sven.state_hash(fnv);
-                level.state_hash(fnv);
-                reflected.state_hash(fnv);
-            }
-            Self::QopDagger {
-                initial_damage,
-                dot_damage,
-                slow_pct,
-                duration_ticks,
-                interval_ticks,
-                damage_amp_bp,
-                primary,
-                scepter_scream,
-                source_team,
-                level,
-                reflected,
-            } => {
-                fnv.u8(1);
-                initial_damage.state_hash(fnv);
-                dot_damage.state_hash(fnv);
-                slow_pct.state_hash(fnv);
-                duration_ticks.state_hash(fnv);
-                interval_ticks.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                primary.state_hash(fnv);
-                scepter_scream.state_hash(fnv);
-                source_team.state_hash(fnv);
-                level.state_hash(fnv);
-                reflected.state_hash(fnv);
-            }
-            Self::ScreamBolt {
-                damage,
-                damage_amp_bp,
-                reflect_to_self,
-            } => {
-                fnv.u8(2);
-                damage.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                reflect_to_self.state_hash(fnv);
-            }
-            Self::ParalyzingCask {
-                bounces_left,
-                bounce_index,
-                base_damage,
-                bounce_bonus_damage,
-                stun_ticks,
-                bounce_range,
-                bounce_delay_ticks,
-                damage_amp_bp,
-                source_team,
-                primary,
-                level,
-                reflected,
-            } => {
-                fnv.u8(3);
-                bounces_left.state_hash(fnv);
-                bounce_index.state_hash(fnv);
-                base_damage.state_hash(fnv);
-                bounce_bonus_damage.state_hash(fnv);
-                stun_ticks.state_hash(fnv);
-                bounce_range.state_hash(fnv);
-                bounce_delay_ticks.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                source_team.state_hash(fnv);
-                primary.state_hash(fnv);
-                level.state_hash(fnv);
-                reflected.state_hash(fnv);
-            }
-            Self::MaledictSpread {
-                dps,
-                burst_pct,
-                burst_interval,
-                total_bursts,
-                duration_ticks,
-                damage_amp_bp,
-            } => {
-                fnv.u8(4);
-                dps.state_hash(fnv);
-                burst_pct.state_hash(fnv);
-                burst_interval.state_hash(fnv);
-                total_bursts.state_hash(fnv);
-                duration_ticks.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-            }
-            Self::DeathWardShot {
-                damage,
-                scepter_lifesteal_pct,
-                bounce_radius,
-                hit_count,
-                hit,
-            } => {
-                fnv.u8(5);
-                damage.state_hash(fnv);
-                scepter_lifesteal_pct.state_hash(fnv);
-                bounce_radius.state_hash(fnv);
-                hit_count.state_hash(fnv);
-                for slot in &hit[..usize::from(hit_count).min(hit.len())] {
-                    slot.state_hash(fnv);
-                }
-            }
-            Self::ItemEffect {
-                item,
-                source_team,
-                blockable,
-                reflected,
-            } => {
-                fnv.u8(6);
-                item.state_hash(fnv);
-                source_team.state_hash(fnv);
-                blockable.state_hash(fnv);
-                reflected.state_hash(fnv);
-            }
-            Self::EchoSlam {
-                damage,
-                damage_amp_bp,
-            } => {
-                fnv.u8(7);
-                damage.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-            }
-            Self::DeathPulse {
-                damage,
-                heal,
-                damage_amp_bp,
-                ally,
-            } => {
-                fnv.u8(8);
-                damage.state_hash(fnv);
-                heal.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                ally.state_hash(fnv);
-            }
-            Self::DeathSeeker {
-                death_pulse_level,
-                ethereal_ticks,
-                magic_resist_cut_pct,
-                reflected,
-            } => {
-                fnv.u8(9);
-                death_pulse_level.state_hash(fnv);
-                ethereal_ticks.state_hash(fnv);
-                magic_resist_cut_pct.state_hash(fnv);
-                reflected.state_hash(fnv);
-            }
-            Self::Assassinate {
-                bonus_damage,
-                attack_damage,
-                stun_ticks,
-                damage_amp_bp,
-                physical_amp_bp,
-                source_team,
-            } => {
-                fnv.u8(10);
-                bonus_damage.state_hash(fnv);
-                attack_damage.state_hash(fnv);
-                stun_ticks.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                physical_amp_bp.state_hash(fnv);
-                source_team.state_hash(fnv);
-            }
-            Self::ConcussiveGrenade {
-                damage,
-                radius,
-                kb_dist,
-                damage_amp_bp,
-                source_team,
-            } => {
-                fnv.u8(11);
-                damage.state_hash(fnv);
-                radius.state_hash(fnv);
-                kb_dist.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                source_team.state_hash(fnv);
-            }
-            Self::Gush(gush) => {
-                fnv.u8(12);
-                gush.state_hash(fnv);
-            }
-            Self::DeadInTheWater { duration_ticks } => {
-                fnv.u8(13);
-                duration_ticks.state_hash(fnv);
-            }
-            Self::ViperStrike {
-                dps,
-                move_slow_pct,
-                attack_slow,
-                duration_ticks,
-                damage_amp_bp,
-                source_team,
-            } => {
-                fnv.u8(14);
-                dps.state_hash(fnv);
-                move_slow_pct.state_hash(fnv);
-                attack_slow.state_hash(fnv);
-                duration_ticks.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                source_team.state_hash(fnv);
-            }
-            Self::RocketBarrage {
-                damage,
-                damage_amp_bp,
-                shard_missile,
-            } => {
-                fnv.u8(15);
-                damage.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                shard_missile.state_hash(fnv);
-            }
-            Self::SplinterBlast {
-                level,
-                source_team,
-                blockable,
-                reflected,
-            } => {
-                fnv.u8(0x6a);
-                level.state_hash(fnv);
-                source_team.state_hash(fnv);
-                blockable.state_hash(fnv);
-                reflected.state_hash(fnv);
-            }
-            Self::SpellHit {
-                ability,
-                damage,
-                damage_kind,
-                damage_amp_bp,
-                stun_ticks,
-                modifier,
-                modifier_ticks,
-                aoe_radius,
-                pierces_bkb,
-                blockable,
-                reflected,
-                source_team,
-                lance_summon,
-            } => {
-                fnv.u8(16);
-                ability.state_hash(fnv);
-                damage.state_hash(fnv);
-                damage_kind.state_hash(fnv);
-                damage_amp_bp.state_hash(fnv);
-                stun_ticks.state_hash(fnv);
-                modifier.state_hash(fnv);
-                modifier_ticks.state_hash(fnv);
-                aoe_radius.state_hash(fnv);
-                pierces_bkb.state_hash(fnv);
-                blockable.state_hash(fnv);
-                reflected.state_hash(fnv);
-                source_team.state_hash(fnv);
-                if let Some(summon) = lance_summon {
-                    fnv.u8(0x45);
-                    summon.state_hash(fnv);
-                }
-            }
-            Self::Spiderlings(payload) => {
-                fnv.u8(0x49);
-                payload.state_hash(fnv);
-            }
-            Self::WarpFlare(warp) => {
-                fnv.u8(0x57);
-                warp.state_hash(fnv);
-            }
-            Self::FortunesEnd(impact) => {
-                fnv.u8(17);
-                impact.state_hash(fnv);
-            }
-        }
-    }
 }

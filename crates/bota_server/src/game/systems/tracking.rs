@@ -31,6 +31,33 @@ impl World {
         missile
     }
 
+    pub(super) fn spawn_unit_tracking(
+        &mut self,
+        owner: Entity,
+        target: Entity,
+        speed: i32,
+        payload: TrackingPayload,
+    ) -> bool {
+        let (Some(from), Some(last_pos), Some(&side)) =
+            (self.pos(owner), self.pos(target), self.team.get(owner))
+        else {
+            return false;
+        };
+        self.spawn_tracking_projectile(
+            from,
+            side,
+            TrackingProjectile {
+                owner,
+                target,
+                last_pos,
+                speed,
+                disjointable: true,
+                payload,
+            },
+        );
+        true
+    }
+
     /// Emits `EventKind::Landed` with fog/invis privacy: only teams that can see `target`
     /// receive the event, and `source_told_to` is gated by [`World::who_may_name`].
     pub(crate) fn emit_projectile_landed(
@@ -55,6 +82,27 @@ impl World {
                 source_told_to: self.who_may_name(Some(owner)),
             });
         }
+    }
+
+    pub(super) fn emit_point_projectile_landed(
+        &mut self,
+        missile: Entity,
+        inflictor: Inflictor,
+        owner: Entity,
+        at: Vec2,
+        side: Team,
+    ) {
+        self.events.push(Event::Fact {
+            kind: EventKind::Landed {
+                inflictor,
+                caster: Some(wire_id(owner)),
+                at,
+                missile: Some(wire_id(missile)),
+            },
+            visible_to: self.who_sees_spot(at, side),
+            gold_hidden_from: None,
+            source_told_to: self.who_may_name(Some(owner)),
+        });
     }
 
     /// Returns `true` if `victim` is spell-immune or absorbs `missile` at impact: with a neutral
@@ -100,8 +148,6 @@ impl World {
                 } = proj.payload
                 {
                     self.release_stormbolt_sven(proj.owner, proj.last_pos, None);
-                } else if matches!(proj.payload, TrackingPayload::DeathSeeker { .. }) {
-                    self.release_death_seeker(proj.owner, proj.last_pos);
                 }
                 self.cleanup_tracking_missile(entity, proj);
                 continue;
@@ -127,13 +173,6 @@ impl World {
                     }
                     *carrying_sven = false;
                 }
-            } else if matches!(proj.payload, TrackingPayload::DeathSeeker { .. })
-                && self.alive(proj.owner)
-                && self.is_death_seeker_hidden(proj.owner)
-                && let Some(necro_t) = self.transform.get_mut(proj.owner)
-            {
-                necro_t.pos = next;
-                necro_t.facing = facing;
             }
 
             if matches!(proj.payload, TrackingPayload::ConcussiveGrenade { .. })
@@ -219,6 +258,10 @@ impl World {
 
     fn resolve_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         match proj.payload {
+            TrackingPayload::Neutral { .. } => self.neutral_tracking_impact(missile, proj),
+            TrackingPayload::GrapplingClaw { level, reflected } => {
+                self.grappling_claw_impact(missile, proj, level, reflected)
+            }
             TrackingPayload::StormBolt { .. } => self.storm_bolt_impact(missile, proj),
             TrackingPayload::QopDagger { .. } => self.qop_dagger_impact(missile, proj),
             TrackingPayload::ScreamBolt { .. } => self.scream_bolt_impact(missile, proj),
@@ -228,7 +271,6 @@ impl World {
             TrackingPayload::ItemEffect { .. } => self.item_effect_impact(missile, proj),
             TrackingPayload::EchoSlam { .. } => self.echo_slam_impact(missile, proj),
             TrackingPayload::DeathPulse { .. } => self.death_pulse_impact(missile, proj),
-            TrackingPayload::DeathSeeker { .. } => self.death_seeker_impact(missile, proj),
             TrackingPayload::Assassinate { .. } => self.assassinate_impact(missile, proj),
             TrackingPayload::ConcussiveGrenade { .. } => {
                 self.concussive_grenade_impact(missile, proj)

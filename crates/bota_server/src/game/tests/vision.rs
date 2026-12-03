@@ -3323,3 +3323,114 @@ fn wire_observation_permissions_match_replay_projection() {
     assert!(live.unit(wire_id(enemy)).is_none());
     assert!(replay.unit(wire_id(enemy)).is_none());
 }
+
+#[test]
+fn projectiles_zones_remnants_and_wards_follow_live_and_replay_sight() {
+    use super::hero_harness::HeroTestFixture;
+    use crate::game::{GroundWave, TrackingPayload, TrackingProjectile, WavePayload, WaveShape};
+    use bota_proto::{AbilityId, Angle, HeroId, Inflictor, ItemId, Target, Team, Vec2};
+
+    let mut fixture = HeroTestFixture::new(HeroId::FACELESS_VOID, 4500);
+    let earth = fixture.spawn_seated(2, Team::Radiant, HeroId::EARTH_SPIRIT, (60, 0));
+    let ember = fixture.spawn_seated(3, Team::Radiant, HeroId::EMBER_SPIRIT, (120, 0));
+    let doctor = fixture.spawn_seated(4, Team::Radiant, HeroId::WITCH_DOCTOR, (180, 0));
+    fixture.set_level_and_skills(ember, 6, [0, 0, 0, 1]);
+    let (owner, foe, center) = (fixture.hero, fixture.foe, fixture.mid);
+    let world = &mut fixture.world;
+    world.all_vision = false;
+    let aim = Target::Pos(center + Vec2::from_ints(100, 0));
+    assert!(world.cast_stone_caller(earth, 0, Target::Pos(center + Vec2::from_ints(270, 0))));
+    assert!(world.cast_fire_remnant(ember, 0, aim).is_some());
+    assert!(world.death_ward_begins(doctor, aim).is_some());
+    let units = [
+        world.earth_spirit.stones[0].id,
+        world.ember_spirit.remnants[0].id,
+        world
+            .timed_summons
+            .last()
+            .expect("Death Ward summon")
+            .entity,
+    ];
+    world.spawn_ground_wave(
+        Angle::default(),
+        Team::Radiant,
+        GroundWave::new(
+            owner,
+            center,
+            (1000, 0),
+            300,
+            1000,
+            WaveShape::TravelOnly,
+            WavePayload::Travel(AbilityId::ROCKET_FLARE),
+        ),
+    );
+    assert!(world.throw_grenade(owner, aim, ItemId::BLOODSLINGER));
+    world.spawn_tracking_projectile(
+        center,
+        Team::Radiant,
+        TrackingProjectile {
+            owner,
+            target: foe,
+            last_pos: world.pos(foe).expect("target position"),
+            speed: 2000,
+            disjointable: true,
+            payload: TrackingPayload::ItemEffect {
+                item: ItemId::HARPOON,
+                source_team: Team::Radiant,
+                blockable: true,
+                reflected: false,
+            },
+        },
+    );
+    assert!(world.cast_smoke_screen(owner, 0, aim));
+    assert!(world.cast_chronosphere(owner, 0, aim));
+
+    for enemy_can_see in [false, true] {
+        if enemy_can_see {
+            world.transform.get_mut(foe).expect("enemy body").pos =
+                center + Vec2::from_ints(450, 0);
+        }
+        world.refresh_sight();
+        let full = world.view_full();
+        for side in [Team::Radiant, Team::Dire] {
+            let own = side == Team::Radiant;
+            let visible = own || enemy_can_see;
+            let live = world.view(side);
+            let replay = bota_replay::project::TeamProjector::new(side).project_view(&full);
+            for view in [live, replay] {
+                for unit in units {
+                    let body = world
+                        .pos(unit)
+                        .zip(world.kind.get(unit).copied())
+                        .expect("summoned body");
+                    assert_eq!(
+                        view.units.iter().any(|unit| (unit.pos, unit.kind) == body),
+                        visible
+                    );
+                }
+                for (inflictor, expected) in [
+                    (Inflictor::Ability(AbilityId::ROCKET_FLARE), visible),
+                    (Inflictor::Item(ItemId::BLOODSLINGER), visible),
+                    (Inflictor::Item(ItemId::HARPOON), enemy_can_see),
+                ] {
+                    assert_eq!(
+                        view.projectiles
+                            .iter()
+                            .any(|shot| shot.inflictor == Some(inflictor)),
+                        expected
+                    );
+                }
+                for ability in [AbilityId::SMOKE_SCREEN, AbilityId::CHRONOSPHERE] {
+                    let zone = view
+                        .ground_zones
+                        .iter()
+                        .find(|zone| zone.ability == ability);
+                    assert_eq!(zone.is_some(), visible);
+                    if let Some(zone) = zone {
+                        assert_eq!(zone.remaining_ticks > 0, own);
+                    }
+                }
+            }
+        }
+    }
+}

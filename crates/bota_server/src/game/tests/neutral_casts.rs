@@ -341,6 +341,7 @@ fn the_frogs_spikes_stun_and_the_others_hold_off_for_five_seconds() {
         .filter(|frog| cooldown_of(&world, **frog, NeutralAbility::ArmOfTheDeep) >= hold)
         .count();
     assert_eq!(waiting, 2, "the one that cast and the one that must wait");
+    run(&mut world, 10);
     assert!(
         carries(&world, hero, ModifierKind::Stunned),
         "the tentacles stun"
@@ -787,7 +788,7 @@ fn a_kobold_soldier_casts_steal_weapon_down_a_line_breaking_and_hurting_everyone
         ),
         "it casts at the hero it fights"
     );
-    run(&mut world, 3);
+    run(&mut world, 7);
     let break_left = |world: &World, unit| {
         world
             .modifiers
@@ -1179,10 +1180,10 @@ fn a_snowball_shot_bounces_four_times_300_milliseconds_apart_never_straight_back
         [near_id, far_id, near_id, far_id, near_id],
         "the first hit and four bounces: {hits:?}"
     );
-    // The cast goes off just before the first step, whose tick takes the first hit.
+    assert!(hits[0].0 > 1, "the first hit follows the shot's flight");
     let beat = ticks_of_ms(300);
     let gaps: Vec<u32> = hits.windows(2).map(|pair| pair[1].0 - pair[0].0).collect();
-    assert_eq!(gaps, [beat - 1, beat, beat, beat], "0.3 s between the hits");
+    assert_eq!(gaps, [beat; 4], "0.3 s between the hits");
 }
 
 #[test]
@@ -1207,7 +1208,13 @@ fn a_snowball_shot_heals_an_ally_it_bounces_to_by_its_damage_and_slows_a_foe_for
         1,
         Target::Unit(wire_id(foe))
     ));
-    world.step();
+    for _ in 0..20 {
+        world.step();
+        if spell_on(&world, foe, NeutralAbility::SnowballShot).is_some() {
+            break;
+        }
+    }
+    world.ensure_stats(foe);
     let slowed = world.stats.get(foe).expect("derived").move_speed;
     assert!(
         slowed < slowed_before,

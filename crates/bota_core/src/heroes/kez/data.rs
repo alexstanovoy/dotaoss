@@ -206,6 +206,8 @@ pub const KEZ_GRAPPLING_CLAW: AbilityData = AbilityData {
 pub struct KezGrapplingClawValues {
     /// `land_distance`.
     pub land_distance: Lv,
+    /// `projectile_speed`.
+    pub projectile_speed: Lv,
     /// `grapple_speed`.
     pub grapple_speed: Lv,
     /// `max_distance_break`.
@@ -219,6 +221,7 @@ pub struct KezGrapplingClawValues {
 /// The values of [`KEZ_GRAPPLING_CLAW`].
 pub const KEZ_GRAPPLING_CLAW_V: KezGrapplingClawValues = KezGrapplingClawValues {
     land_distance: Lv::plain(&KEZ_GRAPPLING_CLAW.values[0]),
+    projectile_speed: Lv::plain(&KEZ_GRAPPLING_CLAW.values[1]),
     grapple_speed: Lv::plain(&KEZ_GRAPPLING_CLAW.values[2]),
     max_distance_break: Lv::plain(&KEZ_GRAPPLING_CLAW.values[3]),
     debuff_duration: Lv::plain(&KEZ_GRAPPLING_CLAW.values[4]),

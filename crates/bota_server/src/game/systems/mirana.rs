@@ -16,7 +16,9 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Hit, HitEffect, Prefer, RemovalReason, World};
+use crate::game::{
+    CooldownAdjust, Hit, HitEffect, MeteorPayload, PendingMeteor, Prefer, RemovalReason, World,
+};
 
 const MAX_SACRED_ARROWS: usize = 24;
 const MAX_SCEPTER_HITS_PER_ARROW: usize = 64;
@@ -145,30 +147,38 @@ impl World {
         );
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        // 7.42: Magical AoE spell damage hits BKB'd enemies (mitigated by +60% MR).
-        let primary = self.enemy_area_targets(caster, origin, primary_r, true);
-        for enemy in primary {
-            if !self.can_see_of(caster, enemy) {
-                continue;
+        let Some(&team) = self.team.get(caster) else {
+            return false;
+        };
+        // Cast-to-impact intervals observed in the 7.42a replay.
+        let primary_tick = self.tick + 16;
+        for target in self.enemy_area_targets(caster, origin, primary_r, true) {
+            if self.can_see_of(caster, target) {
+                self.register_owned_record(PendingMeteor {
+                    caster,
+                    team,
+                    land_tick: primary_tick,
+                    damage_amp_bp: amp,
+                    payload: MeteorPayload::Starfall { target, damage },
+                });
             }
-            self.push_spell_hit(Some(caster), Ab::STARFALL, enemy, damage, Dk::Magical, amp);
         }
-
-        let sec_dmg = (i64::from(damage) * i64::from(sec_pct) / 100) as i32;
-        if sec_dmg > 0 {
-            let closest = self
+        let secondary_damage = (i64::from(damage) * i64::from(sec_pct) / 100) as i32;
+        if secondary_damage > 0
+            && let Some(target) = self
                 .enemy_area_query(caster, origin, secondary_r, true)
-                .and_then(|query| self.acquire(caster, query, Prefer::Nearest));
-            if let Some(target) = closest {
-                self.push_spell_hit(
-                    Some(caster),
-                    Ab::STARFALL,
+                .and_then(|query| self.acquire(caster, query, Prefer::Nearest))
+        {
+            self.register_owned_record(PendingMeteor {
+                caster,
+                team,
+                land_tick: self.tick + 40,
+                damage_amp_bp: amp,
+                payload: MeteorPayload::Starfall {
                     target,
-                    sec_dmg,
-                    Dk::Magical,
-                    amp,
-                );
-            }
+                    damage: secondary_damage,
+                },
+            });
         }
         true
     }

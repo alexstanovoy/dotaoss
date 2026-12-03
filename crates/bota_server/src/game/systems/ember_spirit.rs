@@ -32,7 +32,6 @@ pub struct FireRemnant {
     pub target_pos: Vec2,
     pub speed_per_tick: Fixed,
     pub arrived: bool,
-    pub ticks_left: u16,
 }
 
 /// Active Sleight of Fist slash sequence for one caster.
@@ -412,7 +411,7 @@ impl World {
                 .unwrap_or(0);
             self.remove_fire_remnant(victim);
         }
-        let id = self.spawn();
+        let id = self.spawn_remnant_unit(caster, AbilityId::FIRE_REMNANT, origin, u32::from(dur));
         self.ember_spirit.remnants.push(FireRemnant {
             id,
             owner: caster,
@@ -420,7 +419,6 @@ impl World {
             target_pos,
             speed_per_tick: per_tick(Fixed::from_int(speed)),
             arrived: origin == target_pos,
-            ticks_left: dur,
         });
     }
 
@@ -597,22 +595,19 @@ impl World {
     }
 
     fn tick_fire_remnants(&mut self) {
-        let mut idx = 0;
-        while idx < self.ember_spirit.remnants.len() {
-            let owner = self.ember_spirit.remnants[idx].owner;
-            if !self.entities.contains(owner) || self.ember_spirit.remnants[idx].ticks_left == 0 {
-                self.remove_fire_remnant(idx);
+        self.ember_spirit
+            .remnants
+            .retain(|remnant| self.entities.contains(remnant.id));
+        for remnant in &mut self.ember_spirit.remnants {
+            let Some(transform) = self.transform.get_mut(remnant.id) else {
                 continue;
+            };
+            if !remnant.arrived {
+                transform.pos =
+                    move_towards(transform.pos, remnant.target_pos, remnant.speed_per_tick);
+                remnant.arrived = transform.pos == remnant.target_pos;
             }
-            let r = &mut self.ember_spirit.remnants[idx];
-            if !r.arrived {
-                r.pos = move_towards(r.pos, r.target_pos, r.speed_per_tick);
-                if r.pos == r.target_pos {
-                    r.arrived = true;
-                }
-            }
-            r.ticks_left -= 1;
-            idx += 1;
+            remnant.pos = transform.pos;
         }
     }
 

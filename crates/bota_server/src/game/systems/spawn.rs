@@ -854,6 +854,28 @@ impl World {
         }
     }
 
+    pub(super) fn spawn_remnant_unit(
+        &mut self,
+        owner: Entity,
+        ability: AbilityId,
+        at: Vec2,
+        ticks: u32,
+    ) -> Entity {
+        let team = self.team.get(owner).copied().unwrap_or(Team::Neutral);
+        let entity = self.spawn_body(&bota_core::REMNANT_UNIT, team, at);
+        if let Some(slot) = self.owner.get(owner).copied() {
+            self.owner.insert(entity, slot);
+        }
+        self.give_timed_life(
+            entity,
+            ticks,
+            (Some(owner), Some(Inflictor::Ability(ability))),
+        );
+        self.ensure_stats(entity);
+        self.fill_pools(entity);
+        entity
+    }
+
     /// Spawns a bounded hero summon or ward of `def` at `pos` owned by `owner` for `ability`,
     /// attaching `TimedLife` (`duration_ticks`), optional fixed hero-hit count health (`fixed_hits`,
     /// where each hero attack removes 1 pip = 4 quarter-pips), and enforcing `owner_cap` (FIFO

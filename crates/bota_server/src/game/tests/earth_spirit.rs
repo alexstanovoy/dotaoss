@@ -127,7 +127,9 @@ fn boulder_smash_kicks_stone_and_unit_with_bkb_and_linkens_lotus() {
 
     // L15L talent (+80 Boulder Smash damage) increases damage.
     fx.world.learn_talent(fx.hero, TalentSlot(2));
-    fx.world.earth_spirit.stones.clear();
+    for stone in std::mem::take(&mut fx.world.earth_spirit.stones) {
+        fx.world.despawn(stone.id);
+    }
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[BOULDER_SMASH as usize].cooldown = 0;
 
     // 7.42 BKB: Magical damage still hits BKB'd foe, slow stays dormant under BKB,

@@ -836,35 +836,30 @@ fn a_spell_bolt_arrives_as_a_spell_instead_of_an_attack() {
         Team::Radiant,
         at + Vec2::from_ints(100, 0),
     );
-    assert!(world.cast_spell(
-        caster,
-        NeutralAbility::HurlBoulder,
-        1,
-        Target::Unit(crate::game::wire_id(boss))
-    ));
-    for _ in 0..20 {
-        crate::game::missile_system(crate::game::MissileCx {
-            entities: &mut world.entities,
-            projectile: &mut world.projectile,
-            transform: &mut world.transform,
-            team: &mut world.team,
-            visibility: &mut world.visibility,
-            health: &world.health,
-            stats: &world.stats,
-            kind: &world.kind,
-            ground: &world.ground,
-            hits: &mut world.hits,
-            orphans: &mut Vec::new(),
-            distortion_fields: &[],
-        });
-        if let Some(hit) = world.hits.front() {
-            assert!(!hit.attack);
-            assert!(hit.striker.is_none());
-            assert_eq!(hit.blockable_source_team, Some(Team::Radiant));
-            return;
+    world.settle();
+    // The first bolt is absorbed at impact. The second reaches damage resolution.
+    for first in [true, false] {
+        assert!(world.cast_spell(
+            caster,
+            NeutralAbility::HurlBoulder,
+            1,
+            Target::Unit(crate::game::wire_id(boss)),
+        ));
+        for _ in 0..20 {
+            world.tick_tracking_projectiles();
+            if world.tracking.is_empty() {
+                break;
+            }
+        }
+        assert!(world.tracking.is_empty(), "the bolt reached Roshan");
+        if first {
+            assert!(world.hits.is_empty(), "Roshan absorbed the first bolt");
         }
     }
-    panic!("the bolt did not arrive");
+    let hit = world.hits.front().expect("the second bolt landed");
+    assert!(hit.spell);
+    assert!(!hit.attack);
+    assert!(hit.striker.is_none());
 }
 
 #[test]

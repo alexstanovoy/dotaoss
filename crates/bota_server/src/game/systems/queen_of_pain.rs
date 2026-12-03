@@ -415,21 +415,17 @@ impl World {
         let (dir_x_milli, dir_y_milli, facing) = unit_dir_milli(from, spot, fallback);
         let kb_ticks = rules::SONIC_WAVE_KNOCKBACK_TICKS.min(u32::from(u16::MAX)) as u16;
         let rate = rules::SONIC_WAVE_TICK_RATE_TICKS.clamp(1, u32::from(u16::MAX)) as u16;
-        let wave = GroundWave {
-            owner: caster,
-            origin: from,
-            dir_x_milli,
-            dir_y_milli,
-            traveled: 0,
-            max_distance: rules::SONIC_WAVE_DISTANCE,
-            speed: rules::SONIC_WAVE_SPEED,
-            shape: WaveShape::ExpandingCone {
+        let mut wave = GroundWave::new(
+            caster,
+            from,
+            (dir_x_milli, dir_y_milli),
+            rules::SONIC_WAVE_DISTANCE,
+            rules::SONIC_WAVE_SPEED,
+            WaveShape::ExpandingCone {
                 start_radius: rules::SONIC_WAVE_STARTING_AOE,
                 end_radius: self.widened_units_of(caster, rules::SONIC_WAVE_FINAL_AOE),
             },
-            pierces_immunity: true,
-            struck: Vec::new(),
-            payload: WavePayload::SonicWave {
+            WavePayload::SonicWave {
                 total_damage: self
                     .talented(caster, rules::SONIC_WAVE_DAMAGE_VALUE, level)
                     .int(),
@@ -439,7 +435,8 @@ impl World {
                 knockback_ticks: kb_ticks,
                 tick_rate_ticks: rate,
             },
-        };
+        );
+        wave.pierces_immunity = true;
         self.spawn_ground_wave(facing, side, wave);
         true
     }

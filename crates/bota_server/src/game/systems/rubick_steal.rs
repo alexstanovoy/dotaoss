@@ -492,7 +492,7 @@ impl World {
     /// state for is never acting, and stays reachable from the companion slot.
     fn companion_ready(&self, unit: Entity, companion: Ab) -> bool {
         match companion {
-            Ab::ETHEREAL_JAUNT => self.puck.orbs.iter().any(|orb| orb.owner == unit),
+            Ab::ETHEREAL_JAUNT => self.latest_illusory_orb(unit).is_some(),
             Ab::TELEKINESIS_LAND => self.rubick_lifts(unit, false),
             Ab::TELEKINESIS_LAND_SELF => self.rubick_lifts(unit, true),
             Ab::ACTIVATE_FIRE_REMNANT => {

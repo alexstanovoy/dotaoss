@@ -544,6 +544,7 @@ pub enum Act {
     /// cross takes `damage` magical and, for `ms`, is stunned or broken as
     /// `afflicts` says.
     Spikes {
+        speed: i32,
         lines: u8,
         spread_deg: i32,
         length: i32,
@@ -616,6 +617,7 @@ pub enum Act {
     /// to an ally; then, `delay_ms` after each hit, on to a unit of either side picked at random
     /// within `range` of the last, never the one just hit, until it has bounced `bounces` times.
     Ricochet {
+        speed: i32,
         damage: FourLevels,
         bounces: FourLevels,
         range: i32,
@@ -670,6 +672,7 @@ pub enum Act {
     },
     /// Applies a magical burn of `dps` per second for `ms` (`building_pct`% against structures).
     Burn {
+        speed: i32,
         dps: FourLevels,
         ms: i32,
         building_pct: i32,
@@ -987,7 +990,10 @@ const fn entry(
             block: if matches!(
                 spell,
                 Spell::Cast {
-                    act: Act::Bolt { .. } | Act::Vex { .. },
+                    act: Act::Bolt { .. }
+                        | Act::Vex { .. }
+                        | Act::Burn { .. }
+                        | Act::Ricochet { .. },
                     ..
                 }
             ) && matches!(def.block, crate::BlockTiming::Cast)
@@ -1910,6 +1916,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         Aim::Unit,
         true,
         Act::Burn {
+            speed: 1200,
             dps: D.lv("burn_damage"),
             ms: D.ms("duration"),
             building_pct: D.int("building_damage_pct"),
@@ -1994,6 +2001,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         })
     ),
     cast_ab!(69, script::FROGMEN_ARM_OF_THE_DEEP, ArmOfTheDeep, Aim::Point, true, Act::Spikes {
+                    speed: D.int("speed"),
                     lines: 1,
                     spread_deg: 0,
                     length: D.int("range"),
@@ -2003,6 +2011,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                     ms: D.lv_ms("duration"),
                 }, When::Think(CastRule::on_held(&[Mark::InCastRange])), shared: hold(FROG_SPIKES)),
     cast_ab!(70, script::FROGMEN_TENDRILS_OF_THE_DEEP, TendrilsOfTheDeep, Aim::Point, true, Act::Spikes {
+                    speed: D.int("speed"),
                     lines: 2,
                     spread_deg: 2 * D.int("yaw_offset"),
                     length: D.int("range"),
@@ -2018,6 +2027,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         cast_of!(D, Aim::Own, false, D.int("range")),
         Spell::Cast {
             act: Act::Spikes {
+                speed: D.int("speed"),
                 lines: D.int("projectile_count") as u8,
                 spread_deg: D.int("spread_angle"),
                 length: D.int("range"),
@@ -2496,6 +2506,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         Aim::Point,
         true,
         Act::Spikes {
+            speed: D.int("speed"),
             lines: 1,
             spread_deg: 0,
             length: D.int("AbilityCastRange"),
@@ -2513,6 +2524,8 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         Aim::Unit,
         true,
         Act::Ricochet {
+            // The first shot covers 500 units in 14 ticks in build 6997.
+            speed: 1100,
             damage: D.lv("damage"),
             bounces: D.lv("bounces"),
             range: D.int("bounce_range"),

@@ -12,9 +12,9 @@ use bota_proto::{AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    CooldownAdjust, LinearWave, MAX_ONSLAUGHTS, MAX_PULVERIZES, MAX_ROCK_THROWS, MAX_TRAMPLES,
+    CooldownAdjust, MAX_ONSLAUGHTS, MAX_PULVERIZES, MAX_ROCK_THROWS, MAX_TRAMPLES,
     MAX_UPROAR_WAVES, OnslaughtPhase, OnslaughtState, PulverizeChannel, RemovalReason,
-    RockThrowFlight, TrampleState, UproarScepterWave, World, level_of, plain,
+    RockThrowFlight, TrampleState, UproarScepterWave, WaveSpell, World, level_of, plain,
 };
 use bota_core::heroes::primal_beast::data::{
     PRIMAL_BEAST_COLOSSAL_V as COLOSSAL_V, PRIMAL_BEAST_ONSLAUGHT_V as ONSLAUGHT_V,
@@ -882,34 +882,21 @@ impl World {
             if w.next_wave_in <= 1 {
                 if let Some(origin) = self.pos(w.owner) {
                     let count = usize::from(w.stacks) * usize::from(w.projectiles_per_stack);
-                    let total_dist = rules::units(w.distance.max(1));
                     let break_mod = Mk::state(Ef::UPROAR_BREAK, ModFlags::BROKEN);
                     for i in 0..count {
                         let brads = ((i as u32 * 65_536) / (count.max(1) as u32)) as u16;
                         let dir = point_ahead(Vec2::ZERO, Angle { brads }, Fixed::ONE);
-                        self.spawn_linear_wave(LinearWave {
-                            owner: w.owner,
-                            team: w.team,
-                            ability: Ab::UPROAR,
-                            origin,
-                            pos: origin,
-                            dir,
-                            speed_per_tick: per_tick(rules::units(w.speed)),
-                            distance_left: total_dist,
-                            start_radius: w.width,
-                            end_radius: w.width,
-                            total_distance: total_dist,
-                            damage: w.damage,
-                            damage_kind: Dk::Magical,
-                            damage_amp_bp: w.damage_amp_bp,
-                            pierces_bkb: false,
-                            modifier: Some(break_mod),
-                            modifier_ticks: w.break_ticks,
-                            stun_ticks: 0,
-                            hit: Vec::new(),
-                            shadow_poison_level: None,
-                            vision_radius: 0,
-                        });
+                        let mut spell = WaveSpell::magical(Ab::UPROAR, w.damage, w.damage_amp_bp);
+                        spell.modifier = Some((break_mod, w.break_ticks));
+                        let radius = self.widened_units_of(w.owner, w.width);
+                        self.spawn_spell_wave(
+                            w.owner,
+                            (origin, origin + dir, w.team),
+                            (w.distance.max(1), w.speed),
+                            (radius, radius),
+                            spell,
+                            false,
+                        );
                     }
                 }
                 w.waves_left -= 1;

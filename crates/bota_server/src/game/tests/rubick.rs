@@ -423,7 +423,7 @@ fn a_launched_stolen_orb_finishes_its_flight_after_it_is_replaced() {
     assert_eq!(stolen(&f.world, f.hero), [Ab::RAZE_NEAR]);
     f.step(90);
     assert!(f.hp(victim) < hp, "the orb kept flying and struck");
-    assert!(f.world.puck.orbs.is_empty());
+    assert!(f.world.latest_illusory_orb(f.hero).is_none());
 }
 
 #[test]

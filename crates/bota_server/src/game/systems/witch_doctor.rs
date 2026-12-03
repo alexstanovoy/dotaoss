@@ -6,8 +6,8 @@ use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, Target, Team, 
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, AreaQuery, CaskBounce, CooldownAdjust, DeathWard, GoldPool, Hit,
-    Missed, Modifier, Pierce, Purpose, TrackingPayload, TrackingProjectile, World,
+    AbilityBook, AbilityState, AreaQuery, CaskBounce, CooldownAdjust, DeathWardAttack, GoldPool,
+    Hit, Missed, Modifier, Pierce, Purpose, TrackingPayload, TrackingProjectile, World,
 };
 
 const THIRD_MS_PER_TICK: u16 = 100;
@@ -851,9 +851,9 @@ impl World {
         self.spawn_death_ward(
             caster,
             pos,
-            rules::DEATH_WARD_CHANNEL_TICKS as u16,
+            rules::DEATH_WARD_CHANNEL_TICKS,
             bota_core::death_ward_interval_third_ms(0),
-            false,
+            AbilityId::DEATH_WARD,
         );
         Some(CooldownAdjust::None)
     }
@@ -861,16 +861,29 @@ impl World {
     pub(crate) fn death_ward_holds(&mut self, caster: Entity, _target: Target) -> bool {
         self.alive(caster)
             && self
-                .witch_doctor
-                .death_wards
+                .timed_summons
                 .iter()
-                .any(|w| w.owner == caster && !w.from_switcheroo)
+                .any(|ward| ward.owner == caster && ward.ability == AbilityId::DEATH_WARD)
     }
 
     pub(crate) fn death_ward_ends(&mut self, caster: Entity, _target: Target) {
-        self.witch_doctor
-            .death_wards
-            .retain(|w| !(w.owner == caster && !w.from_switcheroo));
+        self.clear_death_wards(caster, false);
+    }
+
+    pub(crate) fn clear_death_wards(&mut self, caster: Entity, include_switcheroo: bool) {
+        let wards: Vec<_> = self
+            .timed_summons
+            .iter()
+            .filter(|ward| {
+                ward.owner == caster
+                    && (ward.ability == AbilityId::DEATH_WARD
+                        || (include_switcheroo && ward.ability == AbilityId::VOODOO_SWITCHEROO))
+            })
+            .map(|ward| ward.entity)
+            .collect();
+        for ward in wards {
+            self.despawn(ward);
+        }
     }
 
     /// Casts Shard-granted Voodoo Switcheroo: hides & makes WD invulnerable for `2.5s` while
@@ -898,9 +911,9 @@ impl World {
         self.spawn_death_ward(
             caster,
             pos,
-            dur as u16,
+            dur,
             bota_core::death_ward_interval_third_ms(rules::VOODOO_SWITCHEROO_AS_REDUCTION),
-            true,
+            AbilityId::VOODOO_SWITCHEROO,
         );
         self.ensure_stats(caster);
         true
@@ -910,39 +923,41 @@ impl World {
         &mut self,
         caster: Entity,
         pos: Vec2,
-        ticks_left: u16,
+        ticks: u32,
         interval_third_ms: u16,
-        from_switcheroo: bool,
+        ability: AbilityId,
     ) {
-        let Some(team) = self.team.get(caster).copied() else {
-            return;
-        };
         let lvl = usize::from(self.carried_level(caster, AbilityId::DEATH_WARD).max(1) - 1).min(2);
         let bounce = self
             .talented(caster, rules::DEATH_WARD_BOUNCE_RADIUS_VALUE, lvl)
             .int();
-        if self.witch_doctor.death_wards.len() >= crate::game::MAX_DEATH_WARDS {
-            self.witch_doctor.death_wards.remove(0);
-        }
-        self.witch_doctor.death_wards.push(DeathWard {
-            owner: caster,
-            team,
+        let entity = self.spawn_timed_summon(
+            caster,
+            ability,
+            &bota_core::DEATH_WARD_UNIT,
             pos,
-            damage: self
-                .talented(caster, rules::DEATH_WARD_DAMAGE_VALUE, lvl)
-                .int(),
-            range: rules::DEATH_WARD_ATTACK_RANGE[lvl],
-            interval_third_ms,
-            accum_third_ms: interval_third_ms,
-            ticks_left,
-            from_switcheroo,
-            scepter_bounce_radius: if bounce > 0 {
-                self.widened_units_of(caster, bounce)
-            } else {
-                0
+            ticks,
+            None,
+            1,
+        );
+        self.give_orders(entity);
+        self.death_ward_attack.insert(
+            entity,
+            DeathWardAttack {
+                caster,
+                damage: self
+                    .talented(caster, rules::DEATH_WARD_DAMAGE_VALUE, lvl)
+                    .int(),
+                range: rules::DEATH_WARD_ATTACK_RANGE[lvl],
+                interval_third_ms,
+                accumulated_third_ms: interval_third_ms,
+                bounce_radius: if bounce > 0 {
+                    self.widened_units_of(caster, bounce)
+                } else {
+                    0
+                },
             },
-            scepter_lifesteal_pct: 0,
-        });
+        );
     }
 
     /// Resolves a Death Ward Pure-damage attack (50% True Strike, Scepter bounce, no lifesteal).
@@ -1046,24 +1061,36 @@ impl World {
         range: i32,
         exclude: &[Entity],
     ) -> Option<(Entity, Vec2)> {
-        let reach = rules::units(range);
-        let target = self
-            .entities
+        self.entities
             .iter()
-            .filter(|&e| {
-                self.alive(e)
-                    && self.team.get(e).is_some_and(|&t| t != side)
-                    && self.kind.get(e) == Some(&UnitKind::Hero)
-                    && !exclude.contains(&e)
-                    && self.shows(side, e)
-                    && !self
-                        .stats
-                        .get(e)
-                        .is_some_and(|s| s.invulnerable || s.ethereal || s.hides)
-                    && self.pos(e).is_some_and(|p| p.within(center, reach))
+            .filter(|entity| !exclude.contains(entity))
+            .filter_map(|entity| {
+                self.death_ward_target(center, side, range, entity)
+                    .map(|at| (entity, at))
             })
-            .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| dist_sq(p, center)))?;
-        Some((target, self.pos(target)?))
+            .min_by_key(|&(_, at)| dist_sq(at, center))
+    }
+
+    fn death_ward_target(
+        &self,
+        center: Vec2,
+        side: Team,
+        range: i32,
+        unit: Entity,
+    ) -> Option<Vec2> {
+        (self.alive(unit)
+            && self.team.get(unit).is_some_and(|&team| team != side)
+            && self.kind.get(unit) == Some(&UnitKind::Hero)
+            && self.shows(side, unit)
+            && !self
+                .stats
+                .get(unit)
+                .is_some_and(|s| s.invulnerable || s.ethereal || s.hides))
+        .then(|| {
+            self.pos(unit)
+                .filter(|at| at.within(center, rules::units(range)))
+        })
+        .flatten()
     }
 
     /// Consumes Gris-Gris: grants all accumulated gold as reliable gold and clears the counter.
@@ -1168,45 +1195,62 @@ impl World {
     }
 
     fn tick_death_wards(&mut self) {
-        if self.witch_doctor.death_wards.is_empty() {
-            return;
+        let wards = self.snapshot_component(|world| &world.death_ward_attack);
+        for &unit in &wards {
+            let (Some(mut ward), Some(from), Some(&side)) = (
+                self.death_ward_attack.get(unit).copied(),
+                self.pos(unit),
+                self.team.get(unit),
+            ) else {
+                continue;
+            };
+            if self.timed_summons.iter().any(|summon| {
+                summon.entity == unit && summon.ability == AbilityId::VOODOO_SWITCHEROO
+            }) && !self.is_switcheroo_hidden(ward.caster)
+            {
+                self.despawn(unit);
+                continue;
+            }
+            if !self.alive(unit) || !self.alive(ward.caster) {
+                continue;
+            }
+            let chosen = self.orders.get(unit).and_then(|orders| {
+                if let crate::game::UnitOrder::Attack { target, .. } = orders.current {
+                    self.death_ward_target(from, side, ward.range, target)
+                        .map(|at| (target, at))
+                } else {
+                    None
+                }
+            });
+            ward.accumulated_third_ms += THIRD_MS_PER_TICK;
+            if ward.accumulated_third_ms >= ward.interval_third_ms {
+                ward.accumulated_third_ms -= ward.interval_third_ms;
+                if let Some((target, last_pos)) =
+                    chosen.or_else(|| self.find_death_ward_target(from, side, ward.range, &[]))
+                {
+                    self.spawn_tracking_projectile(
+                        from,
+                        side,
+                        TrackingProjectile {
+                            owner: ward.caster,
+                            target,
+                            last_pos,
+                            speed: rules::DEATH_WARD_PROJECTILE_SPEED,
+                            disjointable: true,
+                            payload: TrackingPayload::DeathWardShot {
+                                damage: ward.damage,
+                                scepter_lifesteal_pct: 0,
+                                bounce_radius: ward.bounce_radius,
+                                hit_count: 0,
+                                hit: [ward.caster; 8],
+                            },
+                        },
+                    );
+                }
+            }
+            self.death_ward_attack.insert(unit, ward);
         }
-        let mut wards = std::mem::take(&mut self.witch_doctor.death_wards);
-        let mut shots = Vec::new();
-        wards.retain_mut(|w| {
-            let ok =
-                self.alive(w.owner) && (!w.from_switcheroo || self.is_switcheroo_hidden(w.owner));
-            if !ok || w.ticks_left == 0 {
-                return false;
-            }
-            w.ticks_left -= 1;
-            w.accum_third_ms = w.accum_third_ms.saturating_add(THIRD_MS_PER_TICK);
-            while w.accum_third_ms >= w.interval_third_ms {
-                w.accum_third_ms -= w.interval_third_ms;
-                shots.push(*w);
-            }
-            w.ticks_left > 0
-        });
-        self.witch_doctor.death_wards = wards;
-        for w in shots {
-            if let Some((target, to)) = self.find_death_ward_target(w.pos, w.team, w.range, &[]) {
-                let proj = TrackingProjectile {
-                    owner: w.owner,
-                    target,
-                    last_pos: to,
-                    speed: rules::DEATH_WARD_PROJECTILE_SPEED,
-                    disjointable: true,
-                    payload: TrackingPayload::DeathWardShot {
-                        damage: w.damage,
-                        scepter_lifesteal_pct: w.scepter_lifesteal_pct,
-                        bounce_radius: w.scepter_bounce_radius,
-                        hit_count: 0,
-                        hit: [w.owner; 8],
-                    },
-                };
-                self.spawn_tracking_projectile(w.pos, w.team, proj);
-            }
-        }
+        self.recycle_entity_snapshot(wards);
     }
 
     fn tick_grisgris(&mut self) {

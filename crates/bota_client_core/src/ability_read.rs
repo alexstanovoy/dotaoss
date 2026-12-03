@@ -869,6 +869,7 @@ fn act_value(act: Act, key: &str, level: u8) -> Option<Dec> {
             _ => None,
         },
         Act::Spikes {
+            speed,
             lines,
             spread_deg,
             length,
@@ -878,6 +879,7 @@ fn act_value(act: Act, key: &str, level: u8) -> Option<Dec> {
             ms,
         } => match key {
             "lines" => Some(integer(i32::from(lines))),
+            "speed" => Some(integer(speed)),
             "spread" => Some(integer(spread_deg)),
             "length" => Some(integer(length)),
             "width" => Some(integer(width)),
@@ -1002,6 +1004,7 @@ fn act_value(act: Act, key: &str, level: u8) -> Option<Dec> {
             dps,
             ms,
             building_pct,
+            ..
         } => match key {
             "burn_damage" => Some(integer(at_level(&dps, level))),
             "duration" => Some(Dec(ms)),

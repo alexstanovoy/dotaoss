@@ -4,7 +4,9 @@
 
 use bota_core::heroes::kez::{DISCIPLINE_HUD, KATANA, SAI, SWITCH_HUD, data as d};
 use bota_core::{AbilityData, Lv, ModFlags, ModifierKind, StatDelta, rules};
-use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, Vec2};
+use bota_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -391,7 +393,6 @@ impl World {
     }
 
     /// Grappling Claw: Kez flies to an enemy or tree; on an enemy he slows and attacks on arrival.
-    /// The claw's own flight is not modelled (see [`bota_core::heroes::kez::GRAPPLING_CLAW`]).
     pub(crate) fn cast_grappling_claw(
         &mut self,
         caster: Entity,
@@ -407,36 +408,64 @@ impl World {
         else {
             return false;
         };
+        let speed = self.lv_int(caster, &d::KEZ_GRAPPLING_CLAW_V.projectile_speed, level);
+        self.spawn_unit_tracking(
+            caster,
+            uc.target,
+            speed,
+            crate::game::TrackingPayload::GrapplingClaw {
+                level: level as u8,
+                reflected: self.item_wave_c.reflecting,
+            },
+        )
+    }
+
+    pub(super) fn grappling_claw_impact(
+        &mut self,
+        missile: Entity,
+        proj: crate::game::TrackingProjectile,
+        level: u8,
+        reflected: bool,
+    ) {
+        let caster = proj.owner;
+        let target = proj.target;
+        let ab = Ab::GRAPPLING_CLAW;
+        let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return;
+        };
+        let side = self.team.get(missile).copied().unwrap_or(Team::Neutral);
+        self.emit_projectile_landed(
+            missile,
+            bota_proto::Inflictor::Ability(ab),
+            caster,
+            target,
+            proj.last_pos,
+        );
+        if self.team.get(target) == Some(&side)
+            || self.is_spell_blocked(target, false)
+            || self.check_ability_spell_shield(caster, target, ab, level + 1, side, reflected)
+        {
+            return;
+        }
+        let level = usize::from(level);
         let data = &d::KEZ_GRAPPLING_CLAW_V;
-        let speed = Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1));
         let push = crate::game::Push {
             source: caster,
-            inflictor: bota_proto::Inflictor::Ability(Ab::GRAPPLING_CLAW),
-            team: uc.side,
-            aim: uc.to,
-            speed,
-            clear: uc.from,
+            inflictor: bota_proto::Inflictor::Ability(ab),
+            team: side,
+            aim: proj.last_pos,
+            speed: Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1)),
+            clear: from,
             effect: None,
             kind: crate::game::PushKind::Carry,
             phase: crate::game::PushPhase::Ground,
         };
-        if !self.can_start_forced_motion(caster, &push) {
-            return false;
-        }
-        if !self.resolve_unit_spell_target(
-            caster,
-            uc.target,
-            Ab::GRAPPLING_CLAW,
-            self.item_wave_c.reflecting,
-        ) {
-            return true;
-        }
         if !self.start_forced_motion(caster, push) {
-            return false;
+            return;
         }
         let pull = crate::game::systems::item_runtime::GrapplePull {
             owner: caster,
-            target: uc.target,
+            target,
             land_distance: self.lv_int(caster, &data.land_distance, level),
             break_distance: self.lv_int(caster, &data.max_distance_break, level),
             slow_pct: self.lv_int(caster, &data.katana_ms_slow_pct, level),
@@ -451,9 +480,8 @@ impl World {
         }
         self.kez.grapples.push(Grapple {
             owner: caster,
-            target: uc.target,
+            target,
         });
-        true
     }
 
     /// Kazurai Katana's active: impales the target with an attack, holding it from moving or

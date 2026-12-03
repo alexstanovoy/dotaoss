@@ -442,27 +442,23 @@ pub fn crypt_swarm_wave(
     slow_pct: u8,
     slow_ticks: u16,
 ) -> crate::game::GroundWave {
-    crate::game::GroundWave {
+    crate::game::GroundWave::new(
         owner,
         origin,
-        dir_x_milli: dir.0,
-        dir_y_milli: dir.1,
-        traveled: 0,
-        max_distance: bota_core::rules::CRYPT_SWARM_TRAVEL_RANGE,
-        speed: bota_core::rules::CRYPT_SWARM_SPEED,
-        shape: crate::game::WaveShape::ExpandingCone {
+        dir,
+        bota_core::rules::CRYPT_SWARM_TRAVEL_RANGE,
+        bota_core::rules::CRYPT_SWARM_SPEED,
+        crate::game::WaveShape::ExpandingCone {
             start_radius,
             end_radius,
         },
-        pierces_immunity: false,
-        struck: Vec::new(),
-        payload: crate::game::WavePayload::CryptSwarm {
+        crate::game::WavePayload::CryptSwarm {
             damage,
             damage_amp_bp,
             slow_pct,
             slow_ticks,
         },
-    }
+    )
 }
 
 impl SiphonLink {

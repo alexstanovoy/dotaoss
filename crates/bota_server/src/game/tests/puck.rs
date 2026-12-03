@@ -104,14 +104,14 @@ fn illusory_orb_and_ethereal_jaunt_damage_and_root_lock() {
 
     f.cast(0, q_slot, Target::Pos(foe_pos));
     f.step(20);
-    assert!(!f.world.puck.orbs.is_empty());
+    assert!(f.world.latest_illusory_orb(f.hero).is_some());
     assert!(
         f.hp(f.foe) < hp_before - Fixed::from_int(200),
         "L4 + L10R Illusory Orb must deal Magical damage along its path"
     );
 
     // Rooted Puck cannot cast Ethereal Jaunt (ROOT_DISABLES).
-    let orb_pos = f.world.puck.orbs[0].pos;
+    let orb_pos = f.pos(f.world.latest_illusory_orb(f.hero).expect("in-flight orb"));
     let start_pos = f.pos(f.hero);
     f.world
         .apply_ability_mod(f.hero, Mk::Rooted, Some(f.foe), Ab::DREAM_COIL, Some(15));
@@ -124,11 +124,11 @@ fn illusory_orb_and_ethereal_jaunt_damage_and_root_lock() {
 
     // Once root expires, Ethereal Jaunt teleports Puck to the orb and consumes it.
     f.step(16);
-    assert!(!f.world.puck.orbs.is_empty());
-    let orb_pos_now = f.world.puck.orbs[0].pos;
+    assert!(f.world.latest_illusory_orb(f.hero).is_some());
+    let orb_pos_now = f.pos(f.world.latest_illusory_orb(f.hero).expect("in-flight orb"));
     f.cast(0, d_slot, Target::None);
     f.step(2);
-    assert!(f.world.puck.orbs.is_empty());
+    assert!(f.world.latest_illusory_orb(f.hero).is_none());
     assert!(
         f.pos(f.hero).within(orb_pos_now, Fixed::from_int(80)),
         "Ethereal Jaunt must teleport Puck to orb position (was {orb_pos:?})"
@@ -309,11 +309,11 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
     set_puck_skills(&mut f, 25, 4, 0, 0, 3);
     f.cast(0, q_slot, Target::Pos(foe_pos));
     f.step(5);
-    assert!(!f.world.puck.orbs.is_empty());
+    assert!(f.world.latest_illusory_orb(f.hero).is_some());
     f.world.cheats = true;
     f.world
         .cheat(SlotId(0), Some(f.hero), Cheat::ResetHero, &mut Vec::new());
-    assert!(f.world.puck.orbs.is_empty());
+    assert!(f.world.latest_illusory_orb(f.hero).is_none());
     assert!(f.world.puck.coils.is_empty());
     assert!(!f.world.leashed(f.foe));
 }
@@ -349,10 +349,14 @@ fn orb_vector_bends_and_pulses_and_leaves_team_vision() {
         )
     });
     assert_eq!(damage, expected, "one impact and a separate 3% pulse");
-    assert!(f.world.puck.orbs[0].pos.y > f.mid.y);
+    assert!(
+        f.pos(f.world.latest_illusory_orb(f.hero).expect("in-flight orb"))
+            .y
+            > f.mid.y
+    );
     let jaunt = slot_of(&f.world, f.hero, Ab::ETHEREAL_JAUNT);
     f.cast(0, jaunt, Target::None);
-    assert!(f.world.puck.orbs.is_empty());
+    assert!(f.world.latest_illusory_orb(f.hero).is_none());
     let trail = f
         .world
         .fow_viewers
@@ -383,7 +387,9 @@ fn orb_vector_bends_and_pulses_and_leaves_team_vision() {
     );
     f.step(20);
     assert_eq!(
-        f.world.puck.orbs[0].pos.y, from.y,
+        f.pos(f.world.latest_illusory_orb(f.hero).expect("in-flight orb"))
+            .y,
+        from.y,
         "alt-cast stays straight"
     );
 }

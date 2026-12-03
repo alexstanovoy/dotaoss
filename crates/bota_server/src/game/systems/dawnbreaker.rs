@@ -707,46 +707,38 @@ impl World {
     fn spawn_solar_guardian_aura(&mut self, g: &SolarGuardianFlight) {
         if g.scepter && g.scepter_aura_ticks > 0 {
             self.spawn_ground_zone(GroundZone {
-                owner: g.owner,
-                team: g.team,
-                ability: Ab::SOLAR_GUARDIAN,
-                center: g.center,
-                radius: g.radius,
-                remaining_ticks: g.scepter_aura_ticks,
                 interval_ticks: g.pulse_interval,
                 next_tick_in: g.pulse_interval,
                 damage: g.pulse_damage,
-                damage_kind: Dk::Magical,
                 damage_amp_bp: g.damage_amp_bp,
-                is_heal: false,
                 affect_enemies: true,
-                affect_allies: false,
                 pierces_bkb: true,
-                heroes_only: false,
-                modifier: None,
-                modifier_ticks: 0,
-                vision_radius: 0,
+                ..GroundZone::new(
+                    g.owner,
+                    g.team,
+                    Ab::SOLAR_GUARDIAN,
+                    g.center,
+                    g.radius,
+                    g.scepter_aura_ticks,
+                )
             });
             self.spawn_ground_zone(GroundZone {
-                owner: g.owner,
-                team: g.team,
-                ability: Ab::SOLAR_GUARDIAN,
-                center: g.center,
-                radius: g.radius,
-                remaining_ticks: g.scepter_aura_ticks,
                 interval_ticks: g.pulse_interval,
                 next_tick_in: g.pulse_interval,
                 damage: g.pulse_heal,
-                damage_kind: Dk::Magical,
                 damage_amp_bp: 0,
                 is_heal: true,
-                affect_enemies: false,
                 affect_allies: true,
                 pierces_bkb: true,
                 heroes_only: true,
-                modifier: None,
-                modifier_ticks: 0,
-                vision_radius: 0,
+                ..GroundZone::new(
+                    g.owner,
+                    g.team,
+                    Ab::SOLAR_GUARDIAN,
+                    g.center,
+                    g.radius,
+                    g.scepter_aura_ticks,
+                )
             });
         }
     }
@@ -1045,47 +1037,39 @@ impl World {
             ModFlags::NONE,
         );
         self.spawn_ground_zone(GroundZone {
-            owner: h.owner,
-            team: h.team,
-            ability: Ab::CELESTIAL_HAMMER,
-            center: to,
-            radius: h.flare_radius,
-            remaining_ticks: h.burn_ticks,
             interval_ticks: h.burn_interval,
-            next_tick_in: 1,
             damage: pulse_dmg,
-            damage_kind: Dk::Magical,
             damage_amp_bp: h.damage_amp_bp,
-            is_heal: false,
             affect_enemies: true,
-            affect_allies: false,
             pierces_bkb: true,
-            heroes_only: false,
             modifier: Some(slow_mod),
             modifier_ticks: u32::from(h.burn_interval) + 2,
-            vision_radius: 0,
+            ..GroundZone::new(
+                h.owner,
+                h.team,
+                Ab::CELESTIAL_HAMMER,
+                to,
+                h.flare_radius,
+                h.burn_ticks,
+            )
         });
         if h.targets_allies {
             self.spawn_ground_zone(GroundZone {
-                owner: h.owner,
-                team: h.team,
-                ability: Ab::CELESTIAL_HAMMER,
-                center: to,
-                radius: h.flare_radius,
-                remaining_ticks: h.burn_ticks,
                 interval_ticks: h.burn_interval,
-                next_tick_in: 1,
                 damage: pulse_dmg,
-                damage_kind: Dk::Magical,
                 damage_amp_bp: 0,
                 is_heal: true,
-                affect_enemies: false,
                 affect_allies: true,
                 pierces_bkb: true,
                 heroes_only: true,
-                modifier: None,
-                modifier_ticks: 0,
-                vision_radius: 0,
+                ..GroundZone::new(
+                    h.owner,
+                    h.team,
+                    Ab::CELESTIAL_HAMMER,
+                    to,
+                    h.flare_radius,
+                    h.burn_ticks,
+                )
             });
         }
     }

@@ -92,7 +92,6 @@ ability_value	invoker_wex.facet_bonus_levels	left_out:unmodelled	1
 ability_value	invoker_wex.max_level	left_out:modelled_elsewhere	1
 ability_value	invoker_wex.upgrade_at_level	left_out:unmodelled	1
 ability_value	kez_grappling_claw.lifesteal_pct	left_out:unmodelled	1
-ability_value	kez_grappling_claw.projectile_speed	left_out:unmodelled	1
 ability_value	kez_kazurai_katana.backstab_angle	left_out:unmodelled	1
 ability_value	kez_raptor_dance.hard_dispel	left_out:unmodelled	1
 ability_value	kez_raptor_dance.magic_resist	left_out:unmodelled	1

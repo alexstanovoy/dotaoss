@@ -1,8 +1,7 @@
 //! What a neutral's spell does once it goes off: one mechanic to each kind
 //! of [`Act`], read from the spell's data.
 //!
-//! An area is the foes whose centre lies within it. A hit lands in the tick
-//! of the cast, after the modifiers it comes with; a disable is shortened by
+//! An area is the foes whose centre lies within it. A disable is shortened by
 //! the status resistance of what wears it. The mechanics that strike lie in
 //! [`spell_strike`](super::spell_strike), those that call something in
 //! [`spell_call`](super::spell_call).
@@ -12,7 +11,7 @@ use bota_core::{
 };
 use bota_proto::{Angle, DamageKind, EffectId, Inflictor, Target, Team};
 
-use crate::game::{Entity, Level, Modifier, World};
+use crate::game::{Entity, Level, Modifier, TrackingPayload, TrackingProjectile, World};
 
 /// Who casts what, at which level.
 #[derive(Clone, Copy)]
@@ -52,7 +51,9 @@ impl World {
             Act::Roar(spec) => self.start_roar(cast, spec),
             Act::Eggs(eggs) => self.lay_radigull_eggs(cast, eggs, target),
             Act::Stomp { .. } => self.stomp(cast, act),
-            Act::Bolt { .. } => self.bolt(cast, act, target),
+            Act::Bolt { speed, .. } | Act::Ricochet { speed, .. } | Act::Burn { speed, .. } => {
+                self.launch_neutral_tracking(cast, target, speed)
+            }
             Act::Chain { .. } => self.chain_lightning(cast, act, target),
             Act::Summon { .. } => self.summon(cast, act),
             Act::Enrage { ms, .. } => {
@@ -68,7 +69,6 @@ impl World {
             Act::Purge { .. } => self.purge(cast, act, target),
             Act::Tornado { .. } => self.tornado(cast, act, target),
             Act::Pulses { .. } => self.pulses(cast, act),
-            Act::Ricochet { .. } => self.ricochet(cast, act, target),
             Act::Leap { leaps, .. } => {
                 assert!(leaps > 0, "a leaping spell leaps at least once");
                 self.start_leap(cast.caster, cast.ability, cast.level, leaps - 1)
@@ -79,12 +79,9 @@ impl World {
                 self.neutral_mana_burn(cast, base, int_milli, target)
             }
             Act::IceArmor { armor, ms } => self.neutral_ice_armor(cast, armor, ms, target),
-            Act::Burn {
-                dps,
-                ms,
-                building_pct,
-            } => self.neutral_burn(cast, dps, ms, building_pct, target),
-            Act::Vex { speed, ms } => self.neutral_vex(cast, at_level(&speed, level), ms, target),
+            Act::Vex { speed, .. } => {
+                self.launch_neutral_tracking(cast, target, at_level(&speed, level))
+            }
             Act::TakeOff {
                 move_penalty_pct, ..
             } => self.neutral_take_off(cast, move_penalty_pct),
@@ -179,73 +176,156 @@ impl World {
         true
     }
 
-    fn neutral_burn(
+    pub(super) fn launch_neutral_tracking(
         &mut self,
         cast: Cast,
-        dps: bota_core::FourLevels,
-        ms: i32,
-        building_pct: i32,
         target: Target,
+        speed: i32,
     ) -> bool {
         let Some(on) = self.foe_aimed_at(cast, target) else {
             return false;
         };
-        if !self.spell_reaches(cast.ability.id(), on) {
-            return true;
-        }
-        let raw_dps = at_level(&dps, cast.level);
-        let is_building = self
-            .kind
-            .get(on)
-            .is_some_and(|k| bota_core::kind_def(*k).structure);
-        let eff_dps = if is_building {
-            raw_dps * building_pct / 100
-        } else {
-            raw_dps
+        self.spawn_unit_tracking(
+            cast.caster,
+            on,
+            speed,
+            TrackingPayload::Neutral {
+                ability: cast.ability.id(),
+                level: cast.level,
+                reflected: self.item_wave_c.reflecting,
+                damage_amp_bp: self.outgoing_spell_amp_bp(Some(cast.caster), DamageKind::Magical),
+            },
+        )
+    }
+
+    pub(super) fn neutral_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
+        let TrackingPayload::Neutral {
+            ability,
+            level,
+            reflected,
+            damage_amp_bp,
+        } = proj.payload
+        else {
+            return;
         };
-        if eff_dps > 0 {
-            let amount =
-                (eff_dps * rules::BURN_PERIOD_TICKS as i32 / rules::TICKS_PER_SECOND as i32).max(1);
-            self.put_modifier(
-                on,
-                Modifier::new(
+        let Some(neutral) = NeutralAbility::of(ability) else {
+            return;
+        };
+        let Spell::Cast { act, .. } = *neutral.spell() else {
+            return;
+        };
+        let on = proj.target;
+        let side = self.team.get(missile).copied().unwrap_or(Team::Neutral);
+        self.emit_projectile_landed(
+            missile,
+            Inflictor::Ability(ability),
+            proj.owner,
+            on,
+            proj.last_pos,
+        );
+        if self.team.get(on) == Some(&side)
+            || !self.spell_can_hit(ability, on)
+            || (neutral.entry().def.block == bota_core::BlockTiming::Impact
+                && self.check_ability_spell_shield(proj.owner, on, ability, level, side, reflected))
+        {
+            return;
+        }
+        let cast = Cast {
+            caster: proj.owner,
+            ability: neutral,
+            level,
+        };
+        let (modifier, ms) = match act {
+            Act::Bolt {
+                hero_damage,
+                other_damage,
+                root,
+                ms,
+                ..
+            } => {
+                let damage = if self.is_hero(on) {
+                    hero_damage
+                } else {
+                    other_damage
+                };
+                self.push_spell_hit(
+                    Some(proj.owner),
+                    ability,
+                    on,
+                    damage,
+                    DamageKind::Magical,
+                    damage_amp_bp,
+                );
+                (
+                    if root {
+                        ModifierKind::Rooted
+                    } else {
+                        ModifierKind::Stunned
+                    },
+                    ms,
+                )
+            }
+            Act::Ricochet {
+                bounces, delay_ms, ..
+            } => {
+                self.start_ricochet(
+                    cast,
+                    on,
+                    proj.last_pos,
+                    side,
+                    at_level(&bounces, level),
+                    delay_ms,
+                );
+                return;
+            }
+            Act::Burn {
+                dps,
+                ms,
+                building_pct,
+                ..
+            } => {
+                let mut dps = at_level(&dps, level);
+                if self
+                    .kind
+                    .get(on)
+                    .is_some_and(|&kind| bota_core::kind_def(kind).structure)
+                {
+                    dps = dps * building_pct / 100;
+                }
+                if dps <= 0 {
+                    return;
+                }
+                let amount =
+                    (dps * rules::BURN_PERIOD_TICKS as i32 / rules::TICKS_PER_SECOND as i32).max(1);
+                (
                     ModifierKind::Burning {
                         amount,
                         kind: DamageKind::Magical,
                         lethal: true,
                     },
-                    Some(cast.caster),
+                    ms,
+                )
+            }
+            Act::Vex { ms, .. } => (
+                ModifierKind::Control {
+                    control: bota_core::Control::Silence,
+                    effect: EffectId::FEL_BEAST_HAUNT,
+                },
+                ms,
+            ),
+            _ => return,
+        };
+        if ms > 0 {
+            self.put_modifier(
+                on,
+                Modifier::new(
+                    modifier,
+                    Some(proj.owner),
                     cast.inflictor(),
                     Some(ticks_of_ms(ms)),
                 ),
             );
         }
-        true
-    }
-
-    fn neutral_vex(&mut self, cast: Cast, speed: i32, ms: i32, target: Target) -> bool {
-        let Some(on) = self.foe_aimed_at(cast, target) else {
-            return false;
-        };
-        self.spawn_spell_projectile(
-            cast.caster,
-            on,
-            cast.ability.id(),
-            speed,
-            true,
-            0,
-            DamageKind::Magical,
-            0,
-            Some(ModifierKind::Control {
-                control: bota_core::Control::Silence,
-                effect: EffectId::FEL_BEAST_HAUNT,
-            }),
-            ticks_of_ms(ms),
-            0,
-            false,
-            true,
-        );
-        true
     }
 
     fn neutral_take_off(&mut self, cast: Cast, move_penalty_pct: bota_core::FourLevels) -> bool {

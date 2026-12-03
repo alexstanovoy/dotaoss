@@ -961,13 +961,8 @@ fn assert_cross_kit_reset(world: &mut World, kit_a: &DraftedKit, i: usize) {
         HEROES[i].key
     );
     assert!(
-        !world
-            .owned_effects
-            .records
-            .linear_waves
-            .iter()
-            .any(|w| w.owner == reset_unit),
-        "ResetHero leaked linear_waves for {}",
+        !world.ground_wave.iter().any(|(_, w)| w.owner == reset_unit),
+        "ResetHero leaked ground waves for {}",
         HEROES[i].key
     );
     assert!(

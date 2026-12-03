@@ -474,26 +474,16 @@ impl World {
         self.fell_trees_along(to, to, widened_r, caster);
 
         self.spawn_ground_zone(GroundZone {
-            owner: caster,
-            team: side,
-            ability: Ab::MIDNIGHT_PULSE,
-            center: to,
-            radius,
-            remaining_ticks: duration,
             interval_ticks: tick_rate,
             next_tick_in: tick_rate,
             damage: base_damage,
-            damage_kind: Dk::Magical,
             damage_amp_bp: amp,
-            is_heal: false,
             affect_enemies: true,
-            affect_allies: false,
-            heroes_only: false,
             pierces_bkb: true,
-            vision_radius: 0,
             modifier: None,
-            // Encode `damage_percent` in `modifier_ticks` for `pulse_ground_zone`.
+            // Encode `damage_percent` in `modifier_ticks` for `pulse_ground_zone`.,
             modifier_ticks: dmg_pct,
+            ..GroundZone::new(caster, side, Ab::MIDNIGHT_PULSE, to, radius, duration)
         });
         true
     }

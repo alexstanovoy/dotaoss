@@ -1,33 +1,23 @@
 //! Snowball Shot: a hit that bounces from unit to unit, of either side.
 
 use bota_core::{Act, NeutralAbility, Spell, at_level, rules, ticks_of_ms};
-use bota_proto::{Angle, DamageKind, Fixed, Target};
+use bota_proto::{Angle, DamageKind, Fixed, Team, Vec2};
 
 use crate::game::{Bouncer, Entity, Purpose, World, wire_id};
 
 use super::spell::Cast;
 
 impl World {
-    /// Hits the unit aimed at, and sets the shot bouncing on from it. The missile's flight is not
-    /// modelled: the hit lands as the cast goes off.
-    pub(super) fn ricochet(&mut self, cast: Cast, act: Act, target: Target) -> bool {
-        let Act::Ricochet {
-            bounces, delay_ms, ..
-        } = act
-        else {
-            return false;
-        };
-        let (Some(on), Some(side)) = (
-            self.foe_aimed_at(cast, target),
-            self.team.get(cast.caster).copied(),
-        ) else {
-            return false;
-        };
-        let Some(at) = self.pos(on) else {
-            return false;
-        };
+    pub(super) fn start_ricochet(
+        &mut self,
+        cast: Cast,
+        on: Entity,
+        at: Vec2,
+        side: Team,
+        left: i32,
+        delay_ms: i32,
+    ) {
         self.seed_hit(cast, on);
-        let left = at_level(&bounces, cast.level);
         if left > 0 {
             let marker = self.spawn_placed(at, Angle::default(), side);
             self.bouncer.insert(
@@ -42,7 +32,6 @@ impl World {
                 },
             );
         }
-        true
     }
 
     /// What the shot does to a unit it reaches: damage and a slow to a foe of the caster, a heal

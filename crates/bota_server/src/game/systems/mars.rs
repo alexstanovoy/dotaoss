@@ -464,25 +464,20 @@ impl World {
                         ModFlags::NONE,
                     );
                     self.spawn_ground_zone(GroundZone {
-                        owner: sp.owner,
-                        team: sp.team,
-                        ability: Ab::MARS_SPEAR,
-                        center: next,
-                        radius: sp.shard_trail_radius,
-                        remaining_ticks: sp.shard_trail_ticks,
                         interval_ticks: sp.shard_interval,
-                        next_tick_in: 1,
                         damage: pulse_dmg,
-                        damage_kind: Dk::Magical,
                         damage_amp_bp: sp.damage_amp_bp,
-                        is_heal: false,
                         affect_enemies: true,
-                        affect_allies: false,
-                        pierces_bkb: false,
-                        heroes_only: false,
                         modifier: Some(burn),
                         modifier_ticks: sp.shard_linger_ticks,
-                        vision_radius: 0,
+                        ..GroundZone::new(
+                            sp.owner,
+                            sp.team,
+                            Ab::MARS_SPEAR,
+                            next,
+                            sp.shard_trail_radius,
+                            sp.shard_trail_ticks,
+                        )
                     });
                 }
             }

@@ -1156,6 +1156,12 @@ mod shard_07 {
 
         fn place(&mut self, seat: usize, at: Vec2) {
             self.cheat(seat, Cheat::Teleport { at });
+            self.order(
+                seat,
+                Order::Attack {
+                    target: Target::None,
+                },
+            );
         }
 
         fn learn(&mut self, seat: usize, ability: AbilityId) {
@@ -2309,6 +2315,19 @@ mod shard_11 {
                 self.hero(seat).team,
                 "setup: {helm_key} took control of the neutral"
             );
+            // Start the travel measurement at full health to exclude fractional regeneration.
+            let side = unit.team;
+            for other in 0..self.streams.len() {
+                if self.hero(other).team != side {
+                    self.cheat(
+                        other,
+                        Cheat::SetPools {
+                            health: 100,
+                            mana: 100,
+                        },
+                    );
+                }
+            }
             (raw, handle)
         }
     }

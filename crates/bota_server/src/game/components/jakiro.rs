@@ -2,7 +2,7 @@
 //! active Ice Paths, Macropyre zones, and Double Trouble second-attack shots.
 //! Contributes zero bytes to `World`'s state hash when empty.
 
-use bota_proto::{DamageKind, Fixed, Team, Vec2};
+use bota_proto::{DamageKind, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
@@ -29,8 +29,8 @@ pub struct PendingDualBreathFire {
     pub team: Team,
     pub origin: Vec2,
     pub dir: Vec2,
-    pub total_distance: Fixed,
-    pub speed_per_tick: Fixed,
+    pub distance: i32,
+    pub speed: i32,
     pub start_radius: i32,
     pub end_radius: i32,
     pub ticks_left: u16,

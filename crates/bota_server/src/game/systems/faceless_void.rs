@@ -10,13 +10,14 @@ use bota_core::{
     rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, SlotId, Target,
-    Team, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Entity, InstantAttackSpec, Landed, PseudoRandom, Purpose, RemovalReason, World, wire_id,
+    Entity, GroundZone, InstantAttackSpec, Landed, PseudoRandom, Purpose, RemovalReason, World,
+    wire_id,
 };
 use bota_core::heroes::faceless_void::data::{
     FACELESS_VOID_CHRONOSPHERE_V, FACELESS_VOID_DISTORTION_FIELD_V, FACELESS_VOID_TIME_DILATION_V,
@@ -89,19 +90,6 @@ pub struct DelayedTimeLock {
     pub depth: u8,
 }
 
-/// Active Chronosphere dome freezing all non-exempt units and hastening the caster.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct ChronosphereDome {
-    pub caster: Entity,
-    pub owner_slot: Option<SlotId>,
-    pub team: Team,
-    pub center: Vec2,
-    pub radius: i32,
-    pub vision_radius: i32,
-    pub bonus_as: i16,
-    pub expires_tick: u32,
-}
-
 /// Match-scoped Faceless Void runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x71)]
@@ -111,7 +99,6 @@ pub struct FacelessVoidState {
     pub reverse_anchors: Vec<ReverseTimeWalkAnchor>,
     pub dilations: Vec<TimeDilationTracker>,
     pub delayed_locks: Vec<DelayedTimeLock>,
-    pub chronospheres: Vec<ChronosphereDome>,
 }
 
 impl FacelessVoidState {
@@ -126,14 +113,12 @@ impl FacelessVoidState {
             reverse_anchors,
             dilations,
             delayed_locks,
-            chronospheres,
         } = self;
         damage_history.is_empty()
             && dashes.is_empty()
             && reverse_anchors.is_empty()
             && dilations.is_empty()
             && delayed_locks.is_empty()
-            && chronospheres.is_empty()
     }
 }
 
@@ -468,38 +453,36 @@ impl World {
             .to_int();
         let dur = self.lv_ticks(fv, &d.duration, lvl);
         let bonus_as = self.lv_int(fv, &d.bonus_attack_speed, lvl) as i16;
-        let owner_slot = self.owner.get(fv).copied();
-
-        if self.faceless_void.chronospheres.len() >= MAX_CHRONOSPHERES {
-            self.faceless_void.chronospheres.remove(0);
-        }
-        let dome = ChronosphereDome {
-            caster: fv,
-            owner_slot,
-            team: side,
-            center: to,
-            radius,
+        self.owned_effects
+            .records
+            .ground_zones
+            .trim_matches(MAX_CHRONOSPHERES - 1, |zone| {
+                zone.ability == Ab::CHRONOSPHERE
+            });
+        let zone = GroundZone {
             vision_radius: vision_r,
-            bonus_as,
-            expires_tick: self.tick.saturating_add(dur),
+            true_sight_radius: radius,
+            modifier: Some(Mk::stat_mod(
+                Ef::CHRONOSPHERE_SELFBUFF,
+                StatDelta {
+                    move_speed: 1000,
+                    attack_speed: bonus_as,
+                    ..StatDelta::ZERO
+                },
+                ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
+            )),
+            ..GroundZone::new(fv, side, Ab::CHRONOSPHERE, to, radius, dur)
         };
-        self.faceless_void.chronospheres.push(dome);
-        self.apply_chronosphere_dome(dome);
+        self.apply_chronosphere(&zone);
+        self.spawn_ground_zone(zone);
         true
     }
 
-    fn apply_chronosphere_dome(&mut self, dome: ChronosphereDome) {
-        let reach = r::units(dome.radius);
+    pub(super) fn apply_chronosphere(&mut self, zone: &GroundZone) {
+        let reach = r::units(zone.radius);
         let freeze = Mk::state(Ef::CHRONOSPHERE_FREEZE, ModFlags::STUNNED);
-        let self_buff = Mk::stat_mod(
-            Ef::CHRONOSPHERE_SELFBUFF,
-            StatDelta {
-                move_speed: 1000,
-                attack_speed: dome.bonus_as,
-                ..StatDelta::ZERO
-            },
-            ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
-        );
+        let buff = zone.modifier.expect("chronosphere caster buff");
+        let owner_slot = self.owner.get(zone.owner).copied();
         let units: Vec<Entity> = self
             .entities
             .iter()
@@ -507,52 +490,33 @@ impl World {
                 self.alive(e)
                     && !self.is_out_of_world(e)
                     && self.stats.get(e).is_none_or(|s| !s.invulnerable)
-                    && self.pos(e).is_some_and(|p| p.within(dome.center, reach))
+                    && self.pos(e).is_some_and(|p| p.within(zone.center, reach))
             })
             .collect();
         for u in units {
-            let kind = if self.owns_chronosphere_unit(dome, u) {
-                self_buff
+            let kind = if u == zone.owner
+                || (owner_slot.is_some()
+                    && self.owner.get(u) == owner_slot.as_ref()
+                    && !matches!(self.kind.get(u), Some(UnitKind::Courier | UnitKind::Ward)))
+            {
+                buff
             } else if self.carried_level(u, Ab::DISTORTION_FIELD) > 0 {
                 continue;
             } else {
                 freeze
             };
-            self.apply_ability_stat_mod(u, kind, Some(dome.caster), Ab::CHRONOSPHERE, Some(2));
+            self.apply_ability_stat_mod(u, kind, Some(zone.owner), Ab::CHRONOSPHERE, Some(2));
         }
-    }
-
-    fn owns_chronosphere_unit(&self, dome: ChronosphereDome, unit: Entity) -> bool {
-        unit == dome.caster
-            || (dome.owner_slot.is_some()
-                && self.owner.get(unit) == dome.owner_slot.as_ref()
-                && !matches!(
-                    self.kind.get(unit),
-                    Some(UnitKind::Courier | UnitKind::Ward)
-                ))
     }
 
     pub(crate) fn time_dilation_paused(&self, unit: Entity) -> bool {
         self.has_effect(unit, Ef::TIME_DILATION_SLOW)
             && self.pos(unit).is_some_and(|at| {
-                self.faceless_void.chronospheres.iter().any(|&dome| {
-                    self.tick < dome.expires_tick && at.within(dome.center, r::units(dome.radius))
+                self.owned_effects.records.ground_zones.iter().any(|zone| {
+                    zone.ability == Ab::CHRONOSPHERE
+                        && at.within(zone.center, r::units(zone.radius))
                 })
             })
-    }
-
-    pub(crate) fn chronosphere_sights(
-        &self,
-    ) -> impl Iterator<Item = (Team, Vec2, i32, i32, bool)> + '_ {
-        self.faceless_void.chronospheres.iter().map(|dome| {
-            (
-                dome.team,
-                dome.center,
-                dome.vision_radius,
-                dome.radius,
-                true,
-            )
-        })
     }
 
     /// E — Time Lock: deterministic PRNG bash dealing bonus Magical damage, BKB-piercing Stun,
@@ -695,7 +659,6 @@ impl World {
 
         self.tick_time_walk_dashes(now);
         self.tick_delayed_time_locks(now);
-        self.tick_chronospheres(now);
     }
 
     fn tick_time_walk_dashes(&mut self, now: u32) {
@@ -806,21 +769,8 @@ impl World {
         }
     }
 
-    fn tick_chronospheres(&mut self, now: u32) {
-        if self.faceless_void.chronospheres.is_empty() {
-            return;
-        }
-        self.faceless_void
-            .chronospheres
-            .retain(|c| c.expires_tick > now);
-        let domes = self.faceless_void.chronospheres.clone();
-        for dome in domes {
-            self.apply_chronosphere_dome(dome);
-        }
-    }
-
     /// Cleans up Faceless Void state on death, reincarnation, ResetHero, or despawn.
-    pub(crate) fn teardown_faceless_void(&mut self, entity: Entity, full: bool) {
+    pub(crate) fn teardown_faceless_void(&mut self, entity: Entity) {
         self.faceless_void
             .damage_history
             .retain(|e| e.unit != entity);
@@ -832,10 +782,5 @@ impl World {
         self.faceless_void
             .delayed_locks
             .retain(|l| l.attacker != entity && l.target != entity);
-        if full {
-            self.faceless_void
-                .chronospheres
-                .retain(|c| c.caster != entity);
-        }
     }
 }

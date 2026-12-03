@@ -34,17 +34,27 @@ pub struct ChannelingMeteor {
     pub impact_hp_pct: i32,
 }
 
-/// A falling Meteor Hammer / Starforge meteor waiting `land_time` (`0.5s` = 15 ticks).
+/// A meteor scheduled to apply its payload after the cast.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PendingMeteor {
     pub caster: Entity,
     pub team: Team,
-    pub item: ItemId,
-    pub at: Vec2,
-    pub radius: i32,
-    pub impact_hp_pct: i32,
     pub land_tick: u32,
     pub damage_amp_bp: i32,
+    pub payload: MeteorPayload,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub enum MeteorPayload {
+    #[state_hash(tag = 0)]
+    Item {
+        item: ItemId,
+        at: Vec2,
+        radius: i32,
+        impact_hp_pct: i32,
+    },
+    #[state_hash(tag = 1)]
+    Starfall { target: Entity, damage: i32 },
 }
 
 /// Per-seat Aeon Disk Combo Breaker proc count (`0..=3`, indexing escalating cooldowns).

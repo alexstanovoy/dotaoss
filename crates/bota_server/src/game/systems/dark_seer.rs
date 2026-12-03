@@ -549,25 +549,20 @@ impl World {
                         ModFlags::NONE,
                     );
                     self.spawn_ground_zone(GroundZone {
-                        owner: tr.owner,
-                        team: tr.team,
-                        ability: Ab::SURGE,
-                        center: cur,
-                        radius: tr.trail_radius,
-                        remaining_ticks: tr.trail_duration,
                         interval_ticks: tr.trail_interval,
-                        next_tick_in: 1,
                         damage: tr.trail_pulse_dmg,
-                        damage_kind: Dk::Magical,
                         damage_amp_bp: tr.damage_amp_bp,
-                        is_heal: false,
                         affect_enemies: true,
-                        affect_allies: false,
-                        pierces_bkb: false,
-                        heroes_only: false,
                         modifier: Some(slow),
                         modifier_ticks: u32::from(tr.trail_interval) + 3,
-                        vision_radius: 0,
+                        ..GroundZone::new(
+                            tr.owner,
+                            tr.team,
+                            Ab::SURGE,
+                            cur,
+                            tr.trail_radius,
+                            tr.trail_duration,
+                        )
                     });
                 }
             }

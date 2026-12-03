@@ -505,7 +505,11 @@ fn time_dilation_uses_742a_damage_and_live_cooldowns_and_pauses_in_chronosphere(
         f.hp(f.foe) < hp,
         "the periodic damage continues while the duration is paused"
     );
-    f.world.faceless_void.chronospheres.clear();
+    f.world
+        .owned_effects
+        .records
+        .ground_zones
+        .retain(|zone| zone.ability != Ab::CHRONOSPHERE);
     f.step(1);
     assert_eq!(dilation_on(&f.world, f.foe), (9, 174));
 

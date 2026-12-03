@@ -227,7 +227,7 @@ impl World {
             .stones
             .iter()
             .enumerate()
-            .filter(|(_, s)| s.remaining_ticks > 0 && s.pos.within(center, lim))
+            .filter(|(_, s)| self.alive(s.id) && s.pos.within(center, lim))
             .min_by_key(|(_, s)| (s.pos.distance_squared(center), s.id))
             .map(|(i, _)| i)
     }
@@ -286,21 +286,24 @@ impl World {
             return false;
         }
         self.evict_excess_stones(caster);
-        self.earth_spirit.next_stone_id = self.earth_spirit.next_stone_id.saturating_add(1).max(1);
-        let id = self.earth_spirit.next_stone_id;
         let dur = self
             .lv_ticks(caster, &EARTH_SPIRIT_STONE_CALLER_V.duration, 0)
             .max(1);
+        let id = self.spawn_remnant_unit(caster, AbilityId::STONE_CALLER, aim, dur);
         self.earth_spirit.stones.push(StoneRemnant {
             id,
             owner: caster,
             pos: aim,
-            remaining_ticks: dur,
             magnetized: false,
             explosion_left: 0,
         });
         self.ensure_stats(caster);
         true
+    }
+
+    fn remove_stone(&mut self, index: usize) {
+        let stone = self.earth_spirit.stones.remove(index);
+        self.despawn(stone.id);
     }
 
     fn evict_excess_stones(&mut self, caster: Entity) {
@@ -317,10 +320,10 @@ impl World {
                 .iter()
                 .position(|s| s.owner == caster)
         {
-            self.earth_spirit.stones.remove(index);
+            self.remove_stone(index);
         }
         if self.earth_spirit.stones.len() >= MAX_STONE_REMNANTS {
-            self.earth_spirit.stones.remove(0);
+            self.remove_stone(0);
         }
     }
 
@@ -328,7 +331,7 @@ impl World {
     fn push_kick(
         &mut self,
         owner: Entity,
-        stone_id: Option<u32>,
+        stone_id: Option<Entity>,
         unit: Option<Entity>,
         pos: Vec2,
         dir: (i32, i32),
@@ -667,7 +670,7 @@ impl World {
     fn push_pull(
         &mut self,
         owner: Entity,
-        stone_id: Option<u32>,
+        stone_id: Option<Entity>,
         unit: Option<Entity>,
         pos: Vec2,
         target_pos: Vec2,
@@ -791,7 +794,7 @@ impl World {
             let stone = self.earth_spirit.stones[index];
             let cooldown = self.cooldown_after_rate(caster, 5 * rules::TICKS_PER_SECOND);
             self.validate_point_cast(caster, AbilityId::PETRIFY, Target::Pos(stone.pos), None)?;
-            self.earth_spirit.stones.remove(index);
+            self.remove_stone(index);
             self.grant_stone_used_buff(caster);
             self.shatter_petrify(caster, stone.pos, self.petrify_shatter(caster, caster));
             return Some(CooldownAdjust::Set(cooldown));
@@ -958,7 +961,7 @@ impl World {
         }
     }
 
-    fn replace_earth_spirit_motion(&mut self, stone: Option<u32>, unit: Option<Entity>) {
+    fn replace_earth_spirit_motion(&mut self, stone: Option<Entity>, unit: Option<Entity>) {
         let matches = |stone_id, moved| {
             (stone.is_some() && stone_id == stone) || (unit.is_some() && moved == unit)
         };
@@ -1013,7 +1016,11 @@ impl World {
             }
         }
         if full {
-            self.earth_spirit.stones.retain(|s| s.owner != entity);
+            for index in (0..self.earth_spirit.stones.len()).rev() {
+                if self.earth_spirit.stones[index].owner == entity {
+                    self.remove_stone(index);
+                }
+            }
             self.death_prophet
                 .charges
                 .retain(|c| !(c.owner == entity && c.ability == AbilityId::STONE_CALLER));
@@ -1049,7 +1056,7 @@ impl World {
 
     fn move_earth_spirit_subject(
         &mut self,
-        stone: Option<u32>,
+        stone: Option<Entity>,
         unit: Option<Entity>,
         at: Vec2,
         remnant: bool,
@@ -1058,8 +1065,12 @@ impl World {
             let Some(stone) = self.earth_spirit.stones.iter_mut().find(|s| s.id == id) else {
                 return false;
             };
-            stone.pos = at;
-            return true;
+            if let Some(transform) = self.transform.get_mut(id) {
+                transform.pos = at;
+                stone.pos = at;
+                return true;
+            }
+            return false;
         }
         let Some(unit) =
             unit.filter(|&u| self.alive(u) && (!remnant || self.earth_spirit_petrified(u)))
@@ -1138,7 +1149,7 @@ impl World {
         if !roll.boosted
             && let Some(index) = self.find_nearest_stone(at, roll.radius)
         {
-            self.earth_spirit.stones.remove(index);
+            self.remove_stone(index);
             self.grant_stone_used_buff(roll.caster);
             roll.boosted = true;
             roll.distance_left.raw = roll.distance_left.raw.saturating_mul(roll.rock_dist_mult);
@@ -1359,16 +1370,17 @@ impl World {
     }
 
     fn tick_earth_spirit_stones(&mut self) {
-        self.earth_spirit.stones.retain_mut(|s| {
-            s.remaining_ticks = s.remaining_ticks.saturating_sub(1);
-            if s.magnetized {
-                s.explosion_left = s.explosion_left.saturating_sub(1);
-                if s.explosion_left == 0 {
-                    return false;
+        for index in (0..self.earth_spirit.stones.len()).rev() {
+            let stone = &mut self.earth_spirit.stones[index];
+            if !self.entities.contains(stone.id) {
+                self.earth_spirit.stones.remove(index);
+            } else if stone.magnetized {
+                stone.explosion_left = stone.explosion_left.saturating_sub(1);
+                if stone.explosion_left == 0 {
+                    self.remove_stone(index);
                 }
             }
-            s.remaining_ticks > 0
-        });
+        }
     }
 }
 

@@ -28,10 +28,9 @@ pub const MAX_EARTH_SPIRIT_PETRIFIES: usize = 16;
 /// An invulnerable Stone Remnant placed on the map by Stone Caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StoneRemnant {
-    pub id: u32,
+    pub id: Entity,
     pub owner: Entity,
     pub pos: Vec2,
-    pub remaining_ticks: u32,
     pub magnetized: bool,
     pub explosion_left: u32,
 }
@@ -40,7 +39,7 @@ pub struct StoneRemnant {
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct KickedStone {
     pub owner: Entity,
-    pub stone_id: Option<u32>,
+    pub stone_id: Option<Entity>,
     pub unit: Option<Entity>,
     pub pos: Vec2,
     pub dir_x: i32,
@@ -80,7 +79,7 @@ pub struct RollingBoulderState {
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GeomagneticPull {
     pub owner: Entity,
-    pub stone_id: Option<u32>,
+    pub stone_id: Option<Entity>,
     pub unit: Option<Entity>,
     pub pos: Vec2,
     pub target_pos: Vec2,
@@ -120,7 +119,6 @@ pub struct MagnetizeClock {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x6F)]
 pub struct EarthSpiritState {
-    pub next_stone_id: u32,
     pub stones: Vec<StoneRemnant>,
     pub kicks: Vec<KickedStone>,
     pub rolls: Vec<RollingBoulderState>,
@@ -131,9 +129,7 @@ pub struct EarthSpiritState {
 
 impl EarthSpiritState {
     pub fn is_idle(&self) -> bool {
-        // Stone identifiers are issued on cast.
         let Self {
-            next_stone_id: _,
             stones,
             kicks,
             rolls,

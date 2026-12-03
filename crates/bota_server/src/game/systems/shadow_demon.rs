@@ -4,16 +4,16 @@
 
 use bota_core::heroes::shadow_demon::data::SHADOW_DEMON_SHADOW_POISON;
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules,
+    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Landed, LinearWave, Modifier, RemovalReason, World,
+    CooldownAdjust, Dispel, DispelPower, Landed, Modifier, RemovalReason, WaveSpell, World,
 };
 use bota_core::heroes::shadow_demon::data::{
     SHADOW_DEMON_DEMONIC_CLEANSE_V, SHADOW_DEMON_DEMONIC_PURGE_V, SHADOW_DEMON_DISRUPTION_V,
@@ -375,44 +375,29 @@ impl World {
             return false;
         };
         let idx = level.min(3);
-        let data = &SHADOW_DEMON_SHADOW_POISON;
-        let distance = rules::units(data.cast_range[0]);
-        let radius = self.lv_int(caster, &SHADOW_DEMON_SHADOW_POISON_V.radius, idx);
-        let facing = self
-            .transform
-            .get(caster)
-            .map_or(Default::default(), |tr| tr.facing);
-        let (x, y, _) = super::ground_wave::unit_dir_milli(from, to, facing);
-        self.spawn_linear_wave(LinearWave {
-            owner: caster,
-            team,
-            ability: Ab::SHADOW_POISON,
-            origin: from,
-            pos: from,
-            dir: Vec2 {
-                x: Fixed::from_ratio(x, 1000),
-                y: Fixed::from_ratio(y, 1000),
-            },
-            speed_per_tick: per_tick(rules::units(self.lv_int(
-                caster,
-                &SHADOW_DEMON_SHADOW_POISON_V.speed,
-                idx,
-            ))),
-            distance_left: distance,
-            total_distance: distance,
-            start_radius: radius,
-            end_radius: radius,
-            damage: self.lv_int(caster, &SHADOW_DEMON_SHADOW_POISON_V.hit_damage, idx),
-            damage_kind: Dk::Magical,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-            pierces_bkb: false,
-            modifier: None,
-            modifier_ticks: 0,
-            stun_ticks: 0,
-            hit: Vec::new(),
-            shadow_poison_level: Some(idx as u8),
-            vision_radius: self.lv_aoe(caster, &SHADOW_DEMON_SHADOW_POISON_V.vision_radius, idx),
-        });
+        let distance = SHADOW_DEMON_SHADOW_POISON.cast_range[0];
+        let data = &SHADOW_DEMON_SHADOW_POISON_V;
+        let radius = self.lv_aoe(caster, &data.radius, idx);
+        let speed = self.lv_int(caster, &data.speed, idx);
+        let vision = self.lv_aoe(caster, &data.vision_radius, idx);
+        let mut spell = WaveSpell::magical(
+            Ab::SHADOW_POISON,
+            self.lv_int(caster, &data.hit_damage, idx),
+            self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
+        );
+        spell.level = idx as u8;
+        let wave = self.spawn_spell_wave(
+            caster,
+            (from, to, team),
+            (distance, speed),
+            (radius, radius),
+            spell,
+            false,
+        );
+        self.ground_wave
+            .get_mut(wave)
+            .expect("active wave")
+            .vision_radius = vision;
         true
     }
 

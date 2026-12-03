@@ -252,25 +252,18 @@ impl World {
             .ability_duration(caster, AbilityId::UPHEAVAL, (lvl + 1) as u8)
             .max(1);
         self.spawn_ground_zone(GroundZone {
-            owner: caster,
-            team,
-            ability: AbilityId::UPHEAVAL,
-            center: aim,
-            radius,
-            remaining_ticks: channel_ticks + 1,
             interval_ticks: u16::MAX,
             next_tick_in: u16::MAX,
             damage: lvl as i32,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            is_heal: false,
-            affect_enemies: false,
-            affect_allies: false,
             pierces_bkb: true,
-            heroes_only: false,
-            modifier: None,
-            modifier_ticks: 0,
-            vision_radius: 0,
+            ..GroundZone::new(
+                caster,
+                team,
+                AbilityId::UPHEAVAL,
+                aim,
+                radius,
+                channel_ticks + 1,
+            )
         });
         Some(CooldownAdjust::None)
     }
@@ -309,25 +302,19 @@ impl World {
             .max(1);
         let delay_u16 = delay_ticks.min(u32::from(u16::MAX)) as u16;
         self.spawn_ground_zone(GroundZone {
-            owner: caster,
-            team,
-            ability: AbilityId::CHAOTIC_OFFERING,
-            center: aim,
-            radius: aoe,
-            remaining_ticks: delay_ticks,
             interval_ticks: delay_u16,
             next_tick_in: delay_u16,
             damage: level as i32,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            is_heal: false,
-            affect_enemies: false,
-            affect_allies: false,
             pierces_bkb: true,
-            heroes_only: false,
-            modifier: None,
             modifier_ticks: stun_ticks,
-            vision_radius: 0,
+            ..GroundZone::new(
+                caster,
+                team,
+                AbilityId::CHAOTIC_OFFERING,
+                aim,
+                aoe,
+                delay_ticks,
+            )
         });
         true
     }

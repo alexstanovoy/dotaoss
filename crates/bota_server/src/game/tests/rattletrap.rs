@@ -207,10 +207,10 @@ fn overclocking_jetpack_toggle_and_reset_hero_teardown() {
     f.step(15);
     assert!(
         f.world
-            .rattletrap
-            .rockets
+            .ground_wave
             .iter()
-            .any(|rocket| rocket.pos != f.pos(f.hero))
+            .any(|(entity, wave)| wave.payload.ability() == Ab::ROCKET_FLARE
+                && f.pos(entity) != f.pos(f.hero))
     );
     f.world.cheats = true;
     f.order(
@@ -222,7 +222,7 @@ fn overclocking_jetpack_toggle_and_reset_hero_teardown() {
     f.step(2);
     assert!(f.world.rattletrap.battery.is_empty());
     assert!(f.world.rattletrap.cog_rings.is_empty());
-    assert!(f.world.rattletrap.rockets.is_empty());
+    assert!(f.world.rocket_count() == 0);
     assert!(f.world.rattletrap.hooks.is_empty());
 }
 
@@ -387,18 +387,33 @@ fn overclocking_rockets_are_staggered_clamped_and_get_full_bonus() {
     let edge = clamp_to_map(Vec2::from_ints(32000, 32000));
     f.cast(0, 2, Target::Pos(edge));
     for _ in 0..40 {
-        if !f.world.rattletrap.rockets.is_empty() {
+        if f.world.rocket_count() != 0 {
             break;
         }
         f.step(1);
     }
-    let rockets = &f.world.rattletrap.rockets;
+    let mut rockets: Vec<_> = f
+        .world
+        .ground_wave
+        .iter()
+        .filter_map(|(_, wave)| {
+            let Some(crate::game::WaveArrival::Rocket(rocket)) = wave.on_arrive else {
+                return None;
+            };
+            Some((
+                wave.launch_at,
+                wave.destination.expect("rocket destination"),
+                rocket,
+            ))
+        })
+        .collect();
+    rockets.sort_by_key(|&(launch, _, _)| launch);
     assert_eq!(rockets.len(), 3);
     let gap = bota_core::ticks_of_ms(150);
-    assert_eq!(rockets[1].launch_at - rockets[0].launch_at, gap);
-    assert_eq!(rockets[2].launch_at - rockets[1].launch_at, gap);
-    for rocket in rockets {
-        assert_eq!(rocket.target, clamp_to_map(rocket.target));
+    assert_eq!(rockets[1].0 - rockets[0].0, gap);
+    assert_eq!(rockets[2].0 - rockets[1].0, gap);
+    for (_, target, rocket) in rockets {
+        assert_eq!(target, clamp_to_map(target));
         assert_eq!(rocket.damage, 270);
         assert_eq!(rocket.vision_ticks, 243);
         assert_eq!(rocket.slow_ticks, 16);
@@ -444,15 +459,18 @@ fn rocket_flare_requires_room_for_the_whole_overclocked_volley() {
 
     assert!(f.world.cast_overclocking(f.hero));
     assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_none());
-    assert_eq!(f.world.rattletrap.rockets.len(), MAX_ROCKET_FLARES - 2);
+    assert_eq!(f.world.rocket_count(), MAX_ROCKET_FLARES - 2);
 
-    f.world
-        .rattletrap
-        .rockets
-        .pop()
-        .expect("an in-flight rocket");
+    let rocket = f
+        .world
+        .ground_wave
+        .iter()
+        .find(|(_, wave)| wave.payload.ability() == Ab::ROCKET_FLARE)
+        .expect("an in-flight rocket")
+        .0;
+    assert!(f.world.despawn(rocket));
     assert!(f.world.cast_rocket_flare(f.hero, 0, target).is_some());
-    assert_eq!(f.world.rattletrap.rockets.len(), MAX_ROCKET_FLARES);
+    assert_eq!(f.world.rocket_count(), MAX_ROCKET_FLARES);
 }
 
 #[test]

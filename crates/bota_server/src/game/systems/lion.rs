@@ -64,23 +64,19 @@ impl World {
         } else {
             WaveShape::Line { half_width }
         };
-        let wave = GroundWave {
-            owner: caster,
-            origin: from,
-            dir_x_milli,
-            dir_y_milli,
-            traveled: 0,
+        let wave = GroundWave::new(
+            caster,
+            from,
+            (dir_x_milli, dir_y_milli),
             max_distance,
-            speed: rules::EARTH_SPIKE_SPEED,
+            rules::EARTH_SPIKE_SPEED,
             shape,
-            pierces_immunity: false,
-            struck: Vec::new(),
-            payload: WavePayload::EarthSpike {
+            WavePayload::EarthSpike {
                 damage: bota_core::ability_rank_value(&rules::EARTH_SPIKE_DAMAGE, level),
                 damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
                 stun_ticks: bota_core::ability_rank_value(&rules::EARTH_SPIKE_STUN_TICKS, level),
             },
-        };
+        );
         self.spawn_ground_wave(facing, side, wave);
         true
     }

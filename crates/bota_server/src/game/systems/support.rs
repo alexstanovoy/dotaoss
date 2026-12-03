@@ -409,6 +409,11 @@ impl World {
             }
         }
         match def.effect {
+            bota_core::UseSpec::ForcePush(kind @ bota_core::ForceKind::Harpoon { .. })
+                if !ally && self.alive(proj.owner) && !self.is_spell_blocked(target, false) =>
+            {
+                self.apply_force_push(proj.owner, item, target, kind, true);
+            }
             bota_core::UseSpec::TargetEffect(spec) => {
                 let dispels_cyclone = !ally
                     && spec.enemy_grants.iter().any(|&i| {

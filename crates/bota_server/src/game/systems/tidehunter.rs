@@ -97,13 +97,11 @@ impl World {
             };
             let (dx, dy, wf) = unit_dir_milli(orig, spot, face);
             let aoe = self.widened_units_of(c, r::GUSH_SCEPTER_AOE);
-            let pay = WavePayload::GushWave {
-                gush,
-                vision_radius: aoe,
-            };
+            let pay = WavePayload::GushWave { gush };
             let sh = WaveShape::Line { half_width: aoe };
             let (dist, spd) = (r::GUSH_SCEPTER_RANGE, r::GUSH_SCEPTER_SPEED);
-            let w = GroundWave::new(c, orig, (dx, dy), dist, spd, sh, pay);
+            let mut w = GroundWave::new(c, orig, (dx, dy), dist, spd, sh, pay);
+            w.vision_radius = aoe;
             self.spawn_ground_wave(wf, side, w);
             return true;
         }

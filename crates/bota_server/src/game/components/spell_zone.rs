@@ -1,19 +1,13 @@
-//! Generic bounded ground zones, linear waves, and timed-summon tracking for hero spells.
+//! Generic bounded ground zones and timed-summon tracking for hero spells.
 
 use bota_core::ModifierKind;
-use bota_proto::{AbilityId, DamageKind, Fixed, Team, Vec2};
+use bota_proto::{AbilityId, DamageKind, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
 
 /// Hard capacity cap on active generic [`GroundZone`] instances across a match.
 pub const MAX_GROUND_ZONES: usize = 128;
-
-/// Hard capacity cap on active generic [`LinearWave`] instances across a match.
-pub const MAX_LINEAR_WAVES: usize = 128;
-
-/// Hard capacity cap on distinct targets recorded in a single [`LinearWave::hit`] list.
-pub const MAX_LINEAR_WAVE_HITS: usize = 128;
 
 /// Hard capacity cap on active tracked [`TimedSummon`] instances across a match.
 pub const MAX_TIMED_SUMMONS: usize = 128;
@@ -41,35 +35,42 @@ pub struct GroundZone {
     pub modifier: Option<ModifierKind>,
     pub modifier_ticks: u32,
     pub vision_radius: i32,
+    #[state_hash(ext = 0x99)]
+    pub true_sight_radius: i32,
 }
 
-/// A directional linear or expanding-cone wave travelling across the map and hitting each
-/// eligible enemy at most once.
-#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct LinearWave {
-    pub owner: Entity,
-    pub team: Team,
-    pub ability: AbilityId,
-    pub origin: Vec2,
-    pub pos: Vec2,
-    pub dir: Vec2,
-    pub speed_per_tick: Fixed,
-    pub distance_left: Fixed,
-    pub start_radius: i32,
-    pub end_radius: i32,
-    pub total_distance: Fixed,
-    pub damage: i32,
-    pub damage_kind: DamageKind,
-    pub damage_amp_bp: i32,
-    pub pierces_bkb: bool,
-    pub modifier: Option<ModifierKind>,
-    pub modifier_ticks: u32,
-    pub stun_ticks: u16,
-    pub hit: Vec<Entity>,
-    #[state_hash(ext = 0x6d)]
-    pub shadow_poison_level: Option<u8>,
-    #[state_hash(ext = 0x6d)]
-    pub vision_radius: i32,
+impl GroundZone {
+    pub(crate) fn new(
+        owner: Entity,
+        team: Team,
+        ability: AbilityId,
+        center: Vec2,
+        radius: i32,
+        remaining_ticks: u32,
+    ) -> Self {
+        Self {
+            owner,
+            team,
+            ability,
+            center,
+            radius,
+            remaining_ticks,
+            interval_ticks: 1,
+            next_tick_in: 1,
+            damage: 0,
+            damage_kind: DamageKind::Magical,
+            damage_amp_bp: bota_core::rules::NOMINAL_BP,
+            is_heal: false,
+            affect_enemies: false,
+            affect_allies: false,
+            pierces_bkb: false,
+            heroes_only: false,
+            modifier: None,
+            modifier_ticks: 0,
+            vision_radius: 0,
+            true_sight_radius: 0,
+        }
+    }
 }
 
 /// Active hero timed summon or ward tracked for FIFO per-owner caps, hit-count health, and

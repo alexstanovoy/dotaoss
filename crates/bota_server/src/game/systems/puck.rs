@@ -8,48 +8,26 @@
 
 use bota_core::{
     Control, ModFlags, ModifierKind as Mk, StatDelta, attack_gain, beats, facing_gap,
-    facing_towards, move_towards, point_ahead, rules as r, turn_towards,
+    facing_towards, move_towards, rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Inflictor, Target, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{CooldownAdjust, InstantAttackSpec, RemovalReason, World};
+use crate::engine::{Entity, Specimen, StateHash};
+use crate::game::{
+    CooldownAdjust, GroundWave, InstantAttackSpec, OrbFlight, RemovalReason, WavePayload,
+    WaveShape, World,
+};
 use bota_core::heroes::puck::data::{
     PUCK_DREAM_COIL_V, PUCK_ILLUSORY_ORB_V, PUCK_PHASE_SHIFT_V, PUCK_PUCKISH_V, PUCK_WANING_RIFT_V,
 };
 
-/// Hard cap on active Illusory Orbs globally.
-pub(crate) const MAX_ILLUSORY_ORBS: usize = 32;
 /// Hard cap on active Dream Coil tethers globally.
 pub(crate) const MAX_DREAM_COILS: usize = 64;
 
-/// Active Illusory Orb linear projectile.
-#[derive(Clone, Debug, PartialEq, Eq, Specimen)]
-pub struct IllusoryOrb {
-    pub owner: Entity,
-    pub team: Team,
-    pub pos: Vec2,
-    pub heading: Angle,
-    pub end_heading: Angle,
-    pub turn_rate: u16,
-    pub speed_per_tick: Fixed,
-    pub distance_left: Fixed,
-    pub radius: i32,
-    pub damage: i32,
-    pub damage_amp_bp: i32,
-    pub vision_radius: i32,
-    pub vision_ticks: u32,
-    pub pulse_damage: i32,
-    pub pulse_interval: u32,
-    pub next_pulse: u32,
-    pub hit: Vec<Entity>,
-}
-
 /// Active Dream Coil leash tether on one enemy hero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DreamCoilTether {
     pub owner: Entity,
     pub target: Entity,
@@ -64,61 +42,15 @@ pub struct DreamCoilTether {
 }
 
 /// Runtime state for Puck abilities. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0x79)]
 pub struct PuckState {
-    pub orbs: Vec<IllusoryOrb>,
     pub coils: Vec<DreamCoilTether>,
 }
 
 impl PuckState {
     pub fn is_idle(&self) -> bool {
-        let Self { orbs, coils } = self;
-        orbs.is_empty() && coils.is_empty()
-    }
-}
-
-impl StateHash for PuckState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if self.orbs.is_empty() && self.coils.is_empty() {
-            return;
-        }
-        fnv.u8(0x79);
-        (self.orbs.len() as u32).state_hash(fnv);
-        for orb in &self.orbs {
-            orb.owner.state_hash(fnv);
-            orb.team.state_hash(fnv);
-            orb.pos.state_hash(fnv);
-            orb.heading.state_hash(fnv);
-            orb.end_heading.state_hash(fnv);
-            orb.turn_rate.state_hash(fnv);
-            orb.speed_per_tick.state_hash(fnv);
-            orb.distance_left.state_hash(fnv);
-            orb.radius.state_hash(fnv);
-            orb.damage.state_hash(fnv);
-            orb.damage_amp_bp.state_hash(fnv);
-            orb.vision_radius.state_hash(fnv);
-            orb.vision_ticks.state_hash(fnv);
-            orb.pulse_damage.state_hash(fnv);
-            orb.pulse_interval.state_hash(fnv);
-            orb.next_pulse.state_hash(fnv);
-            (orb.hit.len() as u32).state_hash(fnv);
-            for h in &orb.hit {
-                h.state_hash(fnv);
-            }
-        }
-        (self.coils.len() as u32).state_hash(fnv);
-        for c in &self.coils {
-            c.owner.state_hash(fnv);
-            c.target.state_hash(fnv);
-            c.center.state_hash(fnv);
-            c.break_radius.state_hash(fnv);
-            c.break_damage.state_hash(fnv);
-            c.break_stun_ticks.state_hash(fnv);
-            c.damage_amp_bp.state_hash(fnv);
-            c.snapped.state_hash(fnv);
-            c.attack_rate_pct.state_hash(fnv);
-            c.attack_progress.state_hash(fnv);
-        }
+        self.coils.is_empty()
     }
 }
 
@@ -178,30 +110,30 @@ impl World {
             .div_ceil(speed as u32)
             .max(1);
         let turn_rate = u32::from(facing_gap(heading, end_heading)).div_ceil(travel_ticks) as u16;
-        if self.puck.orbs.len() >= MAX_ILLUSORY_ORBS {
-            self.puck.orbs.remove(0);
-        }
-        let orb = IllusoryOrb {
-            owner: caster,
-            team: side,
-            pos: from,
-            heading,
-            end_heading,
-            turn_rate,
-            speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
-            distance_left: Fixed::from_int(distance),
-            radius: self.lv_int(caster, &data.radius, lvl),
-            damage,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
-            vision_radius: self.lv_aoe(caster, &data.orb_vision, lvl),
-            vision_ticks: self.lv_ticks(caster, &data.vision_duration, lvl),
-            pulse_damage: damage * self.lv_int(caster, &data.damage_over_time_pct, lvl) / 100,
-            pulse_interval: interval,
-            next_pulse: self.tick + interval,
-            hit: Vec::new(),
-        };
-        self.add_fow_viewer(side, from, orb.vision_radius, orb.vision_ticks);
-        self.puck.orbs.push(orb);
+        let mut wave = GroundWave::new(
+            caster,
+            from,
+            (0, 0),
+            distance,
+            speed,
+            WaveShape::ExpandingCone {
+                start_radius: self.lv_aoe(caster, &data.radius, lvl),
+                end_radius: self.lv_aoe(caster, &data.radius, lvl),
+            },
+            WavePayload::Orb(OrbFlight {
+                end_heading,
+                turn_rate,
+                damage,
+                damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
+                vision_ticks: self.lv_ticks(caster, &data.vision_duration, lvl),
+                pulse_damage: damage * self.lv_int(caster, &data.damage_over_time_pct, lvl) / 100,
+                pulse_interval: interval,
+                next_pulse: self.tick + interval,
+            }),
+        );
+        wave.vision_radius = self.lv_aoe(caster, &data.orb_vision, lvl);
+        wave.launch_at = self.tick;
+        self.spawn_ground_wave(heading, side, wave);
         true
     }
 
@@ -237,15 +169,25 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let Some(idx) = self.puck.orbs.iter().rposition(|o| o.owner == caster) else {
+        let Some((orb, aim)) = self
+            .latest_illusory_orb(caster)
+            .and_then(|orb| Some((orb, self.pos(orb)?)))
+        else {
             return false;
         };
-        let aim = self.puck.orbs[idx].pos;
         if !self.land_teleport(caster, aim) {
             return false;
         }
-        self.puck.orbs.remove(idx);
+        self.discard(orb);
         true
+    }
+
+    pub(crate) fn latest_illusory_orb(&self, caster: Entity) -> Option<Entity> {
+        self.ground_wave
+            .iter()
+            .filter(|(_, wave)| wave.owner == caster && matches!(wave.payload, WavePayload::Orb(_)))
+            .max_by_key(|(orb, wave)| (wave.launch_at, orb.index().0))
+            .map(|(orb, _)| orb)
     }
 
     /// W — Waning Rift: short blink (clamped to `max_distance`; stays in place if rooted/leashed)
@@ -514,51 +456,9 @@ impl World {
     }
 
     pub(crate) fn tick_puck(&mut self) {
-        let mut orbs = std::mem::take(&mut self.puck.orbs);
-        orbs.retain_mut(|orb| self.advance_illusory_orb(orb));
-        self.puck.orbs = orbs;
-
         let mut coils = std::mem::take(&mut self.puck.coils);
         coils.retain_mut(|coil| self.advance_dream_coil(coil));
         self.puck.coils = coils;
-    }
-
-    fn advance_illusory_orb(&mut self, orb: &mut IllusoryOrb) -> bool {
-        let step = orb.speed_per_tick.min(orb.distance_left);
-        orb.pos = point_ahead(orb.pos, orb.heading, step);
-        orb.heading = turn_towards(orb.heading, orb.end_heading, orb.turn_rate);
-        orb.distance_left -= step;
-        // Neighboring samples overlap even at full speed. Keep sight briefly after the orb passes.
-        if self.tick.is_multiple_of(3) || orb.distance_left <= Fixed::ZERO {
-            self.add_fow_viewer(orb.team, orb.pos, orb.vision_radius, orb.vision_ticks);
-        }
-        let pulse = self.tick >= orb.next_pulse;
-        if pulse {
-            orb.next_pulse = self.tick + orb.pulse_interval;
-        }
-        for victim in self.enemy_area_targets(orb.owner, orb.pos, orb.radius, true) {
-            if !orb.hit.contains(&victim) {
-                orb.hit.push(victim);
-                self.orb_hit(orb, victim, orb.damage);
-            }
-            if pulse {
-                self.orb_hit(orb, victim, orb.pulse_damage);
-            }
-        }
-        orb.distance_left > Fixed::ZERO
-    }
-
-    fn orb_hit(&mut self, orb: &IllusoryOrb, victim: Entity, damage: i32) {
-        if damage > 0 {
-            self.push_spell_hit(
-                Some(orb.owner),
-                Ab::ILLUSORY_ORB,
-                victim,
-                damage,
-                Dk::Magical,
-                orb.damage_amp_bp,
-            );
-        }
     }
 
     fn advance_dream_coil(&mut self, coil: &mut DreamCoilTether) -> bool {
@@ -626,9 +526,6 @@ impl World {
     /// Lifecycle teardown for Puck state on death, reset, and despawn.
     pub(crate) fn teardown_puck(&mut self, entity: Entity, full: bool) {
         self.phase_shift_ends(entity, Target::None);
-        if full {
-            self.puck.orbs.retain(|orb| orb.owner != entity);
-        }
         let mut removed = Vec::new();
         self.puck.coils.retain(|coil| {
             if coil.target == entity || (full && coil.owner == entity) {

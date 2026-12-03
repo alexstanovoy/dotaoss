@@ -68,14 +68,7 @@ impl World {
             ModFlags::NONE,
         );
         self.spawn_ground_zone(GroundZone {
-            owner: caster,
-            team: side,
-            ability: Ab::ACID_SPRAY,
-            center: to,
-            radius,
-            remaining_ticks: duration,
             interval_ticks: tick_rate,
-            next_tick_in: 1,
             damage,
             damage_kind: Dk::Physical,
             damage_amp_bp: amp,
@@ -83,10 +76,7 @@ impl World {
             modifier_ticks: u32::from(tick_rate).saturating_add(5),
             pierces_bkb: true,
             affect_enemies: true,
-            affect_allies: false,
-            is_heal: false,
-            heroes_only: false,
-            vision_radius: 0,
+            ..GroundZone::new(caster, side, Ab::ACID_SPRAY, to, radius, duration)
         });
         true
     }

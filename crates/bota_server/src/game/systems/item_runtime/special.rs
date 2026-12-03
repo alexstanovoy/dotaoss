@@ -8,7 +8,8 @@ use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, Uni
 
 use crate::game::{
     AeonProcCount, AreaQuery, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
-    MantaSplit, Modifier, PendingMeteor, Pierce, StaticChargeDraws, UnitOrder, World, wire_id,
+    MantaSplit, MeteorPayload, Modifier, PendingMeteor, Pierce, StaticChargeDraws, UnitOrder,
+    World, wire_id,
 };
 
 use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
@@ -518,12 +519,14 @@ impl World {
         self.register_owned_record(PendingMeteor {
             caster: user,
             team,
-            item: chan.item,
-            at: chan.at,
-            radius: chan.radius,
-            impact_hp_pct: chan.impact_hp_pct,
             land_tick: self.tick + land_ticks,
             damage_amp_bp,
+            payload: MeteorPayload::Item {
+                item: chan.item,
+                at: chan.at,
+                radius: chan.radius,
+                impact_hp_pct: chan.impact_hp_pct,
+            },
         });
     }
 
@@ -540,7 +543,28 @@ impl World {
     }
 
     fn land_meteor(&mut self, meteor: PendingMeteor) {
-        let Some(def) = item_def(meteor.item) else {
+        let (item, at, radius, impact_hp_pct) = match meteor.payload {
+            MeteorPayload::Item {
+                item,
+                at,
+                radius,
+                impact_hp_pct,
+            } => (item, at, radius, impact_hp_pct),
+            MeteorPayload::Starfall { target, damage } => {
+                if self.valid_spell_hit_enemy(meteor.team, target, true) {
+                    self.push_spell_hit(
+                        Some(meteor.caster),
+                        bota_proto::AbilityId::STARFALL,
+                        target,
+                        damage,
+                        DamageKind::Magical,
+                        meteor.damage_amp_bp,
+                    );
+                }
+                return;
+            }
+        };
+        let Some(def) = item_def(item) else {
             return;
         };
         let impact = def.value_int("impact_damage_units");
@@ -550,7 +574,7 @@ impl World {
         let burn_ticks = def.value_ticks("burn_duration").max(1);
         let stun_ticks = def.value_ticks("stun_duration").max(1);
         let targets: Vec<_> = self
-            .item_foes_at(meteor.team, meteor.at, rules::units(meteor.radius))
+            .item_foes_at(meteor.team, at, rules::units(radius))
             .filter_map(|on| {
                 let kind = kind_def(*self.kind.get(on)?);
                 (self.item_area_admits(on) && (kind.structure || kind.struck_by_area_spells))
@@ -561,24 +585,18 @@ impl World {
             let (damage, slow_pct, burn_pct) = if building {
                 (impact * building_pct / 100, 0, building_pct as u8)
             } else {
-                let pct_damage = if meteor.impact_hp_pct > 0 {
+                let pct_damage = if impact_hp_pct > 0 {
                     self.stats
                         .get(on)
-                        .map_or(0, |s| s.max_hp.to_int() * meteor.impact_hp_pct / 100)
+                        .map_or(0, |s| s.max_hp.to_int() * impact_hp_pct / 100)
                 } else {
                     0
                 };
                 (impact + pct_damage, slow, 100)
             };
-            self.push_item_magic_hit(meteor.caster, meteor.item, on, damage, meteor.damage_amp_bp);
+            self.push_item_magic_hit(meteor.caster, item, on, damage, meteor.damage_amp_bp);
             if !building {
-                self.put_item_modifier(
-                    meteor.caster,
-                    meteor.item,
-                    on,
-                    ModifierKind::Stunned,
-                    stun_ticks,
-                );
+                self.put_item_modifier(meteor.caster, item, on, ModifierKind::Stunned, stun_ticks);
             }
             let burn = ModifierKind::MeteorBurn {
                 dps,
@@ -587,7 +605,7 @@ impl World {
                 since: self.tick,
                 damage_amp_bp: meteor.damage_amp_bp,
             };
-            self.put_item_modifier(meteor.caster, meteor.item, on, burn, burn_ticks + 1);
+            self.put_item_modifier(meteor.caster, item, on, burn, burn_ticks + 1);
         }
     }
 

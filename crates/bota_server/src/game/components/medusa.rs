@@ -45,7 +45,7 @@ pub struct MysticSnakeFlight {
 }
 
 /// Sequential expanding ground ring volley for Gorgon's Grasp.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GorgonGraspVolley {
     pub owner: Entity,
     pub team: Team,
@@ -61,6 +61,7 @@ pub struct GorgonGraspVolley {
     pub damage_interval: u16,
     pub root_ticks: u32,
     pub damage_amp_bp: i32,
+    pub struck: crate::game::CastHitSet,
 }
 
 /// Accumulated facing ticks for one enemy looking at an active Stone Gaze.

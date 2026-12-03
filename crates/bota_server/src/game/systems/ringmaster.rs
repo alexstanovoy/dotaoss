@@ -1194,22 +1194,8 @@ impl World {
             0,
         );
         self.spawn_ground_zone(GroundZone {
-            owner: caster,
-            team: side,
-            ability: AbilityId::WHOOPEE_CUSHION,
-            center: origin,
-            radius: cloud_r,
-            remaining_ticks: cloud_dur,
             interval_ticks: 3,
-            next_tick_in: 1,
-            damage: 0,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            is_heal: false,
             affect_enemies: true,
-            affect_allies: false,
-            pierces_bkb: false,
-            heroes_only: false,
             modifier: Some(ModifierKind::stat_mod(
                 EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW,
                 StatDelta {
@@ -1219,7 +1205,14 @@ impl World {
                 ModFlags::NONE,
             )),
             modifier_ticks: linger,
-            vision_radius: 0,
+            ..GroundZone::new(
+                caster,
+                side,
+                AbilityId::WHOOPEE_CUSHION,
+                origin,
+                cloud_r,
+                cloud_dur,
+            )
         });
         true
     }

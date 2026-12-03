@@ -14,7 +14,7 @@ pub(super) use attacks::{
     accepts_mr_potency, apply_mana_burn, decaying_step_pct, laid_has_true_strike,
     passive_attack_cooldown,
 };
-pub use charges::{BloodslingerShot, GroundDistiller, ItemWaveDState};
+pub use charges::{GroundDistiller, ItemWaveDState};
 pub(crate) use special::rapier_muted_for;
 pub(crate) use spell_shields::wears_counterspell;
 pub use state::ItemWaveCState;

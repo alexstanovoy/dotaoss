@@ -18,7 +18,7 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Def, Modifier, Purpose, RemovalReason, World};
+use crate::game::{CooldownAdjust, Def, Modifier, Purpose, RemovalReason, WaveArrival, World};
 use bota_core::heroes::rattletrap::data::{
     RATTLETRAP_ARMOR_POWER_V, RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V,
     RATTLETRAP_JETPACK_V, RATTLETRAP_OVERCLOCKING_V, RATTLETRAP_POWER_COGS_V,
@@ -58,12 +58,7 @@ pub struct Cog {
     pub destination: Option<Vec2>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct RocketProjectile {
-    pub owner: Entity,
-    pub team: Team,
-    pub pos: Vec2,
-    pub target: Vec2,
-    pub speed_per_tick: Fixed,
+pub struct RocketImpact {
     pub radius: i32,
     pub damage: i32,
     pub slow_pct: i16,
@@ -73,7 +68,6 @@ pub struct RocketProjectile {
     pub flight_vision_ticks: u32,
     pub flight_vision_interval: u32,
     pub true_sight: bool,
-    pub launch_at: u32,
     pub vision_at: u32,
     pub damage_amp_bp: i32,
 }
@@ -100,7 +94,6 @@ pub struct HookshotState {
 pub struct RattletrapState {
     pub battery: Vec<BatteryAssaultState>,
     pub cog_rings: Vec<CogRing>,
-    pub rockets: Vec<RocketProjectile>,
     pub hooks: Vec<HookshotState>,
 }
 
@@ -109,10 +102,9 @@ impl RattletrapState {
         let Self {
             battery,
             cog_rings,
-            rockets,
             hooks,
         } = self;
-        battery.is_empty() && cog_rings.is_empty() && rockets.is_empty() && hooks.is_empty()
+        battery.is_empty() && cog_rings.is_empty() && hooks.is_empty()
     }
 }
 impl World {
@@ -292,17 +284,13 @@ impl World {
         } else {
             1
         };
-        if self.rattletrap.rockets.len() > MAX_ROCKET_FLARES - rocket_count {
+        if self.rocket_count() > MAX_ROCKET_FLARES - rocket_count {
             return None;
         }
         let d = &RATTLETRAP_ROCKET_FLARE_V;
         let adjust = self.consume_ability_charge(caster, Ab::ROCKET_FLARE)?;
-        let mut rocket = RocketProjectile {
-            owner: caster,
-            team,
-            pos: from,
-            target: to,
-            speed_per_tick: per_tick(r::units(self.lv_int(caster, &d.speed, level))),
+        let speed = self.lv_int(caster, &d.speed, level);
+        let mut impact = RocketImpact {
             radius: self.lv_int(caster, &d.radius, level),
             damage: self.lv_int(caster, &d.damage, level),
             slow_pct: self.lv_int(caster, &d.slow_pct, level) as i16,
@@ -312,48 +300,51 @@ impl World {
             flight_vision_ticks: self.lv_ticks(caster, &d.projectile_vision_duration, level),
             flight_vision_interval: self.lv_ticks(caster, &d.projectile_vision_tick_rate, level),
             true_sight: self.lv_int(caster, &d.true_sight, level) > 0,
-            launch_at: self.tick,
             vision_at: self.tick,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         };
+        let extra = &RATTLETRAP_OVERCLOCKING_V;
         if overclocked {
-            self.supercharge_rocket(&mut rocket);
+            let damage = 100 + self.lv_int(caster, &extra.rocket_flare_damage_pct, 0);
+            let duration = 100 + self.lv_int(caster, &extra.rocket_flare_duration_pct, 0) as u32;
+            impact.damage = impact.damage * damage / 100;
+            impact.vision_ticks = impact.vision_ticks * duration / 100;
+            impact.slow_ticks = impact.slow_ticks * duration / 100;
         }
-        self.rattletrap.rockets.push(rocket);
-        if overclocked {
-            self.queue_overclocking_rockets(rocket);
+        let heading = facing_towards(from, to);
+        let interval = self.lv_ticks(caster, &extra.rocket_flare_interval, 0);
+        let offset =
+            r::units(impact.radius * self.lv_int(caster, &extra.rocket_flare_offset_pct, 0) / 100);
+        for index in 0..rocket_count {
+            let aim = if index == 0 {
+                to
+            } else {
+                let facing = Angle {
+                    brads: heading
+                        .brads
+                        .wrapping_add(OVERCLOCKED_ROCKET_OFFSETS[index - 1]),
+                };
+                clamp_to_map(point_ahead(to, facing, offset))
+            };
+            let launch_at = self.tick + index as u32 * interval;
+            impact.vision_at = launch_at;
+            self.spawn_ground_missile(
+                caster,
+                (from, aim, team),
+                Ab::ROCKET_FLARE,
+                speed,
+                launch_at,
+                WaveArrival::Rocket(impact),
+            );
         }
         Some(adjust)
     }
 
-    fn supercharge_rocket(&self, rocket: &mut RocketProjectile) {
-        let d = &RATTLETRAP_OVERCLOCKING_V;
-        let damage = 100 + self.lv_int(rocket.owner, &d.rocket_flare_damage_pct, 0);
-        let duration = 100 + self.lv_int(rocket.owner, &d.rocket_flare_duration_pct, 0) as u32;
-        rocket.damage = rocket.damage * damage / 100;
-        rocket.vision_ticks = rocket.vision_ticks * duration / 100;
-        rocket.slow_ticks = rocket.slow_ticks * duration / 100;
-    }
-
-    fn queue_overclocking_rockets(&mut self, rocket: RocketProjectile) {
-        let d = &RATTLETRAP_OVERCLOCKING_V;
-        let interval = self.lv_ticks(rocket.owner, &d.rocket_flare_interval, 0);
-        let offset_pct = self.lv_int(rocket.owner, &d.rocket_flare_offset_pct, 0);
-        let offset = r::units(rocket.radius * offset_pct / 100);
-        let heading = facing_towards(rocket.pos, rocket.target);
-        for (index, turn) in OVERCLOCKED_ROCKET_OFFSETS.into_iter().enumerate() {
-            let facing = Angle {
-                brads: heading.brads.wrapping_add(turn),
-            };
-            let destination = point_ahead(rocket.target, facing, offset);
-            let launch_at = rocket.launch_at + (index as u32 + 1) * interval;
-            self.rattletrap.rockets.push(RocketProjectile {
-                target: clamp_to_map(destination),
-                launch_at,
-                vision_at: launch_at,
-                ..rocket
-            });
-        }
+    pub(crate) fn rocket_count(&self) -> usize {
+        self.ground_wave
+            .iter()
+            .filter(|(_, wave)| matches!(wave.on_arrive, Some(WaveArrival::Rocket(_))))
+            .count()
     }
 
     /// D (Scepter) — Overclocking supercharges the caster’s Clockwerk abilities.
@@ -566,7 +557,6 @@ impl World {
     pub(crate) fn tick_rattletrap(&mut self) {
         self.tick_battery_assault();
         self.tick_power_cogs();
-        self.tick_rocket_flares();
         self.tick_hookshots();
     }
 
@@ -779,38 +769,42 @@ impl World {
         }
     }
 
-    fn tick_rocket_flares(&mut self) {
-        let mut rockets = std::mem::take(&mut self.rattletrap.rockets);
-        rockets.retain_mut(|rocket| {
-            if self.tick < rocket.launch_at {
-                return true;
-            }
-            rocket.pos = move_towards(rocket.pos, rocket.target, rocket.speed_per_tick);
-            if rocket.pos == rocket.target {
-                self.impact_rocket(*rocket);
-                return false;
-            }
-            if self.tick >= rocket.vision_at {
-                let radius = rocket.flight_vision_radius;
-                self.rocket_vision(*rocket, radius, rocket.flight_vision_ticks);
-                rocket.vision_at = self.tick + rocket.flight_vision_interval;
-            }
-            true
-        });
-        self.rattletrap.rockets = rockets;
+    pub(super) fn rocket_flight_vision(&mut self, side: Team, at: Vec2, rocket: &mut RocketImpact) {
+        if self.tick >= rocket.vision_at {
+            self.rocket_vision(
+                side,
+                at,
+                rocket.flight_vision_radius,
+                rocket.flight_vision_ticks,
+                rocket.true_sight,
+            );
+            rocket.vision_at = self.tick + rocket.flight_vision_interval;
+        }
     }
 
-    fn rocket_vision(&mut self, rocket: RocketProjectile, radius: i32, ticks: u32) {
-        let detection = if rocket.true_sight {
+    fn rocket_vision(&mut self, side: Team, at: Vec2, radius: i32, ticks: u32, true_sight: bool) {
+        let detection = if true_sight {
             r::units(radius)
         } else {
             Fixed::ZERO
         };
-        self.add_fow_viewer_with_truesight(rocket.team, rocket.pos, radius, detection, ticks);
+        self.add_fow_viewer_with_truesight(side, at, radius, detection, ticks);
     }
 
-    fn impact_rocket(&mut self, rocket: RocketProjectile) {
-        self.rocket_vision(rocket, rocket.radius, rocket.vision_ticks);
+    pub(super) fn impact_rocket(
+        &mut self,
+        owner: Entity,
+        side: Team,
+        at: Vec2,
+        rocket: RocketImpact,
+    ) {
+        self.rocket_vision(
+            side,
+            at,
+            rocket.radius,
+            rocket.vision_ticks,
+            rocket.true_sight,
+        );
         let slow = Mk::stat_mod(
             Ef::ROCKET_FLARE_SLOW,
             StatDelta {
@@ -819,9 +813,9 @@ impl World {
             },
             ModFlags::NONE,
         );
-        for enemy in self.enemy_area_targets(rocket.owner, rocket.target, rocket.radius, true) {
+        for enemy in self.enemy_area_targets(owner, at, rocket.radius, true) {
             self.push_spell_hit(
-                Some(rocket.owner),
+                Some(owner),
                 Ab::ROCKET_FLARE,
                 enemy,
                 rocket.damage,
@@ -831,7 +825,7 @@ impl World {
             self.apply_ability_stat_mod(
                 enemy,
                 slow,
-                Some(rocket.owner),
+                Some(owner),
                 Ab::ROCKET_FLARE,
                 Some(rocket.slow_ticks),
             );
@@ -976,7 +970,6 @@ impl World {
         self.rattletrap.battery.retain(|b| b.unit != entity);
         self.stop_hookshots(entity, true);
         if full {
-            self.rattletrap.rockets.retain(|rk| rk.owner != entity);
             self.remove_cog_rings(entity);
         }
     }

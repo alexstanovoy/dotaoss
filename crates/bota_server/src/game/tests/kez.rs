@@ -6,8 +6,8 @@ use bota_core::ModifierKind;
 use bota_core::heroes::kez::{KATANA, SAI};
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{
-    AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, RejectReason, SlotId,
-    TalentSlot, Target, Team,
+    AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Inflictor, Order, RejectReason,
+    SlotId, TalentSlot, Target, Team,
 };
 
 use super::hero_harness::{HeroTestFixture, grant_shard, push_attack_hit, stats_of};
@@ -837,26 +837,39 @@ fn pinned_gap_scepter_does_not_spare_a_counterparts_cooldown() {
 }
 
 #[test]
-fn pinned_gap_grappling_claw_pulls_from_the_cast_without_a_claw_in_flight() {
+fn grappling_claw_starts_carrying_kez_on_projectile_impact() {
     let mut fx = kez(800);
     let target = on_foe(&fx);
     press(&mut fx, 1, target);
     for _ in 0..10 {
+        if !fx.world.tracking.is_empty() {
+            break;
+        }
+        fx.step(1);
+    }
+    assert!(
+        fx.world
+            .tracking
+            .iter()
+            .any(|(_, projectile)| projectile.payload.inflictor()
+                == Inflictor::Ability(Ab::GRAPPLING_CLAW))
+    );
+    assert!(
+        fx.world.kez.grapples.is_empty(),
+        "the claw is still in flight"
+    );
+    let start = fx.pos(fx.hero);
+    for _ in 0..12 {
         if !fx.world.kez.grapples.is_empty() {
             break;
         }
         fx.step(1);
     }
-    let start = fx.pos(fx.hero);
-    assert_eq!(
-        fx.world.kez.grapples.len(),
-        1,
-        "the pull begins with the cast"
-    );
+    assert_eq!(fx.world.kez.grapples.len(), 1, "impact starts the pull");
+    assert_eq!(fx.pos(fx.hero), start);
     fx.step(1);
     let moved =
         bota_core::isqrt64(fx.pos(fx.hero).distance_squared(start)) / i64::from(Fixed::ONE.raw);
-    // grapple_speed 1800 u/s: 60 u in the first tick, with no `projectile_speed` flight first.
     assert!(moved >= 55, "{moved} u");
 }
 

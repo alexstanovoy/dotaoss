@@ -5,13 +5,13 @@ use bota_proto::{AbilityId, Team};
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy, TeardownReason};
 use crate::game::{
     BloodRite, CallDownStrike, DelayedPlasmaField, DepthShroudCloud, Entity, Fnv, GaleZone,
-    GroundZone, IceVortexZone, LinearWave, MAX_BLOOD_RITES, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS,
-    MAX_DUAL_BREATH_FIRES, MAX_GALE_ZONES, MAX_GROUND_ZONES, MAX_ICE_VORTICES, MAX_LINEAR_WAVES,
-    MAX_MACROPYRES, MAX_NETHERTOXIN_POOLS, MAX_NETHERTOXIN_SHOTS, MAX_PENDING_METEORS,
-    MAX_PLASMA_RINGS, MAX_POWERSHOT_ARROWS, MAX_RAIN_ZONES, MAX_SEARING_SWOOPS, MAX_SHRAPNEL_ZONES,
-    MAX_SMOKE_CLOUDS, MAX_SPLIT_EARTHS, MacropyreZone, NethertoxinPool, NethertoxinShot,
-    PendingDualBreathFire, PendingMeteor, PlasmaFieldRing, PowershotArrow, RainOfDestinyZone,
-    SearingSwoop, ShrapnelZone, SmokeCloud, SplitEarthPulse, World,
+    GroundZone, IceVortexZone, MAX_BLOOD_RITES, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS,
+    MAX_DUAL_BREATH_FIRES, MAX_GALE_ZONES, MAX_GROUND_ZONES, MAX_ICE_VORTICES, MAX_MACROPYRES,
+    MAX_NETHERTOXIN_POOLS, MAX_NETHERTOXIN_SHOTS, MAX_PENDING_METEORS, MAX_PLASMA_RINGS,
+    MAX_POWERSHOT_ARROWS, MAX_RAIN_ZONES, MAX_SEARING_SWOOPS, MAX_SHRAPNEL_ZONES, MAX_SPLIT_EARTHS,
+    MacropyreZone, NethertoxinPool, NethertoxinShot, PendingDualBreathFire, PendingMeteor,
+    PlasmaFieldRing, PowershotArrow, RainOfDestinyZone, SearingSwoop, ShrapnelZone,
+    SplitEarthPulse, World,
 };
 
 pub(in crate::game) trait OwnedRecord<const CAPACITY: usize>: Sized {
@@ -155,7 +155,6 @@ macro_rules! owned_record_pools {
 }
 
 owned_record_pools! {
-    1, smoke_clouds: SmokeCloud, MAX_SMOKE_CLOUDS, owner, team;
     2, shrouds: DepthShroudCloud, MAX_DEPTH_SHROUDS, owner, team;
     3, shrapnel_zones: ShrapnelZone, MAX_SHRAPNEL_ZONES, owner, team;
     4, nethertoxin_shots: NethertoxinShot, MAX_NETHERTOXIN_SHOTS, pool.owner, pool.team;
@@ -173,7 +172,6 @@ owned_record_pools! {
     16, rain_zones: RainOfDestinyZone, MAX_RAIN_ZONES, caster, team;
     17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team;
     18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team;
-    19, linear_waves: LinearWave, MAX_LINEAR_WAVES, owner, team;
     20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team;
 }
 

@@ -1,10 +1,10 @@
 //! Unit and simulation tests for the Hero Foundation (Part 2: Reusable `bota_server` Spell
 //! Primitives, Cast Validation, Spatial Queries, `TrackingPayload::SpellHit`, `GroundZone`,
-//! `LinearWave`, Generalized `Chain`, `TimedSummon`, and Compact Hook Registration).
+//! `GroundWave`, Generalized `Chain`, `TimedSummon`, and Compact Hook Registration).
 
 use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{
-    AbilityId, Cheat, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, Order, SlotId,
+    AbilityId, Angle, Cheat, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, Order, SlotId,
     Target, Team, Vec2,
 };
 
@@ -13,9 +13,9 @@ use super::hero_harness::{
 };
 use crate::engine::{Fnv, StateHash};
 use crate::game::{
-    Chain, ChainLife, CooldownAdjust, GroundZone, INERT, LinearWave, MAX_GROUND_ZONES,
-    MAX_LINEAR_WAVES, Modifier, UnitCast, build_ability_hooks, cast_adjust, cast_channeled,
-    cast_self, cast_targeted, wire_id,
+    Chain, ChainLife, CooldownAdjust, GroundWave, GroundZone, INERT, MAX_GROUND_WAVES,
+    MAX_GROUND_ZONES, Modifier, UnitCast, WavePayload, WaveShape, WaveSpell, build_ability_hooks,
+    cast_adjust, cast_channeled, cast_self, cast_targeted, wire_id,
 };
 
 #[test]
@@ -557,25 +557,20 @@ fn assert_ground_zone_heals(f: &mut HeroTestFixture, foe_pos: Vec2) {
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
     let low_hp = f.hp(f.hero);
     f.world.spawn_ground_zone(GroundZone {
-        owner: f.hero,
-        team: Team::Radiant,
-        ability: AbilityId::VOODOO_RESTORATION,
-        center: f.mid,
-        radius: 300,
-        remaining_ticks: 30,
         interval_ticks: 10,
         next_tick_in: 10,
         damage: 50,
-        damage_kind: DamageKind::Magical,
-        damage_amp_bp: rules::NOMINAL_BP,
         is_heal: true,
-        affect_enemies: false,
         affect_allies: true,
-        pierces_bkb: false,
         heroes_only: true,
-        modifier: None,
-        modifier_ticks: 0,
-        vision_radius: 0,
+        ..GroundZone::new(
+            f.hero,
+            Team::Radiant,
+            AbilityId::VOODOO_RESTORATION,
+            f.mid,
+            300,
+            30,
+        )
     });
     f.step(30);
     assert!(
@@ -609,25 +604,22 @@ fn assert_ground_zone_damage_modifiers_and_vision(f: &mut HeroTestFixture) {
     };
     let foe_hp0 = f.hp(f.foe);
     f.world.spawn_ground_zone(GroundZone {
-        owner: f.hero,
-        team: Team::Radiant,
-        ability: AbilityId::CRYSTAL_NOVA,
-        center: far_spot,
-        radius: 300,
-        remaining_ticks: 45,
         interval_ticks: 15,
         next_tick_in: 15,
         damage: 60,
         damage_kind: DamageKind::Pure,
-        damage_amp_bp: rules::NOMINAL_BP,
-        is_heal: false,
         affect_enemies: true,
-        affect_allies: false,
-        pierces_bkb: false,
-        heroes_only: false,
         modifier: Some(slow),
         modifier_ticks: 30,
         vision_radius: 350,
+        ..GroundZone::new(
+            f.hero,
+            Team::Radiant,
+            AbilityId::CRYSTAL_NOVA,
+            far_spot,
+            300,
+            45,
+        )
     });
     assert_ne!(f.world.hash(), empty_hash);
 
@@ -654,25 +646,18 @@ fn assert_ground_zone_fifo_and_reset(f: &mut HeroTestFixture) {
     // 3. Pool cap `MAX_GROUND_ZONES = 128` FIFO eviction and `ResetHero` cleanup.
     for i in 0..(MAX_GROUND_ZONES + 5) {
         f.world.spawn_ground_zone(GroundZone {
-            owner: f.hero,
-            team: Team::Radiant,
-            ability: AbilityId::CRYSTAL_NOVA,
-            center: Vec2::from_ints(i as i32, 0),
-            radius: 100,
-            remaining_ticks: 100,
             interval_ticks: 30,
             next_tick_in: 30,
             damage: 10,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            is_heal: false,
             affect_enemies: true,
-            affect_allies: false,
-            pierces_bkb: false,
-            heroes_only: false,
-            modifier: None,
-            modifier_ticks: 0,
-            vision_radius: 0,
+            ..GroundZone::new(
+                f.hero,
+                Team::Radiant,
+                AbilityId::CRYSTAL_NOVA,
+                Vec2::from_ints(i as i32, 0),
+                100,
+                100,
+            )
         });
     }
     assert_eq!(
@@ -706,7 +691,7 @@ fn assert_ground_zone_fifo_and_reset(f: &mut HeroTestFixture) {
 }
 
 #[test]
-fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_cleanup() {
+fn ground_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_cleanup() {
     let mut f = HeroTestFixture::new(HeroId::QUEEN_OF_PAIN, 250);
     f.world.put_modifier(
         f.hero,
@@ -726,49 +711,45 @@ fn linear_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
     let foe_hp0 = f.hp(f.foe);
     let near_hp0 = f.hp(near_miss);
     let far_hp0 = f.hp(far_hit);
-    let debuff = ModifierKind::StatMod {
-        effect: EffectId::CRYSTAL_NOVA,
-        stackable: false,
-        delta: StatDelta {
+    let debuff = ModifierKind::stat_mod(
+        EffectId::CRYSTAL_NOVA,
+        StatDelta {
             move_speed_pct: -20,
             ..StatDelta::ZERO
         },
-        flags: ModFlags::NONE,
-    };
-
-    f.world.spawn_linear_wave(LinearWave {
-        owner: f.hero,
-        team: Team::Radiant,
-        ability: AbilityId::CRYPT_SWARM,
-        origin: f.mid,
-        pos: f.mid,
-        dir: Vec2::from_ints(1, 0),
-        speed_per_tick: Fixed::from_int(60),
-        distance_left: Fixed::from_int(600),
-        start_radius: 80,
-        end_radius: 300,
-        total_distance: Fixed::from_int(600),
-        damage: 120,
+        ModFlags::STUNNED,
+    );
+    let spell = WaveSpell {
         damage_kind: DamageKind::Pure,
-        damage_amp_bp: rules::NOMINAL_BP,
-        pierces_bkb: false,
-        modifier: Some(debuff),
-        modifier_ticks: 60,
-        stun_ticks: 30,
-        hit: Vec::new(),
-        shadow_poison_level: None,
-        vision_radius: 0,
-    });
+        modifier: Some((debuff, 60)),
+        ..WaveSpell::magical(AbilityId::CRYPT_SWARM, 120, rules::NOMINAL_BP)
+    };
+    f.world.spawn_ground_wave(
+        Angle::default(),
+        Team::Radiant,
+        GroundWave::new(
+            f.hero,
+            f.mid,
+            (1000, 0),
+            600,
+            1800,
+            WaveShape::ExpandingCone {
+                start_radius: 80,
+                end_radius: 300,
+            },
+            WavePayload::Spell(spell),
+        ),
+    );
 
     let foe = f.foe;
-    assert_linear_wave_contacts(
+    assert_ground_wave_contacts(
         &mut f,
         [(foe, foe_hp0), (near_miss, near_hp0), (far_hit, far_hp0)],
     );
-    assert_linear_wave_cap_and_reset(&mut f);
+    assert_ground_wave_cap_and_reset(&mut f);
 }
 
-fn assert_linear_wave_contacts(
+fn assert_ground_wave_contacts(
     f: &mut HeroTestFixture,
     targets: [(crate::game::Entity, Fixed); 3],
 ) {
@@ -776,8 +757,8 @@ fn assert_linear_wave_contacts(
     // Wave travels 600u at 60u/tick = 10 ticks, overlapping each enemy across multiple ticks.
     f.step(12);
     assert!(
-        f.world.owned_effects.records.linear_waves.is_empty(),
-        "LinearWave must finish once distance_left reaches 0"
+        f.world.ground_wave.is_empty(),
+        "GroundWave must finish once it travels its full distance"
     );
     assert_eq!(
         f.hp(far_hit).to_int(),
@@ -796,37 +777,31 @@ fn assert_linear_wave_contacts(
     );
 }
 
-fn assert_linear_wave_cap_and_reset(f: &mut HeroTestFixture) {
-    // Pool cap `MAX_LINEAR_WAVES = 128` and `ResetHero` cleanup.
-    for _ in 0..(MAX_LINEAR_WAVES + 3) {
-        f.world.spawn_linear_wave(LinearWave {
-            owner: f.hero,
-            team: Team::Radiant,
-            ability: AbilityId::CRYPT_SWARM,
-            origin: f.mid,
-            pos: f.mid,
-            dir: Vec2::from_ints(1, 0),
-            speed_per_tick: Fixed::from_int(30),
-            distance_left: Fixed::from_int(300),
-            start_radius: 100,
-            end_radius: 100,
-            total_distance: Fixed::from_int(300),
-            damage: 50,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            pierces_bkb: false,
-            modifier: None,
-            modifier_ticks: 0,
-            stun_ticks: 0,
-            hit: Vec::new(),
-            shadow_poison_level: None,
-            vision_radius: 0,
-        });
+fn assert_ground_wave_cap_and_reset(f: &mut HeroTestFixture) {
+    // Pool cap `MAX_GROUND_WAVES = 128` and `ResetHero` cleanup.
+    for _ in 0..(MAX_GROUND_WAVES + 3) {
+        f.world.spawn_ground_wave(
+            Angle::default(),
+            Team::Radiant,
+            GroundWave::new(
+                f.hero,
+                f.mid,
+                (1000, 0),
+                300,
+                900,
+                WaveShape::ExpandingCone {
+                    start_radius: 100,
+                    end_radius: 100,
+                },
+                WavePayload::Spell(WaveSpell::magical(
+                    AbilityId::CRYPT_SWARM,
+                    50,
+                    rules::NOMINAL_BP,
+                )),
+            ),
+        );
     }
-    assert_eq!(
-        f.world.owned_effects.records.linear_waves.len(),
-        MAX_LINEAR_WAVES
-    );
+    assert_eq!(f.world.ground_wave.iter().count(), MAX_GROUND_WAVES);
 
     f.world.cheats = true;
     f.order(
@@ -836,8 +811,8 @@ fn assert_linear_wave_cap_and_reset(f: &mut HeroTestFixture) {
         },
     );
     assert!(
-        f.world.owned_effects.records.linear_waves.is_empty(),
-        "ResetHero must clean up all active LinearWaves owned by the hero"
+        f.world.ground_wave.is_empty(),
+        "ResetHero must clean up all active GroundWaves owned by the hero"
     );
 }
 
@@ -1217,25 +1192,11 @@ fn area_visits_current_bodies_in_slot_order_and_acquire_uses_seeker_sight() {
 
 fn sample_ground_zone(owner: crate::game::Entity, center: Vec2) -> GroundZone {
     GroundZone {
-        owner,
-        team: Team::Dire,
-        ability: AbilityId::CRYSTAL_NOVA,
-        center,
-        radius: 100,
-        remaining_ticks: 20,
         interval_ticks: 5,
         next_tick_in: 5,
         damage: 1,
-        damage_kind: DamageKind::Magical,
-        damage_amp_bp: rules::NOMINAL_BP,
-        is_heal: false,
         affect_enemies: true,
-        affect_allies: false,
-        pierces_bkb: false,
-        heroes_only: false,
-        modifier: None,
-        modifier_ticks: 0,
-        vision_radius: 0,
+        ..GroundZone::new(owner, Team::Dire, AbilityId::CRYSTAL_NOVA, center, 100, 20)
     }
 }
 

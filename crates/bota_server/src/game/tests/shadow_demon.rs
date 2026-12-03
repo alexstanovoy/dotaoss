@@ -602,11 +602,9 @@ fn shadow_poison_wave_vision_follows_the_wave_for_its_side() {
     f.cast(0, 2, Target::Pos(destination));
     for _ in 0..48 {
         if f.world
-            .owned_effects
-            .records
-            .linear_waves
+            .ground_wave
             .iter()
-            .any(|wave| wave.pos.within(at, Fixed::from_int(175)))
+            .any(|(entity, _)| f.pos(entity).within(at, Fixed::from_int(175)))
         {
             break;
         }
@@ -614,11 +612,9 @@ fn shadow_poison_wave_vision_follows_the_wave_for_its_side() {
     }
     assert!(
         f.world
-            .owned_effects
-            .records
-            .linear_waves
+            .ground_wave
             .iter()
-            .any(|wave| wave.pos.within(at, Fixed::from_int(175)))
+            .any(|(entity, _)| f.pos(entity).within(at, Fixed::from_int(175)))
     );
     assert!(f.world.can_see_point(Team::Radiant, at));
     assert!(!f.world.can_see_point(Team::Dire, at));

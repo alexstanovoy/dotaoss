@@ -599,6 +599,12 @@ fn grappling_claw_unit_pull_is_arbitrated_and_cancels_on_banish() {
         fx.world
             .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))
     );
+    for _ in 0..10 {
+        if fx.world.push.contains(fx.hero) {
+            break;
+        }
+        fx.step(1);
+    }
     assert!(!fx.world.kez.grapples.is_empty() && fx.world.push.contains(fx.hero));
     let force = test_push(
         fx.foe,

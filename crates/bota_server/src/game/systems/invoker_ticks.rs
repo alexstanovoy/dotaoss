@@ -135,25 +135,12 @@ impl World {
             return;
         };
         self.spawn_ground_zone(GroundZone {
-            owner,
-            team,
-            ability,
-            center: at,
-            radius: 0,
-            remaining_ticks: ticks,
             interval_ticks: u16::try_from(ticks).unwrap_or(u16::MAX).max(1),
             next_tick_in: u16::MAX,
-            damage: 0,
-            damage_kind: DamageKind::Magical,
             damage_amp_bp: 0,
-            is_heal: false,
-            affect_enemies: false,
-            affect_allies: false,
-            pierces_bkb: false,
             heroes_only: true,
-            modifier: None,
-            modifier_ticks: 0,
             vision_radius: radius,
+            ..GroundZone::new(owner, team, ability, at, 0, ticks)
         });
     }
 
@@ -417,27 +404,20 @@ impl World {
             return;
         };
         self.spawn_ground_zone(GroundZone {
-            owner,
-            team,
-            ability: Ab::TORNADO,
-            center: front.pos,
-            // The zone widens its radius itself.
-            radius: self.invoked_int(owner, &data.twister_radius),
-            remaining_ticks: self.invoked_ticks(owner, &data.twister_duration),
             interval_ticks: u16::try_from(pulse).unwrap_or(u16::MAX),
-            next_tick_in: 1,
             damage: per_second * i32::try_from(pulse).unwrap_or(1)
                 / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
-            damage_kind: DamageKind::Magical,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
-            is_heal: false,
             affect_enemies: true,
-            affect_allies: false,
-            pierces_bkb: false,
-            heroes_only: false,
-            modifier: None,
-            modifier_ticks: 0,
-            vision_radius: 0,
+            // The zone widens its radius itself.
+            ..GroundZone::new(
+                owner,
+                team,
+                Ab::TORNADO,
+                front.pos,
+                self.invoked_int(owner, &data.twister_radius),
+                self.invoked_ticks(owner, &data.twister_duration),
+            )
         });
     }
 

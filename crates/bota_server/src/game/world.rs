@@ -216,6 +216,8 @@ world_tables! {
         /// Recent non-fountain teleport starts for the 25s / 1100u multi-TP channel penalty.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub recent_teleports: crate::game::RecentTeleports = crate::game::RecentTeleports::default();
+        /// Victims shared between the waves of one volley.
+        pub(super) wave_hit_sets: crate::game::WaveHitSets = crate::game::WaveHitSets::default();
         /// Active tracked hero timed summons/wards (FIFO owner caps, hit-count health, ResetHero).
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub timed_summons: crate::game::TimedSummons = crate::game::TimedSummons::default();
@@ -653,6 +655,7 @@ world_tables! {
         pub(crate) body_teleport: crate::game::Teleport;
         /// First tick a delayed body can be included in a snapshot.
         pub(crate) reveal_at_tick: u32;
+        pub death_ward_attack: crate::game::DeathWardAttack;
     }
 
     derived {
@@ -1102,6 +1105,9 @@ impl World {
         }
         let full = matches!(reason, TeardownReason::Reset | TeardownReason::Despawn);
         let reset = reason == TeardownReason::Reset;
+        if full && self.def.contains(entity) {
+            self.teardown_ground_waves(entity);
+        }
 
         if reset {
             self.clear_dark_ascension_on_reset(entity);
@@ -1170,8 +1176,7 @@ impl World {
         self.rot_goes_out(entity);
         self.voodoo_restoration_off(entity);
         self.unholy_strength_off_on_death(entity);
-        self.death_ward_ends(entity, bota_proto::Target::None);
-        self.witch_doctor.death_wards.retain(|w| w.owner != entity);
+        self.clear_death_wards(entity, true);
         self.on_death_death_prophet(entity);
         self.freezing_field_ends(entity, bota_proto::Target::None);
         self.crystal_maiden
@@ -1274,7 +1279,7 @@ impl World {
         self.teardown_winter_wyvern(entity, full);
         self.teardown_weaver(entity, full);
         self.teardown_shadow_demon(entity, full);
-        self.teardown_faceless_void(entity, full);
+        self.teardown_faceless_void(entity);
         self.teardown_furion(entity, full);
         self.teardown_clinkz(entity, full);
         self.teardown_rattletrap(entity, full);
@@ -1403,7 +1408,7 @@ impl World {
         self.item_wave_d
             .ground_distillers
             .retain(|d| d.owner != entity);
-        self.item_wave_d.bloodslingers.retain(|b| b.owner != entity);
+        self.teardown_grenades(entity);
         self.item_wave_e
             .manta_illusions
             .retain(|m| m.owner != entity && m.illusion != entity);
@@ -1919,7 +1924,6 @@ impl World {
         self.tick_boulders();
         self.tick_area_waves();
         self.tick_ground_zones();
-        self.tick_linear_waves();
         self.tick_feasts();
         self.tick_forest();
         self.tick_backdoor();

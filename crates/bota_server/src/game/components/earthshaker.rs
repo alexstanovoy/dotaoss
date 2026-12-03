@@ -51,23 +51,21 @@ impl Fissure {
         (half_width, vision): (i32, i32),
         struck: Vec<Entity>,
     ) -> crate::game::GroundWave {
-        crate::game::GroundWave {
+        let mut wave = crate::game::GroundWave::new(
             owner,
             origin,
-            dir_x_milli: dx,
-            dir_y_milli: dy,
-            traveled: 0,
-            max_distance: bota_core::rules::SLUGGER_DISTANCE,
-            speed: bota_core::rules::SLUGGER_SPEED,
-            shape: crate::game::WaveShape::Line { half_width },
-            pierces_immunity: false,
-            struck,
-            payload: crate::game::WavePayload::SluggerBody {
+            (dx, dy),
+            bota_core::rules::SLUGGER_DISTANCE,
+            bota_core::rules::SLUGGER_SPEED,
+            crate::game::WaveShape::Line { half_width },
+            crate::game::WavePayload::SluggerBody {
                 damage,
                 damage_amp_bp,
-                vision,
             },
-        }
+        );
+        wave.struck = struck;
+        wave.vision_radius = vision;
+        wave
     }
 
     /// Builds the `Push` arc for an Aghanim's Scepter Enchant Totem leap.

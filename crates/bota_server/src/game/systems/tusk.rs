@@ -687,25 +687,20 @@ impl World {
                 ModFlags::NONE,
             ));
             self.spawn_ground_zone(GroundZone {
-                owner: sh.owner,
-                team: sh.team,
-                ability: Ab::ICE_SHARDS,
-                center: sh.target_pos,
-                radius: sh.shard_distance,
-                remaining_ticks: sh.wall_duration,
                 interval_ticks: interval,
-                next_tick_in: 1,
                 damage: pulse_dmg,
-                damage_kind: Dk::Magical,
                 damage_amp_bp: sh.damage_amp_bp,
-                is_heal: false,
                 affect_enemies: true,
-                affect_allies: false,
-                pierces_bkb: false,
-                heroes_only: false,
                 modifier: slow_mod,
                 modifier_ticks: u32::from(interval) + 2,
-                vision_radius: 0,
+                ..GroundZone::new(
+                    sh.owner,
+                    sh.team,
+                    Ab::ICE_SHARDS,
+                    sh.target_pos,
+                    sh.shard_distance,
+                    sh.wall_duration,
+                )
             });
         }
     }

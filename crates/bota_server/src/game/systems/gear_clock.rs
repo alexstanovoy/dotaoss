@@ -383,8 +383,7 @@ impl World {
 
     fn tick_modifier_clocks(&mut self, entity: Entity, expired: &mut GearExpirations) {
         let mut lapsed = false;
-        let pause_dilation =
-            !self.faceless_void.chronospheres.is_empty() && self.time_dilation_paused(entity);
+        let pause_dilation = self.time_dilation_paused(entity);
         let (mut stats_changed, mut has_expired) = (false, false);
         if let Some(on_it) = self.modifiers.get_mut_untracked(entity) {
             for held in &mut on_it.0 {

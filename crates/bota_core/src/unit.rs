@@ -802,6 +802,21 @@ pub const SENTRY_WARD: UnitDef = UnitDef {
     ..BARE_UNIT
 };
 
+/// A projected, non-interactive Stone or Fire Remnant.
+pub const REMNANT_UNIT: UnitDef = UnitDef {
+    kind: UnitKind::WardCombat,
+    max_hp: 1,
+    invulnerable: true,
+    forced_move_immune: true,
+    ..BARE_UNIT
+};
+
+/// Death Ward uses its own spell-attributed, pure-damage attacks.
+pub const DEATH_WARD_UNIT: UnitDef = UnitDef {
+    kind: UnitKind::Summon,
+    ..REMNANT_UNIT
+};
+
 /// What a tower of each tier keeps its own heroes in, indexed by tier less
 /// one.
 const TOWER_AURAS: [[Aura; 1]; 4] = [tower_aura(0), tower_aura(1), tower_aura(2), tower_aura(3)];

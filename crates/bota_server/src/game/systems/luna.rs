@@ -266,29 +266,24 @@ impl World {
             .with_cached_radius(Some(level as i32)),
         );
         self.spawn_ground_zone(GroundZone {
-            owner: caster,
-            team,
-            ability: AbilityId::ECLIPSE,
-            center: ground_pos.unwrap_or(Vec2::ZERO),
-            radius,
-            remaining_ticks: night_ticks.max(eclipse_ticks),
             interval_ticks: u16::MAX,
             next_tick_in: u16::MAX,
             damage: level as i32,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            is_heal: false,
-            affect_enemies: false,
-            affect_allies: false,
-            pierces_bkb: false,
             heroes_only: ground_pos.is_some(),
-            modifier: None,
             modifier_ticks: if ground_pos.is_some() {
                 eclipse_ticks
             } else {
                 0
             },
             vision_radius: if ground_pos.is_some() { radius } else { 0 },
+            ..GroundZone::new(
+                caster,
+                team,
+                AbilityId::ECLIPSE,
+                ground_pos.unwrap_or(Vec2::ZERO),
+                radius,
+                night_ticks.max(eclipse_ticks),
+            )
         });
         self.refresh_stats();
 

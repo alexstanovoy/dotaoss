@@ -800,8 +800,11 @@ fn a_morphed_jaunt_moves_morphling_to_his_orb() {
         Target::Pos(start + bota_proto::Vec2::from_ints(1500, 0)),
     );
     fx.step(12);
-    assert_eq!(fx.world.puck.orbs.len(), 1, "the copied orb flies");
-    let orb = fx.world.puck.orbs[0].pos;
+    let orb = fx.pos(
+        fx.world
+            .latest_illusory_orb(fx.hero)
+            .expect("the copied orb flies"),
+    );
     assert!(!fx.pos(fx.hero).within(orb, bota_core::rules::units(100)));
     let jaunt = hud(&fx.world, fx.hero)
         .iter()

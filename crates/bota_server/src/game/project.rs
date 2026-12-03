@@ -709,6 +709,17 @@ impl World {
                 None,
                 false,
             )
+        } else if let Some(wave) = self.ground_wave.get(entity) {
+            if self.tick < wave.launch_at {
+                return None;
+            }
+            (
+                ability(wave.payload.ability()),
+                Some(wave.owner),
+                None,
+                None,
+                false,
+            )
         } else if let Some(proj) = self.tracking.get(entity) {
             if proj.payload.hides_fogged_target()
                 && viewer.is_some_and(|side| !self.carried(Some(side), proj.target))
@@ -3210,7 +3221,7 @@ mod ground_sight_tests {
     use crate::game::GroundZone;
     use crate::game::tests::support::{match_hero, run, thinking_creep_of};
 
-    use bota_proto::{DamageKind, Vec2};
+    use bota_proto::Vec2;
 
     /// A world just past its tick's sight pass, with a Dire zone in Radiant's fog by a Dire
     /// creep, the Radiant hero, and where the zone lies.
@@ -3219,25 +3230,10 @@ mod ground_sight_tests {
         let at = world.map.fountains[1];
         let creep = thinking_creep_of(&mut world, Team::Dire, at);
         world.spawn_ground_zone(GroundZone {
-            owner: creep,
-            team: Team::Dire,
-            ability: AbilityId::MACROPYRE,
-            center: at,
-            radius: 300,
-            remaining_ticks: 600,
             interval_ticks: 30,
             next_tick_in: 30,
-            damage: 0,
-            damage_kind: DamageKind::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            is_heal: false,
-            affect_enemies: false,
-            affect_allies: false,
-            pierces_bkb: false,
             heroes_only: true,
-            modifier: None,
-            modifier_ticks: 0,
-            vision_radius: 0,
+            ..GroundZone::new(creep, Team::Dire, AbilityId::MACROPYRE, at, 300, 600)
         });
         run(&mut world, 1);
         let home = world.pos(hero).expect("a hero stands");

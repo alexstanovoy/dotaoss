@@ -1,13 +1,12 @@
-//! The Blood Grenade: thrown at a spot, it bursts there, and the shops sell
-//! it from a stock that refills over time.
+//! Thrown item projectiles and limited shop stock.
 
 use bota_core::{
-    Catalogue, ITEMS, ItemDef, ModifierKind, clamp_to_map, facing_towards, item_def, kind_def,
-    move_towards, per_tick, rules,
+    Catalogue, ITEMS, ItemDef, ModifierKind, UseSpec, clamp_to_map, facing_towards, item_def,
+    kind_def, move_towards, per_tick, rules,
 };
-use bota_proto::{DamageKind, EventKind, Inflictor, ItemId, Target, Team, UnitKind};
+use bota_proto::{DamageKind, Inflictor, ItemId, Target, Team, UnitKind};
 
-use crate::game::{Entity, Event, Grenade, Modifier, ShopStock, World, wire_id};
+use crate::game::{Entity, Grenade, ShopStock, World};
 
 /// Every side's shop as a match on `catalogue` starts: each item sold from
 /// a limited stock at its starting count, by side, then in catalog order. A
@@ -145,11 +144,23 @@ impl World {
             return false;
         };
         let aim = clamp_to_map(aim);
-        let reach = self.reach_of(user, item_def(item).map_or(0, |def| def.cast_range));
+        let reach = self.item_cast_reach(user, item);
         if !self.alive(user) || !from.within(aim, rules::units(reach)) {
             return false;
         }
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Magical);
+        let cap = match item_def(item).map(|def| def.effect) {
+            Some(UseSpec::Grenade(_)) => 128,
+            Some(UseSpec::Bloodslinger(_)) => 32,
+            _ => return false,
+        };
+        let mut flights = self.grenade.iter().filter(|(_, shot)| shot.item == item);
+        let first = flights.next().map(|(entity, _)| entity);
+        if flights.count() + 1 >= cap
+            && let Some(entity) = first
+        {
+            self.discard(entity);
+        }
+        let damage_amp_bp = self.item_magic_amp(user);
         let grenade = self.spawn_placed(from, facing_towards(from, aim), side);
         self.grenade.insert(
             grenade,
@@ -165,14 +176,16 @@ impl World {
 
     /// Flies every Blood Grenade one tick on, bursting the ones that land.
     pub fn tick_grenades(&mut self) {
-        let entities = self.take_entity_snapshot();
+        let entities = self.snapshot_component(|world| &world.grenade);
         for entity in entities.iter().copied() {
             let Some(shot) = self.grenade.get(entity).copied() else {
                 continue;
             };
-            let speed = item_def(shot.item)
-                .and_then(ItemDef::grenade)
-                .map_or(0, |spec| spec.speed);
+            let speed = match item_def(shot.item).map(|def| def.effect) {
+                Some(UseSpec::Grenade(spec)) => spec.speed,
+                Some(UseSpec::Bloodslinger(spec)) => spec.speed,
+                _ => 0,
+            };
             let Some(at) = self.transform.get_mut(entity) else {
                 self.grenade.remove(entity);
                 self.discard(entity);
@@ -189,79 +202,85 @@ impl World {
         self.recycle_entity_snapshot(entities);
     }
 
-    /// What a Blood Grenade does where it lands: it is told to whoever may
-    /// see the spot, and every enemy hero and creep within its radius, seen
-    /// or not, takes its debuff, then its impact: as every Dota area, it
-    /// strikes what stands in it.
-    ///
-    /// A debuff already on keeps the beat it started with and runs its full
-    /// time again.
+    pub(in crate::game) fn teardown_grenades(&mut self, owner: Entity) {
+        let flights = self.snapshot_component(|world| &world.grenade);
+        for &entity in &flights {
+            if self
+                .grenade
+                .get(entity)
+                .is_some_and(|shot| shot.owner == owner && shot.item == ItemId::BLOODSLINGER)
+            {
+                self.discard(entity);
+            }
+        }
+        self.recycle_entity_snapshot(flights);
+    }
+
     fn burst(&mut self, grenade: Entity, shot: &Grenade) {
         let with = Inflictor::Item(shot.item);
         let side = self.team.get(grenade).copied().unwrap_or(Team::Neutral);
-        self.events.push(Event::Fact {
-            kind: EventKind::Landed {
-                inflictor: with,
-                caster: Some(wire_id(shot.owner)),
-                at: shot.aim,
-                missile: Some(wire_id(grenade)),
-            },
-            visible_to: self.who_sees_spot(shot.aim, side),
-            gold_hidden_from: None,
-            source_told_to: self.who_may_name(Some(shot.owner)),
-        });
-        let Some(spec) = item_def(shot.item).and_then(ItemDef::grenade) else {
+        self.emit_point_projectile_landed(grenade, with, shot.owner, shot.aim, side);
+        let Some(effect) = item_def(shot.item).map(|def| def.effect) else {
             return;
         };
-        // The burst's radius is its thrower's, widened by the thrower's AoE bonus.
-        let reach = self.widened_of(shot.owner, spec.radius);
+        let (radius, damage, ticks) = match effect {
+            UseSpec::Grenade(spec) => (spec.radius, spec.impact_damage, spec.debuff_ticks),
+            UseSpec::Bloodslinger(spec) => (spec.radius, spec.impact_damage, spec.debuff_ticks),
+            _ => return,
+        };
+        let reach = self.widened_of(shot.owner, radius);
         let struck: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|other| {
-                self.hostile_unseen(grenade, *other)
-                    && self
-                        .kind
-                        .get(*other)
-                        .copied()
-                        .is_some_and(|kind| kind == UnitKind::Hero || kind_def(kind).creep)
-                    && self
-                        .pos(*other)
-                        .is_some_and(|pos| pos.within(shot.aim, reach))
+            .item_foes_at(side, shot.aim, reach)
+            .filter(|&unit| {
+                self.kind
+                    .get(unit)
+                    .is_some_and(|&kind| kind == UnitKind::Hero || kind_def(kind).creep)
+                    && if matches!(effect, UseSpec::Bloodslinger(_)) {
+                        !self.stats.get(unit).is_some_and(|stats| stats.invulnerable)
+                    } else {
+                        self.hostile_unseen(grenade, unit)
+                    }
             })
             .collect();
-        for other in struck {
-            let since = self.grenade_beat(other).unwrap_or(self.tick);
-            self.put_modifier(
-                other,
-                Modifier::new(
-                    ModifierKind::BloodGrenade { since },
-                    Some(shot.owner),
-                    Some(with),
-                    Some(spec.debuff_ticks),
-                ),
-            );
+        for victim in struck {
+            let since = self
+                .modifiers
+                .get(victim)
+                .and_then(|modifiers| {
+                    modifiers
+                        .active()
+                        .find_map(|held| match (effect, held.kind) {
+                            (UseSpec::Grenade(_), ModifierKind::BloodGrenade { since })
+                            | (
+                                UseSpec::Bloodslinger(_),
+                                ModifierKind::BloodslingerDebuff { since, .. },
+                            ) => Some(since),
+                            _ => None,
+                        })
+                })
+                .unwrap_or(self.tick);
+            let modifier = if let UseSpec::Bloodslinger(spec) = effect {
+                ModifierKind::BloodslingerDebuff {
+                    slow_min_pct: spec.slow_min_pct.clamp(0, 100) as u8,
+                    slow_max_pct: spec.slow_max_pct.clamp(0, 100) as u8,
+                    total_ticks: ticks.min(u32::from(u16::MAX)) as u16,
+                    dps: spec.damage_per_second,
+                    since,
+                    damage_amp_bp: shot.damage_amp_bp,
+                }
+            } else {
+                ModifierKind::BloodGrenade { since }
+            };
+            self.put_item_modifier(shot.owner, shot.item, victim, modifier, ticks);
             self.push_hit_with_amp(
                 Some(shot.owner),
-                other,
-                spec.impact_damage,
+                victim,
+                damage,
                 DamageKind::Magical,
                 shot.damage_amp_bp,
                 Some(with),
             );
         }
-    }
-
-    /// The tick the Blood Grenade debuff on an entity started its beat on,
-    /// while one is on.
-    fn grenade_beat(&self, entity: Entity) -> Option<u32> {
-        self.modifiers
-            .get(entity)?
-            .active()
-            .find_map(|held| match held.kind {
-                ModifierKind::BloodGrenade { since } => Some(since),
-                _ => None,
-            })
     }
 }
 

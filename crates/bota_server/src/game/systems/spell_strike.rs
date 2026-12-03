@@ -4,12 +4,9 @@ use bota_core::{
     Act, Afflicts, ModifierKind, NeutralAbility, Spell, at_level, facing_towards, isqrt64,
     move_towards, per_tick, point_ahead, point_along, rules, segment_distance_squared, ticks_of_ms,
 };
-use bota_proto::{Aim, Angle, DamageKind, Fixed, Inflictor, Target, Team, Vec2};
+use bota_proto::{Aim, Angle, DamageKind, Fixed, Inflictor, Target, Vec2};
 
-use crate::game::{
-    BoulderFlight, Chain, Entity, HitEffect, Modifier, Projectile, Pulser, Shockwave, Visibility,
-    World,
-};
+use crate::game::{BoulderFlight, Chain, Entity, Pulser, Shockwave, Visibility, WaveSpell, World};
 
 use super::spell::Cast;
 
@@ -28,69 +25,6 @@ pub(super) struct Bolt {
 }
 
 impl World {
-    /// Throws a missile that tracks its target and, on arriving, deals the
-    /// damage and stuns or roots. It never misses.
-    pub(super) fn bolt(&mut self, cast: Cast, act: Act, target: Target) -> bool {
-        let Act::Bolt {
-            speed,
-            hero_damage,
-            other_damage,
-            ms,
-            root,
-        } = act
-        else {
-            return false;
-        };
-        let (Some(on), Some(from)) = (
-            self.foe_aimed_at(cast, target),
-            self.transform.get(cast.caster).copied(),
-        ) else {
-            return false;
-        };
-        let side = self.team.get(cast.caster).copied().unwrap_or(Team::Neutral);
-        let ticks = ticks_of_ms(ms);
-        let missile = self.spawn();
-        self.transform.insert(missile, from);
-        self.set_team(missile, side);
-        self.projectile.insert(
-            missile,
-            Projectile {
-                proc: None,
-                speed: Fixed::from_int(speed),
-                source: Some(cast.caster),
-                inflictor: cast.inflictor(),
-                model: None,
-                target: on,
-                damage: if self.is_hero(on) {
-                    hero_damage
-                } else {
-                    other_damage
-                },
-                kind: DamageKind::Magical,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(cast.caster), DamageKind::Magical),
-                launch_tier: 0,
-                can_miss_uphill: false,
-                pierces: true,
-                pierced: Vec::new(),
-                pierce_amp_bp: rules::NOMINAL_BP,
-                effect: if root {
-                    HitEffect::Root { ticks }
-                } else {
-                    HitEffect::Stun { ticks }
-                },
-                striker: None,
-                laid: crate::game::Laid::NONE,
-                riders: crate::game::Riders::NONE,
-                category: crate::game::Category::Plain,
-                no_lifesteal: false,
-                chaos_strike: false,
-                vendetta: None,
-                tidebringer: None,
-            },
-        );
-        true
-    }
-
     /// Strikes the target, and sets the chain leaping on from it.
     pub(super) fn chain_lightning(&mut self, cast: Cast, act: Act, target: Target) -> bool {
         let Act::Chain {
@@ -341,6 +275,7 @@ impl World {
     /// foe within the width of a line takes the damage and the stun once.
     pub(super) fn spikes(&mut self, cast: Cast, act: Act, target: Target) -> bool {
         let Act::Spikes {
+            speed,
             lines,
             spread_deg,
             length,
@@ -352,7 +287,10 @@ impl World {
         else {
             return false;
         };
-        let Some(from) = self.pos(cast.caster) else {
+        let Some((from, side)) = self
+            .pos(cast.caster)
+            .zip(self.team.get(cast.caster).copied())
+        else {
             return false;
         };
         let around = cast.ability.entry().def.aim == Aim::Own;
@@ -370,49 +308,38 @@ impl World {
             -step * (i32::from(lines) - 1) / 2
         };
         let width = self.devour_ability_radius(cast.caster, cast.inflictor(), width);
-        let mut struck = Vec::new();
+        let group = (lines > 1).then(|| self.new_wave_hit_set());
+        let mut spell = WaveSpell::magical(
+            cast.ability.id(),
+            at_level(&damage, cast.level),
+            self.outgoing_spell_amp_bp(Some(cast.caster), DamageKind::Magical),
+        );
+        spell.modifier = Some((
+            match afflicts {
+                Afflicts::Stun => ModifierKind::Stunned,
+                Afflicts::Break => ModifierKind::Broken,
+            },
+            ticks_of_ms(at_level(&ms, cast.level)),
+        ));
         for line in 0..i32::from(lines) {
             let facing = Angle {
                 brads: (i32::from(base.brads) + first + step * line) as u16,
             };
-            let end = point_ahead(from, facing, rules::units(length));
-            let reach = rules::units(width).squared_raw();
-            for foe in self.entities.iter().collect::<Vec<_>>() {
-                let near = self
-                    .pos(foe)
-                    .is_some_and(|pos| segment_distance_squared(pos, from, end) <= reach);
-                if near && !struck.contains(&foe) && self.is_foe(cast.caster, foe) {
-                    struck.push(foe);
-                }
-            }
-        }
-        let ms = at_level(&ms, cast.level);
-        for foe in struck {
-            match afflicts {
-                Afflicts::Stun => self.stun_for(cast, foe, ms),
-                Afflicts::Break => self.break_for(cast, foe, ms),
-            }
-            let blow = at_level(&damage, cast.level);
-            self.push_hit(
-                Some(cast.caster),
-                foe,
-                blow,
-                DamageKind::Magical,
-                cast.inflictor(),
+            let aim = point_ahead(from, facing, rules::units(length));
+            let entity = self.spawn_spell_wave(
+                cast.caster,
+                (from, aim, side),
+                (length, speed),
+                (width, width),
+                spell,
+                false,
             );
+            self.ground_wave
+                .get_mut(entity)
+                .expect("active spike")
+                .dedup_group = group;
         }
         true
-    }
-
-    /// A Break on a foe for `ms`: its passives are silenced.
-    fn break_for(&mut self, cast: Cast, on: Entity, ms: i32) {
-        let held = Modifier::new(
-            ModifierKind::Broken,
-            Some(cast.caster),
-            cast.inflictor(),
-            Some(ticks_of_ms(ms)),
-        );
-        self.put_modifier(on, held);
     }
 
     /// Launches a point-targeted boulder. Travel time scales with distance through cast range.

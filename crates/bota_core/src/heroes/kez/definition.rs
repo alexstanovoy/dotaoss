@@ -40,9 +40,7 @@ pub const fn counterpart(id: AbilityId) -> Option<AbilityId> {
 }
 
 abilities!(ECHO_SLASH);
-/// Not modelled: the claw's flight (`projectile_speed`). The pull starts at the cast, as if the
-/// claw had already caught; `tests/kez.rs` pins this.
-abilities!(GRAPPLING_CLAW);
+abilities!(GRAPPLING_CLAW.with_block(BlockTiming::Impact),);
 /// Aghanim's Shard's `backstab_angle` decides only whether the impale stuns (from behind) or
 /// roots. Not modelled: the angle for the Shard's bleed and lifesteal bonuses, which apply from
 /// any side; `tests/kez.rs` pins this.

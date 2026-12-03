@@ -4,7 +4,7 @@
 
 use bota_core::heroes::jakiro::{ICE_PATH_DATA, MACROPYRE_DATA};
 use bota_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, per_tick, rules,
+    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, rules,
     segment_distance_squared,
 };
 use bota_proto::{
@@ -15,8 +15,8 @@ use super::vengefulspirit::direction_or_facing;
 use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    HitEffect, IcePathZone, Landed, LinearWave, MAX_DOUBLE_TROUBLE_SHOTS, MAX_ICE_PATH_HITS,
-    MAX_ICE_PATHS, MacropyreZone, PendingDoubleTrouble, PendingDualBreathFire, World,
+    HitEffect, IcePathZone, Landed, MAX_DOUBLE_TROUBLE_SHOTS, MAX_ICE_PATH_HITS, MAX_ICE_PATHS,
+    MacropyreZone, PendingDoubleTrouble, PendingDualBreathFire, WaveSpell, World,
 };
 use bota_core::heroes::jakiro::data::{
     JAKIRO_DOUBLE_TROUBLE_V as DOUBLE_TROUBLE_V, JAKIRO_DUAL_BREATH_V as DUAL_BREATH_V,
@@ -44,10 +44,8 @@ impl World {
             team: side,
             origin: from,
             dir: direction_or_facing(self, caster, from, to),
-            total_distance: rules::units(self.reach_of(caster, cast_range).max(1)),
-            speed_per_tick: per_tick(rules::units(
-                self.lv_int(caster, &DUAL_BREATH_V.speed_fire, level).max(1),
-            )),
+            distance: self.reach_of(caster, cast_range).max(1),
+            speed: self.lv_int(caster, &DUAL_BREATH_V.speed_fire, level).max(1),
             start_radius: self.lv_int(caster, &DUAL_BREATH_V.start_radius, level),
             end_radius: self.lv_int(caster, &DUAL_BREATH_V.end_radius, level),
             ticks_left: self
@@ -68,23 +66,9 @@ impl World {
         let speed = self.lv_int(caster, &DUAL_BREATH_V.speed, level).max(1);
         let move_slow = self.lv_int(caster, &DUAL_BREATH_V.slow_movement_speed_pct, level);
         let attack_slow = self.lv_int(caster, &DUAL_BREATH_V.slow_attack_speed_pct, level);
-        self.spawn_linear_wave(LinearWave {
-            owner: caster,
-            team: fire.team,
-            ability: Ab::DUAL_BREATH,
-            origin: fire.origin,
-            pos: fire.origin,
-            dir: fire.dir,
-            speed_per_tick: per_tick(rules::units(speed)),
-            distance_left: fire.total_distance,
-            start_radius: fire.start_radius,
-            end_radius: fire.end_radius,
-            total_distance: fire.total_distance,
-            damage: 0,
-            damage_kind: Dk::Magical,
-            damage_amp_bp: rules::NOMINAL_BP,
-            pierces_bkb: true,
-            modifier: Some(Mk::stat_mod(
+        let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0, rules::NOMINAL_BP);
+        spell.modifier = Some((
+            Mk::stat_mod(
                 Ef::DUAL_BREATH_SLOW,
                 StatDelta {
                     move_speed_pct: move_slow as i16,
@@ -92,13 +76,20 @@ impl World {
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
-            )),
-            modifier_ticks: fire.duration_ticks,
-            stun_ticks: 0,
-            hit: Vec::new(),
-            shadow_poison_level: None,
-            vision_radius: 0,
-        });
+            ),
+            fire.duration_ticks,
+        ));
+        self.spawn_spell_wave(
+            fire.owner,
+            (fire.origin, fire.origin + fire.dir, fire.team),
+            (fire.distance, speed),
+            (
+                self.widened_units_of(fire.owner, fire.start_radius),
+                self.widened_units_of(fire.owner, fire.end_radius),
+            ),
+            spell,
+            true,
+        );
     }
 
     /// W — Ice Path: creates a delayed linear ice wall that damages (hitting BKB) and stuns
@@ -579,23 +570,9 @@ impl World {
         }
         let tick_dmg = (f.burn_dps / 2).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(f.owner), Dk::Magical);
-        self.spawn_linear_wave(LinearWave {
-            owner: f.owner,
-            team: f.team,
-            ability: Ab::DUAL_BREATH,
-            origin: f.origin,
-            pos: f.origin,
-            dir: f.dir,
-            speed_per_tick: f.speed_per_tick,
-            distance_left: f.total_distance,
-            start_radius: f.start_radius,
-            end_radius: f.end_radius,
-            total_distance: f.total_distance,
-            damage: 0,
-            damage_kind: Dk::Magical,
-            damage_amp_bp: amp,
-            pierces_bkb: true,
-            modifier: Some(Mk::Periodic {
+        let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0, amp);
+        spell.modifier = Some((
+            Mk::Periodic {
                 effect: Ef::DUAL_BREATH_BURN,
                 interval_ticks: 15,
                 amount: tick_dmg,
@@ -605,13 +582,20 @@ impl World {
                 since: self.tick,
                 delta: bota_core::PeriodicStats::ZERO,
                 flags: ModFlags::NONE,
-            }),
-            modifier_ticks: f.duration_ticks,
-            stun_ticks: 0,
-            hit: Vec::new(),
-            shadow_poison_level: None,
-            vision_radius: 0,
-        });
+            },
+            f.duration_ticks,
+        ));
+        self.spawn_spell_wave(
+            f.owner,
+            (f.origin, f.origin + f.dir, f.team),
+            (f.distance, f.speed),
+            (
+                self.widened_units_of(f.owner, f.start_radius),
+                self.widened_units_of(f.owner, f.end_radius),
+            ),
+            spell,
+            true,
+        );
         false
     }
 

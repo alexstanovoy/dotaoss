@@ -67,7 +67,7 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
     let q_slot = mirana_slot_index(&f.world, f.hero, AbilityId::STARFALL);
     let hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::None);
-    f.step(20);
+    f.step(60);
 
     // Primary 300 + secondary 80% (240) = 540 raw Magical -> ~405 after 25% MR.
     let dealt = (hp_before - f.hp(f.foe)).to_int();
@@ -89,12 +89,20 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
 
     let hp_bkb = f.hp(f.foe);
     f.cast(0, q_slot, Target::None);
-    f.step(20);
-    let cd = f.world.abilities.get(f.hero).unwrap().slots[usize::from(q_slot)].cooldown;
+    let cooldown_left = |f: &HeroTestFixture| {
+        f.world.abilities.get(f.hero).unwrap().slots[usize::from(q_slot)].cooldown
+    };
+    for _ in 0..20 {
+        if cooldown_left(&f) > 0 {
+            break;
+        }
+        f.step(1);
+    }
     assert!(
-        cd <= 310,
-        "L10R -2s CD must reduce 12s CD to 10s (~300 ticks), got {cd}"
+        (298..=300).contains(&cooldown_left(&f)),
+        "L10R -2s CD must reduce the cast's cooldown to 10s"
     );
+    f.step(41);
     assert!(
         f.hp(f.foe) < hp_bkb,
         "7.42 Starstorm magical damage must still hit BKB'd enemy"

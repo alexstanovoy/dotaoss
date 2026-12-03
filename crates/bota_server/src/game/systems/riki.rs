@@ -11,7 +11,7 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, CooldownAdjust, Event, Hit, Pierce, Purpose, SmokeCloud, TricksChannel, World,
+    AreaQuery, CooldownAdjust, Event, GroundZone, Hit, Pierce, Purpose, TricksChannel, World,
 };
 
 impl World {
@@ -48,30 +48,44 @@ impl World {
             return false;
         }
         let val = |v| self.talented(caster, v, lvl).trunc();
-        let cloud = SmokeCloud {
-            owner: caster,
-            team,
-            pos: clamp_to_map(spot),
-            radius: self.widened_of(caster, val(SMOKE_SCREEN_RADIUS_VALUE)),
-            miss_pct: bota_core::ability_rank_value(&SMOKE_SCREEN_MISS_PCT, lvl) as u8,
-            armor_reduction: val(SMOKE_SCREEN_ARMOR_REDUCTION_VALUE).max(0) as u8,
-            block_targeting: val(SMOKE_SCREEN_BLOCK_TARGETING_VALUE) > 0,
-            ticks_left: bota_core::ability_rank_value(&SMOKE_SCREEN_DURATION_TICKS, lvl) as u16,
+        let zone = GroundZone {
+            modifier: Some(Mk::SmokeScreen {
+                miss_pct: bota_core::ability_rank_value(&SMOKE_SCREEN_MISS_PCT, lvl) as u8,
+                armor_reduction: val(SMOKE_SCREEN_ARMOR_REDUCTION_VALUE).max(0) as u8,
+                block_targeting: val(SMOKE_SCREEN_BLOCK_TARGETING_VALUE) > 0,
+            }),
+            modifier_ticks: SMOKE_SCREEN_LINGER_TICKS,
+            ..GroundZone::new(
+                caster,
+                team,
+                Ab::SMOKE_SCREEN,
+                clamp_to_map(spot),
+                self.widened_units_of(caster, val(SMOKE_SCREEN_RADIUS_VALUE)),
+                bota_core::ability_rank_value(&SMOKE_SCREEN_DURATION_TICKS, lvl),
+            )
         };
-        self.apply_smoke_cloud(cloud);
-        self.register_owned_record(cloud);
+        self.owned_effects
+            .records
+            .ground_zones
+            .trim_matches(crate::game::MAX_SMOKE_CLOUDS - 1, |zone| {
+                zone.ability == Ab::SMOKE_SCREEN
+            });
+        self.apply_smoke_screen(&zone);
+        self.spawn_ground_zone(zone);
         true
     }
 
-    fn apply_smoke_cloud(&mut self, c: SmokeCloud) {
-        let kind = Mk::SmokeScreen {
-            miss_pct: c.miss_pct,
-            armor_reduction: c.armor_reduction,
-            block_targeting: c.block_targeting,
-        };
-        let linger = Some(SMOKE_SCREEN_LINGER_TICKS);
-        for e in self.area_targets(AreaQuery::enemies(c.team, c.pos, c.radius, Pierce::NoBkb)) {
-            self.apply_ability_stat_mod(e, kind, Some(c.owner), Ab::SMOKE_SCREEN, linger);
+    pub(super) fn apply_smoke_screen(&mut self, zone: &GroundZone) {
+        let kind = zone.modifier.expect("smoke screen debuff");
+        let query = AreaQuery::enemies(zone.team, zone.center, units(zone.radius), Pierce::NoBkb);
+        for enemy in self.area_targets(query) {
+            self.apply_ability_stat_mod(
+                enemy,
+                kind,
+                Some(zone.owner),
+                zone.ability,
+                Some(zone.modifier_ticks),
+            );
         }
     }
 
@@ -411,14 +425,6 @@ impl World {
     }
 
     pub(crate) fn tick_riki(&mut self) {
-        self.advance_owned_records(|world, cloud: &mut SmokeCloud| {
-            cloud.ticks_left = cloud.ticks_left.saturating_sub(1);
-            if cloud.ticks_left == 0 {
-                return false;
-            }
-            world.apply_smoke_cloud(*cloud);
-            true
-        });
         for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) {
                 continue;

@@ -460,25 +460,20 @@ impl World {
         let total_damage = self.lv_int(caster, &SKYWRATH_MAGE_MYSTIC_FLARE_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let make_zone = |center: Vec2| GroundZone {
-            owner: caster,
-            team,
-            ability: AbilityId::MYSTIC_FLARE,
-            center,
-            radius,
-            remaining_ticks: duration,
             interval_ticks: interval,
             next_tick_in: interval,
             damage: total_damage,
-            damage_kind: DamageKind::Magical,
             damage_amp_bp: amp,
-            is_heal: false,
             affect_enemies: true,
-            affect_allies: false,
-            pierces_bkb: false,
             heroes_only: true,
-            modifier: None,
-            modifier_ticks: 0,
-            vision_radius: 0,
+            ..GroundZone::new(
+                caster,
+                team,
+                AbilityId::MYSTIC_FLARE,
+                center,
+                radius,
+                duration,
+            )
         };
         self.spawn_ground_zone(make_zone(aim));
 

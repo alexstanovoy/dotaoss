@@ -6,13 +6,11 @@
 //! - Innate — Dragon Blood (`dragon_knight_dragon_blood`)
 //! - R — Elder Dragon Form (`dragon_knight_elder_dragon_form`)
 
-use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules as r};
-use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-};
+use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, rules as r};
+use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
-use crate::game::{Category, GroundZone, Landed, LinearWave, World};
+use crate::game::{Category, GroundZone, Landed, WaveSpell, World};
 use bota_core::heroes::dragon_knight::data::{
     DRAGON_KNIGHT_BREATHE_FIRE_V, DRAGON_KNIGHT_DRAGON_TAIL_V, DRAGON_KNIGHT_ELDER_DRAGON_FORM_V,
     DRAGON_KNIGHT_FIREBALL_V, DRAGON_KNIGHT_WYRMS_WRATH_V,
@@ -48,15 +46,6 @@ impl World {
         let dmg = self.lv_int(dk, &d.damage, lvl);
         let red = self.lv_int(dk, &d.reduction, lvl).abs();
         let dur = self.lv_ticks(dk, &d.duration, lvl);
-        let dir = if to == from {
-            let facing = self
-                .transform
-                .get(dk)
-                .map_or(Angle::default(), |t| t.facing);
-            point_ahead(from, facing, Fixed::ONE) - from
-        } else {
-            to - from
-        };
         let debuff = Mk::stat_mod(
             Ef::BREATHE_FIRE_REDUCTION,
             StatDelta {
@@ -65,29 +54,23 @@ impl World {
             },
             ModFlags::NONE,
         );
-        self.spawn_linear_wave(LinearWave {
-            owner: dk,
-            team: side,
-            ability: Ab::BREATHE_FIRE,
-            origin: from,
-            pos: from,
-            dir,
-            speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
-            distance_left: Fixed::from_int(range),
-            start_radius: start_r,
-            end_radius: end_r,
-            total_distance: Fixed::from_int(range),
-            damage: dmg,
-            damage_kind: Dk::Magical,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(dk), Dk::Magical),
-            pierces_bkb: true,
-            modifier: Some(debuff),
-            modifier_ticks: dur,
-            stun_ticks: 0,
-            hit: Vec::new(),
-            shadow_poison_level: None,
-            vision_radius: 0,
-        });
+        let mut spell = WaveSpell::magical(
+            Ab::BREATHE_FIRE,
+            dmg,
+            self.outgoing_spell_amp_bp(Some(dk), Dk::Magical),
+        );
+        spell.modifier = Some((debuff, dur));
+        self.spawn_spell_wave(
+            dk,
+            (from, to, side),
+            (range, speed),
+            (
+                self.widened_units_of(dk, start_r),
+                self.widened_units_of(dk, end_r),
+            ),
+            spell,
+            true,
+        );
         true
     }
 
@@ -180,25 +163,13 @@ impl World {
             flags: ModFlags::NONE,
         };
         self.spawn_ground_zone(GroundZone {
-            owner: dk,
-            team: side,
-            ability: Ab::FIREBALL,
-            center: to,
-            radius,
-            remaining_ticks: duration,
             interval_ticks: interval as u16,
-            next_tick_in: 1,
-            damage: 0,
-            damage_kind: Dk::Magical,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(dk), Dk::Magical),
-            is_heal: false,
             affect_enemies: true,
-            affect_allies: false,
             pierces_bkb: true,
-            heroes_only: false,
             modifier: Some(burn),
             modifier_ticks: linger,
-            vision_radius: 0,
+            ..GroundZone::new(dk, side, Ab::FIREBALL, to, radius, duration)
         });
         true
     }

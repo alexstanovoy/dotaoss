@@ -3,7 +3,7 @@
 use bota_core::{ModifierKind, effect_def, heroes::invoker::data::INVOKER_SUN_STRIKE_V, rules};
 use bota_proto::{Team, Vec2};
 
-use crate::game::{BlastKind, Entity, TrackingPayload, WavePayload, World};
+use crate::game::{BlastKind, Entity, TrackingPayload, World};
 
 use super::{DetectionSight, RemnantSight, effect_caster_team};
 
@@ -105,7 +105,6 @@ impl World {
             .chain(bolts)
             .chain(sun_strikes)
             .chain(self.shrapnel_sights())
-            .chain(self.linear_wave_sights())
             .chain(self.ground_zone_sights())
             .chain(self.vine_sights())
             .chain(eyes)
@@ -117,20 +116,20 @@ impl World {
         &self,
         mut visit: impl FnMut(DetectionSight) -> bool,
     ) -> bool {
-        let chronos = self.chronosphere_sights().enumerate().any(
-            |(idx, (team, center, vision, radius, flying))| {
-                let provider = self
-                    .faceless_void
-                    .chronospheres
-                    .get(idx)
-                    .and_then(|dome| self.owner_seat_of(dome.caster));
-                visit((team, center, vision, radius, flying, provider, true))
-            },
-        );
-        chronos
-            || self
-                .sticky_snare_sights()
-                .any(|(s, at, v, ts, f)| visit((s, at, v, ts, f, None, true)))
+        self.owned_effects.records.ground_zones.iter().any(|zone| {
+            zone.true_sight_radius > 0
+                && visit((
+                    zone.team,
+                    zone.center,
+                    zone.vision_radius,
+                    zone.true_sight_radius,
+                    true,
+                    self.owner_seat_of(zone.owner),
+                    true,
+                ))
+        }) || self
+            .sticky_snare_sights()
+            .any(|(s, at, v, ts, f)| visit((s, at, v, ts, f, None, true)))
             || self
                 .sharpshooter_charge_sights()
                 .any(|(team, at, radius)| visit((team, at, radius, radius, true, None, false)))
@@ -167,12 +166,17 @@ impl World {
             .get(entity)
             .zip(side)
             .and_then(|(wave, side)| {
-                let radius = match wave.payload {
-                    WavePayload::GushWave { vision_radius, .. } => vision_radius,
-                    WavePayload::SluggerBody { vision, .. } if vision > 0 => vision,
-                    _ => return None,
-                };
-                Some((side, at, radius, true))
+                let flying = matches!(
+                    wave.payload,
+                    crate::game::WavePayload::GushWave { .. }
+                        | crate::game::WavePayload::SluggerBody { .. }
+                );
+                (wave.vision_radius > 0 && self.tick >= wave.launch_at).then_some((
+                    side,
+                    at,
+                    wave.vision_radius,
+                    flying,
+                ))
             });
         tracking.into_iter().chain(wave)
     }

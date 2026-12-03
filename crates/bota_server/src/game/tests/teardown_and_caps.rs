@@ -8,8 +8,8 @@ use bota_proto::{
 use super::hero_harness::{HeroTestFixture, give_item, grant_shard};
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
-    AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEATH_WARDS, MAX_DEPTH_SHROUDS,
-    MAX_DUST_ZONES, MAX_FOW_VIEWERS, MAX_GROUND_ZONES, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
+    AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS, MAX_DUST_ZONES,
+    MAX_FOW_VIEWERS, MAX_GROUND_ZONES, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
     MAX_NETHERTOXIN_SHOTS, MAX_PLASMA_RINGS, MAX_SILENCE_ORBS, MAX_SMOKE_CLOUDS, Modifier,
     SideGunnerClock, StormSurgeCooldown, wire_id,
 };
@@ -43,12 +43,12 @@ fn reset_hero_cleans_up_death_ward_exorcism_static_link_manta_and_armlet() {
     fx.cast(0, 4, Target::Pos(fx.mid + Vec2::from_ints(150, 0)));
     fx.step(15);
     assert!(
-        !fx.world.witch_doctor.death_wards.is_empty(),
+        !fx.world.death_ward_attack.is_empty(),
         "Death Ward must be active before ResetHero"
     );
     issue_cheat(&mut fx, 0, Cheat::ResetHero);
     assert!(
-        fx.world.witch_doctor.death_wards.is_empty(),
+        fx.world.death_ward_attack.is_empty(),
         "ResetHero must clean up active Death Wards"
     );
 
@@ -180,7 +180,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
     fx.cast(0, 4, Target::Pos(fx.mid + Vec2::from_ints(150, 0)));
     fx.step(15);
     assert!(
-        !fx.world.witch_doctor.death_wards.is_empty(),
+        !fx.world.death_ward_attack.is_empty(),
         "Death Ward must be active before reincarnation"
     );
 
@@ -190,7 +190,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
         "Aegis must trigger reincarnation"
     );
     assert!(
-        fx.world.witch_doctor.death_wards.is_empty(),
+        fx.world.death_ward_attack.is_empty(),
         "Aegis reincarnation must terminate Death Ward immediately"
     );
     assert!(
@@ -411,7 +411,7 @@ fn wtf_spam_respects_hard_capacity_caps() {
             .cast_smoke_screen(fx.hero, 0, Target::Pos(fx.mid + Vec2::from_ints(100, 0)));
     }
     assert!(
-        fx.world.owned_effects.records.smoke_clouds.len() <= MAX_SMOKE_CLOUDS,
+        smoke_screen_count(&fx.world) <= MAX_SMOKE_CLOUDS,
         "smoke_clouds must be capped at {MAX_SMOKE_CLOUDS}"
     );
 
@@ -488,13 +488,13 @@ fn assert_silence_orb_death_ward_and_seeds_caps() {
     let mut fx = HeroTestFixture::new(HeroId::WITCH_DOCTOR, 350);
     fx.world.wtf = true;
     grant_shard(&mut fx.world, fx.hero);
-    fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 1]);
-    for _ in 0..(MAX_DEATH_WARDS + 10) {
-        fx.world.cast_voodoo_switcheroo(fx.hero);
+    fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 0, 1]);
+    for _ in 0..(crate::game::MAX_TIMED_SUMMONS + 10) {
+        assert!(fx.world.cast_voodoo_switcheroo(fx.hero));
     }
     assert!(
-        fx.world.witch_doctor.death_wards.len() <= MAX_DEATH_WARDS,
-        "death_wards must be capped at {MAX_DEATH_WARDS}"
+        fx.world.death_ward_attack.iter().count() == 1,
+        "recasting Switcheroo replaces the owner's ward"
     );
 
     // 7. Neutral Seeds of Serenity zones (backed by generic GroundZone pool).
@@ -1158,6 +1158,16 @@ fn timed_summon_cap_never_evicts_opposing_team_summon() {
     );
 }
 
+fn smoke_screen_count(world: &crate::game::World) -> usize {
+    world
+        .owned_effects
+        .records
+        .ground_zones
+        .iter()
+        .filter(|zone| zone.ability == AbilityId::SMOKE_SCREEN)
+        .count()
+}
+
 #[test]
 fn smoke_clouds_survive_spell_loss_and_leave_on_caster_despawn() {
     use crate::game::TeardownReason;
@@ -1167,14 +1177,14 @@ fn smoke_clouds_survive_spell_loss_and_leave_on_caster_despawn() {
     assert!(fx.world.cast_smoke_screen(fx.foe, 0, aim));
     fx.world
         .teardown_unit_combat_state(fx.hero, TeardownReason::SpellLost(AbilityId::PHASE_SHIFT));
-    assert_eq!(fx.world.owned_effects.records.smoke_clouds.len(), 2);
+    assert_eq!(smoke_screen_count(&fx.world), 2);
     fx.world
         .teardown_unit_combat_state(fx.hero, TeardownReason::SpellLost(AbilityId::SMOKE_SCREEN));
-    assert_eq!(fx.world.owned_effects.records.smoke_clouds.len(), 2);
+    assert_eq!(smoke_screen_count(&fx.world), 2);
     assert!(fx.world.despawn(fx.hero));
-    assert_eq!(fx.world.owned_effects.records.smoke_clouds.len(), 1);
+    assert_eq!(smoke_screen_count(&fx.world), 1);
     assert!(fx.world.despawn(fx.foe));
-    assert!(fx.world.owned_effects.records.smoke_clouds.is_empty());
+    assert!(smoke_screen_count(&fx.world) == 0);
 }
 
 #[test]
