@@ -293,6 +293,7 @@ impl World {
         self.level
             .insert(bear, self.level.get(druid).copied().unwrap_or(Level(1)));
         self.sync_bear_levels(druid, bear);
+        self.sync_bear_neutral(druid, bear);
         self.ensure_stats(bear);
         self.fill_pools(bear);
         self.refresh_sight();
@@ -934,7 +935,7 @@ impl World {
 
     fn sync_bear_neutral(&mut self, druid: Entity, bear: Entity) {
         let equipped = self.inventory.get(druid).and_then(|bag| bag.neutral);
-        let Some(bag) = self.inventory.get(bear) else {
+        let Some(prev) = self.inventory.get(bear).map(|bag| bag.neutral) else {
             return;
         };
         let items = |slot: crate::game::NeutralSlot| {
@@ -946,22 +947,29 @@ impl World {
                 slot.tier,
             )
         };
-        if bag.neutral.map(items) == equipped.map(items) {
+        if prev.map(items) == equipped.map(items) {
             return;
         }
         if let Some(bag) = self.inventory.get_mut(bear) {
+            let tick = self.tick;
             bag.neutral = equipped.map(|mut slot| {
-                let copy = |item: ItemStack| {
-                    let mut fresh =
-                        ItemStack::granted(item.id, item.owner, self.tick, item.charges);
+                let copy = |item: ItemStack, existing: Option<ItemStack>| {
+                    if let Some(held) = existing
+                        && held.id == item.id
+                        && held.level == item.level
+                    {
+                        return held;
+                    }
+                    let mut fresh = ItemStack::granted(item.id, item.owner, tick, item.charges);
                     fresh.level = item.level;
                     fresh
                 };
-                slot.artifact = copy(slot.artifact);
-                slot.enchantment = copy(slot.enchantment);
+                slot.artifact = copy(slot.artifact, prev.map(|p| p.artifact));
+                slot.enchantment = copy(slot.enchantment, prev.map(|p| p.enchantment));
                 slot
             });
         }
+        self.ensure_stats(bear);
     }
 
     fn sync_link_speed(&mut self, unit: Entity, bonus: i32) {
@@ -1053,10 +1061,7 @@ fn advance_stashed_bear_bag(bag: &mut Inventory, waited: u32) {
     if waited == 0 {
         return;
     }
-    let advance = |slot: &mut Option<crate::game::ItemStack>, in_backpack: bool| {
-        let Some(stack) = slot.as_mut() else {
-            return;
-        };
+    let advance_stack = |stack: &mut crate::game::ItemStack, in_backpack: bool| {
         let paused = in_backpack
             && bota_core::item_def(stack.id).is_some_and(|def| def.cooldown_in_inventory);
         let cd_step = if paused {
@@ -1078,6 +1083,12 @@ fn advance_stashed_bear_bag(bag: &mut Inventory, waited: u32) {
                 rune.ticks_left -= waited;
             }
         }
+    };
+    let advance = |slot: &mut Option<crate::game::ItemStack>, in_backpack: bool| {
+        let Some(stack) = slot.as_mut() else {
+            return;
+        };
+        advance_stack(stack, in_backpack);
         if stack.life > 0 {
             if waited >= stack.life {
                 *slot = None;
@@ -1091,5 +1102,9 @@ fn advance_stashed_bear_bag(bag: &mut Inventory, waited: u32) {
     }
     if let Some(tp) = bag.town_portal.as_mut() {
         advance(tp, false);
+    }
+    if let Some(neutral) = bag.neutral.as_mut() {
+        advance_stack(&mut neutral.artifact, false);
+        advance_stack(&mut neutral.enchantment, false);
     }
 }

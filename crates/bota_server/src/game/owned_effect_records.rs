@@ -24,6 +24,7 @@ pub(in crate::game) struct ChainFrostLinger {
     pub projectile: TrackingProjectile,
     pub team: Team,
     pub until: u32,
+    pub detached: bool,
 }
 
 pub(in crate::game) trait OwnedRecord<const CAPACITY: usize>: Sized {

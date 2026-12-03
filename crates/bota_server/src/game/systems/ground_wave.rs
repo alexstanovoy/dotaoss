@@ -422,12 +422,25 @@ impl World {
     }
 
     fn hit_with_spell_wave(&mut self, unit: Entity, wave: &GroundWave, spell: WaveSpell) {
-        if spell.damage > 0 {
+        let bonus_damage = if spell.ability == AbilityId::MULTISHOT
+            && spell.level > 0
+            && !self.blocks_instant_effect(unit, false)
+        {
+            self.lv_int(
+                wave.owner,
+                &bota_core::heroes::drow_ranger::data::DROW_RANGER_FROST_ARROWS_V.damage,
+                usize::from(spell.level - 1),
+            )
+        } else {
+            0
+        };
+        let total_damage = spell.damage.saturating_add(bonus_damage);
+        if total_damage > 0 {
             let mut hit = Hit::spell(
                 Some(wave.owner),
                 Some(Inflictor::Ability(spell.ability)),
                 unit,
-                spell.damage,
+                total_damage,
                 spell.damage_kind,
                 spell.damage_amp_bp,
             )

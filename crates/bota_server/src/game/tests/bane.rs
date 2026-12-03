@@ -637,3 +637,48 @@ fn bane_and_the_drafter_can_hit_the_drafted_nightmare_without_transferring_it() 
         assert!(!f.has_effect(attacker, Ef::BANE_NIGHTMARE));
     }
 }
+
+#[test]
+fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance() {
+    let mut f = HeroTestFixture::new(HeroId::BANE, 350);
+    set_bane_skills(&mut f, 7, 0, 0, 1, 0);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::LINA, (200, 0));
+    super::modifier_funnel::half_status_resistance(&mut f.world, f.foe);
+    f.world.refresh_stats();
+
+    assert!(
+        f.world
+            .cast_nightmare(f.hero, 0, Target::Unit(wire_id(f.foe)))
+    );
+    let initial_total = f
+        .world
+        .modifiers
+        .get(f.foe)
+        .unwrap()
+        .active()
+        .find(|held| held.kind.effect_id() == Ef::BANE_NIGHTMARE)
+        .expect("initial Nightmare on foe")
+        .ticks_total;
+    assert_eq!(
+        initial_total,
+        Some(45),
+        "setup: 50% status resistance halves rank-1 90-tick Nightmare to 45 ticks"
+    );
+
+    f.step(32);
+    super::hero_harness::push_attack_hit(&mut f.world, ally, f.foe, 25);
+    let transferred_total = f
+        .world
+        .modifiers
+        .get(ally)
+        .unwrap()
+        .active()
+        .find(|held| held.kind.effect_id() == Ef::BANE_NIGHTMARE)
+        .expect("Nightmare transferred to ally")
+        .ticks_total;
+    assert_eq!(
+        transferred_total,
+        Some(90),
+        "transferred Nightmare must use full rank-1 base duration (90 ticks) instead of the previous victim's resisted duration"
+    );
+}

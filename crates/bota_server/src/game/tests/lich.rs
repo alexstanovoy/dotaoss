@@ -600,3 +600,82 @@ fn sacrifice_gains_its_first_charge_120_seconds_after_lich_holds_it() {
     f.step(1);
     assert_eq!(charges(&f), Some(1));
 }
+
+#[test]
+fn chain_frost_linger_respects_fow_stays_anchored_after_death_and_cleans_up() {
+    // 1. FoW: lingering Chain Frost must not bounce to an invisible enemy and must expire cleanly.
+    let mut f = lich_arena(350);
+    f.world.all_vision = false;
+    set_lich_skills(&mut f, 18, 0, 0, 0, 3);
+    let hidden = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 0));
+    f.world.put_modifier(
+        hidden,
+        Modifier::new(
+            ModifierKind::ItemInvis {
+                effect: EffectId::SHADOW_BLADE_INVIS,
+                fade_left: 0,
+                move_pct: 0,
+                backstab_damage: 0,
+                break_ticks: 0,
+                magic_barrier_left: 0,
+                phased: false,
+            },
+            Some(hidden),
+            Some(Inflictor::Item(bota_proto::ItemId::SHADOW_BLADE)),
+            Some(300),
+        ),
+    );
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    let hidden_hp = f.hp(hidden);
+    f.cast(0, 5, Target::Unit(wire_id(f.foe)));
+    f.step(40);
+    assert!(
+        !f.world.owned_effects.records.chain_frost_lingers.is_empty(),
+        "setup: Chain Frost is lingering on the only visible target"
+    );
+    assert_eq!(
+        f.hp(hidden),
+        hidden_hp,
+        "lingering Chain Frost must not bounce to an invisible enemy"
+    );
+    // After the 2s linger window expires, the record must be cleaned up.
+    f.step(70);
+    assert!(
+        f.world.owned_effects.records.chain_frost_lingers.is_empty(),
+        "expired Chain Frost linger must be cleaned up"
+    );
+
+    // 2. If the lingered target dies and respawns far away (e.g. buyback), the linger must stay
+    // anchored at the death spot and bounce to a new enemy near the death spot.
+    let mut g = lich_arena(350);
+    set_lich_skills(&mut g, 18, 0, 0, 0, 3);
+    let death_spot = g.pos(g.foe);
+    g.world.health.get_mut(g.foe).unwrap().hp = Fixed::from_int(10);
+    g.cast(0, 5, Target::Unit(wire_id(g.foe)));
+    g.step(25);
+    assert!(!g.world.alive(g.foe), "setup: Chain Frost killed foe");
+    assert_eq!(
+        g.world.owned_effects.records.chain_frost_lingers.len(),
+        1,
+        "setup: Chain Frost lingers at the death spot"
+    );
+    // Simulate buyback/respawn far away while visible to Radiant (e.g. enemy TPs into vision in
+    // another lane) while a second enemy approaches the original death spot.
+    let far_pos = Vec2::from_ints(15_000, 15_000);
+    g.world.respawn(1);
+    g.world.transform.get_mut(g.foe).unwrap().pos = far_pos;
+    g.world.add_fow_viewer(Team::Radiant, far_pos, 500, 120);
+    let newcomer = g.spawn_seated(2, Team::Dire, HeroId::SVEN, (450, 0));
+    g.world.transform.get_mut(newcomer).unwrap().pos = death_spot + Vec2::from_ints(150, 0);
+    g.world.refresh_sight();
+    assert!(
+        g.world.shows(Team::Radiant, g.foe),
+        "setup: respawned foe is visible elsewhere on the map"
+    );
+    g.step(30);
+    assert!(
+        g.has_effect(newcomer, EffectId::LICH_CHAINFROST_SLOW),
+        "lingering Chain Frost must stay anchored at the death spot after target buyback and bounce to newcomer"
+    );
+}

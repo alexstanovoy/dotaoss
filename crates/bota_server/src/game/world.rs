@@ -1192,6 +1192,7 @@ impl World {
         self.teardown_abaddon(entity, full);
         self.teardown_drow_ranger(entity, full);
         self.teardown_lina(entity, full);
+        self.detach_chain_frost_lingers_on(entity);
         self.teardown_omniknight(entity, full);
         self.teardown_vengefulspirit(entity, full);
         self.teardown_jakiro(entity, full);

@@ -468,11 +468,7 @@ impl World {
         ch.next_wave_in = ch.wave_interval;
         let group = self.new_wave_hit_set();
         let atk_dmg = self.stats.get(ch.caster).map_or(0, |s| s.damage);
-        let frost_bonus = ch.frost_level.checked_sub(1).map_or(0, |rank| {
-            self.lv_int(ch.caster, &FROST_ARROWS_V.damage, usize::from(rank))
-        });
-        let dmg = ((i64::from(atk_dmg) * i64::from(ch.arrow_damage_pct) / 100).max(1) as i32)
-            .saturating_add(frost_bonus);
+        let dmg = (i64::from(atk_dmg) * i64::from(ch.arrow_damage_pct) / 100).max(1) as i32;
         let amp = self.outgoing_damage_amp_bp(Some(ch.caster), Dk::Physical);
         let count = i32::from(ch.arrows_per_wave).max(1);
         let total_brads = i32::from(ch.arrow_angle_deg) * 65_536 / 360;

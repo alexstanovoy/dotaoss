@@ -302,6 +302,9 @@ impl World {
     }
 
     fn corrosive_weaponry(&self, caster: Entity, stacks: u16) -> Option<(Mk, u32)> {
+        if self.broken(caster) {
+            return None;
+        }
         let rank = usize::from(
             self.carried_level(caster, Ab::CORROSIVE_WEAPONRY)
                 .checked_sub(1)?,
@@ -331,6 +334,9 @@ impl World {
         mut kind: Mk,
         ticks: u32,
     ) {
+        if self.carried_level(attacker, Ab::CORROSIVE_WEAPONRY) == 0 || self.broken(attacker) {
+            return;
+        }
         let Mk::Stacks {
             ref mut stacks,
             max_stacks,

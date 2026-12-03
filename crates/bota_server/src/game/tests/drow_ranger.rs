@@ -554,3 +554,48 @@ fn an_enemy_illusion_does_not_disable_marksmanship() {
     );
     assert!(f.world.is_marksmanship_active(f.hero));
 }
+
+#[test]
+fn multishot_frost_arrows_bonus_damage_does_not_pierce_debuff_immunity() {
+    let first_hit = |frost_lvl: u8, bkb: bool| {
+        let mut f = drow_arena(400);
+        set_drow_skills(&mut f, 12, frost_lvl, 0, 4, 0);
+        if bkb {
+            f.world.put_modifier(
+                f.foe,
+                Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
+            );
+            f.world.refresh_stats();
+        }
+        let target_pos = f.pos(f.foe);
+        let foe_id = wire_id(f.foe);
+        let slot = slot_of(&f.world, f.hero, AbilityId::MULTISHOT);
+        f.cast(0, slot, Target::Pos(target_pos));
+        for _ in 0..45 {
+            for event in f.world.step() {
+                if let bota_proto::EventKind::Damaged {
+                    target,
+                    inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MULTISHOT)),
+                    amount,
+                    ..
+                } = event.kind()
+                    && target == foe_id
+                    && amount > 0
+                {
+                    return amount;
+                }
+            }
+        }
+        panic!("setup: Multishot must hit foe");
+    };
+
+    assert!(
+        first_hit(4, false) > first_hit(0, false),
+        "learned Frost Arrows adds bonus damage to non-BKB Multishot targets"
+    );
+    assert_eq!(
+        first_hit(4, true),
+        first_hit(0, true),
+        "Frost Arrows bonus damage on Multishot must not pierce Debuff Immunity"
+    );
+}

@@ -603,7 +603,7 @@ impl World {
             }
         }
         proj.last_pos = at;
-        if bounces_left == 0 || self.bounce_chain_frost(proj) {
+        if bounces_left == 0 || self.bounce_chain_frost(proj, Some(proj.target)) {
             return;
         }
         let ticks = self.lv_ticks(proj.owner, &LICH_CHAIN_FROST_V.frostbound_duration, lvl);
@@ -612,7 +612,16 @@ impl World {
                 projectile: proj,
                 team: source_team,
                 until: self.tick + ticks,
+                detached: !self.alive(proj.target),
             });
+        }
+    }
+
+    pub(crate) fn detach_chain_frost_lingers_on(&mut self, entity: Entity) {
+        for linger in self.owned_effects.records.chain_frost_lingers.iter_mut() {
+            if linger.projectile.target == entity {
+                linger.detached = true;
+            }
         }
     }
 
@@ -622,17 +631,24 @@ impl World {
                 return false;
             }
             let proj = &mut linger.projectile;
-            if world.alive(proj.target)
-                && world.shows(linger.team, proj.target)
-                && let Some(at) = world.pos(proj.target)
-            {
-                proj.last_pos = at;
+            if !linger.detached {
+                if !world.alive(proj.target) {
+                    linger.detached = true;
+                } else if world.shows(linger.team, proj.target)
+                    && let Some(at) = world.pos(proj.target)
+                {
+                    proj.last_pos = at;
+                }
             }
-            !world.bounce_chain_frost(*proj)
+            !world.bounce_chain_frost(*proj, (!linger.detached).then_some(proj.target))
         });
     }
 
-    fn bounce_chain_frost(&mut self, mut proj: TrackingProjectile) -> bool {
+    fn bounce_chain_frost(
+        &mut self,
+        mut proj: TrackingProjectile,
+        exclude: Option<Entity>,
+    ) -> bool {
         let TrackingPayload::SpellHit {
             ref mut damage,
             stun_ticks: ref mut bounces_left,
@@ -649,7 +665,9 @@ impl World {
         let mut enemies = self.area_targets(
             AreaQuery::enemies(source_team, at, reach, Pierce::NoBkb).seen_by(source_team),
         );
-        enemies.retain(|&e| e != proj.target);
+        if let Some(excluded) = exclude {
+            enemies.retain(|&e| e != excluded);
+        }
         let next_target = if !enemies.is_empty() {
             let pick = self
                 .rng
@@ -660,7 +678,7 @@ impl World {
             self.entities
                 .iter()
                 .filter(|&e| {
-                    e != proj.target
+                    exclude != Some(e)
                         && self.is_own_ice_spire(proj.owner, e)
                         && self.pos(e).is_some_and(|p| p.within(at, reach))
                 })

@@ -469,3 +469,88 @@ fn goblins_greed_allows_self_consuming_scepter() {
     assert_eq!(f.world.scepter_synth_count(f.hero), 1);
     assert!(f.world.held_in_bag(f.hero, 0).is_none());
 }
+
+#[test]
+fn unstable_concoction_respects_break_and_lotus_reflection_for_corrosive_weaponry() {
+    use super::hero_harness::give_item;
+    use bota_proto::ItemId;
+
+    let ab_slot = |world: &World, unit: Entity, id: AbilityId| -> u8 {
+        world
+            .abilities
+            .get(unit)
+            .expect("abilities")
+            .slots
+            .iter()
+            .position(|s| s.id == id)
+            .expect("ability slot") as u8
+    };
+
+    // 1. Broken Alchemist's thrown Unstable Concoction must not apply Corrosive Weaponry.
+    let mut f = alch_arena(400);
+    set_alch_skills(&mut f, 12, 0, 4, 4, 0);
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Disarmed, Some(f.hero), None, Some(300)),
+    );
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Disarmed, Some(f.foe), None, Some(300)),
+    );
+    f.world.refresh_stats();
+    let brew_slot = ab_slot(&f.world, f.hero, AbilityId::UNSTABLE_CONCOCTION);
+    f.cast(0, brew_slot, Target::None);
+    f.step(75);
+    assert!(
+        !f.has_effect(f.foe, EffectId::CORROSIVE_WEAPONRY),
+        "setup: foe must not carry Corrosive Weaponry before concoction throw"
+    );
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(120)),
+    );
+    f.world.refresh_stats();
+    let throw_slot = ab_slot(&f.world, f.hero, AbilityId::UNSTABLE_CONCOCTION_THROW);
+    f.cast(0, throw_slot, Target::Unit(wire_id(f.foe)));
+    f.step(30);
+    assert!(
+        f.world.wears(f.foe, ModifierKind::Stunned),
+        "setup: Unstable Concoction must still land and stun foe"
+    );
+    assert!(
+        !f.has_effect(f.foe, EffectId::CORROSIVE_WEAPONRY),
+        "Broken Alchemist must not apply Corrosive Weaponry via Unstable Concoction"
+    );
+
+    // 2. Lotus-reflected Unstable Concoction from a hero without Corrosive Weaponry must not
+    // apply Corrosive Weaponry to Alchemist.
+    let mut g = alch_arena(400);
+    set_alch_skills(&mut g, 12, 0, 4, 4, 0);
+    g.world.put_modifier(
+        g.hero,
+        Modifier::new(ModifierKind::Disarmed, Some(g.hero), None, Some(300)),
+    );
+    g.world.put_modifier(
+        g.foe,
+        Modifier::new(ModifierKind::Disarmed, Some(g.foe), None, Some(300)),
+    );
+    g.world.refresh_stats();
+    let brew_slot = ab_slot(&g.world, g.hero, AbilityId::UNSTABLE_CONCOCTION);
+    g.cast(0, brew_slot, Target::None);
+    g.step(75);
+    give_item(&mut g.world, g.foe, SlotId(1), ItemId::LOTUS_ORB);
+    g.use_item_on(1, 0, g.foe);
+    g.step(2);
+    assert!(g.has_effect(g.foe, EffectId::LOTUS_ORB_ACTIVE));
+    let throw_slot = ab_slot(&g.world, g.hero, AbilityId::UNSTABLE_CONCOCTION_THROW);
+    g.cast(0, throw_slot, Target::Unit(wire_id(g.foe)));
+    g.step(40);
+    assert!(
+        g.world.wears(g.hero, ModifierKind::Stunned),
+        "setup: Lotus-reflected Unstable Concoction must land and stun Alchemist"
+    );
+    assert!(
+        !g.has_effect(g.hero, EffectId::CORROSIVE_WEAPONRY),
+        "Lotus reflector without Corrosive Weaponry must not apply Corrosive Weaponry to Alchemist"
+    );
+}

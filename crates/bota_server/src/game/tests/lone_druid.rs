@@ -1652,3 +1652,108 @@ fn bear_carries_passive_gem_sight_and_loses_sale_windows_when_druid_dies() {
     assert!(!stack.for_sale);
     assert_eq!(stack.disassemble_until, 0);
 }
+
+#[test]
+fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while_stashed() {
+    let mut fx = druid(600);
+    let tps = rules::TICKS_PER_SECOND;
+    let cup = bota_core::item_by_key("item_kobold_cup").expect("kobold cup");
+    let brawny = bota_core::item_by_key("item_enhancement_brawny").expect("brawny");
+    let mystical = bota_core::item_by_key("item_enhancement_mystical").expect("mystical");
+    let equip = |world: &mut World, entity: Entity, artifact: ItemId, ench: ItemId| {
+        let mut a = crate::game::ItemStack::granted(artifact, SlotId(0), world.tick, 0);
+        a.level = 1;
+        let mut e = crate::game::ItemStack::granted(ench, SlotId(0), world.tick, 0);
+        e.level = 1;
+        world.inventory.get_mut(entity).unwrap().neutral = Some(crate::game::NeutralSlot {
+            artifact: a,
+            enchantment: e,
+            tier: 1,
+        });
+    };
+
+    equip(&mut fx.world, fx.hero, cup, brawny);
+    fx.world.settle();
+
+    // 1. Summon tick: bear must immediately receive the neutral copy before tick_lone_druid runs
+    // and start at full HP including Brawny's bonus health.
+    assert!(fx.world.cast_spirit_bear(fx.hero, 3));
+    let bear = fx.world.spirit_bear_of(fx.hero).expect("bear summoned");
+    assert_eq!(
+        fx.world
+            .inventory
+            .get(bear)
+            .and_then(|bag| bag.neutral)
+            .map(|n| (n.artifact.id, n.enchantment.id)),
+        Some((cup, brawny)),
+        "summon_bear must copy Lone Druid's neutral slot immediately on summon"
+    );
+    assert_eq!(
+        fx.hp(bear),
+        stats_of(&fx.world, bear).max_hp,
+        "summoned bear must start at full HP including neutral enchantment health"
+    );
+
+    // 2. Bear uses its neutral artifact -> independent body_item_clocks cooldown, druid stays ready.
+    fx.step(1);
+    assert!(
+        fx.world.use_item(
+            bear,
+            bota_proto::NEUTRAL_SLOT,
+            Target::None,
+            &mut Vec::new()
+        ),
+        "bear must be able to activate its copied Kobold Cup"
+    );
+    assert!(fx.world.owes_wait(bear, cup));
+    assert!(!fx.world.owes_wait(fx.hero, cup));
+    let bear_cd_before = fx
+        .world
+        .inventory
+        .get(bear)
+        .unwrap()
+        .neutral
+        .unwrap()
+        .artifact
+        .cooldown;
+    assert!(bear_cd_before > 10 * tps);
+
+    // 3. Swapping only the enchantment must preserve the bear's artifact cooldown.
+    equip(&mut fx.world, fx.hero, cup, mystical);
+    fx.step(1);
+    let after_swap = fx.world.inventory.get(bear).unwrap().neutral.unwrap();
+    assert_eq!(after_swap.enchantment.id, mystical);
+    assert!(
+        after_swap.artifact.cooldown >= bear_cd_before.saturating_sub(2),
+        "enchantment-only swap must preserve bear's artifact cooldown: before={bear_cd_before}, after={}",
+        after_swap.artifact.cooldown
+    );
+
+    // 4. Killing and resummoning bear after 10s must advance the stashed neutral artifact cooldown.
+    let cd_at_death = after_swap.artifact.cooldown;
+    kill(&mut fx, bear);
+    fx.step(10 * tps);
+    fx.world.abilities.get_mut(fx.hero).unwrap().slots[3].cooldown = 0;
+    let reborn = cast_bear(&mut fx);
+    let cd_reborn = fx
+        .world
+        .inventory
+        .get(reborn)
+        .unwrap()
+        .neutral
+        .unwrap()
+        .artifact
+        .cooldown;
+    assert!(
+        cd_reborn <= cd_at_death.saturating_sub(9 * tps),
+        "stashed bear neutral cooldown must tick down while bear is dead: death={cd_at_death}, reborn={cd_reborn}"
+    );
+
+    // 5. Unequipping druid's neutral cleans up the bear's copy.
+    fx.world.inventory.get_mut(fx.hero).unwrap().neutral = None;
+    fx.step(1);
+    assert!(
+        fx.world.inventory.get(reborn).unwrap().neutral.is_none(),
+        "removing druid's neutral must clear bear's copy"
+    );
+}

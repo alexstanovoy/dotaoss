@@ -507,3 +507,102 @@ fn bushwhack_deals_its_whole_total_damage_over_the_trap() {
 fn a_bushwhack_shortened_by_status_resistance_deals_damage_for_the_time_it_holds() {
     assert_eq!(bushwhack_on_a_creep(1, true), 45);
 }
+
+#[test]
+fn decoy_ignores_invisible_or_fogged_enemies_and_unlearned_sharpshooter() {
+    // 1. Invisible enemy hero: Decoy must not aim or charge Sharpshooter (zero FoW leak).
+    let mut f = HeroTestFixture::new(HeroId::HOODWINK, 400);
+    f.world.all_vision = false;
+    f.set_level_and_skills(f.hero, 18, [4, 4, 4, 1, 1, 3, 3, 1]);
+    grant_scepter(&mut f.world, f.hero);
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(
+            ModifierKind::ItemInvis {
+                effect: EffectId::SHADOW_BLADE_INVIS,
+                fade_left: 0,
+                move_pct: 0,
+                backstab_damage: 0,
+                break_ticks: 0,
+                magic_barrier_left: 0,
+                phased: false,
+            },
+            Some(f.foe),
+            Some(Inflictor::Item(bota_proto::ItemId::SHADOW_BLADE)),
+            Some(300),
+        ),
+    );
+    f.world.refresh_stats();
+    f.world.refresh_sight();
+    assert!(!f.world.shows(Team::Radiant, f.foe));
+    assert!(f.world.cast_decoy(f.hero));
+    assert_eq!(f.world.hoodwink.decoys.len(), 1);
+    assert!(
+        f.world.hoodwink.sharpshooters.is_empty(),
+        "Decoy must not acquire an invisible enemy hero"
+    );
+
+    // 2. Unlearned Sharpshooter (level 0): Decoy must not charge or fire Sharpshooter.
+    let mut g = HeroTestFixture::new(HeroId::HOODWINK, 400);
+    g.set_level_and_skills(g.hero, 5, [2, 2, 1, 0, 0, 0, 0, 1]);
+    grant_scepter(&mut g.world, g.hero);
+    g.world.refresh_stats();
+    g.world.refresh_sight();
+    assert_eq!(
+        g.world
+            .carried_level(g.hero, AbilityId::HOODWINK_SHARPSHOOTER),
+        0
+    );
+    assert!(g.world.cast_decoy(g.hero));
+    assert!(
+        g.world.hoodwink.sharpshooters.is_empty(),
+        "Decoy must not fire Sharpshooter when Hoodwink has not learned Sharpshooter"
+    );
+}
+
+#[test]
+fn decoy_sharpshooter_bolt_survives_decoy_despawn_and_uses_owners_spell_amp() {
+    use super::hero_harness::give_item;
+    use bota_proto::{ItemId, SlotId};
+
+    let hit_damage = |with_kaya: bool| {
+        let mut f = HeroTestFixture::new(HeroId::HOODWINK, 1400);
+        f.set_level_and_skills(f.hero, 18, [4, 4, 4, 1, 1, 3, 3, 1]);
+        grant_scepter(&mut f.world, f.hero);
+        if with_kaya {
+            give_item(&mut f.world, f.hero, SlotId(0), ItemId::KAYA_AND_SANGE);
+        }
+        f.world.refresh_stats();
+        f.world.refresh_sight();
+        assert!(f.world.cast_decoy(f.hero));
+        let decoy = f.world.hoodwink.decoys[0].illusion;
+        let hp_before = f.hp(f.foe);
+        // Advance until the decoy releases its Sharpshooter bolt.
+        for _ in 0..160 {
+            f.step(1);
+            if !f.world.hoodwink.bolts.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(
+            f.world.hoodwink.bolts.len(),
+            1,
+            "setup: decoy released its Sharpshooter bolt"
+        );
+        // Despawn the decoy while the bolt is still mid-flight.
+        f.world.despawn(decoy);
+        f.step(30);
+        (hp_before - f.hp(f.foe)).to_int()
+    };
+
+    let plain = hit_damage(false);
+    let amped = hit_damage(true);
+    assert!(
+        plain > 400,
+        "decoy Sharpshooter bolt must still land after decoy despawn; dealt {plain}"
+    );
+    assert!(
+        amped > plain + 30,
+        "decoy Sharpshooter bolt must use Hoodwink's spell amp even after decoy despawn: plain={plain}, amped={amped}"
+    );
+}

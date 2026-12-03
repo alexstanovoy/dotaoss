@@ -1820,3 +1820,54 @@ fn tempest_double_copies_current_health_and_mana_instead_of_refilling() {
         "Tempest Double must copy current MP ({main_mp}), got {double_mp}"
     );
 }
+
+#[test]
+fn magnetic_field_activates_only_allied_visible_power_runes() {
+    let mut fx = fixture(0, 4, 0, 0);
+    fx.world.all_vision = false;
+    // Place the rune 850u east of Arc Warden during night (vision 800u < 850u < 900u cast range)
+    // so it stands inside cast range yet in Radiant fog of war.
+    fx.world.dark_ascension_until.0 = fx.world.tick + 10_000;
+    assert!(
+        fx.world.time_of_day().night,
+        "setup: world must be at night"
+    );
+    let rune_pos = fx.pos(fx.hero) + Vec2::from_ints(850, 0);
+    fx.world.runes = bota_proto::RuneSet::of(bota_proto::RuneKind::Haste);
+    fx.world.put_rune(bota_proto::RuneKind::Haste, 0);
+    let rune = fx
+        .world
+        .rune
+        .iter()
+        .next()
+        .map(|(e, _)| e)
+        .expect("setup: Haste rune spawned");
+    fx.world.transform.get_mut(rune).unwrap().pos = rune_pos;
+    fx.world.refresh_sight();
+    assert!(
+        !fx.world.shows(Team::Radiant, rune),
+        "setup: Haste rune must start in Radiant fog of war"
+    );
+
+    assert!(
+        fx.world
+            .cast_magnetic_field(fx.hero, 3, Target::Pos(rune_pos))
+            .is_some()
+    );
+    fx.step(30);
+    assert!(
+        fx.world.entities.contains(rune),
+        "Magnetic Field must not activate a power rune hidden in fog of war"
+    );
+    assert!(!fx.world.wears(fx.hero, ModifierKind::RuneHaste));
+
+    fx.world
+        .add_fow_viewer(Team::Radiant, rune_pos, 400, 2 * rules::TICKS_PER_SECOND);
+    fx.world.refresh_sight();
+    fx.step(2);
+    assert!(
+        !fx.world.entities.contains(rune),
+        "Magnetic Field must activate the power rune once Radiant has vision of it"
+    );
+    assert!(fx.world.wears(fx.hero, ModifierKind::RuneHaste));
+}

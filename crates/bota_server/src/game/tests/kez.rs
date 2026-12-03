@@ -1171,3 +1171,56 @@ fn grappling_claw_still_targets_bkb_enemy_while_slow_is_suppressed() {
         "Grappling Claw slow (SPELL_IMMUNITY_ENEMIES_NO) must be suppressed during BKB"
     );
 }
+
+#[test]
+fn scepter_preserves_switch_window_and_independent_cooldowns_when_counterpart_is_cooling_down() {
+    let mut fx = kez(500);
+    super::hero_harness::grant_scepter(&mut fx.world, fx.hero);
+    // Switch to Sai -> gain 3s Scepter window.
+    switch(&mut fx);
+    assert!(fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS));
+    // Cast Falcon Rush -> spares Echo Slash, consumes window, refreshes Switch Discipline.
+    press(&mut fx, 0, Target::None);
+    fx.step(2);
+    let falcon_cd_before = cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH);
+    assert!(falcon_cd_before > 0);
+    assert_eq!(cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH), 0);
+    assert_eq!(cooldown(&fx.world, fx.hero, Ab::SWITCH_DISCIPLINE), 0);
+    assert!(!fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS));
+
+    // Switch back to Katana -> fresh 3s Scepter window while Falcon Rush is STILL cooling down.
+    switch(&mut fx);
+    assert!(fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS));
+    let falcon_cd_at_cast = cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH);
+    assert!(falcon_cd_at_cast > 0);
+
+    // Cast Echo Slash while Falcon Rush is ALREADY on cooldown:
+    // - must NOT overwrite Falcon Rush's remaining cooldown
+    // - must NOT consume KEZ_SWITCH_AGHS
+    press(&mut fx, 0, Target::None);
+    fx.step(10);
+    let falcon_cd_after = cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH);
+    let echo_cd = cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH);
+    assert!(echo_cd > 0);
+    assert!(
+        falcon_cd_after <= falcon_cd_at_cast,
+        "casting Echo Slash must not reset Falcon Rush's existing cooldown ({falcon_cd_at_cast} -> {falcon_cd_after})"
+    );
+    assert!(
+        fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS),
+        "casting an ability whose counterpart is already on cooldown must preserve the Scepter window"
+    );
+
+    // Now cast Grappling Claw whose counterpart (Talon Toss) is ready: the preserved window spares
+    // Talon Toss and is then consumed.
+    let target = on_foe(&fx);
+    press(&mut fx, 1, target);
+    fx.step(10);
+    assert!(cooldown(&fx.world, fx.hero, Ab::GRAPPLING_CLAW) > 0);
+    assert_eq!(
+        cooldown(&fx.world, fx.hero, Ab::TALON_TOSS),
+        0,
+        "preserved Scepter window must spare Talon Toss"
+    );
+    assert!(!fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS));
+}

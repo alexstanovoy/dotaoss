@@ -125,6 +125,8 @@ pub struct SharpshooterBolt {
     pub slow_pct: i16,
     pub debuff_ticks: u16,
     pub hit_creeps: Vec<Entity>,
+    #[state_hash(ext = 0x01)]
+    pub decoy_owner: Option<Entity>,
 }
 
 /// Active Sharpshooter backward recoil movement.
@@ -727,10 +729,9 @@ impl World {
         let (Some(from), Some(&team)) = (self.pos(decoy), self.team.get(decoy)) else {
             return;
         };
-        let level = usize::from(
-            self.carried_level(caster, Ab::HOODWINK_SHARPSHOOTER)
-                .saturating_sub(1),
-        );
+        let Some(level) = self.learned_rank(caster, Ab::HOODWINK_SHARPSHOOTER) else {
+            return;
+        };
         let range = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.arrow_range, level);
         let query = crate::game::AreaQuery::enemies(
             team,
@@ -1131,6 +1132,7 @@ impl World {
             slow_pct,
             debuff_ticks,
             hit_creeps: Vec::new(),
+            decoy_owner: charge.decoy_owner,
         });
 
         self.recoil_from_sharpshooter(charge, from, lvl);
@@ -1139,10 +1141,10 @@ impl World {
     fn recoil_from_sharpshooter(&mut self, charge: SharpshooterCharge, from: Vec2, lvl: usize) {
         // Backward recoil.
         if self.alive(charge.caster) && !self.rooted(charge.caster) {
-            let recoil_dist =
-                self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.recoil_distance, lvl);
+            let owner = charge.decoy_owner.unwrap_or(charge.caster);
+            let recoil_dist = self.lv_int(owner, &HOODWINK_SHARPSHOOTER_V.recoil_distance, lvl);
             let recoil_ticks = self
-                .lv_ticks(charge.caster, &HOODWINK_SHARPSHOOTER_V.recoil_duration, lvl)
+                .lv_ticks(owner, &HOODWINK_SHARPSHOOTER_V.recoil_duration, lvl)
                 .clamp(1, u32::from(u16::MAX)) as u16;
             let raw_dist = i64::from(rules::units(recoil_dist).raw);
             let dest = clamp_to_map(Vec2 {
@@ -1244,9 +1246,15 @@ impl World {
     }
 
     fn apply_sharpshooter_hit(&mut self, bolt: &SharpshooterBolt, victim: Entity, damage: i32) {
-        let amp = self.outgoing_spell_amp_bp(Some(bolt.caster), Dk::Magical);
+        let owner = bolt.decoy_owner.unwrap_or(bolt.caster);
+        let credit = if self.entities.contains(bolt.caster) {
+            bolt.caster
+        } else {
+            owner
+        };
+        let amp = self.outgoing_spell_amp_bp(Some(owner), Dk::Magical);
         self.hits.push_back(Hit::spell(
-            Some(bolt.caster),
+            Some(credit),
             Some(Inflictor::Ability(Ab::HOODWINK_SHARPSHOOTER)),
             victim,
             damage,
@@ -1264,7 +1272,7 @@ impl World {
         self.apply_ability_mod(
             victim,
             debuff,
-            Some(bolt.caster),
+            Some(credit),
             Ab::HOODWINK_SHARPSHOOTER,
             Some(u32::from(bolt.debuff_ticks)),
         );
@@ -1321,15 +1329,16 @@ impl World {
             .sharpshooters
             .iter()
             .filter_map(|charge| {
+                let owner = charge.decoy_owner.unwrap_or(charge.caster);
                 let lvl = usize::from(charge.level);
                 let values = &HOODWINK_SHARPSHOOTER_V;
-                if self.lv_int(charge.caster, &values.vision_along_indicator, lvl) <= 0 {
+                if self.lv_int(owner, &values.vision_along_indicator, lvl) <= 0 {
                     return None;
                 }
                 let team = *self.team.get(charge.caster)?;
                 let from = self.pos(charge.caster)?;
-                let radius = self.lv_aoe(charge.caster, &values.arrow_vision, lvl)
-                    + self.lv_int(charge.caster, &values.vision_radius_buffer, lvl);
+                let radius = self.lv_aoe(owner, &values.arrow_vision, lvl)
+                    + self.lv_int(owner, &values.vision_radius_buffer, lvl);
                 Some((1..=5).map(move |step| {
                     let offset =
                         |direction| Fixed::from_ratio(i32::from(direction) * 600 * step, 1000);
@@ -1395,7 +1404,11 @@ impl World {
             self.hoodwink.acorns.retain(|a| a.caster != entity);
             self.hoodwink.nets.retain(|n| n.caster != entity);
             self.hoodwink.boomerangs.retain(|b| b.caster != entity);
-            self.hoodwink.bolts.retain(|b| b.caster != entity);
+            if !self.wears_illusion(entity) {
+                self.hoodwink
+                    .bolts
+                    .retain(|b| b.caster != entity && b.decoy_owner != Some(entity));
+            }
         }
     }
 }

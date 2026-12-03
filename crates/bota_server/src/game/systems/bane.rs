@@ -692,12 +692,19 @@ impl World {
                 && self.nightmare_can_transfer_to(attacker)
             {
                 self.remove_nightmare(attacker);
-                transferred.modifier.ticks_left = held.ticks_total;
+                let base_ticks = self
+                    .learned_rank(caster, Ab::NIGHTMARE)
+                    .map(|lvl| {
+                        self.lv_ticks(caster, &BANE_NIGHTMARE_V.ability_duration, lvl)
+                            .max(1)
+                    })
+                    .or(held.ticks_total);
+                transferred.modifier.ticks_left = base_ticks;
+                transferred.modifier.ticks_total = base_ticks;
                 transferred.modifier = transferred
                     .modifier
                     .with_allegiance(self.spell_target_allegiance(caster, attacker));
-                self.apply_modifier(super::modifiers::ApplyCtx::fixed(attacker), transferred);
-                self.ensure_stats(attacker);
+                self.put_stat_modifier(attacker, transferred);
             }
         }
     }

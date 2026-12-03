@@ -259,8 +259,15 @@ impl World {
             return;
         }
         let scepter = self.has_scepter(caster);
-        let spare_alternate = scepter && self.wears_effect(caster, Ef::KEZ_SWITCH_AGHS);
-        if spare_alternate {
+        let alternate_on_cd = self.abilities.get(caster).is_some_and(|book| {
+            book.slots
+                .iter()
+                .any(|held| held.id == alternate && held.cooldown > 0)
+        });
+        let consume_window =
+            scepter && !alternate_on_cd && self.wears_effect(caster, Ef::KEZ_SWITCH_AGHS);
+        let spare_alternate = scepter && (alternate_on_cd || consume_window);
+        if consume_window {
             self.remove_modifiers_where(caster, crate::game::RemovalReason::Consumed, |held| {
                 held.kind.effect_id() == Ef::KEZ_SWITCH_AGHS
             });
