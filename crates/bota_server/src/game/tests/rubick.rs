@@ -641,16 +641,16 @@ fn spell_steal_never_remembers_passives_toggles_innates_or_its_own_spell() {
         Ab::ARCANE_SUPREMACY,
         Ab::CURIOSITY,
         Ab::SPELL_STEAL,
-        Ab::ROT,
         Ab::PUCKISH,
     ] {
         assert!(!crate::game::systems::stealable(id), "{id:?}");
     }
     assert!(crate::game::systems::stealable(Ab::ILLUSORY_ORB));
+    assert!(crate::game::systems::stealable(Ab::ROT));
 }
 
 #[test]
-fn a_toggled_rot_or_an_item_use_leaves_no_spell_to_steal() {
+fn an_item_use_preserves_rot_as_the_last_stealable_spell() {
     let mut f = rubick(2500);
     let pudge = donor(&mut f, 2, HeroId::PUDGE, 600, 2);
     let rot = book_entry(&f.world, pudge, Ab::ROT).unwrap() as u8;
@@ -658,7 +658,10 @@ fn a_toggled_rot_or_an_item_use_leaves_no_spell_to_steal() {
     super::hero_harness::give_item(&mut f.world, pudge, SlotId(2), bota_proto::ItemId::DAGON);
     assert!(f.world.begin_item(pudge, 0, Target::Unit(wire_id(f.hero))));
     f.step(10);
-    assert_eq!(f.world.rubick.source_of(pudge), None);
+    assert_eq!(
+        f.world.rubick.source_of(pudge).map(|source| source.ability),
+        Some(Ab::ROT)
+    );
     ready(&mut f.world, f.hero);
     f.world.begin_ability(
         f.hero,
@@ -666,7 +669,14 @@ fn a_toggled_rot_or_an_item_use_leaves_no_spell_to_steal() {
         Target::Unit(wire_id(pudge)),
     );
     f.step(30);
-    assert!(stolen(&f.world, f.hero).is_empty());
+    assert_eq!(stolen(&f.world, f.hero), [Ab::ROT]);
+    let rot = book_entry(&f.world, f.hero, Ab::ROT).unwrap() as u8;
+    cast(&mut f.world, f.hero, rot, Target::None);
+    assert!(f.has_effect(f.hero, bota_proto::EffectId::ROT));
+
+    assert!(f.world.grant_stolen_spell(f.hero, Ab::MEAT_HOOK, 1, [0; 3]));
+    assert!(!f.has_effect(f.hero, bota_proto::EffectId::ROT));
+    assert!(f.world.mark_of(f.hero, Ab::ROT).is_none());
 }
 
 fn curiosity_book_off(f: &mut HeroTestFixture) {

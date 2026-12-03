@@ -335,7 +335,7 @@ fn tombstone_summon_periodic_deathlust_zombies_shard_bunker_expiry_and_talents()
 }
 
 #[test]
-fn undying_bite_shard_unlock_lunge_physical_damage_zombie_spawn_and_linkens() {
+fn undying_bite_unlocks_with_shard_and_is_blocked_by_linkens() {
     let mut f = HeroTestFixture::new(HeroId::UNDYING, 300);
     set_undying_skills(&mut f, 7, 0, 0, 0, 0, 0);
 
@@ -375,16 +375,15 @@ fn undying_bite_shard_unlock_lunge_physical_damage_zombie_spawn_and_linkens() {
     let pos_after = f.pos(f.hero);
     assert!(pos_after.x > pos_before.x);
     assert!(f.hp(f.foe) < hp_before);
-    // P2 #2: applies -25% move speed slow and -40% attack damage reduction, and spawns a 3-pip Zombie (12 quarter-pips).
     assert!(f.world.stats.get(f.foe).unwrap().move_speed < foe_ms_before);
     assert!(f.world.stats.get(f.foe).unwrap().damage < foe_dmg_before);
-    let bite_zombie = f
-        .world
-        .entities
-        .iter()
-        .find(|&e| f.world.is_tombstone_zombie(e))
-        .expect("bite zombie spawned");
-    assert_eq!(f.max_hp(bite_zombie), Fixed::from_int(3 * QUARTERS_A_PIP));
+    assert!(f.has_effect(f.foe, Ef::UNDYING_BITE));
+    f.world.dispel(
+        f.foe,
+        crate::game::Dispel::Debuffs,
+        crate::game::DispelPower::Strong,
+    );
+    assert!(!f.has_effect(f.foe, Ef::UNDYING_BITE));
 
     // Linken's Sphere blocks Undying Bite at cast time.
     give_item(&mut f.world, f.foe, SlotId(1), ItemId::LINKENS_SPHERE);
