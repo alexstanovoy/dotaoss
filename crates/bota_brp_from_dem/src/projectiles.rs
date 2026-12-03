@@ -17,6 +17,8 @@ use dotadem::Handle;
 use dotadem::message::dota::{
     CreateLinearProjectile, LinearProjectile, Projectile, ProjectileLoc, TrackingProjectile,
 };
+
+type LaunchHint<'a> = dyn Fn(u32, bool, Option<u32>) -> Option<Inflictor> + 'a;
 use rustc_hash::FxHashMap;
 
 use crate::fields::{dir_to_angle, source2_to_projectile_vec2, step_linear_pos, step_tracking_pos};
@@ -80,7 +82,7 @@ impl ProjectileTracker {
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
-        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
+        recent_cast_of_source: &LaunchHint<'_>,
     ) {
         if self.active_len() >= MAX_ACTIVE_TRACKED {
             return;
@@ -107,7 +109,7 @@ impl ProjectileTracker {
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
-        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
+        recent_cast_of_source: &LaunchHint<'_>,
     ) {
         let source_idx = p.source.and_then(|raw| {
             let h = Handle::from_raw(raw);
@@ -128,12 +130,22 @@ impl ProjectileTracker {
             .or_else(|| target_idx.and_then(unit_pos_team).map(|(pos, _)| pos));
         let speed = f64::from(p.move_speed.unwrap_or(900).clamp(1, 10_000));
         let is_attack = p.is_attack.unwrap_or(false);
-        let inflictor = if is_attack {
-            None
-        } else {
-            p.ability
-                .and_then(resolve_inflictor)
-                .or_else(|| source_idx.and_then(recent_cast_of_source))
+        let inflictor = match (
+            is_attack,
+            p.ability.filter(|&raw| Handle::from_raw(raw).is_valid()),
+        ) {
+            (true, _) => None,
+            (false, Some(ability)) => {
+                resolve_inflictor(ability).filter(|inflictor| match inflictor {
+                    Inflictor::Ability(id) => {
+                        bota_core::ability_def(*id).is_none_or(|def| !def.passive)
+                    }
+                    Inflictor::Item(id) => bota_core::item_has_projectile(*id),
+                })
+            }
+            (false, None) => {
+                source_idx.and_then(|source| recent_cast_of_source(source, false, target_idx))
+            }
         };
         #[allow(clippy::float_arithmetic, reason = "projectile fallback expiry time")]
         let expire_secs = p
@@ -170,7 +182,7 @@ impl ProjectileTracker {
         p: &ProjectileLoc<'_>,
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
-        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
+        recent_cast_of_source: &LaunchHint<'_>,
     ) {
         let source_idx = p.source.and_then(|raw| {
             let h = Handle::from_raw(raw);
@@ -203,7 +215,7 @@ impl ProjectileTracker {
         let inflictor = if is_attack {
             None
         } else {
-            source_idx.and_then(recent_cast_of_source)
+            source_idx.and_then(|source| recent_cast_of_source(source, false, target_idx))
         };
         #[allow(clippy::float_arithmetic, reason = "projectile fallback expiry time")]
         let expire_secs = p
@@ -256,7 +268,7 @@ impl ProjectileTracker {
         msg: &LinearProjectile<'_>,
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
-        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
+        recent_cast_of_source: &LaunchHint<'_>,
     ) {
         match msg {
             LinearProjectile::Create(c) => {
@@ -276,7 +288,7 @@ impl ProjectileTracker {
         c: &CreateLinearProjectile<'_>,
         now_secs: f32,
         unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
-        recent_cast_of_source: &dyn Fn(u32) -> Option<Inflictor>,
+        recent_cast_of_source: &LaunchHint<'_>,
     ) {
         if self.active_len() >= MAX_ACTIVE_TRACKED {
             return;
@@ -297,7 +309,7 @@ impl ProjectileTracker {
         let team = source_idx
             .and_then(unit_pos_team)
             .map_or(Team::Neutral, |(_, t)| t);
-        let inflictor = source_idx.and_then(recent_cast_of_source);
+        let inflictor = source_idx.and_then(|source| recent_cast_of_source(source, true, None));
         let dist = f64::from(c.distance.unwrap_or(1500.0).clamp(1.0, 25_000.0));
         #[allow(
             clippy::float_arithmetic,
@@ -712,7 +724,7 @@ mod tests {
             &LinearProjectile::Destroy(destroy_lin),
             10.0,
             &|_| None,
-            &|_| None,
+            &|_, _, _| None,
         );
         assert!(tracker.linear_by_handle.is_empty());
         assert_eq!(tracker.tracking_by_handle.len(), 1);

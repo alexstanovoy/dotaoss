@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use bota_core::{SightBlock, UnitIdentity, rules};
+use bota_core::{PointSight, SightBlock, UnitIdentity, rules};
 use bota_proto::limits::{
     HERO_ITEM_SLOTS, MAX_EVENTS_PER_BATCH, MAX_LOTUS_POOLS, MAX_NEUTRAL_ARTIFACTS,
     MAX_NEUTRAL_ENCHANTMENTS, MAX_PLANTED_TREES, MAX_SNAPSHOT_LOOT, MAX_SNAPSHOT_RUNES,
@@ -52,7 +52,7 @@ use crate::kit::{
 };
 use crate::map_data::{build_match_info, dota_map_data, trm_to_bota_tree, world_tree_count};
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
-use crate::orders::{OrderContext, OrderDecoder};
+use crate::orders::{OrderContext, OrderDecoder, ProjectileAim};
 use crate::projectiles::ProjectileTracker;
 use crate::stats::ConvertStats;
 use crate::{ConvertError, ConvertOptions};
@@ -1825,7 +1825,12 @@ impl Converter {
                             .map(Inflictor::Item)
                             .or_else(|| cat.ability_by_key(key).map(Inflictor::Ability))
                     };
-                    let recent_cast = |src_idx: u32| self.orders.recent_inflictor(src_idx);
+                    let recent_cast = projectile_launch_hint(
+                        &self.orders,
+                        ents,
+                        &self.slot_serial,
+                        &self.slot_generation,
+                    );
                     self.projectiles.on_tracking(
                         tp,
                         now,
@@ -1864,7 +1869,12 @@ impl Converter {
                             .unwrap_or(Team::Neutral);
                         Some((pos, team))
                     };
-                    let recent_cast = |src_idx: u32| self.orders.recent_inflictor(src_idx);
+                    let recent_cast = projectile_launch_hint(
+                        &self.orders,
+                        ents,
+                        &self.slot_serial,
+                        &self.slot_generation,
+                    );
                     self.projectiles
                         .on_linear(lp, now, &unit_pos_team, &recent_cast);
                 }
@@ -2990,10 +3000,6 @@ impl Converter {
         let mut planted_trees: Vec<Vec2> = Vec::new();
         let mut planted_tree_states: Vec<PlantedTreeView> = Vec::new();
 
-        // Collect team vision sources `(pos, radius, ground_tier, is_flying)` for terrain/tree
-        // `SightBlock` visibility on ground items, runes, and projectiles.
-        let mut team_vision_sources: [Vec<(Vec2, i32, u8, bool)>; 2] = [Vec::new(), Vec::new()];
-
         // Determine which units will actually appear in `view.units` FIRST, so modifier casters
         // are guaranteed to reference only visible units in `view.units`!
         let mut candidate_units: Vec<u32> = Vec::new();
@@ -3546,7 +3552,7 @@ impl Converter {
                 if let Some(c) = cast
                     && let Some(ab) = c.ability
                 {
-                    self.orders.note_cast_inflictor(idx, Inflictor::Ability(ab));
+                    self.orders.note_linear_cast(eid, ab);
                 }
                 channel = kit_snap.active_channel;
                 hero_neutral_snap = kit_snap.neutral;
@@ -3895,20 +3901,6 @@ impl Converter {
             let flying_vision = flying_courier
                 || mod_flags.flying_vision
                 || (state64 & (unit_state::FLYING | unit_state::FORCED_FLYING_VISION) != 0);
-            let final_vision_int = vision_radius.to_int();
-            if final_vision_int > 0 {
-                let tier = map_data.ground_tier(pos);
-                let is_flying = flying_vision;
-                match team {
-                    Team::Radiant => {
-                        team_vision_sources[0].push((pos, final_vision_int, tier, is_flying));
-                    }
-                    Team::Dire => {
-                        team_vision_sources[1].push((pos, final_vision_int, tier, is_flying));
-                    }
-                    Team::Neutral => {}
-                }
-            }
 
             let (collision, bound) = unit_hull(map, unit_kind, hero_opt, neutral_opt, team, pos);
 
@@ -4100,6 +4092,24 @@ impl Converter {
         }
         self.update_sight_block(&felled_trees, &planted_trees);
 
+        let mut team_vision_sources = [Vec::new(), Vec::new()];
+        for unit in &units {
+            for (side, eye) in PointSight::from_unit(unit, map, map_data.ground_tier(unit.pos)) {
+                if let Some(index) = SCAN_TEAMS.iter().position(|&team| team == side) {
+                    team_vision_sources[index].push(eye);
+                }
+            }
+        }
+        let point_seen = |pos, forest: &SightBlock| {
+            point_seen_by_geom(
+                pos,
+                map_data.ground_tier(pos),
+                map.boss_zones,
+                &team_vision_sources,
+                forest,
+            )
+        };
+
         // Ground items (`CDOTA_Item_Physical`) and runes (`CDOTA_Item_Rune`).
         let mut public_ground = BTreeMap::new();
         for &idx in &active_indices {
@@ -4140,16 +4150,7 @@ impl Converter {
                         .unwrap_or(1)
                         .clamp(1, u32::from(u8::MAX)) as u8;
                     let eid = self.entity_id(ent);
-                    let seen = point_seen_by(
-                        pos,
-                        idx,
-                        rad_ent,
-                        dire_ent,
-                        &self.radiant_data,
-                        &self.dire_data,
-                        &team_vision_sources,
-                        &self.sight_block,
-                    );
+                    let seen = point_seen(pos, &self.sight_block);
                     loot_by_src_idx.insert(idx, eid);
                     loot.push(LootView {
                         id: eid,
@@ -4173,16 +4174,7 @@ impl Converter {
                         continue;
                     };
                     let eid = self.entity_id(ent);
-                    let seen = point_seen_by(
-                        pos,
-                        idx,
-                        rad_ent,
-                        dire_ent,
-                        &self.radiant_data,
-                        &self.dire_data,
-                        &team_vision_sources,
-                        &self.sight_block,
-                    );
+                    let seen = point_seen(pos, &self.sight_block);
                     let gold = (rune_kind == RuneKind::Bounty)
                         .then(|| bota_core::bounty_rune_gold(bota_tick, schedule));
                     let expires_at = bota_core::rune_expires_at(
@@ -4225,15 +4217,13 @@ impl Converter {
         pools.dedup_by_key(|p| p.id);
 
         // Projectiles with terrain/tree SightBlock visibility.
-        let sight_ref = &self.sight_block;
-        let point_seen = |p: Vec2| point_seen_by_geom(p, &team_vision_sources, sight_ref);
         let projectiles = self.projectiles.step_and_project(
             now_secs,
             dt_secs,
             &units_by_src_idx,
             &units,
             &loot_by_src_idx,
-            &point_seen,
+            &|pos| point_seen(pos, &self.sight_block),
         );
         self.stats.projectiles_emitted += projectiles.len() as u64;
         self.stats.runes_emitted += runes.len() as u64;
@@ -5850,46 +5840,38 @@ fn advance_lotus_pools(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn point_seen_by(
-    pos: Vec2,
-    ent_idx: u32,
-    rad_ent: Option<&Entity>,
-    dire_ent: Option<&Entity>,
-    rad_paths: &TeamDataPaths,
-    dire_paths: &TeamDataPaths,
-    vision_sources: &[Vec<(Vec2, i32, u8, bool)>; 2],
-    sight_block: &SightBlock,
-) -> SeenBy {
-    let seen_team = |side: usize, td_paths: &TeamDataPaths, td_ent: Option<&Entity>| -> bool {
-        if td_ent.is_some_and(|e| td_paths.is_visible(e, ent_idx)) {
-            return true;
-        }
-        vision_sources[side]
-            .iter()
-            .any(|&(origin, radius, tier, is_flying)| {
-                pos.within(origin, Fixed::from_int(radius))
-                    && (is_flying || sight_block.clear(origin, tier, pos))
-            })
+fn projectile_launch_hint<'a>(
+    orders: &'a OrderDecoder,
+    entities: &'a Entities,
+    serials: &'a [Option<u32>],
+    generations: &'a [u32],
+) -> impl Fn(u32, bool, Option<u32>) -> Option<Inflictor> + 'a {
+    let identify = move |idx: u32| {
+        let generation = *generations.get(idx as usize)?;
+        (serials.get(idx as usize).copied().flatten()? == entities.get(idx)?.serial())
+            .then_some(EntityId { idx, generation })
     };
-    SeenBy {
-        radiant: seen_team(0, rad_paths, rad_ent),
-        dire: seen_team(1, dire_paths, dire_ent),
+    move |source, linear, target| {
+        let aim = if linear {
+            ProjectileAim::Linear
+        } else {
+            ProjectileAim::Tracking(identify(target?)?)
+        };
+        orders.recent_inflictor(identify(source)?, aim)
     }
 }
 
 fn point_seen_by_geom(
     pos: Vec2,
-    vision_sources: &[Vec<(Vec2, i32, u8, bool)>; 2],
+    tier: u8,
+    pits: &[bota_core::PitZone],
+    vision_sources: &[Vec<PointSight>; 2],
     sight_block: &SightBlock,
 ) -> SeenBy {
     let seen_team = |side: usize| -> bool {
         vision_sources[side]
             .iter()
-            .any(|&(origin, radius, tier, is_flying)| {
-                pos.within(origin, Fixed::from_int(radius))
-                    && (is_flying || sight_block.clear(origin, tier, pos))
-            })
+            .any(|eye| eye.sees(pos, tier, pits, sight_block))
     };
     SeenBy {
         radiant: seen_team(0),
@@ -6106,6 +6088,23 @@ fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn even_flying_point_vision_cannot_cross_a_roshan_pit_wall() {
+        let at = bota_core::DOTA_BOSS_ZONES[0].corners[0];
+        let outside = Vec2::from_ints(at.x.to_int(), at.y.to_int() - 1500);
+        let flat = SightBlock::of_ground(&|_| 0);
+        let eyes = [
+            vec![PointSight {
+                pos: outside,
+                radius: Fixed::from_int(2000),
+                tier: 0,
+                flying: true,
+            }],
+            Vec::new(),
+        ];
+        assert!(!point_seen_by_geom(at, 0, &bota_core::DOTA_BOSS_ZONES, &eyes, &flat).radiant);
+    }
 
     #[test]
     fn scan_crosses_all_look_boundaries_during_a_sample_gap() {

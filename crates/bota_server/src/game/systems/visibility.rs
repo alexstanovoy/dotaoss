@@ -337,8 +337,7 @@ impl SightViewer {
         let (pits, sight_block) = cx;
         serves(self.side, team)
             && self.reaches(at)
-            && bota_core::pit_sight_clear(pits, self.from, at)
-            && (self.flying || (self.tier >= tier && sight_block.clear(self.from, self.tier, at)))
+            && sight_block.spot_clear(self.from, self.tier, self.flying, at, tier, pits)
     }
 
     fn detects(self, team: Team, row: &SightRow, at: Vec2) -> bool {

@@ -8,9 +8,68 @@
 
 use std::sync::Arc;
 
-use bota_proto::{Fixed, Vec2};
+use bota_proto::{Fixed, StatusFlags, Team, UnitView, Vec2};
 
-use crate::{CellGrid, rules};
+use crate::{CellGrid, MapDef, PitZone, UnitIdentity, rules};
+
+/// An ordinary or granted source of vision over world positions.
+#[derive(Clone, Copy)]
+pub struct PointSight {
+    pub pos: Vec2,
+    pub radius: Fixed,
+    pub tier: u8,
+    pub flying: bool,
+}
+
+impl PointSight {
+    /// The unit's own sight and any sight it grants a side, such as a lit Watcher.
+    pub fn from_unit(
+        unit: &UnitView,
+        map: &MapDef,
+        tier: u8,
+    ) -> impl Iterator<Item = (Team, Self)> {
+        let pit_blind = crate::unit_definition(
+            map,
+            UnitIdentity {
+                kind: unit.kind,
+                hero: unit.hero,
+                neutral: unit.neutral_creep,
+                team: unit.team,
+                pos: unit.pos,
+            },
+        )
+        .is_some_and(|def| def.pit_blind);
+        let eye = Self {
+            pos: unit.pos,
+            radius: Fixed::ZERO,
+            tier,
+            flying: false,
+        };
+        [
+            unit.vision_radius.map(|radius| {
+                (
+                    unit.team,
+                    Self {
+                        radius: crate::pit_vision(radius, pit_blind, unit.pos, map.boss_zones),
+                        flying: unit.statuses.bits & StatusFlags::FLYING_VISION != 0,
+                        ..eye
+                    },
+                )
+            }),
+            unit.vision_grant
+                .map(|(side, radius)| (side, Self { radius, ..eye })),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|(_, eye)| eye.radius > Fixed::ZERO)
+    }
+
+    #[inline]
+    pub fn sees(self, at: Vec2, tier: u8, pits: &[PitZone], forest: &SightBlock) -> bool {
+        at.within(self.pos, self.radius)
+            && forest.spot_clear(self.pos, self.tier, self.flying, at, tier, pits)
+    }
+}
 
 /// The nearest point of a circular effect to a viewer within reach of it. Callers
 /// check the resulting sight line against that viewer's terrain and obstructions.
@@ -54,6 +113,22 @@ pub struct SightBlock {
 const WALL_FLOOR: u8 = u8::MAX;
 
 impl SightBlock {
+    /// Whether terrain and pit boundaries permit sight to reach the spot itself.
+    #[inline]
+    pub fn spot_clear(
+        &self,
+        from: Vec2,
+        viewer_tier: u8,
+        flying: bool,
+        to: Vec2,
+        target_tier: u8,
+        pits: &[PitZone],
+    ) -> bool {
+        (flying || target_tier <= viewer_tier)
+            && crate::pit_sight_clear(pits, from, to)
+            && (flying || self.clear(from, viewer_tier, to))
+    }
+
     /// The ground alone, with no wall and no tree: `tier_at` is the
     /// elevation tier under a position.
     pub fn of_ground(tier_at: &impl Fn(Vec2) -> u8) -> SightBlock {

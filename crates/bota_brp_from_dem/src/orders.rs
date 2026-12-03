@@ -19,6 +19,20 @@ use crate::stats::OrderCoverage;
 const MAX_PENDING_VECTORS: usize = 64;
 /// Number of ticks after which an unconsumed vector-target stage expires.
 const MAX_PENDING_VECTOR_AGE: u8 = 2;
+/// Keep a launch hint only through the next Source 2 packet interval.
+const PROJECTILE_CAST_AGE: u8 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ProjectileAim {
+    Linear,
+    Tracking(EntityId),
+}
+
+struct ProjectileCast {
+    inflictor: Inflictor,
+    aim: ProjectileAim,
+    age: u8,
+}
 
 /// Staged endpoint from `VECTOR_TARGET_POSITION` (opcode 30) waiting for its paired
 /// `CAST_POSITION` (opcode 5) or `CAST_TARGET` (opcode 6).
@@ -56,9 +70,7 @@ pub(crate) struct OrderDecoder {
     tick_orders: Vec<SlotOrder>,
     tick_scans: Vec<(SlotId, Vec2)>,
     pending_sale_marks: FxHashMap<Handle, bool>,
-    /// Recent cast inflictors keyed by Source 2 actor entity index `(inflictor, age_ticks)` for
-    /// attributing `CreateLinearProjectile` and `ProjectileLoc` messages to their casting spell.
-    recent_casts: FxHashMap<u32, (Inflictor, u8)>,
+    recent_casts: FxHashMap<EntityId, ProjectileCast>,
 }
 
 impl OrderDecoder {
@@ -76,14 +88,29 @@ impl OrderDecoder {
         std::mem::take(&mut self.tick_scans)
     }
 
-    /// Looks up the most recent ability/item cast inflictor issued by Source 2 entity `actor_idx`.
-    pub(crate) fn recent_inflictor(&self, actor_idx: u32) -> Option<Inflictor> {
-        self.recent_casts.get(&actor_idx).map(|&(inf, _)| inf)
+    pub(crate) fn recent_inflictor(
+        &self,
+        actor: EntityId,
+        aim: ProjectileAim,
+    ) -> Option<Inflictor> {
+        self.recent_casts
+            .get(&actor)
+            .filter(|cast| cast.aim == aim)
+            .map(|cast| cast.inflictor)
     }
 
-    /// Records an observed ability/item cast inflictor (e.g. from active cast phase or combat log).
-    pub(crate) fn note_cast_inflictor(&mut self, actor_idx: u32, inflictor: Inflictor) {
-        self.recent_casts.insert(actor_idx, (inflictor, 0));
+    /// A live cast point supplies the hint even when the cast order was in an older packet.
+    pub(crate) fn note_linear_cast(&mut self, actor: EntityId, ability: AbilityId) {
+        if linear_projectile_ability(ability) {
+            self.recent_casts.insert(
+                actor,
+                ProjectileCast {
+                    inflictor: Inflictor::Ability(ability),
+                    aim: ProjectileAim::Linear,
+                    age: 0,
+                },
+            );
+        }
     }
 
     /// Clears buffered orders, scans, recent casts, and vector staging (e.g. on pregame swap).
@@ -98,6 +125,7 @@ impl OrderDecoder {
     /// Retains only pause-legal seat management orders (shop, learning, item management) across
     /// paused ticks while dropping movement/combat spam so `MAX_ORDERS_TOLD` never fills.
     pub(crate) fn retain_pause_legal(&mut self) {
+        self.recent_casts.clear();
         self.tick_orders.retain(|o| {
             matches!(
                 o.order,
@@ -124,9 +152,9 @@ impl OrderDecoder {
             stage.age = stage.age.saturating_add(1);
             stage.age <= MAX_PENDING_VECTOR_AGE
         });
-        self.recent_casts.retain(|_, (_, age)| {
-            *age = age.saturating_add(1);
-            *age <= 45
+        self.recent_casts.retain(|_, cast| {
+            cast.age += 1;
+            cast.age <= PROJECTILE_CAST_AGE
         });
         if self.tick_orders.is_empty() {
             return Vec::new();
@@ -674,19 +702,58 @@ impl OrderDecoder {
             };
 
             if let Some(order) = maybe_order {
-                if opcode != unit_orders::SET_ITEM_MARK_FOR_SELL
-                    && let Some(a_idx) = actor_ent_idx
+                if !queue
+                    && matches!(
+                        opcode,
+                        unit_orders::CAST_POSITION
+                            | unit_orders::CAST_TARGET
+                            | unit_orders::CAST_NO_TARGET
+                            | unit_orders::CAST_TARGET_TREE
+                    )
+                    && let Some(actor) = actor_ent_idx.and_then(ctx.entity_id_of_index)
                     && let Some(ent_idx) = msg.ability_id.and_then(|a| u32::try_from(a).ok())
                 {
-                    if let Some((_, item_id)) = (ctx.item_slot_of_entity)(slot, actor_src, ent_idx)
+                    if let Order::Use {
+                        target: Target::Unit(target),
+                        ..
+                    } = order
+                        && let Some((_, item)) = (ctx.item_slot_of_entity)(slot, actor_src, ent_idx)
+                        && bota_core::item_casts_tracking_projectile(item)
                     {
-                        self.recent_casts
-                            .insert(a_idx, (Inflictor::Item(item_id), 0));
-                    } else if let Some(ab_id) = (ctx.ability_key_of_entity)(ent_idx)
-                        .and_then(|k| catalogue().ability_by_key(k))
+                        self.recent_casts.insert(
+                            actor,
+                            ProjectileCast {
+                                inflictor: Inflictor::Item(item),
+                                aim: ProjectileAim::Tracking(target),
+                                age: 0,
+                            },
+                        );
+                    } else if matches!(order, Order::Cast { .. })
+                        && let Some(ability) = (ctx.ability_key_of_entity)(ent_idx)
+                            .and_then(|k| catalogue().ability_by_key(k))
                     {
-                        self.recent_casts
-                            .insert(a_idx, (Inflictor::Ability(ab_id), 0));
+                        let aim = if linear_projectile_ability(ability) {
+                            Some(ProjectileAim::Linear)
+                        } else if let Order::Cast {
+                            target: Target::Unit(target),
+                            ..
+                        } = order
+                            && tracking_projectile_ability(ability)
+                        {
+                            Some(ProjectileAim::Tracking(target))
+                        } else {
+                            None
+                        };
+                        if let Some(aim) = aim {
+                            self.recent_casts.insert(
+                                actor,
+                                ProjectileCast {
+                                    inflictor: Inflictor::Ability(ability),
+                                    aim,
+                                    age: 0,
+                                },
+                            );
+                        }
                     }
                 }
                 let is_learn = matches!(
@@ -750,6 +817,57 @@ impl OrderDecoder {
             });
         }
     }
+}
+
+// Directional missiles represented by CreateLinearProjectile. Other active
+// abilities can share a cast opcode without ever creating a missile.
+fn linear_projectile_ability(ability: AbilityId) -> bool {
+    bota_core::ability_def(ability).is_some_and(|def| {
+        !def.passive
+            && matches!(
+                def.key,
+                "death_prophet_carrion_swarm"
+                    | "dragon_knight_breathe_fire"
+                    | "grimstroke_dark_artistry"
+                    | "hoodwink_sharpshooter"
+                    | "hoodwink_sharpshooter_release"
+                    | "invoker_deafening_blast"
+                    | "jakiro_dual_breath"
+                    | "lina_dragon_slave"
+                    | "magnataur_shockwave"
+                    | "mars_spear"
+                    | "mirana_arrow"
+                    | "puck_illusory_orb"
+                    | "pudge_meat_hook"
+                    | "queenofpain_sonic_wave"
+                    | "shredder_chakram"
+                    | "shredder_timber_chain"
+                    | "vengefulspirit_wave_of_terror"
+                    | "venomancer_venomous_gale"
+                    | "windrunner_powershot"
+            )
+    })
+}
+
+fn tracking_projectile_ability(ability: AbilityId) -> bool {
+    bota_core::ability_def(ability).is_some_and(|def| {
+        !def.passive
+            && matches!(
+                def.key,
+                "gyrocopter_homing_missile"
+                    | "lich_chain_frost"
+                    | "medusa_mystic_snake"
+                    | "phantom_assassin_stifling_dagger"
+                    | "queenofpain_shadow_strike"
+                    | "sven_storm_bolt"
+                    | "tidehunter_gush"
+                    | "vengefulspirit_magic_missile"
+                    | "viper_viper_strike"
+                    | "windrunner_shackleshot"
+                    | "winter_wyvern_splinter_blast"
+                    | "witch_doctor_paralyzing_cask"
+            )
+    })
 }
 
 fn resolve_cast_or_use(
@@ -919,6 +1037,35 @@ fn opcode_name(opcode: i32) -> &'static str {
 mod tests {
     use super::*;
     use dotadem::message::dota::SpectatorUnitOrders;
+
+    #[test]
+    fn using_bottle_does_not_supply_a_projectile_inflictor() {
+        let context = OrderContext {
+            slot_of_controller: &|_| Some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            hero_of_slot: &|_| Some((42, HeroId::MIRANA)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|_| None,
+            item_slot_of_entity: &|_, _, _| Some((ItemSlot(0), ItemId::BOTTLE)),
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        let mut order = SpectatorUnitOrders::decode(&[]).expect("default order");
+        order.entindex = Some(2);
+        order.order_type = Some(unit_orders::CAST_NO_TARGET);
+        order.ability_id = Some(248);
+        let mut decoder = OrderDecoder::new();
+        decoder.on_message(&order, &context, &mut OrderCoverage::default());
+        let actor = EntityId {
+            idx: 42,
+            generation: 1,
+        };
+        assert_eq!(decoder.recent_inflictor(actor, ProjectileAim::Linear), None);
+        assert!(matches!(decoder.drain_tick()[0].order, Order::Use { .. }));
+    }
 
     #[test]
     fn sale_mark_toggles_only_the_selected_bag_away_from_shops() {

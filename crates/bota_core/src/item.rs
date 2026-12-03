@@ -1800,6 +1800,24 @@ pub fn item_def(id: ItemId) -> Option<&'static ItemDef> {
     ITEMS.get(usize::from(id.0)).filter(|def| !def.retired)
 }
 
+/// Whether using this item can start a tracking projectile.
+pub fn item_casts_tracking_projectile(id: ItemId) -> bool {
+    item_def(id).is_some_and(|def| match def.effect {
+        UseSpec::TargetEffect(spec) => spec.projectile_speed.is_some(),
+        UseSpec::AreaEffect(spec) => spec.projectile_speed.is_some(),
+        UseSpec::NeutralActive(NeutralActive::Projectile) => true,
+        _ => false,
+    })
+}
+
+/// Whether an explicit projectile handle can name the item. Reverberate fires
+/// when the wearer is damaged, so there is no matching player cast to infer it from.
+pub fn item_has_projectile(id: ItemId) -> bool {
+    item_casts_tracking_projectile(id)
+        || id == ItemId::BLOODSLINGER
+        || item_def(id).is_some_and(|def| def.key == "item_rattlecage")
+}
+
 /// The live item a Dota key names, if there is one.
 pub fn item_by_key(key: &str) -> Option<ItemId> {
     ITEMS
