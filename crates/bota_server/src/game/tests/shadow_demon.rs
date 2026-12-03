@@ -119,12 +119,6 @@ fn check_disruption_illusions(level: u8, bonus: i16, outgoing_pct: i32) {
     );
     let target = stats_of(&f.world, f.foe);
     let expected_damage = target.damage + i32::from(bonus);
-    let expected_hit = bota_core::mitigate(
-        expected_damage * outgoing_pct / 100,
-        DamageKind::Physical,
-        target.armor,
-        target.magic_resist_bp,
-    );
     for illusion in illusions {
         assert!(f.has_modifier(illusion, |modifier| {
             matches!(modifier.kind, ModifierKind::StatMod { effect: EffectId::SHADOW_DEMON_DISRUPTION, delta, .. }
@@ -134,6 +128,13 @@ fn check_disruption_illusions(level: u8, bonus: i16, outgoing_pct: i32) {
             stats_of(&f.world, illusion).damage,
             expected_damage,
             "Disruption level {level}"
+        );
+        let block = super::support::next_innate_block(&f.world, f.foe);
+        let expected_hit = bota_core::mitigate(
+            (expected_damage * outgoing_pct / 100 - block).max(0),
+            DamageKind::Physical,
+            target.armor,
+            target.magic_resist_bp,
         );
         f.world.perform_instant_attack(InstantAttackSpec {
             can_miss: false,

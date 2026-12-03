@@ -227,8 +227,9 @@ fn tidebringer_bonus_crits_and_the_primary_attack_pierces_armor_with_l25_left() 
         } else {
             armor
         };
+        let block = super::support::next_innate_block(&f.world, f.foe);
         let expected = bota_core::mitigate(
-            (stats_of(&f.world, f.hero).damage + 140) * 2,
+            (stats_of(&f.world, f.hero).damage + 140) * 2 - block,
             DamageKind::Physical,
             armor,
             0,

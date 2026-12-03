@@ -307,13 +307,20 @@ fn shodo_sai_crits_and_stuns_a_marked_target_spending_the_mark() {
     let mut fx = kez(150);
     switch(&mut fx);
     fx.world.mark_for_shodo_sai(fx.hero, fx.foe, 240);
+    let block = super::support::next_innate_block(&fx.world, fx.foe);
+    let paid = bota_core::mitigate(
+        100 - block,
+        bota_proto::DamageKind::Physical,
+        stats_of(&fx.world, fx.foe).armor,
+        0,
+    );
     let hp0 = fx.hp(fx.foe);
     push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
     fx.step(1);
     assert!(!fx.has_effect(fx.foe, Ef::SHODO_SAI_MARK));
     assert!(fx.wears(fx.foe, ModifierKind::Stunned));
-    // A 200% critical: the attack and as much again.
-    assert!(hp0 - fx.hp(fx.foe) >= Fixed::from_int(150));
+    let lost = (hp0 - fx.hp(fx.foe)).to_int();
+    assert!((lost - 2 * paid).abs() <= 1, "{lost} vs twice {paid}");
 }
 
 #[test]
@@ -510,16 +517,30 @@ fn the_shard_parry_makes_the_next_crit_on_the_attacker_harder() {
 fn the_shodo_sai_crit_multiplies_the_paid_damage_once() {
     let mut fx = kez(150);
     switch(&mut fx);
+    let expected_attack = |fx: &HeroTestFixture| {
+        let block = super::support::next_innate_block(&fx.world, fx.foe);
+        bota_core::mitigate(
+            100 - block,
+            bota_proto::DamageKind::Physical,
+            stats_of(&fx.world, fx.foe).armor,
+            0,
+        )
+    };
+    let expected_plain = expected_attack(&fx);
     let hp0 = fx.hp(fx.foe);
     push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
     let paid = (hp0 - fx.hp(fx.foe)).to_int();
+    assert_eq!(paid, expected_plain);
     fx.world.mark_for_shodo_sai(fx.hero, fx.foe, 240);
+    let paid_before_crit = expected_attack(&fx);
     let hp1 = fx.hp(fx.foe);
     push_attack_hit(&mut fx.world, fx.hero, fx.foe, 100);
     fx.step(1);
-    // Rank 4: a 200% crit, so the same blow and as much again, not mitigated twice.
     let lost = (hp1 - fx.hp(fx.foe)).to_int();
-    assert!((lost - 2 * paid).abs() <= 1, "{lost} vs twice {paid}");
+    assert!(
+        (lost - 2 * paid_before_crit).abs() <= 1,
+        "{lost} vs twice {paid_before_crit}"
+    );
 }
 
 #[test]

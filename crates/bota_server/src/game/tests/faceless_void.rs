@@ -286,15 +286,15 @@ fn time_lock_prng_bash_pierces_bkb_delayed_attack_and_break() {
 
     let mut capped = f.world.faceless_void.delayed_locks[0];
     let proc_tick = f.world.tick;
-    let attacker = f.world.stats.get(f.hero).unwrap();
     let target = f.world.stats.get(f.foe).unwrap();
     let magic = bota_core::mitigate(65, Dk::Magical, target.armor, target.magic_resist_bp);
-    let physical = bota_core::mitigate(
-        attacker.damage,
-        Dk::Physical,
-        target.armor,
-        target.magic_resist_bp,
-    );
+    let next_physical = |f: &HeroTestFixture| {
+        let attacker = f.world.stats.get(f.hero).unwrap();
+        let target = f.world.stats.get(f.foe).unwrap();
+        let block = super::support::next_innate_block(&f.world, f.foe);
+        bota_core::mitigate(attacker.damage - block, Dk::Physical, target.armor, 0)
+    };
+    let physical = next_physical(&f);
     let mut damage = Vec::new();
     for offset in 1..=12 {
         for event in f.world.step() {
@@ -349,6 +349,7 @@ fn time_lock_prng_bash_pierces_bkb_delayed_attack_and_break() {
             .state()
     };
     let before = proc_state(&f.world);
+    let physical = next_physical(&f);
     assert!(f.world.step().iter().any(|event| matches!(event.kind(), EventKind::Damaged {
         source: Some(source), target, kind: Dk::Physical, amount, ..
     } if source == crate::game::wire_id(f.hero) && target == crate::game::wire_id(f.foe) && amount == physical)));

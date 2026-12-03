@@ -150,8 +150,9 @@ fn searing_arrows_manual_orb_and_autocast_deal_bonus_damage() {
         };
         let attacker = *f.world.stats.get(f.hero).unwrap();
         let defender = *f.world.stats.get(f.foe).unwrap();
+        let block = super::support::next_innate_block(&f.world, f.foe);
         let expected = bota_core::mitigate(
-            attacker.damage + 65,
+            attacker.damage + 65 - block,
             DamageKind::Physical,
             defender.armor,
             defender.magic_resist_bp,

@@ -382,7 +382,7 @@ fn surge_friendly_only_haste_phased_shard_trail_and_l25_aoe() {
 
 #[test]
 fn normal_punch_scepter_distance_charge_damage_stun_knockback_and_illusion() {
-    let mut f = ds_arena(500);
+    let mut f = HeroTestFixture::with_foe(HeroId::DARK_SEER, HeroId::LINA, 500);
     set_ds_skills(&mut f, 18, 0, 0, 4, 3);
     grant_scepter(&mut f.world, f.hero);
     f.world.put_modifier(
