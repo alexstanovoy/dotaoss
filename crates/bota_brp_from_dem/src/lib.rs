@@ -31,7 +31,7 @@ use std::time::Instant;
 use rayon::prelude::*;
 use thiserror::Error;
 
-pub use convert::{convert_file, convert_reader};
+pub use convert::{convert_buffered, convert_file, convert_reader};
 pub use stats::{BatchFileResult, BatchReport, ConvertStats, OrderCoverage, VisibilityStats};
 
 /// Default hard cap on compressed/raw input file size (512 MiB).

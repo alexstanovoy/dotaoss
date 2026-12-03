@@ -27,7 +27,7 @@ use bota_proto::{
     TimeOfDayOverride,
 };
 use bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES;
-use bota_replay::writer::ReplayWriter;
+use bota_replay::writer::{ReplayBuffers, ReplayWriteStats, ReplayWriter};
 use dotadem::combat_log::{CombatLogBuffer, CombatLogNames};
 use dotadem::message::dota::{LocationPing, PingSource};
 use dotadem::{
@@ -55,7 +55,7 @@ use crate::map_data::{build_match_info, dota_map_data, trm_to_bota_tree, world_t
 use crate::modifiers::{ModifierTracker, attribute_terrorblade_illusion};
 use crate::orders::{OrderContext, OrderDecoder, ProjectileAim};
 use crate::projectiles::ProjectileTracker;
-use crate::stats::ConvertStats;
+use crate::stats::{ConvertStats, VisibilityStats};
 use crate::{ConvertError, ConvertOptions};
 
 mod source_events;
@@ -83,6 +83,41 @@ pub fn convert_file(
     output: &Path,
     options: &ConvertOptions,
 ) -> Result<ConvertStats, ConvertError> {
+    let (file, size) = open_input(input, options)?;
+    let mut stats = convert_reader(file, output, options)?;
+    stats.input_bytes = size;
+    Ok(stats)
+}
+
+/// Converts a file to the same compressed BRP and metadata bytes as the disk writer.
+/// The returned metadata is in memory regardless of `options.meta_path`.
+pub fn convert_buffered(
+    input: &Path,
+    options: &ConvertOptions,
+) -> Result<(ConvertStats, ReplayBuffers), ConvertError> {
+    let (file, size) = open_input(input, options)?;
+    let start = Instant::now();
+    let (mut stats, writer) = convert_stream(file, options, &mut || {
+        ReplayWriter::buffered(options.max_brp_bytes, options.trailer).map_err(|source| {
+            ConvertError::Io {
+                path: "<buffers>".into(),
+                source,
+            }
+        })
+    })?;
+    let (written, buffers) = writer.finish_buffered();
+    record_output(&mut stats, written, start);
+    stats.input_bytes = size;
+    Ok((
+        stats,
+        buffers.expect("the converter created a buffered writer"),
+    ))
+}
+
+fn open_input(
+    input: &Path,
+    options: &ConvertOptions,
+) -> Result<(BufReader<File>, u64), ConvertError> {
     let meta = std::fs::metadata(input).map_err(|e| ConvertError::Io {
         path: input.display().to_string(),
         source: e,
@@ -97,18 +132,66 @@ pub fn convert_file(
         path: input.display().to_string(),
         source: e,
     })?;
-    let mut stats = convert_reader(BufReader::new(file), output, options)?;
-    stats.input_bytes = meta.len();
-    Ok(stats)
+    Ok((BufReader::new(file), meta.len()))
 }
 
 /// Converts a `.dem` or `.dem.zst` byte stream into a `.brp` file on disk.
 pub fn convert_reader<R: Read>(
-    mut reader: R,
+    reader: R,
     output: &Path,
     options: &ConvertOptions,
 ) -> Result<ConvertStats, ConvertError> {
     let start = Instant::now();
+    let tmp_brp = sibling_temp_path(output, "brp");
+    let tmp_meta = options
+        .meta_path
+        .as_deref()
+        .map(|p| sibling_temp_path(p, "meta"));
+    let mut temp_guard = TempOutputGuard {
+        brp: Some(tmp_brp.clone()),
+        meta: tmp_meta.clone(),
+    };
+    let (mut stats, writer) = convert_stream(reader, options, &mut || {
+        ReplayWriter::open(
+            Some(&tmp_brp),
+            options.max_brp_bytes.or(Some(DEFAULT_REPLAY_MAX_BYTES)),
+            tmp_meta.as_deref(),
+            options.trailer,
+        )
+        .map_err(|source| ConvertError::Io {
+            path: output.display().to_string(),
+            source,
+        })
+    })?;
+    let written = writer.finish_with_stats();
+    std::fs::rename(&tmp_brp, output).map_err(|source| ConvertError::Io {
+        path: output.display().to_string(),
+        source,
+    })?;
+    temp_guard.brp = None;
+    if let (Some(tmp), Some(target)) = (tmp_meta.as_deref(), options.meta_path.as_deref()) {
+        std::fs::rename(tmp, target).map_err(|source| ConvertError::Io {
+            path: target.display().to_string(),
+            source,
+        })?;
+        temp_guard.meta = None;
+    }
+    record_output(&mut stats, written, start);
+    Ok(stats)
+}
+
+fn record_output(stats: &mut ConvertStats, written: ReplayWriteStats, start: Instant) {
+    stats.truncated = written.truncated;
+    stats.output_brp_bytes = written.compressed_bytes;
+    stats.output_unpacked_bytes = written.unpacked_bytes;
+    stats.elapsed_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+}
+
+fn convert_stream<R: Read>(
+    mut reader: R,
+    options: &ConvertOptions,
+    open_writer: &mut dyn FnMut() -> Result<ReplayWriter, ConvertError>,
+) -> Result<(ConvertStats, ReplayWriter), ConvertError> {
     let mut head = [0u8; 4];
     let n = read_up_to(&mut reader, &mut head).map_err(|e| ConvertError::Io {
         path: "<reader>".into(),
@@ -119,7 +202,7 @@ pub fn convert_reader<R: Read>(
     }
 
     let chained = std::io::Cursor::new(head).chain(reader);
-    let mut stats = if head == ZSTD_MAGIC {
+    if head == ZSTD_MAGIC {
         let mut dec = zstd::stream::read::Decoder::new(chained).map_err(|e| {
             ConvertError::Decompress(format!("failed to initialize zstd decoder: {e}"))
         })?;
@@ -127,13 +210,11 @@ pub fn convert_reader<R: Read>(
             ConvertError::Decompress(format!("failed to set zstd window limit: {e}"))
         })?;
         let bounded = dec.take(options.max_unpacked_dem_bytes.saturating_add(1));
-        run_conversion(BufReader::new(bounded), output, options)?
+        run_conversion(BufReader::new(bounded), options, open_writer)
     } else {
         let bounded = chained.take(options.max_unpacked_dem_bytes.saturating_add(1));
-        run_conversion(BufReader::new(bounded), output, options)?
-    };
-    stats.elapsed_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-    Ok(stats)
+        run_conversion(BufReader::new(bounded), options, open_writer)
+    }
 }
 
 fn read_up_to<R: Read>(reader: &mut R, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -151,9 +232,9 @@ fn read_up_to<R: Read>(reader: &mut R, buf: &mut [u8]) -> std::io::Result<usize>
 
 fn run_conversion<R: Read>(
     reader: R,
-    output: &Path,
     options: &ConvertOptions,
-) -> Result<ConvertStats, ConvertError> {
+    open_writer: &mut dyn FnMut() -> Result<ReplayWriter, ConvertError>,
+) -> Result<(ConvertStats, ReplayWriter), ConvertError> {
     let limits = Limits {
         max_file_bytes: usize::try_from(options.max_unpacked_dem_bytes).unwrap_or(usize::MAX),
         ..Limits::default()
@@ -169,26 +250,7 @@ fn run_conversion<R: Read>(
     let mut clock = TickClock::new();
     let mut combat_log_buf = CombatLogBuffer::new(limits);
 
-    let max_brp_bytes = options.max_brp_bytes.or(Some(DEFAULT_REPLAY_MAX_BYTES));
-    let tmp_brp = sibling_temp_path(output, "brp");
-    let tmp_meta = options
-        .meta_path
-        .as_deref()
-        .map(|p| sibling_temp_path(p, "meta"));
-    let mut temp_guard = TempOutputGuard {
-        brp: Some(tmp_brp.clone()),
-        meta: tmp_meta.clone(),
-    };
-    let mut writer = ReplayWriter::open(
-        Some(&tmp_brp),
-        max_brp_bytes,
-        tmp_meta.as_deref(),
-        options.trailer,
-    )
-    .map_err(|e| ConvertError::Io {
-        path: output.display().to_string(),
-        source: e,
-    })?;
+    let mut writer = open_writer()?;
 
     let mut saw_stop = false;
     for frame_res in demo {
@@ -327,24 +389,12 @@ fn run_conversion<R: Read>(
     // MatchAborted.
     conv.finish_match(entities.as_ref(), &mut writer)?;
 
-    let write_stats = writer.finish_with_stats();
-    std::fs::rename(&tmp_brp, output).map_err(|e| ConvertError::Io {
-        path: output.display().to_string(),
-        source: e,
-    })?;
-    temp_guard.brp = None;
-    if let (Some(tmp_m), Some(final_m)) = (tmp_meta.as_deref(), options.meta_path.as_deref()) {
-        std::fs::rename(tmp_m, final_m).map_err(|e| ConvertError::Io {
-            path: final_m.display().to_string(),
-            source: e,
-        })?;
-        temp_guard.meta = None;
-    }
-    temp_guard.disarm();
-    conv.stats.truncated = write_stats.truncated;
-    conv.stats.output_brp_bytes = write_stats.compressed_bytes;
-    conv.stats.output_unpacked_bytes = write_stats.unpacked_bytes;
-    Ok(conv.stats)
+    conv.stats.unit_observations_by_kind = conv
+        .unit_observations
+        .into_iter()
+        .map(|(kind, count)| (format!("{kind:?}"), count))
+        .collect();
+    Ok((conv.stats, writer))
 }
 
 static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -368,13 +418,6 @@ struct TempOutputGuard {
     meta: Option<PathBuf>,
 }
 
-impl TempOutputGuard {
-    fn disarm(&mut self) {
-        self.brp = None;
-        self.meta = None;
-    }
-}
-
 impl Drop for TempOutputGuard {
     fn drop(&mut self) {
         if let Some(p) = self.brp.take() {
@@ -396,7 +439,7 @@ fn is_combat_log_kind(kind: u32) -> bool {
 }
 
 /// Cached per-class field layout for units/heroes/couriers/objectives.
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct UnitClassLayout {
     class_name: String,
     kind: ClassKind,
@@ -1419,6 +1462,7 @@ type StructureEntry = (EntityId, UnitKind, Vec2);
 /// Core conversion state machine across ticks.
 struct Converter {
     stats: ConvertStats,
+    unit_observations: FxHashMap<UnitKind, u64>,
     anonymize_names: bool,
     layouts: FxHashMap<u32, UnitClassLayout>,
     kit_cache: KitFieldCache,
@@ -1536,6 +1580,7 @@ impl Converter {
     fn new(options: &ConvertOptions) -> Self {
         Self {
             stats: ConvertStats::default(),
+            unit_observations: FxHashMap::default(),
             anonymize_names: options.anonymize_names,
             layouts: FxHashMap::default(),
             kit_cache: KitFieldCache::default(),
@@ -3051,20 +3096,20 @@ impl Converter {
         let mut events: Vec<EventKind> = Vec::new();
         let mut new_leaves: Vec<SlotId> = Vec::new();
 
-        // Pre-resolve layouts for all active entities so we can read immutably afterwards.
-        let active_indices: Vec<u32> = entities
+        // Keep the decoder's index order while excluding classes that cannot supply view rows.
+        let active_entities: Vec<&Entity> = entities
             .iter()
             .filter(|e| e.is_active())
-            .map(|e| e.index())
+            .filter(|entity| {
+                let class_id = entity.class_id();
+                let layout = self
+                    .layouts
+                    .entry(class_id)
+                    .or_insert_with(|| UnitClassLayout::resolve(entities, class_id));
+                layout.class_name == "CDOTA_BaseNPC"
+                    || !matches!(layout.kind, ClassKind::Ignore | ClassKind::PlayerController)
+            })
             .collect();
-        for &idx in &active_indices {
-            if let Some(ent) = entities.get(idx) {
-                let cid = ent.class_id();
-                self.layouts
-                    .entry(cid)
-                    .or_insert_with(|| UnitClassLayout::resolve(entities, cid));
-            }
-        }
 
         // First pass: map source entity index -> stable EntityId + team for all live units so
         // modifier casters, projectiles, and visibility lookups are 100% consistent.
@@ -3087,10 +3132,8 @@ impl Converter {
                 .map(Inflictor::Item)
                 .or_else(|| cat.ability_by_key(key).map(Inflictor::Ability))
         };
-        for &idx in &active_indices {
-            let Some(ent) = entities.get(idx) else {
-                continue;
-            };
+        for &ent in &active_entities {
+            let idx = ent.index();
             let (layout_kind, team_path, name_idx, unit_name_st_idx, is_thinker_base) = {
                 let layout = &self.layouts[&ent.class_id()];
                 (
@@ -3237,11 +3280,9 @@ impl Converter {
 
         // Determine which units will actually appear in `view.units` FIRST, so modifier casters
         // are guaranteed to reference only visible units in `view.units`!
-        let mut candidate_units: Vec<u32> = Vec::new();
-        for &idx in &active_indices {
-            let Some(ent) = entities.get(idx) else {
-                continue;
-            };
+        let mut candidate_units = Vec::new();
+        for &ent in &active_entities {
+            let idx = ent.index();
             let layout = &self.layouts[&ent.class_id()];
             match layout.kind {
                 ClassKind::Ignore | ClassKind::PlayerController => continue,
@@ -3328,22 +3369,18 @@ impl Converter {
                     continue;
                 }
             }
-            if layout.pos.read_source2(ent).is_none() {
-                continue;
+            if let Some(source_pos) = layout.pos.read_source2(ent) {
+                candidate_units.push((ent, source_pos, effects_bits, state64, max_hp));
             }
-            candidate_units.push(idx);
         }
 
         let visible_unit_set: FxHashMap<u32, EntityId> = candidate_units
             .iter()
-            .filter_map(|&idx| Some((idx, *live_unit_ids.get(&idx)?)))
+            .filter_map(|&(ent, ..)| Some((ent.index(), *live_unit_ids.get(&ent.index())?)))
             .collect();
         let visible_handle_set: FxHashMap<u32, EntityId> = candidate_units
             .iter()
-            .filter_map(|&idx| {
-                let ent = entities.get(idx)?;
-                Some((ent.handle().raw(), *live_unit_ids.get(&idx)?))
-            })
+            .filter_map(|&(ent, ..)| Some((ent.handle().raw(), *live_unit_ids.get(&ent.index())?)))
             .collect();
 
         // Extract dead hero kits & dead courier bags for seats whose hero/courier did not stand.
@@ -3355,7 +3392,7 @@ impl Converter {
                 && let Some(h_idx) = seat.hero_ent_idx
                 && let Some(ent) = entities.get(h_idx)
             {
-                let layout = self.layouts[&ent.class_id()].clone();
+                let layout = &self.layouts[&ent.class_id()];
                 let ab_pts = read_i32(ent, layout.ability_points.as_ref()).unwrap_or(0);
                 let hero_level = read_u32(ent, layout.level.as_ref())
                     .filter(|&l| l > 0)
@@ -3444,7 +3481,7 @@ impl Converter {
                 continue;
             }
             if let Some(ent) = entities.get(c_idx) {
-                let layout = self.layouts[&ent.class_id()].clone();
+                let layout = &self.layouts[&ent.class_id()];
                 let respawn_time = read_f32(ent, layout.respawn_time.as_ref()).unwrap_or(0.0);
                 let respawn_ticks = deadline_to_ticks_left(respawn_time, now_secs).max(1);
                 let ckit = read_courier_kit(
@@ -3468,23 +3505,16 @@ impl Converter {
         }
 
         // Build `UnitView` for every live standing unit.
-        for &idx in &candidate_units {
+        for (ent, (sx, sy), effects_bits, state64, max_hp) in candidate_units {
             if units.len() >= MAX_VIEW_UNITS {
                 break;
             }
-            let Some(ent) = entities.get(idx) else {
-                continue;
-            };
-            let layout = self.layouts[&ent.class_id()].clone();
-            let Some((sx, sy)) = layout.pos.read_source2(ent) else {
-                continue;
-            };
+            let idx = ent.index();
+            let layout = &self.layouts[&ent.class_id()];
             let pos = source2_to_vec2(sx, sy);
             let facing = layout.pos.read_facing(ent);
             let eid = visible_unit_set[&idx];
-            let team = read_i32(ent, layout.team.as_ref())
-                .and_then(team_from_dota)
-                .unwrap_or(Team::Neutral);
+            let team = handle_to_team[&ent.handle().raw()];
             let ent_name = entity_name(ent, layout.name_idx.as_ref(), tables);
             let npc_name = unit_name(
                 ent,
@@ -3514,7 +3544,7 @@ impl Converter {
                     } else {
                         // Illusion, clone (Meepo / Tempest Double / Dazzle Soul), or cross-hero replica.
                         owner_opt =
-                            self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
                         let actual_hero = hero_from_cls
                             .or_else(|| ent_name.and_then(|n| catalogue().hero_by_name(n)));
                         let owner_pick = owner_opt
@@ -3534,21 +3564,21 @@ impl Converter {
                 }
                 ClassKind::Courier => {
                     owner_opt = courier_by_ent.get(&idx).map(|s| s.slot).or_else(|| {
-                        self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team)
+                        self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team)
                     });
                     UnitKind::Courier
                 }
                 ClassKind::SpiritBear => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
                     }
                     UnitKind::CreepHero
                 }
                 ClassKind::LaneCreep => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
                     }
                     let name = npc_name.unwrap_or("");
                     creep_tier = Some(if name.contains("upgraded_mega") {
@@ -3571,7 +3601,7 @@ impl Converter {
                 ClassKind::SiegeCreep => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
                     }
                     creep_tier = Some(CreepTier::Normal);
                     UnitKind::CreepSiege
@@ -3579,7 +3609,7 @@ impl Converter {
                 ClassKind::NeutralCreep => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
                     }
                     if let Some(name) = npc_name {
                         let base_key = name.strip_suffix("_gold").unwrap_or(name);
@@ -3623,7 +3653,7 @@ impl Converter {
                 ClassKind::Summon => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
                     }
                     if !is_known_summon_class(&layout.class_name) {
                         *self
@@ -3637,7 +3667,7 @@ impl Converter {
                 ClassKind::Additive => {
                     if team != Team::Neutral {
                         owner_opt =
-                            self.resolve_unit_owner(ent, &layout, &primary_hero_by_ent, team);
+                            self.resolve_unit_owner(ent, layout, &primary_hero_by_ent, team);
                     }
                     summoned_kind(&layout.class_name, npc_name)
                 }
@@ -3714,12 +3744,6 @@ impl Converter {
                 }
             }
 
-            let state64 = layout
-                .unit_state64
-                .as_ref()
-                .and_then(|p| ent.u64(p))
-                .unwrap_or(0);
-            let effects_bits = read_u32(ent, layout.effects.as_ref()).unwrap_or(0);
             let mut mod_flags =
                 self.modifiers
                     .unit_flags(idx, ent.handle().raw(), now_secs, tables);
@@ -3993,7 +4017,13 @@ impl Converter {
                 tables,
                 &handle_to_team,
             );
-            self.record_visibility_stats(unit_kind, team, seen_by, is_illusion_body);
+            Self::record_visibility_stats(
+                &mut self.stats.visibility,
+                unit_kind,
+                team,
+                seen_by,
+                is_illusion_body,
+            );
 
             if unit_kind == UnitKind::Roshan {
                 if seen_by.radiant {
@@ -4029,7 +4059,7 @@ impl Converter {
             self.stats.effects_unmapped += eff_unmapped;
 
             // Read base stats and compute derived combat stats for heroes.
-            let max_hp = read_i32(ent, layout.max_hp.as_ref()).unwrap_or(1).max(1);
+            let max_hp = max_hp.max(1);
             let hp = read_i32(ent, layout.hp.as_ref())
                 .unwrap_or(max_hp)
                 .clamp(1, max_hp);
@@ -4236,7 +4266,8 @@ impl Converter {
 
             // Lotus Pool -> also emit `PoolView` using exact `bota_core` lotus rules (50:00 Greater).
             if unit_kind == UnitKind::LotusPool && pools.len() < MAX_LOTUS_POOLS {
-                let lotuses = self.read_lotus_count(ent, &layout.items, entities);
+                let lotuses =
+                    Self::read_lotus_count(&mut self.kit_cache, ent, &layout.items, entities);
                 let tier = bota_core::grown_at(bota_tick, schedule);
                 let next_in = (lotuses < bota_core::POOL_MAX_LOTUSES)
                     .then(|| bota_core::next_growth_in(bota_tick, schedule));
@@ -4248,11 +4279,7 @@ impl Converter {
                 });
             }
 
-            *self
-                .stats
-                .unit_observations_by_kind
-                .entry(format!("{unit_kind:?}"))
-                .or_insert(0) += 1;
+            *self.unit_observations.entry(unit_kind).or_default() += 1;
 
             let u_vec_idx = units.len();
             units_by_src_idx.insert(idx, (eid, (sx, sy), u_vec_idx));
@@ -4336,13 +4363,10 @@ impl Converter {
         self.emit_tree_diffs(&felled_trees, &mut events);
 
         let mut acorn_sites = None;
-        for &idx in &active_indices {
+        for &ent in &active_entities {
             if planted_trees.len() >= MAX_PLANTED_TREES {
                 break;
             }
-            let Some(ent) = entities.get(idx) else {
-                continue;
-            };
             let layout = &self.layouts[&ent.class_id()];
             if layout.kind != ClassKind::TempTree {
                 continue;
@@ -4395,10 +4419,8 @@ impl Converter {
 
         // Ground items (`CDOTA_Item_Physical`) and runes (`CDOTA_Item_Rune`).
         let mut public_ground = BTreeMap::new();
-        for &idx in &active_indices {
-            let Some(ent) = entities.get(idx) else {
-                continue;
-            };
+        for &ent in &active_entities {
+            let idx = ent.index();
             let layout = &self.layouts[&ent.class_id()];
             match layout.kind {
                 ClassKind::GroundItem => {
@@ -5561,7 +5583,7 @@ impl Converter {
     }
 
     fn record_visibility_stats(
-        &mut self,
+        stats: &mut VisibilityStats,
         kind: UnitKind,
         team: Team,
         seen: SeenBy,
@@ -5570,19 +5592,19 @@ impl Converter {
         if kind == UnitKind::Hero && !is_illusion {
             match team {
                 Team::Radiant => {
-                    self.stats.visibility.enemy_hero_obs_total += 1;
+                    stats.enemy_hero_obs_total += 1;
                     if seen.dire {
-                        self.stats.visibility.enemy_hero_obs_visible += 1;
+                        stats.enemy_hero_obs_visible += 1;
                     } else {
-                        self.stats.visibility.enemy_hero_obs_hidden += 1;
+                        stats.enemy_hero_obs_hidden += 1;
                     }
                 }
                 Team::Dire => {
-                    self.stats.visibility.enemy_hero_obs_total += 1;
+                    stats.enemy_hero_obs_total += 1;
                     if seen.radiant {
-                        self.stats.visibility.enemy_hero_obs_visible += 1;
+                        stats.enemy_hero_obs_visible += 1;
                     } else {
-                        self.stats.visibility.enemy_hero_obs_hidden += 1;
+                        stats.enemy_hero_obs_hidden += 1;
                     }
                 }
                 Team::Neutral => {}
@@ -5593,26 +5615,26 @@ impl Converter {
         ) {
             match team {
                 Team::Radiant => {
-                    self.stats.visibility.enemy_ward_obs_total += 1;
+                    stats.enemy_ward_obs_total += 1;
                     if seen.dire {
-                        self.stats.visibility.enemy_ward_obs_visible += 1;
+                        stats.enemy_ward_obs_visible += 1;
                     }
                 }
                 Team::Dire => {
-                    self.stats.visibility.enemy_ward_obs_total += 1;
+                    stats.enemy_ward_obs_total += 1;
                     if seen.radiant {
-                        self.stats.visibility.enemy_ward_obs_visible += 1;
+                        stats.enemy_ward_obs_visible += 1;
                     }
                 }
                 Team::Neutral => {}
             }
         } else if kind == UnitKind::CreepNeutral {
-            self.stats.visibility.neutral_obs_total += 1;
+            stats.neutral_obs_total += 1;
             if seen.radiant {
-                self.stats.visibility.neutral_obs_visible_radiant += 1;
+                stats.neutral_obs_visible_radiant += 1;
             }
             if seen.dire {
-                self.stats.visibility.neutral_obs_visible_dire += 1;
+                stats.neutral_obs_visible_dire += 1;
             }
         }
     }
@@ -5798,7 +5820,7 @@ impl Converter {
     }
 
     fn read_lotus_count(
-        &mut self,
+        kit_cache: &mut KitFieldCache,
         pool_ent: &Entity,
         item_paths: &[Option<FieldPath>],
         entities: &Entities,
@@ -5812,7 +5834,7 @@ impl Converter {
             let Some(it) = entities.by_handle(h) else {
                 continue;
             };
-            let ip = self.kit_cache.item_paths(entities, it.class_id());
+            let ip = kit_cache.item_paths(entities, it.class_id());
             let c = read_i32(it, ip.current_charges.as_ref())
                 .unwrap_or(1)
                 .clamp(0, i32::from(u8::MAX)) as u8;

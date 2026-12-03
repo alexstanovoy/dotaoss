@@ -3,8 +3,8 @@
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use bota_proto::{
     LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, WorldView, encode_frame_to_vec,
@@ -31,19 +31,18 @@ const CLOSE_MARGIN: u64 = 256 << 10;
 /// content checksums are disabled (`include_checksum(false)`).
 const ZSTD_EMPTY_LAST_BLOCK: [u8; 3] = [0x01, 0x00, 0x00];
 
-/// File sink under the Zstandard encoder. Writes go to the buffered file normally; near the size
-/// cap, staging captures the live encoder's exact compressed bytes for one candidate record before
-/// committing them to disk.
+/// Sink under the Zstandard encoder. Near the size cap it stages the encoder's exact compressed
+/// bytes for one candidate record before committing them to the output.
 struct GateSink {
-    file: BufWriter<File>,
+    output: Output,
     written: Arc<AtomicU64>,
     staged: Option<Vec<u8>>,
 }
 
 impl GateSink {
-    fn new(file: File, written: Arc<AtomicU64>) -> Self {
+    fn new(output: Output, written: Arc<AtomicU64>) -> Self {
         Self {
-            file: BufWriter::new(file),
+            output,
             written,
             staged: None,
         }
@@ -57,15 +56,15 @@ impl GateSink {
         self.staged.take().unwrap_or_default()
     }
 
-    fn write_to_file(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        self.file.write_all(bytes)?;
+    fn commit(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.output.write_all(bytes)?;
         self.written
             .fetch_add(bytes.len() as u64, Ordering::Relaxed);
         Ok(())
     }
 
-    fn flush_file(&mut self) -> std::io::Result<()> {
-        self.file.flush()
+    fn flush_output(&mut self) -> std::io::Result<()> {
+        self.output.flush()
     }
 }
 
@@ -75,7 +74,7 @@ impl Write for GateSink {
             staged.extend_from_slice(buf);
             return Ok(buf.len());
         }
-        let n = self.file.write(buf)?;
+        let n = self.output.write(buf)?;
         self.written.fetch_add(n as u64, Ordering::Relaxed);
         Ok(n)
     }
@@ -84,15 +83,49 @@ impl Write for GateSink {
         if self.staged.is_some() {
             Ok(())
         } else {
-            self.file.flush()
+            self.output.flush()
         }
     }
+}
+
+type SharedBytes = Arc<Mutex<Vec<u8>>>;
+
+enum Output {
+    File(BufWriter<File>),
+    Memory(SharedBytes),
+}
+
+impl Write for Output {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Self::File(file) => file.write(bytes),
+            Self::Memory(output) => {
+                output
+                    .lock()
+                    .expect("writer owns buffer")
+                    .extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::File(file) => file.flush(),
+            Self::Memory(_) => Ok(()),
+        }
+    }
+}
+
+enum MetaTarget {
+    File(PathBuf),
+    Memory(SharedBytes),
 }
 
 /// Where the metadata of the match goes: its recorder, and the file it is written to.
 struct Meta {
     recorder: Recorder,
-    file: Option<PathBuf>,
+    target: Option<MetaTarget>,
 }
 
 /// Outcome of attempting to write one record into the Zstandard stream.
@@ -120,6 +153,14 @@ pub struct ReplayWriteStats {
     pub compressed_bytes: u64,
     /// Total uncompressed framed record bytes fed into the Zstandard stream.
     pub unpacked_bytes: u64,
+}
+
+/// The compressed replay and its standalone metadata from a buffered recording.
+pub struct ReplayBuffers {
+    /// Compressed records followed by the optional metadata trailer.
+    pub replay: Vec<u8>,
+    /// Standalone metadata for the full recorded match.
+    pub meta: Vec<u8>,
 }
 
 /// Appends [`ReplayRecord`] frames to a `.brp` file, as one Zstandard stream, and runs the
@@ -150,6 +191,7 @@ pub struct ReplayWriter {
     meta: Option<Meta>,
     trailer: bool,
     profiles: Option<Profiles>,
+    buffers: Option<(SharedBytes, SharedBytes)>,
 }
 
 impl ReplayWriter {
@@ -181,20 +223,57 @@ impl ReplayWriter {
         trailer: bool,
         profiles: Option<Profiles>,
     ) -> std::io::Result<ReplayWriter> {
-        let mut writer = ReplayWriter::disabled();
-        writer.profiles = profiles;
         if let Some(path) = meta {
             // Refused now rather than when the match is over.
             File::create(path).map_err(|error| {
                 std::io::Error::new(error.kind(), format!("meta {}: {error}", path.display()))
             })?;
         }
-        if let Some(path) = replay {
-            let file = File::create(path).map_err(|error| {
-                std::io::Error::new(error.kind(), format!("replay {}: {error}", path.display()))
-            })?;
+        let replay = replay
+            .map(|path| {
+                File::create(path)
+                    .map(BufWriter::new)
+                    .map(Output::File)
+                    .map_err(|error| {
+                        std::io::Error::new(
+                            error.kind(),
+                            format!("replay {}: {error}", path.display()),
+                        )
+                    })
+            })
+            .transpose()?;
+        let meta = meta.map(|path| MetaTarget::File(path.to_owned()));
+        Self::with_output(replay, max_bytes, meta, trailer, profiles)
+    }
+
+    /// Starts a compressed replay and a standalone metadata sidecar in memory.
+    /// Uses the same size limits, framing and compression as a file recording.
+    pub fn buffered(max_bytes: Option<u64>, trailer: bool) -> std::io::Result<Self> {
+        let (replay, meta) = (SharedBytes::default(), SharedBytes::default());
+        let mut writer = Self::with_output(
+            Some(Output::Memory(replay.clone())),
+            max_bytes,
+            Some(MetaTarget::Memory(meta.clone())),
+            trailer,
+            None,
+        )?;
+        writer.buffers = Some((replay, meta));
+        Ok(writer)
+    }
+
+    fn with_output(
+        replay: Option<Output>,
+        max_bytes: Option<u64>,
+        meta: Option<MetaTarget>,
+        trailer: bool,
+        profiles: Option<Profiles>,
+    ) -> std::io::Result<Self> {
+        let mut writer = ReplayWriter::disabled();
+        writer.profiles = profiles;
+        let has_replay = replay.is_some();
+        if let Some(output) = replay {
             let written = Arc::new(AtomicU64::new(0));
-            let sink = GateSink::new(file, Arc::clone(&written));
+            let sink = GateSink::new(output, Arc::clone(&written));
             let mut encoder = Encoder::new(sink, LEVEL)?;
             encoder.window_log(WINDOW_LOG)?;
             encoder.include_checksum(false)?;
@@ -212,13 +291,13 @@ impl ReplayWriter {
                 bota_core::WIRE_FINGERPRINT,
             )));
         }
-        if replay.is_some() || meta.is_some() {
+        if has_replay || meta.is_some() {
             writer.meta = Some(Meta {
                 recorder: Recorder::new(),
-                file: meta.map(Path::to_path_buf),
+                target: meta,
             });
         }
-        writer.trailer = trailer && replay.is_some();
+        writer.trailer = trailer && has_replay;
         Ok(writer)
     }
 
@@ -236,6 +315,7 @@ impl ReplayWriter {
             meta: None,
             trailer: false,
             profiles: None,
+            buffers: None,
         }
     }
 
@@ -388,7 +468,7 @@ impl ReplayWriter {
         if total <= self.max_bytes {
             let committed = out
                 .get_mut()
-                .write_to_file(&staged)
+                .commit(&staged)
                 .map_err(|error| error.to_string());
             if committed.is_ok() {
                 self.unpacked = self.unpacked.saturating_add(next_bytes);
@@ -442,10 +522,10 @@ impl ReplayWriter {
         let sink = out.get_mut();
         let done = (|| -> std::io::Result<()> {
             if self.written.load(Ordering::Relaxed) > 0 {
-                sink.write_to_file(&ZSTD_EMPTY_LAST_BLOCK)?;
+                sink.commit(&ZSTD_EMPTY_LAST_BLOCK)?;
             }
             self.append_trailer(sink, prefix.as_deref())?;
-            sink.flush_file()
+            sink.flush_output()
         })();
         drop(out);
         if let Err(error) = done {
@@ -464,6 +544,29 @@ impl ReplayWriter {
     /// state.
     pub fn finish_with_stats(mut self) -> ReplayWriteStats {
         self.end();
+        self.stats()
+    }
+
+    /// Ends a buffered stream and returns its bytes and counts.
+    pub fn finish_buffered(mut self) -> (ReplayWriteStats, Option<ReplayBuffers>) {
+        self.end();
+        let stats = self.stats();
+        let buffers = self.buffers.take().map(|(replay, meta)| {
+            let take = |buffer: SharedBytes| {
+                Arc::into_inner(buffer)
+                    .expect("finished writer owns buffer")
+                    .into_inner()
+                    .expect("writer owns buffer")
+            };
+            ReplayBuffers {
+                replay: take(replay),
+                meta: take(meta),
+            }
+        });
+        (stats, buffers)
+    }
+
+    fn stats(&self) -> ReplayWriteStats {
         ReplayWriteStats {
             truncated: self.truncated,
             compressed_bytes: self.written.load(Ordering::Relaxed),
@@ -475,12 +578,18 @@ impl ReplayWriter {
         let meta = self
             .meta
             .take()
-            .map(|meta| (self.enrich(meta.recorder.finish()), meta.file));
+            .map(|meta| (self.enrich(meta.recorder.finish()), meta.target));
         self.close_stream(meta.as_ref().map(|(bytes, _)| bytes.as_slice()));
-        if let Some((bytes, Some(path))) = meta
-            && let Err(error) = std::fs::write(&path, bytes)
-        {
-            eprintln!("bota_replay: the meta was not written ({error})");
+        match meta {
+            Some((bytes, Some(MetaTarget::File(path)))) => {
+                if let Err(error) = std::fs::write(path, bytes) {
+                    eprintln!("bota_replay: the meta was not written ({error})");
+                }
+            }
+            Some((bytes, Some(MetaTarget::Memory(target)))) => {
+                *target.lock().expect("writer owns buffer") = bytes;
+            }
+            _ => {}
         }
     }
 
@@ -511,7 +620,7 @@ impl ReplayWriter {
             .load(Ordering::Relaxed)
             .saturating_add(trailer.len() as u64);
         if size <= self.file_max_bytes {
-            sink.write_to_file(&trailer)?;
+            sink.commit(&trailer)?;
         } else {
             eprintln!(
                 "bota_replay: the replay trailer does not fit its file size cap; keeping the recorded stream only"
@@ -526,9 +635,9 @@ impl ReplayWriter {
             return;
         };
         let done = out.finish().and_then(|mut sink| {
-            sink.flush_file()?;
+            sink.flush_output()?;
             self.append_trailer(&mut sink, meta)?;
-            sink.flush_file()
+            sink.flush_output()
         });
         if let Err(error) = done {
             eprintln!("bota_replay: the replay's end was not written ({error})");
@@ -598,6 +707,37 @@ mod tests {
         let mut out = Vec::new();
         std::io::Read::read_to_end(&mut decoder, &mut out).expect("zstd unpack");
         out
+    }
+
+    #[test]
+    fn buffered_writer_matches_file_bytes_and_counts_even_at_the_cap() {
+        let prefix = std::env::temp_dir().join(format!("bota-buffered-{}", std::process::id()));
+        let brp = prefix.with_extension("brp");
+        let meta = prefix.with_extension("meta");
+        for cap in [None, Some(32)] {
+            let mut file =
+                ReplayWriter::open(Some(&brp), cap, Some(&meta), true).expect("file writer");
+            let mut buffer = ReplayWriter::buffered(cap, true).expect("buffer writer");
+            let match_start = ReplayRecord::Msg(ServerMsg::MatchStart { info: match_info() });
+            let snapshot = ReplayRecord::Msg(ServerMsg::Snapshot {
+                view: WorldView {
+                    tick: 5400,
+                    ..Default::default()
+                },
+            });
+            for writer in [&mut file, &mut buffer] {
+                writer.record(&match_start);
+                writer.record(&snapshot);
+            }
+            let file_stats = file.finish_with_stats();
+            let (buffer_stats, bytes) = buffer.finish_buffered();
+            let bytes = bytes.expect("memory artifacts");
+            assert_eq!(file_stats, buffer_stats);
+            assert_eq!(std::fs::read(&brp).expect("replay bytes"), bytes.replay);
+            assert_eq!(std::fs::read(&meta).expect("metadata bytes"), bytes.meta);
+        }
+        std::fs::remove_file(brp).expect("remove replay fixture");
+        std::fs::remove_file(meta).expect("remove meta fixture");
     }
 
     /// A capped replay stops its stream short of the cap by the room the

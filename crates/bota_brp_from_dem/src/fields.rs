@@ -454,21 +454,13 @@ pub(crate) fn read_ability_id(entity: &Entity, path: Option<&FieldPath>) -> Opti
 /// Reads an unsigned integer stored as `u32`, `u64`, `i32`, or `i64`.
 #[inline]
 pub(crate) fn read_u32(entity: &Entity, path: Option<&FieldPath>) -> Option<u32> {
-    let p = path?;
-    entity
-        .u32(p)
-        .or_else(|| entity.i32(p).and_then(|v| u32::try_from(v).ok()))
-        .or_else(|| entity.u64(p).and_then(|v| u32::try_from(v).ok()))
+    u32::try_from(entity.get(path?)?.as_u64()?).ok()
 }
 
 /// Reads a signed integer stored as `i32`, `u32`, or `i64`.
 #[inline]
 pub(crate) fn read_i32(entity: &Entity, path: Option<&FieldPath>) -> Option<i32> {
-    let p = path?;
-    entity
-        .i32(p)
-        .or_else(|| entity.u32(p).and_then(|v| i32::try_from(v).ok()))
-        .or_else(|| entity.i64(p).and_then(|v| i32::try_from(v).ok()))
+    i32::try_from(entity.get(path?)?.as_i64()?).ok()
 }
 
 /// Reads a `f32` value if present and finite.
@@ -480,11 +472,11 @@ pub(crate) fn read_f32(entity: &Entity, path: Option<&FieldPath>) -> Option<f32>
 /// Reads a boolean value (supporting bool or non-zero integer fields).
 #[inline]
 pub(crate) fn read_bool(entity: &Entity, path: Option<&FieldPath>) -> Option<bool> {
-    let p = path?;
-    entity
-        .bool(p)
-        .or_else(|| entity.u32(p).map(|v| v != 0))
-        .or_else(|| entity.i32(p).map(|v| v != 0))
+    let value = entity.get(path?)?;
+    value
+        .as_bool()
+        .or_else(|| value.as_u32().map(|v| v != 0))
+        .or_else(|| value.as_i32().map(|v| v != 0))
 }
 
 /// Dota 2 `modifierstate` bit positions verified against Dota 7.42a (`m_nUnitState64`).
