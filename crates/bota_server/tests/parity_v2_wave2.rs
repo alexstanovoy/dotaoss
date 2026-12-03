@@ -247,6 +247,7 @@ mod shard_01 {
     }
 }
 
+#[rustfmt::skip]
 mod shard_03 {
     use super::common;
 
@@ -409,7 +410,6 @@ mod shard_03 {
     }
 
     #[test]
-    #[rustfmt::skip]
     fn brp_team_projection_hides_poison_touch_tracking_a_target_that_enters_fog() {
         let mut m = Match::duel(HeroId::DAZZLE, HeroId::SVEN);
         m.learn(0, AbilityId::POISON_TOUCH);
@@ -503,6 +503,7 @@ mod shard_03 {
     }
 }
 
+#[rustfmt::skip]
 mod shard_05 {
     use super::common;
 
@@ -773,7 +774,6 @@ mod shard_05 {
     }
 
     #[test]
-    #[rustfmt::skip]
     fn grimstroke_soulbind_grants_vision_of_both_latched_heroes_in_fog() {
         let mut m = Match::new(&[
             (Team::Radiant, HeroId::GRIMSTROKE),
@@ -1321,6 +1321,7 @@ mod shard_07 {
     }
 }
 
+#[rustfmt::skip]
 mod shard_08 {
     use super::common;
 
@@ -1537,7 +1538,6 @@ mod shard_08 {
     }
 
     #[test]
-    #[rustfmt::skip]
     fn monkey_king_mischief_reveal_matches_the_live_view_in_the_team_replay() {
         use bota_proto::{FrameReader, ReplayRecord, encode_frame_to_vec};
         use bota_replay::project::TeamProjector;
@@ -2266,6 +2266,7 @@ mod shard_12 {
     }
 }
 
+#[rustfmt::skip]
 mod shard_14 {
     use super::common;
 
@@ -2405,7 +2406,6 @@ mod shard_14 {
     }
 
     #[test]
-    #[rustfmt::skip]
     fn fogged_town_portal_to_public_tower_is_withheld_in_live_and_team_replay() {
         let mut game = Match::start(
             &[

@@ -491,6 +491,22 @@ fn marked_target_vision_suppresses_when_unrevealable_and_survives_source_despawn
         world.can_see(Team::Radiant, bystander),
         "the Track talent must keep granting its full vision after the source despawns"
     );
+
+    let replacement = world.spawn_hero(Team::Dire, far_radiant, SlotId(2), HeroId::SVEN);
+    assert_eq!(
+        replacement.index(),
+        source.index(),
+        "the caster slot was reused"
+    );
+    assert_ne!(
+        replacement, source,
+        "the new occupant has a different generation"
+    );
+    world.settle();
+    assert!(
+        world.can_see(Team::Radiant, bystander),
+        "the Track vision must stay with the original caster's side after slot reuse"
+    );
 }
 
 #[test]

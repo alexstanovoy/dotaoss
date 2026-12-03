@@ -15,7 +15,7 @@ use bota_core::visibility::{
 use bota_proto::{
     AbilityId, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard, HeroId, Inflictor,
     PlantedTreeView, ProjectileView, SeenBy, ServerMsg, SlotId, SlotOrder, Speaker, StatusFlags,
-    Team, UnitKind, UnitView, Vec2, WorldView,
+    Team, TeleportView, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -208,13 +208,12 @@ struct StatefulMemory<'a> {
     prev_projectiles: &'a [ProjectileView],
     prev_visible_units: &'a BTreeSet<EntityId>,
     prev_disguise_bodies: &'a BTreeSet<EntityId>,
-    prev_visible_teleport_slots: &'a BTreeSet<SlotId>,
+    prev_teleports: &'a [TeleportView],
 }
 
 struct ProjectedMeta {
     raw_unit_meta: BTreeMap<EntityId, RawUnitMeta>,
     visible_units: BTreeSet<EntityId>,
-    visible_teleport_slots: BTreeSet<SlotId>,
     raw_disguise_groups: BTreeMap<SlotId, BTreeSet<EntityId>>,
     raw_mischief_slots: BTreeSet<SlotId>,
     visible_mischief_units: BTreeSet<EntityId>,
@@ -777,7 +776,6 @@ fn project_view_inner(
             visible_units.contains(&tp.building) && oracle.sees_action_point(tp.destination)
         })
     });
-    let visible_teleport_slots: BTreeSet<SlotId> = v.teleports.iter().map(|tp| tp.slot).collect();
 
     v.ground_zones
         .retain(|z| z.team == team || oracle.sees_circle(z.center, z.radius));
@@ -795,8 +793,8 @@ fn project_view_inner(
         let ev_ctx = EventProjectionCtx {
             team,
             team_slots: &team_slots,
-            visible_teleport_slots: &visible_teleport_slots,
-            prev_visible_teleport_slots: state.as_ref().map(|m| m.prev_visible_teleport_slots),
+            teleports: &src.teleports,
+            prev_teleports: state.as_ref().map_or(&[], |m| m.prev_teleports),
             visible_units: &visible_units,
             prev_visible_units: state.as_ref().map(|m| m.prev_visible_units),
             prev_disguise_bodies: state.as_ref().map(|m| m.prev_disguise_bodies),
@@ -823,7 +821,6 @@ fn project_view_inner(
         ProjectedMeta {
             raw_unit_meta,
             visible_units,
-            visible_teleport_slots,
             raw_disguise_groups,
             raw_mischief_slots,
             visible_mischief_units,
@@ -838,8 +835,8 @@ fn project_view_inner(
 struct EventProjectionCtx<'a> {
     team: Team,
     team_slots: &'a BTreeSet<SlotId>,
-    visible_teleport_slots: &'a BTreeSet<SlotId>,
-    prev_visible_teleport_slots: Option<&'a BTreeSet<SlotId>>,
+    teleports: &'a [TeleportView],
+    prev_teleports: &'a [TeleportView],
     visible_units: &'a BTreeSet<EntityId>,
     prev_visible_units: Option<&'a BTreeSet<EntityId>>,
     prev_disguise_bodies: Option<&'a BTreeSet<EntityId>>,
@@ -1145,10 +1142,16 @@ fn project_events_inner(
             }
             EventKind::Teleported { slot, .. } => {
                 ctx.team_slots.contains(slot)
-                    || ctx.visible_teleport_slots.contains(slot)
                     || ctx
-                        .prev_visible_teleport_slots
-                        .is_some_and(|prev| prev.contains(slot))
+                        .teleports
+                        .iter()
+                        .chain(ctx.prev_teleports)
+                        .find(|tp| tp.slot == *slot)
+                        .is_some_and(|tp| {
+                            teleport_visible_to(ctx.team, tp.team, || {
+                                ctx.oracle.sees_action_point(tp.destination)
+                            })
+                        })
             }
             EventKind::LotusGrown { pool, .. } => ctx.sees_unit_pos(*pool),
             EventKind::LotusPlucked { pool, unit, .. } => {
@@ -1242,22 +1245,11 @@ pub fn project_events_for_team_with_sight(
         .map(|pl| pl.slot)
         .collect();
     let scoreboard_units = view.players.iter().filter_map(|pl| pl.unit).collect();
-    let visible_teleport_slots = view
-        .teleports
-        .iter()
-        .filter(|tp| {
-            teleport_visible_to(team, tp.team, || {
-                visible_units.contains(&tp.building) && oracle.sees_action_point(tp.destination)
-            })
-        })
-        .map(|tp| tp.slot)
-        .collect();
-
     let ctx = EventProjectionCtx {
         team,
         team_slots: &team_slots,
-        visible_teleport_slots: &visible_teleport_slots,
-        prev_visible_teleport_slots: None,
+        teleports: &view.teleports,
+        prev_teleports: &[],
         visible_units: &visible_units,
         prev_visible_units: None,
         prev_disguise_bodies: None,
@@ -1430,8 +1422,7 @@ pub struct TeamProjector {
     prev_visible_units: BTreeSet<EntityId>,
     prev_disguise_bodies: BTreeSet<EntityId>,
     curr_visible_units: BTreeSet<EntityId>,
-    prev_visible_teleport_slots: BTreeSet<SlotId>,
-    curr_visible_teleport_slots: BTreeSet<SlotId>,
+    prev_teleports: Vec<TeleportView>,
     curr_visible_mischief_units: BTreeSet<EntityId>,
     curr_visible_disguise_illusions: BTreeMap<EntityId, Vec<EntityId>>,
     curr_disguise_bodies: BTreeSet<EntityId>,
@@ -1478,8 +1469,7 @@ impl TeamProjector {
             prev_visible_units: BTreeSet::new(),
             prev_disguise_bodies: BTreeSet::new(),
             curr_visible_units: BTreeSet::new(),
-            prev_visible_teleport_slots: BTreeSet::new(),
-            curr_visible_teleport_slots: BTreeSet::new(),
+            prev_teleports: Vec::new(),
             curr_visible_mischief_units: BTreeSet::new(),
             curr_visible_disguise_illusions: BTreeMap::new(),
             curr_disguise_bodies: BTreeSet::new(),
@@ -1639,7 +1629,10 @@ impl TeamProjector {
                 .map_or(&[], |view| &view.projectiles),
             prev_visible_units: &self.curr_visible_units,
             prev_disguise_bodies: &self.curr_disguise_bodies,
-            prev_visible_teleport_slots: &self.curr_visible_teleport_slots,
+            prev_teleports: self
+                .last_raw_view
+                .as_ref()
+                .map_or(&[], |view| &view.teleports),
         };
         let (mut view, meta) = project_view_inner(raw, self.team, sight, Some(state));
 
@@ -1659,19 +1652,15 @@ impl TeamProjector {
         self.curr_raw_units = meta.raw_unit_meta;
         self.prev_visible_units =
             std::mem::replace(&mut self.curr_visible_units, meta.visible_units);
-        self.prev_visible_teleport_slots = std::mem::replace(
-            &mut self.curr_visible_teleport_slots,
-            meta.visible_teleport_slots,
-        );
         self.curr_visible_mischief_units = meta.visible_mischief_units;
         self.curr_visible_disguise_illusions = meta.visible_disguise_illusions;
         self.prev_disguise_bodies =
             std::mem::replace(&mut self.curr_disguise_bodies, meta.disguise_bodies);
         self.curr_disguised_heroes = meta.disguised_heroes;
-        self.prev_projectiles = self
-            .last_raw_view
-            .replace(raw.clone())
-            .map_or_else(Vec::new, |view| view.projectiles);
+        if let Some(previous) = self.last_raw_view.replace(raw.clone()) {
+            self.prev_projectiles = previous.projectiles;
+            self.prev_teleports = previous.teleports;
+        }
 
         view
     }
@@ -1713,8 +1702,8 @@ impl TeamProjector {
         let ctx = EventProjectionCtx {
             team: self.team,
             team_slots: &team_slots,
-            visible_teleport_slots: &self.curr_visible_teleport_slots,
-            prev_visible_teleport_slots: Some(&self.prev_visible_teleport_slots),
+            teleports: &raw.teleports,
+            prev_teleports: &self.prev_teleports,
             visible_units: &self.curr_visible_units,
             prev_visible_units: Some(&self.prev_visible_units),
             prev_disguise_bodies: Some(&self.prev_disguise_bodies),
@@ -3404,6 +3393,31 @@ mod tests {
             events_seen.len(),
             1,
             "Teleported event for a sighted enemy tower TP must be shown"
+        );
+
+        let mut raw_ended = raw_seen;
+        raw_ended.tick += 1;
+        raw_ended.teleports.clear();
+        let _ = proj.project_view(&raw_ended);
+        let cancelled = EventKind::Teleported {
+            slot: SlotId(5),
+            landed: false,
+        };
+        assert_eq!(
+            proj.project_events(std::slice::from_ref(&cancelled)),
+            std::slice::from_ref(&cancelled)
+        );
+
+        raw_ended.tick += 1;
+        raw_ended.teleports.push(tp);
+        let _ = proj.project_view(&raw_ended);
+        raw_ended.tick += 1;
+        raw_ended.teleports.clear();
+        raw_ended.units.retain(|unit| unit.id != ward_id);
+        let _ = proj.project_view(&raw_ended);
+        assert!(
+            proj.project_events(&[cancelled]).is_empty(),
+            "an earlier sighting must not disclose a cancellation once the landing is fogged"
         );
     }
 
