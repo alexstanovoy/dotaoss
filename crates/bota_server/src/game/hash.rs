@@ -89,16 +89,16 @@ state_hash!(StatDelta {
     spell_amp_pct,
     evasion_pct,
     hp_regen_tenths,
-    mana_regen_tenths,
+    mana_regen_hundredths,
     attack_range,
     cast_range,
-    str_delta,
-    agi_delta,
-    int_delta,
+    str_tenths,
+    agi_tenths,
+    int_tenths,
     incoming_damage_pct,
     outgoing_damage_pct,
     heal_amp_pct
-}; 0x64 => { hp_regen_hundredths: 0 }; 0x6e => { incoming_damage_bp: 0 }; 0x6f => { move_speed_bp: 0 }; 0x70 => { hp_regen_amp_pct: 0 }; 0x71 => { outgoing_heal_amp_pct: 0 }; 0x72 => { total_armor_pct: 0 });
+}; 0x64 => { hp_regen_hundredths: 0 }; 0x6e => { incoming_damage_bp: 0 }; 0x6f => { move_speed_bp: 0 }; 0x70 => { hp_regen_amp_pct: 0 }; 0x71 => { outgoing_heal_amp_pct: 0 }; 0x72 => { total_armor_pct: 0 }; 0x73 => { hp_regen_pct: 0 });
 
 impl StateHash for NeutralAbility {
     fn state_hash(&self, fnv: &mut Fnv) {

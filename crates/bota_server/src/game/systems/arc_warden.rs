@@ -472,24 +472,23 @@ impl World {
         self.wear_infusion(body, stacks);
     }
 
-    /// Whole points only: the half point of an odd stack count is not carried, since attributes
-    /// are integers on a modifier.
     fn wear_infusion(&mut self, body: Entity, stacks: u16) {
         let each = self.lv(
             body,
             &ARC_WARDEN_RUNIC_INFUSION_V.all_attribute_bonus_per_stack,
             0,
         );
-        let bonus = (i64::from(stacks) * i64::from(each.0) / 1000) as i16;
+        let bonus =
+            (i64::from(stacks) * i64::from(each.0) / 100).clamp(0, i64::from(i16::MAX)) as i16;
         self.put_modifier(
             body,
             Modifier::new(
                 ModifierKind::StatMod {
                     effect: EffectId::RUNIC_INFUSION_STACKS,
                     delta: StatDelta {
-                        str_delta: bonus,
-                        agi_delta: bonus,
-                        int_delta: bonus,
+                        str_tenths: bonus,
+                        agi_tenths: bonus,
+                        int_tenths: bonus,
                         ..StatDelta::ZERO
                     },
                     flags: ModFlags::NONE,

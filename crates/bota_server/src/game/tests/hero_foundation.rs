@@ -153,12 +153,13 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             evasion_pct: 20,
             hp_regen_tenths: 50, // +5.0 HP/s
             hp_regen_hundredths: 0,
-            mana_regen_tenths: 30, // +3.0 MP/s
+            hp_regen_pct: 0,
+            mana_regen_hundredths: 300, // +3.0 MP/s
             attack_range: 75,
             cast_range: 100,
-            str_delta: 10,
-            agi_delta: 5,
-            int_delta: 8,
+            str_tenths: 100,
+            agi_tenths: 50,
+            int_tenths: 80,
             incoming_damage_pct: -15,
             incoming_damage_bp: 0,
             outgoing_damage_pct: 10,

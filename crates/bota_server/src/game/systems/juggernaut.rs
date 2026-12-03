@@ -10,9 +10,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{
-    Dispel, DispelPower, InstantAttackSpec, Landed, Modifier, Purpose, RemovalReason, World,
-};
+use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, Purpose, RemovalReason, World};
 use bota_core::heroes::juggernaut::data::{
     JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V, JUGGERNAUT_BLADE_FURY_V as BLADE_FURY_V,
     JUGGERNAUT_BLADEFORM_V as BLADEFORM_V, JUGGERNAUT_HEALING_WARD_V as HEALING_WARD_V,
@@ -158,7 +156,7 @@ impl World {
         });
         StatDelta {
             move_speed_pct: ms_pct,
-            agi_delta,
+            agi_tenths: agi_delta.saturating_mul(10),
             ..StatDelta::ZERO
         }
     }
@@ -308,72 +306,9 @@ impl World {
             .collect()
     }
 
-    /// Per-tick Juggernaut update: Blade Fury damage & Scepter attacks, Healing Ward aura,
+    /// Per-tick Juggernaut update: Blade Fury damage & Scepter attacks,
     /// Bladeform stack accumulation, and Omnislash jumps.
     pub(crate) fn tick_juggernaut(&mut self) {
-        self.tick_healing_wards();
-        self.tick_juggernaut_modifiers();
-    }
-
-    fn tick_healing_wards(&mut self) {
-        // 1. Healing Ward aura (400 radius, 2.5s linger, heals % of target's max HP every 1.0s).
-        let wards: Vec<(Entity, Entity)> = self
-            .timed_summons
-            .iter()
-            .filter(|s| s.ability == Ab::HEALING_WARD && self.alive(s.entity))
-            .map(|s| (s.entity, s.owner))
-            .collect();
-        for (ward, jugg) in wards {
-            let Some(wpos) = self.pos(ward) else {
-                continue;
-            };
-            let lvl = usize::from(self.carried_level(jugg, Ab::HEALING_WARD).max(1) - 1);
-            let radius = self.lv_aoe(jugg, &HEALING_WARD_V.healing_ward_aura_radius, lvl);
-            let heal_milli_pct = self
-                .lv(jugg, &HEALING_WARD_V.healing_ward_heal_amount, lvl)
-                .0;
-            for ally in self.allies_in_radius(ward, wpos, radius, true) {
-                let max_hp = self
-                    .stats
-                    .get(ally)
-                    .map_or(0, |st| st.max_hp.to_int().max(0));
-                let hps = (i64::from(max_hp) * i64::from(heal_milli_pct) / 100_000).max(1) as i32;
-                let prev_since = self.modifiers.get(ally).and_then(|m| {
-                    m.active().find_map(|h| match h.kind {
-                        Mk::Periodic {
-                            effect: Ef::HEALING_WARD_HEAL,
-                            since,
-                            ..
-                        } => Some(since),
-                        _ => None,
-                    })
-                });
-                let hot = Mk::Periodic {
-                    effect: Ef::HEALING_WARD_HEAL,
-                    interval_ticks: rules::TICKS_PER_SECOND as u16,
-                    amount: hps,
-                    kind: Dk::Pure,
-                    is_heal: true,
-                    lethal: false,
-                    since: prev_since.unwrap_or(self.tick),
-                    delta: bota_core::PeriodicStats::ZERO,
-                    flags: ModFlags::NONE,
-                };
-                self.put_modifier(
-                    ally,
-                    Modifier::new(
-                        hot,
-                        Some(jugg),
-                        Some(Inflictor::Ability(Ab::HEALING_WARD)),
-                        Some(75),
-                    ),
-                );
-            }
-        }
-    }
-
-    fn tick_juggernaut_modifiers(&mut self) {
-        // 2. Hero modifiers: Blade Fury, Omnislash, and Bladeform stack accumulation.
         let entities = self.take_entity_snapshot();
         for unit in entities.iter().copied() {
             if !self.alive(unit) {

@@ -236,21 +236,21 @@ impl World {
         let i = st.attributes.intelligence.to_int();
         match primary {
             Some(Attribute::Strength) => StatDelta {
-                str_delta: -((s * stat_pct / 100).clamp(0, i16::MAX as i32) as i16),
+                str_tenths: -(((s * stat_pct / 100) * 10).clamp(0, i16::MAX as i32) as i16),
                 ..StatDelta::ZERO
             },
             Some(Attribute::Agility) => StatDelta {
-                agi_delta: -((a * stat_pct / 100).clamp(0, i16::MAX as i32) as i16),
+                agi_tenths: -(((a * stat_pct / 100) * 10).clamp(0, i16::MAX as i32) as i16),
                 ..StatDelta::ZERO
             },
             Some(Attribute::Intelligence) => StatDelta {
-                int_delta: -((i * stat_pct / 100).clamp(0, i16::MAX as i32) as i16),
+                int_tenths: -(((i * stat_pct / 100) * 10).clamp(0, i16::MAX as i32) as i16),
                 ..StatDelta::ZERO
             },
             None => StatDelta {
-                str_delta: -((s * stat_univ / 100).clamp(0, i16::MAX as i32) as i16),
-                agi_delta: -((a * stat_univ / 100).clamp(0, i16::MAX as i32) as i16),
-                int_delta: -((i * stat_univ / 100).clamp(0, i16::MAX as i32) as i16),
+                str_tenths: -(((s * stat_univ / 100) * 10).clamp(0, i16::MAX as i32) as i16),
+                agi_tenths: -(((a * stat_univ / 100) * 10).clamp(0, i16::MAX as i32) as i16),
+                int_tenths: -(((i * stat_univ / 100) * 10).clamp(0, i16::MAX as i32) as i16),
                 ..StatDelta::ZERO
             },
         }
@@ -769,17 +769,6 @@ impl World {
         let bomb = self.shredder.bombs.remove(index);
         if matches!(reason, RemovalReason::Expired | RemovalReason::Consumed) {
             self.explode_reactive_bomb(bomb, remaining);
-        }
-    }
-
-    pub(crate) fn finish_depleted_reactive_bombs(&mut self) {
-        for index in (0..self.shredder.bombs.len()).rev() {
-            let caster = self.shredder.bombs[index].caster;
-            self.remove_modifiers_where(caster, RemovalReason::Consumed, |held| {
-                matches!(held.kind, ModifierKind::Barrier {
-                    effect: EffectId::REACTIVE_ARMOR_BOMB, remaining, ..
-                } if remaining <= 0)
-            });
         }
     }
 

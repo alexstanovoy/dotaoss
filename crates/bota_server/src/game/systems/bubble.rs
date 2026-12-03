@@ -5,7 +5,7 @@
 //! `ModifierKind::Spell` of the bubble's ability on the ally, the damage it
 //! can still soak as its `amount` and its life as its time.
 
-use bota_core::{Act, FourLevels, ModifierKind, NeutralAbility, Spell, at_level, kind_def, rules};
+use bota_core::{Act, FourLevels, NeutralAbility, Spell, at_level, kind_def, rules};
 use bota_proto::{Fixed, UnitKind};
 
 use crate::game::{Entity, World};
@@ -33,44 +33,7 @@ pub(crate) fn is_bubble(ability: NeutralAbility) -> bool {
 }
 
 impl World {
-    /// Bursts every bubble that is used up or in its last tick: it comes
-    /// off, and the one it was on mends `heal_pct` percent of the bubble's
-    /// whole barrier, and so does every ally within its radius.
-    ///
-    /// A bubble that lapses is seen in the tick before it would go, since
-    /// the clock takes it off the unit first.
-    pub fn burst_bubbles(&mut self) {
-        let entities = self.take_entity_snapshot();
-        for entity in entities.iter().copied() {
-            let Some(on_it) = self.modifiers.get(entity) else {
-                continue;
-            };
-            let spent = on_it.active().find_map(|held| match held.kind {
-                ModifierKind::Spell {
-                    ability,
-                    level,
-                    amount,
-                } if bubble_of(ability).is_some()
-                    && (amount == 0 || held.ticks_left.is_some_and(|left| left <= 1)) =>
-                {
-                    Some((ability, level))
-                }
-                _ => None,
-            });
-            if let Some((ability, level)) = spent {
-                self.burst_bubble(entity, ability, level);
-            }
-        }
-        self.recycle_entity_snapshot(entities);
-    }
-
-    /// Takes one bubble off a unit and mends with it.
-    fn burst_bubble(&mut self, on: Entity, ability: NeutralAbility, level: u8) {
-        self.remove_modifiers_where(
-            on,
-            crate::game::RemovalReason::Consumed,
-            |held| matches!(held.kind, ModifierKind::Spell { ability: it, .. } if it == ability),
-        );
+    pub(super) fn burst_bubble(&mut self, on: Entity, ability: NeutralAbility, level: u8) {
         let Some((absorb, heal_pct, radius)) = bubble_of(ability) else {
             return;
         };

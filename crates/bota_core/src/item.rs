@@ -1684,6 +1684,15 @@ impl ItemDef {
         })
     }
 
+    /// First-level percentage value in basis points, including Curio potency.
+    pub fn curio_value_bp(&self, key: &str, percent: i32) -> i32 {
+        let raw = self
+            .value(key)
+            .and_then(|values| values.first())
+            .map_or(0, |value| value.0 / 10);
+        self.curio_value(key, raw, percent)
+    }
+
     /// First-level integer value of `key`, or `0` when absent.
     pub fn value_int(&self, key: &str) -> i32 {
         self.value(key)

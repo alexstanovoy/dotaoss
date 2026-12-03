@@ -40,7 +40,6 @@ pub struct NagaSirenState {
     pub splits: Vec<MirrorImageSplit>,
     pub illusions: Vec<MirrorImageIllusion>,
     pub rip_tide_hits: Vec<(Entity, u8)>,
-    pub song_casters: Vec<Entity>,
     pub nets: Vec<(Entity, Entity)>,
 }
 
@@ -50,21 +49,15 @@ impl NagaSirenState {
             splits,
             illusions,
             rip_tide_hits,
-            song_casters,
             nets,
         } = self;
-        splits.is_empty()
-            && illusions.is_empty()
-            && rip_tide_hits.is_empty()
-            && song_casters.is_empty()
-            && nets.is_empty()
+        splits.is_empty() && illusions.is_empty() && rip_tide_hits.is_empty() && nets.is_empty()
     }
 }
 impl World {
     pub(crate) fn clear_naga_siren_state(&mut self, entity: Entity, full: bool) {
         self.naga_siren.splits.retain(|s| s.caster != entity);
         self.naga_siren.rip_tide_hits.retain(|&(e, _)| e != entity);
-        self.clear_song_effects_of(entity);
         let family = if self.carried_level(entity, AbilityId::EELSKIN) > 0 {
             self.illusion_family(entity)
         } else {
@@ -96,28 +89,6 @@ impl World {
         });
         for illusion in old {
             self.despawn(illusion);
-        }
-    }
-
-    fn clear_song_effects_of(&mut self, caster: Entity) {
-        if !self.naga_siren.song_casters.contains(&caster) {
-            return;
-        }
-        self.naga_siren.song_casters.retain(|&c| c != caster);
-        let units: Vec<_> = self.entities.iter().collect();
-        for unit in units {
-            if self.remove_modifiers_where(unit, RemovalReason::Teardown, |held| {
-                held.source == Some(caster)
-                    && matches!(
-                        held.kind.effect_id(),
-                        EffectId::SONG_OF_THE_SIREN_AURA
-                            | EffectId::SONG_OF_THE_SIREN
-                            | EffectId::SONG_OF_THE_SIREN_HEALING
-                    )
-            }) > 0
-            {
-                self.ensure_stats(unit);
-            }
         }
     }
 
@@ -503,9 +474,6 @@ impl World {
             )
             .with_cached_radius(Some(level as i32)),
         );
-        if !self.naga_siren.song_casters.contains(&caster) {
-            self.naga_siren.song_casters.push(caster);
-        }
         self.pulse_song_of_the_siren(caster, level, false);
         true
     }
@@ -525,13 +493,13 @@ impl World {
             .find(|(_, slot)| slot.id == AbilityId::SONG_OF_THE_SIREN_CANCEL)
     }
 
-    /// Song of the Siren Cancel: ends an active Song immediately.
+    /// Song of the Siren Cancel: stops emitting the aura.
     pub(crate) fn cast_song_of_the_siren_cancel(&mut self, caster: Entity) -> bool {
-        if !self.has_effect(caster, EffectId::SONG_OF_THE_SIREN_AURA) {
-            return false;
-        }
-        self.clear_song_effects_of(caster);
-        true
+        let ended = self.remove_modifiers_where(caster, RemovalReason::Removed, |held| {
+            held.kind.effect_id() == EffectId::SONG_OF_THE_SIREN_AURA
+        }) > 0;
+        self.ensure_stats(caster);
+        ended
     }
 
     fn pulse_song_of_the_siren(&mut self, caster: Entity, level: usize, do_heal_beat: bool) {
@@ -696,43 +664,20 @@ impl World {
         self.ensure_stats(unit);
     }
 
-    fn tick_active_songs(&mut self) {
-        if self.naga_siren.song_casters.is_empty() {
-            return;
-        }
-        let mut songs: Vec<(Entity, usize, u32)> = Vec::new();
-        let casters = self.naga_siren.song_casters.clone();
-        for caster in casters {
-            if !self.alive(caster) || self.is_swallowed(caster) {
-                self.clear_song_effects_of(caster);
-                continue;
-            }
-            let found = self.modifiers.get(caster).and_then(|mods| {
-                mods.active().find_map(|held| {
-                    if held.kind.effect_id() == EffectId::SONG_OF_THE_SIREN_AURA
-                        && let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total)
-                    {
-                        let lvl = self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize;
-                        Some((lvl, total.saturating_sub(left)))
-                    } else {
-                        None
-                    }
-                })
-            });
-            if let Some((lvl, elapsed)) = found {
-                songs.push((caster, lvl, elapsed));
-            } else {
-                self.clear_song_effects_of(caster);
-            }
-        }
-        for (caster, lvl, elapsed) in songs {
-            let do_heal = elapsed > 0 && elapsed.is_multiple_of(rules::TICKS_PER_SECOND);
-            self.pulse_song_of_the_siren(caster, lvl, do_heal);
+    pub(super) fn tick_song(&mut self, caster: Entity, aura: &Modifier, level: usize) {
+        if self.is_swallowed(caster) {
+            self.cast_song_of_the_siren_cancel(caster);
+        } else if let (Some(left), Some(total)) = (aura.ticks_left, aura.ticks_total) {
+            let elapsed = total.saturating_sub(left);
+            self.pulse_song_of_the_siren(
+                caster,
+                level,
+                elapsed > 0 && elapsed.is_multiple_of(rules::TICKS_PER_SECOND),
+            );
         }
     }
 
-    /// Per-tick pass for Naga Siren: resolves due Mirror Image splits, pulses active
-    /// Song of the Siren auras, and refreshes Eelskin evasion (zero scans when inactive).
+    /// Resolves due Mirror Image splits and refreshes Eelskin evasion.
     pub(crate) fn tick_naga_siren(&mut self) {
         if !self.naga_siren.splits.is_empty() {
             let mut due = Vec::new();
@@ -753,7 +698,6 @@ impl World {
                 .illusions
                 .retain(|entry| self.entities.contains(entry.illusion));
         }
-        self.tick_active_songs();
         self.update_naga_eelskin();
     }
 }

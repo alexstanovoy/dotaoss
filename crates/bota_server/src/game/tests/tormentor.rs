@@ -1185,26 +1185,26 @@ fn the_shining_splits_10_every_6_ticks_within_1024u_and_hits_bkb_with_exact_mr()
 fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
     let mut world = dota_tormentor_world(&[
         (Team::Radiant, HeroId::SVEN),
-        (Team::Dire, HeroId::AXE),
+        (Team::Dire, HeroId::LINA),
         (Team::Dire, HeroId::PUDGE),
     ]);
     world.creeps_halted = true;
     jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 120);
-    let (sven_900, axe_924, pudge_925) = (
+    let (sven_900, lina_924, pudge_925) = (
         world.seats[0].unit.unwrap(),
         world.seats[1].unit.unwrap(),
         world.seats[2].unit.unwrap(),
     );
-    for (u, d) in [(sven_900, 900), (axe_924, 924), (pudge_925, 925)] {
+    for (u, d) in [(sven_900, 900), (lina_924, 924), (pudge_925, 925)] {
         place_still(&mut world, u, TORMENTOR_NIGHT_CHASM + Vec2::from_ints(d, 0));
     }
     let base_sven_regen = world.stats.get(sven_900).unwrap().hp_regen;
-    let base_axe_regen = world.stats.get(axe_924).unwrap().hp_regen;
+    let base_lina_regen = world.stats.get(lina_924).unwrap().hp_regen;
     let base_pudge_regen = world.stats.get(pudge_925).unwrap().hp_regen;
 
     slay_tormentor_as(&mut world, sven_900);
     assert!(world.has_effect(sven_900, EffectId::MINIBOSS_ALLEVIATION_ACTIVE));
-    assert!(world.has_effect(axe_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE));
+    assert!(world.has_effect(lina_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE));
     assert!(!world.has_effect(pudge_925, EffectId::MINIBOSS_ALLEVIATION_ACTIVE));
 
     let expected_add = |w: &World, u: Entity| Fixed {
@@ -1215,8 +1215,8 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
         expected_add(&world, sven_900)
     );
     assert_eq!(
-        world.stats.get(axe_924).unwrap().hp_regen - base_axe_regen,
-        expected_add(&world, axe_924)
+        world.stats.get(lina_924).unwrap().hp_regen - base_lina_regen,
+        expected_add(&world, lina_924)
     );
     assert_eq!(
         world.stats.get(pudge_925).unwrap().hp_regen,
@@ -1231,7 +1231,7 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
         world.step();
     }
     assert!(!world.has_effect(sven_900, EffectId::MINIBOSS_ALLEVIATION_ACTIVE));
-    assert!(!world.has_effect(axe_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE));
+    assert!(!world.has_effect(lina_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE));
 }
 
 #[test]

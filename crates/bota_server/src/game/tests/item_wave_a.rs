@@ -339,9 +339,17 @@ fn crimson_guard_grants_max_hp_scaled_damage_block_and_lockout() {
         has_effect(&fx.world, ally, EffectId(181)),
         "lockout modifier applied"
     );
-    let block = fx.world.stats.get(ally).unwrap().damage_block.unwrap();
-    assert_eq!(block.chance, bota_core::Odds::ALWAYS);
-    assert_eq!(block.amount, 70 + caster_max_hp * 2 / 100);
+    let blocked = 70 + caster_max_hp * 2 / 100;
+    let stats = *fx.world.stats.get(ally).unwrap();
+    let hp = fx.hp(ally);
+    super::hero_harness::push_attack_hit(&mut fx.world, fx.foe, ally, 200 + blocked);
+    let expected = bota_core::mitigate(
+        200,
+        DamageKind::Physical,
+        stats.armor,
+        stats.magic_resist_bp,
+    );
+    assert!(((hp - fx.hp(ally)).to_int() - expected).abs() <= 1);
 }
 
 #[test]

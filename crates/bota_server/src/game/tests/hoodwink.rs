@@ -7,7 +7,7 @@ use bota_proto::{
 };
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
-use crate::game::{Hit, InstantAttackSpec, Modifier, RemovalReason, wire_id};
+use crate::game::{InstantAttackSpec, Modifier, RemovalReason, wire_id};
 
 #[test]
 fn hoodwink_l1_stats_and_innate_mistwoods_wayfarer_match_742() {
@@ -197,18 +197,11 @@ fn hoodwink_scurry_decoy_scepter_and_hunters_boomerang_shard() {
     {
         tr.pos = dpos + Vec2::from_ints(80, 0);
     }
-    f.world.hits.push_back(Hit::spell(
-        Some(f.foe),
-        Some(Inflictor::Ability(AbilityId::HOODWINK_BUSHWHACK)),
-        decoy,
-        50,
-        DamageKind::Magical,
-        bota_core::rules::NOMINAL_BP,
-    ));
+    super::hero_harness::push_attack_hit(&mut f.world, f.foe, decoy, 50);
     f.step(2);
     assert!(
         f.world.hoodwink.decoys.is_empty(),
-        "Damaged Decoy must detonate"
+        "A direct attack must detonate Decoy"
     );
     assert!(
         f.has_effect(f.foe, EffectId::HOODWINK_BUSHWHACK_TRAP),

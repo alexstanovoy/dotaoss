@@ -30,6 +30,7 @@ pub(crate) const STONEFEATHER_SATCHEL: ItemId = ItemId(174);
 #[cfg(test)]
 pub(crate) const PSYCHIC_HEADBAND: ItemId = ItemId(182);
 pub(crate) const SAFETY_BUBBLE: ItemId = ItemId(183);
+#[cfg(test)]
 pub(crate) const JIDI_POLLEN_BAG: ItemId = ItemId(185);
 pub(crate) const BRICK: ItemId = ItemId(186);
 pub(crate) const GUNPOWDER_GAUNTLETS: ItemId = ItemId(189);
@@ -82,9 +83,6 @@ fn bubble_soak(hit_points: i32, left: i32) -> i32 {
 
 /// Fallen Sky drops one caster has pending at once; a newer one replaces its oldest.
 pub const MAX_FALLEN_SKIES: usize = 64;
-/// Neutral damage over time one target suffers at once: one per item, a fresh one replacing it.
-pub const MAX_NEUTRAL_DOTS: usize = 128;
-/// Vile Phial hit counters one attacker keeps at once; a newer one replaces its oldest.
 /// Spellslinger restores one caster has running at once; past it, a new restore joins the newest.
 pub const MAX_SPELLSLINGERS: usize = 64;
 /// Prophet's Pendulum pools one carrier has running at once; past it, damage is not delayed.
@@ -138,18 +136,6 @@ neutral_row! {
         pub per_pulse: i32,
         pub spares: bool,
         clock: PulseClock,
-    }
-
-    /// Active periodic damage debuff for Vile Phial or Jidi Pollen Bag, beating while its
-    /// debuff lasts and on the tick `ends_at` the debuff runs out.
-    pub struct NeutralDot {
-        pub source: Entity,
-        pub target: Entity,
-        pub item: ItemId,
-        pub damage: i32,
-        clock: PulseClock,
-        pub damage_amp_bp: i32,
-        pub ends_at: u32,
     }
 
     /// Delayed meteor landing for Fallen Sky.
@@ -278,7 +264,6 @@ pub struct NeutralItemsState {
     pub cheese_barriers: Vec<(Entity, u32)>,
     pub spellslingers: Vec<SpellslingerBuff>,
     pub pendulums: Vec<PendulumPool>,
-    pub dots: Vec<NeutralDot>,
     pub rattlecages: Vec<DamageAccum>,
     pub catalysts: Vec<DamageAccum>,
     foraging: Vec<(Entity, Foraging)>,
@@ -379,14 +364,6 @@ impl DamageAccum {
 }
 
 impl NeutralItemsState {
-    /// One damage over time per target and item: a fresh one replaces the old, so the list is
-    /// bounded by its targets.
-    fn insert_dot(&mut self, dot: NeutralDot) {
-        self.dots
-            .retain(|d| d.target != dot.target || d.item != dot.item);
-        push_owned(&mut self.dots, MAX_NEUTRAL_DOTS, dot, |dot| dot.target);
-    }
-
     /// Books a share of damage Prophet's Pendulum delays, unless `target` already runs
     /// [`MAX_PENDULUMS`] pools. A pool laid the same tick by the same source joins it
     /// when both pay whole pulses, which repays the same amounts on the same ticks.
@@ -469,7 +446,7 @@ impl StateHash for NeutralItemsState {
         }
         hash_entries(&self.spellslingers, fnv);
         hash_entries(&self.pendulums, fnv);
-        hash_entries(&self.dots, fnv);
+        fnv.u32(0); // Former periodic debuff table.
         hash_entries(&self.rattlecages, fnv);
         hash_entries(&self.catalysts, fnv);
         if !self.foraging.is_empty() {
@@ -611,7 +588,6 @@ impl World {
         rt.cheese_barriers.retain(|&(e, _)| e != entity);
         rt.spellslingers.retain(|s| s.entity != entity);
         rt.pendulums.retain(|p| p.entity != entity);
-        rt.dots.retain(|d| d.source != entity && d.target != entity);
         rt.rattlecages.retain(|r| r.entity != entity);
         rt.catalysts
             .retain(|c| c.entity != entity && c.target != Some(entity));
@@ -1171,42 +1147,49 @@ impl World {
         let hp_pct = self.neutral_value(user, def, "hp_damage");
         let amp_bp = self.item_magic_amp(user);
         let enemies = self.enemy_area_targets(user, at, radius, false);
-        if enemies.is_empty() {
-            return Some(());
-        }
-        let clock = PulseClock::new(self.tick, duration, interval);
+        let pulses = (duration / interval).max(1);
+        let cut_bp = def.value_int("health_regen_loss") * 100;
         for enemy in enemies {
-            self.grant_modifier(user, enemy, (def.id, def), 0);
-            let ends_at = self.item_debuff_ends_at(enemy, def.id);
             let max_hp = self
                 .stats
                 .get(enemy)
-                .map_or(0, |s| s.max_hp.to_int().max(0));
-            let per_pulse = (max_hp * hp_pct / 100 / i32::from(clock.pulses_left)).max(1);
-            self.neutral_items_rt.insert_dot(NeutralDot {
-                source: user,
-                target: enemy,
-                item: def.id,
-                damage: per_pulse,
-                clock,
-                damage_amp_bp: amp_bp,
-                ends_at,
-            });
-            self.ensure_stats(enemy);
+                .map_or(0, |stats| stats.max_hp.to_int().max(0));
+            let damage = (max_hp * hp_pct / 100 / pulses as i32).max(1);
+            self.put_neutral_dot(user, enemy, def, damage, cut_bp, amp_bp);
         }
         Some(())
     }
 
-    /// The tick the item's debuff on `target` runs out, as it was laid (status resistance
-    /// included); now when it holds none.
-    fn item_debuff_ends_at(&self, target: Entity, item: ItemId) -> u32 {
-        let left = self.modifiers.get(target).and_then(|on_it| {
-            on_it.active().find_map(|held| match held.kind {
-                ModifierKind::ItemBuff { item: of, .. } if of == item => held.ticks_left,
-                _ => None,
-            })
-        });
-        self.tick.saturating_add(left.unwrap_or(0))
+    fn put_neutral_dot(
+        &mut self,
+        source: Entity,
+        target: Entity,
+        def: &ItemDef,
+        dps: i32,
+        cut_bp: i32,
+        amp_bp: i32,
+    ) {
+        let template = def.modifiers[0];
+        let dot = ModifierKind::SoulDamage {
+            effect: template.effect,
+            dps,
+            current_hp_pct: 0,
+            restoration_cut_pct: 0,
+            true_sight_and_vision: false,
+            since: self.tick,
+            damage_amp_bp: amp_bp,
+        };
+        self.put_stat_modifier(
+            target,
+            Modifier::new(
+                dot,
+                Some(source),
+                Some(Inflictor::Item(def.id)),
+                Some(template.ticks),
+            )
+            .with_allegiance(crate::game::ModifierAllegiance::Hostile)
+            .with_cached_radius(Some(cut_bp)),
+        );
     }
 
     fn launch_neutral_missile(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {
@@ -1274,6 +1257,7 @@ impl World {
                 mods.remove_depleted_barriers();
             }
         }
+        self.consume_depleted_kit_barriers(target);
         if remaining > 0
             && let Some(bubble) = self.neutral_items_rt.safety_bubble_mut(target)
         {
@@ -1469,7 +1453,6 @@ impl World {
         self.tick_regen_barriers(&carriers);
         self.tick_spellslingers();
         self.tick_pendulums();
-        self.tick_neutral_dots();
         self.tick_stormcrafter(&carriers);
         self.tick_giants_ring(&carriers);
         self.tick_foragers_kit(&carriers);
@@ -1601,58 +1584,6 @@ impl World {
                 }
                 p.clock.running() && p.remaining > 0
             },
-        );
-    }
-
-    fn tick_neutral_dots(&mut self) {
-        self.retain_item_records(
-            |world| &mut world.neutral_items_rt.dots,
-            |world, d| {
-                if !world.alive(d.target) {
-                    return false;
-                }
-                // The debuff expires in the modifier phase before this one: a debuff gone early
-                // was dispelled and ends the beats at once, one that ran out this tick still
-                // pays the beat due now.
-                let lapsed = !world.modifiers.get(d.target).is_some_and(|m| {
-                    m.active().any(|held| {
-                        matches!(held.kind, ModifierKind::ItemBuff { item, .. } if item == d.item)
-                    })
-                });
-                if lapsed && world.tick < d.ends_at {
-                    return false;
-                }
-                if d.clock.advance(world.tick) {
-                    world.pulse_neutral_dot(d);
-                }
-                !lapsed && d.clock.running()
-            },
-        );
-    }
-
-    /// One pulse of a neutral damage over time. Jidi Pollen Bag's leaves its victim at least
-    /// one hit point after magic resistance (build 6997: 23, 13, 3, then 1 at 50%).
-    fn pulse_neutral_dot(&mut self, dot: &NeutralDot) {
-        if dot.item != JIDI_POLLEN_BAG {
-            self.push_item_magic_hit(
-                dot.source,
-                dot.item,
-                dot.target,
-                dot.damage,
-                dot.damage_amp_bp,
-            );
-            return;
-        }
-        self.hits.push_back(
-            Hit::spell(
-                Some(dot.source),
-                Some(Inflictor::Item(dot.item)),
-                dot.target,
-                dot.damage,
-                DamageKind::Magical,
-                dot.damage_amp_bp,
-            )
-            .with_flags(bota_core::DamageFlags::HPLOSS.union(bota_core::DamageFlags::NON_LETHAL)),
         );
     }
 
@@ -1991,51 +1922,52 @@ impl World {
         if self.is_spell_blocked(victim, false) {
             return;
         }
-        let req = def.value_int("required_hits").max(1) as u32;
-        let counter_ticks = def.value_ticks("counter_duration").max(1);
-        let effect = bota_proto::EffectId::VILE_PHIAL_COUNTER;
         let is_counter =
-            |held: &Modifier| held.kind.effect_id() == effect && held.source == Some(attacker);
-        let count = self
+            |held: &Modifier| matches!(held.kind, ModifierKind::VilePhialCounter { .. });
+        let previous = self
             .modifiers
             .get(victim)
-            .and_then(|modifiers| {
-                modifiers
-                    .active()
-                    .find(|held| is_counter(held))
-                    .and_then(|held| held.kind.stacks())
-            })
-            .unwrap_or(0)
-            .saturating_add(1);
-        if count >= req {
+            .and_then(|mods| mods.active().find(|held| is_counter(held)));
+        let (stacks, previous_potency) = match previous.map(|held| held.kind) {
+            Some(ModifierKind::VilePhialCounter {
+                stacks,
+                max_potency_bp,
+            }) => (stacks, max_potency_bp),
+            _ => (0, 0),
+        };
+        let stacks = stacks.saturating_add(1);
+        let max_potency_bp = previous_potency
+            .max((self.neutral_potency_mult(attacker) * 100).clamp(0, i32::from(u16::MAX)) as u16);
+        let potency = i32::from(max_potency_bp) / 100;
+        if i32::from(stacks) >= def.value_int("required_hits").max(1) {
             self.remove_modifiers_where(victim, crate::game::RemovalReason::Consumed, is_counter);
-            self.grant_modifier(attacker, victim, (VILE_PHIAL, def), 0);
-            let ends_at = self.item_debuff_ends_at(victim, VILE_PHIAL);
-            let dur = def.value_ticks("poison_duration").max(1);
-            let dps = self
-                .neutral_value(attacker, def, "damage_per_second")
+            let cut_bp = def.curio_value_bp("heal_reduce", potency);
+            let dps = def
+                .curio_value(
+                    "damage_per_second",
+                    def.value_int("damage_per_second"),
+                    potency,
+                )
                 .max(1);
-            let interval = rules::TICKS_PER_SECOND;
-            let clock = PulseClock::new(self.tick, dur, interval);
-            let amp_bp = self.item_magic_amp(attacker);
-            self.neutral_items_rt.insert_dot(NeutralDot {
-                source: attacker,
-                target: victim,
-                item: VILE_PHIAL,
-                damage: dps,
-                clock,
-                damage_amp_bp: amp_bp,
-                ends_at,
-            });
-            self.ensure_stats(victim);
+            self.put_neutral_dot(
+                attacker,
+                victim,
+                def,
+                dps,
+                cut_bp,
+                self.item_magic_amp(attacker),
+            );
         } else {
             self.put_modifier(
                 victim,
                 Modifier::new(
-                    ModifierKind::Counter { effect, count },
+                    ModifierKind::VilePhialCounter {
+                        stacks,
+                        max_potency_bp,
+                    },
                     Some(attacker),
                     Some(Inflictor::Item(VILE_PHIAL)),
-                    Some(counter_ticks),
+                    Some(def.value_ticks("counter_duration").max(1)),
                 )
                 .with_ignore_sr(true),
             );

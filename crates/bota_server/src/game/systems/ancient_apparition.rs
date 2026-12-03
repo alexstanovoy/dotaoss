@@ -915,21 +915,18 @@ impl World {
                     0,
                 )
                 .clamp(0, 100) as u8;
-            let prev = self
-                .modifiers
-                .get(blow.target)
-                .and_then(|m| {
-                    m.active().find_map(|h| match h.kind {
-                        Mk::BoneChill { stacks, .. } => Some(stacks),
-                        _ => None,
-                    })
-                })
-                .unwrap_or(0);
-            let next_stacks = prev.saturating_add(1).min(BONE_CHILL_MAX_STACKS);
+            if self.modifiers.get(blow.target).is_some_and(|mods| {
+                mods.active()
+                    .filter(|held| matches!(held.kind, Mk::BoneChill { .. }))
+                    .count()
+                    >= usize::from(BONE_CHILL_MAX_STACKS)
+            }) {
+                continue;
+            }
             self.apply_ability_stat_mod(
                 blow.target,
                 Mk::BoneChill {
-                    stacks: next_stacks,
+                    stacks: 1,
                     str_loss_milli,
                     slow_pct,
                 },

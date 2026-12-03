@@ -18,17 +18,8 @@ use bota_core::heroes::bane::data::{
     BANE_NIGHTMARE_V,
 };
 
-pub(crate) const MAX_NIGHTMARES: usize = 16;
 pub(crate) const MAX_FIENDS_GRIPS: usize = 16;
 pub(crate) const MAX_FIENDS_GRIP_ILLUSIONS: usize = 8;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub(crate) struct NightmareEntry {
-    pub caster: Entity,
-    pub victim: Entity,
-    pub direction: Option<Angle>,
-    pub speed: Fixed,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct FiendsGripEntry {
@@ -37,7 +28,7 @@ pub(crate) struct FiendsGripEntry {
     pub expires: u32,
     pub reflected: bool,
     pub tick_interval: u16,
-    pub next_tick_in: u16,
+    pub next_tick_at: u32,
     pub tick_damage: i32,
     pub mana_drain_milli_per_tick: i32,
     pub damage_amp_bp: i32,
@@ -45,13 +36,12 @@ pub(crate) struct FiendsGripEntry {
     pub illusions: Vec<Entity>,
 }
 
-/// Active Bane runtime state (Nightmares, Fiend's Grip channels + Scepter illusions,
+/// Active Bane runtime state (Fiend's Grip channels + Scepter illusions,
 /// and transient Brain Sap primary-target tracking).
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x75)]
 pub struct BaneState {
-    pub(crate) nightmares: Vec<NightmareEntry>,
     pub(crate) grips: Vec<FiendsGripEntry>,
     pub(crate) brain_sap_primaries: Vec<(Entity, Entity)>,
 }
@@ -59,11 +49,10 @@ pub struct BaneState {
 impl BaneState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            nightmares,
             grips,
             brain_sap_primaries,
         } = self;
-        nightmares.is_empty() && grips.is_empty() && brain_sap_primaries.is_empty()
+        grips.is_empty() && brain_sap_primaries.is_empty()
     }
 }
 
@@ -302,130 +291,109 @@ impl World {
         lvl: usize,
         direction: Option<Angle>,
     ) {
-        self.end_nightmares(|n| n.caster == caster);
+        self.end_nightmares(caster, false);
+        self.remove_nightmare(victim);
         let spell = &BANE_NIGHTMARE_V;
-        let invuln = self
-            .lv_ticks(caster, &spell.nightmare_invuln_time, lvl)
-            .max(1);
-        let sleep = self.lv_ticks(caster, &spell.ability_duration, lvl).max(1);
+        let allegiance = self.spell_target_allegiance(caster, victim);
         let speed = self.lv_int(caster, &spell.walk_speed, lvl);
-        let entry = NightmareEntry {
-            caster,
-            victim,
-            direction,
-            speed: Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32),
-        };
-        self.put_nightmare(entry, Some(invuln), sleep, true);
+        let with = Some(Inflictor::Ability(Ab::NIGHTMARE));
+        let duration = |value| Some(self.lv_ticks(caster, value, lvl).max(1));
+        let invulnerability = Modifier::new(
+            Mk::state(Ef::BANE_NIGHTMARE_INVULN, ModFlags::INVULNERABLE),
+            Some(caster),
+            with,
+            duration(&spell.nightmare_invuln_time),
+        )
+        .with_allegiance(allegiance);
+        let sleep = Modifier::new(
+            Mk::state(Ef::BANE_NIGHTMARE, ModFlags::STUNNED),
+            Some(caster),
+            with,
+            duration(&spell.ability_duration),
+        )
+        .with_allegiance(allegiance)
+        .with_extra(crate::game::ModifierExtra {
+            runtime: direction.map(|direction| crate::game::ModifierRuntime::NightmareWalk {
+                direction,
+                speed: Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32),
+            }),
+            ..Default::default()
+        });
+        self.put_modifier(victim, invulnerability);
+        self.put_stat_modifier(victim, sleep);
     }
 
-    fn put_nightmare(
-        &mut self,
-        entry: NightmareEntry,
-        invuln: Option<u32>,
-        sleep: u32,
-        resist: bool,
-    ) {
-        self.end_nightmares(|n| n.victim == entry.victim);
-        if self.bane.nightmares.len() >= MAX_NIGHTMARES {
-            let oldest = self.bane.nightmares.remove(0);
-            self.clear_nightmare(oldest);
-        }
-        let allegiance = self.spell_target_allegiance(entry.caster, entry.victim);
-        for (effect, flags, ticks) in [
-            (Ef::BANE_NIGHTMARE_INVULN, ModFlags::INVULNERABLE, invuln),
-            (Ef::BANE_NIGHTMARE, ModFlags::STUNNED, Some(sleep)),
-        ] {
-            let Some(ticks) = ticks else { continue };
-            let modifier = Modifier::new(
-                Mk::state(effect, flags),
-                Some(entry.caster),
-                Some(Inflictor::Ability(Ab::NIGHTMARE)),
-                Some(ticks),
-            );
-            if resist && allegiance == crate::game::ModifierAllegiance::Hostile {
-                self.put_modifier_allegiant(entry.victim, modifier, allegiance);
-            } else {
-                self.apply_modifier(
-                    super::modifiers::ApplyCtx::fixed(entry.victim),
-                    modifier.with_allegiance(allegiance),
-                );
-            }
-        }
-        self.ensure_stats(entry.victim);
-        self.bane.nightmares.push(entry);
+    fn nightmare_on(&self, target: Entity) -> Option<&Modifier> {
+        self.modifiers
+            .get(target)?
+            .active()
+            .find(|held| held.kind.effect_id() == Ef::BANE_NIGHTMARE)
     }
 
     pub(crate) fn has_live_nightmare(&self, caster: Entity) -> bool {
-        self.bane
-            .nightmares
-            .iter()
-            .any(|entry| entry.caster == caster || entry.victim == caster)
+        self.nightmare_on(caster).is_some()
+            || self.modifiers.iter().any(|(_, row)| {
+                row.active().any(|held| {
+                    held.source == Some(caster) && held.kind.effect_id() == Ef::BANE_NIGHTMARE
+                })
+            })
     }
 
     pub(crate) fn cast_nightmare_end(&mut self, caster: Entity) -> bool {
-        self.end_nightmares(|n| n.caster == caster || n.victim == caster)
+        self.end_nightmares(caster, true)
     }
 
-    fn end_nightmares(&mut self, mut ends: impl FnMut(&NightmareEntry) -> bool) -> bool {
-        let mut ended = false;
-        let mut entries = std::mem::take(&mut self.bane.nightmares);
-        entries.retain(|&entry| {
-            if ends(&entry) {
-                self.clear_nightmare(entry);
-                ended = true;
-                false
-            } else {
-                true
-            }
+    fn end_nightmares(&mut self, caster: Entity, include_target: bool) -> bool {
+        let units: Vec<_> = self
+            .modifiers
+            .iter()
+            .filter_map(|(unit, row)| {
+                row.active()
+                    .any(|held| {
+                        held.kind.effect_id() == Ef::BANE_NIGHTMARE
+                            && (held.source == Some(caster) || (include_target && unit == caster))
+                    })
+                    .then_some(unit)
+            })
+            .collect();
+        for &unit in &units {
+            self.remove_nightmare(unit);
+        }
+        !units.is_empty()
+    }
+
+    fn remove_nightmare(&mut self, victim: Entity) {
+        self.remove_modifiers_where(victim, RemovalReason::Removed, |held| {
+            held.kind.effect_id() == Ef::BANE_NIGHTMARE
         });
-        self.bane.nightmares = entries;
-        ended
     }
 
-    fn clear_nightmare(&mut self, entry: NightmareEntry) {
-        self.remove_stat_modifiers_where(entry.victim, RemovalReason::Teardown, |held| {
-            held.source == Some(entry.caster)
-                && matches!(
-                    held.kind.effect_id(),
-                    Ef::BANE_NIGHTMARE | Ef::BANE_NIGHTMARE_INVULN
-                )
+    pub(super) fn remove_nightmare_invulnerability(
+        &mut self,
+        target: Entity,
+        source: Option<Entity>,
+    ) {
+        self.remove_stat_modifiers_where(target, RemovalReason::Removed, |held| {
+            held.source == source && held.kind.effect_id() == Ef::BANE_NIGHTMARE_INVULN
         });
     }
 
-    fn tick_nightmares(&mut self) {
-        let mut entries = std::mem::take(&mut self.bane.nightmares);
-        entries.retain(|&nightmare| {
-            if !self.alive(nightmare.victim) || self.nightmare_ticks(nightmare).is_none() {
-                self.clear_nightmare(nightmare);
-                return false;
-            }
-            if let Some(direction) = nightmare.direction
-                && !self.blocks_instant_effect(nightmare.victim, false)
-                && !self.rooted(nightmare.victim)
-                && let Some(pos) = self.pos(nightmare.victim)
-            {
-                let dest = clamp_to_map(point_ahead(pos, direction, nightmare.speed));
-                let clear = self.landing_clear(nightmare.victim, dest);
-                if let Some(transform) = self.transform.get_mut(nightmare.victim) {
-                    transform.facing = direction;
-                    if clear {
-                        transform.pos = dest;
-                    }
+    pub(super) fn tick_nightmare(&mut self, victim: Entity, held: &Modifier) {
+        if let Some(crate::game::ModifierRuntime::NightmareWalk { direction, speed }) =
+            self.modifiers.runtime(held)
+            && !self.blocks_instant_effect(victim, false)
+            && !self.rooted(victim)
+            && let Some(pos) = self.pos(victim)
+        {
+            let dest = clamp_to_map(point_ahead(pos, direction, speed));
+            let clear = self.landing_clear(victim, dest);
+            if let Some(transform) = self.transform.get_mut(victim) {
+                transform.facing = direction;
+                if clear {
+                    transform.pos = dest;
                 }
             }
-            true
-        });
-        self.bane.nightmares = entries;
-    }
-
-    fn nightmare_ticks(&self, entry: NightmareEntry) -> Option<u32> {
-        self.modifiers
-            .get(entry.victim)?
-            .active()
-            .find(|held| {
-                held.source == Some(entry.caster) && held.kind.effect_id() == Ef::BANE_NIGHTMARE
-            })?
-            .ticks_left
+        }
     }
 
     pub(crate) fn fiends_grip_begins(
@@ -490,19 +458,21 @@ impl World {
         let ticks_per_sec = i64::from(rules::TICKS_PER_SECOND);
         let damage = i64::from(self.lv_int(caster, &spell.fiend_grip_damage, level));
         let mana = i64::from(self.lv_int(caster, &spell.fiend_grip_mana_drain, level));
-        self.bane.grips.push(FiendsGripEntry {
+        let mut grip = FiendsGripEntry {
             caster,
             victim,
             reflected,
             expires: self.tick.saturating_add(duration),
             tick_interval: interval,
-            next_tick_in: interval,
+            next_tick_at: self.tick + u32::from(bota_core::TickPhase::Immediate.delay(interval)),
             tick_damage: (damage * beats / ticks_per_sec) as i32,
             mana_drain_milli_per_tick: (mana * 1000 * beats / ticks_per_sec) as i32,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Pure),
             caster_channeling: true,
             illusions,
-        });
+        };
+        self.advance_fiends_grip_beat(&mut grip);
+        self.bane.grips.push(grip);
     }
 
     fn grip_ticks(&self, caster: Entity, victim: Entity) -> Option<u32> {
@@ -634,7 +604,6 @@ impl World {
     }
 
     pub(crate) fn tick_bane(&mut self) {
-        self.tick_nightmares();
         let mut grips = std::mem::take(&mut self.bane.grips);
         grips.retain_mut(|grip| self.tick_fiends_grip(grip));
         self.bane.grips = grips;
@@ -663,12 +632,15 @@ impl World {
             self.release_grip(grip);
             return false;
         }
-        grip.next_tick_in -= 1;
-        if grip.next_tick_in == 0 {
-            self.apply_fiends_grip_beat(grip);
-            grip.next_tick_in = grip.tick_interval;
-        }
+        self.advance_fiends_grip_beat(grip);
         true
+    }
+
+    fn advance_fiends_grip_beat(&mut self, grip: &mut FiendsGripEntry) {
+        if self.tick >= grip.next_tick_at {
+            self.apply_fiends_grip_beat(grip);
+            grip.next_tick_at = self.tick.saturating_add(u32::from(grip.tick_interval));
+        }
     }
 
     fn apply_fiends_grip_beat(&mut self, g: &FiendsGripEntry) {
@@ -700,16 +672,10 @@ impl World {
             if blow.fatal || blow.removal || (!blow.attack && blow.amount <= 0) {
                 continue;
             }
-            let Some(index) = self
-                .bane
-                .nightmares
-                .iter()
-                .position(|n| n.victim == blow.target)
-            else {
+            let Some(held) = self.nightmare_on(blow.target).copied() else {
                 continue;
             };
-            let entry = self.bane.nightmares[index];
-            if blow.source == Some(entry.caster)
+            if blow.source == held.source
                 || (self.drafted_kits.enabled
                     && blow.attack
                     && blow.source.is_some_and(|attacker| {
@@ -719,24 +685,18 @@ impl World {
             {
                 continue;
             }
-            let Some(remaining) = self.nightmare_ticks(entry) else {
-                continue;
-            };
-            self.bane.nightmares.remove(index);
-            self.clear_nightmare(entry);
+            let mut transferred = self.modifiers.input_from(held);
+            self.remove_nightmare(blow.target);
             if blow.attack
-                && let Some(attacker) = blow.source
+                && let (Some(caster), Some(attacker)) = (held.source, blow.source)
                 && self.nightmare_can_transfer_to(attacker)
             {
-                self.put_nightmare(
-                    NightmareEntry {
-                        victim: attacker,
-                        ..entry
-                    },
-                    None,
-                    remaining,
-                    false,
-                );
+                self.remove_nightmare(attacker);
+                transferred.modifier = transferred
+                    .modifier
+                    .with_allegiance(self.spell_target_allegiance(caster, attacker));
+                self.apply_modifier(super::modifiers::ApplyCtx::fixed(attacker), transferred);
+                self.ensure_stats(attacker);
             }
         }
     }
@@ -775,7 +735,7 @@ impl World {
     }
 
     pub(crate) fn teardown_bane(&mut self, entity: Entity, full: bool) {
-        self.end_nightmares(|nightmare| nightmare.caster == entity || nightmare.victim == entity);
+        self.remove_nightmare(entity);
         self.teardown_grips(|grip| grip.caster == entity || grip.victim == entity);
         for grip in &mut self.bane.grips {
             grip.illusions.retain(|&illusion| illusion != entity);

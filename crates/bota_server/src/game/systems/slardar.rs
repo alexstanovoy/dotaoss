@@ -9,8 +9,7 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, MAX_SPRINT_BURSTS, RemovalReason,
-    SprintBurst, WaterPuddle, World,
+    HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, RemovalReason, WaterPuddle, World,
 };
 use bota_core::heroes::slardar::data::{
     SLARDAR_AMPLIFY_DAMAGE_V as CORROSIVE_HAZE_V, SLARDAR_BASH_V as BASH_OF_THE_DEEP_V,
@@ -47,21 +46,13 @@ impl World {
         let duration = self
             .lv_ticks(caster, &GUARDIAN_SPRINT_V.duration, lvl)
             .max(1);
-        let burst_ticks = self
-            .lv_ticks(caster, &GUARDIAN_SPRINT_V.speed_burst_max_duration, lvl)
-            .min(u32::from(u16::MAX)) as u16;
-        let flags = if burst_ticks > 0 {
-            ModFlags::PHASED.and(ModFlags::UNSLOWABLE)
-        } else {
-            ModFlags::PHASED
-        };
         let buff = Mk::stat_mod(
             Ef::SLARDAR_SPRINT,
             StatDelta {
                 move_speed_pct: bonus_speed,
                 ..StatDelta::ZERO
             },
-            flags,
+            ModFlags::PHASED,
         );
         self.apply_ability_mod(
             caster,
@@ -70,16 +61,6 @@ impl World {
             Ab::GUARDIAN_SPRINT,
             Some(duration),
         );
-        self.slardar.sprint_bursts.retain(|b| b.unit != caster);
-        if burst_ticks > 0 {
-            if self.slardar.sprint_bursts.len() >= MAX_SPRINT_BURSTS {
-                self.slardar.sprint_bursts.remove(0);
-            }
-            self.slardar.sprint_bursts.push(SprintBurst {
-                unit: caster,
-                remaining_ticks: burst_ticks,
-            });
-        }
         self.ensure_stats(caster);
         true
     }
@@ -358,36 +339,6 @@ impl World {
             self.slardar.haze_trails = kept;
         }
 
-        // 3. Guardian Sprint 2.5s slow-immunity burst expiry.
-        if !self.slardar.sprint_bursts.is_empty() {
-            let bursts = std::mem::take(&mut self.slardar.sprint_bursts);
-            let mut kept = Vec::with_capacity(bursts.len());
-            for mut b in bursts {
-                if !self.alive(b.unit) || !self.has_effect(b.unit, Ef::SLARDAR_SPRINT) {
-                    continue;
-                }
-                if b.remaining_ticks > 1 {
-                    b.remaining_ticks -= 1;
-                    kept.push(b);
-                } else {
-                    if let Some(mods) = self.modifiers.get_mut(b.unit) {
-                        for held in &mut mods.0 {
-                            if let Mk::StatMod {
-                                effect: Ef::SLARDAR_SPRINT,
-                                flags,
-                                ..
-                            } = &mut held.kind
-                            {
-                                *flags = ModFlags::PHASED;
-                            }
-                        }
-                    }
-                    self.ensure_stats(b.unit);
-                }
-            }
-            self.slardar.sprint_bursts = kept;
-        }
-
         self.tick_seaborn_sentinel();
     }
 
@@ -441,7 +392,6 @@ impl World {
 
     /// Cleans up Slardar runtime state on death, reincarnation, ResetHero, or despawn.
     pub(crate) fn teardown_slardar(&mut self, entity: Entity, full: bool) {
-        self.slardar.sprint_bursts.retain(|b| b.unit != entity);
         self.slardar.haze_trails.retain(|t| t.target != entity);
         if full {
             let puddle_count = self.slardar.puddles.len();

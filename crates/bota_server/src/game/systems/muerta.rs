@@ -656,6 +656,29 @@ impl World {
         if !self.is_primary_hero(fall.root) {
             return;
         }
+        let bearer = fall.root;
+        self.remove_modifiers_where(bearer, RemovalReason::Consumed, |held| {
+            matches!(
+                held.kind,
+                Mk::Stacks {
+                    effect: Ef::SUPERNATURAL_STACKS,
+                    stacks: 1,
+                    ..
+                }
+            )
+        });
+        if let Some(modifiers) = self.modifiers.get_mut(bearer) {
+            for held in &mut modifiers.0 {
+                if let Mk::Stacks {
+                    effect: Ef::SUPERNATURAL_STACKS,
+                    ref mut stacks,
+                    ..
+                } = held.kind
+                {
+                    *stacks /= 2;
+                }
+            }
+        }
         let fallen = fall.body;
         let Some(fallen_pos) = self.pos(fallen) else {
             return;

@@ -314,8 +314,11 @@ impl World {
         }
         if !self.ability_is_toggle(entity, ability.id) {
             self.on_ability_cast_warpath(entity);
-            if !blocked {
-                self.trigger_spell_cast_proc(entity, ability.id, target);
+            if !blocked
+                && def.block != bota_core::BlockTiming::Impact
+                && let Some(on) = self.item_unit_target(target)
+            {
+                self.on_unit_spell_impact(entity, on, ability.id, false);
             }
             if let Some(reflection) = shield.reflection {
                 self.reflect_ability(entity, ability.id, ability.level, target, reflection);
@@ -330,6 +333,23 @@ impl World {
         } else {
             self.encore_repeat(entity, ability.id, target);
             CastOutcome::Applied
+        }
+    }
+
+    pub(in crate::game::systems) fn on_unit_spell_impact(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        ability: AbilityId,
+        reflected: bool,
+    ) {
+        if self.alive(target)
+            && bota_core::ability_def(ability).is_some_and(bota_core::AbilityDef::unit_targeted)
+        {
+            if !reflected {
+                self.trigger_spell_impact_proc(caster, target, ability);
+            }
+            self.trigger_hoodwink_decoy(caster, target);
         }
     }
 

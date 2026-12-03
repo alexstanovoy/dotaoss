@@ -503,12 +503,12 @@ impl World {
         }
     }
 
-    /// Passive Phylactery / Caduceus proc when a unit-targeted ability is cast on `target`.
-    pub(crate) fn trigger_spell_cast_proc(
+    /// Passive Phylactery / Caduceus proc after a unit-targeted ability reaches its target.
+    pub(in crate::game::systems) fn trigger_spell_impact_proc(
         &mut self,
         caster: Entity,
+        on: Entity,
         ability: bota_proto::AbilityId,
-        target: Target,
     ) {
         if self.item_wave_c.reflecting || !self.is_non_illusion_hero(caster) {
             return;
@@ -518,18 +518,14 @@ impl World {
         {
             return;
         }
-        let Some(on) = self
-            .item_unit_target(target)
-            .filter(|&unit| self.living_unit(unit))
-        else {
-            return;
-        };
-        if self.kind.get(on).is_none_or(|kind| {
-            let def = bota_core::kind_def(*kind);
-            def.structure
-                || *kind == bota_proto::UnitKind::Ward
-                || *kind == bota_proto::UnitKind::Courier
-        }) {
+        if !self.living_unit(on)
+            || self.kind.get(on).is_none_or(|kind| {
+                let def = bota_core::kind_def(*kind);
+                def.structure
+                    || *kind == bota_proto::UnitKind::Ward
+                    || *kind == bota_proto::UnitKind::Courier
+            })
+        {
             return;
         }
         let Some(enemy) = self.item_enemies(caster, on) else {

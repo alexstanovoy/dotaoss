@@ -46,7 +46,9 @@ pub enum RemovalReason {
     Replaced,
     /// Explicitly taken off by a system or ability.
     Removed,
-    /// Entity death or full teardown (`leave_the_map`). Skips expiry bursts and combat triggers.
+    /// The bearer was killed.
+    Death,
+    /// Full teardown. Skips expiry bursts and combat triggers.
     Teardown,
 }
 
@@ -75,6 +77,10 @@ pub(crate) enum ModifierRuntime {
     FortunesEndPurge,
     HandedFlux(Entity),
     AttributeShift(Fixed),
+    NightmareWalk {
+        direction: bota_proto::Angle,
+        speed: Fixed,
+    },
 }
 
 impl crate::engine::StateHash for ModifierRuntime {
@@ -93,6 +99,11 @@ impl crate::engine::StateHash for ModifierRuntime {
                 amount.state_hash(fnv);
             }
             Self::FortunesEndPurge => fnv.u8(3),
+            Self::NightmareWalk { direction, speed } => {
+                fnv.u8(6);
+                direction.state_hash(fnv);
+                speed.state_hash(fnv);
+            }
             Self::AttributeShift(points) => {
                 fnv.u8(5);
                 points.state_hash(fnv);
@@ -120,6 +131,8 @@ impl ModifierFlags {
     const TICK_SCHEDULE_SHIFT: u32 = 6;
     const TICK_SCHEDULE_MASK: u16 = 0b11 << Self::TICK_SCHEDULE_SHIFT;
     pub const LEASHED: Self = Self(1 << 8);
+    pub(crate) const PAUSES_WHILE_DISRUPTED: Self = Self(1 << 13);
+    pub(crate) const SECONDARY_CONTROL: Self = Self(1 << 14);
     const FRIENDLY: u16 = 1 << 9;
     const HOSTILE: u16 = 1 << 10;
     const ALLEGIANCE_MASK: u16 = Self::FRIENDLY | Self::HOSTILE;
@@ -438,6 +451,9 @@ impl Modifier {
     /// Duration changes that affect stats before the modifier expires.
     pub(crate) fn clock_affects_stats(&self) -> bool {
         matches!(
+            crate::game::StatCurve::of(self),
+            crate::game::StatCurve::LinearFade { .. }
+        ) || matches!(
             self.kind,
             ModifierKind::PurgeSlow { .. }
                 | ModifierKind::SuppressBuff { .. }
@@ -451,14 +467,11 @@ impl Modifier {
                     ..
                 }
         ) || checked_item_modifier(self.kind).is_some_and(|t| {
-            t.move_slow_fades()
-                || (t.unslowable_ticks > 0
-                    && self
-                        .ticks_total
-                        .zip(self.ticks_left)
-                        .is_some_and(|(total, left)| {
-                            total.saturating_sub(left) == t.unslowable_ticks
-                        }))
+            t.unslowable_ticks > 0
+                && self
+                    .ticks_total
+                    .zip(self.ticks_left)
+                    .is_some_and(|(total, left)| total.saturating_sub(left) == t.unslowable_ticks)
         })
     }
 
@@ -703,13 +716,15 @@ pub fn disabled_in(modifiers: &Table<Modifiers>, held: &Modifier) -> bool {
 
 fn stack_policy(kind: ModifierKind) -> StackPolicy {
     match kind {
+        ModifierKind::VilePhialCounter { .. } => return StackPolicy::Replace,
         ModifierKind::StatMod {
             stackable: true, ..
         }
         | ModifierKind::BattleHunger {
             stacks_independently: true,
             ..
-        } => return StackPolicy::Multiple,
+        }
+        | ModifierKind::FatalBonds { .. } => return StackPolicy::Multiple,
         ModifierKind::BattleHunger { .. }
         | ModifierKind::CounterHelixDamageReduction { .. }
         | ModifierKind::PackHunterMark { .. } => {
@@ -838,10 +853,25 @@ fn replaces_instance(
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct Modifiers(pub Vec<Modifier>);
 
+pub(crate) fn depleted_kit_barrier(held: &Modifier) -> bool {
+    matches!(held.kind, ModifierKind::Barrier {
+        effect: bota_proto::EffectId::REACTIVE_ARMOR_BOMB | bota_proto::EffectId::APHOTIC_SHIELD,
+        remaining, ..
+    } if remaining <= 0)
+}
+
 impl Modifiers {
     /// Every modifier that has not run out.
     pub fn active(&self) -> impl Iterator<Item = &Modifier> {
         self.0.iter().filter(|held| held.ticks_left != Some(0))
+    }
+
+    /// Every active modifier whose source's Break permits it to act.
+    pub(crate) fn effective<'a>(
+        &'a self,
+        table: &'a Table<Modifiers>,
+    ) -> impl Iterator<Item = &'a Modifier> {
+        self.active().filter(move |held| !disabled_in(table, held))
     }
 
     /// Every active modifier not currently suppressed by Debuff Immunity.
@@ -871,12 +901,13 @@ impl Modifiers {
         count
     }
 
-    /// Drops depleted shield/barrier modifiers whose remaining absorption reached `<= 0`.
+    /// Drops depleted barriers whose removal has no associated combat effect.
     pub(crate) fn remove_depleted_barriers(&mut self) {
         self.0.retain(|held| {
             !matches!(held.kind, ModifierKind::RuneShield { left } if left <= 0)
                 && !matches!(held.kind, ModifierKind::ConsecratedBarrier { left, .. } if left <= 0)
-                && !matches!(held.kind, ModifierKind::Barrier { effect, remaining, .. } if remaining <= 0 && effect != bota_proto::EffectId::REACTIVE_ARMOR_BOMB)
+                && !matches!(held.kind, ModifierKind::Barrier { remaining, .. }
+                    if remaining <= 0 && !depleted_kit_barrier(held))
         });
     }
 

@@ -92,19 +92,9 @@ fn obsidian_destroyer_astral_mana_steal_expires_without_a_prison() {
 }
 
 #[test]
-fn sniper_expires_assassinate_credit_without_shrapnel_state() {
-    let mut f = HeroTestFixture::new(HeroId::SNIPER, 300);
-    f.world.sniper.assassinate_pending.push((f.hero, f.foe));
-    assert!(f.world.sniper.shrapnel_last_hit.is_empty());
-    f.world.step_kit_effects();
-    assert!(f.world.sniper.assassinate_pending.is_empty());
-}
-
-#[test]
 fn sniper_prunes_old_shrapnel_contacts() {
     let mut f = HeroTestFixture::new(HeroId::SNIPER, 300);
     f.world.sniper.shrapnel_last_hit.push((f.foe, 0));
-    assert!(f.world.sniper.assassinate_pending.is_empty());
     f.world.tick = rules::TICKS_PER_SECOND;
     f.world.step_kit_effects();
     assert!(f.world.sniper.shrapnel_last_hit.is_empty());
@@ -254,7 +244,6 @@ fn kit_gate_oracle_covers_review_regressions_and_cross_kit_ability_draft() {
         ancient_apparition_frostbite_damages_and_shatters_after_hail_detonates();
         doom_bringer_devour_pays_bonus_gold_without_shard_charges();
         obsidian_destroyer_astral_mana_steal_expires_without_a_prison();
-        sniper_expires_assassinate_credit_without_shrapnel_state();
         sniper_prunes_old_shrapnel_contacts();
         slardar_puddle_expires_on_drafted_body_without_seaborn_sentinel();
         treant_eye_charges_restore_on_drafted_body_without_natures_guise();

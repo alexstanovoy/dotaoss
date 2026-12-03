@@ -25,7 +25,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, CONCUSSIVE_SHOT_SLOW),
     effect!(dispellable_debuff, ANCIENT_SEAL),
-    effect!(fleeting, SHIELD_OF_THE_SCION_BARRIER),
+    EffectDef { stack: crate::StackPolicy::Multiple, ..effect!(fleeting, SHIELD_OF_THE_SCION_BARRIER) },
     effect!(buff, SHIELD_OF_THE_SCION_STACK),
 ];
 

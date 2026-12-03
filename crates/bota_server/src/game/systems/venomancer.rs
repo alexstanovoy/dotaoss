@@ -3,18 +3,18 @@
 
 use bota_core::heroes::venomancer::PLAGUE_WARD_UNIT;
 use bota_core::{
-    GoldRange, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, per_tick,
-    point_ahead, rules, segment_distance_squared,
+    GoldRange, ModFlags, ModifierKind as Mk, clamp_to_map, isqrt64, per_tick, point_ahead, rules,
+    segment_distance_squared,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::Entity;
 use crate::game::{
-    Bounty, GaleSlowTrack, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES, MAX_PLAGUE_WARDS_PER_OWNER,
-    MAX_VENOMOUS_GALES, NoxiousPlagueHost, RemovalReason, StatBonus, TrackingProjectile,
-    VenomousGaleWave, World,
+    Bounty, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES, MAX_PLAGUE_WARDS_PER_OWNER, MAX_VENOMOUS_GALES,
+    PlagueSpread, RemovalReason, StatBonus, TrackingProjectile, VenomousGaleWave, World,
 };
 use bota_core::heroes::venomancer::data::{
     VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE_V, VENOMANCER_PLAGUE_WARD_V as PLAGUE_WARD_V,
@@ -264,17 +264,10 @@ impl World {
         let regen_cut = ((i64::from(raw_regen) * i64::from(potency) / 100).clamp(0, 100)) as i16;
 
         let effect = if from_ward {
-            if self.has_effect(on, Ef::VENOMANCER_POISON_STING) {
-                return;
-            }
             Ef::VENOMANCER_POISON_STING_WARD
         } else {
-            self.remove_modifiers_where(on, RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == Ef::VENOMANCER_POISON_STING_WARD
-            });
             Ef::VENOMANCER_POISON_STING
         };
-
         self.apply_ability_stat_mod(
             on,
             Mk::Periodic {
@@ -362,136 +355,81 @@ impl World {
                 amp,
             );
         }
-        let dur = self
-            .lv_ticks(caster, &NOXIOUS_PLAGUE_V.debuff_duration, lvl)
-            .max(1);
-        let dps_pct = self
-            .lv_int(caster, &NOXIOUS_PLAGUE_V.damage_per_second, lvl)
-            .clamp(0, 100) as u8;
-        let tick_interval = self
-            .lv_ticks(caster, &NOXIOUS_PLAGUE_V.damage_tick_rate, lvl)
+        let data = &NOXIOUS_PLAGUE_V;
+        let duration = self.lv_ticks(caster, &data.debuff_duration, lvl).max(1);
+        let interval_ticks = self
+            .lv_ticks(caster, &data.damage_tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let radius = self.lv_int(caster, &NOXIOUS_PLAGUE_V.debuff_radius, lvl);
-        let slow_pct = self
-            .lv_int(caster, &NOXIOUS_PLAGUE_V.movement_slow, lvl)
-            .clamp(0, 100) as i16;
-        let mres_reduce = self
-            .lv_int(caster, &NOXIOUS_PLAGUE_V.mres_reduce, lvl)
-            .clamp(0, 100) as i16;
-        let spread_count = self
-            .lv_int(caster, &NOXIOUS_PLAGUE_V.spread_count, lvl)
-            .clamp(0, 8) as u8;
         let reduce_pct = self
-            .lv_int(caster, &NOXIOUS_PLAGUE_V.impact_damage_reduce, lvl)
+            .lv_int(caster, &data.impact_damage_reduce, lvl)
             .clamp(0, 100);
-        let spread_impact_damage =
-            (i64::from(impact_dmg) * i64::from(100 - reduce_pct) / 100).max(0) as i32;
-        let side = self
-            .team
-            .get(caster)
-            .copied()
-            .unwrap_or(bota_proto::Team::Neutral);
-
-        self.infect_noxious_plague(
-            caster,
-            side,
+        self.infect_noxious_plague(PlagueSpread {
+            owner: caster,
             victim,
-            lvl as u8,
-            Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
-            dps_pct,
-            tick_interval,
-            dur,
-            radius,
-            slow_pct,
-            mres_reduce,
-            spread_count,
-            spread_impact_damage,
-            amp,
-            vec![victim],
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn infect_noxious_plague(
-        &mut self,
-        owner: Entity,
-        team: bota_proto::Team,
-        victim: Entity,
-        level: u8,
-        effect: Ef,
-        dps_pct: u8,
-        tick_interval: u16,
-        duration: u32,
-        radius: i32,
-        slow_pct: i16,
-        mres_reduce: i16,
-        spreads_left: u8,
-        spread_impact_damage: i32,
-        damage_amp_bp: i32,
-        infected: Vec<Entity>,
-    ) {
-        let last_pos = self.pos(victim).unwrap_or(Vec2::ZERO);
-        let is_hero = self.is_hero(victim);
-        let mut actual_remaining = duration;
-        if self.alive(victim) {
-            self.apply_ability_mod(
-                victim,
-                Mk::stat_mod(
-                    effect,
-                    StatDelta {
-                        magic_resist_pct: -mres_reduce,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
-                Some(owner),
-                Ab::NOXIOUS_PLAGUE,
-                Some(duration),
-            );
-            if let Some(mods) = self.modifiers.get(victim)
-                && let Some(rem) = mods
-                    .active()
-                    .find(|h| h.kind.effect_id() == effect && h.source == Some(owner))
-                    .and_then(|h| h.ticks_left)
-            {
-                actual_remaining = rem.max(1);
-            }
-            self.ensure_stats(victim);
-        }
-        self.venomancer.plagues.retain(|p| p.victim != victim);
-        if self.venomancer.plagues.len() >= MAX_NOXIOUS_PLAGUES {
-            self.venomancer.plagues.remove(0);
-        }
-        self.venomancer.plagues.push(NoxiousPlagueHost {
-            owner,
-            team,
-            victim,
-            is_hero,
-            last_pos,
-            level,
-            dps_pct,
-            tick_interval,
-            next_tick_in: tick_interval,
-            remaining_ticks: actual_remaining,
             duration,
-            radius,
-            slow_pct,
-            mres_reduce,
-            spreads_left,
-            spread_impact_damage,
-            damage_amp_bp,
-            infected,
+            radius: self.lv_aoe(caster, &data.debuff_radius, lvl),
+            spreads_left: self.lv_int(caster, &data.spread_count, lvl).clamp(0, 8) as u8,
+            impact_damage: (i64::from(impact_dmg) * i64::from(100 - reduce_pct) / 100) as i32,
+            damage_amp_bp: amp,
+            dot: Mk::Periodic {
+                effect: Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
+                interval_ticks,
+                amount: self.lv_int(caster, &data.damage_per_second, lvl),
+                kind: Dk::Magical,
+                is_heal: false,
+                lethal: true,
+                delta: bota_core::PeriodicStats {
+                    move_speed_pct: -self.lv_int(caster, &data.movement_slow, lvl).clamp(0, 100)
+                        as i16,
+                    magic_resist_pct: -self.lv_int(caster, &data.mres_reduce, lvl).clamp(0, 100)
+                        as i16,
+                    ..bota_core::PeriodicStats::ZERO
+                },
+                flags: ModFlags::UNDISPELLABLE,
+                since: self.tick,
+            },
+            infected: vec![victim],
         });
     }
 
-    /// Per-tick Venomancer update: advances Venomous Gale waves, decays Gale slow, and ticks/spreads Noxious Plague.
-    pub(crate) fn tick_venomancer(&mut self) {
-        self.tick_venomous_gales();
-        self.tick_gale_slows();
-        self.tick_noxious_plagues();
+    fn infect_noxious_plague(&mut self, mut spread: PlagueSpread) {
+        let PlagueSpread {
+            owner,
+            victim,
+            duration,
+            ..
+        } = spread;
+        self.remove_modifiers_where(victim, RemovalReason::Replaced, |held| {
+            held.kind.effect_id() == Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
+        });
+        if self.venomancer.plagues.len() >= MAX_NOXIOUS_PLAGUES {
+            let oldest = &self.venomancer.plagues[0];
+            self.remove_modifiers_where(oldest.victim, RemovalReason::Replaced, |held| {
+                held.kind.effect_id() == Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
+            });
+        }
+        if let Mk::Periodic { ref mut since, .. } = spread.dot {
+            *since = self.tick;
+        }
+        let ctx = super::modifiers::ApplyCtx::fixed(victim);
+        let inflictor = Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE));
+        let dot = crate::game::Modifier::new(spread.dot, Some(owner), inflictor, Some(duration));
+        self.apply_modifier(ctx, dot);
+        self.apply_modifier(
+            ctx,
+            crate::game::Modifier::new(
+                Mk::state(Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, ModFlags::NONE),
+                Some(owner),
+                inflictor,
+                Some(duration),
+            ),
+        );
+        self.ensure_stats(victim);
+        self.fire_periodic_beat(victim, &dot);
+        self.venomancer.plagues.push(spread);
     }
 
-    fn tick_venomous_gales(&mut self) {
+    pub(crate) fn tick_venomous_gales(&mut self) {
         if self.venomancer.gales.is_empty() {
             return;
         }
@@ -561,25 +499,6 @@ impl World {
                         Ab::VENOMOUS_GALE,
                         Some(wave.duration),
                     );
-                    let total_ticks = self
-                        .modifiers
-                        .get(other)
-                        .and_then(|m| {
-                            m.active()
-                                .find(|h| h.kind.effect_id() == Ef::VENOMANCER_VENOMOUS_GALE)
-                                .and_then(|h| h.ticks_left)
-                        })
-                        .unwrap_or(wave.duration)
-                        .max(1);
-                    self.venomancer.gale_slows.retain(|g| g.victim != other);
-                    if self.venomancer.gale_slows.len() >= MAX_GALE_HITS {
-                        self.venomancer.gale_slows.remove(0);
-                    }
-                    self.venomancer.gale_slows.push(GaleSlowTrack {
-                        victim: other,
-                        initial_slow: wave.slow_pct,
-                        total_ticks,
-                    });
                     self.ensure_stats(other);
                 }
                 if wave.create_wards > 0
@@ -607,188 +526,66 @@ impl World {
         self.venomancer.gales = kept;
     }
 
-    fn tick_noxious_plagues(&mut self) {
-        if self.venomancer.plagues.is_empty() {
+    pub(super) fn on_noxious_plague_removed(
+        &mut self,
+        host: Entity,
+        caster: Entity,
+        reason: RemovalReason,
+    ) {
+        let plagues = &mut self.venomancer.plagues;
+        let Some(index) = plagues
+            .iter()
+            .position(|spread| spread.victim == host && spread.owner == caster)
+        else {
+            return;
+        };
+        let mut spread = plagues.remove(index);
+        if spread.spreads_left == 0
+            || !matches!(
+                reason,
+                RemovalReason::Expired | RemovalReason::Dispelled | RemovalReason::Death
+            )
+        {
             return;
         }
-        let hosts = std::mem::take(&mut self.venomancer.plagues);
-        let mut kept = Vec::with_capacity(hosts.len());
-        let mut spreads: Vec<NoxiousPlagueHost> = Vec::new();
-        for mut host in hosts {
-            if let Some(p) = self.pos(host.victim) {
-                host.last_pos = p;
-            }
-            let alive = self.alive(host.victim);
-            if !alive || host.remaining_ticks == 0 {
-                if host.spreads_left > 0 {
-                    spreads.push(host);
-                }
-                continue;
-            }
-            if host.next_tick_in <= 1 {
-                let max_hp = self.stats.get(host.victim).map_or(0, |s| s.max_hp.to_int());
-                let tick_dmg =
-                    (i64::from(max_hp) * i64::from(host.dps_pct) * i64::from(host.tick_interval)
-                        / (100 * i64::from(rules::TICKS_PER_SECOND)))
-                    .max(0) as i32;
-                if tick_dmg > 0 {
-                    self.push_spell_hit(
-                        Some(host.owner),
-                        Ab::NOXIOUS_PLAGUE,
-                        host.victim,
-                        tick_dmg,
-                        Dk::Magical,
-                        host.damage_amp_bp,
-                    );
-                }
-                host.next_tick_in = host.tick_interval.max(1);
-            } else {
-                host.next_tick_in -= 1;
-            }
-            self.tick_noxious_plague_slow(&host);
-            host.remaining_ticks = host.remaining_ticks.saturating_sub(1);
-            if host.remaining_ticks == 0 {
-                if host.spreads_left > 0 {
-                    spreads.push(host);
-                }
-            } else {
-                kept.push(host);
-            }
-        }
-        self.venomancer.plagues = kept;
-
-        for host in spreads {
-            self.spread_noxious_plague(host);
-        }
-    }
-
-    fn tick_noxious_plague_slow(&mut self, host: &NoxiousPlagueHost) {
-        // Slow aura around infected host.
-        let aura_victims = self.enemy_area_targets(host.owner, host.last_pos, host.radius, true);
-        for enemy in aura_victims {
-            self.apply_ability_stat_mod(
-                enemy,
-                Mk::stat_mod(
-                    Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY,
-                    StatDelta {
-                        move_speed_pct: -host.slow_pct,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
-                Some(host.owner),
-                Ab::NOXIOUS_PLAGUE,
-                Some(2),
-            );
-        }
-    }
-
-    fn spread_noxious_plague(&mut self, host: NoxiousPlagueHost) {
-        let candidates = self.enemy_area_targets(host.owner, host.last_pos, host.radius, true);
-        let mut next_infected = host.infected.clone();
-        let mut targets = Vec::new();
-        for enemy in candidates {
-            if !next_infected.contains(&enemy) {
-                next_infected.push(enemy);
-                targets.push(enemy);
-            }
-        }
+        let Some(center) = self.pos(host) else {
+            return;
+        };
+        let snakebite = self
+            .modifiers
+            .get(host)
+            .and_then(|mods| {
+                mods.active().find(|held| {
+                    held.source == Some(caster) && held.kind.effect_id() == Ef::VENOMANCER_SNAKEBITE
+                })
+            })
+            .copied();
+        let mut targets = self.enemy_area_targets(caster, center, spread.radius, true);
+        targets.retain(|enemy| !spread.infected.contains(enemy));
+        spread.infected.extend(targets.iter().copied());
+        spread.spreads_left -= 1;
+        let deals_impact = self.is_hero(host) && spread.impact_damage > 0;
         for enemy in targets {
-            if host.is_hero && host.spread_impact_damage > 0 {
+            if deals_impact {
                 self.push_spell_hit(
-                    Some(host.owner),
+                    Some(caster),
                     Ab::NOXIOUS_PLAGUE,
                     enemy,
-                    host.spread_impact_damage,
+                    spread.impact_damage,
                     Dk::Magical,
-                    host.damage_amp_bp,
+                    spread.damage_amp_bp,
                 );
             }
-            self.infect_noxious_plague(
-                host.owner,
-                host.team,
-                enemy,
-                host.level,
-                Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS,
-                host.dps_pct,
-                host.tick_interval,
-                host.duration,
-                host.radius,
-                host.slow_pct,
-                host.mres_reduce,
-                host.spreads_left - 1,
-                host.spread_impact_damage,
-                host.damage_amp_bp,
-                next_infected.clone(),
-            );
-        }
-    }
-
-    fn tick_gale_slows(&mut self) {
-        if self.venomancer.gale_slows.is_empty() {
-            return;
-        }
-        let tracks = std::mem::take(&mut self.venomancer.gale_slows);
-        let mut kept = Vec::with_capacity(tracks.len());
-        for g in tracks {
-            if !self.alive(g.victim) {
-                continue;
-            }
-            let mut still_active = false;
-            let mut changed = false;
-            if let Some(mods) = self.modifiers.get_mut(g.victim) {
-                for m in &mut mods.0 {
-                    if let Mk::Periodic {
-                        effect: Ef::VENOMANCER_VENOMOUS_GALE,
-                        delta,
-                        ..
-                    } = &mut m.kind
-                        && let Some(rem) = m.ticks_left
-                    {
-                        still_active = true;
-                        let new_slow = (i64::from(g.initial_slow) * i64::from(rem)
-                            / i64::from(g.total_ticks.max(1)))
-                        .clamp(-100, 0) as i16;
-                        if delta.move_speed_pct != new_slow {
-                            delta.move_speed_pct = new_slow;
-                            changed = true;
-                        }
-                    }
+            if let Some(mut bite) = snakebite {
+                if let Mk::Periodic { ref mut since, .. } = bite.kind {
+                    *since = self.tick;
                 }
+                self.apply_modifier(super::modifiers::ApplyCtx::fixed(enemy), bite);
             }
-            if changed {
-                self.ensure_stats(g.victim);
-            }
-            if still_active {
-                kept.push(g);
-            }
-        }
-        self.venomancer.gale_slows = kept;
-    }
-
-    pub(crate) fn teardown_venomancer(&mut self, entity: Entity, full: bool) {
-        self.venomancer.gale_slows.retain(|g| g.victim != entity);
-        if full {
-            self.venomancer.gales.retain(|w| w.owner != entity);
-            self.venomancer
-                .plagues
-                .retain(|p| p.owner != entity && p.victim != entity);
-            let all = self.take_entity_snapshot();
-            for unit in all.iter().copied() {
-                let removed = self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
-                    h.source == Some(entity)
-                        && matches!(
-                            h.kind.effect_id(),
-                            Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY
-                                | Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
-                                | Ef::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY
-                        )
-                });
-                if removed > 0 {
-                    self.ensure_stats(unit);
-                }
-            }
-            self.recycle_entity_snapshot(all);
+            self.infect_noxious_plague(PlagueSpread {
+                victim: enemy,
+                ..spread.clone()
+            });
         }
     }
 }

@@ -1043,12 +1043,12 @@ fn ether_blast_on_a_creep(caster_agility: i16, target_strength: i16) -> i32 {
         .visibility
         .insert(creep, crate::game::Visibility::NONE);
     let caster = bota_core::StatDelta {
-        agi_delta: caster_agility,
+        agi_tenths: caster_agility * 10,
         ..bota_core::StatDelta::ZERO
     };
     put_delta(&mut world, hero, EffectId::RUNE_HASTE, caster);
     let target = bota_core::StatDelta {
-        str_delta: target_strength,
+        str_tenths: target_strength * 10,
         ..bota_core::StatDelta::ZERO
     };
     put_delta(&mut world, creep, EffectId::SLOWED, target);

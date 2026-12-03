@@ -264,17 +264,19 @@ impl World {
                 .pos(c)
                 .zip(self.pos(v))
                 .is_some_and(|(a, b)| a.within(b, r::units(lk.break_range)));
-            let ok = self.alive(c)
-                && self.alive(v)
-                && self.stats.get(v).is_some_and(|s| !s.invulnerable)
-                && in_range;
-            if !ok {
+            if !self.alive(c) || !self.alive(v) || !in_range {
                 self.dp_strip_siphon(v, c);
                 dirty.push(c);
                 continue;
             }
             let (beats, alive) = lk.step(self.tick);
-            if beats > 0 {
+            if beats > 0
+                && [c, v].into_iter().all(|unit| {
+                    self.stats
+                        .get(unit)
+                        .is_some_and(|stats| !stats.invulnerable)
+                })
+            {
                 let mhp = self.stats.get(v).map_or(0, |s| s.max_hp.to_int().max(0));
                 let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
                 let first = lk.beats_done - beats + 1;

@@ -129,7 +129,13 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            self.apply_ability_mod(v, slow_mod, Some(caster), AbilityId::FROST_BLAST, Some(dur));
+            self.apply_ability_stat_mod(
+                v,
+                slow_mod,
+                Some(caster),
+                AbilityId::FROST_BLAST,
+                Some(dur),
+            );
         }
         true
     }

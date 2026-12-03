@@ -398,7 +398,9 @@ impl World {
     fn has_pool_dependent_stats(&self, entity: Entity, health: bool, mana: bool) -> bool {
         // Missing-health regeneration comes from carried items. The other reads are
         // keyed to ability IDs so drafted units get the same invalidation as native kits.
-        (health && self.inventory.contains(entity))
+        (health
+            && (self.inventory.contains(entity)
+                || self.has_effect(entity, EffectId::WITHERING_MIST)))
             || self.abilities.get(entity).is_some_and(|book| {
                 book.slots.iter().any(|slot| {
                     (health && health_passive(slot.id))

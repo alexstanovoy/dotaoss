@@ -3,7 +3,7 @@
 //! and Winter's Curse.
 
 use bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_SPLINTER_BLAST;
-use bota_core::{ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, rules};
+use bota_core::{ModFlags, ModifierKind, StatDelta, isqrt64, rules};
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, RejectReason, Target, Team, UnitKind,
 };
@@ -690,41 +690,11 @@ impl World {
         })
     }
 
-    /// Per-tick maintenance: Arctic Burn Scepter mana drain, Winter's Curse taunt aura,
+    /// Per-tick maintenance: Winter's Curse taunt aura
     /// and starting grant / 10:00 unlock tracking for Eldwurm's Edda.
     pub(crate) fn tick_winter_wyvern(&mut self) {
-        self.tick_arctic_burn();
         self.tick_winters_curse();
         self.tick_edda_delivery();
-    }
-
-    fn tick_arctic_burn(&mut self) {
-        let toggled_flyers: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&u| {
-                self.modifiers.get(u).is_some_and(|m| {
-                    m.active().any(|h| {
-                        h.kind.effect_id() == EffectId::ARCTIC_BURN_FLIGHT && h.ticks_left.is_none()
-                    })
-                })
-            })
-            .collect();
-        for u in toggled_flyers {
-            if !self.alive(u) || !self.has_scepter(u) {
-                self.end_arctic_burn(u);
-                continue;
-            }
-            let drain_ps = self.lv_int(u, &WINTER_WYVERN_ARCTIC_BURN_V.mana_cost_scepter, 0);
-            if drain_ps > 0 {
-                let step = per_tick(Fixed::from_int(drain_ps));
-                let empty = self.mana.get(u).is_none_or(|m| m.mana <= step);
-                self.spend_mana(u, step);
-                if empty {
-                    self.end_arctic_burn(u);
-                }
-            }
-        }
     }
 
     fn tick_winters_curse(&mut self) {
@@ -897,7 +867,7 @@ impl World {
             ModifierKind::stat_mod(
                 EffectId::ELDWURMS_EDDA,
                 StatDelta {
-                    int_delta: bonus_int,
+                    int_tenths: bonus_int.saturating_mul(10),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,

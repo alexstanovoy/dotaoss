@@ -619,11 +619,18 @@ impl World {
     }
 
     pub(crate) fn settle_false_promises(&mut self) {
-        for promise in std::mem::take(&mut self.oracle.false_promises) {
-            if self.alive(promise.target) {
-                self.settle_false_promise(promise);
+        let mut pending = std::mem::take(&mut self.oracle.false_promises);
+        pending.retain(|&promise| {
+            if !self.alive(promise.target) {
+                return false;
             }
-        }
+            if self.is_out_of_world(promise.target) {
+                return true;
+            }
+            self.settle_false_promise(promise);
+            false
+        });
+        self.oracle.false_promises = pending;
     }
 
     fn settle_false_promise(&mut self, promise: PromiseSettlement) {

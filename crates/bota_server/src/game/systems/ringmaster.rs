@@ -1085,7 +1085,7 @@ impl World {
         let buff = ModifierKind::stat_mod(
             EffectId::RINGMASTER_STRONGMAN_TONIC,
             StatDelta {
-                str_delta: (base_str + per_lvl * lvl) as i16,
+                str_tenths: ((base_str + per_lvl * lvl) * 10) as i16,
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,
@@ -1126,7 +1126,7 @@ impl World {
         self.ringmaster.tonics.push(StrongmanDose {
             source,
             target: on,
-            strength: delta.str_delta,
+            strength: delta.str_tenths,
             decay_ticks: duration.saturating_sub(full).max(1),
         });
     }
@@ -1150,7 +1150,7 @@ impl World {
                 return false;
             };
             let left = i64::from(ticks.min(dose.decay_ticks));
-            delta.str_delta =
+            delta.str_tenths =
                 (i64::from(dose.strength) * left / i64::from(dose.decay_ticks)) as i16;
             ticks > 0
         });

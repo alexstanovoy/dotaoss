@@ -6,7 +6,7 @@ use bota_proto::{
     AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, SlotId, Target, Team, Vec2,
 };
 
-use crate::game::{Command, Entity, SlotProvenance, UnitOrder, World, wire_id};
+use crate::game::{Command, Entity, Modifier, SlotProvenance, UnitOrder, World, wire_id};
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, stats_of};
 
@@ -130,9 +130,10 @@ fn telekinesis_holds_the_target_aloft_for_the_lift_duration() {
     f.step(4);
     assert!(f.has_effect(f.foe, Ef::TELEKINESIS));
     assert_eq!(shown_id(&f.world, f.hero, 0), Ab::TELEKINESIS_LAND);
-    // Rank 4 holds the target 1.7 s (51 ticks) from the cast, after a 0.1 s cast point.
-    let lifted_at = f.world.rubick.lifts[0].lands_at - 51;
-    f.step(lifted_at + 50 - f.world.tick);
+    // Arcane Supremacy extends the rank-four base duration of 51 ticks.
+    let hold = telekinesis_modifier(&f, f.foe);
+    assert_eq!(hold.ticks_total, Some(53));
+    f.step(hold.ticks_left.unwrap() - 1);
     assert!(f.has_effect(f.foe, Ef::TELEKINESIS));
     f.step(2);
     assert!(!f.has_effect(f.foe, Ef::TELEKINESIS));
@@ -782,11 +783,20 @@ fn shard_rubick() -> (HeroTestFixture, Entity) {
     (f, ally)
 }
 
+fn telekinesis_modifier(f: &HeroTestFixture, target: Entity) -> Modifier {
+    *f.world
+        .modifiers
+        .get(target)
+        .unwrap()
+        .active()
+        .find(|held| held.kind.effect_id() == Ef::TELEKINESIS)
+        .unwrap()
+}
+
 #[test]
 fn shard_telekinesis_throws_an_ally_after_half_a_second_without_stunning_it() {
     let (mut f, ally) = shard_rubick();
     let enemy = donor(&mut f, 3, HeroId::PUDGE, 300, 1);
-    let cast_at = f.world.tick;
     cast(
         &mut f.world,
         f.hero,
@@ -798,7 +808,7 @@ fn shard_telekinesis_throws_an_ally_after_half_a_second_without_stunning_it() {
     let lift = f.world.rubick.lifts[0];
     assert!(lift.friendly);
     // `shard_teammate_throw_delay` 0.5 s (15 ticks).
-    assert_eq!(lift.lands_at - cast_at, 15);
+    assert_eq!(telekinesis_modifier(&f, ally).ticks_total, Some(15));
     f.step(20);
     assert!(!f.has_effect(ally, Ef::TELEKINESIS));
     assert!(f.has_effect(enemy, Ef::TELEKINESIS_STUN));

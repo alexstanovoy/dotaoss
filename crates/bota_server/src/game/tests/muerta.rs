@@ -444,7 +444,7 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
 }
 
 #[test]
-fn supernatural_stacks_survive_death_and_aegis() {
+fn supernatural_loses_its_only_stack_on_death_and_keeps_it_with_aegis() {
     for aegis in [false, true] {
         let mut f = muerta_arena(200);
         let enemy = f.spawn_seated(2, Team::Dire, HeroId::PUDGE, (0, 300));
@@ -470,6 +470,6 @@ fn supernatural_stacks_survive_death_and_aegis() {
         f.step(1);
         assert!(!f.world.alive(f.hero));
         assert_eq!(f.world.seats[0].reincarnating_at.is_some(), aegis);
-        assert!(f.has_effect(f.hero, EffectId::SUPERNATURAL_STACKS));
+        assert_eq!(f.has_effect(f.hero, EffectId::SUPERNATURAL_STACKS), aegis);
     }
 }

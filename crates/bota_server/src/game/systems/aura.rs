@@ -86,11 +86,52 @@ impl World {
         for carrier in self.entities.iter() {
             self.gather_auras(carrier, &mut scratch.sources);
         }
+        self.gather_healing_wards(&mut scratch.sources);
         for source in scratch.sources.iter().copied() {
             self.hand_aura_out(source, &scratch.spots, &mut scratch.near);
         }
         self.aura_scratch = scratch;
         self.assimilate_hivemind();
+    }
+
+    fn gather_healing_wards(&self, sources: &mut Vec<Source>) {
+        use bota_core::heroes::juggernaut::data::JUGGERNAUT_HEALING_WARD_V as data;
+        use bota_proto::{AbilityId, EffectId};
+        for summon in self.timed_summons.iter().filter(|summon| {
+            summon.ability == AbilityId::HEALING_WARD && self.can_emit_aura(summon.entity)
+        }) {
+            let level = self
+                .carried_level(summon.owner, AbilityId::HEALING_WARD)
+                .max(1);
+            let rank = usize::from(level - 1);
+            let regen = (self
+                .lv(summon.owner, &data.healing_ward_heal_amount, rank)
+                .0
+                / 10) as i16;
+            sources.push(Source {
+                carrier: summon.entity,
+                aura: Aura {
+                    growth_clock: None,
+                    whom: Whom::Allies,
+                    reaches: Reach::Living,
+                    radius: self.lv_aoe(summon.owner, &data.healing_ward_aura_radius, rank),
+                    linger: 75,
+                    breakable: false,
+                    invulnerable: false,
+                    water: false,
+                    modifier: AuraModifier::Kind(ModifierKind::stat_mod(
+                        EffectId::HEALING_WARD_HEAL,
+                        bota_core::StatDelta {
+                            hp_regen_pct: regen,
+                            ..bota_core::StatDelta::ZERO
+                        },
+                        bota_core::ModFlags::NONE,
+                    )),
+                },
+                inflictor: Some(Inflictor::Ability(AbilityId::HEALING_WARD)),
+                level,
+            });
+        }
     }
 
     /// Whether a seated hero wears a working Helm of the Hivemind: equipped, unmuted, its own.
@@ -190,7 +231,7 @@ impl World {
 
     fn gather_modifier_auras(&self, carrier: Entity, into: &mut Vec<Source>) {
         if let Some(mods) = self.modifiers.get(carrier) {
-            for held in mods.active() {
+            for held in mods.effective(&self.modifiers) {
                 if let bota_core::ModifierKind::ItemBuff { item, .. } = held.kind
                     && let Some(template) = bota_core::item_modifier(held.kind)
                 {

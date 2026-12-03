@@ -78,6 +78,7 @@ pub struct BedlamActive {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TerrorizeFlight {
     pub caster: Entity,
+    pub team: Team,
     pub pos: Vec2,
     pub dest: Vec2,
     pub radius: i32,
@@ -97,7 +98,6 @@ pub struct DarkWillowState {
     pub shadow_realms: Vec<ShadowRealmState>,
     pub cursed_crowns: Vec<CursedCrownPending>,
     pub bedlams: Vec<BedlamActive>,
-    pub terrorizes: Vec<TerrorizeFlight>,
 }
 
 impl DarkWillowState {
@@ -107,13 +107,11 @@ impl DarkWillowState {
             shadow_realms,
             cursed_crowns,
             bedlams,
-            terrorizes,
         } = self;
         brambles.is_empty()
             && shadow_realms.is_empty()
             && cursed_crowns.is_empty()
             && bedlams.is_empty()
-            && terrorizes.is_empty()
     }
 }
 impl World {
@@ -470,7 +468,8 @@ impl World {
         }
         // Cannot cast Bedlam while Terrorize wisp is out.
         if self
-            .dark_willow
+            .owned_effects
+            .records
             .terrorizes
             .iter()
             .any(|t| t.caster == caster)
@@ -535,7 +534,7 @@ impl World {
             return false;
         }
         let idx = level.min(2);
-        let Some((from, dest, _side)) =
+        let Some((from, dest, team)) =
             self.validate_point_cast(caster, AbilityId::TERRORIZE, target, None)
         else {
             return false;
@@ -561,12 +560,13 @@ impl World {
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        self.dark_willow.terrorizes.retain(|t| t.caster != caster);
-        if self.dark_willow.terrorizes.len() >= MAX_TERRORIZES {
-            self.dark_willow.terrorizes.remove(0);
-        }
-        self.dark_willow.terrorizes.push(TerrorizeFlight {
+        self.owned_effects
+            .records
+            .terrorizes
+            .retain(|flight| flight.caster != caster);
+        self.register_owned_record(TerrorizeFlight {
             caster,
+            team,
             pos: from,
             dest,
             radius,
@@ -726,55 +726,48 @@ impl World {
     }
 
     fn tick_terrorizes(&mut self) {
-        let mut impacts: Vec<TerrorizeFlight> = Vec::new();
-        let mut ti = 0;
-        while ti < self.dark_willow.terrorizes.len() {
-            let mut t = self.dark_willow.terrorizes[ti];
-            if !t.returning {
-                let step = Fixed::from_ratio(t.out_speed, rules::TICKS_PER_SECOND as i32);
-                t.pos = move_towards(t.pos, t.dest, step);
-                if t.pos == t.dest {
-                    impacts.push(t);
-                    t.returning = true;
-                }
-                self.dark_willow.terrorizes[ti] = t;
-                ti += 1;
-            } else {
-                let Some(home) = self.pos(t.caster).filter(|_| self.alive(t.caster)) else {
-                    self.dark_willow.terrorizes.remove(ti);
-                    continue;
+        self.advance_owned_records(|world, flight: &mut TerrorizeFlight| {
+            if flight.returning {
+                let Some(home) = world
+                    .pos(flight.caster)
+                    .filter(|_| world.alive(flight.caster))
+                else {
+                    return false;
                 };
-                let step = Fixed::from_ratio(t.return_speed, rules::TICKS_PER_SECOND as i32);
-                t.pos = move_towards(t.pos, home, step);
-                if t.pos == home {
-                    self.dark_willow.terrorizes.remove(ti);
-                } else {
-                    self.dark_willow.terrorizes[ti] = t;
-                    ti += 1;
-                }
+                let step = Fixed::from_ratio(flight.return_speed, rules::TICKS_PER_SECOND as i32);
+                flight.pos = move_towards(flight.pos, home, step);
+                return flight.pos != home;
             }
-        }
-        for imp in impacts {
-            let enemies = self.enemy_area_targets(imp.caster, imp.dest, imp.radius, true);
-            for e in enemies {
-                if imp.impact_damage > 0 {
-                    self.push_spell_hit(
-                        Some(imp.caster),
-                        AbilityId::TERRORIZE,
-                        e,
-                        imp.impact_damage,
-                        DamageKind::Magical,
-                        imp.damage_amp_bp,
-                    );
-                }
-                self.apply_ability_stat_mod(
-                    e,
-                    ModifierKind::state(EffectId::DARK_WILLOW_FEAR, ModFlags::FEARED),
+            let step = Fixed::from_ratio(flight.out_speed, rules::TICKS_PER_SECOND as i32);
+            flight.pos = move_towards(flight.pos, flight.dest, step);
+            if flight.pos == flight.dest {
+                world.land_terrorize(*flight);
+                flight.returning = true;
+            }
+            true
+        });
+    }
+
+    fn land_terrorize(&mut self, imp: TerrorizeFlight) {
+        let enemies = self.enemy_area_targets(imp.caster, imp.dest, imp.radius, true);
+        for e in enemies {
+            if imp.impact_damage > 0 {
+                self.push_spell_hit(
                     Some(imp.caster),
                     AbilityId::TERRORIZE,
-                    Some(u32::from(imp.fear_ticks)),
+                    e,
+                    imp.impact_damage,
+                    DamageKind::Magical,
+                    imp.damage_amp_bp,
                 );
             }
+            self.apply_ability_stat_mod(
+                e,
+                ModifierKind::state(EffectId::DARK_WILLOW_FEAR, ModFlags::FEARED),
+                Some(imp.caster),
+                AbilityId::TERRORIZE,
+                Some(u32::from(imp.fear_ticks)),
+            );
         }
     }
 
@@ -787,7 +780,6 @@ impl World {
             .cursed_crowns
             .retain(|c| c.target != entity && (!full || c.caster != entity));
         self.dark_willow.bedlams.retain(|b| b.caster != entity);
-        self.dark_willow.terrorizes.retain(|t| t.caster != entity);
         if full {
             self.dark_willow.brambles.retain(|b| b.caster != entity);
         }

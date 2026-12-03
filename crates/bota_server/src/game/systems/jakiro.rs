@@ -677,7 +677,7 @@ impl World {
                             Mk::state(Ef::ICE_PATH_STUN, ModFlags::STUNNED),
                             Some(path.owner),
                             Ab::ICE_PATH,
-                            Some(path.stun_ticks),
+                            Some(path.stun_ticks.min(u32::from(path.remaining_ticks))),
                         );
                     }
                 }

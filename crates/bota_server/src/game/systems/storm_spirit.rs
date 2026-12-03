@@ -692,13 +692,13 @@ impl World {
         let temp_milli = self.lv(unit, &data.mp_per_kill, 0).0;
         let total_milli = i64::from(rec.permanent) * i64::from(perma_milli)
             + i64::from(rec.temp) * i64::from(temp_milli);
-        let regen_tenths = ((total_milli + 50) / 100).clamp(0, i64::from(i16::MAX)) as i16;
+        let regen_hundredths = ((total_milli + 5) / 10).clamp(0, i64::from(i16::MAX)) as i16;
 
         let mut m = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::GALVANIZED,
                 StatDelta {
-                    mana_regen_tenths: regen_tenths,
+                    mana_regen_hundredths: regen_hundredths,
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
@@ -707,7 +707,7 @@ impl World {
             Some(Inflictor::Ability(AbilityId::GALVANIZED)),
             None,
         );
-        m.set_breakable(true);
+        m.set_breakable(false);
         self.put_stat_modifier(unit, m);
     }
 

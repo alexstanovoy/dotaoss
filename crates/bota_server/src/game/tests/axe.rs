@@ -50,8 +50,8 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     fx.step(45);
     assert_eq!(
         stats_of(&fx.world, fx.hero).attributes.strength,
-        expected_str,
-        "still lingering at 1.5s"
+        Fixed::from_int(25) + (expected_str - Fixed::from_int(25)) * Fixed::from_ratio(1, 2),
+        "half the bonus remains at 1.5s"
     );
     fx.step(46);
     assert_eq!(

@@ -157,7 +157,21 @@ impl World {
     ) -> bool {
         let reflected = payload_reflected | self.take_reflected_missile(missile);
         let level = self.carried_level(caster, ability_id).max(1);
-        self.check_ability_spell_shield(caster, target, ability_id, level, source_team, reflected)
+        let blocked = self.check_ability_spell_shield(
+            caster,
+            target,
+            ability_id,
+            level,
+            source_team,
+            reflected,
+        );
+        if !blocked
+            && ability_def(ability_id)
+                .is_some_and(|def| def.block == bota_core::BlockTiming::Impact)
+        {
+            self.on_unit_spell_impact(caster, target, ability_id, reflected);
+        }
+        blocked
     }
 
     /// Checks Lotus Orb reflection and Linken's Sphere / Spell Block for a `BlockTiming::Impact`

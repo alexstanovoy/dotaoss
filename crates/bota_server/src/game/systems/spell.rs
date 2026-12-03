@@ -326,14 +326,29 @@ impl World {
     }
 
     fn neutral_take_off(&mut self, cast: Cast, move_penalty_pct: bota_core::FourLevels) -> bool {
-        let pct = at_level(&move_penalty_pct, cast.level);
-        let slow = ModifierKind::Slowed { pct };
-        if self.wears(cast.caster, slow) {
-            self.take_modifier(cast.caster, slow, Some(cast.caster));
-        } else {
-            self.put_modifier(
+        let active = |held: &Modifier| held.inflictor == cast.inflictor();
+        if self.remove_modifiers_where(cast.caster, crate::game::RemovalReason::Removed, active)
+            == 0
+        {
+            self.put_stat_modifier(
                 cast.caster,
-                Modifier::new(slow, Some(cast.caster), cast.inflictor(), None),
+                Modifier::new(
+                    ModifierKind::stat_mod(
+                        EffectId::SLOWED,
+                        bota_core::StatDelta {
+                            move_speed_pct: -(at_level(&move_penalty_pct, cast.level) as i16),
+                            ..bota_core::StatDelta::ZERO
+                        },
+                        bota_core::ModFlags::FLIES
+                            .and(bota_core::ModFlags::FLYING_VISION)
+                            .and(bota_core::ModFlags::FREE_PATHING)
+                            .and(bota_core::ModFlags::UNDISPELLABLE),
+                    ),
+                    Some(cast.caster),
+                    cast.inflictor(),
+                    None,
+                )
+                .with_allegiance(crate::game::ModifierAllegiance::Friendly),
             );
         }
         true

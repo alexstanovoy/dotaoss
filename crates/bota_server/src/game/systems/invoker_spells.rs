@@ -86,7 +86,9 @@ impl World {
         let delta = StatDelta {
             move_speed_pct: i16::try_from(self.invoked_int(caster, &data.self_slow)).unwrap_or(0),
             hp_regen_tenths: tenths(self.invoked_value(caster, &data.health_regen)),
-            mana_regen_tenths: tenths(self.invoked_value(caster, &data.mana_regen)),
+            mana_regen_hundredths: (self.invoked_value(caster, &data.mana_regen).0 / 10)
+                .clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+                as i16,
             ..StatDelta::ZERO
         };
         let walk = ModifierKind::stat_mod(Ef::GHOST_WALK, delta, ModFlags::INVISIBLE);

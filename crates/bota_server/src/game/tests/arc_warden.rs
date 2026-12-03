@@ -471,9 +471,12 @@ fn a_power_rune_gives_runic_infusion_its_attribute_stack() {
     let before = stats_of(&fx.world, fx.hero).attributes;
     hero_rune(&mut fx, RuneKind::Haste);
     let after = stats_of(&fx.world, fx.hero).attributes;
-    assert_eq!(after.strength - before.strength, Fixed::from_int(1));
-    assert_eq!(after.agility - before.agility, Fixed::from_int(1));
-    assert_eq!(after.intelligence - before.intelligence, Fixed::from_int(1));
+    assert_eq!(after.strength - before.strength, Fixed::from_ratio(3, 2));
+    assert_eq!(after.agility - before.agility, Fixed::from_ratio(3, 2));
+    assert_eq!(
+        after.intelligence - before.intelligence,
+        Fixed::from_ratio(3, 2)
+    );
 }
 
 #[test]
@@ -503,7 +506,7 @@ fn a_rune_taken_by_the_double_feeds_the_main_hero_too() {
     take_rune(&mut fx, body, RuneKind::Haste);
     assert_eq!(
         stats_of(&fx.world, fx.hero).attributes.strength - before,
-        Fixed::from_int(1)
+        Fixed::from_ratio(3, 2)
     );
     assert_eq!(fx.world.arc_warden.infusions.len(), 2);
 }

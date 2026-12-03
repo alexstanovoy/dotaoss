@@ -52,7 +52,9 @@ impl World {
             &data.lift_duration
         };
         let lift_ticks = self.lv_ticks(caster, lift, level).max(1);
-        self.rubick.lifts.retain(|lift| lift.target != on);
+        self.remove_modifiers_where(on, RemovalReason::Replaced, |held| {
+            held.kind.effect_id() == Ef::TELEKINESIS
+        });
         if self.rubick.lifts.len() >= MAX_TELEKINESIS_LIFTS {
             return false;
         }
@@ -62,7 +64,6 @@ impl World {
             side,
             origin,
             land: origin,
-            lands_at: self.tick + lift_ticks,
             max_land: self.lv_int(caster, &data.max_land_distance, level),
             radius: self.lv_aoe(caster, &data.radius, level),
             stun_ticks: self.lv_ticks(caster, &data.stun_duration, level),
@@ -70,10 +71,13 @@ impl World {
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             friendly,
         });
-        // One tick past the landing, so the landing itself takes the lift off.
-        let aloft = Some(lift_ticks + 1);
-        let held = held_aloft(friendly);
-        self.apply_ability_stat_mod(on, held, Some(caster), Ab::TELEKINESIS, aloft);
+        self.apply_ability_stat_mod(
+            on,
+            held_aloft(friendly),
+            Some(caster),
+            Ab::TELEKINESIS,
+            Some(lift_ticks),
+        );
         true
     }
 
@@ -138,27 +142,19 @@ impl World {
             .any(|lift| lift.caster == caster && (lift.target == caster) == own)
     }
 
-    fn tick_telekinesis(&mut self) {
-        let mut lifts = std::mem::take(&mut self.rubick.lifts);
-        lifts.retain(|lift| {
-            // A dispel that takes the lift off ends the throw where the unit hangs.
-            if !self.alive(lift.target) || !self.has_effect(lift.target, Ef::TELEKINESIS) {
-                return false;
-            }
-            if lift.lands_at > self.tick {
-                return true;
-            }
-            self.land_telekinesis(*lift);
-            false
-        });
-        lifts.append(&mut self.rubick.lifts);
-        self.rubick.lifts = lifts;
-    }
-
-    fn land_telekinesis(&mut self, lift: TelekinesisLift) {
-        self.remove_modifiers_where(lift.target, RemovalReason::Expired, |held| {
-            held.kind.effect_id() == Ef::TELEKINESIS
-        });
+    pub(super) fn on_telekinesis_removed(&mut self, target: Entity, reason: RemovalReason) {
+        let Some(index) = self
+            .rubick
+            .lifts
+            .iter()
+            .position(|lift| lift.target == target)
+        else {
+            return;
+        };
+        let lift = self.rubick.lifts.remove(index);
+        if reason != RemovalReason::Expired || !self.alive(target) {
+            return;
+        }
         let at = self.resolve_landing_for(lift.target, lift.land).at;
         if let Some(transform) = self.transform.get_mut(lift.target) {
             transform.pos = at;
@@ -367,21 +363,17 @@ impl World {
 
     pub(crate) fn tick_rubick(&mut self) {
         self.forget_vanished_rubick_units();
-        self.tick_telekinesis();
         self.tick_fade_bolts();
         self.tick_spell_steal();
         self.sync_arcane_supremacy();
         self.sync_curiosity();
     }
 
-    /// Lifts, bolts, Curiosity charges and kill stacks whose units left the world end with them.
+    /// Bolts, charges and kill stacks whose units left the world end with them.
     fn forget_vanished_rubick_units(&mut self) {
         let world = &self.entities;
         let state = &mut self.rubick;
         state.kills.retain(|kills| world.contains(kills.holder));
-        state
-            .lifts
-            .retain(|lift| world.contains(lift.caster) && world.contains(lift.target));
         state
             .fade_bolts
             .retain(|chain| world.contains(chain.caster));

@@ -108,22 +108,24 @@ fn from_modifier(kind: ModifierKind, buff: Option<(crate::Buff, u8)>, max: Regen
             let per_tick = hundredths_per_second(i32::try_from(count).unwrap_or(i32::MAX) * 100);
             (per_tick, per_tick)
         }
-        ModifierKind::StatMod { delta, .. } => stat_regen(delta),
-        ModifierKind::Periodic { delta, .. } => stat_regen(delta.delta()),
+        ModifierKind::StatMod { delta, .. } => stat_regen(delta, max.hp),
+        ModifierKind::Periodic { delta, .. } => stat_regen(delta.delta(), max.hp),
         ModifierKind::Stacks {
             stacks, per_stack, ..
-        } => stat_regen(per_stack.scaled(stacks)),
+        } => stat_regen(per_stack.scaled(stacks), max.hp),
         _ => (Fixed::ZERO, Fixed::ZERO),
     };
     Regen { hp, mana }
 }
 
-fn stat_regen(delta: crate::StatDelta) -> (Fixed, Fixed) {
+fn stat_regen(delta: crate::StatDelta, max_hp: Fixed) -> (Fixed, Fixed) {
+    let share = i64::from(max_hp.raw) * i64::from(delta.hp_regen_pct)
+        / (10_000 * i64::from(rules::TICKS_PER_SECOND));
     (
         hundredths_per_second(
             i32::from(delta.hp_regen_tenths) * 10 + i32::from(delta.hp_regen_hundredths),
-        ),
-        hundredths_per_second(i32::from(delta.mana_regen_tenths) * 10),
+        ) + Fixed { raw: share as i32 },
+        hundredths_per_second(i32::from(delta.mana_regen_hundredths)),
     )
 }
 

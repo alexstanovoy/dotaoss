@@ -375,7 +375,15 @@ fn lvl_pain_bursts_after_two_and_a_half_seconds_and_boosts_damage_and_radius_at_
         assert!(f.has_modifier(f.foe, |held| {
             held.kind.effect_id() == EffectId::LVL_PAIN_DEBUFF && held.ticks_left == Some(duration)
         }));
-        let attack_damage = f.world.doom_bringer.lvl_pain_curses[0].damage;
+        let attack_damage = f
+            .world
+            .owned_effects
+            .records
+            .lvl_pain_curses
+            .iter()
+            .next()
+            .unwrap()
+            .damage;
         assert!(attack_damage > 0);
         f.world.push_hit(
             Some(f.hero),
@@ -386,7 +394,14 @@ fn lvl_pain_bursts_after_two_and_a_half_seconds_and_boosts_damage_and_radius_at_
         );
         f.step(1);
         assert_eq!(
-            f.world.doom_bringer.lvl_pain_curses[0].damage,
+            f.world
+                .owned_effects
+                .records
+                .lvl_pain_curses
+                .iter()
+                .next()
+                .unwrap()
+                .damage,
             attack_damage + 100
         );
         f.step(duration - 2);
@@ -394,7 +409,7 @@ fn lvl_pain_bursts_after_two_and_a_half_seconds_and_boosts_damage_and_radius_at_
         assert_eq!(f.hp(nearby), f.max_hp(nearby));
         let events = f.world.advance_trusted(&[]);
         assert!(!f.has_effect(f.foe, EffectId::LVL_PAIN_DEBUFF));
-        assert!(f.world.doom_bringer.lvl_pain_curses.is_empty());
+        assert!(f.world.owned_effects.records.lvl_pain_curses.is_empty());
         let burst = events
             .iter()
             .find_map(|event| match event {
@@ -422,7 +437,7 @@ fn lvl_pain_bursts_after_two_and_a_half_seconds_and_boosts_damage_and_radius_at_
 }
 
 #[test]
-fn lvl_pain_respects_break_and_cleans_up_when_its_caster_dies() {
+fn lvl_pain_respects_break_and_expires_after_its_caster_dies() {
     let mut f = HeroTestFixture::new(HeroId::DOOM_BRINGER, 250);
     f.world.put_modifier(
         f.hero,
@@ -438,8 +453,10 @@ fn lvl_pain_respects_break_and_cleans_up_when_its_caster_dies() {
     f.world
         .push_hit(Some(f.foe), f.hero, 10000, DamageKind::Pure, None);
     f.step(1);
+    assert!(f.has_effect(f.foe, EffectId::LVL_PAIN_DEBUFF));
+    f.step(75);
     assert!(!f.has_effect(f.foe, EffectId::LVL_PAIN_DEBUFF));
-    assert!(f.world.doom_bringer.lvl_pain_curses.is_empty());
+    assert!(f.world.owned_effects.records.lvl_pain_curses.is_empty());
 }
 
 #[test]

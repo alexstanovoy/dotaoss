@@ -436,5 +436,5 @@ fn dark_willow_teardown_and_reset_cleans_all_state() {
     assert!(f.world.dark_willow.shadow_realms.is_empty());
     assert!(f.world.dark_willow.cursed_crowns.is_empty());
     assert!(f.world.dark_willow.bedlams.is_empty());
-    assert!(f.world.dark_willow.terrorizes.is_empty());
+    assert!(f.world.owned_effects.records.terrorizes.is_empty());
 }

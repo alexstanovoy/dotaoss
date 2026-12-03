@@ -802,15 +802,18 @@ impl World {
             )
             .max(1);
         let elapsed = (still_ticks - delay).min(ramp);
-        let regen_tenths = |regen: &Lv| {
+        let scaled_regen = |regen: &Lv, units: i64| {
             let max = self.lv(unit, regen, 0).0.max(0);
-            (i64::from(max) * i64::from(elapsed) / (i64::from(ramp) * 100)) as i16
+            (i64::from(max) * i64::from(elapsed) / (i64::from(ramp) * units)) as i16
         };
         let peace = Mk::stat_mod(
             Ef::INNER_PEACE,
             StatDelta {
-                hp_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_hp_regen),
-                mana_regen_tenths: regen_tenths(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_mana_regen),
+                hp_regen_tenths: scaled_regen(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_hp_regen, 100),
+                mana_regen_hundredths: scaled_regen(
+                    &TEMPLAR_ASSASSIN_INNER_PEACE_V.max_mana_regen,
+                    10,
+                ),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,

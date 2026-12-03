@@ -262,11 +262,9 @@ impl World {
         let side = self.team.get(caster).copied()?;
         let adjust = self.consume_ability_charge(caster, Ab::APHOTIC_SHIELD)?;
 
-        // Re-casting Aphotic Shield on a unit that already has one detonates the old shield first.
-        if let Some(pos) = self.abaddon.shields.iter().position(|s| s.unit == on) {
-            let old = self.abaddon.shields.remove(pos);
-            self.explode_aphotic_shield(old);
-        }
+        self.remove_modifiers_where(on, RemovalReason::Replaced, |held| {
+            held.kind.effect_id() == Ef::APHOTIC_SHIELD
+        });
 
         self.dispel(on, Dispel::Debuffs, DispelPower::Strong);
 
@@ -304,7 +302,6 @@ impl World {
             caster,
             team: side,
             initial_absorb: absorb,
-            absorbed: 0,
             radius,
             absorb_to_damage_pct: absorb_to_dmg,
             absorb_damage_aoe: absorb_aoe,
@@ -359,47 +356,17 @@ impl World {
             .collect()
     }
 
-    /// Called immediately after `feel_hits` to sync Aphotic Shield absorbed amounts and detonate
-    /// any shield whose barrier was depleted to 0 during `hitting_system`.
-    pub(crate) fn sync_aphotic_shields_after_hits(&mut self) {
-        if self.abaddon.shields.is_empty() {
-            return;
-        }
-        let mut exploded = Vec::new();
-        let mut kept = Vec::with_capacity(self.abaddon.shields.len());
-        for mut track in std::mem::take(&mut self.abaddon.shields) {
-            let remaining = self.modifiers.get(track.unit).and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Barrier {
-                        effect: Ef::APHOTIC_SHIELD,
-                        remaining,
-                        ..
-                    } => Some(remaining),
-                    _ => None,
-                })
-            });
-            match remaining {
-                Some(rem) => {
-                    track.absorbed = (track.initial_absorb - rem).max(0);
-                    kept.push(track);
-                }
-                None => {
-                    track.absorbed = track.initial_absorb;
-                    exploded.push(track);
-                }
-            }
-        }
-        self.abaddon.shields = kept;
-        for track in exploded {
-            self.explode_aphotic_shield(track);
-        }
-    }
-
     /// Called from `on_modifier_removed` when `EffectId::APHOTIC_SHIELD` expires or is dispelled.
     pub(crate) fn on_aphotic_shield_removed(&mut self, unit: Entity, reason: RemovalReason) {
         if let Some(pos) = self.abaddon.shields.iter().position(|s| s.unit == unit) {
             let track = self.abaddon.shields.remove(pos);
-            if matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled) {
+            if matches!(
+                reason,
+                RemovalReason::Expired
+                    | RemovalReason::Dispelled
+                    | RemovalReason::Consumed
+                    | RemovalReason::Replaced
+            ) {
                 self.explode_aphotic_shield(track);
             }
         }
@@ -574,37 +541,30 @@ impl World {
             {
                 continue;
             }
-            let max_hp = self
-                .stats
-                .get(blow.target)
-                .map_or(Fixed::ONE, |s| s.max_hp.max(Fixed::ONE));
-            let cur_hp = self
-                .health
-                .get(blow.target)
-                .map_or(Fixed::ZERO, |h| h.hp.max(Fixed::ZERO));
-            let missing_pct = ((i64::from(max_hp.raw - cur_hp.raw).max(0) * 100)
-                / i64::from(max_hp.raw).max(1))
-            .clamp(0, 100) as i32;
-            let min_red = self.lv_int(by, &WITHERING_MIST_V.min_heal_reduction_pct, 0);
-            let max_red = self.lv_int(by, &WITHERING_MIST_V.max_heal_reduction_pct, 0);
-            let red = (min_red + (max_red - min_red) * missing_pct / 100).clamp(0, 100) as i16;
+            let min_cut = self
+                .lv_int(by, &WITHERING_MIST_V.min_heal_reduction_pct, 0)
+                .clamp(0, 100);
+            let max_cut = self
+                .lv_int(by, &WITHERING_MIST_V.max_heal_reduction_pct, 0)
+                .clamp(min_cut, 100);
             let dur = self.lv_ticks(by, &WITHERING_MIST_V.duration, 0).max(1);
-            if red > 0 {
-                self.apply_ability_stat_mod(
-                    blow.target,
+            self.put_stat_modifier(
+                blow.target,
+                crate::game::Modifier::new(
                     Mk::stat_mod(
                         Ef::WITHERING_MIST,
                         StatDelta {
-                            heal_amp_pct: -red,
+                            heal_amp_pct: -(min_cut as i16),
                             ..StatDelta::ZERO
                         },
                         ModFlags::NONE,
                     ),
                     Some(by),
-                    Ab::WITHERING_MIST,
+                    Some(Inflictor::Ability(Ab::WITHERING_MIST)),
                     Some(dur),
-                );
-            }
+                )
+                .with_cached_radius(Some(max_cut)),
+            );
         }
     }
 

@@ -250,6 +250,7 @@ fn berserkers_sabatons_toggles_phase_ms_slow_resist_and_ramps_strength() {
     assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
     fx.step(18);
 
+    fx.world.ensure_stats(hero);
     let s = fx.world.stats.get(hero).expect("stats");
     assert_eq!(
         s.max_hp.to_int(),
@@ -257,10 +258,13 @@ fn berserkers_sabatons_toggles_phase_ms_slow_resist_and_ramps_strength() {
         "Berserker's Sabatons ramps +30 Strength"
     );
     assert!(s.phased, "Berserker's Sabatons grants phased movement");
+    let health_fraction = fx.hp(hero) / s.max_hp;
+    let expected = (Fixed::from_int(4000) * health_fraction).to_int();
     assert_eq!(
-        s.slow_resist_bp, 4000,
-        "Berserker's Sabatons grants 40% slow resist"
+        s.slow_resist_bp, expected,
+        "Sabatons slow resistance follows its wearer's health fraction"
     );
+
     assert!(
         s.move_speed > base_ms,
         "Berserker's Sabatons grants +20% melee phased MS"

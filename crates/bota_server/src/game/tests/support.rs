@@ -1652,21 +1652,18 @@ pub(crate) fn clear_item_cooldown(world: &mut World, unit: Entity, slot: usize) 
 }
 
 pub(crate) fn put_fatal_bond(world: &mut World, source: Entity, target: Entity) {
-    use bota_core::{ModFlags, ModifierKind, StatDelta};
-    use bota_proto::{AbilityId, EffectId, Inflictor};
     world.put_modifier(
         target,
         crate::game::Modifier::new(
-            ModifierKind::StatMod {
-                effect: EffectId::FATAL_BONDS,
-                stackable: false,
-                delta: StatDelta::ZERO,
-                flags: ModFlags::NONE,
+            bota_core::ModifierKind::FatalBonds {
+                group_id: 1,
+                share_pct: 50,
             },
             Some(source),
-            Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
+            Some(bota_proto::Inflictor::Ability(
+                bota_proto::AbilityId::FATAL_BONDS,
+            )),
             Some(100),
-        )
-        .with_cached_radius(Some(50)),
+        ),
     );
 }

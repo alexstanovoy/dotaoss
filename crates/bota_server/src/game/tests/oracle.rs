@@ -665,7 +665,7 @@ fn false_promise_settlement_respects_shallow_grave() {
 }
 
 #[test]
-fn false_promise_settles_at_expiry_while_the_target_is_hidden() {
+fn false_promise_waits_for_hidden_target_to_return() {
     let (mut fx, ally, left) = promise_with_lethal_damage();
     fx.step(left - 5);
     fx.world.apply_ability_mod(
@@ -676,10 +676,11 @@ fn false_promise_settles_at_expiry_while_the_target_is_hidden() {
         Some(15),
     );
     fx.step(5);
-    assert!(!fx.world.alive(ally));
+    assert!(fx.world.alive(ally));
     assert!(!fx.has_effect(ally, EffectId::ORACLE_FALSE_PROMISE));
-    assert!(fx.world.oracle.false_promises.is_empty());
+    assert_eq!(fx.world.oracle.false_promises.len(), 1);
     fx.step(10);
+    assert!(!fx.world.alive(ally));
     assert!(fx.world.oracle.false_promises.is_empty());
 }
 

@@ -605,13 +605,21 @@ fn reflected_life_drain_preserves_the_reflectors_channel() {
     f.cast(0, 3, Target::Unit(wire_id(reflector)));
     f.step(20);
     assert!(f.world.is_channelling_oblivion_drain(reflector));
-    assert_eq!(f.world.pugna.drains.len(), 2);
-    assert!(f.has_modifier(f.foe, |held| held.kind.effect_id()
-        == EffectId::PUGNA_LIFE_DRAIN
-        && held.source == Some(reflector)));
-    assert!(!f.has_modifier(f.hero, |held| held.kind.effect_id()
-        == EffectId::PUGNA_LIFE_DRAIN
-        && held.source == Some(reflector)));
+    assert_eq!(f.world.pugna.drains.len(), 3);
+    assert!(
+        f.world
+            .pugna
+            .drains
+            .iter()
+            .any(|link| { link.caster == reflector && link.target == f.foe && link.channeled })
+    );
+    assert!(
+        f.world
+            .pugna
+            .drains
+            .iter()
+            .any(|link| { link.caster == reflector && link.target == f.hero && !link.channeled })
+    );
 }
 
 #[test]

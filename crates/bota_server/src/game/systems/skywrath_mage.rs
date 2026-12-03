@@ -361,27 +361,13 @@ impl World {
                 / 1000;
             let barrier_ticks =
                 self.lv_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.barrier_duration, 0);
-            let prev_barrier = self
-                .modifiers
-                .get(by)
-                .and_then(|m| {
-                    m.active().find_map(|h| match h.kind {
-                        ModifierKind::Barrier {
-                            effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
-                            remaining,
-                            ..
-                        } => Some(remaining),
-                        _ => None,
-                    })
-                })
-                .unwrap_or(0);
             self.apply_ability_mod(
                 by,
                 ModifierKind::Barrier {
                     effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
                     dispel: Dispel::Basic,
                     kind: BarrierKind::Magical,
-                    remaining: prev_barrier.saturating_add(barrier_add),
+                    remaining: barrier_add,
                 },
                 Some(by),
                 AbilityId::SHIELD_OF_THE_SCION,
@@ -404,7 +390,7 @@ impl World {
                 1,
                 255,
                 StatDelta {
-                    int_delta: bonus_int as i16,
+                    int_tenths: (bonus_int * 10) as i16,
                     ..StatDelta::ZERO
                 },
                 Some(stack_ticks),

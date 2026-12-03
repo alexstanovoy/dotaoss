@@ -259,7 +259,7 @@ impl World {
             tick_wraith_king,
             self.has_timed_summon(Ab::BONE_GUARD)
         );
-        tick!(self, tick_juggernaut, self.has_timed_summon(Ab::HEALING_WARD); Ability(Ab::BLADEFORM), Effect(Ef::BLADE_FURY), Effect(Ef::OMNISLASH));
+        tick!(self, tick_juggernaut, ; Ability(Ab::BLADEFORM), Effect(Ef::BLADE_FURY), Effect(Ef::OMNISLASH));
         tick!(self, tick_phantom_assassin, ; Ability(Ab::PHANTOM_STRIKE), Effect(Ef::BLUR_ACTIVE), Effect(Ef::BLURRED));
         tick!(self, tick_shadow_shaman, !self.shadow_shaman.is_idle());
         tick!(self, tick_mars, !self.mars.is_idle(); Ability(Ab::DAUNTLESS));
@@ -284,7 +284,7 @@ impl World {
     }
 
     fn step_venomancer_to_centaur(&mut self) {
-        tick!(self, tick_venomancer, !self.venomancer.is_idle());
+        tick!(self, tick_venomous_gales, !self.venomancer.gales.is_empty());
         tick!(self, tick_bounty_hunter, !self.bounty_hunter.is_idle());
         tick!(self, tick_drow_ranger, !self.drow_ranger.is_idle(); Ability(Ab::PRECISION_AURA), Ability(Ab::MARKSMANSHIP));
         tick!(self, tick_lina, !self.lina.is_idle(); Effect(Ef::LINA_FIERY_SOUL));
@@ -334,7 +334,11 @@ impl World {
         tick!(self, tick_kunkka, !self.kunkka.is_idle());
         tick!(self, tick_sand_king, !self.sand_king.is_idle(); Ability(Ab::EPICENTER));
         tick!(self, tick_pugna, !self.pugna.is_idle());
-        tick!(self, tick_dark_willow, !self.dark_willow.is_idle());
+        tick!(
+            self,
+            tick_dark_willow,
+            !self.dark_willow.is_idle() || !self.owned_effects.records.terrorizes.is_empty()
+        );
         tick!(self, tick_storm_spirit, !self.storm_spirit.is_idle());
         tick!(self, tick_doom_bringer, !self.doom_bringer.is_idle(); Effect(Ef::SCORCHED_EARTH));
         tick!(self, tick_mirana, !self.mirana.is_idle());
@@ -348,7 +352,7 @@ impl World {
             tick_obsidian_destroyer,
             !self.obsidian_destroyer.is_idle()
         );
-        tick!(self, tick_winter_wyvern, !self.winter_wyvern.is_idle(); Ability(Ab::ELDWURMS_EDDA), Effect(Ef::ARCTIC_BURN_FLIGHT), Effect(Ef::WINTERS_CURSE_AURA));
+        tick!(self, tick_winter_wyvern, !self.winter_wyvern.is_idle(); Ability(Ab::ELDWURMS_EDDA), Effect(Ef::WINTERS_CURSE_AURA));
         tick!(self, tick_weaver, !self.weaver.is_idle(); Ability(Ab::TIME_LAPSE));
         tick!(self, tick_shadow_demon, !self.shadow_demon.is_idle());
         tick!(self, tick_faceless_void, !self.faceless_void.is_idle());

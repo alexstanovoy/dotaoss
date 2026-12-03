@@ -406,7 +406,6 @@ impl World {
         {
             return;
         }
-        self.sniper.assassinate_pending.push((t, o));
         if attack_damage > 0 {
             self.assassinate_attack(o, t, attack_damage);
         }
@@ -433,30 +432,20 @@ impl World {
         });
     }
 
-    pub(crate) fn on_death_sniper(&mut self, victim: Entity, killer: Option<Entity>) {
-        let Some(k) = killer else { return };
-        if !self.is_non_illusion_hero(victim) {
-            return;
-        }
-        if let Some(pos) = self
-            .sniper
-            .assassinate_pending
-            .iter()
-            .position(|&(t, s)| t == victim && s == k)
+    pub(super) fn refresh_assassinate_on_hero_kill(&mut self, killer: Entity) {
+        if let Some(book) = self.abilities.get_mut(killer)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == A::ASSASSINATE && slot.level > 0)
         {
-            self.sniper.assassinate_pending.remove(pos);
-            if let Some(book) = self.abilities.get_mut(k)
-                && let Some(slot) = book.slots.iter_mut().find(|s| s.id == A::ASSASSINATE)
-            {
-                slot.cooldown = 0;
-            }
+            slot.cooldown = 0;
         }
     }
 
     /// Per-tick Shrapnel charge restoration, non-stacking Shrapnel zones, and Assassinate mark pruning.
     pub(crate) fn tick_sniper(&mut self) {
         let now = self.tick;
-        self.sniper.assassinate_pending.clear();
         let stale: Vec<(Entity, Entity)> = self
             .entities
             .iter()

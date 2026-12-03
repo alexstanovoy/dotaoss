@@ -34,7 +34,6 @@ pub struct TelekinesisLift {
     pub side: Team,
     pub origin: Vec2,
     pub land: Vec2,
-    pub lands_at: u32,
     pub max_land: i32,
     pub radius: i32,
     pub stun_ticks: u32,

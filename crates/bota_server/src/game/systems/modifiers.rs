@@ -176,6 +176,14 @@ fn rot_beat(level: u8, scepter: bool) -> i32 {
 }
 
 impl World {
+    pub(in crate::game) fn consume_depleted_kit_barriers(&mut self, target: Entity) {
+        self.remove_modifiers_where(
+            target,
+            RemovalReason::Consumed,
+            crate::game::depleted_kit_barrier,
+        );
+    }
+
     /// Single removal funnel for modifiers on `unit`.
     ///
     /// Extracts every modifier matching `pred` (preserving order of kept records) and runs
@@ -203,21 +211,22 @@ impl World {
         if count == 0 {
             return 0;
         }
+        let live_removal = !matches!(reason, RemovalReason::Teardown | RemovalReason::Death);
         let mut health_or_temp_mana = false;
         for held in &removed {
             changes.note(held.kind);
-            if reason != RemovalReason::Teardown
+            if live_removal
                 && modifies_health_or_temp_mana(held.kind, self.modifiers.stat_buff(held))
             {
                 health_or_temp_mana = true;
             }
         }
         for held in &mut removed {
-            if reason != RemovalReason::Teardown {
+            if live_removal {
                 self.on_spirit_modifier_removed(unit, held, reason);
             }
             self.on_modifier_removed(unit, held, reason);
-            if reason != RemovalReason::Teardown {
+            if live_removal {
                 self.finish_hero_modifier(unit, held, reason);
             }
             self.modifiers.release(held);
@@ -270,6 +279,25 @@ impl World {
         ) {
             self.on_dream_coil_removed(unit, removed);
         }
+        if removed.kind.effect_id() == EffectId::BANE_NIGHTMARE {
+            self.remove_nightmare_invulnerability(unit, removed.source);
+        }
+        if removed.kind.effect_id() == EffectId::TELEKINESIS {
+            self.on_telekinesis_removed(unit, reason);
+        }
+        if removed.kind.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
+            && let Some(caster) = removed.source
+        {
+            self.on_noxious_plague_removed(unit, caster, reason);
+        }
+        if reason == RemovalReason::Death {
+            if let ModifierKind::Malefice { eidolon_spawns, .. } = removed.kind
+                && let Some(caster) = removed.source
+            {
+                self.spawn_malefice_eidolons(caster, unit, eidolon_spawns);
+            }
+            return;
+        }
         if reason == RemovalReason::Teardown {
             return;
         }
@@ -298,7 +326,9 @@ impl World {
         }
         if reason != RemovalReason::Replaced
             && is_hard_disable_kind(removed.kind)
-            && !self.is_hard_disabled(unit)
+            && !self
+                .working_modifiers(unit)
+                .any(|held| held.source == removed.source && is_hard_disable_kind(held.kind))
         {
             self.on_hard_disable_ended_starforge(unit, removed.source);
         }
@@ -313,10 +343,23 @@ impl World {
         {
             self.put_modifier(unit, super::beastmaster::drum_modifier(source, stacks - 1));
         }
+        if removed.inflictor == Some(Inflictor::Ability(bota_core::NeutralAbility::TakeOff.id())) {
+            self.ensure_stats(unit);
+            self.settle_free_pathing_end(unit, None);
+        }
         if reason == RemovalReason::Expired && removed.tick_schedule().fires_final() {
             self.tick_expired_dot(unit, removed);
         }
         match removed.kind {
+            ModifierKind::Spell { ability, level, .. }
+                if super::bubble::is_bubble(ability)
+                    && matches!(
+                        reason,
+                        RemovalReason::Expired | RemovalReason::Dispelled | RemovalReason::Consumed
+                    ) =>
+            {
+                self.burst_bubble(unit, ability, level);
+            }
             ModifierKind::Cyclone {
                 drop_damage,
                 movable_speed,
@@ -487,7 +530,11 @@ impl World {
                 ..
             } => self.end_cog_push(unit),
             ModifierKind::WraithDelay { killer, .. } if reason == RemovalReason::Expired => {
-                self.bury_wraith_expired(unit, killer.and_then(|id| self.of_wire(id)));
+                self.bury_wraith_expired(
+                    unit,
+                    killer.and_then(|id| self.of_wire(id)),
+                    removed.ticks_total.unwrap_or_default(),
+                );
             }
             ModifierKind::Barrier {
                 effect: bota_proto::EffectId::APHOTIC_SHIELD,
@@ -510,26 +557,7 @@ impl World {
             ModifierKind::ViperPoisonAttack { .. } | ModifierKind::CorrosiveSkinSlow { .. } => {
                 self.tick_viper_dot(unit, *removed);
             }
-            ModifierKind::Periodic {
-                interval_ticks,
-                amount,
-                kind,
-                is_heal,
-                lethal,
-                since,
-                ..
-            } => {
-                self.fire_periodic_beat(
-                    unit,
-                    removed,
-                    interval_ticks,
-                    amount,
-                    kind,
-                    is_heal,
-                    lethal,
-                    since,
-                );
-            }
+            ModifierKind::Periodic { .. } => self.fire_periodic_beat(unit, removed),
             _ => {}
         }
     }
@@ -630,39 +658,68 @@ impl World {
             };
             let total = dps.saturating_add(pct_dmg);
             if total > 0 {
-                self.push_hit_with_amp(
-                    modifier.source,
-                    entity,
-                    total,
-                    DamageKind::Magical,
-                    damage_amp_bp,
-                    modifier.inflictor,
-                );
+                if modifier.kind.effect_id() == EffectId::JIDI_POLLEN_BAG {
+                    self.hits.push_back(
+                        crate::game::Hit::spell(
+                            modifier.source,
+                            modifier.inflictor,
+                            entity,
+                            total,
+                            DamageKind::Magical,
+                            damage_amp_bp,
+                        )
+                        .with_flags(
+                            bota_core::DamageFlags::HPLOSS
+                                .union(bota_core::DamageFlags::NON_LETHAL),
+                        ),
+                    );
+                } else {
+                    self.push_hit_with_amp(
+                        modifier.source,
+                        entity,
+                        total,
+                        DamageKind::Magical,
+                        damage_amp_bp,
+                        modifier.inflictor,
+                    );
+                }
             }
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn fire_periodic_beat(
-        &mut self,
-        entity: Entity,
-        modifier: &Modifier,
-        interval_ticks: u16,
-        amount: i32,
-        kind: DamageKind,
-        is_heal: bool,
-        lethal: bool,
-        since: u32,
-    ) {
+    pub(super) fn fire_periodic_beat(&mut self, entity: Entity, modifier: &Modifier) {
+        let ModifierKind::Periodic {
+            interval_ticks,
+            amount,
+            kind,
+            is_heal,
+            lethal,
+            since,
+            ..
+        } = modifier.kind
+        else {
+            return;
+        };
         let elapsed = self.tick.saturating_sub(since);
         let interval = u32::from(interval_ticks.max(1));
+        let schedule = modifier.tick_schedule();
         let exact_total = super::hoodwink::pays_whole_total(modifier);
-        let tail = exact_total && modifier.ticks_total.is_some_and(|full| elapsed >= full);
-        if elapsed == 0
-            || !(elapsed.is_multiple_of(interval) || tail)
-            || amount <= 0
-            || !self.alive(entity)
-        {
+        let full = modifier.ticks_total.unwrap_or(elapsed).max(1);
+        let amount = if schedule == bota_core::TickSchedule::OverPulses {
+            let through =
+                |ticks: u32| u64::from(ticks.min(full)) * u64::from(interval) / u64::from(full);
+            let paid = |pulses: u64| i64::from(amount) * pulses as i64 / i64::from(interval);
+            (paid(through(elapsed)) - paid(through(elapsed.saturating_sub(1)))) as i32
+        } else {
+            let tail = exact_total && elapsed >= full;
+            if elapsed < u32::from(schedule.phase().delay(interval_ticks.max(1)))
+                || !(elapsed.is_multiple_of(interval) || tail)
+            {
+                return;
+            }
+            amount
+        };
+        if amount <= 0 || !self.alive(entity) {
             return;
         }
         match modifier.kind.effect_id() {
@@ -672,6 +729,10 @@ impl World {
                     self.is_debuff_immune(entity),
                 ) =>
             {
+                return;
+            }
+            EffectId::SHADOW_WORD => {
+                self.pulse_shadow_word(entity, modifier, elapsed);
                 return;
             }
             bota_proto::EffectId::ZEUS_CLOUD => {
@@ -696,7 +757,14 @@ impl World {
             }
             _ => {}
         }
-        let amount = if modifier.kind.effect_id() == bota_proto::EffectId::GORGON_GRASP_ROOT {
+        let amount = if modifier.kind.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY {
+            let max_hp = self
+                .stats
+                .get(entity)
+                .map_or(0, |stats| stats.max_hp.to_int());
+            (i64::from(max_hp) * i64::from(amount) * i64::from(interval)
+                / (100 * i64::from(rules::TICKS_PER_SECOND))) as i32
+        } else if modifier.kind.effect_id() == EffectId::GORGON_GRASP_ROOT {
             // `amount` carries exact DPS; distribute across `interval_ticks` beats without
             // integer truncation loss (exact cumulative Bresenham rounding).
             let beat = elapsed / interval;
@@ -898,13 +966,6 @@ impl World {
             .get(entity)
             .into_iter()
             .flat_map(move |on_it| on_it.working(immune))
-    }
-
-    /// Whether `unit` is currently under any active, unsuppressed hard disable
-    /// (Stun, Hex, Cyclone, Fear, Taunt, Sleep, or Banish).
-    pub fn is_hard_disabled(&self, unit: Entity) -> bool {
-        self.working_modifiers(unit)
-            .any(|held| is_hard_disable_kind(held.kind))
     }
 
     pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
@@ -1247,6 +1308,25 @@ impl World {
         }
         input.modifier = modifier;
         self.store_modifier(on, input);
+        self.on_control_applied(on, &modifier);
+    }
+
+    fn on_control_applied(&mut self, target: Entity, modifier: &Modifier) {
+        if let Some(caster) = modifier.source
+            && modifier.is_hostile()
+            && modifier.ticks_left != Some(0)
+            && modifier.kind.controls(bota_core::Control::Stun)
+            && !modifier
+                .flags
+                .has(crate::game::ModifierFlags::SECONDARY_CONTROL)
+            && !crate::game::modifier_suppressed_by_immunity(
+                modifier,
+                self.is_debuff_immune(target),
+            )
+            && !self.disabled(modifier)
+        {
+            self.on_spirit_breaker_stun(caster, target);
+        }
     }
 
     pub(super) fn adjust_modifier_duration(&self, on: Entity, modifier: &mut Modifier) {
@@ -1964,7 +2044,17 @@ impl World {
                     ModifierKind::ItemBuff { .. } => {
                         self.tick_item_interval(entity, modifier, radius)
                     }
+                    ModifierKind::StatMod {
+                        effect: EffectId::BANE_NIGHTMARE,
+                        ..
+                    } => self.tick_nightmare(entity, &modifier),
                     ModifierKind::MeteorBurn { .. } => self.tick_meteor_burn(entity, modifier),
+                    ModifierKind::StatMod {
+                        effect: EffectId::SONG_OF_THE_SIREN_AURA,
+                        ..
+                    } => {
+                        self.tick_song(entity, &modifier, radius.unwrap_or(0).max(0) as usize);
+                    }
                     ModifierKind::StarforgeFrostfireBurn { .. } => {
                         self.tick_starforge_frostfire_burn(entity, modifier)
                     }
@@ -2305,31 +2395,24 @@ impl World {
                         self.shatter_crystal_clone(entity);
                         self.discard(entity);
                     }
-                    ModifierKind::Periodic {
-                        interval_ticks,
-                        amount,
-                        kind,
-                        is_heal,
-                        lethal,
+                    ModifierKind::Malefice {
                         since,
+                        interval_ticks,
                         ..
-                    } => {
-                        if super::silencer::scepter_curse_overlapped(
-                            &modifier,
-                            self.modifiers.get(entity),
-                        ) {
-                            continue;
-                        }
-                        self.fire_periodic_beat(
-                            entity,
-                            &modifier,
-                            interval_ticks,
-                            amount,
-                            kind,
-                            is_heal,
-                            lethal,
-                            since,
-                        );
+                    } if self.tick > since
+                        && (self.tick - since).is_multiple_of(u32::from(interval_ticks.max(1)))
+                        && let Some(caster) = modifier.source =>
+                    {
+                        self.pulse_malefice(caster, entity, modifier.kind);
+                    }
+                    ModifierKind::Periodic { since, .. }
+                        if since != self.tick
+                            && !super::silencer::scepter_curse_overlapped(
+                                &modifier,
+                                self.modifiers.get(entity),
+                            ) =>
+                    {
+                        self.fire_periodic_beat(entity, &modifier);
                     }
                     _ => {}
                 }
@@ -2541,7 +2624,7 @@ fn modifies_health_or_temp_mana(kind: ModifierKind, buff: Option<(bota_core::Buf
                 effect: bota_proto::EffectId::TIDEHUNTER_LEVIATHANS_CATCH,
                 ..
             }
-    ) || matches!(kind, ModifierKind::StatMod { delta, .. } if delta.str_delta != 0)
+    ) || matches!(kind, ModifierKind::StatMod { delta, .. } if delta.str_tenths != 0)
         || matches!(
                 kind,
                 ModifierKind::StatMod { effect, .. } | ModifierKind::Periodic { effect, .. }
@@ -2555,7 +2638,7 @@ fn modifies_health_or_temp_mana(kind: ModifierKind, buff: Option<(bota_core::Buf
         || matches!(
             kind,
             ModifierKind::Stacks { per_stack, .. }
-                if per_stack.str_delta != 0
+                if per_stack.str_tenths != 0
         )
         || buff.is_some_and(|(buff, level)| buff.get(bota_core::Stat::MaxHpPct, level) != 0)
         || checked_item_modifier(kind).is_some_and(|template| template.temp_mana > 0)

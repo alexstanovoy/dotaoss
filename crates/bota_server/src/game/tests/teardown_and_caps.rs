@@ -1216,7 +1216,7 @@ fn wraith_delay_expiry_can_finish_a_map_two_match_at_the_death_limit() {
     fx.world.map = bota_core::map_of(bota_core::DOTA_ID);
     fx.world.rules = bota_core::solo_mid_rules(fx.world.map);
     fx.world.rule_overrides.death_limit = Some(1);
-    fx.world.bury_wraith_expired(fx.hero, Some(fx.foe));
+    fx.world.bury_wraith_expired(fx.hero, Some(fx.foe), 0);
     assert_eq!(fx.world.seats[0].deaths, 1);
     assert_eq!(fx.world.winner, Some(Team::Dire));
 }

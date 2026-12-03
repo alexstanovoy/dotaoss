@@ -852,7 +852,8 @@ impl World {
             return thread.ticks_left > 0;
         }
         if !self.alive(thread.target) {
-            return self.linger_fate_thread(thread);
+            self.linger_fate_thread(thread);
+            return true;
         }
         let establishing = thread.setup_left > 0;
         let distance = if establishing {
@@ -912,17 +913,14 @@ impl World {
         );
     }
 
-    fn linger_fate_thread(&mut self, thread: &mut FateThread) -> bool {
-        if thread.setup_left > 0 {
-            return false;
-        }
+    fn linger_fate_thread(&mut self, thread: &mut FateThread) {
         self.remove_fate_thread(*thread, RemovalReason::Teardown);
+        thread.setup_left = 0;
         thread.lingering = true;
         thread.ticks_left = self.fate_thread_ticks(
             thread.caster,
             &WEAVER_THREADS_OF_FATE_V.death_linger_duration,
         );
-        true
     }
 
     fn remove_fate_thread(&mut self, thread: FateThread, reason: RemovalReason) {
@@ -973,7 +971,10 @@ impl World {
                 refresh.push(thread.caster);
                 return false;
             }
-            thread.target != entity || thread.lingering || self.linger_fate_thread(thread)
+            if thread.target == entity && !thread.lingering {
+                self.linger_fate_thread(thread);
+            }
+            true
         });
         self.weaver.threads = threads;
         for caster in refresh {

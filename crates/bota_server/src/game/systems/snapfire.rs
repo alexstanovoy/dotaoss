@@ -1031,6 +1031,9 @@ impl World {
         );
         self.spawn_ground_zone(GroundZone {
             interval_ticks: g.burn_interval,
+            next_tick_in: bota_core::TickPhase::Delayed
+                .delay(g.burn_interval)
+                .saturating_add(1),
             damage: pulse_dmg,
             damage_amp_bp: g.damage_amp_bp,
             affect_enemies: true,

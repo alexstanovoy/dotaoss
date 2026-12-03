@@ -69,7 +69,9 @@ use bota_core::{
     intelligence_magic_resist_bp, item_def, rules, scaled_primary_damage, soul_damage, spell_buff,
     stat_talent,
 };
-use bota_proto::{AbilityId, Attributes, EffectId, Fixed, ModifierSpec, TalentSlot};
+use bota_proto::{
+    AbilityId, Attributes, EffectId, Fixed, Inflictor, ItemId, ModifierSpec, TalentSlot,
+};
 
 use crate::game::{
     AbilityBook, AppliedModifiers, Def, Entity, EntityAllocator, Health, Illusion, Inventory,
@@ -79,6 +81,76 @@ use crate::game::{
 
 use super::ancient_apparition::{chilling_touch_autocast_ready, chilling_touch_bonus_range};
 use super::grenade::grenade_of;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatCurve {
+    Flat,
+    LinearFade { fade_ticks: u16 },
+    CarrierHpFrac,
+    CasterMaxHp,
+}
+
+impl StatCurve {
+    fn fade(ticks: u32) -> Self {
+        Self::LinearFade {
+            fade_ticks: ticks.clamp(1, u32::from(u16::MAX)) as u16,
+        }
+    }
+
+    pub(crate) fn of(held: &Modifier) -> Self {
+        let duration = held.ticks_total.unwrap_or_default();
+        if let Some(template) = crate::game::checked_item_modifier(held.kind) {
+            if template.move_slow_fades() {
+                return Self::fade(duration);
+            }
+            if template.active_damage_block.is_some() {
+                return Self::CasterMaxHp;
+            }
+        }
+        match held.kind.effect_id() {
+            EffectId::ONE_MAN_ARMY => Self::fade(u32::from(rules::ONE_MAN_ARMY_LINGER_TICKS)),
+            EffectId::SLARDAR_SPRINT => {
+                let burst = bota_core::heroes::slardar::data::SLARDAR_SPRINT_V
+                    .speed_burst_max_duration
+                    .first()
+                    .secs()
+                    .ticks();
+                Self::fade(duration.saturating_sub(burst))
+            }
+            EffectId::TAILWIND | EffectId::VENOMANCER_VENOMOUS_GALE => Self::fade(duration),
+            EffectId::WITHERING_MIST => Self::CarrierHpFrac,
+            _ if matches!(
+                held.kind,
+                ModifierKind::UnholyStrength {
+                    item: ItemId::BERSERKERS_SABATONS,
+                    ..
+                }
+            ) =>
+            {
+                Self::CarrierHpFrac
+            }
+            _ => Self::Flat,
+        }
+    }
+
+    fn scale_time(self, value: i32, left: u32) -> i32 {
+        match self {
+            Self::LinearFade { fade_ticks } => {
+                let total = u32::from(fade_ticks);
+                (i64::from(value) * i64::from(left.min(total)) / i64::from(total)) as i32
+            }
+            _ => value,
+        }
+    }
+
+    pub(super) fn health_factor(self, health: Fixed, max_hp: Fixed) -> Fixed {
+        match self {
+            Self::CarrierHpFrac => health.max(Fixed::ZERO).min(max_hp) / max_hp.max(Fixed::ONE),
+            Self::CasterMaxHp => max_hp.max(Fixed::ZERO),
+            _ => Fixed::ONE,
+        }
+    }
+}
 
 /// What working out stats reads and writes.
 pub struct StatsCx<'a> {
@@ -515,6 +587,20 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
     }
 
+    fn pool_fraction(&self) -> Fixed {
+        let max_hp = self
+            .cx
+            .stats
+            .get(self.entity)
+            .map_or(self.now.max_hp, |stats| stats.max_hp);
+        let hp = self
+            .cx
+            .health
+            .get(self.entity)
+            .map_or(max_hp, |pool| pool.hp);
+        StatCurve::CarrierHpFrac.health_factor(hp, max_hp)
+    }
+
     fn fold_resistances(&mut self) {
         let carried_slow_keep =
             rules::NOMINAL_BP - self.carried.as_ref().map_or(0, |c| c.slow_resist_bp);
@@ -522,6 +608,14 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .working
             .iter()
             .filter_map(|held| {
+                let curve = StatCurve::of(held);
+                if held.kind.effect_id() == EffectId::SLARDAR_SPRINT {
+                    return Some(
+                        rules::NOMINAL_BP
+                            - curve
+                                .scale_time(rules::NOMINAL_BP, held.ticks_left.unwrap_or_default()),
+                    );
+                }
                 let (item, key) = match (held.kind, held.inflictor) {
                     (ModifierKind::UnholyStrength { item, .. }, _) => {
                         (item, "unholy_bonus_slow_resistance")
@@ -537,7 +631,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     _ => return None,
                 };
                 let pct = item_def(item).map_or(0, |d| d.value_int(key)).clamp(0, 99);
-                Some(rules::NOMINAL_BP - pct * rules::NOMINAL_BP / 100)
+                let mut bp = pct * rules::NOMINAL_BP / 100;
+                if curve == StatCurve::CarrierHpFrac {
+                    bp = (Fixed::from_int(bp) * self.pool_fraction()).to_int();
+                }
+                Some(rules::NOMINAL_BP - bp)
             })
             .fold(rules::NOMINAL_BP, |acc, keep| {
                 acc * keep / rules::NOMINAL_BP
@@ -884,6 +982,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let held = |of: fn(u32) -> ModifierKind| self.modifiers.map_or(0, |mods| mods.count_of(of));
         self.intermediate.wearer = Wearer {
             base_armor: self.now.base_armor,
+            health_fraction: self.pool_fraction(),
             hero: self.kind.kind == bota_proto::UnitKind::Hero,
             ranged: self.now.projectile_speed.is_some(),
             illusion: self.illusion,
@@ -1462,13 +1561,21 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
         }
         // Axe's One Man Army innate: +50% of final total armor as bonus Strength while solo.
-        if !wearer.broken
-            && !wearer.illusion
-            && self.working.iter().any(
-                |h| matches!(h.kind, ModifierKind::OneManArmy { linger_ticks } if linger_ticks > 0),
-            )
-        {
-            let bonus_str = bota_core::one_man_army_strength(self.now.armor);
+        if !wearer.broken && !wearer.illusion {
+            let bonus_str = self
+                .working
+                .iter()
+                .filter_map(|held| {
+                    let ModifierKind::OneManArmy { linger_ticks } = held.kind else {
+                        return None;
+                    };
+                    let strength = bota_core::one_man_army_strength(self.now.armor);
+                    Some(Fixed {
+                        raw: StatCurve::of(held).scale_time(strength.raw, u32::from(linger_ticks)),
+                    })
+                })
+                .max()
+                .unwrap_or_default();
             if bonus_str > Fixed::ZERO {
                 let old_attr = self.now.attributes;
                 self.now.attributes.strength += bonus_str;
@@ -1680,7 +1787,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
 
     fn settle_movement_speed(&mut self) {
         let wearer = self.intermediate.wearer;
-        let tailwind_cap = tailwind_speed_cap(self.working.has(EffectId::TAILWIND), self.book);
+        let tailwind_cap =
+            tailwind_speed_cap(self.ranks.learned(AbilityId::TAILWIND).is_some(), self.book);
         let max_ms = if self.intermediate.horsepower_cap {
             600
         } else {
@@ -1922,6 +2030,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if let Some(carried) = &self.carried {
             self.now.mana_cost_rate_bp =
                 cut_rate(self.now.mana_cost_rate_bp, carried.mana_cost_cut_bp);
+            self.now.mana_loss_rate_bp =
+                cut_rate(self.now.mana_loss_rate_bp, carried.mana_cost_cut_bp);
             self.now.cooldown_rate_bp =
                 cut_rate(self.now.cooldown_rate_bp, carried.cooldown_cut_bp);
         }
@@ -2487,11 +2597,11 @@ fn apply_attack_forms(
 
 fn add_attributes(attributes: &mut Attributes, delta: bota_core::StatDelta) {
     for (attribute, value) in [
-        (&mut attributes.strength, delta.str_delta),
-        (&mut attributes.agility, delta.agi_delta),
-        (&mut attributes.intelligence, delta.int_delta),
+        (&mut attributes.strength, delta.str_tenths),
+        (&mut attributes.agility, delta.agi_tenths),
+        (&mut attributes.intelligence, delta.int_tenths),
     ] {
-        let changed = *attribute + Fixed::from_int(i32::from(value));
+        let changed = *attribute + Fixed::from_ratio(i32::from(value), 10);
         *attribute = if value < 0 && *attribute >= Fixed::ONE {
             changed.max(Fixed::ONE)
         } else {
@@ -3146,6 +3256,7 @@ fn attack_damage(now: &mut Stats, sums: &Sums) {
 #[derive(Clone, Copy, Default)]
 struct Wearer {
     base_armor: Fixed,
+    health_fraction: Fixed,
     hero: bool,
     ranged: bool,
     illusion: bool,
@@ -3468,17 +3579,15 @@ fn fold_modifier(
                         *ranks = ranks.map(|bonus| bonus * wearer.artifact_potency / 100);
                     }
                 }
-                if template.is_some_and(|template| template.move_slow_fades())
-                    && let Some((left, total)) = held.ticks_left.zip(held.ticks_total)
-                {
+                let curve = StatCurve::of(held);
+                if let StatCurve::LinearFade { .. } = curve {
                     for (_, ranks) in buff
                         .stats
                         .iter_mut()
                         .filter(|(stat, _)| *stat == Stat::MovePct)
                     {
                         *ranks = ranks.map(|slow| {
-                            (i64::from(slow) * i64::from(left.min(total)) / i64::from(total.max(1)))
-                                as i32
+                            curve.scale_time(slow, held.ticks_left.unwrap_or_default())
                         });
                     }
                 }
@@ -3496,16 +3605,6 @@ fn fold_modifier(
                     add_stat_delta(now, sums, delta, bota_core::ModFlags::NONE, wearer);
                 }
                 apply_presence_flags(now, sums, template.flags);
-                if template.active_damage_block.is_some() && amount > 0 {
-                    bota_core::push_damage_block(
-                        &mut now.damage_blocks,
-                        bota_core::DamageBlock {
-                            chance: Odds::ALWAYS,
-                            amount,
-                        },
-                    );
-                    now.damage_block = now.damage_blocks[0];
-                }
                 if template.temp_mana > 0 && amount > 0 {
                     now.temp_mana = now.temp_mana.saturating_add(amount);
                 }
@@ -3531,10 +3630,21 @@ fn fold_modifier(
         }
         ModifierKind::StatMod {
             effect,
-            delta,
+            mut delta,
             flags,
             ..
-        } => fold_stat_mod(now, bat, sums, held, effect, delta, flags, wearer),
+        } => {
+            if StatCurve::of(held) == StatCurve::CarrierHpFrac
+                && let Some(max_cut) = modifiers.cached_radius(held)
+            {
+                let min_cut = -i32::from(delta.heal_amp_pct) * 100;
+                let extra = Fixed::from_int(max_cut * 100 - min_cut)
+                    * (Fixed::ONE - wearer.health_fraction);
+                sums.add_restoration_mod(-(min_cut + extra.to_int()));
+                delta.heal_amp_pct = 0;
+            }
+            fold_stat_mod(now, bat, sums, held, effect, delta, flags, wearer);
+        }
         ModifierKind::Periodic {
             effect,
             mut delta,
@@ -3544,6 +3654,10 @@ fn fold_modifier(
             if effect == EffectId::LICH_FROST_SHIELD {
                 delta.incoming_damage_pct = 0;
             }
+            delta.move_speed_pct = StatCurve::of(held).scale_time(
+                i32::from(delta.move_speed_pct),
+                held.ticks_left.unwrap_or_default(),
+            ) as i16;
             if effect == EffectId::BANE_ENFEEBLE {
                 sums.outgoing_attack_pct += i32::from(std::mem::take(&mut delta.damage_pct));
             }
@@ -3561,6 +3675,12 @@ fn fold_modifier(
             ) && wearer.broken)
             {
                 let mut scaled = per_stack.scaled(stacks);
+                if effect == EffectId::TAILWIND {
+                    scaled.move_speed_pct = StatCurve::of(held).scale_time(
+                        i32::from(scaled.move_speed_pct),
+                        held.ticks_left.unwrap_or_default(),
+                    ) as i16;
+                }
                 if effect == EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO && stacks > 0 {
                     scaled.armor_tenths =
                         scaled.armor_tenths.saturating_add(per_stack.armor_tenths);
@@ -3764,7 +3884,15 @@ fn fold_modifier(
             now.invulnerable = true;
             sums.min_pace_floor = sums.min_pace_floor.max(rules::COURIER_FOUNTAIN_SPEED);
         }
-        ModifierKind::Phased => now.phased = true,
+        ModifierKind::Phased => {
+            now.phased = true;
+            if !wearer.ranged
+                && held.inflictor == Some(Inflictor::Item(ItemId::PHASE_BOOTS))
+                && now.turn_rate > 0
+            {
+                now.turn_rate = now.turn_rate.max(rules::TOWER_TURN_RATE_BRADS);
+            }
+        }
         ModifierKind::Flying => {
             now.flies = true;
             now.flying_vision = true;
@@ -3912,8 +4040,11 @@ fn fold_modifier(
         ModifierKind::SoulDamage {
             restoration_cut_pct,
             ..
-        } if restoration_cut_pct > 0 => {
-            sums.add_restoration_mod(-(i32::from(restoration_cut_pct).clamp(0, 100) * 100));
+        } => {
+            let cut_bp = modifiers
+                .cached_radius(held)
+                .unwrap_or(i32::from(restoration_cut_pct) * 100);
+            sums.add_restoration_mod(-cut_bp.clamp(0, rules::NOMINAL_BP));
         }
         ModifierKind::HealAmpBuff { amp_pct, .. } => {
             now.incoming_heal_bp = scale_restoration(now.incoming_heal_bp, amp_pct * 100);
@@ -3941,6 +4072,9 @@ fn fold_modifier(
                 );
                 if item == bota_proto::ItemId::BERSERKERS_SABATONS {
                     now.phased = true;
+                    if !wearer.ranged && now.turn_rate > 0 {
+                        now.turn_rate = rules::TOWER_TURN_RATE_BRADS;
+                    }
                     let key = if wearer.ranged {
                         "phase_movement_speed_range"
                     } else {

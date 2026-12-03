@@ -426,14 +426,13 @@ impl World {
             );
         }
 
-        self.on_spirit_breaker_stun(caster, target);
         self.ensure_stats(target);
         self.ensure_stats(caster);
     }
 
     /// Innate Empowering Haste (`spirit_breaker_bull_rush`): grants stackable unbounded bonus
     /// movement speed whenever Spirit Breaker stuns an enemy (paused during Charge of Darkness).
-    pub(crate) fn on_spirit_breaker_stun(&mut self, caster: Entity, target: Entity) {
+    pub(super) fn on_spirit_breaker_stun(&mut self, caster: Entity, target: Entity) {
         if !self.alive(caster)
             || self.broken(caster)
             || self.wears_illusion(caster)
@@ -856,18 +855,15 @@ impl World {
             idx,
         );
         if !self.is_spell_blocked(target, false) {
-            self.put_modifier(
-                target,
-                Modifier::new(
-                    ModifierKind::Stunned,
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::CHARGE_OF_DARKNESS)),
-                    Some(stun_ticks),
-                ),
+            let mut stun = Modifier::new(
+                ModifierKind::Stunned,
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::CHARGE_OF_DARKNESS)),
+                Some(stun_ticks),
             );
-            if gb_lvl == 0 {
-                self.on_spirit_breaker_stun(caster, target);
-            }
+            stun.flags
+                .set(crate::game::ModifierFlags::SECONDARY_CONTROL, gb_lvl > 0);
+            self.put_modifier(target, stun);
             self.ensure_stats(target);
         }
         self.set_target(caster, target);
@@ -1075,7 +1071,6 @@ impl World {
                     );
                     let other_kb_mod = other_kb_mod.with_cached_radius(Some(-other_kb_dist));
                     self.put_modifier(other, other_kb_mod);
-                    self.on_spirit_breaker_stun(caster, other);
                     self.ensure_stats(other);
                 }
             }

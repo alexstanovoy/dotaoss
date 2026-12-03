@@ -65,7 +65,7 @@ impl World {
                 let mut gpm = self.stats.get(hero).map_or(0, |s| s.bonus_gpm).max(0);
                 if let Some(mods) = self.modifiers.get(hero) {
                     let aura_gpm = mods
-                        .active()
+                        .effective(&self.modifiers)
                         .filter_map(|m| match m.kind {
                             ModifierKind::Spell {
                                 ability: bota_core::NeutralAbility::ProspectingAura,
@@ -280,7 +280,7 @@ impl World {
     /// stands (`gamecode-742.md`, the experience split; Oracle B17's persuaded Centaur).
     fn controlled_victim_xp(&self, fallen: Entity, xp: i32) -> i32 {
         let dominated = self.modifiers.get(fallen).is_some_and(|held| {
-            held.active()
+            held.effective(&self.modifiers)
                 .any(|held| matches!(held.kind, bota_core::ModifierKind::Dominated { .. }))
         });
         if dominated || self.is_persuaded(fallen) {
@@ -489,7 +489,7 @@ impl World {
             .unit
             .and_then(|u| self.modifiers.get(u))
             .map_or(0, |m| {
-                m.active()
+                m.effective(&self.modifiers)
                     .filter_map(|h| match h.kind {
                         ModifierKind::Stacks { effect, stacks, .. }
                             if effect == bota_proto::EffectId::ARMOR_POWER_CHAINMAIL =>
@@ -1090,10 +1090,10 @@ impl World {
                 continue;
             };
             let risen = on_it
-                .active()
+                .effective(&self.modifiers)
                 .any(|held| held.kind == ModifierKind::FountainInvulnerable);
             let mended = on_it
-                .active()
+                .effective(&self.modifiers)
                 .any(|held| matches!(held.kind, ModifierKind::Fountain { .. }));
             if risen && !mended {
                 self.take_modifier(hero, ModifierKind::FountainInvulnerable, Some(hero));

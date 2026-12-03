@@ -264,7 +264,7 @@ impl World {
                 let quas = &d::INVOKER_QUAS_V;
                 StatDelta {
                     hp_regen_tenths: narrow(count * each(&quas.hp_regen_per_instance) / 100),
-                    str_delta: narrow(levels * each(&quas.strength_bonus) / 1000),
+                    str_tenths: narrow((levels * each(&quas.strength_bonus) / 1000) * 10),
                     ..StatDelta::ZERO
                 }
             }
@@ -274,7 +274,7 @@ impl World {
                     // Thousandths of a percent in, basis points out: 0.6% steps stay whole.
                     move_speed_bp: narrow(count * each(&wex.move_speed_per_instance) / 10),
                     attack_speed: narrow(count * each(&wex.attack_speed_per_instance) / 1000),
-                    agi_delta: narrow(levels * each(&wex.agility_bonus) / 1000),
+                    agi_tenths: narrow((levels * each(&wex.agility_bonus) / 1000) * 10),
                     ..StatDelta::ZERO
                 }
             }
@@ -282,7 +282,7 @@ impl World {
                 let exort = &d::INVOKER_EXORT_V;
                 StatDelta {
                     damage: narrow(count * each(&exort.bonus_damage_per_instance) / 1000),
-                    int_delta: narrow(levels * each(&exort.intelligence_bonus) / 1000),
+                    int_tenths: narrow((levels * each(&exort.intelligence_bonus) / 1000) * 10),
                     ..StatDelta::ZERO
                 }
             }

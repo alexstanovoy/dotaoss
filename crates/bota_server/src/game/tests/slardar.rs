@@ -377,7 +377,6 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_talents_and_teardown() {
         .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut events);
     assert!(fx.world.slardar.puddles.is_empty());
     assert!(fx.world.slardar.haze_trails.is_empty());
-    assert!(fx.world.slardar.sprint_bursts.is_empty());
 }
 
 fn assert_haze_leaves_a_puddle_trail(fx: &mut HeroTestFixture, puddles_initial: usize) {

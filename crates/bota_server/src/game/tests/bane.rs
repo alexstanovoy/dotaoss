@@ -339,7 +339,7 @@ fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
     assert!(!f.world.alive(illusions[1]));
     assert!(!f.has_effect(f.foe, Ef::BANE_FIENDS_GRIP));
     assert!(f.world.bane.grips.is_empty());
-    assert!(f.world.bane.nightmares.is_empty());
+    assert!(!f.world.has_live_nightmare(f.hero));
 
     // Linked sub-ability NIGHTMARE_END cannot be raised directly.
     let end_idx = usize::from(slot_of(&f.world, f.hero, Ab::NIGHTMARE_END));
@@ -425,7 +425,7 @@ fn reflected_fiends_grip_pulses_and_releases_on_move() {
 }
 
 #[test]
-fn nightmare_caster_teardown_clears_enemy_sleep() {
+fn nightmare_survives_caster_death_and_reincarnation_until_full_teardown() {
     for lifecycle in ["death", "aegis", "reset", "despawn"] {
         let mut f = HeroTestFixture::new(HeroId::BANE, 350);
         set_bane_skills(&mut f, 7, 0, 0, 4, 0);
@@ -464,12 +464,17 @@ fn nightmare_caster_teardown_clears_enemy_sleep() {
                 );
             }
         }
-        assert!(!f.has_effect(f.foe, Ef::BANE_NIGHTMARE), "{lifecycle}");
-        assert!(
-            !f.has_effect(f.foe, Ef::BANE_NIGHTMARE_INVULN),
+        let alive_across_teardown = matches!(lifecycle, "death" | "aegis");
+        assert_eq!(
+            f.has_effect(f.foe, Ef::BANE_NIGHTMARE),
+            alive_across_teardown,
             "{lifecycle}"
         );
-        assert!(f.world.bane.nightmares.is_empty());
+        assert_eq!(
+            f.world.has_live_nightmare(f.hero),
+            alive_across_teardown,
+            "{lifecycle}"
+        );
     }
 }
 

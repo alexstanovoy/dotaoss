@@ -3043,7 +3043,7 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
         "Red Ledger must pay +50 base gold for a marked hero death"
     );
 
-    // 5. Basic dispel drops Jidi Pollen Bag / Vile Phial NeutralDot immediately!
+    // Basic dispel drops the periodic debuff and its remaining damage.
     equip(
         &mut world,
         rad,
@@ -3051,17 +3051,13 @@ fn f4b_ro_review_regressions_coexistence_sr_bauble_ledger_cleanup_and_dispel() {
         "item_enhancement_vital",
     );
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
-    assert_eq!(world.neutral_items_rt.dots.len(), 1);
+    assert!(world.has_effect(dire, bota_proto::EffectId::JIDI_POLLEN_BAG));
     world.dispel(
         dire,
         crate::game::Dispel::Debuffs,
         crate::game::DispelPower::Basic,
     );
-    world.tick_neutral_items_rt();
-    assert!(
-        world.neutral_items_rt.dots.is_empty(),
-        "Basic dispel must drop Jidi Pollen Bag NeutralDot immediately"
-    );
+    assert!(!world.has_effect(dire, bota_proto::EffectId::JIDI_POLLEN_BAG));
 
     // 6. ResetHero clears all NeutralItemsState for the reset hero (incl. broken_regalia & curio_boost)!
     world.neutral_items_rt.broken_regalia.push(rad);

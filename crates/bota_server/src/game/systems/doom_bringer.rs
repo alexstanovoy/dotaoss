@@ -43,6 +43,7 @@ pub struct DoomScepterAura {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LvlPainCurse {
     pub caster: Entity,
+    pub team: bota_proto::Team,
     pub target: Entity,
     pub damage: i32,
 }
@@ -54,7 +55,6 @@ pub struct DoomBringerState {
     pub devour_charges: [u8; 0],
     pub devour_payouts: Vec<DevourPayout>,
     pub doom_auras: Vec<DoomScepterAura>,
-    pub lvl_pain_curses: Vec<LvlPainCurse>,
 }
 
 impl DoomBringerState {
@@ -62,10 +62,9 @@ impl DoomBringerState {
         let Self {
             devour_payouts,
             doom_auras,
-            lvl_pain_curses,
             ..
         } = self;
-        devour_payouts.is_empty() && doom_auras.is_empty() && lvl_pain_curses.is_empty()
+        devour_payouts.is_empty() && doom_auras.is_empty()
     }
 }
 
@@ -78,10 +77,6 @@ impl StateHash for DoomBringerState {
         if !self.doom_auras.is_empty() {
             fnv.u8(0x9c);
             self.doom_auras.state_hash(fnv);
-        }
-        if !self.lvl_pain_curses.is_empty() {
-            fnv.u8(0x9d);
-            self.lvl_pain_curses.state_hash(fnv);
         }
     }
 }
@@ -487,7 +482,8 @@ impl World {
             }
             let damage = blow.amount.max(0);
             if let Some(curse) = self
-                .doom_bringer
+                .owned_effects
+                .records
                 .lvl_pain_curses
                 .iter_mut()
                 .find(|curse| curse.caster == caster && curse.target == target)
@@ -520,8 +516,9 @@ impl World {
                 Some(duration),
             ),
         );
-        self.doom_bringer.lvl_pain_curses.push(LvlPainCurse {
+        self.register_owned_record(LvlPainCurse {
             caster,
+            team: *self.team.get(caster).expect("attacker has a team"),
             target,
             damage,
         });
@@ -533,16 +530,16 @@ impl World {
         caster: Entity,
         reason: RemovalReason,
     ) {
-        let Some(index) = self
-            .doom_bringer
+        let Some(curse) = self
+            .owned_effects
+            .records
             .lvl_pain_curses
-            .iter()
-            .position(|curse| curse.target == target && curse.caster == caster)
+            .extract(|curse| curse.target == target && curse.caster == caster)
+            .pop()
         else {
             return;
         };
-        let curse = self.doom_bringer.lvl_pain_curses.remove(index);
-        if reason != RemovalReason::Expired || !self.alive(caster) || !self.alive(target) {
+        if reason != RemovalReason::Expired || !self.alive(target) {
             return;
         }
         let Some(center) = self.pos(target) else {
@@ -801,21 +798,10 @@ impl World {
         self.doom_bringer
             .doom_auras
             .retain(|a| a.carrier != entity && (!full || a.caster != entity));
-        let targets: Vec<_> = self
-            .doom_bringer
+        self.owned_effects
+            .records
             .lvl_pain_curses
-            .iter()
-            .filter(|curse| curse.caster == entity && curse.target != entity)
-            .map(|curse| curse.target)
-            .collect();
-        self.doom_bringer
-            .lvl_pain_curses
-            .retain(|curse| curse.caster != entity && curse.target != entity);
-        for target in targets {
-            self.remove_modifiers_where(target, RemovalReason::Teardown, |held| {
-                held.kind.effect_id() == EffectId::LVL_PAIN_DEBUFF && held.source == Some(entity)
-            });
-        }
+            .retain(|curse| curse.target != entity);
         if full {
             self.doom_bringer
                 .devour_payouts

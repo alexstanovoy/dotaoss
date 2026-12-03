@@ -9,7 +9,7 @@ use bota_core::heroes::warlock::{
     WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT,
 };
 use bota_core::{DamageFlags, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
-use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -72,17 +72,32 @@ impl World {
             .area_targets(query)
             .into_iter()
             .filter(|&unit| unit != uc.target);
+        let group_id = self
+            .modifiers
+            .iter()
+            .flat_map(|(_, mods)| mods.active())
+            .filter_map(|held| match held.kind {
+                ModifierKind::FatalBonds { group_id, .. } if held.source == Some(caster) => {
+                    Some(group_id)
+                }
+                _ => None,
+            })
+            .max()
+            .unwrap_or_default()
+            + 1;
         let linked = std::iter::once(uc.target).chain(extra).take(max_count);
         for victim in linked {
             self.put_modifier(
                 victim,
                 Modifier::new(
-                    ModifierKind::state(EffectId::FATAL_BONDS, ModFlags::NONE),
+                    ModifierKind::FatalBonds {
+                        group_id,
+                        share_pct: share_pct as u8,
+                    },
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
                     Some(dur),
-                )
-                .with_cached_radius(Some(share_pct)),
+                ),
             );
         }
         true
@@ -111,11 +126,13 @@ impl World {
                 continue;
             };
             for held in mods.active() {
-                if held.kind.effect_id() != EffectId::FATAL_BONDS {
-                    continue;
-                }
-                let (Some(caster), Some(share_pct)) =
-                    (held.source, self.modifiers.cached_radius(held))
+                let (
+                    ModifierKind::FatalBonds {
+                        group_id,
+                        share_pct,
+                    },
+                    Some(caster),
+                ) = (held.kind, held.source)
                 else {
                     continue;
                 };
@@ -134,7 +151,7 @@ impl World {
                     }
                     let linked = self.modifiers.get(other).is_some_and(|m| {
                         m.active().any(|h| {
-                            h.kind.effect_id() == EffectId::FATAL_BONDS && h.source == Some(caster)
+                            h.source == Some(caster) && matches!(h.kind, ModifierKind::FatalBonds { group_id: id, .. } if id == group_id)
                         })
                     });
                     if linked {
@@ -179,55 +196,107 @@ impl World {
             &WARLOCK_SHADOW_WORD_V.shard_movement_speed_pct,
             level,
         );
-        let ally_mod = self.shadow_word_modifier(dps, ms_pct as i16, true);
-        let enemy_mod = self.shadow_word_modifier(dps, -(ms_pct as i16), false);
-        let mut allies = self.allies_in_radius(caster, uc.to, aoe, true);
-        if self.team.get(uc.target) == Some(&uc.side) && !allies.contains(&uc.target) {
-            allies.push(uc.target);
-        }
-        for ally in allies {
-            self.apply_ability_stat_mod(
-                ally,
-                ally_mod,
-                Some(caster),
-                AbilityId::SHADOW_WORD,
-                Some(dur),
-            );
-        }
-
-        // 7.42 BKB: Shadow Word Magical DoT hits BKB'd enemies (mitigated by BKB +60% MR),
-        // while `Periodic.delta` (L10 slow) is suppressed dormantly by `modifier_suppressed_by_immunity`.
-        let mut enemies = self.enemy_area_targets(caster, uc.to, aoe, true);
-        if self.team.get(uc.target) != Some(&uc.side) && !enemies.contains(&uc.target) {
-            enemies.push(uc.target);
-        }
-        for enemy in enemies {
-            self.apply_ability_stat_mod(
-                enemy,
-                enemy_mod,
-                Some(caster),
-                AbilityId::SHADOW_WORD,
-                Some(dur),
-            );
-        }
-        true
-    }
-
-    fn shadow_word_modifier(&self, dps: i32, move_speed_pct: i16, is_heal: bool) -> ModifierKind {
-        // Whole-second beats preserve odd per-second values across the full duration.
-        ModifierKind::Periodic {
+        let on = uc.target;
+        let ally = self.team.get(on) == Some(&uc.side);
+        let interval = rules::TICKS_PER_SECOND as u16 / 2;
+        let kind = ModifierKind::Periodic {
             effect: EffectId::SHADOW_WORD,
-            interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: dps.max(1),
+            interval_ticks: interval,
+            amount: dps,
             kind: DamageKind::Magical,
-            is_heal,
-            lethal: !is_heal,
+            is_heal: ally,
+            lethal: !ally,
             since: self.tick,
             delta: bota_core::PeriodicStats {
-                move_speed_pct,
+                move_speed_pct: if ally {
+                    ms_pct as i16
+                } else {
+                    -(ms_pct as i16)
+                },
                 ..bota_core::PeriodicStats::ZERO
             },
             flags: ModFlags::NONE,
+        };
+        self.put_stat_modifier(
+            on,
+            Modifier::new(
+                kind,
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SHADOW_WORD)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(aoe)),
+        );
+        true
+    }
+
+    pub(super) fn pulse_shadow_word(&mut self, carrier: Entity, word: &Modifier, elapsed: u32) {
+        let ModifierKind::Periodic {
+            interval_ticks,
+            amount: dps,
+            delta,
+            ..
+        } = word.kind
+        else {
+            return;
+        };
+        let (Some(caster), Some(center), Some(radius)) = (
+            word.source,
+            self.pos(carrier),
+            self.modifiers.cached_radius(word),
+        ) else {
+            return;
+        };
+        if self.is_out_of_world(carrier) {
+            return;
+        }
+        let speed = delta.move_speed_pct.abs();
+        let interval = u32::from(interval_ticks.max(1));
+        let before = elapsed.saturating_sub(interval);
+        let paid =
+            |ticks: u32| i64::from(dps) * i64::from(ticks) / i64::from(rules::TICKS_PER_SECOND);
+        let damage = (paid(elapsed) - paid(before)) as i32;
+        let allies = self.allies_in_radius(caster, center, radius, true);
+        let enemies = self.enemy_area_targets(caster, center, radius, true);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        for (target, ally) in allies
+            .into_iter()
+            .map(|ally| (ally, true))
+            .chain(enemies.into_iter().map(|enemy| (enemy, false)))
+        {
+            if target != carrier && !self.has_effect(target, EffectId::SHADOW_WORD) {
+                self.apply_ability_mod(
+                    target,
+                    ModifierKind::stat_mod(
+                        EffectId::SHADOW_WORD,
+                        StatDelta {
+                            move_speed_pct: if ally { speed } else { -speed },
+                            ..StatDelta::ZERO
+                        },
+                        ModFlags::NONE,
+                    ),
+                    Some(caster),
+                    AbilityId::SHADOW_WORD,
+                    Some(interval + 1),
+                );
+            }
+            if ally {
+                self.heal_from_ability(
+                    caster,
+                    target,
+                    AbilityId::SHADOW_WORD,
+                    Fixed::from_ratio(dps, 2),
+                );
+            } else {
+                self.push_spell_hit(
+                    Some(caster),
+                    AbilityId::SHADOW_WORD,
+                    target,
+                    damage,
+                    DamageKind::Magical,
+                    amp,
+                );
+            }
         }
     }
 

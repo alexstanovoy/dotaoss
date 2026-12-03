@@ -2745,7 +2745,11 @@ impl World {
                 continue;
             }
             let mut effect = self.project_effect(viewer, held, id);
-            if let Some(strength) = Self::decay_counter_strength(held.kind) {
+            let count = match held.kind {
+                bota_core::ModifierKind::BoneChill { stacks, .. } => Some(u32::from(stacks)),
+                kind => Self::decay_counter_strength(kind),
+            };
+            if let Some(strength) = count {
                 effect.stacks = Some(strength);
                 if let Some(counter) = effects.iter_mut().find(|counter| counter.id == id) {
                     let stacks = counter.stacks.unwrap_or(0) + strength;

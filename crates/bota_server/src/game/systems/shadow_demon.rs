@@ -301,12 +301,15 @@ impl World {
         }
         let idx = level.min(3);
         let data = &SHADOW_DEMON_DISSEMINATE_V;
-        let modifier = Modifier::new(
+        let mut modifier = Modifier::new(
             Mk::state(Ef::SHADOW_DEMON_DISSEMINATE, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(Ab::DISSEMINATE)),
             Some(self.lv_ticks(caster, &data.duration, idx)),
         );
+        modifier
+            .flags
+            .set(crate::game::ModifierFlags::PAUSES_WHILE_DISRUPTED, true);
         let allegiance = self.spell_target_allegiance(caster, on);
         self.put_modifier_allegiant(on, modifier, allegiance);
         self.shadow_demon.disseminates.push(DisseminateLink {

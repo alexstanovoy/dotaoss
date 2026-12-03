@@ -101,11 +101,9 @@ fn extra_cooldown_tick(tick: u32, accel_pct: i32) -> u32 {
     now.saturating_sub(prev) as u32
 }
 
-fn tick_clocks_with_pause(clocks: &mut Vec<(ItemId, u32)>, paused: impl Fn(ItemId) -> bool) {
+fn tick_item_clocks(clocks: &mut Vec<(ItemId, u32)>, steps: impl Fn(ItemId) -> u32) {
     clocks.retain_mut(|(key, left)| {
-        if !paused(*key) {
-            *left = left.saturating_sub(1);
-        }
+        *left = left.saturating_sub(steps(*key));
         *left > 0
     });
 }
@@ -117,6 +115,42 @@ fn tick_charge_restore(stack: &mut ItemStack, def: &ItemDef, cd_rate: i32) {
             def.max_charges,
             bota_core::cooldown_after(def.charge_restore_ticks, cd_rate),
         );
+    }
+}
+
+struct ToggleUpkeep {
+    held: Modifier,
+    mana_per_second: i32,
+    can_remain: bool,
+}
+
+impl ToggleUpkeep {
+    fn of(world: &World, entity: Entity, held: &Modifier) -> Option<Self> {
+        use bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_ARCTIC_BURN_V;
+        if held.ticks_left.is_some() {
+            return None;
+        }
+        let (mana_per_second, available) = match (held.inflictor, held.kind.effect_id()) {
+            (Some(Inflictor::Ability(AbilityId::ARCTIC_BURN)), EffectId::ARCTIC_BURN_FLIGHT) => (
+                world.lv_int(entity, &WINTER_WYVERN_ARCTIC_BURN_V.mana_cost_scepter, 0),
+                world.has_scepter(entity),
+            ),
+            (Some(Inflictor::Ability(ability)), EffectId::SLOWED)
+                if let Some(NeutralAbility::TakeOff) = NeutralAbility::of(ability)
+                    && let bota_core::Spell::Cast {
+                        act: bota_core::Act::TakeOff { mana_per_sec, .. },
+                        ..
+                    } = *NeutralAbility::TakeOff.spell() =>
+            {
+                (mana_per_sec, world.carried_level(entity, ability) > 0)
+            }
+            _ => return None,
+        };
+        Some(Self {
+            held: *held,
+            mana_per_second,
+            can_remain: available && world.alive(entity),
+        })
     }
 }
 
@@ -163,13 +197,19 @@ impl World {
     /// including the waits of dead heroes.
     pub fn tick_gear(&mut self) {
         let half = (self.tick & 1) == 0;
+        let entities = self.take_entity_snapshot();
         for seat_idx in 0..self.seats.len() {
             let mut clocks = std::mem::take(&mut self.seats[seat_idx].item_clocks);
             let seat = &self.seats[seat_idx];
             let hero_bag = seat.unit.and_then(|u| self.inventory.get(u));
             let courier_bag = seat.courier.and_then(|c| self.inventory.get(c));
-            tick_clocks_with_pause(&mut clocks, |k| {
-                self.pauses_item_clock(hero_bag, [Some(&seat.stash), courier_bag], k)
+            tick_item_clocks(&mut clocks, |key| {
+                if self.pauses_item_clock(hero_bag, [Some(&seat.stash), courier_bag], key) {
+                    return 0;
+                }
+                1 + seat
+                    .unit
+                    .map_or(0, |hero| self.item_clock_extra_step(hero, key, &entities))
             });
             let cd_rate = seat
                 .unit
@@ -202,7 +242,6 @@ impl World {
             seat.stash.lapse();
         }
         let mut expired = GearExpirations::default();
-        let entities = self.take_entity_snapshot();
         self.lapse_loot(&entities, half);
         for entity in entities.iter().copied() {
             if !self.entities.contains(entity) {
@@ -210,8 +249,11 @@ impl World {
             }
             if let Some(mut clocks) = self.body_item_clocks.remove(entity) {
                 let bag = self.inventory.get(entity);
-                tick_clocks_with_pause(&mut clocks.0, |k| {
-                    self.pauses_item_clock(bag, [None, None], k)
+                tick_item_clocks(&mut clocks.0, |key| {
+                    if self.pauses_item_clock(bag, [None, None], key) {
+                        return 0;
+                    }
+                    1 + self.item_clock_extra_step(entity, key, &entities)
                 });
                 if !clocks.0.is_empty() {
                     self.body_item_clocks.insert(entity, clocks);
@@ -235,6 +277,7 @@ impl World {
             }
             self.tick_bag_clocks(entity, &entities, half, &mut expired);
             self.tick_modifier_clocks(entity, &mut expired);
+            self.tick_toggle_upkeep(entity);
         }
         self.recycle_entity_snapshot(entities);
         for (entity, move_pct, duration_ticks) in expired.consecrated_speed {
@@ -289,8 +332,21 @@ impl World {
             self.owner.get(entity).copied(),
             self.team.get(entity).copied(),
         );
-        let in_water = self.pos(entity).is_some_and(|pos| self.in_water(pos));
-        let enemy_close = self.near_cooldown_acceleration_enemy(entity, entities);
+        let mut extras = [0; rules::INVENTORY_SLOTS];
+        if hero_bag {
+            for (index, stack) in self.active_item_stacks(entity) {
+                if stack.cooldown > 0 {
+                    extras[index] =
+                        self.item_clock_extra_step(entity, item_wait_key(stack.id), entities);
+                }
+            }
+        }
+        let neutral_extra = bag.neutral.as_ref().map_or(0, |neutral| {
+            if neutral.artifact.cooldown == 0 {
+                return 0;
+            }
+            self.item_clock_extra_step(entity, item_wait_key(neutral.artifact.id), entities)
+        });
         let seats = &self.seats;
         let Some(bag) = self.inventory.get_mut_untracked(entity) else {
             return;
@@ -308,13 +364,7 @@ impl World {
             let def = item_def(stack.id);
             let step = cooldown_rate(container, cslot, holder, foreign, stack).step(half);
             if step > 0 {
-                let extra = if hero_bag && enemy_close && in_inventory(cslot) && !muted && !foreign
-                {
-                    def.and_then(|d| d.proximity_cooldown)
-                        .map_or(0, |p| extra_cooldown_tick(self.tick, p.accel_pct))
-                } else {
-                    0
-                };
+                let extra = extras.get(cslot).copied().unwrap_or_default();
                 stack.cooldown = stack.cooldown.saturating_sub(step + extra);
                 if let Some(def) = def
                     && !foreign
@@ -336,16 +386,7 @@ impl World {
                 charges != stack.charges || (muted && stack.mute == 0) || stack.passive_wait == 1;
         }
         if let Some(neutral) = bag.neutral.as_mut() {
-            let water_extra = if neutral.artifact.id == super::item_runtime::neutral::MANA_DRAUGHT
-                && neutral.artifact.cooldown > 0
-                && in_water
-                && let Some(def) = item_def(neutral.artifact.id)
-            {
-                extra_cooldown_tick(self.tick, def.value_int("water_acceleration"))
-            } else {
-                0
-            };
-            neutral.artifact.cooldown = neutral.artifact.cooldown.saturating_sub(1 + water_extra);
+            neutral.artifact.cooldown = neutral.artifact.cooldown.saturating_sub(1 + neutral_extra);
             neutral.artifact.damage_mute = neutral.artifact.damage_mute.saturating_sub(1);
             neutral.enchantment.damage_mute = neutral.enchantment.damage_mute.saturating_sub(1);
             neutral.enchantment.cooldown = neutral.enchantment.cooldown.saturating_sub(1);
@@ -357,40 +398,88 @@ impl World {
         }
     }
 
-    fn near_cooldown_acceleration_enemy(&self, entity: Entity, entities: &[Entity]) -> bool {
-        let Some(((at, side), bag)) = self
-            .pos(entity)
-            .zip(self.team.get(entity))
-            .zip(self.inventory.get(entity))
-        else {
+    fn item_clock_extra_step(&self, entity: Entity, key: ItemId, entities: &[Entity]) -> u32 {
+        use super::item_runtime::neutral::MANA_DRAUGHT;
+        let proximity = self
+            .active_item_stacks(entity)
+            .filter(|(_, stack)| item_wait_key(stack.id) == key)
+            .find_map(|(_, stack)| item_def(stack.id)?.proximity_cooldown);
+        let acceleration = if let Some(proximity) = proximity {
+            if !self.near_cooldown_acceleration_enemy(entity, proximity.radius, entities) {
+                return 0;
+            }
+            proximity.accel_pct
+        } else if key == MANA_DRAUGHT
+            && self
+                .inventory
+                .get(entity)
+                .and_then(|bag| bag.neutral.as_ref())
+                .is_some_and(|neutral| neutral.artifact.id == key)
+            && self.pos(entity).is_some_and(|pos| self.in_water(pos))
+        {
+            item_def(key).map_or(0, |def| def.value_int("water_acceleration"))
+        } else {
+            return 0;
+        };
+        extra_cooldown_tick(self.tick, acceleration)
+    }
+
+    fn near_cooldown_acceleration_enemy(
+        &self,
+        entity: Entity,
+        radius: i32,
+        entities: &[Entity],
+    ) -> bool {
+        let Some((at, side)) = self.pos(entity).zip(self.team.get(entity)) else {
             return false;
         };
-        let radius = bag
-            .slots
-            .iter()
-            .take(rules::INVENTORY_SLOTS)
-            .flatten()
-            .filter(|s| s.cooldown > 0 && s.mute == 0 && !self.item_muted_for(entity, s))
-            .find_map(|s| item_def(s.id)?.proximity_cooldown.map(|p| p.radius));
-        radius.is_some_and(|radius| {
-            let reach = rules::units(radius);
-            entities.iter().copied().any(|other| {
-                other != entity
-                    && self.alive(other)
-                    && self.kind.get(other) == Some(&UnitKind::Hero)
-                    && self.team.get(other).is_some_and(|team| team != side)
-                    && self.pos(other).is_some_and(|p| p.within(at, reach))
-            })
+        let reach = rules::units(radius);
+        entities.iter().copied().any(|other| {
+            other != entity
+                && self.alive(other)
+                && self.kind.get(other) == Some(&UnitKind::Hero)
+                && self.team.get(other).is_some_and(|team| team != side)
+                && self.stats.get(other).is_some_and(|stats| !stats.hides)
+                && self.pos(other).is_some_and(|p| p.within(at, reach))
         })
+    }
+
+    fn tick_toggle_upkeep(&mut self, entity: Entity) {
+        let toggles: Vec<_> = self
+            .modifiers
+            .get(entity)
+            .into_iter()
+            .flat_map(|mods| mods.active())
+            .filter_map(|held| ToggleUpkeep::of(self, entity, held))
+            .collect();
+        for toggle in toggles {
+            let mut ends = !toggle.can_remain;
+            if !ends && toggle.mana_per_second > 0 {
+                let step = bota_core::per_tick(bota_proto::Fixed::from_int(toggle.mana_per_second));
+                ends = self.mana.get(entity).is_none_or(|pool| pool.mana <= step);
+                self.spend_mana(entity, step);
+            }
+            if ends {
+                self.remove_modifiers_where(entity, crate::game::RemovalReason::Expired, |held| {
+                    *held == toggle.held
+                });
+            }
+        }
     }
 
     fn tick_modifier_clocks(&mut self, entity: Entity, expired: &mut GearExpirations) {
         let mut lapsed = false;
         let pause_dilation = self.time_dilation_paused(entity);
+        let disrupted = self.has_effect(entity, EffectId::SHADOW_DEMON_DISRUPTION);
         let (mut stats_changed, mut has_expired) = (false, false);
         if let Some(on_it) = self.modifiers.get_mut_untracked(entity) {
             for held in &mut on_it.0 {
-                if pause_dilation && held.kind.effect_id() == EffectId::TIME_DILATION_SLOW {
+                if (pause_dilation && held.kind.effect_id() == EffectId::TIME_DILATION_SLOW)
+                    || (disrupted
+                        && held
+                            .flags
+                            .has(crate::game::ModifierFlags::PAUSES_WHILE_DISRUPTED))
+                {
                     continue;
                 }
                 held.ticks_left = held.ticks_left.map(|left| left.saturating_sub(1));

@@ -497,6 +497,13 @@ impl World {
             }
         }
 
+        if !excluded
+            && bota_core::ability_def(ability)
+                .is_some_and(|def| def.block == bota_core::BlockTiming::Impact)
+        {
+            self.on_unit_spell_impact(proj.owner, proj.target, ability, reflected);
+        }
+
         // The reflecting shield's bonus as it sent the missile back, not the reflector's now.
         let reflect_amp_pct = if reflected {
             self.take_reflected_debuff_amp(missile)

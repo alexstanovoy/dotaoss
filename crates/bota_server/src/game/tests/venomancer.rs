@@ -367,9 +367,9 @@ fn noxious_plague_dot_aura_spread_and_scepter_upgrade() {
         "Scepter must reduce magic resistance on infected target"
     );
     assert!(
-        f.world
-            .has_effect(foe2, EffectId::VENOMANCER_NOXIOUS_PLAGUE_SECONDARY),
-        "Nearby enemy must receive Noxious Plague slow aura"
+        !f.world
+            .has_effect(foe2, EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS),
+        "A nearby enemy is unaffected until the plague spreads"
     );
 
     let hp_mid = f.hp(f.foe);
@@ -525,9 +525,9 @@ fn gale_decaying_slow_scaled_cast_ranges_and_plague_lotus_level_dedup() {
         .iter()
         .find(|p| p.victim == f.hero)
         .expect("reflected Noxious Plague host");
-    assert_eq!(
-        reflected_host.level, 2,
-        "Lotus-reflected L3 Noxious Plague must retain level 3 (0-indexed 2)"
+    assert!(
+        matches!(reflected_host.dot, ModifierKind::Periodic { amount: 4, .. }),
+        "Lotus reflection keeps rank-three Plague's 4% max-health damage per second"
     );
     f.world.refresh_cooldowns(f.hero, false);
     f.world.fill_pools(f.hero);

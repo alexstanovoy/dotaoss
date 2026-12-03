@@ -1188,7 +1188,6 @@ impl World {
         self.teardown_spirit_breaker(entity, full);
         self.teardown_dazzle(entity, full);
         self.wave5a.clear_for(entity);
-        self.teardown_venomancer(entity, full);
         self.teardown_bounty_hunter(entity, full, reset);
         self.teardown_abaddon(entity, full);
         self.teardown_drow_ranger(entity, full);
@@ -1294,16 +1293,35 @@ impl World {
     }
 
     fn teardown_lingering_modifiers(&mut self, entity: Entity, reset: bool) {
+        self.venomancer.gales.retain(|wave| wave.owner != entity);
+        self.venomancer
+            .plagues
+            .retain(|spread| spread.victim != entity);
         if reset || self.kind.get(entity) == Some(&UnitKind::Hero) {
             let live: Vec<Entity> = self.entities.iter().collect();
             for other in live {
-                self.remove_modifiers_where(other, crate::game::RemovalReason::Teardown, |h| {
-                    h.source == Some(entity)
-                        && (matches!(h.kind, bota_core::ModifierKind::PounceLeash { .. })
-                            || (reset
+                let removed =
+                    self.remove_modifiers_where(other, crate::game::RemovalReason::Teardown, |h| {
+                        h.source == Some(entity)
+                            && (matches!(
+                                h.kind,
+                                bota_core::ModifierKind::PounceLeash { .. }
+                                    | bota_core::ModifierKind::Malefice { .. }
+                            ) || matches!(
+                                h.kind.effect_id(),
+                                bota_proto::EffectId::LVL_PAIN_DEBUFF
+                                    | bota_proto::EffectId::BANE_NIGHTMARE
+                                    | bota_proto::EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY
+                                    | bota_proto::EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
+                                    | bota_proto::EffectId::SONG_OF_THE_SIREN
+                                    | bota_proto::EffectId::SONG_OF_THE_SIREN_HEALING
+                            ) || (reset
                                 && (matches!(h.kind, bota_core::ModifierKind::EssenceShiftDebuff)
                                     || h.kind.effect_id() == bota_proto::EffectId::ECLIPSE)))
-                });
+                    });
+                if removed > 0 {
+                    self.ensure_stats(other);
+                }
                 if reset && let Some(c) = self.contacts.get_mut(other) {
                     c.0.retain(|k| {
                         !(k.source == entity && k.ability == bota_proto::AbilityId::ECLIPSE)
@@ -1345,9 +1363,6 @@ impl World {
             .retain(|&(o, t)| o != entity && t != entity);
         self.razor.storm_surge_cds.retain(|c| c.owner != entity);
         self.sniper.shrapnel_charges.retain(|c| c.owner != entity);
-        self.sniper
-            .assassinate_pending
-            .retain(|&(t, s)| t != entity && s != entity);
         self.item_wave_c
             .echo_cooldowns
             .retain(|&(e, _)| e != entity);
@@ -2110,8 +2125,6 @@ impl World {
     fn step_damage(&mut self, events: &mut Vec<crate::game::Event>) {
         self.settle_false_promises();
         self.parry_incoming_attacks();
-        self.finish_depleted_reactive_bombs();
-        self.burst_bubbles();
         let mut felt = self.drain_damage_waves();
         self.on_damage_dazzle(&mut felt);
         self.note_hurt(&felt);
@@ -2157,7 +2170,6 @@ impl World {
         // beat) is felt in the same tick.
         self.record_lvl_pain_damage(felt);
         self.land_strikes(felt);
-        self.finish_depleted_reactive_bombs();
         self.run_damage_bonus(felt, Self::on_damage_batrider);
         self.on_damage_treant(felt);
         self.return_active_damage(felt);
@@ -2222,7 +2234,6 @@ impl World {
         self.on_damage_kez(felt);
         self.on_damage_corrosive_skin(felt);
         self.steal_spell_life(felt);
-        self.burst_bubbles();
         self.break_on_blows(felt);
         for blow in felt.iter().filter(|blow| blow.amount > 0 && !blow.removal) {
             self.reset_inner_peace(blow.target);
@@ -2296,6 +2307,12 @@ impl World {
                 }
                 HitTrigger::AeonDisk(hero) => self.trigger_aeon_disk(hero),
                 HitTrigger::FowlPlay(hero) => self.trigger_fowl_play(hero),
+                HitTrigger::SpentBubble(unit) => {
+                    self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+                        matches!(held.kind, bota_core::ModifierKind::Spell { ability, amount: 0, .. }
+                            if crate::game::is_bubble(ability))
+                    });
+                }
                 HitTrigger::BorrowedTime(hero) => self.trigger_borrowed_time_dispel(hero),
                 HitTrigger::BorrowedTimeHeal(hero, amount) => {
                     self.apply_borrowed_time_heal(hero, amount)
@@ -2314,12 +2331,15 @@ impl World {
                     effect,
                     absorbed,
                     reflected,
+                    depleted,
                 } => {
                     self.on_barrier_absorbed(target, effect, absorbed, reflected);
+                    if depleted {
+                        self.consume_depleted_kit_barriers(target);
+                    }
                 }
             }
         }
-        self.sync_aphotic_shields_after_hits();
     }
 
     fn amplify_silenced_damage(&mut self) {

@@ -112,9 +112,6 @@ pub struct SniperState {
     /// `(victim, last_tick)` guarding non-stacking Shrapnel DoT across overlapping zones.
     #[state_hash(ext = 0xca)]
     pub shrapnel_last_hit: Vec<(Entity, u32)>,
-    /// `(target, sniper)` impacts that landed this tick, for Assassinate hero-kill refresh.
-    #[state_hash(ext = 0xcb)]
-    pub assassinate_pending: Vec<(Entity, Entity)>,
 }
 
 impl SniperState {
@@ -122,11 +119,8 @@ impl SniperState {
         let Self {
             shrapnel_charges,
             shrapnel_last_hit,
-            assassinate_pending,
         } = self;
-        shrapnel_charges.is_empty()
-            && shrapnel_last_hit.is_empty()
-            && assassinate_pending.is_empty()
+        shrapnel_charges.is_empty() && shrapnel_last_hit.is_empty()
     }
 
     /// Records a Shrapnel DoT hit if `victim` has not been hit within `interval` ticks.

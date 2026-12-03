@@ -229,13 +229,10 @@ impl World {
             return;
         };
         let total = self.lv_int(brewer, &BREWMASTER_CINDER_BREW_V.total_ignite_damage, level);
-        // The DPS is based on the full ignited duration, even when the target ignites late.
-        let duration = self.lv_ticks(brewer, &BREWMASTER_CINDER_BREW_V.duration, level);
-        let seconds = (duration.saturating_add(extra) / rules::TICKS_PER_SECOND).max(1) as i32;
         let burn = ModifierKind::Periodic {
             effect: EffectId::CINDER_BREW_IGNITE,
-            interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: total / seconds,
+            interval_ticks: 8,
+            amount: total,
             kind: DamageKind::Magical,
             is_heal: false,
             lethal: true,

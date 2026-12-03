@@ -26,6 +26,7 @@ mod brewmaster;
 mod bristleback;
 mod broodmother;
 mod bubble;
+pub(crate) use bubble::is_bubble;
 mod buyback;
 pub(crate) mod cast;
 mod cast_helpers;
@@ -252,7 +253,7 @@ pub(crate) use invoker::lay_out_invoked_spells;
 pub(crate) use item_runtime::PathingCapState;
 pub(crate) use item_runtime::SmokeScratch;
 pub use item_runtime::neutral::{
-    MAX_FALLEN_SKIES, MAX_NEUTRAL_DOTS, MAX_PENDULUMS, MAX_SPELLSLINGERS, NeutralItemsState,
+    MAX_FALLEN_SKIES, MAX_PENDULUMS, MAX_SPELLSLINGERS, NeutralItemsState,
 };
 pub use item_runtime::{
     DustZone, GroundDistiller, ItemWaveCState, ItemWaveDState, MAX_DUST_ZONES, MAX_SMOKE_SPREADS,
@@ -295,6 +296,7 @@ pub use shredder::*;
 pub use spawn::*;
 pub use spectre::*;
 pub use spell_block::BlockActivation;
+pub(crate) use stats::StatCurve;
 pub use stats::*;
 pub use storm_spirit::*;
 pub(crate) use strike::InstantAttackSpec;

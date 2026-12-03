@@ -171,7 +171,7 @@ impl World {
                     stacks: new_stacks,
                     max_stacks: shard_max_stacks,
                     per_stack: StatDelta {
-                        str_delta: str_per_stack,
+                        str_tenths: str_per_stack.saturating_mul(10),
                         ..StatDelta::ZERO
                     },
                 },

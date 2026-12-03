@@ -17,7 +17,6 @@ pub struct AphoticShieldTrack {
     pub caster: Entity,
     pub team: Team,
     pub initial_absorb: i32,
-    pub absorbed: i32,
     pub radius: i32,
     pub absorb_to_damage_pct: u16,
     pub absorb_damage_aoe: i32,

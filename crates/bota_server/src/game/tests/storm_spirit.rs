@@ -340,7 +340,7 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
 }
 
 #[test]
-fn galvanized_gains_regen_on_kill_loses_temp_on_death_and_respects_break() {
+fn galvanized_keeps_earned_regen_through_break_and_loses_temp_stacks_on_death() {
     let mut f = HeroTestFixture::new(HeroId::STORM_SPIRIT, 300);
     f.set_level_and_skills(f.hero, 10, [4, 1, 4, 1, 1]);
     let regen_base = stats_of(&f.world, f.hero).mana_regen;
@@ -356,7 +356,7 @@ fn galvanized_gains_regen_on_kill_loses_temp_on_death_and_respects_break() {
         "Galvanized must grant mana regen on enemy hero kill"
     );
 
-    // Break suppresses Galvanized mana regen.
+    // Break only prevents the gain of new stacks.
     f.world.put_modifier(
         f.hero,
         Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(60)),
@@ -364,8 +364,8 @@ fn galvanized_gains_regen_on_kill_loses_temp_on_death_and_respects_break() {
     f.world.refresh_stats();
     assert_eq!(
         stats_of(&f.world, f.hero).mana_regen,
-        regen_base,
-        "Break must suppress Galvanized mana regen"
+        regen_after_kill,
+        "Break preserves Galvanized mana regen from earned stacks"
     );
     f.world
         .remove_modifiers_where(f.hero, RemovalReason::Replaced, |m| {

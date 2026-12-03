@@ -515,7 +515,7 @@ fn chaos_meteor_lands_rolls_and_burns() {
 fn sun_strike_is_global_pure_and_split_between_heroes() {
     let mut fx = invoker(5000);
     invoke(&mut fx, [EXORT, EXORT, EXORT]);
-    let second = fx.spawn_seated(2, Team::Dire, HeroId::AXE, (5000, 50));
+    let second = fx.spawn_seated(2, Team::Dire, HeroId::SVEN, (5000, 50));
     let (hp_a, hp_b) = (fx.hp(fx.foe), fx.hp(second));
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);

@@ -588,9 +588,9 @@ impl World {
                 stacks: heroes_hit,
                 max_stacks: 10,
                 per_stack: StatDelta {
-                    str_delta: per,
-                    agi_delta: per,
-                    int_delta: per,
+                    str_tenths: per.saturating_mul(10),
+                    agi_tenths: per.saturating_mul(10),
+                    int_tenths: per.saturating_mul(10),
                     ..StatDelta::ZERO
                 },
             },

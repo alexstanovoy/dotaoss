@@ -7780,7 +7780,7 @@ fn pugna_nether_ward_kills_caster_before_spell_effect_fires() {
     let mut m = ParityHarness::seeded(
         &[
             (Team::Radiant, HeroId::PUGNA),
-            (Team::Radiant, HeroId::AXE),
+            (Team::Radiant, HeroId::SVEN),
             (Team::Dire, HeroId::LINA),
         ],
         false,
@@ -7788,7 +7788,7 @@ fn pugna_nether_ward_kills_caster_before_spell_effect_fires() {
         21,
     );
     m.prep(0, RIVER, 18, true);
-    // Keep Pugna & Axe far enough from Lina (500u) that nobody auto-attacks Lina before Laguna casts,
+    // Keep Pugna and Sven far enough from Lina (500u) that nobody auto-attacks Lina before Laguna casts,
     // while still inside Nether Ward's 1600u radius and Laguna Blade's 600u cast range.
     m.prep(1, RIVER + Vec2::from_ints(500, 0), 18, false);
     m.prep(2, RIVER + Vec2::from_ints(950, 0), 18, true);
@@ -7815,14 +7815,14 @@ fn pugna_nether_ward_kills_caster_before_spell_effect_fires() {
     m.clear_facts();
     let ward_id = m.hero(0).abilities[usize::from(ward.0)].id;
     let lina_id = m.handle_of_seat(0, 2);
-    let axe_hp_before = m.hero(1).hp;
+    let ally_hp_before = m.hero(1).hp;
     let laguna = ability_slot(m.hero(2), "lina_laguna_blade");
-    let axe = m.handle_of_seat(2, 1);
+    let ally = m.handle_of_seat(2, 1);
     m.order(
         2,
         Order::Cast {
             slot: laguna,
-            target: Target::Unit(axe),
+            target: Target::Unit(ally),
         },
     );
     m.advance(40);
@@ -7845,8 +7845,8 @@ fn pugna_nether_ward_kills_caster_before_spell_effect_fires() {
     );
     assert_eq!(
         m.hero(1).hp,
-        axe_hp_before,
-        "Dota 7.42a: Lethal Nether Ward zap must prevent Laguna Blade from damaging ally (axe before={axe_hp_before}, after={})",
+        ally_hp_before,
+        "Dota 7.42a: Lethal Nether Ward zap must prevent Laguna Blade from damaging ally (ally before={ally_hp_before}, after={})",
         m.hero(1).hp
     );
 }

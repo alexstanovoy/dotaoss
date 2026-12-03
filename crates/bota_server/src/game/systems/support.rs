@@ -150,32 +150,6 @@ impl World {
         }
     }
 
-    /// An active damage block's size on `target`: flat plus a share of `user`'s maximum health,
-    /// less the ranged penalty for a ranged target.
-    fn active_block_amount(
-        &self,
-        user: Entity,
-        target: Entity,
-        block: bota_core::ActiveBlock,
-    ) -> i32 {
-        let caster_max_hp = self
-            .stats
-            .get(user)
-            .map_or(0, |st| st.max_hp.to_int().max(0));
-        let bonus = (i64::from(caster_max_hp) * i64::from(block.caster_max_hp_bp)
-            / i64::from(rules::NOMINAL_BP)) as i32;
-        let ranged = self
-            .stats
-            .get(target)
-            .is_some_and(|st| st.projectile_speed.is_some());
-        let total = block.flat.saturating_add(bonus);
-        if ranged {
-            total.saturating_sub(block.ranged_penalty).max(0)
-        } else {
-            total.max(0)
-        }
-    }
-
     /// Lays one of an item's modifier templates on `target`, as a use by `user`; one that steals
     /// movement starts stealing when it is new.
     pub(crate) fn grant_modifier(
@@ -208,11 +182,6 @@ impl World {
             .get(target)
             .is_some_and(|on_it| on_it.active().any(matches_grant));
         let mut kind = template.kind(item, index, self.tick, false);
-        if let Some(block) = template.active_damage_block
-            && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
-        {
-            *amount = self.active_block_amount(user, target, block);
-        }
         if template.continuous_dispel
             && !self.blocks_instant_effect(target, template.pierces_immunity)
         {
@@ -530,22 +499,7 @@ impl World {
             self.stack_item_buff(user, target, item, steal.debuff, 1, def);
         }
         if !enemies.is_empty() {
-            let template = def.modifiers[usize::from(steal.buff)];
-            let kind = ModifierKind::ItemBuff {
-                item,
-                index: steal.buff,
-                amount: enemies.len() as i32,
-                since: self.tick,
-            };
-            self.put_modifier(
-                user,
-                Modifier::new(
-                    kind,
-                    Some(user),
-                    Some(Inflictor::Item(item)),
-                    Some(template.ticks),
-                ),
-            );
+            self.stack_item_buff(user, user, item, steal.buff, enemies.len() as i32, def);
         }
     }
 

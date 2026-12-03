@@ -694,6 +694,7 @@ fn assert_carries_its_values(item: ItemId, bare: Stats) {
             }
             "manacost_reduction" => {
                 expected.mana_cost_rate_bp = expected.mana_cost_rate_bp * (100 - value.int()) / 100;
+                expected.mana_loss_rate_bp = expected.mana_loss_rate_bp * (100 - value.int()) / 100;
             }
             // The buyer is a ranged hero: it reads `movement_speed_percent_bonus`.
             "movement_speed_percent_bonus_melee" => {}

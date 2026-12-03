@@ -37,6 +37,7 @@ pub(crate) struct FallenBody {
     pub killer: Option<Entity>,
     pub role: Option<HeroBodyRole>,
     pub cause: DeathCause,
+    pub(crate) respawn_elapsed: u32,
 }
 
 impl FallenBody {
@@ -229,6 +230,7 @@ impl World {
             killer,
             role: self.hero_body_role.get(body).copied(),
             cause,
+            respawn_elapsed: 0,
         }
     }
 
@@ -544,6 +546,15 @@ impl World {
         self.on_death_sand_king(body);
         self.on_hero_death_silencer(fallen, credited_hero.or(killer));
         self.preserve_tempest_double_spells(fallen);
+        for unit in fallen.bodies() {
+            self.remove_modifiers_where(unit, crate::game::RemovalReason::Death, |held| {
+                matches!(
+                    held.kind.effect_id(),
+                    bota_proto::EffectId::ENIGMA_MALEFICE
+                        | bota_proto::EffectId::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
+                )
+            });
+        }
         self.teardown_unit_combat_state(fallen.root, crate::game::TeardownReason::Death);
         self.drop_owned_on_death(fallen);
         self.shatter_crystal_clone(body);
@@ -581,7 +592,7 @@ impl World {
     fn feel_fall_by_kits(&mut self, fallen: &FallenBody, credit: &FallCredit) {
         let (body, killer) = (fallen.body, credit.killer);
         self.on_death_necrophos(fallen, killer, credit.scythe);
-        self.on_death_sniper(body, killer);
+        self.on_hero_kill(fallen.root, credit.credited_hero);
         self.on_unit_death_wraith_king(body, credit.attribution);
         self.on_death_lich(body, killer);
         self.on_unit_death_mars(fallen);
@@ -594,6 +605,15 @@ impl World {
         self.on_unit_death_kotl(body);
         self.on_unit_death_elder_titan(body);
         self.on_hero_death_ringmaster(fallen);
+    }
+
+    fn on_hero_kill(&mut self, victim: Entity, killer: Option<Entity>) {
+        if let Some(killer) = killer
+            && self.is_non_illusion_hero(victim)
+            && self.foes(killer, victim)
+        {
+            self.refresh_assassinate_on_hero_kill(killer);
+        }
     }
 
     /// The bounty and experience of a fall, centred where its body fell, its assists, and what
@@ -656,6 +676,7 @@ impl World {
         self.bury_seat(
             entity,
             credit.killer_team.filter(|_| credit.killer != Some(entity)),
+            fallen.respawn_elapsed,
         );
         self.on_hero_death_vengefulspirit(
             fallen,
@@ -702,7 +723,7 @@ impl World {
         bits
     }
 
-    fn bury_seat(&mut self, entity: Entity, killer_team: Option<Team>) {
+    fn bury_seat(&mut self, entity: Entity, killer_team: Option<Team>, respawn_elapsed: u32) {
         let by_neutrals = killer_team == Some(Team::Neutral);
         let mut fallen_hero_team = None;
         for index in 0..self.seats.len() {
@@ -778,8 +799,11 @@ impl World {
                         );
                     }
                 }
-                let (wait, dirge_triggered) =
-                    self.adjust_respawn_ceaseless_dirge(entity, index, wait);
+                let (wait, dirge_triggered) = self.adjust_respawn_ceaseless_dirge(
+                    entity,
+                    index,
+                    wait.saturating_sub(respawn_elapsed).max(1),
+                );
                 self.lay_hero_down(index, wait);
                 if dirge_triggered {
                     self.mark_ceaseless_dirge_pending(entity, wait);
@@ -854,7 +878,12 @@ impl World {
     ///
     /// A linked body falls with its whole group: Wraith Delay on any Meepo ends in every
     /// Meepo's death, for one kill.
-    pub(crate) fn bury_wraith_expired(&mut self, entity: Entity, killer: Option<Entity>) {
+    pub(crate) fn bury_wraith_expired(
+        &mut self,
+        entity: Entity,
+        killer: Option<Entity>,
+        duration: u32,
+    ) {
         if !self.entities.contains(entity) {
             return;
         }
@@ -865,7 +894,8 @@ impl World {
         self.avenge(&fallen);
         let prepared = self.prepare_specialist_deaths(fallen);
         let mut events = Vec::new();
-        for fallen in prepared.reports {
+        for mut fallen in prepared.reports {
+            fallen.respawn_elapsed = duration;
             if !self.entities.contains(fallen.root) {
                 continue;
             }

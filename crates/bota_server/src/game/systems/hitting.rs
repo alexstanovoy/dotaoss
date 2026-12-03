@@ -165,6 +165,7 @@ pub(crate) enum HitTrigger {
     BorrowedTimeHeal(Entity, i32),
     Carapace(crate::game::CarapaceTrigger),
     Objurgation(Entity),
+    SpentBubble(Entity),
     FireShield {
         target: Entity,
         caster: Entity,
@@ -175,6 +176,7 @@ pub(crate) enum HitTrigger {
         effect: EffectId,
         absorbed: i32,
         reflected: bool,
+        depleted: bool,
     },
 }
 
@@ -642,9 +644,7 @@ impl World {
         else {
             return 0;
         };
-        let key = "bonus_damage_pct";
-        let pct = def.curio_value(key, def.value_int(key), self.neutral_potency_mult(source));
-        pct.saturating_mul(rules::NOMINAL_BP) / 100
+        def.curio_value_bp("bonus_damage_pct", self.neutral_potency_mult(source))
     }
 }
 
@@ -1435,11 +1435,13 @@ impl HitCx<'_> {
             illusion,
             rng,
             prd,
+            stats,
             ..
         } = self;
         let blocked_off = blocked_attack(
             blow,
             stat,
+            stats,
             modifiers.get(blow.target),
             abilities.get(blow.target),
             kind,
@@ -3134,6 +3136,9 @@ fn absorb_barrier(
         } if tier == BarrierKind::Magical && super::bubble::is_bubble(*ability) => {
             let mut remaining = i32::from(*amount);
             let absorbed = soak_capacity(&mut remaining, taken);
+            if remaining == 0 && *amount != 0 {
+                triggers.push(HitTrigger::SpentBubble(blow.target));
+            }
             *amount = remaining as u16;
             absorbed
         }
@@ -3169,6 +3174,7 @@ fn absorb_barrier(
                     effect: *effect,
                     absorbed: absorbed.ceil(),
                     reflected: blow.flags().intersects(DamageFlags::REFLECTION),
+                    depleted: crate::game::depleted_kit_barrier(held),
                 });
             }
             absorbed
@@ -3262,6 +3268,7 @@ fn riding_magic(attack: &Hit, damage: i32, inflictor: Inflictor, amp_bp: i32) ->
 fn blocked_attack(
     blow: Hit,
     target: &Stats,
+    stats: &Table<Stats>,
     on_target: Option<&Modifiers>,
     target_abilities: Option<&crate::game::AbilityBook>,
     kinds: &Table<UnitKind>,
@@ -3287,13 +3294,41 @@ fn blocked_attack(
         on_target.map_or(0, |m| m.count_of(ModifierKind::leviathans_catch))
     };
     let (_, _, catch_block_bonus) = bota_core::leviathans_catch_bonuses(catch_stacks);
-    let item_block = roll_damage_block(
-        blow.target,
-        &target.damage_blocks,
-        catch_block_bonus,
-        rng,
-        prd,
-    );
+    let mut blocks = target.damage_blocks;
+    for held in on_target.into_iter().flat_map(|mods| mods.active()) {
+        let Some(block) = crate::game::checked_item_modifier(held.kind)
+            .and_then(|template| template.active_damage_block)
+        else {
+            continue;
+        };
+        let hp = held
+            .source
+            .and_then(|source| stats.get(source))
+            .map_or(Fixed::ZERO, |stats| stats.max_hp);
+        let curve = super::stats::StatCurve::of(held);
+        let extra = i64::from(curve.health_factor(Fixed::ZERO, hp).raw)
+            * i64::from(block.caster_max_hp_bp)
+            / (i64::from(Fixed::ONE.raw) * i64::from(rules::NOMINAL_BP));
+        let penalty = if target.projectile_speed.is_some() {
+            block.ranged_penalty
+        } else {
+            0
+        };
+        let amount = block
+            .flat
+            .saturating_add(extra as i32)
+            .saturating_sub(penalty);
+        if amount > 0 {
+            bota_core::push_damage_block(
+                &mut blocks,
+                bota_core::DamageBlock {
+                    chance: Odds::ALWAYS,
+                    amount,
+                },
+            );
+        }
+    }
+    let item_block = roll_damage_block(blow.target, &blocks, catch_block_bonus, rng, prd);
     let kraken_level = if is_illusion {
         0
     } else {

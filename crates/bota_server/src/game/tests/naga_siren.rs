@@ -391,6 +391,8 @@ fn naga_siren_song_of_the_siren_sleep_heal_shard_cancel_and_reset() {
     fx.cast(0, SONG, Target::None);
     fx.step(2);
     assert!(!fx.has_effect(fx.hero, EffectId::SONG_OF_THE_SIREN_AURA));
+    assert!(fx.has_effect(fx.foe, EffectId::SONG_OF_THE_SIREN));
+    fx.step(10);
     assert!(!fx.has_effect(fx.foe, EffectId::SONG_OF_THE_SIREN));
 
     let cd_before = fx
@@ -467,7 +469,7 @@ fn naga_siren_song_starts_sleep_when_bkb_ends_and_accepts_ensnare_orders() {
     fx.step(20);
     assert!(fx.world.rooted(fx.foe));
     fx.cast(0, SONG, Target::None);
-    fx.step(4);
+    fx.step(12);
     assert!(!fx.world.held(fx.foe));
     assert!(fx.world.rooted(fx.foe));
 }
@@ -496,10 +498,12 @@ fn naga_siren_song_keeps_independent_sources_and_death_releases_the_casters_only
         .push_hit(Some(fx.foe), fx.hero, 10_000, DamageKind::Pure, None);
     fx.step(1);
     assert!(!fx.world.alive(fx.hero));
+    assert_eq!(sleepers(&fx), 2);
+    fx.step(12);
     assert_eq!(sleepers(&fx), 1);
     assert!(fx.world.held(fx.foe));
     fx.cast(2, SONG, Target::None);
-    fx.step(3);
+    fx.step(12);
     assert_eq!(sleepers(&fx), 0);
     assert!(!stats_of(&fx.world, fx.foe).invulnerable);
 }

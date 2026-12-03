@@ -1302,14 +1302,8 @@ fn crozier_movement_steal_stacks_sharing_radius_snapshot_and_immunity() {
     assert_eq!((a.stacks(0, buff), a.stacks(2, debuff)), (Some(1), Some(1)));
     let ms1 = a.stats(0).move_speed;
     a.step(steal.period);
-    assert_eq!(
-        (
-            a.stacks(0, buff),
-            a.stacks(2, debuff),
-            a.stats(0).move_speed
-        ),
-        (Some(1), Some(2), ms1)
-    );
+    assert_eq!((a.stacks(0, buff), a.stacks(2, debuff)), (Some(2), Some(2)));
+    assert!(a.stats(0).move_speed > ms1);
 
     let mut b = Arena::new();
     b.give(0, "item_crellas_crozier");

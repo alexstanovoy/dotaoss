@@ -137,7 +137,6 @@ fn enigma_malefice_procs_dispel_bkb_linkens_lotus_shard_and_l25() {
     f.world.enigma.eidolons.clear();
     f.world
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Dispelled, |_| true);
-    f.world.enigma.malefices.clear();
     give_item(&mut f.world, f.foe, SlotId(1), ItemId::LINKENS_SPHERE);
     f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(q_slot)].cooldown = 0;
     f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
@@ -148,7 +147,7 @@ fn enigma_malefice_procs_dispel_bkb_linkens_lotus_shard_and_l25() {
     assert!(
         f.hp(f.foe) >= hp_linkens
             && !is_stunned(&f.world, f.foe)
-            && f.world.enigma.malefices.is_empty(),
+            && !f.has_effect(f.foe, bota_proto::EffectId::ENIGMA_MALEFICE),
         "Linken's Sphere must block Malefice"
     );
 
@@ -169,10 +168,11 @@ fn enigma_malefice_procs_dispel_bkb_linkens_lotus_shard_and_l25() {
     );
     assert_eq!(
         f.world
-            .enigma
-            .malefices
-            .iter()
-            .filter(|m| m.target == f.hero)
+            .modifiers
+            .get(f.hero)
+            .unwrap()
+            .active()
+            .filter(|held| held.kind.effect_id() == bota_proto::EffectId::ENIGMA_MALEFICE)
             .count(),
         1,
         "Lotus Orb must reflect Malefice exactly ONCE"

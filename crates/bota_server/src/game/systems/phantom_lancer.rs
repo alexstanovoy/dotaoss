@@ -858,7 +858,7 @@ impl World {
         let boost = Mk::stat_mod(
             Ef::PHANTOM_RUSH_BOOST,
             StatDelta {
-                agi_delta: self.lv_int(owner, &d.bonus_agility, lvl) as i16,
+                agi_tenths: (self.lv_int(owner, &d.bonus_agility, lvl) * 10) as i16,
                 evasion_pct: self.lv_int(owner, &d.evasion, lvl) as i16,
                 ..StatDelta::ZERO
             },

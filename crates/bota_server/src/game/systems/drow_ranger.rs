@@ -869,7 +869,7 @@ impl World {
                         effect: Ef::PRECISION_AURA_BUFF,
                         delta,
                         ..
-                    } => Some(i32::from(delta.agi_delta)),
+                    } => Some(i32::from(delta.agi_tenths) / 10),
                     _ => None,
                 })
             })
@@ -920,7 +920,7 @@ impl World {
                 Mk::stat_mod(
                     Ef::PRECISION_AURA_BUFF,
                     StatDelta {
-                        agi_delta: agi,
+                        agi_tenths: agi.saturating_mul(10),
                         ..StatDelta::ZERO
                     },
                     ModFlags::NONE,

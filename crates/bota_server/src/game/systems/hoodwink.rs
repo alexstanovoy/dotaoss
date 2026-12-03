@@ -717,54 +717,51 @@ impl World {
         true
     }
 
-    /// On-damage hook: when an enemy damages a Decoy illusion, detonate it into a tree +
-    /// counter-Bushwhack!
+    /// A direct attack on a Decoy triggers its counter.
     pub(crate) fn on_damage_hoodwink(&mut self, felt: &[Landed]) {
-        if self.hoodwink.decoys.is_empty() {
+        if !self.hoodwink.decoys.is_empty() {
+            for blow in felt {
+                if blow.attack
+                    && blow.dealt > 0
+                    && let Some(attacker) = blow.source
+                {
+                    self.trigger_hoodwink_decoy(attacker, blow.target);
+                }
+            }
+        }
+    }
+
+    pub(super) fn trigger_hoodwink_decoy(&mut self, caster: Entity, target: Entity) {
+        let Some(index) = self
+            .hoodwink
+            .decoys
+            .iter()
+            .position(|entry| entry.illusion == target && self.foes(entry.owner, caster))
+        else {
             return;
-        }
-        let mut to_detonate = Vec::new();
-        for blow in felt {
-            if blow.dealt <= 0 {
-                continue;
-            }
-            let matched = self
-                .hoodwink
-                .decoys
-                .iter()
-                .position(|d| d.illusion == blow.target)
-                .filter(|&pos| {
-                    let owner = self.hoodwink.decoys[pos].owner;
-                    blow.source.is_some_and(|src| self.foes(owner, src))
-                });
-            if let Some(pos) = matched {
-                let entry = self.hoodwink.decoys.remove(pos);
-                to_detonate.push(entry);
-            }
-        }
-        for decoy in to_detonate {
-            let Some(pos) = self.pos(decoy.illusion) else {
-                continue;
-            };
-            self.despawn(decoy.illusion);
-            self.trees.plant_kind(
-                pos,
-                self.tick.saturating_add(ACORN_TREE_DURATION_TICKS),
-                bota_proto::TreeKind::Acorn,
-            );
-            self.lay_sight_block();
-            self.lay_passability();
-            let bw_lvl = self
-                .carried_level(decoy.owner, Ab::HOODWINK_BUSHWHACK)
-                .saturating_sub(1);
-            self.detonate_bushwhack(
-                decoy.owner,
-                pos,
-                decoy.detonate_radius,
-                usize::from(bw_lvl),
-                Some(u32::from(decoy.stun_ticks)),
-            );
-        }
+        };
+        let decoy = self.hoodwink.decoys.remove(index);
+        let Some(pos) = self.pos(decoy.illusion) else {
+            return;
+        };
+        self.despawn(decoy.illusion);
+        self.trees.plant_kind(
+            pos,
+            self.tick.saturating_add(ACORN_TREE_DURATION_TICKS),
+            bota_proto::TreeKind::Acorn,
+        );
+        self.lay_sight_block();
+        self.lay_passability();
+        let bw_lvl = self
+            .carried_level(decoy.owner, Ab::HOODWINK_BUSHWHACK)
+            .saturating_sub(1);
+        self.detonate_bushwhack(
+            decoy.owner,
+            pos,
+            decoy.detonate_radius,
+            usize::from(bw_lvl),
+            Some(u32::from(decoy.stun_ticks)),
+        );
     }
 
     /// Shard — Hunter's Boomerang: throws a curved returning boomerang dealing Magical damage

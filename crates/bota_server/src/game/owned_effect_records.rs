@@ -14,6 +14,10 @@ use crate::game::{
     SplitEarthPulse, World,
 };
 
+use crate::game::{LvlPainCurse, MAX_TERRORIZES, TerrorizeFlight};
+
+const MAX_LVL_PAIN_CURSES: usize = bota_proto::limits::MAX_SEATS.pow(2);
+
 pub(in crate::game) trait OwnedRecord<const CAPACITY: usize>: Sized {
     fn pool(records: &mut OwnedEffectRecords) -> &mut OwnedEffectPool<Self, CAPACITY>;
     fn owner_and_team(&self) -> (Entity, Team);
@@ -173,6 +177,8 @@ owned_record_pools! {
     17, vortices: IceVortexZone, MAX_ICE_VORTICES, owner, team;
     18, ground_zones: GroundZone, MAX_GROUND_ZONES, owner, team;
     20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team;
+    21, terrorizes: TerrorizeFlight, MAX_TERRORIZES, caster, team;
+    22, lvl_pain_curses: LvlPainCurse, MAX_LVL_PAIN_CURSES, caster, team;
 }
 
 impl World {

@@ -17,6 +17,22 @@ pub fn control_effect(control: Control) -> EffectId {
     }
 }
 
+/// Delay before the first beat of a repeating effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TickPhase {
+    Immediate,
+    Delayed,
+}
+
+impl TickPhase {
+    pub const fn delay(self, interval: u16) -> u16 {
+        match self {
+            Self::Immediate => 0,
+            Self::Delayed => interval,
+        }
+    }
+}
+
 /// Periodic tick cadence for DoT/HoT modifiers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -28,17 +44,27 @@ pub enum TickSchedule {
     ImmediateNoFinal = 1,
     /// Fires at `0, I, ..., N*I` (`N+1` beats), including both impact and expiry boundary beats.
     ImmediateAndFinal = 2,
+    /// Distribute a fixed number of pulses across the resolved duration.
+    OverPulses = 3,
 }
 
 impl TickSchedule {
     pub const fn fires_final(self) -> bool {
-        matches!(self, Self::AfterInterval | Self::ImmediateAndFinal)
+        !matches!(self, Self::ImmediateNoFinal)
+    }
+
+    pub const fn phase(self) -> TickPhase {
+        match self {
+            Self::ImmediateNoFinal | Self::ImmediateAndFinal => TickPhase::Immediate,
+            Self::AfterInterval | Self::OverPulses => TickPhase::Delayed,
+        }
     }
 
     pub const fn from_bits(bits: u8) -> Self {
         match bits {
             1 => Self::ImmediateNoFinal,
             2 => Self::ImmediateAndFinal,
+            3 => Self::OverPulses,
             _ => Self::AfterInterval,
         }
     }
@@ -84,18 +110,20 @@ pub struct StatDelta {
     pub hp_regen_tenths: i16,
     /// Additional health regeneration in hundredths per second.
     pub hp_regen_hundredths: i16,
-    /// Mana regeneration delta in tenths per second (e.g., `+20` = `+2.0` MP/s).
-    pub mana_regen_tenths: i16,
+    /// Max-health regeneration per second in hundredths of a percentage point.
+    pub hp_regen_pct: i16,
+    /// Mana regeneration delta in hundredths per second.
+    pub mana_regen_hundredths: i16,
     /// Attack range delta in world units.
     pub attack_range: i16,
     /// Cast range delta in world units.
     pub cast_range: i16,
-    /// Strength attribute delta.
-    pub str_delta: i16,
-    /// Agility attribute delta.
-    pub agi_delta: i16,
-    /// Intelligence attribute delta.
-    pub int_delta: i16,
+    /// Strength delta in tenths.
+    pub str_tenths: i16,
+    /// Agility delta in tenths.
+    pub agi_tenths: i16,
+    /// Intelligence delta in tenths.
+    pub int_tenths: i16,
     /// Incoming damage amplification delta in percentage points (positive increases damage taken,
     /// negative reduces damage taken).
     pub incoming_damage_pct: i16,
@@ -131,12 +159,13 @@ impl StatDelta {
         evasion_pct: 0,
         hp_regen_tenths: 0,
         hp_regen_hundredths: 0,
-        mana_regen_tenths: 0,
+        hp_regen_pct: 0,
+        mana_regen_hundredths: 0,
         attack_range: 0,
         cast_range: 0,
-        str_delta: 0,
-        agi_delta: 0,
-        int_delta: 0,
+        str_tenths: 0,
+        agi_tenths: 0,
+        int_tenths: 0,
         incoming_damage_pct: 0,
         incoming_damage_bp: 0,
         outgoing_damage_pct: 0,
@@ -173,12 +202,13 @@ impl StatDelta {
             evasion_pct: scale_i16(self.evasion_pct, stacks),
             hp_regen_tenths: scale_i16(self.hp_regen_tenths, stacks),
             hp_regen_hundredths: scale_i16(self.hp_regen_hundredths, stacks),
-            mana_regen_tenths: scale_i16(self.mana_regen_tenths, stacks),
+            hp_regen_pct: scale_i16(self.hp_regen_pct, stacks),
+            mana_regen_hundredths: scale_i16(self.mana_regen_hundredths, stacks),
             attack_range: scale_i16(self.attack_range, stacks),
             cast_range: scale_i16(self.cast_range, stacks),
-            str_delta: scale_i16(self.str_delta, stacks),
-            agi_delta: scale_i16(self.agi_delta, stacks),
-            int_delta: scale_i16(self.int_delta, stacks),
+            str_tenths: scale_i16(self.str_tenths, stacks),
+            agi_tenths: scale_i16(self.agi_tenths, stacks),
+            int_tenths: scale_i16(self.int_tenths, stacks),
             incoming_damage_pct: scale_i16(self.incoming_damage_pct, stacks),
             incoming_damage_bp: self.incoming_damage_bp.saturating_mul(stacks as i32),
             outgoing_damage_pct: scale_i16(self.outgoing_damage_pct, stacks),
@@ -200,6 +230,7 @@ pub struct PeriodicStats {
     pub incoming_damage_pct: i16,
     pub hp_regen_tenths: i16,
     pub heal_amp_pct: i16,
+    pub magic_resist_pct: i16,
 }
 
 impl PeriodicStats {
@@ -210,6 +241,7 @@ impl PeriodicStats {
         incoming_damage_pct: 0,
         hp_regen_tenths: 0,
         heal_amp_pct: 0,
+        magic_resist_pct: 0,
     };
 
     pub const fn delta(self) -> StatDelta {
@@ -220,6 +252,7 @@ impl PeriodicStats {
             incoming_damage_pct: self.incoming_damage_pct,
             hp_regen_tenths: self.hp_regen_tenths,
             heal_amp_pct: self.heal_amp_pct,
+            magic_resist_pct: self.magic_resist_pct,
             ..StatDelta::ZERO
         }
     }
@@ -1210,6 +1243,16 @@ macro_rules! with_modifier_kinds {
             Marker { effect: EffectId },
             273 =>
             Track { damage_amp_pct: i16, full_vision: bool },
+            274 => VilePhialCounter { stacks: u8, max_potency_bp: u16 },
+            275 => FatalBonds { group_id: u32, share_pct: u8 },
+            276 => Malefice {
+                since: u32,
+                interval_ticks: u16,
+                damage: i32,
+                damage_amp_bp: i32,
+                stun_ticks: u16,
+                eidolon_spawns: u8,
+            },
         }
     };
 }
@@ -1562,6 +1605,9 @@ impl ModifierKind {
             ModifierKind::EarthshockHop { .. } => EffectId::EARTHSHOCK_MOVE,
             ModifierKind::InfestHost { .. } => EffectId::INFEST_EFFECT,
             ModifierKind::BoneChill { .. } => EffectId::BONE_CHILL_DEBUFF,
+            ModifierKind::VilePhialCounter { .. } => EffectId::VILE_PHIAL_COUNTER,
+            ModifierKind::FatalBonds { .. } => EffectId::FATAL_BONDS,
+            ModifierKind::Malefice { .. } => EffectId::ENIGMA_MALEFICE,
             ModifierKind::ColdFeet { .. } => EffectId::COLD_FEET,
             ModifierKind::IceBlast { .. } => EffectId::ICE_BLAST,
             ModifierKind::ThunderStrike { .. } => EffectId::THUNDER_STRIKE,
@@ -1658,7 +1704,15 @@ impl ModifierKind {
     /// Periodic tick cadence for DoT/HoT modifiers.
     pub const fn tick_schedule(self) -> TickSchedule {
         match self {
-            ModifierKind::ViperStrike { .. } => TickSchedule::ImmediateNoFinal,
+            ModifierKind::ViperStrike { .. }
+            | ModifierKind::Periodic {
+                effect: EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
+                ..
+            } => TickSchedule::ImmediateNoFinal,
+            ModifierKind::Periodic {
+                effect: EffectId::CINDER_BREW_IGNITE,
+                ..
+            } => TickSchedule::OverPulses,
             ModifierKind::BloodslingerDebuff { .. } | ModifierKind::BloodGrenade { .. } => {
                 TickSchedule::ImmediateAndFinal
             }
@@ -1712,6 +1766,11 @@ impl ModifierKind {
             | ModifierKind::Frostbite { .. }
             | ModifierKind::FreezingField { .. }
             | ModifierKind::CrystalCloneStatue { .. }
+            | ModifierKind::Malefice { .. }
+            | ModifierKind::StatMod {
+                effect: EffectId::SONG_OF_THE_SIREN_AURA | EffectId::BANE_NIGHTMARE,
+                ..
+            }
             | ModifierKind::Periodic { .. } => true,
             _ => false,
         }
@@ -2000,6 +2059,7 @@ impl ModifierKind {
             ModifierKind::UnholyStrength { ramp_ticks, .. } => Some(ramp_ticks as u32),
             ModifierKind::Shadowraze { stacks, .. } => Some(stacks as u32),
             ModifierKind::MeatShield { amount } => Some(amount as u32),
+            ModifierKind::VilePhialCounter { stacks, .. } => Some(stacks as u32),
             ModifierKind::FleshHeap { count }
             | ModifierKind::FountainDamage { stacks: count }
             | ModifierKind::Souls { count }

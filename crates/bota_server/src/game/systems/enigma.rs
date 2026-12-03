@@ -19,24 +19,9 @@ use bota_core::heroes::enigma::data::{
     ENIGMA_MIDNIGHT_PULSE_V,
 };
 
-const MAX_MALEFICES: usize = 24;
 const MAX_EIDOLONS_PER_OWNER: usize = 18;
 const MAX_EIDOLONS_GLOBAL: usize = 64;
 const MAX_BLACK_HOLES: usize = 10;
-
-/// Active Malefice repeating stun/damage instance tracker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct MaleficeTrack {
-    pub caster: Entity,
-    pub target: Entity,
-    pub instances_left: u8,
-    pub tick_rate: u16,
-    pub next_tick_in: u16,
-    pub stun_ticks: u16,
-    pub damage: i32,
-    pub damage_amp_bp: i32,
-    pub eidolon_spawns: u8,
-}
 
 /// Tracked Eidolon summon for split-after-6-attacks mechanic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -74,7 +59,6 @@ pub struct BlackHoleChannel {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x61)]
 pub struct EnigmaState {
-    pub malefices: Vec<MaleficeTrack>,
     pub eidolons: Vec<EidolonTrack>,
     pub black_holes: Vec<BlackHoleChannel>,
 }
@@ -82,11 +66,10 @@ pub struct EnigmaState {
 impl EnigmaState {
     pub fn is_idle(&self) -> bool {
         let Self {
-            malefices,
             eidolons,
             black_holes,
         } = self;
-        malefices.is_empty() && eidolons.is_empty() && black_holes.is_empty()
+        eidolons.is_empty() && black_holes.is_empty()
     }
 }
 impl World {
@@ -143,65 +126,42 @@ impl World {
         let Some(uc) = self.validate_unit_cast(caster, Ab::MALEFICE, target, None, false) else {
             return false;
         };
-        let tick_rate = self
-            .lv_ticks(caster, &ENIGMA_MALEFICE_V.tick_rate, lvl)
+        let data = &ENIGMA_MALEFICE_V;
+        let interval_ticks = self
+            .lv_ticks(caster, &data.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let stun_ticks = self
-            .lv_ticks(caster, &ENIGMA_MALEFICE_V.stun_duration, lvl)
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let damage = self.lv_int(caster, &ENIGMA_MALEFICE_V.damage, lvl);
         let instances = self
-            .lv_int(caster, &ENIGMA_MALEFICE_V.stun_instances, lvl)
-            .clamp(1, i32::from(u8::MAX)) as u8;
-        let eidolon_spawns = self
-            .lv_int(caster, &ENIGMA_MALEFICE_V.eidolon_spawns_per_tick, lvl)
-            .clamp(0, i32::from(u8::MAX)) as u8;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-
-        // Fire instance 1 immediately.
-        self.fire_malefice_proc(caster, uc.target, damage, amp, stun_ticks, eidolon_spawns);
-
-        // Schedule remaining instances with Basic-dispellable tracker modifier.
-        let remaining = instances.saturating_sub(1);
-        if remaining > 0 {
-            let total_dur = u32::from(remaining) * u32::from(tick_rate) + 1;
-            self.apply_ability_stat_mod(
-                uc.target,
-                Mk::state(Ef::ENIGMA_MALEFICE, ModFlags::NONE),
-                Some(caster),
-                Ab::MALEFICE,
-                Some(total_dur),
-            );
-            self.enigma
-                .malefices
-                .retain(|m| !(m.caster == caster && m.target == uc.target));
-            if self.enigma.malefices.len() >= MAX_MALEFICES {
-                self.enigma.malefices.remove(0);
-            }
-            self.enigma.malefices.push(MaleficeTrack {
-                caster,
-                target: uc.target,
-                instances_left: remaining,
-                tick_rate,
-                next_tick_in: tick_rate,
-                stun_ticks,
-                damage,
-                damage_amp_bp: amp,
-                eidolon_spawns,
-            });
-        }
+            .lv_int(caster, &data.stun_instances, lvl)
+            .clamp(1, i32::from(u8::MAX)) as u32;
+        let kind = Mk::Malefice {
+            since: self.tick,
+            interval_ticks,
+            damage: self.lv_int(caster, &data.damage, lvl),
+            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
+            stun_ticks: self
+                .lv_ticks(caster, &data.stun_duration, lvl)
+                .clamp(1, u32::from(u16::MAX)) as u16,
+            eidolon_spawns: self
+                .lv_int(caster, &data.eidolon_spawns_per_tick, lvl)
+                .clamp(0, i32::from(u8::MAX)) as u8,
+        };
+        let duration = (instances - 1) * u32::from(interval_ticks) + 1;
+        self.apply_ability_mod(uc.target, kind, Some(caster), Ab::MALEFICE, Some(duration));
+        self.pulse_malefice(caster, uc.target, kind);
         true
     }
 
-    fn fire_malefice_proc(
-        &mut self,
-        caster: Entity,
-        target: Entity,
-        damage: i32,
-        amp: i32,
-        stun_ticks: u16,
-        eidolon_spawns: u8,
-    ) {
+    pub(super) fn pulse_malefice(&mut self, caster: Entity, target: Entity, malefice: Mk) {
+        let Mk::Malefice {
+            damage,
+            damage_amp_bp: amp,
+            stun_ticks,
+            eidolon_spawns,
+            ..
+        } = malefice
+        else {
+            return;
+        };
         if !self.alive(target) {
             return;
         }
@@ -217,6 +177,15 @@ impl World {
             Ab::MALEFICE,
             Some(u32::from(stun_ticks)),
         );
+        self.spawn_malefice_eidolons(caster, target, eidolon_spawns);
+    }
+
+    pub(super) fn spawn_malefice_eidolons(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        eidolon_spawns: u8,
+    ) {
         if eidolon_spawns > 0
             && self.is_hero(target)
             && self.alive(caster)
@@ -711,9 +680,8 @@ impl World {
         }
     }
 
-    /// Per-tick Enigma update: Malefice ticks, Event Horizon aura, and dead Eidolon pruning.
+    /// Per-tick Enigma update: Event Horizon aura and dead Eidolon pruning.
     pub(crate) fn tick_enigma(&mut self) {
-        self.tick_enigma_malefices();
         self.tick_enigma_event_horizon();
         if !self.enigma.eidolons.is_empty() {
             let alive_check: Vec<Entity> = self
@@ -727,45 +695,6 @@ impl World {
                 .eidolons
                 .retain(|e| alive_check.contains(&e.entity));
         }
-    }
-
-    fn tick_enigma_malefices(&mut self) {
-        if self.enigma.malefices.is_empty() {
-            return;
-        }
-        let tracks = std::mem::take(&mut self.enigma.malefices);
-        let mut kept = Vec::with_capacity(tracks.len());
-        for mut track in tracks {
-            if track.instances_left == 0 || !self.alive(track.target) {
-                continue;
-            }
-            let still_has_mod = self.modifiers.get(track.target).is_some_and(|m| {
-                m.active().any(|h| {
-                    h.kind.effect_id() == Ef::ENIGMA_MALEFICE && h.source == Some(track.caster)
-                })
-            });
-            if !still_has_mod {
-                continue;
-            }
-            if track.next_tick_in <= 1 {
-                self.fire_malefice_proc(
-                    track.caster,
-                    track.target,
-                    track.damage,
-                    track.damage_amp_bp,
-                    track.stun_ticks,
-                    track.eidolon_spawns,
-                );
-                track.instances_left -= 1;
-                track.next_tick_in = track.tick_rate;
-            } else {
-                track.next_tick_in -= 1;
-            }
-            if track.instances_left > 0 {
-                kept.push(track);
-            }
-        }
-        self.enigma.malefices = kept;
     }
 
     /// Innate — Event Horizon: slows enemies within `radius` who are facing/moving away from the
@@ -831,12 +760,10 @@ impl World {
     pub(crate) fn teardown_enigma(&mut self, entity: Entity, full: bool) {
         self.black_hole_ends(entity, Target::None);
         self.enigma.eidolons.retain(|e| e.entity != entity);
-        self.enigma.malefices.retain(|m| m.target != entity);
         if full {
             for bh in &mut self.enigma.black_holes {
                 bh.pulled.retain(|&(unit, _)| unit != entity);
             }
-            self.enigma.malefices.retain(|m| m.caster != entity);
             self.enigma.eidolons.retain(|e| e.owner != entity);
         }
     }

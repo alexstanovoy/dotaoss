@@ -23,7 +23,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, BONE_CHILL_DEBUFF),
+    EffectDef { stack: crate::StackPolicy::Multiple, ..effect!(dispellable_debuff, BONE_CHILL_DEBUFF) },
     effect!(dispellable_debuff, COLD_FEET),
     EffectDef {
         strong_dispellable: true,

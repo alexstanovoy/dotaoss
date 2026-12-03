@@ -106,7 +106,10 @@ impl World {
             effect,
             stackable: true,
             delta: StatDelta {
-                str_delta: strength.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+                str_tenths: strength
+                    .saturating_mul(10)
+                    .clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+                    as i16,
                 ..StatDelta::ZERO
             },
             flags: ModFlags::NONE,
@@ -123,7 +126,7 @@ impl World {
                 effect: Ef::DECAY_BUFF | Ef::DECAY_DEBUFF,
                 delta,
                 ..
-            } => Some(u32::from(delta.str_delta.unsigned_abs())),
+            } => Some(u32::from(delta.str_tenths.unsigned_abs()) / 10),
             _ => None,
         }
     }

@@ -47,7 +47,7 @@ pub struct NetherWardEntry {
     pub damage_amp_bp: i32,
 }
 
-/// Active channeled Life Drain link.
+/// An active Life Drain link, including an independent Lotus reflection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct LifeDrainLink {
     pub caster: Entity,
@@ -55,7 +55,7 @@ pub struct LifeDrainLink {
     pub ally: bool,
     pub ward_refract: bool,
     pub ward_pct: i32,
-    pub level: u8,
+    pub channeled: bool,
     pub break_distance: i32,
     pub dps: i32,
     pub tick_interval: u16,
@@ -135,7 +135,11 @@ impl World {
             && !self.broken(unit)
             && !self.wears_illusion(unit)
             && self.has_ability_or_innate(unit, AbilityId::OBLIVION_SAVANT)
-            && self.pugna.drains.iter().any(|l| l.caster == unit)
+            && self
+                .pugna
+                .drains
+                .iter()
+                .any(|l| l.caster == unit && l.channeled)
     }
 
     /// Executes an immediate ability cast while channeling Life Drain via Oblivion Savant.
@@ -146,10 +150,6 @@ impl World {
         target: Target,
         events: &mut Vec<Event>,
     ) -> bool {
-        let id = self.ability_in(unit, slot);
-        if id == AbilityId::LIFE_DRAIN || !self.is_channelling_oblivion_drain(unit) {
-            return false;
-        }
         let went = self.begin_ability(unit, slot, target);
         events.append(&mut self.events);
         went
@@ -510,19 +510,6 @@ impl World {
         let break_distance = cast_range.saturating_add(buffer);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        // A reflected cast gets one pulse. The reflector's action and channel stay in place.
-        if self.item_wave_c.reflecting {
-            self.push_spell_hit(
-                Some(caster),
-                AbilityId::LIFE_DRAIN,
-                uc.target,
-                Self::life_drain_tick_amount(dps, interval),
-                DamageKind::Magical,
-                amp,
-            );
-            return Some(CooldownAdjust::None);
-        }
-
         self.start_life_drain_link(
             LifeDrainLink {
                 caster,
@@ -530,7 +517,7 @@ impl World {
                 ally,
                 ward_refract,
                 ward_pct,
-                level: idx as u8,
+                channeled: !self.item_wave_c.reflecting,
                 break_distance,
                 dps,
                 tick_interval: interval,
@@ -543,10 +530,10 @@ impl World {
     }
 
     fn start_life_drain_link(&mut self, link: LifeDrainLink, duration: u32) {
-        self.life_drain_ends(link.caster, Target::None);
+        self.retain_drain_links(|_, held| held.caster != link.caster || held.target != link.target);
         if self.pugna.drains.len() >= MAX_LIFE_DRAINS {
-            let oldest = self.pugna.drains[0];
-            self.life_drain_ends(oldest.caster, Target::None);
+            let oldest = self.pugna.drains.remove(0);
+            self.clear_drain_markers(oldest);
         }
         for (unit, effect) in [
             (link.caster, EffectId::PUGNA_LIFE_DRAIN_CASTER),
@@ -564,77 +551,92 @@ impl World {
     }
 
     pub(crate) fn life_drain_during(&mut self, caster: Entity, _target: Target) -> bool {
-        let Some(idx) = self.pugna.drains.iter().position(|l| l.caster == caster) else {
-            return false;
-        };
-        let mut link = self.pugna.drains[idx];
-        let valid = self.alive(caster)
-            && self.alive(link.target)
-            && self
-                .pos(caster)
-                .zip(self.pos(link.target))
-                .is_some_and(|(a, b)| a.within(b, rules::units(link.break_distance)))
-            && !self
-                .stats
-                .get(link.target)
-                .is_some_and(|s| s.invulnerable || s.out_of_world)
-            && (link.ally || self.can_see_of(caster, link.target));
-        if !valid {
-            self.life_drain_ends(caster, Target::None);
-            return false;
-        }
-        if link.next_tick_in <= 1 {
-            let tick_amt = Self::life_drain_tick_amount(link.dps, link.tick_interval);
-            if link.ward_refract {
-                if let Some(w_pos) = self.pos(link.target) {
-                    let refract_r = PUGNA_LIFE_DRAIN.cast_range.first().copied().unwrap_or(700);
-                    let refract_dmg = (i64::from(tick_amt) * i64::from(link.ward_pct) / 100) as i32;
-                    let enemies = self.enemy_area_targets(caster, w_pos, refract_r, true);
-                    for e in enemies {
-                        if self.is_hero(e) {
-                            self.push_spell_hit(
-                                Some(caster),
-                                AbilityId::LIFE_DRAIN,
-                                e,
-                                refract_dmg,
-                                DamageKind::Magical,
-                                link.damage_amp_bp,
-                            );
-                        }
-                    }
-                }
-            } else if link.ally {
-                if !self.transfer_life_drain(caster, link.target, tick_amt) {
-                    self.life_drain_ends(caster, Target::None);
-                    return false;
-                }
-            } else if self.destroy_illusion_on_spell(
-                caster,
-                link.target,
-                Inflictor::Ability(AbilityId::LIFE_DRAIN),
-            ) {
-                self.life_drain_ends(caster, Target::None);
-                return false;
-            } else {
-                self.push_spell_hit(
-                    Some(caster),
-                    AbilityId::LIFE_DRAIN,
-                    link.target,
-                    tick_amt,
-                    DamageKind::Magical,
-                    link.damage_amp_bp,
-                );
-            }
-            link.next_tick_in = link.tick_interval;
-        } else {
-            link.next_tick_in -= 1;
-        }
-        self.pugna.drains[idx] = link;
-        true
+        self.retain_drain_links(|world, link| {
+            !link.channeled || link.caster != caster || world.tick_life_drain(link)
+        });
+        self.pugna
+            .drains
+            .iter()
+            .any(|link| link.channeled && link.caster == caster)
     }
 
-    fn life_drain_tick_amount(dps: i32, interval: u16) -> i32 {
-        (i64::from(dps) * i64::from(interval) / i64::from(rules::TICKS_PER_SECOND)) as i32
+    fn retain_drain_links(&mut self, mut keep: impl FnMut(&mut Self, &mut LifeDrainLink) -> bool) {
+        let mut links = std::mem::take(&mut self.pugna.drains);
+        let mut ended = Vec::new();
+        links.retain_mut(|link| {
+            if keep(self, link) {
+                return true;
+            }
+            ended.push(*link);
+            false
+        });
+        self.pugna.drains = links;
+        for link in ended {
+            self.clear_drain_markers(link);
+        }
+    }
+
+    fn tick_life_drain(&mut self, link: &mut LifeDrainLink) -> bool {
+        let (caster, target) = (link.caster, link.target);
+        if !self.alive(caster)
+            || self.is_spell_blocked(target, true)
+            || !self
+                .pos(caster)
+                .zip(self.pos(target))
+                .is_some_and(|(a, b)| a.within(b, rules::units(link.break_distance)))
+            || !(link.ally || self.can_see_of(caster, target))
+            || !self.modifiers.get(target).is_some_and(|mods| {
+                mods.active().any(|held| {
+                    held.kind.effect_id() == EffectId::PUGNA_LIFE_DRAIN
+                        && held.source == Some(caster)
+                })
+            })
+        {
+            return false;
+        }
+        link.next_tick_in -= 1;
+        if link.next_tick_in > 0 {
+            return true;
+        }
+        link.next_tick_in = link.tick_interval;
+        let amount = (i64::from(link.dps) * i64::from(link.tick_interval)
+            / i64::from(rules::TICKS_PER_SECOND)) as i32;
+        if link.ward_refract {
+            let radius = PUGNA_LIFE_DRAIN.cast_range[0];
+            let refracted = (i64::from(amount) * i64::from(link.ward_pct) / 100) as i32;
+            if let Some(at) = self.pos(target) {
+                for enemy in self.enemy_area_targets(caster, at, radius, true) {
+                    if self.is_hero(enemy) {
+                        self.push_spell_hit(
+                            Some(caster),
+                            AbilityId::LIFE_DRAIN,
+                            enemy,
+                            refracted,
+                            DamageKind::Magical,
+                            link.damage_amp_bp,
+                        );
+                    }
+                }
+            }
+        } else if link.ally {
+            return self.transfer_life_drain(caster, target, amount);
+        } else if self.destroy_illusion_on_spell(
+            caster,
+            target,
+            Inflictor::Ability(AbilityId::LIFE_DRAIN),
+        ) {
+            return false;
+        } else {
+            self.push_spell_hit(
+                Some(caster),
+                AbilityId::LIFE_DRAIN,
+                target,
+                amount,
+                DamageKind::Magical,
+                link.damage_amp_bp,
+            );
+        }
+        true
     }
 
     fn transfer_life_drain(&mut self, caster: Entity, ally: Entity, amount: i32) -> bool {
@@ -677,21 +679,21 @@ impl World {
     }
 
     pub(crate) fn life_drain_ends(&mut self, caster: Entity, _target: Target) {
-        let mut targets = Vec::new();
-        self.pugna.drains.retain(|l| {
-            if l.caster == caster {
-                targets.push(l.target);
-                false
-            } else {
-                true
-            }
+        self.retain_drain_links(|_, link| link.caster != caster || !link.channeled);
+    }
+
+    fn clear_drain_markers(&mut self, link: LifeDrainLink) {
+        self.remove_modifiers_where(link.target, RemovalReason::Removed, |held| {
+            held.kind.effect_id() == EffectId::PUGNA_LIFE_DRAIN && held.source == Some(link.caster)
         });
-        self.remove_modifiers_where(caster, RemovalReason::Teardown, |h| {
-            h.kind.effect_id() == EffectId::PUGNA_LIFE_DRAIN_CASTER && h.source == Some(caster)
-        });
-        for t in targets {
-            self.remove_modifiers_where(t, RemovalReason::Teardown, |h| {
-                h.kind.effect_id() == EffectId::PUGNA_LIFE_DRAIN && h.source == Some(caster)
+        if !self
+            .pugna
+            .drains
+            .iter()
+            .any(|held| held.caster == link.caster)
+        {
+            self.remove_modifiers_where(link.caster, RemovalReason::Removed, |held| {
+                held.kind.effect_id() == EffectId::PUGNA_LIFE_DRAIN_CASTER
             });
         }
     }
@@ -724,6 +726,7 @@ impl World {
         self.tick_nether_blasts();
         self.tick_nether_wards();
         self.tick_oblivion_savant();
+        self.retain_drain_links(|world, link| link.channeled || world.tick_life_drain(link));
     }
 
     fn tick_nether_blasts(&mut self) {
@@ -781,17 +784,7 @@ impl World {
 
     /// Cleans up Pugna runtime state on Death, Reincarnation, or ResetHero.
     pub(crate) fn teardown_pugna(&mut self, entity: Entity, full: bool) {
-        self.life_drain_ends(entity, Target::None);
-        let casters: Vec<_> = self
-            .pugna
-            .drains
-            .iter()
-            .filter(|link| link.target == entity)
-            .map(|link| link.caster)
-            .collect();
-        for caster in casters {
-            self.life_drain_ends(caster, Target::None);
-        }
+        self.retain_drain_links(|_, link| link.caster != entity && link.target != entity);
         self.pugna.wards.retain(|w| w.ward != entity);
         if full {
             self.pugna.blasts.retain(|b| b.caster != entity);

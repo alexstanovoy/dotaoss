@@ -7,9 +7,21 @@ use bota_proto::{DamageKind, EffectId, Fixed, IdSpace, RegisteredId, registered}
 /// the match below until it is listed here as well.
 fn every_modifier() -> Vec<ModifierKind> {
     let mut every = vec![
-        ModifierKind::Counter {
-            effect: EffectId::VILE_PHIAL_COUNTER,
-            count: 1,
+        ModifierKind::VilePhialCounter {
+            stacks: 1,
+            max_potency_bp: 11_000,
+        },
+        ModifierKind::FatalBonds {
+            group_id: 1,
+            share_pct: 10,
+        },
+        ModifierKind::Malefice {
+            since: 1,
+            interval_ticks: 60,
+            damage: 50,
+            damage_amp_bp: 10_000,
+            stun_ticks: 15,
+            eidolon_spawns: 1,
         },
         ModifierKind::Control {
             control: bota_core::Control::Silence,
@@ -1604,6 +1616,9 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::LastWord { .. }
             | ModifierKind::GlaivesTransfer { .. }
             | ModifierKind::Marker { .. }
+            | ModifierKind::VilePhialCounter { .. }
+            | ModifierKind::FatalBonds { .. }
+            | ModifierKind::Malefice { .. }
             | ModifierKind::Stacks { .. } => {}
         }
     }
@@ -2009,6 +2024,9 @@ fn shown_effect(kind: &ModifierKind) -> (u16, String) {
             effect: EffectId::BLACK_DRAGON_FIREBALL_BURN | EffectId::STACKED_NEUTRAL,
         }
         | &ModifierKind::SpellImmunity
+        | &ModifierKind::VilePhialCounter { .. }
+        | &ModifierKind::FatalBonds { .. }
+        | &ModifierKind::Malefice { .. }
         | &ModifierKind::SpellBlock => (
             kind.effect_id().0,
             effect_def(kind.effect_id())
