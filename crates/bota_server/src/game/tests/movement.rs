@@ -1281,6 +1281,13 @@ fn move_to_blocked_ward_marker_approaches_nearest_clear_point_without_stalling()
         world.order_done(hero),
         "move to blocked ward marker must settle as done once hero reaches nearest clear spot"
     );
+    world.set_order(hero, UnitOrder::Move { pos: ward });
+    run(&mut world, 150);
+    assert_eq!(
+        world.pos(hero),
+        Some(after),
+        "repeating the order must stay settled"
+    );
 }
 
 #[test]
@@ -1297,6 +1304,15 @@ fn move_deep_inside_wide_unwalkable_block_approaches_edge_instead_of_freezing() 
     let deep = Vec2::from_ints(90 * rules::GRID_CELL_SIZE, 90 * rules::GRID_CELL_SIZE);
     let body = rules::units(rules::HERO_COLLISION);
     let path = find_path(&grid, from, deep, body);
+    for (start, end) in std::iter::once(from)
+        .chain(path.iter().copied())
+        .zip(path.iter().copied())
+    {
+        assert!(
+            grid.capsule_clear(start, end, body),
+            "route must clear the slab: {start:?} to {end:?}"
+        );
+    }
     let end = *path
         .last()
         .expect("planner must approach edge of a wide blocked slab instead of returning 0 nodes");

@@ -257,6 +257,7 @@ pub struct LuaTeam {
     source_bytes: usize,
     last_tick: Option<u32>,
     last_selection_tick: Option<u32>,
+    selection_syntax_error: Option<Error>,
     modules: Option<Arc<crate::modules::Sources>>,
     module_root: Option<Value>,
     module_scope: crate::modules::ModuleScope,
@@ -486,6 +487,7 @@ impl LuaTeam {
             source_bytes: 0,
             last_tick: None,
             last_selection_tick: None,
+            selection_syntax_error: None,
             modules: None,
             module_root: None,
             module_scope: crate::modules::ModuleScope::default(),
@@ -880,7 +882,16 @@ impl LuaTeam {
         let chat = self.take_chat();
         let mut captured = self.deliver_chat(&chat);
         let previous_calls = self.hook_activity.scripted;
-        let ended = index.map_or(Ok(Vec::new()), |index| self.call_hook(index, "Think", &[]));
+        let ended = if let Some(index) = index {
+            self.call_hook(index, "Think", &[])
+        } else if let Some(error) = &self.selection_syntax_error {
+            self.active_script.clear();
+            self.active_script.push_str("bots/hero_selection");
+            self.active_phase = "initialization";
+            Err(error.clone())
+        } else {
+            Ok(Vec::new())
+        };
         self.state.borrow_mut().selecting = false;
         if let Err(error) = ended {
             captured.push(self.capture_callback_failure(error));
@@ -936,9 +947,17 @@ impl LuaTeam {
     }
 
     pub(crate) fn prepare_selection(&mut self) -> Result<(), BindingError> {
-        if self.script_index(None, ScriptKind::HeroSelection).is_none() {
+        if self.selection_syntax_error.is_none()
+            && self.script_index(None, ScriptKind::HeroSelection).is_none()
+        {
             let slot = self.state.borrow().seats[0].slot;
-            self.add_pack_file(slot, ScriptKind::HeroSelection, "hero_selection")?;
+            match self.add_pack_file(slot, ScriptKind::HeroSelection, "hero_selection") {
+                Ok(_) => (),
+                Err(BindingError::Lua(error @ Error::Syntax { .. })) => {
+                    self.selection_syntax_error = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
         }
         Ok(())
     }
@@ -1184,19 +1203,16 @@ impl LuaTeam {
         if let Err(error) = self.call_hook(index, "TeamThink", &[]) {
             self.record_team_error(&mut first_error, error);
         }
-        let push = self.lane_desires(index, "UpdatePushLaneDesires");
-        let defend = self.lane_desires(index, "UpdateDefendLaneDesires");
-        match (push, defend) {
-            (Ok(push), Ok(defend)) => {
-                let mut state = self.state.borrow_mut();
-                state.team_desires.push = push;
-                state.team_desires.defend = defend;
-            }
-            (push, defend) => {
-                for error in [push.err(), defend.err()].into_iter().flatten() {
-                    self.record_team_error(&mut first_error, error);
-                }
-            }
+        let push = self
+            .lane_desires(index, "UpdatePushLaneDesires")
+            .map_err(|error| self.record_team_error(&mut first_error, error));
+        let defend = self
+            .lane_desires(index, "UpdateDefendLaneDesires")
+            .map_err(|error| self.record_team_error(&mut first_error, error));
+        if let (Ok(push), Ok(defend)) = (push, defend) {
+            let mut state = self.state.borrow_mut();
+            state.team_desires.push = push;
+            state.team_desires.defend = defend;
         }
         match self.lane_desires(index, "UpdateFarmLaneDesires") {
             Ok(farm) => self.state.borrow_mut().team_desires.farm = farm,

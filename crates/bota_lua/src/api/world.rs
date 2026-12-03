@@ -234,17 +234,21 @@ fn passable(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         return vm.results(&[Value::Boolean(false)]);
     }
     if blockers.iter().any(|blocker| {
-        blocker
-            .bodies()
-            .any(|(center, radius)| at.within(center, radius))
+        blocker.team != snapshot.team
+            && blocker
+                .bodies()
+                .any(|(center, radius)| at.within(center, radius))
     }) {
         return vm.results(&[Value::Boolean(false)]);
     }
     let blocked_by_structure = snapshot.units.iter().any(|known| {
+        let kind = bota_core::kind_def(known.unit.kind);
         known.visible
             && known.unit.hp > 0
-            && bota_core::kind_def(known.unit.kind).structure
-            && at.within(known.unit.pos, known.unit.bound)
+            && kind.structure
+            && !kind.walkable
+            && known.unit.collision > bota_proto::Fixed::ZERO
+            && at.within(known.unit.pos, known.unit.collision)
     });
     vm.results(&[Value::Boolean(!blocked_by_structure)])
 }

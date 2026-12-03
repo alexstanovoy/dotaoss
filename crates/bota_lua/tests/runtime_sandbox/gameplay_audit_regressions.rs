@@ -170,6 +170,97 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
     support::assert_ran_clean(&dire_after.think(&sessions[1]).expect("dire after think"));
 }
 
+#[test]
+fn location_passability_applies_base_blockers_only_to_the_opposing_team() {
+    use std::fmt::Write;
+
+    let heroes = [(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::VIPER)];
+    let (local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
+    let sessions = support::sessions(opening, &[HeroId::LINA, HeroId::VIPER]);
+    for (slot, (team, hero)) in heroes.into_iter().enumerate() {
+        let mut source = String::from("function Think()\n");
+        for blocker in bota_core::map_of(DOTA_ID).base_blockers {
+            let point = blocker
+                .bodies()
+                .map(|(point, _)| Vec2::from_ints(point.x.to_int(), point.y.to_int()))
+                .find(|&point| {
+                    local
+                        .world()
+                        .clearance
+                        .point_clear(point, Fixed::from_int(2))
+                })
+                .expect("a field body over clear ground");
+            writeln!(
+                source,
+                "assert(IsLocationPassable(Vector({}, {}, 0)) == {}, 'field for {:?}')",
+                point.x.to_int() - 9216,
+                point.y.to_int() - 9216,
+                blocker.team == team,
+                blocker.team,
+            )
+            .unwrap();
+        }
+        source.push_str("end");
+        let slot_id = SlotId(slot as u8);
+        let mut lua = support::default_team(team, slot_id, hero);
+        lua.add_script(
+            slot_id,
+            ScriptKind::Takeover,
+            "base_blocker_passability",
+            source.as_bytes(),
+        )
+        .expect("script");
+        support::assert_ran_clean(&lua.think(&sessions[slot]).expect("field passability"));
+    }
+}
+
+#[test]
+fn location_passability_uses_structure_collision_and_allows_walkable_shrines() {
+    let (_, mut sessions) = support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    let session = &mut sessions[0];
+    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "structure_passability",
+        br#"
+        local turn = 0
+        function Think()
+            local center = Vector(-816, -816, 0)
+            local edge = Vector(-749, -816, 0)
+            turn = turn + 1
+            assert(IsLocationPassable(edge), "the attack bound must not block walking")
+            assert(IsLocationPassable(center) == (turn ~= 2),
+                "a living tower blocks its center, while a shrine is walkable")
+        end
+        "#,
+    )
+    .expect("script");
+    support::assert_ran_clean(&lua.think(session).expect("unoccupied terrain"));
+
+    let tower = session
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .find(|unit| unit.kind == UnitKind::Tower && unit.team == Team::Radiant)
+        .expect("allied tower")
+        .id;
+    support::advance(session, |view| {
+        let unit = view.units.iter_mut().find(|unit| unit.id == tower).unwrap();
+        unit.pos = support::OPEN_MID;
+        unit.collision = Fixed::from_int(40);
+        unit.bound = Fixed::from_int(90);
+    });
+    support::assert_ran_clean(&lua.think(session).expect("tower terrain"));
+
+    support::advance(session, |view| {
+        let unit = view.units.iter_mut().find(|unit| unit.id == tower).unwrap();
+        unit.kind = UnitKind::Shrine;
+    });
+    support::assert_ran_clean(&lua.think(session).expect("shrine terrain"));
+}
+
 /// Item 2: Owned living courier at the secret shop must be accepted as `ActionImmediate_PurchaseItem`
 /// receiver, placing secret-shop items in courier cargo in lockstep with `bota_server`; enemy
 /// courier, ally's courier, dead courier, and owned summons must still be rejected.
@@ -1182,6 +1273,35 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
         return_casts, 0,
         "idle couriers standing at home spawn must emit 0 RETURN_ITEMS casts, got {return_casts}"
     );
+
+    // An enemy home shop is usable for purchases, but it is not the courier's home.
+    let enemy_home = bota_core::fountain_pos(bota_core::map_of(DOTA_ID), Team::Dire);
+    {
+        let world = local.world_mut();
+        let courier = world.seats[0].courier.expect("courier");
+        world.transform.get_mut(courier).unwrap().pos = enemy_home;
+        world.forget_walk(courier);
+        world.settle();
+    }
+    let no_orders: &[bota_proto::OutgoingOrder] = &[];
+    step_all(&mut local, &mut sessions, &[no_orders; 10]);
+    let view = sessions[0].own_courier().expect("courier at enemy shop");
+    assert_eq!(view.pos, enemy_home);
+    assert!(bota_core::reaches_stash(
+        sessions[0].statics().as_ref(),
+        view.pos,
+        view.bound
+    ));
+    let turn = lua.think(&sessions[0]).expect("return from enemy shop");
+    assert!(turn.failures.is_empty(), "failures: {:?}", turn.failures);
+    assert!(
+        turn.bots[0].orders.iter().any(|issued| {
+            issued.unit == Some(view.id)
+                && matches!(issued.order, Order::Cast { slot, .. }
+                if view.abilities[usize::from(slot.0)].id == AbilityId::RETURN_ITEMS)
+        }),
+        "an empty courier at the enemy shop must receive a return order"
+    );
 }
 
 /// Item 6b: Objective conversion and base defense E2E regression:
@@ -1569,7 +1689,8 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
             SlotId(0),
             ScriptKind::TeamDesires,
             "bots/team_desires",
-            b"function TeamThink() while true do end end",
+            b"function UpdatePushLaneDesires() while true do end end \n\
+              function UpdateDefendLaneDesires() return nil end",
         )
         .expect("team script");
     team_share_lua
@@ -1594,7 +1715,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
         .iter()
         .find(|f| f.script == "bots/team_desires")
         .expect("team_desires failure");
-    assert_eq!(ts_fail.phase, "TeamThink");
+    assert_eq!(ts_fail.phase, "UpdatePushLaneDesires");
     assert_eq!(ts_fail.fuel_budget, Some(FuelBudgetClass::TeamShare));
 
     // 3. PerCall on seat 0 (fuel_per_call = 2_000 <= seat_share = 5_000):

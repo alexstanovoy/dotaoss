@@ -199,7 +199,7 @@ fn toggle_autocast(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usiz
     if let Some(slot) = identity.active_slot(&state)
         && let Some(ability) = identity.active_entry(&state)
         && ability.level.is_some_and(|level| level > 0)
-        && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast)
+        && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast())
     {
         state.order(vm, IssuedOrder::hero(Order::ToggleAuto { slot }))?;
     }

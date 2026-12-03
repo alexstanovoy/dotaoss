@@ -139,9 +139,8 @@ fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Option
             let outcome = draft_frame(draft, frame * 2, &mut prior_failures[pack.side])?;
             pack.draft_stats.failures += u64::from(outcome.failures);
             pack.draft_stats.fuel_exhaustions += u64::from(outcome.fuel_exhaustions);
-            if outcome.fallback {
-                pack.draft_stats.fallback = true;
-            }
+            let frame_cap = frame + 1 == MAX_FRAMES;
+            pack.draft_stats.fallback |= outcome.fallback || (frame_cap && !outcome.complete);
             if pack.sources.prepare && !outcome.init_failed {
                 pack.frames.push(state.clone());
             }
@@ -149,7 +148,7 @@ fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Option
                 server,
                 pack,
                 &draft.selection_proposals(),
-                outcome.complete || outcome.fallback || frame + 1 == MAX_FRAMES,
+                outcome.complete || frame_cap,
             )?;
         }
     }

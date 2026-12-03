@@ -207,10 +207,9 @@ than protocol brads. Attack intervals are returned in seconds.
 `GetAttackPoint` and `GetAttackSpeed` use INFERRED compatibility semantics,
 pending live engine verification: the point is base seconds before attack-speed
 scaling, and speed is a multiplier with 1.0 at 100 attack speed. The point comes
-from the public core unit definition; the speed comes from the received raw
-attack speed. The speed-adjusted wire point is not multiplied back, avoiding
-millisecond-rounding drift. The purchase test pins this chosen contract, not a
-verified engine convention. Unknown base-body metadata raises a normal Lua error.
+from the public core unit definition when available. For other units, the host
+estimates the point from the received attack interval and raw attack speed.
+Millisecond truncation in the wire interval limits that estimate's precision.
 Owned scalar statistics remain available from the session's received body memory
 while a dead hero's short-lived entity track is absent. They remain last-observed
 values until a new body observation arrives; this does not refresh hidden data.
@@ -810,7 +809,7 @@ sandbox or cross-seat security checks:
 | `GetAmountAlongLane(lane, position)` | `{amount, distance}`, with normalized progress from the viewing side's end and perpendicular distance in world units. |
 | `GetLaneFrontAmount`, `GetLaneFrontLocation` | Memoize paid observed front computations for the current snapshot, including separate entries for team, lane, and tower policy. |
 | `PointToLineDistance(start, finish, point)` | `{within, distance, point}`. Uses the closest point on the finite horizontal segment. |
-| `IsLocationPassable(position)`, `GetWorldBounds()` | Received walkability across static terrain, standing map trees (respecting team-observed cuts), observed planted trees, active base blockers, and visible living structures, plus map bounds `{minX, minY, maxX, maxY}`. |
+| `IsLocationPassable(position)`, `GetWorldBounds()` | Passability from static terrain, trees as observed by the team, active enemy base blockers, and the collision footprints of visible living structures that block walking. Map bounds are `{minX, minY, maxX, maxY}`. |
 | `GetRoshanDesire()` | Most recent finite team `UpdateRoshanDesire`, clamped to 0–1. Defaults to zero. |
 | `GetRuneSpawnLocation`, `GetRuneStatus`, `GetRuneType`, `GetRuneTimeSinceSeen` | Public spawn coordinates, current visible availability and type, and seconds since a rune was last observed on the spot. An unseen type is `RUNE_INVALID`. A never-observed age is −1. A known empty spot is missing and an existing spot outside sight is unknown. Uninstalled spawn IDs return a zero vector and missing status. |
 | `Action_PickUpRune(index)` | Issues an ordinary take order for a currently observed rune. |

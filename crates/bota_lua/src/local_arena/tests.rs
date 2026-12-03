@@ -230,16 +230,20 @@ fn draft_fuel_exhaustion_and_lua_error_fall_back_cleanly_with_determinism() {
     let picks: Vec<bota_proto::Pick> =
         serde_json::from_value(first.deterministic["picks"].clone()).unwrap();
     assert_eq!(picks.len(), 10);
-    assert!(
-        first.deterministic["radiant"]["draft_fuel_exhaustions"]
-            .as_u64()
-            .unwrap_or(0)
-            >= 1,
-        "radiant must report draft_fuel_exhaustions: {}",
-        first.deterministic["radiant"]
+    assert_eq!(
+        picks
+            .iter()
+            .map(|pick| pick.hero)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        10
     );
+    assert_eq!(first.deterministic["radiant"]["draft_fuel_exhaustions"], 3);
+    assert_eq!(first.deterministic["radiant"]["draft_failures"], 3);
     assert_eq!(first.deterministic["radiant"]["draft_fallback"], true);
-    assert_eq!(first.deterministic["dire"]["draft_fallback"], false);
+    // The Dire fixture proposes Lina for every seat and reaches the frame cap under unique drafting.
+    assert_eq!(first.deterministic["dire"]["draft_fallback"], true);
+    assert_eq!(first.deterministic["dire"]["draft_failures"], 0);
 
     // 2. Partial legal pick followed by Lua error preserves seat 0's pick and falls back for the rest.
     let mut partial_err_pack = pack(WALK);
@@ -271,13 +275,10 @@ fn draft_fuel_exhaustion_and_lua_error_fall_back_cleanly_with_determinism() {
         HeroId::AXE,
         "already-submitted legal pick before draft failure must be preserved"
     );
-    assert!(
-        err_run.deterministic["radiant"]["draft_failures"]
-            .as_u64()
-            .unwrap_or(0)
-            >= 1,
-        "radiant must record draft_failures: {}",
-        err_run.deterministic["radiant"]
+    assert_eq!(err_run.deterministic["radiant"]["draft_failures"], 3);
+    assert_eq!(
+        err_run.deterministic["radiant"]["draft_fuel_exhaustions"],
+        0
     );
     assert_eq!(err_run.deterministic["radiant"]["draft_fallback"], true);
 
@@ -290,15 +291,47 @@ fn draft_fuel_exhaustion_and_lua_error_fall_back_cleanly_with_determinism() {
     low_init.initialization_fuel = 1000;
     let init_run = play(&low_init, [init_fuel_pack, drafting_pack()])
         .expect("draft init fuel exhaustion must fall back cleanly");
-    assert!(
-        init_run.deterministic["radiant"]["draft_fuel_exhaustions"]
-            .as_u64()
-            .unwrap_or(0)
-            >= 1,
-        "radiant must record init draft_fuel_exhaustions: {}",
-        init_run.deterministic["radiant"]
+    assert_eq!(
+        init_run.deterministic["radiant"]["draft_fuel_exhaustions"],
+        1
     );
+    assert_eq!(init_run.deterministic["radiant"]["draft_failures"], 1);
     assert_eq!(init_run.deterministic["radiant"]["draft_fallback"], true);
+}
+
+#[test]
+fn draft_syntax_error_falls_back_and_gameplay_still_loads() {
+    let options = Options {
+        selection: HeroSelection::Pack,
+        max_ticks: 4,
+        ..Options::default()
+    };
+    let mut broken = pack(WALK);
+    broken.insert("hero_selection", b"function Think(").unwrap();
+    let summary = play(&options, [broken, drafting_pack()])
+        .expect("an invalid draft script leaves the gameplay scripts usable")
+        .deterministic;
+    assert_eq!(summary["radiant"]["draft_failures"], 1);
+    assert_eq!(summary["radiant"]["draft_fuel_exhaustions"], 0);
+    assert_eq!(summary["radiant"]["draft_fallback"], true);
+    assert_eq!(summary["radiant"]["callback_failures"], 0);
+}
+
+#[test]
+fn draft_frame_cap_reports_fallback_without_a_script_failure() {
+    let options = Options {
+        selection: HeroSelection::Pack,
+        max_ticks: 1,
+        ..Options::default()
+    };
+    let mut idle = pack(WALK);
+    idle.insert("hero_selection", b"function Think() end")
+        .unwrap();
+    let summary = play(&options, [idle, drafting_pack()])
+        .unwrap()
+        .deterministic;
+    assert_eq!(summary["radiant"]["draft_failures"], 0);
+    assert_eq!(summary["radiant"]["draft_fallback"], true);
 }
 
 #[test]
