@@ -282,21 +282,21 @@ Chat never enters the simulation or a tick's hash. A client may ask for its conn
 
 ## Tests
 
-`tools/precheck.sh` is the quick loop: clippy and the tests the change since the merge-base with `origin/main` can
-affect. It stamps a green tree. `tools/gate.sh` is the merge gate; its header lists the steps: clippy, the wasm checks,
-the tests in the `test-release` profile, the bota_radovid end-to-end tests, the bench digest checks, `cargo deny check`,
-the item importer (`tools/import_items`, which checks the committed item table against a Dota 2 install) and fmt. The
-bot-script host `bota_lua` (clippy with all its features, the wasm check and the `lua` test group) is
-a member of the workspace like the others. The gate
-stops at the first failure, prints `GATE-OK`, and fails when a step can't run. Both run what the change can affect;
-`GATE_FULL=1` (`PRECHECK_ALL=1`) runs everything, for releases and after a batch of changes.
+Use the smallest loop that covers your edit, escalating to `tools/precheck.sh` before hand-off and `tools/gate.sh` before merge:
 
-Every test is in exactly one of the groups of `tools/test_groups.toml`, which follow the crates and the game's
-subsystems, and every file says which groups a change to it runs. `tools/test_groups.py check` proves both from
-libtest's own test lists (a change checks the crates it can touch; `--all` checks every crate and build; `--no-build` reads
-the tests from the source and builds nothing: the quick form while working),
-`plan` turns a change into groups and `run GROUP...` runs them, test binaries side by side while their test threads fit
-the CPUs the run may use (`TEST_GROUPS_CPUS` sets that share).
+1. **Focused test or module (~8 s incremental rebuild):**
+   `tools/test-fast.sh -p bota_server --test <file> -- <filter>` or `tools/test-fast.sh -p bota_server --lib -- <module>`.
+   `tools/test-fast.sh` runs `RUSTC_WRAPPER="" cargo test --profile test-fast` — the same `opt-level = 3`, `debug-assertions`, and `overflow-checks` as `test-release`, with `incremental = true` and `codegen-units = 64` (clearing `RUSTC_WRAPPER` so `sccache` does not disable incremental compilation).
+2. **Affected subsystem groups:**
+   - `python3 tools/test_groups.py list` prints all 30 groups and marks heavy setup/bench/importer/tooling groups.
+   - `python3 tools/test_groups.py plan` shows which groups and crates your diff since `origin/main` affects.
+   - `python3 tools/test_groups.py run --profile test-fast <group...>` runs specific groups; `python3 tools/test_groups.py run --affected --fast-only` runs only the fast affected Rust groups in `test-fast`.
+3. **Precheck (`tools/precheck.sh`):**
+   The quick full-scope check before hand-off: clippy, feature-forks, source-level `test_groups.py check --no-build`, fuzz-check, affected test groups (defaulting to `--profile test-fast` with fast unit/match groups running before heavy `before`/importer/tooling groups, plus `radovid` and `dummy --test` on `test-fast`; set `PRECHECK_FAST=0` for `test-release`), and wasm checks. It stamps a green tree.
+4. **Merge gate (`tools/gate.sh`):**
+   The merge confirmation; its header lists every step: ignored-audit, feature-forks, compiled `test_groups.py check`, fuzz-check, clippy, wasm checks, all affected tests in `test-release` (and the `release` `codegen-units = 1` `bota_server` for `bota_radovid` e2e and `dummy` bench digests), `cargo deny check`, the item/map importers (`tools/import_items`, `tools/import_map`, which check the committed tables against a Dota 2 install), and `fmt`. `bota_lua` (clippy with all features, wasm check, and the `lua` group) is a workspace member like the others. The gate stops at the first failure, prints `GATE-OK`, and fails when a step can't run. `GATE_PRECHECKED=1` allows running `gate.sh` directly when precheck already ran elsewhere (e.g. an author branch handed off for landing). `GATE_FULL=1` (`PRECHECK_ALL=1`) runs everything, for releases and after a batch of changes.
+
+Every test is in exactly one of the groups of `tools/test_groups.toml`, which follow the crates and the game's subsystems, and every file says which groups a change to it runs. `tools/test_groups.py check` proves both from libtest's own test lists (`--all` checks every crate and build; `--no-build` reads the tests from source and builds nothing), and `run` runs test binaries side by side within the CPUs the run may use (`TEST_GROUPS_CPUS` sets that share).
 
 What the main suites cover:
 

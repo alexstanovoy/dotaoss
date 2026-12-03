@@ -14,7 +14,7 @@
 #   fuzz-check   the fuzz targets of every fuzz crate (fuzz/, crates/*/fuzz/) compile (compile only, as in the gate), when a
 #                crate they build on or they changed
 #   test         the test groups the change runs; the groups that failed in the last run go first, and the run stops at the
-#                first failure (set PRECHECK_FAST=1 to build test groups with --profile test-fast for inner-loop speed)
+#                first failure (defaults to --profile test-fast for inner-loop speed; set PRECHECK_FAST=0 for test-release)
 #   wasm         the browser build checks, only when a crate they cover changed
 # A warm checkout takes a few minutes at most for a typical change. The gate stays the confirmation: a failure there that
 # this would have caught is a process bug. PRECHECK_ALL=1 takes everything. The groups that failed are kept in
@@ -64,7 +64,7 @@ step test-groups python3 tools/test_groups.py check --no-build $selection || exi
 run_steps < <(fuzz_steps "$fuzz") || exit 1
 
 run_profile=()
-[ "${PRECHECK_FAST:-0}" = 1 ] && run_profile=(--profile test-fast)
+[ "${PRECHECK_FAST:-1}" != 0 ] && run_profile=(--profile test-fast)
 
 run_groups() { # the groups that failed last time first, then the rest
     local first=() rest=() g

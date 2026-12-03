@@ -271,10 +271,15 @@ class GateFlow(unittest.TestCase):
         self.assertNotIn("--no-build", gate_checks[0].split())
 
     def test_precheck_fast_passes_test_fast_profile_to_test_groups_run(self):
-        self.passes("precheck", PRECHECK_FAST="1")
+        self.passes("precheck")
         runs = self.traced("test_groups run")
         self.assertEqual(len(runs), 1, runs)
         self.assertIn("--profile test-fast", runs[0])
+        self.trace.write_text("")
+        self.passes("precheck", PRECHECK_FAST="0")
+        runs = self.traced("test_groups run")
+        self.assertEqual(len(runs), 1, runs)
+        self.assertNotIn("--profile test-fast", runs[0])
 
 
 if __name__ == "__main__":

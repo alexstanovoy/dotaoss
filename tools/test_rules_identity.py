@@ -1,5 +1,7 @@
 """Build real rule consumers across independent branches and editorial changes."""
 
+import contextlib
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -13,11 +15,29 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RulesIdentityBuildTests(unittest.TestCase):
-    def test_independent_rules_merge_and_editorial_changes_keep_the_identity(self):
+    @contextlib.contextmanager
+    def work_tree(self):
         scratch = ROOT / "temp"
         scratch.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="rules_identity_", dir=scratch) as name:
-            tree = Path(name)
+        lock_path = scratch / "rules_identity_work.lock"
+        lock_file = lock_path.open("w")
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            stable = scratch / "rules_identity_work"
+            shutil.rmtree(stable, ignore_errors=True)
+            stable.mkdir()
+            try:
+                yield stable
+            finally:
+                shutil.rmtree(stable, ignore_errors=True)
+        except BlockingIOError:
+            with tempfile.TemporaryDirectory(prefix="rules_identity_", dir=scratch) as name:
+                yield Path(name)
+        finally:
+            lock_file.close()
+
+    def test_independent_rules_merge_and_editorial_changes_keep_the_identity(self):
+        with self.work_tree() as tree:
             self.make_tree(tree)
             initial = self.identity(tree)
             self.command(tree, "cargo", "fmt", "--all")
@@ -110,9 +130,9 @@ class RulesIdentityBuildTests(unittest.TestCase):
             with map_source.open("a") as output:
                 output.write("\npub const BROKEN_SOURCE: u8 = ;\n")
             result = subprocess.run(
-                ["cargo", "check", "--release", "--offline", "-p", "identity_probe"],
+                ["cargo", "check", "--offline", "-p", "identity_probe"],
                 cwd=tree, capture_output=True, text=True,
-                env={**os.environ, "CARGO_TARGET_DIR": str(tree / "target")}, timeout=300,
+                env=self.cargo_env(tree), timeout=300,
             )
             self.assertNotEqual(result.returncode, 0, "rustc must reject invalid production source")
             self.assertIn("expected expression", result.stderr)
@@ -180,15 +200,21 @@ class RulesIdentityBuildTests(unittest.TestCase):
 
     def identity(self, tree, prefix=None):
         arguments = ("--", str(prefix)) if prefix is not None else ()
-        return tuple(self.command(tree, "cargo", "run", "--release", "--offline", "--quiet", "-p", "identity_probe", *arguments).split())
+        return tuple(self.command(tree, "cargo", "run", "--offline", "--quiet", "-p", "identity_probe", *arguments).split())
 
     def git(self, tree, *arguments):
         return self.command(tree, "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", *arguments)
 
+    def cargo_env(self, tree):
+        base = Path(os.environ.get("CARGO_TARGET_DIR") or (ROOT / "target"))
+        target = base / "rules_identity_probe"
+        target.mkdir(parents=True, exist_ok=True)
+        return {**os.environ, "CARGO_TARGET_DIR": str(target), "RUSTC_WRAPPER": ""}
+
     def command(self, tree, *arguments):
         result = subprocess.run(
             arguments, cwd=tree, capture_output=True, text=True,
-            env={**os.environ, "CARGO_TARGET_DIR": str(tree / "target")}, timeout=300,
+            env=self.cargo_env(tree), timeout=300,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout.strip()

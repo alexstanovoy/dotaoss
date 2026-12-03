@@ -3,8 +3,9 @@
 
     tools/test_groups.py check [--base REV | --all] [--no-build]
                                                       every test in exactly one group, every file routed, at most 30 groups
+    tools/test_groups.py list                         every group with its description and whether it is heavy
     tools/test_groups.py plan [--base REV | --all]    the groups and crates the change since the merge-base with REV affects
-    tools/test_groups.py run [--record FILE] [--cpus N] [--profile PROFILE] GROUP...
+    tools/test_groups.py run [--record FILE] [--cpus N] [--profile PROFILE] [--affected [--base REV]] [--fast-only] [GROUP...]
                                                       the groups' tests and commands side by side, their threads within
                                                       N CPUs (TEST_GROUPS_CPUS; default: the CPUs the run may use),
                                                       optionally overriding the default test-release profile
@@ -124,6 +125,7 @@ class Group:
     also_paths: list[str]
     selectors: list[Selector]
     commands: list[list[str]]
+    about: str = ""
 
 
 @dataclass
@@ -262,7 +264,14 @@ def load_group(entry: dict, crates: dict[str, Crate]) -> Group:
                 before=tuple(tuple(command) for command in test.get("before", [])),
             )
         )
-    return Group(entry["name"], entry.get("paths", []), entry.get("also_paths", []), selectors, entry.get("commands", []))
+    return Group(
+        entry["name"],
+        entry.get("paths", []),
+        entry.get("also_paths", []),
+        selectors,
+        entry.get("commands", []),
+        entry.get("about", ""),
+    )
 
 
 class Router:
@@ -460,10 +469,21 @@ def cargo_env(build: Build) -> dict[str, str]:
     return env
 
 
+def rewrite_fast_command(command: tuple[str, ...]) -> tuple[str, ...]:
+    """Rewrites release-only helper builds and bench checks onto `test-fast` when running with `--profile test-fast`."""
+    if len(command) >= 3 and command[:3] == ("cargo", "build", "--release"):
+        return ("cargo", "build", "--profile", "test-fast", *command[3:])
+    if len(command) >= 2 and command[:2] == ("cargo", "bench"):
+        return ("cargo", "test", "--profile", "test-fast", *command[2:])
+    return command
+
+
 def with_profile(chosen: list[Group], profile: str | None) -> list[Group]:
-    """Replaces the default `PROFILE` (`test-release`) on selectors with `profile`, keeping explicit release/unittest builds."""
+    """Replaces the default `PROFILE` (`test-release`) on selectors with `profile`, keeping explicit release/unittest builds.
+    Under `test-fast`, helper `before` builds and `cargo bench` commands also share the `test-fast` profile."""
     if not profile or profile == PROFILE:
         return chosen
+    fast = profile == "test-fast"
     replaced = []
     for group in chosen:
         selectors = tuple(
@@ -472,12 +492,13 @@ def with_profile(chosen: list[Group], profile: str | None) -> list[Group]:
                 s.target,
                 s.filters,
                 s.args,
-                s.env,
-                s.before,
+                tuple((k, v.replace("{target_dir}/release/", "{target_dir}/test-fast/")) for k, v in s.env) if fast else s.env,
+                tuple(rewrite_fast_command(command) for command in s.before) if fast else s.before,
             )
             for s in group.selectors
         )
-        replaced.append(replace(group, selectors=selectors))
+        commands = [list(rewrite_fast_command(tuple(command))) for command in group.commands] if fast else group.commands
+        replaced.append(replace(group, selectors=selectors, commands=commands))
     return replaced
 
 
@@ -1585,37 +1606,74 @@ def run(crates: dict[str, Crate], chosen: list[Group], record: Path | None, shar
         shutil.rmtree(logs, ignore_errors=True)
 
 
-def run_logged(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int | None,
-               places: dict[str, str], logs: Path) -> bool:
-    began = time.monotonic()
-    share = share or cpu_share()
-    inherited = os.environ.get("RUST_TEST_THREADS", "")
-    cap = min(share, int(inherited)) if inherited.isdigit() and int(inherited) > 0 else share
+def command_env(command: list[str] | tuple[str, ...]) -> dict[str, str]:
+    """Environment overrides for `before` and group commands; disables sccache for incremental `test-fast` builds."""
+    return {"RUSTC_WRAPPER": ""} if "test-fast" in command else {}
+
+
+def is_heavy_group(crates: dict[str, Crate], group: Group) -> bool:
+    """Groups with expensive setup commands, bench commands, compiler-heavy unittest suites, separate manifests, or extra feature builds run after fast unit groups under `--record` and are skipped by `--fast-only`."""
+    if group.commands or any(s.before for s in group.selectors):
+        return True
+    for s in group.selectors:
+        if s.build.profile == UNITTEST:
+            return True
+        if s.build.crate not in crates:
+            continue
+        crate = crates[s.build.crate]
+        if crate.manifest is not None:
+            return True
+        if s.build.features != plain_build(crate).features:
+            return True
+    return False
+
+
+def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int, cap: int,
+              places: dict[str, str], logs: Path, history_file: Path, history: dict[str, dict[str, float]]) -> tuple[bool, dict[str, dict[str, float]]]:
     befores: dict[tuple[str, ...], str] = {}  # each command once, for the first group that asks for it
     for group in chosen:
         for selector in group.selectors:
             for command in selector.before:
                 befores.setdefault(command, group.name)
     for command, name in befores.items():
-        if not Pool(share, record, logs).run([Invocation(" ".join(command), list(command), ROOT, {}, None, {name}, share)]):
-            return False
-    history_file = Path(places["target_dir"]) / "test-groups-history.json"
-    history = read_history(history_file)
+        if not Pool(share, record, logs).run([Invocation(" ".join(command), list(command), ROOT, command_env(command), None, {name}, share)]):
+            return False, history
     runs = invocations(crates, chosen, places)
     for each in runs:
         threads = 1 if each.key.startswith(f"{UNITTEST} ") else max(1, min(cap, each.expected or 1))
         each.env["RUST_TEST_THREADS"] = str(threads)
         each.cost = cost_of(history.get(each.key), threads)
-    runs += [Invocation(" ".join(c), c, ROOT, {}, None, {group.name}, cost_of(history.get(" ".join(c)), cap))
+    runs += [Invocation(" ".join(c), c, ROOT, command_env(c), None, {group.name}, cost_of(history.get(" ".join(c)), cap))
              for group in chosen for c in group.commands]
     runs.sort(key=lambda each: -history.get(each.key, {}).get("seconds", float("inf")))
     pool = Pool(share, record, logs)
     passed = pool.run(runs)
-    write_history(history_file, history | pool.history)
-    if passed:
-        names = " ".join(g.name for g in chosen)
-        print(f"test-groups: {len(chosen)} groups passed in {time.monotonic() - began:.0f} s ({share} CPUs, at most {cap} test threads a binary): {names}")
-    return passed
+    updated = history | pool.history
+    write_history(history_file, updated)
+    return passed, updated
+
+
+def run_logged(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int | None,
+               places: dict[str, str], logs: Path) -> bool:
+    began = time.monotonic()
+    share = share or cpu_share()
+    inherited = os.environ.get("RUST_TEST_THREADS", "")
+    cap = min(share, int(inherited)) if inherited.isdigit() and int(inherited) > 0 else share
+    history_file = Path(places["target_dir"]) / "test-groups-history.json"
+    history = read_history(history_file)
+    batches = [chosen]
+    if record is not None:
+        fast = [g for g in chosen if not is_heavy_group(crates, g)]
+        heavy = [g for g in chosen if is_heavy_group(crates, g)]
+        if fast and heavy:
+            batches = [fast, heavy]
+    for batch in batches:
+        passed, history = run_batch(crates, batch, record, share, cap, places, logs, history_file, history)
+        if not passed:
+            return False
+    names = " ".join(g.name for g in chosen)
+    print(f"test-groups: {len(chosen)} groups passed in {time.monotonic() - began:.0f} s ({share} CPUs, at most {cap} test threads a binary): {names}")
+    return True
 
 
 def read_history(path: Path) -> dict[str, dict[str, float]]:
@@ -1845,9 +1903,27 @@ def report_source(problems: list[str], tests: int, unknown: int, unexpanded: lis
     return 0
 
 
+def format_group_list(crates: dict[str, Crate], groups: list[Group]) -> list[str]:
+    width = max((len(g.name) for g in groups), default=0)
+    lines = []
+    for g in groups:
+        tag = "[heavy] " if is_heavy_group(crates, g) else ""
+        lines.append(f"{g.name:<{width}}  {tag}{g.about}".rstrip())
+    return lines
+
+
+def select_run_groups(crates: dict[str, Crate], groups: list[Group], names: list[str], fast_only: bool) -> list[Group]:
+    wanted = set(names)
+    chosen = [g for g in groups if g.name in wanted]
+    if fast_only:
+        chosen = [g for g in chosen if not is_heavy_group(crates, g)]
+    return chosen
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("list", help="list every test group and its purpose")
     for action in ("check", "plan"):
         each = sub.add_parser(action)
         each.add_argument("--base", default=None, help="compare with the merge-base with this revision (default origin/main)")
@@ -1860,22 +1936,40 @@ def main() -> int:
                          help="the CPU share the run's test threads keep within (default TEST_GROUPS_CPUS, else the CPUs it may use)")
     running.add_argument("--profile", default=os.environ.get("TEST_GROUPS_PROFILE"),
                          help="override the default test-release Cargo profile (default TEST_GROUPS_PROFILE, e.g. test-fast)")
-    running.add_argument("groups", nargs="+")
+    running.add_argument("--affected", action="store_true", help="select the groups affected since --base (default origin/main)")
+    running.add_argument("--base", default=None, help="merge-base revision used with --affected (default origin/main)")
+    running.add_argument("--fast-only", action="store_true",
+                         help="skip heavy setup/bench/importer/tooling groups and default --profile to test-fast")
+    running.add_argument("groups", nargs="*")
     options = parser.parse_args()
     try:
         crates, groups, routes = load()
         router = Router(crates, groups, routes)
+        if options.action == "list":
+            print("\n".join(format_group_list(crates, groups)))
+            return 0
         if options.action == "run":
-            unknown = [n for n in options.groups if n not in router.names]
+            requested = list(options.groups)
+            if options.affected:
+                _, paths = changed(options.base or default_base())
+                requested.extend(router.groups_of(paths))
+            if not requested and not options.affected:
+                raise Failure("specify group names or --affected (run `tools/test_groups.py list` to see groups)")
+            unknown = [n for n in requested if n not in router.names]
             if unknown:
                 raise Failure(f"no such group: {' '.join(unknown)} (groups: {' '.join(router.names)})")
             cpus = None if options.cpus is None else options.cpus.strip()
             if cpus is not None and (not cpus.isdigit() or int(cpus) < 1):
                 raise Failure(f"--cpus or TEST_GROUPS_CPUS {options.cpus!r}: a whole number of at least one")
             profile = None if options.profile is None else options.profile.strip()
+            if profile is None and options.fast_only:
+                profile = "test-fast"
             if profile is not None and not re.fullmatch(r"[A-Za-z0-9_-]+", profile):
                 raise Failure(f"--profile or TEST_GROUPS_PROFILE {options.profile!r}: invalid Cargo profile name")
-            chosen = with_profile([g for g in groups if g.name in options.groups], profile)
+            chosen = with_profile(select_run_groups(crates, groups, requested, options.fast_only), profile)
+            if not chosen:
+                print("test-groups: 0 groups selected")
+                return 0
             return 0 if run(crates, chosen, options.record, int(cpus) if cpus else None) else 1
         merge_base, paths = (None, None) if options.all else changed(options.base or default_base())
         if options.action == "plan":

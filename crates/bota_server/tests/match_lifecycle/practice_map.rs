@@ -2,10 +2,15 @@
 //! sides, and the neutral camps stocked, with one player alone on it.
 
 use std::net::TcpListener;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use bota_client_core::{ClientSession, IssuedOrder, Link, Transport};
+use bota_client_core::{
+    ClientSession, DEFAULT_IO_TIMEOUT, Endpoint, IssuedOrder, Link, Observer, Redial, Transport,
+    play,
+};
 use bota_proto::{Cheat, HeroId, MapId, Order, Target, UnitKind, Vec2};
 use bota_server::game_loop::{DEFAULT_IDLE_TIMEOUT, ServerOpts, run};
 use bota_server::spectators::Spectators;
@@ -18,8 +23,25 @@ fn opts() -> ServerOpts {
         cheats: true,
         immortal_heroes: true,
         idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
-        empty_after: Some(Duration::from_secs(5)),
+        empty_after: Some(Duration::from_millis(50)),
         ..crate::common::server_opts()
+    }
+}
+
+/// Disconnects the practice player as soon as the watcher has asserted what it came for,
+/// so the test does not simulate the rest of a full-map match waiting for the ancient to fall.
+struct StopWhen(Arc<AtomicBool>);
+
+impl Observer for StopWhen {
+    type Error = ();
+    const MODIFIES_VIEW: bool = false;
+
+    fn after_snapshot(&mut self, _session: &ClientSession) -> Result<(), Self::Error> {
+        if self.0.load(Ordering::Relaxed) {
+            Err(())
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -33,11 +55,30 @@ fn near(a: Vec2, b: Vec2) -> i64 {
 }
 
 /// The one player of a practice match: picks `hero`, skips the horn and walks to `walk_to` when
-/// given.
-fn spawn_player(address: String, hero: HeroId, walk_to: Option<Vec2>) -> thread::JoinHandle<()> {
+/// given, stopping cleanly once `done` is raised.
+fn spawn_player(
+    address: String,
+    hero: HeroId,
+    walk_to: Option<Vec2>,
+    done: Arc<AtomicBool>,
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
+        let Ok(endpoint) = Endpoint::parse(&address) else {
+            return;
+        };
+        let Ok((mut link, seated)) = Link::join_at(
+            endpoint,
+            "practice",
+            hero,
+            None,
+            DEFAULT_IO_TIMEOUT,
+            Redial::DEFAULT,
+        ) else {
+            return;
+        };
         let mut decisions = 0u32;
-        let _ = Link::play(&address, "practice", hero, move |_: &ClientSession| {
+        let mut stop = StopWhen(done);
+        let _ = play(&mut link, seated, &mut stop, move |_: &ClientSession| {
             decisions += 1;
             let order = match (decisions, walk_to) {
                 (1, _) => Order::Cheat {
@@ -63,7 +104,13 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
     let server = thread::spawn(move || run(listener, options));
     let map = bota_core::map_of(MapId(0));
 
-    let player = spawn_player(address.clone(), HeroId::SHADOW_FIEND, None);
+    let done = Arc::new(AtomicBool::new(false));
+    let player = spawn_player(
+        address.clone(),
+        HeroId::SHADOW_FIEND,
+        None,
+        Arc::clone(&done),
+    );
 
     let mut watcher = Link::connect(&address, Duration::from_secs(30)).expect("a connection");
     watcher
@@ -115,6 +162,7 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
             break;
         }
     }
+    done.store(true, Ordering::Relaxed);
     drop(watcher);
     let _ = (player.join(), server.join());
     assert!(
@@ -136,7 +184,13 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
     let start = bota_core::hero_start_pos(bota_core::map_of(MapId(0)), bota_proto::Team::Radiant);
     // East across the plaza, away from the cliffs west and north of the start.
     let goal = start + Vec2::from_ints(400, -100);
-    let player = spawn_player(address.clone(), HeroId::PUDGE, Some(goal));
+    let done = Arc::new(AtomicBool::new(false));
+    let player = spawn_player(
+        address.clone(),
+        HeroId::PUDGE,
+        Some(goal),
+        Arc::clone(&done),
+    );
 
     let mut watcher = Link::connect(&address, Duration::from_secs(30)).expect("a connection");
     watcher
@@ -164,6 +218,7 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
             break;
         }
     }
+    done.store(true, Ordering::Relaxed);
     drop(watcher);
     let _ = (player.join(), server.join());
     assert_eq!(seated, Some(HeroId::PUDGE), "the scoreboard names Pudge");

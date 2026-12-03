@@ -801,12 +801,41 @@ class FastIterationTest(unittest.TestCase):
         self.assertGreaterEqual(len(runs), 2)
 
     def test_run_profile_override_replaces_default_profile_only(self):
-        chosen = [g for g in GROUPS if g.name in ("proto", "game_heroes", "tooling")]
+        chosen = [g for g in GROUPS if g.name in ("proto", "game_heroes", "tooling", "radovid", "game_determinism")]
         overridden = test_groups.with_profile(chosen, "test-fast")
         by_name = {g.name: g for g in overridden}
         self.assertEqual([s.build.profile for s in by_name["proto"].selectors], ["test-fast", "release"])
         self.assertEqual([s.build.profile for s in by_name["game_heroes"].selectors], ["test-fast"])
         self.assertEqual([s.build.profile for s in by_name["tooling"].selectors], [test_groups.UNITTEST])
+        self.assertEqual(
+            by_name["radovid"].selectors[0].before,
+            (("cargo", "build", "--profile", "test-fast", "-p", "bota_server"),),
+        )
+        self.assertEqual(
+            dict(by_name["radovid"].selectors[0].env)["BOTA_SERVER_BIN"],
+            "{target_dir}/test-fast/bota_server",
+        )
+        self.assertEqual(
+            by_name["game_determinism"].commands,
+            [["cargo", "test", "--profile", "test-fast", "-q", "-p", "bota_server", "--bench", "dummy", "--", "--test"]],
+        )
+
+    def test_heavy_group_classification_splits_fast_unit_groups_from_slow_setup_groups(self):
+        by_name = {g.name: g for g in GROUPS}
+        self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["core"]))
+        self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["game_combat"]))
+        self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["server_matches"]))
+        self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["radovid"]))
+        self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["server_transport"]))
+        self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["server_profile"]))
+        self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["game_determinism"]))
+        self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["import_items"]))
+        self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["tooling"]))
+        selected = test_groups.select_run_groups(CRATES, GROUPS, ["core", "game_combat", "radovid", "tooling"], fast_only=True)
+        self.assertEqual([g.name for g in selected], ["core", "game_combat"])
+        listed = "\n".join(test_groups.format_group_list(CRATES, GROUPS))
+        self.assertIn("game_combat", listed)
+        self.assertIn("[heavy]", listed)
 
     def test_cargo_env_disables_rustc_wrapper_only_for_test_fast(self):
         fast = test_groups.Build("bota_server", "test-fast", ())
@@ -814,6 +843,8 @@ class FastIterationTest(unittest.TestCase):
         with patch.dict(os.environ, {"RUSTC_WRAPPER": "/usr/bin/sccache"}, clear=False):
             self.assertEqual(test_groups.cargo_env(fast)["RUSTC_WRAPPER"], "")
             self.assertEqual(test_groups.cargo_env(release)["RUSTC_WRAPPER"], "/usr/bin/sccache")
+        self.assertEqual(test_groups.command_env(["cargo", "build", "--profile", "test-fast"]), {"RUSTC_WRAPPER": ""})
+        self.assertEqual(test_groups.command_env(["cargo", "build", "--release"]), {})
 
 
 if __name__ == "__main__":
