@@ -9,30 +9,17 @@ use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
 use crate::engine::Entity;
-use crate::game::{GroundZone, Hit, Landed, World, area_scratch::AreaTargets};
+use crate::game::{AreaQuery, GroundZone, Hit, Landed, World, area_scratch::AreaTargets};
 
 impl World {
     pub(in crate::game) fn pulse_mystic_flare(&mut self, zone: &GroundZone, reach: Fixed) {
         let with = Inflictor::Ability(zone.ability);
-        let mut heroes = Vec::new();
-        let mut creeps = Vec::new();
-        for unit in self.entities.iter() {
-            if !self.valid_spell_hit_enemy(zone.team, unit, zone.pierces_bkb) {
-                continue;
-            }
-            let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
-            if self
-                .pos(unit)
-                .is_some_and(|p| p.within(zone.center, reach + hull))
-            {
-                if self.is_non_illusion_hero(unit) {
-                    heroes.push(unit);
-                } else {
-                    creeps.push(unit);
-                }
-            }
+        let query = AreaQuery::enemies(zone.team, zone.center, reach, zone.pierces_bkb.into());
+        let mut victims = self.area_targets(query);
+        victims.retain(|&unit| !self.destroy_illusion_on_spell(zone.owner, unit, with));
+        if victims.iter().any(|&unit| self.is_real_hero(unit)) {
+            victims.retain(|&unit| self.is_real_hero(unit));
         }
-        let victims = if !heroes.is_empty() { heroes } else { creeps };
         if !victims.is_empty() && zone.damage > 0 {
             let p = (60u32.saturating_sub(zone.remaining_ticks)
                 / u32::from(zone.interval_ticks.max(1)))
@@ -81,17 +68,11 @@ impl World {
         only_visible: bool,
         limit: usize,
     ) -> AreaTargets {
-        if limit == 0 {
+        let Some(query) = self.enemy_area_query(caster, center, radius, pierces_bkb) else {
             return self.area_targets_from([]);
-        }
-        let mut candidates = self.enemy_area_targets(caster, center, radius, pierces_bkb);
+        };
+        let mut candidates = self.area_targets(query.prefer_heroes());
         candidates.retain(|&e| Some(e) != exclude && (!only_visible || self.can_see_of(caster, e)));
-        candidates.sort_unstable_by_key(|&e| {
-            let distance = self
-                .pos(e)
-                .map_or(i64::MAX, |pos| pos.distance_squared(center));
-            (!self.is_hero(e), distance, e.index())
-        });
         candidates.truncate(limit);
         candidates
     }
@@ -323,26 +304,10 @@ impl World {
         };
         let resist_debuff = self.lv_int(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.resist_debuff, level);
         let duration = self.lv_ticks(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.seal_duration, level);
-        let seal = ModifierKind::stat_mod(
-            EffectId::ANCIENT_SEAL,
-            StatDelta {
-                magic_resist_pct: resist_debuff as i16,
-                ..StatDelta::ZERO
-            },
-            ModFlags::SILENCED,
-        );
-        self.apply_ability_stat_mod(
-            uc.target,
-            seal,
-            Some(caster),
-            AbilityId::ANCIENT_SEAL,
-            Some(duration),
-        );
-
-        if self.has_scepter(caster) {
+        let extras = if self.has_scepter(caster) {
             let scepter_r =
                 self.lv_int(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.scepter_radius, level);
-            for extra in self.skywrath_secondary_targets(
+            self.skywrath_secondary_targets(
                 caster,
                 uc.to,
                 scepter_r,
@@ -350,15 +315,23 @@ impl World {
                 false,
                 true,
                 1,
-            ) {
-                self.apply_ability_stat_mod(
-                    extra,
-                    seal,
-                    Some(caster),
-                    AbilityId::ANCIENT_SEAL,
-                    Some(duration),
-                );
+            )
+        } else {
+            self.area_targets_from([])
+        };
+        for unit in std::iter::once(uc.target).chain(extras) {
+            let mut delta = StatDelta::ZERO;
+            if self.is_hero_or_creep_hero(unit) {
+                delta.magic_resist_pct = resist_debuff as i16;
             }
+            let seal = ModifierKind::stat_mod(EffectId::ANCIENT_SEAL, delta, ModFlags::SILENCED);
+            self.apply_ability_stat_mod(
+                unit,
+                seal,
+                Some(caster),
+                AbilityId::ANCIENT_SEAL,
+                Some(duration),
+            );
         }
         true
     }

@@ -683,10 +683,10 @@ impl Fnv {
                 u64 s.ally_rate, flag s.allow_ally, int s.radius
             ],
             custom UseSpec::ForcePush(kind) => digest_enum!(self, kind, crate::ForceKind {
-                Force(19, 1) { int push_length, u64 push_ticks, int enemy_range },
+                Force(19, 1) { int push_length, u64 push_ticks, int enemy_range, flag breaks_leash },
                 Pike(19, 2) {
                     int push_length, int enemy_length, u64 push_ticks, u64 enemy_push_ticks,
-                    int enemy_range, u64 max_attacks, int bonus_attack_speed, u64 buff_ticks
+                    int enemy_range, u64 max_attacks, int bonus_attack_speed, u64 buff_ticks, flag breaks_leash
                 },
                 Harpoon(19, 3) { u64 pull_ticks, int pull_distance_pct, int min_distance, int max_distance },
             }),
@@ -740,6 +740,7 @@ impl Fnv {
                 radius: int, flag [pierces_immunity, disjointable],
                 opt projectile_speed |h, speed| h.int(speed as i64),
                 enemy_grants => |h| fnv_slice!(h, enemy_grants, |h, g| h.u64(*g as u64)),
+                when 1 => include_invulnerable,
             }),
             GreaterHorn(69) { u64 mega_waves },
         })
@@ -817,6 +818,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         tempest_clonable => |h| if tempest_clonable { h } else { h.u64(0xA9) },
         when 0xAA => cooldown_in_inventory,
         pickup => |h| if matches!(pickup, crate::PickupEligibility::RealHero) { h.u64(0xAD).u64(1) } else { h },
+        nz 0x116 => auto_pickup_radius,
         when 0x10F => works_on_illusions,
         when 0xAC => public_placement,
         when 0xA8 => public_loot,

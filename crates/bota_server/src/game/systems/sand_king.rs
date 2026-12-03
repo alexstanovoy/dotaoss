@@ -3,7 +3,7 @@
 
 use bota_core::{
     ItemPotency, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, move_towards,
-    rules, segment_distance_squared,
+    rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -149,7 +149,10 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let widened_w = self.widened_of(caster, width);
 
-        let victims = self.burrowstrike_targets(side, from, landing, widened_w);
+        let victims = self.area_targets_along(
+            crate::game::AreaQuery::enemies(side, from, widened_w, crate::game::Pierce::Bkb),
+            landing,
+        );
         for e in victims {
             if damage > 0 {
                 self.hits.push_back(Hit::spell(
@@ -168,22 +171,10 @@ impl World {
                 ab,
                 Some(stun_ticks),
             );
-            self.apply_caustic_finale(caster, e);
+            if self.is_hero_or_creep_hero(e) {
+                self.apply_caustic_finale(caster, e);
+            }
         }
-    }
-
-    fn burrowstrike_targets(&self, side: Team, from: Vec2, to: Vec2, radius: Fixed) -> Vec<Entity> {
-        self.entities
-            .iter()
-            .filter(|&e| self.valid_area_enemy(side, e, true))
-            .filter(|&e| {
-                let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
-                let reach = radius + hull;
-                let reach_sq = i64::from(reach.raw) * i64::from(reach.raw);
-                self.pos(e)
-                    .is_some_and(|p| segment_distance_squared(p, from, to) <= reach_sq)
-            })
-            .collect()
     }
 
     fn schedule_burrowstrike_trail(
@@ -227,7 +218,15 @@ impl World {
             self.sand_king.trails.remove(index);
             let radius = self.widened_of(trail.caster, trail.radius);
             let level = usize::from(trail.stinger_level - 1).min(3);
-            for target in self.burrowstrike_targets(trail.team, trail.from, trail.to, radius) {
+            for target in self.area_targets_along(
+                crate::game::AreaQuery::enemies(
+                    trail.team,
+                    trail.from,
+                    radius,
+                    crate::game::Pierce::Bkb,
+                ),
+                trail.to,
+            ) {
                 self.stinger_attack(trail.caster, target, level, true, trail.damage_pct);
             }
         }

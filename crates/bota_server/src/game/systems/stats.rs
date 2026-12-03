@@ -124,6 +124,7 @@ pub struct StatsCx<'a> {
     pub rattletrap: &'a crate::game::RattletrapState,
     pub transform: &'a Table<crate::game::Transform>,
     pub ground: &'a crate::game::Ground,
+    pub puddles: &'a [crate::game::WaterPuddle],
     pub water_streams: &'static [&'static [bota_core::StreamNode]],
     /// Whether it is night, which every unit sees by.
     pub night: bool,
@@ -136,6 +137,12 @@ pub struct StatsCx<'a> {
     pub only: Option<&'a [Entity]>,
     pub wtf: bool,
     pub destroyed_towers: u16,
+}
+
+impl StatsCx<'_> {
+    fn in_water(&self, pos: bota_proto::Vec2) -> bool {
+        self.ground.in_water(pos, self.puddles)
+    }
 }
 
 /// Rewrites every entity's [`Stats`] from the kind of unit it is, how far it
@@ -1679,29 +1686,22 @@ impl<'a, 'data> Derivation<'a, 'data> {
         } else {
             rules::MAX_MOVE_SPEED
         };
-        let stream_bonus = if !self.cx.water_streams.is_empty() && self.kind.move_speed > 0 {
-            self.cx
-                .transform
-                .get(self.entity)
-                .filter(|t| self.cx.ground.water(t.pos))
-                .and_then(|t| {
-                    bota_core::stream_dir(self.cx.water_streams, t.pos, true)
-                        .map(|dir| bota_core::wandering_waters_bonus_speed(t.facing, dir))
-                })
-                .unwrap_or(0)
+        let transform = self.cx.transform.get(self.entity);
+        let in_water = transform.is_some_and(|t| self.cx.in_water(t.pos));
+        let stream_bonus = if in_water
+            && self.kind.move_speed > 0
+            && let Some(t) = transform
+            && let Some(dir) = bota_core::stream_dir(self.cx.water_streams, t.pos, true)
+        {
+            bota_core::wandering_waters_bonus_speed(t.facing, dir)
         } else {
             0
         };
-        if stream_bonus > 0 {
-            self.now.move_speed += Fixed::from_int(stream_bonus);
-        }
-        if self.working.effect(EffectId::MENDING).any(|held| {
-            held.inflictor == Some(bota_proto::Inflictor::Item(bota_proto::ItemId(170)))
-        }) && self
-            .cx
-            .transform
-            .get(self.entity)
-            .is_some_and(|t| self.cx.ground.water(t.pos))
+        self.now.move_speed += Fixed::from_int(stream_bonus);
+        if in_water
+            && self.working.effect(EffectId::MENDING).any(|held| {
+                held.inflictor == Some(bota_proto::Inflictor::Item(bota_proto::ItemId(170)))
+            })
         {
             let pct = bota_core::item_def(bota_proto::ItemId(170))
                 .map_or(10, |def| def.value_int("water_movespeed"));
@@ -1709,17 +1709,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         if !wearer.broken
             && self.ranks.learned(AbilityId::GEOMANCY).is_some()
-            && self
-                .cx
-                .transform
-                .get(self.entity)
-                .is_some_and(|t| !self.cx.ground.water(t.pos))
+            && transform.is_some()
+            && !in_water
         {
-            let pct = bota_core::heroes::meepo::data::MEEPO_GEOMANCY
-                .values
-                .iter()
-                .find(|v| v.name == "dirt_move_speed")
-                .map_or(2, |v| v.levels[0].int());
+            let pct = bota_core::heroes::meepo::data::GEOMANCY_DIRT_MOVE_SPEED
+                .at(0)
+                .int();
             self.sums.pace.change(pct);
         }
         let rush_speed = self

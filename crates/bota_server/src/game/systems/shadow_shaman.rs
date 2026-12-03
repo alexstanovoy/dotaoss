@@ -391,6 +391,7 @@ impl World {
         if !self.alive(hero) {
             return;
         }
+        self.disjoint(hero);
         self.cancel_action(hero);
         self.dispel(hero, Dispel::Debuffs, DispelPower::Strong);
         let hex_ticks = self.lv_ticks(hero, &FOWL_PLAY_V.hex_duration, 0).max(1);

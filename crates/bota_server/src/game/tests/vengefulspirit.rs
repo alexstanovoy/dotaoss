@@ -386,7 +386,7 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
         "Strong Illusion must survive past 60 ticks for full respawn duration"
     );
 
-    // Strong Illusion must survive instant illusion-kill spells (Hex & kill_illusion).
+    // Strong Illusion must survive instant illusion-kill spells (Hex & destroy_illusion_on_spell).
     f.world.apply_hex(
         f.foe,
         ill,
@@ -396,10 +396,11 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_and_respa
         30,
     );
     assert!(f.world.has_effect(ill, EffectId::SHADOW_SHAMAN_VOODOO));
-    assert!(
-        !f.world
-            .kill_illusion(f.foe, ill, Inflictor::Ability(AbilityId::MANA_DRAIN))
-    );
+    assert!(!f.world.destroy_illusion_on_spell(
+        f.foe,
+        ill,
+        Inflictor::Ability(AbilityId::MANA_DRAIN)
+    ));
     f.step(2);
     assert!(
         f.world.alive(ill),

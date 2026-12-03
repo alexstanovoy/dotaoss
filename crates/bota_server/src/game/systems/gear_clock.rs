@@ -285,11 +285,11 @@ impl World {
             .stats
             .get(entity)
             .map_or(rules::NOMINAL_BP, |s| s.cooldown_rate_bp);
-        let (holder, holder_team, entity_pos) = (
+        let (holder, holder_team) = (
             self.owner.get(entity).copied(),
             self.team.get(entity).copied(),
-            self.pos(entity),
         );
+        let in_water = self.pos(entity).is_some_and(|pos| self.in_water(pos));
         let enemy_close = self.near_cooldown_acceleration_enemy(entity, entities);
         let seats = &self.seats;
         let Some(bag) = self.inventory.get_mut_untracked(entity) else {
@@ -337,7 +337,7 @@ impl World {
         if let Some(neutral) = bag.neutral.as_mut() {
             let water_extra = if neutral.artifact.id == super::item_runtime::neutral::MANA_DRAUGHT
                 && neutral.artifact.cooldown > 0
-                && entity_pos.is_some_and(|pos| self.ground.water(pos))
+                && in_water
                 && let Some(def) = item_def(neutral.artifact.id)
             {
                 extra_cooldown_tick(self.tick, def.value_int("water_acceleration"))

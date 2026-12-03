@@ -10,8 +10,8 @@ use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Targe
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, Landed, Modifier, Push, PushPhase, Radius, RemovalReason,
-    TidebringerStrike, World,
+    CooldownAdjust, Entity, Hit, Landed, Modifier, Push, Radius, RemovalReason, TidebringerStrike,
+    World,
 };
 use bota_core::heroes::kunkka::data::{
     KUNKKA_ADMIRALS_RUM_V, KUNKKA_GHOSTSHIP_V, KUNKKA_TIDAL_WAVE_V, KUNKKA_TIDEBRINGER_V,
@@ -979,20 +979,17 @@ impl World {
                     / i64::from(w.knockback_ticks.max(1)))
                 .max(1) as i32,
             );
-            let _ = self.start_forced_motion(
-                e,
-                Push {
-                    source: w.owner,
-                    inflictor: Inflictor::Ability(AbilityId::TIDAL_WAVE),
-                    team: w.team,
-                    aim,
+            let push = Push {
+                team: w.team,
+                effect: Some(EffectId::TIDAL_WAVE_KNOCKBACK),
+                ..self.push_from(
+                    w.owner,
+                    Inflictor::Ability(AbilityId::TIDAL_WAVE),
+                    [epos, aim],
                     speed,
-                    clear: epos,
-                    effect: Some(EffectId::TIDAL_WAVE_KNOCKBACK),
-                    phase: PushPhase::Ground,
-                    kind: crate::game::PushKind::Carry,
-                },
-            );
+                )
+            };
+            self.start_forced_motion(e, push);
             self.forget_walk(e);
         }
     }

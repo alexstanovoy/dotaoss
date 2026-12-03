@@ -176,7 +176,10 @@ impl World {
         else {
             return false;
         };
-        if !self.land_teleport(caster, aim) {
+        if self
+            .land_teleport(caster, aim, super::teleport::TeleportKind::Spell)
+            .is_none()
+        {
             return false;
         }
         self.discard(orb);

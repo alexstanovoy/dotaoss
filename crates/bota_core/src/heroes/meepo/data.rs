@@ -261,6 +261,10 @@ pub const MEEPO_GEOMANCY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+pub const GEOMANCY_DIRT_MOVE_SPEED: Lv = Lv::plain(&MEEPO_GEOMANCY.values[2]);
+pub const GEOMANCY_WATER_MOVE_SLOW: Lv = Lv::plain(&MEEPO_GEOMANCY.values[3]);
+pub const GEOMANCY_WATER_SLOW_DURATION: Lv = Lv::plain(&MEEPO_GEOMANCY.values[4]);
+
 pub const MEEPO_DIVIDED_WE_STAND: AbilityData = AbilityData {
     key: "meepo_divided_we_stand",
     behavior: B::PASSIVE,

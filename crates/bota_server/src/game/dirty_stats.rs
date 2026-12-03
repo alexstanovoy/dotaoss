@@ -19,6 +19,7 @@ pub(super) struct DirtyStats {
     dynamic: SlotBits,
     next_dynamic: SlotBits,
     in_water: SlotBits,
+    pub(super) water_changed: bool,
     in_stream: SlotBits,
     has_transform: SlotBits,
     batch: Vec<Entity>,
@@ -75,6 +76,16 @@ impl DirtyStats {
     /// Remember a protection overlay so the next settlement exposes the base value.
     pub(super) fn note_invulnerability_overlay(&mut self, entity: Entity) {
         self.invulnerability_overlays.push(entity);
+    }
+
+    fn record_transform(
+        &mut self,
+        slot: Index,
+        (has_transform, water, stream): (bool, bool, bool),
+    ) {
+        set_bit(&mut self.has_transform, slot, has_transform);
+        set_bit(&mut self.in_water, slot, water);
+        set_bit(&mut self.in_stream, slot, stream);
     }
 }
 
@@ -167,33 +178,24 @@ impl World {
 
     fn transform_inputs_changed(&self, entity: Entity, dirty: &DirtyStats) -> bool {
         let slot = entity.index();
-        if !self.transform.stat_changed(slot) {
+        if !dirty.water_changed && !self.transform.stat_changed(slot) {
             return false;
         }
-        let transform = self.transform.get(entity);
-        let has_transform = transform.is_some();
-        if has_transform != dirty.has_transform.contains(slot) {
-            return true;
-        }
-        let now_water = transform.is_some_and(|t| self.ground.water(t.pos));
-        let was_water = dirty.in_water.contains(slot);
-        if now_water != was_water {
-            return true;
-        }
-        if !now_water {
-            return dirty.in_stream.contains(slot);
-        }
-        dirty.in_stream.contains(slot) || transform.is_some_and(|t| self.in_water_stream(t.pos))
+        let (has_transform, water, stream) = self.transform_stat_inputs(entity);
+        has_transform != dirty.has_transform.contains(slot)
+            || water != dirty.in_water.contains(slot)
+            || stream
+            || dirty.in_stream.contains(slot)
     }
 
-    fn record_transform_state(&self, dirty: &mut DirtyStats, entity: Entity) {
-        let slot = entity.index();
-        let transform = self.transform.get(entity);
-        let now_water = transform.is_some_and(|t| self.ground.water(t.pos));
-        let now_stream = now_water && transform.is_some_and(|t| self.in_water_stream(t.pos));
-        set_bit(&mut dirty.has_transform, slot, transform.is_some());
-        set_bit(&mut dirty.in_water, slot, now_water);
-        set_bit(&mut dirty.in_stream, slot, now_stream);
+    fn transform_stat_inputs(&self, entity: Entity) -> (bool, bool, bool) {
+        let pos = self.pos(entity);
+        let water = pos.is_some_and(|at| self.in_water(at));
+        (
+            pos.is_some(),
+            water,
+            water && pos.is_some_and(|at| self.in_water_stream(at)),
+        )
     }
 
     pub(super) fn settle_entity_stats(&mut self, entity: Entity) {
@@ -201,16 +203,8 @@ impl World {
             .stats
             .get(entity)
             .is_some_and(|stats| stats.spell_immune);
-        let transform = self.transform.get(entity).copied();
-        let now_water = transform.is_some_and(|t| self.ground.water(t.pos));
-        let now_stream = now_water && transform.is_some_and(|t| self.in_water_stream(t.pos));
-        set_bit(
-            &mut self.dirty_stats.has_transform,
-            entity.index(),
-            transform.is_some(),
-        );
-        set_bit(&mut self.dirty_stats.in_water, entity.index(), now_water);
-        set_bit(&mut self.dirty_stats.in_stream, entity.index(), now_stream);
+        let inputs = self.transform_stat_inputs(entity);
+        self.dirty_stats.record_transform(entity.index(), inputs);
         self.clear_stat_inputs(entity);
         self.derive_stat_batch(Some(&[entity]), false);
         if was_immune
@@ -262,7 +256,7 @@ impl World {
         self.derive_stat_batch(Some(&dirty.batch), verify_dirty_stats());
         for i in 0..dirty.batch.len() {
             let entity = dirty.batch[i];
-            self.record_transform_state(&mut dirty, entity);
+            dirty.record_transform(entity.index(), self.transform_stat_inputs(entity));
         }
         #[cfg(test)]
         {
@@ -346,13 +340,21 @@ impl World {
                 mark(&mut dirty.pending, slot);
             }
         }
-        for slot in self.transform.stat_changed_slots() {
-            if let Some(entity) = self.entities.at_slot(slot)
-                && self.transform_inputs_changed(entity, dirty)
-            {
-                mark(&mut dirty.pending, slot);
+        let moved = self
+            .transform
+            .stat_changed_slots()
+            .filter_map(|slot| self.entities.at_slot(slot));
+        let water_candidates = dirty
+            .water_changed
+            .then(|| self.entities.iter())
+            .into_iter()
+            .flatten();
+        for entity in moved.chain(water_candidates) {
+            if self.transform_inputs_changed(entity, dirty) {
+                mark(&mut dirty.pending, entity.index());
             }
         }
+        dirty.water_changed = false;
         self.collect_global_stat_changes(dirty);
         self.collect_dynamic_stat_carriers(dirty);
         self.collect_linked_stat_changes(dirty);
@@ -590,6 +592,7 @@ impl World {
             rattletrap: &self.rattletrap,
             transform: &self.transform,
             ground: &self.ground,
+            puddles: &self.slardar.puddles,
             water_streams: self.map.water_streams,
             stats: &mut self.stats,
             health: &mut self.health,

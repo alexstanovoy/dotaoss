@@ -662,7 +662,7 @@ impl World {
             return;
         }
         if self.wears_illusion(target) {
-            self.kill_illusion(caster, target, Inflictor::Ability(Ab::STONE_GAZE));
+            self.destroy_illusion_on_spell(caster, target, Inflictor::Ability(Ab::STONE_GAZE));
             return;
         }
         self.apply_ability_mod(

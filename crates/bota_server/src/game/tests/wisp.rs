@@ -554,7 +554,7 @@ fn a_spirit_tracks_each_creep_touch_cooldown_independently() {
 }
 
 #[test]
-fn relocate_transports_tethered_allied_non_hero_units_and_refuses_duelists() {
+fn relocate_leaves_a_tethered_lane_creep_and_refuses_duelists() {
     use super::hero_harness::spawn_creep;
 
     let mut fx = wisp_fixture(3000);
@@ -578,6 +578,7 @@ fn relocate_transports_tethered_allied_non_hero_units_and_refuses_duelists() {
     fx.cast_hero_projected(AbilityId::WISP_TETHER, Target::Unit(wire_id(creep)));
     fx.step(3);
     assert!(fx.world.is_wisp_tethered(fx.hero));
+    let creep_pos = fx.pos(creep);
     fx.cast_hero_projected(AbilityId::WISP_RELOCATE, Target::Pos(dest));
     fx.step(35);
 
@@ -585,20 +586,21 @@ fn relocate_transports_tethered_allied_non_hero_units_and_refuses_duelists() {
         fx.pos(fx.hero).distance_squared(dest) < origin.distance_squared(dest) / 4,
         "Io must relocate to destination"
     );
-    assert!(
-        fx.pos(creep).distance_squared(dest) < origin.distance_squared(dest) / 4,
-        "tethered allied non-hero unit must relocate outbound with Io"
+    assert_eq!(
+        fx.pos(creep),
+        creep_pos,
+        "the tethered lane creep stays behind"
     );
-    fx.world.set_order(creep, crate::game::UnitOrder::Stand);
 
     fx.step(365);
     assert!(
         fx.pos(fx.hero).distance_squared(origin) < dest.distance_squared(origin) / 4,
         "Io must return to origin after 12s"
     );
-    assert!(
-        fx.pos(creep).distance_squared(origin) < dest.distance_squared(origin) / 4,
-        "tethered allied non-hero unit must return to origin with Io"
+    assert_eq!(
+        fx.pos(creep),
+        creep_pos,
+        "Io's return leaves the creep in place"
     );
 
     // Duel-locked tethered ally must NOT be extracted by Relocate.

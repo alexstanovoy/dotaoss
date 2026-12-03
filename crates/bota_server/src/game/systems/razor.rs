@@ -2,22 +2,13 @@
 //! and innate Unstable Current.
 
 use bota_core::{AbilityValue, Buff, ModifierKind, Stat, isqrt64, kind_def, rules as r};
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
 use crate::game::{
     AreaQuery, DelayedPlasmaField, Hit, Modifier, Pierce, PlasmaFieldRing, Purpose, StaticLink,
     World,
 };
-
-#[inline]
-fn dist_sq(a: Vec2, b: Vec2) -> i64 {
-    let (dx, dy) = (
-        i64::from(a.x.raw) - i64::from(b.x.raw),
-        i64::from(a.y.raw) - i64::from(b.y.raw),
-    );
-    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
-}
 
 impl World {
     pub(crate) fn static_link_target(&self, caster: Entity) -> Option<Entity> {
@@ -186,19 +177,18 @@ impl World {
         let (Some(at), Some(side)) = (self.pos(rz), self.team.get(rz).copied()) else {
             return;
         };
-        let mut foes = self.area_targets(AreaQuery::enemies(
-            side,
-            at,
-            self.widened_of(rz, r::STORM_SURGE_RADIUS),
-            Pierce::NoBkb,
-        ));
-        foes.sort_by_key(|&e| {
-            (
-                e != src,
-                self.pos(e).map_or(i64::MAX, |p| dist_sq(p, at)),
-                e,
+        let mut foes = self.area_targets(
+            AreaQuery::enemies(
+                side,
+                at,
+                self.widened_of(rz, r::STORM_SURGE_RADIUS),
+                Pierce::NoBkb,
             )
-        });
+            .prefer_heroes(),
+        );
+        if let Some(primary) = foes.iter().position(|&unit| unit == src) {
+            foes[..=primary].rotate_right(1);
+        }
         foes.truncate(r::STORM_SURGE_TARGET_COUNT);
         if shard && self.rz_int(rz, r::STORM_SURGE_SHARD_HIT_STORM_VALUE, idx) > 0 {
             let sr = self.widened_of(rz, r::EYE_OF_THE_STORM_RADIUS);
@@ -270,7 +260,7 @@ impl World {
                 Pierce::NoBkb,
             )) {
                 let Some(fp) = world.pos(foe) else { continue };
-                let dist = (isqrt64(dist_sq(ring.last_pos, fp).max(0)) >> Fixed::FRAC_BITS) as i32;
+                let dist = (isqrt64(ring.last_pos.distance_squared(fp)) >> Fixed::FRAC_BITS) as i32;
                 let hull = world.hull.get(foe).map_or(0, |h| h.bound.to_int());
                 if !ring.try_mark_hit(out, dist, hull, cur, r::PLASMA_FIELD_RING_WIDTH, foe) {
                     continue;
@@ -490,22 +480,13 @@ impl World {
         };
         let rad = self.widened_of(caster, r::EYE_OF_THE_STORM_RADIUS);
         let linked = self.static_link_target(caster);
-        let mut foes: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                self.alive(e)
-                    && self.team.get(e).is_some_and(|&t| t != side)
-                    && self.kind.get(e).is_some_and(|&k| {
-                        kind_def(k).struck_by_area_spells || (scepter && kind_def(k).structure)
-                    })
-                    && !self.stats.get(e).is_some_and(|s| s.invulnerable || s.hides)
-                    && self.pos(e).is_some_and(|p| {
-                        let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
-                        p.within(at, rad + hull)
-                    })
-            })
-            .collect();
+        let query = AreaQuery::enemies(side, at, rad, Pierce::Bkb);
+        let mut foes = self.area_targets(if scepter {
+            query.including_buildings()
+        } else {
+            query
+        });
+        foes.retain(|&unit| self.stats.get(unit).is_none_or(|stats| !stats.hides));
         foes.sort_by_key(|&e| {
             (
                 Some(e) != linked,

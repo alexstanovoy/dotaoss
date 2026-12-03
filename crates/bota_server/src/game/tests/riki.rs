@@ -502,7 +502,7 @@ fn cloak_and_dagger_fades_invis_breaks_only_on_attack_talent_ms_break_and_bonus_
     );
 
     // Attacking breaks Cloak and Dagger and restarts fade delay.
-    fx.world.reveal_from_attack(fx.hero);
+    fx.world.reveal_from_attack(fx.hero, fx.foe);
     assert!(
         !stats_of(&fx.world, fx.hero).hides,
         "attacking breaks Cloak and Dagger"

@@ -5,7 +5,9 @@
 use bota_core::{
     ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_along, rules, segment_distance_squared,
 };
-use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, Vec2};
+use bota_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+};
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Landed, World, segment_segment_distance_squared};
@@ -319,6 +321,11 @@ impl World {
         let on = cast.target;
 
         let adjust = self.consume_ability_charge(caster, Ab::GLIMPSE)?;
+        if !self.blocks_instant_effect(on, false)
+            && self.destroy_illusion_on_spell(caster, on, Inflictor::Ability(Ab::GLIMPSE))
+        {
+            return Some(adjust);
+        }
 
         let cur_pos = cast.to;
         let dest = self.glimpse_pos_4s_ago(on).unwrap_or(cur_pos);
@@ -545,25 +552,18 @@ impl World {
             {
                 continue;
             }
-            let landing = self.resolve_landing_for(g.target, g.dest);
-            if !landing.cleared {
+            let Some(cur_pos) = self.pos(g.target) else {
                 continue;
-            }
-            let cur_pos = self.pos(g.target).unwrap_or(landing.at);
-            let dist = (isqrt64(cur_pos.distance_squared(landing.at)) >> Fixed::FRAC_BITS) as i32;
+            };
+            let spec = crate::game::RelocateSpec {
+                interrupt_channel: true,
+                ..Default::default()
+            };
+            let Some(landing) = self.relocate_unit(g.target, g.dest, spec).landing() else {
+                continue;
+            };
+            let dist = (isqrt64(cur_pos.distance_squared(landing)) >> Fixed::FRAC_BITS) as i32;
             let dmg = (dist * g.dmg_pct / 100).clamp(g.min_damage, g.max_damage);
-            // A teleport: unhindered by roots and barriers, and no disjoint.
-            let spec = crate::game::RelocateSpec::default();
-            if self
-                .relocate_unit(g.target, landing.at, spec)
-                .landing()
-                .is_none()
-            {
-                continue;
-            }
-            if self.is_channelling(g.target) {
-                self.cancel_action(g.target);
-            }
             if dmg > 0 {
                 self.push_spell_hit(
                     Some(g.caster),

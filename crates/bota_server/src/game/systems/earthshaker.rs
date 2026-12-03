@@ -314,11 +314,7 @@ impl World {
             let Some(epos) = self.pos(emitter) else {
                 continue;
             };
-            let echoes = if self.kind.get(emitter) == Some(&UnitKind::Hero) {
-                2
-            } else {
-                1
-            };
+            let echoes = 1 + usize::from(self.is_real_hero(emitter));
             for target in self.enemy_area_targets(
                 caster,
                 epos,

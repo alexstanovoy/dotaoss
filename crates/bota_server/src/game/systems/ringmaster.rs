@@ -428,11 +428,7 @@ impl World {
             && self.alive(bx.target)
             && let Some(at) = self.pos(bx.target)
         {
-            let landing = self.resolve_landing_for(bx.target, at).at;
-            if let Some(transform) = self.transform.get_mut(bx.target) {
-                transform.pos = landing;
-            }
-            self.forget_walk(bx.target);
+            self.relocate_unit(bx.target, at, crate::game::RelocateSpec::default());
         }
     }
 
@@ -460,20 +456,11 @@ impl World {
         }
         let count = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_count, lvl);
         let range = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_range, lvl);
-        if count > 0 && range > 0 {
-            let imp_lvl = self
-                .carried_level(bx.caster, AbilityId::IMPALEMENT_ARTS)
-                .clamp(1, 4)
-                - 1;
+        if range > 0
+            && let Some(rank) = self.learned_rank(bx.caster, AbilityId::IMPALEMENT_ARTS)
+        {
             for &(dx, dy) in RADIAL_8_MILLI.iter().take(count.clamp(0, 8) as usize) {
-                self.spawn_impalement_dagger(
-                    bx.caster,
-                    pos,
-                    dx as i16,
-                    dy as i16,
-                    range,
-                    usize::from(imp_lvl),
-                );
+                self.spawn_impalement_dagger(bx.caster, pos, dx as i16, dy as i16, range, rank);
             }
         }
     }

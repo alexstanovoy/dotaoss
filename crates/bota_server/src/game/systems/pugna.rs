@@ -608,7 +608,7 @@ impl World {
                     self.life_drain_ends(caster, Target::None);
                     return false;
                 }
-            } else if self.kill_illusion(
+            } else if self.destroy_illusion_on_spell(
                 caster,
                 link.target,
                 Inflictor::Ability(AbilityId::LIFE_DRAIN),

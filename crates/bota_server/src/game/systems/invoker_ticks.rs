@@ -218,8 +218,10 @@ impl World {
     }
 
     fn melt_armor(&mut self, spirit: Entity, target: Entity) {
-        let level = self.carried_level(spirit, Ab::FORGED_SPIRIT_MELTING_STRIKE);
-        if level == 0 || !self.alive(target) {
+        let Some(rank) = self.learned_rank(spirit, Ab::FORGED_SPIRIT_MELTING_STRIKE) else {
+            return;
+        };
+        if !self.alive(target) || !self.is_hero_or_creep_hero(target) {
             return;
         }
         let data = &d::FORGED_SPIRIT_MELTING_STRIKE_V;
@@ -228,8 +230,7 @@ impl World {
             .iter()
             .find(|s| s.entity == spirit)
             .map_or(spirit, |s| s.owner);
-        let at = usize::from(level - 1);
-        let each = self.lv_talented(owner, &data.armor_removed, at).0.max(1);
+        let each = self.lv_talented(owner, &data.armor_removed, rank).0.max(1);
         let most = data.max_armor_removed.at(0).0;
         let max_stacks = u16::try_from(most / each).unwrap_or(u16::MAX).max(1);
         let duration = data.duration.at(0).secs().ticks();

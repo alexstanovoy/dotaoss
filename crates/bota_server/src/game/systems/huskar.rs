@@ -81,7 +81,6 @@ impl World {
         let max_kb_ticks = knockback_ticks(&INNER_FIRE_V.knockback_duration);
         let min_kb_ticks = knockback_ticks(&INNER_FIRE_V.min_knockback_duration);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let wide_r = self.widened_of(caster, radius).to_int().max(1);
 
         for victim in self.enemy_area_targets(caster, origin, radius, true) {
             self.push_spell_hit(
@@ -101,23 +100,17 @@ impl World {
                         raw: isqrt64((vpos - origin).length_squared()) as i32,
                     }
                     .to_int();
-                    // Push closer targets further toward the edge, clamped to [min_kb, max_kb].
-                    let kb_dist = (wide_r - dist).clamp(min_kb, max_kb);
-                    let ratio_bp = if max_kb > min_kb {
-                        ((kb_dist - min_kb) * 10_000 / (max_kb - min_kb)).clamp(0, 10_000)
-                    } else {
-                        10_000
-                    };
+                    let span = (max_kb - min_kb).max(1);
+                    let distance = (span - dist).clamp(0, span) as u32;
                     let kb_ticks = min_kb_ticks
-                        + ((max_kb_ticks.saturating_sub(min_kb_ticks) as u64 * ratio_bp as u64)
-                            / 10_000) as u32;
-                    self.push_unit_away(
+                        + max_kb_ticks.saturating_sub(min_kb_ticks) * distance / span as u32;
+                    self.push_to_boundary(
                         caster,
                         victim,
                         Ab::INNER_FIRE,
                         origin,
-                        kb_dist,
-                        kb_ticks.max(1),
+                        bota_core::rules::units(max_kb),
+                        kb_ticks,
                     );
                 }
             }

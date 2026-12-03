@@ -487,4 +487,11 @@ impl World {
                 .map_or(0, |(_, slot)| slot.level)
         })
     }
+
+    /// The learned rank as an index into the ability's per-rank values.
+    pub fn learned_rank(&self, entity: Entity, id: AbilityId) -> Option<usize> {
+        self.carried_level(entity, id)
+            .checked_sub(1)
+            .map(usize::from)
+    }
 }

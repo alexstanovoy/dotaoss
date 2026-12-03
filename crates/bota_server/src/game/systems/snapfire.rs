@@ -161,8 +161,15 @@ impl World {
                         shard_kb_dist,
                         shard_kb_ticks,
                     );
-                } else if talent_kb_ticks > 0 {
-                    self.push_unit_away(caster, v, Ab::SCATTERBLAST, from, 250, talent_kb_ticks);
+                } else if point_blank && talent_kb_ticks > 0 {
+                    self.push_to_boundary(
+                        caster,
+                        v,
+                        Ab::SCATTERBLAST,
+                        from,
+                        pb_range,
+                        talent_kb_ticks,
+                    );
                 }
             }
         }

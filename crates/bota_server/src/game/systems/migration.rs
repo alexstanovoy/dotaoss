@@ -1,5 +1,5 @@
 //! The shared policy for a lair's journey, its interruptions and contact damage.
-use crate::game::{ActionState, Entity, Journey, Push, PushPhase, World};
+use crate::game::{ActionState, Entity, Journey, Push, World};
 use bota_core::{NeutralAbility, migration_of, rules};
 use bota_proto::{AbilityId, DamageKind, Inflictor};
 
@@ -202,30 +202,23 @@ impl World {
             },
             rules::units(contact.distance),
         ));
-        let _ = self.start_forced_motion(
-            on,
-            Push {
-                source,
-                inflictor: Inflictor::Ability(ability),
-                team: self
-                    .team
-                    .get(source)
-                    .copied()
-                    .unwrap_or(bota_proto::Team::Neutral),
-                aim,
-                speed: rules::units(250),
-                clear: at,
-                effect: Some(contact.effect),
-                kind: crate::game::PushKind::Carry,
-                phase: PushPhase::Arc {
-                    from: at,
-                    started: self.tick,
-                    duration: contact.duration,
-                    height: contact.height,
-                    tree_radius: contact.tree_radius,
-                    landing: None,
-                },
-            },
-        );
+        let push = Push {
+            effect: Some(contact.effect),
+            ..self
+                .push_from(
+                    source,
+                    Inflictor::Ability(ability),
+                    [at, aim],
+                    rules::units(250),
+                )
+                .in_arc(
+                    self.tick,
+                    contact.duration,
+                    contact.height,
+                    contact.tree_radius,
+                    None,
+                )
+        };
+        self.start_forced_motion(on, push);
     }
 }

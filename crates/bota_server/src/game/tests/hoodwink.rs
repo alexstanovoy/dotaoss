@@ -187,7 +187,7 @@ fn hoodwink_scurry_decoy_scepter_and_hunters_boomerang_shard() {
     // Scepter Decoy grants invisibility and spawns decoy illusion that counter-Bushwhacks attackers.
     assert!(f.world.begin_ability(f.hero, AbilitySlot(3), Target::None));
     assert!(f.has_effect(f.hero, EffectId::HOODWINK_DECOY_INVIS));
-    f.world.reveal_from_attack(f.hero);
+    f.world.reveal_from_attack(f.hero, f.foe);
     assert!(!f.has_effect(f.hero, EffectId::HOODWINK_DECOY_INVIS));
     assert_eq!(f.world.hoodwink.decoys.len(), 1);
     let decoy = f.world.hoodwink.decoys[0].illusion;

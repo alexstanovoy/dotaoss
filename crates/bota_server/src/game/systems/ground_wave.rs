@@ -271,7 +271,7 @@ impl World {
                     let owner = wave.owner;
                     let inflictor = Inflictor::Ability(AbilityId::GRAPPLING_CLAW);
                     self.emit_point_projectile_landed(entity, inflictor, owner, at, side);
-                    if tree.and_then(|tree| self.trees.spot(tree)) == Some(at)
+                    if let Some(tree) = tree.filter(|&tree| self.trees.spot(tree) == Some(at))
                         && let Some(from) = self.pos(owner)
                     {
                         let push = self.grappling_claw_tree_push(
@@ -279,7 +279,9 @@ impl World {
                             usize::from(level),
                             (from, at, side),
                         );
-                        self.start_forced_motion(owner, push);
+                        if self.start_forced_motion(owner, push) {
+                            self.fell_tree(tree, owner);
+                        }
                     }
                 }
                 None => {}

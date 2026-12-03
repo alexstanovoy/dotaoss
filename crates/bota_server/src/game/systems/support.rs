@@ -4,7 +4,7 @@ use bota_core::{AreaSupport, ItemDef, ModifierKind, cooldown_after, effect_def, 
 use bota_proto::{Inflictor, ItemId};
 
 use super::item_runtime::ItemProjectile;
-use crate::game::{Dispel, DispelPower, Entity, Modifier, Radius, World};
+use crate::game::{AreaQuery, Dispel, DispelPower, Entity, Modifier, World};
 
 impl World {
     pub(crate) fn support_allies(
@@ -343,13 +343,16 @@ impl World {
             }
             _ => user_pos,
         };
-        let enemies = self.enemy_area_targets(
-            user,
+        let mut query = AreaQuery::enemies(
+            side,
             center,
-            Radius::aoe(spec.radius),
-            spec.pierces_immunity,
+            self.widened_of(user, spec.radius),
+            spec.pierces_immunity.into(),
         );
-        for enemy in enemies {
+        if spec.include_invulnerable {
+            query = query.including_invulnerable();
+        }
+        for enemy in self.area_targets(query) {
             if let Some(speed) = spec.projectile_speed {
                 self.launch_item_projectile(
                     user,

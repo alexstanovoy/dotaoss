@@ -712,7 +712,7 @@ impl World {
             let by_a_player = blow.amount > 0
                 && blow.source != Some(blow.target)
                 && blow.source.is_some_and(|source| {
-                    self.is_player_controlled(source)
+                    self.is_player_owned_unit(source)
                         || self.kind.get(source) == Some(&UnitKind::Roshan)
                 });
             if !by_a_player {
@@ -814,13 +814,15 @@ impl World {
         }
     }
 
-    pub(crate) fn reveal_from_attack(&mut self, unit: Entity) {
+    pub(crate) fn reveal_from_attack(&mut self, unit: Entity, target: Entity) {
         self.end_mischief(unit);
         self.break_silent_as_the_grave(unit);
         self.reveal(unit, false);
         self.end_disguise(unit);
         self.break_cloak_and_dagger(unit);
-        self.break_blur(unit);
+        if self.is_hero_or_creep_hero(target) || self.structure(target) {
+            self.break_blur(unit);
+        }
         if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
             held.kind.effect_id() == bota_proto::EffectId::HOODWINK_DECOY_INVIS
         }) > 0

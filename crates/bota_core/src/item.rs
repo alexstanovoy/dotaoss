@@ -676,6 +676,7 @@ pub enum ForceKind {
         push_length: i32,
         push_ticks: u32,
         enemy_range: i32,
+        breaks_leash: bool,
     },
     /// Hurricane Pike: ally/self = Force push; enemy = pushes both apart + unlimited-range buff.
     Pike {
@@ -687,6 +688,7 @@ pub enum ForceKind {
         max_attacks: u8,
         bonus_attack_speed: i32,
         buff_ticks: u32,
+        breaks_leash: bool,
     },
     /// Harpoon: enemy-only mutual pull toward each other.
     Harpoon {
@@ -886,6 +888,8 @@ pub struct ItemDef {
     /// Rules declared by this row for carrying and destroying the item.
     pub limits: crate::ItemLimits,
     pub pickup: PickupEligibility,
+    /// Automatic collection distance in world units. Zero requires a Take order.
+    pub auto_pickup_radius: i32,
     /// Whether an illusion carrying this item triggers its passive/on-attack runtime effects
     /// (e.g. Vile Phial Toxic Tincture; false for Specialist's Array).
     pub works_on_illusions: bool,
@@ -1678,6 +1682,7 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     modifiers: &[],
     limits: crate::ItemLimits::UNRESTRICTED,
     pickup: PickupEligibility::InventoryCarrier,
+    auto_pickup_radius: 0,
     works_on_illusions: false,
     public_loot: false,
     public_placement: false,
@@ -2324,6 +2329,16 @@ pub struct Recovery {
 }
 
 impl UseSpec {
+    pub const fn breaks_leash(self) -> bool {
+        match self {
+            Self::ForcePush(
+                ForceKind::Force { breaks_leash, .. } | ForceKind::Pike { breaks_leash, .. },
+            ) => breaks_leash,
+            Self::NeutralActive(NeutralActive::Push) => true,
+            _ => false,
+        }
+    }
+
     /// Whether this use's cast range is fixed (not lengthened by cast range bonuses such as Aether Lens).
     pub const fn ignores_cast_range_bonus(self) -> bool {
         matches!(self, Self::Ward { .. } | Self::Dispense)

@@ -275,15 +275,13 @@ impl World {
     }
 
     fn next_fade_bolt_victim(&self, chain: &FadeBoltChain) -> Option<Entity> {
-        let query = AreaQuery {
-            kinds: UnitTargets::HERO.and(UnitTargets::CREEP),
-            ..AreaQuery::enemies(
-                chain.side,
-                chain.at,
-                rules::units(chain.radius),
-                Pierce::NoBkb,
-            )
-        };
+        let query = AreaQuery::enemies(
+            chain.side,
+            chain.at,
+            rules::units(chain.radius),
+            Pierce::NoBkb,
+        )
+        .of_kinds(UnitTargets::HERO.and(UnitTargets::CREEP));
         self.acquire_where(chain.caster, query, Prefer::Nearest, |unit| {
             !chain.hit.contains(&unit) && self.valid_spell_hit_enemy(chain.side, unit, false)
         })

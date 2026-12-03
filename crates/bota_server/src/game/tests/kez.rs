@@ -325,7 +325,7 @@ fn ravens_veil_hides_kez_and_marks_enemy_heroes_its_blast_reaches() {
     assert!(stats_of(&fx.world, fx.hero).hides);
     fx.step(30);
     assert!(fx.has_effect(fx.foe, Ef::SHODO_SAI_MARK));
-    fx.world.reveal_from_attack(fx.hero);
+    fx.world.reveal_from_attack(fx.hero, fx.foe);
     assert!(!fx.has_effect(fx.hero, Ef::RAVENS_VEIL));
 }
 

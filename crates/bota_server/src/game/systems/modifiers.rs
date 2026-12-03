@@ -1637,7 +1637,7 @@ impl World {
             return;
         }
         let immune = self.blocks_instant_effect(victim, false);
-        if !immune && self.kill_illusion(caster, victim, inflictor) {
+        if !immune && self.destroy_illusion_on_spell(caster, victim, inflictor) {
             return;
         }
         if !immune {
@@ -1651,7 +1651,7 @@ impl World {
     }
 
     /// Queues instant destruction of a basic illusion through the normal hit/death pipeline.
-    pub(crate) fn kill_illusion(
+    pub(crate) fn destroy_illusion_on_spell(
         &mut self,
         caster: Entity,
         illusion: Entity,

@@ -1272,7 +1272,7 @@ fn true_sight_and_a_revealing_effect_cannot_disclose_disguise() {
         refresh(&mut world);
         assert_no_disguise_in_enemy_view(&world, taker, true);
 
-        world.reveal_from_attack(taker);
+        world.reveal_from_attack(taker, enemy);
         refresh(&mut world);
         assert_no_disguise_in_enemy_view(&world, taker, true);
     }

@@ -1,11 +1,11 @@
 //! Zeus's abilities: Arc Lightning, Lightning Bolt, Heavenly Jump, Nimbus (Scepter),
 //! Lightning Hands (Shard), Thundergod's Wrath, and Static Field innate.
 
-use bota_core::{ModFlags, ModifierKind, StatDelta, kind_def, rules};
-use bota_proto::{AbilityId, DamageKind, EffectId, Target, Team, UnitKind, Vec2};
+use bota_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, kind_def, rules};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
-use crate::game::{ChainLife, CooldownAdjust, CrystalCloneHop, World};
+use crate::game::{AreaQuery, ChainLife, CooldownAdjust, CrystalCloneHop, Pierce, World};
 use bota_core::heroes::zeus::data::{
     ZUUS_ARC_LIGHTNING_V, ZUUS_CLOUD_V, ZUUS_HEAVENLY_JUMP_V, ZUUS_LIGHTNING_BOLT_V,
     ZUUS_LIGHTNING_HANDS_V, ZUUS_STATIC_FIELD_V, ZUUS_THUNDERGODS_WRATH_V,
@@ -379,15 +379,10 @@ impl World {
             return;
         }
         let bolt_lvl = usize::from(self.carried_level(zeus, AbilityId::LIGHTNING_BOLT).max(1) - 1);
-        let chosen = self
-            .enemy_area_targets(zeus, cpos, rad, true)
-            .into_iter()
-            .min_by_key(|&e| {
-                let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
-                let d2 = self.pos(e).map_or(i64::MAX, |p| cpos.distance_squared(p));
-                (!is_hero, d2)
-            });
-        if let Some(on) = chosen
+        let Some(query) = self.enemy_area_query(zeus, cpos, rad, true) else {
+            return;
+        };
+        if let Some(on) = self.area_targets(query.nearest()).into_iter().next()
             && let Some(tpos) = self.pos(on)
         {
             self.strike_lightning_bolt(zeus, bolt_lvl, tpos, Some(on));
@@ -489,18 +484,13 @@ impl World {
         let sight_rad = self.lv_aoe(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_radius_day, lvl);
         let sight_dur = self.lv_ticks(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let enemies: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                self.alive(e)
-                    && self.is_non_illusion_hero(e)
-                    && self
-                        .team
-                        .get(e)
-                        .is_some_and(|&t| t != side && t != Team::Neutral)
-            })
-            .collect();
+        let query = AreaQuery::enemies(side, Vec2::ZERO, Fixed::MAX, Pierce::NoBkb)
+            .of_kinds(UnitTargets::HERO)
+            .including_invulnerable();
+        let mut enemies = self.area_targets(query);
+        enemies.retain(|&unit| {
+            self.is_non_illusion_hero(unit) && self.team.get(unit) != Some(&Team::Neutral)
+        });
         for &v in &enemies {
             if let Some(vpos) = self.pos(v) {
                 self.add_fow_viewer_with_truesight(

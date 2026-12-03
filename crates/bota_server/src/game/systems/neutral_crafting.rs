@@ -178,11 +178,6 @@ impl World {
         ally_near
     }
 
-    /// Consumes a picked-up physical `item_madstone_bundle` and distributes its Madstone.
-    pub(super) fn pickup_madstone_bundle(&mut self, picker: Entity, camp: u8) {
-        self.award_transmute_madstone(picker, Some(camp));
-    }
-
     fn camp_has_members(&self, camp: u8) -> bool {
         self.entities.iter().any(|other| {
             self.alive(other)
@@ -193,9 +188,8 @@ impl World {
         })
     }
 
-    /// Settles a transmuted neutral's bundle after its death effects (in Dota 7.41+, Midas on
-    /// the last creep of a camp grants BOTH the Transmute bundle and the camp-clear bundle).
-    pub(super) fn award_transmute_madstone(&mut self, caster: Entity, camp: Option<u8>) {
+    /// Distributes a picked-up bundle or the Madstone awarded after a neutral's Transmute.
+    pub(super) fn award_camp_madstone(&mut self, recipient: Entity, camp: Option<u8>) {
         if !self.neutral_crafting.enabled {
             return;
         }
@@ -203,7 +197,7 @@ impl World {
             team,
             seat: Some(seat),
             ..
-        }) = self.camp_kill_credit(self.killer(caster), None)
+        }) = self.camp_kill_credit(self.killer(recipient), None)
         else {
             return;
         };

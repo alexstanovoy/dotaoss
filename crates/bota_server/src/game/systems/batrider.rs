@@ -282,22 +282,15 @@ impl World {
             y: from.y + Fixed::from_ratio(dy * distance, 1000),
         });
         let push = crate::game::Push {
-            source: caster,
-            inflictor: Inflictor::Ability(Ab::FLAMEBREAK),
             team: shot.team,
-            aim,
-            speed: Fixed::ZERO,
-            clear: from,
-            effect: None,
-            kind: crate::game::PushKind::Carry,
-            phase: crate::game::PushPhase::Arc {
-                from,
-                started: self.tick,
-                duration,
-                height,
-                tree_radius: 0,
-                landing: None,
-            },
+            ..self
+                .push_from(
+                    caster,
+                    Inflictor::Ability(Ab::FLAMEBREAK),
+                    [from, aim],
+                    Fixed::ZERO,
+                )
+                .in_arc(self.tick, duration, height, 0, None)
         };
         if self.start_forced_motion(victim, push) {
             self.apply_ability_mod(

@@ -5,7 +5,7 @@ use bota_core::{
     ModifierKind as Mk, Talent, clamp_to_map, facing_towards, kind_def, move_towards, per_tick,
     predator_damage, rules as r,
 };
-use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -18,10 +18,6 @@ impl World {
         self.team
             .get(a)
             .is_some_and(|x| self.team.get(b) != Some(x))
-    }
-
-    fn is_building(&self, e: Entity) -> bool {
-        self.kind.get(e).is_some_and(|&k| kind_def(k).structure)
     }
 
     fn valid_orb(&self, on: Entity, shard: bool) -> bool {
@@ -103,8 +99,7 @@ impl World {
             && !self.wears_illusion(by)
             && !self.broken(by)
             && !self.is_spell_blocked(on, true)
-            && !self.is_building(on)
-            && self.kind.get(on) != Some(&UnitKind::Ward);
+            && self.is_hero_or_creep_hero(on);
         if !pred {
             return;
         }
@@ -134,7 +129,7 @@ impl World {
     }
 
     fn apply_poison_attack(&mut self, c: Entity, on: Entity, lvl: usize, shard: bool) {
-        let bldg = self.is_building(on);
+        let bldg = self.structure(on);
         if !self.alive(on) || (bldg && !shard) || (!bldg && self.is_spell_blocked(on, false)) {
             return;
         }
@@ -369,7 +364,7 @@ impl World {
             return;
         }
         let Some((ab, since, dmg, amp, pierces)) =
-            ViperState::dot_beat(m.kind, self.is_building(entity))
+            ViperState::dot_beat(m.kind, self.structure(entity))
         else {
             return;
         };

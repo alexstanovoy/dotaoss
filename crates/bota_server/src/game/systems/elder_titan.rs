@@ -243,10 +243,14 @@ impl World {
                 .any(|ability| ability.id == AbilityId::ECHO_STOMP && ability.auto_cast)
         });
         if allowed && autocast {
-            let landed = self.resolve_landing_for(caster, at).at;
-            if let Some(transform) = self.transform.get_mut(caster) {
-                transform.pos = landed;
-            }
+            self.relocate_unit(
+                caster,
+                at,
+                crate::game::RelocateSpec {
+                    blocked_by_root_or_leash: true,
+                    ..Default::default()
+                },
+            );
         }
     }
 

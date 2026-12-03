@@ -8,7 +8,6 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::area::{AreaQuery, Sight};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, Purpose, RemovalReason, World,
@@ -222,10 +221,7 @@ impl World {
         let Some(query) = self.enemy_area_query(caster, aim, radius, true) else {
             return self.area_scratch.take();
         };
-        self.area_targets(AreaQuery {
-            sight: Sight::Require(query.side),
-            ..query
-        })
+        self.area_targets(query.seen_by(query.side))
     }
 
     fn step_sleight_for(&mut self, caster: Entity) {

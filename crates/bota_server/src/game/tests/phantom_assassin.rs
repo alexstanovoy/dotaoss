@@ -268,7 +268,7 @@ fn phantom_assassin_blur_active_true_sight_immunity_and_proximity_fade() {
     fx.cast(0, BLUR, Target::None);
     fx.step(12);
     assert!(fx.has_effect(fx.hero, EffectId::BLUR_ACTIVE));
-    fx.world.reveal_from_attack(fx.hero);
+    fx.world.reveal_from_attack(fx.hero, fx.foe);
     assert!(!fx.has_effect(fx.hero, EffectId::BLUR_ACTIVE));
 }
 

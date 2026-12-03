@@ -19,16 +19,6 @@ use bota_core::heroes::slardar::data::{
 };
 
 impl World {
-    /// Returns whether `pos` lies in natural river water or inside any active Slardar Water Puddle.
-    pub(crate) fn in_water_or_puddle(&self, pos: Vec2) -> bool {
-        self.ground.water(pos)
-            || self
-                .slardar
-                .puddles
-                .iter()
-                .any(|p| pos.within(p.center, p.radius))
-    }
-
     fn spawn_water_puddle(&mut self, owner: Entity, center: Vec2, radius: Fixed, ticks: u32) {
         if ticks == 0 || radius <= Fixed::ZERO {
             return;
@@ -42,6 +32,7 @@ impl World {
             radius,
             remaining_ticks: ticks,
         });
+        self.dirty_stats.water_changed = true;
     }
 
     /// Q — Guardian Sprint (`slardar_sprint`): phased bonus movement speed with an initial
@@ -336,6 +327,7 @@ impl World {
     /// ends Guardian Sprint's 2.5s slow-immunity burst, and maintains Seaborn Sentinel innate.
     pub(crate) fn tick_slardar(&mut self) {
         // 1. Decay Water Puddles.
+        let puddle_count = self.slardar.puddles.len();
         self.slardar.puddles.retain_mut(|p| {
             if p.remaining_ticks <= 1 {
                 false
@@ -344,6 +336,7 @@ impl World {
                 true
             }
         });
+        self.dirty_stats.water_changed |= self.slardar.puddles.len() != puddle_count;
 
         // 2. Corrosive Haze puddle trails.
         if !self.slardar.haze_trails.is_empty() {
@@ -409,8 +402,7 @@ impl World {
             {
                 continue;
             }
-            let active =
-                !self.broken(u) && self.pos(u).is_some_and(|pos| self.in_water_or_puddle(pos));
+            let active = !self.broken(u) && self.pos(u).is_some_and(|pos| self.in_water(pos));
             if active {
                 let speed = self
                     .lv_int(u, &SEABORN_SENTINEL_V.river_speed, 0)
@@ -452,7 +444,9 @@ impl World {
         self.slardar.sprint_bursts.retain(|b| b.unit != entity);
         self.slardar.haze_trails.retain(|t| t.target != entity);
         if full {
+            let puddle_count = self.slardar.puddles.len();
             self.slardar.puddles.retain(|p| p.owner != entity);
+            self.dirty_stats.water_changed |= self.slardar.puddles.len() != puddle_count;
             self.slardar.haze_trails.retain(|t| t.caster != entity);
         }
     }

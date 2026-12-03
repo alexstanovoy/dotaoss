@@ -10,8 +10,8 @@ use bota_core::{
     point_along, rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -185,14 +185,6 @@ impl World {
         self.start_forced_motion(
             marci,
             Push {
-                source: marci,
-                inflictor: Inflictor::Ability(Ab::MARCI_REBOUND),
-                team: uc.side,
-                aim: uc.to,
-                speed: r::units(self.lv_int(marci, &MARCI_COMPANION_RUN_V.move_speed, lvl)),
-                clear: uc.from,
-                effect: None,
-                kind: crate::game::PushKind::Carry,
                 phase: PushPhase::ReboundDash {
                     anchor: uc.target,
                     origin: uc.to,
@@ -200,6 +192,12 @@ impl World {
                     level: lvl as u8,
                     carry,
                 },
+                ..self.push_from(
+                    marci,
+                    Inflictor::Ability(Ab::MARCI_REBOUND),
+                    [uc.from, uc.to],
+                    r::units(self.lv_int(marci, &MARCI_COMPANION_RUN_V.move_speed, lvl)),
+                )
             },
         )
     }
@@ -213,32 +211,29 @@ impl World {
         duration: u32,
         level: Option<usize>,
     ) -> Push {
-        Push {
+        let landing = level.map(|level| Landing {
+            damage: 0,
+            health_growth: None,
+            level: level as u8,
+            kind: Dk::Magical,
+            stun: 0,
+            damage_amp_bp: self.outgoing_spell_amp_bp(Some(source), Dk::Magical),
+            leap: None,
+            area_radius: 0,
+        });
+        self.push_from(
             source,
-            inflictor: Inflictor::Ability(ability),
-            team: self.team.get(source).copied().unwrap_or(Team::Neutral),
-            aim: clamp_to_map(aim),
-            speed: Fixed::ZERO,
-            clear: from,
-            effect: None,
-            kind: crate::game::PushKind::Carry,
-            phase: PushPhase::Arc {
-                from,
-                started: self.tick,
-                duration,
-                height: bota_core::MARCI_FORCED_HEIGHT,
-                tree_radius: 0,
-                landing: level.map(|level| Landing {
-                    damage: 0,
-                    health_growth: None,
-                    level: level as u8,
-                    kind: Dk::Magical,
-                    stun: 0,
-                    damage_amp_bp: self.outgoing_spell_amp_bp(Some(source), Dk::Magical),
-                    leap: None,
-                }),
-            },
-        }
+            Inflictor::Ability(ability),
+            [from, clamp_to_map(aim)],
+            Fixed::ZERO,
+        )
+        .in_arc(
+            self.tick,
+            duration,
+            bota_core::MARCI_FORCED_HEIGHT,
+            0,
+            landing,
+        )
     }
 
     pub(super) fn tick_rebound_dash(&mut self, marci: Entity, at: Vec2, mut push: Push) {
@@ -566,6 +561,12 @@ impl World {
         let damage = self.lv_int(push.source, damage, level);
         let duration = self.lv_ticks(push.source, duration, level);
         let effect = if ability == Ab::MARCI_DISPOSE {
+            self.fell_trees_along(
+                landing,
+                landing,
+                self.widened_units_of(push.source, radius),
+                push.source,
+            );
             let slow = self
                 .lv_int(push.source, &MARCI_GRAPPLE_V.movement_slow_pct, level)
                 .abs();

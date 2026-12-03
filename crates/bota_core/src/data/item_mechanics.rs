@@ -2333,10 +2333,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 int(&ITEM_VEIL_OF_DISCORD, "spell_amp"),
             )
         }],
-        effect: UseSpec::AreaEffect(AreaEffectSpec::enemies(
-            int(&ITEM_VEIL_OF_DISCORD, "debuff_radius"),
-            &[0],
-        )),
+        effect: UseSpec::AreaEffect(AreaEffectSpec {
+            include_invulnerable: true,
+            ..AreaEffectSpec::enemies(int(&ITEM_VEIL_OF_DISCORD, "debuff_radius"), &[0])
+        }),
         ..from(&ITEM_VEIL_OF_DISCORD)
     },
     ItemDef {
@@ -3030,6 +3030,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             push_length: int(&ITEM_FORCE_STAFF, "push_length"),
             push_ticks: ticks(&ITEM_FORCE_STAFF, "push_time"),
             enemy_range: int(&ITEM_FORCE_STAFF, "enemy_cast_range"),
+            breaks_leash: true,
         }),
         ..from(&ITEM_FORCE_STAFF)
     },
@@ -3049,6 +3050,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             max_attacks: byte(&ITEM_HURRICANE_PIKE, "max_attacks"),
             bonus_attack_speed: int(&ITEM_HURRICANE_PIKE, "bonus_attack_speed"),
             buff_ticks: ticks(&ITEM_HURRICANE_PIKE, "range_duration"),
+            breaks_leash: true,
         }),
         ..from(&ITEM_HURRICANE_PIKE)
     },
@@ -3093,6 +3095,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             push_length: int(&ITEM_CADUCEUS, "push_length"),
             push_ticks: ticks(&ITEM_CADUCEUS, "push_time"),
             enemy_range: int(&ITEM_CADUCEUS, "enemy_cast_range"),
+            breaks_leash: true,
         }),
         ..from(&ITEM_CADUCEUS)
     },
@@ -3537,6 +3540,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     },
     ItemDef {
         pickup: crate::PickupEligibility::RealHero,
+        auto_pickup_radius: 100,
         ..from(&ITEM_MADSTONE_BUNDLE)
     },
 ];

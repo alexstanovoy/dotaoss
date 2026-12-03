@@ -6,7 +6,7 @@ use bota_proto::{EventKind, Fixed, Target, Team, UnitKind, Vec2};
 
 use crate::game::{
     Entity, Event, EventVisibility, LandingBody, LandingResolution, Obstacles, RecentTeleport,
-    Seat, Teleport, UnitOrder, World, wire_id,
+    RelocateSpec, Seat, Teleport, UnitOrder, World, wire_id,
 };
 
 /// Raw [`Fixed`] of one over the square root of two, for the diagonal spots
@@ -16,6 +16,14 @@ const DIAGONAL_RAW: i64 = 46_341;
 const LANDING_MARGIN: Fixed = Fixed::from_ratio(1, 5);
 /// Outposts use the short scroll reach. Wisdom Shrines cannot receive a scroll.
 const OUTPOST_SCROLL_MAX_DISTANCE: i32 = 250;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TeleportKind {
+    Spell,
+    Unleashed,
+    TwinGate,
+    FiendsGate,
+}
 
 impl World {
     /// Where `scroll` read by `user` at `target` carries: the building and
@@ -532,20 +540,23 @@ impl World {
         }
     }
 
-    pub(crate) fn land_teleport(&mut self, user: Entity, aim: Vec2) -> bool {
-        !self.is_out_of_world(user)
-            && self
-                .relocate_unit(user, aim, crate::game::RelocateSpec::TELEPORT)
-                .landing()
-                .is_some()
-    }
-
-    pub(crate) fn land_unleashed_teleport(&mut self, user: Entity, aim: Vec2) -> bool {
-        let spec = crate::game::RelocateSpec {
-            blocked_by_root_or_leash: false,
-            ..crate::game::RelocateSpec::TELEPORT
+    pub(super) fn land_teleport(
+        &mut self,
+        user: Entity,
+        aim: Vec2,
+        kind: TeleportKind,
+    ) -> Option<Vec2> {
+        if self.is_out_of_world(user) {
+            return None;
+        }
+        let spec = RelocateSpec {
+            disjoint: !matches!(kind, TeleportKind::TwinGate | TeleportKind::FiendsGate),
+            blocked_by_root_or_leash: kind != TeleportKind::Unleashed,
+            ..RelocateSpec::default()
         };
-        !self.is_out_of_world(user) && self.relocate_unit(user, aim, spec).landing().is_some()
+        let at = self.relocate_unit(user, aim, spec).landing()?;
+        self.on_ally_teleport_raid_boss(user, kind == TeleportKind::FiendsGate);
+        Some(at)
     }
 
     /// Ends a channel without carrying: the sight where it would have landed
@@ -572,14 +583,14 @@ impl World {
         } else {
             teleport.landing
         };
-        if self.finish_teleport_at(user, aim) {
-            self.on_ally_teleport_raid_boss(user, false);
-        }
+        self.finish_teleport_at(user, aim);
     }
 
     pub(super) fn finish_teleport_at(&mut self, user: Entity, aim: Vec2) -> bool {
-        let landed =
-            self.action_allows_running_teleport(user) && self.land_unleashed_teleport(user, aim);
+        let landed = self.action_allows_running_teleport(user)
+            && self
+                .land_teleport(user, aim, TeleportKind::Unleashed)
+                .is_some();
         self.end_teleport(user, landed);
         if landed {
             self.set_order(user, UnitOrder::Idle);

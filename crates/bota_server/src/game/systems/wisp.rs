@@ -1110,38 +1110,28 @@ impl World {
         if self.in_duel(caster) {
             return false;
         }
-        let moved = if is_return {
-            self.land_unleashed_teleport(caster, destination)
+        use super::teleport::TeleportKind;
+        let kind = if is_return {
+            TeleportKind::Unleashed
         } else {
-            self.land_teleport(caster, destination)
+            TeleportKind::Spell
         };
-        if !moved {
+        if self.land_teleport(caster, destination, kind).is_none() {
             return false;
         }
         self.target.remove(caster);
         self.forget_walk(caster);
         if let Some(ally) = self.wisp_tether_ally(caster)
-            && self.can_relocate_tethered_ally(caster, ally)
-            && self.land_unleashed_teleport(ally, destination)
+            && self.is_hero_or_creep_hero(ally)
+            && self.can_carry_ally(caster, ally)
+            && self
+                .land_teleport(ally, destination, TeleportKind::Unleashed)
+                .is_some()
         {
             self.target.remove(ally);
             self.forget_walk(ally);
         }
         true
-    }
-
-    fn can_relocate_tethered_ally(&self, caster: Entity, ally: Entity) -> bool {
-        self.alive(ally)
-            && self.team.get(ally) == self.team.get(caster)
-            && !self.in_duel(ally)
-            && !self.is_out_of_world(ally)
-            && !self.is_swallowed(ally)
-            && !self.is_infesting(ally)
-            && !self.is_cart_passenger(ally)
-            && self
-                .kind
-                .get(ally)
-                .is_some_and(|&k| bota_core::kind_def(k).struck_by_area_spells)
     }
 
     pub(crate) fn relocate_warnings(&self) -> impl Iterator<Item = bota_proto::RelocateWarning> {

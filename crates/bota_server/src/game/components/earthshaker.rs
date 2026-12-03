@@ -104,6 +104,7 @@ impl Fissure {
                         level,
                         leaps_left: 0,
                     }),
+                    area_radius: 0,
                 }),
             },
         }

@@ -13,7 +13,7 @@ use bota_proto::{
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    Candidates, CooldownAdjust, HitEffect, InstantAttackSpec, Landed, Modifier, Push, PushPhase,
+    Candidates, CooldownAdjust, HitEffect, InstantAttackSpec, Landed, Modifier, Push,
     RemovalReason, World,
 };
 use bota_core::heroes::monkey_king::data::{
@@ -244,30 +244,21 @@ impl World {
         ability: AbilityId,
         kind: MkLeapKind,
     ) -> bool {
-        let (Some(from), Some(team)) = (self.pos(unit), self.team.get(unit).copied()) else {
+        let (Some(from), Some(_)) = (self.pos(unit), self.team.get(unit)) else {
             return false;
         };
         if self.monkey_king.leaps.len() >= MAX_MONKEY_KING_LEAPS {
             return false;
         }
-        let push = Push {
-            source: unit,
-            inflictor: Inflictor::Ability(ability),
-            team,
-            aim,
-            speed: Fixed::ZERO,
-            clear: from,
-            effect: None,
-            kind: crate::game::PushKind::Carry,
-            phase: PushPhase::Arc {
-                from,
-                started: self.tick,
-                duration: duration.max(1),
-                height: bota_core::MONKEY_KING_LEAP_HEIGHT,
-                tree_radius: 0,
-                landing: None,
-            },
-        };
+        let push = self
+            .push_from(unit, Inflictor::Ability(ability), [from, aim], Fixed::ZERO)
+            .in_arc(
+                self.tick,
+                duration,
+                bota_core::MONKEY_KING_LEAP_HEIGHT,
+                0,
+                None,
+            );
         if !self.start_forced_motion(unit, push) {
             return false;
         }

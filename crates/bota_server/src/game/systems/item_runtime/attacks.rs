@@ -113,7 +113,7 @@ impl World {
             return true;
         }
         let inflictor = Inflictor::Item(item);
-        if kills_illusions && self.kill_illusion(user, on, inflictor) {
+        if kills_illusions && self.destroy_illusion_on_spell(user, on, inflictor) {
             return true;
         }
         let amp_bp = self.outgoing_spell_amp_bp(Some(user), kind);

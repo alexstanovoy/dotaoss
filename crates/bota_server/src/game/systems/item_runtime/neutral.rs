@@ -14,7 +14,7 @@ use super::ItemProjectile;
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::{
     AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, Pierce,
-    PseudoRandom, Purpose, Push, PushPhase, Radius, RemovalReason, World, wire_id,
+    PseudoRandom, Purpose, Radius, RemovalReason, World, wire_id,
 };
 
 use crate::game::systems::hitting::DamageSourceClass;
@@ -740,34 +740,16 @@ impl World {
 
     fn use_pogo_stick(&mut self, user: Entity, def: &ItemDef) -> Option<()> {
         let from = *self.transform.get(user)?;
-        let team = *self.team.get(user)?;
+        self.team.get(user)?;
         let dist = self.neutral_value(user, def, "leap_distance").max(1);
         let speed = def.value_int("leap_speed").max(1);
         let aim = clamp_to_map(point_ahead(from.pos, from.facing, rules::units(dist)));
         let dur_ms = (dist * 1000 / speed).max(100);
         let duration = ticks_of_ms(dur_ms).max(1);
-        self.start_forced_motion(
-            user,
-            Push {
-                source: user,
-                inflictor: Inflictor::Item(def.id),
-                team,
-                aim,
-                speed: Fixed::ZERO,
-                clear: from.pos,
-                effect: None,
-                kind: crate::game::PushKind::Carry,
-                phase: PushPhase::Arc {
-                    from: from.pos,
-                    started: self.tick,
-                    duration,
-                    height: 0,
-                    tree_radius: 0,
-                    landing: None,
-                },
-            },
-        )
-        .then_some(())
+        let push = self
+            .push_from(user, Inflictor::Item(def.id), [from.pos, aim], Fixed::ZERO)
+            .in_arc(self.tick, duration, 0, 0, None);
+        self.start_forced_motion(user, push).then_some(())
     }
 
     fn use_red_ledger(&mut self, user: Entity) -> Option<()> {
@@ -1495,15 +1477,19 @@ impl World {
             return;
         };
         let count = def.value_int("target_count").max(1) as usize;
-        let mut foes =
-            self.enemy_area_targets(source, at, Radius::aoe(def.value_int("radius")), false);
+        let Some(query) =
+            self.enemy_area_query(source, at, Radius::aoe(def.value_int("radius")), false)
+        else {
+            return;
+        };
+        let mut foes = self.area_targets(query.seen_by(query.side));
         let mut roll = self
             .rng
             .for_unit_at_tick(Purpose::Rattlecage, wire_id(source), self.tick);
         for index in (1..foes.len()).rev() {
             foes.swap(index, roll.below(index as u32 + 1) as usize);
         }
-        foes.sort_by_key(|&foe| self.kind.get(foe) != Some(&UnitKind::Hero));
+        foes.sort_by_key(|&foe| !self.is_hero(foe));
         for &foe in foes.iter().take(count) {
             self.launch_neutral_missile(source, foe, def);
         }

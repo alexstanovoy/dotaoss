@@ -2175,7 +2175,7 @@ impl World {
         let vendetta_strike = self.consume_vendetta_on_attack(attacker);
         let shadow_realm = self.take_shadow_realm_damage(attacker);
         self.break_guise_on_attack(attacker);
-        self.reveal_from_attack(attacker);
+        self.reveal_from_attack(attacker, on);
         self.note_invis_broken(attacker);
         self.on_attack_launched_weaver(attacker, on);
         self.consume_pike_attack(attacker, on);
@@ -3089,7 +3089,7 @@ impl World {
             .get(on)
             .is_some_and(|health| health.hp > Fixed::ZERO)
             && self.can_see_of(attacker, on)
-            && (!self.attack_immune(on) || self.can_attack_ethereal(attacker))
+            && self.attack_form_allows_target(attacker, on)
             && !self.is_untargetable(on)
             && self.open_to_attack_from(attacker, on)
             && !self.focus_fire_replaces_swing(attacker, on)

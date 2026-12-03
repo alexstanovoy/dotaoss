@@ -731,6 +731,11 @@ mod shard_04 {
 
         fn cast(&mut self, seat: usize, slot: AbilitySlot, target: Target) {
             self.order(seat, Order::Cast { slot, target });
+            // These scenarios exercise casts while the heroes hold their positions.
+            let caster = self.game.hero_of(seat).expect("seat has a hero");
+            self.game
+                .world_mut()
+                .set_order(caster, bota_server::game::UnitOrder::Stand);
         }
     }
 
@@ -936,6 +941,12 @@ mod shard_05 {
 
         fn place(&mut self, seat: usize, at: Vec2) {
             self.cheat(seat, Cheat::Teleport { at });
+            self.order(
+                seat,
+                Order::Move {
+                    target: Target::None,
+                },
+            );
         }
 
         fn advance(&mut self, ticks: u32) {
@@ -2737,6 +2748,8 @@ mod shard_11 {
                         at: ARENA + Vec2::from_ints(x, y),
                     },
                 );
+                // Hold the setup positions while fountain regeneration runs out.
+                self.stand_still(seat);
             }
             self.advance(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2);
         }
@@ -2768,6 +2781,11 @@ mod shard_11 {
         fn cast(&mut self, seat: usize, ability: AbilityId, target: Target) {
             let slot = Self::slot(self.hero(seat), ability);
             self.order(seat, None, Order::Cast { slot, target });
+            // These scenarios exercise casts while the heroes hold their positions.
+            let caster = self.game.hero_of(seat).expect("seat has a hero");
+            self.game
+                .world_mut()
+                .set_order(caster, bota_server::game::UnitOrder::Stand);
         }
 
         fn give(&mut self, seat: usize, id: ItemId) -> ItemSlot {

@@ -1,7 +1,7 @@
 //! Tusk (`npc_dota_hero_tusk`) Dota 7.42a end-to-end tests.
 
 use bota_core::ModifierKind;
-use bota_proto::{AbilityId, EffectId, Fixed, HeroId, TalentSlot, Target, Team, Vec2};
+use bota_proto::{AbilityId, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team, Vec2};
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
 use crate::game::{Entity, Modifier, World, wire_id};
@@ -144,7 +144,7 @@ fn ice_shards_damages_through_bkb_forms_barrier_and_l25_dps_talent() {
 }
 
 #[test]
-fn snowball_gathers_allies_launches_early_scales_damage_and_cleans_on_teardown() {
+fn snowball_boards_a_clicked_ally_and_releases_passengers_on_impact() {
     let mut f = tusk_arena(450);
     set_tusk_skills(&mut f, 18, 0, 4, 0, 0);
     grant_talent(&mut f.world, f.hero, 2); // special_bonus_unique_tusk_2 (+120 damage)
@@ -171,9 +171,16 @@ fn snowball_gathers_allies_launches_early_scales_damage_and_cleans_on_teardown()
         has_effect(&f.world, f.hero, EffectId::TUSK_SNOWBALL_MOVEMENT),
         "Tusk must be hidden/invulnerable during Snowball windup"
     );
+    f.order(
+        0,
+        Order::Move {
+            target: Target::Unit(wire_id(ally)),
+        },
+    );
+    f.step(1);
     assert!(
         has_effect(&f.world, ally, EffectId::TUSK_SNOWBALL_MOVEMENT),
-        "Nearby allied hero must be pulled into Snowball"
+        "The Snowball owner can board an ally during windup"
     );
     assert!(
         f.world

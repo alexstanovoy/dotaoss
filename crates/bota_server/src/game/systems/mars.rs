@@ -6,15 +6,14 @@ use bota_core::{
     move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     ArenaOfBlood, ArenaSpearCooldown, GroundZone, InstantAttackSpec, MAX_ARENAS,
-    MAX_ARENAS_PER_OWNER, MAX_MARS_SPEARS, MarsSpear, Purpose, Push, PushPhase, RemovalReason,
-    World,
+    MAX_ARENAS_PER_OWNER, MAX_MARS_SPEARS, MarsSpear, Purpose, RemovalReason, World,
 };
 use bota_core::heroes::mars::data::{
     MARS_ARENA_OF_BLOOD_V as ARENA_OF_BLOOD_V, MARS_BULWARK_V as BULWARK_V,
@@ -795,9 +794,14 @@ impl World {
         self.recycle_entity_snapshot(candidates);
         self.mars.arenas = arenas;
         for (owner, victim, dmg, amp, pushed) in spear_hits {
-            if let Some(t) = self.transform.get_mut(victim) {
-                t.pos = pushed;
-            }
+            self.start_linear_push_to(
+                owner,
+                victim,
+                Inflictor::Ability(Ab::ARENA_OF_BLOOD),
+                pushed,
+                5,
+                None,
+            );
             self.push_spell_hit(
                 Some(owner),
                 Ab::ARENA_OF_BLOOD,
@@ -1042,24 +1046,11 @@ impl World {
             (i64::from(distance) * i64::from(rules::TICKS_PER_SECOND) / i64::from(duration_ticks))
                 .max(1) as i32,
         );
-        let _ = self.start_forced_motion(
-            victim,
-            Push {
-                source,
-                inflictor: Inflictor::Ability(ability),
-                team: self.team.get(source).copied().unwrap_or(Team::Neutral),
-                aim,
-                speed,
-                clear: vpos,
-                effect: None,
-                phase: PushPhase::Ground,
-                kind: if ability == Ab::GODS_REBUKE {
-                    crate::game::PushKind::Displace
-                } else {
-                    crate::game::PushKind::Carry
-                },
-            },
-        );
+        let mut push = self.push_from(source, Inflictor::Ability(ability), [vpos, aim], speed);
+        if ability == Ab::GODS_REBUKE {
+            push.kind = crate::game::PushKind::Displace;
+        }
+        self.start_forced_motion(victim, push);
     }
 
     /// Lets `unit`, put down at `at` by a relocation, out of every Arena of Blood whose wall

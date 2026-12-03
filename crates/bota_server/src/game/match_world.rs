@@ -644,57 +644,43 @@ impl World {
             Order::Attack {
                 target: Target::None,
             } => UnitOrder::Hold,
-            Order::Attack {
-                target: Target::Unit(target),
-            } if self
-                .of_wire(target)
-                .is_some_and(|mark| self.rune.get(mark).is_some()) =>
-            {
-                self.deny_rune_order(unit, target);
-                return;
-            }
-            // Following a rune is walking to it.
-            Order::Move {
-                target: Target::Unit(target),
-            } if self
-                .of_wire(target)
-                .is_some_and(|mark| self.rune.get(mark).is_some()) =>
-            {
-                self.take_item(unit, target);
-                return;
-            }
             Order::Move {
                 target: Target::Unit(target),
             }
             | Order::Attack {
                 target: Target::Unit(target),
-            } if self.interaction_at(unit, target).is_some() => {
+            } => {
+                let Some(mark) = self.of_wire(target) else {
+                    return;
+                };
+                if self.board_snowball(unit, mark) {
+                    return;
+                }
+                let attack = matches!(order, Order::Attack { .. });
+                if self.rune.contains(mark) {
+                    if attack {
+                        self.deny_rune_order(unit, target);
+                    } else {
+                        self.take_item(unit, target);
+                    }
+                    return;
+                }
                 if let Some(slot) = self.interaction_at(unit, target) {
                     self.take_cast(unit, slot, Target::Unit(target));
-                }
-                return;
-            }
-            Order::Move {
-                target: Target::Unit(target),
-            } => {
-                let Some(mark) = self.of_wire(target) else {
                     return;
-                };
-                UnitOrder::Follow {
-                    target: mark,
-                    last_seen: self.pos_of(mark),
                 }
-            }
-            Order::Attack {
-                target: Target::Unit(target),
-            } => {
-                let Some(mark) = self.of_wire(target) else {
-                    return;
-                };
-                self.rouse_bystanders(unit, mark);
-                UnitOrder::Attack {
-                    target: mark,
-                    last_seen: self.pos_of(mark),
+                let last_seen = self.pos_of(mark);
+                if attack {
+                    self.rouse_bystanders(unit, mark);
+                    UnitOrder::Attack {
+                        target: mark,
+                        last_seen,
+                    }
+                } else {
+                    UnitOrder::Follow {
+                        target: mark,
+                        last_seen,
+                    }
                 }
             }
             Order::Cast { slot, target } => {

@@ -5,8 +5,8 @@ use bota_core::rules;
 use bota_proto::{EntityId, EventKind, Fixed, Target, Team, Vec2};
 
 use crate::game::{
-    BAG_SLOTS, Entity, Event, EventVisibility, Handling, ItemStack, Loot, UnitOrder, Visibility,
-    World, wire_id,
+    AreaQuery, BAG_SLOTS, Entity, Event, EventVisibility, Handling, ItemStack, Loot, Pierce,
+    UnitOrder, Visibility, World, wire_id,
 };
 
 impl World {
@@ -161,7 +161,31 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(entities);
+        self.auto_pickup();
         self.sync_mirrored_inventories();
+    }
+
+    fn auto_pickup(&mut self) {
+        let ground_items: Vec<_> = self
+            .loot
+            .iter()
+            .filter_map(|(loot, &Loot(stack, _))| {
+                let radius = bota_core::item_def(stack.id)?.auto_pickup_radius;
+                (radius > 0).then_some((loot, stack, self.pos(loot)?, rules::units(radius)))
+            })
+            .collect();
+        for (loot, stack, at, reach) in ground_items {
+            let query = AreaQuery::both(Team::Neutral, at, reach, Pierce::Bkb).nearest();
+            for unit in self.area_targets(query) {
+                if self.is_real_hero(unit)
+                    && self.may_receive_item(unit, stack.id)
+                    && self.pos(unit).is_some_and(|pos| pos.within(at, reach))
+                    && self.pick_up_stack(unit, loot, stack)
+                {
+                    break;
+                }
+            }
+        }
     }
 
     /// Walks a unit within reach of a spot and lays the stack there.
@@ -258,10 +282,15 @@ impl World {
         if !self.walk_into_reach(unit, spot, reach) {
             return false;
         }
+        self.pick_up_stack(unit, loot, stack);
+        true
+    }
+
+    fn pick_up_stack(&mut self, unit: Entity, loot: Entity, stack: ItemStack) -> bool {
         if stack.id == bota_proto::ItemId::MADSTONE_BUNDLE {
             self.loot.remove(loot);
             self.despawn(loot);
-            self.pickup_madstone_bundle(unit, stack.level);
+            self.award_camp_madstone(unit, Some(stack.level));
             return true;
         }
         let received = self.as_received_by(
@@ -277,7 +306,7 @@ impl World {
                 .get_mut(unit)
                 .is_some_and(|bag| bag.receive(received));
         if !taken {
-            return true;
+            return false;
         }
         if bota_core::item_def(received.id).is_some_and(|def| def.public_loot)
             && let Some(seat) = self.owner_seat_of(unit).and_then(|slot| self.seat(slot))
@@ -350,7 +379,7 @@ impl World {
             return false;
         }
         self.consume_invis_on_attack(unit);
-        self.reveal_from_attack(unit);
+        self.reveal_from_attack(unit, rune);
         self.note_invis_broken(unit);
         self.rune.remove(rune);
         self.despawn(rune);

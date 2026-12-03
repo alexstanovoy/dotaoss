@@ -13,7 +13,7 @@ use bota_proto::{
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{MAX_WAVE_STRUCK, World};
+use crate::game::{AreaQuery, MAX_WAVE_STRUCK, Pierce, World};
 use bota_core::heroes::keeper_of_the_light::data::{
     KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V, KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V,
     KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V, KEEPER_OF_THE_LIGHT_ILLUMINATE_V,
@@ -1014,26 +1014,12 @@ impl World {
 
     fn pull_wisp_targets(&mut self, wisp: &mut WillOWispBeacon) {
         let radius = self.widened_of(wisp.caster, wisp.radius);
-        let mut nearby = Vec::new();
-        self.bodies.near(wisp.pos, radius, |body| {
-            if body.is_hero {
-                nearby.push(body.entity);
-            }
-        });
-        nearby.sort_unstable();
-        for enemy in nearby {
-            if self.team.get(enemy) == Some(&wisp.side)
-                || !self.valid_area_enemy(wisp.side, enemy, true)
-            {
-                continue;
-            }
+        let query = AreaQuery::enemies(wisp.side, wisp.pos, radius, Pierce::Bkb)
+            .of_kinds(bota_core::UnitTargets::HERO.and(bota_core::UnitTargets::CREEP));
+        for enemy in self.area_targets(query) {
             let Some(at) = self.pos(enemy) else {
                 continue;
             };
-            let hull = self.hull.get(enemy).map_or(Fixed::ZERO, |h| h.bound);
-            if !at.within(wisp.pos, radius + hull) {
-                continue;
-            }
             if !wisp.targets.contains(&enemy) && wisp.targets.len() < MAX_WAVE_STRUCK {
                 wisp.targets.push(enemy);
                 self.hit_wisp_target(wisp, enemy);
@@ -1067,13 +1053,15 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        self.apply_ability_stat_mod(
-            enemy,
-            WISP_HYPNOSIS,
-            Some(wisp.beacon),
-            AbilityId::WILL_O_WISP,
-            Some(u32::from(wisp.phase_ticks)),
-        );
+        if self.is_hero(enemy) {
+            self.apply_ability_stat_mod(
+                enemy,
+                WISP_HYPNOSIS,
+                Some(wisp.beacon),
+                AbilityId::WILL_O_WISP,
+                Some(u32::from(wisp.phase_ticks)),
+            );
+        }
     }
 
     fn tick_kotl_bright_speed_vision(&mut self) {

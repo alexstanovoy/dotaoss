@@ -298,7 +298,7 @@ impl World {
         let (Some(from), Some(side)) = (self.pos(carrier), self.team.get(carrier).copied()) else {
             return;
         };
-        if aura.water && !self.ground.water(from) {
+        if aura.water && !self.in_water(from) {
             return;
         }
         let radius = if side == Team::Neutral {

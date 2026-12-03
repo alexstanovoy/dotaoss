@@ -388,12 +388,12 @@ fn chaos_knight_p0_p1_order_cast_strong_illusions_and_bkb_linkens() {
     assert!(!fx.has_effect(hero, EffectId::ARMAGEDDON_CHARGE));
     assert!(!stats_of(&fx.world, hero).phased);
 
-    // P1 #2 + P2 #3: Phantasm spawns Strong Illusions that survive kill_illusion.
+    // P1 #2 + P2 #3: Phantasm spawns Strong Illusions that survive destroy_illusion_on_spell.
     let ills = ck_illusions(&fx, hero);
     assert_eq!(ills.len(), 3);
     let ill0 = ills[0];
     fx.world
-        .kill_illusion(foe, ill0, bota_proto::Inflictor::Ability(AbilityId::HEX));
+        .destroy_illusion_on_spell(foe, ill0, bota_proto::Inflictor::Ability(AbilityId::HEX));
     fx.step(1);
     assert!(
         fx.world.alive(ill0),

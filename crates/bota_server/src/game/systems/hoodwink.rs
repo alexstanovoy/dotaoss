@@ -4,11 +4,10 @@
 
 use bota_core::{
     Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map, isqrt64,
-    kind_def, move_towards, per_tick, rules,
+    move_towards, per_tick, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
 use super::ground_wave::unit_dir_milli;
@@ -536,7 +535,10 @@ impl World {
             flags: ModFlags::STUNNED.and(ModFlags::ZERO_VISION),
         };
 
-        for enemy in self.enemy_area_targets(caster, center, radius, true) {
+        let Some(query) = self.enemy_area_query(caster, center, radius, true) else {
+            return;
+        };
+        for enemy in self.area_targets(query.seen_by(query.side)) {
             if !self.blocks_instant_effect(enemy, false) {
                 self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
             } else if stun_override.is_none() {
@@ -1157,32 +1159,19 @@ impl World {
         };
 
         let pad = rules::units(bolt.width);
-        let mut contacts: Vec<_> = self
-            .entities
-            .iter()
-            .filter_map(|unit| {
-                let kind = *self.kind.get(unit)?;
-                let hero = kind == UnitKind::Hero;
-                if !(hero || kind_def(kind).creep)
-                    || !self.alive(unit)
-                    || !self.team.get(unit).is_some_and(|&team| team != bolt.team)
-                    || self
-                        .stats
-                        .get(unit)
-                        .is_some_and(|stats| stats.out_of_world || stats.invulnerable)
-                {
-                    return None;
-                }
-                let pos = self.pos(unit)?;
-                let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
-                (bota_core::segment_distance_squared(pos, bolt.pos, next)
-                    <= (pad + hull).squared_raw())
-                .then_some((pos.distance_squared(bolt.pos), unit, hero))
-            })
-            .collect();
-        contacts.sort_unstable();
-        for (_, victim, hero) in contacts {
-            if hero {
+        let query =
+            crate::game::AreaQuery::enemies(bolt.team, bolt.pos, pad, crate::game::Pierce::Bkb)
+                .of_kinds(bota_core::UnitTargets::HERO.and(bota_core::UnitTargets::CREEP));
+        let mut contacts = self.area_targets_along(query, next);
+        contacts.sort_unstable_by_key(|&unit| {
+            (
+                self.pos(unit)
+                    .map_or(i64::MAX, |at| at.distance_squared(bolt.pos)),
+                unit,
+            )
+        });
+        for victim in contacts {
+            if self.is_hero(victim) {
                 self.apply_sharpshooter_hit(bolt, victim, bolt.damage);
                 return false;
             }

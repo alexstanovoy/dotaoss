@@ -111,6 +111,7 @@ pub struct AreaEffectSpec {
     pub projectile_speed: Option<i32>,
     pub disjointable: bool,
     pub enemy_grants: &'static [u8],
+    pub include_invulnerable: bool,
 }
 
 impl AreaEffectSpec {
@@ -121,6 +122,7 @@ impl AreaEffectSpec {
             projectile_speed: None,
             disjointable: false,
             enemy_grants: grants,
+            include_invulnerable: false,
         }
     }
 }

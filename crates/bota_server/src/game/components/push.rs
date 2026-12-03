@@ -42,6 +42,7 @@ impl StateHash for PushKind {
 pub struct RelocateSpec {
     pub disjoint: bool,
     pub blocked_by_root_or_leash: bool,
+    pub interrupt_channel: bool,
     pub respect_forced_move_immune: bool,
     pub destroy_trees_radius: i32,
     pub clamp_to_walls: bool,
@@ -53,6 +54,7 @@ impl RelocateSpec {
     pub const TELEPORT: Self = Self {
         disjoint: true,
         blocked_by_root_or_leash: true,
+        interrupt_channel: false,
         respect_forced_move_immune: false,
         destroy_trees_radius: 0,
         clamp_to_walls: false,
@@ -114,6 +116,8 @@ pub struct Landing {
     /// it, not on itself.
     #[state_hash(ext = 1)]
     pub leap: Option<Leaping>,
+    #[state_hash(ext = 2, default = 0)]
+    pub area_radius: i32,
 }
 
 /// A leap of the caster, with those it has yet to make.
@@ -124,6 +128,25 @@ pub struct Leaping {
     pub leaps_left: u8,
 }
 impl Push {
+    pub(in crate::game) fn in_arc(
+        mut self,
+        started: u32,
+        duration: u32,
+        height: i32,
+        tree_radius: i32,
+        landing: Option<Landing>,
+    ) -> Self {
+        self.phase = PushPhase::Arc {
+            from: self.clear,
+            started,
+            duration: duration.max(1),
+            height,
+            tree_radius,
+            landing,
+        };
+        self
+    }
+
     /// Precedence tier used when resolving concurrent forced-movement starts.
     pub const fn priority(self) -> MotionPriority {
         use bota_proto::{AbilityId, ItemId};

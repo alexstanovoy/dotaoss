@@ -2,14 +2,14 @@
 //! clones, the Scepter's Dig, and the Shard's Fling.
 
 use bota_core::heroes::meepo::data::{
-    MEEPO_DIVIDED_WE_STAND_V, MEEPO_EARTHBIND_V, MEEPO_FLING_RELEASE_V, MEEPO_PETRIFY_V,
-    MEEPO_POOF_V, MEEPO_RANSACK_V,
+    GEOMANCY_WATER_MOVE_SLOW, GEOMANCY_WATER_SLOW_DURATION, MEEPO_DIVIDED_WE_STAND_V,
+    MEEPO_EARTHBIND_V, MEEPO_FLING_RELEASE_V, MEEPO_PETRIFY_V, MEEPO_POOF_V, MEEPO_RANSACK_V,
 };
 use bota_core::{
     Buff, Control, ModFlags, ModifierKind, Stat, StatDelta, clamp_to_map, kind_def, point_along,
     rules,
 };
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -63,7 +63,10 @@ impl World {
                 effect: EffectId::EARTHBIND,
             };
             let victims = self.enemy_area_targets(net.caster, net.at, radius, false);
-            for &victim in victims.iter() {
+            for victim in victims {
+                if self.kind.get(victim) == Some(&UnitKind::Roshan) {
+                    continue;
+                }
                 let ability = AbilityId::EARTHBIND;
                 self.apply_ability_mod(victim, root, Some(net.caster), ability, Some(duration));
                 self.earthbind_true_strike(net.caster, victim, level, duration);
@@ -186,7 +189,7 @@ impl World {
         let landing = self
             .open_landing_for(caster, aim)
             .unwrap_or_else(|| self.resolve_landing_for(caster, aim).at);
-        self.land_teleport(caster, landing);
+        self.land_teleport(caster, landing, super::teleport::TeleportKind::Spell);
         self.poof_burst(caster, landing, level);
         true
     }
@@ -211,16 +214,39 @@ impl World {
 
     /// E: each attack steals health from what it hits, healing every living Meepo.
     pub(crate) fn on_attack_landed_meepo(&mut self, by: Entity, on: Entity) {
-        let level = self.carried_level(by, AbilityId::RANSACK);
-        let structure = self
-            .kind
-            .get(on)
-            .is_none_or(|&kind| kind_def(kind).structure);
-        if level == 0 || structure || self.broken(by) || !self.foes(by, on) || !self.alive(on) {
+        if !self.struck_by_area_spells(on)
+            || self.broken(by)
+            || !self.foes(by, on)
+            || !self.alive(on)
+        {
             return;
         }
-        let at = usize::from(level - 1);
-        let steal = self.lv_int(by, &MEEPO_RANSACK_V.health_steal_heroes, at);
+        if self.learned_rank(by, AbilityId::GEOMANCY).is_some()
+            && self.pos(by).is_some_and(|at| self.in_water(at))
+        {
+            let slow = ModifierKind::stat_mod(
+                EffectId::SLOWED,
+                StatDelta {
+                    move_speed_pct: -GEOMANCY_WATER_MOVE_SLOW.at(0).int() as i16,
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            );
+            self.apply_ability_stat_mod(
+                on,
+                slow,
+                Some(by),
+                AbilityId::GEOMANCY,
+                Some(GEOMANCY_WATER_SLOW_DURATION.at(0).secs().ticks()),
+            );
+        }
+        let Some(rank) = self.learned_rank(by, AbilityId::RANSACK) else {
+            return;
+        };
+        let mut steal = self.lv_int(by, &MEEPO_RANSACK_V.health_steal_heroes, rank);
+        if !self.is_hero_or_creep_hero(on) {
+            steal = steal * 60 / 100;
+        }
         if steal <= 0 {
             return;
         }
@@ -351,7 +377,7 @@ impl World {
             let landing = self
                 .open_landing_for(hold.carried, at)
                 .unwrap_or_else(|| self.resolve_landing_for(hold.carried, at).at);
-            self.land_teleport(hold.carried, landing);
+            self.land_teleport(hold.carried, landing, super::teleport::TeleportKind::Spell);
         }
     }
 

@@ -131,6 +131,11 @@ impl StateHash for MuertaState {
 }
 
 impl World {
+    pub(super) fn attack_form_allows_target(&self, attacker: Entity, on: Entity) -> bool {
+        (!self.attack_immune(on) || self.can_attack_ethereal(attacker))
+            && !(self.structure(on) && self.wears_effect(attacker, Ef::PIERCE_THE_VEIL))
+    }
+
     /// Whether `attacker` can target and hit Ethereal units (Pierce the Veil or unbroken Supernatural).
     pub(crate) fn can_attack_ethereal(&self, attacker: Entity) -> bool {
         self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
@@ -142,11 +147,7 @@ impl World {
     /// Whether `attacker`'s attack against `target` deals Magical damage instead of Physical.
     /// Structures always take Physical damage.
     pub(crate) fn attack_deals_magical(&self, attacker: Entity, target: Entity) -> bool {
-        if self
-            .kind
-            .get(target)
-            .is_some_and(|&k| kind_def(k).structure)
-        {
+        if self.structure(target) {
             return false;
         }
         self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)

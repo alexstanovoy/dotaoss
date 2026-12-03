@@ -222,7 +222,7 @@ impl World {
         if !self.alive(cm) {
             return None;
         }
-        let lvl = usize::from(self.carried_level(cm, Ab::FREEZING_FIELD).max(1) - 1).min(2);
+        let lvl = self.learned_rank(cm, Ab::FREEZING_FIELD)?.min(2);
         let dmg = self.talented(cm, r::FREEZING_FIELD_DAMAGE_VALUE, lvl).int();
         let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
         let kind = freezing_field_mod(lvl as u8, self.tick, self.has_scepter(cm), dmg, amp);
@@ -353,8 +353,7 @@ impl World {
         for &v in &enemies {
             self.put_cm(v, debuff, cm, Ab::FREEZING_FIELD, slow_dur);
         }
-        if scepter && let Some(rank) = self.carried_level(cm, Ab::FROSTBITE).checked_sub(1) {
-            let fb = usize::from(rank);
+        if scepter && let Some(fb) = self.learned_rank(cm, Ab::FROSTBITE) {
             let d = self.talented(cm, r::FREEZING_FIELD_FROSTBITE_DELAY_VALUE, 0);
             let lim = if d.0 > 0 { d.secs().ticks() as u16 } else { 0 };
             if lim > 0 {
@@ -410,11 +409,10 @@ impl World {
         let clone = self.spawn_body(&bota_core::CRYSTAL_CLONE_UNIT, side, from);
         self.give_hull(clone, &bota_core::CRYSTAL_CLONE_UNIT);
         let radius = self.widened_units_of(cm, r::CRYSTAL_CLONE_FROSTBITE_RADIUS);
-        let fb = self.carried_level(cm, Ab::FROSTBITE).max(1) - 1;
         let dur = r::CRYSTAL_CLONE_DURATION_TICKS;
         let statue = Mk::CrystalCloneStatue {
             radius,
-            frostbite_level: fb,
+            frostbite_level: self.carried_level(cm, Ab::FROSTBITE),
         };
         self.put_cm(clone, statue, cm, Ab::CRYSTAL_CLONE, dur);
         self.put_cm(clone, Mk::TimedLife, cm, Ab::CRYSTAL_CLONE, dur);
@@ -445,14 +443,16 @@ impl World {
         self.remove_modifiers_where(clone, crate::game::RemovalReason::Consumed, |h| {
             matches!(h.kind, Mk::CrystalCloneStatue { .. })
         });
-        if let (Some(at), Some(side)) = (self.pos(clone), self.team.get(cm).copied()) {
+        if let (Some(at), Some(&side), Some(rank)) =
+            (self.pos(clone), self.team.get(cm), fb.checked_sub(1))
+        {
             for v in self.area_targets(AreaQuery::enemies(
                 side,
                 at,
                 r::units(radius),
                 Pierce::NoBkb,
             )) {
-                self.apply_frostbite(cm, v, usize::from(fb));
+                self.apply_frostbite(cm, v, usize::from(rank));
             }
         }
     }

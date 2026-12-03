@@ -1,8 +1,8 @@
 //! Grips and airborne movement share the ordinary push owner and the normal damage queue.
 use super::spell::Cast;
 use crate::game::{
-    ActionState, Entity, Hit, HitEffect, Landing, Leaping, Obstacles, Push, PushKind, PushPhase,
-    RelocateOutcome, RelocateSpec, World, wire_id,
+    ActionState, AreaQuery, Entity, Hit, HitEffect, Landing, Leaping, Obstacles, Pierce, Push,
+    PushKind, PushPhase, RelocateOutcome, RelocateSpec, World, wire_id,
 };
 use bota_core::{Act, Grab, NeutralAbility, Spell, point_ahead, rules, ticks_of_ms};
 use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
@@ -46,10 +46,7 @@ impl World {
         {
             return RelocateOutcome::Blocked;
         }
-        if spec.disjoint {
-            self.disjoint(unit);
-        }
-        self.move_pushed_unit(unit, landing.at);
+        self.commit_relocation(unit, landing.at, spec);
         if spec.destroy_trees_radius > 0 {
             self.fell_trees_along(
                 landing.at,
@@ -59,19 +56,57 @@ impl World {
             );
         }
         if from != landing.at {
-            if let Some(motion) = self.motion.get_mut(unit) {
-                motion.delta = Vec2::ZERO;
-            }
-            if !spec.clamp_to_walls {
-                // Barriers only stop movement that crosses them; a unit put down outside
-                // one has left it, and one put down inside is held like anyone standing there.
-                self.release_from_arenas(unit, landing.at);
-                self.release_from_kinetic_fields(unit, landing.at);
-            }
             self.lay_bodies();
             self.refresh_sight();
         }
         RelocateOutcome::Landed(landing.at)
+    }
+
+    fn commit_relocation(&mut self, unit: Entity, at: Vec2, spec: RelocateSpec) {
+        if spec.interrupt_channel {
+            if self.is_channelling(unit) {
+                self.cancel_action(unit);
+            }
+            self.break_teleport(unit);
+        }
+        if spec.disjoint {
+            self.disjoint(unit);
+        }
+        let moved = self.pos(unit) != Some(at);
+        self.move_pushed_unit(unit, at);
+        if moved {
+            if let Some(motion) = self.motion.get_mut(unit) {
+                motion.delta = Vec2::ZERO;
+            }
+            if !spec.clamp_to_walls {
+                self.release_from_arenas(unit, at);
+                self.release_from_kinetic_fields(unit, at);
+            }
+        }
+    }
+
+    /// Each unit vacates the other one's destination in the same relocation.
+    pub(super) fn swap_positions(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        tree_radius: i32,
+    ) -> bool {
+        let Some((from, to)) = self.pos(caster).zip(self.pos(target)) else {
+            return false;
+        };
+        let spec = RelocateSpec {
+            interrupt_channel: true,
+            ..RelocateSpec::default()
+        };
+        for at in [from, to] {
+            self.fell_trees_along(at, at, tree_radius, caster);
+        }
+        self.commit_relocation(caster, to, spec);
+        self.commit_relocation(target, from, spec);
+        self.lay_bodies();
+        self.refresh_sight();
+        true
     }
 
     /// Whether `unit` is inside Chronosphere, Duel, or Black Hole, which Force Staff,
@@ -86,6 +121,16 @@ impl World {
         self.stats
             .get(unit)
             .is_some_and(|stats| stats.forced_move_immune)
+    }
+
+    pub(super) fn can_carry_ally(&self, caster: Entity, ally: Entity) -> bool {
+        self.alive(ally)
+            && self.team.get(ally) == self.team.get(caster)
+            && !self.in_duel(ally)
+            && !self.is_out_of_world(ally)
+            && !self.is_swallowed(ally)
+            && !self.is_infesting(ally)
+            && !self.is_cart_passenger(ally)
     }
 
     /// Effective knockback/forced-movement resistance in basis points for `on` pushed by `source`.
@@ -119,23 +164,9 @@ impl World {
         to: Vec2,
         skip_fissure: bool,
     ) -> Vec2 {
-        if self.forced_path_clear(unit, from, to, skip_fissure) {
-            return to;
-        }
-        let (mut low, mut high) = (0, Fixed::ONE.raw);
-        let interpolate = |raw| Vec2 {
-            x: from.x + (to.x - from.x) * Fixed { raw },
-            y: from.y + (to.y - from.y) * Fixed { raw },
-        };
-        for _ in 0..Fixed::FRAC_BITS {
-            let middle = (low + high) / 2;
-            if self.forced_path_clear(unit, from, interpolate(middle), skip_fissure) {
-                low = middle;
-            } else {
-                high = middle;
-            }
-        }
-        interpolate(low)
+        clamp_step(from, to, |at| {
+            self.forced_path_clear(unit, from, at, skip_fissure)
+        })
     }
 
     fn forced_path_clear(&self, unit: Entity, from: Vec2, to: Vec2, skip_fissure: bool) -> bool {
@@ -293,6 +324,103 @@ impl World {
         true
     }
 
+    pub(super) fn push_from(
+        &self,
+        source: Entity,
+        inflictor: Inflictor,
+        [from, aim]: [Vec2; 2],
+        speed: Fixed,
+    ) -> Push {
+        Push {
+            source,
+            inflictor,
+            team: self.team.get(source).copied().unwrap_or(Team::Neutral),
+            aim,
+            speed,
+            clear: from,
+            effect: None,
+            kind: PushKind::Carry,
+            phase: PushPhase::Ground,
+        }
+    }
+
+    /// A timed horizontal displacement with an optional effect at the resolved landing.
+    pub(super) fn start_linear_push_to(
+        &mut self,
+        source: Entity,
+        on: Entity,
+        inflictor: Inflictor,
+        aim: Vec2,
+        duration: u32,
+        landing: Option<Landing>,
+    ) -> bool {
+        let Some(from) = self.pos(on) else {
+            return false;
+        };
+        let (tree_radius, breaks_leash) = match inflictor {
+            Inflictor::Item(item) => (
+                self.hull
+                    .get(on)
+                    .map_or(rules::HERO_COLLISION, |hull| hull.collision.to_int()),
+                bota_core::item_def(item).is_some_and(|def| def.effect.breaks_leash()),
+            ),
+            _ => (0, false),
+        };
+        let mut push = self
+            .push_from(
+                source,
+                inflictor,
+                [from, bota_core::clamp_to_map(aim)],
+                Fixed::ZERO,
+            )
+            .in_arc(self.tick, duration, 0, tree_radius, landing);
+        push.kind = PushKind::Displace;
+        if !self.start_forced_motion(on, push) {
+            return false;
+        }
+        if breaks_leash
+            && self.remove_modifiers_where(on, crate::game::RemovalReason::Removed, |held| {
+                matches!(held.kind, bota_core::ModifierKind::PounceLeash { .. })
+            }) > 0
+        {
+            self.ensure_stats(on);
+        }
+        true
+    }
+
+    pub(super) fn push_to_boundary(
+        &mut self,
+        source: Entity,
+        target: Entity,
+        ability: bota_proto::AbilityId,
+        from: Vec2,
+        boundary: Fixed,
+        duration: u32,
+    ) {
+        let Some(at) = self
+            .pos(target)
+            .filter(|at| at.distance_squared(from) < boundary.squared_raw())
+        else {
+            return;
+        };
+        let to = if at == from {
+            point_ahead(from, self.facing_of(source), boundary)
+        } else {
+            bota_core::point_along(from, at, boundary)
+        };
+        let to = clamp_step(at, to, |end| {
+            self.body_in_the_way(target, at, end).is_none()
+        });
+        self.start_linear_push_to(
+            source,
+            target,
+            Inflictor::Ability(ability),
+            to,
+            duration,
+            None,
+        );
+    }
+
     /// Cleans up owner state when an active forced motion, leap, pounce, clone hop, grapple,
     /// or grab is cancelled, settling terrain placement when no replacement motion takes over.
     pub(crate) fn cancel_displaced_motion(&mut self, on: Entity) {
@@ -372,24 +500,14 @@ impl World {
         let Some(from) = self.pos(on) else {
             return false;
         };
-        let push = Push {
-            source: caster,
-            inflictor: Inflictor::Ability(ability),
-            team: self.team.get(caster).copied().unwrap_or(Team::Neutral),
-            aim: bota_core::clamp_to_map(aim),
-            speed: Fixed::ZERO,
-            clear: from,
-            effect: None,
-            phase: PushPhase::Arc {
-                from,
-                started: self.tick,
-                duration: duration.max(1),
-                height,
-                tree_radius: 0,
-                landing: None,
-            },
-            kind: crate::game::PushKind::Carry,
-        };
+        let push = self
+            .push_from(
+                caster,
+                Inflictor::Ability(ability),
+                [from, bota_core::clamp_to_map(aim)],
+                Fixed::ZERO,
+            )
+            .in_arc(self.tick, duration, height, 0, None);
         self.start_forced_motion(on, push)
     }
 
@@ -405,20 +523,19 @@ impl World {
         };
         let combo = self.journey(cast.caster).map_or(0, |(_, _, throws)| throws);
         let push = Push {
-            source: cast.caster,
-            inflictor: Inflictor::Ability(cast.ability.id()),
-            team: self.team.get(cast.caster).copied().unwrap_or(Team::Neutral),
-            aim: at,
-            speed: Fixed::ZERO,
-            clear: at,
             effect: Some(spec.grabbed_effect),
-            kind: crate::game::PushKind::Carry,
             phase: PushPhase::Grip {
                 started: self.tick,
                 level: cast.level,
                 contacted: false,
                 combo,
             },
+            ..self.push_from(
+                cast.caster,
+                Inflictor::Ability(cast.ability.id()),
+                [at, at],
+                Fixed::ZERO,
+            )
         };
         self.start_forced_motion(on, push)
     }
@@ -544,6 +661,7 @@ impl World {
             stun: spec.stun,
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(push.source), DamageKind::Pure),
             leap: None,
+            area_radius: 0,
         };
         push.phase = PushPhase::Arc {
             from: at,
@@ -561,7 +679,6 @@ impl World {
             from,
             started,
             duration,
-            tree_radius,
             landing,
             ..
         } = push.phase
@@ -583,17 +700,7 @@ impl World {
         let age = self.tick.saturating_sub(started).min(duration);
         let before = self.pos(on).unwrap_or(from);
         let aim = arc_step_aim(before, from, push.aim, age, duration);
-        let next = if push.kind == PushKind::Displace {
-            self.clamp_forced_step_for(on, before, aim, push.crosses_fissure())
-        } else {
-            aim
-        };
-        if tree_radius > 0 {
-            self.fell_trees_along(before, next, tree_radius, push.source);
-        }
-        if self.landing_clear(on, next) {
-            push.clear = next;
-        }
+        let next = self.clear_push_step(on, before, aim, &mut push);
         if age == duration {
             self.push.insert(on, push);
             self.finish_arc(on, push, next, landing, mk_leap);
@@ -612,52 +719,65 @@ impl World {
             self.horizontal_push.remove(on);
             return;
         };
-        let (next, tree_radius, done) = match push.phase {
+        let (next, done) = match push.phase {
             PushPhase::Arc {
                 from,
                 started,
                 duration,
-                tree_radius,
                 ..
             } => {
                 let duration = duration.max(1);
                 let age = self.tick.saturating_sub(started).min(duration);
                 (
                     arc_step_aim(before, from, push.aim, age, duration),
-                    tree_radius,
                     age == duration,
                 )
             }
             PushPhase::Ground => {
                 let step =
                     bota_core::move_towards(before, push.aim, bota_core::per_tick(push.speed));
-                (step, 0, step == before || step == push.aim)
+                (step, step == before || step == push.aim)
             }
             _ => {
                 self.horizontal_push.remove(on);
                 return;
             }
         };
-        let next = if push.kind == PushKind::Displace {
-            self.clamp_forced_step_for(on, before, next, push.crosses_fissure())
-        } else {
-            next
-        };
-        if tree_radius > 0 {
-            self.fell_trees_along(before, next, tree_radius, push.source);
-        }
-        if self.landing_clear(on, next) {
-            push.clear = next;
-        }
+        let next = self.clear_push_step(on, before, next, &mut push);
         self.move_pushed_unit(on, next);
         if done {
             self.horizontal_push.remove(on);
             if !self.push.contains(on) {
                 self.settle_displaced_landing(on, next, Some(push.clear));
             }
+            if let PushPhase::Arc {
+                landing: Some(landing),
+                ..
+            } = push.phase
+                && landing.area_radius > 0
+            {
+                self.land_forced(on, push, landing);
+            }
         } else {
             self.horizontal_push.insert(on, push);
         }
+    }
+
+    fn clear_push_step(&mut self, on: Entity, from: Vec2, aim: Vec2, push: &mut Push) -> Vec2 {
+        let next = if push.kind == PushKind::Displace {
+            self.clamp_forced_step_for(on, from, aim, push.crosses_fissure())
+        } else {
+            aim
+        };
+        if let PushPhase::Arc { tree_radius, .. } = push.phase
+            && tree_radius > 0
+        {
+            self.fell_trees_along(from, next, tree_radius, push.source);
+        }
+        if self.landing_clear(on, next) {
+            push.clear = next;
+        }
+        next
     }
 
     fn finish_arc(
@@ -693,7 +813,9 @@ impl World {
         {
             self.land_leap(on, leap);
         } else if let Some(landing) = landing {
-            if let Err(at) = self.landing_hold.binary_search(&on) {
+            if landing.area_radius == 0
+                && let Err(at) = self.landing_hold.binary_search(&on)
+            {
                 self.landing_hold.insert(at, on);
             }
             debug_assert!(self.landing_hold.is_sorted());
@@ -769,10 +891,8 @@ impl World {
         else {
             return false;
         };
-        let (Some(from), Some(team)) = (
-            self.transform.get(caster).copied(),
-            self.team.get(caster).copied(),
-        ) else {
+        let (Some(from), Some(_)) = (self.transform.get(caster).copied(), self.team.get(caster))
+        else {
             return false;
         };
         if self.push.contains(caster) {
@@ -792,25 +912,22 @@ impl World {
                 level,
                 leaps_left,
             }),
+            area_radius: 0,
         };
-        let push = Push {
-            source: caster,
-            inflictor: bota_proto::Inflictor::Ability(ability.id()),
-            team,
-            aim,
-            speed: Fixed::ZERO,
-            clear: from.pos,
-            effect: None,
-            kind: crate::game::PushKind::Carry,
-            phase: PushPhase::Arc {
-                from: from.pos,
-                started: self.tick,
-                duration: ticks_of_ms(leap_ms(distance, speed, acceleration)).max(1),
-                height: 0,
-                tree_radius: 0,
-                landing: Some(landing),
-            },
-        };
+        let push = self
+            .push_from(
+                caster,
+                Inflictor::Ability(ability.id()),
+                [from.pos, aim],
+                Fixed::ZERO,
+            )
+            .in_arc(
+                self.tick,
+                ticks_of_ms(leap_ms(distance, speed, acceleration)),
+                0,
+                0,
+                Some(landing),
+            );
         self.start_forced_motion(caster, push)
     }
 
@@ -884,36 +1001,57 @@ impl World {
         let damage = (i64::from(landing.damage)
             + i64::from(hp) * i64::from(pct) / i64::from(rules::NOMINAL_BP))
         .clamp(0, i32::MAX.into()) as i32;
-        self.hits.push_back(Hit {
-            source: Some(push.source),
-            target: on,
-            inflictor: Some(push.inflictor),
-            amount: damage,
-            kind: landing.kind,
-            damage_amp_bp: landing.damage_amp_bp,
-            attack: false,
-            spell: true,
-            striker: None,
-            pierces: false,
-            uphill: false,
+        let hit = Hit {
             effect: HitEffect::Stun {
                 ticks: landing.stun,
             },
-            blockable_source_team: None,
-            proc: None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: landing.kind == DamageKind::Pure,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
-        });
+            ..Hit::spell(
+                Some(push.source),
+                Some(push.inflictor),
+                on,
+                damage,
+                landing.kind,
+                landing.damage_amp_bp,
+            )
+            .with_pierces_immunity(landing.kind == DamageKind::Pure || landing.area_radius > 0)
+        };
+        if landing.area_radius == 0 {
+            self.hits.push_back(hit);
+        } else if let Some(at) = self.pos(on) {
+            self.on_land_aoe(at, push.team, landing.area_radius, hit);
+        }
     }
+
+    fn on_land_aoe(&mut self, at: Vec2, team: Team, radius: i32, hit: Hit) {
+        let query = AreaQuery::enemies(team, at, rules::units(radius), Pierce::Bkb);
+        for target in self
+            .area_targets(query)
+            .into_iter()
+            .filter(|&unit| unit != hit.target)
+        {
+            self.hits.push_back(Hit { target, ..hit });
+        }
+    }
+}
+
+fn clamp_step(from: Vec2, to: Vec2, clear: impl Fn(Vec2) -> bool) -> Vec2 {
+    if clear(to) {
+        return to;
+    }
+    let (mut low, mut high) = (0, Fixed::ONE.raw);
+    let interpolate = |raw| Vec2 {
+        x: from.x + (to.x - from.x) * Fixed { raw },
+        y: from.y + (to.y - from.y) * Fixed { raw },
+    };
+    for _ in 0..Fixed::FRAC_BITS {
+        let middle = (low + high) / 2;
+        if clear(interpolate(middle)) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    interpolate(low)
 }
 
 /// Incremental arc step from `before` for tick `age` of `duration`, preserving exact endpoints

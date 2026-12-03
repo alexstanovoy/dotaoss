@@ -271,7 +271,7 @@ impl World {
     pub fn reachable(&self, seeker: Entity, range: Fixed, other: Entity) -> bool {
         self.within_reach(seeker, other, range)
             && self.hostile(seeker, other)
-            && (!self.attack_immune(other) || self.can_attack_ethereal(seeker))
+            && self.attack_form_allows_target(seeker, other)
     }
 
     /// Whether two entities stand within `reach` of each other, edge to edge.
@@ -359,7 +359,7 @@ impl World {
     pub fn may_attack_on_order(&self, attacker: Entity, on: Entity) -> bool {
         if !self.alive(on)
             || !self.can_see_of(attacker, on)
-            || (self.attack_immune(on) && !self.can_attack_ethereal(attacker))
+            || !self.attack_form_allows_target(attacker, on)
             || self.is_escape_boxed(on)
             || self.is_teammate_loot(attacker, on)
         {

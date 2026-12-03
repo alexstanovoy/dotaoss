@@ -60,19 +60,19 @@ impl World {
         let dur = self.lv_ticks(caster, &WARLOCK_FATAL_BONDS_V.duration, level);
         let search_aoe = self.lv_int(caster, &WARLOCK_FATAL_BONDS_V.search_aoe, level);
 
-        let mut linked = vec![uc.target];
-        if max_count > 1 {
-            let mut extra: Vec<(i64, Entity)> = self
-                .enemy_area_targets(caster, uc.to, search_aoe, false)
-                .into_iter()
-                .filter(|&e| e != uc.target)
-                .filter_map(|e| Some((self.pos(e)?.distance_squared(uc.to), e)))
-                .collect();
-            extra.sort_by_key(|&(d2, e)| (d2, e.index().0));
-            for (_, e) in extra.into_iter().take(max_count - 1) {
-                linked.push(e);
-            }
-        }
+        let query = crate::game::AreaQuery::enemies(
+            uc.side,
+            uc.to,
+            self.widened_of(caster, search_aoe),
+            crate::game::Pierce::NoBkb,
+        )
+        .seen_by(uc.side)
+        .nearest();
+        let extra = self
+            .area_targets(query)
+            .into_iter()
+            .filter(|&unit| unit != uc.target);
+        let linked = std::iter::once(uc.target).chain(extra).take(max_count);
         for victim in linked {
             self.put_modifier(
                 victim,

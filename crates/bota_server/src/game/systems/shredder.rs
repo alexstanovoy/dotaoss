@@ -1034,6 +1034,12 @@ impl World {
             return;
         }
         saw.tick_accum = 0;
+        self.fell_trees_along(
+            saw.pos,
+            saw.pos,
+            self.widened_units_of(saw.caster, saw.radius),
+            saw.caster,
+        );
         let damage = saw.dps * i32::from(saw.interval_ticks) / rules::TICKS_PER_SECOND as i32;
         for enemy in enemies {
             self.push_spell_hit(

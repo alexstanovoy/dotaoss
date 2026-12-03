@@ -177,7 +177,10 @@ impl World {
         else {
             return false;
         };
-        if !self.land_teleport(np, to) {
+        if self
+            .land_teleport(np, to, super::teleport::TeleportKind::Spell)
+            .is_none()
+        {
             return false;
         }
         self.set_order(np, crate::game::UnitOrder::Idle);

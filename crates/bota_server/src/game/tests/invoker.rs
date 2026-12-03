@@ -381,7 +381,7 @@ fn ghost_walk_hides_slows_nearby_enemies_and_breaks_on_attack() {
         fx.has_effect(fx.hero, Ef::GHOST_WALK),
         "an orb keeps the walk"
     );
-    fx.world.reveal_from_attack(fx.hero);
+    fx.world.reveal_from_attack(fx.hero, fx.foe);
     assert!(!fx.has_effect(fx.hero, Ef::GHOST_WALK));
 }
 

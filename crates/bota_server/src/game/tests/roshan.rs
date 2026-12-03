@@ -2544,6 +2544,7 @@ fn migration_simultaneous_landings_keep_every_victim_still_in_both_tick_orders()
                             stun: 30,
                             damage_amp_bp: 10000,
                             leap: None,
+                            area_radius: 0,
                         }),
                     },
                 },

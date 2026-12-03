@@ -414,7 +414,7 @@ impl World {
                 let at = self
                     .open_landing_for(unit, aim)
                     .unwrap_or_else(|| self.resolve_landing_for(unit, aim).at);
-                self.land_teleport(unit, at);
+                self.land_teleport(unit, at, super::teleport::TeleportKind::Spell);
             }
         }
     }

@@ -3,7 +3,13 @@
 use bota_core::{CellGrid, cell_blocks_flight, cell_is_walkable, cell_is_water, cell_tier};
 use bota_proto::Vec2;
 
-use crate::game::TERRAIN_CELLS;
+use crate::game::{TERRAIN_CELLS, WaterPuddle, World};
+
+impl World {
+    pub fn in_water(&self, pos: Vec2) -> bool {
+        self.ground.in_water(pos, &self.slardar.puddles)
+    }
+}
 
 /// The decoded terrain, one byte per passability cell.
 ///
@@ -45,6 +51,13 @@ impl Ground {
     /// Whether a position lies in river water.
     pub fn water(&self, pos: Vec2) -> bool {
         cell_is_water(self.cell(pos))
+    }
+
+    pub(super) fn in_water(&self, pos: Vec2, puddles: &[WaterPuddle]) -> bool {
+        self.water(pos)
+            || puddles
+                .iter()
+                .any(|puddle| pos.within(puddle.center, puddle.radius))
     }
 
     /// Whether a position is blocked to flying units (`dota.gnv` `0x04` perimeter or off-map).

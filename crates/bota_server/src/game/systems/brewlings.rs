@@ -244,7 +244,7 @@ impl World {
         let landing = self
             .open_landing_for(cast.target, aim)
             .unwrap_or_else(|| self.resolve_landing_for(cast.target, aim).at);
-        self.land_teleport(cast.target, landing);
+        self.land_teleport(cast.target, landing, super::teleport::TeleportKind::Spell);
         if self.team.get(cast.target) != Some(&cast.side) {
             let damage = self.lv_int(caster, &BREWMASTER_FIRE_PULL_V.damage, level);
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);

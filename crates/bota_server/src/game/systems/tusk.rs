@@ -14,8 +14,8 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, Fissure, GroundZone, Hit, HitEffect, IceShardsFlight, InstantAttackSpec,
-    MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS, MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS, MAX_TAG_TEAMS,
-    Purpose, RemovalReason, SnowballFlight, TagTeamAura, World,
+    Landing, MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS, MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS,
+    MAX_TAG_TEAMS, Purpose, RemovalReason, SnowballFlight, TagTeamAura, World,
 };
 use bota_core::heroes::tusk::data::{
     TUSK_BITTER_CHILL_V as BITTER_CHILL_V, TUSK_DRINKING_BUDDIES_V as DRINKING_BUDDIES_V,
@@ -324,66 +324,58 @@ impl World {
         let push_len = self.lv_int(caster, &WALRUS_KICK_V.push_length, 0);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        let mut hit = Hit::spell(
-            Some(caster),
-            Some(Inflictor::Ability(Ab::WALRUS_KICK)),
-            on,
-            damage,
-            Dk::Magical,
-            amp,
-        );
-        hit = hit.with_pierces_immunity(true);
+        let inflictor = Inflictor::Ability(Ab::WALRUS_KICK);
+        let hit = Hit::spell(Some(caster), Some(inflictor), on, damage, Dk::Magical, amp)
+            .with_pierces_immunity(true);
         self.hits.push_back(hit);
 
         let from = bota_core::resolve_vector_cast(target, |_| Some(uc.to))
             .map_or(uc.from, |(start, end)| uc.to - (end - start));
-        self.land_walrus_kick(caster, on, from, push_len, air_ticks);
-
-        if self.is_hero(on) {
-            Some(CooldownAdjust::None)
-        } else {
-            Some(CooldownAdjust::Halve)
-        }
-    }
-
-    fn land_walrus_kick(
-        &mut self,
-        caster: Entity,
-        on: Entity,
-        from: Vec2,
-        push_len: i32,
-        air_ticks: u32,
-    ) {
         let slow_pct = self
             .lv_int(caster, &WALRUS_KICK_V.move_slow, 0)
             .clamp(0, 100) as i16;
         let slow_ticks = self
             .lv_ticks(caster, &WALRUS_KICK_V.slow_duration, 0)
             .max(1);
-        if self.alive(on) {
-            self.apply_ability_mod(
-                on,
-                Mk::state(Ef::TUSK_WALRUS_KICK_AIR, ModFlags::STUNNED),
-                Some(caster),
-                Ab::WALRUS_KICK,
-                Some(air_ticks),
-            );
-            self.apply_ability_stat_mod(
-                on,
-                Mk::stat_mod(
-                    Ef::TUSK_WALRUS_KICK_SLOW,
-                    StatDelta {
-                        move_speed_pct: -slow_pct,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
-                Some(caster),
-                Ab::WALRUS_KICK,
-                Some(slow_ticks),
-            );
-            self.push_unit_away(caster, on, Ab::WALRUS_KICK, from, push_len, air_ticks);
-        }
+        self.apply_ability_mod(
+            on,
+            Mk::state(Ef::TUSK_WALRUS_KICK_AIR, ModFlags::STUNNED),
+            Some(caster),
+            Ab::WALRUS_KICK,
+            Some(air_ticks),
+        );
+        let slow = Mk::stat_mod(
+            Ef::TUSK_WALRUS_KICK_SLOW,
+            StatDelta {
+                move_speed_pct: -slow_pct,
+                ..StatDelta::ZERO
+            },
+            ModFlags::NONE,
+        );
+        self.apply_ability_stat_mod(on, slow, Some(caster), Ab::WALRUS_KICK, Some(slow_ticks));
+        let facing = if from == uc.to {
+            self.facing_of(caster)
+        } else {
+            facing_towards(from, uc.to)
+        };
+        let distance = rules::units(push_len * self.solid_core_knockback_scale_pct(on) / 100);
+        let aim = point_ahead(uc.to, facing, distance);
+        let landing = Landing {
+            damage,
+            health_growth: None,
+            level: 0,
+            kind: Dk::Magical,
+            stun: 0,
+            damage_amp_bp: amp,
+            leap: None,
+            area_radius: self.lv_aoe(caster, &WALRUS_KICK_V.search_radius, 0),
+        };
+        self.start_linear_push_to(caster, on, inflictor, aim, air_ticks, Some(landing));
+        Some(if self.is_hero(on) {
+            CooldownAdjust::None
+        } else {
+            CooldownAdjust::Halve
+        })
     }
 
     /// R — Walrus PUNCH! manual cast: guaranteed critical strike with True Strike, bonus flat
@@ -716,8 +708,6 @@ impl World {
                 self.release_snowball(&ball);
                 continue;
             }
-            self.gather_snowball_passengers(&mut ball);
-
             if !ball.launched {
                 if ball.windup_left <= 1 {
                     ball.launched = true;
@@ -781,80 +771,90 @@ impl World {
         stun: u32,
     ) -> bool {
         let mut released = false;
-        let candidates = self.take_entity_snapshot();
-        for other in candidates.iter().copied() {
-            if ball.hit.contains(&other) || !self.valid_area_enemy(ball.team, other, true) {
+        let query =
+            crate::game::AreaQuery::enemies(ball.team, prev, cur_radius, crate::game::Pierce::Bkb);
+        for other in self.area_targets_along(query, ball.pos) {
+            if ball.hit.contains(&other) {
                 continue;
             }
-            let Some(vpos) = self.pos(other) else {
-                continue;
-            };
-            let hull = self.hull.get(other).map_or(Fixed::ZERO, |h| h.bound);
-            if segment_distance_squared(vpos, prev, ball.pos) <= (cur_radius + hull).squared_raw() {
-                ball.hit.push(other);
-                if other == ball.target {
-                    // Release Snowball before Linken's/Lotus resolution so Echo Shell's
-                    // reflected Snowball can legally target `ball.owner`.
-                    if !released {
-                        self.release_snowball(ball);
-                        released = true;
-                    }
-                    if !self.resolve_unit_spell_target(ball.owner, other, Ab::SNOWBALL, false) {
-                        continue;
-                    }
+            ball.hit.push(other);
+            if other == ball.target {
+                // Release Snowball before Linken's/Lotus resolution so Echo Shell's
+                // reflected Snowball can legally target `ball.owner`.
+                if !released {
+                    self.release_snowball(ball);
+                    released = true;
                 }
-                self.push_spell_hit(
+                if !self.resolve_unit_spell_target(ball.owner, other, Ab::SNOWBALL, false) {
+                    continue;
+                }
+            }
+            self.push_spell_hit(
+                Some(ball.owner),
+                Ab::SNOWBALL,
+                other,
+                dmg,
+                Dk::Magical,
+                ball.damage_amp_bp,
+            );
+            if !self.is_spell_blocked(other, false) {
+                self.apply_ability_stat_mod(
+                    other,
+                    Mk::Stunned,
                     Some(ball.owner),
                     Ab::SNOWBALL,
-                    other,
-                    dmg,
-                    Dk::Magical,
-                    ball.damage_amp_bp,
+                    Some(stun),
                 );
-                if !self.is_spell_blocked(other, false) {
-                    self.apply_ability_stat_mod(
-                        other,
-                        Mk::Stunned,
-                        Some(ball.owner),
-                        Ab::SNOWBALL,
-                        Some(stun),
-                    );
-                }
             }
         }
-        self.recycle_entity_snapshot(candidates);
         released
     }
 
-    fn gather_snowball_passengers(&mut self, ball: &mut SnowballFlight) {
-        // Grab nearby allied heroes within grab_radius while winding up or rolling.
-        if ball.passengers.len() < MAX_SNOWBALL_PASSENGERS {
-            let allies = self.allies_in_radius(ball.owner, ball.pos, ball.grab_radius, false);
-            for ally in allies {
-                if ball.passengers.len() >= MAX_SNOWBALL_PASSENGERS {
-                    break;
-                }
-                if self.is_non_illusion_hero(ally)
-                    && !ball.passengers.contains(&ally)
-                    && !self.blocks_ally_targeting(ally)
-                    && !self.in_duel(ally)
-                    && !self.is_out_of_world(ally)
-                    && !self.is_swallowed(ally)
-                    && !self.is_infesting(ally)
-                    && !self.is_cart_passenger(ally)
-                {
-                    ball.passengers.push(ally);
-                    self.handoff_forced_motion_to_owner(ally);
-                    self.cancel_action(ally);
-                    self.apply_snowball_hide(
+    pub(in crate::game) fn board_snowball(&mut self, unit: Entity, clicked: Entity) -> bool {
+        if unit == clicked || self.foes(unit, clicked) {
+            return false;
+        }
+        let Some((index, owner, ally, ticks)) =
+            self.tusk
+                .snowballs
+                .iter()
+                .enumerate()
+                .find_map(|(index, ball)| {
+                    let ally = if unit == ball.owner {
+                        clicked
+                    } else if clicked == ball.owner {
+                        unit
+                    } else {
+                        return None;
+                    };
+                    let reach =
+                        self.widened_of(ball.owner, ball.grab_radius) + self.area_bound(ally);
+                    (!ball.launched
+                        && ball.passengers.len() < MAX_SNOWBALL_PASSENGERS
+                        && self.pos(ally).is_some_and(|at| at.within(ball.pos, reach)))
+                    .then_some((
+                        index,
                         ball.owner,
                         ally,
                         u32::from(ball.windup_left) + u32::from(ball.roll_left) + 5,
-                    );
-                    self.forget_walk(ally);
-                }
-            }
+                    ))
+                })
+        else {
+            return false;
+        };
+        if !self.is_non_illusion_hero(ally)
+            || self.is_spell_blocked(ally, true)
+            || self.blocks_ally_targeting(ally)
+            || !self.can_carry_ally(owner, ally)
+        {
+            return false;
         }
+        self.tusk.snowballs[index].passengers.push(ally);
+        self.handoff_forced_motion_to_owner(ally);
+        self.cancel_action(ally);
+        self.apply_snowball_hide(owner, ally, ticks);
+        self.forget_walk(ally);
+        true
     }
 
     fn apply_snowball_hide(&mut self, caster: Entity, unit: Entity, ticks: u32) {
@@ -950,7 +950,7 @@ impl World {
             .collect();
         for (owner, pos, radius, slow) in carriers {
             for enemy in self.enemy_area_targets(owner, pos, radius, false) {
-                if self.blocks_instant_effect(enemy, false) {
+                if !self.is_hero_or_creep_hero(enemy) || self.blocks_instant_effect(enemy, false) {
                     continue;
                 }
                 self.apply_ability_mod(

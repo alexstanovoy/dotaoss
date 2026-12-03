@@ -85,14 +85,14 @@ impl World {
 
     /// Dota's `IsConsideredHero`: hero bodies (including illusions) and creep-heroes.
     #[inline]
-    pub fn is_considered_hero(&self, entity: Entity) -> bool {
+    pub fn is_hero_or_creep_hero(&self, entity: Entity) -> bool {
         self.is_hero(entity) || self.is_creep_hero(entity)
     }
 
     /// Whether `entity` is controlled by a player seat (hero, illusion, Spirit Bear, Tempest
     /// Double, Meepo clone, player summons, dominated/persuaded creeps).
     #[inline]
-    pub fn is_player_controlled(&self, entity: Entity) -> bool {
+    pub fn is_player_owned_unit(&self, entity: Entity) -> bool {
         self.owner.contains(entity)
     }
 
@@ -100,6 +100,10 @@ impl World {
     #[inline]
     pub fn is_ancient(&self, entity: Entity) -> bool {
         self.def.get(entity).is_some_and(|Def(def)| def.ancient)
+    }
+
+    pub fn is_ancient_or_creep_hero(&self, entity: Entity) -> bool {
+        self.is_ancient(entity) || self.is_creep_hero(entity)
     }
 
     /// Whether `entity` is a hero/basic unit struck by area spells (not a building, ward, banner,

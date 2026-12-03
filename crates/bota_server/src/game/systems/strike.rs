@@ -372,13 +372,12 @@ impl World {
             || self.is_out_of_world(spec.target)
             || self.stats.get(spec.target).is_some_and(|s| s.invulnerable)
             || (spec.spell_inflictor.is_none()
-                && self.attack_immune(spec.target)
-                && !self.can_attack_ethereal(spec.attacker))
+                && !self.attack_form_allows_target(spec.attacker, spec.target))
         {
             return;
         }
         if spec.reveal_attacker {
-            self.reveal_from_attack(spec.attacker);
+            self.reveal_from_attack(spec.attacker, spec.target);
         }
         let Some(stats) = self.stats.get(spec.attacker).copied() else {
             return;

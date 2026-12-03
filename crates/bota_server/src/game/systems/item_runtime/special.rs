@@ -343,7 +343,7 @@ impl World {
         let camp = self.camp_home.get(victim).and_then(|home| home.camp);
         self.kill_by_hp_removal(user, victim);
         if neutral {
-            self.award_transmute_madstone(user, camp);
+            self.award_camp_madstone(user, camp);
         }
         if let Some(seat) = self.combat_seat_of(user) {
             let gold =

@@ -275,11 +275,12 @@ impl World {
             })
         };
         let Some(wk) = wk else { return };
-        let bg_level = self.carried_level(wk, Ab::BONE_GUARD);
-        if bg_level == 0 || !self.alive(wk) || self.wears_illusion(wk) || self.broken(wk) {
+        let Some(lvl) = self.learned_rank(wk, Ab::BONE_GUARD) else {
+            return;
+        };
+        if !self.alive(wk) || self.wears_illusion(wk) || self.broken(wk) {
             return;
         }
-        let lvl = usize::from(bg_level - 1);
         let max_charges = self
             .lv_int(wk, &BONE_GUARD_V.max_skeleton_charges, lvl)
             .clamp(0, i32::from(u16::MAX)) as u16;
@@ -606,8 +607,8 @@ impl World {
             .lv_int(wk, &REINCARNATION_V.shard_skeleton_count, lvl)
             .max(0) as usize;
         let cast_blast = self.lv_int(wk, &REINCARNATION_V.trigger_wraithfire_blast, lvl) > 0;
-        let bg_lvl = usize::from(self.carried_level(wk, Ab::BONE_GUARD).max(1) - 1);
-        let wf_level = self.carried_level(wk, Ab::WRAITHFIRE_BLAST);
+        let bone_guard = self.learned_rank(wk, Ab::BONE_GUARD);
+        let wraithfire = self.learned_rank(wk, Ab::WRAITHFIRE_BLAST);
         let slow_mod = Mk::stat_mod(
             Ef::REINCARNATE_SLOW,
             StatDelta {
@@ -627,12 +628,12 @@ impl World {
             );
             if self.is_non_illusion_hero(enemy) {
                 if skel_per_hero > 0
-                    && let Some(epos) = self.pos(enemy)
+                    && let (Some(bg_lvl), Some(epos)) = (bone_guard, self.pos(enemy))
                 {
                     self.spawn_wk_skeletons(wk, epos, bg_lvl, skel_per_hero, Some(enemy));
                 }
-                if cast_blast && wf_level > 0 {
-                    self.fire_wraithfire_blast(wk, enemy, usize::from(wf_level - 1));
+                if cast_blast && let Some(rank) = wraithfire {
+                    self.fire_wraithfire_blast(wk, enemy, rank);
                 }
             }
         }

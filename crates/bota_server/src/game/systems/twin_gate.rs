@@ -5,8 +5,9 @@
 use bota_core::{
     ModifierKind, TWIN_GATE, TwinGateDef, WARP_RANGE, WARP_STOP_DISTANCE, facing_towards, rules,
 };
-use bota_proto::{AbilityId, EventKind, Fixed, Target, Team, Vec2};
+use bota_proto::{AbilityId, EventKind, Fixed, Target, Team};
 
+use super::teleport::TeleportKind;
 use crate::game::{Entity, Event, EventVisibility, Modifier, TwinGate, Warp, World, wire_id};
 
 impl World {
@@ -154,7 +155,7 @@ impl World {
             self.refund_warp(caster, warp);
             return;
         };
-        let Some(landing) = self.land_gate(caster, exit) else {
+        let Some(landing) = self.land_teleport(caster, exit, TeleportKind::TwinGate) else {
             self.refund_warp(caster, warp);
             return;
         };
@@ -163,7 +164,6 @@ impl World {
             at.facing = facing_towards(beyond, landing);
         }
         self.tell_warp(caster, gate, partner);
-        self.on_ally_teleport_raid_boss(caster, false);
     }
 
     fn complete_fiends_gate(
@@ -178,26 +178,13 @@ impl World {
         let index = usize::from(gate == pair.endpoints[0]);
         let partner = pair.endpoints[index];
         let to = if index == 1 { pair.exit } else { pair.entry };
-        let Some(landing) = self.land_gate(caster, to) else {
+        let Some(landing) = self.land_teleport(caster, to, TeleportKind::FiendsGate) else {
             return;
         };
         if let Some(at) = self.transform.get_mut(caster) {
             at.facing = facing_towards(to, landing);
         }
         self.tell_warp(caster, gate, partner);
-        self.on_ally_teleport_raid_boss(caster, true);
-    }
-
-    fn land_gate(&mut self, caster: Entity, at: Vec2) -> Option<Vec2> {
-        self.relocate_unit(
-            caster,
-            at,
-            crate::game::RelocateSpec {
-                blocked_by_root_or_leash: true,
-                ..Default::default()
-            },
-        )
-        .landing()
     }
 
     /// Tells the sides a warp landed: a side that sees either gate hears it,

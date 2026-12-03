@@ -12,9 +12,7 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{
-    Entity, Hit, HitEffect, Landed, Modifier, Prefer, Push, PushPhase, UnitCast, World,
-};
+use crate::game::{Entity, Hit, HitEffect, Landed, Modifier, Prefer, UnitCast, World};
 
 /// Hard per-owner cap on active Razorback Boars.
 pub(crate) const MAX_RAZORBACKS_PER_OWNER: usize = 2;
@@ -470,27 +468,7 @@ impl World {
             x: pos.x + offset.x,
             y: pos.y + offset.y,
         });
-        let _ = self.start_forced_motion(
-            enemy,
-            Push {
-                source: caster,
-                inflictor: Inflictor::Ability(AbilityId::PRIMAL_ROAR),
-                team: cast.side,
-                aim,
-                speed: Fixed::ZERO,
-                clear: pos,
-                effect: None,
-                phase: PushPhase::Arc {
-                    from: pos,
-                    started: self.tick,
-                    duration,
-                    height: 0,
-                    tree_radius: 0,
-                    landing: None,
-                },
-                kind: crate::game::PushKind::Carry,
-            },
-        );
+        self.start_ability_motion(enemy, caster, AbilityId::PRIMAL_ROAR, aim, duration, 0);
     }
 
     fn primal_roar_haste_allies(&mut self, caster: Entity, level: usize) {

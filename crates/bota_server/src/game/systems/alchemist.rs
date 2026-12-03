@@ -417,6 +417,7 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
+        self.disjoint(caster);
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.duration, lvl);
         let regen = self.lv_int(caster, &ALCHEMIST_CHEMICAL_RAGE_V.bonus_health_regen, lvl);

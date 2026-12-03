@@ -7,7 +7,6 @@ use crate::game::{Entity, World, area_scratch::AreaTargets};
 
 const AREA_KINDS: UnitTargets = UnitTargets::HERO
     .and(UnitTargets::BASIC)
-    .and(UnitTargets::BUILDING)
     .and(UnitTargets::OTHER);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +92,7 @@ pub struct AreaQuery {
     pub kinds: UnitTargets,
     /// Whether invulnerable (non-banished) units are admitted.
     pub admits_invulnerable: bool,
+    prefer: Option<Prefer>,
 }
 
 impl AreaQuery {
@@ -124,12 +124,17 @@ impl AreaQuery {
             sight: Sight::Ignore,
             kinds: AREA_KINDS,
             admits_invulnerable: false,
+            prefer: None,
         }
     }
 
     /// Takes only units of these kinds among those it takes at all.
     pub const fn of_kinds(self, kinds: UnitTargets) -> Self {
         Self { kinds, ..self }
+    }
+
+    pub const fn including_buildings(self) -> Self {
+        self.of_kinds(self.kinds.and(UnitTargets::BUILDING))
     }
 
     /// Takes only units `team` sees.
@@ -148,20 +153,35 @@ impl AreaQuery {
         }
     }
 
+    pub const fn nearest(self) -> Self {
+        Self {
+            prefer: Some(Prefer::Nearest),
+            ..self
+        }
+    }
+
+    pub const fn prefer_heroes(self) -> Self {
+        Self {
+            prefer: Some(Prefer::HeroThenNearest),
+            ..self
+        }
+    }
+
     fn admits_kind(self, kind: UnitKind) -> bool {
+        let def = kind_def(kind);
         let flag = match kind {
             UnitKind::Hero => UnitTargets::HERO,
             UnitKind::Courier => UnitTargets::COURIER,
-            _ if kind_def(kind).creep => UnitTargets::CREEP,
-            _ if kind_def(kind).structure => UnitTargets::BUILDING,
+            _ if def.creep => UnitTargets::CREEP,
+            _ if def.structure => UnitTargets::BUILDING,
             _ => UnitTargets::OTHER,
         };
-        self.kinds.has(flag)
+        def.selectable && (def.struck_by_area_spells || def.structure) && self.kinds.has(flag)
     }
 }
 
 impl World {
-    /// Visits a snapshot of the eligible units in ascending entity slot order.
+    /// Visits a snapshot of the eligible units in the query's order.
     pub fn for_each_in_area(&self, query: AreaQuery, mut each: impl FnMut(Entity)) {
         if let Some(targets) = self.area_scratch.try_take() {
             self.fill_area_targets(query, targets)
@@ -170,6 +190,10 @@ impl World {
             return;
         }
         // A caller can nest arbitrary read-only queries inside the visitor.
+        if query.prefer.is_some() {
+            self.area_targets(query).into_iter().for_each(each);
+            return;
+        }
         for entity in self.entities.iter() {
             if self.matches_area(query, entity, self.area_bound(entity)) {
                 each(entity);
@@ -192,21 +216,10 @@ impl World {
     ) -> Option<Entity> {
         query.sight = Sight::Require(*self.team.get(seeker)?);
         let restricted = self.is_reflection(seeker);
-        let mut best = None;
-        self.for_each_in_area(query, |entity| {
-            if (restricted && !self.can_see_of(seeker, entity)) || !allowed(entity) {
-                return;
-            }
-            let score = (
-                prefer == Prefer::HeroThenNearest && !self.is_hero(entity),
-                self.pos(entity)
-                    .map_or(i64::MAX, |at| at.distance_squared(query.center)),
-            );
-            if best.is_none_or(|(previous, _)| score < previous) {
-                best = Some((score, entity));
-            }
-        });
-        best.map(|(_, entity)| entity)
+        query.prefer = Some(prefer);
+        self.area_targets(query)
+            .into_iter()
+            .find(|&entity| (!restricted || self.can_see_of(seeker, entity)) && allowed(entity))
     }
 
     pub(super) fn enemy_area_query(
@@ -277,6 +290,39 @@ impl World {
         self.fill_area_targets(query, self.area_scratch.take())
     }
 
+    /// Tests the segment from the query's center to `end`, with its reach as half-width.
+    pub(super) fn area_targets_along(&self, query: AreaQuery, end: Vec2) -> AreaTargets {
+        let from = query.center;
+        let center = Vec2 {
+            x: Fixed {
+                raw: from.x.raw / 2 + end.x.raw / 2,
+            },
+            y: Fixed {
+                raw: from.y.raw / 2 + end.y.raw / 2,
+            },
+        };
+        let half = bota_core::isqrt64(from.distance_squared(end)) / 2;
+        let reach = Fixed {
+            raw: query
+                .reach
+                .raw
+                .saturating_add(half as i32)
+                .saturating_add(2),
+        };
+        let mut targets = self.area_targets(AreaQuery {
+            center,
+            reach,
+            ..query
+        });
+        targets.retain(|&unit| {
+            let edge = query.reach + self.area_bound(unit);
+            self.pos(unit).is_some_and(|at| {
+                bota_core::segment_distance_squared(at, from, end) <= edge.squared_raw()
+            })
+        });
+        targets
+    }
+
     /// Whether the area holds any unit it takes: what [`World::area_targets`] would find, with
     /// no snapshot taken and nothing more checked once one is found.
     pub(crate) fn any_in_area(&self, query: AreaQuery) -> bool {
@@ -306,7 +352,22 @@ impl World {
         targets
     }
 
-    fn area_bound(&self, entity: Entity) -> Fixed {
+    fn order_area_targets(&self, query: AreaQuery, targets: &mut AreaTargets) {
+        if let Some(prefer) = query.prefer {
+            targets.sort_unstable_by_key(|&unit| {
+                (
+                    prefer == Prefer::HeroThenNearest && !self.is_hero(unit),
+                    self.pos(unit)
+                        .map_or(i64::MAX, |at| at.distance_squared(query.center)),
+                    unit,
+                )
+            });
+        } else {
+            targets.sort_unstable();
+        }
+    }
+
+    pub(super) fn area_bound(&self, entity: Entity) -> Fixed {
         self.hull.get(entity).map_or(Fixed::ZERO, |hull| hull.bound)
     }
 
@@ -316,7 +377,7 @@ impl World {
                 targets.push_unique(entity);
             }
         });
-        targets.sort_unstable();
+        self.order_area_targets(query, &mut targets);
         targets
     }
 
@@ -349,7 +410,7 @@ impl World {
                 targets.push_unique(body.entity);
             }
         });
-        targets.sort_unstable();
+        self.order_area_targets(query, &mut targets);
         targets
     }
 
@@ -360,11 +421,10 @@ impl World {
         self.pos(entity)
             .is_some_and(|at| at.within(query.center, reach))
             && self.admits_allegiance(query, entity)
-            && (query.kinds == AREA_KINDS
-                || self
-                    .kind
-                    .get(entity)
-                    .is_some_and(|&kind| query.admits_kind(kind)))
+            && self
+                .kind
+                .get(entity)
+                .is_some_and(|&kind| query.admits_kind(kind))
             && match query.sight {
                 Sight::Ignore => true,
                 Sight::Require(team) => self.target_visible_to_side(entity, team),
@@ -380,11 +440,7 @@ impl World {
             Allegiance::Allies => unit_side == query.side,
             Allegiance::Both => true,
         };
-        if !side_ok
-            || !self.kind.get(entity).is_some_and(|&kind| {
-                kind_def(kind).struck_by_area_spells && kind_def(kind).selectable
-            })
-        {
+        if !side_ok {
             return false;
         }
         let pierces = query.pierce == Pierce::Bkb;

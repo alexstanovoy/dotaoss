@@ -1,12 +1,13 @@
 //! Luna (`npc_dota_hero_luna`) abilities: Lucent Beam, Lunar Orbit, Moon Glaives,
 //! Lunar Blessing (innate), and Eclipse.
 
-use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
-use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Inflictor, Target, Team, Vec2};
+use bota_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
+use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
-    Chain, ChainLife, ContactClock, GroundZone, Hit, Modifier, Purpose, World, wire_id,
+    AreaQuery, Chain, ChainLife, ContactClock, GroundZone, Hit, Modifier, Pierce, Purpose, World,
+    wire_id,
 };
 use bota_core::heroes::luna::data::{
     LUNA_ECLIPSE_V, LUNA_LUCENT_BEAM_V, LUNA_LUNAR_BLESSING_V, LUNA_LUNAR_ORBIT_V,
@@ -322,7 +323,10 @@ impl World {
         let beam_lvl = usize::from(self.carried_level(caster, AbilityId::LUCENT_BEAM).max(1) - 1);
         let radius = self.lv_int(caster, &LUNA_ECLIPSE_V.radius, level);
         let max_hits = self.lv_int(caster, &LUNA_ECLIPSE_V.hit_count, level).max(1) as u32;
-        let mut candidates = self.enemy_area_targets(caster, center, radius, false);
+        let Some(query) = self.enemy_area_query(caster, center, radius, false) else {
+            return;
+        };
+        let mut candidates = self.area_targets(query.seen_by(query.side));
         candidates.retain(|&e| {
             let hits = self
                 .contacts
@@ -433,18 +437,17 @@ impl World {
             let reach = rules::units(self.lv_aoe(luna, &LUNA_LUNAR_BLESSING_V.radius, 0));
             let ally_dmg = self.lv_int(luna, &LUNA_LUNAR_BLESSING_V.bonus_damage, 0);
             let self_dmg = self.lv_int(luna, &LUNA_LUNAR_BLESSING_V.self_bonus_damage, 0);
-            let targets: Vec<Entity> = self
-                .entities
-                .iter()
-                .filter(|&u| {
-                    self.alive(u)
-                        && self.team.get(u) == Some(&side)
-                        && self.is_hero(u)
-                        && self.stats.get(u).is_none_or(|s| !s.invulnerable)
-                        && (global || self.pos(u).is_some_and(|at| at.within(from, reach)))
-                })
-                .collect();
-            for u in targets {
+            let query = AreaQuery::allies(
+                side,
+                from,
+                if global { Fixed::MAX } else { reach },
+                Pierce::Bkb,
+            )
+            .of_kinds(UnitTargets::HERO);
+            for u in self.area_targets(query) {
+                if !global && self.pos(u).is_none_or(|at| !at.within(from, reach)) {
+                    continue;
+                }
                 let dmg = if u == luna { self_dmg } else { ally_dmg };
                 let fresh = Modifier::new(
                     ModifierKind::stat_mod(

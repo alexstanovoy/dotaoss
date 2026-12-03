@@ -341,7 +341,7 @@ impl World {
                     self.transfer_mana(caster, t, pulse);
                     return true;
                 }
-                if self.kill_illusion(caster, t, Inflictor::Ability(ab)) {
+                if self.destroy_illusion_on_spell(caster, t, Inflictor::Ability(ab)) {
                     let k = ModifierKind::ManaDrain {
                         move_pct: 0,
                         ally: false,

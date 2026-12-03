@@ -263,10 +263,9 @@ impl World {
             return false;
         }
         let is_enemy = self.team.get(uc.target) != Some(&uc.side);
-        let (Some(caster_pos), Some(target_pos)) = (self.pos(caster), self.pos(uc.target)) else {
+        if !self.swap_positions(caster, uc.target, NETHER_SWAP_TREE_RADIUS) {
             return false;
-        };
-        self.swap_nether_positions(caster, uc.target, caster_pos, target_pos);
+        }
 
         let amount = self.lv_int(caster, &NETHER_SWAP_V.damage, level);
         let shield_ticks = self
@@ -313,25 +312,6 @@ impl World {
             );
         }
         true
-    }
-
-    fn swap_nether_positions(
-        &mut self,
-        caster: Entity,
-        target: Entity,
-        caster_pos: Vec2,
-        target_pos: Vec2,
-    ) {
-        self.fell_trees_along(caster_pos, caster_pos, NETHER_SWAP_TREE_RADIUS, caster);
-        self.fell_trees_along(target_pos, target_pos, NETHER_SWAP_TREE_RADIUS, caster);
-        for (unit, at) in [(caster, target_pos), (target, caster_pos)] {
-            if let Some(transform) = self.transform.get_mut(unit) {
-                transform.pos = at;
-            }
-            if let Some(route) = self.route.get_mut(unit) {
-                *route = crate::game::Route::none();
-            }
-        }
     }
 
     /// Per-tick Vengeance Aura distribution for any carrier with `VENGEANCE_AURA` learned

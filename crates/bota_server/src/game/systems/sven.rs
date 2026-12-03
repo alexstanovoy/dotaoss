@@ -2,12 +2,13 @@
 //! Great Cleave hooks into [`World::land_strikes`], and Wrath of God is derived
 //! from Sven's innate modifier in [`derive_stats`].
 
-use bota_core::{ModifierKind, ability_def, kind_def, rules};
-use bota_proto::{AbilityId, DamageKind, Inflictor, Target, Team, UnitKind, Vec2};
+use bota_core::{ModifierKind, ability_def, rules};
+use bota_proto::{AbilityId, DamageKind, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
-    Hit, HitEffect, LandingBody, Modifier, TrackingPayload, TrackingProjectile, UnitOrder, World,
+    AreaQuery, Hit, HitEffect, Modifier, Pierce, TrackingPayload, TrackingProjectile, UnitOrder,
+    World,
 };
 
 impl World {
@@ -183,16 +184,8 @@ impl World {
         if !self.alive(sven) {
             return;
         }
-        if let (Some(def), Some(side)) = (self.def.get(sven).copied(), self.team.get(sven).copied())
-        {
-            let landed = self
-                .resolve_landing_as(LandingBody::of_def(def.0, side), at)
-                .at;
-            if let Some(transform) = self.transform.get_mut(sven) {
-                transform.pos = landed;
-            }
-        }
         self.ensure_stats(sven);
+        self.relocate_unit(sven, at, crate::game::RelocateSpec::default());
         if let Some(target) = attack_target
             && self.alive(target)
             && self.hostile(sven, target)
@@ -270,27 +263,9 @@ impl World {
         }
 
         let reach = self.widened_of(proj.owner, aoe);
-        let struck: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&other| {
-                let hull = self
-                    .hull
-                    .get(other)
-                    .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
-                self.alive(other)
-                    && self.team.get(other).is_some_and(|&t| t != side)
-                    && self
-                        .kind
-                        .get(other)
-                        .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-                    && self
-                        .pos(other)
-                        .is_some_and(|pos| pos.within(proj.last_pos, reach + hull))
-            })
-            .collect();
-
-        for other in struck {
+        let query =
+            AreaQuery::enemies(side, proj.last_pos, reach, Pierce::Bkb).including_invulnerable();
+        for other in self.area_targets(query) {
             let immune = self.stats.get(other).is_some_and(|s| s.spell_immune);
             if scepter && !immune {
                 self.dispel(
@@ -349,29 +324,10 @@ impl World {
             .trunc();
         let with = Some(Inflictor::Ability(AbilityId::WARCRY));
 
-        let allies: Vec<Entity> = self
-            .entities
-            .iter()
-            .filter(|&ally| {
-                self.alive(ally)
-                    && self.team.get(ally) == Some(&side)
-                    && self.kind.get(ally).is_some_and(|&k| {
-                        k == UnitKind::Hero
-                            || (kind_def(k).struck_by_area_spells && k != UnitKind::Courier)
-                    })
-                    && !self.stats.get(ally).is_some_and(|s| s.invulnerable)
-                    && (ally == caster
-                        || self.pos(ally).is_some_and(|p| {
-                            let hull = self
-                                .hull
-                                .get(ally)
-                                .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
-                            p.within(at, reach + hull)
-                        }))
-            })
-            .collect();
-
-        for ally in allies {
+        for ally in self.area_targets(AreaQuery::allies(side, at, reach, Pierce::Bkb)) {
+            if !self.is_hero_or_creep_hero(ally) {
+                continue;
+            }
             self.put_modifier(
                 ally,
                 crate::game::StatBuff {

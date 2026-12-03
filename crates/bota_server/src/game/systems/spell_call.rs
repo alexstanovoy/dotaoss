@@ -7,7 +7,7 @@ use bota_core::{
 };
 use bota_proto::{Angle, Inflictor, Target, Vec2};
 
-use crate::game::{CampHome, LandingBody, Modifier, Push, StatBonus, World};
+use crate::game::{CampHome, LandingBody, Modifier, StatBonus, World};
 
 use super::spell::Cast;
 
@@ -163,24 +163,13 @@ impl World {
             at + (at - from)
         };
         let aim = clamp_to_map(point_along(at, away, rules::units(distance)));
-        let _ = self.start_forced_motion(
-            on,
-            Push {
-                effect: None,
-                kind: crate::game::PushKind::Carry,
-                phase: crate::game::PushPhase::Ground,
-                team: self
-                    .team
-                    .get(cast.caster)
-                    .copied()
-                    .unwrap_or(bota_proto::Team::Neutral),
-                source: cast.caster,
-                inflictor: Inflictor::Ability(cast.ability.id()),
-                aim,
-                speed: bota_proto::Fixed::from_int(speed),
-                clear: at,
-            },
+        let push = self.push_from(
+            cast.caster,
+            Inflictor::Ability(cast.ability.id()),
+            [at, aim],
+            bota_proto::Fixed::from_int(speed),
         );
+        self.start_forced_motion(on, push);
         true
     }
 }

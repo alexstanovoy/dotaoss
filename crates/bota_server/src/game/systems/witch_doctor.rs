@@ -1,7 +1,7 @@
 //! Witch Doctor's abilities: Paralyzing Cask, Voodoo Restoration, Maledict,
 //! Death Ward, Shard Voodoo Switcheroo, and innate Gris-Gris.
 
-use bota_core::{ModifierKind, ability_def, is_linked_sub_ability, kind_def, rules};
+use bota_core::{ModifierKind, UnitTargets, ability_def, is_linked_sub_ability, rules};
 use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -11,15 +11,6 @@ use crate::game::{
 };
 
 const THIRD_MS_PER_TICK: u16 = 100;
-
-#[inline]
-fn dist_sq(a: Vec2, b: Vec2) -> i64 {
-    let (dx, dy) = (
-        i64::from(a.x.raw) - i64::from(b.x.raw),
-        i64::from(a.y.raw) - i64::from(b.y.raw),
-    );
-    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
-}
 
 fn sync_drafted_extras(book: &mut AbilityBook, has_shard: bool, has_scepter: bool) {
     let mut existing = [AbilityId(0); crate::game::MAX_BOOK_ENTRIES];
@@ -484,25 +475,9 @@ impl World {
             .talented(caster, rules::VOODOO_RESTORATION_BONUS_HEAL_PCT_VALUE, idx)
             .trunc()
             .clamp(0, 255) as u8;
-        let allies: Vec<_> = self
-            .entities
-            .iter()
-            .filter(|&a| {
-                self.alive(a)
-                    && self.team.get(a) == Some(&side)
-                    && self.kind.get(a).is_some_and(|&k| {
-                        k == UnitKind::Hero
-                            || (kind_def(k).struck_by_area_spells && k != UnitKind::Courier)
-                    })
-                    && !self.stats.get(a).is_some_and(|s| s.invulnerable)
-                    && self.pos(a).is_some_and(|p| {
-                        let hull = self.hull.get(a).map_or(Fixed::ZERO, |h| h.bound);
-                        p.within(at, radius + hull)
-                    })
-            })
-            .collect();
+        let query = AreaQuery::allies(side, at, radius, Pierce::Bkb);
         let linger = Some(rules::VOODOO_RESTORATION_LINGER_TICKS);
-        for ally in allies {
+        for ally in self.area_targets(query) {
             let since = self
                 .modifiers
                 .get(ally)
@@ -609,7 +584,9 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let dps = bota_core::ability_rank_value(&rules::MALEDICT_DPS, level);
         for victim in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::NoBkb)) {
-            if self.is_non_illusion_hero(victim) {
+            if (self.is_hero_or_creep_hero(victim) || self.is_player_owned_unit(victim))
+                && !self.wears_illusion(victim)
+            {
                 let kind = ModifierKind::Maledict {
                     dps,
                     burst_pct: bota_core::ability_rank_value(&rules::MALEDICT_BURST_PCT, level)
@@ -758,7 +735,7 @@ impl World {
                 )
                 .into_iter()
                 .filter(|&e| e != victim && self.is_non_illusion_hero(e))
-                .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| dist_sq(p, from)));
+                .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(from)));
             let Some((target, to)) = next.and_then(|t| Some((t, self.pos(t)?))) else {
                 continue;
             };
@@ -1061,23 +1038,31 @@ impl World {
         range: i32,
         exclude: &[Entity],
     ) -> Option<(Entity, Vec2)> {
-        self.entities
-            .iter()
-            .filter(|entity| !exclude.contains(entity))
-            .filter_map(|entity| {
-                self.death_ward_target(center, side, range, entity)
-                    .map(|at| (entity, at))
-            })
-            .min_by_key(|&(_, at)| dist_sq(at, center))
+        let kinds = if exclude.is_empty() {
+            UnitTargets::HERO
+        } else {
+            UnitTargets::HERO.and(UnitTargets::CREEP)
+        };
+        let reach = rules::units(range);
+        let query = AreaQuery::enemies(side, center, reach, Pierce::Bkb)
+            .of_kinds(kinds)
+            .seen_by(side)
+            .nearest();
+        self.area_targets(query).into_iter().find_map(|unit| {
+            let at = self.pos(unit)?;
+            (at.within(center, reach) && !exclude.contains(&unit) && !self.attack_immune(unit))
+                .then_some((unit, at))
+        })
     }
 
-    fn death_ward_target(
+    fn ordered_death_ward_target(
         &self,
         center: Vec2,
         side: Team,
         range: i32,
         unit: Entity,
     ) -> Option<Vec2> {
+        let at = self.pos(unit)?;
         (self.alive(unit)
             && self.team.get(unit).is_some_and(|&team| team != side)
             && self.kind.get(unit) == Some(&UnitKind::Hero)
@@ -1085,12 +1070,9 @@ impl World {
             && !self
                 .stats
                 .get(unit)
-                .is_some_and(|s| s.invulnerable || s.ethereal || s.hides))
-        .then(|| {
-            self.pos(unit)
-                .filter(|at| at.within(center, rules::units(range)))
-        })
-        .flatten()
+                .is_some_and(|s| s.invulnerable || s.ethereal || s.hides)
+            && at.within(center, rules::units(range)))
+        .then_some(at)
     }
 
     /// Consumes Gris-Gris: grants all accumulated gold as reliable gold and clears the counter.
@@ -1171,7 +1153,7 @@ impl World {
                 )
                 .into_iter()
                 .filter(|&e| e != b.from_target)
-                .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| dist_sq(p, b.pos)));
+                .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(b.pos)));
             if let Some((target, to)) = next.and_then(|t| Some((t, self.pos(t)?))) {
                 let mut payload = b.payload;
                 if let TrackingPayload::ParalyzingCask {
@@ -1216,7 +1198,7 @@ impl World {
             }
             let chosen = self.orders.get(unit).and_then(|orders| {
                 if let crate::game::UnitOrder::Attack { target, .. } = orders.current {
-                    self.death_ward_target(from, side, ward.range, target)
+                    self.ordered_death_ward_target(from, side, ward.range, target)
                         .map(|at| (target, at))
                 } else {
                     None

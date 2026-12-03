@@ -357,12 +357,12 @@ impl World {
     }
 
     fn cast_grappling_claw_tree(&mut self, caster: Entity, level: usize, tree_at: Vec2) -> bool {
-        let (Some(from), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+        let (Some(from), Some(&side)) = (
+            self.pos(caster).filter(|_| self.alive(caster)),
+            self.team.get(caster),
+        ) else {
             return false;
         };
-        if !self.alive(caster) {
-            return false;
-        }
         let range = ranked_cast_range(&d::KEZ_GRAPPLING_CLAW, level);
         if !from.within(
             tree_at,
@@ -405,15 +405,13 @@ impl World {
         };
         let speed = Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1));
         crate::game::Push {
-            source: caster,
-            inflictor: bota_proto::Inflictor::Ability(Ab::GRAPPLING_CLAW),
             team: side,
-            aim: dest,
-            speed,
-            clear: from,
-            effect: None,
-            kind: crate::game::PushKind::Carry,
-            phase: crate::game::PushPhase::Ground,
+            ..self.push_from(
+                caster,
+                bota_proto::Inflictor::Ability(Ab::GRAPPLING_CLAW),
+                [from, dest],
+                speed,
+            )
         }
     }
 
@@ -474,16 +472,15 @@ impl World {
         }
         let level = usize::from(level);
         let data = &d::KEZ_GRAPPLING_CLAW_V;
+        let speed = Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1));
         let push = crate::game::Push {
-            source: caster,
-            inflictor: bota_proto::Inflictor::Ability(ab),
             team: side,
-            aim: proj.last_pos,
-            speed: Fixed::from_int(self.lv_int(caster, &data.grapple_speed, level).max(1)),
-            clear: from,
-            effect: None,
-            kind: crate::game::PushKind::Carry,
-            phase: crate::game::PushPhase::Ground,
+            ..self.push_from(
+                caster,
+                bota_proto::Inflictor::Ability(ab),
+                [from, proj.last_pos],
+                speed,
+            )
         };
         if !self.start_forced_motion(caster, push) {
             return;
@@ -863,31 +860,18 @@ impl World {
     /// slash is a whole attack with `opening_bonus` added; each echo deals the line's share of
     /// it. Neither cleaves.
     pub(crate) fn strike_echo_line(&mut self, slash: &EchoSlash, opening_bonus: Option<i32>) {
+        self.fell_trees_along(slash.start, slash.end, slash.radius, slash.owner);
         let data = &d::KEZ_ECHO_SLASH_V;
         let slow_pct = i16::try_from(self.lv_int(slash.owner, &data.tag_slow, 0)).unwrap_or(0);
         let slow_ticks = self
             .lv_ticks(slash.owner, &data.tag_slow_duration, 0)
             .max(1);
-        let middle = Vec2 {
-            x: Fixed {
-                raw: slash.start.x.raw / 2 + slash.end.x.raw / 2,
-            },
-            y: Fixed {
-                raw: slash.start.y.raw / 2 + slash.end.y.raw / 2,
-            },
+        let Some(query) =
+            self.enemy_area_query(slash.owner, slash.start, Radius::fixed(slash.radius), false)
+        else {
+            return;
         };
-        let half = bota_core::isqrt64(slash.start.distance_squared(slash.end)) / 2;
-        let reach = i32::try_from(half / i64::from(Fixed::ONE.raw)).unwrap_or(0) + slash.radius;
-        let mut victims =
-            self.enemy_area_targets(slash.owner, middle, Radius::Widened(reach), false);
-        victims.retain(|&unit| {
-            let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
-            let edge = rules::units(slash.radius) + hull;
-            self.pos(unit).is_some_and(|at| {
-                bota_core::segment_distance_squared(at, slash.start, slash.end)
-                    <= edge.squared_raw()
-            })
-        });
+        let victims = self.area_targets_along(query, slash.end);
         let slow = ModifierKind::stat_mod(
             Ef::ECHO_SLASH_SLOW,
             StatDelta {

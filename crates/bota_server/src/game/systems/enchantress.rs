@@ -582,32 +582,22 @@ impl World {
         to: Vec2,
         duration: u32,
     ) -> bool {
-        use crate::game::{Push, PushPhase};
-
-        let Some(team) = self.team.get(caster).copied() else {
+        let Some(&team) = self.team.get(caster) else {
             return false;
         };
-        self.start_forced_motion(
-            caster,
-            Push {
-                source: caster,
-                inflictor: Inflictor::Ability(Ab::BUNNY_HOP),
-                team,
-                aim: to,
-                speed: Fixed::ZERO,
-                clear: from,
-                effect: Some(Ef::BUNNY_HOP),
-                kind: crate::game::PushKind::Carry,
-                phase: PushPhase::Arc {
-                    from,
-                    started: self.tick,
-                    duration,
-                    height: 0,
-                    tree_radius: 0,
-                    landing: None,
-                },
-            },
-        )
+        let push = crate::game::Push {
+            team,
+            effect: Some(Ef::BUNNY_HOP),
+            ..self
+                .push_from(
+                    caster,
+                    Inflictor::Ability(Ab::BUNNY_HOP),
+                    [from, to],
+                    Fixed::ZERO,
+                )
+                .in_arc(self.tick, duration, 0, 0, None)
+        };
+        self.start_forced_motion(caster, push)
     }
 
     fn fire_bunny_hop_impetus(

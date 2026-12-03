@@ -3,7 +3,7 @@
 use bota_core::{BlinkLand, ForceKind, ModifierKind, item_def, rules};
 use bota_proto::{EffectId, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
-use crate::game::{Dispel, DispelPower, Entity, Modifier, Push, PushPhase, World, wire_id};
+use crate::game::{Dispel, DispelPower, Entity, Modifier, World, wire_id};
 
 /// Beat interval in ticks for Overwhelming Blink's Strength-scaled DoT (0.5s).
 const OVERWHELMING_DOT_BEAT_TICKS: u16 = 15;
@@ -400,49 +400,7 @@ impl World {
             }
             None => bota_core::point_ahead(tf.pos, tf.facing, distance),
         });
-        let team = self.team.get(source).copied().unwrap_or(Team::Neutral);
-        let tree_radius = if matches!(inflictor, Inflictor::Item(_)) {
-            self.hull
-                .get(on)
-                .map_or(rules::HERO_COLLISION, |h| h.collision.to_int())
-        } else {
-            0
-        };
-        let push = Push {
-            source,
-            inflictor,
-            team,
-            aim,
-            speed: Fixed::ZERO,
-            clear: tf.pos,
-            effect: None,
-            kind: crate::game::PushKind::Displace,
-            phase: PushPhase::Arc {
-                from: tf.pos,
-                started: self.tick,
-                duration: duration.max(1),
-                height: 0,
-                tree_radius,
-                landing: None,
-            },
-        };
-        let started = self.start_forced_motion(on, push);
-        if started
-            && matches!(
-                inflictor,
-                Inflictor::Item(ItemId::FORCE_STAFF | ItemId::HURRICANE_PIKE | ItemId::CADUCEUS)
-            )
-            && self.modifiers.get(on).is_some_and(|mods| {
-                mods.active()
-                    .any(|h| matches!(h.kind, ModifierKind::PounceLeash { .. }))
-            })
-        {
-            self.remove_stat_modifiers_where(on, crate::game::RemovalReason::Removed, |h| {
-                matches!(h.kind, ModifierKind::PounceLeash { .. })
-            });
-            self.ensure_stats(on);
-        }
-        started
+        self.start_linear_push_to(source, on, inflictor, aim, duration, None)
     }
 
     /// Whether `attacker` currently has Hurricane Pike's unlimited-range buff against enemy `target`.

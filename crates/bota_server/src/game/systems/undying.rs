@@ -8,15 +8,15 @@
 
 use bota_core::heroes::undying::{TOMBSTONE_UNIT, TOMBSTONE_ZOMBIE_UNIT};
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, QUARTERS_A_PIP, StatDelta, move_towards,
-    rules as r,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, QUARTERS_A_PIP, StatDelta, UnitTargets,
+    move_towards, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
-use crate::game::{Def, Modifier, StatBonus, UnitOrder, World};
+use crate::game::{AreaQuery, Def, Modifier, Pierce, StatBonus, UnitOrder, World};
 use bota_core::heroes::undying::data::{
     UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
     UNDYING_SOUL_RIP_V, UNDYING_TOMBSTONE_V,
@@ -140,7 +140,7 @@ impl World {
             return true;
         }
         let inf = Inflictor::Ability(Ab::SOUL_RIP);
-        let total = self.rip_soul_sources(u, uc.target, uc.to, lvl);
+        let total = self.rip_soul_sources(u, uc.target, uc.side, uc.to, lvl);
         if is_ally && is_tomb {
             let pips = self.lv_int(u, &d.tombstone_heal, lvl).max(0);
             let add = Fixed::from_int(pips * QUARTERS_A_PIP);
@@ -176,40 +176,35 @@ impl World {
         true
     }
 
-    fn rip_soul_sources(&mut self, u: Entity, target: Entity, center: Vec2, lvl: usize) -> i32 {
+    fn rip_soul_sources(
+        &mut self,
+        u: Entity,
+        target: Entity,
+        side: bota_proto::Team,
+        center: Vec2,
+        lvl: usize,
+    ) -> i32 {
         let d = &UNDYING_SOUL_RIP_V;
         let radius = self.widened_of(u, self.lv_int(u, &d.radius, lvl));
         let max_units = self.lv_int(u, &d.max_units, lvl).max(0) as usize;
         let dmg_per_unit = self.lv_int(u, &d.damage_per_unit, lvl).max(0);
+        if dmg_per_unit == 0 {
+            return 0;
+        }
         let inf = Inflictor::Ability(Ab::SOUL_RIP);
-        let mut ripped = Vec::new();
-        for e in self.entities.iter() {
-            if ripped.len() >= max_units {
-                break;
-            }
-            if e == u || e == target || !self.alive(e) || self.is_out_of_world(e) {
-                continue;
-            }
-            if self.stats.get(e).is_some_and(|s| s.invulnerable) {
-                continue;
-            }
-            let Some(&k) = self.kind.get(e) else {
-                continue;
-            };
-            if !(k == UnitKind::Hero || bota_core::kind_def(k).creep) {
-                continue;
-            }
-            if self.pos(e).is_some_and(|p| center.within(p, radius)) {
-                ripped.push(e);
-            }
+        let query = AreaQuery::both(side, center, radius, Pierce::Bkb)
+            .of_kinds(UnitTargets::HERO.and(UnitTargets::CREEP))
+            .seen_by(side);
+        let mut total = 0;
+        let mut sources = self.area_targets(query);
+        sources.retain(|&e| {
+            e != u && e != target && self.pos(e).is_some_and(|p| center.within(p, radius))
+        });
+        for e in sources.into_iter().take(max_units) {
+            total += dmg_per_unit;
+            self.push_sparing(Some(u), e, dmg_per_unit, Dk::Magical, Some(inf), true);
         }
-        let count = ripped.len() as i32;
-        for e in ripped {
-            if dmg_per_unit > 0 {
-                self.push_sparing(Some(u), e, dmg_per_unit, Dk::Magical, Some(inf), true);
-            }
-        }
-        count * dmg_per_unit
+        total
     }
 
     /// E — Tombstone: summons a Tombstone at target point (7.42+: Shard ally-bunker removed).
