@@ -2,7 +2,7 @@ use bota_core::{ModifierKind, rules};
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Target};
 
 use super::hero_harness::{HeroTestFixture, grant_shard, grant_talent};
-use crate::game::kit_ticks::with_kit_gate_checks;
+use crate::game::kit_ticks::{with_kit_gate_batch, with_kit_gate_checks};
 use crate::game::{
     AstralManaSteal, DarkPortraitRecord, DevourPayout, Modifier, RemovalReason, UnitOrder, wire_id,
 };
@@ -271,6 +271,31 @@ fn kit_gate_oracle_covers_review_regressions_and_cross_kit_ability_draft() {
 fn kit_gate_oracle_rejects_a_state_change() {
     with_kit_gate_checks(|| {
         crate::game::World::new().verify_skipped_kit_tick("probe", |world| world.tick += 1);
+    });
+}
+
+#[test]
+#[should_panic(expected = "skipped kit batch (2 kits: clean..=mutator) changed world state")]
+fn kit_gate_batch_rejects_a_state_change_inside_a_multi_kit_run() {
+    with_kit_gate_checks(|| {
+        let mut world = crate::game::World::new();
+        let _ = with_kit_gate_batch(|| {
+            world.record_skipped_kit_tick("clean", |_| {});
+            world.record_skipped_kit_tick("mutator", |world| world.tick += 1);
+            world.flush_kit_gate_batch();
+        });
+    });
+}
+
+#[test]
+fn kit_gate_batch_hashes_once_per_contiguous_skipped_run() {
+    with_kit_gate_checks(|| {
+        let mut world = crate::game::World::new();
+        let hash_calls = world.step_kit_effects_batched();
+        assert!(
+            hash_calls > 0 && hash_calls <= 8,
+            "expected batched skipped-kit verification to hash once per contiguous run (<= 8 calls), got {hash_calls}"
+        );
     });
 }
 

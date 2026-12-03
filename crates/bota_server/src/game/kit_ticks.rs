@@ -11,46 +11,179 @@ use crate::game::{World, carriers::Carrier};
 macro_rules! tick {
     ($world:ident, $run:ident, $($pool:expr),* $(; $($key:ident $(($id:expr))?),+)? ) => {
         if false $(|| $pool)* $(|| $world.has_carriers(&[$(Carrier::$key $(($id))?),+]))? {
+            #[cfg(test)]
+            $world.flush_kit_gate_batch();
             $world.$run();
         } else {
             #[cfg(test)]
-            $world.verify_skipped_kit_tick(stringify!($run), World::$run);
+            $world.record_skipped_kit_tick(stringify!($run), World::$run);
         }
     };
 }
 
 #[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KitGateVerifyMode {
+    Off,
+    Batched,
+    Strict,
+}
+
+#[cfg(test)]
+struct KitGateBatch {
+    before_hash: Option<u64>,
+    names: [&'static str; 128],
+    len: usize,
+    hash_calls: usize,
+}
+
+#[cfg(test)]
+impl KitGateBatch {
+    const fn new() -> Self {
+        Self {
+            before_hash: None,
+            names: [""; 128],
+            len: 0,
+            hash_calls: 0,
+        }
+    }
+}
+
+#[cfg(test)]
 thread_local! {
-    static FORCE_KIT_GATE_CHECKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static FORCE_KIT_GATE_MODE: std::cell::Cell<Option<KitGateVerifyMode>> =
+        const { std::cell::Cell::new(None) };
+    static KIT_GATE_BATCH: std::cell::RefCell<Option<KitGateBatch>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn active_kit_gate_verify_mode() -> KitGateVerifyMode {
+    if let Some(forced) = FORCE_KIT_GATE_MODE.with(std::cell::Cell::get) {
+        return forced;
+    }
+    static ENV_MODE: std::sync::OnceLock<KitGateVerifyMode> = std::sync::OnceLock::new();
+    *ENV_MODE.get_or_init(|| match std::env::var("BOTA_VERIFY_KIT_GATES").as_deref() {
+        Ok("strict") => KitGateVerifyMode::Strict,
+        Ok("1") => KitGateVerifyMode::Batched,
+        _ => KitGateVerifyMode::Off,
+    })
 }
 
 #[cfg(test)]
 pub(super) fn with_kit_gate_checks(run: impl FnOnce()) {
-    FORCE_KIT_GATE_CHECKS.with(|enabled| {
-        struct Restore<'a>(&'a std::cell::Cell<bool>, bool);
+    FORCE_KIT_GATE_MODE.with(|forced| {
+        struct Restore<'a>(
+            &'a std::cell::Cell<Option<KitGateVerifyMode>>,
+            Option<KitGateVerifyMode>,
+        );
         impl Drop for Restore<'_> {
             fn drop(&mut self) {
                 self.0.set(self.1);
             }
         }
-        let _restore = Restore(enabled, enabled.replace(true));
+        let _restore = Restore(forced, forced.replace(Some(KitGateVerifyMode::Batched)));
         run();
     });
+}
+
+#[cfg(test)]
+pub(super) fn with_kit_gate_batch<R>(run: impl FnOnce() -> R) -> (R, usize) {
+    struct Guard(Option<KitGateBatch>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            KIT_GATE_BATCH.with(|slot| {
+                *slot.borrow_mut() = self.0.take();
+            });
+        }
+    }
+    let previous = KIT_GATE_BATCH.with(|slot| slot.borrow_mut().replace(KitGateBatch::new()));
+    let _guard = Guard(previous);
+    let result = run();
+    let hash_calls = KIT_GATE_BATCH.with(|slot| slot.borrow().as_ref().map_or(0, |b| b.hash_calls));
+    (result, hash_calls)
 }
 
 impl World {
     #[cfg(test)]
     pub(super) fn verify_skipped_kit_tick(&mut self, name: &str, run: fn(&mut World)) {
-        static VERIFY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let verify =
-            *VERIFY.get_or_init(|| std::env::var("BOTA_VERIFY_KIT_GATES").as_deref() == Ok("1"));
-        if verify || FORCE_KIT_GATE_CHECKS.with(std::cell::Cell::get) {
+        if active_kit_gate_verify_mode() != KitGateVerifyMode::Off {
             let before = self.hash();
             run(self);
             assert_eq!(
                 self.hash(),
                 before,
                 "skipped {name} changed world state at tick {}",
+                self.tick
+            );
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn record_skipped_kit_tick(&mut self, name: &'static str, run: fn(&mut World)) {
+        match active_kit_gate_verify_mode() {
+            KitGateVerifyMode::Off => {}
+            KitGateVerifyMode::Strict => self.verify_skipped_kit_tick(name, run),
+            KitGateVerifyMode::Batched => {
+                let state = KIT_GATE_BATCH.with(|slot| {
+                    slot.borrow()
+                        .as_ref()
+                        .map(|batch| (batch.before_hash.is_some(), batch.len >= batch.names.len()))
+                });
+                let Some((has_before, is_full)) = state else {
+                    self.verify_skipped_kit_tick(name, run);
+                    return;
+                };
+                if is_full {
+                    self.flush_kit_gate_batch();
+                }
+                if !has_before || is_full {
+                    let before = self.hash();
+                    KIT_GATE_BATCH.with(|slot| {
+                        if let Some(batch) = slot.borrow_mut().as_mut() {
+                            batch.before_hash = Some(before);
+                            batch.len = 0;
+                            batch.hash_calls += 1;
+                        }
+                    });
+                }
+                KIT_GATE_BATCH.with(|slot| {
+                    if let Some(batch) = slot.borrow_mut().as_mut() {
+                        batch.names[batch.len] = name;
+                        batch.len += 1;
+                    }
+                });
+                run(self);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn flush_kit_gate_batch(&self) {
+        let pending = KIT_GATE_BATCH.with(|slot| {
+            let mut guard = slot.borrow_mut();
+            let batch = guard.as_mut()?;
+            let before = batch.before_hash.take()?;
+            let count = batch.len;
+            let first = batch.names[0];
+            let last = batch.names[count - 1];
+            batch.len = 0;
+            batch.hash_calls += 1;
+            Some((before, count, first, last))
+        });
+        let Some((before, count, first, last)) = pending else {
+            return;
+        };
+        let after = self.hash();
+        if after != before {
+            if count == 1 {
+                panic!(
+                    "skipped {first} changed world state at tick {} (before={before:#018x}, after={after:#018x})",
+                    self.tick
+                );
+            }
+            panic!(
+                "skipped kit batch ({count} kits: {first}..={last}) changed world state at tick {} (before={before:#018x}, after={after:#018x}; set BOTA_VERIFY_KIT_GATES=strict to pinpoint)",
                 self.tick
             );
         }
@@ -67,6 +200,24 @@ impl World {
     }
 
     pub(super) fn step_kit_effects(&mut self) {
+        #[cfg(test)]
+        if active_kit_gate_verify_mode() == KitGateVerifyMode::Batched {
+            let _ = self.step_kit_effects_batched();
+            return;
+        }
+        self.step_kit_effects_inner();
+    }
+
+    #[cfg(test)]
+    pub(super) fn step_kit_effects_batched(&mut self) -> usize {
+        let (_, hash_calls) = with_kit_gate_batch(|| {
+            self.step_kit_effects_inner();
+            self.flush_kit_gate_batch();
+        });
+        hash_calls
+    }
+
+    fn step_kit_effects_inner(&mut self) {
         self.step_axe_to_mars();
         self.step_legion_to_ogre();
         self.step_venomancer_to_centaur();
@@ -82,6 +233,8 @@ impl World {
         tick!(self, tick_axe, ; Ability(Ab::BATTLE_HUNGER), Effect(Ef::ONE_MAN_ARMY), Effect(Ef::BATTLE_HUNGER), Effect(Ef::BATTLE_HUNGER_SELF_MOVESPEED), BattleHungerMoveSpeedTalent);
         tick!(self, tick_earthshaker, !self.fissures.is_idle());
         tick!(self, tick_witch_doctor, !self.witch_doctor.is_idle(); Effect(Ef::GRISGRIS_COUNTER));
+        #[cfg(test)]
+        self.flush_kit_gate_batch();
         self.tick_item_charge_effects();
         self.tick_special_items();
         tick!(self, tick_necrophos, ; Ability(Ab::HEARTSTOPPER_AURA), Effect(Ef::NECROPHOS_GHOST_SHROUD));
