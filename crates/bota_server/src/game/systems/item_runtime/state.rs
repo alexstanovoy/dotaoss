@@ -1,20 +1,12 @@
 //! Match state for item cooldowns, visibility, reflection, and displacement.
 
-use bota_proto::{EffectId, Fixed, ItemId, SlotId, Team, Vec2};
+#[cfg(test)]
+use bota_proto::Team;
+use bota_proto::{Fixed, ItemId, SlotId, Vec2};
 
 use super::vision::{DustZone, SmokeSpread};
 use crate::engine::{Fnv, StateHash};
 use crate::game::{Entity, FowViewer};
-
-/// Recorded visibility mark ownership surviving source entity despawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct MarkSightRecord {
-    pub target: Entity,
-    pub effect: EffectId,
-    pub source: Entity,
-    pub side: Team,
-    pub full_track_vision: bool,
-}
 
 /// Per-entity pathing capability and deferred landing state (covered by world fingerprint).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,8 +44,6 @@ pub struct ItemWaveCState {
     pub(crate) hidden_entities: Vec<Entity>,
     /// Sorted per-entity flight/tree-walk capability and pending landing state.
     pub(crate) pathing_caps: Vec<PathingCapState>,
-    /// Recorded mark-sight source attribution surviving source despawn.
-    pub(crate) mark_sights: Vec<MarkSightRecord>,
     /// Unit-targeted Grappling Claw pulls owned by forced-motion `Push`.
     pub(crate) grapple_pulls: Vec<GrapplePull>,
     /// Last legally observed target positions for pending unit-targeted casts.
@@ -168,17 +158,6 @@ impl ItemWaveCState {
                 state.last_valid.state_hash(fnv);
             }
         }
-        if !self.mark_sights.is_empty() {
-            fnv.u8(0x71);
-            fnv.u32(self.mark_sights.len() as u32);
-            for rec in &self.mark_sights {
-                rec.target.state_hash(fnv);
-                rec.effect.0.state_hash(fnv);
-                rec.source.state_hash(fnv);
-                fnv.team(rec.side);
-                fnv.u8(u8::from(rec.full_track_vision));
-            }
-        }
         if !self.grapple_pulls.is_empty() {
             fnv.u8(0x72);
             fnv.u32(self.grapple_pulls.len() as u32);
@@ -263,13 +242,6 @@ impl crate::engine::Specimen for ItemWaveCState {
                 caps: 1,
                 tree_radius: 200,
                 last_valid: Some(Vec2::from_ints(100, 200)),
-            }],
-            mark_sights: vec![MarkSightRecord {
-                target: crate::engine::Specimen::high(),
-                effect: EffectId::BOUNTY_HUNTER_TRACK,
-                source: crate::engine::Specimen::high(),
-                side: Team::Radiant,
-                full_track_vision: true,
             }],
             grapple_pulls: vec![GrapplePull {
                 owner: crate::engine::Specimen::high(),

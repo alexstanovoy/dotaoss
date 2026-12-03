@@ -1160,6 +1160,20 @@ impl World {
             BkbRule::Pierce => modifier.set_pierces_immunity(true),
             BkbRule::Respect | BkbRule::Dormant => {}
         }
+        if (bota_core::effect_def(modifier.kind.effect_id()).is_some_and(|def| {
+            def.caster_vision > 0
+                || def.true_sight_target
+                || def.audience == bota_core::EffectAudience::CasterSide
+        }) || checked_item_modifier(modifier.kind).is_some_and(|def| def.reveals_invis))
+            && let Some(team) = modifier.source.and_then(|source| {
+                self.team
+                    .get(source)
+                    .copied()
+                    .or_else(|| self.entities.death_attribution(source)?.team)
+            })
+        {
+            modifier.flags.set_caster_team(team);
+        }
         if matches!(ctx.resistance, SrRule::Apply) {
             self.adjust_modifier_duration(on, modifier);
         }
@@ -1202,7 +1216,6 @@ impl World {
         held.ticks_total = fresh.ticks_left;
         let held = *held;
         self.note_effective_modifier_hostility(on, &held);
-        self.record_mark_sight(on, &held);
         true
     }
 
@@ -1303,7 +1316,6 @@ impl World {
             );
         }
         self.note_effective_modifier_hostility(on, &modifier);
-        self.record_mark_sight(on, &modifier);
         let mut changes = super::restoration::Changes::of(self.modifiers.get(on));
         changes.note(modifier.kind);
         if let Some(mut displaced) = self.modifiers.put(on, input) {

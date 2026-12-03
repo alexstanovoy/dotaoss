@@ -1937,7 +1937,7 @@ fn visible_illusion_updates_seen_at_and_freezes_spawn_inventory_against_fogged_p
 }
 
 #[test]
-fn enemy_travel_boots_teleport_to_fogged_creep_is_withheld_while_building_tp_is_shown() {
+fn fogged_travel_boots_hides_channel_landing_and_cancellation() {
     let mut world = World::new();
     seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
     let dire = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(14000, 14000));
@@ -2216,7 +2216,7 @@ fn fogged_lotus_pluck_and_hooked_rune_do_not_leak_across_fog() {
 }
 
 #[test]
-fn fogged_enemy_fountain_teleport_requires_sight_of_caster_or_landing() {
+fn enemy_fountain_teleport_requires_sight_of_landing() {
     let mut world = World::on_map(map_of(MapId(0)));
     let radiant = seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
     let from = Vec2::from_ints(14000, 12000);
@@ -2236,11 +2236,15 @@ fn fogged_enemy_fountain_teleport_requires_sight_of_caster_or_landing() {
     assert!(!world.can_see_point(Team::Radiant, landing));
     assert!(!world.shows(Team::Radiant, dire));
     assert!(world.view(Team::Radiant).teleports.is_empty());
-    for at in [from + Vec2::from_ints(100, 0), landing] {
-        put(&mut world, radiant, at);
-        world.settle();
-        assert_eq!(world.view(Team::Radiant).teleports.len(), 1);
-    }
+    put(&mut world, radiant, from + Vec2::from_ints(100, 0));
+    world.settle();
+    assert!(world.shows(Team::Radiant, dire));
+    assert!(!world.can_see_point(Team::Radiant, landing));
+    assert!(world.view(Team::Radiant).teleports.is_empty());
+
+    put(&mut world, radiant, landing);
+    world.settle();
+    assert_eq!(world.view(Team::Radiant).teleports.len(), 1);
 }
 
 #[test]
@@ -3265,7 +3269,6 @@ fn wire_observation_permissions_match_replay_projection() {
     world.seats[1].abandoned = true;
     let stats = world.stats.get_mut(enemy).unwrap();
     stats.flying_vision = true;
-    stats.true_sight_immune = true;
     stats.true_sight = Fixed::from_int(500);
     world.phoenix.supernova_day_until = world.tick + 30;
 
@@ -3278,7 +3281,7 @@ fn wire_observation_permissions_match_replay_projection() {
     assert_eq!(full_enemy.controllable_by, Some(1 << 2));
     assert_eq!(
         full_enemy.statuses.bits & StatusFlags::PRIVATE,
-        StatusFlags::PRIVATE
+        StatusFlags::FLYING_VISION
     );
     for projected in [&live, &replay] {
         let enemy = projected.unit(wire_id(enemy)).unwrap();
@@ -3308,4 +3311,15 @@ fn wire_observation_permissions_match_replay_projection() {
     );
     assert_eq!(allied.player(SlotId(1)).unwrap().reliable_gold, Some(0));
     assert!(allied.talents.iter().all(|talent| talent.slot != SlotId(0)));
+
+    world.stats.get_mut(enemy).unwrap().true_sight_immune = true;
+    let raw = world.view_full();
+    assert_eq!(
+        raw.unit(wire_id(enemy)).unwrap().statuses.bits & StatusFlags::PRIVATE,
+        StatusFlags::PRIVATE
+    );
+    let live = world.view(Team::Radiant);
+    let replay = bota_replay::project::project_view_for_team(&raw, Team::Radiant);
+    assert!(live.unit(wire_id(enemy)).is_none());
+    assert!(replay.unit(wire_id(enemy)).is_none());
 }

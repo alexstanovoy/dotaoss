@@ -23,7 +23,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ..effect!(dispellable_debuff, CURSED_CROWN)
     },
     effect!(buff, DARK_WILLOW_BEDLAM),
-    effect!(dispellable_debuff, DARK_WILLOW_FEAR),
+    effect!(dispellable_debuff, DARK_WILLOW_FEAR).with_caster_sight(1, false),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, PIXIE_DUST, None,);

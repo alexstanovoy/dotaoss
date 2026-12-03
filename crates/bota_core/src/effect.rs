@@ -1,7 +1,7 @@
 //! Every timed effect a unit may show on the wire, and how a client treats
 //! it.
 
-use bota_proto::EffectId;
+use bota_proto::{EffectId, Team};
 
 use crate::heroes::REGISTERED_HEROES;
 
@@ -17,6 +17,29 @@ pub enum StackPolicy {
     Multiple,
     /// Replaces any active instance belonging to the same lockout family id.
     LockoutFamily(u8),
+}
+
+/// Which team can learn that a visible unit wears an effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectAudience {
+    Public,
+    WearerSide,
+    CasterSide,
+}
+
+impl EffectAudience {
+    pub fn includes(
+        self,
+        viewer: Team,
+        wearer: Option<Team>,
+        caster: impl FnOnce() -> Option<Team>,
+    ) -> bool {
+        match self {
+            Self::Public => true,
+            Self::WearerSide => wearer == Some(viewer),
+            Self::CasterSide => caster() == Some(viewer),
+        }
+    }
 }
 
 /// One entry of the effect list.
@@ -54,9 +77,11 @@ pub struct EffectDef {
     pub ignore_status_resistance: bool,
     /// Whether its allegiance (Friendly vs Hostile) is derived from caster-vs-target relation.
     pub dynamic_allegiance: bool,
-    /// Whether only the side of whatever wears it is told of it, as Dota
-    /// tells the other side nothing of `modifier_illusion`.
-    pub own_side_only: bool,
+    pub audience: EffectAudience,
+    /// Flying vision around an enemy wearer for the caster's team, in world units.
+    pub caster_vision: u16,
+    /// Whether the caster's team detects the wearer through invisibility.
+    pub true_sight_target: bool,
     /// Whether whatever wears it is gone when it runs out, as Dota's
     /// `modifier_kill` and `modifier_illusion` end their units.
     pub ends_its_wearer: bool,
@@ -68,6 +93,12 @@ pub struct EffectDef {
 }
 
 impl EffectDef {
+    pub(crate) const fn with_caster_sight(mut self, radius: u16, detect_target: bool) -> Self {
+        self.caster_vision = radius;
+        self.true_sight_target = detect_target;
+        self
+    }
+
     /// Effective stacking policy, folding legacy `per_source: true` into [`StackPolicy::PerSource`].
     pub const fn stack_policy(&self) -> StackPolicy {
         match self.stack {
@@ -94,7 +125,9 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
         fixed_duration: false,
         ignore_status_resistance: false,
         dynamic_allegiance: false,
-        own_side_only: false,
+        audience: EffectAudience::Public,
+        caster_vision: 0,
+        true_sight_target: false,
         ends_its_wearer: false,
         sighted_only: false,
     }
@@ -206,7 +239,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     },
     buff(59, "modifier_backdoor_protection_active"),
     EffectDef {
-        own_side_only: true,
+        audience: EffectAudience::WearerSide,
         ends_its_wearer: true,
         ..buff(60, "modifier_illusion")
     },
@@ -315,7 +348,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(131, "modifier_warpine_raider_seed_shot_slow"),
     dispellable_debuff(132, "modifier_ogre_seal_flop_slow"),
     EffectDef {
-        own_side_only: true,
+        audience: EffectAudience::WearerSide,
         ..buff(133, "modifier_smoke_of_deceit")
     },
     buff(134, "modifier_item_kobold_cup"),
@@ -396,7 +429,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(223, "modifier_item_phylactery_slow"),
     dispellable_debuff(224, "modifier_item_bloodslinger_debuff"),
     fleeting(225, "modifier_item_essence_distiller_heal"),
-    dispellable_debuff(226, "modifier_item_essence_distiller_damage"),
+    dispellable_debuff(226, "modifier_item_essence_distiller_damage").with_caster_sight(200, true),
     fleeting(227, "modifier_item_consecrated_wraps_barrier"),
     buff(228, "modifier_manta_phase"),
     EffectDef {

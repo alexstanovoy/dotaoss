@@ -229,9 +229,11 @@ impl World {
         if !self.is_mischief_active(unit) {
             return false;
         }
-        let radius = self.lv_int(unit, &MONKEY_KING_MISCHIEF_V.reveal_radius, 0);
-        self.pos(unit)
-            .is_some_and(|at| !self.enemy_breaks_disguise(side, at, rules::units(radius)))
+        self.pos(unit).is_some_and(|at| {
+            !bota_core::visibility::mischief_revealed_to(side, viewer, |radius| {
+                self.enemy_breaks_disguise(side, at, radius)
+            })
+        })
     }
 
     fn push_mk_leap(

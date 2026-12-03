@@ -151,6 +151,9 @@ impl World {
         debug_assert!(scratch.sheets.is_empty(), "sheets of an earlier projection");
         let mut written = 0;
         for entity in self.entities.iter() {
+            if !self.snapshot_revealed(entity) {
+                continue;
+            }
             if let (Some(hook), Some(at)) = (self.hook.get(entity), self.pos(entity)) {
                 for side in [Team::Radiant, Team::Dire] {
                     if viewer.is_none_or(|viewer| viewer == side) {
@@ -541,9 +544,16 @@ impl World {
         viewer.is_some_and(|team| self.team.get(entity) == Some(&team))
     }
 
+    pub(crate) fn snapshot_revealed(&self, entity: Entity) -> bool {
+        self.reveal_at_tick
+            .get(entity)
+            .is_none_or(|&tick| self.tick >= tick)
+    }
+
     /// Whether a viewer's units carry this entity.
     fn carried(&self, viewer: Option<Team>, entity: Entity) -> bool {
         self.entities.contains(entity)
+            && self.snapshot_revealed(entity)
             && (self.viewer_sees(viewer, entity) || self.own_to(viewer, entity))
             && self.kind.contains(entity)
             && self.transform.contains(entity)
@@ -648,13 +658,19 @@ impl World {
             source: told(source),
             target: told(target),
             inflictor,
-            seen_by: self.seen_by_sides(viewer, entity, true),
+            seen_by: viewer.is_none().then(|| bota_proto::SeenBy {
+                radiant: self.projectile_facts(Some(Team::Radiant), entity).is_some(),
+                dire: self.projectile_facts(Some(Team::Dire), entity).is_some(),
+            }),
             model,
             disjointable,
         })
     }
 
     fn projectile_facts(&self, viewer: Option<Team>, entity: Entity) -> Option<ProjectileFacts> {
+        if !self.viewer_sees(viewer, entity) && !self.own_to(viewer, entity) {
+            return None;
+        }
         let ability = |id| Some(Inflictor::Ability(id));
         let facts = if let Some(missile) = self.projectile.get(entity) {
             (
@@ -880,12 +896,6 @@ impl World {
                 unit.owner = self.owner.get(shown).copied();
             }
         }
-        unit.effects.retain(|effect| {
-            effect_def(effect.id).is_none_or(|def| !def.own_side_only)
-                || (effect.id == bota_proto::EffectId::ILLUSION
-                    && self.wears_illusion(entity)
-                    && shown == entity)
-        });
         let sighted_objective = matches!(
             unit.kind,
             UnitKind::Shrine | UnitKind::Watcher | UnitKind::LotusPool
@@ -1039,9 +1049,13 @@ impl World {
         let transform = self.transform.get(entity)?;
         let kind = *self.kind.get(entity)?;
         if self.mischief_disguises(viewer, entity) {
-            let def = bota_core::lane_creep_def(UnitKind::CreepMelee).expect("melee lane creep");
             let team = self.team.get(entity).copied().unwrap_or(Team::Neutral);
-            return Some(disguise_mischief_unit(entity, transform, team, def));
+            return Some(bota_core::visibility::mischief_disguise(
+                wire_id(entity),
+                transform.pos,
+                transform.facing,
+                team,
+            ));
         }
         let buffers = previous.map_or_else(
             || scratch.units.pop().unwrap_or_default(),
@@ -1305,71 +1319,6 @@ impl World {
             .town_portal
             .flatten()
             .map(|stack| item_view(&stack, mana_rate, clocks, self.tick));
-    }
-}
-
-fn disguise_mischief_unit(
-    entity: Entity,
-    transform: &crate::game::Transform,
-    team: Team,
-    def: &bota_core::UnitDef,
-) -> UnitView {
-    UnitView {
-        id: wire_id(entity),
-        kind: def.kind,
-        team,
-        pos: transform.pos,
-        facing: transform.facing,
-        hp: def.max_hp,
-        max_hp: def.max_hp,
-        mana: def.max_mana,
-        max_mana: def.max_mana,
-        move_speed: Fixed::from_int(def.move_speed),
-        attack_damage: def.damage + def.damage_spread / 2,
-        attack_damage_min: def.damage,
-        attack_damage_max: def.damage + def.damage_spread,
-        hp_regen: per_second_view(def.hp_regen),
-        mana_regen: per_second_view(def.mana_regen),
-        attack_range: Fixed::from_int(def.attack_range),
-        attack_time: def.attack_time,
-        attack_point: def.attack_point,
-        attack_speed: def.attack_speed,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
-        armor: Fixed::from_int(def.armor),
-        magic_resist: Fixed::from_ratio(def.magic_resist_pct, 100),
-        status_resist: Fixed::ZERO,
-        evasion: Fixed::ZERO,
-        hit_health: None,
-        collision: Fixed::from_int(def.collision),
-        bound: Fixed::from_int(def.bound),
-        vision_radius: None,
-        vision_grant: None,
-        true_sight_radius: None,
-        statuses: StatusFlags::default(),
-        attributes: def.attributes,
-        primary: def.primary,
-        hero: None,
-        owner: None,
-        level: 0,
-        lit_for: None,
-        creep_tier: def.tier,
-        neutral_creep: None,
-        seen_by: None,
-        cast_rates: None,
-        gathering: None,
-        forced: None,
-        channel: None,
-        action_phase: None,
-        cast: None,
-        town_portal: None,
-        abilities: Vec::new(),
-        items: Vec::new(),
-        effects: Vec::new(),
-        queue: Vec::new(),
-        controllable_by: None,
-        neutral: None,
     }
 }
 
@@ -2757,9 +2706,19 @@ impl World {
             .filter(|held| !held.kind.seal_slow_suppressed(spell_immune));
         for held in visible {
             let id = held.kind.effect_id();
-            if effect_def(id).is_some_and(|def| def.hidden)
-                || (bota_core::control::is_taunt_effect(id)
-                    && self.taunt_source(held, debuff_immune).is_none())
+            if effect_def(id).is_some_and(|def| {
+                def.hidden
+                    || viewer.is_some_and(|team| {
+                        !def.audience
+                            .includes(team, self.team.get(entity).copied(), || {
+                                crate::game::effect_caster_team(held, &self.team, &self.entities)
+                            })
+                            && !(id == bota_proto::EffectId::ILLUSION
+                                && self.wears_illusion(entity)
+                                && self.shows_as(entity) == entity)
+                    })
+            }) || (bota_core::control::is_taunt_effect(id)
+                && self.taunt_source(held, debuff_immune).is_none())
             {
                 continue;
             }
@@ -3112,10 +3071,7 @@ impl World {
                 stats.flies || stats.unobstructed_movement,
                 StatusFlags::FLYING_MOVEMENT,
             ),
-            (
-                stats.flies || stats.flying_vision,
-                StatusFlags::FLYING_VISION,
-            ),
+            (stats.flying_vision, StatusFlags::FLYING_VISION),
             (self.is_untargetable(entity), StatusFlags::UNTARGETABLE),
             (stats.out_of_world, StatusFlags::OUT_OF_GAME),
             (stats.true_sight_immune, StatusFlags::TRUESIGHT_IMMUNE),

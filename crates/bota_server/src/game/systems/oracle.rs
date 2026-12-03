@@ -882,7 +882,7 @@ impl World {
 
     pub(crate) fn knows_prognostications(&self, viewer: Option<Team>) -> bool {
         let Some(viewer) = viewer else {
-            return false;
+            return true;
         };
         self.kit_carrying_heroes().into_iter().any(|hero| {
             self.team.get(hero) == Some(&viewer)

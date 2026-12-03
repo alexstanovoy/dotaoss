@@ -42,7 +42,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(debuff, PHANTOMS_EMBRACE_DEBUFF),
     effect!(fleeting, INK_SWELL_BUFF),
     effect!(buff, DARK_PORTRAIT_BUFF),
-    effect!(debuff, SOULBIND),
+    effect!(debuff, SOULBIND).with_caster_sight(1, false),
     EffectDef {
         per_source: true,
         ..effect!(dispellable_debuff, INK_TRAIL_DEBUFF)

@@ -42,7 +42,7 @@ const ABILITIES: &[AbilityDef] = &[
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, BOUNTY_HUNTER_WIND_WALK),
     effect!(dispellable_debuff, BOUNTY_HUNTER_WIND_WALK_SLOW),
-    effect!(dispellable_debuff, BOUNTY_HUNTER_TRACK),
+    effect!(dispellable_debuff, BOUNTY_HUNTER_TRACK).with_caster_sight(400, true),
 ];
 
 hero_entry!(

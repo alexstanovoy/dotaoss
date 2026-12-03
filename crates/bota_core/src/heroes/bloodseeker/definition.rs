@@ -32,7 +32,7 @@ const ABILITIES: &[AbilityDef] = &[BLOODRAGE, BLOOD_RITE, THIRST, RUPTURE, SANGU
 const EFFECTS: &[EffectDef] = &[
     effect!(fleeting, BLOODRAGE),
     effect!(buff, BLOODSEEKER_THIRST_SPEED),
-    effect!(debuff, BLOODSEEKER_THIRST_VISION),
+    effect!(debuff, BLOODSEEKER_THIRST_VISION).with_caster_sight(200, true),
     effect!(debuff, BLOODSEEKER_RUPTURE),
 ];
 

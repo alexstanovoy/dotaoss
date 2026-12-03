@@ -1436,6 +1436,7 @@ fn radigull_eggs_explode_after_75_ticks_and_only_while_intact() {
         .map(|summon| summon.entity)
         .collect();
     assert_eq!(eggs.len(), 2);
+    run(&mut world, 9);
     attack_click(&mut world, eggs[0]);
     for _ in 0..40 {
         if !world.alive(eggs[0]) {

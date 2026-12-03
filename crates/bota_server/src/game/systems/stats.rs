@@ -406,6 +406,18 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.settle_item_true_sight_and_attack_speed();
         self.now.damage_taken_bp = (rules::NOMINAL_BP + self.sums.incoming_damage_bp).max(0);
         self.apply_illusion_shares();
+        if self.working.has(EffectId::TREE_DANCE_PERCH) {
+            let perch = &bota_core::heroes::monkey_king::data::MONKEY_KING_TREE_DANCE_V;
+            let radius = if self.cx.night {
+                perch.perched_night_vision
+            } else {
+                perch.perched_day_vision
+            };
+            self.now.vision = Fixed::from_int(radius.first().int());
+        }
+        if self.sums.zero_vision {
+            self.now.vision = Fixed::ZERO;
+        }
         if self.cx.destroyed_towers > 0
             && !self.intermediate.wearer.broken
             && !self.intermediate.wearer.illusion
@@ -929,9 +941,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.working.iter(),
             wearer,
             self.entity,
-            self.cx.modifiers,
-            self.cx.abilities,
-            self.cx.team,
+            self.cx,
         );
         // Elder Titan's Natural Order base armor reduction aura.
         let no_armor_pct = self
@@ -957,9 +967,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 )
                 .trunc(),
             );
-        }
-        if !self.now.out_of_world && self.working.has(EffectId::ASSASSINATE_TARGET) {
-            self.now.hides = false;
         }
     }
 
@@ -2972,6 +2979,7 @@ struct Sums {
     total_armor_pct: i32,
     /// Additive sum of incoming damage manipulation in basis points (illusion scaling applies on top).
     incoming_damage_bp: i32,
+    zero_vision: bool,
     /// Basis points of Health Restoration taken off by the strongest of what
     /// attacks laid: Dota's Frost-based items do not stack, "the highest
     /// values take priority" (7.39).
@@ -3015,6 +3023,7 @@ impl Sums {
             attack_speed_pct: 0,
             total_armor_pct: 0,
             incoming_damage_bp: 0,
+            zero_vision: false,
             restoration_cut_bp: 0,
             restoration_amp_bp: 0,
             restoration_neg_bp: 0,
@@ -3363,15 +3372,25 @@ fn add_modifiers<'a>(
     working: impl Iterator<Item = &'a Modifier>,
     wearer: Wearer,
     entity: Entity,
-    modifiers: &crate::game::ModifierTable,
-    abilities: &Table<AbilityBook>,
-    teams: &Table<bota_proto::Team>,
+    cx: &StatsCx<'_>,
 ) {
+    let (modifiers, abilities, teams) = (cx.modifiers, cx.abilities, cx.team);
     let mut asleep = false;
     for held in working {
         sums.pace
             .change_bp(i32::from(modifiers.extra(held).move_speed_bp));
-        match held.kind.effect_id() {
+        let effect = held.kind.effect_id();
+        if bota_core::effect_def(effect).is_some_and(|def| def.true_sight_target)
+            && let Some(side) = super::visibility::effect_caster_team(held, teams, cx.entities)
+        {
+            now.target_reveal.add(side);
+        }
+        if bota_core::item_modifier(held.kind).is_some_and(|item| item.reveals_invis)
+            && let Some(side) = super::visibility::effect_caster_team(held, teams, cx.entities)
+        {
+            now.target_detected.add(side);
+        }
+        match effect {
             EffectId::SONG_OF_THE_SIREN => asleep = true,
             EffectId::NAGA_EELSKIN => {
                 let milli_pct = modifiers.cached_radius(held).unwrap_or(0).clamp(0, 100_000) as u32;
@@ -3381,12 +3400,12 @@ fn add_modifiers<'a>(
             }
             EffectId::INK_TRAIL_DEBUFF => {
                 if let Some(&side) = held.source.and_then(|s| teams.get(s)) {
-                    now.pack_hunter_reveal.add(side);
+                    now.target_reveal.add(side);
                 }
             }
             EffectId::PACK_HUNTER_MARKED => {
                 if let ModifierKind::PackHunterMark { side, .. } = held.kind {
-                    now.pack_hunter_reveal.add(side);
+                    now.target_reveal.add(side);
                 }
             }
             EffectId::LYCAN_WOLF => {
@@ -3503,6 +3522,9 @@ fn fold_modifier(
             if let Some((buff, level)) = modifiers.stat_buff(held) {
                 add_buff(now, sums, &buff, level, wearer, false);
             }
+        }
+        ModifierKind::Track { damage_amp_pct, .. } => {
+            sums.incoming_damage_bp += i32::from(damage_amp_pct) * 100;
         }
         ModifierKind::StatMod {
             effect,
@@ -4400,6 +4422,7 @@ fn apply_presence_flags(now: &mut Stats, sums: &mut Sums, flags: bota_core::ModF
     }
     now.tree_walking |= flags.has(bota_core::ModFlags::TREE_WALKING);
     now.phased |= flags.has(bota_core::ModFlags::PHASED);
+    sums.zero_vision |= flags.has(bota_core::ModFlags::ZERO_VISION);
     now.invulnerable |= flags.has(bota_core::ModFlags::INVULNERABLE);
     if flags.has(bota_core::ModFlags::ETHEREAL) {
         sums.ethereal_pct = Some(sums.ethereal_pct.map_or(40, |had| had.max(40)));
@@ -4772,7 +4795,8 @@ const BASE_STATS: Stats = Stats {
     cyclone: false,
     invulnerable: false,
     song_sleep_only: false,
-    pack_hunter_reveal: crate::game::Visibility::NONE,
+    target_reveal: crate::game::Visibility::NONE,
+    target_detected: crate::game::Visibility::NONE,
     spell_immune: false,
     aoe_bonus: 0,
     aoe_pct: 0,

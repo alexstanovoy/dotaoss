@@ -206,7 +206,8 @@ pub struct Stats {
     /// Whether damage passes it by.
     pub invulnerable: bool,
     pub song_sleep_only: bool,
-    pub pack_hunter_reveal: crate::game::Visibility,
+    pub target_reveal: crate::game::Visibility,
+    pub target_detected: crate::game::Visibility,
     /// Whether an enemy's spell passes it by unless the spell pierces it.
     pub spell_immune: bool,
     /// World units added to every radius of its that an AoE bonus widens: what it carries

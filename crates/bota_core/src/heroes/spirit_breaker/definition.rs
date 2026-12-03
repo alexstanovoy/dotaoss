@@ -31,7 +31,10 @@ pub const ABILITIES: &[AbilityDef] = &[
 
 pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, CHARGE_OF_DARKNESS),
-    effect!(buff, CHARGE_OF_DARKNESS_TARGET),
+    EffectDef {
+        audience: crate::EffectAudience::CasterSide,
+        ..effect!(buff, CHARGE_OF_DARKNESS_TARGET)
+    },
     effect!(fleeting, BULLDOZE),
     effect!(fleeting, BULLDOZE_BARRIER),
     EffectDef {

@@ -1,12 +1,11 @@
 //! Extra sight from effects and transient objects.
 
-use bota_core::{ModifierKind, rules};
-use bota_proto::{EffectId, Team, Vec2};
+use bota_core::{ModifierKind, effect_def, heroes::invoker::data::INVOKER_SUN_STRIKE_V, rules};
+use bota_proto::{Team, Vec2};
 
-use crate::game::{Entity, TrackingPayload, WavePayload, World};
+use crate::game::{BlastKind, Entity, TrackingPayload, WavePayload, World};
 
-use super::super::{bloodseeker::THIRST_VISION_RADIUS, slardar::CORROSIVE_HAZE_VISION_RADIUS};
-use super::{DetectionSight, RemnantSight};
+use super::{DetectionSight, RemnantSight, effect_caster_team};
 
 #[derive(Clone, Default)]
 pub(crate) struct SightSources {
@@ -70,25 +69,26 @@ impl World {
     }
 
     fn visit_zone_sights(&self, visit: &mut impl FnMut(Team, Vec2, i32, bool) -> bool) -> bool {
-        if !self.hoodwink.bolts.is_empty() || !self.hoodwink.sharpshooters.is_empty() {
-            let mut hoodwink = Vec::new();
-            self.add_hoodwink_sights(&mut hoodwink);
-            if hoodwink.into_iter().any(|(s, p, r, f)| visit(s, p, r, f)) {
-                return true;
-            }
-        }
-        let drains = self.pugna.drains.iter().filter_map(|link| {
-            (!link.ally && self.alive(link.caster))
-                .then(|| {
-                    Some((
-                        *self.team.get(link.caster)?,
-                        self.pos(link.target)?,
-                        1,
-                        true,
-                    ))
-                })
-                .flatten()
-        });
+        let bolts = self
+            .hoodwink
+            .bolts
+            .iter()
+            .filter(|bolt| bolt.vision > 0)
+            .map(|bolt| (bolt.team, bolt.pos, bolt.vision, true));
+        let sun_strikes = self
+            .invoker
+            .blasts
+            .iter()
+            .filter(|blast| blast.kind == BlastKind::SunStrike)
+            .filter_map(|blast| {
+                let side = self
+                    .team
+                    .get(blast.owner)
+                    .copied()
+                    .or_else(|| self.entities.death_attribution(blast.owner)?.team)?;
+                let radius = self.invoked_aoe(blast.owner, &INVOKER_SUN_STRIKE_V.vision_distance);
+                Some((side, blast.at, radius, false))
+            });
         let eyes = self.treant.eyes.iter().filter_map(|eye| {
             (self.alive(eye.unit) && self.trees.spot(eye.tree).is_some()).then_some((
                 eye.team,
@@ -102,7 +102,8 @@ impl World {
             .iter()
             .map(|b| (b.team, b.at, bota_core::BASE_BLOCKER_VISION, false));
         self.ground_distiller_sights()
-            .chain(drains)
+            .chain(bolts)
+            .chain(sun_strikes)
             .chain(self.shrapnel_sights())
             .chain(self.linear_wave_sights())
             .chain(self.ground_zone_sights())
@@ -123,13 +124,16 @@ impl World {
                     .chronospheres
                     .get(idx)
                     .and_then(|dome| self.owner_seat_of(dome.caster));
-                visit((team, center, vision, radius, flying, provider))
+                visit((team, center, vision, radius, flying, provider, true))
             },
         );
         chronos
             || self
                 .sticky_snare_sights()
-                .any(|(s, at, v, ts, f)| visit((s, at, v, ts, f, None)))
+                .any(|(s, at, v, ts, f)| visit((s, at, v, ts, f, None, true)))
+            || self
+                .sharpshooter_charge_sights()
+                .any(|(team, at, radius)| visit((team, at, radius, radius, true, None, false)))
     }
     fn projectile_sights(
         &self,
@@ -173,165 +177,47 @@ impl World {
         tracking.into_iter().chain(wave)
     }
 
-    fn classify_marked_sight(kind: ModifierKind) -> Option<(bool, i32)> {
-        if matches!(
-            kind,
-            ModifierKind::SoulDamage {
-                true_sight_and_vision: true,
-                ..
-            }
-        ) {
-            return Some((false, 200));
-        }
-        match kind.effect_id() {
-            EffectId::BLOODSEEKER_THIRST_VISION => Some((false, THIRST_VISION_RADIUS)),
-            EffectId::SLARDAR_AMPLIFY_DAMAGE => Some((false, CORROSIVE_HAZE_VISION_RADIUS)),
-            EffectId::ASSASSINATE_TARGET => Some((false, rules::ASSASSINATE_VISION_RADIUS)),
-            EffectId::BOUNTY_HUNTER_TRACK => Some((true, 400)),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn record_mark_sight(&mut self, target: Entity, modifier: &crate::game::Modifier) {
-        let Some((is_track, _)) = Self::classify_marked_sight(modifier.kind) else {
-            return;
-        };
-        let Some(source) = modifier.source else {
-            return;
-        };
-        let effect = modifier.kind.effect_id();
-        let Some((side, full_track_vision)) =
-            self.mark_reveal_info(target, effect, source, is_track)
-        else {
-            return;
-        };
-        if let Some(rec) = self
-            .item_wave_c
-            .mark_sights
-            .iter_mut()
-            .find(|r| r.target == target && r.effect == effect && r.source == source)
-        {
-            rec.side = side;
-            rec.full_track_vision = full_track_vision;
-        } else {
-            self.item_wave_c.mark_sights.push(
-                crate::game::systems::item_runtime::MarkSightRecord {
-                    target,
-                    effect,
-                    source,
-                    side,
-                    full_track_vision,
-                },
-            );
-        }
-    }
-
-    pub(crate) fn sync_mark_sights(&mut self) {
-        let mut live = Vec::new();
-        for entity in self.entities.iter() {
-            if !self.alive(entity) {
-                continue;
-            }
-            let Some(modifiers) = self.modifiers.get(entity) else {
-                continue;
-            };
-            for held in modifiers.active() {
-                let Some((is_track, _)) = Self::classify_marked_sight(held.kind) else {
-                    continue;
-                };
-                let Some(source) = held.source else {
-                    continue;
-                };
-                let effect = held.kind.effect_id();
-                let Some((side, full_track_vision)) =
-                    self.mark_reveal_info(entity, effect, source, is_track)
-                else {
-                    continue;
-                };
-                live.push(crate::game::systems::item_runtime::MarkSightRecord {
-                    target: entity,
-                    effect,
-                    source,
-                    side,
-                    full_track_vision,
-                });
-            }
-        }
-        self.item_wave_c.mark_sights = live;
-    }
-
     fn visit_marked_sights(
         &self,
         entity: Entity,
         at: Vec2,
         visit: &mut impl FnMut(Team, Vec2, i32, bool) -> bool,
     ) -> bool {
-        if !self.alive(entity)
-            || self
-                .stats
-                .get(entity)
-                .is_some_and(|stats| stats.true_sight_immune || stats.out_of_world)
-        {
-            return false;
-        }
-        let Some(modifiers) = self.modifiers.get(entity) else {
+        let Some(modifiers) = self.modifiers.get(entity).filter(|_| self.alive(entity)) else {
             return false;
         };
-        let debuff_immune = crate::game::has_debuff_immunity(modifiers);
-        for held in modifiers.active() {
-            if crate::game::disabled_in(&self.modifiers, held)
-                || crate::game::modifier_suppressed_by_immunity(held, debuff_immune)
-            {
-                continue;
-            }
-            let Some((is_track, base_vision)) = Self::classify_marked_sight(held.kind) else {
-                continue;
-            };
-            let Some(source) = held.source else {
-                continue;
-            };
-            let effect = held.kind.effect_id();
-            let Some((side, full_track)) = self.mark_reveal_info(entity, effect, source, is_track)
-            else {
-                continue;
-            };
-            let vision = if is_track && full_track {
-                self.stats
-                    .get(entity)
-                    .map_or(base_vision, |stats| stats.vision.to_int().max(base_vision))
-            } else {
-                base_vision
-            };
-            if visit(side, at, vision, true) {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn mark_reveal_info(
-        &self,
-        target: Entity,
-        effect: EffectId,
-        source: Entity,
-        is_track: bool,
-    ) -> Option<(Team, bool)> {
-        if let Some(side) = self.team.get(source).copied() {
-            let full =
-                is_track && self.has_bonus_key(source, "special_bonus_unique_bounty_hunter_8");
-            return Some((side, full));
-        }
-        if let Some(rec) = self
-            .item_wave_c
-            .mark_sights
-            .iter()
-            .find(|r| r.target == target && r.effect == effect && r.source == source)
-        {
-            return Some((rec.side, rec.full_track_vision));
-        }
-        self.entities
-            .death_attribution(source)
-            .and_then(|attr| attr.team)
-            .map(|side| (side, false))
+        let Some(stats) = self
+            .stats
+            .get(entity)
+            .filter(|stats| !stats.true_sight_immune && !stats.out_of_world)
+        else {
+            return false;
+        };
+        modifiers
+            .working(crate::game::has_debuff_immunity(modifiers))
+            .any(|held| {
+                let Some(def) =
+                    effect_def(held.kind.effect_id()).filter(|def| def.caster_vision > 0)
+                else {
+                    return false;
+                };
+                if self.disabled(held) {
+                    return false;
+                }
+                let Some(side) = effect_caster_team(held, &self.team, &self.entities) else {
+                    return false;
+                };
+                if self.team.get(entity) == Some(&side) {
+                    return false;
+                }
+                let mut radius = i32::from(def.caster_vision);
+                if let ModifierKind::Track {
+                    full_vision: true, ..
+                } = held.kind
+                {
+                    radius = radius.max(stats.vision.to_int());
+                }
+                visit(side, at, radius, true)
+            })
     }
 }

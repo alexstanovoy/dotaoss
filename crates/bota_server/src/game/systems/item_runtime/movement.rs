@@ -449,6 +449,20 @@ impl World {
         })
     }
 
+    pub(in crate::game::systems) fn pike_reveals(&self, side: Team, target: Entity) -> bool {
+        self.alive(target)
+            && self.stats.get(target).is_some_and(|stats| {
+                !stats.hides && !stats.out_of_world && !stats.true_sight_immune
+            })
+            && self
+                .effect_candidates(EffectId::HURRICANE_PIKE_RANGE)
+                .any(|attacker| {
+                    self.team.get(attacker) == Some(&side)
+                        && self.alive(attacker)
+                        && self.has_pike_unlimited_range(attacker, target)
+                })
+    }
+
     /// Consumes one Hurricane Pike unlimited-range attack charge when `attacker` strikes `target`.
     pub(crate) fn consume_pike_attack(&mut self, attacker: Entity, target: Entity) {
         let target_id = wire_id(target);

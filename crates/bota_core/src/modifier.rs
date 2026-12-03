@@ -271,6 +271,7 @@ modifier_flags! {
     FLYING_VISION = 28,
     DISABLE_HEALING = 29,
     UNDISPELLABLE = 30,
+    ZERO_VISION = 31,
 }
 
 impl ModFlags {
@@ -1208,6 +1209,8 @@ macro_rules! with_modifier_kinds {
             272 =>
             /// A named effect with no per-instance parameters beyond a modifier's normal fields.
             Marker { effect: EffectId },
+            273 =>
+            Track { damage_amp_pct: i16, full_vision: bool },
         }
     };
 }
@@ -1415,6 +1418,7 @@ impl ModifierKind {
             | ModifierKind::Periodic { effect, .. }
             | ModifierKind::Stacks { effect, .. } => effect,
             ModifierKind::AstralStepMark { .. } => EffectId::ASTRAL_STEP_DEBUFF,
+            ModifierKind::Track { .. } => EffectId::BOUNTY_HUNTER_TRACK,
             ModifierKind::ItemBuff { item, index, .. } => {
                 crate::ITEMS[item.0 as usize].modifiers[index as usize].effect
             }

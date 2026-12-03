@@ -81,6 +81,16 @@ impl CarrierIndex {
 }
 
 impl World {
+    /// Includes changed rows so freshly applied effects count before the next index refresh.
+    /// Callers confirm the live modifier as candidates can include stale memberships.
+    pub(crate) fn effect_candidates(&self, effect: EffectId) -> impl Iterator<Item = Entity> + '_ {
+        self.carriers
+            .bits(Carrier::Effect(effect))
+            .ones()
+            .chain(self.modifiers.changed_slots())
+            .filter_map(|slot| self.entities.at_slot(slot))
+    }
+
     /// Fold writes made through the component tables before a consumer reads the index.
     pub(super) fn sync_carriers(&mut self) {
         let index = &mut self.carriers;

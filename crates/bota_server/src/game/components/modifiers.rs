@@ -7,7 +7,7 @@ use bota_core::{
     Buff, ItemModifier, ModifierKind, NeutralAbility, StackPolicy, TickSchedule, item_def, rules,
     spell_effect,
 };
-use bota_proto::{AbilityId, Fixed, Inflictor};
+use bota_proto::{AbilityId, Fixed, Inflictor, Team};
 
 use crate::engine::{Entity, Table};
 use crate::engine::{Specimen, StateHash};
@@ -123,6 +123,23 @@ impl ModifierFlags {
     const FRIENDLY: u16 = 1 << 9;
     const HOSTILE: u16 = 1 << 10;
     const ALLEGIANCE_MASK: u16 = Self::FRIENDLY | Self::HOSTILE;
+    // An active effect can outlive its caster and even the caster's entity slot.
+    const CASTER_TEAM_SHIFT: u32 = 11;
+    const CASTER_TEAM_MASK: u16 = 0b11 << Self::CASTER_TEAM_SHIFT;
+
+    pub(crate) fn caster_team(self) -> Option<Team> {
+        match (self.0 & Self::CASTER_TEAM_MASK) >> Self::CASTER_TEAM_SHIFT {
+            1 => Some(Team::Radiant),
+            2 => Some(Team::Dire),
+            3 => Some(Team::Neutral),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_caster_team(&mut self, team: Team) {
+        self.0 =
+            (self.0 & !Self::CASTER_TEAM_MASK) | (((team as u16) + 1) << Self::CASTER_TEAM_SHIFT);
+    }
 
     #[inline]
     pub const fn has(self, flag: Self) -> bool {

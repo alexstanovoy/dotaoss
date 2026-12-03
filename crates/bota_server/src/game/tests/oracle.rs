@@ -530,7 +530,7 @@ fn prognosticate_matches_spawned_power_runes_and_reveals_roshan_timer_to_its_tea
         let predicted = world.view(Team::Radiant).predicted_power_rune;
         assert!(predicted.is_some());
         assert_eq!(world.view(Team::Dire).predicted_power_rune, None);
-        assert_eq!(world.view_full().predicted_power_rune, None);
+        assert_eq!(world.view_full().predicted_power_rune, predicted);
         let events = super::runes::step_at_minute(&mut world, minute, 0);
         let spawned = events.iter().find_map(|event| match event.kind() {
             EventKind::RuneSpawned { kind, at } if bota_core::POWER_ROTATION.has(kind) => Some(at),
@@ -548,7 +548,10 @@ fn prognosticate_matches_spawned_power_runes_and_reveals_roshan_timer_to_its_tea
         Some(respawn_at)
     );
     assert_eq!(world.view(Team::Dire).lairs[0].predicted_respawn_at, None);
-    assert_eq!(world.view_full().lairs[0].predicted_respawn_at, None);
+    assert_eq!(
+        world.view_full().lairs[0].predicted_respawn_at,
+        Some(respawn_at)
+    );
 }
 
 #[test]

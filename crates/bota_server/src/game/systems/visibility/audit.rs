@@ -165,7 +165,8 @@ impl World {
         };
         row.hides = judged.hides;
         row.true_sight_immune = judged.true_sight_immune;
-        row.pack_hunter_reveal = judged.pack_hunter_reveal;
+        row.target_reveal = judged.target_reveal;
+        row.target_detected = judged.target_detected;
         let block = sight.judged_block.as_ref().unwrap_or(&self.sight_block);
         AuditRow {
             row: Cow::Owned(row),

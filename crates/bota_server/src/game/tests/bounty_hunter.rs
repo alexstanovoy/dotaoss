@@ -377,8 +377,8 @@ fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
         "Track must pierce Debuff Immunity"
     );
     assert!(
-        !stats_of(&f.world, f.foe).hides,
-        "Track must reveal invisible enemies (True Sight)"
+        stats_of(&f.world, f.foe).hides && f.world.can_see(Team::Radiant, f.foe),
+        "Track must let the casting side see a target that stays invisible"
     );
 
     // Kill Tracked foe with Shuriken Toss -> verify Track bonus gold + Big Game Hunter +20% bonus!

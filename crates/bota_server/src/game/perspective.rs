@@ -255,24 +255,6 @@ fn clamp_events_with_runs_to(
     });
 }
 
-fn redact_side_private(kind: &mut EventKind, event: &Event, mine: Team) {
-    match (event, kind) {
-        (
-            Event::AttackLaunched { target_told_to, .. },
-            EventKind::AttackLaunched { target, .. },
-        ) if !target_told_to.tells(mine) => {
-            *target = None;
-        }
-        (Event::ItemUsed { point_told_to, .. }, EventKind::ItemUsed { at, target, .. })
-            if !point_told_to.tells(mine) =>
-        {
-            *at = None;
-            *target = None;
-        }
-        _ => {}
-    }
-}
-
 /// Blanks what an event tells that one side may not learn from it; returns `false` when the
 /// event itself must be dropped (an unseen enemy `AbilityCast`).
 ///
@@ -280,13 +262,37 @@ fn redact_side_private(kind: &mut EventKind, event: &Event, mine: Team) {
 /// `redact_actor_event`, and `assert_no_dealer_redaction` without wildcards so any new
 /// entity-handle field forces a compile-time redaction decision.
 fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
-    redact_side_private(kind, event, mine);
     let hide_dealer = !event.source_told_to().tells(mine);
     match kind {
         EventKind::AbilityCast {
             caster: _,
             ability: _,
         } => return !hide_dealer,
+        EventKind::ItemUsed {
+            caster,
+            item: _,
+            at,
+            target,
+        } => {
+            let show_destination = !matches!(event, Event::ItemUsed { point_told_to, .. }
+                if !point_told_to.tells(mine));
+            bota_core::visibility::redact_item_used(
+                caster,
+                at,
+                target,
+                !hide_dealer,
+                show_destination,
+            );
+        }
+        EventKind::AttackLaunched {
+            attacker: _,
+            target,
+        } => {
+            if matches!(event, Event::AttackLaunched { target_told_to, .. } if !target_told_to.tells(mine))
+            {
+                *target = None;
+            }
+        }
         // What it was dealt with would name what an unseen dealer carries.
         EventKind::Damaged {
             source,
@@ -354,13 +360,7 @@ fn redact_actor_event(kind: &mut EventKind, hide_dealer: bool) {
             at: _,
             missile: _,
         }
-        | EventKind::TreeFelled { by: caster, at: _ }
-        | EventKind::ItemUsed {
-            caster,
-            item: _,
-            at: _,
-            target: _,
-        } => {
+        | EventKind::TreeFelled { by: caster, at: _ } => {
             if hide_dealer {
                 *caster = None;
             }
@@ -456,10 +456,6 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
             objective: _,
             team: _,
         }
-        | EventKind::AttackLaunched {
-            attacker: _,
-            target: _,
-        }
         | EventKind::MegaCreeps { team: _ }
         | EventKind::BoughtBack { slot: _ }
         | EventKind::RetiredItemState {
@@ -483,6 +479,7 @@ fn assert_passthrough_meta_event(kind: &EventKind) {
         | EventKind::Landed { .. }
         | EventKind::TreeFelled { .. }
         | EventKind::ItemUsed { .. }
+        | EventKind::AttackLaunched { .. }
         | EventKind::Captured { .. }
         | EventKind::ShrineActivated { .. }
         | EventKind::LotusPlucked { .. }

@@ -533,7 +533,7 @@ impl World {
             lethal: true,
             since: self.tick,
             delta: bota_core::PeriodicStats::ZERO,
-            flags: ModFlags::STUNNED,
+            flags: ModFlags::STUNNED.and(ModFlags::ZERO_VISION),
         };
 
         for enemy in self.enemy_area_targets(caster, center, radius, true) {
@@ -1269,49 +1269,32 @@ impl World {
         }
     }
 
-    /// Flying vision points granted by active Sharpshooter bolts and L20R indicator vision.
-    pub(crate) fn add_hoodwink_sights(&self, out: &mut Vec<(Team, Vec2, i32, bool)>) {
-        for bolt in &self.hoodwink.bolts {
-            if bolt.vision > 0 {
-                out.push((bolt.team, bolt.pos, bolt.vision, true));
-            }
-        }
-        for charge in &self.hoodwink.sharpshooters {
-            let lvl = usize::from(charge.level);
-            if self.lv_int(
-                charge.caster,
-                &HOODWINK_SHARPSHOOTER_V.vision_along_indicator,
-                lvl,
-            ) > 0
-                && let (Some(team), Some(from)) = (
-                    self.team.get(charge.caster).copied(),
-                    self.pos(charge.caster),
-                )
-            {
-                let vis = self.lv_aoe(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_vision, lvl)
-                    + self.lv_int(
-                        charge.caster,
-                        &HOODWINK_SHARPSHOOTER_V.vision_radius_buffer,
-                        lvl,
-                    );
-                let step_raw = i64::from(rules::units(600).raw);
-                for k in 1..=5i64 {
-                    let pt = Vec2 {
-                        x: Fixed {
-                            raw: (i64::from(from.x.raw)
-                                + i64::from(charge.dir_x_milli) * step_raw * k / 1000)
-                                as i32,
-                        },
-                        y: Fixed {
-                            raw: (i64::from(from.y.raw)
-                                + i64::from(charge.dir_y_milli) * step_raw * k / 1000)
-                                as i32,
-                        },
-                    };
-                    out.push((team, clamp_to_map(pt), vis, true));
+    pub(crate) fn sharpshooter_charge_sights(&self) -> impl Iterator<Item = (Team, Vec2, i32)> {
+        self.hoodwink
+            .sharpshooters
+            .iter()
+            .filter_map(|charge| {
+                let lvl = usize::from(charge.level);
+                let values = &HOODWINK_SHARPSHOOTER_V;
+                if self.lv_int(charge.caster, &values.vision_along_indicator, lvl) <= 0 {
+                    return None;
                 }
-            }
-        }
+                let team = *self.team.get(charge.caster)?;
+                let from = self.pos(charge.caster)?;
+                let radius = self.lv_aoe(charge.caster, &values.arrow_vision, lvl)
+                    + self.lv_int(charge.caster, &values.vision_radius_buffer, lvl);
+                Some((1..=5).map(move |step| {
+                    let offset =
+                        |direction| Fixed::from_ratio(i32::from(direction) * 600 * step, 1000);
+                    let at = from
+                        + Vec2 {
+                            x: offset(charge.dir_x_milli),
+                            y: offset(charge.dir_y_milli),
+                        };
+                    (team, clamp_to_map(at), radius)
+                }))
+            })
+            .flatten()
     }
 
     /// Per-tick Hoodwink state update.

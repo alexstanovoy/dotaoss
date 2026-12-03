@@ -738,7 +738,8 @@ pub fn redact_enemy_unit(unit: &mut bota_proto::UnitView) {
         }
     }
     unit.effects.retain(|effect| {
-        bota_core::effect_def(effect.id).is_none_or(|definition| !definition.own_side_only)
+        bota_core::effect_def(effect.id)
+            .is_none_or(|definition| definition.audience != bota_core::EffectAudience::WearerSide)
     });
 }
 

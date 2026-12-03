@@ -31,7 +31,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, SLITHEREEN_CRUSH_SLOW),
     effect!(buff, SLARDAR_BASH_COUNTER),
     effect!(buff, SLARDAR_SEABORN_SENTINEL_RIVER),
-    effect!(dispellable_debuff, SLARDAR_AMPLIFY_DAMAGE),
+    effect!(dispellable_debuff, SLARDAR_AMPLIFY_DAMAGE).with_caster_sight(200, true),
 ];
 
 hero_entry!(

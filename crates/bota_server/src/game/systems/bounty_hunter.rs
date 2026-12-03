@@ -403,14 +403,10 @@ impl World {
             .clamp(0, 200) as i16;
         self.apply_ability_stat_mod(
             on,
-            Mk::stat_mod(
-                Ef::BOUNTY_HUNTER_TRACK,
-                StatDelta {
-                    incoming_damage_pct: dmg_amp,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::REVEALED,
-            ),
+            Mk::Track {
+                damage_amp_pct: dmg_amp,
+                full_vision: self.has_bonus_key(caster, "special_bonus_unique_bounty_hunter_8"),
+            },
             Some(caster),
             Ab::TRACK,
             Some(dur),
@@ -665,7 +661,7 @@ impl World {
         self.bounty_hunter.shurikens = kept;
     }
 
-    pub(crate) fn teardown_bounty_hunter(&mut self, entity: Entity, full: bool) {
+    pub(crate) fn teardown_bounty_hunter(&mut self, entity: Entity, full: bool, reset: bool) {
         self.bounty_hunter.wind_walks.retain(|w| w.unit != entity);
         if full {
             self.bounty_hunter.shurikens.retain(|s| s.owner != entity);
@@ -673,11 +669,10 @@ impl World {
             let all = self.take_entity_snapshot();
             for unit in all.iter().copied() {
                 let removed = self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
+                    let effect = h.kind.effect_id();
                     h.source == Some(entity)
-                        && matches!(
-                            h.kind.effect_id(),
-                            Ef::BOUNTY_HUNTER_TRACK | Ef::BOUNTY_HUNTER_WIND_WALK
-                        )
+                        && (effect == Ef::BOUNTY_HUNTER_WIND_WALK
+                            || (reset && effect == Ef::BOUNTY_HUNTER_TRACK))
                 });
                 if removed > 0 {
                     self.ensure_stats(unit);

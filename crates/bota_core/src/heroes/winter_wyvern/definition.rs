@@ -36,7 +36,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, SPLINTER_BLAST_SLOW),
     effect!(buff, COLD_EMBRACE),
     effect!(fleeting, COLD_EMBRACE_DAMAGE_BUFF),
-    effect!(debuff, WINTERS_CURSE_AURA),
+    effect!(debuff, WINTERS_CURSE_AURA).with_caster_sight(data::WINTER_WYVERN_WINTERS_CURSE_V.radius.first().int() as u16, true),
     effect!(debuff, WINTERS_CURSE_TAUNT),
     effect!(gathered, ELDWURMS_EDDA),
 ];

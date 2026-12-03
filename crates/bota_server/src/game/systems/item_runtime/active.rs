@@ -1,6 +1,6 @@
 //! Runs catalogue actives and emits the cast event after a successful use.
 
-use bota_core::{AllyUse, ItemDef, ModifierKind, UseSpec, item_def};
+use bota_core::{AllyUse, ItemDef, ModifierKind, UseSpec, visibility::item_used_visibility};
 use bota_proto::{Inflictor, ItemId, Target, Team};
 
 use crate::game::{Entity, Event, EventVisibility, World, wire_id};
@@ -36,44 +36,36 @@ impl World {
     ) {
         let side = self.team.get(user).copied().unwrap_or(Team::Neutral);
         let seen_after = self.who_sees_actor_action(user);
-        let preserves_invisibility = item_def(item)
-            .is_some_and(|def| def.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE));
-        let visible_to = if preserves_invisibility {
-            seen_after
-        } else {
-            EventVisibility::of(
-                seen_before.tells(Team::Radiant) || seen_after.tells(Team::Radiant),
-                seen_before.tells(Team::Dire) || seen_after.tells(Team::Dire),
-            )
+        let target_unit = match target {
+            Target::Unit(id) => Some(id),
+            _ => None,
         };
         let at = match target {
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => None,
             Target::Pos(pos) => Some(pos),
             Target::Unit(id) => self.of_wire(id).and_then(|aimed| self.pos(aimed)),
         };
-        let sees_target = |team| {
-            side == team
-                || at.is_none_or(|at| self.can_see_point(team, at))
-                    && match target {
-                        Target::Unit(id) => self
-                            .of_wire(id)
-                            .is_some_and(|unit| self.sees_now(team, unit)),
-                        _ => true,
-                    }
-        };
-        let point_told_to =
-            EventVisibility::of(sees_target(Team::Radiant), sees_target(Team::Dire));
+        let [radiant, dire] = [Team::Radiant, Team::Dire].map(|team| {
+            item_used_visibility(
+                item,
+                side == team,
+                seen_before.tells(team),
+                seen_after.tells(team),
+                at.map_or(target_unit.is_none(), |at| self.can_see_point(team, at)),
+                target_unit.map(|id| {
+                    self.of_wire(id)
+                        .is_some_and(|unit| self.sees_now(team, unit))
+                }),
+            )
+        });
         self.events.push(Event::ItemUsed {
             caster: Some(wire_id(user)),
             item,
             at,
-            target: match target {
-                Target::Unit(id) => Some(id),
-                _ => None,
-            },
-            visible_to,
-            point_told_to,
-            source_told_to: self.who_may_name(Some(user)),
+            target: target_unit,
+            visible_to: EventVisibility::of(radiant.deliver, dire.deliver),
+            point_told_to: EventVisibility::of(radiant.destination, dire.destination),
+            source_told_to: EventVisibility::of(radiant.caster, dire.caster),
         });
     }
 

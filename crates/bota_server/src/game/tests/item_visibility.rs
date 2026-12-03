@@ -63,6 +63,153 @@ fn a_nonmoving_point_use_tells_its_owner_the_destination_in_fog() {
     }
 }
 
+#[cfg(feature = "server")]
+#[test]
+fn invisible_item_recipients_are_redacted_in_live_views_and_finished_replays() {
+    use std::fs::File;
+    use std::io::Read;
+
+    use bota_proto::{FrameReader, HeroId, ReplayRecord, ServerMsg};
+    use bota_replay::{project::TeamProjector, reader::UnpackedReplay, writer::ReplayWriter};
+
+    let mut cfg = config_on(bota_core::DOTA_ID);
+    cfg.cheats = true;
+    cfg.picks = picks(&[Team::Radiant, Team::Radiant, Team::Dire]);
+    for (pick, hero) in cfg
+        .picks
+        .iter_mut()
+        .zip([HeroId::LION, HeroId::AXE, HeroId::SVEN])
+    {
+        pick.hero = hero;
+    }
+    let mut game = LocalDriver::<3>::new(&cfg, true, false);
+    let cheat =
+        |game: &mut LocalDriver<3>, seat, cheat| game.give(seat, None, Order::Cheat { cheat });
+    cheat(&mut game, 0, bota_proto::Cheat::CreepSpawning { on: false });
+    for (seat, offset) in [0, 200, 350].into_iter().enumerate() {
+        cheat(
+            &mut game,
+            seat,
+            bota_proto::Cheat::Teleport {
+                at: Vec2::from_ints(8000 + offset, 5000),
+            },
+        );
+    }
+    let slot = |game: &LocalDriver<3>, seat: usize, item| {
+        let unit = game.local.hero_of(seat).expect("hero");
+        let id = game.local.handle_of(seat, unit).expect("own hero handle");
+        let bag = &game.view(seat).unit(id).expect("own hero view").items;
+        ItemSlot(
+            bag.iter()
+                .position(|slot| slot.is_some_and(|held| held.id == item))
+                .expect("item") as u8,
+        )
+    };
+    for (seat, item) in [
+        (1, ItemId::SHADOW_BLADE),
+        (0, ItemId::MANGO),
+        (0, ItemId::FORCE_STAFF),
+    ] {
+        cheat(&mut game, seat, bota_proto::Cheat::Item { item });
+    }
+    let blade = slot(&game, 1, ItemId::SHADOW_BLADE);
+    game.give(
+        1,
+        None,
+        Order::Use {
+            slot: blade,
+            target: Target::None,
+        },
+    );
+    game.run(24);
+    assert!(
+        game.view(2)
+            .units
+            .iter()
+            .any(|u| u.hero == Some(HeroId::LION))
+    );
+    assert!(
+        !game
+            .view(2)
+            .units
+            .iter()
+            .any(|u| u.hero == Some(HeroId::AXE))
+    );
+    cheat(
+        &mut game,
+        1,
+        bota_proto::Cheat::SetPools {
+            health: 100,
+            mana: 25,
+        },
+    );
+    let axe = game.local.hero_of(1).expect("recipient");
+    let target = Target::Unit(game.local.handle_of(0, axe).expect("allied recipient"));
+
+    let uses = |events: &[EventKind]| {
+        events
+            .iter()
+            .filter_map(|event| match *event {
+                EventKind::ItemUsed {
+                    item, target, at, ..
+                } if matches!(item, ItemId::MANGO | ItemId::FORCE_STAFF) => {
+                    Some((item, target, at))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = [
+        (ItemId::MANGO, None, None),
+        (ItemId::FORCE_STAFF, None, None),
+    ];
+    let mut live = Vec::new();
+    for item in [ItemId::MANGO, ItemId::FORCE_STAFF] {
+        let slot = slot(&game, 0, item);
+        game.give(0, None, Order::Use { slot, target });
+        for _ in 0..20 {
+            live.extend(uses(&game.events[2]));
+            game.run(1);
+        }
+    }
+    assert_eq!(live, expected);
+
+    let directory =
+        std::env::temp_dir().join(format!("bota-item-recipient-{}", std::process::id()));
+    std::fs::create_dir(&directory).expect("private replay directory");
+    let path = directory.join("match.brp");
+    let mut writer = ReplayWriter::create(&path, None).expect("create replay");
+    writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+        info: cfg.info(),
+    }));
+    for record in game.local.take_records() {
+        writer.record(&record);
+    }
+    assert!(!writer.finish(), "finished replay");
+    let mut bytes = Vec::new();
+    UnpackedReplay::new(File::open(&path).expect("open replay"))
+        .read_to_end(&mut bytes)
+        .expect("read compressed replay");
+    std::fs::remove_file(&path).expect("remove replay");
+    std::fs::remove_dir(&directory).expect("remove replay directory");
+
+    let mut reader = FrameReader::new();
+    reader.push(&bytes);
+    let mut projector = TeamProjector::new(Team::Dire);
+    let mut replay = Vec::new();
+    while let Some(record) = reader
+        .next_message::<ReplayRecord>()
+        .expect("decode replay record")
+    {
+        if let ReplayRecord::Msg(message) = record
+            && let Some(ServerMsg::Events { events, .. }) = projector.project_msg(&message)
+        {
+            replay.extend(uses(&events));
+        }
+    }
+    assert_eq!(replay, expected);
+}
+
 #[test]
 fn invisible_hero_using_item_on_enemy_lit_ground_does_not_leak_item_used() {
     let mut world = World::new();
@@ -281,21 +428,19 @@ fn queued_unit_casts_cancel_when_target_turns_invisible_or_smoked() {
 
 #[test]
 fn marked_target_vision_suppresses_when_unrevealable_and_survives_source_despawn() {
-    use bota_core::{ModFlags, ModifierKind, StatDelta};
-    use bota_proto::{EffectId, HeroId, SlotId};
+    use bota_core::ModifierKind;
+    use bota_proto::{HeroId, SlotId};
 
     let mut world = World::new();
     let far_radiant = Vec2::from_ints(1000, 1000);
     let target_pos = Vec2::from_ints(9000, 9000);
-    let probe = target_pos + Vec2::from_ints(150, 0);
-    let source = world.spawn_hero(Team::Radiant, far_radiant, SlotId(0), HeroId::ARC_WARDEN);
+    let probe = target_pos + Vec2::from_ints(550, 0);
+    let source = world.spawn_hero(Team::Radiant, far_radiant, SlotId(0), HeroId::BOUNTY_HUNTER);
     let target = world.spawn_hero(Team::Dire, target_pos, SlotId(1), HeroId::SVEN);
     let bystander = world.spawn_unit(&bota_core::MELEE_CREEP, Team::Neutral, probe);
-    let mark = ModifierKind::StatMod {
-        effect: EffectId::SLARDAR_AMPLIFY_DAMAGE,
-        stackable: false,
-        delta: StatDelta::ZERO,
-        flags: ModFlags::NONE,
+    let mark = ModifierKind::Track {
+        damage_amp_pct: 0,
+        full_vision: true,
     };
     world.put_modifier(
         target,
@@ -304,7 +449,7 @@ fn marked_target_vision_suppresses_when_unrevealable_and_survives_source_despawn
     world.settle();
     assert!(
         world.can_see(Team::Radiant, bystander),
-        "Track grants flying vision around marked target"
+        "the Track talent grants vision beyond the base 400 radius"
     );
 
     // Shadow Dance (true_sight_immune) suppresses Track's flying vision circle.
@@ -344,7 +489,7 @@ fn marked_target_vision_suppresses_when_unrevealable_and_survives_source_despawn
     world.settle();
     assert!(
         world.can_see(Team::Radiant, bystander),
-        "despawned mark source must keep revealing marked target to opposing team"
+        "the Track talent must keep granting its full vision after the source despawns"
     );
 }
 

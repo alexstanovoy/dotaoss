@@ -14,7 +14,7 @@ hero_entry!(
         fleeting(251, "modifier_sniper_take_aim_bonus"),
         EffectDef {
             per_source: true,
-            ..debuff(252, "modifier_sniper_assassinate")
+            ..debuff(252, "modifier_sniper_assassinate").with_caster_sight(200, true)
         },
         dispellable_debuff(253, "modifier_sniper_concussive_grenade_slow"),
     ],

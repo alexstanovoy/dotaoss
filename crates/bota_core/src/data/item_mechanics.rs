@@ -2558,6 +2558,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ticks: ticks(&ITEM_ROD_OF_ATOS, "duration"),
             basic_dispel: true,
             control: Some(Control::Root),
+            reveals_invis: true,
             ..ItemModifier::buff(EffectId::ROD_OF_ATOS_DEBUFF, Buff::many(&[]))
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {

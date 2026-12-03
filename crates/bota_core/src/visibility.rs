@@ -1,0 +1,169 @@
+//! Disclosure rules shared by live views and replay projection.
+
+use bota_proto::{
+    Angle, EffectId, EntityId, Fixed, HeroId, ItemId, Team, UnitKind, UnitView, Vec2, WorldView,
+};
+
+use crate::{Behavior, item_def};
+
+#[derive(Clone, Copy)]
+pub struct ItemUseVisibility {
+    pub deliver: bool,
+    pub caster: bool,
+    pub destination: bool,
+}
+
+/// A visible recipient cannot authorize delivery. A caster seen before a use
+/// that breaks invisibility can authorize delivery without naming the caster.
+pub fn item_used_visibility(
+    item: ItemId,
+    own_caster: bool,
+    caster_before: bool,
+    caster_after: bool,
+    point_visible: bool,
+    unit_target_visible: Option<bool>,
+) -> ItemUseVisibility {
+    let breaks_invisibility =
+        item_def(item).is_some_and(|def| !def.behavior.has(Behavior::IGNORE_INVISIBLE));
+    ItemUseVisibility {
+        deliver: own_caster || caster_after || (caster_before && breaks_invisibility),
+        caster: own_caster || caster_after,
+        destination: own_caster || (point_visible && unit_target_visible.unwrap_or(true)),
+    }
+}
+
+pub fn redact_item_used(
+    caster: &mut Option<EntityId>,
+    at: &mut Option<Vec2>,
+    target: &mut Option<EntityId>,
+    show_caster: bool,
+    show_destination: bool,
+) {
+    if !show_caster {
+        *caster = None;
+    }
+    if !show_destination {
+        *at = None;
+        *target = None;
+    }
+}
+
+/// Opponents need sight of the landing point to learn where a channel goes.
+pub fn teleport_visible_to(
+    viewer: Team,
+    caster: Team,
+    sees_destination: impl FnOnce() -> bool,
+) -> bool {
+    viewer == caster || sees_destination()
+}
+
+/// A real opposing hero, tower, or fountain close enough sees through Mischief.
+pub fn mischief_revealed_to(
+    unit: Team,
+    viewer: Team,
+    enemy_nearby: impl FnOnce(Fixed) -> bool,
+) -> bool {
+    let radius = crate::heroes::monkey_king::data::MONKEY_KING_MISCHIEF_V.reveal_radius;
+    viewer == unit || enemy_nearby(Fixed::from_int(radius.first().int()))
+}
+
+pub fn breaks_disguise(kind: UnitKind, real_hero: bool, at: Vec2, pos: Vec2, range: Fixed) -> bool {
+    if kind == UnitKind::Tower {
+        return pos.distance_squared(at) < range.squared_raw();
+    }
+    (real_hero || kind == UnitKind::Fountain) && pos.within(at, range)
+}
+
+/// The public lane creep sheet shown while an enemy's Mischief disguise holds.
+pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> UnitView {
+    let def = crate::lane_creep_def(UnitKind::CreepMelee).expect("melee lane creep");
+    let per_second = |per_tick: Fixed| Fixed {
+        raw: per_tick
+            .raw
+            .saturating_mul(crate::rules::TICKS_PER_SECOND as i32),
+    };
+    UnitView {
+        id,
+        kind: def.kind,
+        team,
+        pos,
+        facing,
+        hp: def.max_hp,
+        max_hp: def.max_hp,
+        mana: def.max_mana,
+        max_mana: def.max_mana,
+        move_speed: Fixed::from_int(def.move_speed),
+        attack_damage: def.damage + def.damage_spread / 2,
+        attack_damage_min: def.damage,
+        attack_damage_max: def.damage + def.damage_spread,
+        hp_regen: per_second(def.hp_regen),
+        mana_regen: per_second(def.mana_regen),
+        attack_range: Fixed::from_int(def.attack_range),
+        attack_time: def.attack_time,
+        attack_point: def.attack_point,
+        attack_speed: def.attack_speed,
+        attack_speed_fraction: 0,
+        ability_layout_epoch: 0,
+        active_item: None,
+        armor: Fixed::from_int(def.armor),
+        magic_resist: Fixed::from_ratio(def.magic_resist_pct, 100),
+        status_resist: Fixed::ZERO,
+        evasion: Fixed::ZERO,
+        hit_health: None,
+        collision: Fixed::from_int(def.collision),
+        bound: Fixed::from_int(def.bound),
+        vision_radius: None,
+        vision_grant: None,
+        true_sight_radius: None,
+        statuses: Default::default(),
+        attributes: def.attributes,
+        primary: def.primary,
+        hero: None,
+        owner: None,
+        level: 0,
+        lit_for: None,
+        creep_tier: def.tier,
+        neutral_creep: None,
+        seen_by: None,
+        cast_rates: None,
+        gathering: None,
+        forced: None,
+        channel: None,
+        action_phase: None,
+        cast: None,
+        town_portal: None,
+        abilities: Vec::new(),
+        items: Vec::new(),
+        effects: Vec::new(),
+        queue: Vec::new(),
+        controllable_by: None,
+        neutral: None,
+    }
+}
+
+/// Full snapshots retain the bearer in its unit or dead hero kit. The picked
+/// hero also identifies Oracle in source replays without native ability sheets.
+pub fn team_knows_prognosticate(view: &WorldView, team: Team) -> bool {
+    let carries = |abilities: &[bota_proto::AbilityView]| {
+        abilities.iter().any(|ab| {
+            ab.id == bota_proto::AbilityId::PROGNOSTICATE && ab.level.is_some_and(|level| level > 0)
+        })
+    };
+    view.units.iter().any(|unit| {
+        unit.team == team
+            && !unit.effects.iter().any(|effect| {
+                matches!(
+                    effect.id,
+                    EffectId::ILLUSION | EffectId::REFLECTION_ILLUSION
+                )
+            })
+            && carries(&unit.abilities)
+    }) || view.players.iter().any(|player| {
+        player.team == team
+            && (player.hero == HeroId::ORACLE
+                || player
+                    .kit
+                    .as_ref()
+                    .is_some_and(|kit| carries(&kit.abilities)))
+    })
+}

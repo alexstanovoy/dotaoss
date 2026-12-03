@@ -315,14 +315,9 @@ fn hoodwink_rooted_sharpshooter_releases_from_its_visible_slot_without_recoil() 
         f.world
             .begin_ability(hero, AbilitySlot(5), Target::Pos(foe_pos))
     );
-    let mut sights = Vec::new();
-    f.world.add_hoodwink_sights(&mut sights);
+    let sights: Vec<_> = f.world.sharpshooter_charge_sights().collect();
     assert_eq!(sights.len(), 5);
-    assert!(
-        sights
-            .iter()
-            .all(|&(_, _, radius, flying)| radius == 385 && flying)
-    );
+    assert!(sights.iter().all(|&(_, _, radius)| radius == 385));
 
     let slot = release_slot(&f.world).expect("visible Release");
     f.cast(0, slot as u8, Target::None);

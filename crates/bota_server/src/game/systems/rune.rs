@@ -799,14 +799,10 @@ impl World {
         if enemy_team == side || enemy_team == Team::Neutral || !self.alive(enemy) {
             return false;
         }
-        let Some(place) = self.pos(enemy) else {
+        let Some((&kind, place)) = self.kind.get(enemy).zip(self.pos(enemy)) else {
             return false;
         };
-        if self.kind.get(enemy) == Some(&UnitKind::Tower) {
-            return place.distance_squared(at) < range.squared_raw();
-        }
-        (self.is_real_hero(enemy) || self.kind.get(enemy) == Some(&UnitKind::Fountain))
-            && place.within(at, range)
+        bota_core::visibility::breaks_disguise(kind, self.is_real_hero(enemy), at, place, range)
     }
 
     fn end_disguise(&mut self, unit: Entity) {

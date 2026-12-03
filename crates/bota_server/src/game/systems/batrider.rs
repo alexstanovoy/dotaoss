@@ -402,9 +402,7 @@ impl World {
                 move_speed_pct: self.lv_int(caster, &data.movement_speed_pct_total, lvl) as i16,
                 ..StatDelta::ZERO
             },
-            ModFlags::FLIES
-                .and(ModFlags::FLYING_VISION)
-                .and(ModFlags::FREE_PATHING),
+            ModFlags::FLIES.and(ModFlags::FREE_PATHING),
         );
         self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::FIREFLY, Some(duration));
         true

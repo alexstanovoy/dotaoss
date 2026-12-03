@@ -342,9 +342,10 @@ fn nothing_aimed_carries_to_the_fountain_but_not_from_beside_it() {
 fn both_sides_are_shown_where_a_scroll_lands_and_how_long_it_has() {
     let (mut world, hero) = a_hero_with_a_scroll();
     let to = beside_own_tower(&world);
+    world.add_fow_viewer(Team::Dire, to, 200, CHANNEL + 30);
     read_at(&mut world, Target::Pos(to));
     let seen = world.view(Team::Dire).teleports;
-    assert_eq!(seen.len(), 1, "the enemy is shown it through the fog");
+    assert_eq!(seen.len(), 1, "the enemy sees the landing point");
     let shown = seen[0];
     assert_eq!(shown.slot, SlotId(0));
     assert_eq!(shown.team, Team::Radiant);
@@ -648,6 +649,7 @@ fn break_channel(world: &mut World, hero: Entity, how: Break) -> Vec<Event> {
 fn a_channel_that_runs_out_is_told_to_both_sides_as_landed_on_the_tick_it_lands() {
     let (mut world, hero) = a_hero_with_a_scroll();
     let to = beside_own_tower(&world);
+    world.add_fow_viewer(Team::Dire, to, 200, CHANNEL + 30);
     read_at(&mut world, Target::Pos(to));
     for _ in 1..CHANNEL {
         assert_eq!(
@@ -673,6 +675,7 @@ fn a_channel_broken_off_is_told_to_both_sides_as_not_landed_once_on_the_tick_it_
     for how in [Break::Order, Break::Stun, Break::Building, Break::Death] {
         let (mut world, hero) = a_hero_with_a_scroll();
         let to = beside_own_tower(&world);
+        world.add_fow_viewer(Team::Dire, to, 200, CHANNEL + 30);
         read_at(&mut world, Target::Pos(to));
         run(&mut world, 5);
         let events = break_channel(&mut world, hero, how);
@@ -697,6 +700,7 @@ fn a_channel_with_no_open_ground_to_land_on_is_told_as_not_landed_and_keeps_its_
     let (mut world, hero) = a_hero_with_a_scroll();
     let from = pos(&world, hero);
     let to = beside_own_tower(&world);
+    world.add_fow_viewer(Team::Dire, to, 200, CHANNEL + 30);
     read_at(&mut world, Target::Pos(to));
     run(&mut world, 5);
     stand_a_wall(&mut world, to, rules::units(1000));

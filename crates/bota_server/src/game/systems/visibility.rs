@@ -9,7 +9,7 @@ use rustc_hash::FxBuildHasher;
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
     Entity, EntityAllocator, EventVisibility, Exposure, ExposureCell, FowViewer, Ground, Hull,
-    Spots, Stats, Table, Transform, Visibility, World,
+    Modifier, Spots, Stats, Table, Transform, Visibility, World,
 };
 
 mod audit;
@@ -18,7 +18,20 @@ mod sources;
 pub use audit::{HeroVisionAudit, VisionCreditSource, VisionSourceKind};
 pub(crate) use sources::SightSources;
 
-pub(crate) type DetectionSight = (Team, Vec2, i32, i32, bool, Option<SlotId>);
+pub(crate) type DetectionSight = (Team, Vec2, i32, i32, bool, Option<SlotId>, bool);
+
+pub(crate) fn effect_caster_team(
+    held: &Modifier,
+    teams: &Table<Team>,
+    entities: &EntityAllocator,
+) -> Option<Team> {
+    let source = held.source?;
+    teams
+        .get(source)
+        .copied()
+        .or_else(|| entities.death_attribution(source)?.team)
+        .or(held.flags.caster_team())
+}
 
 /// Post-death 3-second hero vision circle whose active radius follows Day/Night transitions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -202,7 +215,8 @@ struct Judged {
     /// How it hid as it was judged, for an audit to judge it alike later.
     hides: bool,
     true_sight_immune: bool,
-    pack_hunter_reveal: Visibility,
+    target_reveal: Visibility,
+    target_detected: Visibility,
 }
 
 impl SightScratch {
@@ -235,7 +249,8 @@ struct SightRow {
     /// Whether ordinary sight misses it.
     hides: bool,
     true_sight_immune: bool,
-    pack_hunter_reveal: Visibility,
+    target_reveal: Visibility,
+    target_detected: Visibility,
     /// Sides whose 0.5s True Sight aura linger currently covers this row.
     linger_detected: Visibility,
     /// Whether it flies, and sees past height and trees as a flyer does.
@@ -271,6 +286,7 @@ struct SightViewer {
     flying: bool,
     /// Unit-only True Sight reveal in fog without lighting terrain FoW (`modifier_truesight_fow`).
     reveals_in_fog: bool,
+    reveals_wards: bool,
     path_end: Option<Vec2>,
     /// The entity whose sight it is, for trusted audits that credit sources.
     origin: ViewerOrigin,
@@ -328,16 +344,26 @@ impl SightViewer {
     fn detects(self, team: Team, row: &SightRow, at: Vec2) -> bool {
         serves(self.side, team)
             && self.within_range(at, self.true_sight + row.bound)
-            && !(self.path_end.is_some()
-                && row.kind.is_some_and(|kind| {
-                    kind_def(kind).target_class == bota_core::TargetClass::Ward
-                }))
+            && (self.reveals_wards
+                || row
+                    .kind
+                    .is_none_or(|kind| kind_def(kind).target_class != bota_core::TargetClass::Ward))
     }
 }
 
 impl SightRow {
+    fn current(&self, at: Option<Vec2>, side: Option<Team>, stats: Option<&Stats>) -> bool {
+        self.at == at
+            && self.team == side
+            && self.hides == stats.is_some_and(|stats| stats.hides)
+            && self.true_sight_immune == stats.is_some_and(|stats| stats.true_sight_immune)
+            && self.target_reveal == stats.map_or(Visibility::NONE, |stats| stats.target_reveal)
+            && self.target_detected == stats.map_or(Visibility::NONE, |stats| stats.target_detected)
+    }
+
     fn detected_by(&self, team: Team, at: Vec2, true_viewers: &[SightViewer]) -> bool {
-        self.linger_detected.by(team)
+        self.target_detected.by(team)
+            || self.linger_detected.by(team)
             || true_viewers
                 .iter()
                 .any(|viewer| viewer.detects(team, self, at))
@@ -430,7 +456,8 @@ impl SightCx<'_> {
                 tier: at.map_or(0, |at| ground.tier(at)),
                 seen: visibility.get(entity).copied(),
                 grant: stats.and_then(|s| s.vision_grant),
-                pack_hunter_reveal: stats.map_or(Visibility::NONE, |s| s.pack_hunter_reveal),
+                target_reveal: stats.map_or(Visibility::NONE, |s| s.target_reveal),
+                target_detected: stats.map_or(Visibility::NONE, |s| s.target_detected),
                 linger_detected: Visibility::NONE,
             });
         }
@@ -460,10 +487,13 @@ impl SightScratch {
                 self.true_viewers.push(entry);
             }
         }
-        for &(side, at, vision_radius, true_sight_radius, flying, provider) in extra_true_sights {
+        for &(side, at, vision_radius, true_sight_radius, flying, provider, reveals_wards) in
+            extra_true_sights
+        {
             let mut viewer = reveal(side, at, vision_radius, flying, ground);
             viewer.true_sight = Fixed::from_int(true_sight_radius);
             viewer.provider = provider;
+            viewer.reveals_wards = reveals_wards;
             if vision_radius > 0 {
                 self.viewers.push(viewer);
             }
@@ -474,6 +504,7 @@ impl SightScratch {
         for &(side, origin, end, radius, detection) in remnant_sights {
             let mut viewer = reveal(side, origin, radius, true, ground);
             viewer.path_end = Some(end);
+            viewer.reveals_wards = false;
             viewer.true_sight = Fixed::from_int(detection);
             self.viewers.push(viewer);
             if detection > 0 {
@@ -490,7 +521,7 @@ impl SightScratch {
             *slot = seen;
             if !row.true_sight_immune && row.at.is_some() {
                 for side in [Team::Radiant, Team::Dire, Team::Neutral] {
-                    if row.pack_hunter_reveal.by(side) {
+                    if row.target_reveal.by(side) {
                         slot.add(side);
                     }
                 }
@@ -514,6 +545,7 @@ impl SightScratch {
                 tier: row.tier,
                 flying: row.flying,
                 reveals_in_fog: false,
+                reveals_wards: true,
                 path_end: None,
                 origin: ViewerOrigin::Unit(row.entity),
                 credit: None,
@@ -536,6 +568,7 @@ impl SightScratch {
                     tier: row.tier,
                     flying: false,
                     reveals_in_fog: false,
+                    reveals_wards: true,
                     path_end: None,
                     origin: ViewerOrigin::Grant(row.entity),
                     credit: None,
@@ -627,7 +660,7 @@ impl SightScratch {
         if row.true_sight_immune {
             return false;
         }
-        if row.pack_hunter_reveal.by(team) {
+        if row.target_reveal.by(team) {
             return true;
         }
         if self.true_viewers.iter().any(|viewer| {
@@ -872,6 +905,7 @@ fn reveal(side: Team, at: Vec2, radius: i32, flying: bool, ground: &Ground) -> S
         tier: ground.tier(at),
         flying,
         reveals_in_fog: false,
+        reveals_wards: true,
         path_end: None,
         origin: ViewerOrigin::Shown,
         credit: None,
@@ -978,7 +1012,6 @@ impl World {
         self.fow_viewers.retain(|viewer| viewer.until > tick);
         self.death_visions.0.retain(|dv| dv.until > tick);
         self.prune_gem_scans();
-        self.sync_mark_sights();
     }
 
     /// Credits True Sight viewers and refreshed linger timers to owning seats for deward bounty.
@@ -1136,7 +1169,7 @@ impl World {
             if let Some(slot) = self.visibility.get_mut(row.entity) {
                 *slot = seen;
                 for side in [Team::Radiant, Team::Dire, Team::Neutral] {
-                    if row.pack_hunter_reveal.by(side) {
+                    if row.target_reveal.by(side) {
                         slot.add(side);
                     }
                 }
@@ -1269,7 +1302,7 @@ impl World {
         }) {
             return true;
         }
-        if self.visit_detection_sights(|(side, from, vision, _, flying, _)| {
+        if self.visit_detection_sights(|(side, from, vision, _, flying, _, _)| {
             side == team && vision > 0 && seen_from(from, rules::units(vision), flying)
         }) {
             return true;
@@ -1296,7 +1329,7 @@ impl World {
 
     /// [`World::shows`] with the match's end lifting the fog or not.
     fn shows_in(&self, team: Team, entity: Entity, lifted: bool) -> bool {
-        if self.specialist_substituted(entity) {
+        if self.specialist_substituted(entity) || !self.snapshot_revealed(entity) {
             return false;
         }
         if self.trance_reveals(team, entity) {
@@ -1311,22 +1344,36 @@ impl World {
         let at = self.pos(entity);
         let side = self.team.get(entity).copied();
         let sight = &self.sight_scratch;
-        if sight
+        let stats = self.stats.get(entity);
+        let seen = if sight
             .row_of(entity)
-            .is_some_and(|row| row.at == at && row.team == side)
+            .is_some_and(|row| row.current(at, side, stats))
         {
-            return seen.by(team);
-        }
-        let judged = sight
-            .judged
-            .get(entity.index().0 as usize)
-            .copied()
-            .flatten()
-            .filter(|judged| judged.entity == entity && judged.at == at && judged.team == side);
-        match judged {
-            Some(judged) => judged.seen.by(team),
-            None => self.judge(entity, at, side).by(team),
-        }
+            seen.by(team)
+        } else {
+            sight
+                .judged
+                .get(entity.index().0 as usize)
+                .copied()
+                .flatten()
+                .filter(|judged| {
+                    judged.entity == entity
+                        && judged.at == at
+                        && judged.team == side
+                        && judged.hides == stats.is_some_and(|stats| stats.hides)
+                        && judged.true_sight_immune
+                            == stats.is_some_and(|stats| stats.true_sight_immune)
+                        && judged.target_reveal
+                            == stats.map_or(Visibility::NONE, |s| s.target_reveal)
+                        && judged.target_detected
+                            == stats.map_or(Visibility::NONE, |s| s.target_detected)
+                })
+                .map_or_else(
+                    || self.judge(entity, at, side).by(team),
+                    |judged| judged.seen.by(team),
+                )
+        };
+        seen || self.pike_reveals(team, entity)
     }
 
     /// The sides that see an entity standing at `at`, judged against the
@@ -1372,7 +1419,8 @@ impl World {
             tier: at.map_or(0, |at| self.ground.tier(at)),
             seen: None,
             grant: None,
-            pack_hunter_reveal: stats.map_or(Visibility::NONE, |s| s.pack_hunter_reveal),
+            target_reveal: stats.map_or(Visibility::NONE, |s| s.target_reveal),
+            target_detected: stats.map_or(Visibility::NONE, |s| s.target_detected),
             linger_detected,
         }
     }
@@ -1391,7 +1439,7 @@ impl World {
             let unmoved = self
                 .sight_scratch
                 .row_of(entity)
-                .is_some_and(|row| row.at == at && row.team == side);
+                .is_some_and(|row| row.current(at, side, self.stats.get(entity)));
             if unmoved {
                 continue;
             }
@@ -1421,7 +1469,8 @@ impl World {
             seen: self.judge_row(&row),
             hides: row.hides,
             true_sight_immune: row.true_sight_immune,
-            pack_hunter_reveal: row.pack_hunter_reveal,
+            target_reveal: row.target_reveal,
+            target_detected: row.target_detected,
         });
     }
 
@@ -1439,12 +1488,10 @@ impl World {
             let at = self.pos(entity);
             let side = self.team.get(entity).copied();
             let stats = self.stats.get(entity);
-            let holds = self.sight_scratch.row_of(entity).is_some_and(|row| {
-                row.at == at
-                    && row.team == side
-                    && row.hides == stats.is_some_and(|stats| stats.hides)
-                    && row.true_sight_immune == stats.is_some_and(|stats| stats.true_sight_immune)
-            });
+            let holds = self
+                .sight_scratch
+                .row_of(entity)
+                .is_some_and(|row| row.current(at, side, stats));
             if holds {
                 continue;
             }
@@ -1500,9 +1547,12 @@ impl World {
         if self.trance_reveals(team, entity) {
             return true;
         }
-        self.visibility
-            .get(entity)
-            .is_some_and(|seen| seen.by(team) || (self.fog_lifted() && team != Team::Neutral))
+        self.snapshot_revealed(entity)
+            && (self
+                .visibility
+                .get(entity)
+                .is_some_and(|seen| seen.by(team) || (self.fog_lifted() && team != Team::Neutral))
+                || self.pike_reveals(team, entity))
     }
 
     /// Whether the match's end has lifted the fog: once a side has won, both sides see
@@ -1515,13 +1565,14 @@ impl World {
     /// would show of it now, see [`World::shows`]. A unit gone from the
     /// world is known to its own side alone.
     pub fn sees_now(&self, team: Team, entity: Entity) -> bool {
-        self.team.get(entity) == Some(&team) || self.shows(team, entity)
+        self.snapshot_revealed(entity)
+            && (self.team.get(entity) == Some(&team) || self.shows(team, entity))
     }
 
     /// Side-aware visibility query for combat, targeting, and projectile disjoint checks.
     #[must_use]
     pub fn target_visible_to_side(&self, target: Entity, viewer: Team) -> bool {
-        if self.specialist_substituted(target) {
+        if self.specialist_substituted(target) || !self.snapshot_revealed(target) {
             return false;
         }
         if self.team.get(target) == Some(&viewer) {
@@ -1538,21 +1589,18 @@ impl World {
         }
         let at = self.pos(target);
         let side = self.team.get(target).copied();
-        let stats = self.stats.get(target);
-        let hides = stats.is_some_and(|s| s.hides);
-        let tsi = stats.is_some_and(|s| s.true_sight_immune);
-        let reveal = stats.map_or(Visibility::NONE, |s| s.pack_hunter_reveal);
-        let live = if self.sight_scratch.row_of(target).is_some_and(|row| {
-            row.at == at
-                && row.team == side
-                && row.hides == hides
-                && row.true_sight_immune == tsi
-                && row.pack_hunter_reveal == reveal
-        }) {
+        let live = if self
+            .sight_scratch
+            .row_of(target)
+            .is_some_and(|row| row.current(at, side, self.stats.get(target)))
+        {
             *seen
         } else {
             self.judge(target, at, side)
         };
+        if self.pike_reveals(viewer, target) {
+            return true;
+        }
         if self.all_vision && viewer != Team::Neutral {
             return live.by(Team::Radiant) || live.by(Team::Dire);
         }

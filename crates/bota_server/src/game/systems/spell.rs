@@ -292,6 +292,8 @@ impl World {
                 Some(radius),
             );
             self.level.insert(egg, Level(cast.level));
+            self.reveal_at_tick
+                .insert(egg, self.tick + ticks_of_ms(300));
         }
         true
     }

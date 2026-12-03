@@ -71,7 +71,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, PUGNA_LIFE_DRAIN_CASTER),
     EffectDef {
         per_source: true,
-        ..effect!(debuff, PUGNA_LIFE_DRAIN)
+        ..effect!(debuff, PUGNA_LIFE_DRAIN).with_caster_sight(1, false)
     },
     EffectDef {
         dispellable: true,

@@ -172,27 +172,10 @@ fn enemy_unit_leaks(unit: &bota_proto::UnitView) -> bool {
                     || item.rune.is_some_and(|rune| rune.ticks_left.is_some())
             })
         || unit.effects.iter().any(|effect| {
-            bota_core::effect_def(effect.id).is_some_and(|def| def.own_side_only)
+            bota_core::effect_def(effect.id)
+                .is_some_and(|def| def.audience == bota_core::EffectAudience::WearerSide)
                 && !(effect.id == bota_proto::EffectId::ILLUSION && is_public_enemy_illusion(unit))
         })
-}
-
-fn team_knows_prognosticate(view: &WorldView, team: Team) -> bool {
-    view.units.iter().any(|unit| {
-        unit.team == team
-            && unit
-                .abilities
-                .iter()
-                .any(|ab| ab.id == bota_proto::AbilityId::PROGNOSTICATE)
-    }) || view.players.iter().any(|player| {
-        player.team == team
-            && (player.hero == HeroId::ORACLE
-                || player.kit.as_ref().is_some_and(|kit| {
-                    kit.abilities
-                        .iter()
-                        .any(|ab| ab.id == bota_proto::AbilityId::PROGNOSTICATE)
-                }))
-    })
 }
 
 /// What a side's view withholds from it is absent there, not a default: the
@@ -211,7 +194,7 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
     let Some(team) = view.viewer else {
         return Ok(());
     };
-    let has_prognosticate = team_knows_prognosticate(view, team);
+    let has_prognosticate = bota_core::visibility::team_knows_prognosticate(view, team);
     let told_of_theirs = view
         .players
         .iter()

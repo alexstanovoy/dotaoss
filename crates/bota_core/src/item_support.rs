@@ -185,6 +185,8 @@ pub struct ItemModifier {
     pub delta: Option<crate::StatDelta>,
     /// Declarative modifier flags (e.g. `PHASED`, `REVEALED`, `UNSLOWABLE`).
     pub flags: crate::ModFlags,
+    /// Lets the caster's team detect the wearer within ordinary sight.
+    pub reveals_invis: bool,
     /// Initial ticks during which this modifier grants slow immunity (`ModFlags::UNSLOWABLE`), e.g. Boots of Bearing.
     pub unslowable_ticks: u32,
     /// Whether buff duration amplification and status resistance leave its duration fixed (e.g. BKB Avatar).
@@ -230,6 +232,7 @@ impl ItemModifier {
             supersedes: &[],
             delta: None,
             flags: crate::ModFlags::NONE,
+            reveals_invis: false,
             unslowable_ticks: 0,
             fixed_duration: false,
             requires_active_item: false,

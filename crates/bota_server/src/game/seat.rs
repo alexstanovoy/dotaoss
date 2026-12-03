@@ -1,6 +1,6 @@
 //! A place at the match, and what belongs to a player rather than to a body.
 
-use bota_proto::{HeroId, ItemId, SlotId, Team, UnitKind, Vec2};
+use bota_proto::{HeroId, ItemId, SlotId, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{Buyback, Entity, Inventory};
@@ -53,8 +53,6 @@ pub struct ItemClocks(pub Vec<(ItemId, u32)>);
 pub struct Teleport {
     /// The allied building it carries to.
     pub building: Entity,
-    /// The destination kind at channel start, including after it falls.
-    pub building_kind: Option<UnitKind>,
     /// Where the hero lands.
     pub landing: Vec2,
     /// The tick the channel began.

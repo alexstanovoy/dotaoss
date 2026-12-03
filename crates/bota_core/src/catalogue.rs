@@ -488,6 +488,7 @@ impl Fnv {
             nz 0x10B => unslowable_ticks,
             when 0x10C => fixed_duration,
             when 0x10D => requires_active_item,
+            when 0x114 => reveals_invis,
         })
     }
 
@@ -860,9 +861,9 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xc6a6_f31b_ae50_051e,
-                0x3a4f_4bbd_d76a_9159,
-                0xdb45_3c39_9377_a2fe,
-                0xbc47_382b_0994_6789,
+                0x5e69_ad09_02d4_f439,
+                0x615c_7b4c_86db_b8de,
+                0xb6bf_af3d_86b1_c6a9,
             ]
         );
     }

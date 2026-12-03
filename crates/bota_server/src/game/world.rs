@@ -651,6 +651,8 @@ world_tables! {
         pub(crate) body_item_clocks: crate::game::ItemClocks;
         /// The teleport such a body is reading, or the sight its last one left.
         pub(crate) body_teleport: crate::game::Teleport;
+        /// First tick a delayed body can be included in a snapshot.
+        pub(crate) reveal_at_tick: u32;
     }
 
     derived {
@@ -1060,7 +1062,26 @@ impl World {
     /// Puts an entity on a side, and gives it its row of sight, seen by that
     /// side from this moment.
     pub fn set_team(&mut self, entity: Entity, team: Team) {
-        self.team.insert(entity, team);
+        if self
+            .team
+            .insert(entity, team)
+            .is_some_and(|previous| previous != team)
+        {
+            let cast_by =
+                |held: &Modifier| held.source == Some(entity) && held.flags.caster_team().is_some();
+            for target in self.entities.iter() {
+                if self
+                    .modifiers
+                    .get(target)
+                    .is_some_and(|mods| mods.active().any(cast_by))
+                    && let Some(modifiers) = self.modifiers.get_mut(target)
+                {
+                    for held in modifiers.0.iter_mut().filter(|held| cast_by(held)) {
+                        held.flags.set_caster_team(team);
+                    }
+                }
+            }
+        }
         match self.visibility.get_mut(entity) {
             Some(seen) => seen.add(team),
             None => {
@@ -1210,7 +1231,7 @@ impl World {
         self.teardown_dazzle(entity, full);
         self.wave5a.clear_for(entity);
         self.teardown_venomancer(entity, full);
-        self.teardown_bounty_hunter(entity, full);
+        self.teardown_bounty_hunter(entity, full, reset);
         self.teardown_abaddon(entity, full);
         self.teardown_drow_ranger(entity, full);
         self.teardown_lina(entity, full);

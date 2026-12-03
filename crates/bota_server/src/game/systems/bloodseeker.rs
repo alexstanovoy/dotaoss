@@ -25,9 +25,6 @@ const RUPTURE_MAX_STEP_UNITS: i64 = 1300;
 /// Ticks between Rupture movement damage instances (~0.25s at 30 TPS).
 const RUPTURE_BEAT_TICKS: u8 = 8;
 
-/// Vision and True Sight radius granted on enemy heroes revealed by Thirst.
-pub(super) const THIRST_VISION_RADIUS: i32 = 200;
-
 impl World {
     /// Q — Bloodrage (`bloodseeker_bloodrage`): self-cast Attack Speed + Spell Amp buff
     /// that drains max-HP% per second as unamplified non-lethal HP removal.
@@ -484,7 +481,7 @@ impl World {
                 total_pct += (bonus_ms * missing) / span_milli;
             }
             if hp_pct_milli <= vis_milli {
-                let vis_mod = Mk::state(Ef::BLOODSEEKER_THIRST_VISION, ModFlags::REVEALED);
+                let vis_mod = Mk::state(Ef::BLOODSEEKER_THIRST_VISION, ModFlags::NONE);
                 self.apply_ability_stat_mod(enemy, vis_mod, Some(owner), Ab::THIRST, Some(2));
             }
         }

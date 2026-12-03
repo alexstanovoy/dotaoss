@@ -18,9 +18,6 @@ use bota_core::heroes::slardar::data::{
     SLARDAR_SLITHEREEN_CRUSH_V as SLITHEREEN_CRUSH_V, SLARDAR_SPRINT_V as GUARDIAN_SPRINT_V,
 };
 
-/// Vision and True Sight radius granted on targets affected by Corrosive Haze.
-pub(super) const CORROSIVE_HAZE_VISION_RADIUS: i32 = 200;
-
 impl World {
     /// Returns whether `pos` lies in natural river water or inside any active Slardar Water Puddle.
     pub(crate) fn in_water_or_puddle(&self, pos: Vec2) -> bool {
@@ -231,7 +228,7 @@ impl World {
                 armor_tenths,
                 ..StatDelta::ZERO
             },
-            ModFlags::REVEALED.and(ModFlags::UNDISPELLABLE.when(undispellable)),
+            ModFlags::UNDISPELLABLE.when(undispellable),
         );
         self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::CORROSIVE_HAZE, Some(duration));
 

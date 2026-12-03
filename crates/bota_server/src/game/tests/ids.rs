@@ -263,6 +263,10 @@ fn every_modifier() -> Vec<ModifierKind> {
             ticks_done: 0,
             damage_amp_bp: 10_000,
         },
+        ModifierKind::Track {
+            damage_amp_pct: 10,
+            full_vision: true,
+        },
         ModifierKind::HurricanePikeRange {
             target: bota_proto::EntityId {
                 idx: 0,
@@ -1536,6 +1540,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::SwiftBlink { .. }
             | ModifierKind::OverwhelmingBlink { .. }
             | ModifierKind::HurricanePikeRange { .. }
+            | ModifierKind::Track { .. }
             | ModifierKind::Cyclone { .. }
             | ModifierKind::ItemInvis { .. }
             | ModifierKind::DustRevealed { .. }
@@ -1880,6 +1885,7 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
         "modifier_item_overwhelming_blink_debuff",
     ),
     ("HurricanePikeRange", "modifier_item_hurricane_pike_range"),
+    ("Track", "modifier_bounty_hunter_track"),
     ("EchoShell", "modifier_item_lotus_orb_active"),
     ("DustRevealed", "modifier_item_dustofappearance"),
     ("PackHunterMark", "modifier_lycan_pack_hunter_marked"),
