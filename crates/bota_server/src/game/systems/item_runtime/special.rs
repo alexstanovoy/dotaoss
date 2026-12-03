@@ -341,7 +341,11 @@ impl World {
         });
         let neutral = self.team.get(victim) == Some(&Team::Neutral);
         let camp = self.camp_home.get(victim).and_then(|home| home.camp);
-        self.kill_by_hp_removal(user, victim);
+        self.kill_by_hp_removal_from(
+            Some(user),
+            victim,
+            Some(Inflictor::Item(ItemId::HAND_OF_MIDAS)),
+        );
         if neutral {
             self.award_camp_madstone(user, camp);
         }
@@ -391,7 +395,7 @@ impl World {
             })
             .collect();
         for unit in doomed {
-            self.kill_by_hp_removal_from(None, unit);
+            self.kill_by_hp_removal_from(None, unit, None);
         }
     }
 

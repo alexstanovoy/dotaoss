@@ -624,8 +624,8 @@ fn bloodthorn_grants_true_strike_and_bonus_magic_without_amplifying_spell_damage
     assert!(fx.world.silenced(fx.foe));
     let st = fx.world.stats.get(fx.foe).unwrap();
     assert!(
-        st.true_strike_taken,
-        "Bloodthorn grants True Strike against target"
+        !st.true_strike_taken,
+        "the target has no global True Strike debuff"
     );
     assert_eq!(st.spell_amp_taken_pct, 0);
     assert_eq!(st.attack_proc_hero_magic, 50);

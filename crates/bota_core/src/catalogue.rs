@@ -514,6 +514,7 @@ impl Fnv {
             ranged_slow_pct,
             restoration_cut_pct,
             affects,
+            building_effectiveness_pct,
             pierces_immunity,
             by_illusions,
             armor_uses_potency,
@@ -561,7 +562,8 @@ impl Fnv {
             flag mana_burn_uses_potency, int damage_per_burn_milli,
             int kill_stack_damage, int assist_stack_damage, int max_stack_damage,
         ]);
-        digest_if_any!(h, 0xD3, [flag magic_resist_cut_by_illusions])
+        let h = digest_if_any!(h, 0xD3, [flag magic_resist_cut_by_illusions]);
+        digest_if_any!(h, 0x115, [int building_effectiveness_pct])
     }
 
     const fn neutral_active(self, active: crate::NeutralActive, item: ItemId) -> Self {
@@ -863,9 +865,9 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xc6a6_f31b_ae50_051e,
-                0x6067_0df8_2b42_e873,
-                0xa691_6618_173e_c27c,
-                0x3f5e_b099_c12f_0e47,
+                0x83ac_bb45_57f9_2c05,
+                0xb56e_0a03_5302_8cf2,
+                0x3d2e_d3c4_9aa9_3b0d,
             ]
         );
     }

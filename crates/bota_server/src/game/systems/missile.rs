@@ -6,8 +6,7 @@ use bota_core::{facing_towards, move_towards, per_tick};
 use bota_proto::{DamageKind, Fixed, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
-    Entity, EntityAllocator, Ground, Health, Hit, HitEffect, Projectile, Stats, Table, Transform,
-    Visibility,
+    Entity, EntityAllocator, Ground, Health, Hit, Projectile, Stats, Table, Transform, Visibility,
 };
 
 /// An aura protecting allied heroes from nearby enemy attack projectiles.
@@ -143,12 +142,6 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
     hits.push_back(Hit {
         proc: shot.proc,
         blockable_source_team: if blockable { side } else { None },
-        source: shot.source,
-        inflictor: shot.inflictor,
-        target: shot.target,
-        amount: shot.damage,
-        kind: shot.kind,
-        damage_amp_bp: shot.damage_amp_bp,
         attack: shot.striker.is_some(),
         spell: shot.striker.is_none(),
         striker: shot.striker,
@@ -156,46 +149,24 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
         uphill,
         effect: shot.effect,
         laid: shot.laid,
-        removal: false,
-        spares: false,
-        reflected: false,
-        pierces_immunity: false,
         riders: shot.riders,
         category: shot.category,
         no_lifesteal: shot.no_lifesteal,
         chaos_strike: shot.chaos_strike,
         vendetta: shot.vendetta,
         tidebringer: shot.tidebringer,
+        ..Hit::spell(
+            shot.source,
+            shot.inflictor,
+            shot.target,
+            shot.damage,
+            shot.kind,
+            shot.damage_amp_bp,
+        )
     });
-    for &(damage, item) in &shot.pierced {
-        hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
-            source: shot.source,
-            inflictor: Some(Inflictor::Item(item)),
-            target: shot.target,
-            amount: damage,
-            kind: DamageKind::Magical,
-            damage_amp_bp: shot.pierce_amp_bp,
-            attack: false,
-            spell: false,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: HitEffect::None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
-        });
-    }
+    hits.extend(shot.pierced.iter().map(|&(damage, item)| {
+        Hit::pierce(shot.source, shot.target, damage, item, shot.pierce_amp_bp)
+    }));
 }
 
 /// Whether a missile arriving at `target_pos` was thrown uphill: compares

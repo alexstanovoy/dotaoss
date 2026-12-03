@@ -381,6 +381,7 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
             cooldown
         },
         mute: parts().map(|part| part.mute).max().unwrap_or(0),
+        damage_mute: parts().map(|part| part.damage_mute).max().unwrap_or(0),
         touched: parts().any(|part| part.touched),
         disassemble_until: match def.disassemble {
             DisassembleRule::Window if fell.is_none_or(|fell| bought_tick >= fell) => {
@@ -1245,7 +1246,7 @@ impl World {
         cost: i32,
         target: Target,
     ) {
-        self.pay_item_pools(entity, cost, def.health_cost, target);
+        self.pay_item_pools(entity, cost, def, target);
         let cooldown = self.item_cooldown(entity, used.id);
         self.start_item_cooldown(entity, used.id, cooldown);
         let seat_only = def.seat_cooldown_only();
@@ -1297,19 +1298,19 @@ impl World {
         self.sync_mirrored_inventories();
     }
 
-    fn pay_item_pools(&mut self, entity: Entity, cost: i32, health_cost: i32, target: Target) {
+    fn pay_item_pools(&mut self, entity: Entity, cost: i32, def: &ItemDef, target: Target) {
         let paid_in_blood = cost > 0 && self.pay_blood_magic_cost(entity, cost);
         if cost > 0 && !paid_in_blood {
             self.spend_mana(entity, Fixed::from_int(cost));
-            self.on_mana_spent_nether_ward(entity, cost);
             self.on_mana_spent_largo(entity, cost);
         }
         self.on_cast_committed_neutral(entity, cost, paid_in_blood, target);
-        if health_cost > 0
-            && let Some(pool) = self.health.get_mut(entity)
-        {
-            pool.hp = (pool.hp - Fixed::from_int(health_cost)).max(Fixed::ONE);
-        }
+        self.pay_hp_cost(
+            entity,
+            Inflictor::Item(def.id),
+            Fixed::from_int(def.health_cost),
+            true,
+        );
     }
 
     /// Whether a unit may use a stack at all: one just out of the backpack
@@ -1341,7 +1342,7 @@ impl World {
         } else {
             def.aim
         };
-        bota_core::item_usability(aim, stack.mute, self.wears_illusion(unit))
+        bota_core::item_usability(aim, stack.mute_left(), self.wears_illusion(unit))
     }
 
     /// Whether a usable stack is ready: its cooldown and any wait it shares
@@ -1422,21 +1423,7 @@ impl World {
         if on != user && !self.within_reach(user, on, rules::units(reach)) {
             return false;
         }
-        if !self.is_debuff_immune(on)
-            && self.has_effect(on, bota_proto::EffectId::EMPOWERED_MANA_BREAK_DEBUFF)
-        {
-            return true;
-        }
-        let maximum = self
-            .stats
-            .get(on)
-            .expect("validated mana capacity")
-            .max_mana;
-        let pool = self.mana.get_mut(on).expect("validated mana pool");
-        let restored = pool.restore(Fixed::from_int(amount), maximum).to_int();
-        if restored > 0 {
-            self.tell_healed((user, with), on, 0, restored);
-        }
+        self.restore_mana(on, Fixed::from_int(amount), Some((user, with)));
         true
     }
 
@@ -1494,11 +1481,19 @@ impl World {
         if hp <= 0 && mana <= 0 {
             return false;
         }
-        let (restored, refilled) = self.refill_pools(on, on, hp, mana);
-        if restored > 0 || refilled > 0 {
-            self.tell_healed((on, with), on, restored, refilled);
-        }
+        self.restore_pools(on, on, (hp, mana), Some(with));
         true
+    }
+
+    pub(super) fn restore_pools(
+        &mut self,
+        source: Entity,
+        on: Entity,
+        (hp, mana): (i32, i32),
+        with: Option<Inflictor>,
+    ) {
+        let (hp, mana) = self.refill_pools(source, on, hp, mana);
+        self.tell_refilled(on, hp, mana, with.map(|with| (source, with)));
     }
 
     /// Adds up to `hp` health and `mana` mana to a unit's pools, never past
@@ -1510,7 +1505,6 @@ impl World {
         hp: i32,
         mana: i32,
     ) -> (i32, i32) {
-        let ceiling = self.stats.get(on).copied();
         let restored = super::restoration::heal_from(
             Some(source),
             on,
@@ -1521,14 +1515,7 @@ impl World {
             &mut self.modifiers,
         )
         .to_int();
-        let mut refilled = 0;
-        if (self.is_debuff_immune(on)
-            || !self.has_effect(on, bota_proto::EffectId::EMPOWERED_MANA_BREAK_DEBUFF))
-            && let Some(pool) = self.mana.get_mut(on)
-            && let Some(most) = ceiling.map(|stats| stats.max_mana)
-        {
-            refilled = pool.restore(Fixed::from_int(mana), most).to_int();
-        }
+        let refilled = self.restore_mana(on, Fixed::from_int(mana), None).to_int();
         (restored, refilled)
     }
 
@@ -1745,21 +1732,7 @@ impl World {
         amount: i32,
         mana: i32,
     ) {
-        if amount == 0 && mana == 0 {
-            return;
-        }
-        self.events.push(Event::Fact {
-            kind: EventKind::Healed {
-                source: Some(wire_id(source)),
-                target: wire_id(on),
-                amount,
-                mana,
-                inflictor: Some(inflictor),
-            },
-            visible_to: self.who_may_know(on, None),
-            gold_hidden_from: None,
-            source_told_to: self.who_may_name(Some(source)),
-        });
+        self.tell_refilled(on, amount, mana, Some((source, inflictor)));
     }
 
     /// Burns one charge of what sits in a slot, clearing the slot when the

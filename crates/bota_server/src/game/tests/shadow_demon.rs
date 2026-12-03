@@ -183,7 +183,7 @@ fn disseminate_shares_damage_to_nearby_enemies_without_looping() {
     );
     f.step(1);
     let taken = bota_core::mitigate(200, DamageKind::Magical, Fixed::ZERO, resist);
-    let shared = taken * 40 / 100;
+    let shared = 200 * 40 / 100;
     assert_eq!(
         creep_hp_before - f.hp(nearby_creep),
         Fixed::from_int(shared)
@@ -334,6 +334,42 @@ fn demonic_purge_pierces_bkb_dispels_breaks_with_scepter_and_cleanse_heals_ally(
     assert!(
         hp_after - hp_mid >= Fixed::from_int(400),
         "Demonic Cleanse must heal 425 HP on expiry: before={hp_before:?}, mid={hp_mid:?}, after={hp_after:?}"
+    );
+}
+
+#[test]
+fn demonic_cleanse_applies_the_casters_holy_locket_passive() {
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_DEMON, 400);
+    f.set_level_and_skills(f.hero, 18, [4, 4, 4, 1, 1, 3, 1]);
+    grant_shard(&mut f.world, f.hero);
+    f.world.immortal_heroes = true;
+    f.world.set_order(f.foe, UnitOrder::Stand);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::HOLY_LOCKET);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::AXE, (125, 0));
+    f.world.health.get_mut(ally).unwrap().hp = Fixed::from_int(100);
+    f.world.refresh_stats();
+    assert!(
+        f.world
+            .cast_demonic_cleanse(f.hero, Target::Unit(wire_id(ally)))
+            .is_some()
+    );
+
+    let heal = (0..180)
+        .flat_map(|_| f.world.step())
+        .find_map(|event| match event.kind() {
+            bota_proto::EventKind::Healed {
+                source: Some(source),
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(AbilityId::DEMONIC_CLEANSE)),
+                ..
+            } if source == wire_id(f.hero) && target == wire_id(ally) => Some(amount),
+            _ => None,
+        });
+    assert_eq!(
+        heal,
+        Some(467),
+        "425 health with 10% outgoing heal amplification"
     );
 }
 

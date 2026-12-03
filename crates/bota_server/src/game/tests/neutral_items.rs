@@ -3424,18 +3424,33 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
     world.health.get_mut(roshan).expect("rosh hp").hp = Fixed::from_int(1000);
     let hp_before = world.health.get(roshan).expect("hp").hp.to_int();
 
-    // Trigger attacks until Serrated Shiv procs once.
+    let armor = world.stats.get(roshan).expect("Roshan stats").armor;
+    let expected = bota_core::mitigate(200, DamageKind::Physical, armor, 0);
     let mut procced = false;
     for _ in 0..40 {
-        world.on_attack_landed_neutral(rad, roshan, 50, bota_core::ItemPotency::FULL);
-        if !world.hits.is_empty() {
-            let dmg = world.hits.back().expect("shiv hit").amount;
-            assert_eq!(
-                dmg, 200,
-                "Serrated Shiv must deal fixed 200 damage to Roshan, not 10% of current HP (L3)"
-            );
-            world.step();
-            procced = true;
+        world.perform_instant_attack(crate::game::InstantAttackSpec {
+            damage_override: Some(0),
+            true_strike: true,
+            ..crate::game::InstantAttackSpec::with_procs(rad, roshan)
+        });
+        for event in world.step() {
+            if let EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Item(item)),
+                ..
+            } = event.kind()
+                && target == wire_id(roshan)
+                && item == item_by_key("item_serrated_shiv").unwrap()
+            {
+                assert_eq!(
+                    amount, expected,
+                    "the hit uses Roshan's fixed 200-damage value"
+                );
+                procced = true;
+            }
+        }
+        if procced {
             break;
         }
     }

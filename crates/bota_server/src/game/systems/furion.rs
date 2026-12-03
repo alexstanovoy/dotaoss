@@ -11,12 +11,12 @@ use bota_core::{
     BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, rules as r,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, Inflictor,
-    MAX_PLANTED_TREES, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, MAX_PLANTED_TREES, Target,
+    Team, UnitKind, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Category, Entity, Event, GroundZone, StatBonus, Tree, World, wire_id};
+use crate::game::{Entity, Event, GroundZone, StatBonus, Tree, World, wire_id};
 use bota_core::heroes::furion::data::{
     FURION_CURSE_OF_THE_FOREST_V, FURION_FORCE_OF_NATURE_V, FURION_SPIRIT_OF_THE_FOREST_V,
     FURION_SPROUT_V, FURION_TELEPORTATION_V, FURION_WRATH_OF_NATURE_V,
@@ -498,11 +498,6 @@ impl World {
         }
 
         let treant_owner = self.treant_owner(by);
-        if let Some(owner) = treant_owner
-            && on_kind == UnitKind::Hero
-        {
-            self.apply_treant_hero_damage(owner, by, on);
-        }
         let caster = treant_owner.unwrap_or(by);
         if !self.wears_illusion(by)
             && !self.broken(caster)
@@ -512,25 +507,21 @@ impl World {
         }
     }
 
-    fn apply_treant_hero_damage(&mut self, owner: Entity, treant: Entity, target: Entity) {
-        let level = self.carried_level(owner, Ab::FORCE_OF_NATURE);
-        if level == 0 {
-            return;
+    pub(super) fn bonus_attack_damage_against(&self, attacker: Entity, target: Entity) -> i32 {
+        if self.kind.get(target) != Some(&UnitKind::Hero) || !self.foes(attacker, target) {
+            return 0;
         }
-        let bonus = self.lv_int(
-            owner,
-            &FURION_FORCE_OF_NATURE_V.treant_bonus_hero_damage,
-            usize::from(level - 1),
-        );
-        if bonus > 0 {
-            self.push_splash_hit(
-                Some(treant),
-                target,
-                bonus,
-                Some(Inflictor::Ability(Ab::FORCE_OF_NATURE)),
-                Category::Plain,
-            );
-        }
+        self.treant_owner(attacker).map_or(0, |owner| {
+            let level = self.carried_level(owner, Ab::FORCE_OF_NATURE);
+            if level == 0 {
+                return 0;
+            }
+            self.lv_int(
+                owner,
+                &FURION_FORCE_OF_NATURE_V.treant_bonus_hero_damage,
+                usize::from(level - 1),
+            )
+        })
     }
 
     fn apply_curse_of_the_forest(&mut self, caster: Entity, attacker: Entity, target: Entity) {

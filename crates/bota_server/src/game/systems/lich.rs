@@ -326,12 +326,7 @@ impl World {
                     .max(Fixed::from_ratio(1, tps));
                 let take = super::applied::mana_loss_after(take, rate).min(mp.mana);
                 mp.mana -= take;
-                if let (Some(max_mp), Some(c_mp)) = (
-                    self.stats.get(caster).map(|st| st.max_mana),
-                    self.mana.get_mut(caster),
-                ) {
-                    c_mp.restore(take, max_mp);
-                }
+                self.restore_mana_from_ability(caster, caster, AbilityId::SINISTER_GAZE, take);
             }
         }
         active_any || self.has_scepter(caster)
@@ -435,17 +430,12 @@ impl World {
             0,
         );
         let mana_gain = cur_hp * mana_pct / 100;
-        if mana_gain > 0 {
-            let (_, refilled) = self.refill_pools(caster, caster, 0, mana_gain);
-            if refilled > 0 {
-                self.tell_healed(
-                    (caster, Inflictor::Ability(AbilityId::DEATH_CHARGE)),
-                    caster,
-                    0,
-                    refilled,
-                );
-            }
-        }
+        self.restore_mana_from_ability(
+            caster,
+            caster,
+            AbilityId::DEATH_CHARGE,
+            Fixed::from_int(mana_gain),
+        );
         let xp_pct = self.lv_int(caster, &LICH_DEATH_CHARGE_V.xp_pct, 0);
         let base_xp = self.bounty.get(on).map_or(0, |b| b.xp);
         let xp_gain = base_xp * xp_pct / 100;

@@ -930,22 +930,7 @@ impl World {
                 .global(Purpose::HitOrder)
                 .below(damaged.len() as u32) as usize;
             let unit = damaged[pick];
-            let healed = super::restoration::heal(
-                unit,
-                per_wisp,
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
-            );
-            if healed > Fixed::ZERO {
-                self.tell_healed(
-                    (cloud.owner, Inflictor::Ability(Ab::NATURES_ATTENDANTS)),
-                    unit,
-                    healed.to_int(),
-                    0,
-                );
-            }
+            self.heal_from_ability(cloud.owner, unit, Ab::NATURES_ATTENDANTS, per_wisp);
         }
     }
 

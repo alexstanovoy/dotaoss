@@ -1,7 +1,7 @@
 //! Every health gain uses the same restoration factors and post-cap redirection.
 
 use bota_core::ModifierKind;
-use bota_proto::{AbilityId, Fixed, Inflictor, ItemId};
+use bota_proto::{AbilityId, EffectId, Fixed, Inflictor, ItemId};
 
 use crate::game::{Entity, Health, Modifier, Modifiers, Stats, Table, World};
 
@@ -130,8 +130,15 @@ pub(crate) fn heal_from(
     health: &mut Table<Health>,
     modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
-    let amount = outgoing_heal(source, target, amount, stats);
-    heal(target, amount, origin, stats, health, modifiers)
+    heal_via(
+        target,
+        outgoing_heal(source, target, amount, stats),
+        origin,
+        RestoreRoute::Ordinary,
+        stats,
+        health,
+        modifiers,
+    )
 }
 
 /// Lifesteal (physical, spell, and flat on-attack lifesteal): governed solely by Health
@@ -156,23 +163,58 @@ pub(crate) fn lifesteal(
     )
 }
 
-pub(crate) fn heal(
-    target: Entity,
-    requested: Fixed,
-    origin: Option<ItemId>,
-    stats: &Table<Stats>,
-    health: &mut Table<Health>,
-    modifiers: &mut crate::game::ModifierTable,
-) -> Fixed {
-    heal_via(
-        target,
-        requested,
-        origin,
-        RestoreRoute::Ordinary,
-        stats,
-        health,
-        modifiers,
-    )
+impl World {
+    pub(crate) fn restore_mana(
+        &mut self,
+        target: Entity,
+        amount: Fixed,
+        source: Option<(Entity, Inflictor)>,
+    ) -> Fixed {
+        let restored = self.restore_mana_via(target, amount, ManaRestore::Ordinary);
+        if let Some(source) = source {
+            self.tell_healed(source, target, 0, restored.to_int());
+        }
+        restored
+    }
+
+    pub(super) fn restore_mana_from_ability(
+        &mut self,
+        source: Entity,
+        target: Entity,
+        ability: AbilityId,
+        amount: Fixed,
+    ) {
+        self.restore_mana(target, amount, Some((source, Inflictor::Ability(ability))));
+    }
+
+    pub(super) fn restore_mana_via(
+        &mut self,
+        target: Entity,
+        amount: Fixed,
+        route: ManaRestore,
+    ) -> Fixed {
+        if amount <= Fixed::ZERO
+            || !self.alive(target)
+            || (!self.is_debuff_immune(target)
+                && self.has_effect(target, EffectId::EMPOWERED_MANA_BREAK_DEBUFF))
+        {
+            return Fixed::ZERO;
+        }
+        let (Some(stats), Some(pool)) = (self.stats.get(target), self.mana.get_mut(target)) else {
+            return Fixed::ZERO;
+        };
+        match route {
+            ManaRestore::Ordinary => pool.restore(amount, stats.max_mana),
+            ManaRestore::Tether => pool.restore_without_tether(amount, stats.max_mana),
+            ManaRestore::Temporary => pool.restore_without_tether(amount, Fixed::MAX),
+        }
+    }
+}
+
+pub(super) enum ManaRestore {
+    Ordinary,
+    Tether,
+    Temporary,
 }
 
 pub(crate) fn heal_no_tether(
@@ -380,9 +422,9 @@ impl World {
         target: Entity,
         ability: AbilityId,
         amount: Fixed,
-    ) {
+    ) -> Fixed {
         if amount <= Fixed::ZERO {
-            return;
+            return Fixed::ZERO;
         }
         let healed = heal_from(
             Some(source),
@@ -393,14 +435,13 @@ impl World {
             &mut self.health,
             &mut self.modifiers,
         );
-        if healed > Fixed::ZERO {
-            self.tell_healed(
-                (source, Inflictor::Ability(ability)),
-                target,
-                healed.to_int(),
-                0,
-            );
-        }
+        self.tell_healed(
+            (source, Inflictor::Ability(ability)),
+            target,
+            healed.to_int().max(0),
+            0,
+        );
+        healed
     }
 
     pub(crate) fn refresh_restoration(&mut self, changed: Entity, changes: Changes) {
@@ -430,7 +471,8 @@ impl World {
     }
 
     pub(crate) fn collect_restoration(&mut self, entity: Entity, item: ItemId, amount: i32) {
-        let healed = heal(
+        let healed = heal_from(
+            None,
             entity,
             Fixed { raw: amount },
             Some(item),

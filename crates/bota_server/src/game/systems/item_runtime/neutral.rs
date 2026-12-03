@@ -12,9 +12,10 @@ use bota_proto::{
 
 use super::ItemProjectile;
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
+use crate::game::specialist::AttackPrd;
 use crate::game::{
     AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, Pierce,
-    PseudoRandom, Purpose, Radius, RemovalReason, World, wire_id,
+    Purpose, Radius, RemovalReason, World, wire_id,
 };
 
 use crate::game::systems::hitting::DamageSourceClass;
@@ -1161,15 +1162,7 @@ impl World {
         self.team.get(user)?;
         self.owner.get(user)?;
         self.hero.get(user)?;
-        // Pay 4% current HP cost (non-lethal), given back below if no illusion comes of it.
-        let hp_before = self.health.get(user)?.hp;
         let hp_cost_pct = def.value_int("health_cost").clamp(0, 99);
-        if hp_cost_pct > 0
-            && let Some(pool) = self.health.get_mut(user)
-        {
-            let cut = pool.hp * Fixed::from_ratio(hp_cost_pct, 100);
-            pool.hp = (pool.hp - cut).max(Fixed::ONE);
-        }
         let duration_ticks = def.value_ticks("duration").max(1);
         let dealt_bp =
             self.neutral_value(user, def, "outgoing_damage").max(0) * rules::NOMINAL_BP / 100;
@@ -1180,7 +1173,7 @@ impl World {
         if !self.clearance.stands_clear(at) {
             at = from.pos;
         }
-        let spawned = self.spawn_strong_illusion(IllusionSpec {
+        self.spawn_strong_illusion(IllusionSpec {
             owner: user,
             template_unit: user,
             pos: at,
@@ -1192,13 +1185,9 @@ impl World {
             lifetime: IllusionLifetime::TimedLife(duration_ticks),
             bounty_override: None,
             copy_hp_mana: false,
-        });
-        if spawned.is_none()
-            && let Some(pool) = self.health.get_mut(user)
-        {
-            pool.hp = hp_before;
-        }
-        spawned.map(drop)
+        })?;
+        self.pay_current_hp_pct(user, Inflictor::Item(def.id), (hp_cost_pct, 100), true);
+        Some(())
     }
 
     /// Greater Demonic Summoning: kills previous summons from this item, then spawns the
@@ -1236,7 +1225,7 @@ impl World {
                 })
         });
         for &unit in &old {
-            self.kill_by_hp_removal_from(None, unit);
+            self.kill_by_hp_removal_from(None, unit, None);
         }
         self.recycle_entity_snapshot(old);
     }
@@ -1332,11 +1321,12 @@ impl World {
                 if let Some(restore) =
                     s.clock
                         .take_due(world.tick, s.mana_per_pulse, &mut s.remaining)
-                    && restore > 0
-                    && let (Some(pool), Some(st)) =
-                        (world.mana.get_mut(s.entity), world.stats.get(s.entity))
                 {
-                    pool.restore(Fixed::from_int(restore), st.max_mana);
+                    world.restore_mana(
+                        s.entity,
+                        Fixed::from_int(restore),
+                        Some((s.entity, Inflictor::Item(SPELLSLINGER))),
+                    );
                 }
                 s.clock.running() && s.remaining > 0
             },
@@ -1666,7 +1656,7 @@ impl World {
                 NeutralAttack::Splash => {
                     self.proc_gunpowder_gauntlets(attacker, victim, def, dealt)
                 }
-                NeutralAttack::Bleed => self.proc_serrated_shiv(attacker, victim, def, potency),
+                NeutralAttack::Bleed => {}
                 NeutralAttack::Silence => self.proc_mind_breaker(attacker, victim, def, potency),
                 NeutralAttack::ManaDamage => self.proc_witchbane(attacker, victim, def),
             }
@@ -1819,25 +1809,34 @@ impl World {
 
     /// Serrated Shiv's chance is one of its effectiveness values (`apply_effectiveness`), so it
     /// moves with the attack's item potency.
-    fn proc_serrated_shiv(
+    pub(in crate::game::systems) fn roll_serrated_shiv(
         &mut self,
         attacker: Entity,
         victim: Entity,
-        def: &ItemDef,
         potency: ItemPotency,
-    ) {
-        let chance_pct = def.value_int("proc_chance").clamp(0, 100) as u8;
-        let chance = potency.odds(bota_core::Odds::percent(chance_pct));
-        let odds = self.fortune_proc_odds(attacker, victim, chance);
-        let rng = &self.rng;
-        let bank = self.prd.get_or_insert_with(attacker, Default::default);
-        let source = bank.crit.at(200, || {
-            PseudoRandom::new(rng.for_unit(Purpose::ItemProc, wire_id(attacker), 200))
-        });
-        if !source.roll(odds) {
-            return;
+    ) -> bool {
+        if !self.proc_target(attacker, victim)
+            || self.equipped_neutral_artifact(attacker) != Some(SERRATED_SHIV)
+            || !self.neutral_ready(attacker)
+        {
+            return false;
         }
-        self.spend_neutral_cooldown(attacker, SERRATED_SHIV);
+        let def = item_def(SERRATED_SHIV).expect("Serrated Shiv definition");
+        let chance = potency.odds(bota_core::Odds::percent(def.value_int("proc_chance") as u8));
+        if self.roll_attack_prd(attacker, victim, AttackPrd::Item(200), chance) {
+            self.spend_neutral_cooldown(attacker, SERRATED_SHIV);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(in crate::game::systems) fn land_serrated_shiv(
+        &mut self,
+        attacker: Entity,
+        victim: Entity,
+    ) {
+        let def = item_def(SERRATED_SHIV).expect("Serrated Shiv definition");
         let dmg = if self.kind.get(victim) == Some(&UnitKind::Roshan) {
             self.neutral_value(attacker, def, "hp_dmg_rosh")
         } else {
@@ -2048,11 +2047,12 @@ impl World {
             }
             Some(NeutralPassive::OnCast(NeutralCast::SpendHealth)) if mana_spent > 0 => {
                 let hp_cost = mana_spent * def.value_int("health_pct") / 100;
-                if hp_cost > 0
-                    && let Some(pool) = self.health.get_mut(caster)
-                {
-                    pool.hp = (pool.hp - Fixed::from_int(hp_cost)).max(Fixed::ONE);
-                }
+                self.pay_hp_cost(
+                    caster,
+                    Inflictor::Item(def.id),
+                    Fixed::from_int(hp_cost),
+                    true,
+                );
             }
             Some(NeutralPassive::OnCast(NeutralCast::HealOnRestoration)) => {
                 self.grant_balmhook_buff(caster, target)

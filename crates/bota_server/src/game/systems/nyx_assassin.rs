@@ -10,9 +10,7 @@ use bota_proto::{
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{
-    Category, Hit, HitEffect, Laid, Landed, RemovalReason, Riders, VendettaStrike, World,
-};
+use crate::game::{Hit, Landed, RemovalReason, VendettaStrike, World};
 use bota_core::heroes::nyx_assassin::data::{
     NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_IMPALE_V, NYX_ASSASSIN_JOLT_V,
     NYX_ASSASSIN_SCARAB_METABOLISM_V, NYX_ASSASSIN_SPIKED_CARAPACE_V, NYX_ASSASSIN_VENDETTA_V,
@@ -449,33 +447,14 @@ impl World {
             return;
         }
         if bonus_damage > 0 {
-            self.hits.push_back(Hit {
-                source: Some(attacker),
+            self.push_piercing_spell_hit(
+                Some(attacker),
+                Ab::VENDETTA,
                 target,
-                inflictor: Some(Inflictor::Ability(Ab::VENDETTA)),
-                amount: bonus_damage,
-                kind: Dk::Pure,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(attacker), Dk::Pure),
-                attack: false,
-                spell: true,
-                striker: None,
-                pierces: false,
-                uphill: false,
-                effect: HitEffect::None,
-                blockable_source_team: None,
-                proc: None,
-                laid: Laid::NONE,
-                removal: false,
-                spares: false,
-                reflected: false,
-                pierces_immunity: true,
-                riders: Riders::NONE,
-                category: Category::Plain,
-                no_lifesteal: false,
-                chaos_strike: false,
-                vendetta: None,
-                tidebringer: None,
-            });
+                bonus_damage,
+                Dk::Pure,
+                self.outgoing_spell_amp_bp(Some(attacker), Dk::Pure),
+            );
         }
         if break_ticks > 0 {
             self.apply_ability_stat_mod(

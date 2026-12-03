@@ -4,7 +4,7 @@
 
 use bota_core::heroes::shadow_demon::data::SHADOW_DEMON_SHADOW_POISON;
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, rules,
+    DamageFlags, Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, rules,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -13,7 +13,7 @@ use bota_proto::{
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Landed, Modifier, RemovalReason, WaveSpell, World,
+    CooldownAdjust, Dispel, DispelPower, Hit, Landed, Modifier, RemovalReason, WaveSpell, World,
 };
 use bota_core::heroes::shadow_demon::data::{
     SHADOW_DEMON_DEMONIC_CLEANSE_V, SHADOW_DEMON_DEMONIC_PURGE_V, SHADOW_DEMON_DISRUPTION_V,
@@ -320,7 +320,7 @@ impl World {
 
     pub(crate) fn on_damage_shadow_demon(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.amount <= 0 || blow.reflected || blow.removal {
+            if blow.raw_amount <= 0 || blow.reflected || blow.removal {
                 continue;
             }
             let Some(link) = self
@@ -338,18 +338,23 @@ impl World {
             {
                 continue;
             }
-            let amount = (i64::from(blow.amount) * i64::from(link.reflect_pct) / 100)
+            let amount = (i64::from(blow.raw_amount) * i64::from(link.reflect_pct) / 100)
                 .clamp(0, i64::from(i32::MAX)) as i32;
             if amount == 0 {
                 continue;
             }
             for enemy in self.enemy_area_targets(link.caster, blow.at, link.radius, true) {
-                self.push_reflected_hit(
-                    Some(link.caster),
-                    enemy,
-                    amount,
-                    blow.kind,
-                    Some(Inflictor::Ability(Ab::DISSEMINATE)),
+                self.hits.push_back(
+                    Hit::spell(
+                        Some(link.caster),
+                        Some(Inflictor::Ability(Ab::DISSEMINATE)),
+                        enemy,
+                        amount,
+                        blow.kind,
+                        rules::NOMINAL_BP,
+                    )
+                    .with_reactive()
+                    .with_flags(DamageFlags::HPLOSS.union(DamageFlags::NO_SPELL_AMPLIFICATION)),
                 );
             }
         }
@@ -490,13 +495,19 @@ impl World {
             .stack_damage
             .saturating_mul(1 << capped.saturating_sub(1))
             .saturating_add(track.bonus_stack_damage.saturating_mul(i32::from(excess)));
-        self.push_spell_hit(
-            Some(track.caster),
-            Ab::SHADOW_POISON,
-            track.victim,
-            burst,
-            Dk::Magical,
-            self.outgoing_spell_amp_bp(Some(track.caster), Dk::Magical),
+        let source = Some(track.caster);
+        let amp = self.outgoing_spell_amp_bp(source, Dk::Magical)
+            + self.stolen_spell_amp_bp(source, Ab::SHADOW_POISON);
+        self.hits.push_back(
+            Hit::spell(
+                source,
+                Some(Inflictor::Ability(Ab::SHADOW_POISON)),
+                track.victim,
+                burst,
+                Dk::Magical,
+                amp,
+            )
+            .with_flags(DamageFlags::HITS_DISRUPTED),
         );
     }
 
@@ -755,22 +766,24 @@ impl World {
             return;
         }
         if entry.is_cleanse {
-            super::restoration::heal(
+            self.heal_from_ability(
+                entry.caster,
                 entry.target,
+                Ab::DEMONIC_CLEANSE,
                 Fixed::from_int(entry.end_amount),
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
             );
         } else {
-            self.push_piercing_spell_hit(
-                Some(entry.caster),
-                Ab::DEMONIC_PURGE,
-                entry.target,
-                entry.end_amount,
-                Dk::Magical,
-                self.outgoing_spell_amp_bp(Some(entry.caster), Dk::Magical),
+            self.hits.push_back(
+                Hit::spell(
+                    Some(entry.caster),
+                    Some(Inflictor::Ability(Ab::DEMONIC_PURGE)),
+                    entry.target,
+                    entry.end_amount,
+                    Dk::Magical,
+                    self.outgoing_spell_amp_bp(Some(entry.caster), Dk::Magical),
+                )
+                .with_flags(DamageFlags::HITS_DISRUPTED)
+                .with_pierces_immunity(true),
             );
         }
     }

@@ -42,7 +42,10 @@ impl Mana {
 
     pub(crate) fn restore_without_tether(&mut self, amount: Fixed, maximum: Fixed) -> Fixed {
         let before = self.mana;
-        self.mana.raw = before.raw.saturating_add(amount.raw).min(maximum.raw);
+        self.mana.raw = before
+            .raw
+            .saturating_add(amount.raw)
+            .min(maximum.raw.max(before.raw));
         self.mana - before
     }
 }

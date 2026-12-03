@@ -130,6 +130,39 @@ struct DebuffTicks {
     dot_hits: Vec<Hit>,
 }
 
+pub(super) fn ice_blast_shatter(
+    target: Entity,
+    hp: Fixed,
+    stat: &crate::game::Stats,
+    kind: Option<bota_proto::UnitKind>,
+    held: &Modifier,
+    credit: Option<Entity>,
+) -> Option<Hit> {
+    let Mk::IceBlast { kill_pct, .. } = held.kind else {
+        return None;
+    };
+    if hp <= Fixed::ZERO
+        || stat.invulnerable
+        || stat.out_of_world
+        || kind == Some(bota_proto::UnitKind::Tormentor)
+        || i64::from(hp.raw) * 100 > i64::from(stat.max_hp.raw) * i64::from(kill_pct)
+    {
+        return None;
+    }
+    Some(
+        Hit::spell(
+            credit.or(held.source),
+            Some(Inflictor::Ability(Ab::ICE_BLAST)),
+            target,
+            hp.to_int() + 1,
+            Dk::Pure,
+            rules::NOMINAL_BP,
+        )
+        .with_removal(true)
+        .with_pierces_immunity(true),
+    )
+}
+
 impl World {
     /// Whether `unit` currently has an active Ice Blast tracer in flight.
     pub(crate) fn has_ice_blast_tracer(&self, unit: Entity) -> bool {
@@ -813,6 +846,19 @@ impl World {
                 damage_amp_bp,
                 ..
             } => {
+                if let Some((pool, stat)) = self.health.get(target).zip(self.stats.get(target))
+                    && let Some(shatter) = ice_blast_shatter(
+                        target,
+                        pool.hp,
+                        stat,
+                        self.kind.get(target).copied(),
+                        held,
+                        None,
+                    )
+                {
+                    ticks.dot_hits.push(shatter);
+                    return;
+                }
                 let elapsed = self.tick.saturating_sub(since);
                 if elapsed > 0 && elapsed.is_multiple_of(ICE_BLAST_DOT_INTERVAL) && dps > 0 {
                     let hit = Hit::spell(
@@ -830,60 +876,7 @@ impl World {
         }
     }
 
-    pub(crate) fn shatter_ice_blast_targets(&mut self) {
-        let targets =
-            self.snapshot_carrier(crate::game::carriers::Carrier::Effect(Ef::ICE_BLAST), false);
-        for target in targets.iter().copied() {
-            self.try_shatter_unit(target);
-        }
-        self.recycle_entity_snapshot(targets);
-    }
-
-    fn try_shatter_unit(&mut self, target: Entity) {
-        if !self.alive(target)
-            || self.kind.get(target) == Some(&bota_proto::UnitKind::Tormentor)
-            || self
-                .stats
-                .get(target)
-                .is_some_and(|s| s.invulnerable || s.out_of_world)
-        {
-            return;
-        }
-        let Some((src, kill_pct)) = self.modifiers.get(target).and_then(|m| {
-            m.active().find_map(|h| match h.kind {
-                Mk::IceBlast { kill_pct, .. } => Some((h.source, kill_pct)),
-                _ => None,
-            })
-        }) else {
-            return;
-        };
-        let (Some(hp), Some(max_hp)) = (
-            self.health.get(target).map(|h| h.hp),
-            self.stats.get(target).map(|s| s.max_hp),
-        ) else {
-            return;
-        };
-        if hp > Fixed::ZERO
-            && max_hp > Fixed::ZERO
-            && i64::from(hp.raw) * 100 <= i64::from(max_hp.raw) * i64::from(kill_pct)
-        {
-            self.hits.push_back(
-                Hit::spell(
-                    src,
-                    Some(Inflictor::Ability(Ab::ICE_BLAST)),
-                    target,
-                    hp.to_int().saturating_add(100),
-                    Dk::Pure,
-                    rules::NOMINAL_BP,
-                )
-                .with_removal(true)
-                .with_pierces_immunity(true),
-            );
-        }
-    }
-
-    /// Damage hook for Ancient Apparition: applies Bone Chill innate stacks on ability damage
-    /// and triggers Ice Blast shatter if a Frostbitten unit falls below `kill_pct`% HP.
+    /// Applies Bone Chill innate stacks on ability damage.
     pub(crate) fn on_damage_ancient_apparition(&mut self, felt: &[Landed]) {
         for blow in felt {
             if blow.dealt <= 0 {

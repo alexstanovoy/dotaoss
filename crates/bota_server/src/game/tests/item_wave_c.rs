@@ -2187,7 +2187,7 @@ fn dust_applies_reveal_modifier_to_visible_enemy_without_damage_or_breaking_salv
             .inventory
             .get(visible)
             .and_then(|b| b.slots[1])
-            .map_or(0, |s| s.cooldown),
+            .map_or(0, |s| s.damage_mute),
         0,
         "visible enemy Blink Dagger stays ready"
     );
@@ -2203,8 +2203,8 @@ fn dust_applies_reveal_modifier_to_visible_enemy_without_damage_or_breaking_salv
             .inventory
             .get(stealth)
             .and_then(|b| b.slots[1])
-            .is_some_and(|s| s.cooldown > 0),
-        "invisible enemy Blink Dagger is put on 3.0s damage lock"
+            .is_some_and(|s| s.damage_mute > 0 && s.cooldown == 0),
+        "Dust mutes the invisible enemy's Blink Dagger for damage"
     );
 }
 

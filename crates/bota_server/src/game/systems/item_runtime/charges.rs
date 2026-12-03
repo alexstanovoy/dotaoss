@@ -186,10 +186,7 @@ impl World {
         }
         let hp = charges * spec.hp_per_charge;
         let mana = charges * spec.mana_per_charge;
-        let (restored, refilled) = self.refill_pools(user, mark, hp, mana);
-        if restored > 0 || refilled > 0 {
-            self.tell_healed((user, Inflictor::Item(item)), mark, restored, refilled);
-        }
+        self.restore_pools(user, mark, (hp, mana), Some(Inflictor::Item(item)));
         true
     }
 

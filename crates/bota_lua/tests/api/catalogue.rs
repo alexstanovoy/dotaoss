@@ -478,7 +478,6 @@ fn neutral_buff_field(stat: bota_core::Stat) -> Option<(&'static str, i32)> {
         | Stat::DebuffAmpPct
         | Stat::SpellAmpPct
         | Stat::SpellLifestealPct
-        | Stat::SpellAmpTakenPct
         | Stat::DamageReturnPct
         | Stat::TrueStrikeTaken
         | Stat::AttackProcHeroMagic
@@ -504,6 +503,7 @@ fn neutral_buff_field(stat: bota_core::Stat) -> Option<(&'static str, i32)> {
         Stat::LifestealPct => ("lifesteal_pct", 1),
         Stat::MaxHpPct => ("bonus_health_pct", 1),
         Stat::MagicTakenPct => ("magic_damage_taken_pct", 1),
+        Stat::SpellAmpTakenPct => ("spell_amp", 1),
         Stat::CooldownPct => ("cooldown_reduction_pct", 1),
         Stat::AccuracyPct => ("accuracy_pct", 1),
         Stat::SlowResistPct => ("slow_resistance", 1),
@@ -551,6 +551,11 @@ fn every_catalogued_neutral_modifier_exposes_its_existing_numeric_stats() {
             source.push_str(&format!(
                 "assert(a:GetSpecialValueInt('{key}')=={expected},'{key}') "
             ));
+            if stat == bota_core::Stat::SpellAmpTakenPct {
+                source.push_str(&format!(
+                    "assert(a:GetSpecialValueInt('magic_damage_taken_pct')=={expected}) "
+                ));
+            }
         }
         source.push_str("end");
         assert_script(&ability_session(entry.def.id, level), &source);

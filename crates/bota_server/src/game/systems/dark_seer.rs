@@ -52,31 +52,12 @@ impl World {
             raw: (i64::from(max_hp.raw) * i64::from(pct_milli) / 100_000) as i32,
         };
         if hp_restore > Fixed::ZERO {
-            let healed = super::restoration::heal(
-                unit,
-                hp_restore,
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
-            );
-            if healed > Fixed::ZERO {
-                self.tell_healed(
-                    (unit, Inflictor::Ability(Ab::AGGRANDIZE)),
-                    unit,
-                    healed.to_int(),
-                    0,
-                );
-            }
+            self.heal_from_ability(unit, unit, Ab::AGGRANDIZE, hp_restore);
         }
         let mp_restore = Fixed {
             raw: (i64::from(max_mp.raw) * i64::from(pct_milli) / 100_000) as i32,
         };
-        if mp_restore > Fixed::ZERO
-            && let Some(mp) = self.mana.get_mut(unit)
-        {
-            mp.mana = (mp.mana + mp_restore).min(max_mp);
-        }
+        self.restore_mana_from_ability(unit, unit, Ab::AGGRANDIZE, mp_restore);
     }
 
     /// Q — Vacuum: pulls non-BKB enemies to the target center over `duration`, destroys trees

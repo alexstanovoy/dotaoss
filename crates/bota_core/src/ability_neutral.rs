@@ -69,6 +69,15 @@ impl NeutralAbility {
     }
 }
 
+pub fn ogre_ice_armor_slow(level: u8) -> (i32, i32, u32) {
+    let data = script::OGRE_MAGI_FROST_ARMOR;
+    (
+        at_level(&data.lv("movespeed_slow"), level),
+        at_level(&data.lv("attackspeed_slow"), level),
+        ticks_of_ms(data.ms("slow_duration")),
+    )
+}
+
 /// A value by ability level, one to four.
 pub type FourLevels = [i32; 4];
 
@@ -1785,7 +1794,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
         Spell::Aura(AuraSpell {
             whom: Whom::Enemies,
             radius: D.int("radius"),
-            buff: Buff::of(Stat::MagicTakenPct, D.lv("spell_amp")),
+            buff: Buff::of(Stat::SpellAmpTakenPct, D.lv("spell_amp")),
             effect: EffectId(40),
             stacks: false,
             water: false,

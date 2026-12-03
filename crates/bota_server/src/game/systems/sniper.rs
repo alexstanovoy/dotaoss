@@ -12,9 +12,10 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
+use crate::game::specialist::AttackPrd;
 use crate::game::{
-    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Hit, Pierce, PseudoRandom, Purpose,
-    ShrapnelZone, TrackingPayload as TP, TrackingProjectile, World, sniper_push, wire_id,
+    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Hit, Pierce, ShrapnelZone,
+    TrackingPayload as TP, TrackingProjectile, World, sniper_push,
 };
 
 /// Headshot's chance stream, kept from when its PRD source sat at a fixed far place.
@@ -143,8 +144,6 @@ impl World {
             .get(atk)
             .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == E::TAKE_AIM_BONUS));
         if !sure {
-            let odds =
-                self.fortune_proc_odds(atk, def, Odds::percent(r::HEADSHOT_PROC_CHANCE_PCT as u8));
             // Like every ability's chance, Headshot's sits at its slot in the book.
             let Some(place) = self
                 .abilities
@@ -153,12 +152,12 @@ impl World {
             else {
                 return;
             };
-            let rng = &self.rng;
-            let bank = self.prd.get_or_insert_with(atk, Default::default);
-            let prd = bank.crit.at(place, || {
-                PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), HEADSHOT_PRD_STREAM))
-            });
-            if !prd.roll(odds) {
+            if !self.roll_attack_prd(
+                atk,
+                def,
+                AttackPrd::Crit(place, HEADSHOT_PRD_STREAM),
+                Odds::percent(r::HEADSHOT_PROC_CHANCE_PCT as u8),
+            ) {
                 return;
             }
         }
@@ -428,10 +427,8 @@ impl World {
         self.perform_instant_attack(super::strike::InstantAttackSpec {
             true_strike: true,
             damage_override: Some(damage),
-            item_potency: Some(ItemPotency::from_percent(
-                u8::try_from(potency).unwrap_or(100),
-            )),
-            attack_ability: Some(A::ASSASSINATE),
+            item_potency: Some(ItemPotency::from_bonus_percent(potency)),
+            inflictor: Some(Inflictor::Ability(A::ASSASSINATE)),
             ..super::strike::InstantAttackSpec::with_procs(sniper, target)
         });
     }

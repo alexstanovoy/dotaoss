@@ -340,7 +340,7 @@ impl World {
     /// grants a stacking magical damage barrier and a stacking intelligence bonus.
     pub(crate) fn on_damage_skywrath_mage(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if !blow.spell || blow.removal || blow.reflected || blow.amount <= 0 {
+            if !blow.is_ability_damage() || blow.removal || blow.reflected || blow.amount <= 0 {
                 continue;
             }
             let Some(by) = blow.source.filter(|&e| self.entities.contains(e)) else {

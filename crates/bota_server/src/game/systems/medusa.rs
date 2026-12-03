@@ -507,12 +507,12 @@ impl World {
         };
         snake.pos = move_towards(snake.pos, owner_pos, snake.return_speed_per_tick);
         if snake.pos == owner_pos {
-            if snake.mana_stored > 0
-                && let (Some(mp), Some(st)) =
-                    (self.mana.get_mut(snake.owner), self.stats.get(snake.owner))
-            {
-                mp.mana = (mp.mana + Fixed::from_int(snake.mana_stored)).min(st.max_mana);
-            }
+            self.restore_mana_from_ability(
+                snake.owner,
+                snake.owner,
+                Ab::MYSTIC_SNAKE,
+                Fixed::from_int(snake.mana_stored),
+            );
             return false;
         }
         true

@@ -9,9 +9,10 @@ use bota_core::{
 use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
 use crate::game::area_scratch::AreaTargets;
+use crate::game::specialist::AttackPrd;
 use crate::game::{
-    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, PseudoRandom, Purpose,
-    Radius, Rider, RiderKind, Riders, Stats, World, wire_id,
+    Category, Entity, HitEffect, Laid, Landed, Modifier, Orphan, Radius, Rider, RiderKind, Riders,
+    Stats, World,
 };
 
 use super::actions::Swing;
@@ -60,10 +61,9 @@ pub(crate) struct InstantAttackSpec {
     /// immediately via `strike_home`.
     pub projectile_speed: Option<Fixed>,
     pub projectile_origin: Option<Vec2>,
-    pub attack_ability: Option<bota_proto::AbilityId>,
-    /// When `Some(inflictor)`, emits a spell-flagged physical hit (`attack: false, spell: true`,
-    /// `striker: None`, `spell_damage_amp_bp`) for abilities such as SF L25 Shadowraze.
-    pub spell_inflictor: Option<Inflictor>,
+    pub inflictor: Option<Inflictor>,
+    pub no_cleave: bool,
+    pub no_crit: bool,
     /// Whether this instant attack breaks attack-breaking invisibility (`reveal_from_attack`).
     pub reveal_attacker: bool,
     /// Whether this instant attack comes from Phantom Assassin's Stifling Dagger (uses
@@ -94,8 +94,9 @@ impl InstantAttackSpec {
             item_potency: None,
             projectile_speed: None,
             projectile_origin: None,
-            attack_ability: None,
-            spell_inflictor: None,
+            inflictor: None,
+            no_cleave: false,
+            no_crit: false,
             reveal_attacker: false,
             is_dagger: false,
             no_lifesteal: false,
@@ -139,6 +140,21 @@ pub(crate) struct Boost {
     pub marksmanship_bonus: i32,
     /// Whether this swing pierces the target's positive base armor (Drow Marksmanship).
     pub ignore_base_armor: bool,
+}
+
+impl Boost {
+    const PLAIN: Self = Self {
+        crit_pct: 100,
+        critical: false,
+        chaos_strike: false,
+        phantom: None,
+        chain: None,
+        split: None,
+        accurate: false,
+        proc: None,
+        marksmanship_bonus: 0,
+        ignore_base_armor: false,
+    };
 }
 
 /// A split shot that went off on a swing: [`Strike::Split`]'s numbers.
@@ -371,8 +387,7 @@ impl World {
         if !self.alive(spec.target)
             || self.is_out_of_world(spec.target)
             || self.stats.get(spec.target).is_some_and(|s| s.invulnerable)
-            || (spec.spell_inflictor.is_none()
-                && !self.attack_form_allows_target(spec.attacker, spec.target))
+            || !self.attack_form_allows_target(spec.attacker, spec.target)
         {
             return;
         }
@@ -384,27 +399,6 @@ impl World {
         };
         let base_damage = self.instant_base_damage(spec, &stats, soldier);
         let class_pct = self.class_pct_of(spec.attacker, spec.target);
-        if let Some(inflictor) = spec.spell_inflictor {
-            let mut hit = Hit::spell(
-                Some(spec.attacker),
-                Some(inflictor),
-                spec.target,
-                base_damage,
-                DamageKind::Physical,
-                stats.spell_damage_amp_bp(DamageKind::Physical),
-            );
-            (hit.amount, hit.effect) = self.class_attack_damage(
-                spec.target,
-                base_damage,
-                class_pct,
-                HitEffect::None,
-                &mut hit.laid,
-            );
-            hit.pierces = spec.true_strike && spec.can_miss;
-            self.hits.push_back(hit);
-            return;
-        }
-
         let swing = self.instant_swing(spec, &stats, base_damage, class_pct, soldier);
         if let Some(speed) = spec.projectile_speed {
             if spec.projectile_origin.is_some() {
@@ -419,7 +413,7 @@ impl World {
                 self.throw_at(spec.attacker, spec.target, swing, speed);
             }
         } else {
-            self.strike_home_attributed(spec.attacker, spec.target, swing, spec.attack_ability);
+            self.strike_home(spec.attacker, spec.target, swing);
         }
     }
 
@@ -453,16 +447,8 @@ impl World {
         let raw_base = match spec.damage_override {
             Some(dmg) => dmg,
             None => {
-                let creep_bonus = if spec.spell_inflictor.is_none() {
-                    self.creep_bonus_damage(spec.attacker, spec.target, stats)
-                } else {
-                    0
-                };
-                let forest_pct = if spec.spell_inflictor.is_none() {
-                    self.spirit_of_the_forest_pct(spec.attacker, spec.target)
-                } else {
-                    0
-                };
+                let creep_bonus = self.creep_bonus_damage(spec.attacker, spec.target, stats);
+                let forest_pct = self.spirit_of_the_forest_pct(spec.attacker, spec.target);
                 stats.damage
                     + stats.base_attack_damage * forest_pct / 100
                     + creep_bonus
@@ -477,7 +463,10 @@ impl World {
             }
         };
         let mut base_damage = raw_base.saturating_add(spec.bonus_flat_damage);
-        if spec.spell_inflictor.is_none() && !soldier {
+        if spec.damage_override.is_none() {
+            base_damage += self.bonus_attack_damage_against(spec.attacker, spec.target);
+        }
+        if !soldier {
             base_damage = base_damage
                 .saturating_add(self.incapacitating_bite_damage(spec.attacker, spec.target))
                 .saturating_add(self.feast_bonus_damage(spec.attacker, spec.target));
@@ -497,48 +486,59 @@ impl World {
         class_pct: i32,
         soldier: bool,
     ) -> Swing {
-        if !spec.proc_modifiers {
-            return self.plain_instant_swing(spec, stats, base_damage, class_pct);
-        }
+        let (attacker, target) = (spec.attacker, spec.target);
         let ranged = spec.projectile_speed.is_some() || stats.projectile_speed.is_some();
-        let striker = self.striker_of(spec.attacker, spec.target, ranged);
-        let force_accurate = spec.true_strike || !spec.can_miss;
-        let effect = if spec.hit_effect == HitEffect::None {
-            self.autocast_quiver(spec.attacker, spec.target)
+        let striker = self.striker_of(attacker, target, ranged);
+        let effect = if spec.proc_modifiers && spec.hit_effect == HitEffect::None {
+            self.autocast_quiver(attacker, target)
         } else {
             spec.hit_effect
         };
-        let potency = self.instant_attack_potency(spec, effect);
-        let boost = self.boost_with_potency(
-            spec.attacker,
-            spec.target,
-            stats,
-            spec.is_dagger,
-            potency,
-            i32::from(spec.min_crit_pct),
-        );
-        let riders = self.attack_riders(
-            spec.attacker,
-            spec.target,
-            stats,
-            (base_damage, class_pct),
-            &boost,
-            None,
-        );
-        let mut laid = self.laid_by(spec.attacker, spec.target, potency);
-        let laid_true_strike = super::item_runtime::laid_has_true_strike(&laid);
-        let pierced = self.roll_pierces(spec.attacker, spec.target, stats, potency);
-        let (crit_pct, critical) = (boost.crit_pct, boost.critical);
-        let tidebringer =
-            self.instant_tidebringer(spec, (base_damage, crit_pct, class_pct), soldier);
-        let post_crit_cleavable = if soldier {
-            0
+        let (boost, mut laid, mut riders, pierced) = if spec.proc_modifiers {
+            let potency = self.instant_attack_potency(spec, effect);
+            let boost = self.boost_with_potency(
+                attacker,
+                target,
+                stats,
+                spec.is_dagger,
+                potency,
+                (!spec.no_crit).then_some(i32::from(spec.min_crit_pct)),
+            );
+            let mut riders = self.attack_riders(
+                attacker,
+                target,
+                stats,
+                (base_damage, class_pct),
+                &boost,
+                None,
+            );
+            riders.serrated_shiv = self.roll_serrated_shiv(attacker, target, potency);
+            (
+                boost,
+                self.laid_by(attacker, target, potency),
+                riders,
+                self.roll_pierces(attacker, target, stats, potency),
+            )
         } else {
-            self.fury_swipes_bonus_damage(spec.attacker, spec.target)
+            (Boost::PLAIN, Laid::NONE, Riders::NONE, Vec::new())
+        };
+        riders.no_cleave = spec.no_cleave;
+        let laid_true_strike = super::item_runtime::laid_has_true_strike(&laid);
+        let tidebringer = if spec.proc_modifiers && !soldier {
+            self.instant_tidebringer(spec, (base_damage, boost.crit_pct, class_pct))
+        } else {
+            None
+        };
+        let bonus = if spec.proc_modifiers && !soldier {
+            self.fury_swipes_bonus_damage(attacker, target)
+        } else {
+            0
         };
         let (damage, effect) = self.class_attack_damage(
             spec.target,
-            base_damage * crit_pct / 100 + boost.marksmanship_bonus + post_crit_cleavable,
+            bota_core::amplify(base_damage, boost.crit_pct.saturating_mul(100))
+                + boost.marksmanship_bonus
+                + bonus,
             class_pct,
             effect,
             &mut laid,
@@ -554,21 +554,27 @@ impl World {
                 ..proc
             }),
             striker,
-            inflictor: None,
+            inflictor: spec.inflictor,
             damage,
-            category: if critical {
+            category: if boost.critical {
                 Category::Critical
             } else {
                 Category::Plain
             },
-            accurate: force_accurate || boost.accurate || boost.chain.is_some() || laid_true_strike,
+            accurate: spec.true_strike
+                || !spec.can_miss
+                || boost.accurate
+                || boost.chain.is_some()
+                || laid_true_strike
+                || riders.serrated_shiv,
             pierced,
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
             effect,
             laid,
             riders,
-            no_lifesteal: soldier || spec.no_lifesteal,
+            echo_slow_item: None,
+            no_lifesteal: soldier || spec.no_lifesteal || !spec.proc_modifiers,
             chaos_strike: boost.chaos_strike,
             vendetta: None,
             tidebringer,
@@ -591,48 +597,14 @@ impl World {
         &mut self,
         spec: InstantAttackSpec,
         (base_damage, crit_pct, class_pct): (i32, i32, i32),
-        soldier: bool,
     ) -> Option<crate::game::TidebringerStrike> {
-        if soldier {
+        if spec.no_cleave {
             return None;
         }
         let mut tide = self.prepare_tidebringer(spec.attacker, spec.target, false)?;
         tide.bonus_damage = (i64::from(tide.bonus_damage) * i64::from(spec.damage_scale_bp)
             / i64::from(rules::NOMINAL_BP)) as i32;
         Some(tide.scaled(base_damage, crit_pct, class_pct))
-    }
-
-    fn plain_instant_swing(
-        &self,
-        spec: InstantAttackSpec,
-        stats: &Stats,
-        damage: i32,
-        class_pct: i32,
-    ) -> Swing {
-        let ranged = spec.projectile_speed.is_some() || stats.projectile_speed.is_some();
-        let striker = self.striker_of(spec.attacker, spec.target, ranged);
-        let accurate = spec.true_strike || !spec.can_miss;
-        let mut laid = Laid::NONE;
-        let (damage, effect) =
-            self.class_attack_damage(spec.target, damage, class_pct, spec.hit_effect, &mut laid);
-        Swing {
-            proc: None,
-            striker,
-            inflictor: None,
-            damage,
-            category: Category::Plain,
-            accurate,
-            pierced: Vec::new(),
-            physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
-            magical_amp_bp: stats.spell_damage_amp_bp(DamageKind::Magical),
-            effect,
-            laid,
-            riders: Riders::NONE,
-            no_lifesteal: true,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
-        }
     }
 
     pub(super) fn attack_riders(
@@ -781,14 +753,7 @@ impl World {
         let illusion = self.wears_illusion(entity);
         // Build 6997: the standard kits of Faceless Void, Slardar and Spirit
         // Breaker never bash with an item, whatever their passive's rank.
-        let excludes_item_bash = !self.drafted_kits.enabled
-            && [
-                bota_proto::AbilityId::TIME_LOCK,
-                bota_proto::AbilityId::BASH_OF_THE_DEEP,
-                bota_proto::AbilityId::GREATER_BASH,
-            ]
-            .into_iter()
-            .any(|bash| self.has_ability_slot(entity, bash));
+        let excludes_item_bash = self.cannot_proc_item_bash(entity);
         let mut index = (usize::MAX, 0);
         for (slot, item, strike) in carried_strikes(self.carried_slots(entity), ranged) {
             index = if index.0 == slot {
@@ -812,6 +777,18 @@ impl World {
             });
         }
         sources
+    }
+
+    fn cannot_proc_item_bash(&self, entity: Entity) -> bool {
+        self.is_tempest_double(entity)
+            || (!self.drafted_kits.enabled
+                && [
+                    bota_proto::AbilityId::TIME_LOCK,
+                    bota_proto::AbilityId::BASH_OF_THE_DEEP,
+                    bota_proto::AbilityId::GREATER_BASH,
+                ]
+                .into_iter()
+                .any(|bash| self.has_ability_slot(entity, bash)))
     }
 
     /// Whether a source of `by`'s hits at `chance_pct` percent this time, on its own
@@ -898,21 +875,15 @@ impl World {
     }
 
     fn rolls_with_odds(&mut self, by: Entity, on: Entity, origin: Origin, odds: Odds) -> bool {
-        if let Origin::Item { slot, .. } = origin {
-            self.bind_item_prd_slot(by, slot);
-        }
-        let odds = self.fortune_proc_odds(by, on, odds);
         let place = origin.place();
-        let rng = &self.rng;
-        let bank = self.prd.get_or_insert_with(by, Default::default);
-        let source = bank.crit.at(place, || {
-            let purpose = match origin {
-                Origin::Ability { .. } => Purpose::Crit,
-                Origin::Item { .. } => Purpose::ItemProc,
-            };
-            PseudoRandom::new(rng.for_unit(purpose, wire_id(by), place as u8))
-        });
-        source.roll(odds)
+        let roll = match origin {
+            Origin::Ability { .. } => AttackPrd::Crit(place, place as u8),
+            Origin::Item { slot, .. } => {
+                self.bind_item_prd_slot(by, slot);
+                AttackPrd::Item(place)
+            }
+        };
+        self.roll_attack_prd(by, on, roll, odds)
     }
 
     /// Whether a source is off its wait: an ability's slot, a strike's own timer (a chain's,
@@ -1059,7 +1030,7 @@ impl World {
         forced_crit: i32,
     ) -> Boost {
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
-        self.boost_with_potency(attacker, on, stats, false, potency, forced_crit)
+        self.boost_with_potency(attacker, on, stats, false, potency, Some(forced_crit))
     }
 
     #[cfg(test)]
@@ -1071,7 +1042,7 @@ impl World {
         is_dagger: bool,
     ) -> Boost {
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
-        self.boost_with_potency(attacker, on, stats, is_dagger, potency, 0)
+        self.boost_with_potency(attacker, on, stats, is_dagger, potency, Some(0))
     }
 
     fn boost_with_potency(
@@ -1081,31 +1052,17 @@ impl World {
         stats: &Stats,
         is_dagger: bool,
         potency: ItemPotency,
-        forced_crit: i32,
+        forced_crit: Option<i32>,
     ) -> Boost {
-        let mut boost = Boost {
-            crit_pct: 100,
-            critical: false,
-            chaos_strike: false,
-            phantom: None,
-            chain: None,
-            split: None,
-            accurate: false,
-            proc: None,
-            marksmanship_bonus: 0,
-            ignore_base_armor: false,
-        };
+        let mut boost = Boost::PLAIN;
         if stats.accuracy != Odds::NEVER {
-            let odds = self.fortune_proc_odds(attacker, on, stats.accuracy);
-            let rng = &self.rng;
-            let bank = self.prd.get_or_insert_with(attacker, Default::default);
-            let source = bank.accuracy.get_or_insert_with(|| {
-                PseudoRandom::new(rng.for_unit(Purpose::Accuracy, wire_id(attacker), 0))
-            });
-            boost.accurate = source.roll(odds);
+            boost.accurate =
+                self.roll_attack_prd(attacker, on, AttackPrd::Accuracy, stats.accuracy);
         }
         let sources = self.sources(attacker);
-        self.resolve_crits(attacker, on, &sources, is_dagger, forced_crit, &mut boost);
+        if let Some(forced_crit) = forced_crit {
+            self.resolve_crits(attacker, on, &sources, is_dagger, forced_crit, &mut boost);
+        }
         self.lose_armageddon_speed(attacker);
         self.apply_marksmanship(attacker, on, &mut boost);
         boost.proc = self.conditional_proc(attacker, on, &sources, potency);
@@ -1137,6 +1094,16 @@ impl World {
                 && self.strike_ready(attacker, on, source)
             {
                 let mult = at_level(&mult_pct, source.origin.level());
+                let mult = match source.origin {
+                    Origin::Item { item, .. } => item_def(item).map_or(mult, |def| {
+                        def.curio_value(
+                            "crit_multiplier",
+                            mult,
+                            self.neutral_potency_mult(attacker),
+                        )
+                    }),
+                    Origin::Ability { .. } => mult,
+                };
                 pool.push(
                     if magic { 100 + mult } else { mult },
                     source.origin.place(),
@@ -1316,17 +1283,12 @@ impl World {
                     true
                 }
                 CritOrigin::HeroPrd(slot, chance, mult) => {
-                    let odds = self.fortune_proc_odds(attacker, on, Odds::percent(chance));
-                    let rng = &self.rng;
-                    let bank = self.prd.get_or_insert_with(attacker, Default::default);
-                    let prd = bank.crit.at(slot, || {
-                        PseudoRandom::new(rng.for_unit(
-                            Purpose::Crit,
-                            wire_id(attacker),
-                            slot as u8,
-                        ))
-                    });
-                    if prd.roll(odds) {
+                    if self.roll_attack_prd(
+                        attacker,
+                        on,
+                        AttackPrd::Crit(slot, slot as u8),
+                        Odds::percent(chance),
+                    ) {
                         boost.crit_pct = mult;
                         boost.critical = true;
                         true
@@ -1620,6 +1582,7 @@ impl World {
             if self.handle_special_bonus_strike(by, on, blow) {
                 continue;
             }
+            let allow_cleave = !blow.riders.no_cleave;
             let totem_cleave = self.modifiers.get(by).and_then(|mods| {
                 mods.active().find_map(|held| match held.kind {
                     ModifierKind::EnchantTotem { cleave_pct, .. } => Some(i32::from(cleave_pct)),
@@ -1630,7 +1593,7 @@ impl World {
                 self.remove_modifiers_where(by, crate::game::RemovalReason::Consumed, |held| {
                     matches!(held.kind, ModifierKind::EnchantTotem { .. })
                 });
-                if self.foes(by, on) && cleave_pct > 0 && !self.wears_illusion(by) {
+                if allow_cleave && self.foes(by, on) && cleave_pct > 0 && !self.wears_illusion(by) {
                     self.cleave_cone(
                         by,
                         Inflictor::Ability(bota_proto::AbilityId::ENCHANT_TOTEM),
@@ -1691,15 +1654,12 @@ impl World {
                 }
                 continue;
             }
-            // Mist Coil's attack, Kez's Echo Slash, and Void Spirit's Astral Step never cleave.
-            let allow_cleave = blow.effect != HitEffect::MistCoilAttack
-                && !matches!(
-                    blow.inflictor,
-                    Some(Inflictor::Ability(
-                        AbilityId::ECHO_SLASH | AbilityId::ASTRAL_STEP
-                    ))
-                );
-            self.on_attack_landed_echo_sabre(by, on);
+            if let Some(item) = blow.riders.echo_slow_item {
+                self.on_attack_landed_echo_sabre(by, on, item);
+            }
+            if blow.riders.serrated_shiv {
+                self.land_serrated_shiv(by, on);
+            }
             self.lifesteal(by, on, blow.stolen, blow.kind);
             self.apply_attack_heal(by, on, blow.dealt);
             self.on_mortal_strike_landed(by, on, blow);
@@ -1717,7 +1677,7 @@ impl World {
             }
             self.on_attack_resolved_shredder(by, on);
             if blow.inflictor != Some(Inflictor::Ability(bota_proto::AbilityId::HEADSHOT)) {
-                self.return_attack(by, on, blow.dealt);
+                self.return_attack(by, on, blow);
                 self.on_attack_landed_counter_helix(by, on);
                 self.on_attack_landed_headshot(by, on);
                 self.on_attack_landed_witchcraft(by, on);
@@ -2103,7 +2063,7 @@ impl World {
     /// Deals back to `attacker` what the items `victim` carries return of an attack that landed
     /// on it (Blade Mail passive / Chipped Vest): deduplicated per `ItemId` so multiple copies
     /// of the same item (e.g. 2x Blade Mail) never stack passive return.
-    fn return_attack(&mut self, attacker: Entity, victim: Entity, dealt: i32) {
+    fn return_attack(&mut self, attacker: Entity, victim: Entity, blow: &Landed) {
         if self.wears_illusion(victim)
             || self.structure(attacker)
             || !self.foes(victim, attacker)
@@ -2111,6 +2071,7 @@ impl World {
         {
             return;
         }
+        self.return_ice_armor(attacker, victim);
         let from_hero = self.kind.get(attacker) == Some(&UnitKind::Hero);
         let mut seen = [ItemId(0); rules::INVENTORY_SLOTS + 1];
         let mut seen_len = 0usize;
@@ -2130,8 +2091,8 @@ impl World {
             } else {
                 carried.attack_return_creep
             };
-            let pct = if carried.attack_return_pct > 0 && dealt > 0 {
-                (i64::from(dealt) * i64::from(carried.attack_return_pct) / 100)
+            let pct = if carried.attack_return_pct > 0 && blow.dealt > 0 {
+                (i64::from(blow.dealt) * i64::from(carried.attack_return_pct) / 100)
                     .clamp(0, i64::from(i32::MAX)) as i32
             } else {
                 0
@@ -2142,18 +2103,53 @@ impl World {
                     Some(victim),
                     attacker,
                     amount,
-                    DamageKind::Physical,
+                    blow.kind,
                     Some(Inflictor::Item(item)),
                 );
             }
         }
     }
 
+    fn return_ice_armor(&mut self, attacker: Entity, victim: Entity) {
+        const OGRE_ICE_ARMOR: AbilityId = NeutralAbility::IceArmor.id();
+        if self
+            .stats
+            .get(attacker)
+            .is_none_or(|stats| stats.projectile_speed.is_some())
+        {
+            return;
+        }
+        let source = self
+            .working_modifiers(victim)
+            .find(|held| held.inflictor == Some(Inflictor::Ability(OGRE_ICE_ARMOR)))
+            .and_then(|held| held.source);
+        let Some(source) = source else {
+            return;
+        };
+        let (move_speed_pct, attack_speed, ticks) =
+            bota_core::ogre_ice_armor_slow(self.carried_level(source, OGRE_ICE_ARMOR));
+        self.apply_ability_stat_mod(
+            attacker,
+            ModifierKind::stat_mod(
+                bota_proto::EffectId::SLOWED,
+                bota_core::StatDelta {
+                    move_speed_pct: move_speed_pct as i16,
+                    attack_speed: attack_speed as i16,
+                    ..bota_core::StatDelta::ZERO
+                },
+                bota_core::ModFlags::NONE,
+            ),
+            Some(source),
+            OGRE_ICE_ARMOR,
+            Some(ticks),
+        );
+    }
+
     /// Active damage reflection (Blade Mail): returns `damage_return_pct`% of pre-reduction
     /// non-reflected, non-removal damage back to the attacker as the same damage kind.
     pub(crate) fn return_active_damage(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.reflected || blow.removal || blow.outgoing <= 0 {
+            if blow.reflected || blow.removal || blow.raw_amount <= 0 {
                 continue;
             }
             let Some(attacker) = blow.source.filter(|&by| self.entities.contains(by)) else {
@@ -2175,7 +2171,7 @@ impl World {
             if return_pct <= 0 {
                 continue;
             }
-            let amount = (i64::from(blow.outgoing) * i64::from(return_pct) / 100)
+            let amount = (i64::from(blow.raw_amount) * i64::from(return_pct) / 100)
                 .clamp(0, i64::from(i32::MAX)) as i32;
             if amount <= 0 {
                 continue;

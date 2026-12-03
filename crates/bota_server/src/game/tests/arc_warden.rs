@@ -529,6 +529,28 @@ fn a_double_without_the_shard_wears_no_rune() {
 // Tempest Double
 
 #[test]
+fn skull_basher_rolls_for_arc_warden_and_skips_his_double() {
+    let mut fx = fixture(1, 1, 1, 3);
+    let basher = give_item_key(&mut fx.world, fx.hero, 0, "item_basher");
+    let double = summon_double(&mut fx);
+    assert_eq!(
+        fx.world.inventory.get(double).unwrap().slots[0].unwrap().id,
+        basher
+    );
+
+    for (attacker, expected) in [(fx.hero, true), (double, false)] {
+        let stats = stats_of(&fx.world, attacker);
+        let bashed = (0..64).any(|_| {
+            fx.world
+                .boost_of_attack(attacker, fx.foe, &stats, false)
+                .proc
+                .is_some_and(|proc| proc.inflictor == Inflictor::Item(basher))
+        });
+        assert_eq!(bashed, expected, "Basher result for {attacker:?}");
+    }
+}
+
+#[test]
 fn tempest_double_copies_level_ranks_talents_and_clears_cooldowns() {
     let mut fx = fixture(2, 3, 1, 2);
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[1].cooldown = 99;

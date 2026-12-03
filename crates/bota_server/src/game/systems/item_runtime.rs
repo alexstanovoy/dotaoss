@@ -11,8 +11,8 @@ mod state;
 mod vision;
 
 pub(super) use attacks::{
-    accepts_mr_potency, apply_mana_burn, decaying_step_pct, laid_has_true_strike,
-    passive_attack_cooldown,
+    apply_mana_burn, decaying_step_pct, laid_has_true_strike, passive_attack_cooldown,
+    true_strike_from_debuffs,
 };
 pub use charges::{GroundDistiller, ItemWaveDState};
 pub(crate) use special::rapier_muted_for;

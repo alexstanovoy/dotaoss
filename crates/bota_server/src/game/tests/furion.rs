@@ -238,7 +238,7 @@ fn force_of_nature_summons_treants_talents_and_reset_hero() {
     let percent = f.world.spirit_of_the_forest_pct(treants[0], f.foe);
     assert!(percent > 0);
     assert_eq!(percent + 4, f.world.spirit_of_the_forest_pct(f.hero, f.foe));
-    let expected = t_stats.damage + t_stats.base_attack_damage * percent / 100;
+    let expected = t_stats.damage + t_stats.base_attack_damage * percent / 100 + 60;
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec::plain(treants[0], f.foe));
     assert_eq!(f.world.hits.pop_back().unwrap().amount, expected);

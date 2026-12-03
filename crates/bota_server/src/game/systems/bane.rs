@@ -691,13 +691,7 @@ impl World {
                 raw: drain_raw.max(0),
             };
             let taken = self.drain_mana(g.victim, drain);
-            if taken > Fixed::ZERO
-                && self.alive(g.caster)
-                && let Some(c_max) = self.stats.get(g.caster).map(|s| s.max_mana)
-                && let Some(c_mana) = self.mana.get_mut(g.caster)
-            {
-                c_mana.mana = (c_mana.mana + taken).min(c_max);
-            }
+            self.restore_mana_from_ability(g.caster, g.caster, Ab::FIENDS_GRIP, taken);
         }
     }
 
@@ -775,22 +769,7 @@ impl World {
                     self.lv_int(caster, &BANE_BRAIN_SAP_V.shard_secondary_target_heal_pct, 0)
                 };
                 let amount = (i64::from(blow.amount) * i64::from(heal_pct) / 100) as i32;
-                let healed = super::restoration::heal(
-                    caster,
-                    Fixed::from_int(amount),
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
-                );
-                if healed > Fixed::ZERO {
-                    self.tell_healed(
-                        (caster, Inflictor::Ability(Ab::BRAIN_SAP)),
-                        caster,
-                        healed.to_int(),
-                        0,
-                    );
-                }
+                self.heal_from_ability(caster, caster, Ab::BRAIN_SAP, Fixed::from_int(amount));
             }
         }
     }

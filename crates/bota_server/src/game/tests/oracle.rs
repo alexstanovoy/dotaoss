@@ -406,7 +406,8 @@ fn false_promise_strong_dispels_delays_damage_doubles_heals_and_resolves_cleanly
     assert_eq!(fx.hp(ally).to_int(), hp_at_fp);
 
     // Heal 350 during False Promise -> doubled to 700, net = +200 -> survives > 450 HP!
-    crate::game::systems::restoration::heal(
+    crate::game::systems::restoration::heal_from(
+        None,
         ally,
         Fixed::from_int(350),
         None,
@@ -763,7 +764,8 @@ fn promise_banked_healing_cannot_settle_through_ice_blast() {
     );
     let hp = Fixed::from_int(300);
     fx.world.health.get_mut(hero).unwrap().hp = hp;
-    crate::game::systems::restoration::heal(
+    crate::game::systems::restoration::heal_from(
+        None,
         hero,
         Fixed::from_int(200),
         None,

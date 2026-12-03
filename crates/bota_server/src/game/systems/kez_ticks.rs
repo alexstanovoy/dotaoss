@@ -261,7 +261,8 @@ impl World {
             let share = i64::from(max_hp) * i64::from(milli_pct) / 100_000;
             let mut slash = super::strike::InstantAttackSpec::with_procs(owner, victim);
             slash.damage_override = Some(damage.saturating_add(i32::try_from(share).unwrap_or(0)));
-            slash.attack_ability = Some(Ab::RAPTOR_DANCE);
+            slash.inflictor = Some(bota_proto::Inflictor::Ability(Ab::RAPTOR_DANCE));
+            slash.no_cleave = true;
             self.perform_instant_attack(slash);
         }
     }

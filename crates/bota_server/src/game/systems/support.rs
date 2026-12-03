@@ -88,15 +88,12 @@ impl World {
         interval: u32,
     ) {
         let with = Inflictor::Item(item);
-        let (health, mana) = self.refill_pools(
+        self.restore_pools(
             user,
             target,
-            if locked { 0 } else { support.health },
-            support.mana,
+            (if locked { 0 } else { support.health }, support.mana),
+            Some(with),
         );
-        if health > 0 || mana > 0 {
-            self.tell_healed((user, with), target, health, mana);
-        }
         let grants = if target == user && !support.self_grants.is_empty() {
             support.self_grants
         } else {
@@ -222,9 +219,15 @@ impl World {
             self.dispel(target, Dispel::Buffs, DispelPower::Basic);
         }
         if template.temp_mana > 0
-            && let Some(pool) = self.mana.get_mut(target)
+            && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
         {
-            pool.mana += bota_proto::Fixed::from_int(template.temp_mana);
+            let restored = self.restore_mana_via(
+                target,
+                bota_proto::Fixed::from_int(template.temp_mana),
+                super::restoration::ManaRestore::Temporary,
+            );
+            *amount = restored.to_int();
+            self.tell_healed((user, with), target, 0, *amount);
         }
         self.put_modifier(
             target,

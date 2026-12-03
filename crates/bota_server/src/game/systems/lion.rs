@@ -284,19 +284,9 @@ impl World {
         }
     }
 
-    fn transfer_mana(&mut self, from: Entity, to: Entity, amount: Fixed) {
-        let amount = super::applied::mana_loss_after(amount, self.mana_loss_rate(from));
-        let taken = self.mana.get_mut(from).map_or(Fixed::ZERO, |mp| {
-            let take = mp.mana.min(amount).max(Fixed::ZERO);
-            mp.mana -= take;
-            take
-        });
-        if taken > Fixed::ZERO
-            && let Some(max_mp) = self.stats.get(to).map(|s| s.max_mana)
-            && let Some(mp) = self.mana.get_mut(to)
-        {
-            mp.restore(taken, max_mp);
-        }
+    fn transfer_mana(&mut self, caster: Entity, from: Entity, to: Entity, amount: Fixed) {
+        let taken = self.drain_mana(from, amount);
+        self.restore_mana_from_ability(caster, to, AbilityId::MANA_DRAIN, taken);
     }
 
     /// Runs one tick of an active Mana Drain channel (`false` breaks the channel).
@@ -338,7 +328,7 @@ impl World {
             let ab = AbilityId::MANA_DRAIN;
             state.targets.retain(|&t| {
                 if state.ally {
-                    self.transfer_mana(caster, t, pulse);
+                    self.transfer_mana(caster, caster, t, pulse);
                     return true;
                 }
                 if self.destroy_illusion_on_spell(caster, t, Inflictor::Ability(ab)) {
@@ -349,7 +339,7 @@ impl World {
                     self.take_modifier(t, k, Some(caster));
                     return false;
                 }
-                self.transfer_mana(t, caster, pulse);
+                self.transfer_mana(caster, t, caster, pulse);
                 let move_pct = self.mana_drain_move_pct(t, state.slow_pct, false);
                 let k = ModifierKind::ManaDrain {
                     move_pct,

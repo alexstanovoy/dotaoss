@@ -368,7 +368,7 @@ fn a_lit_watcher_credits_its_lighter_past_death_until_it_is_put_out() {
     assert!(!audit.seen_without_wards_or_watchers);
     assert_eq!(audit.marginal_sources, vec![source]);
     let lighter = world.seats[1].unit.expect("standing");
-    world.kill_by_hp_removal_from(None, lighter);
+    world.kill_by_hp_removal_from(None, lighter, None);
     world.settle();
     assert!(!world.alive(lighter));
     assert_eq!(

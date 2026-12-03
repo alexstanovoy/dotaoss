@@ -160,23 +160,21 @@ impl World {
         }
         let n = count.min(64) as i64;
         let mana_milli = i64::from(self.lv(by, &SHREDDER_EXPOSURE_THERAPY_V.mana_restore, 0).0);
-        if mana_milli > 0
-            && let Some(max_mana) = self.stats.get(by).map(|s| s.max_mana)
-            && let Some(pool) = self.mana.get_mut(by)
-        {
-            let gain_raw = (mana_milli * n * i64::from(Fixed::ONE.raw) / 1000) as i32;
-            pool.mana = (pool.mana + Fixed { raw: gain_raw }).min(max_mana);
-        }
+        let gain_raw = (mana_milli * n * i64::from(Fixed::ONE.raw) / 1000) as i32;
+        self.restore_mana_from_ability(
+            by,
+            by,
+            AbilityId::EXPOSURE_THERAPY,
+            Fixed { raw: gain_raw },
+        );
         let hp_per_tree = self.lv_int(by, &SHREDDER_EXPOSURE_THERAPY_V.health_restore, 0);
         if hp_per_tree > 0 {
             let heal_amt = hp_per_tree.saturating_mul(n as i32);
-            super::restoration::heal(
+            self.heal_from_ability(
                 by,
+                by,
+                AbilityId::EXPOSURE_THERAPY,
                 Fixed::from_int(heal_amt),
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
             );
         }
     }

@@ -1,8 +1,8 @@
 //! Item debuffs, attack passives, and cooldowns shared across item families.
 
 use bota_core::{
-    ItemDef, ItemPotency, ModFlags, ModifierKind, OnAttack, PurgeSpec, SpellCastProc, StatDelta,
-    UseSpec, item_def, rules,
+    ItemDef, ModFlags, ModifierKind, OnAttack, PurgeSpec, SpellCastProc, StatDelta, UseSpec,
+    item_def, rules,
 };
 use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, ItemId, Target, UnitKind};
 
@@ -47,7 +47,7 @@ pub(in crate::game::systems) fn apply_mana_burn(
         if spell_immune && !laid.pierces_immunity {
             continue;
         }
-        if !laid.affects.takes(struck_foe, struck_kind) {
+        if !laid.takes(struck_foe, struck_kind) {
             continue;
         }
         let burn = laid.mana_burn_at(blow.laid.potency);
@@ -320,6 +320,9 @@ impl World {
         } else {
             (i64::from(laid.dps) * beat / tps) as i32
         };
+        let amount = laid
+            .building_effectiveness(self.structure(on))
+            .scale(amount);
         if amount <= 0 {
             return;
         }
@@ -411,29 +414,28 @@ impl World {
     }
 }
 
-/// Checks whether `potency` is sufficient to apply or refresh a `LaidMagicResist` debuff.
-pub(in crate::game::systems) fn accepts_mr_potency(
-    worn: Option<ItemPotency>,
-    incoming: ItemPotency,
+pub(in crate::game::systems) fn true_strike_from_debuffs(
+    mods: &crate::game::Modifiers,
+    attacker: Entity,
+    spell_immune: bool,
 ) -> bool {
-    worn.is_none_or(|p| incoming >= p)
+    mods.working(spell_immune).any(|held| {
+        held.kind.effect_id() == EffectId::BLOODTHORN_DEBUFF && held.source == Some(attacker)
+    })
 }
 
 impl World {
-    /// grants `ECHO_SABRE_HASTE` (+490 AS) for the follow-up strike and starts cooldown.
-    /// Echo Strike grants attack speed for the follow-up swing to a melee real hero.
-    /// The movement slow is applied only in [`Self::on_attack_landed_echo_sabre`] when an attack lands.
-    pub(crate) fn trigger_echo_strike(&mut self, attacker: Entity, target: Entity) {
-        if let Some(mods) = self.modifiers.get_mut(attacker)
-            && let Some(haste) = mods
-                .0
-                .iter_mut()
-                .find(|m| m.kind.effect_id() == EffectId::ECHO_SABRE_HASTE)
-        {
-            // Keep active through this tick's `land_strikes` so the follow-up hit can apply slow,
-            // then expire at the start of the next tick before another attack cycle advances.
-            haste.ticks_left = Some(1);
-            return;
+    /// Starts the follow-up's haste and captures the slow on the triggering swing.
+    pub(crate) fn trigger_echo_strike(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+    ) -> Option<ItemId> {
+        if self.has_effect(attacker, EffectId::ECHO_SABRE_HASTE) {
+            self.remove_modifiers_where(attacker, crate::game::RemovalReason::Consumed, |held| {
+                held.kind.effect_id() == EffectId::ECHO_SABRE_HASTE
+            });
+            return None;
         }
         if !self.is_non_illusion_hero(attacker)
             || self
@@ -442,7 +444,7 @@ impl World {
                 .is_none_or(|s| s.projectile_speed.is_some())
             || !self.proc_target(attacker, target)
         {
-            return;
+            return None;
         }
         if self
             .item_wave_c
@@ -450,14 +452,11 @@ impl World {
             .iter()
             .any(|&(e, cd)| e == attacker && cd > 0)
         {
-            return;
+            return None;
         }
-        let Some((item, spec)) = self
+        let (item, spec) = self
             .proc_items(attacker)
-            .find_map(|def| def.echo_strike.map(|spec| (def.id, spec)))
-        else {
-            return;
-        };
+            .find_map(|def| def.echo_strike.map(|spec| (def.id, spec)))?;
         let cd = self.cooldown_after_rate(attacker, spec.cooldown_ticks);
         if let Some(entry) = self
             .item_wave_c
@@ -481,24 +480,16 @@ impl World {
         };
         self.put_item_modifier(attacker, item, attacker, haste, 45);
         self.ensure_stats(attacker);
+        Some(item)
     }
 
     /// Applies Echo Sabre / Harpoon movement slow strictly on landed attacks (never on missed swings).
-    pub(crate) fn on_attack_landed_echo_sabre(&mut self, attacker: Entity, target: Entity) {
-        let item = self.modifiers.get(attacker).and_then(|mods| {
-            mods.active().find_map(|m| {
-                (m.kind.effect_id() == EffectId::ECHO_SABRE_HASTE)
-                    .then_some(m.inflictor)
-                    .flatten()
-                    .and_then(|inf| match inf {
-                        Inflictor::Item(id) => Some(id),
-                        Inflictor::Ability(_) => None,
-                    })
-            })
-        });
-        let Some(item) = item else {
-            return;
-        };
+    pub(crate) fn on_attack_landed_echo_sabre(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        item: ItemId,
+    ) {
         let Some(spec) = item_def(item).and_then(|def| def.echo_strike) else {
             return;
         };

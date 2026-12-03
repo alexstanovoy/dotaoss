@@ -15,9 +15,9 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::game::specialist::AttackPrd;
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, InstantAttackSpec, Landed, PseudoRandom, Purpose,
-    RemovalReason, UnitOrder, World, wire_id,
+    CooldownAdjust, Dispel, DispelPower, InstantAttackSpec, Landed, RemovalReason, UnitOrder, World,
 };
 use bota_core::heroes::pangolier::data::{
     PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V, PANGOLIER_GYROSHELL_V, PANGOLIER_LUCKY_SHOT_V,
@@ -469,13 +469,7 @@ impl World {
         let idx = usize::from(lvl - 1);
         let d = &PANGOLIER_LUCKY_SHOT_V;
         let chance = self.lv_int(by, &d.chance_pct, idx).clamp(0, 100) as u8;
-        let odds = self.fortune_proc_odds(by, on, Odds::percent(chance));
-        let rng = &self.rng;
-        let bank = self.prd.get_or_insert_with(by, Default::default);
-        let prd = bank.lucky_shot.get_or_insert_with(|| {
-            PseudoRandom::new(rng.for_unit(Purpose::LuckyShot, wire_id(by), 0))
-        });
-        if !prd.roll(odds) {
+        if !self.roll_attack_prd(by, on, AttackPrd::LuckyShot, Odds::percent(chance)) {
             return;
         }
         let dur = self.lv_ticks(by, &d.duration, idx);

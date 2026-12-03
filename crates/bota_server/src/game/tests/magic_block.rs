@@ -287,7 +287,9 @@ fn positive_hostile_damage_mutes_blink_for_ninety_ticks_with_octarine() {
     assert!(world.stats.get(fx.hero).unwrap().cooldown_rate_bp < rules::NOMINAL_BP);
     world.push_hit(Some(fx.foe), fx.hero, 40, DamageKind::Pure, None);
     world.step();
-    assert_eq!(slot_of(world, fx.hero, 0).unwrap().cooldown, 90);
+    let blink = slot_of(world, fx.hero, 0).unwrap();
+    assert_eq!(blink.damage_mute, 90);
+    assert_eq!(blink.cooldown, 0);
 }
 
 #[test]

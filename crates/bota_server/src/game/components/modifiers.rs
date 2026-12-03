@@ -710,7 +710,9 @@ fn stack_policy(kind: ModifierKind) -> StackPolicy {
             stacks_independently: true,
             ..
         } => return StackPolicy::Multiple,
-        ModifierKind::BattleHunger { .. } | ModifierKind::PackHunterMark { .. } => {
+        ModifierKind::BattleHunger { .. }
+        | ModifierKind::CounterHelixDamageReduction { .. }
+        | ModifierKind::PackHunterMark { .. } => {
             return StackPolicy::PerSource;
         }
         ModifierKind::Spell { ability, .. } if ability.per_source() => {

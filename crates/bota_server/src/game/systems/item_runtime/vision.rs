@@ -149,7 +149,9 @@ impl World {
         backstab: Option<(i32, u32, Option<ItemId>)>,
         potency: bota_core::ItemPotency,
     ) -> i32 {
-        let Some((damage, break_ticks, item)) = backstab else {
+        let Some((damage, break_ticks, item)) = backstab
+            .filter(|_| !self.structure(target) && self.kind.get(target) != Some(&UnitKind::Ward))
+        else {
             return 0;
         };
         if break_ticks > 0 && self.living_unit(target) {

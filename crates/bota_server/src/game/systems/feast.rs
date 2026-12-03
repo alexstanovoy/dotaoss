@@ -7,7 +7,7 @@
 //! phase on the next tick.
 
 use bota_core::{ModifierKind, Talent, kind_def, rules};
-use bota_proto::{AbilityId, Inflictor, UnitKind};
+use bota_proto::{AbilityId, Fixed, Inflictor, UnitKind};
 
 use crate::game::{Feast, FeastPhase, Fed, Modifier, World};
 
@@ -177,7 +177,12 @@ impl World {
             let heal = i32::try_from(taken)
                 .unwrap_or(i32::MAX)
                 .saturating_mul(rules::TALENT_FEAST_HEAL_PER_SOUL);
-            self.refill_pools(caster, caster, heal, 0);
+            self.heal_from_ability(
+                caster,
+                caster,
+                AbilityId::FEAST_OF_SOULS,
+                Fixed::from_int(heal),
+            );
         }
         self.show_feast_souls(caster, feast.souls());
         self.feast.insert(caster, feast);

@@ -581,7 +581,8 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// Pinned fingerprints across `dota+default`, `demo+default`, and `dota+solo_mid`.
 /// Re-recorded for Dota 7.42a parity (build 6997, unified mechanics and retired IDs).
 /// Wire version 2 updates the encoded stream and final digests. The world checkpoints
-/// are the original ECS state hashes.
+/// retain the base ECS hashes. Wave 3B also updates the streams for damage mute
+/// and attributed restoration.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -633,18 +634,18 @@ const PINS: [Pinned; 7] = [
         checkpoints: &[
             (1500, 0xbcab_161d_d1d6_2b67, 0x8a97_3d36_f75d_5d5b),
             (3000, 0xd9a2_6fe5_28fd_e104, 0x4a8d_bf4c_9372_5b97),
-            (4500, 0xc3ac_f442_58f7_a9fc, 0x6597_c884_ac8f_287e),
-            (6000, 0x6321_a101_f1a5_beee, 0x8fc6_bdeb_24c8_360a),
-            (7500, 0x3bef_20b2_5e5c_fa09, 0x048b_a441_3f9a_bba1),
-            (9000, 0x88ea_7931_155c_fba6, 0x533e_2090_fb53_529f),
-            (10500, 0x3271_58a7_c491_6eb9, 0x88a1_0a49_47eb_8375),
-            (12000, 0x3cec_0e27_bca9_0a09, 0xc8de_bcfe_4d9f_78a6),
-            (13500, 0x0e52_1fa1_6500_51e6, 0xa839_1a7d_fbf4_fcba),
-            (15000, 0x95c8_048d_573a_49aa, 0x8fea_668d_60b4_49a4),
-            (16500, 0x378c_65b0_5e01_bd50, 0xf899_6e59_5457_d8c5),
-            (18000, 0x50d0_0806_f51b_1758, 0x5ea0_4f41_17d7_5f7b),
+            (4500, 0xc3ac_f442_58f7_a9fc, 0x009b_091d_e9f6_b2c8),
+            (6000, 0x6321_a101_f1a5_beee, 0x7c2a_83a9_ebbc_351c),
+            (7500, 0x3bef_20b2_5e5c_fa09, 0x2e42_2f06_8483_e74f),
+            (9000, 0x88ea_7931_155c_fba6, 0x4e1b_f44a_357c_9cf9),
+            (10500, 0x3271_58a7_c491_6eb9, 0xda8f_25a0_cd60_4529),
+            (12000, 0x3cec_0e27_bca9_0a09, 0x3c0c_3458_f31b_df42),
+            (13500, 0x0e52_1fa1_6500_51e6, 0xb91e_fe73_c09c_47ae),
+            (15000, 0x95c8_048d_573a_49aa, 0x3293_f3c1_5402_96b6),
+            (16500, 0x378c_65b0_5e01_bd50, 0x361f_67e8_4ae5_8e89),
+            (18000, 0x50d0_0806_f51b_1758, 0x6893_d512_c5bb_e15f),
         ],
-        last: 0x21b0_a717_c074_ebb4,
+        last: 0xbc3b_8b47_e5d1_fc88,
     },
     Pinned {
         map: MapId(1),
@@ -654,18 +655,18 @@ const PINS: [Pinned; 7] = [
         checkpoints: &[
             (1500, 0x98d7_aed2_cafb_95e1, 0xb5c7_603b_6475_102a),
             (3000, 0x2fee_1608_0b9f_7d23, 0x1aa3_b6fd_c1fe_5b6a),
-            (4500, 0x9ed5_7cb5_2e7e_459c, 0x467b_3362_b381_a5bb),
-            (6000, 0x6b35_96d3_311d_ea0e, 0xfb75_404e_2a42_150f),
-            (7500, 0x6ed5_dda6_799c_38ce, 0x6315_1499_2fa9_0637),
-            (9000, 0x8844_2bc7_abd3_077c, 0x5d9c_247f_e137_2ae2),
-            (10500, 0xac82_3fd4_680b_c0a6, 0xb7a9_ce59_0595_02bc),
-            (12000, 0xadf1_fa48_2743_7664, 0x951b_7f40_c372_4d7b),
-            (13500, 0x4936_2d7d_26c4_c9c5, 0x8ff1_638d_2182_d08b),
-            (15000, 0xb6e0_e061_8643_7695, 0xd779_b957_7e3a_f9bd),
-            (16500, 0x85b7_6337_122b_bec8, 0xf2f9_0c09_a9db_c359),
-            (18000, 0x920e_3e96_0aaa_e16d, 0x1eed_60cb_201a_4311),
+            (4500, 0x9ed5_7cb5_2e7e_459c, 0x6e7b_282a_c900_bbcd),
+            (6000, 0x6b35_96d3_311d_ea0e, 0x9aa4_b469_9a01_a3cb),
+            (7500, 0x6ed5_dda6_799c_38ce, 0x3744_af20_8f4c_9d6b),
+            (9000, 0x8844_2bc7_abd3_077c, 0x2b4e_bac6_29b4_c52e),
+            (10500, 0xac82_3fd4_680b_c0a6, 0x2e6c_54f8_560b_01f0),
+            (12000, 0xadf1_fa48_2743_7664, 0xa28e_d922_ac88_cc65),
+            (13500, 0x4936_2d7d_26c4_c9c5, 0x1aba_24f8_cb4e_2629),
+            (15000, 0xb6e0_e061_8643_7695, 0xe6aa_6416_1616_c262),
+            (16500, 0x85b7_6337_122b_bec8, 0x4542_e867_7b20_ce68),
+            (18000, 0x920e_3e96_0aaa_e16d, 0xb878_babb_7025_8762),
         ],
-        last: 0x2f7f_acb6_9112_43c5,
+        last: 0xb4e9_f44f_6ea0_acae,
     },
     Pinned {
         map: MapId(0),

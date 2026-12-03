@@ -1514,7 +1514,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .max(Fixed::from_int(tg.attack_range.value.levels[0].int()));
             }
         }
-        self.now.armor -= self.sums.laid_armor_cut;
+        self.now.armor -= effective_blight_armor_cut(self.working.iter());
         self.sums.pace.change_bp(-self.sums.laid_slow_bp);
         if let Some(march) = self.cx.march.get(self.entity) {
             let slow_bp = rules::lane_creep_out_of_lane_slow_bp(march.off_lane_ticks);
@@ -2987,7 +2987,6 @@ struct Sums {
     hp_regen_amp_pct: i32,
     mana_regen_amp_pct: i32,
     /// Strongest corruption armor reduction laid by attack items (Blight Stone / OoC / Desolator).
-    laid_armor_cut: Fixed,
     /// Basis points of pace lost to the strongest of what attacks laid, added to other slows.
     laid_slow_bp: i32,
     laid_attack_slow: i32,
@@ -3024,7 +3023,6 @@ impl Sums {
             restoration_redirect_pct: 0,
             hp_regen_amp_pct: 0,
             mana_regen_amp_pct: 0,
-            laid_armor_cut: Fixed::ZERO,
             laid_slow_bp: 0,
             laid_attack_slow: 0,
             kill_stack_cap: 0,
@@ -3105,6 +3103,18 @@ fn stone_caller_damage_bp(
         0
     };
     (unused * per_stone + refreshed) / 10
+}
+
+pub(super) fn effective_blight_armor_cut<'a>(mods: impl Iterator<Item = &'a Modifier>) -> Fixed {
+    mods.filter_map(|held| {
+        let ModifierKind::Laid { item, potency, .. } = held.kind else {
+            return None;
+        };
+        item_def(item)?.on_attack.map(|laid| laid.armor_at(potency))
+    })
+    .max()
+    .unwrap_or(Fixed::ZERO)
+    .max(Fixed::ZERO)
 }
 
 /// The attack damage as Dota adds it up (Liquipedia, *Attack Damage*: the
@@ -3683,9 +3693,6 @@ fn fold_modifier(
         }
         ModifierKind::Laid { item, potency, .. } => {
             if let Some(laid) = item_def(item).and_then(|def| def.on_attack) {
-                sums.laid_armor_cut = sums
-                    .laid_armor_cut
-                    .max(laid.armor_at(potency).max(Fixed::ZERO));
                 let slow = laid.slow_bp_at(wearer.ranged, potency);
                 sums.laid_slow_bp = sums.laid_slow_bp.max(slow.clamp(0, rules::NOMINAL_BP));
                 let as_slow = laid.attack_slow_at(wearer.ranged, potency);
@@ -3817,10 +3824,6 @@ fn fold_modifier(
             facing_away: true,
             ..
         } => sums.pace.change(-i32::from(slow_pct)),
-        ModifierKind::CounterHelixDamageReduction { stacks } => {
-            sums.outgoing_attack_pct -=
-                i32::from(stacks) * rules::COUNTER_HELIX_SCEPTER_DAMAGE_REDUCTION_PCT;
-        }
         ModifierKind::Counter { effect, count } => match effect {
             EffectId::CULLING_BLADE_PERMANENT => {
                 now.armor += kept(

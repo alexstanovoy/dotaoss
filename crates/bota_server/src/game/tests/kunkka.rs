@@ -489,7 +489,7 @@ fn admirals_rum_innate_triggers_below_threshold_absorbs_and_delays_non_lethally(
 }
 
 #[test]
-fn admirals_rum_threshold_requires_enemy_hero_damage() {
+fn admirals_rum_ignores_allies_lane_creeps_and_hp_removal() {
     let mut f = HeroTestFixture::new(HeroId::KUNKKA, 1400);
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::LION, (1200, 0));
     let creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(1800, 0));

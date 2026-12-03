@@ -116,10 +116,7 @@ impl World {
         }
         let pct = self.invoked_int(blast.owner, &d::INVOKER_EMP_V.self_mana_restore_pct);
         let restored = burned_total.scale_pct(pct);
-        let cap = self.stats.get(blast.owner).map(|s| s.max_mana);
-        if let (Some(pool), Some(cap)) = (self.mana.get_mut(blast.owner), cap) {
-            pool.mana = (pool.mana + restored).min(cap);
-        }
+        self.restore_mana_from_ability(blast.owner, blast.owner, Ab::EMP, restored);
     }
 
     /// Ground sight left by a landed spell.

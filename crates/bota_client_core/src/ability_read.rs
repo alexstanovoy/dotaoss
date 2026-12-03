@@ -1103,6 +1103,7 @@ fn strike_value(strike: Strike, key: &str, level: u8) -> Option<Dec> {
 }
 
 fn buff_value(buff: Buff, key: &str, level: u8) -> Option<Dec> {
+    let has = |stat| buff.stats.iter().any(|(held, _)| *held == stat);
     let stat = match key {
         "bonus_movement_speed" | "movement_speed_pct" => Stat::MovePct,
         "bonus_attack_speed" => Stat::AttackSpeed,
@@ -1120,7 +1121,8 @@ fn buff_value(buff: Buff, key: &str, level: u8) -> Option<Dec> {
         "restoration_reduction" => Stat::RestorationCutPct,
         "heal_amp" => Stat::RestorationAmpPct,
         "lifesteal_pct" => Stat::LifestealPct,
-        "magic_damage_taken_pct" => Stat::MagicTakenPct,
+        "magic_damage_taken_pct" if has(Stat::MagicTakenPct) => Stat::MagicTakenPct,
+        "spell_amp" | "magic_damage_taken_pct" => Stat::SpellAmpTakenPct,
         "cooldown_reduction_pct" => Stat::CooldownPct,
         "accuracy_pct" => Stat::AccuracyPct,
         "slow_resistance" => Stat::SlowResistPct,
@@ -1129,7 +1131,7 @@ fn buff_value(buff: Buff, key: &str, level: u8) -> Option<Dec> {
         "incoming_damage_pct" => Stat::IncomingDamagePct,
         _ => return None,
     };
-    if !buff.stats.iter().any(|(held, _)| *held == stat) {
+    if !has(stat) {
         return None;
     }
     let value = buff.get(stat, level);

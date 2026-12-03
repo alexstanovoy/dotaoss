@@ -101,10 +101,7 @@ impl World {
         if amount <= 0 {
             return false;
         }
-        let (healed, _) = self.refill_pools(cast.caster, on, amount, 0);
-        if healed > 0 {
-            self.tell_refilled(on, healed, 0, cast.inflictor().map(|w| (cast.caster, w)));
-        }
+        self.restore_pools(cast.caster, on, (amount, 0), cast.inflictor());
         true
     }
 

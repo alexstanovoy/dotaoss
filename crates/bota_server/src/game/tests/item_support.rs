@@ -1837,7 +1837,7 @@ mod neutral_artifact_runtime {
             .as_ref()
             .expect("neutral")
             .artifact
-            .cooldown
+            .damage_mute
     }
 
     /// Tumbler's Toy is disabled for three seconds by damage from an enemy hero, and not by a
@@ -1864,6 +1864,13 @@ mod neutral_artifact_runtime {
             (3 * bota_core::rules::TICKS_PER_SECOND - 2..=3 * bota_core::rules::TICKS_PER_SECOND)
                 .contains(&wait),
             "an enemy hero's blow disables it for three seconds: {wait}"
+        );
+        world.set_order(dire, crate::game::UnitOrder::Stand);
+        run(&mut world, 3 * bota_core::rules::TICKS_PER_SECOND);
+        assert_eq!(
+            toy_wait(&world, rad),
+            0,
+            "the neutral item's damage mute expires"
         );
     }
 

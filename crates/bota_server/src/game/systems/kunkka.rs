@@ -724,9 +724,9 @@ impl World {
                     pool.stored_damage = pool.stored_damage.saturating_add(absorbed.max(1));
                 }
             }
-            if blow
-                .source
-                .is_some_and(|source| self.is_hero(source) && self.foes(source, target))
+            let source = self.classify_damage_source(blow.source, target);
+            if source.is_hostile_player_controlled_or_roshan()
+                || source == super::hitting::DamageSourceClass::HostileStructure
             {
                 self.try_trigger_admirals_rum(target);
             }

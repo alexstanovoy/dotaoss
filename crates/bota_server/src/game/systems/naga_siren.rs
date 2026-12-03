@@ -61,28 +61,6 @@ impl NagaSirenState {
     }
 }
 impl World {
-    fn naga_heal_with_restoration(&mut self, caster: Entity, target: Entity, amount: Fixed) {
-        if amount <= Fixed::ZERO || !self.alive(target) {
-            return;
-        }
-        let healed = super::restoration::heal(
-            target,
-            amount,
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        );
-        if healed > Fixed::ZERO {
-            self.tell_healed(
-                (caster, Inflictor::Ability(AbilityId::SONG_OF_THE_SIREN)),
-                target,
-                healed.to_int(),
-                0,
-            );
-        }
-    }
-
     pub(crate) fn clear_naga_siren_state(&mut self, entity: Entity, full: bool) {
         self.naga_siren.splits.retain(|s| s.caster != entity);
         self.naga_siren.rip_tide_hits.retain(|&(e, _)| e != entity);
@@ -632,20 +610,17 @@ impl World {
             }
             if let Some(st) = self.stats.get(ally).copied() {
                 if heal_pct > 0 {
-                    let heal = Fixed {
-                        raw: (i64::from(st.max_hp.raw) * i64::from(heal_pct) / 100) as i32,
-                    };
-                    self.naga_heal_with_restoration(caster, ally, heal);
+                    let heal = st.max_hp.scale_pct(heal_pct);
+                    self.heal_from_ability(caster, ally, AbilityId::SONG_OF_THE_SIREN, heal);
                 }
                 if mana_pct > 0 {
-                    let mana_add = Fixed {
-                        raw: (i64::from(st.max_mana.raw) * i64::from(mana_pct) / 100) as i32,
-                    };
-                    if mana_add > Fixed::ZERO
-                        && let Some(m) = self.mana.get_mut(ally)
-                    {
-                        m.mana = (m.mana + mana_add).min(st.max_mana);
-                    }
+                    let mana_add = st.max_mana.scale_pct(mana_pct);
+                    self.restore_mana_from_ability(
+                        caster,
+                        ally,
+                        AbilityId::SONG_OF_THE_SIREN,
+                        mana_add,
+                    );
                 }
             }
         }

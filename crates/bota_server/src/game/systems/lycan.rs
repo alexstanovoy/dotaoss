@@ -85,34 +85,6 @@ pub(super) fn apply_lycan_form<'a>(
 }
 
 impl World {
-    fn lycan_heal_with_restoration(
-        &mut self,
-        source: Entity,
-        ability: AbilityId,
-        target: Entity,
-        amount: Fixed,
-    ) {
-        if amount <= Fixed::ZERO || !self.alive(target) {
-            return;
-        }
-        let healed = super::restoration::heal(
-            target,
-            amount,
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        );
-        if healed > Fixed::ZERO {
-            self.tell_healed(
-                (source, Inflictor::Ability(ability)),
-                target,
-                healed.to_int(),
-                0,
-            );
-        }
-    }
-
     fn wolf_bite_owner(&self, unit: Entity) -> Option<Entity> {
         self.modifiers.get(unit)?.active().find_map(|held| {
             (held.kind.effect_id() == EffectId::WOLF_BITE)
@@ -617,7 +589,7 @@ impl World {
         }
         let heal_pct = self.lv_int(owner, &data.lifesteal, 0);
         let heal = Fixed::from_ratio(blow.stolen * heal_pct * stacks, 100);
-        self.lycan_heal_with_restoration(owner, AbilityId::PACK_HUNTER, by, heal);
+        self.heal_from_ability(owner, by, AbilityId::PACK_HUNTER, heal);
     }
 
     /// Per-tick pass for Lycan: pulses Feral Impulse aura (owner + all owned units, respects Break)

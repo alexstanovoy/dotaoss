@@ -1011,14 +1011,13 @@ fn blade_mail_reflected_damage_breaks_blink_and_bottle() {
     let axe_seen = m.hero_id_as_seen_by(0, 1);
     m.cast(0, "lina_laguna_blade", Target::Unit(axe_seen));
     m.advance(25);
-    let blink_cd = m.hero(0).items[usize::from(blink_slot.0)]
-        .expect("blink")
-        .cooldown_left;
-    let bottle_still_on = m.has_effect(0, "modifier_bottle_regeneration");
+    let blink = m.hero(0).items[usize::from(blink_slot.0)].expect("blink");
+    assert_eq!(blink.cooldown_left, 0);
     assert!(
-        blink_cd > 0 && !bottle_still_on,
-        "Dota 7.42a: Blade Mail reflected damage must trigger Blink 3s damage CD and break Bottle regen; got blink_cd={blink_cd}, bottle_still_on={bottle_still_on}"
+        blink.mute_left > 0,
+        "Blade Mail reflection mutes Blink Dagger"
     );
+    assert!(!m.has_effect(0, "modifier_bottle_regeneration"));
 }
 
 /// M1 / items-01 #14: Passive Blade Mail return damage must NOT stack across multiple copies.
@@ -1131,13 +1130,13 @@ fn warlock_fatal_bonds_transfers_pre_mitigation_same_damage_kind_and_breaks_blin
     });
     let (amount, kind, removal) =
         fb_hit.expect("setup: Fatal Bonds must deal damage to bonded Sven");
-    let blink_cd = m.hero(2).items[usize::from(blink_slot.0)]
-        .expect("blink")
-        .cooldown_left;
+    let blink = m.hero(2).items[usize::from(blink_slot.0)].expect("blink");
     assert!(
-        kind == DamageKind::Physical && !removal && blink_cd > 0,
-        "Dota 7.42a: Fatal Bonds from Physical hit must propagate as Physical (non-removal) and break Blink; got amount={amount}, kind={kind:?}, removal={removal}, blink_cd={blink_cd}"
+        kind == DamageKind::Physical && !removal,
+        "Fatal Bonds preserves physical damage, got amount={amount}, kind={kind:?}, removal={removal}"
     );
+    assert_eq!(blink.cooldown_left, 0);
+    assert!(blink.mute_left > 0, "Fatal Bonds mutes Blink Dagger");
 }
 
 // ===========================================================================
@@ -1694,7 +1693,7 @@ fn crystal_maiden_arcane_aura_grants_mana_regen_to_allied_lane_creeps() {
     );
 }
 
-/// M4 / items-02 #26: Parasma (`item_devastator`) illusions must apply Magic Corruption (`-20%` MR).
+/// M4 / items-02 #26: Illusions carrying Devastator apply Magic Corruption at their item potency.
 #[test]
 fn parasma_illusions_apply_magic_corruption_debuff() {
     let mut m = ParityHarness::duel(HeroId::SVEN, HeroId::AXE);
@@ -1724,9 +1723,14 @@ fn parasma_illusions_apply_magic_corruption_debuff() {
     );
     m.advance(60);
     let mr_after = fixed_f64(m.hero(1).magic_resist);
+    let manta = bota_core::item_def(item("item_manta")).unwrap();
+    let potency =
+        bota_core::ItemPotency::from_percent(manta.value_int("illusion_effectiveness") as u8);
+    let cut = potency.scale(15);
+    let expected = mr_before - (1.0 - mr_before) * f64::from(cut) / 100.0;
     assert!(
-        mr_after < mr_before - 0.05,
-        "Dota 7.42a: illusions carrying Parasma must apply -20% MR Magic Corruption debuff; before={mr_before:.3}, after={mr_after:.3}"
+        (mr_after - expected).abs() < 0.001,
+        "before={mr_before:.3}, after={mr_after:.3}, expected={expected:.3}"
     );
 }
 
@@ -1781,7 +1785,7 @@ fn gyrocopter_flak_cannon_split_attacks_proc_desolator_on_secondary_targets() {
     m.teleport(1, Vec2::from_ints(8250, 5000));
     m.teleport(2, Vec2::from_ints(8400, 5000));
     m.advance(2);
-    let sven_armor_before = fixed_f64(m.hero(2).armor);
+    let sven_armor_before = m.hero(2).armor;
     m.cast(0, "gyrocopter_flak_cannon", Target::None);
     m.advance(2);
     let axe_seen = m.hero_id_as_seen_by(0, 1);
@@ -1792,10 +1796,10 @@ fn gyrocopter_flak_cannon_split_attacks_proc_desolator_on_secondary_targets() {
         },
     );
     m.advance(45);
-    let sven_armor_after = fixed_f64(m.hero(2).armor);
-    assert!(
-        sven_armor_after < sven_armor_before - 3.0,
-        "Dota 7.42a: Gyrocopter Flak Cannon split attacks must proc Desolator on secondary target Sven; armor before={sven_armor_before:.2}, after={sven_armor_after:.2}"
+    assert_eq!(
+        sven_armor_before - m.hero(2).armor,
+        Fixed::from_int(3),
+        "Flak Cannon's 50% item potency halves Desolator's armor reduction"
     );
 }
 

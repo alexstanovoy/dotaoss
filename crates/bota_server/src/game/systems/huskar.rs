@@ -36,11 +36,11 @@ impl World {
         self.has_ability_or_innate(unit, Ab::BLOOD_MAGIC)
     }
 
-    /// Queues a canonical Huskar Magical health cost (`HEALTH_COST | NON_LETHAL |
+    /// Pays a Huskar Magical health cost (`HEALTH_COST | NON_LETHAL |
     /// NO_SPELL_AMPLIFICATION | NO_SPELL_LIFESTEAL | IGNORES_BARRIERS`), reduced by MR.
-    fn push_huskar_health_cost(&mut self, caster: Entity, ability: Ab, cost: i32) {
+    fn pay_huskar_health_cost(&mut self, caster: Entity, ability: Ab, cost: i32) {
         if cost > 0 && !self.wtf && self.alive(caster) {
-            self.hits.push_back(Hit::health_cost(
+            self.resolve_single_hit_now(Hit::health_cost(
                 Some(caster),
                 Some(Inflictor::Ability(ability)),
                 caster,
@@ -57,7 +57,7 @@ impl World {
         if !self.has_blood_magic(unit) {
             return false;
         }
-        self.push_huskar_health_cost(unit, Ab::BLOOD_MAGIC, cost);
+        self.pay_huskar_health_cost(unit, Ab::BLOOD_MAGIC, cost);
         true
     }
 
@@ -69,7 +69,7 @@ impl World {
             return false;
         };
         let hp_cost = self.lv_int(caster, &INNER_FIRE_V.health_cost, level);
-        self.push_huskar_health_cost(caster, Ab::INNER_FIRE, hp_cost);
+        self.pay_huskar_health_cost(caster, Ab::INNER_FIRE, hp_cost);
         let radius = self.lv_int(caster, &INNER_FIRE_V.radius, level);
         let damage = self.lv_int(caster, &INNER_FIRE_V.damage, level);
         let disarm_ticks = self
@@ -138,7 +138,7 @@ impl World {
         let pct = self.lv(caster, &BURNING_SPEAR_V.max_health_cost, level).0;
         let max_hp = self.stats.get(caster).map_or(0, |s| s.max_hp.to_int());
         let cost = (i64::from(max_hp) * i64::from(pct) / 100_000) as i32;
-        self.push_huskar_health_cost(caster, Ab::BURNING_SPEAR, cost);
+        self.pay_huskar_health_cost(caster, Ab::BURNING_SPEAR, cost);
     }
 
     /// W — Manual cast of Burning Spear: obeys attack cooldown and target attackability, then
@@ -340,7 +340,7 @@ impl World {
             bota_core::mitigate(raw_cost, Dk::Magical, s.armor, s.magic_resist_bp)
         });
         let consumed = Fixed::from_int(bota_core::bite(before, mitigated, true));
-        self.push_huskar_health_cost(caster, Ab::BERSERKERS_BLOOD, raw_cost);
+        self.pay_huskar_health_cost(caster, Ab::BERSERKERS_BLOOD, raw_cost);
         consumed
     }
 
@@ -462,22 +462,7 @@ impl World {
             };
             let heal_amt = item.consumed_hp + bonus_heal;
             if heal_amt > Fixed::ZERO {
-                let healed = super::restoration::heal(
-                    item.unit,
-                    heal_amt,
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
-                );
-                if healed > Fixed::ZERO {
-                    self.tell_healed(
-                        (item.unit, Inflictor::Ability(Ab::BERSERKERS_BLOOD)),
-                        item.unit,
-                        healed.to_int(),
-                        0,
-                    );
-                }
+                self.heal_from_ability(item.unit, item.unit, Ab::BERSERKERS_BLOOD, heal_amt);
             }
             self.ensure_stats(item.unit);
         }
@@ -646,7 +631,7 @@ impl World {
 
         let caster_hp = self.health.get(leap.caster).map_or(0, |h| h.hp.to_int());
         let self_dmg = (i64::from(caster_hp) * i64::from(cost_milli) / 1000).max(0) as i32;
-        self.push_huskar_health_cost(leap.caster, Ab::LIFE_BREAK, self_dmg);
+        self.pay_huskar_health_cost(leap.caster, Ab::LIFE_BREAK, self_dmg);
     }
 
     /// Cleans up Huskar runtime state on death, reincarnation, ResetHero, or despawn.

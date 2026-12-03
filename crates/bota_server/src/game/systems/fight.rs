@@ -2,7 +2,7 @@
 //! has fallen.
 
 use bota_core::{kind_def, respawn_wait, rules};
-use bota_proto::{EventKind, Fixed, GoldAward, Team, UnitKind, Vec2};
+use bota_proto::{DamageKind, EventKind, Fixed, GoldAward, Inflictor, Team, UnitKind, Vec2};
 
 use crate::game::{
     Entity, Event, EventVisibility, HeroBodyRole, ItemStack, Landed, Missed, RespawnSpot,
@@ -51,18 +51,39 @@ impl World {
     /// An instant kill by HP removal: no damage, mitigation or damage
     /// reactions, with the ordinary death and bounty path still credited.
     pub(crate) fn kill_by_hp_removal(&mut self, source: Entity, target: Entity) {
-        self.kill_by_hp_removal_from(Some(source), target);
+        self.kill_by_hp_removal_from(Some(source), target, None);
     }
 
-    pub(crate) fn kill_by_hp_removal_from(&mut self, source: Option<Entity>, target: Entity) {
+    pub(crate) fn kill_by_hp_removal_from(
+        &mut self,
+        source: Option<Entity>,
+        target: Entity,
+        inflictor: Option<Inflictor>,
+    ) {
         let target = self.nothl_soul_of_body(target).unwrap_or(target);
         if !self.alive(target) {
             return;
         }
-        self.health
+        let pool = self
+            .health
             .get_mut(target)
-            .expect("a living unit has health")
-            .hp = Fixed::ZERO;
+            .expect("a living unit has health");
+        let hp = std::mem::replace(&mut pool.hp, Fixed::ZERO);
+        if inflictor.is_some() {
+            self.events.push(self.damage_fact(
+                source,
+                EventKind::Damaged {
+                    source: source.map(wire_id),
+                    target: wire_id(target),
+                    amount: hp.to_int(),
+                    kind: DamageKind::Pure,
+                    inflictor,
+                    removal: true,
+                    critical: false,
+                },
+                target,
+            ));
+        }
         let fallen = vec![(target, source)];
         self.avenge(&fallen);
         let mut events = Vec::new();
@@ -126,8 +147,9 @@ impl World {
             if self.loot.get(blow.target).is_some() {
                 continue;
             }
-            events.push(Event::Fact {
-                kind: EventKind::Damaged {
+            events.push(self.damage_fact(
+                blow.source,
+                EventKind::Damaged {
                     source: blow.source.map(wire_id),
                     target: wire_id(blow.target),
                     amount: blow.amount,
@@ -136,10 +158,17 @@ impl World {
                     removal: blow.removal,
                     critical: blow.critical,
                 },
-                visible_to: self.who_may_know(blow.target, None),
-                gold_hidden_from: None,
-                source_told_to: self.who_may_name(blow.source),
-            });
+                blow.target,
+            ));
+        }
+    }
+
+    fn damage_fact(&self, source: Option<Entity>, kind: EventKind, target: Entity) -> Event {
+        Event::Fact {
+            kind,
+            visible_to: self.who_may_know(target, None),
+            gold_hidden_from: None,
+            source_told_to: self.who_may_name(source),
         }
     }
 

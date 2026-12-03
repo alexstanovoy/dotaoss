@@ -510,7 +510,7 @@ fn drinks(world: &World, unit: Entity) -> (bool, bool) {
 
 /// What is left of the wait on the Blink Dagger in a hero's second slot.
 fn blink_wait(world: &World, hero: Entity) -> u32 {
-    slot_of(world, hero, 1).expect("a blink dagger").cooldown
+    slot_of(world, hero, 1).expect("a blink dagger").damage_mute
 }
 
 #[test]

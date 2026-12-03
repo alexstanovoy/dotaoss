@@ -1,7 +1,7 @@
 //! Shared directional ground-wave & expanding-cone system (`GroundWave`).
 
 use bota_core::{
-    ModifierKind, facing_towards, kind_def, move_towards, per_tick, point_ahead, rules,
+    DamageFlags, ModifierKind, facing_towards, kind_def, move_towards, per_tick, point_ahead, rules,
     segment_distance_squared, turn_towards,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor, Team, Vec2};
@@ -423,17 +423,19 @@ impl World {
 
     fn hit_with_spell_wave(&mut self, unit: Entity, wave: &GroundWave, spell: WaveSpell) {
         if spell.damage > 0 {
-            self.hits.push_back(
-                Hit::spell(
-                    Some(wave.owner),
-                    Some(Inflictor::Ability(spell.ability)),
-                    unit,
-                    spell.damage,
-                    spell.damage_kind,
-                    spell.damage_amp_bp,
-                )
-                .with_pierces_immunity(wave.pierces_immunity),
-            );
+            let mut hit = Hit::spell(
+                Some(wave.owner),
+                Some(Inflictor::Ability(spell.ability)),
+                unit,
+                spell.damage,
+                spell.damage_kind,
+                spell.damage_amp_bp,
+            )
+            .with_pierces_immunity(wave.pierces_immunity);
+            if spell.ability == AbilityId::SHADOW_POISON {
+                hit = hit.with_flags(DamageFlags::HITS_DISRUPTED);
+            }
+            self.hits.push_back(hit);
         }
         if let Some((mut modifier, duration)) = spell.modifier {
             if let ModifierKind::Periodic { ref mut since, .. } = modifier {

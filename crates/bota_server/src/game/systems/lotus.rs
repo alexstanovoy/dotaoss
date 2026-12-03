@@ -223,8 +223,7 @@ impl World {
         if user != on && !self.within_reach(user, on, bota_core::rules::units(reach)) {
             return false;
         }
-        let (hp, mana) = self.refill_pools(user, on, restore.0, restore.1);
-        self.tell_refilled(on, hp, mana, Some((user, with)));
+        self.restore_pools(user, on, restore, Some(with));
         if with == Inflictor::Item(bota_proto::ItemId::ROYALE_WITH_CHEESE)
             && let Some(def) = bota_core::item_def(bota_proto::ItemId::ROYALE_WITH_CHEESE)
         {

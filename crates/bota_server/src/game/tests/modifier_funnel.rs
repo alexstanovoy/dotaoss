@@ -508,7 +508,7 @@ fn sample_landed(
         riders: Riders::NONE,
         stolen: 40,
         dealt: 40,
-        outgoing: 40,
+        raw_amount: 40,
         dispersed: 0,
         effect: HitEffect::None,
         vendetta: None,

@@ -111,12 +111,17 @@ impl World {
             self.hero.get(spec.template_unit).copied()?,
         );
         let illusion = self.spawn_hero(team, spec.pos, slot, kind);
-        let level = self.copy_illusion_sheet(illusion, spec.template_unit);
+        let level = self.copy_illusion_sheet(illusion, spec.template_unit, slot);
         self.set_up_illusion(illusion, level, spec, strong);
         Some(illusion)
     }
 
-    fn copy_illusion_sheet(&mut self, illusion: Entity, template: Entity) -> crate::game::Level {
+    fn copy_illusion_sheet(
+        &mut self,
+        illusion: Entity,
+        template: Entity,
+        owner: bota_proto::SlotId,
+    ) -> crate::game::Level {
         let level = self
             .level
             .get(template)
@@ -125,7 +130,7 @@ impl World {
         let book = self.abilities.get(template).cloned();
         let mut bag = self.inventory.get(template).cloned();
         for stack in bag.iter_mut().flat_map(|bag| bag.every_stack_mut()) {
-            stack.rune = None;
+            *stack = stack.cloned_for_illusion(owner);
         }
         self.level.insert(illusion, level);
         if let Some(book) = book {

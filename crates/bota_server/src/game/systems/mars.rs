@@ -912,32 +912,10 @@ impl World {
         if heal_pct > 0
             && let Some(st) = self.stats.get(ally).copied()
         {
-            let hp_restore = Fixed {
-                raw: (i64::from(st.max_hp.raw) * i64::from(heal_pct) / 100) as i32,
-            };
-            let healed = super::restoration::heal_from(
-                Some(owner),
-                ally,
-                hp_restore,
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
-            );
-            if healed > Fixed::ZERO {
-                self.tell_healed(
-                    (owner, Inflictor::Ability(Ab::ARENA_OF_BLOOD)),
-                    ally,
-                    healed.to_int(),
-                    0,
-                );
-            }
-            let mana_restore = Fixed {
-                raw: (i64::from(st.max_mana.raw) * i64::from(heal_pct) / 100) as i32,
-            };
-            if let Some(pool) = self.mana.get_mut(ally) {
-                pool.restore(mana_restore, st.max_mana);
-            }
+            let hp_restore = st.max_hp.scale_pct(heal_pct.into());
+            self.heal_from_ability(owner, ally, Ab::ARENA_OF_BLOOD, hp_restore);
+            let mana_restore = st.max_mana.scale_pct(heal_pct.into());
+            self.restore_mana_from_ability(owner, ally, Ab::ARENA_OF_BLOOD, mana_restore);
         }
         self.apply_ability_stat_mod(
             ally,

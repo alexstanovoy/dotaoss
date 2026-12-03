@@ -883,6 +883,12 @@ impl World {
                     .map(bota_proto::Fixed::from_int);
                 let mut spec = InstantAttackSpec::with_procs(ff.caster, ff.target);
                 spec.damage_scale_bp = damage_scale_bp;
+                spec.item_potency = Some(bota_core::ItemPotency::from_percent(self.lv_int(
+                    ff.caster,
+                    &WINDRUNNER_FOCUSFIRE_V.focusfire_attack_effectiveness,
+                    lvl,
+                )
+                    as u8));
                 spec.projectile_speed = proj_speed;
                 self.perform_instant_attack(spec);
 

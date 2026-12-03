@@ -476,7 +476,9 @@ impl World {
             facing,
             dealt_bp,
             taken_bp,
-            item_potency: ItemPotency::ILLUSION,
+            item_potency: ItemPotency::from_percent(
+                self.lv_int(grim, &d.illusion_effectiveness, 0) as u8,
+            ),
             inflictor: Some(Inflictor::Ability(Ab::DARK_PORTRAIT)),
             lifetime: IllusionLifetime::OnIllusion(dur),
             bounty_override: None,
@@ -878,18 +880,12 @@ impl World {
         let Some(caster) = blow.source.filter(|_| self.alive(ally)) else {
             return;
         };
-        let healed = super::restoration::heal(
+        self.heal_from_ability(
+            caster,
             ally,
+            Ab::INK_SWELL,
             Fixed::from_ratio(blow.amount * heal_bp, r::NOMINAL_BP),
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        )
-        .to_int();
-        if healed > 0 {
-            self.tell_healed((caster, Inflictor::Ability(Ab::INK_SWELL)), ally, healed, 0);
-        }
+        );
     }
 
     fn ink_swell_damage(&mut self, sw: InkSwellState, victim: Entity, damage: i32) {

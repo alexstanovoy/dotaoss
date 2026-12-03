@@ -1759,7 +1759,7 @@ fn item_slot_active_is_off_for_a_muted_a_foreign_or_a_fallen_bearers_item() {
     );
     set(&mut fx.world, fresh);
     assert!(fx.world.item_slot_active(hero, slot));
-    fx.world.kill_by_hp_removal_from(None, hero);
+    fx.world.kill_by_hp_removal_from(None, hero, None);
     assert!(!fx.world.alive(hero));
     assert!(
         !fx.world.item_slot_active(hero, slot),

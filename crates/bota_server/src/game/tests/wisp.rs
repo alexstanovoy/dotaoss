@@ -117,7 +117,8 @@ fn tether_links_matches_speed_transfers_hp_mana_slows_beam_and_breaks() {
 
     // Heal Io (even at full HP!) -> transfers 115% HP to tethered ally!
     let ally_hp_before = fx.hp(ally);
-    crate::game::systems::restoration::heal(
+    crate::game::systems::restoration::heal_from(
+        None,
         fx.hero,
         Fixed::from_int(200),
         None,

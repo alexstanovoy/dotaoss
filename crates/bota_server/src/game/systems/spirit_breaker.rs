@@ -11,9 +11,10 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
+use crate::game::specialist::AttackPrd;
 use crate::game::{
-    ContactClock, CooldownAdjust, Entity, Hit, MAX_CONTACT_SOURCES, Modifier, PseudoRandom,
-    Purpose, RemovalReason, UnitOrder, World, wire_id,
+    ContactClock, CooldownAdjust, Entity, Hit, MAX_CONTACT_SOURCES, Modifier, RemovalReason,
+    UnitOrder, World, wire_id,
 };
 use bota_core::heroes::spirit_breaker::data::{
     SPIRIT_BREAKER_BULL_RUSH_V, SPIRIT_BREAKER_BULLDOZE_V, SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V,
@@ -339,13 +340,12 @@ impl World {
         let idx = usize::from(lvl - 1);
         let data = &SPIRIT_BREAKER_GREATER_BASH_V;
         let chance = self.lv_int(atk, &data.chance_pct, idx).clamp(0, 100) as u8;
-        let odds = self.fortune_proc_odds(atk, def, Odds::percent(chance));
-        let rng = &self.rng;
-        let bank = self.prd.get_or_insert_with(atk, Default::default);
-        let prd = bank.crit.at(GREATER_BASH_PRD_PLACE, || {
-            PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), 241))
-        });
-        if !prd.roll(odds) {
+        if !self.roll_attack_prd(
+            atk,
+            def,
+            AttackPrd::Crit(GREATER_BASH_PRD_PLACE, 241),
+            Odds::percent(chance),
+        ) {
             return;
         }
         let cd_ticks = self.lv_ticks(atk, &data.ability_cooldown, idx);

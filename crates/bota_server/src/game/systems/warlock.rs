@@ -100,7 +100,7 @@ impl World {
             if blow.removal
                 || blow.reflected
                 || blow.amount <= 0
-                || blow.original_damage() <= 0
+                || blow.raw_amount <= 0
                 || blow.inflictor == Some(Inflictor::Ability(AbilityId::FATAL_BONDS))
                 || self.is_debuff_immune(blow.target)
                 || self.stats.get(blow.target).is_some_and(|s| s.spell_immune)
@@ -119,8 +119,7 @@ impl World {
                 else {
                     continue;
                 };
-                let shared =
-                    (i64::from(blow.original_damage()) * i64::from(share_pct) / 100) as i32;
+                let shared = (i64::from(blow.raw_amount) * i64::from(share_pct) / 100) as i32;
                 if shared <= 0 {
                     continue;
                 }

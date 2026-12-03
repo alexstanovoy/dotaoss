@@ -884,7 +884,8 @@ impl World {
             (slash.attack_pct * rules::NOMINAL_BP / 100).clamp(0, i32::from(u16::MAX));
         for &victim in victims.iter() {
             let mut attack = super::strike::InstantAttackSpec::with_procs(slash.owner, victim);
-            attack.attack_ability = Some(Ab::ECHO_SLASH);
+            attack.inflictor = Some(bota_proto::Inflictor::Ability(Ab::ECHO_SLASH));
+            attack.no_cleave = true;
             match opening_bonus {
                 Some(bonus) => attack.bonus_flat_damage = bonus,
                 None => attack.damage_scale_bp = echo_scale_bp as u16,

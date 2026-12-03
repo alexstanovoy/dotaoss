@@ -545,12 +545,12 @@ impl World {
             0
         };
         let mana_restore = (i64::from(base_mana) * i64::from(100 + self_bonus) / 100) as i32;
-        if mana_restore > 0
-            && let Some(max_mp) = self.stats.get(uc.target).map(|s| s.max_mana)
-            && let Some(m) = self.mana.get_mut(uc.target)
-        {
-            m.mana = (m.mana + Fixed::from_int(mana_restore)).min(max_mp);
-        }
+        self.restore_mana_from_ability(
+            caster,
+            uc.target,
+            AbilityId::CHAKRA_MAGIC,
+            Fixed::from_int(mana_restore),
+        );
 
         let cooldown = self.lv(caster, &data.cooldown_reduction, idx).secs();
         let cd_red = bota_core::Ms(cooldown.0 * (100 + self_bonus) as u32 / 100).ticks();

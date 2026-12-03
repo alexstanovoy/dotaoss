@@ -418,14 +418,12 @@ impl World {
         };
         let d = &TERRORBLADE_DEMON_ZEAL_V;
         let hp_cost_pct = self.lv_int(caster, &d.health_cost_pct, 0).clamp(0, 99);
-        if hp_cost_pct > 0
-            && let Some(h) = self.health.get_mut(caster)
-        {
-            let cost_raw = (i64::from(h.hp.raw) * i64::from(hp_cost_pct) / 100) as i32;
-            h.hp = Fixed {
-                raw: (h.hp.raw - cost_raw).max(Fixed::ONE.raw),
-            };
-        }
+        self.pay_current_hp_pct(
+            caster,
+            Inflictor::Ability(Ab::DEMON_ZEAL),
+            (hp_cost_pct, 100),
+            true,
+        );
         let dur = self.lv_ticks(caster, &d.duration, 0).max(1);
         let buff = Mk::StatMod {
             effect: Ef::DEMON_ZEAL,

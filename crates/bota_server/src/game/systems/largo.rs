@@ -992,25 +992,12 @@ impl World {
             if self.kind.get(ally) != Some(&UnitKind::Hero) {
                 continue;
             }
-            let healed = super::restoration::heal(
+            self.heal_from_ability(
+                caster,
                 ally,
+                AbilityId::LARGO_SONG_GOOD_VIBRATIONS,
                 Fixed::from_int(heal_amt),
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
             );
-            if healed > Fixed::ZERO {
-                self.tell_healed(
-                    (
-                        caster,
-                        Inflictor::Ability(AbilityId::LARGO_SONG_GOOD_VIBRATIONS),
-                    ),
-                    ally,
-                    healed.to_int(),
-                    0,
-                );
-            }
         }
     }
 

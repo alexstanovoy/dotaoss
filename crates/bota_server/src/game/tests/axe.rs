@@ -519,12 +519,24 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
         })
         .unwrap_or(0);
     assert_eq!(stacks, 5, "Scepter debuff caps at 5 stacks");
-    let foe_dmg_after = stats_of(&fx.world, fx.foe).damage;
-    assert_eq!(
-        foe_dmg_after,
-        foe_dmg_before * 40 / 100,
-        "5 stacks reduce outgoing attack damage by 60%"
-    );
+    assert_eq!(stats_of(&fx.world, fx.foe).damage, foe_dmg_before);
+    let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (400, 0));
+    for (target, expected) in [(fx.hero, 40), (ally, 100)] {
+        let hit = crate::game::Hit {
+            attack: true,
+            spell: false,
+            ..crate::game::Hit::spell(
+                Some(fx.foe),
+                None,
+                target,
+                100,
+                bota_proto::DamageKind::Pure,
+                rules::NOMINAL_BP,
+            )
+        };
+        fx.world.resolve_single_hit_now(hit);
+        assert_eq!(fx.world.landed.back().unwrap().amount, expected);
+    }
 }
 
 #[test]

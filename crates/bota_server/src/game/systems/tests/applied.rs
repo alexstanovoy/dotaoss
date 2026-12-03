@@ -466,14 +466,13 @@ fn a_blow_sets_a_muted_item_back_without_scaling_by_cooldown_rate() {
     world.push_hit(Some(hitter), hero, 10, DamageKind::Physical, None);
     world.step();
     let full = ITEMS[usize::from(ItemId::BLINK_DAGGER.0)].breaks_on_damage;
-    assert_eq!(
-        world
-            .inventory
-            .get(hero)
-            .and_then(|bag| bag.slots[0])
-            .map(|stack| stack.cooldown),
-        Some(full)
-    );
+    let blink = world
+        .inventory
+        .get(hero)
+        .and_then(|bag| bag.slots[0])
+        .unwrap();
+    assert_eq!(blink.damage_mute, full);
+    assert_eq!(blink.cooldown, 0);
 }
 
 #[test]

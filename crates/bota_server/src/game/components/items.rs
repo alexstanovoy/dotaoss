@@ -74,6 +74,9 @@ pub struct ItemStack {
     /// Ticks it stays inert for having come out of the backpack: it carries
     /// nothing and cannot be used until this runs out.
     pub mute: u32,
+    /// Active-use lockout after qualifying damage, independent of the cooldown.
+    #[state_hash(ext = 0xB7)]
+    pub damage_mute: u32,
     /// Which attribute it is set to. Absent for one that is set to none.
     pub mode: Option<Attribute>,
     /// The tick it was bought, for the window in which it refunds in full.
@@ -124,6 +127,19 @@ pub struct ItemStack {
 }
 
 impl ItemStack {
+    pub(crate) fn mute_left(&self) -> u32 {
+        self.mute.max(self.damage_mute)
+    }
+
+    pub(crate) fn cloned_for_illusion(self, owner: SlotId) -> Self {
+        Self {
+            owner,
+            rune: None,
+            uid: 0,
+            ..self
+        }
+    }
+
     /// Full shop value of the paid charges remaining in this stack.
     pub(crate) fn purchase_value(&self) -> i32 {
         let Some(def) = item_def(self.id) else {
@@ -160,28 +176,10 @@ impl ItemStack {
     pub fn bought(id: ItemId, owner: SlotId, tick: u32) -> Option<Self> {
         let def = item_def(id).filter(|def| !def.unbuyable)?;
         Some(Self {
-            id,
-            level: 1,
-            charges: def.charges,
-            cooldown: 0,
-            mute: 0,
             mode: def.mode,
-            bought_tick: tick,
             touched: false,
-            owner,
-            for_sale: false,
-            free_charges: 0,
-            sentries: 0,
-            sentry_active: false,
-            locked: false,
-            disassemble_until: 0,
             life: def.lifetime,
-            rune: None,
-            backpack: BackpackHistory::default(),
-            active: true,
-            passive_wait: 0,
-            recharge_left: 0,
-            uid: 0,
+            ..Self::granted(id, owner, tick, def.charges)
         })
     }
 
@@ -203,6 +201,7 @@ impl ItemStack {
             charges,
             cooldown: 0,
             mute: 0,
+            damage_mute: 0,
             mode: None,
             bought_tick: tick,
             touched: true,
@@ -401,6 +400,7 @@ impl ItemStack {
         self.cooldown = self.cooldown.max(source.cooldown);
         self.passive_wait = self.passive_wait.max(source.passive_wait);
         self.mute = self.mute.max(source.mute);
+        self.damage_mute = self.damage_mute.max(source.damage_mute);
         self.backpack.inherit(source.backpack);
         self.touched |= source.touched;
         self.locked |= source.locked;

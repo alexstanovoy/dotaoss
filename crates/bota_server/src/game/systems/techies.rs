@@ -890,12 +890,12 @@ impl World {
         let lvl = usize::from(l.level);
         // Non-lethal self-damage = hp_cost% of current HP (leaves >= 1 HP).
         let hp_cost_pct = self.lv_int(l.caster, &TECHIES_SUICIDE_V.hp_cost, lvl);
-        if let Some(hp) = self.health.get_mut(l.caster) {
-            let cur = hp.hp.raw;
-            let cut = (i64::from(cur) * i64::from(hp_cost_pct) / 100) as i32;
-            let one = Fixed::from_int(1).raw;
-            hp.hp.raw = (cur - cut).max(one.min(cur));
-        }
+        self.pay_current_hp_pct(
+            l.caster,
+            Inflictor::Ability(Ab::BLAST_OFF),
+            (hp_cost_pct, 100),
+            false,
+        );
         let dmg = self.lv_int(l.caster, &TECHIES_SUICIDE_V.damage, lvl);
         let stun_ticks = self.lv_ticks(l.caster, &TECHIES_SUICIDE_V.stun_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(l.caster), Dk::Magical);

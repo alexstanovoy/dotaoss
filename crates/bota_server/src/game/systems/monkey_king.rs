@@ -729,10 +729,9 @@ impl World {
             let heal_raw =
                 ((i64::from(dealt) * i64::from(ls_pct) * i64::from(factor)) / 10_000) as i32;
             if heal_raw > 0 {
-                let healed = super::restoration::heal(
+                let healed = super::restoration::lifesteal(
                     by,
                     Fixed::from_int(heal_raw),
-                    None,
                     &self.stats,
                     &mut self.health,
                     &mut self.modifiers,

@@ -2672,7 +2672,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             ..ItemModifier::buff(
                 EffectId::BLOODTHORN_DEBUFF,
                 Buff::many(&[
-                    (Stat::TrueStrikeTaken, [1; 4]),
                     (
                         Stat::AttackProcHeroMagic,
                         [int(&ITEM_BLOODTHORN, "proc_damage_heroes"); 4],
@@ -2900,9 +2899,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             magic_resist_cut_pct: int(&ITEM_DEVASTATOR, "active_mres_reduction"),
             magic_resist_cut_ticks: ticks(&ITEM_DEVASTATOR, "reduction_duration"),
             magic_resist_cut_effect: Some(EffectId::DEVASTATOR_MAGIC_RESIST),
-            magic_resist_cut_uses_potency: false,
+            magic_resist_cut_uses_potency: ITEM_DEVASTATOR.potent("active_mres_reduction"),
             magic_resist_cut_by_illusions: true,
             affects: Affects::EnemyUnits,
+            building_effectiveness_pct: int(&ITEM_DEVASTATOR, "building_effectiveness_pct"),
             pierces_immunity: pierces_immunity(&ITEM_DEVASTATOR),
             by_illusions: false,
             melee_slow_uses_potency: ITEM_DEVASTATOR.potent("slow"),

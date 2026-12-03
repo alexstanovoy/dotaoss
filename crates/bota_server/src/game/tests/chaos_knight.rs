@@ -484,7 +484,7 @@ fn chaos_strike_blow(fx: &HeroTestFixture, on: Entity, stolen: i32) -> crate::ga
         riders: crate::game::Riders::NONE,
         stolen,
         dealt: stolen,
-        outgoing: stolen,
+        raw_amount: stolen,
         dispersed: 0,
         effect: crate::game::HitEffect::None,
         vendetta: None,

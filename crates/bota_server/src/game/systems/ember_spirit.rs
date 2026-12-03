@@ -274,7 +274,7 @@ impl World {
             };
             self.perform_instant_attack(InstantAttackSpec {
                 roll_damage: true,
-                attack_ability: Some(AbilityId::SLEIGHT_OF_FIST),
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::SLEIGHT_OF_FIST)),
                 item_potency: Some(bota_core::ItemPotency::from_percent(effectiveness as u8)),
                 bonus_flat_damage: bonus,
                 ..InstantAttackSpec::with_procs(caster, victim)

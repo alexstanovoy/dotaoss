@@ -213,7 +213,7 @@ impl World {
             can_miss: false,
             roll_damage: true,
             bonus_flat_damage: bonus,
-            attack_ability: Some(Ab::ANCHOR_SMASH),
+            inflictor: Some(bota_proto::Inflictor::Ability(Ab::ANCHOR_SMASH)),
             ..InstantAttackSpec::with_procs(c, v)
         });
     }

@@ -158,11 +158,12 @@ impl World {
         // back, what it was paid (Dota's hero data; Valve 2018-08-13).
         if let Some(rune) = self.rune.get_mut(caught) {
             rune.away = true;
-            if let (Some(pool), Some(stats)) =
-                (self.mana.get_mut(hook.owner), self.stats.get(hook.owner))
-            {
-                pool.restore(Fixed::from_int(hook.mana), stats.max_mana);
-            }
+            self.restore_mana_from_ability(
+                hook.owner,
+                hook.owner,
+                AbilityId::MEAT_HOOK,
+                Fixed::from_int(hook.mana),
+            );
             hook.caught = Some(caught);
             return;
         }

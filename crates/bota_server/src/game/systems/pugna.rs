@@ -700,23 +700,7 @@ impl World {
         if amount <= Fixed::ZERO || !self.alive(recipient) {
             return Fixed::ZERO;
         }
-        let healed = super::restoration::heal(
-            recipient,
-            amount,
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        );
-        if healed > Fixed::ZERO {
-            self.tell_healed(
-                (caster, Inflictor::Ability(AbilityId::LIFE_DRAIN)),
-                recipient,
-                healed.to_int(),
-                0,
-            );
-        }
-        healed
+        self.heal_from_ability(caster, recipient, AbilityId::LIFE_DRAIN, amount)
     }
 
     /// Heals Pugna for actual Life Drain damage dealt (`health_to_mana_rate = 0` in 7.42a).

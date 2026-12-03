@@ -251,6 +251,11 @@ impl World {
                 damage_override: Some(dmg),
                 projectile_speed: Some(spd),
                 no_lifesteal: true,
+                no_crit: true,
+                inflictor: Some(bota_proto::Inflictor::Ability(Ab::FLAK_CANNON)),
+                item_potency: Some(ItemPotency::from_percent(
+                    r::FLAK_CANNON_EFFECTIVENESS_PCT as u8,
+                )),
                 ..super::strike::InstantAttackSpec::with_procs(atk, extra)
             });
         }

@@ -11,11 +11,10 @@ use crate::game::world_tables::world_tables;
 use crate::game::{
     AbilityBook, Action, AppliedModifiers, AuraScratch, Backdoor, Bounty, CampHome, Candidates,
     Def, Entity, EntityAllocator, Errand, Expiry, Exposure, Forest, Glyph, Handling, Health, Hit,
-    HitCx, HitTrigger, Hook, Hull, Inventory, Landed, Lane, LaneAi, Level, Loot, Mana, March, Mark,
+    HitTrigger, Hook, Hull, Inventory, Landed, Lane, LaneAi, Level, Loot, Mana, March, Mark,
     Missed, MissileCx, Modifier, Motion, NeutralAi, Orders, Place, Plan, Projectile, Purpose, Rax,
     RequiemLine, Route, Seat, SightCx, SightScratch, SpawnModifier, Spots, Stats, Target, Tier,
-    Transform, UnitOrder, Upgrades, Visibility, hitting_system, missile_system, regenerate,
-    visibility_system,
+    Transform, UnitOrder, Upgrades, Visibility, missile_system, regenerate, visibility_system,
 };
 use crate::profile::{Phase, ScopeGuard};
 
@@ -971,31 +970,9 @@ impl World {
         let kind = bota_proto::DamageKind::Physical;
         let damage_amp_bp = self.outgoing_damage_amp_bp(source, kind);
         self.hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
-            source,
-            inflictor,
-            target,
-            amount,
-            kind,
-            damage_amp_bp,
-            attack: false,
             spell: false,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect: crate::game::HitEffect::None,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
             category,
-            no_lifesteal: false,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
+            ..Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp)
         });
     }
 
@@ -1013,33 +990,9 @@ impl World {
         let damage_amp_bp = self
             .outgoing_spell_amp_bp(source, kind)
             .saturating_add(self.devour_spell_amp_bp(source, inflictor));
-        self.hits.push_back(Hit {
-            proc: None,
-            blockable_source_team: None,
-            source,
-            inflictor,
-            target,
-            amount,
-            kind,
-            damage_amp_bp,
-            attack: false,
-            spell: true,
-            striker: None,
-            pierces: false,
-            uphill: false,
-            effect,
-            laid: crate::game::Laid::NONE,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
-            riders: crate::game::Riders::NONE,
-            category: crate::game::Category::Plain,
-            no_lifesteal: false,
-            chaos_strike: false,
-            vendetta: None,
-            tidebringer: None,
-        });
+        self.hits.push_back(
+            Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp).with_effect(effect),
+        );
     }
 
     /// Tells an entity what to do, leaving what it is waiting on alone.
@@ -2160,10 +2113,6 @@ impl World {
         self.finish_depleted_reactive_bombs();
         self.burst_bubbles();
         let mut felt = self.drain_damage_waves();
-        self.shatter_ice_blast_targets();
-        if !self.hits.is_empty() {
-            felt.extend(self.feel_hits());
-        }
         self.on_damage_dazzle(&mut felt);
         self.note_hurt(&felt);
         self.tell_of(&felt, events);
@@ -2323,61 +2272,7 @@ impl World {
         self.amplify_silenced_damage();
         self.amplify_partisans_brand();
         self.shuffle_hits();
-        let rabblerousers = if self.hits.is_empty() {
-            Vec::new()
-        } else {
-            self.rabblerousers()
-        };
-        let amplified = !rabblerousers.is_empty()
-            || self.hits.iter().any(|hit| {
-                hit.damage_amp_bp != bota_core::rules::NOMINAL_BP || hit.riders.amplified()
-            });
-        let mut orphans = Vec::new();
-        let mut triggers = Vec::new();
-        let cx = HitCx {
-            timed_summons: &self.timed_summons,
-            broodmother: &self.broodmother,
-            abilities: &mut self.abilities,
-            triggers: &mut triggers,
-            fling_holds: &self.meepo.holds,
-            nyx: &mut self.nyx,
-            od_scepter_cds: &mut self.obsidian_destroyer.scepter_cd,
-            seats: &self.seats,
-            hero_body_role: &self.hero_body_role,
-            free_spells: self.wtf,
-            hits: &mut self.hits,
-            landed: &mut self.landed,
-            transform: &self.transform,
-            team: &self.team,
-            owner: &self.owner,
-            stats: &mut self.stats,
-            health: &mut self.health,
-            mana: &mut self.mana,
-            level: &self.level,
-            modifiers: &mut self.modifiers,
-            kind: &self.kind,
-            bodies: &self.bodies,
-            rabblerousers: &rabblerousers,
-            immortal_structures: self.immortal_structures,
-            immortal_heroes: self.immortal_heroes,
-            rng: &self.rng,
-            prd: &mut self.prd,
-            orphans: &mut orphans,
-            missed: &mut self.missed,
-            tick: self.tick,
-            inventory: &mut self.inventory,
-            illusion: &self.illusion,
-            requiem_line: &mut self.requiem_line,
-            neutral_items_rt: &mut self.neutral_items_rt,
-            living_armor_blocks: &mut self.treant.living_armor_blocks,
-            bodyguard_barriers: &mut self.marci.barriers,
-            wtf: self.wtf,
-        };
-        if amplified {
-            hitting_system::<true>(cx);
-        } else {
-            hitting_system::<false>(cx);
-        }
+        let (orphans, triggers) = self.settle_hit_queue(None);
         let felt: Vec<_> = self.landed.drain(..).collect();
         for blow in felt.iter().filter(|blow| blow.amount > 0) {
             self.refresh_shallow_grave_amp(blow.target);
@@ -2389,7 +2284,7 @@ impl World {
         }
         felt
     }
-    fn apply_hit_triggers(&mut self, triggers: Vec<HitTrigger>) {
+    pub(super) fn apply_hit_triggers(&mut self, triggers: Vec<HitTrigger>) {
         for trigger in triggers {
             match trigger {
                 HitTrigger::Ability(activation) => {

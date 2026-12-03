@@ -204,14 +204,7 @@ impl World {
         {
             let heal_amt = self.sanguivore_heal_amount(k, fallen_max_hp, fallen_is_hero);
             if heal_amt > 0 {
-                super::restoration::heal(
-                    k,
-                    Fixed::from_int(heal_amt),
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
-                );
+                self.heal_from_ability(k, k, Ab::SANGUIVORE, Fixed::from_int(heal_amt));
             }
         }
 
@@ -237,14 +230,7 @@ impl World {
                 if upos.within(fpos, aoe) {
                     let half = self.sanguivore_heal_amount(u, fallen_max_hp, true) / 2;
                     if half > 0 {
-                        super::restoration::heal(
-                            u,
-                            Fixed::from_int(half),
-                            None,
-                            &self.stats,
-                            &mut self.health,
-                            &mut self.modifiers,
-                        );
+                        self.heal_from_ability(u, u, Ab::SANGUIVORE, Fixed::from_int(half));
                     }
                 }
             }
@@ -319,12 +305,12 @@ impl World {
             let loss_raw = ((i64::from(max_hp_raw) * i64::from(dmg_pct_milli))
                 / (100_000 * i64::from(bota_core::rules::TICKS_PER_SECOND)))
                 as i32;
-            if loss_raw > 0
-                && let Some(h) = self.health.get_mut(u)
-                && h.hp > Fixed::ONE
-            {
-                h.hp = (h.hp - Fixed { raw: loss_raw }).max(Fixed::ONE);
-            }
+            self.pay_hp_cost(
+                u,
+                Inflictor::Ability(Ab::BLOODRAGE),
+                Fixed { raw: loss_raw },
+                true,
+            );
         }
         self.recycle_entity_snapshot(candidates);
     }

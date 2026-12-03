@@ -114,6 +114,26 @@ impl Hit {
         }
     }
 
+    pub(crate) fn pierce(
+        source: Option<Entity>,
+        target: Entity,
+        amount: i32,
+        item: ItemId,
+        damage_amp_bp: i32,
+    ) -> Self {
+        Self {
+            spell: false,
+            ..Self::spell(
+                source,
+                Some(Inflictor::Item(item)),
+                target,
+                amount,
+                DamageKind::Magical,
+                damage_amp_bp,
+            )
+        }
+    }
+
     pub const fn structure_class_pct(self) -> Option<i32> {
         match self.effect {
             HitEffect::CreepBuildingAttack { class_pct } => Some(class_pct),
@@ -152,18 +172,10 @@ impl Hit {
 
     pub const fn with_flags(mut self, flags: DamageFlags) -> Self {
         self.laid.damage_flags |= flags.bits();
-        if flags.contains(DamageFlags::HPLOSS) {
-            self.removal = true;
-        }
-        if flags.contains(DamageFlags::REFLECTION) {
-            self.reflected = true;
-        }
-        if flags.contains(DamageFlags::NON_LETHAL) {
-            self.spares = true;
-        }
-        if flags.contains(DamageFlags::NO_LIFESTEAL) {
-            self.no_lifesteal = true;
-        }
+        self.removal |= flags.contains(DamageFlags::HPLOSS);
+        self.reflected |= flags.contains(DamageFlags::REFLECTION);
+        self.spares |= flags.contains(DamageFlags::NON_LETHAL);
+        self.no_lifesteal |= flags.contains(DamageFlags::NO_LIFESTEAL);
         self
     }
 
@@ -351,6 +363,9 @@ pub const MAX_RIDERS: usize = 3;
 pub struct Riders {
     items: [Option<Rider>; MAX_RIDERS],
     pub shadow_realm: Option<(i32, i32)>,
+    pub no_cleave: bool,
+    pub serrated_shiv: bool,
+    pub echo_slow_item: Option<ItemId>,
     /// Retaliate's answer, struck back at the attacker only if the attack hits.
     pub retaliation: Option<Retaliation>,
 }
@@ -385,6 +400,9 @@ impl Riders {
     pub const NONE: Riders = Riders {
         items: [None; MAX_RIDERS],
         shadow_realm: None,
+        no_cleave: false,
+        serrated_shiv: false,
+        echo_slow_item: None,
         retaliation: None,
     };
 
@@ -419,6 +437,16 @@ impl StateHash for Riders {
             fnv.u8(0xBD);
             holder.state_hash(fnv);
             damage.state_hash(fnv);
+        }
+        if self.no_cleave {
+            fnv.u8(0xBE);
+        }
+        if self.serrated_shiv {
+            fnv.u8(0xBF);
+        }
+        if let Some(item) = self.echo_slow_item {
+            fnv.u8(0xC0);
+            item.state_hash(fnv);
         }
         for rider in self.iter() {
             match rider.inflictor {

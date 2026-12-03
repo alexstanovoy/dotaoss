@@ -19,6 +19,7 @@ impl DamageFlags {
     pub const IGNORES_BARRIERS: Self = Self(1 << 5);
     pub const HEALTH_COST: Self = Self(1 << 6);
     pub const NO_LIFESTEAL: Self = Self(1 << 7);
+    pub const HITS_DISRUPTED: Self = Self(1 << 8);
 
     #[inline]
     pub const fn bits(self) -> u16 {

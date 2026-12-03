@@ -449,7 +449,7 @@ impl World {
             purpose: 0,
         };
         let odds = Odds::percent(u8::try_from(chance.clamp(0, 100)).unwrap_or(0));
-        self.roll_specialist_prd(key, odds)?.then(|| {
+        self.roll_specialist_prd(key, Some(on), odds)?.then(|| {
             self.lv_int(
                 attacker,
                 &BREWMASTER_DRUNKEN_BRAWLER_V.crit_multiplier,

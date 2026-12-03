@@ -12,7 +12,8 @@ use bota_core::{
     turn_towards,
 };
 use bota_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
@@ -205,15 +206,6 @@ fn scale_hp(hp: Fixed, pct_milli: i32, ticks: u32, period: u32) -> Fixed {
     }
 }
 
-fn pay_current_hp_pct(world: &mut World, unit: Entity, pct_milli: i32, ticks: u32, period: u32) {
-    if pct_milli > 0
-        && let Some(health) = world.health.get_mut(unit)
-        && health.hp > Fixed::ONE
-    {
-        health.hp = (health.hp - scale_hp(health.hp, pct_milli, ticks, period)).max(Fixed::ONE);
-    }
-}
-
 impl World {
     /// Swaps `parent` -> `sub` in-place in `u`'s AbilityBook, returning the saved cooldown end tick.
     pub(crate) fn swap_ability_slot_in(&mut self, u: Entity, parent: Ab, sub: Ab) -> u32 {
@@ -273,7 +265,12 @@ impl World {
             return false;
         };
         let d = &PHOENIX_ICARUS_DIVE_V;
-        pay_current_hp_pct(self, u, self.lv(u, &d.hp_cost_perc, lvl).0, 1, 1);
+        self.pay_current_hp_pct(
+            u,
+            Inflictor::Ability(Ab::ICARUS_DIVE),
+            (self.lv(u, &d.hp_cost_perc, lvl).0, PERCENT_MILLI as i32),
+            true,
+        );
         let dash_len = self.lv_int(u, &d.dash_length, lvl).max(1);
         let dash_width = self.lv_aoe(u, &d.dash_width, lvl).max(1);
         let dur = self.lv_ticks(u, &d.dive_duration, lvl).max(2) as u16;
@@ -345,7 +342,12 @@ impl World {
             return false;
         }
         let d = &PHOENIX_FIRE_SPIRITS_V;
-        pay_current_hp_pct(self, u, self.lv(u, &d.hp_cost_perc, lvl).0, 1, 1);
+        self.pay_current_hp_pct(
+            u,
+            Inflictor::Ability(Ab::FIRE_SPIRITS),
+            (self.lv(u, &d.hp_cost_perc, lvl).0, PERCENT_MILLI as i32),
+            true,
+        );
         let count = self.lv_int(u, &d.spirit_count, lvl).clamp(1, 10) as u8;
         let dur = self.lv_ticks(u, &d.spirit_duration, lvl).max(1) as u16;
         self.end_fire_spirits(u, RemovalReason::Replaced);
@@ -1005,7 +1007,15 @@ impl World {
                     ray.lvl,
                 )
                 .0;
-            pay_current_hp_pct(self, ray.caster, percent, interval, r::TICKS_PER_SECOND);
+            self.pay_current_hp_pct(
+                ray.caster,
+                Inflictor::Ability(Ab::SUN_RAY),
+                (
+                    percent * interval as i32,
+                    PERCENT_MILLI as i32 * r::TICKS_PER_SECOND as i32,
+                ),
+                true,
+            );
         }
         let beam_len = PHOENIX_SUN_RAY.cast_range.first().copied().unwrap_or(1200);
         let radius = self.widened_of(
@@ -1018,14 +1028,7 @@ impl World {
         {
             let amount = self.sun_ray_dose(ray, ally, max_hp, interval);
             if ally {
-                super::restoration::heal(
-                    target,
-                    amount,
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
-                );
+                self.heal_from_ability(ray.caster, target, Ab::SUN_RAY, amount);
             } else if amount > Fixed::ZERO {
                 self.push_fractional_spell_hit(ray.caster, Ab::SUN_RAY, target, amount, amp);
             }
@@ -1205,7 +1208,7 @@ impl World {
         self.release_supernova(nova);
         if !survived {
             for passenger in [Some(nova.caster), nova.ally].into_iter().flatten() {
-                self.kill_by_hp_removal_from(nova.killer, passenger);
+                self.kill_by_hp_removal_from(nova.killer, passenger, None);
             }
             return;
         }

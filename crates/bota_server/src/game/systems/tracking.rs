@@ -532,7 +532,7 @@ impl World {
                         self.perform_instant_attack(super::strike::InstantAttackSpec {
                             true_strike: true,
                             damage_override: Some(damage),
-                            attack_ability: Some(ability),
+                            inflictor: Some(bota_proto::Inflictor::Ability(ability)),
                             ..super::strike::InstantAttackSpec::with_procs(proj.owner, victim)
                         });
                     } else if damage > 0 {

@@ -1109,6 +1109,7 @@ pub struct OnAttack {
     pub restoration_cut_pct: i32,
     /// What it lands on.
     pub affects: Affects,
+    pub building_effectiveness_pct: i32,
     /// Whether it goes through spell immunity: the item's `SpellImmunityType`.
     pub pierces_immunity: bool,
     /// Whether an illusion can lay the effect with its attacks.
@@ -1171,6 +1172,7 @@ impl OnAttack {
         ranged_slow_pct: 0,
         restoration_cut_pct: 0,
         affects: Affects::EnemyUnits,
+        building_effectiveness_pct: 0,
         pierces_immunity: false,
         by_illusions: false,
         armor_uses_potency: false,
@@ -1199,6 +1201,21 @@ impl OnAttack {
         assist_stack_damage: 0,
         max_stack_damage: 0,
     };
+    pub fn takes(self, foe: bool, kind: Option<bota_proto::UnitKind>) -> bool {
+        self.affects.takes(foe, kind)
+            || (foe
+                && self.building_effectiveness_pct > 0
+                && kind.is_some_and(|kind| crate::kind_def(kind).structure))
+    }
+
+    pub fn building_effectiveness(self, structure: bool) -> ItemPotency {
+        if structure && self.building_effectiveness_pct > 0 {
+            ItemPotency::from_percent(self.building_effectiveness_pct as u8)
+        } else {
+            ItemPotency::FULL
+        }
+    }
+
     /// Armor removed by this application of the debuff.
     pub fn armor_at(self, potency: ItemPotency) -> Fixed {
         Fixed {
@@ -1279,6 +1296,15 @@ impl ItemPotency {
 
     pub const fn from_percent(pct: u8) -> Self {
         Self((pct as u16) * 100)
+    }
+
+    pub fn from_bonus_percent(bonus: i32) -> Self {
+        Self(
+            100_i32
+                .saturating_add(bonus)
+                .saturating_mul(100)
+                .clamp(0, i32::from(u16::MAX)) as u16,
+        )
     }
 
     pub const fn from_bp(bp: u16) -> Self {

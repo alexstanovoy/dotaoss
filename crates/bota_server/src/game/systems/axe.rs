@@ -290,7 +290,11 @@ impl World {
                     .get(enemy)
                     .and_then(|on_it| {
                         on_it.active().find_map(|held| match held.kind {
-                            ModifierKind::CounterHelixDamageReduction { stacks } => Some(stacks),
+                            ModifierKind::CounterHelixDamageReduction { stacks }
+                                if held.source == Some(axe) =>
+                            {
+                                Some(stacks)
+                            }
                             _ => None,
                         })
                     })

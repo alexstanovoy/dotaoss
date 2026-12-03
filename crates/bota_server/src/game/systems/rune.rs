@@ -389,10 +389,7 @@ impl World {
         });
         match kind {
             RuneKind::Water => {
-                let (hp, mana) = self.refill_pools(hero, hero, WATER_RUNE_HP, WATER_RUNE_MANA);
-                if hp > 0 || mana > 0 {
-                    self.tell_refilled(hero, hp, mana, None);
-                }
+                self.restore_pools(hero, hero, (WATER_RUNE_HP, WATER_RUNE_MANA), None);
             }
             RuneKind::Bounty => self.pay_bounty_rune(hero, gold),
             RuneKind::Haste => self.wear_rune(hero, ModifierKind::RuneHaste, kind),

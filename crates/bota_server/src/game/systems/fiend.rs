@@ -97,13 +97,32 @@ impl World {
     /// modifier rides with it: no crit, no pierce, nothing against creeps
     /// only.
     fn raze_strikes(&mut self, (caster, raze): (Entity, AbilityId), mark: Entity) {
-        self.perform_instant_attack(super::strike::InstantAttackSpec {
-            roll_damage: true,
-            true_strike: true,
-            can_miss: false,
-            spell_inflictor: Some(Inflictor::Ability(raze)),
-            ..super::strike::InstantAttackSpec::plain(caster, mark)
-        });
+        if !self.alive(mark)
+            || self.is_out_of_world(mark)
+            || self.stats.get(mark).is_some_and(|stats| stats.invulnerable)
+        {
+            return;
+        }
+        let Some(stats) = self.stats.get(caster).copied() else {
+            return;
+        };
+        let amount = stats.damage + self.roll_damage(stats.damage_spread, stats.roll_count);
+        let mut hit = Hit::spell(
+            Some(caster),
+            Some(Inflictor::Ability(raze)),
+            mark,
+            amount,
+            DamageKind::Physical,
+            stats.spell_damage_amp_bp(DamageKind::Physical),
+        );
+        (hit.amount, hit.effect) = self.class_attack_damage(
+            mark,
+            amount,
+            self.class_pct_of(caster, mark),
+            HitEffect::None,
+            &mut hit.laid,
+        );
+        self.hits.push_back(hit);
     }
 
     /// Lets the gathered souls go as lines flying out of the caster, one to

@@ -16,10 +16,11 @@ use bota_proto::{
     AbilityId, Aim, DamageKind, Fixed, Inflictor, ItemId, ItemSlot, ProjectileModel, Team, Vec2,
 };
 
+use crate::game::specialist::AttackPrd;
 use crate::game::{
     Action, ActionPhase, ActionState, Category, Entity, Event, Hit, HitEffect, Laid, PendingCast,
-    Projectile, PseudoRandom, Purpose, RefusedOrder, Riders, Stats, VendettaStrike, World,
-    ability_hooks, wire_id,
+    Projectile, Purpose, RefusedOrder, Riders, Stats, VendettaStrike, World, ability_hooks,
+    wire_id,
 };
 use bota_core::heroes::dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
 use bota_core::heroes::ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT_V;
@@ -61,6 +62,7 @@ pub(super) struct Swing {
     pub(super) proc: Option<crate::game::AttackProc>,
     /// What its item procs let loose once it lands.
     pub(super) riders: Riders,
+    pub(super) echo_slow_item: Option<ItemId>,
     /// Suppresses attack lifesteal on this swing (e.g. Flak Cannon secondary projectiles).
     pub(super) no_lifesteal: bool,
     pub(super) chaos_strike: bool,
@@ -2214,6 +2216,7 @@ impl World {
                 stats.roll_count,
             )
             + self.creep_bonus_damage(attacker, on, stats)
+            + self.bonus_attack_damage_against(attacker, on)
             + self.keen_scope_bonus(attacker, on)
             + self.incapacitating_bite_damage(attacker, on)
             + self.feast_bonus_damage(attacker, on);
@@ -2302,7 +2305,7 @@ impl World {
         on: Entity,
         stats: &Stats,
         mut damage: i32,
-        (class_pct, boost, riders): (i32, super::strike::Boost, Riders),
+        (class_pct, boost, mut riders): (i32, super::strike::Boost, Riders),
         (setup, shredder_effect, walrus_effect): (
             &SwingSetup,
             Option<HitEffect>,
@@ -2319,6 +2322,7 @@ impl World {
             boost.ignore_base_armor,
         );
         let potency = self.quiver_potency(attacker, effect, setup.potency);
+        riders.serrated_shiv = self.roll_serrated_shiv(attacker, on, potency);
         let mut laid = self.laid_by(attacker, on, potency);
         let laid_true_strike = super::item_runtime::laid_has_true_strike(&laid);
         let tidebringer = setup
@@ -2354,6 +2358,7 @@ impl World {
             accurate: boost.accurate
                 || boost.chain.is_some()
                 || laid_true_strike
+                || riders.serrated_shiv
                 || setup.backstab_true_strike
                 || self.normal_punch_ready(attacker, on)
                 || setup.vendetta.is_some()
@@ -2366,6 +2371,7 @@ impl World {
             effect: damage_effect,
             laid,
             riders,
+            echo_slow_item: None,
             no_lifesteal: false,
             chaos_strike: boost.chaos_strike,
             vendetta: setup.vendetta,
@@ -2406,7 +2412,13 @@ impl World {
         effect
     }
 
-    fn release_main_swing(&mut self, attacker: Entity, on: Entity, stats: &Stats, main: MainSwing) {
+    fn release_main_swing(
+        &mut self,
+        attacker: Entity,
+        on: Entity,
+        stats: &Stats,
+        mut main: MainSwing,
+    ) {
         let MainSwing {
             swing,
             damage,
@@ -2418,7 +2430,7 @@ impl World {
         match stats.projectile_speed {
             None => {
                 let extra_swing = swing.clone();
-                self.trigger_echo_strike(attacker, on);
+                main.swing.echo_slow_item = self.trigger_echo_strike(attacker, on);
                 self.strike_home(attacker, on, main.swing);
                 self.fire_lil_shredder_extra_targets(
                     attacker,
@@ -2507,12 +2519,16 @@ impl World {
             accurate,
             ..
         } = main;
-        // A split shot's extra missiles deal their share of a plain swing and carry
-        // nothing else of it ("do not trigger on hit effects").
+        // An item split shot carries its own on-hit debuff if it has one.
         if let Some(split) = split {
             for extra in self.split_targets(attacker, on, stats, *split) {
                 let share = self.class_pct_of(attacker, extra);
-                let mut laid = Laid::NONE;
+                let mut laid = Laid::new(swing.laid.potency);
+                if let Inflictor::Item(item) = split.inflictor
+                    && item_def(item).is_some_and(|def| def.on_attack.is_some())
+                {
+                    laid.add(item);
+                }
                 laid.structure_class_pct = self.structure(extra).then_some(share);
                 let raw = split.base_damage + *damage * split.pct / 100;
                 let shot = Swing {
@@ -2532,6 +2548,7 @@ impl World {
                     laid,
                     proc: None,
                     riders: Riders::NONE,
+                    echo_slow_item: None,
                     no_lifesteal: false,
                     chaos_strike: false,
                     vendetta: None,
@@ -2624,14 +2641,12 @@ impl World {
             if attack.magic_resist_cut_pct > 0
                 && attack.magic_resist_cut_effect.is_some()
                 && (!illusion || attack.by_illusions || attack.magic_resist_cut_by_illusions)
-                && attack.affects.takes(foe, target_kind)
+                && attack.takes(foe, target_kind)
             {
                 laid.mr_item = Some(id);
             }
             let has_cd = super::item_runtime::passive_attack_cooldown(def);
-            if (illusion && !attack.by_illusions)
-                || (has_cd && !attack.affects.takes(foe, target_kind))
-            {
+            if (illusion && !attack.by_illusions) || (has_cd && !attack.takes(foe, target_kind)) {
                 continue;
             }
             let waiting = has_cd
@@ -2725,53 +2740,40 @@ impl World {
     /// A melee swing's blows, laid where the target stands: the swing
     /// itself, and the magical damage of each pierce riding with it.
     pub(super) fn strike_home(&mut self, attacker: Entity, on: Entity, swing: Swing) {
-        self.strike_home_attributed(attacker, on, swing, None);
-    }
-
-    pub(super) fn strike_home_attributed(
-        &mut self,
-        attacker: Entity,
-        on: Entity,
-        swing: Swing,
-        ability: Option<AbilityId>,
-    ) {
         let mut riders = swing.riders;
+        riders.echo_slow_item = swing.echo_slow_item;
         riders.retaliation = self.retaliation(attacker, on);
         let magical = self.attack_deals_magical(attacker, on);
         self.hits.push_back(Hit {
             proc: swing.proc,
-            blockable_source_team: None,
-            source: Some(attacker),
-            inflictor: ability.map(Inflictor::Ability),
-            target: on,
-            amount: swing.damage,
-            kind: if magical {
-                DamageKind::Magical
-            } else {
-                DamageKind::Physical
-            },
-            damage_amp_bp: if magical {
-                swing.magical_amp_bp
-            } else {
-                swing.physical_amp_bp
-            },
             attack: true,
             spell: false,
             striker: Some(swing.striker),
             pierces: !swing.pierced.is_empty() || swing.accurate,
-            uphill: false,
             effect: swing.effect,
             laid: swing.laid,
-            removal: false,
-            spares: false,
-            reflected: false,
-            pierces_immunity: false,
             riders,
             category: swing.category,
             no_lifesteal: swing.no_lifesteal,
             chaos_strike: swing.chaos_strike,
             vendetta: swing.vendetta,
             tidebringer: swing.tidebringer,
+            ..Hit::spell(
+                Some(attacker),
+                swing.inflictor,
+                on,
+                swing.damage,
+                if magical {
+                    DamageKind::Magical
+                } else {
+                    DamageKind::Physical
+                },
+                if magical {
+                    swing.magical_amp_bp
+                } else {
+                    swing.physical_amp_bp
+                },
+            )
         });
         self.strike_home_pierces(attacker, on, swing.pierced, swing.magical_amp_bp);
     }
@@ -2783,35 +2785,11 @@ impl World {
         pierced: Vec<(i32, ItemId)>,
         amp_bp: i32,
     ) {
-        for (bonus, item) in pierced {
-            self.hits.push_back(Hit {
-                proc: None,
-                blockable_source_team: None,
-                source: Some(attacker),
-                inflictor: Some(Inflictor::Item(item)),
-                target: on,
-                amount: bonus,
-                kind: DamageKind::Magical,
-                damage_amp_bp: amp_bp,
-                attack: false,
-                spell: false,
-                striker: None,
-                pierces: false,
-                uphill: false,
-                effect: HitEffect::None,
-                laid: crate::game::Laid::NONE,
-                removal: false,
-                spares: false,
-                reflected: false,
-                pierces_immunity: false,
-                riders: crate::game::Riders::NONE,
-                category: Category::Plain,
-                no_lifesteal: false,
-                chaos_strike: false,
-                vendetta: None,
-                tidebringer: None,
-            });
-        }
+        self.hits.extend(
+            pierced
+                .into_iter()
+                .map(|(damage, item)| Hit::pierce(Some(attacker), on, damage, item, amp_bp)),
+        );
     }
 
     /// A ranged swing's missile, thrown from where the attacker stands and
@@ -2819,6 +2797,7 @@ impl World {
     pub(super) fn throw_at(&mut self, attacker: Entity, on: Entity, swing: Swing, speed: Fixed) {
         let target = self.try_bulwark_redirect(attacker, on);
         let mut main = swing.clone();
+        main.riders.echo_slow_item = swing.echo_slow_item;
         main.riders.retaliation = self.retaliation(attacker, target);
         self.throw_raw_projectile(attacker, target, main, speed);
         self.fire_serpent_ward_split_shots(attacker, target, swing, speed);
@@ -2972,14 +2951,8 @@ impl World {
             let chance = potency
                 .for_value(pierce.chance_uses_potency)
                 .odds(pierce.chance);
-            let chance = self.fortune_proc_odds(attacker, on, chance);
             self.bind_item_prd_slot(attacker, at);
-            let rng = &self.rng;
-            let bank = self.prd.get_or_insert_with(attacker, Default::default);
-            let source = bank.pierce.at(at, || {
-                PseudoRandom::new(rng.for_unit(Purpose::Pierce, wire_id(attacker), at as u8))
-            });
-            if source.roll(chance) {
+            if self.roll_attack_prd(attacker, on, AttackPrd::Pierce(at), chance) {
                 landed.push((damage, pierce.item));
             }
         }

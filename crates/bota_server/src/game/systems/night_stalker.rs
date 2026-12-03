@@ -48,29 +48,6 @@ pub(crate) fn reset_scepter_basic_cooldowns(book: &mut crate::game::AbilityBook,
 }
 
 impl World {
-    fn heal_with_restoration(&mut self, unit: Entity, amount: Fixed) {
-        if amount <= Fixed::ZERO || !self.alive(unit) {
-            return;
-        }
-        let healed = super::restoration::heal_from(
-            Some(unit),
-            unit,
-            amount,
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        );
-        if healed > Fixed::ZERO {
-            self.tell_healed(
-                (unit, Inflictor::Ability(AbilityId::MIDNIGHT_FEAST)),
-                unit,
-                healed.to_int(),
-                0,
-            );
-        }
-    }
-
     fn apply_void_to(&mut self, caster: Entity, victim: Entity, level: usize, night: bool) {
         let dmg = self.lv_int(caster, &NIGHT_STALKER_VOID_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
@@ -224,18 +201,10 @@ impl World {
         let hp_pct = self.lv_int(caster, &NIGHT_STALKER_MIDNIGHT_FEAST_V.hp_restore, level);
         let mp_pct = self.lv_int(caster, &NIGHT_STALKER_MIDNIGHT_FEAST_V.mp_restore, level);
         if let Some(st) = self.stats.get(caster).copied() {
-            let heal = Fixed {
-                raw: (i64::from(st.max_hp.raw) * i64::from(hp_pct) / 100) as i32,
-            };
-            self.heal_with_restoration(caster, heal);
-            let mana_add = Fixed {
-                raw: (i64::from(st.max_mana.raw) * i64::from(mp_pct) / 100) as i32,
-            };
-            if mana_add > Fixed::ZERO
-                && let Some(m) = self.mana.get_mut(caster)
-            {
-                m.restore(mana_add, st.max_mana);
-            }
+            let heal = st.max_hp.scale_pct(hp_pct);
+            self.heal_from_ability(caster, caster, AbilityId::MIDNIGHT_FEAST, heal);
+            let mana_add = st.max_mana.scale_pct(mp_pct);
+            self.restore_mana_from_ability(caster, caster, AbilityId::MIDNIGHT_FEAST, mana_add);
         }
         true
     }
@@ -254,9 +223,7 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let heal = self.lv_int(by, &NIGHT_STALKER_MIDNIGHT_FEAST_V.attack_heal, idx);
-        if heal > 0 {
-            self.heal_with_restoration(by, Fixed::from_int(heal));
-        }
+        self.heal_from_ability(by, by, AbilityId::MIDNIGHT_FEAST, Fixed::from_int(heal));
     }
 
     /// R — Dark Ascension: forces artificial Night, grants flying movement/vision and bonus

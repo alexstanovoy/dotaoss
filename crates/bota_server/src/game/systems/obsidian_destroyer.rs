@@ -476,14 +476,8 @@ impl World {
         };
         let restore_pct = self.lv_int(caster, restore, 0).max(0);
         let max_mp = self.stats.get(caster).map_or(Fixed::ZERO, |s| s.max_mana);
-        let gain = Fixed {
-            raw: (i64::from(max_mp.raw) * i64::from(restore_pct) / 100) as i32,
-        };
-        if gain > Fixed::ZERO
-            && let Some(m) = self.mana.get_mut(caster)
-        {
-            m.mana = (m.mana + gain).min(max_mp);
-        }
+        let gain = max_mp.scale_pct(restore_pct);
+        self.restore_mana_from_ability(caster, caster, AbilityId::EQUILIBRIUM, gain);
     }
 
     /// R — Sanity's Eclipse: AoE Magical nuke dealing `base_damage + (caster_max_mana - target_max_mana).max(0) * damage_multiplier`

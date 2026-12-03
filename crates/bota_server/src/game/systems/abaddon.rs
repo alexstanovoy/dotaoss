@@ -216,6 +216,7 @@ impl World {
                 item_potency: Some(potency),
                 reveal_attacker: false,
                 hit_effect: HitEffect::MistCoilAttack,
+                no_cleave: true,
                 ..InstantAttackSpec::with_procs(caster, target)
             });
         }
@@ -654,22 +655,7 @@ impl World {
         let requested = amount
             .checked_mul(Fixed::ONE.raw)
             .map_or(Fixed::MAX, |raw| Fixed { raw });
-        let healed = super::restoration::heal(
-            hero,
-            requested,
-            None,
-            &self.stats,
-            &mut self.health,
-            &mut self.modifiers,
-        );
-        if healed > Fixed::ZERO {
-            self.tell_healed(
-                (hero, Inflictor::Ability(Ab::BORROWED_TIME)),
-                hero,
-                healed.to_int(),
-                0,
-            );
-        }
+        self.heal_from_ability(hero, hero, Ab::BORROWED_TIME, requested);
     }
 
     pub(crate) fn teardown_abaddon(&mut self, entity: Entity, full: bool) {

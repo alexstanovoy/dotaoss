@@ -574,7 +574,7 @@ fn headshot_bonus_damage_does_not_add_extra_fury_swipes_stack() {
 
 #[test]
 fn assassinate_lands_its_attack_at_each_ranks_item_potency() {
-    for (rank, potency) in [(1, 20), (2, 35), (3, 50)] {
+    for (rank, bonus) in [(1, 20), (2, 35), (3, 50)] {
         let mut f = HeroTestFixture::new(HeroId::SNIPER, 600);
         set_sniper_skills(&mut f, 18, 1, 1, 1, rank);
         let last_pos = f.world.pos(f.foe).expect("pos");
@@ -603,7 +603,7 @@ fn assassinate_lands_its_attack_at_each_ranks_item_potency() {
             .expect("Assassinate's attack");
         assert_eq!(
             attack.laid.potency,
-            bota_core::ItemPotency::from_percent(potency),
+            bota_core::ItemPotency::from_percent(100 + bonus),
             "rank {rank}"
         );
     }

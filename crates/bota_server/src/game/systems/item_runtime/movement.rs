@@ -41,15 +41,7 @@ impl World {
         };
         match land {
             BlinkLand::Restore { heal, mana } => {
-                if heal > 0 {
-                    self.mend(user, user, heal);
-                }
-                if mana > 0 {
-                    let cap = self.stats.get(user).map_or(Fixed::ZERO, |s| s.max_mana);
-                    if let Some(pool) = self.mana.get_mut(user) {
-                        pool.restore(Fixed::from_int(mana), cap);
-                    }
-                }
+                self.restore_with(user, (heal, mana), Inflictor::Item(item));
             }
             BlinkLand::Swift {
                 move_pct,

@@ -9,10 +9,8 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{
-    CooldownAdjust, Hit, PseudoRandom, Purpose, RemovalReason as Rm, TrackingProjectile, UnitOrder,
-    World, wire_id,
-};
+use crate::game::specialist::AttackPrd;
+use crate::game::{CooldownAdjust, Hit, RemovalReason as Rm, TrackingProjectile, UnitOrder, World};
 
 use super::strike::{Boost, InstantAttackSpec};
 use bota_core::heroes::phantom_assassin::data::{
@@ -250,13 +248,7 @@ impl World {
             &COUP_V.crit_chance
         };
         let chance_pct = self.lv_int(src, chance, idx).clamp(0, 100) as u8;
-        let odds = self.fortune_proc_odds(atk, on, Odds::percent(chance_pct));
-        let rng = &self.rng;
-        let bank = self.prd.get_or_insert_with(atk, Default::default);
-        let prd = bank.crit.at(3, || {
-            PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(atk), 3))
-        });
-        if prd.roll(odds) {
+        if self.roll_attack_prd(atk, on, AttackPrd::Crit(3, 3), Odds::percent(chance_pct)) {
             let dur = self.lv_ticks(src, &COUP_V.duration, idx);
             if dur > 0 {
                 let mark = Mk::stat_mod(Ef::MARK_OF_DEATH, Sd::ZERO, Fl::NONE);

@@ -326,6 +326,7 @@ impl World {
                     expired.consecrated_speed.push((entity, pct, ticks));
                 }
             }
+            stack.damage_mute = stack.damage_mute.saturating_sub(1);
             stack.mute = if at_shop {
                 0
             } else {
@@ -345,6 +346,8 @@ impl World {
                 0
             };
             neutral.artifact.cooldown = neutral.artifact.cooldown.saturating_sub(1 + water_extra);
+            neutral.artifact.damage_mute = neutral.artifact.damage_mute.saturating_sub(1);
+            neutral.enchantment.damage_mute = neutral.enchantment.damage_mute.saturating_sub(1);
             neutral.enchantment.cooldown = neutral.enchantment.cooldown.saturating_sub(1);
         }
         let before = expired.items.len();
@@ -422,6 +425,7 @@ impl World {
                 continue;
             };
             loot.0.passive_wait = loot.0.passive_wait.saturating_sub(1);
+            loot.0.damage_mute = loot.0.damage_mute.saturating_sub(1);
             let step = cooldown_rate(CooldownContainer::Ground, 0, None, false, &loot.0).step(half);
             if step > 0 {
                 loot.0.cooldown = loot.0.cooldown.saturating_sub(step);

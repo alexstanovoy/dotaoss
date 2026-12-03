@@ -798,28 +798,9 @@ pub(crate) fn hand_item(world: &mut World, hero: Entity, item: ItemId, charges: 
 /// An untouched stack of one item for seat 0.
 pub(crate) fn fresh_stack(item: ItemId, charges: u8) -> ItemStack {
     ItemStack {
-        active: true,
-        passive_wait: 0,
-        level: 1,
-        id: item,
-        charges,
-        cooldown: 0,
-        mute: 0,
-        mode: None,
-        bought_tick: 0,
         touched: false,
-        owner: SlotId(0),
-        for_sale: false,
-        free_charges: 0,
-        sentries: 0,
-        sentry_active: false,
-        locked: false,
-        disassemble_until: 0,
         life: 0,
-        rune: None,
-        backpack: Default::default(),
-        recharge_left: 0,
-        uid: 0,
+        ..ItemStack::granted(item, SlotId(0), 0, charges)
     }
 }
 
@@ -962,28 +943,8 @@ pub(crate) fn on_the_ground(world: &World) -> Vec<Entity> {
 /// A plain stack of one item for a seat, already touched.
 pub(crate) fn a_stack_of(item: ItemId, owner: u8) -> ItemStack {
     ItemStack {
-        active: true,
-        passive_wait: 0,
-        level: 1,
-        id: item,
-        charges: 0,
-        cooldown: 0,
-        mute: 0,
-        mode: None,
-        bought_tick: 0,
-        touched: true,
-        owner: SlotId(owner),
-        for_sale: false,
-        free_charges: 0,
-        sentries: 0,
-        sentry_active: false,
-        locked: false,
-        disassemble_until: 0,
         life: 0,
-        rune: None,
-        backpack: Default::default(),
-        recharge_left: 0,
-        uid: 0,
+        ..ItemStack::granted(item, SlotId(owner), 0, 0)
     }
 }
 

@@ -973,29 +973,29 @@ fn prd_scopes_are_isolated_and_body_streams_ignore_slot_allocation_order() {
     let clone_key = key(PrdScope::Entity(clone));
     let mut control = f.world.clone();
     for _ in 0..50 {
-        let expected = control.roll_specialist_prd(clone_key, odds);
+        let expected = control.roll_specialist_prd(clone_key, None, odds);
         assert_eq!(
             shifted
                 .world
-                .roll_specialist_prd(key(PrdScope::Entity(shifted_clone)), odds),
+                .roll_specialist_prd(key(PrdScope::Entity(shifted_clone)), None, odds),
             expected
         );
         assert!(
             f.world
-                .roll_specialist_prd(key(PrdScope::LinkedGroup(9)), odds)
+                .roll_specialist_prd(key(PrdScope::LinkedGroup(9)), None, odds)
                 .is_some()
         );
         assert!(
             f.world
-                .roll_specialist_prd(key(PrdScope::ItemInstance(9)), odds)
+                .roll_specialist_prd(key(PrdScope::ItemInstance(9)), None, odds)
                 .is_some()
         );
         assert!(
             f.world
-                .roll_specialist_prd(key(PrdScope::Entity(f.hero)), odds)
+                .roll_specialist_prd(key(PrdScope::Entity(f.hero)), None, odds)
                 .is_some()
         );
-        assert_eq!(f.world.roll_specialist_prd(clone_key, odds), expected);
+        assert_eq!(f.world.roll_specialist_prd(clone_key, None, odds), expected);
     }
     f.world.despawn(clone);
     for scope in [
@@ -1003,7 +1003,7 @@ fn prd_scopes_are_isolated_and_body_streams_ignore_slot_allocation_order() {
         PrdScope::LinkedGroup(9),
         PrdScope::ItemInstance(9),
     ] {
-        assert_eq!(f.world.roll_specialist_prd(key(scope), odds), None);
+        assert_eq!(f.world.roll_specialist_prd(key(scope), None, odds), None);
     }
 }
 
@@ -1217,7 +1217,9 @@ fn illusion_rolls_are_distinct_and_reproducible_after_allocation_shifts() {
     let shifted_second = specialist_illusion(&mut shifted);
     let rolls = |world: &mut World, body| {
         (0..64)
-            .map(|_| world.roll_specialist_prd(key(PrdScope::Entity(body)), Odds::percent(35)))
+            .map(|_| {
+                world.roll_specialist_prd(key(PrdScope::Entity(body)), None, Odds::percent(35))
+            })
             .collect::<Vec<_>>()
     };
     let first_rolls = rolls(&mut f.world, first);

@@ -665,7 +665,7 @@ impl World {
             if pct > 0 {
                 self.perform_instant_attack(InstantAttackSpec {
                     damage_scale_bp: (pct as u16).saturating_mul(100),
-                    attack_ability: Some(AbilityId::WISP_TETHER),
+                    inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::WISP_TETHER)),
                     ..InstantAttackSpec::with_procs(caster, target)
                 });
             }
@@ -740,14 +740,11 @@ impl World {
             .and_then(|pool| pool.tether_restoration.as_mut().map(std::mem::take))
             .unwrap_or(Fixed::ZERO);
         let mana_percent = self.lv_int(link.caster, &WISP_TETHER_V.tether_mana_amp, level);
-        let mut mana_gained = Fixed::ZERO;
-        if mana > Fixed::ZERO
-            && let (Some(stats), Some(pool)) =
-                (self.stats.get(link.ally), self.mana.get_mut(link.ally))
-        {
-            mana_gained =
-                pool.restore_without_tether(tether_share(mana, mana_percent), stats.max_mana);
-        }
+        let mana_gained = self.restore_mana_via(
+            link.ally,
+            tether_share(mana, mana_percent),
+            super::restoration::ManaRestore::Tether,
+        );
         let mut healed = Fixed::ZERO;
         if health > Fixed::ZERO {
             let percent = self.lv_int(link.caster, &WISP_TETHER_V.tether_heal_amp, level);

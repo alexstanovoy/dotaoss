@@ -2521,9 +2521,7 @@ impl World {
                     let Some(def) = item_def(stack.id) else {
                         continue;
                     };
-                    if def.breaks_on_damage > 0 {
-                        stack.cooldown = stack.cooldown.max(def.breaks_on_damage);
-                    }
+                    stack.damage_mute = stack.damage_mute.max(def.breaks_on_damage);
                 }
             }
         }

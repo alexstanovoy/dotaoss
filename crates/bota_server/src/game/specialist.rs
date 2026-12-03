@@ -7,8 +7,8 @@ use crate::engine::{Specimen, StateHash};
 
 const MAX_SUBSTITUTION_TICKS: u32 = 60 * rules::TICKS_PER_SECOND;
 use crate::game::{
-    BAG_SLOTS, DeathCause, Entity, Event, FallenBody, Inventory, ItemStack, PseudoRandom,
-    TeardownReason, Transform, World,
+    BAG_SLOTS, DeathCause, Entity, Event, FallenBody, Inventory, ItemStack, PseudoRandom, Purpose,
+    TeardownReason, Transform, World, wire_id,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -100,6 +100,7 @@ impl InventoryRole {
         stack.disassemble_until = 0;
         stack.recharge_left = 0;
         stack.passive_wait = 0;
+        stack.damage_mute = 0;
         Some(stack)
     }
 }
@@ -161,6 +162,25 @@ pub struct PrdKey {
     pub scope: PrdScope,
     pub origin: Inflictor,
     pub purpose: u16,
+}
+
+pub(crate) enum PrdSource {
+    Scoped(PrdKey),
+    Attack(Entity, AttackPrd),
+}
+
+impl From<PrdKey> for PrdSource {
+    fn from(key: PrdKey) -> Self {
+        Self::Scoped(key)
+    }
+}
+
+pub(crate) enum AttackPrd {
+    Accuracy,
+    LuckyShot,
+    Pierce(usize),
+    Crit(usize, u8),
+    Item(usize),
 }
 
 #[derive(Clone, Debug, StateHash, Specimen)]
@@ -1496,7 +1516,66 @@ impl World {
         }
     }
 
-    pub fn roll_specialist_prd(&mut self, key: PrdKey, odds: Odds) -> Option<bool> {
+    pub(crate) fn roll_attack_prd(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        roll: AttackPrd,
+        odds: Odds,
+    ) -> bool {
+        self.roll_specialist_prd(PrdSource::Attack(attacker, roll), Some(target), odds)
+            .expect("an attack PRD has its own stream")
+    }
+
+    pub(crate) fn roll_specialist_prd(
+        &mut self,
+        source: impl Into<PrdSource>,
+        target: Option<Entity>,
+        odds: Odds,
+    ) -> Option<bool> {
+        let source = source.into();
+        let attacker = match source {
+            PrdSource::Attack(attacker, _)
+            | PrdSource::Scoped(PrdKey {
+                scope: PrdScope::Entity(attacker),
+                ..
+            }) => Some(attacker),
+            PrdSource::Scoped(_) => None,
+        };
+        let odds = attacker
+            .zip(target)
+            .map_or(odds, |(by, on)| self.fortune_proc_odds(by, on, odds));
+        match source {
+            PrdSource::Scoped(key) => self.roll_scoped_prd(key, odds),
+            PrdSource::Attack(attacker, roll) => {
+                let rng = &self.rng;
+                let bank = self.prd.get_or_insert_with(attacker, Default::default);
+                let seed = |purpose, stream| {
+                    PseudoRandom::new(rng.for_unit(purpose, wire_id(attacker), stream))
+                };
+                let prd = match roll {
+                    AttackPrd::Accuracy => bank
+                        .accuracy
+                        .get_or_insert_with(|| seed(Purpose::Accuracy, 0)),
+                    AttackPrd::LuckyShot => bank
+                        .lucky_shot
+                        .get_or_insert_with(|| seed(Purpose::LuckyShot, 0)),
+                    AttackPrd::Pierce(slot) => {
+                        bank.pierce.at(slot, || seed(Purpose::Pierce, slot as u8))
+                    }
+                    AttackPrd::Crit(slot, stream) => {
+                        bank.crit.at(slot, || seed(Purpose::Crit, stream))
+                    }
+                    AttackPrd::Item(slot) => {
+                        bank.crit.at(slot, || seed(Purpose::ItemProc, slot as u8))
+                    }
+                };
+                Some(prd.roll(odds))
+            }
+        }
+    }
+
+    fn roll_scoped_prd(&mut self, key: PrdKey, odds: Odds) -> Option<bool> {
         let stream = self.specialist_prd_stream(key.scope)?;
         if odds == Odds::NEVER {
             return Some(false);
