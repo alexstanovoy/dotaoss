@@ -665,6 +665,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::DECAY_DEBUFF,
             EffectId::DECAY_BUFF,
             EffectId::TOMBSTONE_ZOMBIE_DEATHLUST,
+            EffectId::UNDYING_BITE,
             EffectId::FLESH_GOLEM,
             EffectId::FLESH_GOLEM_PLAGUE,
             EffectId::CEASELESS_DIRGE_BUFF,
