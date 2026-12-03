@@ -603,9 +603,12 @@ fn relocate_leaves_a_tethered_lane_creep_and_refuses_duelists() {
         "Io's return leaves the creep in place"
     );
 
+    assert!(
+        !fx.world.is_wisp_tethered(fx.hero),
+        "Relocate moved Io beyond the lane creep's tether range"
+    );
+
     // Duel-locked tethered ally must NOT be extracted by Relocate.
-    fx.cast_hero_projected(AbilityId::WISP_TETHER_BREAK, Target::None);
-    fx.step(2);
     fx.order(
         0,
         Order::Cheat {

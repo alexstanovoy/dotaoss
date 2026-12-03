@@ -1097,6 +1097,16 @@ fn compact_ability_hook_macros_and_passive_innate_default_inert() {
         Some(CooldownAdjust::None)
     );
 
+    f.world
+        .abilities
+        .get_mut(f.hero)
+        .and_then(|book| {
+            book.slots
+                .iter_mut()
+                .find(|slot| slot.id == AbilityId::FREEZING_FIELD)
+        })
+        .expect("Crystal Maiden carries Freezing Field")
+        .level = 1;
     let (_, chan_hook) = cast_channeled!(
         AbilityId::FREEZING_FIELD,
         crate::game::World::freezing_field_begins,
