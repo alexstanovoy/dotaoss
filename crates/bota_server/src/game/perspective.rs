@@ -274,14 +274,21 @@ fn told_as(kind: &mut EventKind, event: &Event, mine: Team) -> bool {
             at,
             target,
         } => {
-            let show_destination = !matches!(event, Event::ItemUsed { point_told_to, .. }
-                if !point_told_to.tells(mine));
+            let (show_destination, show_target) = match event {
+                Event::ItemUsed {
+                    point_told_to,
+                    target_told_to,
+                    ..
+                } => (point_told_to.tells(mine), target_told_to.tells(mine)),
+                _ => (true, true),
+            };
             bota_core::visibility::redact_item_used(
                 caster,
                 at,
                 target,
                 !hide_dealer,
                 show_destination,
+                show_target,
             );
         }
         EventKind::AttackLaunched {

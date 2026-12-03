@@ -10,19 +10,24 @@ fn item_fact_preserves_its_public_point_and_source_audience() {
         generation: 1,
     };
     let at = Vec2::from_ints(1500, 1000);
+    let target = EntityId {
+        idx: 9,
+        generation: 1,
+    };
     let fact = Event::ItemUsed {
         caster: Some(caster),
         item: ItemId::HEALING_SALVE,
         at: Some(at),
-        target: None,
+        target: Some(target),
         visible_to: EventVisibility::Everyone,
         point_told_to: EventVisibility::Everyone,
+        target_told_to: EventVisibility::OneTeam(Team::Radiant),
         source_told_to: EventVisibility::OneTeam(Team::Radiant),
     };
-    for (viewer, source) in [
-        (None, Some(caster)),
-        (Some(Team::Radiant), Some(caster)),
-        (Some(Team::Dire), None),
+    for (viewer, source, seen_target) in [
+        (None, Some(caster), Some(target)),
+        (Some(Team::Radiant), Some(caster), Some(target)),
+        (Some(Team::Dire), None, None),
     ] {
         assert_eq!(
             crate::game::perspective::visible_events(std::slice::from_ref(&fact), viewer),
@@ -30,7 +35,7 @@ fn item_fact_preserves_its_public_point_and_source_audience() {
                 caster: source,
                 item: ItemId::HEALING_SALVE,
                 at: Some(at),
-                target: None,
+                target: seen_target,
             }]
         );
     }

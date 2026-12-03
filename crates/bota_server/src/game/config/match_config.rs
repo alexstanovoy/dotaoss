@@ -393,6 +393,7 @@ pub enum Event {
         target: Option<EntityId>,
         visible_to: EventVisibility,
         point_told_to: EventVisibility,
+        target_told_to: EventVisibility,
         source_told_to: EventVisibility,
     },
     AttackLaunched {

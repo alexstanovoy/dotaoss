@@ -11,10 +11,13 @@ pub struct ItemUseVisibility {
     pub deliver: bool,
     pub caster: bool,
     pub destination: bool,
+    pub target: bool,
 }
 
 /// A visible recipient cannot authorize delivery. A caster seen before a use
 /// that breaks invisibility can authorize delivery without naming the caster.
+/// Own-side uses keep their aimed point, but still withhold an unidentifiable
+/// or disguised unit target handle.
 pub fn item_used_visibility(
     item: ItemId,
     own_caster: bool,
@@ -25,10 +28,13 @@ pub fn item_used_visibility(
 ) -> ItemUseVisibility {
     let breaks_invisibility =
         item_def(item).is_some_and(|def| !def.behavior.has(Behavior::IGNORE_INVISIBLE));
+    let target_visible = unit_target_visible.unwrap_or(true);
+    let destination = own_caster || (point_visible && target_visible);
     ItemUseVisibility {
         deliver: own_caster || caster_after || (caster_before && breaks_invisibility),
         caster: own_caster || caster_after,
-        destination: own_caster || (point_visible && unit_target_visible.unwrap_or(true)),
+        destination,
+        target: destination && target_visible,
     }
 }
 
@@ -38,12 +44,15 @@ pub fn redact_item_used(
     target: &mut Option<EntityId>,
     show_caster: bool,
     show_destination: bool,
+    show_target: bool,
 ) {
     if !show_caster {
         *caster = None;
     }
     if !show_destination {
         *at = None;
+    }
+    if !show_target {
         *target = None;
     }
 }

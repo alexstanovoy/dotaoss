@@ -1062,6 +1062,7 @@ fn project_events_inner(
                     target,
                     visibility.caster,
                     visibility.destination,
+                    visibility.target,
                 );
                 visibility.deliver
             }
@@ -5145,5 +5146,80 @@ mod tests {
         assert_eq!(equipment.mana_cost, None);
         assert_eq!(equipment.cooldown_left, 0);
         assert!(!equipment.active);
+    }
+
+    #[test]
+    fn own_item_use_targeting_disguised_enemy_redacts_target_handle_but_keeps_point() {
+        let mut proj = TeamProjector::new(Team::Radiant);
+        let own_id = EntityId {
+            idx: 1,
+            generation: 1,
+        };
+        let enemy_id = EntityId {
+            idx: 2,
+            generation: 1,
+        };
+        let ill_id = EntityId {
+            idx: 3,
+            generation: 1,
+        };
+        let own = test_hero(
+            own_id,
+            Team::Radiant,
+            SlotId(0),
+            HeroId::PUDGE,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        let mut enemy_real = test_hero(
+            enemy_id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::LINA,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        enemy_real.effects.clear();
+        let enemy_ill = test_hero(
+            ill_id,
+            Team::Dire,
+            SlotId(5),
+            HeroId::LINA,
+            SeenBy {
+                radiant: true,
+                dire: true,
+            },
+        );
+        let raw = WorldView {
+            tick: 20,
+            viewer: None,
+            units: vec![own, enemy_real, enemy_ill],
+            players: vec![
+                test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id),
+                test_player(SlotId(5), Team::Dire, HeroId::LINA, enemy_id),
+            ],
+            ..Default::default()
+        };
+        let _ = proj.project_view(&raw);
+        let aim = Vec2::from_ints(2000, 2000);
+        let projected = proj.project_events(&[EventKind::ItemUsed {
+            caster: Some(own_id),
+            item: ItemId::FORCE_STAFF,
+            at: Some(aim),
+            target: Some(enemy_id),
+        }]);
+        assert_eq!(
+            projected,
+            vec![EventKind::ItemUsed {
+                caster: proj.remapped_id(own_id),
+                item: ItemId::FORCE_STAFF,
+                at: Some(aim),
+                target: None,
+            }]
+        );
     }
 }

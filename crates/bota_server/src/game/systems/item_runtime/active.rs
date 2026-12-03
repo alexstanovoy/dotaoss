@@ -65,6 +65,7 @@ impl World {
             target: target_unit,
             visible_to: EventVisibility::of(radiant.deliver, dire.deliver),
             point_told_to: EventVisibility::of(radiant.destination, dire.destination),
+            target_told_to: EventVisibility::of(radiant.target, dire.target),
             source_told_to: EventVisibility::of(radiant.caster, dire.caster),
         });
     }
