@@ -1247,7 +1247,15 @@ impl World {
         target: Target,
     ) {
         self.pay_item_pools(entity, cost, def, target);
-        let cooldown = self.item_cooldown(entity, used.id);
+        let cooldown = if matches!(
+            def.effect,
+            bota_core::UseSpec::NeutralActive(bota_core::NeutralActive::Forage)
+        ) {
+            // The Kit starts its wait when the tree awards a consumable.
+            0
+        } else {
+            self.item_cooldown(entity, used.id)
+        };
         self.start_item_cooldown(entity, used.id, cooldown);
         let seat_only = def.seat_cooldown_only();
         if let Some(bag) = self.inventory.get_mut(entity)
@@ -1355,6 +1363,15 @@ impl World {
         def: &ItemDef,
         gives: bool,
     ) -> Result<(), RejectReason> {
+        if matches!(
+            def.effect,
+            bota_core::UseSpec::NeutralActive(bota_core::NeutralActive::Forage)
+        ) {
+            return self
+                .foraged_item_ready(unit)
+                .then_some(())
+                .ok_or(RejectReason::NotReady);
+        }
         bota_core::item_readiness(
             stack.cooldown > 0 || self.owes_wait(unit, def.wait_key.unwrap_or(stack.id)),
             gives,

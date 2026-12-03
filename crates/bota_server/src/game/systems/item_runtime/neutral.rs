@@ -15,7 +15,7 @@ use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
     AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, Pierce,
-    PseudoRandom, Purpose, Radius, RemovalReason, Tree, World, wire_id,
+    Purpose, Radius, RemovalReason, Tree, World, wire_id,
 };
 
 use crate::game::systems::hitting::DamageSourceClass;
@@ -618,6 +618,9 @@ impl World {
         rt.fallen_skies.retain(|f| f.caster != entity);
         rt.trample_next.retain(|&(e, _)| e != entity);
         rt.flicker_struck.retain(|&(e, _)| e != entity);
+        if let Some((_, state)) = rt.foraging.iter_mut().find(|(owner, _)| *owner == entity) {
+            state.standing = None;
+        }
         if !keep_persistent {
             rt.foraging.retain(|&(owner, _)| owner != entity);
             rt.broken_regalia.retain(|&e| e != entity);
@@ -824,7 +827,11 @@ impl World {
             return;
         };
         let mut states = std::mem::take(&mut self.neutral_items_rt.foraging);
-        states.retain(|&(user, _)| {
+        states.retain_mut(|(user, state)| {
+            let user = *user;
+            if self.is_out_of_world(user) {
+                state.standing = None;
+            }
             self.neutral_artifact(user)
                 .is_some_and(|kit| kit.id == FORAGERS_KIT)
         });
@@ -941,6 +948,15 @@ impl World {
             since: self.tick,
         });
         false
+    }
+
+    pub(crate) fn foraged_item_ready(&self, user: Entity) -> bool {
+        self.equipped_neutral_artifact(user) == Some(FORAGERS_KIT)
+            && self
+                .neutral_items_rt
+                .foraging
+                .iter()
+                .any(|(owner, state)| *owner == user && state.reward.is_some())
     }
 
     fn use_foraged_item(&mut self, user: Entity) -> Option<()> {

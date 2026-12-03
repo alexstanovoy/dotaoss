@@ -1277,7 +1277,11 @@ impl World {
                 item: slot.enchantment.id,
                 level: slot.enchantment.level,
             }),
-            cooldown_left: slot.artifact.cooldown,
+            cooldown_left: if self.foraged_item_ready(entity) {
+                0
+            } else {
+                slot.artifact.cooldown
+            },
             mana_cost: Some(self.item_mana_cost(entity, slot.artifact.id)),
             active: slot.artifact.active,
         })

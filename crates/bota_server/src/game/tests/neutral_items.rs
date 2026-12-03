@@ -2442,6 +2442,92 @@ fn equip_neutral_pair(
 }
 
 #[test]
+fn foraged_consumable_is_ready_during_the_harvest_cooldown() {
+    let kit = item_by_key("item_foragers_kit").unwrap();
+    let (mut world, hero) = (0..16)
+        .find_map(|seed| {
+            let mut world = duel_world(true, seed);
+            start_game(&mut world);
+            let hero = hero_of(&world, RADIANT);
+            equip(
+                &mut world,
+                hero,
+                "item_foragers_kit",
+                "item_enhancement_vital",
+            );
+            world.set_order(hero, crate::game::UnitOrder::Stand);
+            let tree = world.pos(hero).unwrap() + Vec2::from_ints(50, 0);
+            world.trees.plant(tree, world.tick + 120);
+            for _ in 0..30 {
+                world.step();
+                if world
+                    .inventory
+                    .get(hero)
+                    .unwrap()
+                    .neutral
+                    .unwrap()
+                    .artifact
+                    .cooldown
+                    > 0
+                {
+                    let mut reward = world.rng.for_unit_at_tick(
+                        crate::game::Purpose::Forage,
+                        wire_id(hero),
+                        world.tick,
+                    );
+                    return (reward.below(4) != 0).then_some((world, hero));
+                }
+            }
+            panic!("standing by a tree should complete Forage");
+        })
+        .expect("a seeded forage produces a consumable");
+
+    run(&mut world, 4);
+    let harvest_cooldown = world
+        .inventory
+        .get(hero)
+        .unwrap()
+        .neutral
+        .unwrap()
+        .artifact
+        .cooldown;
+    assert!(harvest_cooldown > 0);
+    assert_eq!(
+        neutral_equipment(&world, Some(Team::Radiant), hero)
+            .unwrap()
+            .cooldown_left,
+        0
+    );
+    let events = give(
+        &mut world,
+        RADIANT,
+        Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::None,
+        },
+    );
+    assert!(events.iter().any(|event| matches!(
+        event.kind(),
+        EventKind::ItemUsed { item, .. } if item == kit
+    )));
+    let after = world
+        .inventory
+        .get(hero)
+        .unwrap()
+        .neutral
+        .unwrap()
+        .artifact
+        .cooldown;
+    assert!(after > 0 && after <= harvest_cooldown);
+    assert_eq!(
+        neutral_equipment(&world, Some(Team::Radiant), hero)
+            .unwrap()
+            .cooldown_left,
+        after
+    );
+}
+
+#[test]
 fn f4b_all_seven_broken_enchantments_work_end_to_end() {
     // 1. Greedy: +80 GPM reliable gold over 60s (1800 ticks).
     let mut world = duel_world(true, 101);
