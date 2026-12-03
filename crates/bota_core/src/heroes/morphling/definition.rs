@@ -22,8 +22,7 @@ abilities!(
 );
 /// Morph takes any other hero, ally or enemy (`DOTA_UNIT_TARGET_TEAM_CUSTOM`).
 ///
-/// Not modelled: Aghanim's Scepter's echoes (`scepter_echo_*`), which repeat the copied spells.
-/// With a Scepter a copied spell still casts once; `tests/morphling.rs` pins this.
+/// With Aghanim's Scepter, Morph echoes copied unit-targeted spells.
 abilities!(
     MORPH.with_reflect(crate::ReflectPolicy::Ignore).with_block(crate::BlockTiming::Cast)
         .with_targets(crate::TargetFilter::of(&[bota_proto::UnitKind::Hero], true))
