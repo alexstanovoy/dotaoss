@@ -1450,7 +1450,13 @@ pub(crate) fn read_controllable_unit_kit(
         let cooldown_left = read_f32(ab_ent, ab_paths.cooldown.as_ref()).map_or(0, secs_to_ticks);
         let mana_cost = read_i32(ab_ent, ab_paths.mana_cost.as_ref()).unwrap_or(0);
         let range = ab_def.map_or(0, |d| d.range);
-        let aim = ab_def.map_or(bota_proto::Aim::Own, |d| d.aim);
+        let aim = ab_def.map_or_else(
+            || match key {
+                "necronomicon_archer_purge" => bota_proto::Aim::Unit,
+                _ => bota_proto::Aim::Own,
+            },
+            |def| def.aim,
+        );
         let passive = ab_def.is_some_and(|d| d.passive);
         let on = read_bool(ab_ent, ab_paths.toggle_state.as_ref()).unwrap_or(false)
             || read_bool(ab_ent, ab_paths.autocast_state.as_ref()).unwrap_or(false);

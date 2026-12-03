@@ -7,6 +7,43 @@ fn frames(bytes: &[u8]) -> Vec<MetaRecord> {
 }
 
 #[test]
+fn skipped_structure_event_keeps_its_own_tick_in_metadata() {
+    let mut recorder = Recorder {
+        phase: Phase::Running,
+        ..Recorder::default()
+    };
+    let unit = EntityId {
+        idx: 9,
+        generation: 1,
+    };
+    recorder
+        .structures
+        .insert(unit, (UnitKind::Tower, Team::Dire));
+    let mut view = WorldView {
+        tick: 104,
+        ..WorldView::default()
+    };
+    view.skipped_ticks.push(bota_proto::SkippedTick {
+        tick: 103,
+        events: vec![EventKind::StructureDestroyed {
+            unit,
+            team: Team::Dire,
+            kind: UnitKind::Tower,
+            lane: None,
+            tier: None,
+            ranged: None,
+        }],
+    });
+    recorder.view(&view);
+    let recorded = frames(&recorder.finish());
+    assert!(
+        recorded
+            .iter()
+            .any(|r| matches!(r, MetaRecord::Structure { tick: 103, .. }))
+    );
+}
+
+#[test]
 fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() {
     let mut recorder = Recorder {
         phase: Phase::Running,

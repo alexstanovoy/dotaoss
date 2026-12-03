@@ -23,18 +23,22 @@ pub(crate) struct RunePickup {
     pub kind: RuneKind,
     pub gold: Option<i32>,
     pub source_time: Option<u32>,
+    pub fills_bottle: bool,
 }
 
 impl RunePickup {
     pub(crate) fn from_chat(chat: &ChatEvent) -> Option<Self> {
-        if chat.event_type != Some(ChatEventType::RUNE_PICKUP) {
-            return None;
-        }
+        let fills_bottle = match chat.event_type? {
+            ChatEventType::RUNE_BOTTLE => true,
+            ChatEventType::RUNE_PICKUP => false,
+            _ => return None,
+        };
         // Wisdom shrine experience (source value 8) has no corresponding RuneKind.
         let kind = rune_from_dota(i32::try_from(chat.value?).ok()?)?;
         Some(Self {
             player_id: chat.playerid_1?,
             kind,
+            fills_bottle,
             source_time: chat.time.filter(|time| time.is_finite()).map(f32::to_bits),
             // The second value is gold per teammate. The third is gold for the whole team.
             gold: chat
@@ -52,6 +56,17 @@ pub(crate) struct RuneActivation {
     pub bottled: bool,
     pub gold: Option<i32>,
     pub source_time: Option<u32>,
+    pub still_stored: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RuneReport {
+    Bottled {
+        unit: EntityId,
+        kind: RuneKind,
+        source_time: Option<u32>,
+    },
+    Activated(RuneActivation),
 }
 
 type RuneKey = (EntityId, RuneKind);
@@ -65,7 +80,7 @@ enum PickupTime {
 /// Recent reports cover one broadcast interval when state and user messages straddle frames.
 #[derive(Default)]
 pub(crate) struct RuneReports {
-    bottled: FxHashMap<RuneKey, u32>,
+    bottled: FxHashMap<RuneKey, (u32, PickupTime)>,
     activated: FxHashMap<RuneKey, (u32, bool)>,
     chats: FxHashMap<(RuneKey, PickupTime, Option<i32>), u32>,
 }
@@ -74,23 +89,21 @@ impl RuneReports {
     pub(crate) fn merge(
         &mut self,
         tick: u32,
-        chat: impl Iterator<Item = RuneActivation>,
+        chat: impl Iterator<Item = RuneReport>,
         events: &mut Vec<EventKind>,
     ) {
         const BROADCAST_TICKS: u32 = 3;
         let recent = |prior| tick.saturating_sub(prior) <= BROADCAST_TICKS;
-        self.bottled.retain(|_, prior| recent(*prior));
+        self.bottled.retain(|_, (prior, _)| recent(*prior));
         self.activated.retain(|_, (prior, _)| recent(*prior));
         self.chats.retain(|_, prior| recent(*prior));
-        for event in &*events {
-            if let EventKind::RuneBottled { unit, kind } = *event {
-                self.bottled.insert((unit, kind), tick);
-            }
-        }
         let chat: Vec<_> = chat.collect();
         let chat_keys: FxHashSet<_> = chat
             .iter()
-            .map(|pickup| (pickup.unit, pickup.kind))
+            .map(|report| match report {
+                RuneReport::Bottled { unit, kind, .. } => (*unit, *kind),
+                RuneReport::Activated(pickup) => (pickup.unit, pickup.kind),
+            })
             .collect();
         events.retain(|event| {
             let EventKind::RuneActivated {
@@ -112,20 +125,46 @@ impl RuneReports {
             self.activated.insert(key, (tick, true));
             true
         });
-        for RuneActivation {
-            unit,
-            kind,
-            bottled,
-            gold,
-            source_time,
-        } in chat
-        {
+        for report in chat {
+            let (unit, kind, source_time) = match report {
+                RuneReport::Bottled {
+                    unit,
+                    kind,
+                    source_time,
+                } => (unit, kind, source_time),
+                RuneReport::Activated(ref a) => (a.unit, a.kind, a.source_time),
+            };
             let key = (unit, kind);
             let time = source_time.map_or(PickupTime::Sample(tick), PickupTime::Source);
-            if (!bottled && self.bottled.contains_key(&key))
-                || self.chats.insert((key, time, gold), tick).is_some()
-            {
+            let RuneReport::Activated(RuneActivation {
+                mut bottled,
+                gold,
+                still_stored,
+                ..
+            }) = report
+            else {
+                if self
+                    .bottled
+                    .insert(key, (tick, time))
+                    .is_none_or(|(_, prior)| prior != time)
+                    && events.len() < MAX_EVENTS_PER_BATCH
+                {
+                    events.push(EventKind::RuneBottled { unit, kind });
+                }
                 continue;
+            };
+            if self.chats.insert((key, time, gold), tick).is_some() {
+                continue;
+            }
+            if !bottled && let Some(&(_, fill)) = self.bottled.get(&key) {
+                if time == fill {
+                    continue;
+                }
+                // A rune can be filled and used between two inventory samples. The
+                // distinct, ordered source times survive the lost snapshot transition.
+                if let (PickupTime::Source(fill), PickupTime::Source(pickup)) = (fill, time) {
+                    bottled = !still_stored && f32::from_bits(fill) < f32::from_bits(pickup);
+                }
             }
             // A late chat report may describe a pickup already emitted from the combat log.
             let prior = self.activated.insert(key, (tick, false));
@@ -146,6 +185,17 @@ mod rune_tests {
     use super::*;
 
     #[test]
+    fn wave4_b13_bottle_chat_recovers_refill_when_the_inventory_state_does_not_change() {
+        let mut chat = ChatEvent::decode(&[]).unwrap();
+        chat.event_type = Some(ChatEventType::RUNE_BOTTLE);
+        chat.playerid_1 = Some(3);
+        chat.value = Some(5);
+        let refill = RunePickup::from_chat(&chat).expect("bottle chat supplies the fill");
+        assert_eq!((refill.player_id, refill.kind), (3, RuneKind::Bounty));
+        assert!(refill.fills_bottle);
+    }
+
+    #[test]
     fn rune_reports_merge_combat_log_chat_and_bottle_transitions() {
         let unit = EntityId {
             idx: 25,
@@ -158,16 +208,24 @@ mod rune_tests {
             bottled: false,
             gold: None,
         };
-        let chat = |bottled| RuneActivation {
-            unit,
-            kind,
-            bottled,
-            gold: None,
-            source_time: None,
+        let chat = |bottled| {
+            RuneReport::Activated(RuneActivation {
+                unit,
+                kind,
+                bottled,
+                gold: None,
+                source_time: None,
+                still_stored: false,
+            })
         };
         let mut reports = RuneReports::default();
-        let mut events = vec![EventKind::RuneBottled { unit, kind }, activation.clone()];
-        reports.merge(100, [chat(false)].into_iter(), &mut events);
+        let mut events = vec![activation.clone()];
+        let fill = RuneReport::Bottled {
+            unit,
+            kind,
+            source_time: None,
+        };
+        reports.merge(100, [fill, chat(false)].into_iter(), &mut events);
         assert_eq!(events, [EventKind::RuneBottled { unit, kind }]);
         events.clear();
         reports.merge(102, [chat(true)].into_iter(), &mut events);
@@ -194,12 +252,15 @@ mod rune_tests {
             idx: 25,
             generation: 1,
         };
-        let chat = |time, gold| RuneActivation {
-            unit,
-            kind: RuneKind::Bounty,
-            bottled: false,
-            gold: Some(gold),
-            source_time: Some(time),
+        let chat = |time, gold| {
+            RuneReport::Activated(RuneActivation {
+                unit,
+                kind: RuneKind::Bounty,
+                bottled: false,
+                gold: Some(gold),
+                source_time: Some(time),
+                still_stored: false,
+            })
         };
         let mut reports = RuneReports::default();
         let mut events = Vec::new();
@@ -213,6 +274,60 @@ mod rune_tests {
                 EventKind::RuneActivated { gold: Some(58), .. },
             ]
         ));
+    }
+
+    #[test]
+    fn wave4_b13_separate_source_times_distinguish_quick_release_from_a_fill_echo() {
+        let unit = EntityId {
+            idx: 1324,
+            generation: 1,
+        };
+        let kind = RuneKind::Bounty;
+        let fill = 1_370.433_3_f32.to_bits();
+        let echo = RuneReport::Activated(RuneActivation {
+            unit,
+            kind,
+            bottled: false,
+            gold: None,
+            source_time: Some(fill),
+            still_stored: false,
+        });
+        let release = RuneReport::Activated(RuneActivation {
+            unit,
+            kind,
+            bottled: false,
+            gold: Some(70),
+            source_time: Some(1_370.466_7_f32.to_bits()),
+            still_stored: false,
+        });
+        let mut reports = RuneReports::default();
+        let mut events = Vec::new();
+        reports.merge(
+            43_814,
+            [
+                RuneReport::Bottled {
+                    unit,
+                    kind,
+                    source_time: Some(fill),
+                },
+                echo,
+                release,
+            ]
+            .into_iter(),
+            &mut events,
+        );
+        assert_eq!(
+            events,
+            [
+                EventKind::RuneBottled { unit, kind },
+                EventKind::RuneActivated {
+                    unit,
+                    kind,
+                    bottled: true,
+                    gold: Some(70)
+                },
+            ]
+        );
     }
 }
 
@@ -252,7 +367,7 @@ pub(crate) fn project_combat_log_batch(
         if let [
             EventKind::Died {
                 killer,
-                denied: false,
+                denied,
                 assists,
                 ..
             },
@@ -263,7 +378,7 @@ pub(crate) fn project_combat_log_batch(
             deaths.push(HeroDeath {
                 event: len,
                 team: victim_team.enemy(),
-                killer: *killer,
+                killer: if *denied { None } else { *killer },
                 assists: *assists,
                 time: combat_time(entry),
             });
@@ -1310,6 +1425,21 @@ mod tests {
             .collect();
         amounts.sort_unstable();
         amounts
+    }
+
+    #[test]
+    fn wave4_b21_denied_hero_death_preserves_enemy_gold_without_awarding_the_denier() {
+        let death = hero_death(5, 4, 0);
+        let out = contract_batch(&[death, kill_gold(1, 80), kill_gold(5, 40)]);
+        assert!(matches!(
+            out[0],
+            EventKind::Died {
+                denied: true,
+                bounty: None,
+                ..
+            }
+        ));
+        assert_eq!(awards_by_seat(&out[0]), [(0, 80)]);
     }
 
     #[test]

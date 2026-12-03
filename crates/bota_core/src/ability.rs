@@ -397,7 +397,7 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
 };
 
 /// Registered Source 2 abilities whose execution the simulator does not implement.
-pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 12] = [
+pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 19] = [
     (AbilityId(909), "abyssal_underlord_portal_warp"),
     (AbilityId(910), "lone_druid_spirit_bear_fetch"),
     (AbilityId(911), "lone_druid_spirit_bear_summon_druid"),
@@ -410,6 +410,13 @@ pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 12] = [
     (AbilityId(918), "item_meteor_hammer"),
     (AbilityId(919), "item_gem"),
     (AbilityId(920), "warlock_imp_explode"),
+    (AbilityId(921), "grimstroke_return"),
+    (AbilityId(922), "jakiro_ice_path_detonate"),
+    (AbilityId(923), "sniper_take_aim_stop"),
+    (AbilityId(924), "templar_assassin_self_trap"),
+    (AbilityId(925), "chen_martyrdom"),
+    (AbilityId(926), "elder_titan_echo_stomp_spirit"),
+    (AbilityId(927), "necronomicon_archer_purge"),
 ];
 
 /// The non-hero abilities: objectives, couriers, and retired placeholders.

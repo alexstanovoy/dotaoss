@@ -38,7 +38,7 @@ use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
 use crate::events::{
-    EventContext, RuneActivation, RunePickup, RuneReports, project_combat_log_batch,
+    EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,
 };
 use crate::fields::{
     PosPaths, attack_timings_ms, deadline_to_ticks_left, entity_name, f32_to_fixed,
@@ -1410,7 +1410,7 @@ struct BagSaleMark {
 
 struct TeleportSample {
     view: TeleportView,
-    actor: Option<(EntityId, Vec2)>,
+    origin: Option<(EntityId, Vec2)>,
 }
 
 /// Cached identity, kind, and position of a structure entity for combat-log resolution.
@@ -1461,7 +1461,7 @@ struct Converter {
     prev_hero_level: FxHashMap<SlotId, u8>,
     // Remember previous talent/attribute-bonus state to synthesize `Order::LearnTalent` and
     // `Order::LearnAttributeBonus` (which Source 2 7.42a omits from `SpectatorUnitOrders`).
-    prev_talents: FxHashMap<SlotId, (Talents, u8, Talents, bool)>,
+    prev_talents: FxHashMap<SlotId, (Talents, u8)>,
     // Remember per-entity visible ability ID sequence for `UnitView::ability_layout_epoch`.
     prev_ability_layout: FxHashMap<u32, (Vec<AbilityId>, u32)>,
     // Remember Bottle stored rune timestamps (`item_ent_idx -> (rune_kind, stored_at_secs)`).
@@ -1474,7 +1474,7 @@ struct Converter {
     // purchased after death as refundable while dead (matching `bota_server::sale_while_down`).
     hero_died_at_secs: FxHashMap<SlotId, f32>,
     source_events: SourceEvents,
-    // Remember each hero's currently bottled rune to emit `EventKind::RuneBottled` on transition.
+    // Remember each hero's stored rune to distinguish a release from a direct pickup.
     prev_bottled_rune: FxHashMap<SlotId, Option<RuneKind>>,
     rune_pickups: Vec<RunePickup>,
     rune_reports: RuneReports,
@@ -1995,8 +1995,9 @@ impl Converter {
         };
         let ability_slot_of_entity =
             |slot: SlotId, actor_src: Option<u32>, ent_idx: u32| -> Option<(AbilitySlot, bool)> {
+                entities.get(ent_idx).filter(|entity| entity.is_active())?;
                 actor_src
-                    .and_then(|u| unit_ab_map.get(&(u, ent_idx)).copied())
+                    .and_then(|actor| unit_ab_map.get(&(actor, ent_idx)).copied())
                     .or_else(|| ab_map.get(&(slot, ent_idx)).copied())
             };
         let ability_key_of_entity = |ent_idx: u32| -> Option<&str> {
@@ -2008,6 +2009,20 @@ impl Converter {
         };
         let item_slot_of_entity =
             |slot: SlotId, actor_src: Option<u32>, ent_idx: u32| -> Option<(ItemSlot, ItemId)> {
+                if ord.order_type == Some(dotadem::kinds::unit_orders::SET_ITEM_COMBINE_LOCK) {
+                    let carrier = entities
+                        .get(actor_src.or_else(|| hero_of_slot(slot).map(|hero| hero.0))?)?;
+                    let item = entities.get(ent_idx)?.handle();
+                    let layout = self.layouts.get(&carrier.class_id())?;
+                    if !layout
+                        .items
+                        .iter()
+                        .flatten()
+                        .any(|path| carrier.handle_at(path) == Some(item))
+                    {
+                        return None;
+                    }
+                }
                 actor_src
                     .and_then(|u| unit_it_map.get(&(u, ent_idx)).copied())
                     .or_else(|| it_map.get(&(slot, ent_idx)).copied())
@@ -2074,6 +2089,18 @@ impl Converter {
         let ctx = OrderContext {
             slot_of_controller: &slot_of_controller,
             is_non_roster_controller: &is_non_roster_controller,
+            is_opposing_actor: &|slot, index| {
+                let Some(seat) = seats.iter().find(|seat| seat.slot == slot) else {
+                    return false;
+                };
+                entities
+                    .get(index)
+                    .and_then(|ent| {
+                        let path = entities.path(ent.class_id(), "m_iTeamNum").ok()?;
+                        read_i32(ent, Some(&path)).and_then(team_from_dota)
+                    })
+                    .is_some_and(|team| team != Team::Neutral && team != seat.team)
+            },
             hero_of_slot: &hero_of_slot,
             entity_id_of_index: &entity_id_of_index,
             entity_pos_of_index: &entity_pos_of_index,
@@ -2329,9 +2356,16 @@ impl Converter {
         );
         let pickups = self.rune_pickups.drain(..).filter_map(|pickup| {
             let slot = self.player_id_to_slot.get(&pickup.player_id)?;
-            let &unit = self.hero_entity_id.get(slot)?;
-            view.unit(unit)?;
-            let bottled = self.prev_bottled_rune.get(slot) == Some(&None)
+            let unit = view.player(*slot)?.unit?;
+            if pickup.fills_bottle {
+                return Some(RuneReport::Bottled {
+                    unit,
+                    kind: pickup.kind,
+                    source_time: pickup.source_time,
+                });
+            }
+            let still_stored = self.prev_bottled_rune.get(slot) == Some(&Some(pickup.kind));
+            let bottled = !still_stored
                 && bottled_before
                     .as_mut()
                     .and_then(|before| before.get_mut(slot))
@@ -2343,13 +2377,14 @@ impl Converter {
                             false
                         }
                     });
-            Some(RuneActivation {
+            Some(RuneReport::Activated(RuneActivation {
                 unit,
                 kind: pickup.kind,
                 bottled,
                 gold: pickup.gold,
                 source_time: pickup.source_time,
-            })
+                still_stored,
+            }))
         });
         self.rune_reports
             .merge(effective_tick, pickups, &mut events);
@@ -3084,7 +3119,7 @@ impl Converter {
                     continue;
                 }
             }
-            if layout_kind == ClassKind::Hero(Some(HeroId::TERRORBLADE))
+            if matches!(layout_kind, ClassKind::Hero(Some(_)))
                 && !self
                     .active_seats
                     .iter()
@@ -3981,7 +4016,9 @@ impl Converter {
                 resolve_inflictor,
                 is_illusion_body,
             );
-            if is_illusion_body && hero_opt == Some(HeroId::TERRORBLADE) {
+            if is_illusion_body
+                && (hero_opt == Some(HeroId::TERRORBLADE) || illusion_origins.contains_key(&idx))
+            {
                 attribute_terrorblade_illusion(
                     &mut effects,
                     illusion_origins.get(&idx).copied(),
@@ -4528,8 +4565,7 @@ impl Converter {
 
         self.diff_public_ground(bota_tick, public_ground, entities, &mut events);
 
-        // Emit `EventKind::RuneBottled` when a hero stores a rune into Bottle.
-        self.diff_bottled_runes(&seat_bottled_rune, &mut events);
+        self.prev_bottled_rune = seat_bottled_rune;
 
         // Build `PlayerView` for every seat in `active_seats` (sorted strictly by SlotId).
         let mut players: Vec<PlayerView> = Vec::with_capacity(self.active_seats.len());
@@ -5084,11 +5120,22 @@ impl Converter {
         let next: BTreeMap<_, _> = current
             .iter()
             .map(|view| {
+                let origin = self
+                    .prev_teleports
+                    .get(&view.slot)
+                    .filter(|prev| {
+                        prev.view.destination == view.destination
+                            && prev.view.ticks_total == view.ticks_total
+                            && prev.view.ticks_left >= view.ticks_left
+                    })
+                    .and_then(|prev| prev.origin)
+                    .filter(|(id, _)| self.hero_entity_id.get(&view.slot) == Some(id))
+                    .or_else(|| hero(view.slot));
                 (
                     view.slot,
                     TeleportSample {
                         view: *view,
-                        actor: hero(view.slot),
+                        origin,
                     },
                 )
             })
@@ -5098,7 +5145,7 @@ impl Converter {
                 continue;
             }
             let landed =
-                prev.actor
+                prev.origin
                     .zip(hero(slot))
                     .is_some_and(|((before_id, before), (id, pos))| {
                         before_id == id
@@ -5115,51 +5162,26 @@ impl Converter {
         hero_talents: &BTreeMap<SlotId, bota_proto::TalentView>,
     ) {
         for (&slot, tv) in hero_talents {
-            let cur_may_learn = tv.may_learn.unwrap_or_default();
-            let cur_may_attr = tv.may_learn_attribute_bonus.unwrap_or(false);
-            if let Some(&(prev_learned, prev_attr, prev_may_learn, prev_may_attr)) =
-                self.prev_talents.get(&slot)
+            if let Some((prev_learned, prev_attr)) = self
+                .prev_talents
+                .insert(slot, (tv.learned, tv.attribute_bonus))
             {
                 for idx in 0..TalentSlot::COUNT {
                     let ts = TalentSlot(idx);
-                    if tv.learned.has(ts) && !prev_learned.has(ts) && prev_may_learn.has(ts) {
+                    if tv.learned.has(ts) && !prev_learned.has(ts) {
                         self.orders
                             .push_synthetic(slot, Order::LearnTalent { talent: ts });
                         self.stats.orders.total_messages += 1;
                         self.stats.orders.record_mapped("TRAIN_TALENT_SYNTH");
                     }
                 }
-                if tv.attribute_bonus > prev_attr && prev_may_attr {
+                if tv.attribute_bonus > prev_attr {
                     for _ in 0..(tv.attribute_bonus - prev_attr) {
                         self.orders.push_synthetic(slot, Order::LearnAttributeBonus);
                         self.stats.orders.total_messages += 1;
                         self.stats.orders.record_mapped("TRAIN_ATTR_SYNTH");
                     }
                 }
-            }
-            self.prev_talents.insert(
-                slot,
-                (tv.learned, tv.attribute_bonus, cur_may_learn, cur_may_attr),
-            );
-        }
-    }
-
-    fn diff_bottled_runes(
-        &mut self,
-        current: &FxHashMap<SlotId, Option<RuneKind>>,
-        events: &mut Vec<EventKind>,
-    ) {
-        for seat in &self.active_seats {
-            let Some(&cur) = current.get(&seat.slot) else {
-                continue;
-            };
-            let prev = self.prev_bottled_rune.insert(seat.slot, cur).flatten();
-            if let Some(kind) = cur
-                && prev != Some(kind)
-                && let Some(&unit) = self.hero_entity_id.get(&seat.slot)
-                && events.len() < MAX_EVENTS_PER_BATCH
-            {
-                events.push(EventKind::RuneBottled { unit, kind });
             }
         }
     }
@@ -6121,7 +6143,6 @@ fn advancing_record_tick(nominal: u32, previous: Option<u32>, forced: bool) -> O
     }
 }
 
-
 fn projectile_launch_hint<'a>(
     orders: &'a OrderDecoder,
     entities: &'a Entities,
@@ -6377,6 +6398,39 @@ fn structure_kind_from_name(name: &str) -> Option<UnitKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn level_gain_and_talent_training_in_one_source_packet_emits_the_train_order() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        let slot = SlotId(0);
+        let mut talents = bota_proto::TalentView {
+            slot,
+            learned: Talents::default(),
+            attribute_bonus: 0,
+            may_learn: Some(Talents::default()),
+            may_learn_attribute_bonus: Some(false),
+        };
+        converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));
+        talents.learned = talents.learned.with(TalentSlot(0));
+        talents.attribute_bonus = 2;
+        converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));
+        let orders: Vec<_> = converter
+            .orders
+            .drain_tick()
+            .into_iter()
+            .map(|o| o.order)
+            .collect();
+        assert_eq!(
+            orders,
+            [
+                Order::LearnTalent {
+                    talent: TalentSlot(0)
+                },
+                Order::LearnAttributeBonus,
+                Order::LearnAttributeBonus,
+            ]
+        );
+    }
 
     #[test]
     fn a_level_gained_while_dead_is_not_emitted_on_respawn() {

@@ -293,6 +293,9 @@ impl Recorder {
         if !self.running() {
             return;
         }
+        for skipped in &view.skipped_ticks {
+            self.events(skipped.tick, &skipped.events);
+        }
         self.tick = view.tick;
         if self.seats.is_empty() {
             self.seat_up(view);

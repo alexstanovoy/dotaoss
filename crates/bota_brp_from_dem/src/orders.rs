@@ -3,7 +3,7 @@
 use bota_proto::limits::{HERO_ITEM_SLOTS, MAX_ORDERS_TOLD};
 use bota_proto::{
     AbilityId, AbilitySlot, Aim, EntityId, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId,
-    SlotOrder, TalentSlot, Target, Vec2,
+    SlotOrder, Target, Vec2,
 };
 use dotadem::Handle;
 use dotadem::kinds::unit_orders;
@@ -17,8 +17,8 @@ use crate::stats::OrderCoverage;
 
 /// Hard bound on outstanding `VECTOR_TARGET_POSITION` staging entries against untrusted inputs.
 const MAX_PENDING_VECTORS: usize = 64;
-/// Number of ticks after which an unconsumed vector-target stage expires.
-const MAX_PENDING_VECTOR_AGE: u8 = 2;
+/// At the two-tick HLTV cadence this retains one second of sequenced dragging.
+const MAX_PENDING_VECTOR_AGE: u8 = 15;
 /// Keep a launch hint only through the next Source 2 packet interval.
 const PROJECTILE_CAST_AGE: u8 = 1;
 
@@ -49,6 +49,7 @@ struct PendingVector {
 pub(crate) struct OrderContext<'a> {
     pub slot_of_controller: &'a dyn Fn(i32) -> Option<SlotId>,
     pub is_non_roster_controller: &'a dyn Fn(i32) -> bool,
+    pub is_opposing_actor: &'a dyn Fn(SlotId, u32) -> bool,
     pub hero_of_slot: &'a dyn Fn(SlotId) -> Option<(u32, HeroId)>,
     pub entity_id_of_index: &'a dyn Fn(u32) -> Option<EntityId>,
     pub entity_pos_of_index: &'a dyn Fn(u32) -> Option<Vec2>,
@@ -176,11 +177,11 @@ impl OrderDecoder {
         let matches_stage = |stage: &PendingVector| {
             let ab_ok = match (stage.ability_id, ability_id) {
                 (Some(a), Some(b)) => a == b,
-                _ => true,
+                _ => stage.age <= 2,
             };
             let seq_ok = match (stage.seq, seq) {
                 (Some(s1), Some(s2)) => s1.wrapping_add(1) == s2,
-                _ => true,
+                _ => stage.age <= 2,
             };
             ab_ok && seq_ok
         };
@@ -202,13 +203,14 @@ impl OrderDecoder {
     }
 
     /// Appends a synthesized seat order (e.g., `Order::LearnTalent` / `Order::LearnAttributeBonus`
-    /// detected from exact entity level transitions) if an identical order was not already decoded
-    /// on this tick.
+    /// detected from exact entity level transitions). Attribute levels can rise by more than one
+    /// in one observed packet, and each point needs its own order.
     pub(crate) fn push_synthetic(&mut self, slot: SlotId, order: Order) {
-        if self
-            .tick_orders
-            .iter()
-            .any(|o| o.slot == slot && o.order == order)
+        if order != Order::LearnAttributeBonus
+            && self
+                .tick_orders
+                .iter()
+                .any(|o| o.slot == slot && o.order == order)
         {
             return;
         }
@@ -565,13 +567,22 @@ impl OrderDecoder {
                         }
                     })
                 }
-                unit_orders::TRAIN_ABILITY => resolve_train(
-                    msg.ability_id,
-                    slot,
-                    actor_src,
-                    hero_info.map(|(_, h)| h),
-                    ctx,
-                ),
+                unit_orders::TRAIN_ABILITY => {
+                    let ability = msg.ability_id.and_then(|id| u32::try_from(id).ok());
+                    if ability
+                        .and_then(ctx.ability_key_of_entity)
+                        .is_some_and(|key| key.starts_with("special_bonus_"))
+                    {
+                        // A raw click is only a request. The talent and attribute deltas
+                        // identify the requests that were accepted by the game.
+                        ignored_helper_ability = true;
+                        None
+                    } else {
+                        ability
+                            .and_then(|id| (ctx.ability_slot_of_entity)(slot, actor_src, id))
+                            .map(|(slot, _)| Order::Learn { slot })
+                    }
+                }
                 unit_orders::DROP_ITEM | unit_orders::DROP_ITEM_AT_FOUNTAIN => {
                     let item_slot = msg
                         .ability_id
@@ -703,6 +714,17 @@ impl OrderDecoder {
             };
 
             if let Some(order) = maybe_order {
+                if matches!(
+                    order,
+                    Order::Move { .. }
+                        | Order::Attack { .. }
+                        | Order::Patrol { .. }
+                        | Order::MoveDirection { .. }
+                ) && actor_src.is_some_and(|actor| (ctx.is_opposing_actor)(slot, actor))
+                {
+                    ignored_helper_ability = true;
+                    continue;
+                }
                 if !queue
                     && matches!(
                         opcode,
@@ -771,7 +793,7 @@ impl OrderDecoder {
                     queue && opcode != unit_orders::SET_ITEM_MARK_FOR_SELL,
                 );
                 emitted_any = true;
-                if is_learn {
+                if is_learn || opcode == unit_orders::SET_ITEM_COMBINE_LOCK {
                     break;
                 }
             }
@@ -957,34 +979,6 @@ fn resolve_cast_or_use(
     })
 }
 
-fn resolve_train(
-    ability_ent: Option<i32>,
-    slot: SlotId,
-    actor_src: Option<u32>,
-    hero: Option<HeroId>,
-    ctx: &OrderContext<'_>,
-) -> Option<Order> {
-    let idx = u32::try_from(ability_ent?).ok()?;
-    if let Some(key) = (ctx.ability_key_of_entity)(idx) {
-        if key == "special_bonus_attributes" {
-            return Some(Order::LearnAttributeBonus);
-        }
-        if key.starts_with("special_bonus_") {
-            if let Some(hero_id) = hero
-                && let Some(keys) = bota_core::hero_talent_keys(hero_id)
-                && let Some(t_idx) = keys.iter().position(|&tk| tk == key)
-            {
-                return Some(Order::LearnTalent {
-                    talent: TalentSlot(t_idx as u8),
-                });
-            }
-            return None;
-        }
-    }
-    let (ab_slot, _) = (ctx.ability_slot_of_entity)(slot, actor_src, idx)?;
-    Some(Order::Learn { slot: ab_slot })
-}
-
 fn opcode_name(opcode: i32) -> &'static str {
     match opcode {
         unit_orders::NONE => "NONE",
@@ -1037,6 +1031,7 @@ fn opcode_name(opcode: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bota_proto::TalentSlot;
     use dotadem::message::dota::SpectatorUnitOrders;
 
     #[test]
@@ -1044,6 +1039,7 @@ mod tests {
         let context = OrderContext {
             slot_of_controller: &|_| Some(SlotId(0)),
             is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &|_| Some((42, HeroId::MIRANA)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
@@ -1081,6 +1077,7 @@ mod tests {
         let context = OrderContext {
             slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
             is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
@@ -1137,6 +1134,7 @@ mod tests {
         let context = OrderContext {
             slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
             is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &|_| Some((100, HeroId::AXE)),
             entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
             entity_pos_of_index: &|_| None,
@@ -1182,6 +1180,7 @@ mod tests {
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1237,6 +1236,7 @@ mod tests {
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1328,6 +1328,7 @@ mod tests {
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1347,6 +1348,10 @@ mod tests {
         msg_vec.ability_id = Some(600);
         msg_vec.sequence_number = Some(10);
         dec.on_message(&msg_vec, &ctx, &mut cov);
+        // A vector drag may span several HLTV packets before the release.
+        for _ in 0..5 {
+            assert!(dec.drain_tick().is_empty());
+        }
 
         let start_bytes = encode_vector_pos(100.0, 200.0);
         let mut msg_cast = SpectatorUnitOrders::decode(&start_bytes).expect("decode cast");
@@ -1444,6 +1449,7 @@ mod tests {
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1463,7 +1469,8 @@ mod tests {
         unlock.target_index = None;
         dec.on_message(&unlock, &ctx, &mut cov);
 
-        let mut lock = SpectatorUnitOrders::decode(&[]).expect("empty");
+        let mut lock = SpectatorUnitOrders::decode(&[0x18, 100, 0x18, 101, 0x18, 102])
+            .expect("hero and two box-selected summons");
         lock.entindex = Some(2);
         lock.order_type = Some(unit_orders::SET_ITEM_COMBINE_LOCK);
         lock.ability_id = Some(500);
@@ -1495,6 +1502,10 @@ mod tests {
 
         let out = dec.drain_tick();
         assert_eq!(out.len(), 3);
+        assert_eq!(
+            out[1].unit, None,
+            "combine locking belongs to the hero's bag"
+        );
         assert_eq!(
             out[0].order,
             Order::SetCombineLock {
@@ -1547,6 +1558,7 @@ mod tests {
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1659,6 +1671,7 @@ mod tests {
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1770,6 +1783,7 @@ mod tests {
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &|_| None,
@@ -1861,6 +1875,7 @@ mod tests {
         let ctx = OrderContext {
             slot_of_controller: &slot_of,
             is_non_roster_controller: &non_roster,
+            is_opposing_actor: &|_, _| false,
             hero_of_slot: &hero_of,
             entity_id_of_index: &eid_of,
             entity_pos_of_index: &pos_of,

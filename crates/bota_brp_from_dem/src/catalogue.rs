@@ -163,6 +163,30 @@ impl CatalogueIndex {
     }
 }
 
+#[cfg(test)]
+mod active_ability_tests {
+    #[test]
+    fn active_sub_abilities_resolve_to_distinct_wire_v2_ids() {
+        let catalogue = super::catalogue();
+        let mut seen = std::collections::BTreeSet::new();
+        for key in [
+            "brewmaster_fire_pull",
+            "grimstroke_return",
+            "jakiro_ice_path_detonate",
+            "sniper_take_aim_stop",
+            "templar_assassin_self_trap",
+            "chen_martyrdom",
+            "elder_titan_echo_stomp_spirit",
+            "necronomicon_archer_purge",
+        ] {
+            let id = catalogue
+                .ability_by_key(key)
+                .unwrap_or_else(|| panic!("missing {key}"));
+            assert!(seen.insert(id), "{key} must have a distinct identity");
+        }
+    }
+}
+
 fn normalize_name(s: &str) -> String {
     s.bytes()
         .filter(|b| b.is_ascii_alphanumeric())

@@ -2575,3 +2575,10 @@ ability 917 live item_essence_distiller
 ability 918 live item_meteor_hammer
 ability 919 live item_gem
 ability 920 live warlock_imp_explode
+ability 921 live grimstroke_return
+ability 922 live jakiro_ice_path_detonate
+ability 923 live sniper_take_aim_stop
+ability 924 live templar_assassin_self_trap
+ability 925 live chen_martyrdom
+ability 926 live elder_titan_echo_stomp_spirit
+ability 927 live necronomicon_archer_purge

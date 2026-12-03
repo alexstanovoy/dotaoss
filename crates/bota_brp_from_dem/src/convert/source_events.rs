@@ -6,8 +6,15 @@ use dotadem::message::dota::{ChatEvent, ChatEventType, OverheadEvent, TrackingPr
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Announcement {
-    RuneDenied { player: i32, kind: RuneKind },
-    Wisdom { player: i32, xp: i32 },
+    RuneDenied {
+        player: i32,
+        kind: RuneKind,
+        time: Option<u32>,
+    },
+    Wisdom {
+        player: i32,
+        xp: i32,
+    },
     RoshanKilled(Option<Team>),
     RoshanRoar(Team),
     BannerPlanted(Option<Team>),
@@ -27,6 +34,7 @@ impl Announcement {
             ChatEventType::RUNE_DENY => Self::RuneDenied {
                 player: player?,
                 kind: rune_from_dota(i32::try_from(chat.value?).ok()?)?,
+                time: chat.time.filter(|time| time.is_finite()).map(f32::to_bits),
             },
             ChatEventType::RUNE_PICKUP if chat.value == Some(8) => Self::Wisdom {
                 player: player?,
@@ -80,7 +88,8 @@ pub(super) struct SourceEvents {
     launches: Vec<AttackLaunch>,
     misses: Vec<MissAlert>,
     prev_runes: Vec<RuneView>,
-    wisdom_counts: [Option<i32>; bota_proto::game_limits::MAX_SEATS],
+    removed_runes: Vec<(u32, RuneView)>,
+    wisdom: [WisdomClaim; bota_proto::game_limits::MAX_SEATS],
     roshan_killer: Option<Team>,
     gates: GateChannels,
     banners: BannerPlacements,
@@ -201,39 +210,69 @@ impl Converter {
         events: &mut Vec<EventKind>,
     ) {
         let state = &mut self.source_events;
-        let previous = state.wisdom_counts;
+        let hero_position = |p: &PlayerView| {
+            let id = p.unit?;
+            let at = view.unit(id).map(|body| body.pos).or_else(|| {
+                let body = entities.get(id.idx)?;
+                let index = id.idx as usize;
+                if self.slot_serial.get(index).copied().flatten() != Some(body.handle().serial())
+                    || self.slot_generation.get(index).copied() != Some(id.generation)
+                {
+                    return None;
+                }
+                self.layouts.get(&body.class_id())?.pos.read_vec2(body)
+            })?;
+            Some((id, at))
+        };
         for seat in &self.active_seats {
+            let Some(player) = view.player(seat.slot) else {
+                continue;
+            };
             let data = if seat.team == Team::Radiant {
                 &self.radiant_data
             } else {
                 &self.dire_data
             };
-            state.wisdom_counts[usize::from(seat.slot.0)] = data
+            let count = data
                 .handle
                 .and_then(|h| entities.by_handle(h))
                 .and_then(|e| read_i32(e, data.wisdom_shrines_taken[seat.team_slot].as_ref()));
+            state.wisdom[usize::from(seat.slot.0)].sample(view, hero_position(player), count);
         }
         state.banners.observe(view);
+        state
+            .removed_runes
+            .retain(|(at, _)| view.tick.saturating_sub(*at) <= BROADCAST_TICKS);
+        state.removed_runes.extend(
+            state
+                .prev_runes
+                .iter()
+                .filter(|rune| view.runes.binary_search_by_key(&rune.id, |r| r.id).is_err())
+                .map(|rune| (view.tick, *rune)),
+        );
         let slot = |pid| self.player_id_to_slot.get(&pid).copied();
         let player = |pid| view.player(slot(pid)?);
-        let hero = |p: &PlayerView| view.unit(p.unit?);
-        let mut wisdom_claimed = BTreeSet::new();
         let mut denied_runes = rustc_hash::FxHashSet::default();
         for notice in state.announcements.drain(..) {
             match notice {
-                Announcement::RuneDenied { player: pid, kind } => {
+                Announcement::RuneDenied {
+                    player: pid,
+                    kind,
+                    time,
+                } => {
                     if let Some(p) = player(pid)
                         && let Some(unit) = p.unit
-                        && denied_runes.insert((unit, kind))
+                        && denied_runes.insert((unit, kind, time))
                     {
                         // The seat can deny a rune with a controlled unit even when its hero
                         // is dead. Its primary hero still identifies the seat on the wire.
-                        let origin = hero(p).map(|body| body.pos).or_else(|| {
-                            let body = entities.get(unit.idx)?;
-                            self.layouts.get(&body.class_id())?.pos.read_vec2(body)
-                        });
-                        if let Some(at) =
-                            rune_denial_site(kind, origin, &state.prev_runes, &view.runes)
+                        let origins = hero_position(p).map(|(_, at)| at).into_iter().chain(
+                            view.units
+                                .iter()
+                                .filter(|body| body.id != unit && body.owner == Some(p.slot))
+                                .map(|body| body.pos),
+                        );
+                        if let Some(at) = rune_denial_site(kind, origins, &mut state.removed_runes)
                         {
                             events.push(EventKind::RuneDenied {
                                 unit,
@@ -245,26 +284,12 @@ impl Converter {
                     }
                 }
                 Announcement::Wisdom { player: pid, xp } => {
-                    if let Some(p) = player(pid)
-                        && let index = usize::from(p.slot.0)
-                        && previous[index]
-                            .and_then(|old| old.checked_add(1))
-                            .is_some_and(|n| Some(n) == state.wisdom_counts[index])
-                        && let Some(unit) = hero(p)
-                        && let Some(shrine) = nearby_shrine(view, unit.pos)
-                        && wisdom_claimed.insert(p.slot)
-                    {
-                        events.push(EventKind::ShrineActivated {
-                            unit: shrine,
-                            team: p.team,
-                            xp,
-                            by: Some(unit.id),
-                        });
+                    if let Some(p) = player(pid) {
+                        state.wisdom[usize::from(p.slot.0)].chat = Some((view.tick, xp));
                     }
                 }
                 Announcement::RoshanKilled(side) => state.roshan_killer = side,
                 Announcement::RoshanRoar(team) if state.roshan_killer == Some(team) => {
-                    state.roshan_killer = None;
                     events.push(EventKind::BossRoared {
                         objective: ObjectiveKind::Roshan,
                         team,
@@ -291,6 +316,11 @@ impl Converter {
                         team: denier.map_or(Team::Neutral, |p| p.team),
                     });
                 }
+            }
+        }
+        for p in &view.players {
+            if let Some(event) = state.wisdom[usize::from(p.slot.0)].take_event(view.tick, p.team) {
+                events.push(event);
             }
         }
         state.banners.emit(view.tick, events);
@@ -342,6 +372,327 @@ impl Converter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn id(idx: u32) -> EntityId {
+        EntityId { idx, generation: 1 }
+    }
+
+    fn empty_entities() -> Entities {
+        let serializers = Serializers::from_bytes(&[]).unwrap();
+        let info = dotadem::message::demo::ClassInfo::decode(&[]).unwrap();
+        let classes = Classes::new(&serializers, &info, 1).unwrap();
+        Entities::with_limits(serializers, classes, Limits::default())
+    }
+
+    fn unit(idx: u32, kind: UnitKind, pos: Vec2) -> UnitView {
+        UnitView {
+            id: id(idx),
+            kind,
+            team: Team::Neutral,
+            pos,
+            facing: Default::default(),
+            hp: 450,
+            max_hp: 450,
+            mana: 0,
+            max_mana: 0,
+            move_speed: Fixed::ZERO,
+            attack_damage: 0,
+            attack_damage_min: 0,
+            attack_damage_max: 0,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::ZERO,
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::ZERO,
+            bound: Fixed::ZERO,
+            vision_radius: None,
+            true_sight_radius: None,
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: None,
+            owner: None,
+            level: 1,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            channel: None,
+            town_portal: None,
+            neutral_creep: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+            creep_tier: None,
+            action_phase: None,
+            controllable_by: None,
+            neutral: None,
+        }
+    }
+
+    fn druid() -> PlayerView {
+        PlayerView {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::LONE_DRUID,
+            unit: Some(id(13)),
+            level: 4,
+            xp: 0,
+            gold: None,
+            stash: None,
+            kit: None,
+            kills: 0,
+            deaths: 1,
+            assists: 0,
+            respawn_left: 80,
+            creep_score: None,
+            seen_at: None,
+            backpack: None,
+            bought_back_at: None,
+            buyback: None,
+            upgrades: None,
+            scepter_active: None,
+            current_net_worth: None,
+            courier_bag: None,
+            courier_respawn_left: None,
+            reliable_gold: None,
+            abandoned: false,
+        }
+    }
+
+    #[test]
+    fn wave4_b12_bear_channel_can_complete_at_a_displaced_exit_while_its_hero_is_dead() {
+        let origin = Vec2::from_ints(1000, 18000);
+        let destination = Vec2::from_ints(17000, 1000);
+        let landing = destination + Vec2::from_ints(58, -bota_core::WARP_EXIT_SOUTH);
+        let mut bear = unit(11, UnitKind::CreepHero, landing);
+        bear.owner = Some(SlotId(0));
+        bear.team = Team::Radiant;
+        let view = WorldView {
+            units: vec![
+                bear,
+                unit(21, UnitKind::TwinGate, origin),
+                unit(22, UnitKind::TwinGate, destination),
+            ],
+            players: vec![druid()],
+            ..Default::default()
+        };
+        let channel = GateChannel {
+            actor: id(11),
+            at: origin + Vec2::from_ints(0, -100),
+            started: 40.0,
+            ability: Handle::new(23, 1),
+        };
+        assert_eq!(
+            channel.arrival(&view, 44.0, 2),
+            Some(EventKind::GateWarped {
+                from: id(21),
+                to: id(22),
+                unit: Some(id(11)),
+            })
+        );
+        assert!(channel.arrival(&view, 43.0, 2).is_none());
+    }
+
+    #[test]
+    fn wave4_b14_each_roar_matches_the_most_recent_roshan_kill() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        let entities = empty_entities();
+        let mut out = Vec::new();
+        converter.source_events.announcements.extend([
+            Announcement::RoshanKilled(Some(Team::Radiant)),
+            Announcement::RoshanRoar(Team::Radiant),
+            Announcement::RoshanRoar(Team::Dire),
+            Announcement::RoshanRoar(Team::Radiant),
+            Announcement::RoshanKilled(Some(Team::Dire)),
+            Announcement::RoshanRoar(Team::Dire),
+        ]);
+        converter.project_objective_chats(&entities, &WorldView::default(), &mut out);
+        assert_eq!(
+            out,
+            [Team::Radiant, Team::Radiant, Team::Dire].map(|team| EventKind::BossRoared {
+                objective: ObjectiveKind::Roshan,
+                team,
+            })
+        );
+    }
+
+    #[test]
+    fn wave4_b18_teleport_landing_before_modifier_removal_uses_the_channel_origin() {
+        let destination = Vec2::from_ints(15000, 15000);
+        let mut hero = unit(11, UnitKind::Hero, Vec2::from_ints(500, 700));
+        let mut converter = Converter::new(&ConvertOptions::default());
+        converter.hero_entity_id.insert(SlotId(0), hero.id);
+        let mut out = Vec::new();
+        let mut channel = TeleportView {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            building: id(17),
+            destination,
+            ticks_left: 40,
+            ticks_total: 90,
+        };
+        converter.diff_teleports(&[channel], std::slice::from_ref(&hero), &mut out);
+        hero.pos = destination;
+        channel.ticks_left = 1;
+        converter.diff_teleports(&[channel], std::slice::from_ref(&hero), &mut out);
+        converter.diff_teleports(&[], &[hero], &mut out);
+        assert_eq!(
+            out,
+            [EventKind::Teleported {
+                slot: SlotId(0),
+                landed: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn wave4_b22_delayed_denial_uses_the_recent_rune_site_even_if_the_seat_is_dead() {
+        let mut converter = Converter::new(&ConvertOptions::default());
+        let entities = empty_entities();
+        let mut out = Vec::new();
+        let mut view = WorldView {
+            players: vec![druid()],
+            tick: 100,
+            ..Default::default()
+        };
+        let at = bota_core::DOTA_RUNE_SPOTS[0].at;
+        view.runes.push(RuneView {
+            id: id(16),
+            kind: RuneKind::Haste,
+            pos: at,
+            gold: None,
+            seen_by: None,
+            expires_at: None,
+        });
+        converter.player_id_to_slot.insert(0, SlotId(0));
+        converter.project_objective_chats(&entities, &view, &mut out);
+        view.tick += 2;
+        view.runes.clear();
+        converter.project_objective_chats(&entities, &view, &mut out);
+        view.tick += 2;
+        converter
+            .source_events
+            .announcements
+            .push(Announcement::RuneDenied {
+                player: 0,
+                kind: RuneKind::Haste,
+                time: None,
+            });
+        converter.project_objective_chats(&entities, &view, &mut out);
+        assert_eq!(
+            out,
+            [EventKind::RuneDenied {
+                unit: id(13),
+                kind: RuneKind::Haste,
+                at,
+                team: Team::Radiant,
+            }]
+        );
+    }
+
+    #[test]
+    fn wave4_b22_current_denial_wins_over_the_nearer_rune_picked_last_sample() {
+        let kind = RuneKind::Water;
+        let rune = |idx, pos| RuneView {
+            id: id(idx),
+            kind,
+            pos,
+            gold: None,
+            seen_by: None,
+            expires_at: None,
+        };
+        let northwest = bota_core::DOTA_RUNE_SPOTS[0].at;
+        let southeast = bota_core::DOTA_RUNE_SPOTS[1].at;
+        let mut removed = vec![(6933, rune(17, southeast)), (6935, rune(16, northwest))];
+        // The seat's hero just collected the nearby Water Rune. Its summon denies the other.
+        assert_eq!(
+            rune_denial_site(kind, std::iter::once(southeast), &mut removed),
+            Some(northwest)
+        );
+    }
+
+    #[test]
+    fn wave4_b23_two_nearby_banner_births_consume_two_team_chats_once() {
+        let mut banners = BannerPlacements::default();
+        let first = Vec2::from_ints(2000, 1900);
+        let second = Vec2::from_ints(1000, 1100);
+        let team = Team::Dire;
+        banners
+            .births
+            .extend([(team, first, 10), (team, second, 12)]);
+        banners.chats.extend([(Some(team), 10), (Some(team), 12)]);
+        let mut out = Vec::new();
+        banners.emit(12, &mut out);
+        banners.emit(14, &mut out);
+        assert_eq!(
+            out,
+            [first, second].map(|at| EventKind::ItemPlaced {
+                item: ItemId::ROSHANS_BANNER,
+                team,
+                at,
+            })
+        );
+    }
+
+    #[test]
+    fn wave4_b24_shrine_radius_accepts_a_source_rounding_step_at_the_edge() {
+        let at = Vec2::from_ints(4000, 6000);
+        let view = WorldView {
+            units: vec![unit(11, UnitKind::Shrine, at)],
+            ..Default::default()
+        };
+        let edge = at + Vec2::from_ints(bota_core::SHRINE_RADIUS, 0);
+        let rounded_edge = Vec2 {
+            x: edge.x + Fixed::EPSILON,
+            ..edge
+        };
+        assert_eq!(nearby_shrine(&view, rounded_edge), Some(id(11)));
+        assert_eq!(nearby_shrine(&view, edge + Vec2::from_ints(1, 0)), None);
+    }
+
+    #[test]
+    fn wave4_b24_wisdom_claim_joins_a_one_tick_skew_in_either_order() {
+        let at = Vec2::from_ints(4000, 6000);
+        let mut view = WorldView {
+            tick: 99,
+            units: vec![unit(11, UnitKind::Shrine, at)],
+            ..Default::default()
+        };
+        for (announcement, emits) in [(100, true), (102, true), (105, false)] {
+            let mut claim = WisdomClaim::default();
+            view.tick = 99;
+            claim.sample(&view, Some((id(13), at)), Some(1));
+            view.tick = 101;
+            claim.sample(&view, Some((id(13), at + Vec2::from_ints(500, 0))), Some(2));
+            claim.chat = Some((announcement, 400));
+            let tick = 101.max(announcement);
+            assert_eq!(
+                claim.take_event(tick, Team::Radiant),
+                emits.then_some(EventKind::ShrineActivated {
+                    unit: id(11),
+                    team: Team::Radiant,
+                    xp: 400,
+                    by: Some(id(13)),
+                })
+            );
+            assert!(claim.take_event(tick + 1, Team::Radiant).is_none());
+        }
+    }
 
     #[test]
     fn public_pickup_requires_the_same_ground_item_lifetime_in_the_carriers_bag() {
@@ -449,42 +800,99 @@ fn add_at_sample(
     events.push(event);
 }
 
+const BROADCAST_TICKS: u32 = 3;
+
 fn rune_denial_site(
     kind: RuneKind,
-    origin: Option<Vec2>,
-    before: &[RuneView],
-    after: &[RuneView],
+    origins: impl Iterator<Item = Vec2> + Clone,
+    removed: &mut Vec<(u32, RuneView)>,
 ) -> Option<Vec2> {
-    let mut removed = before
+    let distance = |pos| origins.clone().map(|at| dist_sq_vec2(pos, at)).min();
+    let same_kind = removed
         .iter()
-        .filter(|r| r.kind == kind && !after.iter().any(|new| new.id == r.id));
-    if let Some(first) = removed.next() {
-        return match origin {
-            Some(hero) => Some(
-                removed
-                    .chain(Some(first))
-                    .min_by_key(|r| dist_sq_vec2(r.pos, hero))?
-                    .pos,
-            ),
-            None => removed.next().is_none().then_some(first.pos),
+        .enumerate()
+        .filter(|(_, (_, rune))| rune.kind == kind);
+    // A removal in the denial's sample is stronger evidence than a closer
+    // rune that disappeared in an earlier sample, possibly from a pickup.
+    let latest = same_kind.clone().map(|(_, (tick, _))| *tick).max();
+    let mut candidates = same_kind.filter(|(_, (tick, _))| Some(*tick) == latest);
+    if let Some(first) = candidates.next() {
+        let index = if let Some(second) = candidates.next() {
+            let nearest = candidates
+                .chain([first, second])
+                .filter_map(|(i, (_, rune))| Some((distance(rune.pos)?, rune.id, i)))
+                .min();
+            nearest?.2
+        } else {
+            first.0
         };
+        return Some(removed.swap_remove(index).1.pos);
     }
     // The chat has no position. Match it to the nearest compatible spawn when the rune
     // was already removed by the time of the announcement.
-    let hero = origin?;
     bota_core::DOTA_RUNE_SPOTS
         .iter()
         .filter(|spot| kind == RuneKind::Bounty || spot.kind == bota_core::RuneSpotKind::River)
-        .min_by_key(|spot| dist_sq_vec2(spot.at, hero))
-        .map(|spot| spot.at)
+        .filter_map(|spot| Some((distance(spot.at)?, spot.at)))
+        .min()
+        .map(|(_, at)| at)
 }
 
 fn nearby_shrine(view: &WorldView, hero: Vec2) -> Option<EntityId> {
-    let mut shrines = view.units.iter().filter(|u| {
-        u.kind == UnitKind::Shrine && hero.within(u.pos, Fixed::from_int(bota_core::SHRINE_RADIUS))
-    });
+    // The two replicated Source coordinates each pass through a signed f32
+    // cell-plus-offset sum. Allow at most the resulting world-position error.
+    let radius = Fixed::from_int(bota_core::SHRINE_RADIUS) + Fixed::from_ratio(1, 512);
+    let mut shrines = view
+        .units
+        .iter()
+        .filter(|u| u.kind == UnitKind::Shrine && hero.within(u.pos, radius));
     let shrine = shrines.next()?;
     shrines.next().is_none().then_some(shrine.id)
+}
+
+#[derive(Default)]
+struct WisdomClaim {
+    count: Option<i32>,
+    previous: Option<(u32, EntityId, Vec2)>,
+    award: Option<(u32, EntityId, EntityId)>,
+    chat: Option<(u32, i32)>,
+}
+
+impl WisdomClaim {
+    fn sample(&mut self, view: &WorldView, hero: Option<(EntityId, Vec2)>, count: Option<i32>) {
+        let current = hero.map(|(id, at)| (view.tick, id, at));
+        let previous = std::mem::replace(&mut self.previous, current);
+        let old_count = std::mem::replace(&mut self.count, count);
+        if !old_count
+            .and_then(|n| n.checked_add(1))
+            .is_some_and(|n| Some(n) == count)
+        {
+            return;
+        }
+        let within_sample = |t| view.tick.saturating_sub(t) <= BROADCAST_TICKS;
+        self.award = current
+            .into_iter()
+            .chain(previous.filter(|(tick, id, _)| {
+                within_sample(*tick) && hero.is_none_or(|(current, _)| current == *id)
+            }))
+            .find_map(|(_, id, at)| Some((view.tick, id, nearby_shrine(view, at)?)));
+    }
+
+    fn take_event(&mut self, tick: u32, team: Team) -> Option<EventKind> {
+        let (gathered, by, unit) = self.award?;
+        let (announced, xp) = self.chat?;
+        if tick.saturating_sub(gathered.min(announced)) > BROADCAST_TICKS {
+            return None;
+        }
+        self.award = None;
+        self.chat = None;
+        Some(EventKind::ShrineActivated {
+            unit,
+            team,
+            xp,
+            by: Some(by),
+        })
+    }
 }
 
 #[derive(Default)]
@@ -551,16 +959,17 @@ impl BannerPlacements {
             if tick.saturating_sub(at) > 5 {
                 return false;
             }
-            let mut matches = self
+            let matching = self
                 .births
                 .iter()
                 .enumerate()
                 .filter(|(_, (side, _, born))| {
                     team.is_none_or(|team| *side == team) && at.abs_diff(*born) <= 5
-                });
-            if let Some((index, _)) = matches.next()
-                && matches.next().is_none()
-            {
+                })
+                // The oldest compatible birth has the earliest expiry. Equal-tick
+                // births use their positions as a stable tie breaker.
+                .min_by_key(|(_, (_, pos, born))| (*born, *pos));
+            if let Some((index, _)) = matching {
                 let (team, at, _) = self.births.remove(index);
                 events.push(EventKind::ItemPlaced { item, team, at });
                 return false;
@@ -577,11 +986,10 @@ struct GateChannels {
 }
 
 struct GateChannel {
-    slot: SlotId,
     actor: EntityId,
     at: Vec2,
-    deaths: u16,
     started: f32,
+    ability: Handle,
 }
 
 impl GateChannels {
@@ -595,31 +1003,27 @@ impl GateChannels {
         events: &mut Vec<EventKind>,
     ) {
         let mut active = Vec::new();
-        for p in view.players.iter().filter(|p| p.respawn_left == 0) {
-            let Some(body) = p.unit.and_then(|id| view.unit(id)) else {
-                continue;
-            };
+        for body in view.units.iter().filter(|u| u.team != Team::Neutral) {
             let Some(parent) = entities.get(body.id.idx).map(Entity::handle) else {
                 continue;
             };
-            if let Some(modifier) = modifiers
+            if let Some((modifier, ability)) = modifiers
                 .for_entity(parent.index(), parent.raw())
-                .find(|m| {
-                    m.caster_handle == Some(parent.raw())
+                .find_map(|m| {
+                    let ability = Handle::from_raw(m.ability_handle?);
+                    (m.caster_handle == Some(parent.raw())
                         && m.name(tables) == Some("modifier_twin_gate_warp_channel")
                         && m.creation_time.is_finite()
-                        && m.ability_handle
-                            .and_then(|h| entities.by_handle(Handle::from_raw(h)))
-                            .and_then(|e| entities.class_of(e))
-                            .is_some_and(|c| c.name() == "CDOTA_Ability_Twin_Gate_Portal_Warp")
+                        && entities.class_of(entities.by_handle(ability)?)?.name()
+                            == "CDOTA_Ability_Twin_Gate_Portal_Warp")
+                        .then_some((m, ability))
                 })
             {
                 active.push(GateChannel {
-                    slot: p.slot,
                     actor: body.id,
                     at: body.pos,
-                    deaths: p.deaths,
                     started: modifier.creation_time,
+                    ability,
                 });
             }
         }
@@ -629,7 +1033,13 @@ impl GateChannels {
             .replace(view.tick)
             .map_or(0, |tick| view.tick.saturating_sub(tick));
         for before in previous {
-            if self.active.iter().any(|live| live.slot == before.slot) {
+            // The same actor can immediately replace the outgoing channel with a new
+            // channel at the exit. Match the actual modifier lifetime across snapshots.
+            if self.active.iter().any(|live| {
+                live.actor == before.actor
+                    && live.ability == before.ability
+                    && live.started.to_bits() == before.started.to_bits()
+            }) {
                 continue;
             }
             if let Some(event) = before.arrival(view, now, elapsed) {
@@ -649,11 +1059,7 @@ impl GateChannel {
         {
             return None;
         }
-        let p = view.player(self.slot)?;
-        let unit = view.unit(self.actor)?;
-        if p.unit != Some(self.actor) || p.deaths != self.deaths || p.respawn_left != 0 {
-            return None;
-        }
+        let unit = view.unit(self.actor).filter(|u| u.hp > 0)?;
         let mut gates = view.units.iter().filter(|u| u.kind == UnitKind::TwinGate);
         let (first, second) = (gates.next()?, gates.next()?);
         if gates.next().is_some() {
@@ -669,8 +1075,12 @@ impl GateChannel {
             _ => return None,
         };
         let exit = to.pos + Vec2::from_ints(0, -bota_core::WARP_EXIT_SOUTH);
+        // Landings use the bounded clear-space search, and another sampled tick may
+        // already include movement from the exit.
+        let displacement = rules::SCROLL_LANDING_RINGS * rules::SCROLL_LANDING_STEP
+            + rules::MAX_MOVE_SPEED * elapsed as i32 / rules::TICKS_PER_SECOND as i32;
         unit.pos
-            .within(exit, Fixed::from_int(1))
+            .within(exit, Fixed::from_int(displacement))
             .then_some(EventKind::GateWarped {
                 from: from.id,
                 to: to.id,
