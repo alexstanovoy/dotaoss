@@ -7,6 +7,11 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # Transitive build-time proc macro (paste) via bota_lua -> heatel -> texture2ddecoder;
+    # mirrors heatel/deny.toml: runs only at build time on texture2ddecoder's own source.
+    { id = "RUSTSEC-2024-0436", reason = "unmaintained build-time proc macro (paste) of texture2ddecoder via heatel; no input reaches it" },
+]
 
 [licenses]
 version = 2
