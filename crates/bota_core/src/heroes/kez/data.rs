@@ -393,6 +393,8 @@ pub struct KezSwitchWeaponsValues {
     pub sai_swap_duration: Lv,
     /// `AbilityCooldown`.
     pub ability_cooldown: Lv,
+    /// `scepter_cooldown_timer`.
+    pub scepter_cooldown_timer: Lv,
 }
 
 /// The values of [`KEZ_SWITCH_WEAPONS`].
@@ -418,6 +420,7 @@ pub const KEZ_SWITCH_WEAPONS_V: KezSwitchWeaponsValues = KezSwitchWeaponsValues 
     ),
     sai_swap_duration: Lv::plain(&KEZ_SWITCH_WEAPONS.values[9]),
     ability_cooldown: Lv::new(&KEZ_SWITCH_WEAPONS.values[10], &[R::HeroLevel]),
+    scepter_cooldown_timer: Lv::plain(&KEZ_SWITCH_WEAPONS.values[11]),
 };
 
 pub const KEZ_RAPTOR_DANCE: AbilityData = AbilityData {

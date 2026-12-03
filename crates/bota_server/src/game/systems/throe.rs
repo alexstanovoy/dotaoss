@@ -155,6 +155,7 @@ impl World {
             StatBonus {
                 max_hp: hp - base.max_hp,
                 damage: damage - (base.damage + base.damage_spread / 2),
+                ..Default::default()
             },
         );
         if let Some(book) = self.abilities.get_mut(shard) {

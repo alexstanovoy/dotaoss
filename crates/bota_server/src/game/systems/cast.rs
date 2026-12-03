@@ -547,6 +547,7 @@ impl World {
             }
         }
         self.share_savage_roar_cooldown(entity, ability, cooldown);
+        self.share_discipline_cooldown(entity, ability, at, cooldown);
     }
 
     /// What keeps an ability in a slot from going off at all right now,

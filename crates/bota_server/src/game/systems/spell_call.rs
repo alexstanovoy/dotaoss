@@ -57,6 +57,7 @@ impl World {
                 StatBonus {
                     max_hp: at_level(&hp, cast.level) - kind.def().max_hp,
                     damage: at_level(&damage, cast.level) - kind.def().damage,
+                    ..Default::default()
                 },
             );
             self.give_timed_life(
@@ -101,7 +102,12 @@ impl World {
     /// Stands a tornado at a spot for a while. It cannot be hurt, and stays
     /// where it was put.
     pub(super) fn tornado(&mut self, cast: Cast, act: Act, target: Target) -> bool {
-        let Act::Tornado { kind, life_ms } = act else {
+        let Act::Tornado {
+            kind,
+            life_ms,
+            speed,
+        } = act
+        else {
             return false;
         };
         let Some((_, at, side)) =
@@ -118,6 +124,13 @@ impl World {
         };
         self.clear_caster_tornados(cast.caster);
         let unit = self.spawn_neutral_home(kind, at, home.and_then(|h| h.camp), 0);
+        self.stat_bonus.insert(
+            unit,
+            StatBonus {
+                move_speed: Some(at_level(&speed, cast.level)),
+                ..StatBonus::default()
+            },
+        );
         if side != bota_proto::Team::Neutral {
             self.set_team(unit, side);
             if let Some(slot) = owner {

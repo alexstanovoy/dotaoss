@@ -45,9 +45,6 @@ abilities!(GRAPPLING_CLAW.with_block(BlockTiming::Impact),);
 /// roots. Not modelled: the angle for the Shard's bleed and lifesteal bonuses, which apply from
 /// any side; `tests/kez.rs` pins this.
 abilities!(KAZURAI_KATANA.with_block(BlockTiming::Cast),);
-/// Not modelled: Aghanim's Scepter, after which the next ability cast within
-/// `scepter_cooldown_timer` of a switch spares its counterpart the cooldown. With a Scepter the
-/// pair still cools down together; `tests/kez.rs` pins this.
 abilities!(SWITCH_DISCIPLINE.unstealable(),);
 /// Raptor Dance's cast point is its uncontrollable windup, during which Kez is invulnerable for
 /// `invuln_period`: the cast happens at once and the dance waits it out.
@@ -70,6 +67,7 @@ const EFFECTS: &[EffectDef] = &[
     },
     effect!(buff, KEZ_KATANA_SWAP),
     effect!(buff, KEZ_SAI_SWAP),
+    effect!(buff, KEZ_SWITCH_AGHS),
     effect!(dispellable_debuff, ECHO_SLASH_SLOW),
     effect!(dispellable_debuff, GRAPPLING_CLAW_SLOW),
     effect!(dispellable_debuff, KAZURAI_BLEED),

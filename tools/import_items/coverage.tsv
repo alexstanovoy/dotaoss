@@ -103,7 +103,6 @@ ability_value	kez_shodo_sai.forward_angle	left_out:modelled_elsewhere	1
 ability_value	kez_shodo_sai.parry_only_heroes	left_out:modelled_elsewhere	1
 ability_value	kez_switch_weapons.katana_base_ms	left_out:unmodelled	1
 ability_value	kez_switch_weapons.sai_base_ms	left_out:unmodelled	1
-ability_value	kez_switch_weapons.scepter_cooldown_timer	left_out:unmodelled	1
 ability_value	kez_talon_toss.attack_factor	left_out:unmodelled	1
 ability_value	morphling_adaptive_strike_agi.extra_targets	left_out:unmodelled	1
 ability_value	morphling_ebb_and_flow.max_swell_duration	left_out:unmodelled	1

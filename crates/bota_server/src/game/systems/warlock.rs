@@ -506,6 +506,7 @@ impl World {
                 StatBonus {
                     max_hp: extra_hp,
                     damage: 0,
+                    ..Default::default()
                 },
             );
         }

@@ -381,7 +381,8 @@ impl World {
 
     /// Applies Finger of Death's 3.0s kill-stack grace debuff to a real enemy hero.
     pub(crate) fn apply_finger_grace(&mut self, source: Entity, victim: Entity, grace_ticks: u32) {
-        if self.is_spell_blocked(victim, false) {
+        // A lethal Finger Punch leaves its mark before the victim is buried.
+        if self.alive(victim) && self.is_spell_blocked(victim, false) {
             return;
         }
         let ab = AbilityId::FINGER_OF_DEATH;
@@ -502,7 +503,6 @@ impl World {
         &mut self,
         fall: &crate::game::FallenBody,
         credited_hero: Option<Entity>,
-        killer: Option<Entity>,
         assists_mask: u16,
     ) {
         if !self.is_primary_hero(fall.root) {
@@ -521,12 +521,6 @@ impl World {
             .into_iter()
             .flat_map(|m| m.active())
             .filter_map(|h| (h.kind == ModifierKind::FingerOfDeathGrace).then_some(h.source?))
-            .chain(killer.filter(|&k| {
-                self.modifiers.get(k).is_some_and(|m| {
-                    m.active()
-                        .any(|h| matches!(h.kind, ModifierKind::FingerPunch { .. }))
-                })
-            }))
             .filter(|&src| is_foe(src))
             .collect();
         earners.sort_unstable();

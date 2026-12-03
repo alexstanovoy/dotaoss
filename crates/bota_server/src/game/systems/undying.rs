@@ -307,6 +307,7 @@ impl World {
                 StatBonus {
                     max_hp,
                     damage: bonus_dmg,
+                    ..Default::default()
                 },
             );
             self.ensure_stats(z);

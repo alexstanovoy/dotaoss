@@ -223,16 +223,25 @@ impl Forest {
     ///
     /// [`tree_positions`]: crate::game::tree_positions
     pub fn nearest(&self, at: Vec2, reach: bota_proto::Fixed) -> Option<Tree> {
+        self.nearest_in_area(at, at, reach)
+    }
+
+    pub(super) fn nearest_in_area(
+        &self,
+        at: Vec2,
+        center: Vec2,
+        reach: bota_proto::Fixed,
+    ) -> Option<Tree> {
         let mut best: Option<(i64, Tree)> = None;
         for tree in &self.planted {
             let far = at.distance_squared(tree.at);
-            if tree.at.within(at, reach) && best.is_none_or(|(b, _)| far < b) {
+            if tree.at.within(center, reach) && best.is_none_or(|(b, _)| far < b) {
                 best = Some((far, Tree::Planted(tree.id)));
             }
         }
         let rooted = self
-            .rooted_near(at, i64::from(reach.raw))
-            .filter(|&index| self.spots[index].within(at, reach))
+            .rooted_near(center, i64::from(reach.raw))
+            .filter(|&index| self.spots[index].within(center, reach))
             .map(|index| (at.distance_squared(self.spots[index]), index))
             .min();
         match (best, rooted) {

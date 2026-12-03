@@ -578,10 +578,11 @@ impl World {
             count,
             (entity, growth.ability.id()),
         );
-        if !kind
-            .neutral()
-            .abilities
-            .contains(&bota_core::NeutralAbility::GoldUpgrade)
+        if self.team.get(entity) == Some(&Team::Neutral)
+            && !kind
+                .neutral()
+                .abilities
+                .contains(&bota_core::NeutralAbility::GoldUpgrade)
         {
             self.raise_bounty(entity, kind.def(), count);
         }
@@ -940,6 +941,7 @@ impl World {
                 crate::game::StatBonus {
                     max_hp: target_hp - def.max_hp,
                     damage: 0,
+                    ..Default::default()
                 },
             );
         }

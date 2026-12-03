@@ -260,7 +260,7 @@ impl World {
             }
         }
         if side == Team::Neutral && self.kind.get(fallen) == Some(&UnitKind::CreepNeutral) {
-            self.grant_xp_around(at, None, xp, None, events);
+            self.grant_xp_around(at, None, xp, striker_seat, events);
             return (paid, awards);
         }
         let Some(earners) = killer_team else {
@@ -925,6 +925,9 @@ impl World {
             None => {
                 let mut both = self.seats_near(at, Team::Radiant, rules::XP_RADIUS, None);
                 both.extend(self.seats_near(at, Team::Dire, rules::XP_RADIUS, None));
+                if let Some(killer) = always.filter(|killer| !both.contains(killer)) {
+                    both.push(killer);
+                }
                 both
             }
         };

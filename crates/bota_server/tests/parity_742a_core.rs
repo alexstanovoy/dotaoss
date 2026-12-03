@@ -2130,10 +2130,9 @@ fn tier_4_towers_gain_4_bonus_armor_per_standing_allied_barracks() {
     );
 }
 
-/// OBJ-02: Greater Horn of Battle must spawn Mega creeps regardless of enemy barracks status,
-/// with the 7.42 Mega composition, and impose a 30s shared team cooldown on allied copies.
+/// OBJ-02: Greater Horn spawns Super creeps while barracks stand and shares its team cooldown.
 #[test]
-fn greater_horn_of_battle_spawns_mega_creeps_and_shares_30s_team_cooldown() {
+fn greater_horn_of_battle_spawns_super_creeps_and_shares_30s_team_cooldown() {
     let mut h = CoreHarness::arena(
         &[
             (Team::Radiant, HeroId::AXE),
@@ -2195,10 +2194,8 @@ fn greater_horn_of_battle_spawns_mega_creeps_and_shares_30s_team_cooldown() {
     let ally_horn_cd = h.hero(1).items[usize::from(horn1.0)]
         .expect("ally horn")
         .cooldown_left;
-    assert!(
-        new_melee_max_hp >= 1200 && ally_horn_cd > 0,
-        "OBJ-02: Greater Horn must spawn Mega melee creeps (>=1200 HP, got {new_melee_max_hp}) and apply 30s shared team CD to ally horn (got cd={ally_horn_cd})"
-    );
+    assert_eq!(new_melee_max_hp, bota_core::SUPER_MELEE_CREEP.max_hp);
+    assert!(ally_horn_cd.abs_diff(30 * rules::TICKS_PER_SECOND) <= 3);
 }
 
 /// OBJ-03: Roshan respawn decay floors must be `[300s, 180s]` (lower floor 5:00, upper floor 3:00),

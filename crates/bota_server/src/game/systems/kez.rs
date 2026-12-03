@@ -214,7 +214,6 @@ impl World {
 
     /// Switch Discipline: trades the disciplines on the HUD and grants the incoming one's
     /// swap bonus. Its cooldown falls with the hero's level and the caster's cooldown rate.
-    /// Aghanim's Scepter is not modelled (see [`bota_core::heroes::kez::SWITCH_DISCIPLINE`]).
     pub(crate) fn cast_switch_discipline(
         &mut self,
         caster: Entity,
@@ -230,8 +229,57 @@ impl World {
             self.edit_ability_book(caster, |book| book.set_hud_slots(hud));
         }
         self.apply_discipline(caster, to_sai);
+        if self.has_scepter(caster) {
+            let timer = self.lv_ticks(caster, &d::KEZ_SWITCH_WEAPONS_V.scepter_cooldown_timer, 0);
+            self.apply_ability_mod(
+                caster,
+                ModifierKind::Marker {
+                    effect: Ef::KEZ_SWITCH_AGHS,
+                },
+                Some(caster),
+                Ab::SWITCH_DISCIPLINE,
+                Some(timer),
+            );
+        }
         let base = self.lv_ticks(caster, &d::KEZ_SWITCH_WEAPONS_V.ability_cooldown, 0);
         Some(CooldownAdjust::Set(self.cooldown_after_rate(caster, base)))
+    }
+
+    pub(super) fn share_discipline_cooldown(
+        &mut self,
+        caster: Entity,
+        ability: Ab,
+        at: usize,
+        cooldown: u32,
+    ) {
+        let Some(alternate) = bota_core::heroes::kez::counterpart(ability) else {
+            return;
+        };
+        if !self.has_ability_slot(caster, Ab::SWITCH_DISCIPLINE) {
+            return;
+        }
+        let scepter = self.has_scepter(caster);
+        let spare_alternate = scepter && self.wears_effect(caster, Ef::KEZ_SWITCH_AGHS);
+        if spare_alternate {
+            self.remove_modifiers_where(caster, crate::game::RemovalReason::Consumed, |held| {
+                held.kind.effect_id() == Ef::KEZ_SWITCH_AGHS
+            });
+        }
+        if let Some(book) = self.abilities.get_mut(caster) {
+            let mut shared = cooldown;
+            for held in &mut book.slots {
+                if scepter && held.id == Ab::SWITCH_DISCIPLINE {
+                    held.cooldown = 0;
+                }
+                if !spare_alternate && held.id == alternate {
+                    shared = shared.max(held.cooldown);
+                    held.cooldown = shared;
+                }
+            }
+            if let Some(held) = book.slots.get_mut(at) {
+                held.cooldown = shared;
+            }
+        }
     }
 
     fn apply_discipline(&mut self, caster: Entity, to_sai: bool) {

@@ -336,8 +336,14 @@ impl World {
             ..StatDelta::ZERO
         };
         if max_hp != 0 || damage != 0 {
-            self.stat_bonus
-                .insert(eidolon, StatBonus { max_hp, damage });
+            self.stat_bonus.insert(
+                eidolon,
+                StatBonus {
+                    max_hp,
+                    damage,
+                    ..Default::default()
+                },
+            );
         }
         self.apply_ability_mod(
             eidolon,

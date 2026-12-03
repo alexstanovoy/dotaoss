@@ -11,7 +11,10 @@ mod shard_01 {
         Fixed, HeroId, Inflictor, Order, OutgoingOrder, RejectReason, RulePreset, RuneKind,
         ServerMsg, Target, Team, UnitView, Vec2, WorldView,
     };
-    use bota_server::{game::OrderDelay, local::LocalMatch};
+    use bota_server::{
+        game::{OrderDelay, UnitOrder},
+        local::LocalMatch,
+    };
 
     const WEST: Vec2 = Vec2::from_ints(8000, 5000);
     const EAST: Vec2 = Vec2::from_ints(8250, 5000);
@@ -61,6 +64,7 @@ mod shard_01 {
             scenario.cheat(0, Cheat::AllVision { on: true });
             for (seat, &(team, _)) in picks.iter().enumerate() {
                 scenario.place(seat, if team == Team::Radiant { WEST } else { EAST });
+                scenario.stop(seat);
             }
             scenario.advance(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2);
             (scenario, match_start)
@@ -198,6 +202,9 @@ mod shard_01 {
                     target,
                 },
             );
+            // Aimed casts clear the standing order. Keep incidental attacks out of spell checks.
+            let caster = self.game.hero_of(seat).expect("seat hero");
+            self.game.world_mut().set_order(caster, UnitOrder::Stand);
         }
 
         fn cast_at_hero(&mut self, seat: usize, ability: AbilityId, target: usize) {
@@ -1123,6 +1130,18 @@ mod shard_05 {
             };
             game.collect(streams);
             game.cheat(0, Cheat::CreepSpawning { on: false });
+            if picks.first() == Some(&(Team::Radiant, HeroId::HOODWINK)) {
+                // The reference scenarios supplied sight over the arena.
+                let center = ARENA + Vec2::from_ints(250, 0);
+                for side in [Team::Radiant, Team::Dire] {
+                    game.game.world_mut().add_fow_viewer(
+                        side,
+                        center,
+                        800,
+                        8 * rules::TICKS_PER_SECOND,
+                    );
+                }
+            }
             game
         }
 

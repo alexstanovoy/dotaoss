@@ -212,18 +212,35 @@ impl World {
         self.arc_warden.fields.retain(|field| tick < field.ends_at);
         for at in 0..self.arc_warden.fields.len() {
             let field = self.arc_warden.fields[at];
-            let mut query = AreaQuery::enemies(
-                other_side(field.team),
-                field.center,
-                rules::units(field.radius),
-                Pierce::Bkb,
-            );
+            let radius = rules::units(field.radius);
+            self.activate_field_rune(field, radius);
+            let mut query =
+                AreaQuery::enemies(other_side(field.team), field.center, radius, Pierce::Bkb);
             query.kinds = FIELD_TARGETS;
             for ally in self.area_targets(query) {
                 if self.team.get(ally) == Some(&field.team) {
                     self.speed_up_in_field(&field, ally);
                 }
             }
+        }
+    }
+
+    fn activate_field_rune(&mut self, field: MagneticField, radius: Fixed) {
+        if !self.alive(field.owner) {
+            return;
+        }
+        let candidate = self.rune.iter().find_map(|(entity, &rune)| {
+            (bota_core::POWER_RUNES.has(rune.kind)
+                && self
+                    .pos(entity)
+                    .is_some_and(|pos| pos.within(field.center, radius))
+                && self.shows(field.team, entity)
+                && !self.rune_is_dragged(entity))
+            .then_some((entity, rune))
+        });
+        if let Some((entity, rune)) = candidate {
+            self.despawn(entity);
+            self.activate_rune(field.owner, rune.kind, rune.gold, false);
         }
     }
 

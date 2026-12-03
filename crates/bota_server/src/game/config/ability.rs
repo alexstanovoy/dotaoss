@@ -1510,7 +1510,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_self!(AbilityId::SUMMON_WOLVES, cast_summon_wolves),
     cast_self!(AbilityId::HOWL, cast_howl),
     (AbilityId::FERAL_IMPULSE, INERT),
-    cast_targeted!(AbilityId::WOLF_BITE, cast_wolf_bite),
+    cast_adjust!(AbilityId::WOLF_BITE, cast_wolf_bite),
     (AbilityId::PACK_HUNTER, INERT),
     cast_self!(AbilityId::SHAPESHIFT, cast_shapeshift),
     cast_self!(AbilityId::LYCAN_WOLF_HIGHTAIL, cast_wolf_hightail),

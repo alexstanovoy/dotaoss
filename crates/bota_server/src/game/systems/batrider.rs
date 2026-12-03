@@ -20,7 +20,7 @@ use bota_proto::{
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
-use crate::game::{AreaQuery, Landed, Pierce, RemovalReason, World};
+use crate::game::{AreaQuery, HitEffect, Landed, Pierce, RemovalReason, World};
 
 const MAX_FLAMEBREAKS: usize = 32;
 const MAX_FIREFLY_CASTS: usize = 512;
@@ -185,25 +185,24 @@ impl World {
         let stacks_per_cast = self.lv_int(caster, &d.stacks_per_cast, lvl).max(1) as u16;
         let app_dmg = self.lv_int(caster, &d.application_damage, lvl);
         let bldg_pct = self.lv_int(caster, &d.building_damage_pct, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-
         let mut victims = self.enemy_area_targets(caster, to, radius, true);
         if bldg_pct > 0 {
             self.append_enemy_structures_in_radius(caster, side, to, radius, &mut victims);
         }
         for v in victims {
-            self.apply_sticky_napalm_stacks(caster, v, lvl, stacks_per_cast);
             let dmg = self.scale_napalm_damage(caster, v, lvl, app_dmg);
             if dmg > 0 {
-                self.push_spell_hit(
+                let bonus = self.sticky_napalm_bonus(caster, v);
+                self.push_hit_with_effect(
                     Some(caster),
-                    Ab::STICKY_NAPALM_APPLICATION_DAMAGE,
                     v,
                     dmg,
                     Dk::Magical,
-                    amp,
+                    HitEffect::StickyNapalmApplication { bonus },
+                    Some(Inflictor::Ability(Ab::STICKY_NAPALM_APPLICATION_DAMAGE)),
                 );
             }
+            self.apply_sticky_napalm_stacks(caster, v, lvl, stacks_per_cast);
         }
         true
     }
@@ -579,7 +578,7 @@ impl World {
         }
     }
 
-    /// Hooks into `land_strikes`: applies Smoldering Resin innate Magical DoT and
+    /// Hooks into `land_strikes`: applies Smoldering Resin innate Physical DoT and
     /// L20R talent attack Sticky Napalm stacks.
     pub(crate) fn on_attack_landed_batrider(&mut self, by: Entity, on: Entity, blow: &Landed) {
         if self.wears_illusion(by) || !self.alive(on) {
@@ -600,7 +599,7 @@ impl World {
                     effect: Ef::SMOLDERING_RESIN,
                     interval_ticks: tick_rate as u16,
                     amount: tick_dmg,
-                    kind: Dk::Magical,
+                    kind: Dk::Physical,
                     is_heal: false,
                     lethal: true,
                     since: self.tick,
@@ -643,31 +642,33 @@ impl World {
             if !self.alive(on) || self.blocks_instant_effect(on, false) {
                 continue;
             }
-            let stacks = self
-                .modifiers
-                .get(on)
-                .and_then(|m| {
-                    m.active().find_map(|h| match h.kind {
-                        Mk::Stacks {
-                            effect: Ef::STICKY_NAPALM,
-                            stacks,
-                            ..
-                        } if h.source == Some(by) && stacks > 0 => Some(stacks),
-                        _ => None,
-                    })
-                })
-                .unwrap_or(0);
-            if stacks == 0 {
-                continue;
-            }
-            let lvl = usize::from(self.carried_level(by, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
-            let per_stack = self.lv_int(by, &BATRIDER_STICKY_NAPALM_V.damage, lvl);
-            let bonus = self.scale_napalm_damage(by, on, lvl, i32::from(stacks) * per_stack);
+            let bonus = match blow.effect {
+                HitEffect::StickyNapalmApplication { bonus } => bonus,
+                _ => self.sticky_napalm_bonus(by, on),
+            };
             if bonus > 0 {
                 let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
                 self.push_spell_hit(Some(by), Ab::STICKY_NAPALM, on, bonus, Dk::Magical, amp);
             }
         }
+    }
+
+    fn sticky_napalm_bonus(&self, by: Entity, on: Entity) -> i32 {
+        let Some(stacks) = self.modifiers.get(on).and_then(|mods| {
+            mods.active().find_map(|held| match held.kind {
+                Mk::Stacks {
+                    effect: Ef::STICKY_NAPALM,
+                    stacks,
+                    ..
+                } if held.source == Some(by) => Some(stacks),
+                _ => None,
+            })
+        }) else {
+            return 0;
+        };
+        let lvl = usize::from(self.carried_level(by, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
+        let per_stack = self.lv_int(by, &BATRIDER_STICKY_NAPALM_V.damage, lvl);
+        self.scale_napalm_damage(by, on, lvl, i32::from(stacks) * per_stack)
     }
 
     fn tick_flamebreaks(&mut self) {

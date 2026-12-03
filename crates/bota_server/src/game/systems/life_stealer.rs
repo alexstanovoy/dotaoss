@@ -99,9 +99,14 @@ impl World {
             return false;
         }
         let dur = self.lv_ticks(caster, &LIFE_STEALER_OPEN_WOUNDS_V.duration, lvl);
+        self.apply_open_wounds(caster, uc.target, dur);
+        true
+    }
+
+    fn apply_open_wounds(&mut self, caster: Entity, target: Entity, dur: u32) {
         let init_slow = LIFE_STEALER_OPEN_WOUNDS_V.slow_steps.at(0).int() as i16;
         self.apply_ability_stat_mod(
-            uc.target,
+            target,
             Mk::stat_mod(
                 Ef::OPEN_WOUNDS,
                 StatDelta {
@@ -114,7 +119,6 @@ impl World {
             Ab::OPEN_WOUNDS,
             Some(dur),
         );
-        true
     }
 
     fn allied_open_wounds_caster(&self, attacker: Entity, target: Entity) -> Option<Entity> {
@@ -424,18 +428,18 @@ impl World {
         }
 
         if explode && self.alive(caster) {
-            self.consume_infest_host(link);
-            self.damage_infest_exit(caster, at, usize::from(link.level));
+            let consumed_hp = self.consume_infest_host(link);
+            self.damage_infest_exit(caster, at, usize::from(link.level), consumed_hp);
         }
     }
 
-    fn consume_infest_host(&mut self, link: InfestLink) {
+    fn consume_infest_host(&mut self, link: InfestLink) -> Option<i32> {
         let InfestLink { caster, host, .. } = link;
         if self.team.get(host) == self.team.get(caster)
             || !self.kind.get(host).copied().is_some_and(is_creep_unit)
             || !self.alive(host)
         {
-            return;
+            return None;
         }
         let creep_hp = self.health.get(host).map_or(Fixed::ZERO, |h| h.hp);
         if creep_hp > Fixed::ZERO {
@@ -453,9 +457,16 @@ impl World {
             Dk::Pure,
             rules::NOMINAL_BP,
         );
+        Some(creep_hp.to_int())
     }
 
-    fn damage_infest_exit(&mut self, caster: Entity, at: Vec2, level: usize) {
+    fn damage_infest_exit(
+        &mut self,
+        caster: Entity,
+        at: Vec2,
+        level: usize,
+        consumed_hp: Option<i32>,
+    ) {
         let radius = self.lv_int(caster, &LIFE_STEALER_INFEST_V.radius, level);
         let damage = self.lv_int(caster, &LIFE_STEALER_INFEST_V.damage, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
@@ -468,7 +479,9 @@ impl World {
         let dot_interval = self
             .lv_ticks(caster, &LIFE_STEALER_INFEST_V.dot_tick_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let dot_damage = (i64::from(damage) * i64::from(dot_pct) / 100) as i32;
+        let beats = (dot_duration / u32::from(dot_interval)).max(1);
+        let dot_damage = (i64::from(consumed_hp.unwrap_or(0)) * i64::from(dot_pct)
+            / (100 * i64::from(beats))) as i32;
         let burn = Mk::Periodic {
             effect: Ef::INFEST_DOT,
             interval_ticks: dot_interval,
@@ -483,7 +496,10 @@ impl World {
 
         for enemy in self.enemy_area_targets(caster, at, radius, true) {
             self.push_spell_hit(Some(caster), Ab::INFEST, enemy, damage, Dk::Magical, amp);
-            if dot_pct > 0 && dot_duration > 0 && dot_damage > 0 {
+            if dot_duration > 0 {
+                self.apply_open_wounds(caster, enemy, dot_duration);
+            }
+            if dot_damage > 0 {
                 self.apply_ability_mod(enemy, burn, Some(caster), Ab::INFEST, Some(dot_duration));
             }
         }

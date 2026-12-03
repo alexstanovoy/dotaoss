@@ -189,6 +189,7 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(entities);
+        self.tick_chain_frost_lingers();
     }
 
     /// Disjoints all incoming disjointable projectiles targeting `unit`.
@@ -566,11 +567,28 @@ impl World {
                         );
                     }
                     if let Some(mut mod_kind) = modifier {
-                        if let bota_core::ModifierKind::Periodic { ref mut since, .. } = mod_kind {
-                            *since = self.tick;
+                        if ability == bota_proto::AbilityId::UNSTABLE_CONCOCTION_THROW {
+                            self.apply_corrosive_weaponry(
+                                proj.owner,
+                                victim,
+                                mod_kind,
+                                modifier_ticks,
+                            );
+                        } else {
+                            if let bota_core::ModifierKind::Periodic { ref mut since, .. } =
+                                mod_kind
+                            {
+                                *since = self.tick;
+                            }
+                            let dur = (modifier_ticks > 0).then_some(modifier_ticks);
+                            self.apply_ability_mod(
+                                victim,
+                                mod_kind,
+                                Some(proj.owner),
+                                ability,
+                                dur,
+                            );
                         }
-                        let dur = (modifier_ticks > 0).then_some(modifier_ticks);
-                        self.apply_ability_mod(victim, mod_kind, Some(proj.owner), ability, dur);
                     }
                     if stun_ticks > 0 || modifier.is_some() {
                         self.ensure_stats(victim);

@@ -841,7 +841,7 @@ fn a_lunge_holds_on_to_break_range_and_a_far_target_is_only_walked_to() {
 }
 
 #[test]
-fn pinned_gap_scepter_does_not_spare_a_counterparts_cooldown() {
+fn scepter_spares_the_first_counterpart_and_refreshes_switch_discipline() {
     let mut fx = kez(500);
     super::hero_harness::grant_scepter(&mut fx.world, fx.hero);
     switch(&mut fx);
@@ -850,11 +850,9 @@ fn pinned_gap_scepter_does_not_spare_a_counterparts_cooldown() {
     fx.step(10);
     let echo = cooldown(&fx.world, fx.hero, Ab::ECHO_SLASH);
     assert!(echo > 0);
-    assert_eq!(
-        cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH),
-        echo,
-        "Scepter is not modelled"
-    );
+    assert_eq!(cooldown(&fx.world, fx.hero, Ab::FALCON_RUSH), 0);
+    assert_eq!(cooldown(&fx.world, fx.hero, Ab::SWITCH_DISCIPLINE), 0);
+    assert!(!fx.has_effect(fx.hero, Ef::KEZ_SWITCH_AGHS));
 }
 
 #[test]

@@ -197,7 +197,7 @@ impl World {
                 .position(|snap| snap.target == blow.target)
             {
                 let snap = self.invoker.cold_snaps[at];
-                if blow.amount >= snap.trigger
+                if blow.amount > snap.trigger
                     && self.tick >= snap.ready_at
                     && self
                         .working_modifiers(blow.target)

@@ -330,6 +330,7 @@ impl World {
                 StatBonus {
                     max_hp: spec.hp_delta,
                     damage: spec.dmg_delta,
+                    ..Default::default()
                 },
             );
         }

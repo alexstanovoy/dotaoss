@@ -40,9 +40,9 @@ impl World {
         self.settle();
     }
 
-    /// Summons `mega_waves` wave(s) of lane creeps for `user`'s side across all enabled lanes,
+    /// Summons waves of upgraded lane creeps for `user`'s side across all enabled lanes,
     /// always including at least one siege creep and one flagbearer (Greater Horn of Battle, 7.42a).
-    pub(crate) fn spawn_greater_horn_waves(&mut self, user: Entity, mega_waves: u8) -> bool {
+    pub(crate) fn spawn_greater_horn_waves(&mut self, user: Entity, waves: u8) -> bool {
         let Some(team) = self
             .team
             .get(user)
@@ -51,16 +51,20 @@ impl World {
         else {
             return false;
         };
-        if mega_waves == 0 {
+        if waves == 0 {
             return false;
         }
         let mut plan = wave_plan(latest_wave(self.clock(), self.schedule()).unwrap_or(1));
         plan.flagbearer = true;
         plan.siege = plan.siege.max(1);
-        let tiers = [CreepTier::Mega; 3];
+        let tier = if self.all_enemy_barracks_down(team) {
+            CreepTier::Mega
+        } else {
+            CreepTier::Super
+        };
         let user_wire = crate::game::wire_id(user);
         let lanes = self.rules.wave_lanes;
-        for wave_idx in 0..mega_waves {
+        for wave_idx in 0..waves {
             for lane in lanes.iter().map(bota_proto::LaneKind::index) {
                 let flag_slot = if plan.melee == 0 {
                     0
@@ -70,7 +74,7 @@ impl World {
                         .for_greater_horn(user_wire, self.tick, step)
                         .below(plan.melee)
                 };
-                self.spawn_lane_wave(team, lane, &plan, flag_slot, tiers, None, false);
+                self.spawn_lane_wave(team, lane, &plan, flag_slot, [tier; 3], None, false);
             }
         }
         let horn_id = bota_proto::ItemId::HORN_OF_BATTLE_GREATER;

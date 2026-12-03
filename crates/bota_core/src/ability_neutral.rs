@@ -607,6 +607,7 @@ pub enum Act {
     Tornado {
         kind: NeutralKind,
         life_ms: i32,
+        speed: FourLevels,
     },
     /// `count` pulses `interval_ms` apart, the first as the cast goes off, at the spot `reach` in
     /// front of the caster along its facing: each deals the whole `damage` (magical) to every
@@ -1708,6 +1709,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
             act: Act::Tornado {
                 kind: NeutralKind::WildkinTornado,
                 life_ms: D.ms("duration"),
+                speed: D.lv("tornado_base_movespeed"),
             },
             when: When::MateFalls {
                 kind: NeutralKind::EnragedWildkin,

@@ -322,9 +322,7 @@ impl World {
                 .any(|caught| caught == rune)
     }
 
-    /// A hero takes a rune it was ordered to take and stands within reach of:
-    /// into its Bottle, or into effect. Nothing takes a rune unasked, not a
-    /// hero standing on it: only the order does (`Order::Take`).
+    /// A hero ordered to take a rune within reach puts it into its Bottle or into effect.
     pub(crate) fn take_rune(&mut self, hero: Entity, rune: Rune) {
         let Rune { kind, gold, .. } = rune;
         if let Some(slot) = self.empty_bottle_of(hero)

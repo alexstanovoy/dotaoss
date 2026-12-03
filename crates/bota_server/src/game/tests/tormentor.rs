@@ -963,21 +963,23 @@ fn greater_horn_is_unsellable_and_isolates_wave_rng_when_spawning_super_creeps()
             ..
         }
     )));
-    let megas: Vec<Entity> = world
+    let supers: Vec<Entity> = world
         .entities
         .iter()
         .filter(|&e| {
             world.team.get(e) == Some(&Team::Radiant)
-                && world.creep_tier.get(e) == Some(&CreepTier::Mega)
+                && world.creep_tier.get(e) == Some(&CreepTier::Super)
         })
         .collect();
-    assert_eq!(megas.len(), 15);
-    for &e in &megas {
+    assert_eq!(supers.len(), 15);
+    for &e in &supers {
         let hp = world.stats.get(e).unwrap().max_hp.to_int();
         match world.kind.get(e).copied().unwrap() {
-            UnitKind::CreepMelee | UnitKind::CreepFlagbearer => assert_eq!(hp, 1270),
-            UnitKind::CreepRanged => assert_eq!(hp, 1015),
-            UnitKind::CreepSiege => assert_eq!(hp, 935),
+            UnitKind::CreepMelee | UnitKind::CreepFlagbearer => {
+                assert_eq!(hp, bota_core::SUPER_MELEE_CREEP.max_hp)
+            }
+            UnitKind::CreepRanged => assert_eq!(hp, bota_core::SUPER_RANGED_CREEP.max_hp),
+            UnitKind::CreepSiege => assert_eq!(hp, bota_core::SUPER_SIEGE_CREEP.max_hp),
             other => panic!("unexpected unit kind {other:?}"),
         }
     }
@@ -985,44 +987,56 @@ fn greater_horn_is_unsellable_and_isolates_wave_rng_when_spawning_super_creeps()
 
 #[test]
 fn greater_horn_requires_all_six_enemy_barracks_down_before_spawning_mega_waves() {
-    let mut world =
-        dota_tormentor_world(&[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)]);
-    let sven = world.seats[0].unit.unwrap();
-    let slot_id = world.seats[0].slot;
-    let dire_racks: Vec<Entity> = world
-        .entities
-        .iter()
-        .filter(|&e| {
-            world.team.get(e) == Some(&Team::Dire) && world.kind.get(e) == Some(&UnitKind::Barracks)
-        })
-        .collect();
-    assert_eq!(dire_racks.len(), 6);
-    for &rax in &dire_racks[..5] {
-        world.kill_by_hp_removal(sven, rax);
-    }
-    world.step();
+    for (fallen, tier, hp) in [
+        (
+            5,
+            CreepTier::Super,
+            [
+                bota_core::SUPER_MELEE_CREEP.max_hp,
+                bota_core::SUPER_RANGED_CREEP.max_hp,
+                bota_core::SUPER_SIEGE_CREEP.max_hp,
+            ],
+        ),
+        (6, CreepTier::Mega, [1270, 1015, 935]),
+    ] {
+        let mut world =
+            dota_tormentor_world(&[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)]);
+        world.creeps_halted = true;
+        let sven = world.seats[0].unit.unwrap();
+        let slot_id = world.seats[0].slot;
+        let dire_racks: Vec<Entity> = world
+            .entities
+            .iter()
+            .filter(|&e| {
+                world.team.get(e) == Some(&Team::Dire)
+                    && world.kind.get(e) == Some(&UnitKind::Barracks)
+            })
+            .collect();
+        assert_eq!(dire_racks.len(), 6);
+        for &rax in &dire_racks[..fallen] {
+            world.kill_by_hp_removal(sven, rax);
+        }
+        world.step();
 
-    // 7.42a: Greater Horn of Battle always spawns Mega creeps even with enemy barracks standing.
-    let horn1 = ItemStack::granted(ItemId::HORN_OF_BATTLE_GREATER, slot_id, world.tick, 1);
-    world.inventory.get_mut(sven).unwrap().slots[6] = Some(horn1);
-    world.settle();
-    assert!(world.use_item(sven, 6, Target::None, &mut Vec::new()));
-    let megas: Vec<Entity> = world
-        .entities
-        .iter()
-        .filter(|&e| {
-            world.team.get(e) == Some(&Team::Radiant)
-                && world.creep_tier.get(e) == Some(&CreepTier::Mega)
-        })
-        .collect();
-    assert_eq!(megas.len(), 15);
-    for &e in &megas {
-        let hp = world.stats.get(e).unwrap().max_hp.to_int();
-        match world.kind.get(e).copied().unwrap() {
-            UnitKind::CreepMelee | UnitKind::CreepFlagbearer => assert_eq!(hp, 1270),
-            UnitKind::CreepRanged => assert_eq!(hp, 1015),
-            UnitKind::CreepSiege => assert_eq!(hp, 935),
-            other => panic!("unexpected unit kind {other:?}"),
+        let horn = ItemStack::granted(ItemId::HORN_OF_BATTLE_GREATER, slot_id, world.tick, 1);
+        world.inventory.get_mut(sven).unwrap().slots[6] = Some(horn);
+        world.settle();
+        assert!(world.use_item(sven, 6, Target::None, &mut Vec::new()));
+        let wave: Vec<_> = world
+            .creep_tier
+            .iter()
+            .filter(|&(unit, _)| world.team.get(unit) == Some(&Team::Radiant))
+            .collect();
+        assert_eq!(wave.len(), 15);
+        for (unit, &actual) in wave {
+            assert_eq!(actual, tier, "{fallen} enemy barracks down");
+            let expected = match world.kind.get(unit).copied().unwrap() {
+                UnitKind::CreepMelee | UnitKind::CreepFlagbearer => hp[0],
+                UnitKind::CreepRanged => hp[1],
+                UnitKind::CreepSiege => hp[2],
+                other => panic!("unexpected unit kind {other:?}"),
+            };
+            assert_eq!(world.stats.get(unit).unwrap().max_hp.to_int(), expected);
         }
     }
 }

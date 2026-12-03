@@ -227,6 +227,7 @@ impl World {
         let facing_target = facing_towards(caster_dest, target_dest);
         if let Some(tf) = self.transform.get_mut(on) {
             tf.pos = target_dest;
+            tf.facing = facing_towards(target_dest, caster_dest);
         }
         if let Some(tf) = self.transform.get_mut(caster) {
             tf.pos = caster_dest;

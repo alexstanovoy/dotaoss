@@ -643,6 +643,10 @@ pub enum HitEffect {
     CatchyLick {
         rank: u8,
     },
+    /// The bonus from stacks present before the application damage was queued.
+    StickyNapalmApplication {
+        bonus: i32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -862,6 +866,10 @@ impl StateHash for HitEffect {
             HitEffect::CatchyLick { rank } => {
                 fnv.u8(0x5D);
                 rank.state_hash(fnv);
+            }
+            HitEffect::StickyNapalmApplication { bonus } => {
+                fnv.u8(0x5E);
+                bonus.state_hash(fnv);
             }
         }
     }

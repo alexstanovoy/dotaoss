@@ -401,8 +401,7 @@ impl World {
         true
     }
 
-    /// Walks a hero over to a rune and takes it there: the only way a rune is
-    /// taken, since standing near one takes nothing. An errand ends with the
+    /// Walks a hero over to a rune and takes it there. An errand ends with the
     /// rune, taken by anyone or gone with the next spawn; a rune a hook drags
     /// is followed until it lies again.
     fn walk_to_rune(&mut self, unit: Entity, rune: Entity) -> bool {

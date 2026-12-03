@@ -1,13 +1,13 @@
 //! Wards: standing them, and taking them away when their time is up.
 
 use bota_core::{ModifierKind, UnitDef, UseSpec, item_def, rules};
-use bota_proto::{Inflictor, ItemId, Target, Team, Vec2};
+use bota_proto::{Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
 use crate::game::{Entity, World};
 
-/// Patch 7.40: allied Observer Ward double-click protection radius (units) and window (1.0s).
-const OBSERVER_DOUBLE_CLICK_RADIUS: i32 = 300;
-const OBSERVER_DOUBLE_CLICK_TICKS: u32 = rules::TICKS_PER_SECOND;
+/// Patch 7.40: allied ward double-click protection radius (units) and window (1.0s).
+const WARD_DOUBLE_CLICK_RADIUS: i32 = 300;
+const WARD_DOUBLE_CLICK_TICKS: u32 = rules::TICKS_PER_SECOND;
 
 impl World {
     /// Runs down what stands for a time, and takes away whatever has run out.
@@ -55,7 +55,8 @@ impl World {
         if !from.within(pos, rules::units(range))
             || !self.clearance.stands_clear(pos)
             || !bota_core::ward_placement_allowed(self.map, pos)
-            || (item == ItemId::OBSERVER_WARD && self.has_recent_allied_observer(side, pos))
+            || (matches!(item, ItemId::OBSERVER_WARD | ItemId::SENTRY_WARD)
+                && self.has_recent_allied_ward(side, pos, def.kind, item))
         {
             return false;
         }
@@ -85,20 +86,22 @@ impl World {
         true
     }
 
-    fn has_recent_allied_observer(&self, side: Team, pos: Vec2) -> bool {
-        let radius = rules::units(OBSERVER_DOUBLE_CLICK_RADIUS);
-        self.observer_planters.iter().any(|(ward, _)| {
-            self.alive(ward)
+    fn has_recent_allied_ward(&self, side: Team, pos: Vec2, kind: UnitKind, item: ItemId) -> bool {
+        let radius = rules::units(WARD_DOUBLE_CLICK_RADIUS);
+        self.kind.iter().any(|(ward, &ward_kind)| {
+            ward_kind == kind
+                && self.alive(ward)
                 && self.team.get(ward).copied() == Some(side)
                 && self.pos(ward).is_some_and(|wpos| wpos.within(pos, radius))
                 && self.modifiers.get(ward).is_some_and(|mods| {
                     mods.active().any(|held| {
                         held.kind == ModifierKind::TimedLife
+                            && held.inflictor == Some(Inflictor::Item(item))
                             && held
                                 .ticks_total
                                 .zip(held.ticks_left)
                                 .is_some_and(|(total, left)| {
-                                    total.saturating_sub(left) < OBSERVER_DOUBLE_CLICK_TICKS
+                                    total.saturating_sub(left) < WARD_DOUBLE_CLICK_TICKS
                                 })
                     })
                 })

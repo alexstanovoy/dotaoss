@@ -3,8 +3,8 @@
 //! and Mistwoods Wayfarer (innate).
 
 use bota_core::{
-    Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map, isqrt64,
-    move_towards, per_tick, rules,
+    Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map, facing_towards,
+    isqrt64, move_towards, per_tick, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -105,6 +105,8 @@ pub struct SharpshooterCharge {
     pub max_charge_ticks: u16,
     pub misfire_ticks: u16,
     pub level: u8,
+    #[state_hash(ext = 0x01)]
+    pub decoy_owner: Option<Entity>,
 }
 
 /// Active Sharpshooter high-speed bolt.
@@ -511,12 +513,9 @@ impl World {
         stun_override: Option<u32>,
     ) {
         let widened_r = self.widened_of(caster, radius);
-        let Some(tree) = self.trees.nearest(center, widened_r) else {
+        if self.trees.nearest(center, widened_r).is_none() {
             return;
-        };
-        let Some(tree_pos) = self.trees.spot(tree) else {
-            return;
-        };
+        }
         let total_dmg = self.lv_int(caster, &HOODWINK_BUSHWHACK_V.total_damage, lvl);
         let base_dur = stun_override
             .unwrap_or_else(|| self.lv_ticks(caster, &HOODWINK_BUSHWHACK_V.debuff_duration, lvl));
@@ -540,7 +539,13 @@ impl World {
         };
         for enemy in self.area_targets(query.seen_by(query.side)) {
             if !self.blocks_instant_effect(enemy, false) {
-                self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
+                if let Some(tree_pos) = self
+                    .pos(enemy)
+                    .and_then(|pos| self.trees.nearest_in_area(pos, center, widened_r))
+                    .and_then(|tree| self.trees.spot(tree))
+                {
+                    self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
+                }
             } else if stun_override.is_none() {
                 // 7.42 BKB rule: Magical damage still hits BKB'd enemies (mitigated by +60% MR),
                 // without stun or pull.
@@ -713,8 +718,39 @@ impl World {
                 detonate_radius: radius,
                 stun_ticks,
             });
+            self.aim_decoy_sharpshooter(caster, illusion);
         }
         true
+    }
+
+    fn aim_decoy_sharpshooter(&mut self, caster: Entity, decoy: Entity) {
+        let (Some(from), Some(&team)) = (self.pos(decoy), self.team.get(decoy)) else {
+            return;
+        };
+        let level = usize::from(
+            self.carried_level(caster, Ab::HOODWINK_SHARPSHOOTER)
+                .saturating_sub(1),
+        );
+        let range = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.arrow_range, level);
+        let query = crate::game::AreaQuery::enemies(
+            team,
+            from,
+            rules::units(range),
+            crate::game::Pierce::Bkb,
+        )
+        .of_kinds(bota_core::UnitTargets::HERO)
+        .seen_by(team);
+        if let Some(to) = self
+            .area_targets(query)
+            .iter()
+            .filter_map(|&unit| self.pos(unit))
+            .min_by_key(|&pos| from.distance_squared(pos))
+        {
+            if let Some(transform) = self.transform.get_mut(decoy) {
+                transform.facing = facing_towards(from, to);
+            }
+            self.begin_sharpshooter(decoy, level, from, to, Some(caster));
+        }
     }
 
     /// A direct attack on a Decoy triggers its counter.
@@ -946,7 +982,6 @@ impl World {
 
     /// R — Sharpshooter: begins charging a high-speed bolt along the aimed direction.
     pub(crate) fn cast_sharpshooter(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
-        let idx = lvl.min(2);
         let Some((from, to, _)) =
             self.validate_point_cast(caster, Ab::HOODWINK_SHARPSHOOTER, target, None)
         else {
@@ -960,17 +995,39 @@ impl World {
         {
             return false;
         }
+        self.begin_sharpshooter(caster, lvl.min(2), from, to, None);
+        true
+    }
+
+    fn begin_sharpshooter(
+        &mut self,
+        caster: Entity,
+        idx: usize,
+        from: Vec2,
+        to: Vec2,
+        decoy_owner: Option<Entity>,
+    ) {
         let fallback = self
             .transform
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
         let (dx, dy, _) = unit_dir_milli(from, to, fallback);
         let max_charge = self
-            .lv_ticks(caster, &HOODWINK_SHARPSHOOTER_V.max_charge_time, idx)
+            .lv_ticks(
+                decoy_owner.unwrap_or(caster),
+                &HOODWINK_SHARPSHOOTER_V.max_charge_time,
+                idx,
+            )
             .clamp(1, u32::from(u16::MAX)) as u16;
         let misfire = self
-            .lv_ticks(caster, &HOODWINK_SHARPSHOOTER_V.misfire_time, idx)
+            .lv_ticks(
+                decoy_owner.unwrap_or(caster),
+                &HOODWINK_SHARPSHOOTER_V.misfire_time,
+                idx,
+            )
             .clamp(u32::from(max_charge), u32::from(u16::MAX)) as u16;
+        // The spawned Decoy spends its first charge tick immediately.
+        let misfire = misfire.saturating_sub(u16::from(decoy_owner.is_some()));
 
         if self.hoodwink.sharpshooters.len() >= MAX_SHARPSHOOTERS {
             self.hoodwink.sharpshooters.remove(0);
@@ -983,6 +1040,7 @@ impl World {
             max_charge_ticks: max_charge,
             misfire_ticks: misfire,
             level: idx as u8,
+            decoy_owner,
         });
         self.apply_ability_mod(
             caster,
@@ -995,7 +1053,6 @@ impl World {
             Some(u32::from(misfire).saturating_add(1)),
         );
         self.forget_walk(caster);
-        true
     }
 
     /// Sub-ability — Sharpshooter Release: fires the charged Sharpshooter bolt immediately.
@@ -1024,34 +1081,38 @@ impl World {
             return;
         };
         let lvl = usize::from(charge.level);
+        let caster = charge.decoy_owner.unwrap_or(charge.caster);
         let elapsed = self
             .tick
             .saturating_sub(charge.started_tick)
             .min(u32::from(charge.max_charge_ticks));
         let base_power_milli = self
-            .lv(charge.caster, &HOODWINK_SHARPSHOOTER_V.base_power, lvl)
+            .lv(caster, &HOODWINK_SHARPSHOOTER_V.base_power, lvl)
             .0
             .clamp(0, 1000);
         let power_milli = base_power_milli
             + ((1000 - base_power_milli) * elapsed as i32
                 / i32::from(charge.max_charge_ticks.max(1)));
-        let max_dmg = self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.max_damage, lvl);
-        let damage = (i64::from(max_dmg) * i64::from(power_milli) / 1000).max(1) as i32;
+        let max_dmg = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.max_damage, lvl);
+        let damage_pct = charge.decoy_owner.map_or(100, |owner| {
+            self.lv_int(owner, &HOODWINK_DECOY_V.sharpshooter_damage_pct, 0)
+        });
+        let damage = (i64::from(max_dmg) * i64::from(power_milli) * i64::from(damage_pct) / 100_000)
+            .max(1) as i32;
         let max_debuff = self.lv_ticks(
-            charge.caster,
+            caster,
             &HOODWINK_SHARPSHOOTER_V.max_slow_debuff_duration,
             lvl,
         );
         let debuff_ticks = ((i64::from(max_debuff) * i64::from(power_milli)) / 1000)
             .clamp(1, i64::from(u16::MAX)) as u16;
         let speed = self
-            .lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_speed, lvl)
+            .lv_int(caster, &HOODWINK_SHARPSHOOTER_V.arrow_speed, lvl)
             .max(1);
-        let width = self.lv_aoe(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_width, lvl);
-        let range = self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_range, lvl);
-        let vision = self.lv_aoe(charge.caster, &HOODWINK_SHARPSHOOTER_V.arrow_vision, lvl);
-        let slow_pct =
-            self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.slow_move_pct, lvl) as i16;
+        let width = self.lv_aoe(caster, &HOODWINK_SHARPSHOOTER_V.arrow_width, lvl);
+        let range = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.arrow_range, lvl);
+        let vision = self.lv_aoe(caster, &HOODWINK_SHARPSHOOTER_V.arrow_vision, lvl);
+        let slow_pct = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.slow_move_pct, lvl) as i16;
 
         if self.hoodwink.bolts.len() >= MAX_BOLTS {
             self.hoodwink.bolts.remove(0);

@@ -296,6 +296,7 @@ impl World {
                         Ef::THUNDER_STRIKE_SLOW,
                         StatDelta {
                             move_speed_pct: -i16::from(slow_pct),
+                            attack_speed: -i16::from(slow_pct),
                             ..StatDelta::ZERO
                         },
                         ModFlags::NONE,

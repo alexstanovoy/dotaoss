@@ -463,17 +463,20 @@ fn infest_shard_burn_ticks_only_after_debuff_immunity_ends() {
     set_ls_skills(&mut f, 18, 0, 0, 0, 3);
     grant_shard(&mut f.world, f.hero);
     let creep_pos = f.pos(f.hero) + Vec2::from_ints(100, 0);
-    let host = spawn_creep(&mut f.world, Team::Radiant, creep_pos);
+    let host = f
+        .world
+        .spawn_neutral(bota_core::NeutralKind::EnragedWildkin, creep_pos, 1, 0);
     f.world.put_modifier(
         f.foe,
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
     );
     f.world.orders.get_mut(f.foe).expect("foe").current = crate::game::UnitOrder::Stand;
-    f.world.refresh_stats();
+    f.world.settle();
 
     assert!(f.world.cast_infest(f.hero, 2, Target::Unit(wire_id(host))));
     assert!(f.world.cast_consume(f.hero));
     f.step(1);
+    assert!(!f.world.alive(host));
     assert!(f.has_effect(f.foe, EffectId::INFEST_DOT));
     let after_blast = f.hp(f.foe);
     f.step(rules::TICKS_PER_SECOND);

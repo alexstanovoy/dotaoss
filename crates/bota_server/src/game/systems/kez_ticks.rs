@@ -1,7 +1,7 @@
 //! What Kez's casts leave running, the cooldowns each discipline pair shares, and what his
 //! attacks do: Kazurai Katana's bleed, Falcon Rush's echo, Shodo Sai's mark and parry.
 
-use bota_core::heroes::kez::{KATANA, SAI, data as d};
+use bota_core::heroes::kez::data as d;
 use bota_core::{Lv, ModFlags, ModifierKind, StatDelta};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed};
 
@@ -19,7 +19,7 @@ fn kez_debuff(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
 
 impl World {
     pub(crate) fn tick_kez(&mut self) {
-        self.share_discipline_cooldowns();
+        self.tick_shodo_sai_parries();
         self.tick_echo_slashes();
         self.tick_bleeds();
         self.tick_raptor_dances();
@@ -101,26 +101,17 @@ impl World {
         self.forget_walk(kez);
     }
 
-    /// Each Katana ability and its Sai counterpart cool down together, whichever was cast.
     /// A parry that ran out hands its slot back to Shodo Sai.
-    fn share_discipline_cooldowns(&mut self) {
+    fn tick_shodo_sai_parries(&mut self) {
         let carriers = self.snapshot_carrier(Carrier::Ability(Ab::SWITCH_DISCIPLINE), false);
         for &kez in carriers.iter() {
             let parrying = self.has_kez_effect(kez, Ef::SHODO_SAI_PARRY);
             if !parrying {
                 self.kez.parries.retain(|parry| parry.owner != kez);
             }
-            let Some(book) = self.abilities.get_mut(kez) else {
+            let Some(book) = self.abilities.get(kez) else {
                 continue;
             };
-            for (katana, sai) in KATANA.into_iter().zip(SAI) {
-                let find = |id| book.slots.iter().position(|held| held.id == id);
-                if let (Some(a), Some(b)) = (find(katana), find(sai)) {
-                    let shared = book.slots[a].cooldown.max(book.slots[b].cooldown);
-                    book.slots[a].cooldown = shared;
-                    book.slots[b].cooldown = shared;
-                }
-            }
             let cancel_shown = book.explicit_hud().is_some_and(|hud| {
                 let at = book
                     .slots

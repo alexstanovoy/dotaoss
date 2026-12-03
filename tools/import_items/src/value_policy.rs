@@ -43,8 +43,7 @@ pub const POLICY: Policy = Policy {
         ("invoker_wex.facet_bonus_levels", UNMODELLED),
         ("invoker_wex.max_level", ELSEWHERE),
         ("invoker_wex.upgrade_at_level", UNMODELLED),
-        // Kez values reserved for the Scepter, the Shard's backstab angle, and the
-        // lifesteal and parry bonus talents.
+        // Kez values reserved for the Shard's backstab angle and the lifesteal and parry talents.
         // The rules supply the parry's half plane and the hero-only parry and marks.
         ("kez_grappling_claw.lifesteal_pct", UNMODELLED),
         ("kez_kazurai_katana.backstab_angle", UNMODELLED),
@@ -58,7 +57,6 @@ pub const POLICY: Policy = Policy {
         ("kez_shodo_sai.parry_only_heroes", ELSEWHERE),
         ("kez_switch_weapons.katana_base_ms", UNMODELLED),
         ("kez_switch_weapons.sai_base_ms", UNMODELLED),
-        ("kez_switch_weapons.scepter_cooldown_timer", UNMODELLED),
         ("kez_talon_toss.attack_factor", UNMODELLED),
         // Morphling: Morph's Scepter echoes and Ebb and Flow's swell, whose 6997 tooltips are
         // commented out, are not modelled, nor Adaptive Strike's zero extra targets and

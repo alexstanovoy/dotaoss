@@ -2568,3 +2568,4 @@ effect 1063 live modifier_metamorphic_mandible_active
 effect 1064 live modifier_item_crippling_crossbow
 effect 1065 live modifier_item_vile_phial_poison
 effect 1066 live modifier_undying_bite
+effect 1067 live modifier_kez_switch_weapons_aghs

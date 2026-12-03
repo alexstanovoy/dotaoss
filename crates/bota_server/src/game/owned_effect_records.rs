@@ -11,12 +11,20 @@ use crate::game::{
     MAX_POWERSHOT_ARROWS, MAX_RAIN_ZONES, MAX_SEARING_SWOOPS, MAX_SHRAPNEL_ZONES, MAX_SPLIT_EARTHS,
     MacropyreZone, NethertoxinPool, NethertoxinShot, PendingDualBreathFire, PendingMeteor,
     PlasmaFieldRing, PowershotArrow, RainOfDestinyZone, SearingSwoop, ShrapnelZone,
-    SplitEarthPulse, World,
+    SplitEarthPulse, TrackingProjectile, World,
 };
 
 use crate::game::{LvlPainCurse, MAX_TERRORIZES, TerrorizeFlight};
 
 const MAX_LVL_PAIN_CURSES: usize = bota_proto::limits::MAX_SEATS.pow(2);
+const MAX_CHAIN_FROST_LINGERS: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(in crate::game) struct ChainFrostLinger {
+    pub projectile: TrackingProjectile,
+    pub team: Team,
+    pub until: u32,
+}
 
 pub(in crate::game) trait OwnedRecord<const CAPACITY: usize>: Sized {
     fn pool(records: &mut OwnedEffectRecords) -> &mut OwnedEffectPool<Self, CAPACITY>;
@@ -179,6 +187,7 @@ owned_record_pools! {
     20, searing_swoops: SearingSwoop, MAX_SEARING_SWOOPS, caster, team;
     21, terrorizes: TerrorizeFlight, MAX_TERRORIZES, caster, team;
     22, lvl_pain_curses: LvlPainCurse, MAX_LVL_PAIN_CURSES, caster, team;
+    23, chain_frost_lingers: ChainFrostLinger, MAX_CHAIN_FROST_LINGERS, projectile.owner, team;
 }
 
 impl World {

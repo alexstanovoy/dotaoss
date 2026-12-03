@@ -936,6 +936,7 @@ impl World {
                     let next = move_towards(prev, cpos, h.speed_per_tick);
                     h.pos = next;
                     self.hammer_hit_along(&mut h, prev, next, false);
+                    self.spawn_hammer_trail(&mut h, prev, next);
                     if !h.pos.within(cpos, h.speed_per_tick) {
                         kept.push(h);
                     }

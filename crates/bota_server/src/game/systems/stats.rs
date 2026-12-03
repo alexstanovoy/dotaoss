@@ -2450,6 +2450,9 @@ fn base_stat_block(
     if let Some(bonus) = cx.bonus.get(entity) {
         now.max_hp = sat_fixed_add(now.max_hp, sat_fixed_int(bonus.max_hp));
         now.damage = now.damage.saturating_add(bonus.damage);
+        if let Some(speed) = bonus.move_speed {
+            now.move_speed = Fixed::from_int(speed);
+        }
     }
     (now, levels, steps)
 }

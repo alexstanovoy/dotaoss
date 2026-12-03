@@ -1767,7 +1767,7 @@ impl World {
                     })
                 })
             {
-                if self.is_non_illusion_hero(on) && self.hostile_unseen(by, on) {
+                if self.is_non_illusion_hero(on) && self.foes(by, on) {
                     self.apply_finger_grace(by, on, rules::FINGER_GRACE_TICKS);
                 }
                 let cleaved = self.cleave_cone(

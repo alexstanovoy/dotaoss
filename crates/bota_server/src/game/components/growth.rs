@@ -13,13 +13,13 @@ pub struct Level(pub u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, StateHash, Specimen)]
 pub struct Upgrades(pub u32);
 
-/// Health and attack damage a creep was raised with at its spawn, on top of
-/// its kind's own: a summon whose strength is its spell's level, not its
-/// kind's.
+/// A summon can draw its stats from the spell's rank when it spawns.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct StatBonus {
     pub max_hp: i32,
     pub damage: i32,
+    #[state_hash(ext = 0x01)]
+    pub move_speed: Option<i32>,
 }
 
 /// Which tier a building is, from one up.

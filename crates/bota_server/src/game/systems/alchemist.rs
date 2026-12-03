@@ -1,7 +1,7 @@
 //! Alchemist (`npc_dota_hero_alchemist`) abilities: Acid Spray, Unstable Concoction & Throw,
 //! Corrosive Weaponry, Berserk Potion (Shard), Chemical Rage, and Greevil's Greed (innate).
 
-use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def};
+use bota_core::{Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules};
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Target, UnitKind};
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -150,6 +150,7 @@ impl World {
             lvl,
         );
         let radius = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.radius, lvl);
+        let (modifier, ticks) = self.concoction_corrosion(caster, brew);
         self.spawn_spell_projectile(
             caster,
             cast.target,
@@ -159,8 +160,8 @@ impl World {
             damage,
             Dk::Physical,
             stun_ticks.clamp(0, u32::from(u16::MAX)) as u16,
-            None,
-            0,
+            modifier,
+            ticks,
             radius,
             false,
             true,
@@ -179,6 +180,14 @@ impl World {
         let damage = min_dmg + ((i64::from(max_dmg - min_dmg) * num as i64) / den as i64) as i32;
         let stun = min_stun + ((u64::from(max_stun.saturating_sub(min_stun)) * num) / den) as u32;
         (damage, stun)
+    }
+
+    fn concoction_corrosion(&self, caster: Entity, brew: ConcoctionBrew) -> (Option<Mk>, u32) {
+        let stacks = u32::from(brew.elapsed_ticks.min(brew.brew_time_ticks))
+            .div_ceil(rules::TICKS_PER_SECOND)
+            .max(1);
+        self.corrosive_weaponry(caster, stacks as u16)
+            .map_or((None, 0), |(kind, ticks)| (Some(kind), ticks))
     }
 
     /// Advances active Unstable Concoction brews and self-detonates expired flasks.
@@ -221,6 +230,7 @@ impl World {
         let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
         let radius = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.radius, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
+        let (corrosion, corrosion_ticks) = self.concoction_corrosion(caster, brew);
         // The explosion can damage its thrower and leave a dormant stun.
         if !self.is_spell_blocked(caster, false) {
             self.push_spell_hit(
@@ -244,6 +254,9 @@ impl World {
         }
         // Also hits nearby enemies in explosion radius.
         for enemy in self.enemy_area_targets(caster, pos, radius, false) {
+            if let Some(kind) = corrosion {
+                self.apply_corrosive_weaponry(caster, enemy, kind, corrosion_ticks);
+            }
             self.push_spell_hit(
                 Some(caster),
                 Ab::UNSTABLE_CONCOCTION,
@@ -276,22 +289,56 @@ impl World {
         {
             return;
         }
-        let lvl = usize::from(lvl_u8 - 1);
-        let max_stacks = self
-            .lv_int(attacker, &ALCHEMIST_CORROSIVE_WEAPONRY_V.max_stacks, lvl)
-            .clamp(1, i32::from(u16::MAX)) as u16;
         let per_hit = self
             .lv_int(
                 attacker,
                 &ALCHEMIST_CORROSIVE_WEAPONRY_V.stacks_per_attack,
-                lvl,
+                usize::from(lvl_u8 - 1),
             )
             .clamp(1, i32::from(u16::MAX)) as u16;
-        let dur = self.lv_ticks(
-            attacker,
-            &ALCHEMIST_CORROSIVE_WEAPONRY_V.debuff_duration,
-            lvl,
+        if let Some((kind, ticks)) = self.corrosive_weaponry(attacker, per_hit) {
+            self.apply_corrosive_weaponry(attacker, target, kind, ticks);
+        }
+    }
+
+    fn corrosive_weaponry(&self, caster: Entity, stacks: u16) -> Option<(Mk, u32)> {
+        let rank = usize::from(
+            self.carried_level(caster, Ab::CORROSIVE_WEAPONRY)
+                .checked_sub(1)?,
         );
+        let data = &ALCHEMIST_CORROSIVE_WEAPONRY_V;
+        let max_stacks = self
+            .lv_int(caster, &data.max_stacks, rank)
+            .clamp(1, i32::from(u16::MAX)) as u16;
+        (stacks > 0).then(|| {
+            (
+                Mk::Stacks {
+                    effect: Ef::CORROSIVE_WEAPONRY,
+                    dispel: CoreDispel::Basic,
+                    stacks,
+                    max_stacks,
+                    per_stack: StatDelta::ZERO,
+                },
+                self.lv_ticks(caster, &data.debuff_duration, rank),
+            )
+        })
+    }
+
+    pub(super) fn apply_corrosive_weaponry(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        mut kind: Mk,
+        ticks: u32,
+    ) {
+        let Mk::Stacks {
+            ref mut stacks,
+            max_stacks,
+            ..
+        } = kind
+        else {
+            return;
+        };
         let prev = self
             .modifiers
             .get(target)
@@ -306,19 +353,13 @@ impl World {
                 })
             })
             .unwrap_or(0);
-        let next = prev.saturating_add(per_hit).min(max_stacks);
+        *stacks = prev.saturating_add(*stacks).min(max_stacks);
         self.apply_ability_stat_mod(
             target,
-            Mk::Stacks {
-                effect: Ef::CORROSIVE_WEAPONRY,
-                dispel: CoreDispel::Basic,
-                stacks: next,
-                max_stacks,
-                per_stack: StatDelta::ZERO,
-            },
+            kind,
             Some(attacker),
             Ab::CORROSIVE_WEAPONRY,
-            Some(dur),
+            Some(ticks),
         );
     }
 

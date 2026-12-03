@@ -9,7 +9,6 @@
 //! - Fetch (Aghanim's Shard): the bear does not bring items or targets back to the druid.
 //! - Summon Druid (Aghanim's Scepter): the druid cannot be brought to the bear.
 //! - Savage Roar's Shard effect is not applied.
-//! - Neutral items are not copied from the druid onto the bear.
 //! - The Scepter's cooldown on item transfer to the bear is not applied.
 
 use bota_core::heroes::lone_druid::data::{
@@ -28,8 +27,8 @@ use bota_proto::{
 
 use crate::game::{
     AbilityBook, AbilityState, BAG_SLOTS, BearHurt, BearSlot, EntangleCounter, Entity,
-    HeroBodyRole, Inventory, InventoryRole, Landed, Level, MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS,
-    MAX_TRUE_FORMS, RemovalReason, StatBonus, Stats, TrueFormRun, World,
+    HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level, MAX_BEAR_SLOTS,
+    MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, RemovalReason, StatBonus, Stats, TrueFormRun, World,
 };
 
 /// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
@@ -671,7 +670,13 @@ impl World {
     /// Savage Roar: enemy player units around the caster run for their fountain, `bonus_speed`
     /// percent faster (6997: "%ENEMY MOVEMENT SPEED BONUS"; the allied speed is the Shard's).
     pub(crate) fn cast_savage_roar(&mut self, caster: Entity, level: usize) -> bool {
-        self.roar(caster, caster, &DRUID_ROAR, level)
+        if !self.roar(caster, caster, &DRUID_ROAR, level) {
+            return false;
+        }
+        if let Some(bear) = self.spirit_bear_of(caster) {
+            self.roar(caster, bear, &BEAR_ROAR, level);
+        }
+        true
     }
 
     /// The bear's Savage Roar, around the bear, at the druid's rank.
@@ -679,7 +684,11 @@ impl World {
         let Some(druid) = self.bear_druid(bear) else {
             return false;
         };
-        self.roar(druid, bear, &BEAR_ROAR, level)
+        if !self.roar(druid, bear, &BEAR_ROAR, level) {
+            return false;
+        }
+        self.roar(druid, druid, &DRUID_ROAR, level);
+        true
     }
 
     fn roar(&mut self, druid: Entity, roarer: Entity, values: &Roar, level: usize) -> bool {
@@ -702,7 +711,7 @@ impl World {
         });
         for enemy in feared.into_iter().flatten() {
             if self.owner_seat_of(enemy).is_some() {
-                self.fear_toward_fountain(roarer, enemy, speed, fear);
+                self.fear_toward_fountain(druid, enemy, speed, fear);
             }
         }
         true
@@ -779,7 +788,12 @@ impl World {
         self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
         });
-        let kind = ModifierKind::stat_mod(EffectId::LONE_DRUID_TRUE_FORM, delta, ModFlags::NONE);
+        let flags = if transformed {
+            ModFlags::NONE
+        } else {
+            ModFlags::STUNNED
+        };
+        let kind = ModifierKind::stat_mod(EffectId::LONE_DRUID_TRUE_FORM, delta, flags);
         self.put_modifier(
             druid,
             crate::game::Modifier::new(
@@ -898,6 +912,7 @@ impl World {
     fn sync_bear_pair(&mut self, druid: Entity, bear: Option<Entity>) {
         if let Some(bear) = bear {
             self.sync_bear_levels(druid, bear);
+            self.sync_bear_neutral(druid, bear);
         }
         let level = self.carried_level(druid, AbilityId::LONE_DRUID_SPIRIT_LINK);
         let linked = bear.is_some() && self.alive(druid) && !self.broken(druid);
@@ -914,6 +929,38 @@ impl World {
         self.sync_link_speed(druid, for_druid);
         if let Some(bear) = bear {
             self.sync_link_speed(bear, for_bear);
+        }
+    }
+
+    fn sync_bear_neutral(&mut self, druid: Entity, bear: Entity) {
+        let equipped = self.inventory.get(druid).and_then(|bag| bag.neutral);
+        let Some(bag) = self.inventory.get(bear) else {
+            return;
+        };
+        let items = |slot: crate::game::NeutralSlot| {
+            (
+                slot.artifact.id,
+                slot.artifact.level,
+                slot.enchantment.id,
+                slot.enchantment.level,
+                slot.tier,
+            )
+        };
+        if bag.neutral.map(items) == equipped.map(items) {
+            return;
+        }
+        if let Some(bag) = self.inventory.get_mut(bear) {
+            bag.neutral = equipped.map(|mut slot| {
+                let copy = |item: ItemStack| {
+                    let mut fresh =
+                        ItemStack::granted(item.id, item.owner, self.tick, item.charges);
+                    fresh.level = item.level;
+                    fresh
+                };
+                slot.artifact = copy(slot.artifact);
+                slot.enchantment = copy(slot.enchantment);
+                slot
+            });
         }
     }
 

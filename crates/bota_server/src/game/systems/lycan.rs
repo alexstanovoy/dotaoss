@@ -12,8 +12,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, AbilityState, Hit, Modifier, Purpose, RemovalReason, StatBonus, Stats, World,
-    wire_id,
+    AbilityBook, AbilityState, CooldownAdjust, Hit, Modifier, Purpose, RemovalReason, StatBonus,
+    Stats, World, wire_id,
 };
 use bota_core::heroes::lycan::data::{
     LYCAN_FERAL_IMPULSE_V, LYCAN_HOWL_V, LYCAN_PACK_HUNTER_V, LYCAN_SHAPESHIFT_V,
@@ -219,6 +219,7 @@ impl World {
                 StatBonus {
                     max_hp: extra_hp,
                     damage: extra_dmg,
+                    ..Default::default()
                 },
             );
         }
@@ -388,13 +389,15 @@ impl World {
 
     /// D (Scepter) — Wolf Bite: transforms a friendly hero (not self) into a Shapeshift wolf
     /// with unslowable 550 MS, 40% crit, bonus HP, night vision, melee range, and Pack Hunter ownership.
-    pub(crate) fn cast_wolf_bite(&mut self, caster: Entity, _level: usize, target: Target) -> bool {
-        let Some(uc) = self.validate_unit_cast(caster, AbilityId::WOLF_BITE, target, None, false)
-        else {
-            return false;
-        };
+    pub(crate) fn cast_wolf_bite(
+        &mut self,
+        caster: Entity,
+        _level: usize,
+        target: Target,
+    ) -> Option<CooldownAdjust> {
+        let uc = self.validate_unit_cast(caster, AbilityId::WOLF_BITE, target, None, false)?;
         if uc.target == caster || self.team.get(uc.target) != Some(&uc.side) {
-            return false;
+            return None;
         }
         let ss_lvl = usize::from(
             self.carried_level(caster, AbilityId::SHAPESHIFT)
@@ -416,7 +419,11 @@ impl World {
             )
             .with_cached_radius(Some(ss_lvl as i32)),
         );
-        true
+        Some(CooldownAdjust::Set(self.ability_cooldown(
+            caster,
+            AbilityId::SHAPESHIFT,
+            (ss_lvl + 1) as u8,
+        )))
     }
 
     /// R — Shapeshift: transforms Lycan and grants all Lycan-controlled units unslowable 550 MS

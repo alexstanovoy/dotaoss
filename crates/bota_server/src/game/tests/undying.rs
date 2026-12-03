@@ -242,6 +242,7 @@ fn tombstone_summon_periodic_deathlust_zombies_shard_bunker_expiry_and_talents()
         crate::game::StatBonus {
             max_hp: 0,
             damage: -1000,
+            ..Default::default()
         },
     );
     f.world

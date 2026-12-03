@@ -87,7 +87,6 @@ impl World {
         let aoe = self.lv_int(dk, &d.aoe, lvl);
         if self.has_elder_dragon_form(dk) {
             let speed = self.lv_int(dk, &d.projectile_speed, lvl).max(1);
-            let proj_aoe = if self.aoe_bonus_of(dk) > 0 { aoe } else { 0 };
             self.spawn_spell_projectile(
                 dk,
                 uc.target,
@@ -99,7 +98,7 @@ impl World {
                 stun as u16,
                 None,
                 0,
-                proj_aoe,
+                aoe,
                 true, // Immunity admission only. The resolved hit uses the spell’s resistance rule.
                 true,
             );
@@ -114,7 +113,7 @@ impl World {
             return true;
         }
         let amp = self.outgoing_spell_amp_bp(Some(dk), Dk::Magical);
-        let mut targets = if self.aoe_bonus_of(dk) > 0 && aoe > 0 {
+        let mut targets = if aoe > 0 {
             self.enemy_area_targets(dk, uc.to, aoe, true)
         } else {
             self.area_targets_from([])

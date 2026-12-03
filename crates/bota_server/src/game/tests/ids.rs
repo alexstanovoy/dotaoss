@@ -33,6 +33,9 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Marker {
             effect: EffectId::STACKED_NEUTRAL,
         },
+        ModifierKind::Marker {
+            effect: EffectId::KEZ_SWITCH_AGHS,
+        },
         ModifierKind::SpellImmunity,
         ModifierKind::Journey {
             ability: bota_core::NeutralAbility::StrengthOfTheImmortal,
@@ -2021,7 +2024,10 @@ fn shown_effect(kind: &ModifierKind) -> (u16, String) {
         | ModifierKind::Control { .. }
         | ModifierKind::ItemBuff { .. }
         | ModifierKind::Marker {
-            effect: EffectId::BLACK_DRAGON_FIREBALL_BURN | EffectId::STACKED_NEUTRAL,
+            effect:
+                EffectId::BLACK_DRAGON_FIREBALL_BURN
+                | EffectId::STACKED_NEUTRAL
+                | EffectId::KEZ_SWITCH_AGHS,
         }
         | &ModifierKind::SpellImmunity
         | &ModifierKind::VilePhialCounter { .. }

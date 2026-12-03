@@ -191,6 +191,7 @@ impl World {
             StatBonus {
                 max_hp: max_hp - PLAGUE_WARD_UNIT.max_hp,
                 damage: dmg - PLAGUE_WARD_UNIT.damage,
+                ..Default::default()
             },
         );
         self.bounty.insert(

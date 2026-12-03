@@ -36,7 +36,7 @@ fn damage_from(events: &[crate::game::Event], victim: Entity, inflictor: Inflict
 }
 
 #[test]
-fn napalm_casts_without_turning_and_application_triggers_only_one_bonus() {
+fn napalm_casts_without_turning_and_only_earlier_stacks_amplify_application() {
     let mut f = fixture(300);
     teach(&mut f, 4, 0, 0, 0);
     let target = f.pos(f.foe);
@@ -51,7 +51,16 @@ fn napalm_casts_without_turning_and_application_triggers_only_one_bonus() {
         f.world.stats.get(f.foe).unwrap().turn_rate,
         (u32::from(turn_rate) * 45 / 100) as u16
     );
-    assert_eq!((before - f.hp(f.foe)).to_int(), 37);
+    let keep = r::NOMINAL_BP - f.world.stats.get(f.foe).unwrap().magic_resist_bp;
+    let application = 28 * keep / r::NOMINAL_BP;
+    assert_eq!((before - f.hp(f.foe)).to_int(), application);
+
+    assert!(f.world.cast_sticky_napalm(f.hero, 3, Target::Pos(target)));
+    let events = f.world.step();
+    assert_eq!(
+        damage_from(&events, f.foe, Inflictor::Ability(Ab::STICKY_NAPALM)),
+        24 * keep / r::NOMINAL_BP
+    );
 }
 
 #[test]

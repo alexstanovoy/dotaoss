@@ -518,6 +518,7 @@ impl World {
                     StatBonus {
                         max_hp: payload.health_bonus,
                         damage: 0,
+                        ..Default::default()
                     },
                 );
                 self.ensure_stats(spider);

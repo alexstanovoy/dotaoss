@@ -154,6 +154,7 @@ impl World {
             StatBonus {
                 max_hp,
                 damage: archer_dmg - SKELETON_ARCHER_UNIT.damage,
+                ..Default::default()
             },
         );
         self.apply_ability_mod(

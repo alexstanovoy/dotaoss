@@ -692,6 +692,7 @@ impl World {
                 && self.nightmare_can_transfer_to(attacker)
             {
                 self.remove_nightmare(attacker);
+                transferred.modifier.ticks_left = held.ticks_total;
                 transferred.modifier = transferred
                     .modifier
                     .with_allegiance(self.spell_target_allegiance(caster, attacker));

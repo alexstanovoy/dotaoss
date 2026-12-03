@@ -5,6 +5,7 @@ use bota_core::{ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
+use crate::game::owned_effect_records::ChainFrostLinger;
 use crate::game::{
     ActionPhase, ActionState, AreaQuery, CooldownAdjust, Def, Event, Pierce, Purpose,
     TrackingPayload, TrackingProjectile, World, wire_id,
@@ -530,7 +531,7 @@ impl World {
         true
     }
 
-    pub(crate) fn chain_frost_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
+    pub(crate) fn chain_frost_impact(&mut self, missile: Entity, mut proj: TrackingProjectile) {
         let TrackingPayload::SpellHit {
             damage,
             damage_kind,
@@ -538,7 +539,6 @@ impl World {
             stun_ticks: bounces_left,
             modifier,
             modifier_ticks,
-            aoe_radius: jump_range,
             blockable,
             reflected,
             source_team,
@@ -602,9 +602,49 @@ impl World {
                 );
             }
         }
-        if bounces_left == 0 {
+        proj.last_pos = at;
+        if bounces_left == 0 || self.bounce_chain_frost(proj) {
             return;
         }
+        let ticks = self.lv_ticks(proj.owner, &LICH_CHAIN_FROST_V.frostbound_duration, lvl);
+        if ticks > 0 {
+            self.register_owned_record(ChainFrostLinger {
+                projectile: proj,
+                team: source_team,
+                until: self.tick + ticks,
+            });
+        }
+    }
+
+    pub(super) fn tick_chain_frost_lingers(&mut self) {
+        self.advance_owned_records(|world, linger: &mut ChainFrostLinger| {
+            if world.tick >= linger.until {
+                return false;
+            }
+            let proj = &mut linger.projectile;
+            if world.alive(proj.target)
+                && world.shows(linger.team, proj.target)
+                && let Some(at) = world.pos(proj.target)
+            {
+                proj.last_pos = at;
+            }
+            !world.bounce_chain_frost(*proj)
+        });
+    }
+
+    fn bounce_chain_frost(&mut self, mut proj: TrackingProjectile) -> bool {
+        let TrackingPayload::SpellHit {
+            ref mut damage,
+            stun_ticks: ref mut bounces_left,
+            aoe_radius: jump_range,
+            ref mut blockable,
+            source_team,
+            ..
+        } = proj.payload
+        else {
+            return false;
+        };
+        let at = proj.last_pos;
         let reach = self.widened_of(proj.owner, jump_range);
         let mut enemies = self.area_targets(
             AreaQuery::enemies(source_team, at, reach, Pierce::NoBkb).seen_by(source_team),
@@ -626,40 +666,25 @@ impl World {
                 })
                 .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| at.distance_squared(p)))
         };
-        let Some(next) = next_target else {
-            return;
+        let Some((next, next_pos)) = next_target.and_then(|next| Some((next, self.pos(next)?)))
+        else {
+            return false;
         };
-        let Some(next_pos) = self.pos(next) else {
-            return;
-        };
+        let lvl = usize::from(
+            self.carried_level(proj.owner, AbilityId::CHAIN_FROST)
+                .saturating_sub(1),
+        );
         let bonus_dmg = self.lv_int(proj.owner, &LICH_CHAIN_FROST_V.bonus_jump_damage, lvl);
-        let bounce_spd = self
+        proj.speed = self
             .lv_int(proj.owner, &LICH_CHAIN_FROST_V.projectile_speed, lvl)
             .max(100);
-        let next_bounces = bounces_left - 1;
-        let bounce_proj = TrackingProjectile {
-            owner: proj.owner,
-            target: next,
-            last_pos: next_pos,
-            speed: bounce_spd,
-            disjointable: false,
-            payload: TrackingPayload::SpellHit {
-                ability: ab,
-                damage: damage.saturating_add(bonus_dmg),
-                damage_kind,
-                damage_amp_bp,
-                stun_ticks: next_bounces,
-                modifier,
-                modifier_ticks,
-                aoe_radius: jump_range,
-                pierces_bkb: false,
-                blockable: false,
-                reflected,
-                source_team,
-                lance_summon: None,
-            },
-        };
-        self.spawn_tracking_projectile(at, source_team, bounce_proj);
+        proj.target = next;
+        proj.last_pos = next_pos;
+        *damage = damage.saturating_add(bonus_dmg);
+        *bounces_left -= 1;
+        *blockable = false;
+        self.spawn_tracking_projectile(at, source_team, proj);
+        true
     }
 
     /// The L20 talent's Chain Frost on Lich's death.
