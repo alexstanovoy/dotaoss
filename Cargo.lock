@@ -261,6 +261,8 @@ dependencies = [
  "libc",
  "miniz_oxide 0.9.1",
  "once_cell",
+ "proc-macro2",
+ "quote",
  "rustix",
  "sha2",
  "simd-adler32",
