@@ -965,14 +965,14 @@ impl World {
                 use bota_proto::Attribute;
                 let mut delta = bota_core::StatDelta::ZERO;
                 match self.stats.get(user)?.primary {
-                    Some(Attribute::Strength) => delta.str_delta = 1,
-                    Some(Attribute::Agility) => delta.agi_delta = 1,
-                    Some(Attribute::Intelligence) => delta.int_delta = 1,
+                    Some(Attribute::Strength) => delta.str_tenths = 10,
+                    Some(Attribute::Agility) => delta.agi_tenths = 10,
+                    Some(Attribute::Intelligence) => delta.int_tenths = 10,
                     _ => {
                         delta = bota_core::StatDelta {
-                            str_delta: 1,
-                            agi_delta: 1,
-                            int_delta: 1,
+                            str_tenths: 10,
+                            agi_tenths: 10,
+                            int_tenths: 10,
                             ..delta
                         }
                     }
