@@ -20,7 +20,7 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     )
 }
 
-fn living_structure(
+pub(super) fn living_structure(
     snapshot: &Snapshot,
     kind: UnitKind,
     team: Team,
@@ -65,7 +65,7 @@ fn get_tower(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
     vm.results(&[value])
 }
 
-fn tower_position(towers: &[(u8, u8, Vec2)], tower: i64) -> Option<Vec2> {
+pub(super) fn tower_position(towers: &[(u8, u8, Vec2)], tower: i64) -> Option<Vec2> {
     match tower {
         0..=8 => {
             let lane = lane_id(tower / 3 + 1)?;

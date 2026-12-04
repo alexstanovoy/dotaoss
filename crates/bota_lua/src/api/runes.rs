@@ -5,6 +5,7 @@ use super::{
     *,
 };
 use crate::state::Snapshot;
+use bota_client_core::IssuedOrder;
 use bota_proto::{Order, RuneKind, Target, Vec2};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
@@ -104,6 +105,17 @@ fn read(
 }
 
 fn pick_up(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    pick_up_rune(context, vm, args, false)
+}
+
+/// `Action_PickUpRune` and its Push and Queue forms: walk to the rune at a spot and take it; nothing when the spot
+/// holds no rune. `queue` appends to the unit's orders instead of replacing them.
+pub(super) fn pick_up_rune(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    queue: bool,
+) -> Result<usize, LuaError> {
     let unit = context.receiver(vm, args)?;
     let index = bounded_integer(vm, args, 1, -1, 5)? as usize;
     let target = {
@@ -119,11 +131,17 @@ fn pick_up(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaEr
         })
     };
     if let Some(target) = target {
-        context.issue_hero(
+        vm.charge_fuel(2)?;
+        let mut state = context.state.borrow_mut();
+        state.require_own(vm, unit)?;
+        state.order(
             vm,
-            unit,
-            Order::Take {
-                target: Target::Unit(target),
+            IssuedOrder {
+                unit: None,
+                order: Order::Take {
+                    target: Target::Unit(target),
+                },
+                queue,
             },
         )?;
     }

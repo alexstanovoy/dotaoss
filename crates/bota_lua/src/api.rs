@@ -30,6 +30,7 @@ mod couriers;
 mod damage_history;
 mod desires;
 mod distances;
+mod dota_surface;
 mod estimates;
 mod geometry;
 mod globals;
@@ -144,7 +145,8 @@ pub(crate) fn install_workshop_extensions(
     unit_reads::install_workshop_extensions(lua, &context)?;
     players::install_workshop_extensions(lua, &context)?;
     damage_history::install_workshop_extensions(lua, &context)?;
-    compat_stubs::install_workshop_extensions(lua, &context)
+    compat_stubs::install_workshop_extensions(lua, &context)?;
+    dota_surface::install_workshop_extensions(lua, &context)
 }
 
 fn get_team(context: &context::ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {

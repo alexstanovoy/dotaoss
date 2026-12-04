@@ -7,6 +7,7 @@ mod census;
 mod deterministic_math;
 mod dota_conformance;
 mod dota_leniency;
+mod dota_surface;
 #[cfg(all(feature = "native", target_os = "linux"))]
 mod embedding_statistics;
 #[cfg(all(feature = "native", target_os = "linux"))]

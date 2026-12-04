@@ -882,3 +882,56 @@ boolean belongs, for a dot-call of a method, and for `GetItemInSlot(nil)`.
 Dota's own server stops (a segfault) for `nil` in `ActionImmediate_SetItemCombineLock(nil, ...)`, the ability
 `GetEstimatedDamageToTarget(nil, ...)`, `ActionImmediate_Chat(nil, ...)` and `GetLinearProjectileByHandle(0)`. The host
 never copies a crash: the first two do nothing and answer `0`, the chat call raises for a missing text.
+
+## Dota 7.42a API surface
+
+What a Workshop pack calls that the host did not define, with the answer Dota gave in the audit. "Host" says where the
+host has no knowledge and answers as Dota does for a unit with nothing of the kind.
+
+| Function | Answer |
+| --- | --- |
+| `GetBaseDamage`, `GetBaseHealthRegen`, `GetBaseManaRegen`, `GetHealthRegenPerStr` (`0.1`), `GetManaRegenPerInt` (`0.05`), `GetAcquisitionRange` | from the unit's definition, its level and, for a hero, its attributes. `GetBaseDamage` is the middle of the base interval. `GetBaseManaRegen` counts the fountain's share of maximum mana, as Dota does at the fountain. |
+| `GetBountyGoldMin`, `GetBountyGoldMax`, `GetBountyXP` | a hero pays by its level (`110` gold and `100` experience at level 1: the host is not told a hero's experience); a creep pays its definition's range; a tower, the ancient and a barracks `0` (Dota's unit data holds no bounty for a structure; the barracks were not read). Creep upgrades over time are not modelled. |
+| `GetGroundHeight` | `128` units per ground tier of the published map (the fountain `384`). |
+| `GetVelocity` | the observed displacement of a visible unit per second; `(0, 0, 0)` for a unit standing still or without two observations. |
+| `GetModifierList`, `GetModifierAuxiliaryUnits(n)` | the names of the unit's effects; `{}` for the auxiliary units (the views do not tie a body to its modifier). Effect names are the host's, not Dota's `modifier_*`. |
+| `GetRemainingLifespan` | seconds left of the shortest effect that ends its wearer; `-1` when the unit lives on. |
+| `IsFort`, `IsBlockDisabled`, `IsEvadeDisabled`, `IsUnableToMiss`, `IsSpeciallyDeniable`, `IsSpeciallyUndeniable`, `HasMinistunOnAttack`, `UsingItemBreaksInvisibility` | from statuses, items and learned abilities (`Broken` disables block and evasion; a bash item or a bash ability gives the ministun). The two "specially" flags are `false`. |
+| `GetStunDuration(onlyCastable)`, `GetSlowDuration(onlyCastable)` | the sum of the `stun_duration` / `slow_duration` values of the learned abilities (ready ones only with `true`); `0` for a hero with none, `-1` for a unit that is not a hero (Dota). |
+| `HasBlink(onlyCastable)`, `HasSilence(onlyCastable)` | by ability or item key. |
+| `TimeSinceDamagedByAnyHero`, `...ByCreep`, `...ByTower`, `...ByHero(unit)`, `...ByPlayer(id)` | seconds since the last such damage, `GameTime()` when there never was one, `-1` for a unit that is not a hero, `0` for a missing hero or an unknown player; a `nil` player id raises. |
+| `GetAbilityTarget` | `nil` (the views carry no cast target). |
+| `GetNearbyShrines(radius, onlyHealing)`, `GetShrineCooldown`, `IsShrineHealing` | `{}`, `0`, `false`: matches the host plays have no shrine. |
+| `GetTalent(tier, side)` | the talent of the tier (1 to 4) and side (0 or 1) of the hero's tree. Dota's second talent of each tier is the host's; its first talent of a tier is the previous tier's first one (`GetTalent(1, 0)` is `nil`, `(2, 0)` is tier 1's first), which the host does not copy. |
+| Ability and item: `CanBeDisassembled`, `IsCombineLocked`, `GetInitialCharges`, `GetSecondaryCharges`, `IsOwnersManaEnough`, `IsStealable`, `ProcsMagicStick`, `GetChannelledManaCostPerSecond` (`0`), `IsStolen` (`false`), `GetCaster` | from the published item rows and the definitions; abilities hold `-1` charges. `IsStealable` is `true` for innates (Dota's answer; Spell Steal in the match does not take them), and `false` for the four abilities the audit saw Dota refuse; `ProcsMagicStick` is `false` for items and for the three abilities Dota refused. |
+| `ActionPush_AttackMove`, `ActionPush_AttackUnit`, `ActionPush_MoveToLocation`, `ActionPush_MoveDirectly`, `ActionPush_MoveToUnit`, `ActionPush_MovePath`, `ActionQueue_MoveDirectly`, `ActionQueue_MoveToUnit`, `ActionQueue_MovePath` | the host's action queue, as `ActionPush_UseAbility` and `ActionQueue_MoveToLocation` already use it: a Push runs first and leaves the running action behind it, a Queue runs last. |
+| `ActionPush_PickUpItem`, `ActionPush_PickUpRune`, `ActionQueue_PickUpRune`, `ActionPush_DropItem`, `ActionQueue_DropItem` | the same orders as `Action_*`, queued or not. A Push is issued as a replacing order, not in front of the queue. |
+| `Action_Delay`, `ActionPush_Delay`, `Action_UseShrine`, `ActionPush_UseShrine`, `ActionQueue_UseShrine` | validated and without effect: the host has no delay order and no shrine. |
+| `ActionImmediate_SetItemCombineLock(item, locked)` | locks or unlocks the item's recipe combining; a `nil` item does nothing (Dota crashes). |
+| `GetAllTrees()` | the standing trees as Vectors, in the order of `GetTreeLocation(i)` (index `i + 1`). |
+| `GetOutpost(i)` | the outpost unit `i` (`0` the southern); `nil` past the last; `nil` as the index raises. |
+| `GetTowerAttackTarget(team, tower)` | the tower's visible attack target; `nil` when it has none. |
+| `GetUnitPotentialValue(unit, location, radius)` | `0` (the host keeps no such rating; Dota said `0` everywhere in the audit). |
+| `GetGameStateTimeRemaining()` | seconds until the horn while the game has not started, `0` after. |
+| `AddAvoidanceZone(center, radius)`, `AddConditionalAvoidanceZone(center, test)` | the lowest number not in use, from `0`; at most 256 zones. `RemoveAvoidanceZone(n)` frees it; `GetAvoidanceZones()` is `{}`. A zone has no effect on bot movement. |
+| `GeneratePath(from, to, zones, callback)` | the next request number from `0`. The host has no navigation mesh and never calls `callback`. |
+| `InstallDamageCallback(player, f)`, `InstallCastCallback(player, f)`, `InstallCourierDeathCallback(f)`, `InstallRoshanDeathCallback(f)` | the arguments are checked, the function is dropped: none of these events is delivered. |
+| `GetBotByHandle`, `GetBotAbilityByHandle`, `GetLinearProjectileByHandle` | `nil`: no handle of the engine's world dump names anything here. |
+| `QAngle(pitch, yaw, roll)` | userdata with `x`, `y`, `z`; `tostring` as Dota's. |
+| `Msg(text)`, `Warning(text)` | the text is checked and dropped. |
+
+### What is still different
+
+- `GetLastHits`, `GetDenies`, `GetXPNeededToLevel` and a hero's exact `GetBountyXP` need the player's experience and
+  creep score, which the state keeps for no bot yet.
+- Dota's `Action_Delay` and `Action_UseShrine` do work; the host answers with no order.
+- Damage, cast, courier-death and Roshan-death callbacks and the `GeneratePath` completion callback are never called.
+- `GetGameState` numbers its states differently from Dota (`8` in the audit's game before the horn).
+- The talent slots of `GetAbilityInSlot` begin at `10`; Dota's begin at `7`.
+- `IsStealable` and `ProcsMagicStick` answer from the host's definitions plus the exceptions the audit read from Dota's
+  ten probed heroes (`dota_surface/ability_facts.rs`); the flags of other heroes are unread and belong in the
+  definitions.
+- A unit's `GetBaseDamage` is `0` for a body the definitions do not know (a tower off the map's tower positions) and
+  for the courier, which the definitions give no attack (Dota: `1`); the courier's bounty is `35` here and `25` in Dota.
+- Dota reuses the lowest free avoidance zone number and the host does too; path request numbers are not reused.
+- Creeps' gold bounty uses the base range, not the upgraded one.
