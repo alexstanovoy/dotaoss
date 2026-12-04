@@ -20,6 +20,7 @@ fn a_received_teammate_ping_is_returned_on_that_players_lua_handle() {
             at: PingAt::Spot(Vec2::from_ints(8320, 8320)),
         }),
     };
+    let spoken_tick = sessions[1].current().expect("sender's view").tick;
     let step = local
         .step_with_lines(&[&[], &[], &[]], &[&[], std::slice::from_ref(&ping), &[]])
         .expect("ping tick");
@@ -32,6 +33,14 @@ fn a_received_teammate_ping_is_returned_on_that_players_lua_handle() {
         .expect("teammate ping on wire");
     assert_eq!(heard.from, Speaker::Seat(SlotId(1)));
     assert_eq!(heard.line, ping);
+    // Dota stamps a ping with the time it was made. Here that is the tick the sender was watching when it spoke
+    // (`Heard::tick`), the same for every hearer, on the 30 Hz clock `GameTime()` counts: an exact value, not a bound.
+    assert_eq!(
+        heard.tick,
+        Some(spoken_tick),
+        "a team line carries the tick its speaker was watching"
+    );
+    let spoken_time = f64::from(spoken_tick) / 30.0;
     assert_eq!(
         sessions[2].recent_team_lines().count(),
         0,
@@ -42,20 +51,25 @@ fn a_received_teammate_ping_is_returned_on_that_players_lua_handle() {
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
     lua.set_modules(bank).expect("Workshop bindings");
-    lua.add_script(
-        SlotId(0),
-        ScriptKind::Takeover,
-        "teammate_ping",
-        br#"
+    let source = format!(
+        r#"
         function Think()
             local ally = GetTeamMember(2)
             assert(ally and ally ~= GetBot(), 'second Radiant player must resolve')
             local p = ally:GetMostRecentPing()
-            assert(p and p.normal_ping and p.time >= 0 and p.location.x == -896 and p.location.y == -896,
-                'expected the received regular ping, got time=' .. tostring(p and p.time) ..
-                ', normal_ping=' .. tostring(p and p.normal_ping) .. ', location=' .. tostring(p and p.location))
+            assert(p and p.normal_ping and p.location.x == -896 and p.location.y == -896 and
+                   p.player_id == ally:GetPlayerID() and math.abs(p.time - {spoken_time:?}) < 1e-9,
+                'expected the received regular ping of player ' .. tostring(ally:GetPlayerID()) .. ' at {spoken_time:?}, got time=' ..
+                tostring(p and p.time) .. ', normal_ping=' .. tostring(p and p.normal_ping) ..
+                ', player_id=' .. tostring(p and p.player_id) .. ', location=' .. tostring(p and p.location))
         end
-        "#,
+        "#
+    );
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "teammate_ping",
+        source.as_bytes(),
     )
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think on the ping tick");
