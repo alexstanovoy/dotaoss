@@ -332,12 +332,15 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
         Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(60)),
     );
     grant_to_level(&mut f, 9);
+    // The KV level divisor is three. Break leaves the level-nine charge intact.
+    assert_eq!(f.world.storm_spirit.galvanized[0].temp, 3);
+    assert_eq!(f.world.storm_spirit.galvanized[0].permanent, 3);
     let fall = f
         .world
         .fallen_body(f.foe, f.foe, None, crate::game::DeathCause::Killed);
     f.world.on_hero_death_storm_spirit(&fall, Some(f.hero), 0);
-    assert_eq!(f.world.storm_spirit.galvanized[0].temp, 2);
-    assert_eq!(f.world.storm_spirit.galvanized[0].permanent, 2);
+    assert_eq!(f.world.storm_spirit.galvanized[0].temp, 3);
+    assert_eq!(f.world.storm_spirit.galvanized[0].permanent, 3);
 }
 
 #[test]
