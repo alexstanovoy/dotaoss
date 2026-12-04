@@ -1343,7 +1343,7 @@ fn project_events_inner(
 /// fogged non-hero `Died`, fogged `Teleported`/`GateWarped`/`LotusPlucked`, opposing `Scan`,
 /// and opposing `Died::awards`) never leak across teams.
 #[must_use]
-pub fn project_events_for_team(
+pub(crate) fn project_events_for_team(
     events: &[EventKind],
     view: &WorldView,
     team: Team,
@@ -1353,7 +1353,7 @@ pub fn project_events_for_team(
 
 /// Like [`project_events_for_team`], using geometric [`SightGround`] visibility when available.
 #[must_use]
-pub fn project_events_for_team_with_sight(
+pub(crate) fn project_events_for_team_with_sight(
     events: &[EventKind],
     view: &WorldView,
     team: Team,
