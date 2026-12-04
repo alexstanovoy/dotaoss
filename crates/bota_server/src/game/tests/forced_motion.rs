@@ -2,7 +2,7 @@
 //! the unit on the tick it arrives.
 
 use bota_core::isqrt64;
-use bota_proto::{AbilityId as Ab, Fixed, HeroId, SlotId, Target, Vec2};
+use bota_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, SlotId, Target, Team, Vec2};
 
 use super::hero_harness::{HeroTestFixture, give_item, grant_shard, step_ticks};
 use crate::game::{Entity, PushPhase, UnitOrder, World};
@@ -145,4 +145,63 @@ fn waning_rift_with_an_aether_lens_lands_on_a_point_500_away_on_the_tick_it_blin
         }
     }
     assert_covered(start, f.pos(f.hero), 500, "Waning Rift with Aether Lens");
+}
+
+/// The unit of `unit` the side `viewer` is told, if it is told of it at all.
+fn told_of(world: &World, viewer: Team, unit: Entity) -> Option<bota_proto::UnitView> {
+    let id = crate::game::wire_id(unit);
+    world
+        .view(viewer)
+        .units
+        .into_iter()
+        .find(|seen| seen.id == id)
+}
+
+#[test]
+fn a_force_staff_push_shows_in_the_view_while_it_moves_and_not_once_it_has_landed() {
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_FIEND, 1500);
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::FORCE_STAFF);
+    f.world.refresh_stats();
+    assert!(told_of(&f.world, Team::Radiant, f.hero).is_some_and(|unit| unit.forced.is_none()));
+    assert!(f.world.use_item(
+        f.hero,
+        0,
+        Target::Unit(crate::game::wire_id(f.hero)),
+        &mut Vec::new()
+    ));
+    f.step(3);
+    assert!(f.world.push.contains(f.hero), "the push is under way");
+    let moving = told_of(&f.world, Team::Radiant, f.hero).expect("the hero is seen");
+    assert!(
+        moving.forced.is_some(),
+        "a unit Force Staff is moving must show forced motion in the view"
+    );
+    let (_, _) = run_forced_motion(&mut f.world, f.hero, None);
+    let landed = told_of(&f.world, Team::Radiant, f.hero).expect("the hero is seen");
+    assert_eq!(landed.forced, None, "a landed unit shows no forced motion");
+}
+
+#[test]
+fn a_side_that_cannot_see_a_pushed_unit_is_told_nothing_of_its_forced_motion() {
+    let mut f = HeroTestFixture::new(HeroId::SHADOW_FIEND, 3000);
+    f.world.all_vision = false;
+    give_item(&mut f.world, f.hero, SlotId(0), ItemId::FORCE_STAFF);
+    f.world.refresh_stats();
+    assert!(f.world.use_item(
+        f.hero,
+        0,
+        Target::Unit(crate::game::wire_id(f.hero)),
+        &mut Vec::new()
+    ));
+    f.step(3);
+    f.world.refresh_sight();
+    assert!(f.world.push.contains(f.hero), "the push is under way");
+    assert!(
+        told_of(&f.world, Team::Radiant, f.hero).is_some_and(|unit| unit.forced.is_some()),
+        "its own side sees the push"
+    );
+    assert!(
+        told_of(&f.world, Team::Dire, f.hero).is_none(),
+        "a side that cannot see the hero is told nothing of it, and so nothing of its push"
+    );
 }
