@@ -172,9 +172,11 @@ fn take_modifier_and_remove_modifiers_where_run_health_floor_and_restoration_syn
         ),
     );
     let cut_restoration_bp = fx.world.stats.get(fx.foe).expect("stats").restoration_bp;
-    assert!(
-        cut_restoration_bp < baseline_restoration_bp,
-        "Crella's Crozier restoration debuff must cut restoration_bp ({baseline_restoration_bp} -> {cut_restoration_bp})"
+    // `health_steal` 30: the passive cuts a foe's restoration by 30%.
+    assert_eq!(baseline_restoration_bp, 10_000);
+    assert_eq!(
+        cut_restoration_bp, 7_000,
+        "Crella's Crozier restoration debuff must cut restoration_bp by 30%"
     );
 
     let removed = fx.world.remove_modifiers_where(
@@ -423,6 +425,7 @@ fn dispelled_spike_and_ravage_damage_debuff_immune_heroes() {
         f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Strong);
         f.step(1);
         let lost = (hp - f.hp(f.foe)).to_int();
+        // Held for W0: 100 * 0.73 * 0.4 under the immunity's 60% is 29.2, fractional.
         assert_eq!(
             lost,
             bota_core::amplify(100, rules::NOMINAL_BP - resist),
@@ -676,7 +679,8 @@ fn dual_target_control_uses_cast_allegiance_for_resistance() {
             // Banish ignores Status Resistance (COMB-14) while still marking enemy casts Hostile.
             assert_eq!(duration(Team::Dire, true), duration(Team::Dire, false));
         } else {
-            assert!(duration(Team::Dire, true) < duration(Team::Dire, false));
+            // 50% status resistance halves the duration.
+            assert_eq!(duration(Team::Dire, true), duration(Team::Dire, false) / 2);
         }
     }
 }

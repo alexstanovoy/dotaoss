@@ -131,10 +131,15 @@ fn an_aura_reaches_allies_as_far_as_a_neutral_camp_aura_does_and_never_stacks() 
     let second = world.spawn_neutral(NeutralKind::KoboldTaskmaster, at(-100), 0, 0);
     world.settle();
     world.step();
-    let base = Fixed::from_int(NeutralKind::Kobold.def().move_speed);
+    // npc_dota_neutral_kobold MovementSpeed 290; kobold_taskmaster_speed_aura bonus_movement_speed 12 (level 1).
+    let base = Fixed::from_int(290);
     assert!(
-        (speed(&world, near).raw - (base * Fixed::from_ratio(112, 100)).raw).abs() < 100,
-        "inside the camp cap a speed aura adds its twelve percent, though its own radius is 1200"
+        // Q16.16 rounding of a 1.12 factor on 290 is under 150 raw.
+        (speed(&world, near) - Fixed::from_ratio(3248, 10))
+            .raw
+            .abs()
+            <= 150,
+        "inside the camp cap a speed aura adds its twelve percent (324.8), though its own radius is 1200"
     );
     assert_eq!(speed(&world, far), base, "and 900 out it adds nothing");
     assert_eq!(
@@ -266,7 +271,7 @@ fn a_broken_bearers_aura_stays_on_its_allies_doing_nothing_until_the_break_lifts
     afflict(&mut world, foreman, ModifierKind::Broken, 600);
     world.settle();
     world.step();
-    let base = Fixed::from_int(NeutralKind::Kobold.def().move_speed);
+    let base = Fixed::from_int(290); // npc_dota_neutral_kobold MovementSpeed
     assert!(
         wears(&world, ally, NeutralAbility::SpeedAura),
         "its aura stays on while it is broken"
@@ -274,7 +279,13 @@ fn a_broken_bearers_aura_stays_on_its_allies_doing_nothing_until_the_break_lifts
     assert_eq!(speed(&world, ally), base, "and does nothing");
     run(&mut world, 600);
     world.step();
-    assert!(speed(&world, ally) > base, "until the break lifts");
+    assert!(
+        (speed(&world, ally) - Fixed::from_ratio(3248, 10))
+            .raw
+            .abs()
+            <= 150,
+        "until the break lifts: 290 plus the aura's twelve percent"
+    );
 }
 
 #[test]
@@ -297,10 +308,10 @@ fn an_aura_of_the_enemy_side_reaches_the_hero_and_dragonhide_stacks() {
     );
     assert_eq!(worn(&world, hero, NeutralAbility::DragonhideAura), 0);
     let plain = world.stats.get(dragons[0]).expect("derived").armor;
-    let def = NeutralKind::BlackDragon.def();
+    // npc_dota_neutral_black_dragon ArmorPhysical 4, plus black_dragon_dragonhide_aura bonus_armor 3 from each of the two dragons.
     assert_eq!(
         plain,
-        Fixed::from_int(def.armor) + Fixed::from_int(6),
+        Fixed::from_int(4 + 3 + 3),
         "each dragon's hide counts"
     );
 }
@@ -661,12 +672,10 @@ fn a_bubble_soaks_magic_and_bursts_into_a_mend() {
     );
     world.push_hit(None, hero, 200, DamageKind::Magical, None);
     world.step();
-    let resist = world.stats.get(hero).expect("derived").magic_resist_bp;
-    let first = mitigate(100, DamageKind::Magical, Fixed::ZERO, resist);
-    let second = mitigate(200, DamageKind::Magical, Fixed::ZERO, resist);
-    let spill = (second - (210 - first)).max(0);
-    assert!(spill > 0, "the second hit outlasts the bubble");
-    let expected = 300 - spill + 105;
+    // Level-1 Shadow Fiend (int 16) resists 25 + 0.125 * 16 = 27%: the hundred is 73 of the 210
+    // barrier, the two hundred 146 against the 137 left, so 9 get through, and half the barrier
+    // (105) mends back.
+    let expected = 300 - 9 + 105;
     assert!(
         (hp(&world, hero).to_int() - expected).abs() <= 1,
         "what got through, then half the barrier back: {:?} not {expected}",
@@ -677,9 +686,11 @@ fn a_bubble_soaks_magic_and_bursts_into_a_mend() {
         "and it is gone"
     );
     // The large one mends half its barrier, 105, on the unit and its ally.
+    // The ally, at 300 and 300 away, mends the same 105 (plus its regeneration).
     assert!(
-        hp(&world, friend) > Fixed::from_int(400),
-        "the ally mended too"
+        (hp(&world, friend).to_int() - 405).abs() <= 1,
+        "the ally mended too: {:?}",
+        hp(&world, friend)
     );
 }
 
@@ -699,10 +710,11 @@ fn a_bubble_that_runs_out_mends_the_unit_it_was_on() {
     let regen = world.stats.get(hero).expect("derived").hp_regen;
     run(&mut world, 12);
     assert!(!wears(&world, hero, NeutralAbility::WaterBubbleMedium));
-    assert!(
-        hp(&world, hero) >= Fixed::from_int(475),
-        "half of 150 came back: {:?} (regen {regen:?})",
-        hp(&world, hero)
+    // 400 and half of the 150 barrier, then the twelve ticks' regeneration.
+    assert_eq!(
+        hp(&world, hero),
+        Fixed::from_int(475) + regen * Fixed::from_int(12),
+        "half of 150 came back"
     );
 }
 
@@ -805,7 +817,16 @@ fn a_ghost_chills_whoever_it_strikes() {
     let free = speed(&world, hero);
     let _ = blows(&mut world, 120, ghost, hero);
     assert!(wears(&world, hero, NeutralAbility::FrostAttack));
-    assert!(speed(&world, hero) < free * Fixed::from_ratio(80, 100));
+    // ghost_frost_attack movespeed_slow -25 (level 1) off Shadow Fiend's 305.
+    assert_eq!(free, Fixed::from_int(305));
+    assert!(
+        (speed(&world, hero) - Fixed::from_ratio(22875, 100))
+            .raw
+            .abs()
+            <= 150,
+        "a quarter slower: {:?}",
+        speed(&world, hero)
+    );
     assert_ne!(
         shown(&world, Some(Team::Radiant), hero).statuses.bits & StatusFlags::SLOWED,
         0,
@@ -887,6 +908,8 @@ fn a_black_drake_makes_spells_hurt_more() {
     };
     let plain = hurt(false);
     let amplified = hurt(true);
+    // 200 magical through Shadow Fiend's 27% resistance (int 16) is 146.
+    assert_eq!(plain.to_int(), 146);
     assert_eq!(amplified.to_int(), plain.to_int() * 105 / 100);
 }
 
@@ -1037,7 +1060,9 @@ fn an_ogre_seal_pup_slows_the_enemies_near_it_by_fifteen_percent() {
     run(&mut world, 5);
     world.settle();
     assert!(wears(&world, hero, NeutralAbility::SealDisapprovalAura));
-    let expected = Fixed::from_ratio(free.to_int() * 85, 100);
+    // Shadow Fiend's 305, slowed by the aura's 15 percent (level 1).
+    assert_eq!(free, Fixed::from_int(305));
+    let expected = Fixed::from_ratio(25925, 100);
     assert!(
         (speed(&world, hero) - expected).raw.abs() <= 3,
         "fifteen percent slower: {} against {expected}",
@@ -1050,20 +1075,22 @@ fn an_ogre_seal_pup_slows_the_enemies_near_it_by_fifteen_percent() {
 /// the data but not cast (Miner's Slam, Seal Flop, Snowball Shot) alike.
 #[test]
 fn every_creep_dota_7_42_added_fights_a_hero_it_stands_beside() {
-    for kind in [
-        NeutralKind::Radigull,
-        NeutralKind::OdobenusFootman,
-        NeutralKind::OdobenusFrostmage,
-        NeutralKind::Eimermole,
-        NeutralKind::EimermoleForeman,
-        NeutralKind::OgreSeal,
-        NeutralKind::OgreSealPup,
-        NeutralKind::KoboldTunnelerGold,
-        NeutralKind::GnollAssassinGold,
-        NeutralKind::AlphaWolfGold,
-        NeutralKind::MudGolemGold,
-        NeutralKind::EnragedWildkinGold,
-        NeutralKind::PolarFurbolgChampionGold,
+    // (kind, StatusHealth of its npc_units entry, `neutral_gold_upgrade_ability` hp_pct 200 makes
+    // a golden one three times that).
+    for (kind, health) in [
+        (NeutralKind::Radigull, 800),
+        (NeutralKind::OdobenusFootman, 500),
+        (NeutralKind::OdobenusFrostmage, 600),
+        (NeutralKind::Eimermole, 700),
+        (NeutralKind::EimermoleForeman, 950),
+        (NeutralKind::OgreSeal, 1700),
+        (NeutralKind::OgreSealPup, 800),
+        (NeutralKind::KoboldTunnelerGold, 325 * 3),
+        (NeutralKind::GnollAssassinGold, 400 * 3),
+        (NeutralKind::AlphaWolfGold, 600 * 3),
+        (NeutralKind::MudGolemGold, 750 * 3),
+        (NeutralKind::EnragedWildkinGold, 950 * 3),
+        (NeutralKind::PolarFurbolgChampionGold, 700 * 3),
     ] {
         let mut world = day();
         let hero = passive_hero(&mut world, at(0));
@@ -1072,19 +1099,12 @@ fn every_creep_dota_7_42_added_fights_a_hero_it_stands_beside() {
         let before = hp(&world, hero);
         let hit = !blows(&mut world, 240, creep, hero).is_empty();
         assert!(hit, "{kind:?} lands no blow");
+        // The damage is a roll of its AttackDamageMin..Max through armor, a bota-side range of
+        // seven kinds' worth of numbers: only that something landed is checked.
         assert!(hp(&world, hero) < before, "{kind:?} does not hurt the hero");
-        let factor = if kind
-            .neutral()
-            .abilities
-            .contains(&NeutralAbility::GoldUpgrade)
-        {
-            3
-        } else {
-            1
-        };
         assert_eq!(
             world.stats.get(creep).expect("derived").max_hp.to_int(),
-            kind.def().max_hp * factor,
+            health,
             "{kind:?} applies its spawned health multiplier"
         );
     }
@@ -1107,7 +1127,7 @@ fn controlled_seal_pups_slow_once_within_range_and_leave_an_immune_hero_at_full_
     run(&mut world, 5);
     assert_eq!(worn(&world, hero, NeutralAbility::SealDisapprovalAura), 1);
     assert!(
-        (speed(&world, hero) - full * Fixed::from_ratio(85, 100))
+        (speed(&world, hero) - Fixed::from_ratio(25925, 100))
             .raw
             .abs()
             <= 300

@@ -1221,13 +1221,8 @@ fn a_battle_fury_chops_a_tree_and_waits_three_seconds() {
     assert_eq!(world.trees.felled().count(), 1, "the tree is down");
     let stack = slot_of(&world, hero, 0).expect("the Battle Fury is kept");
     assert_eq!(stack.id, ItemId::BATTLE_FURY);
-    let waited = ticks_of(3000) - stack.cooldown;
-    assert!(
-        waited <= rules::TICKS_PER_SECOND,
-        "{} of {}",
-        stack.cooldown,
-        ticks_of(3000)
-    );
+    // The cooldown is whole on the tick the cast fells the tree, and the loop stops on that tick.
+    assert_eq!(stack.cooldown, ticks_of(3000));
 }
 
 /// Whether a unit's proc source at `place` has rolled at all.

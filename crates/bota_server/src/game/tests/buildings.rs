@@ -200,7 +200,7 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
     let fountain = super::support::structure_at(&world, fountain_at);
     assert_eq!(
         world.stats.get(fountain).map(|stats| stats.accuracy),
-        Some(bota_core::Odds::percent(rules::FOUNTAIN_ACCURACY_PCT))
+        Some(bota_core::Odds::percent(25)) // Liquipedia, Fountain: Accuracy 25%
     );
     let seen = losses(&mut world, pair, 90);
     // The one shot at takes every full shot; the other its splash.
@@ -229,10 +229,7 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
             "shot {stacks}: {shot} must be within {lo}..={hi} (290..=310 + 3*stacks)"
         );
     }
-    let quarters: Vec<i32> = shots
-        .iter()
-        .map(|&dealt| dealt * rules::FOUNTAIN_SPLASH_PCT / 100)
-        .collect();
+    let quarters: Vec<i32> = shots.iter().map(|&dealt| dealt * 25 / 100).collect();
     assert_eq!(
         splashes,
         quarters[..splashes.len()],
@@ -263,7 +260,7 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
         })
         .expect("the stacks are shown");
     assert_eq!(worn.stacks, Some(shots.len() as u32));
-    assert_eq!(worn.ticks_total, Some(rules::FOUNTAIN_STACK_TICKS));
+    assert_eq!(worn.ticks_total, Some(12 * rules::TICKS_PER_SECOND));
     // Carried out of reach, it keeps its stacks 12 s from the last shot.
     for unit in pair {
         if let Some(at) = world.transform.get_mut(unit) {
@@ -280,13 +277,13 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
             (last, since) = (now, 0);
         }
         assert!(
-            since <= rules::FOUNTAIN_STACK_TICKS,
+            since <= 12 * rules::TICKS_PER_SECOND,
             "the stacks outlast 12 s"
         );
     }
     assert_eq!(
         since,
-        rules::FOUNTAIN_STACK_TICKS,
+        12 * rules::TICKS_PER_SECOND,
         "the stacks hold 12 s from the last shot"
     );
 }
@@ -299,7 +296,7 @@ fn the_fountain_sees_a_hidden_ward_in_its_reach_and_shoots_it_down() {
     let mut world = World::on_map(map_of(MapId(0)));
     let fountain_at = world.map.fountains[0];
     let near = fountain_at + bota_proto::Vec2::from_ints(900, 0);
-    let far = fountain_at + bota_proto::Vec2::from_ints(rules::FOUNTAIN_TRUE_SIGHT + 300, 0);
+    let far = fountain_at + bota_proto::Vec2::from_ints(1800 + 300, 0);
     let plant = |world: &mut World, at| {
         world.spawn_ward(
             &bota_core::OBSERVER_WARD,
@@ -327,7 +324,7 @@ fn the_fountain_sees_a_hidden_ward_in_its_reach_and_shoots_it_down() {
     let mut world = World::on_map(map_of(MapId(0)));
     let edge =
         |far: i32| fountain_at + bota_proto::Vec2::from_ints(far * 707 / 1000, far * 707 / 1000);
-    let reach = rules::FOUNTAIN_TRUE_SIGHT;
+    let reach = 1800;
     let (edge_in, edge_out) = (
         plant(&mut world, edge(reach - 20)),
         plant(&mut world, edge(reach + 20)),

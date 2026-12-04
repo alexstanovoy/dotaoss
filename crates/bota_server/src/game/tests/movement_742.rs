@@ -436,12 +436,12 @@ fn hero_initial_spawn_and_fountain_respawn_face_45_radiant_and_225_dire() {
     world.settle();
     assert_eq!(
         world.transform.get(radiant).unwrap().facing.brads,
-        rules::RADIANT_SPAWN_FACING_BRADS,
+        8192,
         "Radiant initial spawn must face 45 deg (8192 brads)"
     );
     assert_eq!(
         world.transform.get(dire).unwrap().facing.brads,
-        rules::DIRE_SPAWN_FACING_BRADS,
+        40960,
         "Dire initial spawn must face 225 deg (40960 brads)"
     );
 
@@ -454,12 +454,12 @@ fn hero_initial_spawn_and_fountain_respawn_face_45_radiant_and_225_dire() {
     world.respawn(1);
     assert_eq!(
         world.transform.get(radiant).unwrap().facing.brads,
-        rules::RADIANT_SPAWN_FACING_BRADS,
+        8192,
         "Radiant fountain respawn must face 45 deg (8192 brads)"
     );
     assert_eq!(
         world.transform.get(dire).unwrap().facing.brads,
-        rules::DIRE_SPAWN_FACING_BRADS,
+        40960,
         "Dire fountain respawn must face 225 deg (40960 brads)"
     );
 }

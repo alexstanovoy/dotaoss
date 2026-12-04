@@ -132,14 +132,14 @@ fn the_glyph_protects_structures_seven_seconds_and_creeps_three_then_its_charge_
         "and nothing of its cooldown, which is withheld"
     );
 
-    run_to(&mut world, used + rules::GLYPH_CREEP_TICKS + 2);
+    run_to(&mut world, used + (3 * rules::TICKS_PER_SECOND) + 2);
     assert_eq!(
         pure_blow(&mut world, enemy, creep),
         100,
         "creeps after three seconds"
     );
     assert_eq!(pure_blow(&mut world, enemy, tower), 0, "structures still");
-    run_to(&mut world, used + rules::GLYPH_STRUCTURE_TICKS + 2);
+    run_to(&mut world, used + (7 * rules::TICKS_PER_SECOND) + 2);
     assert_eq!(
         pure_blow(&mut world, enemy, tower),
         100,
@@ -157,7 +157,7 @@ fn the_glyph_protects_structures_seven_seconds_and_creeps_three_then_its_charge_
     );
     // It held one charge, from three minutes; the second's six-minute wait began then, while it
     // held fewer than two, and spending the first did not restart it.
-    let next = world.schedule().glyph_first_use() + rules::GLYPH_RECHARGE_TICKS;
+    let next = world.schedule().glyph_first_use() + (360 * rules::TICKS_PER_SECOND);
     assert!(used > world.schedule().glyph_first_use());
     run_to(&mut world, next - 1);
     assert_eq!(
@@ -191,15 +191,15 @@ fn the_glyph_holds_two_charges_six_minutes_apart_and_waits_seven_seconds_between
         None,
         "the other side's are its own"
     );
-    run_to(&mut world, first + rules::GLYPH_RECHARGE_TICKS - 1);
+    run_to(&mut world, first + (360 * rules::TICKS_PER_SECOND) - 1);
     assert_eq!(charges(&world, Team::Radiant), Some(1));
-    run_to(&mut world, first + rules::GLYPH_RECHARGE_TICKS);
+    run_to(&mut world, first + (360 * rules::TICKS_PER_SECOND));
     assert_eq!(
-        world.schedule().glyph_first_use() + rules::GLYPH_RECHARGE_TICKS,
+        world.schedule().glyph_first_use() + (360 * rules::TICKS_PER_SECOND),
         world.schedule().at_minute(9)
     );
     assert_eq!(charges(&world, Team::Radiant), Some(2), "and no more");
-    let later = world.tick + rules::GLYPH_RECHARGE_TICKS;
+    let later = world.tick + (360 * rules::TICKS_PER_SECOND);
     run_to(&mut world, later);
     assert_eq!(charges(&world, Team::Radiant), Some(2));
 
@@ -212,15 +212,15 @@ fn the_glyph_holds_two_charges_six_minutes_apart_and_waits_seven_seconds_between
         Err(RejectReason::OnCooldown),
         "seven seconds between uses"
     );
-    run_to(&mut world, used + rules::GLYPH_USE_COOLDOWN_TICKS);
+    run_to(&mut world, used + (7 * rules::TICKS_PER_SECOND));
     assert_eq!(world.validate_order(SlotId(0), None, &order), Ok(()));
     seat_order(&mut world, order);
     let second = world.tick;
     assert_eq!(charges(&world, Team::Radiant), Some(0));
     // The wait the first use started runs on; the second use does not restart it.
-    run_to(&mut world, used + rules::GLYPH_RECHARGE_TICKS);
+    run_to(&mut world, used + (360 * rules::TICKS_PER_SECOND));
     assert_eq!(charges(&world, Team::Radiant), Some(1));
-    assert!(world.tick < second + rules::GLYPH_RECHARGE_TICKS);
+    assert!(world.tick < second + (360 * rules::TICKS_PER_SECOND));
 }
 
 /// What a clock-face sweeps over (`Schedule::glyph_wait`) is the whole of the wait the view tells:
@@ -248,7 +248,7 @@ fn the_glyph_wait_a_clock_face_sweeps_is_the_wait_the_view_tells_from_its_start(
         schedule.glyph_wait(world.tick, charges),
         schedule.glyph_first_use()
     );
-    let both = schedule.glyph_first_use() + rules::GLYPH_RECHARGE_TICKS;
+    let both = schedule.glyph_first_use() + (360 * rules::TICKS_PER_SECOND);
     run_to(&mut world, both);
     seat_order(&mut world, Order::Glyph);
     let (left, charges) = told(&world);
@@ -259,7 +259,7 @@ fn the_glyph_wait_a_clock_face_sweeps_is_the_wait_the_view_tells_from_its_start(
         schedule.glyph_wait(world.tick, charges),
         "the lock"
     );
-    let past = world.tick + rules::GLYPH_USE_COOLDOWN_TICKS;
+    let past = world.tick + (7 * rules::TICKS_PER_SECOND);
     run_to(&mut world, past);
     seat_order(&mut world, Order::Glyph);
     let (left, charges) = told(&world);
@@ -267,7 +267,7 @@ fn the_glyph_wait_a_clock_face_sweeps_is_the_wait_the_view_tells_from_its_start(
     assert!(left <= schedule.glyph_wait(world.tick, charges));
     assert_eq!(
         schedule.glyph_wait(world.tick, charges),
-        rules::GLYPH_RECHARGE_TICKS
+        (360 * rules::TICKS_PER_SECOND)
     );
 }
 
@@ -283,7 +283,7 @@ fn no_fallen_building_refreshes_it() {
     seat_order(&mut world, order);
     let it = structure_at(&world, rules::RADIANT_TOWERS[0].2);
     world.bury(vec![(it, None)], &mut Vec::new());
-    let after = world.tick + rules::GLYPH_REFRESH_TICKS + 1;
+    let after = world.tick + rules::TICKS_PER_SECOND + 1;
     run_to(&mut world, after);
     assert_eq!(
         world.validate_order(SlotId(0), None, &order),
@@ -321,10 +321,10 @@ fn the_kept_refresh_brings_the_charge_when_the_first_buildings_fall() {
     for (n, at) in steps.into_iter().enumerate() {
         spend(&mut world);
         // Past the seven seconds between uses, so only the charge waits.
-        let past = world.tick + rules::GLYPH_USE_COOLDOWN_TICKS;
+        let past = world.tick + (7 * rules::TICKS_PER_SECOND);
         run_to(&mut world, past);
         fall(&mut world, at);
-        let after = world.tick + rules::GLYPH_REFRESH_TICKS + 1;
+        let after = world.tick + rules::TICKS_PER_SECOND + 1;
         run_to(&mut world, after);
         assert_eq!(
             world.validate_order(SlotId(0), None, &order),
@@ -334,10 +334,10 @@ fn the_kept_refresh_brings_the_charge_when_the_first_buildings_fall() {
     }
     // A second tier one tower, and every later one, refreshes nothing.
     spend(&mut world);
-    let past = world.tick + rules::GLYPH_USE_COOLDOWN_TICKS;
+    let past = world.tick + (7 * rules::TICKS_PER_SECOND);
     run_to(&mut world, past);
     fall(&mut world, rules::RADIANT_TOWERS[3].2);
-    let after = world.tick + rules::GLYPH_REFRESH_TICKS + 1;
+    let after = world.tick + rules::TICKS_PER_SECOND + 1;
     run_to(&mut world, after);
     assert_eq!(
         world.validate_order(SlotId(0), None, &order),
@@ -501,12 +501,12 @@ fn the_enemy_sees_a_glyph_on_what_it_sees_and_nothing_on_what_the_fog_hides() {
     let used = world.tick - 1;
     assert_eq!(
         buff(&world, tower),
-        Some(Some(used + rules::GLYPH_STRUCTURE_TICKS - world.tick)),
+        Some(Some(used + (7 * rules::TICKS_PER_SECOND) - world.tick)),
         "a building it sees, with its seven seconds counting down"
     );
     assert_eq!(
         buff(&world, seen),
-        Some(Some(used + rules::GLYPH_CREEP_TICKS - world.tick)),
+        Some(Some(used + (3 * rules::TICKS_PER_SECOND) - world.tick)),
         "a creep it sees, with its three"
     );
     assert_eq!(
@@ -514,7 +514,7 @@ fn the_enemy_sees_a_glyph_on_what_it_sees_and_nothing_on_what_the_fog_hides() {
         None,
         "a creep in the fog is not there"
     );
-    let after = used + rules::GLYPH_CREEP_TICKS + 2;
+    let after = used + (3 * rules::TICKS_PER_SECOND) + 2;
     run_to(&mut world, after);
     assert_eq!(
         buff(&world, seen),
@@ -523,7 +523,7 @@ fn the_enemy_sees_a_glyph_on_what_it_sees_and_nothing_on_what_the_fog_hides() {
     );
     assert_eq!(
         buff(&world, tower),
-        Some(Some(used + rules::GLYPH_STRUCTURE_TICKS - world.tick)),
+        Some(Some(used + (7 * rules::TICKS_PER_SECOND) - world.tick)),
         "the building's are not"
     );
 }
@@ -543,7 +543,7 @@ fn a_creep_that_spawns_after_the_glyph_does_not_get_it() {
     let after = world.spawn_unit(&TARGET, Team::Radiant, Vec2::from_ints(3400, 3300));
     world.settle();
     assert!(
-        world.tick < world.schedule().glyph_first_use() + rules::GLYPH_CREEP_TICKS,
+        world.tick < world.schedule().glyph_first_use() + (3 * rules::TICKS_PER_SECOND),
         "the wave comes inside the creeps' three seconds"
     );
     assert_eq!(

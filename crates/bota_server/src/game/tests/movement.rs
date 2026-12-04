@@ -1128,9 +1128,19 @@ fn a_directional_move_goes_on_past_the_spot_it_named() {
             toward: Vec2::from_ints(5500, 5000),
         },
     );
-    run(&mut world, 5 * rules::TICKS_PER_SECOND);
+    // Facing east already, so every tick after the order's own walks the full step.
+    let after_order = world.transform.get(hero).expect("standing").pos;
+    let ticks = 5 * rules::TICKS_PER_SECOND;
+    run(&mut world, ticks);
     let now = world.transform.get(hero).expect("standing").pos;
-    assert!(now.x.raw > rules::units(6000).raw, "{now:?}");
+    // Shadow Fiend's MovementSpeed is 305 (KV): 305 / 30 units a tick, and a Fixed step rounds
+    // by under one raw unit a tick.
+    let expected_raw = 305 * i64::from(Fixed::ONE.raw) * i64::from(ticks) / 30;
+    let walked_raw = i64::from(now.x.raw) - i64::from(after_order.x.raw);
+    assert!(
+        (walked_raw - expected_raw).abs() <= i64::from(ticks),
+        "{ticks} ticks at 305 walk {expected_raw} raw, not {walked_raw}: {now:?}"
+    );
     assert_eq!(now.y, start.y);
 }
 

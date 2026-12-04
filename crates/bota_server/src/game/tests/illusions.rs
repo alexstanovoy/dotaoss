@@ -577,7 +577,11 @@ fn a_visible_illusion_tells_the_other_side_nothing_its_hero_does_in_the_fog() {
     }
     let grown = worn(&busy, Team::Radiant, hero);
     let still = worn(&quiet, Team::Radiant, hero);
-    assert!(grown.level > still.level, "the hero did grow");
+    assert_eq!(
+        (still.level, grown.level),
+        (1, 10),
+        "the hero did grow from its first level to the tenth"
+    );
     assert!(grown.mana < still.mana, "and spent its mana");
     assert_ne!(grown.abilities, still.abilities, "and raised its abilities");
     assert!(!busy.shows(Team::Dire, hero) && busy.shows(Team::Dire, illusion));
@@ -617,8 +621,9 @@ fn an_illusion_beside_its_seen_hero_wears_the_live_sheet_and_its_side_sees_its_o
         "and its abilities, as it holds them on this tick"
     );
     let own = worn(&world, Team::Radiant, illusion);
-    assert!(
-        own.level < worn(&world, Team::Radiant, hero).level,
+    assert_eq!(
+        (own.level, worn(&world, Team::Radiant, hero).level),
+        (1, 10),
         "its own side sees the illusion as it was made"
     );
 }

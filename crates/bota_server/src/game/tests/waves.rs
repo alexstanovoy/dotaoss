@@ -261,8 +261,7 @@ fn a_fallen_barracks_turns_the_waves_against_it_super_and_all_of_them_mega() {
     assert!(
         plain
             .iter()
-            .all(|e| world.stats.get(*e).expect("settled").max_hp
-                <= Fixed::from_int(rules::MELEE_CREEP_HP)),
+            .all(|e| world.stats.get(*e).expect("settled").max_hp <= Fixed::from_int(550)),
         "no barracks down, nothing spawns super"
     );
     // The Radiant mid melee barracks falls: Dire mid melee go super, the
@@ -271,23 +270,22 @@ fn a_fallen_barracks_turns_the_waves_against_it_super_and_all_of_them_mega() {
     let dire = next_mid_wave(&mut world, Team::Dire);
     let hp_of = |world: &World, e: Entity| world.stats.get(e).expect("settled").max_hp;
     assert!(
-        dire.iter().any(
-            |e| hp_of(&world, *e) >= Fixed::from_int(rules::SUPER_MELEE_HP)
-                && world.kind.get(*e) == Some(&UnitKind::CreepMelee)
-        ),
+        dire.iter()
+            .any(|e| hp_of(&world, *e) >= Fixed::from_int(700)
+                && world.kind.get(*e) == Some(&UnitKind::CreepMelee)),
         "the melee spawn super"
     );
     assert!(
         dire.iter()
             .filter(|e| world.kind.get(**e) == Some(&UnitKind::CreepRanged))
-            .all(|e| hp_of(&world, *e) < Fixed::from_int(rules::SUPER_RANGED_HP)),
+            .all(|e| hp_of(&world, *e) < Fixed::from_int(475)),
         "the ranged do not"
     );
     let radiant = next_mid_wave(&mut world, Team::Radiant);
     assert!(
         radiant
             .iter()
-            .all(|e| hp_of(&world, *e) <= Fixed::from_int(rules::MELEE_CREEP_HP)),
+            .all(|e| hp_of(&world, *e) <= Fixed::from_int(550)),
         "losing a barracks strengthens nobody's own creeps"
     );
     // Every Radiant barracks falls: Dire's waves go mega everywhere.
@@ -302,7 +300,7 @@ fn a_fallen_barracks_turns_the_waves_against_it_super_and_all_of_them_mega() {
     let stats = world.stats.get(*mega_melee).expect("settled");
     assert_eq!(
         (stats.max_hp, stats.damage, stats.attack_time),
-        (Fixed::from_int(1270), 101, rules::CREEP_ATTACK_TIME),
+        (Fixed::from_int(1270), 101, 1000), // AttackRate 1 s
         "a mega melee is a fully grown super one, swinging at the plain pace"
     );
 }
@@ -714,17 +712,11 @@ fn early_game_side_lane_creeps_haste_and_slow_for_three_seconds_through_seven_th
     assert_eq!(wave1[&(Team::Dire, rules::LANE_TOP)], 422);
     assert_eq!(wave1[&(Team::Radiant, rules::LANE_TOP)], 211);
     assert_eq!(wave1[&(Team::Dire, rules::LANE_BOT)], 211);
-    assert_eq!(
-        wave1[&(Team::Radiant, rules::LANE_MID)],
-        rules::CREEP_MOVE_SPEED
-    );
-    assert_eq!(
-        wave1[&(Team::Dire, rules::LANE_MID)],
-        rules::CREEP_MOVE_SPEED
-    );
+    assert_eq!(wave1[&(Team::Radiant, rules::LANE_MID)], 325);
+    assert_eq!(wave1[&(Team::Dire, rules::LANE_MID)], 325);
 
     // Still active at tick 89; gone at tick 90 (3.00s).
-    run(&mut world, rules::EARLY_CREEP_SPEED_TICKS - 1);
+    run(&mut world, 89);
     let still = speeds(&world);
     assert_eq!(still[&(Team::Radiant, rules::LANE_BOT)], 422);
     assert_eq!(still[&(Team::Radiant, rules::LANE_TOP)], 211);
@@ -732,8 +724,7 @@ fn early_game_side_lane_creeps_haste_and_slow_for_three_seconds_through_seven_th
     let after = speeds(&world);
     for ((team, lane), ms) in after {
         assert_eq!(
-            ms,
-            rules::CREEP_MOVE_SPEED,
+            ms, 325,
             "{team:?} lane {lane} returns to base speed after 3.0s"
         );
     }
@@ -748,8 +739,7 @@ fn early_game_side_lane_creeps_haste_and_slow_for_three_seconds_through_seven_th
     world16.spawn_wave(16);
     for ((team, lane), ms) in speeds(&world16) {
         assert_eq!(
-            ms,
-            rules::CREEP_MOVE_SPEED,
+            ms, 325,
             "wave 16 (7:30) {team:?} lane {lane} has no early speed modifier"
         );
     }
@@ -923,7 +913,7 @@ fn a_lane_creep_off_its_lane_slows_a_step_each_half_second_up_to_a_quarter() {
     // after the first half second, 15 and 315.25, 60 and 276.25, then 100 and 243.75 from ten
     // seconds on; 325 again once back in its lane.
     let (mut world, creep) = a_wave_and_its_creep(rules::LANE_MID);
-    assert_eq!(move_speed(&world, creep).to_int(), rules::CREEP_MOVE_SPEED);
+    assert_eq!(move_speed(&world, creep).to_int(), 325);
     let in_lane = world.pos(creep).expect("standing");
     let off_lane = Vec2::from_ints(6000, 9000);
     let mut held = 0;
@@ -946,11 +936,7 @@ fn a_lane_creep_off_its_lane_slows_a_step_each_half_second_up_to_a_quarter() {
     }
     hold_at(&mut world, creep, in_lane, 1);
     assert!(!world.is_lane_creep_out_of_lane(creep));
-    assert_eq!(
-        move_speed(&world, creep).to_int(),
-        rules::CREEP_MOVE_SPEED,
-        "back in its lane"
-    );
+    assert_eq!(move_speed(&world, creep).to_int(), 325, "back in its lane");
 }
 
 #[test]
@@ -990,7 +976,7 @@ fn a_lane_creep_pulled_near_a_safe_lane_tier_one_tower_is_not_slowed() {
     );
     hold_at(&mut world, creep, pull, 90);
     assert!(!world.is_lane_creep_out_of_lane(creep));
-    assert_eq!(move_speed(&world, creep).to_int(), rules::CREEP_MOVE_SPEED);
+    assert_eq!(move_speed(&world, creep).to_int(), 325);
 }
 
 #[test]

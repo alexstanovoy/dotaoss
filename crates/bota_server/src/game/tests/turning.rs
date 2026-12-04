@@ -7,10 +7,28 @@ use bota_proto::{HeroId, ItemId, ItemSlot, Order, Target, Team, UnitKind, Vec2};
 
 use super::support::*;
 
-/// Brads per tick each hero turns at, as Liquipedia's *Turn Rate* reads a
-/// `MovementTurnRate`: radians per 0.03 s, taken at the 30 Hz tick.
-fn rate_of(world: &World, hero: Entity) -> i32 {
-    i32::from(world.stats.get(hero).expect("has stats").turn_rate)
+/// `MovementTurnRate` of the heroes these tests turn (KV `npc_dota_hero_*`), in tenths.
+fn dota_turn_rate_tenths(hero_id: HeroId) -> u64 {
+    if hero_id == HeroId::SHADOW_FIEND {
+        9
+    } else if hero_id == HeroId::PUDGE {
+        7
+    } else {
+        panic!("no turn rate recorded for {hero_id:?}")
+    }
+}
+
+/// π as 355/113, close to a ten-millionth: no tick count or brad below moves by it.
+const PI_NUMERATOR: u64 = 355;
+const PI_DENOMINATOR: u64 = 113;
+
+/// Brads a tick the hero turns at, rounded up to a whole one as a body stores it. A
+/// `MovementTurnRate` is radians per 0.03 s (Liquipedia, *Turn Rate*): over 1/30 s it is
+/// `tenths / 9` radians, and a whole turn of 2π radians is 65536 brads.
+fn rate_brads(hero_id: HeroId) -> i32 {
+    let numerator = dota_turn_rate_tenths(hero_id) * 65_536 * PI_DENOMINATOR;
+    let denominator = 9 * 2 * PI_NUMERATOR;
+    i32::try_from(numerator.div_ceil(denominator)).expect("a tick turns less than a circle")
 }
 
 fn facing_of(world: &World, hero: Entity) -> u16 {
@@ -56,7 +74,7 @@ fn measured_quarter_and_half_turns_match_dotas_formula_before_attacking() {
                 let now = world.transform.get(hero).expect("hero").facing;
                 let step = bota_core::angle_delta(previous, now).abs();
                 assert!(
-                    step <= rate_of(&world, hero),
+                    step <= rate_brads(hero_id),
                     "one tick respects the hero's rate"
                 );
                 trace.push(now.brads);
@@ -98,11 +116,13 @@ fn spot_beside(world: &World, hero: Entity, dx: i32, dy: i32) -> Target {
     Target::Pos(at + Vec2::from_ints(dx, dy))
 }
 
-/// Ticks a body turning at `rate` brads a tick takes to come round from
-/// facing straight away to within the angle a swing or a cast allows.
-fn half_turn_ticks(rate: i32) -> u32 {
-    let to_turn = 32768 - i32::from(rules::ATTACK_ANGLE_BRADS);
-    (to_turn as u32).div_ceil(rate as u32)
+/// Ticks a hero takes to come round from facing straight away to within the
+/// 11.5 degrees a swing or a cast allows (Liquipedia, *Turn Rate*): π (180 - 11.5) / 180
+/// radians at `tenths / 9` radians a tick.
+fn half_turn_ticks(hero_id: HeroId) -> u32 {
+    let numerator = PI_NUMERATOR * 1685 * 9;
+    let denominator = PI_DENOMINATOR * 1800 * dota_turn_rate_tenths(hero_id);
+    u32::try_from(numerator.div_ceil(denominator)).expect("a few ticks")
 }
 
 /// Tens of orders, sides alternating every `period` ticks: no tick turns the
@@ -111,7 +131,7 @@ fn spam_orders(hero_id: HeroId, period: u32, order_of: impl Fn(Target) -> Order)
     let mut world = World::new();
     let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
     world.settle();
-    let rate = rate_of(&world, hero);
+    let rate = rate_brads(hero_id);
     let mut before = facing_of(&world, hero);
     let mut turned = 0;
     for tick in 0..240u32 {
@@ -196,7 +216,7 @@ fn stop_and_move_orders_alternating_never_snap_the_facing() {
         let mut world = World::new();
         let id = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero);
         world.settle();
-        let rate = rate_of(&world, id);
+        let rate = rate_brads(hero);
         let mut before = facing_of(&world, id);
         for tick in 0..120i32 {
             let order = match tick % 3 {
@@ -226,14 +246,14 @@ fn stop_and_move_orders_alternating_never_snap_the_facing() {
 /// Casts slot 0 at a spot straight behind the caster and returns the ticks
 /// that passed before the cast point began, and how far off the aim it
 /// faced then.
-fn turn_before_a_cast(hero_id: HeroId, spot: Vec2) -> (u32, u16, i32) {
+fn turn_before_a_cast(hero_id: HeroId, spot: Vec2) -> (u32, u16) {
     let mut world = World::new();
     let hero = seated_hero(&mut world, Vec2::from_ints(6000, 6000), hero_id);
     world.transform.get_mut(hero).expect("alive").facing = bota_proto::Angle::default();
     set_level(&mut world, hero, 0, 1);
     world.settle();
     world.fill_pools(hero);
-    let rate = rate_of(&world, hero);
+    let rate = rate_brads(hero_id);
     let mut before = facing_of(&world, hero);
     cast(&mut world, 0, Target::Pos(spot));
     let mut ticks = 1;
@@ -252,20 +272,20 @@ fn turn_before_a_cast(hero_id: HeroId, spot: Vec2) -> (u32, u16, i32) {
     }
     let wanted = bota_core::facing_towards(world.pos(hero).expect("alive"), spot);
     let gap = facing_gap(world.transform.get(hero).expect("alive").facing, wanted);
-    (ticks, gap, rate)
+    (ticks, gap)
 }
 
 #[test]
 fn a_cast_aimed_behind_the_caster_begins_once_it_has_come_round() {
     // Dota turns a caster to its aim before the cast point starts.
     for hero in [HeroId::SHADOW_FIEND, HeroId::PUDGE] {
-        let (ticks, gap, rate) = turn_before_a_cast(hero, Vec2::from_ints(5500, 6000));
+        let (ticks, gap) = turn_before_a_cast(hero, Vec2::from_ints(5500, 6000));
         assert!(
             gap <= rules::ATTACK_ANGLE_BRADS,
             "{hero:?} began its cast {gap} brads off its aim"
         );
         assert!(
-            ticks >= half_turn_ticks(rate),
+            ticks >= half_turn_ticks(hero),
             "{hero:?} began its cast after {ticks} ticks, before it could have come round"
         );
     }
@@ -281,7 +301,7 @@ fn attack_orders_on_creeps_either_side_never_snap_the_facing() {
         let east = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(6200, 6000));
         let west = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5800, 6000));
         world.settle();
-        let rate = rate_of(&world, hero);
+        let rate = rate_brads(hero_id);
         let mut before = facing_of(&world, hero);
         for tick in 0..90u32 {
             let on = if (tick / 2).is_multiple_of(2) {
@@ -305,8 +325,12 @@ fn attack_orders_on_creeps_either_side_never_snap_the_facing() {
 /// Steps the world until `done` holds, and answers the ticks that took,
 /// counting the tick an order was given in as the first; no tick on the
 /// way turns the hero by more than its rate.
-fn ticks_turning_until(world: &mut World, hero: Entity, done: impl Fn(&World) -> bool) -> u32 {
-    let rate = rate_of(world, hero);
+fn ticks_turning_until(
+    world: &mut World,
+    hero: Entity,
+    rate: i32,
+    done: impl Fn(&World) -> bool,
+) -> u32 {
     let mut before = facing_of(world, hero);
     let mut ticks = 1;
     loop {
@@ -348,14 +372,15 @@ fn an_attack_ordered_from_behind_in_reach_swings_only_once_come_round_at_the_rat
             ),
         );
         assert_eq!(away, 32768, "{hero_id:?} starts with its back to the enemy");
-        let rate = rate_of(&world, hero);
         attack_click(&mut world, enemy);
-        let ticks = ticks_turning_until(&mut world, hero, |world| swinging(world, hero).is_some());
+        let ticks = ticks_turning_until(&mut world, hero, rate_brads(hero_id), |world| {
+            swinging(world, hero).is_some()
+        });
         assert_eq!(
             ticks,
-            half_turn_ticks(rate),
+            half_turn_ticks(hero_id),
             "{hero_id:?} began its attack point after {ticks} ticks; its turn rate takes {}",
-            half_turn_ticks(rate)
+            half_turn_ticks(hero_id)
         );
         let gap = facing_gap(
             world.transform.get(hero).expect("alive").facing,
@@ -385,7 +410,7 @@ fn a_blink_aimed_behind_goes_off_only_once_the_hero_has_come_round() {
         world.settle();
         let start = world.pos(hero).expect("alive");
         let aim = start - Vec2::from_ints(600, 0);
-        let rate = rate_of(&world, hero);
+        let rate = rate_brads(hero_id);
         let mut before = facing_of(&world, hero);
         seat_order(
             &mut world,
@@ -413,9 +438,9 @@ fn a_blink_aimed_behind_goes_off_only_once_the_hero_has_come_round() {
         }
         assert_eq!(
             ticks,
-            half_turn_ticks(rate),
+            half_turn_ticks(hero_id),
             "{hero_id:?} blinked after {ticks} ticks; its turn rate takes {}",
-            half_turn_ticks(rate)
+            half_turn_ticks(hero_id)
         );
         let gap = facing_gap(
             world.transform.get(hero).expect("alive").facing,
@@ -437,7 +462,6 @@ fn a_rooted_hero_comes_round_to_a_ward_placed_behind_and_places_it() {
         world.settle();
         put_on(&mut world, hero, ModifierKind::Rooted, 300);
         let spot = world.pos(hero).expect("alive") - Vec2::from_ints(300, 0);
-        let rate = rate_of(&world, hero);
         seat_order(
             &mut world,
             Order::Use {
@@ -451,12 +475,12 @@ fn a_rooted_hero_comes_round_to_a_ward_placed_behind_and_places_it() {
                 .iter()
                 .any(|entity| world.kind.get(entity) == Some(&UnitKind::Ward))
         };
-        let ticks = ticks_turning_until(&mut world, hero, ward_stands);
+        let ticks = ticks_turning_until(&mut world, hero, rate_brads(hero_id), ward_stands);
         assert_eq!(
             ticks,
-            half_turn_ticks(rate),
+            half_turn_ticks(hero_id),
             "{hero_id:?} placed its ward after {ticks} ticks; its turn rate takes {}",
-            half_turn_ticks(rate)
+            half_turn_ticks(hero_id)
         );
         assert!(world.rooted(hero), "{hero_id:?} was rooted all the while");
     }

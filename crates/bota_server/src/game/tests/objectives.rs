@@ -3,9 +3,7 @@
 //! other, Shrines of Wisdom gathered, and the rules that stand them up.
 
 use bota_core::{
-    CAPTURE_TICKS, LAMP_CHANNEL_TICKS, LAMP_LIT_TICKS, LAMP_OFF_TICKS, MELEE_CREEP, ModifierKind,
-    NeutralKind, OBJECTIVES_OPEN_AFTER_HORN, SHRINE_COUNTDOWN_TICKS, SHRINE_FIRST_AFTER_HORN,
-    SHRINE_PERIOD_TICKS, WATCHER, WATCHER_DAY_VISION, WATCHER_NIGHT_VISION, map_of, rules,
+    MELEE_CREEP, ModifierKind, NeutralKind, OBJECTIVES_OPEN_AFTER_HORN, WATCHER, map_of, rules,
 };
 use bota_proto::{
     AbilityId, EntityId, EventKind, HeroId, ItemId, ItemSlot, MapId, ObjectiveKind, ObjectiveSet,
@@ -16,6 +14,26 @@ use crate::game::perspective::visible_events;
 use crate::game::{Command, Entity, Event, UnitOrder, World, wire_id};
 
 use super::support::*;
+
+// The objectives' numbers as Dota's data gives them, not bota's constants.
+/// `base_capture_time` of `ability_capture`, in ticks.
+const CAPTURE_TICKS: u32 = 6 * rules::TICKS_PER_SECOND;
+/// `AbilityChannelTime` of the Watcher's lamp, in ticks.
+const LAMP_CHANNEL_TICKS: u32 = rules::TICKS_PER_SECOND;
+/// `active_duration` of the lamp, in ticks.
+const LAMP_LIT_TICKS: u32 = 420 * rules::TICKS_PER_SECOND;
+/// `inactive_duration` of the lamp, in ticks.
+const LAMP_OFF_TICKS: u32 = 120 * rules::TICKS_PER_SECOND;
+/// A lit Watcher's sight by day (Liquipedia, *Watcher*).
+const WATCHER_DAY_VISION: i32 = 800;
+/// A lit Watcher's sight by night.
+const WATCHER_NIGHT_VISION: i32 = 450;
+/// `countdown_time` of the Shrine of Wisdom, in ticks.
+const SHRINE_COUNTDOWN_TICKS: u32 = 3 * rules::TICKS_PER_SECOND;
+/// The first Shrine activation: 7:00 past the horn (Liquipedia, *Shrine of Wisdom*).
+const SHRINE_FIRST_AFTER_HORN: u32 = 7 * 60 * rules::TICKS_PER_SECOND;
+/// `dota_xp_fountain_activation_interval`, 420 s, in ticks.
+const SHRINE_PERIOD_TICKS: u32 = 420 * rules::TICKS_PER_SECOND;
 
 /// A match on the Dota map with every objective it plays, its seats
 /// Shadow Fiends of the sides given, and the clock at the horn.

@@ -26,8 +26,11 @@ fn a_world_built_on_a_map_stands_its_buildings_full() {
         .iter()
         .find(|u| u.kind == UnitKind::Tower)
         .expect("a tower stands");
-    assert_eq!(tower.hp, rules::TOWER_TIER_HP[0], "built and full");
-    assert_eq!(tower.max_hp, rules::TOWER_TIER_HP[0]);
+    assert_eq!(
+        tower.hp, 1800,
+        "built and full: a tier one tower holds 1800"
+    );
+    assert_eq!(tower.max_hp, 1800);
     assert!(
         !view.units.iter().any(|u| u.kind == UnitKind::Ancient),
         "no Ancient stands on the demo map"
@@ -291,7 +294,7 @@ fn hero_death_leaves_3s_ground_vision_linger() {
         "death leaves lingering ground vision around the corpse"
     );
     // Still visible just before 3.0s (90 ticks) elapse.
-    run(&mut world, rules::HERO_DEATH_VISION_TICKS - 2);
+    run(&mut world, 3 * rules::TICKS_PER_SECOND - 2);
     assert!(
         world.can_see_point(Team::Radiant, at + Vec2::from_ints(300, 0)),
         "death vision lingers for the full 3.0s window"
@@ -376,7 +379,7 @@ fn a_strike_from_high_ground_shows_the_striker_to_the_side_struck_for_two_second
         shown(&world),
         "the strike exposes the attacker on the same tick it launches"
     );
-    for _ in 1..rules::STRIKE_REVEAL_TICKS {
+    for _ in 1..2 * rules::TICKS_PER_SECOND {
         world.step();
         assert!(
             shown(&world),
@@ -412,7 +415,7 @@ fn the_dire_mid_tier_two_tower_does_not_see_into_the_camp_behind_its_trees() {
         .position(|camp| camp.pos == Vec2::from_ints(10280, 11796))
         .expect("the camp is on the map");
     let home = CAMPS[camp].pos;
-    let reach = rules::units(rules::TOWER_DAY_VISION);
+    let reach = rules::units(1900); // VisionDaytimeRange of a tower
     assert!(
         tower.within(home, reach),
         "the camp lies inside the tower's sight radius"
@@ -671,7 +674,7 @@ fn told_and_hero_sight(world: &World, mark: Entity) -> (bool, i32) {
 
 #[test]
 fn a_heros_sight_is_night_vision_through_the_pregame_and_the_night_and_day_vision_by_day() {
-    let between = (rules::HERO_DAY_VISION + rules::HERO_NIGHT_VISION) / 2;
+    let between = (1800 + 800) / 2; // midway between a hero's day and night sight
     let mut world = World::new();
     world.sight_scratch.verify_fresh_trace();
     hero_at(&mut world, Vec2::from_ints(1000, 1000));
@@ -682,14 +685,10 @@ fn a_heros_sight_is_night_vision_through_the_pregame_and_the_night_and_day_visio
     );
     world.settle();
     let mut seen = Vec::new();
-    while world.tick < world.schedule().horn + 2 * rules::HALF_DAY_TICKS {
+    while world.tick < world.schedule().horn + 2 * (5 * 60 * rules::TICKS_PER_SECOND) {
         let (told, sight) = told_and_hero_sight(&world, mark);
         let night = bota_core::time_of_day(world.tick, world.schedule()).night;
-        let sees = if night {
-            rules::HERO_NIGHT_VISION
-        } else {
-            rules::HERO_DAY_VISION
-        };
+        let sees = if night { 800 } else { 1800 };
         assert_eq!((told, sight), (!night, sees), "on tick {}", world.tick);
         if seen.last() != Some(&night) {
             seen.push(night);
@@ -701,7 +700,7 @@ fn a_heros_sight_is_night_vision_through_the_pregame_and_the_night_and_day_visio
         [true, false, true],
         "the pregame is night, the horn breaks the first day, the night falls five minutes on"
     );
-    let dawn = world.schedule().horn + 2 * rules::HALF_DAY_TICKS;
+    let dawn = world.schedule().horn + 2 * (5 * 60 * rules::TICKS_PER_SECOND);
     assert_eq!(world.tick, dawn);
     assert!(
         told_and_hero_sight(&world, mark).0,
@@ -712,7 +711,7 @@ fn a_heros_sight_is_night_vision_through_the_pregame_and_the_night_and_day_visio
 #[test]
 fn a_tier_one_tower_sees_less_far_by_night_than_the_towers_behind_it() {
     let mut world = World::on_map(map_of(MapId(0)));
-    world.tick = world.schedule().horn + rules::HALF_DAY_TICKS;
+    world.tick = world.schedule().horn + (5 * 60 * rules::TICKS_PER_SECOND);
     world.settle();
     let view = world.view_full();
     let sight_of = |tier: u8| {
@@ -1027,7 +1026,7 @@ fn a_level_gained_out_of_sight_is_told_to_its_own_side_alone() {
             .count()
     };
     let mut events = Vec::new();
-    world.grant_xp(1, rules::XP_THRESHOLDS[1], &mut events);
+    world.grant_xp(1, 250, &mut events);
     assert_eq!(level_ups(&events, Team::Dire), 1, "its own side is told");
     assert_eq!(level_ups(&events, Team::Radiant), 0, "the fog keeps it");
     if let Some(at) = world.transform.get_mut(far) {
@@ -1035,11 +1034,7 @@ fn a_level_gained_out_of_sight_is_told_to_its_own_side_alone() {
     }
     world.settle();
     let mut events = Vec::new();
-    world.grant_xp(
-        1,
-        rules::XP_THRESHOLDS[2] - rules::XP_THRESHOLDS[1],
-        &mut events,
-    );
+    world.grant_xp(1, 650 - 250, &mut events);
     assert_eq!(
         level_ups(&events, Team::Radiant),
         1,
@@ -1239,24 +1234,24 @@ fn the_scoreboard_shows_an_enemy_hero_as_it_was_last_seen() {
         (player.level, player.xp, player.seen_at, score)
     };
     world.seats[1].last_hits = 4;
-    world.grant_xp(1, rules::XP_THRESHOLDS[1], &mut Vec::new());
+    world.grant_xp(1, 250, &mut Vec::new());
     world.step();
     let seen_on = world.tick;
-    let seen = (2, rules::XP_THRESHOLDS[1]);
+    let seen = (2, 250);
     assert_eq!(
         scored(&world, Some(Team::Radiant)),
         (seen.0, 0, Some(seen_on), None),
         "seen now, with its experience and creep score withheld"
     );
     put(&mut world, enemy, Vec2::from_ints(9000, 9000));
-    world.grant_xp(1, rules::XP_THRESHOLDS[3], &mut Vec::new());
+    world.grant_xp(1, 1200, &mut Vec::new());
     world.step();
     assert_eq!(
         scored(&world, Some(Team::Radiant)),
         (seen.0, 0, Some(seen_on), None),
         "out of sight, the level as of the tick last seen and experience withheld"
     );
-    let now = (4, rules::XP_THRESHOLDS[1] + rules::XP_THRESHOLDS[3]);
+    let now = (4, 250 + 1200);
     let tick = Some(world.tick);
     assert_eq!(
         scored(&world, Some(Team::Dire)),
@@ -1282,7 +1277,7 @@ fn a_hero_never_seen_is_scored_as_a_match_starts_it_and_says_so() {
     seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
     seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(9000, 9000));
     world.settle();
-    world.grant_xp(1, rules::XP_THRESHOLDS[2], &mut Vec::new());
+    world.grant_xp(1, 650, &mut Vec::new());
     world.step();
     let player = world
         .view(Team::Radiant)
@@ -1341,7 +1336,7 @@ fn an_enemy_hero_in_sight_keeps_its_unspent_points_and_its_sale_marks_to_itself(
     let mut world = World::new();
     seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(1000, 1000));
     let enemy = seat_hero(&mut world, 1, Team::Dire, Vec2::from_ints(1300, 1000));
-    world.grant_xp(1, rules::XP_THRESHOLDS[1], &mut Vec::new());
+    world.grant_xp(1, 250, &mut Vec::new());
     if let Some(bag) = world.inventory.get_mut(enemy) {
         bag.slots[0] = Some(crate::game::ItemStack {
             for_sale: true,
@@ -1746,8 +1741,8 @@ fn enemy_ability_cooldown_and_cheat_mana_cost_rate_stay_with_its_side() {
         },
     ]);
     world.abilities.get_mut(enemy).expect("book").slots[0].cooldown = 90;
-    let base_cost = bota_core::ability_mana_cost(bota_proto::AbilityId::RAZE_NEAR, 1);
-    assert!(base_cost > 0);
+    // AbilityManaCost of nevermore_shadowraze1.
+    let base_cost = 75;
     let own = shown(&world, Some(Team::Dire), enemy);
     let spec = shown(&world, None, enemy);
     let foe = shown(&world, Some(Team::Radiant), enemy);

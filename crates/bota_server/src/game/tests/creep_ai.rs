@@ -307,7 +307,7 @@ fn a_creep_lets_go_of_prey_that_leaps_further_than_1600() {
     let near = Vec2::from_ints(5100 + 1500, 5000);
     prey_held_at(&mut world, creep, prey, near, 2);
     assert_eq!(world.target_of(creep), Some(prey), "1500 is chased on");
-    let far = near + Vec2::from_ints(0, rules::CREEP_CHASE_LEAP + 1);
+    let far = near + Vec2::from_ints(0, 1600 + 1);
     prey_held_at(&mut world, creep, prey, far, 1);
     assert_eq!(world.target_of(creep), None, "further than 1600 is let go");
     let ai = world.lane_ai.get(creep).copied().expect("a lane creep");
