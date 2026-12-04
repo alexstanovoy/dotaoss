@@ -112,6 +112,12 @@ impl World {
         best.map(|(_, body)| body)
     }
 
+    /// Whether no body may ease `entity` apart this tick: it is phased, or a forced motion moved it
+    /// and has the last word on where it stands.
+    fn held_where_it_is(&self, entity: Entity) -> bool {
+        self.phased(entity) || self.forced_steps.binary_search(&entity).is_ok()
+    }
+
     pub fn phased(&self, entity: Entity) -> bool {
         self.stats.get(entity).is_some_and(|stats| stats.phased)
             || self.push.get(entity).is_some_and(|push| push.carries())
@@ -196,13 +202,14 @@ impl World {
         push.clear();
         push.resize(bodies.len(), (0, 0));
         for (offset, one) in push.iter_mut().zip(bodies) {
-            if one.fixed || self.phased(one.entity) || self.is_cart_passenger(one.entity) {
+            if one.fixed || self.held_where_it_is(one.entity) || self.is_cart_passenger(one.entity)
+            {
                 continue;
             }
             let reach = one.radius.max(one.bound);
             self.bodies.near(one.at, reach, |other| {
                 if other.entity == one.entity
-                    || self.phased(other.entity)
+                    || self.held_where_it_is(other.entity)
                     || self.is_cart_passenger(other.entity)
                     || self.owns_power_cog(one.entity, other.entity)
                 {

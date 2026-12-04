@@ -740,6 +740,9 @@ world_tables! {
         pub(crate) jungle_spots: Spots<Entity> = Spots::default();
         /// A landing stays still until the damage phase applies its damage-first disable.
         pub(crate) landing_hold:Vec<Entity>=Vec::new();
+        /// Units a forced motion moved this tick, kept in order: no body eases one of them apart
+        /// from the bodies it came to, so a motion ends on the spot its data names.
+        pub(crate) forced_steps: Vec<Entity> = Vec::new();
         /// Where every body stood at the start of this tick's walking.
         pub bodies: crate::game::BodyIndex = crate::game::BodyIndex::empty();
         pub(super) area_scratch: crate::game::area_scratch::AreaScratch = crate::game::area_scratch::AreaScratch::new();
@@ -2180,6 +2183,7 @@ impl World {
         self.avenge(&fallen);
         self.bury(fallen, events);
         self.landing_hold.clear();
+        self.forced_steps.clear();
         events.append(&mut self.events);
     }
 

@@ -493,6 +493,7 @@ impl World {
                     .or_else(|| self.open_ground_back(hop.unit, pos, to));
                 if let (Some(at), Some(tr)) = (at, self.transform.get_mut(hop.unit)) {
                     tr.pos = at;
+                    self.note_forced_step(hop.unit);
                 }
             }
             if hop.step_done < hop.total_ticks {

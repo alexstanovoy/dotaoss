@@ -302,6 +302,7 @@ impl World {
         if let Some(at) = self.transform.get_mut(caught) {
             at.pos = to;
         }
+        self.note_forced_step(caught);
         let side = self.team.get(caught);
         if side.is_some() && side != self.team.get(owner) {
             let with = Some(Inflictor::Ability(AbilityId::MEAT_HOOK));
@@ -323,6 +324,7 @@ impl World {
                 if let Some(transform) = self.transform.get_mut(caught) {
                     transform.pos = landing.at;
                 }
+                self.note_forced_step(caught);
                 self.forget_walk(caught);
             }
             for link in flown.links {

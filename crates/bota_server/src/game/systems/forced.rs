@@ -827,7 +827,17 @@ impl World {
         if let Some(at) = self.transform.get_mut(on) {
             at.pos = next;
         }
+        self.note_forced_step(on);
         self.forget_walk(on);
+    }
+
+    /// Records that a forced motion moved `unit` this tick, so that no body eases it apart from
+    /// the bodies it came to before the tick is out: the motion, and not a shove after its last
+    /// step, decides where it ends.
+    pub(crate) fn note_forced_step(&mut self, unit: Entity) {
+        if let Err(at) = self.forced_steps.binary_search(&unit) {
+            self.forced_steps.insert(at, unit);
+        }
     }
 
     pub(super) fn finish_push_position(&mut self, on: Entity, aim: Vec2) -> Vec2 {
