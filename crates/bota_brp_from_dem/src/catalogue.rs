@@ -77,6 +77,9 @@ impl CatalogueIndex {
                 effects_by_key.entry(alias).or_insert(id);
             }
         }
+        for carrier in PASSIVE_CARRIER_MODIFIERS {
+            effects_by_key.remove(carrier);
+        }
 
         let mut neutrals_by_key = FxHashMap::default();
         for neutral in &bota_core::NEUTRALS {
@@ -261,8 +264,16 @@ const ITEM_KEY_ALIASES: &[(&str, &str)] = &[
 /// `courier_transfer_items_to_other_player`) are canonical `bota_core::ABILITIES` entries.
 const ABILITY_KEY_ALIASES: &[(&str, &str)] = &[];
 
+/// Permanent passives that carry an ability a unit owns, while the effect bota shows is only the
+/// state the ability puts the unit in: the server wears the effect only while that state lasts,
+/// so the carrier is never shown.
+const PASSIVE_CARRIER_MODIFIERS: &[&str] = &["modifier_mars_dauntless"];
+
 /// Source 2 modifier keys whose Dota 7.42a runtime names differ from `bota_core::EFFECTS` keys.
 const EFFECT_KEY_ALIASES: &[(&str, &str)] = &[
+    // Dauntless refreshes this for half a second at a time while enemy heroes outnumber Mars
+    // nearby, the span the server wears `MARS_DAUNTLESS` for.
+    ("modifier_mars_dauntless_effect", "modifier_mars_dauntless"),
     (
         "modifier_item_ring_of_basilius_effect",
         "modifier_item_ring_of_basilius_aura",
@@ -484,5 +495,15 @@ mod tests {
             cat.effect_by_key("modifier_miniboss_radiance_debuff"),
             cat.effect_by_key("modifier_item_radiance_debuff")
         );
+    }
+
+    #[test]
+    fn dauntless_shows_while_its_effect_modifier_lasts_and_not_for_the_passive() {
+        let cat = catalogue();
+        assert_eq!(
+            cat.effect_by_key("modifier_mars_dauntless_effect"),
+            Some(EffectId::MARS_DAUNTLESS)
+        );
+        assert_eq!(cat.effect_by_key("modifier_mars_dauntless"), None);
     }
 }

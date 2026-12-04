@@ -1121,6 +1121,44 @@ fn real_move_orders_aimed_at_shops_and_the_stash_are_all_converted() {
     assert_eq!(stats.orders.mapped_by_opcode["MOVE_TO_TARGET"], 1948);
 }
 
+/// Mars owns Dauntless from the first minute as a permanent passive; the server wears
+/// `MARS_DAUNTLESS` only while enemy heroes outnumber him, which the replay records as a separate
+/// timed modifier.
+#[test]
+fn real_dauntless_shows_only_while_enemy_heroes_outnumber_mars() {
+    use bota_proto::HeroId;
+
+    let Some((_work, mut playback)) = round_four_witness("9106974425", "dauntless") else {
+        return;
+    };
+    let (mut alive, mut shown) = (0u32, 0u32);
+    while !playback.finished() {
+        for msg in playback.poll(0.0) {
+            let ServerMsg::Snapshot { view } = msg else {
+                continue;
+            };
+            for mars in view
+                .units
+                .iter()
+                .filter(|unit| unit.hero == Some(HeroId::MARS) && unit.hp > 0)
+            {
+                alive += 1;
+                shown += u32::from(
+                    mars.effects
+                        .iter()
+                        .any(|effect| effect.id == EffectId::MARS_DAUNTLESS),
+                );
+            }
+        }
+    }
+    assert!(alive > 0, "the recorded match has a living Mars");
+    assert!(shown > 0, "Dauntless is shown while Mars is outnumbered");
+    assert!(
+        shown < alive,
+        "Dauntless was shown in {shown} of {alive} snapshots: the passive alone must not show it"
+    );
+}
+
 #[test]
 fn real_round_two_lens_extends_shadow_demons_disruption_range() {
     use bota_proto::{AbilityId, HeroId, ItemId};
