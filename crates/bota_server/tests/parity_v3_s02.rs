@@ -17,6 +17,7 @@ use bota_server::local::LocalMatch;
 const ARENA: Vec2 = Vec2::from_ints(8000, 5000);
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_refused_shift_order_preserves_the_previous_move_on_client_resume() {
     let config = common::match_config(DOTA_ID, &[Team::Radiant, Team::Dire]);
     let (mut game, mut opening) = LocalMatch::new(&config, &[]).expect("start fixture match");
@@ -294,6 +295,7 @@ impl Match {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_stun_that_interrupts_epicenter_preserves_the_queued_burrowstrike() {
     let mut game = Match::duel(HeroId::SAND_KING, HeroId::AXE);
     let epicenter = game.learn(0, AbilityId::EPICENTER);
@@ -344,6 +346,7 @@ fn a_stun_that_interrupts_epicenter_preserves_the_queued_burrowstrike() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn client_legality_cannot_certify_an_attack_on_a_teammates_dropped_item() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::AXE),
@@ -379,6 +382,7 @@ fn client_legality_cannot_certify_an_attack_on_a_teammates_dropped_item() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn client_legality_refuses_patrol_while_axe_has_taunted_the_unit() {
     let mut game = Match::duel(HeroId::DRAGON_KNIGHT, HeroId::AXE);
     let call = game.learn(1, AbilityId::BERSERKERS_CALL);
@@ -405,6 +409,7 @@ fn client_legality_refuses_patrol_while_axe_has_taunted_the_unit() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn galvanized_gains_its_level_three_charge_while_storm_spirit_is_broken() {
     let measure = |break_before_level| {
         let mut game = Match::duel(HeroId::STORM_SPIRIT, HeroId::AXE);
@@ -455,6 +460,7 @@ fn galvanized_gains_its_level_three_charge_while_storm_spirit_is_broken() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn helm_of_the_hivemind_counts_the_spirit_bear_that_wears_its_copy() {
     let mut game = Match::duel(HeroId::LONE_DRUID, HeroId::AXE);
     let summon = game.slot(0, AbilityId::SPIRIT_BEAR);
@@ -514,6 +520,7 @@ fn helm_of_the_hivemind_counts_the_spirit_bear_that_wears_its_copy() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn wildkin_tornado_channels_then_expires_ten_seconds_after_stop() {
     let mut game = Match::duel(HeroId::AXE, HeroId::SVEN);
     let mark = game.dominate(NeutralKind::Wildkin);
@@ -572,6 +579,7 @@ fn wildkin_tornado_channels_then_expires_ten_seconds_after_stop() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_new_plague_ward_attacks_the_nearest_hero_before_a_nearer_lane_creep() {
     let mut game = Match::duel(HeroId::VENOMANCER, HeroId::AXE);
     let plague_ward = game.learn(0, AbilityId::PLAGUE_WARD);

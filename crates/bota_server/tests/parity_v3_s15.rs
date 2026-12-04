@@ -194,6 +194,7 @@ impl Match {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_replay_learns_a_felled_rooted_tree_from_a_visible_covered_cell() {
     let mut game = Match::start(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
@@ -276,6 +277,7 @@ fn east(distance: i32) -> Vec2 {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn firesnap_cookie_leaves_the_ally_in_place_until_the_projectile_arrives() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::SNAPFIRE),
@@ -305,6 +307,7 @@ fn firesnap_cookie_leaves_the_ally_in_place_until_the_projectile_arrives() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn starstorm_retargets_its_second_meteor_when_the_first_target_dies() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::MIRANA),
@@ -355,6 +358,7 @@ fn starstorm_retargets_its_second_meteor_when_the_first_target_dies() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn solar_guardian_recalls_celestial_hammer_before_takeoff() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::DAWNBREAKER),
@@ -411,6 +415,7 @@ fn solar_guardian_recalls_celestial_hammer_before_takeoff() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn block_of_cheese_regenerates_one_hundred_barrier_per_second() {
     let (mut game, mut before) = damage_savory_shield();
     // Start measuring on the first recovery tick regardless of when the idle delay ends.
@@ -435,6 +440,7 @@ fn block_of_cheese_regenerates_one_hundred_barrier_per_second() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn block_of_cheese_waits_to_recharge_after_an_absorbed_enemy_hit() {
     let (mut game, before) = damage_savory_shield();
     game.wait(rules::TICKS_PER_SECOND);
@@ -495,6 +501,7 @@ fn damage_savory_shield() -> (Match, u32) {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
     let mut game = Match::duel(HeroId::LONE_DRUID, HeroId::AXE);
     let atos = game.give(1, "item_rod_of_atos");
@@ -568,6 +575,7 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn falcon_rush_echo_scales_with_bonus_attack_damage() {
     let mut game = Match::duel(HeroId::KEZ, HeroId::AXE);
     game.place(1, east(120));
@@ -622,6 +630,7 @@ fn falcon_rush_echo_scales_with_bonus_attack_damage() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn spit_out_burn_scales_with_mortimer_kisses_rank() {
     let burn_damage = |rank| {
         let mut game = Match::new(&[

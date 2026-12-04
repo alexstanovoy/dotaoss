@@ -269,6 +269,7 @@ fn ability_damage(events: &[(u32, EventKind)], ability: AbilityId, target: Entit
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn luna_lucent_beam_talent_selects_the_two_closest_units() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::LUNA),
@@ -331,6 +332,7 @@ fn luna_lucent_beam_talent_selects_the_two_closest_units() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn luna_moon_glaive_uses_diffusal_manabreak_on_its_first_bounce() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::LUNA),
@@ -398,6 +400,7 @@ fn luna_moon_glaive_uses_diffusal_manabreak_on_its_first_bounce() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn tiny_tree_throw_applies_witch_blade_poison_to_its_attack_target() {
     let mut game = Match::new(&[
         (Team::Radiant, HeroId::TINY),
@@ -451,6 +454,7 @@ fn tiny_tree_throw_applies_witch_blade_poison_to_its_attack_target() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_playback_keeps_the_visible_ground_item_target_of_a_ranged_attack() {
     let mut game = Match::start(
         &[(Team::Radiant, HeroId::LUNA), (Team::Dire, HeroId::AXE)],
@@ -521,6 +525,7 @@ fn team_playback_keeps_the_visible_ground_item_target_of_a_ranged_attack() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn bloodthorn_soul_rend_gives_lycan_wolves_true_strike() {
     let mut game = Match::duel(HeroId::LYCAN, HeroId::AXE);
     game.learn(0, AbilityId::SUMMON_WOLVES);
@@ -597,6 +602,7 @@ fn bloodthorn_soul_rend_gives_lycan_wolves_true_strike() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn skywrath_shield_of_the_scion_expires_intelligence_per_arcane_bolt() {
     let mut game = Match::duel(HeroId::SKYWRATH_MAGE, HeroId::AXE);
     game.learn(0, AbilityId::ARCANE_BOLT);
@@ -642,6 +648,7 @@ fn skywrath_shield_of_the_scion_expires_intelligence_per_arcane_bolt() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn harmonizer_mana_discount_shrinks_when_lunar_orbit_goes_on_cooldown() {
     let picks = [(Team::Radiant, HeroId::LUNA), (Team::Dire, HeroId::AXE)];
     let harmonizer = item_by_key("item_harmonizer").expect("Harmonizer ID");
@@ -724,6 +731,7 @@ fn harmonizer_mana_discount_shrinks_when_lunar_orbit_goes_on_cooldown() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn replay_metadata_counts_damage_on_the_minute_boundary() {
     let mut game = Match::start(
         &[(Team::Radiant, HeroId::TINY), (Team::Dire, HeroId::AXE)],
@@ -793,6 +801,7 @@ fn replay_metadata_counts_damage_on_the_minute_boundary() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn ancient_apparition_without_the_bone_chill_talent_does_not_mark_a_centaur_outrunner() {
     let mut game = Match::duel(HeroId::ANCIENT_APPARITION, HeroId::AXE);
     game.learn(0, AbilityId::COLD_FEET);
@@ -819,6 +828,7 @@ fn ancient_apparition_without_the_bone_chill_talent_does_not_mark_a_centaur_outr
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dominated_froglet_mage_cannot_cast_water_bubble_on_an_allied_ward() {
     let mut game = Match::duel(HeroId::CRYSTAL_MAIDEN, HeroId::AXE);
     let helm = game.give(

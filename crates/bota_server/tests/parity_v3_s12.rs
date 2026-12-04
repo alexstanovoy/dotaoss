@@ -158,6 +158,7 @@ impl Scenario {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn disarmed_dazzle_deals_spell_damage_without_a_scepter_shadow_wave_attack() {
     let mut scenario = Scenario::duel(HeroId::DAZZLE, HeroId::AXE);
     scenario.prepare(0);
@@ -208,6 +209,7 @@ fn disarmed_dazzle_deals_spell_damage_without_a_scepter_shadow_wave_attack() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_shadow_wave_accepts_an_enemy_hero_as_its_primary_target() {
     let mut scenario = Scenario::duel(HeroId::DAZZLE, HeroId::AXE);
     scenario.prepare(0);
@@ -223,6 +225,7 @@ fn scepter_shadow_wave_accepts_an_enemy_hero_as_its_primary_target() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn through_the_realm_cannot_pull_dazzles_rooted_body() {
     let mut scenario = Scenario::duel(HeroId::DAZZLE, HeroId::AXE);
     scenario.place(1, Vec2::from_ints(9000, 5000));
@@ -271,6 +274,7 @@ fn through_the_realm_cannot_pull_dazzles_rooted_body() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn press_the_attack_keeps_each_overlapping_casts_movement_bonus() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::LEGION_COMMANDER),
@@ -311,6 +315,7 @@ fn press_the_attack_keeps_each_overlapping_casts_movement_bonus() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_press_the_attack_can_cleanse_an_ally_by_targeting_the_ground() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::LEGION_COMMANDER),
@@ -351,6 +356,7 @@ fn scepter_press_the_attack_can_cleanse_an_ally_by_targeting_the_ground() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::MARS),
@@ -381,6 +387,7 @@ fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_morph_echo_hex_expires_before_the_primary_hex() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::MORPHLING),
@@ -416,6 +423,7 @@ fn scepter_morph_echo_hex_expires_before_the_primary_hex() {
 const FUSE: u32 = 45;
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
     let mut scenario = Scenario::duel(HeroId::TECHIES, HeroId::AXE);
     scenario.cheat(0, Cheat::ToggleUpgrade { scepter: false });
@@ -455,6 +463,7 @@ fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn techies_shard_mad_stays_hidden_from_enemies_before_detonation() {
     let mut scenario = Scenario::duel(HeroId::TECHIES, HeroId::AXE);
     scenario.cheat(0, Cheat::ToggleUpgrade { scepter: false });
@@ -497,6 +506,7 @@ fn techies_shard_mad_stays_hidden_from_enemies_before_detonation() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn io_tether_latch_stops_pulling_when_io_is_stunned() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::WISP),

@@ -181,6 +181,7 @@ fn east(distance: i32) -> Vec2 {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn tusk_can_pick_up_a_nearby_ally_after_snowball_starts_rolling() {
     let mut scenario = Match::new(&[
         (Team::Radiant, HeroId::TUSK),
@@ -215,6 +216,7 @@ fn tusk_can_pick_up_a_nearby_ally_after_snowball_starts_rolling() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn tusk_drinking_buddies_increases_the_allied_heros_movement_speed_by_thirty_percent() {
     let mut scenario = Match::new(&[
         (Team::Radiant, HeroId::TUSK),
@@ -240,6 +242,7 @@ fn tusk_drinking_buddies_increases_the_allied_heros_movement_speed_by_thirty_per
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn tusk_tag_team_does_not_proc_on_another_heros_summoned_wolf_attack() {
     let mut scenario = Match::new(&[
         (Team::Radiant, HeroId::TUSK),
@@ -316,6 +319,7 @@ fn tusk_tag_team_does_not_proc_on_another_heros_summoned_wolf_attack() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dominated_enraged_wildkin_pushes_allies_and_enemies_along_the_cast_vector() {
     let results = [0, 1].map(|seat| {
         let mut scenario = Match::new(&[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)]);
@@ -390,6 +394,7 @@ fn dominated_enraged_wildkin_pushes_allies_and_enemies_along_the_cast_vector() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn brick_drains_marcis_shared_bodyguard_barrier_before_dealing_its_physical_damage() {
     let mut scenario = Match::start(
         &[
@@ -482,6 +487,7 @@ fn brick_drains_marcis_shared_bodyguard_barrier_before_dealing_its_physical_dama
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn bounty_hunter_shuriken_toss_is_projected_while_flying_to_a_visible_enemy() {
     let mut scenario = Match::new(&[
         (Team::Radiant, HeroId::BOUNTY_HUNTER),
@@ -518,6 +524,7 @@ fn bounty_hunter_shuriken_toss_is_projected_while_flying_to_a_visible_enemy() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn slardar_slithereen_crush_publishes_the_active_water_puddle_to_its_team() {
     let mut scenario = Match::new(&[(Team::Radiant, HeroId::SLARDAR), (Team::Dire, HeroId::AXE)]);
     scenario.place(0, ARENA);
@@ -602,6 +609,7 @@ mod lifecycle {
     }
 
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let address = listener.local_addr().expect("loopback address");

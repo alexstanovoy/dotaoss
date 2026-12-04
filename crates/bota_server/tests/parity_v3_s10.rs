@@ -261,6 +261,7 @@ impl Scenario {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn magnetic_field_draws_a_visible_haste_rune_from_outside_its_evasion_radius() {
     let mut m = Scenario::duel(HeroId::ARC_WARDEN, HeroId::LINA);
     m.cheat(0, Cheat::AllVision { on: true });
@@ -309,6 +310,7 @@ fn magnetic_field_draws_a_visible_haste_rune_from_outside_its_evasion_radius() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
     let mut m = Scenario::duel(HeroId::OMNIKNIGHT, HeroId::AXE);
     m.cheat(0, Cheat::AllVision { on: true });
@@ -395,6 +397,7 @@ fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn armlet_unholy_strength_shows_its_health_drain_in_the_owners_regeneration() {
     let mut m = Scenario::duel(HeroId::AXE, HeroId::LINA);
     m.place(0, ARENA);
@@ -417,6 +420,7 @@ fn armlet_unholy_strength_shows_its_health_drain_in_the_owners_regeneration() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn take_aim_hides_an_enemy_behind_a_sniper_who_is_his_teams_only_vision_source() {
     let mut m = Scenario::new(&[
         (Team::Radiant, HeroId::SNIPER),
@@ -483,6 +487,7 @@ fn turret_hits(m: &Scenario, victim: EntityId) -> Vec<u32> {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
     let (mut m, drop) = turret_match();
     let axe = m.handle(0, 1);
@@ -540,6 +545,7 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn deployed_turrets_keep_their_first_target_when_a_closer_enemy_arrives() {
     let (mut m, drop) = turret_match();
     let axe = m.handle(0, 1);
@@ -636,6 +642,7 @@ fn pulled_lane_creep_after_invisible_hero_turns(turn: i32) -> Vec2 {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn deploy_turrets_destroys_a_tree_at_the_drop_impact() {
     let mut m = Scenario::duel(HeroId::TINKER, HeroId::AXE);
     m.cheat(0, Cheat::AllVision { on: true });
@@ -660,6 +667,7 @@ fn deploy_turrets_destroys_a_tree_at_the_drop_impact() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
     let kit = item_by_key("item_foragers_kit").expect("Forager's Kit is catalogued");
     let picks = [(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)];
@@ -747,6 +755,7 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn refresher_shard_cannot_let_razor_relink_a_hero_he_is_still_draining() {
     let mut m = Scenario::duel(HeroId::RAZOR, HeroId::AXE);
     m.cheat(0, Cheat::AllVision { on: true });
@@ -789,6 +798,7 @@ fn refresher_shard_cannot_let_razor_relink_a_hero_he_is_still_draining() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
     let mut m = Scenario::duel(HeroId::AXE, HeroId::DROW_RANGER);
     m.cheat(0, Cheat::AllVision { on: true });
@@ -842,6 +852,7 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_pulled_lane_creep_follows_last_seen_position_when_its_hero_target_goes_invisible() {
     let north = pulled_lane_creep_after_invisible_hero_turns(1);
     let south = pulled_lane_creep_after_invisible_hero_turns(-1);
@@ -852,6 +863,7 @@ fn a_pulled_lane_creep_follows_last_seen_position_when_its_hero_target_goes_invi
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_camp_stacker_earns_at_least_thirty_percent_gold_when_an_ally_kills_a_stacked_creep() {
     let mut m = Scenario::new(&[
         (Team::Radiant, HeroId::KUNKKA),

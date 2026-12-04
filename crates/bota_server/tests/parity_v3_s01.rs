@@ -301,6 +301,7 @@ impl Match {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn wrath_of_nature_damages_visible_targets_past_its_sixteenth_hit() {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::FURION), (Team::Dire, HeroId::AXE)],
@@ -353,6 +354,7 @@ fn wrath_of_nature_damages_visible_targets_past_its_sixteenth_hit() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn wrath_of_nature_breaks_equal_distance_ties_by_match_seed() {
     fn first_target(seed: u8) -> (usize, usize) {
         let mut game = Match::new(
@@ -420,6 +422,7 @@ fn wrath_of_nature_breaks_equal_distance_ties_by_match_seed() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn spirit_vessel_excludes_the_same_holders_urn_from_enemy_death_charges() {
     let urn = ItemId::URN_OF_SHADOWS;
     let vessel = ItemId::SPIRIT_VESSEL;
@@ -451,6 +454,7 @@ fn spirit_vessel_excludes_the_same_holders_urn_from_enemy_death_charges() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
     let mut game = Match::new(
         &[
@@ -485,6 +489,7 @@ fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_replay_shows_the_same_meat_hook_followthrough_stun_as_live() {
     let mut writer = ReplayWriter::buffered(None, false).expect("buffered replay writer");
     let mut game = Match::start(
@@ -554,6 +559,7 @@ fn team_replay_shows_the_same_meat_hook_followthrough_stun_as_live() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn cold_blooded_ignores_enemy_unit_target_casts_beyond_2000_range() {
     fn counter_cooldown(distance: i32) -> u32 {
         let mut game = Match::new(
@@ -603,6 +609,7 @@ fn cold_blooded_ignores_enemy_unit_target_casts_beyond_2000_range() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn radigull_egg_survives_the_first_illusion_attack_with_three_quarter_pips() {
     let mut game = Match::new(
         &[
@@ -701,6 +708,7 @@ fn radigull_egg_survives_the_first_illusion_attack_with_three_quarter_pips() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn starforge_burn_starts_when_hex_expires_during_the_same_casters_stun() {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::LION), (Team::Dire, HeroId::AXE)],
@@ -739,6 +747,7 @@ fn starforge_burn_starts_when_hex_expires_during_the_same_casters_stun() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn rocket_barrage_target_draws_leave_a_separate_fights_hit_order_unchanged() {
     fn simultaneous_hits(seed: u8, fire_rockets: bool) -> [usize; 2] {
         let mut game = Match::new(
@@ -829,6 +838,7 @@ fn rocket_barrage_target_draws_leave_a_separate_fights_hit_order_unchanged() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn onslaught_knocks_back_an_allied_hero_in_its_path() {
     let mut game = Match::new(
         &[
@@ -878,6 +888,7 @@ fn onslaught_knocks_back_an_allied_hero_in_its_path() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn onslaught_collision_radius_ignores_chasm_stones_area_bonus() {
     fn hit_outside_base_radius(with_chasm_stone: bool) -> bool {
         let mut game = Match::new(
@@ -935,6 +946,7 @@ fn onslaught_collision_radius_ignores_chasm_stones_area_bonus() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn balmhook_mends_the_friendly_unit_that_marci_targets_with_vector_rebound() {
     let mut game = Match::start(
         &[

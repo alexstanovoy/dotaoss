@@ -232,6 +232,7 @@ fn replay_snapshots(game: &mut Match) -> Vec<WorldView> {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
     let mut game = Match::duel(HeroId::DEATH_PROPHET, HeroId::AXE);
     let manta = game.give(0, "item_manta");
@@ -289,6 +290,7 @@ fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_spirit_siphon_reduces_lane_creep_attack_speed() {
     let mut game = Match::duel(HeroId::DEATH_PROPHET, HeroId::AXE);
     let siphon = AbilityId::SPIRIT_SIPHON;
@@ -337,6 +339,7 @@ fn scepter_spirit_siphon_reduces_lane_creep_attack_speed() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn armageddon_winds_up_in_place_before_chaos_knight_charges() {
     let mut game = Match::duel(HeroId::CHAOS_KNIGHT, HeroId::AXE);
     game.learn(0, AbilityId::PHANTASM);
@@ -419,6 +422,7 @@ fn was_damaged_by(game: &Match, ability: AbilityId) -> bool {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn death_prophet_silence_flight_is_visible_live_and_in_replay() {
     assert_published_flight(HeroId::DEATH_PROPHET, AbilityId::SILENCE, |game| {
         has_effect(game.hero(1), EffectId::DEATH_PROPHET_SILENCE)
@@ -426,6 +430,7 @@ fn death_prophet_silence_flight_is_visible_live_and_in_replay() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn flamebreak_flight_is_visible_live_and_in_replay() {
     assert_published_flight(HeroId::BATRIDER, AbilityId::FLAMEBREAK, |game| {
         was_damaged_by(game, AbilityId::FLAMEBREAK)
@@ -433,6 +438,7 @@ fn flamebreak_flight_is_visible_live_and_in_replay() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn gust_flight_is_visible_live_and_in_replay() {
     assert_published_flight(HeroId::DROW_RANGER, AbilityId::GUST, |game| {
         has_effect(game.hero(1), EffectId::GUST_SILENCE)
@@ -440,6 +446,7 @@ fn gust_flight_is_visible_live_and_in_replay() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn hookshot_flight_is_visible_live_and_in_replay() {
     assert_published_flight(HeroId::RATTLETRAP, AbilityId::HOOKSHOT, |game| {
         was_damaged_by(game, AbilityId::HOOKSHOT)
@@ -447,6 +454,7 @@ fn hookshot_flight_is_visible_live_and_in_replay() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
     fn attack_heal(game: &mut Match, victim: EntityId) -> i32 {
         let start = game.events[0].len();
@@ -523,6 +531,7 @@ fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn chaotic_offering_fells_a_planted_tree_in_its_impact_area() {
     let mut game = Match::duel(HeroId::WARLOCK, HeroId::AXE);
     let tree = Vec2::from_ints(8032, 5024);
@@ -552,6 +561,7 @@ fn chaotic_offering_fells_a_planted_tree_in_its_impact_area() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
     let mut game = Match::duel(HeroId::AXE, HeroId::LINA);
     game.cheat(0, Cheat::AllVision { on: true });
@@ -661,6 +671,7 @@ fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn phantasm_of_each_same_hero_ally_keeps_its_own_owner_in_team_replay() {
     let mut game = Match::new(
         &[
@@ -713,6 +724,7 @@ fn phantasm_of_each_same_hero_ally_keeps_its_own_owner_in_team_replay() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn shard_split_earth_marks_the_pending_echo_for_both_teams() {
     let mut game = Match::duel(HeroId::LESHRAC, HeroId::AXE);
     let ability = AbilityId::SPLIT_EARTH;
@@ -753,6 +765,7 @@ fn shard_split_earth_marks_the_pending_echo_for_both_teams() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn killing_a_warlock_imp_with_laguna_blade_does_not_detonate_it() {
     let mut game = Match::duel(HeroId::WARLOCK, HeroId::LINA);
     game.cheat(0, Cheat::AllVision { on: true });

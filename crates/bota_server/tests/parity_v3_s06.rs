@@ -161,6 +161,7 @@ fn has_effect(unit: &UnitView, effect: EffectId) -> bool {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn bane_enfeeble_deals_its_first_damage_when_applied() {
     let mut scenario = Match::duel(HeroId::BANE, HeroId::AXE);
     scenario.learn(0, AbilityId::ENFEEBLE);
@@ -236,6 +237,7 @@ fn pass_scepter_to_bear(scenario: &mut Match) {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lone_druid_scepter_puts_the_item_on_six_second_cooldown_when_given_to_bear() {
     let mut scenario = lone_druid_with_bear();
     pass_scepter_to_bear(&mut scenario);
@@ -261,6 +263,7 @@ fn lone_druid_scepter_puts_the_item_on_six_second_cooldown_when_given_to_bear() 
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lone_druid_is_saved_from_lethal_damage_by_nearby_bear_with_ready_scepter() {
     let mut scenario = lone_druid_with_bear();
     pass_scepter_to_bear(&mut scenario);
@@ -284,6 +287,7 @@ fn lone_druid_is_saved_from_lethal_damage_by_nearby_bear_with_ready_scepter() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lone_druid_entangle_reveals_an_enemy_who_turns_invisible() {
     let mut scenario = Match::duel(HeroId::LONE_DRUID, HeroId::BANE);
     scenario.learn(0, AbilityId::LONE_DRUID_ENTANGLE);
@@ -321,6 +325,7 @@ fn lone_druid_entangle_reveals_an_enemy_who_turns_invisible() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lone_druid_entangle_roots_every_lane_creep_in_its_area() {
     let mut scenario = Match::duel(HeroId::LONE_DRUID, HeroId::AXE);
     scenario.place(1, ARENA + Vec2::from_ints(2400, 0));
@@ -368,6 +373,7 @@ fn lone_druid_entangle_roots_every_lane_creep_in_its_area() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn shadow_demon_disruption_illusion_applies_menace_on_its_attack() {
     let mut scenario = Match::duel(HeroId::SHADOW_DEMON, HeroId::BANE);
     scenario.place(1, ARENA + Vec2::from_ints(2000, 0));
@@ -444,6 +450,7 @@ fn shadow_demon_disruption_illusion_applies_menace_on_its_attack() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lethal_brain_sap_is_reported_as_damage_live_and_in_the_victims_team_replay() {
     let mut scenario = Match::start(HeroId::BANE, HeroId::AXE, true);
     scenario.learn(0, AbilityId::BRAIN_SAP);

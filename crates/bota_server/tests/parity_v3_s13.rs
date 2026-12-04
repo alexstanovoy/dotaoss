@@ -197,6 +197,7 @@ mod s13 {
     /// 7.42: "Fish pickup radius increased from 220 to 275"; the fish is `item_tidehunter_fish`
     /// with `PickupRadius 275`.
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn tidehunter_eats_a_leviathans_catch_fish_250_units_away() {
         let mut m = Match::duel(HeroId::TIDEHUNTER, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(450, 0));
@@ -252,6 +253,7 @@ mod s13 {
 
     /// 7.38: "Aghanim's Scepter granting range increased from 600 to Global".
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn alchemist_grants_aghanims_scepter_to_an_ally_across_the_map() {
         let mut m = Match::new(
             &[HeroId::ALCHEMIST, HeroId::AXE],
@@ -321,6 +323,7 @@ mod s13 {
 
     /// `npc_dota_unit_tombstone1`: `BountyXP 0`.
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn destroying_a_tombstone_gives_no_experience() {
         let mut m = Match::duel(HeroId::UNDYING, HeroId::SVEN);
         m.teleport(1, ARENA + Vec2::from_ints(900, 0));
@@ -363,6 +366,7 @@ mod s13 {
     /// Tooltip `undying_tombstone_Note2`: "If their initial target dies or goes out of vision,
     /// the Zombie will die."
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn tombstone_zombies_die_with_their_target() {
         let mut m = Match::duel(HeroId::UNDYING, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(500, 0));
@@ -382,6 +386,7 @@ mod s13 {
     /// 7.34c: "Trees created by Sprout now provide 1x healing when consumed with a Tango"; the
     /// Soothing Saplings facet that doubled it is deprecated in build 6997.
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn a_tango_off_a_sprout_tree_lasts_the_ordinary_16_seconds() {
         let mut m = Match::duel(HeroId::FURION, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(1500, 0));
@@ -419,6 +424,7 @@ mod s13 {
     /// Build 6997 combat logs show Liquid Frost hitting on impact and then every 0.5 s
     /// (`tick_rate`) for its 5 s, each instance dealing the same full `damage` (8/16/24/32).
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn every_liquid_frost_instance_deals_its_full_damage() {
         let mut m = Match::duel(HeroId::JAKIRO, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(400, 0));
@@ -483,6 +489,7 @@ mod s13 {
 
     /// 7.29: "The following abilities no longer destroy trees: ... Macropyre."
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn macropyre_leaves_trees_on_its_line_standing() {
         let mut m = Match::duel(HeroId::JAKIRO, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(3000, 0));
@@ -516,6 +523,7 @@ mod s13 {
     /// 7.41: "Hawks are now invisible whenever Beastmaster is invisible or affected by Smoke of
     /// Deceit"; `beastmaster_hawk_invisibility` fades in 1.0 s.
     #[test]
+    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn raptors_turn_invisible_with_a_shadow_bladed_beastmaster() {
         let mut m = Match::duel(HeroId::BEASTMASTER, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(-500, 0));

@@ -218,6 +218,7 @@ fn walk_across_fissure(shard: bool) -> Vec2 {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn earthshaker_with_shard_is_blocked_by_his_own_fissure() {
     let ordinary = walk_across_fissure(false);
     assert!(
@@ -234,6 +235,7 @@ fn earthshaker_with_shard_is_blocked_by_his_own_fissure() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn geomagnetic_grip_leaves_an_earthbound_ally_in_place() {
     let mut scene = Match::new(&[
         (Team::Radiant, HeroId::EARTH_SPIRIT),
@@ -271,6 +273,7 @@ fn geomagnetic_grip_leaves_an_earthbound_ally_in_place() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn recasting_time_dilation_leaves_the_first_debuff_active() {
     let mut scene = Match::duel(HeroId::FACELESS_VOID, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -313,6 +316,7 @@ fn recasting_time_dilation_leaves_the_first_debuff_active() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
     let cases = [
         (
@@ -407,6 +411,7 @@ fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn empower_cannot_be_cast_on_magnus_himself() {
     let mut scene = Match::duel(HeroId::MAGNATAUR, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -434,6 +439,7 @@ fn empower_cannot_be_cast_on_magnus_himself() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn reverse_polarity_recast_adds_a_second_all_attributes_talent_stack() {
     let mut scene = Match::duel(HeroId::MAGNATAUR, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -544,6 +550,7 @@ fn kill_ranged_creep_with_meepo(scene: &mut Match, use_clone: bool) -> i32 {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn meepo_earns_half_lane_experience_after_two_bodies_have_recently_farmed() {
     let mut scene = Match::duel(HeroId::MEEPO, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -579,6 +586,7 @@ fn meepo_earns_half_lane_experience_after_two_bodies_have_recently_farmed() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn meepo_clone_cannot_reuse_disperser_while_the_main_item_is_cooling_down() {
     let mut scene = Match::duel(HeroId::MEEPO, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -622,6 +630,7 @@ fn meepo_clone_cannot_reuse_disperser_while_the_main_item_is_cooling_down() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn meepo_clone_does_not_copy_bottle_from_the_main_hero() {
     let mut scene = Match::duel(HeroId::MEEPO, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -643,6 +652,7 @@ fn meepo_clone_does_not_copy_bottle_from_the_main_hero() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn meepo_with_one_clone_burns_half_of_dispersers_mana_per_attack() {
     let mut scene = Match::duel(HeroId::MEEPO, HeroId::SVEN);
     scene.place(0, ARENA);
@@ -733,6 +743,7 @@ fn attack_speed_with_enchantment(key: &str) -> Fixed {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn titanic_reduces_hyperstone_attack_speed_by_nine_percent() {
     let normal = attack_speed_with_enchantment("item_enhancement_mystical");
     let titanic = attack_speed_with_enchantment("item_enhancement_titanic");

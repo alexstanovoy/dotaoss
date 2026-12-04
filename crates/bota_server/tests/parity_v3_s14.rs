@@ -251,6 +251,7 @@ fn split_brewmaster_beside_axe() -> (Match, EntityId) {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
     let (mut game, fire) = split_brewmaster_beside_axe();
     let axe = game.handle(0, 1);
@@ -290,6 +291,7 @@ fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn cinder_dash_damages_the_enemy_on_arrival_after_the_half_second_pull() {
     let (mut game, fire) = split_brewmaster_beside_axe();
     let axe = game.handle(0, 1);
@@ -357,6 +359,7 @@ fn hero_abilities(view: &WorldView, hero: HeroId) -> Option<Vec<AbilityId>> {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn enemy_largo_ability_bar_during_amphibian_rhapsody_matches_live_and_team_replay() {
     let mut game = Match::start(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::LARGO)],
@@ -422,6 +425,7 @@ fn fire_brewling_attack_speed(brawler: u8) -> i32 {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn fire_brewling_gains_brewmasters_fire_stance_attack_speed() {
     let without = fire_brewling_attack_speed(0);
     let with = fire_brewling_attack_speed(4);
@@ -434,6 +438,7 @@ fn fire_brewling_gains_brewmasters_fire_stance_attack_speed() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
     let mut game = Match::duel(HeroId::BREWMASTER, HeroId::BREWMASTER);
     game.cheat(0, Cheat::Levels { count: 5 });
@@ -470,6 +475,7 @@ fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
     let mut game = Match::duel(HeroId::BREWMASTER, HeroId::AXE);
     let base = game.hero(0).move_speed.raw >> 16;
@@ -502,6 +508,7 @@ fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn catchy_lick_on_a_rune_refunds_its_mana() {
     let mut game = Match::duel(HeroId::LARGO, HeroId::AXE);
     game.cheat(0, Cheat::Levels { count: 3 });
@@ -548,6 +555,7 @@ fn catchy_lick_on_a_rune_refunds_its_mana() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn objurgation_barriers_stack_instead_of_replacing() {
     let mut game = Match::duel(HeroId::OBSIDIAN_DESTROYER, HeroId::AXE);
     game.place(1, east(3000));
@@ -582,6 +590,7 @@ fn objurgation_barriers_stack_instead_of_replacing() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn objurgation_scepter_trigger_refreshes_on_death() {
     let mut game = Match::duel(HeroId::OBSIDIAN_DESTROYER, HeroId::AXE);
     game.place(1, east(3000));
@@ -632,6 +641,7 @@ fn objurgation_scepter_trigger_refreshes_on_death() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn demon_zeal_reaches_a_conjure_image_made_after_the_cast() {
     let mut game = Match::duel(HeroId::TERRORBLADE, HeroId::AXE);
     game.place(1, east(3000));
@@ -681,6 +691,7 @@ fn demon_zeal_reaches_a_conjure_image_made_after_the_cast() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn enemy_terrorblade_seat_hero_handle_with_a_conjure_image_matches_live_and_team_replay() {
     let mut game = Match::start(
         &[

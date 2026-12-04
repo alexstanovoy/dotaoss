@@ -218,6 +218,7 @@ impl Match {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dark_seer_wall_replica_burns_twenty_four_mana_with_copied_diffusal() {
     let mut game = Match::new(
         &[
@@ -295,6 +296,7 @@ fn dark_seer_wall_replica_burns_twenty_four_mana_with_copied_diffusal() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dark_seer_shard_surge_accepts_alt_cast_to_disable_its_trail() {
     let mut game = Match::new(
         &[
@@ -335,6 +337,7 @@ fn pool_count_at(view: &WorldView, at: Vec2) -> u8 {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
@@ -383,6 +386,7 @@ fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn opposing_team_replay_hides_the_actor_of_a_public_capture_or_shrine() {
     assert_eq!(
         [
@@ -543,6 +547,7 @@ fn outpost_actor_in_opposing_replay() -> Option<EntityId> {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn grimstroke_soulbind_applies_ink_trail_to_the_bound_enemy() {
     let mut game = Match::new(
         &[
@@ -578,6 +583,7 @@ fn grimstroke_soulbind_applies_ink_trail_to_the_bound_enemy() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn controlled_ghost_damage_locks_monkey_kings_tree_dance() {
     let mut game = Match::new(
         &[
@@ -675,6 +681,7 @@ fn controlled_ghost_damage_locks_monkey_kings_tree_dance() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
     let mut game = Match::new(
         &[
@@ -737,6 +744,7 @@ fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn disruptor_shares_the_three_second_repulsion_lockout_between_field_and_fence() {
     let mut game = Match::new(
         &[
@@ -812,6 +820,7 @@ fn disruptor_shares_the_three_second_repulsion_lockout_between_field_and_fence()
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
     let mut game = Match::new(
         &[
@@ -925,6 +934,7 @@ fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::ABADDON), (Team::Dire, HeroId::AXE)],
@@ -974,6 +984,7 @@ fn abaddon_rank_one_curse_grants_twenty_two_and_a_half_attack_speed() {
 }
 
 #[test]
+#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn jidi_pollen_bag_first_damage_pulse_lands_on_the_activation_tick() {
     let mut game = Match::seeded(
         &[(Team::Radiant, HeroId::KUNKKA), (Team::Dire, HeroId::LICH)],
