@@ -4311,6 +4311,32 @@ mod tests {
     }
 
     #[test]
+    fn a_regular_illusion_has_eight_hundred_day_vision_and_four_hundred_night_vision() {
+        let hero = HeroId::VOID_SPIRIT;
+        let day = compute_derived_stats(
+            StatInputs {
+                is_illusion: true,
+                base_vision_s2: 1800,
+                ..stat_inputs(hero.into())
+            },
+            &[],
+        );
+        let night = compute_derived_stats(
+            StatInputs {
+                is_illusion: true,
+                is_night: true,
+                base_vision_s2: 800,
+                ..stat_inputs(hero.into())
+            },
+            &[],
+        );
+        assert_eq!(
+            (day.vision_radius, night.vision_radius),
+            (Fixed::from_int(800), Fixed::from_int(400))
+        );
+    }
+
+    #[test]
     fn vision_radius_applies_carried_reduction_and_blind_effects() {
         let blind_effect = EffectView {
             id: EffectId::RAVENS_VEIL_BLIND,
