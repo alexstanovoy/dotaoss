@@ -8,7 +8,8 @@ use crate::support;
 use bota_client_core::ClientSession;
 use bota_lua::{Limits, LuaTeam, ModuleBank, ScriptKind};
 use bota_proto::{
-    Audience, Body, HeroId, Line, OutgoingOrder, Ping, PingAt, PingKind, SlotId, Team, Vec2,
+    Audience, Body, EntityId, Heard, HeroId, Line, OutgoingOrder, Ping, PingAt, PingKind,
+    ServerMsg, SlotId, Speaker, Team, Vec2,
 };
 use bota_server::local::LocalMatch;
 
@@ -172,6 +173,39 @@ fn a_ping_the_enemy_side_never_heard_is_never_on_any_of_its_handles() {
             "function Think() for i = 1, 5 do local unit = GetTeamMember(i) if unit then \
                local p = unit:GetMostRecentPing() assert({EMPTY_PING}, 'enemy ping leaked on member ' .. i) end end \
              local p = GetBot():GetMostRecentPing() assert({EMPTY_PING}, 'enemy ping leaked on own handle') end",
+        ),
+    );
+}
+
+#[test]
+fn a_latest_ping_at_an_untracked_unit_reads_the_empty_ping_not_an_older_one() {
+    let (mut local, mut sessions) = support::local(&SEATS);
+    say(
+        &mut local,
+        &mut sessions,
+        1,
+        ping(PingKind::Regular, PingAt::Spot(Vec2::from_ints(8192, 8192))),
+    );
+    let now = sessions[0].current().expect("view").tick;
+    let unnamed = EntityId {
+        idx: 99_999,
+        generation: 1,
+    };
+    sessions[0]
+        .ingest(
+            ServerMsg::Heard(Heard {
+                tick: Some(now),
+                from: Speaker::Seat(SlotId(1)),
+                line: ping(PingKind::Regular, PingAt::Unit(unnamed)),
+            }),
+            &mut (),
+        )
+        .expect("a line naming a unit the view may not hold is still heard");
+    radiant_think(
+        &sessions[0],
+        &format!(
+            "function Think() local p = GetTeamMember(2):GetMostRecentPing() \
+             assert({EMPTY_PING}, 'a ping with no place must not fall back to the one before it') end"
         ),
     );
 }
