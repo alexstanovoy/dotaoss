@@ -8,7 +8,7 @@ use bota_proto::{
 };
 
 use super::local::mid_config;
-use super::support::{an_empty_spot, carries, seated_hero};
+use super::support::{an_empty_spot, carries, replay_view, replayed_view, seated_hero};
 use crate::game::{Entity, Illusion, MatchConfig, Modifier, OrderDelay, UnitOrder, World};
 use crate::local::LocalMatch;
 
@@ -836,4 +836,72 @@ fn disguised_hero_and_illusion_kills_and_creep_last_hits_mask_symmetrically() {
             );
         }
     }
+}
+
+/// A face-off whose radiant hero has an illusion beside it or, with `image_in_sight` false, home
+/// in the radiant fountain where the dire side cannot see it: the world, the hero and its
+/// illusion, with the dire side's sight of both standing.
+fn a_hero_in_sight_with_an_image_at(image_in_sight: bool) -> (World, Entity, Entity) {
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    let (local, hero, at) = face_off(&cfg);
+    let mut world = local.world().clone();
+    let image_at = if image_in_sight {
+        at + Vec2::from_ints(150, 0)
+    } else {
+        bota_core::fountain_pos(world.map, Team::Radiant)
+    };
+    let illusion = stand_in_illusion(&mut world, hero, image_at);
+    world.step();
+    assert!(world.shows(Team::Dire, hero), "the dire side sees the hero");
+    assert_eq!(
+        world.shows(Team::Dire, illusion),
+        image_in_sight,
+        "the dire side sees the image only when it stands in its sight"
+    );
+    (world, hero, illusion)
+}
+
+/// What the dire side is told of the radiant seat's hero, and whether its view holds the image,
+/// in the live view, in a replay's stateless projection and in a replay played into a projector.
+fn dire_told_of_radiant_hero(world: &World, illusion: Entity) -> [(Option<EntityId>, bool); 3] {
+    [
+        world.view(Team::Dire),
+        replay_view(world, Team::Dire),
+        replayed_view(world, Team::Dire),
+    ]
+    .map(|view| {
+        let told = view.player(SlotId(0)).and_then(|seat| seat.unit);
+        let image_held = view.units.iter().any(|unit| {
+            unit.team == Team::Radiant && unit.pos == world.pos(illusion).expect("the image stands")
+        });
+        (told, image_held)
+    })
+}
+
+#[test]
+fn an_enemy_that_sees_the_hero_and_not_its_image_is_told_the_hero_in_live_and_replay() {
+    let (world, _hero, illusion) = a_hero_in_sight_with_an_image_at(false);
+    let told = dire_told_of_radiant_hero(&world, illusion);
+    assert_eq!(
+        told.map(|(unit, _)| unit.is_some()),
+        [true; 3],
+        "live, replay projection and replayed projector name the hero the side sees alone"
+    );
+    assert_eq!(
+        told.map(|(_, image_held)| image_held),
+        [false; 3],
+        "the image in the fog is in no view"
+    );
+}
+
+#[test]
+fn an_enemy_that_sees_the_hero_beside_its_image_is_told_no_hero_in_live_and_replay() {
+    let (world, _hero, illusion) = a_hero_in_sight_with_an_image_at(true);
+    let told = dire_told_of_radiant_hero(&world, illusion);
+    assert_eq!(
+        told.map(|(unit, _)| unit),
+        [None; 3],
+        "a side that sees an image beside the hero cannot tell which is which"
+    );
 }
