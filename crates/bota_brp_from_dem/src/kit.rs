@@ -2180,7 +2180,10 @@ impl ActiveStats {
                 SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V as CHARGE,
             },
             sven::data::SVEN_WARCRY_V as WARCRY,
-            terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
+            terrorblade::data::{
+                TERRORBLADE_DEMON_ZEAL_V as DEMON_ZEAL,
+                TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
+            },
             treant::data::TREANT_NATURES_GUISE_V as NATURES_GUISE,
             troll_warlord::data::{
                 TROLL_WARLORD_BATTLE_TRANCE_V as BATTLE_TRANCE,
@@ -2255,6 +2258,13 @@ impl ActiveStats {
                     .talented(rank(AbilityId::CLOAK_AND_DAGGER), context.learned)
                     .0
                     / 10) as i16;
+            }
+            "modifier_terrorblade_demon_zeal"
+                if modifier.inflictor
+                    == Some(bota_proto::Inflictor::Ability(AbilityId::DEMON_ZEAL)) =>
+            {
+                delta.move_speed = DEMON_ZEAL.berserk_bonus_movement_speed.first().int() as i16;
+                delta.attack_speed = DEMON_ZEAL.berserk_bonus_attack_speed.first().int() as i16;
             }
             "modifier_monkey_king_transform" => {
                 delta.move_speed_pct = MISCHIEF.movespeed.first().int() as i16;
@@ -4781,6 +4791,25 @@ mod tests {
             compute_derived_stats(inputs(), &[cloak, cloak]).move_speed,
             Fixed::from_ratio(715, 2)
         );
+    }
+
+    #[test]
+    fn demon_zeal_stats_come_from_the_recipient_buff() {
+        let inputs = || stat_inputs(HeroId::TERRORBLADE.into());
+        let buff = StatModifier {
+            name: "modifier_terrorblade_demon_zeal",
+            inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::DEMON_ZEAL)),
+            ..StatModifier::default()
+        };
+        let carrier = StatModifier {
+            name: "modifier_terrorblade_demon_zeal_aura",
+            ..buff
+        };
+        let before = compute_derived_stats(inputs(), &[carrier]);
+        let during = compute_derived_stats(inputs(), &[carrier, buff]);
+        assert_eq!(before.move_speed, Fixed::from_int(325));
+        assert_eq!(during.move_speed, before.move_speed + Fixed::from_int(60));
+        assert_eq!(during.attack_speed, before.attack_speed + 90);
     }
 
     #[test]
