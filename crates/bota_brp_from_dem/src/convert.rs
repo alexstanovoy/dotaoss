@@ -1456,6 +1456,13 @@ struct TeleportSample {
 /// Cached identity, kind, and position of a structure entity for combat-log resolution.
 type StructureEntry = (EntityId, UnitKind, Vec2);
 
+struct SnapshotClock {
+    bota_tick: u32,
+    now_secs: f32,
+    dt_secs: f64,
+    horn_time: f32,
+}
+
 #[derive(Clone, Copy, Default)]
 struct RoshanMovement {
     handle: Option<u32>,
@@ -2523,7 +2530,15 @@ impl Converter {
         let mut bottled_before =
             (!self.rune_pickups.is_empty()).then(|| self.prev_bottled_rune.clone());
         let (mut view, mut events, new_leaves) = self.build_tick_state(
-            bota_tick, now_secs, dt_secs, horn_time, entities, tables, gr_ent,
+            SnapshotClock {
+                bota_tick,
+                now_secs,
+                dt_secs,
+                horn_time,
+            },
+            entities,
+            tables,
+            gr_ent,
         );
         view.skipped_ticks = self.step_scans(effective_tick, gr_ent, &view, &mut events);
         let tick_orders = self.orders.drain_tick();
@@ -3252,14 +3267,17 @@ impl Converter {
     /// state-diff `EventKind`s, and newly abandoned seats.
     fn build_tick_state(
         &mut self,
-        bota_tick: u32,
-        now_secs: f32,
-        dt_secs: f64,
-        horn_time: f32,
+        clock: SnapshotClock,
         entities: &Entities,
         tables: &StringTables,
         gr_ent: &Entity,
     ) -> (WorldView, Vec<EventKind>, Vec<SlotId>) {
+        let SnapshotClock {
+            bota_tick,
+            now_secs,
+            dt_secs,
+            horn_time,
+        } = clock;
         let mut events: Vec<EventKind> = Vec::new();
         let mut new_leaves: Vec<SlotId> = Vec::new();
 
