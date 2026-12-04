@@ -2684,8 +2684,9 @@ const ROSHAN_THROW: Grab = Grab {
         .first("interval")
         .secs()
         .ticks(),
-    // Live Dota 7.42 unobstructed Grab & Throw lands at 1150u exact (N=5).
-    distance: 1150,
+    distance: crate::roshan_data::ROSHAN_GRAB
+        .first("max_knockback_distance")
+        .int(),
     flight: crate::roshan_data::ROSHAN_GRAB
         .first("knockback_duration")
         .secs()

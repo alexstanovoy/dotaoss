@@ -2681,10 +2681,11 @@ fn migration_fear_cannot_move_or_turn_a_carried_hero_and_resumes_after_the_landi
         world.step();
         let after = world.pos(hero).expect("carried");
         if airborne {
-            let moved = after.distance_squared(before);
+            // The throw covers `max_knockback_distance` over `knockback_duration`, evenly.
+            let step = i64::from(rules::units(spec.distance).raw) / i64::from(spec.flight);
             assert!(
-                moved >= rules::units(45).squared_raw() && moved <= rules::units(50).squared_raw(),
-                "only the arc advances the position"
+                (super::forced_motion::distance_raw(before, after) - step).abs() <= 16,
+                "only the arc advances the position, by one even step of {step} raw"
             );
         } else {
             assert_eq!(after, before);
