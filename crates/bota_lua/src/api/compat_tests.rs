@@ -64,10 +64,9 @@ fn vector_components_left_out_or_nil_are_zero_and_given_ones_stay_checked() {
     .expect("optional components");
     let wrong = rig.error("return Vector({}, 1)");
     assert!(wrong.contains("bad argument #1"), "{wrong}");
-    assert!(
-        rig.error("return Vector(1, 0/0)")
-            .contains("finite number expected")
-    );
+    // Dota's vector holds plain floats, so a NaN component is kept, not refused.
+    rig.run("local v = Vector(1, 0/0) assert(v.x == 1 and v.y ~= v.y and v.z == 0)")
+        .expect("a NaN component");
 }
 
 fn minion_rig() -> Rig {

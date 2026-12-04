@@ -31,8 +31,11 @@ queries must filter visible records. Do not infer an enemy's hidden fields.
 Borrow state briefly, copy needed facts, and release the borrow before any Lua
 reentry. Charge work with
 `vm.charge_fuel` before scans, sorting, allocation or quadratic/cubic geometry.
-Propagate `LuaError::Limit` unchanged. Required numeric arguments must be finite;
-use `vector::number` and `api/globals::integer/string`, which validate/charge input.
+Propagate `LuaError::Limit` unchanged. Numeric arguments of geometry, targeting and game queries must be finite;
+use `vector::number` and `api/globals::integer/string`, which validate/charge input. Where Dota's own function
+takes any float (`Vector`, `Clamp`, `RemapValClamped`, `Min`, `Max`, `RandomVector`, `RollPercentage`,
+`GetLocationAlongLane`'s amount), NaN and infinity pass through to the answer as they do there: use `vector::float`
+or the engine-number helper of `api/math.rs` (see "Dota 7.42a argument leniency" below).
 Positions use `vector::position` and `context.vectors.location`, preserving the
 coordinate shift and nearest-even fixed-point conversion. All retained storage
 must fit the host reserve or a rooted charged userdata allocation.
@@ -99,9 +102,11 @@ check identities against the public map catalogue, not this provisional table.
 Other nonnegative engine integers return nil. Invalid teams, negative/fractional indices and values
 outside the engine integer domain raise ordinary Lua errors.
 
-`Min` and `Max` compare two supplied Lua numbers. Both operands must be finite
-and within the engine float range; negative values are valid. Malformed or
-out-of-range operands raise ordinary Lua errors before comparison.
+`Min` and `Max` compare exactly two Lua numbers, as Dota's do: `Min(a, b)` is `a` when `a < b` and `b` otherwise,
+`Max(a, b)` is `a` when `a > b` and `b` otherwise, so NaN and infinity compare as the engine's float comparison does
+(`Min(nan, 1) == 1`, `Max(1, nan)` is NaN, `Max(inf, 1)` is `inf`). Another count of arguments raises
+`Min called with N arguments - expected 2`; text, `nil` and tables raise (Dota: "Parameter type mismatch"), and a
+numeric string is not a number here.
 
 Player ids are engine ids: Radiant 0–4 and Dire 5–9. Active-view queries derive
 each side's rank from its public roster's wire seat order; wire seat 1 can therefore
@@ -457,8 +462,11 @@ and each result, plus interpreter table/write charges. The scan and retained sto
 
 
 `ActionImmediate_Chat(text, allChat)` sends ordinary checked chat. `Action_Chat` is a host alias. `allChat=true` selects all players, false the team. The transport's UTF-8, control/bidi,
-byte and grapheme limits apply before enqueueing; malformed text errors rather than reaching any
-receiver. The host permits one line per bot every 30 simulation ticks and at most one per turn.
+byte and grapheme limits apply before enqueueing, so no malformed text reaches any receiver. A Workshop pack is never
+told the text was refused (Dota says whatever it is given and the call has no failure): the text ends at its first NUL
+byte, bytes that are not UTF-8 become U+FFFD, characters the policy forbids are dropped, a text past the byte or
+grapheme limit, or with a stack of combining marks, is cut where it passes them, padding is trimmed, and nothing is
+said when nothing is left. The legacy embedding keeps the error. The host permits one line per bot every 30 simulation ticks and at most one per turn.
 Chat issued before a callback error remains committed and consumes its allowance.
 Only a discarded native reply restores the allowance without publishing it. Chat does not
 replace or interrupt the bot's body order. Cost: receiver, 8, checked string, and 2 per input byte
@@ -589,7 +597,7 @@ documented answer and a counted decline.
 | `IsMinion` | A unit in view a seat owns other than a hero: a summon, a dominated creep or an illusion. Couriers, wards and structures are not. | Inferred compatibility contract. |
 | `HasInvisibility` | A learned invisibility ability (a fixed list: Shadow Walk, Skeleton Walk, Shukuchi, Vendetta, Moonlight Shadow, Meld, Sand Storm, Cloak and Dagger, Nature's Guise, the wolves' invisibility) or an inventory item whose active is an invisibility, of a unit in view. The argument is accepted and does not change the answer. | Inferred compatibility contract; items from the catalogue. |
 | `IsRadiusVisible` | `IsLocationVisible` of the centre and eight evenly spaced rim points: a sampling of the circle. | Seat. |
-| `Vector` | Components left out or `nil` are zero, as in the reference; given ones must be finite numbers. | Reference. |
+| `Vector` | Components left out or `nil` are zero, as in the reference; given ones must be numbers, NaN and infinity included (`Vector(1, 0, 0) / 0` is `(inf, nan, nan)`, as in Dota). | Reference. |
 | `GetMaxHealth` | A dead own hero answers the pool its seat last knew, so health over max health is zero, not `0/0`. | Reference. |
 | `ActionImmediate_SwapItems`, `Action_UseAbilityOnTree` | Ordinary inventory and ability orders; tree ids resolve to received map coordinates. | Orders. |
 | `ActionQueue_MoveToLocation`, `Action_MovePath` | Ordered movement: a path's first waypoint interrupts and its tail queues. A path takes the vectors at keys `1..n` (at most `MAX_QUEUED_ORDERS`); a hole in the first `MAX_QUEUED_ORDERS + 1` keys is an error and publishes nothing. The reference reads every vector in the table in iteration order and skips the rest; this host reads the sequence only. | Reference (stricter here: no table iteration in the interpreter). |
@@ -846,3 +854,31 @@ keeping retreat and Ancient defense prioritized, attacking enemy heroes, lane
 creeps, towers, barracks, and Ancient), together with native 5v5 ability
 level-ups, base-shop item purchases, and personal courier delivery. Any scripted
 mode or auxiliary hook retains control.
+
+## Dota 7.42a argument leniency
+
+The round-3 audit ran the same Lua on Dota 7.42a's dedicated server and on this host. Where Dota accepts an argument
+and this host refused it, a Workshop pack (`workshop_layout`) now gets Dota's answer. The legacy embedding keeps its
+strict checks. Each row is a Dota observation, not a design choice.
+
+| Call | Dota answer | Host answer |
+| --- | --- | --- |
+| `GetUnitToUnitDistance(nil, u)`, `GetUnitToUnitDistanceSqr`, `GetUnitToLocationDistance(nil, v)`, `GetUnitToUnitDistance(u, nil)` | `0` | `0`. A table, a Vector or a number where a unit belongs still raises, as in Dota (`Parameter type mismatch`). |
+| `bot:GetEstimatedDamageToTarget(only, nil, seconds, types)` and the ability form `a:GetEstimatedDamageToTarget(nil, ...)` | a number (the ability form with a nil target crashes Dota's server) | a number, `0` for the null target. The ability form is new: it prices that one ability or item. |
+| `ActionImmediate_LevelAbility(nil)`, `Action_AttackUnit(nil, once)`, `Action_UseAbilityOnEntity(a, nil)`, `Action_UseAbilityOnEntity(nil, u)` | ignored | ignored. A plain table where the target belongs is read as the null handle too (Dota does the same for these two calls only); a Vector, text or a number raises. |
+| `ActionImmediate_LevelAbility('unknown_name')` | ignored | ignored |
+| `Vector(...)`, `Clamp`, `RemapValClamped`, `Min`, `Max`, `RandomVector`, `RollPercentage` with NaN or infinity | the float result of the arithmetic | the same; the host's numbers are `f64`, Dota's `f32`, so a value past the `f32` range stays finite here |
+| `Min(a, b)`, `Max(a, b)` | `a < b ? a : b`, `a > b ? a : b`; three arguments raise `Min called with 3 arguments - expected 2`; text raises | the same |
+| `RandomInt(low, high)` | `low` when `high <= low`; floats truncate; NaN reads as the lowest `int`; a span of `2^31` or more answers `low` | the same; a bound past the `int` range saturates (unverified: Dota's answers for `2^32` and `2^40` disagree with each other) |
+| `RandomFloat` | not defined in a bot script | not defined |
+| `GetLaneFrontLocation`, `GetLaneFrontAmount`, `GetLocationAlongLane`, `GetAmountAlongLane` with a lane that is not 1 to 3 | the lane number is truncated (`1.5` is lane 1); `(0, 0, 0)` and `0` for a number that is no lane; `GetAmountAlongLane` answers `{amount = 0, distance = 0}` for lane 0 and `{amount = NaN, distance = 100000}` for another | the same |
+| `GetLocationAlongLane(lane, amount)` | an amount above `1` or NaN is the end of the lane, below `0` the start | the same |
+| `GetLocationAlongLane`, `GetAmountAlongLane`, `GetLaneFrontAmount`, `GetLaneFrontLocation` with a lane of `2^31` or more in size | undefined in the engine's float-to-`int` cut | raises `lane within the engine's integer range expected`; NaN and infinity raise as before |
+| `ActionImmediate_Chat(text, all)` | accepts any text; the call never fails | see the chat paragraph above: the text is cut down to what the transport carries |
+
+Dota raises, and so does this host, for a handle used as a number or the other way round, for `nil` where a number or a
+boolean belongs, for a dot-call of a method, and for `GetItemInSlot(nil)`.
+
+Dota's own server stops (a segfault) for `nil` in `ActionImmediate_SetItemCombineLock(nil, ...)`, the ability
+`GetEstimatedDamageToTarget(nil, ...)`, `ActionImmediate_Chat(nil, ...)` and `GetLinearProjectileByHandle(0)`. The host
+never copies a crash: the first two do nothing and answer `0`, the chat call raises for a missing text.

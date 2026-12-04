@@ -10,20 +10,30 @@ use bota_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, UseSpec, rules};
 use bota_proto::{DamageKind, EntityId, StatusFlags, UnitKind, UnitView};
 
 use super::{
-    context::{ApiContext, register_unit},
+    abilities::{self, Identity},
+    context::{ApiContext, register_abilities, register_unit},
     *,
 };
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
-    register_unit(lua, context, "GetEstimatedDamageToTarget", estimate)
+    register_unit(lua, context, "GetEstimatedDamageToTarget", estimate)?;
+    register_abilities(
+        lua,
+        context,
+        &[("GetEstimatedDamageToTarget", ability_estimate)],
+    )
 }
 
 fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let actor_id = context.receiver(vm, args)?;
-    let target_id = context.unit_id(vm, args, 2)?;
+    let target_id = super::null_handles::unit_or_null(context, vm, args, 2)?;
     let available = globals::boolean(vm, args, 1)?;
     let seconds = vector::number(vm, args, 3)?.max(0.0);
     let mask = super::globals::integer(vm, args, 4)?;
+    // A null target takes no damage.
+    let Some(target_id) = target_id else {
+        return vm.results(&[Value::Number(0.0)]);
+    };
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel((4 * (snapshot.units.len() + snapshot.players.len())) as u64)?;
@@ -63,6 +73,81 @@ fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         );
         attacks + spells + item_damage(actor, target, seconds, mask, available, mana)
     };
+    if !damage.is_finite() {
+        return Err(vm.error("damage estimate is not finite"));
+    }
+    vm.results(&[Value::Number(
+        damage.clamp(0.0, f64::from(i32::MAX)).trunc(),
+    )])
+}
+
+/// What this one ability or item would do to the target over the time, as its unit's whole estimate counts
+/// it: `ability:GetEstimatedDamageToTarget(target, seconds, damageTypes)`. A null target takes none (Dota's own
+/// server crashes on one).
+fn ability_estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    let target_id = super::null_handles::unit_or_null(context, vm, args, 1)?;
+    let seconds = vector::number(vm, args, 2)?.max(0.0);
+    let mask = super::globals::integer(vm, args, 3)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot(vm)?;
+    vm.charge_fuel(
+        32 + (4 * (snapshot.units.len() + snapshot.players.len())) as u64
+            + crate::state::HANDLE_FUEL,
+    )?;
+    let identity = abilities::identity(&state, vm.arg(args, 0))
+        .ok_or_else(|| vm.arg_error(args, 0, "ability or item handle expected"))?;
+    let none = |vm: &mut Vm| vm.results(&[Value::Number(0.0)]);
+    let Some(target_id) = target_id else {
+        return none(vm);
+    };
+    let actor = estimate_body(&state, vm, identity.owner())?;
+    let target = estimate_body(&state, vm, target_id)?;
+    let Some((actor, target)) = actor.zip(target) else {
+        state.decline("GetEstimatedDamageToTarget_unit_not_seen");
+        return none(vm);
+    };
+    if seconds == 0.0 || target.statuses.bits & StatusFlags::INVULNERABLE != 0 {
+        return none(vm);
+    }
+    let mut lone = actor.clone();
+    lone.abilities.clear();
+    lone.items.clear();
+    match identity {
+        Identity::Ability { id, .. } => {
+            let Some(view) = actor.abilities.iter().find(|view| view.id == id) else {
+                return none(vm);
+            };
+            lone.abilities.push(*view);
+        }
+        Identity::Item { slot, id, .. } => {
+            let Some(item) = state
+                .item(identity.owner(), slot)
+                .filter(|item| item.id == id)
+            else {
+                return none(vm);
+            };
+            lone.items.push(Some(item));
+        }
+        _ => return none(vm),
+    }
+    vm.charge_fuel(
+        32 + (lone.abilities.len() + lone.items.len() + lone.effects.len()) as u64 * 16
+            + 2 * target.effects.len() as u64,
+    )?;
+    let upgrades = AbilityEvalContext::from_unit(&lone).with_owner(owner_upgrades(snapshot, &lone));
+    let (spells, mana) = spell_damage(
+        AbilityObservation {
+            actor: &lone,
+            target,
+            clock: snapshot.game_tick,
+            schedule: rules::Schedule::of(snapshot.horn),
+        },
+        &upgrades,
+        seconds,
+        mask,
+        false,
+    );
+    let damage = spells + item_damage(&lone, target, seconds, mask, false, mana);
     if !damage.is_finite() {
         return Err(vm.error("damage estimate is not finite"));
     }

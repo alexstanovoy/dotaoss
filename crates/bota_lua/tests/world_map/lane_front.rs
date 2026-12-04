@@ -24,7 +24,7 @@ fn lane_front_empty_creeps_and_tower_fronts_are_viewer_relative_on_both_sides() 
     assert(GetLaneFrontAmount(GetOpposingTeam(),LANE_MID,true)==1)
     local front=GetLaneFrontAmount(GetTeam(),LANE_MID,false)
     assert(front>0 and front<0.5)
-    assert(not pcall(GetLaneFrontAmount,GetTeam(),99,true))
+    assert(GetLaneFrontAmount(GetTeam(),99,true)==0)
     assert(not pcall(GetLaneFrontAmount,GetTeam(),LANE_MID,{}))
   end"#,
         )

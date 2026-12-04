@@ -11,6 +11,7 @@ use super::{
     abilities::{self, Identity},
     context::{ApiContext, register_named_units, register_tagged_units, register_units},
     globals::{bounded_integer, exact_integer, optional_boolean},
+    null_handles::{names_no_unit, unit_or_null},
     trees,
 };
 use crate::{BindingError, state::State, vector};
@@ -118,14 +119,8 @@ pub(super) fn install_workshop_extensions(
         ],
         pickup_item,
     )?;
-    register_units(
-        lua,
-        context,
-        &[
-            ("Action_DropItem", drop_replace),
-            ("ActionQueue_Delay", delay),
-        ],
-    )
+    register_tagged_units(lua, context, &[("Action_DropItem", false)], drop_item)?;
+    register_units(lua, context, &[("ActionQueue_Delay", delay)])
 }
 
 fn direct_action(
@@ -136,15 +131,22 @@ fn direct_action(
 ) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let (action_type, order, once) = match kind {
-        DirectAction::MoveToUnit => (
-            BotActionType::MoveTo,
-            Order::Move {
-                target: Target::Unit(context.unit_id(vm, args, 1)?),
-            },
-            false,
-        ),
+        DirectAction::MoveToUnit => {
+            let Some(target) = unit_or_null(context, vm, args, 1)? else {
+                return Ok(0);
+            };
+            (
+                BotActionType::MoveTo,
+                Order::Move {
+                    target: Target::Unit(target),
+                },
+                false,
+            )
+        }
         DirectAction::QueueAttackUnit => {
-            let target = context.unit_id(vm, args, 1)?;
+            let Some(target) = unit_or_null(context, vm, args, 1)? else {
+                return Ok(0);
+            };
             let once = optional_boolean(vm, args, 2)?;
             (
                 BotActionType::Attack,
@@ -187,7 +189,7 @@ fn direct_action(
     Ok(0)
 }
 
-fn run_action(
+pub(super) fn run_action(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
@@ -227,6 +229,9 @@ fn run_action(
             target: Target::Pos(vector::position(vm, vm.arg(args, 1))?),
         },
         "AttackUnit" => {
+            if names_no_unit(&state, vm.arg(args, 1)) {
+                return Ok(0);
+            }
             let target = state
                 .id(vm.arg(args, 1))
                 .ok_or_else(|| vm.arg_error(args, 1, "unit handle expected"))?;
@@ -263,6 +268,10 @@ fn cast_order(
         .as_ref()
         .map_or(0, |snapshot| snapshot.units.len() + snapshot.players.len());
     vm.charge_fuel(crate::state::HANDLE_FUEL + scans as u64)?;
+    // Dota ignores a cast of the null ability.
+    if state.workshop_layout && vm.arg(args, 1) == Value::Nil {
+        return Ok(None);
+    }
     let Some(ability) = abilities::resolve_owned_handle(
         state,
         vm,
@@ -274,26 +283,34 @@ fn cast_order(
     else {
         return Ok(None);
     };
-    let target = ability_action_target(vm, state, args, name, ability)?;
+    let Some(target) = ability_action_target(vm, state, args, name, ability)? else {
+        return Ok(None);
+    };
     ability
         .order_in(state, target)
         .map(Some)
         .ok_or_else(|| vm.error("ability has no cast slot"))
 }
 
+/// What the cast aims at; nothing when Dota would ignore the order, as for a nil unit.
 fn ability_action_target(
     vm: &mut Vm,
     state: &State,
     args: Args,
     name: &str,
     ability: Identity,
-) -> Result<Target, LuaError> {
+) -> Result<Option<Target>, LuaError> {
     let target = match name {
-        "UseAbilityOnEntity" => Target::Unit(
-            state
-                .id(vm.arg(args, 2))
-                .ok_or_else(|| vm.error("unit handle expected"))?,
-        ),
+        "UseAbilityOnEntity" => {
+            if names_no_unit(state, vm.arg(args, 2)) {
+                return Ok(None);
+            }
+            Target::Unit(
+                state
+                    .id(vm.arg(args, 2))
+                    .ok_or_else(|| vm.error("unit handle expected"))?,
+            )
+        }
         "UseAbilityOnTree" => {
             let tree = exact_integer(vm, args, 2)?;
             let point = usize::try_from(tree)
@@ -310,18 +327,18 @@ fn ability_action_target(
         || !matches!(ability, Identity::Ability { id, .. } | Identity::SubAbility { id, .. }
             if bota_core::ability_def(id).is_some_and(|def| def.aim == bota_proto::Aim::Vector))
     {
-        return Ok(target);
+        return Ok(Some(target));
     }
     match target {
-        Target::Pos(start) if name == "UseAbilityOnLocation" => Ok(Target::Vector {
+        Target::Pos(start) if name == "UseAbilityOnLocation" => Ok(Some(Target::Vector {
             start,
             end: vector::position(vm, endpoint)?,
-        }),
-        Target::Unit(unit) => Ok(Target::VectorUnit {
+        })),
+        Target::Unit(unit) => Ok(Some(Target::VectorUnit {
             unit,
             end: vector::position(vm, endpoint)?,
-        }),
-        _ => Ok(target),
+        })),
+        _ => Ok(Some(target)),
     }
 }
 
@@ -343,6 +360,15 @@ fn swap(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
 
 fn path(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
+    let actions = path_actions(vm, args)?;
+    let mut state = context.state.borrow_mut();
+    state.require_own(vm, id)?;
+    state.request_actions(vm, id, &actions, BotActionMode::Replace)?;
+    Ok(0)
+}
+
+/// The moves of the waypoint table in argument 1, in order.
+pub(super) fn path_actions(vm: &mut Vm, args: Args) -> Result<Vec<BotAction>, LuaError> {
     let Value::Table(table) = vm.arg(args, 1) else {
         return Err(vm.arg_error(args, 1, "waypoint table expected"));
     };
@@ -366,9 +392,7 @@ fn path(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     }
     let orders = bota_client_core::movement_path_orders(&points)
         .ok_or_else(|| vm.error("movement path exceeds the waypoint limit"))?;
-    let mut state = context.state.borrow_mut();
-    state.require_own(vm, id)?;
-    let actions: Vec<_> = orders
+    Ok(orders
         .into_iter()
         .map(|issued| BotAction {
             kind: BotActionType::MoveToWaypoint,
@@ -376,9 +400,7 @@ fn path(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
             once: false,
             effect: None,
         })
-        .collect();
-    state.request_actions(vm, id, &actions, BotActionMode::Replace)?;
-    Ok(0)
+        .collect())
 }
 
 fn action_type_number(kind: BotActionType) -> f64 {
@@ -469,7 +491,7 @@ fn owned_item_slot(
     }))
 }
 
-fn pickup_item(
+pub(super) fn pickup_item(
     context: &ApiContext,
     vm: &mut Vm,
     args: Args,
@@ -500,7 +522,12 @@ fn pickup_item(
     Ok(0)
 }
 
-fn drop_replace(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+pub(super) fn drop_item(
+    context: &ApiContext,
+    vm: &mut Vm,
+    args: Args,
+    queue: bool,
+) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let slot = owned_item_slot(context, vm, args, id, 1)?;
     let pos = vector::position(vm, vm.arg(args, 2))?;
@@ -517,13 +544,13 @@ fn drop_replace(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
                 slot,
                 target: Target::Pos(pos),
             },
-            queue: false,
+            queue,
         },
     )?;
     Ok(0)
 }
 
-fn delay(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+pub(super) fn delay(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let _ = vector::number(vm, args, 1)?;
     vm.charge_fuel(super::CALL_FUEL)?;

@@ -6,8 +6,9 @@ use luagee::{Args, Lua, LuaError, Value, Vm};
 use super::{
     context::{ApiContext, register_global, register_tagged_globals, register_units},
     globals::distance,
+    null_handles::unit_or_null,
 };
-use crate::{BindingError, vector};
+use crate::{BindingError, state::State, vector};
 
 #[derive(Clone, Copy)]
 enum Query {
@@ -18,7 +19,7 @@ enum Query {
 
 enum Destination {
     Point(Vec2),
-    Unit(EntityId),
+    Unit(Option<EntityId>),
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
@@ -83,9 +84,9 @@ fn squared(a: Vec2, b: Vec2) -> f64 {
 }
 
 fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<usize, LuaError> {
-    let id = context.unit_id(vm, args, 0)?;
+    let id = unit_or_null(context, vm, args, 0)?;
     let destination = match kind {
-        Query::UnitsSquared => Destination::Unit(context.unit_id(vm, args, 1)?),
+        Query::UnitsSquared => Destination::Unit(unit_or_null(context, vm, args, 1)?),
         Query::Location | Query::LocationSquared => {
             Destination::Point(vector::position(vm, vm.arg(args, 1))?)
         }
@@ -99,14 +100,14 @@ fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<u
     };
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(8 + lookups * (unit_lookup + snapshot.players.len() as u64))?;
-    let Some(a) = state.or_stale_unit(vm, state.askable_position(id).map(Some), None)? else {
+    // Dota answers 0 for the null handle and for a unit it cannot see.
+    let Some(a) = locate(&state, vm, id)? else {
         return vm.results(&[Value::Number(0.0)]);
     };
     let b = match destination {
         Destination::Point(point) => point,
         Destination::Unit(id) => {
-            let Some(pos) = state.or_stale_unit(vm, state.askable_position(id).map(Some), None)?
-            else {
+            let Some(pos) = locate(&state, vm, id)? else {
                 return vm.results(&[Value::Number(0.0)]);
             };
             pos
@@ -120,16 +121,28 @@ fn query(context: &ApiContext, vm: &mut Vm, args: Args, kind: Query) -> Result<u
     })])
 }
 
-/// Preserves exact `isqrt64 / 65536.0` rounding and strict non-Workshop `unit()` check.
+/// Where `id` stands as far as this seat may ask, nothing for the null handle.
+fn locate(state: &State, vm: &mut Vm, id: Option<EntityId>) -> Result<Option<Vec2>, LuaError> {
+    let Some(id) = id else { return Ok(None) };
+    state.or_stale_unit(vm, state.askable_position(id).map(Some), None)
+}
+
+/// Preserves exact `isqrt64 / 65536.0` rounding and strict non-Workshop `unit()` check. A Workshop pack may pass
+/// nil, which Dota reads as the null handle and answers with 0.
 fn unit_distance(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let state = context.state.borrow();
     vm.charge_fuel(1 + 2 * crate::state::HANDLE_FUEL)?;
-    let first_id = state.id(vm.arg(args, 0));
-    let second_id = state.id(vm.arg(args, 1));
-    let (Some(first_id), Some(second_id)) = (first_id, second_id) else {
+    let operand = |value: Value| match state.id(value) {
+        Some(id) => Some(Some(id)),
+        None if value == Value::Nil && state.workshop_layout => Some(None),
+        None => None,
+    };
+    let (Some(first_id), Some(second_id)) = (operand(vm.arg(args, 0)), operand(vm.arg(args, 1)))
+    else {
         return Err(vm.error("two unit handles expected"));
     };
-    let pos = |id| {
+    let pos = |id: Option<EntityId>| {
+        let id = id?;
         if state.workshop_layout {
             state.askable(id).then(|| state.position(id)).flatten()
         } else {

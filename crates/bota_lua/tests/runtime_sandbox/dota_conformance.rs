@@ -7,7 +7,7 @@ use bota_lua::{LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn};
 use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 /// A Workshop pack whose `bot_generic.lua` is `source`, loaded for the hero in `slot`.
-fn workshop_team(side: Team, slot: SlotId, hero: HeroId, source: &str) -> LuaTeam {
+pub(crate) fn workshop_team(side: Team, slot: SlotId, hero: HeroId, source: &str) -> LuaTeam {
     let mut modules = ModuleBank::new(SCRIPT_LIMITS);
     modules.prepare_workshop();
     modules
@@ -20,7 +20,7 @@ fn workshop_team(side: Team, slot: SlotId, hero: HeroId, source: &str) -> LuaTea
 }
 
 /// One `Think` of `source` for the Radiant Shadow Fiend at the opening.
-fn think_once(source: &str) -> TeamTurn {
+pub(crate) fn think_once(source: &str) -> TeamTurn {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = workshop_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND, source);
     lua.think(&sessions[0]).expect("think")
@@ -28,7 +28,7 @@ fn think_once(source: &str) -> TeamTurn {
 
 /// Runs `body` inside `Think`, then moves to (1, 2): the move proves the body returned instead of raising.
 #[track_caller]
-fn assert_body_completes(body: &str) {
+pub(crate) fn assert_body_completes(body: &str) {
     let source = format!(
         "function Think()\n local bot = GetBot()\n {body}\n bot:Action_MoveToLocation(Vector(1, 2, 0))\nend"
     );

@@ -6,6 +6,7 @@ mod callback_commits;
 mod census;
 mod deterministic_math;
 mod dota_conformance;
+mod dota_leniency;
 #[cfg(all(feature = "native", target_os = "linux"))]
 mod embedding_statistics;
 #[cfg(all(feature = "native", target_os = "linux"))]

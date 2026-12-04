@@ -36,6 +36,7 @@ mod globals;
 mod lanes;
 mod math;
 mod modifiers;
+mod null_handles;
 pub(crate) mod players;
 mod projectiles;
 pub(crate) mod runes;

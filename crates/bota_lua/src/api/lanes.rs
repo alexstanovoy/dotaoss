@@ -9,7 +9,7 @@ use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
     context::{ApiContext, register_globals},
-    globals::{boolean, bounded_integer, distance, fixed_f64, integer},
+    globals::{boolean, bounded_integer, distance, fixed_f64},
 };
 use crate::{BindingError, state::Snapshot, vector};
 
@@ -34,6 +34,20 @@ pub(super) fn lane_id(lane: i64) -> Option<u8> {
         3 => Some(bota_core::rules::LANE_BOT),
         _ => None,
     }
+}
+
+/// A lane number as Dota reads it: a float cut to an `int`. A number beyond what an `int` holds is undefined in the
+/// engine, so the host refuses it instead of guessing.
+fn lane_number(vm: &mut Vm, args: Args, index: usize) -> Result<i64, LuaError> {
+    let number = vector::number(vm, args, index)?;
+    if number.abs() >= f64::from(i32::MAX) {
+        return Err(vm.arg_error(
+            args,
+            index,
+            "lane within the engine's integer range expected",
+        ));
+    }
+    Ok(number.trunc() as i64)
 }
 
 fn lane_length(line: &[Vec2]) -> f64 {
@@ -65,12 +79,17 @@ fn interpolate(a: Vec2, b: Vec2, fraction: f64) -> Vec2 {
 
 fn location_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let state = context.state.borrow();
-    let lane = integer(vm, args, 0)?;
-    let amount = vector::number(vm, args, 1)?.clamp(0.0, 1.0);
+    let lane = lane_number(vm, args, 0)?;
+    let amount = vector::float(vm, args, 1)?;
     let snapshot = state.snapshot(vm)?;
-    let lane = lane_id(lane)
-        .filter(|&lane| lane < snapshot.map.lanes)
-        .ok_or_else(|| vm.error("lane is not on this map"))?;
+    // Dota truncates the lane number and answers the origin for one that is not a lane. An amount past the lane
+    // clamps to its end, and NaN is past it; one before the lane clamps to its start.
+    let Some(lane) = lane_id(lane).filter(|&lane| lane < snapshot.map.lanes) else {
+        vm.charge_fuel(super::CALL_FUEL)?;
+        let origin = context.vectors.value(vm, [0.0; 3])?;
+        return vm.results(&[origin]);
+    };
+    let amount = if amount < 1.0 { amount.max(0.0) } else { 1.0 };
     vm.charge_fuel(128)?;
     let line = bota_core::lane_polyline(snapshot.map, lane);
     let progress = if state.team == Team::Dire {
@@ -84,13 +103,24 @@ fn location_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<
 }
 
 fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let lane = lane_id(i64::from(bounded_integer(vm, args, 0, 1, 3)?)).expect("checked lane");
+    let lane = lane_number(vm, args, 0)?;
     let position = vector::position(vm, vm.arg(args, 1))?;
     let state = context.state.borrow();
     let map = state.snapshot(vm)?.map;
-    if lane >= map.lanes {
-        return Err(vm.error("lane is not on this map"));
-    }
+    let result = vm.new_table()?;
+    let Some(lane) = lane_id(lane).filter(|&lane| lane < map.lanes) else {
+        // Dota: lane 0 has no progress and no distance; any other number that is not a lane reports no progress at
+        // all (NaN) at a distance that stands for infinity.
+        vm.charge_fuel(super::CALL_FUEL)?;
+        let (amount, distance) = if lane == 0 {
+            (0.0, 0.0)
+        } else {
+            (f64::NAN, NO_LANE_DISTANCE)
+        };
+        vm.raw_set_field(result, b"amount", Value::Number(amount))?;
+        vm.raw_set_field(result, b"distance", Value::Number(distance))?;
+        return vm.results(&[Value::Table(result)]);
+    };
     vm.charge_fuel(128)?;
     let line = bota_core::lane_polyline(map, lane);
     vm.charge_fuel(8 * line.len() as u64)?;
@@ -100,11 +130,13 @@ fn amount_along_lane(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<us
     } else {
         amount
     };
-    let result = vm.new_table()?;
     vm.raw_set_field(result, b"amount", Value::Number(amount))?;
     vm.raw_set_field(result, b"distance", Value::Number(distance.sqrt()))?;
     vm.results(&[Value::Table(result)])
 }
+
+/// What Dota reports as the distance to a lane that does not exist.
+const NO_LANE_DISTANCE: f64 = 100_000.0;
 
 fn front_amount(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let ignore_towers = boolean(vm, args, 2)?;
@@ -128,12 +160,19 @@ fn front(
     } else {
         Team::Dire
     };
-    let lane = lane_id(i64::from(bounded_integer(vm, args, 1, 1, 3)?)).expect("checked lane");
+    let lane = lane_number(vm, args, 1)?;
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
-    if lane >= snapshot.map.lanes {
-        return Err(vm.error("lane is not on this map"));
-    }
+    // Dota truncates the lane number and answers the origin, or no progress, for one that is not a lane.
+    let Some(lane) = lane_id(lane).filter(|&lane| lane < snapshot.map.lanes) else {
+        vm.charge_fuel(super::CALL_FUEL)?;
+        let nothing = if offset.is_some() {
+            context.vectors.value(vm, [0.0; 3])?
+        } else {
+            Value::Number(0.0)
+        };
+        return vm.results(&[nothing]);
+    };
     let front = cached_front(
         vm,
         snapshot,

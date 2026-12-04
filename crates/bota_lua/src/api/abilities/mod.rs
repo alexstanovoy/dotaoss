@@ -883,6 +883,10 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     let mut state = context.state.borrow_mut();
     vm.charge_fuel(state.snapshot.as_ref().map_or(0, |view| view.players.len()) as u64)?;
     state.require_own(vm, id)?;
+    // Dota levels nothing for the null ability.
+    if state.workshop_layout && vm.arg(args, 1) == Value::Nil {
+        return Ok(0);
+    }
     let order = match lookup_ability_arg(vm, args, &state, id)? {
         Some(Identity::Ability { slot, .. }) => Some(Order::Learn { slot }),
         Some(Identity::Talent { slot, .. }) => Some(Order::LearnTalent { talent: slot }),

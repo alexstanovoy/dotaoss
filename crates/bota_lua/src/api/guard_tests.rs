@@ -703,15 +703,14 @@ fn negative_workshop_roster_and_ability_indices_return_sentinels() {
 }
 
 #[test]
-fn random_float_and_vector_are_bounded_and_follow_the_seeded_stream() {
+fn random_vector_is_bounded_and_follows_the_seeded_stream() {
     let source = r#"
-        assert(RandomFloat(-2,-2) == -2)
         local v = RandomVector(55)
         assert(v.z == 0 and math.abs(v.x*v.x + v.y*v.y - 55*55) < 1e-8)
-        local r = RandomFloat(-3, 4)
-        assert(r >= -3 and r < 4)
-        assert(not pcall(RandomFloat, 2, 1) and not pcall(RandomVector, math.huge))
-        return r + v.x
+        local unbounded = RandomVector(0/0)
+        assert(unbounded.x ~= unbounded.x and unbounded.y ~= unbounded.y and unbounded.z ~= unbounded.z)
+        assert(not pcall(RandomVector, '55'))
+        return RandomInt(-3, 4) + v.x
     "#;
     let first = Rig::new(|_, _| {}).run(source).unwrap();
     let second = Rig::new(|_, _| {}).run(source).unwrap();

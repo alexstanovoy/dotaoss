@@ -3,12 +3,11 @@
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::context::{ApiContext, register_named_globals, register_tagged_globals};
-use crate::{BindingError, vector};
+use crate::BindingError;
 
 #[derive(Clone, Copy)]
 enum RandomKind {
     Int,
-    Float,
     Vector,
     Percentage,
 }
@@ -30,7 +29,6 @@ fn install_random(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingErro
         context,
         &[
             ("RandomInt", (RandomKind::Int, random)),
-            ("RandomFloat", (RandomKind::Float, random)),
             ("RandomVector", (RandomKind::Vector, random)),
             ("RollPercentage", (RandomKind::Percentage, random)),
         ],
@@ -51,38 +49,65 @@ fn random_value(
     vm.charge_fuel(super::CALL_FUEL)?;
     match kind {
         RandomKind::Percentage => {
-            let probability = vector::number(vm, args, 0)?.clamp(0.0, 100.0);
+            // Dota rolls against any float: NaN and negative odds never hit, odds above a hundred always do.
+            let probability = engine_number(vm, args, 0)?;
             let yes = draw(vm, random, &[])? * 100.0 < probability;
             vm.results(&[Value::Boolean(yes)])
         }
         RandomKind::Vector => {
-            let length = operand(vm, args, 0)?;
+            let length = engine_number(vm, args, 0)?;
             let angle = draw(vm, random, &[])? * std::f64::consts::TAU;
             let (sine, cosine) = crate::math::sin_cos(angle);
+            // A length that is not a number leaves every component not a number, the height included.
+            let height = if length.is_finite() { 0.0 } else { f64::NAN };
             let vector = context
                 .vectors
-                .value(vm, [length * cosine, length * sine, 0.0])?;
+                .value(vm, [length * cosine, length * sine, height])?;
             vm.results(&[vector])
         }
-        RandomKind::Int | RandomKind::Float => {
-            let (low, high) = if matches!(kind, RandomKind::Int) {
-                let low = super::globals::bounded_integer(vm, args, 0, i32::MIN, i32::MAX)?;
-                let high = super::globals::bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
-                (f64::from(low), f64::from(high))
+        RandomKind::Int => {
+            let low = engine_integer(vm, args, 0)?;
+            let high = engine_integer(vm, args, 1)?;
+            // Source's random stream answers the lower bound for a range that holds no second value, and for one
+            // wider than its own: Dota answered -2147483648 for the whole integer range.
+            let value = if low >= high || i64::from(high) - i64::from(low) >= RANDOM_SPAN {
+                f64::from(low)
             } else {
-                (operand(vm, args, 0)?, operand(vm, args, 1)?)
-            };
-            if low > high {
-                return Err(vm.arg_error(args, 1, "upper bound must be at least the lower bound"));
-            }
-            let value = if matches!(kind, RandomKind::Int) {
-                draw(vm, random, &[Value::Number(low), Value::Number(high)])?
-            } else {
-                low + (high - low) * draw(vm, random, &[])?
+                draw(
+                    vm,
+                    random,
+                    &[
+                        Value::Number(f64::from(low)),
+                        Value::Number(f64::from(high)),
+                    ],
+                )?
             };
             vm.results(&[Value::Number(value)])
         }
     }
+}
+
+/// The widest span `high - low` that the random stream draws inside.
+const RANDOM_SPAN: i64 = 1 << 31;
+
+/// A number as the engine's own functions take it: only a number, never text that reads as one, and NaN and
+/// infinity pass (Dota raised "Parameter type mismatch" for a string, `nil` or a table).
+fn engine_number(vm: &mut Vm, args: Args, index: usize) -> Result<f64, LuaError> {
+    match vm.arg(args, index) {
+        Value::Number(number) => Ok(number),
+        _ => Err(vm.arg_error(args, index, "number expected")),
+    }
+}
+
+/// An `int` parameter fed a float: truncated, past the range of `int` the nearest end, NaN the lowest.
+fn engine_integer(vm: &mut Vm, args: Args, index: usize) -> Result<i32, LuaError> {
+    let number = engine_number(vm, args, index)?;
+    Ok(if number.is_nan() {
+        i32::MIN
+    } else {
+        // `as` saturates for a float too large for the integer.
+        number as i32
+    })
 }
 
 fn draw(vm: &mut Vm, random: Value, arguments: &[Value]) -> Result<f64, LuaError> {
@@ -93,14 +118,6 @@ fn draw(vm: &mut Vm, random: Value, arguments: &[Value]) -> Result<f64, LuaError
     }
 }
 
-fn operand(vm: &mut Vm, args: Args, index: usize) -> Result<f64, LuaError> {
-    let value = vector::number(vm, args, index)?;
-    if value.abs() > f64::from(f32::MAX) {
-        return Err(vm.arg_error(args, index, "engine float within bounds expected"));
-    }
-    Ok(value)
-}
-
 fn extrema(
     _context: &ApiContext,
     vm: &mut Vm,
@@ -108,45 +125,63 @@ fn extrema(
     take_min: bool,
 ) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
-    let left = operand(vm, args, 0)?;
-    let right = operand(vm, args, 1)?;
-    let picked = if (left < right) == take_min {
-        left
-    } else {
-        right
-    };
+    if args.len() != 2 {
+        let name = if take_min { "Min" } else { "Max" };
+        return Err(vm.error(format!(
+            "{name} called with {} arguments - expected 2",
+            args.len()
+        )));
+    }
+    let left = engine_number(vm, args, 0)?;
+    let right = engine_number(vm, args, 1)?;
+    // The engine's own comparison: the second operand answers whenever the test fails, NaN included.
+    let first_wins = if take_min { left < right } else { left > right };
+    let picked = if first_wins { left } else { right };
     vm.results(&[Value::Number(picked)])
 }
 
-#[expect(
-    clippy::float_arithmetic,
-    reason = "finite script utility clamp and linear remapping"
-)]
 fn utility(
     _context: &ApiContext,
     vm: &mut Vm,
     args: Args,
     name: &'static str,
 ) -> Result<usize, LuaError> {
-    let x = vector::number(vm, args, 0)?;
-    let a = vector::number(vm, args, 1)?;
-    let b = vector::number(vm, args, 2)?;
+    let x = engine_number(vm, args, 0)?;
+    let a = engine_number(vm, args, 1)?;
+    let b = engine_number(vm, args, 2)?;
     let value = if name == "Clamp" {
-        if a > b {
-            return Err(vm.error("Clamp minimum exceeds maximum"));
-        }
-        x.clamp(a, b)
+        clamp(x, a, b)
     } else {
-        let c = vector::number(vm, args, 3)?;
-        let d = vector::number(vm, args, 4)?;
-        if a == b {
-            if x >= b { d } else { c }
-        } else {
-            c + ((x - a) / (b - a)).clamp(0.0, 1.0) * (d - c)
-        }
+        let c = engine_number(vm, args, 3)?;
+        let d = engine_number(vm, args, 4)?;
+        remap_clamped(x, a, b, c, d)
     };
-    if !value.is_finite() {
-        return Err(vm.error("numeric result is not finite"));
-    }
     vm.results(&[Value::Number(value)])
+}
+
+/// Dota's `Clamp`: a NaN value passes through unchanged, and the bounds are compared in order, so reversed
+/// bounds give the upper one for a value above it and the lower one otherwise.
+fn clamp(x: f64, low: f64, high: f64) -> f64 {
+    if x < low {
+        low
+    } else if x > high {
+        high
+    } else {
+        x
+    }
+}
+
+/// Dota's `RemapValClamped`: the fraction is clamped like a hardware `min(max(t, 0), 1)`, which turns NaN into 0.
+#[expect(
+    clippy::float_arithmetic,
+    reason = "linear remapping over engine floats"
+)]
+fn remap_clamped(x: f64, a: f64, b: f64, c: f64, d: f64) -> f64 {
+    if a == b {
+        return if x >= b { d } else { c };
+    }
+    let fraction = (x - a) / (b - a);
+    let fraction = if fraction > 0.0 { fraction } else { 0.0 };
+    let fraction = if fraction < 1.0 { fraction } else { 1.0 };
+    c + (d - c) * fraction
 }

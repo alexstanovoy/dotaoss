@@ -30,13 +30,20 @@ pub(crate) fn number(vm: &mut Vm, args: Args, index: usize) -> Result<f64, LuaEr
     Ok(number)
 }
 
+/// A number argument as Dota's float parameters take it: NaN and infinities pass through, only a non-number is
+/// refused.
+pub(crate) fn float(vm: &mut Vm, args: Args, index: usize) -> Result<f64, LuaError> {
+    vm.check_number(args, index)
+}
+
 /// A `Vector` constructor component: as the reference engine, one left out
 /// (or nil) is zero, so `Vector()` is the origin and `Vector(x, y)` lies on the ground.
+/// Components are plain floats, so NaN and infinity stay what the script wrote.
 fn component(vm: &mut Vm, args: Args, index: usize) -> Result<f64, LuaError> {
     if vm.arg(args, index) == Value::Nil {
         return Ok(0.0);
     }
-    number(vm, args, index)
+    float(vm, args, index)
 }
 
 pub(crate) fn read(vm: &mut Vm, value: Value) -> Result<[f64; 3], LuaError> {
@@ -47,9 +54,6 @@ pub(crate) fn read(vm: &mut Vm, value: Value) -> Result<[f64; 3], LuaError> {
 
 impl Vectors {
     pub fn value(self, vm: &mut Vm, value: [f64; 3]) -> Result<Value, LuaError> {
-        if value.iter().any(|number| !number.is_finite()) {
-            return Err(vm.error("Vector components must be finite"));
-        }
         vm.userdata(Vector(value), Some(self.metatable), 0)
     }
 
@@ -169,7 +173,7 @@ fn install_binary_arithmetic(
             let left = vm.arg(args, 0);
             let right = vm.arg(args, 1);
             let unpack = |vm: &mut Vm, value| match value {
-                Value::Number(n) if n.is_finite() => Ok([n; 3]),
+                Value::Number(n) => Ok([n; 3]),
                 _ => read(vm, value),
             };
             let (a, b) = match operation {
@@ -177,7 +181,7 @@ fn install_binary_arithmetic(
                 2 => (unpack(vm, left)?, unpack(vm, right)?),
                 _ => {
                     let left = read(vm, left)?;
-                    let right = number(vm, args, 1)?;
+                    let right = float(vm, args, 1)?;
                     (left, [right; 3])
                 }
             };
@@ -275,14 +279,11 @@ fn vector_method(
                     ],
                 )?,
                 _ => {
-                    let t = number(vm, args, 2)?;
+                    let t = float(vm, args, 2)?;
                     vectors.value(vm, std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t))?
                 }
             }
         }
     };
-    if matches!(value, Value::Number(n) if !n.is_finite()) {
-        return Err(vm.error("Vector result is not finite"));
-    }
     vm.results(&[value])
 }

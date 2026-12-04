@@ -314,7 +314,6 @@ fn structured(data: &[u8]) -> Vec<u8> {
         "GetItemComponents",
         "GetLaneFrontLocation",
         "RandomInt",
-        "RandomFloat",
         "RandomVector",
         "RollPercentage",
         "GetAmountAlongLane",

@@ -933,7 +933,6 @@ fn workshop_global_queries_and_random_draws_pay_their_full_price() {
             ("GetItemComponents", &[key], item),
             ("GetLaneFrontLocation", &[two, two, zero], front + 4),
             ("RandomInt", &[zero, two], 8 + nested),
-            ("RandomFloat", &[zero, two], 8 + nested),
             ("RandomVector", &[two], 8 + nested + 4),
         ],
     );

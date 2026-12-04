@@ -81,21 +81,22 @@ fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     let id = context.receiver(vm, args)?;
     vm.charge_fuel(super::CALL_FUEL)?;
     let raw = string(vm, args, 1)?;
-    if raw.len() > bota_proto::MAX_CHAT_BYTES {
-        return Err(vm.error("chat text exceeds the byte limit"));
-    }
-    let length = raw.len() as u64;
-    let text = match std::str::from_utf8(raw) {
-        Ok(text) => text.to_owned(),
-        Err(_) => return Err(vm.error("chat text must be UTF-8")),
+    // Past the first `SANITIZED_INPUT_BYTES` a text is too long to say whatever follows.
+    let raw = raw[..raw.len().min(SANITIZED_INPUT_BYTES)].to_vec();
+    let workshop = context.state.borrow().workshop_layout;
+    let text = if workshop {
+        vm.charge_fuel(raw.len() as u64 * 2)?;
+        sayable(&raw)
+    } else {
+        Some(strict_text(vm, &raw)?)
     };
-    vm.charge_fuel(length * 2)?;
     let all = boolean(vm, args, 2)?;
-    // Normalize printable padding only; the shared policy rejects control padding too.
-    let text = text.trim_matches(|ch: char| ch.is_whitespace() && !ch.is_control());
-    if bota_core::chat_text_fault(text).is_some() {
-        return Err(vm.error("chat text does not meet transport limits"));
-    }
+    // Dota's call has no failure for what is said: text the transport cannot carry is cut down to what it can, and
+    // nothing is said when nothing is left.
+    let Some(text) = text else {
+        return Ok(0);
+    };
+    let text = text.as_str();
     let line = Line {
         to: if all { Audience::All } else { Audience::Team },
         body: Body::Text(text.to_owned()),
@@ -122,6 +123,75 @@ fn chat(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     state.chat.push(line);
     state.bots[index].last_chat = Some(tick);
     Ok(0)
+}
+
+/// The text as the legacy API takes it: any fault in it is an error.
+fn strict_text(vm: &mut Vm, raw: &[u8]) -> Result<String, LuaError> {
+    if raw.len() > bota_proto::MAX_CHAT_BYTES {
+        return Err(vm.error("chat text exceeds the byte limit"));
+    }
+    vm.charge_fuel(raw.len() as u64 * 2)?;
+    let Ok(text) = std::str::from_utf8(raw) else {
+        return Err(vm.error("chat text must be UTF-8"));
+    };
+    // Normalize printable padding only; the shared policy rejects control padding too.
+    let text = text.trim_matches(|ch: char| ch.is_whitespace() && !ch.is_control());
+    if bota_core::chat_text_fault(text).is_some() {
+        return Err(vm.error("chat text does not meet transport limits"));
+    }
+    Ok(text.to_owned())
+}
+
+/// Bytes of a script's text that are looked at: the transport carries far fewer, and reading all of a large string
+/// would charge a loop's work for nothing.
+const SANITIZED_INPUT_BYTES: usize = 4 * bota_proto::MAX_CHAT_BYTES;
+/// Rounds of removing what the policy faults; each removes at least one kind of character or ends the loop.
+const SANITIZE_ROUNDS: usize = 64;
+
+/// What of a script's text the transport can carry, as Dota treats it: a C string ends at the first NUL, bytes that
+/// are not UTF-8 become the replacement character, characters the policy forbids are dropped, a stack of combining
+/// marks or a text longer than the limits is cut where it passes them, and padding is trimmed. `None` when nothing
+/// is left to say.
+fn sayable(raw: &[u8]) -> Option<String> {
+    use bota_core::TextFault;
+    let raw = &raw[..raw.len().min(SANITIZED_INPUT_BYTES)];
+    let raw = raw.split(|&byte| byte == 0).next().unwrap_or_default();
+    let mut text = String::from_utf8_lossy(raw).into_owned();
+    for _ in 0..SANITIZE_ROUNDS {
+        text = text.trim().to_owned();
+        let Some(fault) = bota_core::chat_text_fault(&text) else {
+            return Some(text);
+        };
+        match fault {
+            TextFault::Empty => return None,
+            TextFault::Untrimmed => {}
+            TextFault::Forbidden(character) => text.retain(|other| other != character),
+            TextFault::TooLong => {
+                let end = text.floor_char_boundary(bota_proto::MAX_CHAT_BYTES);
+                text.truncate(end);
+            }
+            fault @ (TextFault::TooManyGraphemes | TextFault::Stacked) => {
+                text = longest_prefix_without(&text, fault);
+            }
+        }
+    }
+    None
+}
+
+/// The longest prefix of `text`, by characters, that does not have `fault`; a prefix of a text has the faults of
+/// its own, so the search is a bisection.
+fn longest_prefix_without(text: &str, fault: bota_core::TextFault) -> String {
+    let boundaries: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+    let (mut sound, mut faulty) = (0, boundaries.len());
+    while faulty - sound > 1 {
+        let middle = sound + (faulty - sound) / 2;
+        if bota_core::chat_text_fault(text[..boundaries[middle]].trim()) == Some(fault) {
+            faulty = middle;
+        } else {
+            sound = middle;
+        }
+    }
+    text[..boundaries.get(sound).copied().unwrap_or(0)].to_owned()
 }
 
 fn ping(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

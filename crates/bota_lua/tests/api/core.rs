@@ -86,9 +86,11 @@ fn vectors_are_typed_immutable_and_round_trip_through_an_order() {
             assert(v:Lerp(Vector(5,6,0),0.5) == Vector(4,5,0))
             assert(math.abs(v:Normalized():Length()-1) < 1e-12)
             assert(not pcall(function() v.x = 7 end))
-            assert(not pcall(Vector,0/0,1,2))
-            assert(not pcall(Vector,math.huge,1,2))
-            assert(not pcall(function() return v/0 end))
+            -- Dota's vectors hold plain floats: NaN and infinity pass through, and a division by zero is infinite.
+            local not_a_number = Vector(0/0,1,2)
+            assert(not_a_number.x ~= not_a_number.x and not_a_number.y == 1 and not_a_number.z == 2)
+            assert(Vector(math.huge,1,2).x == math.huge)
+            assert(Vector(1,2,3)/0 == Vector(math.huge,math.huge,math.huge))
             GetBot():Action_MoveToLocation(GetBot():GetLocation())
         end
     "#,
