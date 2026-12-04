@@ -57,11 +57,8 @@ fn venomancer_l1_stats_match_replay() {
     let st = stats_of(&f.world, f.hero);
     assert_eq!(st.move_speed, Fixed::from_int(280));
     assert_eq!(st.max_mana, Fixed::from_int(303));
-    assert!(
-        (46..=49).contains(&st.damage),
-        "L1 Universal damage should be in 46..=49, got {}",
-        st.damage
-    );
+    // `AttackDamageMin` 18 + 0.45 of every attribute (19 + 25 + 19): 28.35.
+    assert_eq!(st.damage, 46, "L1 Universal damage");
 }
 
 #[test]

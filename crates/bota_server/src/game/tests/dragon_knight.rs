@@ -44,13 +44,15 @@ fn dragon_knight_spawn_stats_and_dragon_blood_innate() {
     assert_eq!(s1.attributes.agility, Fixed::from_int(14));
     assert_eq!(s1.attributes.intelligence, Fixed::from_int(18));
     // Base armor (0) + AGI armor (14/6 = 2.333) + L1 Dragon Blood (2.0 + 0.5 = 2.5) = 4.833
-    assert!(s1.armor > Fixed::from_ratio(48, 10));
+    let close = |armor: Fixed, expected: f32| (armor.to_f32() - expected).abs() < 1e-3;
+    assert!(close(s1.armor, 14.0 / 6.0 + 2.5), "{}", s1.armor);
     assert_eq!(f.world.carried_level(f.hero, Ab::DRAGON_BLOOD), 1);
 
     // Level 10 increases Dragon Blood to 2.0 + 0.5 * 10 = 7.0 armor and 7.0 HP regen.
     set_dk_skills(&mut f, 10, 0, 0, 0, 0);
     let s10 = f.world.stats.get(f.hero).copied().unwrap();
-    assert!(s10.armor > s1.armor + Fixed::from_int(4));
+    let agility = s10.attributes.agility.to_f32();
+    assert!(close(s10.armor, agility / 6.0 + 7.0), "{}", s10.armor);
 
     // Break disables Dragon Blood armor and HP regen.
     f.world

@@ -151,8 +151,12 @@ fn telekinesis_impact_stuns_nearby_enemies_but_not_the_thrown_unit() {
         TELEKINESIS,
         Target::Unit(wire_id(f.foe)),
     );
-    f.step(60);
-    assert!(f.has_effect(near, Ef::TELEKINESIS_STUN));
+    let mut waited = 0;
+    while !f.has_effect(near, Ef::TELEKINESIS_STUN) {
+        assert!(waited < 60, "the lifted unit lands");
+        f.step(1);
+        waited += 1;
+    }
     assert!(!f.has_effect(f.foe, Ef::TELEKINESIS_STUN));
     let stun = f
         .world
@@ -162,10 +166,11 @@ fn telekinesis_impact_stuns_nearby_enemies_but_not_the_thrown_unit() {
             on.active()
                 .find(|held| held.kind.effect_id() == Ef::TELEKINESIS_STUN)
         })
-        .and_then(|held| held.ticks_left)
+        .map(|held| (held.ticks_left, held.ticks_total))
         .expect("timed stun");
-    // Rank 4 stuns for 1.5 s; a few ticks have run since the landing.
-    assert!(stun <= 45 && stun > 30, "{stun}");
+    // Rank 4 `stun_duration` 1.5 s (45 ticks) lengthened 4% by Curiosity's debuff amplification,
+    // as the lift's 51 ticks are to 53, whole on the landing's tick.
+    assert_eq!(stun, (Some(47), Some(47)));
 }
 
 #[test]

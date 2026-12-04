@@ -171,6 +171,7 @@ fn escape_act_untargetability_magic_resist_leash_and_scepter_explosion() {
     assert!(!fx.has_effect(fx.foe, EffectId::RINGMASTER_ESCAPE_ACT));
 
     // Stun ally first; L25L strong dispels it and grants magic resistance and flight.
+    let base_mr = stats_of(&fx.world, ally).magic_resist_bp;
     super::support::put_from(&mut fx.world, ally, ModifierKind::Stunned, fx.foe, 90);
     fx.cast(0, ESCAPE_ACT, Target::Unit(wire_id(ally)));
     fx.step(15);
@@ -179,7 +180,8 @@ fn escape_act_untargetability_magic_resist_leash_and_scepter_explosion() {
     let st = stats_of(&fx.world, ally);
     assert!(!st.invulnerable);
     assert!(fx.world.is_escape_boxed(ally));
-    assert!(st.magic_resist_bp > 8000);
+    // Level 4 `magic_resist` 80, stacked on the ally's own.
+    assert_eq!(st.magic_resist_bp, 10_000 - (10_000 - base_mr) * 20 / 100);
     let boxed_hp = fx.hp(ally);
     super::hero_harness::push_attack_hit(&mut fx.world, fx.foe, ally, 100);
     fx.step(1);

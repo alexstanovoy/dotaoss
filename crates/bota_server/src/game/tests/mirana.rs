@@ -98,8 +98,9 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
         }
         f.step(1);
     }
-    assert!(
-        (298..=300).contains(&cooldown_left(&f)),
+    assert_eq!(
+        cooldown_left(&f),
+        300,
         "L10R -2s CD must reduce the cast's cooldown to 10s"
     );
     f.step(41);

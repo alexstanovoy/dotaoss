@@ -66,10 +66,14 @@ fn every_tier_stands_and_shoots_as_in_seven_forty_one() {
         }
         // The shot landing on the first tick counted opens the window.
         let in_window = shots.len() - 1;
-        for pair in shot_ticks.windows(2) {
+        // 0.9 BAT / 110 AS: a shot every 270 / 11 ticks, each on the tick before or after its
+        // exact time, never drifting.
+        for (k, at) in shot_ticks.iter().enumerate() {
+            let since = (at - shot_ticks[0]) as usize;
+            let exact = k * 270;
             assert!(
-                (24..=25).contains(&(pair[1] - pair[0])),
-                "tier {tier}: 0.9 BAT / 110 AS requires 24 or 25 ticks, got {pair:?}"
+                since * 11 <= exact + 10 && exact <= since * 11 + 10,
+                "tier {tier}: shot {k} {since} ticks after the first, exactly {k} * 270 / 11"
             );
         }
         assert!(

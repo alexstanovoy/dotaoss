@@ -351,10 +351,7 @@ fn artifact03_kobold_cup_hastens_allies_within_its_radius_for_its_duration() {
     let expected = Fixed {
         raw: before.raw * value(cup, "movespeed_pct") / 100,
     };
-    assert!(
-        (gain - expected).raw.abs() <= 64,
-        "gain {gain:?} of {expected:?}"
-    );
+    assert_eq!(gain, expected);
     let seconds = value(cup, "buff_duration") as u32;
     run_ticks(&mut world, seconds * rules::TICKS_PER_SECOND);
     assert!(!wears(&world, near, effect), "it wears off");
@@ -367,18 +364,11 @@ fn artifact03_kobold_cup_costs_its_mana_and_waits_its_cooldown() {
     pools(&mut world, 100, 100);
     let mana = world.mana.get(hero).expect("mana").mana;
     give(&mut world, RADIANT, neutral_use(Target::None));
-    let spent = (mana - world.mana.get(hero).expect("mana").mana).to_int();
+    let spent = mana - world.mana.get(hero).expect("mana").mana;
     let def = item_def(cup).expect("cup");
-    assert!(
-        (def.mana_cost - 1..=def.mana_cost).contains(&spent),
-        "spent {spent}"
-    );
+    assert_eq!(spent, Fixed::from_int(def.mana_cost), "its mana cost, from a full pool");
     let wait = neutral_stack(&world, hero).cooldown;
-    assert!(
-        (def.cooldown - 2..=def.cooldown).contains(&wait),
-        "waits {wait} of {}",
-        def.cooldown
-    );
+    assert_eq!(wait, def.cooldown, "the whole cooldown on the use's tick");
 }
 
 #[test]
@@ -549,10 +539,7 @@ fn artifact07_ash_legion_shield_slows_only_its_user() {
     run_ticks(&mut world, 2);
     let lost = hero_before - world.stats.get(hero).expect("stats").move_speed;
     let expected = Fixed::from_int(value(shield, "slow"));
-    assert!(
-        (lost - expected).raw.abs() <= 64,
-        "lost {lost:?} of {expected:?}"
-    );
+    assert_eq!(lost, expected);
     assert_eq!(
         world.stats.get(near_owned).expect("stats").move_speed,
         creep_before
@@ -611,10 +598,7 @@ fn artifact07_ash_legion_shield_waits_its_cooldown_and_lapses_after_its_duration
     give(&mut world, RADIANT, neutral_use(Target::None));
     let wait = neutral_stack(&world, hero).cooldown;
     let def = item_def(shield).expect("shield");
-    assert!(
-        (def.cooldown - 2..=def.cooldown).contains(&wait),
-        "waits {wait}"
-    );
+    assert_eq!(wait, def.cooldown, "the whole cooldown on the use's tick");
     assert_eq!(
         world.validate_order(RADIANT, None, &neutral_use(Target::None)),
         Err(RejectReason::OnCooldown)
@@ -1614,7 +1598,12 @@ fn safety_bubble_lets_its_wearers_own_damage_through_and_keeps_its_rearm_clock()
     world.push_hit(Some(hero), hero, 40, DamageKind::Pure, None);
     world.step();
     assert_eq!(bubble(&world), before);
-    assert!(world.health.get(hero).expect("hp").hp <= hp - Fixed::from_int(39));
+    // At full health the tick mends nothing before the blow.
+    assert_eq!(
+        world.health.get(hero).expect("hp").hp,
+        hp - Fixed::from_int(40),
+        "its wearer's own 40 Pure lands whole"
+    );
 }
 
 /// A hit past 21.47 million hit points no longer fits `i32` in hundredths; the soak takes it in

@@ -100,7 +100,11 @@ fn blade_fury_start_and_end_dispel_debuff_immunity_aoe_dot_scepter_attacks_and_l
         spinning.spell_immune,
         "Blade Fury must grant Debuff Immunity"
     );
-    assert!(spinning.magic_resist_bp >= 8_500 && spinning.magic_resist_bp > base_mr);
+    // `immunity_resist` 80, stacked on the base resistance.
+    assert_eq!(
+        spinning.magic_resist_bp,
+        10_000 - (10_000 - base_mr) * (100 - 80) / 100
+    );
     assert_eq!(spinning.move_speed, base_ms + Fixed::from_int(45));
 
     // Attach a dormant basic-dispellable debuff while spinning and verify Blade Fury's end dispel

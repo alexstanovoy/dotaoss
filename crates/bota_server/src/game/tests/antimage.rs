@@ -23,6 +23,28 @@ fn mp(fx: &HeroTestFixture, unit: Entity) -> Fixed {
     fx.world.mana.get(unit).expect("mana").mana
 }
 
+/// The health `target` loses to `ability` over the next `ticks` ticks.
+fn dealt_over(world: &mut crate::game::World, ticks: u32, target: Entity, ability: AbilityId) -> i32 {
+    let target = wire_id(target);
+    (0..ticks)
+        .flat_map(|_| world.advance_trusted(&[]))
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target: on,
+                inflictor: Some(bota_proto::Inflictor::Ability(with)),
+                amount,
+                ..
+            } if on == target && with == ability => Some(amount),
+            _ => None,
+        })
+        .sum()
+}
+
+/// Magic resistance `bp` stacked with a `pct` percent source, as Dota multiplies them.
+fn stacked_resistance(bp: i32, pct: i32) -> i32 {
+    10_000 - (10_000 - bp) * (100 - pct) / 100
+}
+
 #[test]
 fn antimage_base_stats_innate_persecutor_and_stat_talents() {
     let mut fx = am_fixture(150);
@@ -82,18 +104,17 @@ fn antimage_base_stats_innate_persecutor_and_stat_talents() {
 fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     let mut fx = am_fixture(150);
     fx.set_level_and_skills(fx.hero, 10, [4, 4, 0, 0]);
-    let foe_max_mp = stats_of(&fx.world, fx.foe).max_mana.to_int();
-    let mp0 = mp(&fx, fx.foe).to_int();
+    let foe_max = stats_of(&fx.world, fx.foe).max_mana;
+    let foe_max_mp = foe_max.to_int();
+    let regen = stats_of(&fx.world, fx.foe).mana_regen;
+    let mp0 = mp(&fx, fx.foe);
 
-    // L4 Mana Break: burns 40 + 4.5% of max_mana.
+    // L4 Mana Break: burns `mana_per_hit` 40 + `mana_per_hit_pct` 4.5% of max_mana; the tick after
+    // the blow mends one tick of regeneration.
     push_attack_hit(&mut fx.world, fx.hero, fx.foe, 10);
     fx.step(1);
-    let burned1 = mp0 - mp(&fx, fx.foe).to_int();
-    let expected_burn = 40 + foe_max_mp * 45 / 1000;
-    assert!(
-        (burned1 - expected_burn).abs() <= 1,
-        "burned1={burned1}, expected={expected_burn}"
-    );
+    let expected_burn = Fixed::from_int(40) + foe_max.mul_ratio(45, 1000);
+    assert_eq!(mp(&fx, fx.foe), mp0 - expected_burn + regen);
 
     // P1 #1: Under Debuff Immunity (BKB), Mana Break & Persecutor do not burn mana or slow.
     fx.world.dispel(fx.foe, Dispel::Debuffs, DispelPower::Basic);
@@ -143,12 +164,9 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     fx.step(1);
     assert!(!fx.has_effect(fx.hero, EffectId::EMPOWERED_MANA_BREAK));
     assert!(fx.has_effect(fx.foe, EffectId::EMPOWERED_MANA_BREAK_DEBUFF));
-    let emp_burned = foe_max_mp - mp(&fx, fx.foe).to_int();
-    let expected_emp = 40 + foe_max_mp * 260 / 1000;
-    assert!(
-        (emp_burned - expected_emp).abs() <= 2,
-        "emp_burned={emp_burned}, expected_emp={expected_emp}"
-    );
+    // 40 + (4.5 + 1.5 Scepter) % + `empowered_max_burn_pct` 20 %; the debuff stops regeneration.
+    let expected_emp = Fixed::from_int(40) + foe_max.mul_ratio(260, 1000);
+    assert_eq!(mp(&fx, fx.foe), foe_max - expected_emp);
 
     // Undispellable by Strong Dispel, locks mana regen to 0, and blocks refill_pools mana gain;
     // while BKB suppresses the mana lock so refill_pools works under Debuff Immunity.
@@ -194,15 +212,14 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
         })
         .unwrap();
     fx.world.transform.get_mut(fx.hero).unwrap().pos = Vec2::from_ints(7000, 9000);
-    fx.world.mana.get_mut(fx.foe).unwrap().mana = Fixed::from_int(foe_max_mp);
+    fx.world.mana.get_mut(fx.foe).unwrap().mana = foe_max;
     push_attack_hit(&mut fx.world, ill, fx.foe, 10);
     fx.step(1);
-    let ill_burned = foe_max_mp - mp(&fx, fx.foe).to_int();
-    let normal_scepter_burn = 40 + foe_max_mp * 60 / 1000;
-    assert!(
-        (ill_burned - normal_scepter_burn / 4).abs() <= 2,
-        "ill_burned={ill_burned}, expected={}",
-        normal_scepter_burn / 4
+    // `illusion_percentage` 25 of 40 + (4.5 + 1.5 Scepter) %; regeneration is still locked.
+    let normal_scepter_burn = Fixed::from_int(40) + foe_max.mul_ratio(60, 1000);
+    assert_eq!(
+        mp(&fx, fx.foe),
+        foe_max - normal_scepter_burn.mul_ratio(25, 100)
     );
 }
 
@@ -217,7 +234,8 @@ fn empowered_mana_break_on_a_two_thousand_mana_foe_deals_sixty_five_percent_of_t
         super::hero_harness::give_item_key(&mut fx.world, fx.foe, slot, "item_soul_booster");
     }
     let foe_max = stats_of(&fx.world, fx.foe).max_mana;
-    assert!(foe_max >= Fixed::from_int(2000), "{foe_max}");
+    // Pudge: `StatusMana` 75 + 16 intelligence * 12 + five Soul Boosters' `bonus_mana` 425.
+    assert_eq!(foe_max, Fixed::from_int(75 + 16 * 12 + 5 * 425));
     grant_scepter(&mut fx.world, fx.hero);
     let am_pos = fx.pos(fx.hero);
     fx.cast(0, BLINK, Target::Pos(am_pos + Vec2::from_ints(200, 0)));
@@ -239,11 +257,7 @@ fn empowered_mana_break_on_a_two_thousand_mana_foe_deals_sixty_five_percent_of_t
     let events: Vec<_> = (0..2).flat_map(|_| fx.world.advance_trusted(&[])).collect();
     let burned = foe_max - mp(&fx, fx.foe);
     let expected = Fixed::from_int(40) + foe_max.mul_ratio(260, 1000);
-    assert!(
-        (burned - expected).abs() <= Fixed::ONE,
-        "{burned} of {expected}"
-    );
-    assert!(burned > Fixed::from_int(504), "{burned}");
+    assert_eq!(burned, expected);
     let dealt = super::hero_harness::damage_from(
         &events,
         fx.hero,
@@ -314,19 +328,18 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
     fx.set_level_and_skills(lion, 12, [4, 4, 0, 2]);
     fx.set_level_and_skills(pa, 12, [4, 4, 0, 2]);
     let l4_mr = stats_of(&fx.world, fx.hero).magic_resist_bp;
-    assert!(
-        l4_mr > base_mr + 2000,
-        "L4 Counterspell adds 35% passive MR"
-    );
+    assert!(l4_mr > base_mr, "L4 Counterspell adds 35% passive MR");
 
     // L15 +10% Counterspell Magic Resistance talent (slot 2) & Break disables passive MR.
     assert!(fx.world.learn_talent(fx.hero, TalentSlot(2)));
     fx.step(1);
     let tal_mr = stats_of(&fx.world, fx.hero).magic_resist_bp;
-    assert!(tal_mr > l4_mr);
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, lion, 10);
     fx.world.refresh_stats();
-    assert!(stats_of(&fx.world, fx.hero).magic_resist_bp < l4_mr);
+    let broken_mr = stats_of(&fx.world, fx.hero).magic_resist_bp;
+    // `magic_resistance` 35 at level 4, + 10 from special_bonus_unique_antimage_4.
+    assert_eq!(l4_mr, stacked_resistance(broken_mr, 35));
+    assert_eq!(tal_mr, stacked_resistance(broken_mr, 45));
     fx.step(12);
 
     // L10 +25% Reflected Debuff Duration talent (slot 1).
@@ -346,10 +359,7 @@ fn assert_counterspell_reflection(fx: &mut HeroTestFixture, lion: Entity) {
     fx.step(1);
     assert!(fx.has_effect(fx.hero, EffectId::COUNTERSPELL));
     let cd = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(COUNTERSPELL)].cooldown;
-    assert!(
-        (88..=90).contains(&cd),
-        "L4 Counterspell CD is 3.0s (90t), got {cd}"
-    );
+    assert_eq!(cd, 90 - 1, "L4 Counterspell CD is 3.0s (90t), one tick after the cast");
 
     fx.cast(2, 1, Target::Unit(wire_id(fx.hero)));
     fx.step(5);
@@ -374,9 +384,11 @@ fn assert_counterspell_reflection(fx: &mut HeroTestFixture, lion: Entity) {
         .find(|m| m.kind.effect_id() == EffectId::LION_VOODOO)
         .and_then(|m| m.ticks_left)
         .unwrap();
-    assert!(
-        lion_hex_ticks >= 98,
-        "expected +25% reflected hex duration, got {lion_hex_ticks}"
+    // Hex `duration` 3.2 s at level 4, +25% from special_bonus_unique_antimage_7: 4 s, five ticks on.
+    assert_eq!(
+        lion_hex_ticks,
+        120 - 5,
+        "expected +25% reflected hex duration"
     );
 }
 
@@ -476,10 +488,9 @@ fn antimage_mana_void_ministun_aoe_bkb_single_widening_linkens_lotus_and_talents
         "enemy at 640u must not be hit (no double AoE widening)"
     );
     let mv_cd = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(MANA_VOID)].cooldown;
-    assert!(
-        (585..=600).contains(&mv_cd),
-        "Mana Void CD with -50s talent={mv_cd}"
-    );
+    // Level 3 `AbilityCooldown` 70 - 50 (special_bonus_unique_antimage_2): 600 ticks from the
+    // cast, which lands 9 ticks (0.3 s cast point) after the order, three of the 12 ticks ago.
+    assert_eq!(mv_cd, 600 - 3, "Mana Void CD with -50s talent");
 
     // Linken's Sphere blocks Mana Void on cast; Lotus Orb reflects it onto Anti-Mage.
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[usize::from(MANA_VOID)].cooldown = 0;
@@ -487,20 +498,27 @@ fn antimage_mana_void_ministun_aoe_bkb_single_widening_linkens_lotus_and_talents
     fx.step(20);
     let foe_hp1 = fx.hp(fx.foe);
     fx.cast(0, MANA_VOID, Target::Unit(wire_id(fx.foe)));
-    fx.step(12);
-    assert!(fx.hp(fx.foe) >= foe_hp1, "Linken's blocked Mana Void");
+    let foe = fx.foe;
+    assert_eq!(
+        dealt_over(&mut fx.world, 12, foe, AbilityId::MANA_VOID),
+        0,
+        "Linken's blocked Mana Void"
+    );
+    assert!(fx.hp(fx.foe) >= foe_hp1);
 
     // Lotus Orb reflection while Linken's is on cooldown.
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[usize::from(MANA_VOID)].cooldown = 0;
     give_item(&mut fx.world, fx.foe, SlotId(1), ItemId::LOTUS_ORB);
+    // The first Mana Void left the foe without the mana Lotus Orb costs.
+    fx.world.fill_pools(fx.foe);
     fx.use_item_on(1, 1, fx.foe);
     fx.step(2);
+    assert!(fx.wears(fx.foe, ModifierKind::EchoShell), "Lotus Orb is up");
     fx.world.mana.get_mut(fx.hero).unwrap().mana = Fixed::from_int(250);
-    let am_hp0 = fx.hp(fx.hero);
     fx.cast(0, MANA_VOID, Target::Unit(wire_id(fx.foe)));
-    fx.step(12);
+    let hero = fx.hero;
     assert!(
-        fx.hp(fx.hero) < am_hp0,
+        dealt_over(&mut fx.world, 12, hero, AbilityId::MANA_VOID) > 0,
         "Lotus Orb reflected Mana Void back onto Anti-Mage"
     );
 

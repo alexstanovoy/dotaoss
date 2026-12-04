@@ -35,7 +35,7 @@ fn hand_of_midas_backpack_swap_preserves_recharge_and_ticks_at_half_rate() {
     let restore = item_def(ItemId::HAND_OF_MIDAS)
         .expect("midas def")
         .charge_restore_ticks as u16;
-    assert!(restore > 300, "Midas recharge must exceed 10s");
+    assert_eq!(restore, 90 * 30, "`AbilityChargeRestoreTime` 90 s");
 
     // Spend the initial charge (1 -> 0).
     let mut events = Vec::new();

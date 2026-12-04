@@ -63,7 +63,7 @@ fn undying_spawn_stats_and_ceaseless_dirge_innate_respawn() {
     f.step(1);
 
     // Ceaseless Dirge sets respawn_left to 60 ticks (2.0s) and goes on cooldown (480s = 14400 ticks).
-    assert!(f.world.seats[0].respawn_left <= 60);
+    assert_eq!(f.world.seats[0].respawn_left, 60, "`respawn_delay` 2.0 s");
     let cd = f
         .world
         .abilities
@@ -152,7 +152,8 @@ fn decay_hero_str_steal_creep_double_damage_scepter_and_str_floor_clamp() {
     }
     let foe_stats = f.world.stats.get(f.foe).copied().unwrap();
     assert_eq!(foe_stats.attributes.strength, Fixed::ONE);
-    assert!(foe_stats.max_hp >= Fixed::from_int(200));
+    // One point of strength left: the base `StatusHealth` 200 + 20 for it (Pudge's 25 make 700).
+    assert_eq!(foe_stats.max_hp, Fixed::from_int(200 + 20));
     assert_eq!(
         f.world.stats.get(f.hero).unwrap().attributes.strength,
         u_str_before + Fixed::from_int(44)
@@ -211,12 +212,14 @@ fn soul_rip_enemy_nuke_bkb_ally_heal_and_tombstone_pip_heal() {
     // Cast Soul Rip on wounded allied hero to heal them.
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, (-120, 0));
     f.world.health.get_mut(ally).unwrap().hp = Fixed::from_int(100);
+    let regen = f.world.stats.get(ally).unwrap().hp_regen;
     assert!(
         f.world
             .cast_soul_rip(f.hero, 3, Target::Unit(wire_id(ally)))
     );
     f.step(1);
-    assert!(f.hp(ally) > Fixed::from_int(100));
+    // 50 for each unit about the ally: the four creeps and the enemy hero.
+    assert_eq!(f.hp(ally), Fixed::from_int(100 + 5 * 50) + regen);
 
     // Cast Soul Rip on damaged allied Tombstone to heal it by 4 pips (16 pip quarters).
     let tomb = f

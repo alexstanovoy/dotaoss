@@ -188,12 +188,10 @@ fn paralyzing_cask_lone_target_no_double_hit_non_disjointable_and_talents() {
     fx.cast(0, Q_CASK, Target::Unit(wire_id(fx.foe)));
     // Wait past 0.2s cast point (6 ticks) so projectile is in flight, then Blink foe away.
     fx.step(8);
-    // Verify L15L -3s cooldown applied (20s -> 17s = 510 ticks, minus ~2 ticks elapsed).
+    // L15L -3s cooldown (20s -> 17s = 510 ticks), set as the cast point ends 6 ticks after the
+    // order: two ticks ago.
     let cd = fx.world.abilities.get(fx.hero).expect("book").slots[usize::from(Q_CASK)].cooldown;
-    assert!(
-        (500..=510).contains(&cd),
-        "L15L talent must cut L1 Cask CD from 600 to 510 ticks, got {cd}"
-    );
+    assert_eq!(cd, 510 - 2, "L15L talent must cut L1 Cask CD from 600 to 510 ticks");
 
     fx.order(
         1,

@@ -111,9 +111,22 @@ fn tinker_laser_pure_damage_blind_scepter_shrink_ray_l25_aoe_and_linkens() {
         fx.world
             .begin_ability(fx.hero, AbilitySlot(LASER), Target::Unit(wire_id(fx.foe)),)
     );
-    fx.step(1);
+    let events = fx.world.advance_trusted(&[]);
     let first_loss = hp_before - fx.hp(fx.foe);
-    assert!((first_loss.to_int() - 350 - hp_before.to_int() * 9 / 100).abs() <= 1);
+    // `laser_damage` 300 + 50 (special_bonus_unique_tinker) Pure, and Scepter's
+    // `scepter_reduction_pct` 9 of the health off the maximum.
+    assert_eq!(
+        super::hero_harness::damage_from(
+            &events,
+            fx.hero,
+            fx.foe,
+            Some(Inflictor::Ability(AbilityId::LASER))
+        ),
+        Some(350)
+    );
+    // 154.8 has no exact Q16.16 form: one raw unit of rounding either way.
+    let expected = Fixed::from_int(350) + hp_before.mul_ratio(9, 100);
+    assert!((first_loss - expected).raw.abs() <= 1, "{first_loss} of {expected}");
     assert!(fx.has_effect(fx.foe, EffectId::TINKER_LASER_BLIND));
     assert!(fx.has_effect(fx.foe, EffectId::TINKER_SHRINK_RAY));
     assert!(

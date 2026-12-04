@@ -60,7 +60,9 @@ fn assert_dagger_bkb_and_triple_strike(fx: &mut HeroTestFixture, dmg1: i32) {
     fx.cast(0, DAGGER, Target::Unit(wire_id(fx.foe)));
     fx.step(12);
     let cd = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(DAGGER)].cooldown;
-    assert!(cd <= 105, "Stifling Dagger CD reduced to <= 105t, got {cd}");
+    // `AbilityCooldown` 6 - 2.5 (special_bonus_unique_phantom_assassin_7): 105 ticks from the cast,
+    // which lands 9 ticks (0.3 s cast point) after the order, three of the 12 ticks ago.
+    assert_eq!(cd, 105 - 3, "Stifling Dagger CD reduced to 105t");
     fx.step(10);
     assert_eq!(stats_of(&fx.world, fx.foe).move_speed, ms_bkb);
     let dmg2 = (hp1 - fx.hp(fx.foe)).to_int();

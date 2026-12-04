@@ -1,6 +1,6 @@
 //! End-to-end tests for Slark (`npc_dota_hero_slark`) in Dota 7.42.
 
-use bota_core::{ModifierKind, Talent, rules};
+use bota_core::{ModifierKind, Talent};
 use bota_proto::{
     AbilityId, AbilitySlot, Angle, DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId,
     Target, Team, Vec2,
@@ -139,11 +139,9 @@ fn slark_pounce_leaps_latches_leashes_clamps_movement_and_blocks_blink() {
         queue: false,
         seq: 0,
     }]);
-    assert!(
-        f.world
-            .pos(f.foe)
-            .expect("foe pos")
-            .within(anchor, rules::units(50)),
+    assert_eq!(
+        f.world.pos(f.foe).expect("foe pos"),
+        anchor,
         "Pounce leash blocks Blink Dagger"
     );
 
@@ -156,9 +154,10 @@ fn slark_pounce_leaps_latches_leashes_clamps_movement_and_blocks_blink() {
     );
     f.step(60);
     let after = f.world.pos(f.foe).expect("foe pos");
-    assert!(
-        after.within(anchor, rules::units(rules::POUNCE_LEASH_RADIUS + 2)),
-        "leashed foe stays within 400 radius of anchor"
+    assert_eq!(
+        after,
+        anchor + Vec2::from_ints(400, 0),
+        "leashed foe stops at `leash_radius` 400 from the anchor"
     );
 }
 
@@ -179,20 +178,20 @@ fn slark_pounce_scepter_grants_two_charges_and_longer_distance() {
         "Scepter Pounce completes 900u leap in 0.75s (23 ticks at 1200 u/s)"
     );
     let after_first = f.world.pos(f.hero).expect("pos");
-    let dist1 = (after_first.x - start.x).to_int();
-    assert!(
-        (895..=905).contains(&dist1),
-        "Scepter Pounce leaps ~900 units in 0.75s, got {dist1}"
+    assert_eq!(
+        after_first,
+        start + Vec2::from_ints(900, 0),
+        "Scepter Pounce leaps `pounce_distance_scepter` 900"
     );
 
     // 2nd charge is immediately ready!
     f.cast(0, w, Target::None);
     f.step(23);
     let after_second = f.world.pos(f.hero).expect("pos");
-    let dist2 = (after_second.x - after_first.x).to_int();
-    assert!(
-        (895..=905).contains(&dist2),
-        "Scepter 2nd Pounce charge leaps ~900 units in 0.75s, got {dist2}"
+    assert_eq!(
+        after_second,
+        after_first + Vec2::from_ints(900, 0),
+        "Scepter 2nd Pounce charge leaps 900 units"
     );
 }
 

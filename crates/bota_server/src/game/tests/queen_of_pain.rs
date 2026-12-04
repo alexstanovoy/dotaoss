@@ -29,6 +29,27 @@ fn grant_shard(world: &mut World, slot: usize) {
     world.refresh_stats();
 }
 
+/// The events of the next `ticks` ticks.
+fn run(world: &mut World, ticks: u32) -> Vec<crate::game::Event> {
+    (0..ticks).flat_map(|_| world.advance_trusted(&[])).collect()
+}
+
+/// The health `target` lost to `ability` in `events`.
+fn lost_to(events: &[crate::game::Event], target: Entity, ability: AbilityId) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target: on,
+                inflictor: Some(bota_proto::Inflictor::Ability(with)),
+                amount,
+                ..
+            } if on == wire_id(target) && with == ability => Some(amount),
+            _ => None,
+        })
+        .sum()
+}
+
 #[test]
 fn qop_succubus_and_level_25_scaling() {
     let (mut world, qop, _) = qop_arena(400);
@@ -333,10 +354,10 @@ fn blink_overshoot_min_range_root_disable_disjoint_and_l25_cooldown() {
         world.advance_trusted(&[]);
     }
     let landed = world.pos(qop).expect("pos");
-    let moved = (landed.x - start.x).to_int();
-    assert!(
-        (1250..=1305).contains(&moved),
-        "Blink overshoots to max range 1300 (moved {moved})"
+    assert_eq!(
+        landed,
+        start + Vec2::from_ints(1300, 0),
+        "Blink clamps to level 4 `AbilityCastRange` 1300"
     );
 }
 
@@ -463,10 +484,10 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
             w.alive(q),
             "Scream self-reflect must be non-lethal from {initial_hp} HP"
         );
-        let hp_int = w.health.get(q).expect("hp").hp.to_int();
-        assert!(
-            (1..=2).contains(&hp_int),
-            "Scream self-reflect spares QoP at 1 HP (from {initial_hp} HP -> {hp_int} HP)"
+        assert_eq!(
+            w.health.get(q).expect("hp").hp.to_int(),
+            1,
+            "Scream self-reflect spares QoP at 1 HP (from {initial_hp} HP)"
         );
     }
 
@@ -479,7 +500,6 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
     super::support::put_on(&mut w_bkb, f_bkb, ModifierKind::Disarmed, 100);
     super::support::put_on(&mut w_bkb, f_bkb, ModifierKind::Rooted, 100);
     w_bkb.refresh_stats();
-    let bkb_hp = w_bkb.health.get(q_bkb).expect("hp").hp;
     order_for(
         &mut w_bkb,
         0,
@@ -488,11 +508,10 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
             target: Target::None,
         },
     );
-    for _ in 0..20 {
-        w_bkb.advance_trusted(&[]);
-    }
-    assert!(
-        w_bkb.health.get(q_bkb).expect("hp").hp >= bkb_hp,
+    let events = run(&mut w_bkb, 20);
+    assert_eq!(
+        lost_to(&events, q_bkb, AbilityId::SCREAM_OF_PAIN),
+        0,
         "Spell-immune QoP takes zero Scream self-reflect damage"
     );
 
@@ -502,7 +521,6 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
     super::support::put_from(&mut world2, foe2, ModifierKind::Illusion, foe2, 300);
     super::support::put_on(&mut world2, qop2, ModifierKind::Broken, 100);
     world2.refresh_stats();
-    let qop_hp = world2.health.get(qop2).expect("hp").hp;
     order_for(
         &mut world2,
         0,
@@ -511,11 +529,10 @@ fn scream_of_pain_self_reflect_25_pct_non_lethal_heroes_only() {
             target: Target::None,
         },
     );
-    for _ in 0..20 {
-        world2.advance_trusted(&[]);
-    }
-    assert!(
-        world2.health.get(qop2).expect("hp").hp >= qop_hp,
+    let events = run(&mut world2, 20);
+    assert_eq!(
+        lost_to(&events, qop2, AbilityId::SCREAM_OF_PAIN),
+        0,
         "Scream hitting an illusion must NOT reflect damage to QoP"
     );
 }
@@ -776,10 +793,10 @@ fn sonic_wave_cone_pure_pierces_bkb_dot_knockback_and_talents() {
         "Sonic Wave deals 13 damage ticks over 1.4s (total / 13)"
     );
     let foe_end = world.pos(foe).expect("pos");
-    let pushed = (foe_end.x - foe_start.x).to_int();
-    assert!(
-        (340..=360).contains(&pushed),
-        "Sonic Wave knocks enemy back ~350 units (pushed {pushed})"
+    assert_eq!(
+        foe_end,
+        foe_start + Vec2::from_ints(350, 0),
+        "Sonic Wave knocks enemy back `knockback_distance` 350"
     );
     let hp_after = hp_of(&world, foe);
     let lost = (max_hp - hp_after).to_int();
@@ -818,8 +835,9 @@ fn sonic_wave_debuff_amp_extends_duration_and_fires_extra_ticks_at_base_rate() {
     cast_for(&mut world, 0, SONIC_WAVE, Target::Pos(foe_start));
     let mut initial_ticks_left = None;
     let mut max_beats_done = 0u16;
+    let mut events = Vec::new();
     for _ in 0..90 {
-        world.advance_trusted(&[]);
+        events.extend(world.advance_trusted(&[]));
         if let Some(mods) = world.modifiers.get(foe) {
             for m in mods.active() {
                 if let ModifierKind::SonicWaveDamage {
@@ -846,11 +864,11 @@ fn sonic_wave_debuff_amp_extends_duration_and_fires_extra_ticks_at_base_rate() {
         max_beats_done, 15,
         "48-tick Sonic Wave DoT fires 15 beats (2 extra beats beyond 13)"
     );
-    let lost = (max_hp - hp_of(&world, foe)).to_int();
-    // 15 * 45 = 675 Pure damage minus ~2.5s of Pudge HP regen (~20 HP) -> well above base 585!
-    assert!(
-        (620..=680).contains(&lost),
-        "15-beat Sonic Wave deals ~675 Pure damage at 45/beat (net HP lost {lost})"
+    // Level 3 `damage` 585 over 13 beats is 45 a beat; 15 beats deal 675 Pure.
+    assert_eq!(
+        lost_to(&events, foe, AbilityId::SONIC_WAVE),
+        675,
+        "15-beat Sonic Wave deals 675 Pure damage at 45/beat"
     );
 }
 

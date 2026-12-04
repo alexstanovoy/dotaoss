@@ -57,10 +57,9 @@ fn boomstick_innate_scales_attack_damage_by_distance_and_respects_break() {
     let mut f = snapfire_arena(80);
     set_snap_skills(&mut f, 1, 0, 0, 0, 0);
     let close_bonus = f.world.boomstick_bonus_damage(f.hero, f.foe, 100);
-    assert!(
-        (30..=35).contains(&close_bonus),
-        "Close-range Boomstick should grant ~35% bonus damage, got {close_bonus}"
-    );
+    // `damage_amp_max` 35 falls to 0 from `distance_threshold_min` 50 + 5 to `distance_threshold_max`
+    // 495 + 5 at level 1: 35 * (500 - 80) / (500 - 55) of 100 at 80 units.
+    assert_eq!(close_bonus, 33, "Close-range Boomstick bonus damage");
 
     // Move enemy past distance_threshold_max (~500u).
     f.world.transform.get_mut(f.foe).unwrap().pos.x = f.pos(f.hero).x + Fixed::from_int(600);
@@ -178,7 +177,8 @@ fn lil_shredder_rapid_fire_bat_armor_shred_and_talents() {
     ));
     let buffed = stats_of(&f.world, f.hero);
     assert_eq!(buffed.attack_time, 1000, "Lil' Shredder sets BAT to 1.0s");
-    assert!(buffed.attack_range > base_range + Fixed::from_int(350));
+    // Level 4 `attack_range_bonus` 400.
+    assert_eq!(buffed.attack_range, base_range + Fixed::from_int(400));
     assert_eq!(f.world.snapfire.shredders[0].attacks_left, 7);
 
     // Let Snapfire attack the enemy and verify armor shred debuff applies.

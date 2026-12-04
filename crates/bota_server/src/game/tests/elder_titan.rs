@@ -211,11 +211,12 @@ fn elder_titan_astral_spirit_move_return_buffs_and_scepter_immunity() {
     assert!(fx.has_effect(fx.hero, EffectId::ANCESTRAL_SPIRIT_BUFF));
     assert!(fx.has_effect(fx.hero, EffectId::ANCESTRAL_SPIRIT_IMMUNITY));
     assert!(fx.world.is_debuff_immune(fx.hero));
-    assert!(stats_of(&fx.world, fx.hero).damage >= dmg_before + 110);
-    assert!(
-        (stats_of(&fx.world, fx.hero).move_speed - ms_before * Fixed::from_ratio(11050, 10000))
-            .abs()
-            < Fixed::from_ratio(1, 20)
+    // One hero passed through: level 4 `damage_heroes` 80 + 30 (special_bonus_unique_elder_titan)
+    // and `move_pct_heroes` 7 + 3.5 (special_bonus_unique_elder_titan_bonus_spirit_speed).
+    assert_eq!(stats_of(&fx.world, fx.hero).damage, dmg_before + 110);
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).move_speed,
+        ms_before.mul_ratio(1105, 1000)
     );
 }
 
@@ -298,13 +299,13 @@ fn elder_titan_earth_splitter_delay_pull_slow_bkb_pierce_and_teardown() {
         "Earth Splitter slow must pierce BKB"
     );
     let pulled = fx.pos(fx.foe);
-    assert!(
-        (pulled.x - before_pull.x).abs() <= rules::units(2),
-        "{pulled:?}"
-    );
-    assert!(
-        (pulled.y - hero_pos.y).abs() <= rules::units(2),
-        "{pulled:?}"
+    assert_eq!(
+        pulled,
+        Vec2 {
+            x: before_pull.x,
+            y: hero_pos.y
+        },
+        "pulled onto the crack's line"
     );
 
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[5].cooldown = 0;

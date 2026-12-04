@@ -53,11 +53,8 @@ fn bounty_hunter_l1_stats_match_replay_and_generic_l10_damage_talent() {
     let st = stats_of(&f.world, f.hero);
     assert_eq!(st.move_speed, Fixed::from_int(325));
     assert_eq!(st.max_mana, Fixed::from_int(315));
-    assert!(
-        (54..=62).contains(&st.damage),
-        "L1 BH damage should be 54..=62, got {}",
-        st.damage
-    );
+    // `AttackDamageMin` 33 + 21 base agility (primary).
+    assert_eq!(st.damage, 54, "L1 BH damage");
 
     // L10L generic talent: special_bonus_attack_damage_30 (+30 damage).
     let dmg_before = st.damage;
@@ -320,10 +317,7 @@ fn friendly_shadow_uses_a_ten_second_cooldown_with_max_rank_shadow_walk() {
     assert!(f.has_effect(ally, EffectId::BOUNTY_HUNTER_WIND_WALK));
     let slot = usize::from(slot_of(&f.world, f.hero, AbilityId::FRIENDLY_SHADOW));
     let cooldown = f.world.abilities.get(f.hero).unwrap().slots[slot].cooldown;
-    assert!(
-        (299..=300).contains(&cooldown),
-        "expected 10s, got {cooldown} ticks"
-    );
+    assert_eq!(cooldown, 300, "expected 10s");
 }
 
 #[test]

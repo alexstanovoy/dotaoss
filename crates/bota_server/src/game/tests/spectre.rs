@@ -196,6 +196,19 @@ fn shadow_step_haunt_reality_swap_and_scepter_fear() {
     assert!(!f.has_effect(second, Ef::HAUNT_FEAR));
 }
 
+/// The health `target` lost in `events`, from any source.
+fn lost(events: &[crate::game::Event], target: Entity) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged { target: on, amount, .. } if on == wire_id(target) => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .sum()
+}
+
 #[test]
 fn dispersion_pre_mitigation_reduction_aoe_reflection_shard_and_no_bounce() {
     let mut f = HeroTestFixture::new(HeroId::SPECTRE, 300);
@@ -207,8 +220,6 @@ fn dispersion_pre_mitigation_reduction_aoe_reflection_shard_and_no_bounce() {
     f.step(1);
 
     // Pure 500 damage hit on Spectre -> L4 Dispersion (18%) reduces damage to 410 and reflects 90 Pure to nearby foe.
-    let sp_hp_before = f.hp(f.hero);
-    let foe_hp_before = f.hp(f.foe);
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
         None,
@@ -217,17 +228,10 @@ fn dispersion_pre_mitigation_reduction_aoe_reflection_shard_and_no_bounce() {
         Dk::Pure,
         rules::NOMINAL_BP,
     ));
-    f.step(1);
-    let sp_lost1 = (sp_hp_before - f.hp(f.hero)).to_int();
-    let foe_lost1 = (foe_hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (408..=410).contains(&sp_lost1),
-        "expected ~410, got {sp_lost1}"
-    );
-    assert!(
-        (88..=90).contains(&foe_lost1),
-        "expected ~90, got {foe_lost1}"
-    );
+    let events = f.world.advance_trusted(&[]);
+    // Level 4 `damage_reflection_pct` 18: the foe's own Dispersion leaves reflected damage alone.
+    assert_eq!(lost(&events, f.hero), 410);
+    assert_eq!(lost(&events, f.foe), 90);
 
     // Aghanim's Shard active boosts Dispersion by +50% (18% -> 27%): 500 Pure -> 365 taken, 135 reflected.
     grant_shard(&mut f.world, f.hero);
@@ -235,8 +239,6 @@ fn dispersion_pre_mitigation_reduction_aoe_reflection_shard_and_no_bounce() {
     f.cast(0, e_slot, Target::None);
     f.step(2);
     assert!(f.has_effect(f.hero, Ef::DISPERSION_BOOST));
-    let sp_hp_b2 = f.hp(f.hero);
-    let foe_hp_b2 = f.hp(f.foe);
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
         None,
@@ -245,24 +247,14 @@ fn dispersion_pre_mitigation_reduction_aoe_reflection_shard_and_no_bounce() {
         Dk::Pure,
         rules::NOMINAL_BP,
     ));
-    f.step(1);
-    let sp_lost2 = (sp_hp_b2 - f.hp(f.hero)).to_int();
-    let foe_lost2 = (foe_hp_b2 - f.hp(f.foe)).to_int();
-    assert!(
-        (363..=365).contains(&sp_lost2),
-        "expected ~365, got {sp_lost2}"
-    );
-    assert!(
-        (133..=135).contains(&foe_lost2),
-        "expected ~135, got {foe_lost2}"
-    );
+    let events = f.world.advance_trusted(&[]);
+    assert_eq!(lost(&events, f.hero), 365);
+    assert_eq!(lost(&events, f.foe), 135);
 
     // Break disables Dispersion completely.
     f.world
         .apply_ability_mod(f.hero, Mk::Broken, Some(f.foe), Ab::DISPERSION, Some(60));
     f.world.ensure_stats(f.hero);
-    let sp_hp_b3 = f.hp(f.hero);
-    let foe_hp_b3 = f.hp(f.foe);
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
         None,
@@ -271,13 +263,9 @@ fn dispersion_pre_mitigation_reduction_aoe_reflection_shard_and_no_bounce() {
         Dk::Pure,
         rules::NOMINAL_BP,
     ));
-    f.step(1);
-    let sp_lost3 = (sp_hp_b3 - f.hp(f.hero)).to_int();
-    assert!(
-        (198..=200).contains(&sp_lost3),
-        "expected ~200, got {sp_lost3}"
-    );
-    assert!((foe_hp_b3 - f.hp(f.foe)).to_int() <= 0);
+    let events = f.world.advance_trusted(&[]);
+    assert_eq!(lost(&events, f.hero), 200);
+    assert_eq!(lost(&events, f.foe), 0);
 }
 
 #[test]
