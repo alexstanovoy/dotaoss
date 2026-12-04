@@ -15,6 +15,8 @@
 #                crate they build on or they changed
 #   test         the test groups the change runs; the groups that failed in the last run go first, and the run stops at the
 #                first failure (defaults to --profile test-fast for inner-loop speed; set PRECHECK_FAST=0 for test-release)
+#   pending      the pending parity contracts of those groups (ignored with a reason that starts `pv3 RED:`) run with
+#                --ignored: each must still fail, and one that passes has to be un-ignored by its fix wave
 #   wasm         the browser build checks, only when a crate they cover changed
 # A warm checkout takes a few minutes at most for a typical change. The gate stays the confirmation: a failure there that
 # this would have caught is a process bug. PRECHECK_ALL=1 takes everything. The groups that failed are kept in
@@ -79,6 +81,9 @@ run_groups() { # the groups that failed last time first, then the rest
     rm -f "$record"
 }
 if [ -n "$groups" ]; then step test run_groups || exit 1; fi
+# shellcheck disable=SC2086
+run_pending() { python3 tools/test_groups.py pending "${run_profile[@]}" $groups; }
+if [ -n "$groups" ]; then step pending run_pending || exit 1; fi
 
 run_steps < <(wasm_steps "$crates") || exit 1
 now=$(tree_key) || exit 2

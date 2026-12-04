@@ -10,6 +10,9 @@
                                                       N CPUs (TEST_GROUPS_CPUS; default: the CPUs the run may use),
                                                       optionally overriding the default test-release profile
                                                       (TEST_GROUPS_PROFILE, e.g. test-fast), stopping at the first failure
+    tools/test_groups.py pending [the options of run] [GROUP...]
+                                                      the groups' pending parity contracts (see below) with --ignored, and
+                                                      fails for each that passes
 
 REV defaults to origin/main (main where there is no origin). `check` lists the tests of the crates the change can touch
 (every crate with --all) by building their test targets in each build the groups use and with all their features; a crate
@@ -18,6 +21,11 @@ crate's plain one that no running group uses, no changed file names a feature of
 check_tests, builds_to_list, beyond_plain and check_feature_files). `run` runs the test binaries
 the listing built directly, side by side and the longest of the last run first (target/test-groups-history.json), and
 checks that each ran exactly as many tests as its groups select, so this selection and libtest's own cannot drift apart.
+A test ignored with a reason that starts `pv3 RED:` is a pending parity contract: a review's canonical test that is red until
+its fix wave lands, and that wave un-ignores it. `run` does not execute it, counts it per test binary as `pending: N` and fails
+unless exactly the tests the source marks so (and no other test) were ignored; `pending` runs them with `--ignored` and fails
+when one passes, because its wave has to un-ignore it. Any other ignored test fails `run` (see MANUAL_RECORDERS and
+LOCAL_CONFORMANCE for the exceptions).
 `plan` prints four lines: `groups NAME...`, `crates NAME...` (the crates to lint), `fuzz 0|1` (whether the fuzz targets are to be compiled: a crate they build on or the fuzz crate itself
 changed) and `scope` (what a stamp of the check names besides the tree).
 
@@ -44,6 +52,8 @@ import tempfile
 import threading
 import time
 import tomllib
+from collections import deque
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -66,6 +76,9 @@ MANUAL_RECORDERS = {
 }
 
 
+# The ignore reason of a pending parity contract (see the module header); the audit of ignored tests, tools/ignored_audit.sh, knows it too.
+PENDING_REASON = "pv3 RED:"
+
 # Local sources are explicitly optional and never fetched by the public gate. Only
 # these exact contracts may be omitted; ordinary ignored tests still fail the run.
 LOCAL_CONFORMANCE = {
@@ -76,6 +89,8 @@ LOCAL_CONFORMANCE = {
         ("BOTA_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
     ("bota_lua", "test:runtime_sandbox", "local_scripts::local_scripts_play_a_complete_match_without_script_failures"):
         ("BOTA_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
+    ("bota_brp_from_dem", "test:parity_v3_s03", "dem_conversion_caps_buffered_pregame_snapshots_in_playback"):
+        ("BOTA_TEST_DEM_DIR", "tools/test_groups.py run brp_from_dem"),
 }
 
 
@@ -156,6 +171,7 @@ class Listed:
     executables: dict[str, Path] = field(default_factory=dict)
     sources: set[str] = field(default_factory=set)  # the crate's files its test binaries are built from (rustc's dep-info)
     unread_doc: bool = False  # read from the source: the doc tests it may hold are not among `tests`
+    pending: dict[str, frozenset[str]] = field(default_factory=dict)  # per target: the tests its source ignores as pending parity contracts
 
 
 def git(*args: str) -> str:
@@ -532,7 +548,9 @@ def list_build(crates: dict[str, Crate], build: Build, include_doc: bool = True)
         listed.tests[name] = tests_of(listing.stdout)
         listed.roots[name] = Path(target["src_path"])
         listed.executables[name] = Path(message["executable"])
-        listed.sources |= dep_info(Path(message["executable"]).with_suffix(".d"), crate)
+        built_from = dep_info(Path(message["executable"]).with_suffix(".d"), crate)
+        listed.sources |= built_from
+        listed.pending[name] = pending_contracts(str(Path(target["src_path"]).relative_to(ROOT)), built_from)
     if include_doc and has_doc:
         doc = subprocess.run(cargo_test(crates, build) + ["--doc", "--", "--list", "--format", "terse"], cwd=ROOT, env=env, capture_output=True, text=True)
         if doc.returncode != 0:
@@ -653,6 +671,7 @@ class SourceItems:
 
     cfgs: list[tuple[str, ...]] = field(default_factory=list)
     tests: list[tuple[tuple[str, ...], str, tuple]] = field(default_factory=list)
+    ignored: list[tuple[tuple[str, ...], str, str]] = field(default_factory=list)  # the tests with #[ignore]: inline modules, name, reason ("" without one)
     modules: list[tuple[tuple[str, ...], str, str | None, tuple]] = field(default_factory=list)  # inline, name, #[path], cfgs
     macros: dict[str, list[tuple[str, ...]]] = field(default_factory=dict)  # name -> the bodies of its `macro_rules!`
     invocations: list[tuple[tuple[str, ...], tuple, str, tuple[str, ...]]] = field(default_factory=list)  # inline, cfgs, name, input
@@ -662,6 +681,16 @@ def placed(scopes: list[tuple[str, list]], attributes: list[list[str]]) -> tuple
     """The inline modules an item is in, and every cfg on them and on it."""
     own = (tuple(a[2:-1]) for a in attributes if a[:2] == ["cfg", "("])
     return tuple(name for name, _ in scopes), (*(c for _, cfgs in scopes for c in cfgs), *own)
+
+
+def ignore_reason(attributes: list[list[str]]) -> str | None:
+    """Why a test is ignored, as `#[ignore = "reason"]` writes it ("" for a bare `#[ignore]` or a reason that is no plain string,
+    so that nothing but a plain string can name a pending contract); None for a test that is not ignored."""
+    for attribute in attributes:
+        if attribute[:1] == ["ignore"]:
+            plain = len(attribute) == 3 and attribute[1] == "=" and attribute[2][:1] == '"'
+            return attribute[2][1:-1] if plain else ""
+    return None
 
 
 def macro_at(tokens: list[str], index: int) -> tuple[str, int, int] | None:
@@ -707,6 +736,9 @@ def items_of(tokens: list[str]) -> SourceItems:
             inline, cfgs = placed(scopes, attributes)
             if token == "fn" and ["test"] in attributes:
                 items.tests.append((inline, ahead[0], cfgs))
+                reason = ignore_reason(attributes)
+                if reason is not None:
+                    items.ignored.append((inline, ahead[0], reason))
             elif token == "mod" and ahead[1:] == [";"]:
                 path = next((a[2][1:-1] for a in attributes if len(a) == 3 and a[:2] == ["path", "="]), None)
                 items.modules.append((inline, ahead[0], path, cfgs))
@@ -1089,6 +1121,7 @@ class SourceTarget:
     tests: list[tuple[str, tuple]]
     files: list[tuple[str, tuple]]
     unexpanded: list[str]
+    ignored: list[tuple[str, str]] = field(default_factory=list)  # the tests with #[ignore] (libtest name, reason)
 
 
 def source_target(root: str, read, available: set[str], parsed: dict[str, SourceItems]) -> SourceTarget:
@@ -1119,6 +1152,7 @@ def source_target(root: str, read, available: set[str], parsed: dict[str, Source
         while work:
             items, module, above, depth = work.pop()
             found.tests += [("::".join((*module, *inline, name)), (*above, *own)) for inline, name, own in items.tests]
+            found.ignored += [("::".join((*module, *inline, name)), reason) for inline, name, reason in items.ignored]
             for inline, own, name, tokens in items.invocations:
                 if name not in macros or not writes_tests(macros[name]):
                     continue
@@ -1186,6 +1220,15 @@ def read_source(path: str) -> str:
     """A file of the tree as the source listing reads it (a file git knows but the tree lacks holds nothing)."""
     file = ROOT / path
     return file.read_text(errors="replace") if file.is_file() else ""
+
+
+def pending_contracts(root: str, files: set[str], read=read_source) -> frozenset[str]:
+    """The tests of the target whose root file is `root` that its source ignores as pending parity contracts (libtest names).
+    `files` are the files the target was built from (rustc's dep-info): none is parsed unless one of them names the pending reason."""
+    if not any(PENDING_REASON in read(file) for file in files):
+        return frozenset()
+    found = source_target(root, read, files, {})
+    return frozenset(name for name, reason in found.ignored if reason.startswith(PENDING_REASON))
 
 
 def check_source(crates: dict[str, Crate], groups: list[Group], router: Router) -> tuple[list[str], int, int, list[str]]:
@@ -1508,6 +1551,10 @@ class Invocation:
     expected: int | None  # the tests it must run (None: a command that runs no libtest tests)
     groups: set[str]
     cost: int = 1  # the CPUs of the share it holds while it runs
+    target: str = ""  # the crate and test target of a test binary, for what is told about it
+    pending: tuple[str, ...] = ()  # the pending parity contracts among its selected tests, which it must not execute
+    ignored: int = 0  # the tests libtest must report ignored: the pending ones, unless the run takes ignored tests along
+    still_red: bool = False  # the run of `pending` instead: runs the pending contracts with --ignored, and each must fail
 
 
 @dataclass(frozen=True)
@@ -1564,8 +1611,11 @@ def invocation(crates: dict[str, Crate], listed: Listed, target: Target, owners:
     selected = [n for n in listed.tests.get(target.name, []) if selects(selector, target.name, n)]
     recorders = sorted(set(selected) & MANUAL_RECORDERS.get((build.crate, target.name), frozenset()))
     omitted, local_args = local_conformance(build.crate, target.name, selected)
-    expected = len(selected) - len(recorders) - len(omitted)
-    skips = [argument for name in recorders + omitted for argument in ("--skip", name)]
+    pending = tuple(name for name in selected if name in listed.pending.get(target.name, ()))
+    expected = len(selected) - len(recorders) - len(omitted) - len(pending)
+    # a run that takes ignored tests along would execute the pending ones: they are left out by name, and no test may be ignored
+    takes_ignored = any(a in ("--ignored", "--include-ignored") for a in (*target.args, *local_args))
+    skips = [argument for name in recorders + omitted + (list(pending) if takes_ignored else []) for argument in ("--skip", name)]
     key = " ".join([build.crate, build.profile, ",".join(build.features), target.name, *target.filters, *target.args])
     env = {k: v.format(**places) for k, v in target.env}
     if target.name == "doc":  # rustdoc builds and runs them: only cargo can
@@ -1586,22 +1636,24 @@ def invocation(crates: dict[str, Crate], listed: Listed, target: Target, owners:
     # Libtest applies --exact to both filters and --skip. Expand the already selected
     # names so substring group filters retain their meaning without suppressing name prefixes.
     command = [str(listed.executables[target.name]), "--exact", *selected, *target.args, *local_args, *skips]
-    return Invocation(key, command, ROOT / crate.directory, env, expected, owners)
+    return Invocation(key, command, ROOT / crate.directory, env, expected, owners, target=f"{build.crate} {target.name}",
+                      pending=pending, ignored=0 if takes_ignored else len(pending))
 
 
 def target_directory() -> str:
     return metadata(None)["target_directory"]
 
 
-def run(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int | None) -> bool:
+def run(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int | None, still_red: bool = False) -> bool:
     """Runs the chosen groups: their `before` commands one after another, then their test binaries, doc tests and commands
     side by side within the CPU share (`share`, else cpu_share()), the longest of the last run first, stopping at the first
-    failure; `record` gets the groups of the first failure. Its output files are its own and go with it."""
+    failure; `record` gets the groups of the first failure. With `still_red` it runs only the pending parity contracts of the
+    groups, with --ignored, and every one that passes is a failure (all are told). Its output files are its own and go with it."""
     places = {"target_dir": target_directory()}
     (Path(places["target_dir"]) / "test-groups-logs").mkdir(parents=True, exist_ok=True)
     logs = Path(tempfile.mkdtemp(prefix=f"{os.getpid()}-", dir=Path(places["target_dir"]) / "test-groups-logs"))
     try:
-        return run_logged(crates, chosen, record, share, places, logs)
+        return run_logged(crates, chosen, record, share, places, logs, still_red)
     finally:
         shutil.rmtree(logs, ignore_errors=True)
 
@@ -1628,8 +1680,20 @@ def is_heavy_group(crates: dict[str, Crate], group: Group) -> bool:
     return False
 
 
+def still_red_run(each: Invocation) -> Invocation:
+    """What the pending contracts of a test binary's invocation are run as: alone, taken along with --ignored."""
+    command = [each.command[0], "--exact", *each.pending, "--ignored"]
+    return replace(each, key=f"pending {each.key}", command=command, expected=len(each.pending), ignored=0, still_red=True)
+
+
 def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int, cap: int,
-              places: dict[str, str], logs: Path, history_file: Path, history: dict[str, dict[str, float]]) -> tuple[bool, dict[str, dict[str, float]]]:
+              places: dict[str, str], logs: Path, history_file: Path, history: dict[str, dict[str, float]],
+              still_red: bool = False) -> tuple[bool, dict[str, dict[str, float]]]:
+    runs = None
+    if still_red:  # only the groups that hold pending contracts need their `before` commands
+        runs = [still_red_run(each) for each in invocations(crates, chosen, places) if each.pending]
+        owners = {name for each in runs for name in each.groups}
+        chosen = [group for group in chosen if group.name in owners]
     befores: dict[tuple[str, ...], str] = {}  # each command once, for the first group that asks for it
     for group in chosen:
         for selector in group.selectors:
@@ -1638,23 +1702,36 @@ def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None
     for command, name in befores.items():
         if not Pool(share, record, logs).run([Invocation(" ".join(command), list(command), ROOT, command_env(command), None, {name}, share)]):
             return False, history
-    runs = invocations(crates, chosen, places)
+    if runs is None:
+        runs = invocations(crates, chosen, places)
     for each in runs:
         threads = 1 if each.key.startswith(f"{UNITTEST} ") else max(1, min(cap, each.expected or 1))
         each.env["RUST_TEST_THREADS"] = str(threads)
         each.cost = cost_of(history.get(each.key), threads)
-    runs += [Invocation(" ".join(c), c, ROOT, command_env(c), None, {group.name}, cost_of(history.get(" ".join(c)), cap))
-             for group in chosen for c in group.commands]
+    if not still_red:
+        runs += [Invocation(" ".join(c), c, ROOT, command_env(c), None, {group.name}, cost_of(history.get(" ".join(c)), cap))
+                 for group in chosen for c in group.commands]
     runs.sort(key=lambda each: -history.get(each.key, {}).get("seconds", float("inf")))
-    pool = Pool(share, record, logs)
+    pool = Pool(share, record, logs, keep_going=still_red)
     passed = pool.run(runs)
     updated = history | pool.history
     write_history(history_file, updated)
+    if passed:
+        report_pending(runs, still_red)
     return passed, updated
 
 
+def report_pending(runs: list[Invocation], still_red: bool) -> None:
+    """What a passed batch says of the pending parity contracts: how many it left unexecuted, or how many still fail."""
+    pending = sum(len(each.pending) for each in runs)
+    if still_red:
+        print(f"test-groups: pending parity contracts: {pending} in {len(runs)} test binaries, every one still fails")
+    elif pending:
+        print(f"test-groups: pending parity contracts not executed: {pending} (tools/test_groups.py pending runs them and checks that they fail)")
+
+
 def run_logged(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int | None,
-               places: dict[str, str], logs: Path) -> bool:
+               places: dict[str, str], logs: Path, still_red: bool = False) -> bool:
     began = time.monotonic()
     share = share or cpu_share()
     inherited = os.environ.get("RUST_TEST_THREADS", "")
@@ -1668,11 +1745,13 @@ def run_logged(crates: dict[str, Crate], chosen: list[Group], record: Path | Non
         if fast and heavy:
             batches = [fast, heavy]
     for batch in batches:
-        passed, history = run_batch(crates, batch, record, share, cap, places, logs, history_file, history)
+        passed, history = run_batch(crates, batch, record, share, cap, places, logs, history_file, history, still_red)
         if not passed:
             return False
     names = " ".join(g.name for g in chosen)
-    print(f"test-groups: {len(chosen)} groups passed in {time.monotonic() - began:.0f} s ({share} CPUs, at most {cap} test threads a binary): {names}")
+    took = f"in {time.monotonic() - began:.0f} s ({share} CPUs, at most {cap} test threads a binary): {names}"
+    print(f"test-groups: the pending contracts of {len(chosen)} groups still fail {took}" if still_red
+          else f"test-groups: {len(chosen)} groups passed {took}")
     return True
 
 
@@ -1716,10 +1795,12 @@ def cost_of(entry: dict[str, float] | None, threads: int) -> int:
 class Pool:
     """Runs invocations side by side while their threads fit the share (one at a time when one alone does not), each in a
     process group of its own with its output in a file. The first failure (a test, a wrong count, a timeout, the runner
-    itself, SIGINT or SIGTERM) stops the rest and is reported last."""
+    itself, SIGINT or SIGTERM) stops the rest and is reported last; with `keep_going` (the run of the pending contracts) the
+    rest runs on and every failure is told."""
 
-    def __init__(self, share: int, record: Path | None, logs: Path):
+    def __init__(self, share: int, record: Path | None, logs: Path, keep_going: bool = False):
         self.share = share
+        self.keep_going = keep_going
         self.used = 0  # threads of the invocations in flight
         self.most = 0  # the most threads in flight at once
         self.room = threading.Condition()
@@ -1744,7 +1825,7 @@ class Pool:
         try:
             for index, each in enumerate(runs):
                 self.take(each.cost)
-                if self.failure is not None:
+                if self.failure is not None and not self.keep_going:
                     self.give(each.cost)
                     break
                 thread = threading.Thread(target=self.execute, args=(each, self.logs / f"{index}.log"))
@@ -1769,7 +1850,7 @@ class Pool:
             status, cpu_seconds = self.spawn(each, log)
             seconds = time.monotonic() - began
             with self.lock:
-                if self.failure is not None and status != 0:
+                if self.failure is not None and status != 0 and not self.keep_going:
                     return  # stopped because another one failed
                 if self.report(each, log, status, seconds):
                     self.history[each.key] = {"seconds": round(seconds, 1), "cores": round(cpu_seconds / max(seconds, 0.1), 2)}
@@ -1798,7 +1879,7 @@ class Pool:
         behind; its exit status and the CPU seconds it and the children it waited for used."""
         with open(log, "wb") as out:
             with self.lock:
-                if self.failure is not None:
+                if self.failure is not None and not self.keep_going:
                     return -signal.SIGKILL, 0.0  # stopped before it started
                 process = subprocess.Popen(each.command, cwd=each.cwd, env=os.environ | each.env, stdout=out,
                                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
@@ -1819,32 +1900,46 @@ class Pool:
 
     def report(self, each: Invocation, log: Path, status: int, seconds: float) -> bool:
         """Under the lock: the invocation's output, its verdict (True: it passed), and on a failure the others stopped."""
+        problem = still_red_problem(log, each.pending) if each.still_red else problem_of(log, status, each.expected, each.ignored)
         if self.failure is None:  # after the first failure only that one is told
-            with open(log, "rb") as output:
-                for line in output:
-                    sys.stdout.write(line.decode(errors="replace"))
-        problem = problem_of(log, status, each.expected)
+            for line in shown_lines(log, each.still_red, problem is not None):
+                sys.stdout.write(line.decode(errors="replace"))
         groups = " ".join(sorted(each.groups))
         if problem is None:
             if self.failure is None:
-                print(f"test-groups: {seconds:.0f} s [{groups}]", flush=True)
+                note = f" {'still failing' if each.still_red else 'pending'}: {len(each.pending)} ({each.target})" if each.pending else ""
+                print(f"test-groups: {seconds:.0f} s [{groups}]{note}", flush=True)
             return True
         self.fail(f"test-groups: FAILED after {seconds:.0f} s ({problem}): groups {groups}", each.groups)
         return False
 
     def fail(self, summary: str, groups: set[str]) -> None:
-        """Under the lock: the first failure is kept, recorded and told; every failure stops what still runs."""
+        """Under the lock: the first failure is kept, recorded and told (with `keep_going` each failure is told); every failure
+        stops what still runs, unless the run keeps going."""
         if self.failure is None:
             self.failure = summary
             print(summary, flush=True)
             if self.record is not None and groups:
                 self.record.write_text("\n".join(sorted(groups)) + "\n")
-        self.stop_others()
+        elif self.keep_going:
+            print(summary, flush=True)
+        if not self.keep_going:
+            self.stop_others()
 
     def stop_others(self) -> None:
         """Under the lock: every process group still running is killed."""
         for pid in self.running:
             kill_group(pid)
+
+
+def shown_lines(log: Path, still_red: bool, failed: bool) -> Iterator[bytes]:
+    """The output of an invocation that is told: all of it, except for the pending contracts, which fail by design (only the
+    end of a run that went wrong)."""
+    with open(log, "rb") as output:
+        if not still_red:
+            yield from output
+        elif failed:
+            yield from deque(output, maxlen=20)
 
 
 def wait_unreaped(pid: int, seconds: float) -> bool:
@@ -1864,18 +1959,29 @@ def kill_group(pid: int) -> None:
         pass
 
 
-def problem_of(log: Path, status: int, expected: int | None) -> str | None:
-    """Why a finished invocation failed, None when it passed: its exit code, or a count of tests other than its groups'."""
+IGNORED_TEST = re.compile(r"test (\S+) \.\.\. ignored(?:, (.*))?$")
+TEST_RESULT = re.compile(r"test (\S+) \.\.\. (ok|FAILED|ignored)\b")
+
+
+def problem_of(log: Path, status: int, expected: int | None, pending: int = 0) -> str | None:
+    """Why a finished invocation failed, None when it passed: its exit code, or a count of tests other than its groups'. Of the
+    ignored tests only the `pending` parity contracts (ignored with PENDING_REASON) may be reported, and exactly those."""
     if status != 0:
         return f"exit code {status}"
-    ran = 0
+    ran = ignored_in_all = 0
+    foreign: list[str] = []  # ignored for another reason than a pending contract's
     with open(log, "rb") as output:
         for line in (raw.decode(errors="replace") for raw in output):
+            found = IGNORED_TEST.match(line)
+            if found and not (found.group(2) or "").startswith(PENDING_REASON):
+                foreign.append(found.group(1))
             found = re.match(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured", line)
             if found:
                 passed, failed, ignored, measured = (int(n) for n in found.groups())
-                if failed or ignored or measured:
-                    return f"{failed} failed, {ignored} ignored, {measured} measured tests; every selected contract must execute"
+                ignored_in_all += ignored
+                if failed or measured or ignored_in_all > pending or foreign:
+                    return (f"{failed} failed, {ignored} ignored, {measured} measured tests; every selected contract must execute"
+                            + ignored_detail(pending, foreign))
                 ran += passed
             found = re.match(r"Ran (\d+) tests? in ", line)  # unittest
             if found:
@@ -1884,9 +1990,36 @@ def problem_of(log: Path, status: int, expected: int | None) -> str | None:
                 skipped = re.search(r"\bskipped=(\d+)", line)
                 if skipped and int(skipped.group(1)):
                     return f"{skipped.group(1)} skipped unittest contracts"
+    if ignored_in_all != pending:
+        return f"{ignored_in_all} tests ignored where its source writes {pending} pending parity contracts (the selection and libtest's disagree)"
     if expected is not None and ran != expected:
         return f"it ran {ran} tests where its groups select {expected} (the selection and libtest's disagree)"
     return None
+
+
+def ignored_detail(pending: int, foreign: list[str]) -> str:
+    """What a failure for ignored tests adds: the one reason a test may be ignored, and the tests that have another."""
+    detail = f"; only pending parity contracts (ignored with a reason that starts {PENDING_REASON!r}, here {pending}) may be ignored"
+    return detail + (f"; ignored for another reason: {' '.join(foreign[:10])}" if foreign else "")
+
+
+def still_red_problem(log: Path, pending: tuple[str, ...]) -> str | None:
+    """Why a run of pending contracts with --ignored failed, None when every one failed as it should: one that passed has its
+    wave's fix in, and the wave has to un-ignore it; one that reported nothing (the binary died) cannot be told."""
+    results: dict[str, str] = {}
+    with open(log, "rb") as output:
+        for raw in output:
+            found = TEST_RESULT.match(raw.decode(errors="replace"))
+            if found:
+                results[found.group(1)] = found.group(2)
+    passing = [name for name in pending if results.get(name) == "ok"]
+    silent = [name for name in pending if results.get(name) not in ("ok", "FAILED")]
+    problems = []
+    if passing:
+        problems.append(f"pending parity contracts that pass, so their fix wave has to un-ignore them: {' '.join(passing)}")
+    if silent:
+        problems.append(f"pending parity contracts that reported no result: {' '.join(silent)}")
+    return "; ".join(problems) or None
 
 
 def report_source(problems: list[str], tests: int, unknown: int, unexpanded: list[str], groups: int) -> int:
@@ -1930,17 +2063,18 @@ def main() -> int:
         each.add_argument("--all", action="store_true", help="everything, whatever changed")
         if action == "check":
             each.add_argument("--no-build", action="store_true", help="read the tests from the source instead of the built test binaries: builds nothing")
-    running = sub.add_parser("run")
-    running.add_argument("--record", type=Path, help="write the names of the groups that failed here")
-    running.add_argument("--cpus", default=os.environ.get("TEST_GROUPS_CPUS"),
-                         help="the CPU share the run's test threads keep within (default TEST_GROUPS_CPUS, else the CPUs it may use)")
-    running.add_argument("--profile", default=os.environ.get("TEST_GROUPS_PROFILE"),
-                         help="override the default test-release Cargo profile (default TEST_GROUPS_PROFILE, e.g. test-fast)")
-    running.add_argument("--affected", action="store_true", help="select the groups affected since --base (default origin/main)")
-    running.add_argument("--base", default=None, help="merge-base revision used with --affected (default origin/main)")
-    running.add_argument("--fast-only", action="store_true",
-                         help="skip heavy setup/bench/importer/tooling groups and default --profile to test-fast")
-    running.add_argument("groups", nargs="*")
+    for action in ("run", "pending"):
+        running = sub.add_parser(action, help="the groups' pending parity contracts with --ignored, each of which must fail" if action == "pending" else None)
+        running.add_argument("--record", type=Path, help="write the names of the groups that failed here")
+        running.add_argument("--cpus", default=os.environ.get("TEST_GROUPS_CPUS"),
+                             help="the CPU share the run's test threads keep within (default TEST_GROUPS_CPUS, else the CPUs it may use)")
+        running.add_argument("--profile", default=os.environ.get("TEST_GROUPS_PROFILE"),
+                             help="override the default test-release Cargo profile (default TEST_GROUPS_PROFILE, e.g. test-fast)")
+        running.add_argument("--affected", action="store_true", help="select the groups affected since --base (default origin/main)")
+        running.add_argument("--base", default=None, help="merge-base revision used with --affected (default origin/main)")
+        running.add_argument("--fast-only", action="store_true",
+                             help="skip heavy setup/bench/importer/tooling groups and default --profile to test-fast")
+        running.add_argument("groups", nargs="*")
     options = parser.parse_args()
     try:
         crates, groups, routes = load()
@@ -1948,7 +2082,7 @@ def main() -> int:
         if options.action == "list":
             print("\n".join(format_group_list(crates, groups)))
             return 0
-        if options.action == "run":
+        if options.action in ("run", "pending"):
             requested = list(options.groups)
             if options.affected:
                 _, paths = changed(options.base or default_base())
@@ -1971,7 +2105,7 @@ def main() -> int:
             if not chosen:
                 print("test-groups: 0 groups selected")
                 return 0
-            return 0 if run(crates, chosen, options.record, int(cpus) if cpus else None) else 1
+            return 0 if run(crates, chosen, options.record, int(cpus) if cpus else None, options.action == "pending") else 1
         merge_base, paths = (None, None) if options.all else changed(options.base or default_base())
         if options.action == "plan":
             print("\n".join(plan_report(router, merge_base, paths)))

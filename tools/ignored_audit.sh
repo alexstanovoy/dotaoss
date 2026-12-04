@@ -2,15 +2,21 @@
 # Every #[ignore]d test needs a named gate step or a documented reason to run it by hand.
 # Fixture recorders may require an older source tree or a separate setup.
 # List each manual recorder by test name in MANUAL_RECORDERS in tools/test_groups.py.
+# A pending parity contract (#[ignore = "pv3 RED: ..."], red until its fix wave lands) is run by the gate's pending step
+# (tools/test_groups.py pending), so a file whose every #[ignore] is one needs no entry below.
 #
 #   tools/ignored_audit.sh
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$here"
 bad=0
+pending_only() { # file: every #[ignore] in it is a pending parity contract
+    [ "$(grep -o '#\[ignore' -- "$1" | wc -l)" = "$(grep -o '#\[ignore = "pv3 RED:' -- "$1" | wc -l)" ]
+}
 while IFS= read -r file; do
     case "$file" in
         crates/bota_lua/tests/runtime_sandbox/local_scripts.rs) ;; # explicit optional tools/test_lua_local.sh, gated by BOTA_LUA_LOCAL_PACK
+        crates/bota_brp_from_dem/tests/parity_v3_s03.rs) ;;    # optional local conformance (LOCAL_CONFORMANCE in tools/test_groups.py), gated by BOTA_TEST_DEM_DIR
         crates/bota_gym/src/game.rs) ;;                        # group gym: --include-ignored
         crates/bota_server/src/game_loop.rs) ;;                # group server_net: --include-ignored
         tools/import_items/src/main.rs|tools/import_items/src/wave_rules.rs) ;; # group import_items (tools/test_groups.toml): --include-ignored
@@ -24,7 +30,7 @@ while IFS= read -r file; do
             #   --profile test-release --locked -p bota_server --lib capture_creep_bounty_fixture -- --ignored --nocapture \
             #   | sed -n 's/^FIXTURE //p' > creep_bounties_025607d6.txt
             ;;
-        *) echo "ignored_audit: $file has ignored tests that no gate step runs"; bad=1 ;;
+        *) pending_only "$file" || { echo "ignored_audit: $file has ignored tests that no gate step runs"; bad=1; } ;;
     esac
 done < <(git ls-files '*.rs' | xargs grep -l '#\[ignore')
 [ "$bad" = 0 ] && echo "ignored_audit: every ignored test is classified"

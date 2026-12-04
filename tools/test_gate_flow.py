@@ -49,6 +49,8 @@ elif arguments[0] == "run" and os.environ.get("FLOW_MUTATES"):
 elif arguments[0] == "run" and os.environ.get("FLOW_FAILS") in arguments:
     Path(arguments[arguments.index("--record") + 1]).write_text(os.environ["FLOW_FAILS"] + "\\n")
     sys.exit(1)
+elif arguments[0] == "pending" and os.environ.get("FLOW_PENDING_FAILS"):
+    sys.exit("test-groups: a pending parity contract passes")
 """
 
 
@@ -280,6 +282,83 @@ class GateFlow(unittest.TestCase):
         runs = self.traced("test_groups run")
         self.assertEqual(len(runs), 1, runs)
         self.assertNotIn("--profile test-fast", runs[0])
+
+    def test_the_gate_checks_that_the_pending_contracts_of_its_groups_still_fail_after_their_tests(self):
+        self.passes("precheck", FLOW_GROUPS="core server")
+        self.trace.write_text("")
+        self.passes("gate", FLOW_GROUPS="core server")
+        calls = [line for line in self.traced("test_groups") if line.startswith(("test_groups run", "test_groups pending"))]
+        self.assertEqual(calls, ["test_groups run core server", "test_groups pending core server"])
+
+    def test_a_pending_contract_that_passes_fails_the_gate_and_the_precheck(self):
+        self.refused("precheck", 1, "PRECHECK-FAIL pending", FLOW_PENDING_FAILS="1")
+        self.passes("precheck")
+        self.refused("gate", 1, "GATE-FAIL pending-contracts", FLOW_PENDING_FAILS="1")
+
+    def test_a_change_that_runs_no_group_checks_no_pending_contract(self):
+        self.passes("precheck", FLOW_GROUPS="")
+        self.trace.write_text("")
+        self.assertIn("== pending-contracts: not affected (no test group)", self.passes("gate", FLOW_GROUPS="").stdout)
+        self.assertEqual(self.traced("test_groups pending"), [])
+
+    def test_the_precheck_runs_the_pending_contracts_in_the_profile_of_its_tests(self):
+        self.passes("precheck")
+        self.assertEqual(self.traced("test_groups pending"), ["test_groups pending --profile test-fast core"])
+        self.trace.write_text("")
+        self.passes("precheck", PRECHECK_FAST="0")
+        self.assertEqual(self.traced("test_groups pending"), ["test_groups pending core"])
+
+
+class IgnoredAudit(unittest.TestCase):
+    """tools/ignored_audit.sh on a scratch repository: what it accepts and what it names."""
+
+    PENDING = '#[test]\n#[ignore = "pv3 RED: un-ignored by its fix wave"]\nfn red() {}\n'
+
+    def audit(self, files):
+        scratch = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=TOOLS, text=True).strip()) / "temp"
+        scratch.mkdir(exist_ok=True)
+        directory = tempfile.TemporaryDirectory(dir=scratch)
+        self.addCleanup(directory.cleanup)
+        repo = Path(directory.name)
+        for name, text in {"tools/ignored_audit.sh": (TOOLS / "ignored_audit.sh").read_text(), **files}.items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text)
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        result = subprocess.run(["bash", "tools/ignored_audit.sh"], cwd=repo, capture_output=True, text=True)
+        return result.returncode, result.stdout + result.stderr
+
+    def test_a_file_whose_every_ignore_is_a_pending_parity_contract_is_classified(self):
+        code, out = self.audit({"crates/a/tests/parity_v3_s01.rs": self.PENDING * 3})
+        self.assertEqual((code, out), (0, "ignored_audit: every ignored test is classified\n"))
+
+    def test_a_file_with_one_other_ignore_beside_pending_contracts_is_named(self):
+        for other in ('#[test]\n#[ignore]\nfn slow() {}\n', '#[test]\n#[ignore = "takes minutes"]\nfn slow() {}\n'):
+            with self.subTest(other=other):
+                code, out = self.audit({"crates/a/tests/parity_v3_s01.rs": self.PENDING + other})
+                self.assertEqual(code, 1)
+                self.assertIn("ignored_audit: crates/a/tests/parity_v3_s01.rs has ignored tests that no gate step runs", out)
+
+    def test_a_reason_that_only_resembles_the_pending_one_is_named(self):
+        for reason in ("pv3 REDX: wave", "see pv3 RED: wave", "pv3 red: wave"):
+            with self.subTest(reason=reason):
+                code, out = self.audit({"crates/a/tests/t.rs": f'#[test]\n#[ignore = "{reason}"]\nfn red() {{}}\n'})
+                self.assertEqual(code, 1, out)
+                self.assertIn("crates/a/tests/t.rs", out)
+
+    def test_a_file_with_an_ignore_and_no_pending_contract_is_named(self):
+        code, out = self.audit({"crates/a/src/lib.rs": '#[test]\n#[ignore = "slow"]\nfn slow() {}\n'})
+        self.assertEqual(code, 1)
+        self.assertIn("crates/a/src/lib.rs", out)
+
+    def test_the_replay_conversion_witness_that_needs_a_local_corpus_is_classified(self):
+        local = '#[test]\n#[ignore = "needs BOTA_TEST_DEM_DIR holding a replay; run with --ignored"]\nfn dem() {}\n'
+        code, out = self.audit({"crates/bota_brp_from_dem/tests/parity_v3_s03.rs": local})
+        self.assertEqual(code, 0, out)
+
+    def test_this_repositorys_own_ignored_tests_are_all_classified(self):
+        result = subprocess.run(["bash", str(TOOLS / "ignored_audit.sh")], capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout), (0, "ignored_audit: every ignored test is classified\n"), result.stderr)
 
 
 if __name__ == "__main__":

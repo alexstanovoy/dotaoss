@@ -12,8 +12,9 @@
 # file routed, at most 30 groups), fuzz-check and fuzz-check-NAME (the fuzz targets of every fuzz crate compile: fuzz/ and crates/*/fuzz/), clippy,
 # clippy-radovid, clippy-lua, clippy-ui, wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, bota_proto as the product builds it,
 # bota_radovid's end-to-end tests against the release bota_server, the dummy bench's digest checks, the item importer's
-# checks against a Dota 2 install, which must be there when they run), deny, import-clippy, then fmt and
-# import-fmt (last: they change no code).
+# checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
+# contracts, ignored with a reason that starts `pv3 RED:`, are run with --ignored and each must still fail: one that passes
+# has to be un-ignored by its fix wave), deny, import-clippy, then fmt and import-fmt (last: they change no code).
 # Environment:
 #   GATE_FULL=1              everything (a full pass also stands for the affected one)
 #   GATE_BASE=REV            what the change is measured against (default origin/main, main without an origin)
@@ -135,6 +136,8 @@ for importer in import_items import_map; do
 done
 # shellcheck disable=SC2086
 step_if '[ -n "$groups" ]' "no test group" test python3 tools/test_groups.py run $groups
+# shellcheck disable=SC2086
+step_if '[ -n "$groups" ]' "no test group" pending-contracts python3 tools/test_groups.py pending $groups
 step deny cargo deny check
 
 # The importers read the install with heatel.

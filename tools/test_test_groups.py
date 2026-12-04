@@ -354,6 +354,12 @@ class SourceItems(unittest.TestCase):
         text = '#[cfg(test)]\nmod tests {\n    #[test]\n    #[ignore = "slow"]\n    fn slow() {}\n}\n'
         self.assertEqual(self.names(text), [("tests::slow", (("test",),))])
 
+    def test_an_ignored_test_carries_its_reason_and_a_bare_ignore_has_none(self):
+        text = ('#[test]\n#[ignore = "pv3 RED: waits for its wave"]\nfn red() {}\n#[test]\n#[ignore]\nfn bare() {}\n'
+                '#[test]\nfn plain() {}\nmod inner {\n    #[test]\n    #[ignore = r"raw reason"]\n    fn raw() {}\n}\n')
+        found = test_groups.items_of(test_groups.tokens_of(text)).ignored
+        self.assertEqual(found, [((), "red", "pv3 RED: waits for its wave"), ((), "bare", ""), (("inner",), "raw", "")])
+
     def test_strings_comments_and_raw_strings_hold_no_tests(self):
         text = ('const A: &str = "#[test] fn in_a_string() {}";\n/* #[test] fn in_a /* nested */ comment() {} */\n'
                 'const B: &str = r#"\n#[test] fn in_a_raw_string() {}"#;\nconst C: char = \'"\';\n#[test]\nfn real() {}\n')
@@ -667,6 +673,229 @@ class Running(unittest.TestCase):
         while Path(f"/proc/{child.read_text()}").exists() and "Z" not in Path(f"/proc/{child.read_text()}/stat").read_text().split()[2]:
             self.assertLess(time.monotonic(), deadline, "the server a binary started outlived the run")
             time.sleep(0.05)
+
+
+RED = '#[ignore = "pv3 RED: un-ignored by its fix wave"]'
+
+
+class PendingContracts(unittest.TestCase):
+    """A test ignored with a `pv3 RED:` reason is a pending parity contract: not executed, counted, and run apart with --ignored."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.scratch = Path(scratch.name)
+        self.record = self.scratch / "failed"
+
+    def run_pool(self, *runs, keep_going=False):
+        with open(self.scratch / "out", "w") as out:
+            stdout, sys.stdout = sys.stdout, out
+            try:
+                passed = test_groups.Pool(2, self.record, self.scratch / "logs", keep_going=keep_going).run(list(runs))
+            finally:
+                sys.stdout = stdout
+        return passed, (self.scratch / "out").read_text()
+
+    def printing(self, text, pending=(), expected=1, ignored=None, still_red=False):
+        output = self.scratch / f"output-{len(list(self.scratch.glob('output-*')))}"  # the text is read from a file, so that the command the run tells holds none of it
+        output.write_text(text)
+        code = f"print(open({str(output)!r}).read())"
+        return test_groups.Invocation("k", [sys.executable, "-c", code], self.scratch, {}, expected, {"server_matches"},
+                                      target="bota_server test:parity_v3_s01", pending=tuple(pending),
+                                      ignored=len(pending) if ignored is None else ignored, still_red=still_red)
+
+    def invocation(self, names, pending, args=()):
+        build = test_groups.Build("bota_server", test_groups.PROFILE, ())
+        listed = test_groups.Listed({"test:parity_v3_s01": names}, {}, executables={"test:parity_v3_s01": Path("/test-binary")},
+                                    pending={"test:parity_v3_s01": frozenset(pending)})
+        target = test_groups.Target(build, "test:parity_v3_s01", (), tuple(args), ())
+        return test_groups.invocation(CRATES, listed, target, {"server_matches"}, {})
+
+    def test_pending_contracts_are_counted_apart_and_left_for_libtest_to_ignore(self):
+        run = self.invocation(["red_a", "red_b", "green"], ["red_a", "red_b"])
+        self.assertEqual((run.pending, run.expected, run.ignored), (("red_a", "red_b"), 1, 2))
+        self.assertNotIn("--skip", run.command)
+        self.assertEqual(run.target, "bota_server test:parity_v3_s01")
+
+    def test_a_run_that_takes_ignored_tests_along_skips_the_pending_contracts_by_name(self):
+        for argument in ("--include-ignored", "--ignored"):
+            with self.subTest(argument=argument):
+                run = self.invocation(["red_a", "green"], ["red_a"], args=[argument])
+                self.assertEqual((run.pending, run.expected, run.ignored), (("red_a",), 1, 0))
+                self.assertEqual(run.command[run.command.index("--skip") + 1], "red_a")
+
+    def test_a_run_that_ignores_exactly_its_pending_contracts_passes_and_reports_how_many(self):
+        log = ("test red_a ... ignored, pv3 RED: un-ignored by its fix wave\ntest green ... ok\n"
+               "test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out")
+        passed, out = self.run_pool(self.printing(log, pending=["red_a"]))
+        self.assertTrue(passed, out)
+        self.assertIn("pending: 1 (bota_server test:parity_v3_s01)", out)
+
+    def test_a_run_that_has_no_pending_contract_says_nothing_of_them(self):
+        passed, out = self.run_pool(self.printing("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured"))
+        self.assertTrue(passed, out)
+        self.assertNotIn("pending", out)
+
+    def test_a_test_ignored_for_another_reason_fails_the_run_and_is_named(self):
+        log = ("test red_a ... ignored, pv3 RED: un-ignored by its fix wave\ntest slow ... ignored, takes minutes\n"
+               "test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out")
+        passed, out = self.run_pool(self.printing(log, pending=["red_a"]))
+        self.assertFalse(passed)
+        self.assertIn("0 failed, 2 ignored, 0 measured tests; every selected contract must execute", out)
+        self.assertIn("only pending parity contracts (ignored with a reason that starts 'pv3 RED:', here 1) may be ignored", out)
+        self.assertIn("ignored for another reason: slow", out)
+
+    def test_a_test_ignored_for_another_reason_fails_the_run_even_when_the_counts_agree(self):
+        log = ("test bare ... ignored\ntest red_a ... ok\n"
+               "test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out")
+        passed, out = self.run_pool(self.printing(log, pending=["red_a"]))
+        self.assertFalse(passed)
+        self.assertIn("ignored for another reason: bare", out)
+
+    def test_a_pending_contract_that_libtest_does_not_ignore_fails_the_run(self):
+        log = "test green ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out"
+        passed, out = self.run_pool(self.printing(log, pending=["red_a"]))
+        self.assertFalse(passed)
+        self.assertIn("0 tests ignored where its source writes 1 pending parity contracts", out)
+
+    def test_a_pending_contract_that_runs_and_fails_fails_the_run(self):
+        summary = "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured"
+        passed, out = self.run_pool(test_groups.Invocation("k", [sys.executable, "-c", f"print({summary!r}); raise SystemExit(101)"],
+                                                           self.scratch, {}, 1, {"server_matches"}, pending=("red_a",), ignored=1))
+        self.assertFalse(passed)
+        self.assertIn("exit code 101", out)
+
+    def test_the_pending_run_passes_when_every_contract_fails_and_tells_nothing_of_their_output(self):
+        log = "test red_a ... FAILED\ntest red_b ... FAILED\npanicked: not fixed yet\ntest result: FAILED. 0 passed; 2 failed"
+        passed, out = self.run_pool(self.printing(log, pending=["red_a", "red_b"], still_red=True), keep_going=True)
+        self.assertTrue(passed, out)
+        self.assertIn("still failing: 2 (bota_server test:parity_v3_s01)", out)
+        self.assertNotIn("not fixed yet", out)
+
+    def test_the_pending_run_names_a_contract_that_passes_and_says_its_wave_must_un_ignore_it(self):
+        log = "test red_a ... FAILED\ntest red_b ... ok\ntest result: FAILED. 1 passed; 1 failed"
+        passed, out = self.run_pool(self.printing(log, pending=["red_a", "red_b"], still_red=True), keep_going=True)
+        self.assertFalse(passed)
+        summary = next(line for line in out.splitlines() if line.startswith("test-groups: FAILED after"))
+        self.assertIn("pending parity contracts that pass, so their fix wave has to un-ignore them: red_b)", summary)
+        self.assertNotIn("red_a", summary)
+
+    def test_the_pending_run_names_a_contract_that_reported_nothing(self):
+        passed, out = self.run_pool(self.printing("test red_a ... FAILED", pending=["red_a", "red_b"], still_red=True), keep_going=True)
+        self.assertFalse(passed)
+        self.assertIn("pending parity contracts that reported no result: red_b", out)
+
+    def test_the_pending_run_tells_every_binary_that_has_a_passing_contract(self):
+        passing = lambda name: self.printing(f"test {name} ... ok", pending=[name], still_red=True)  # noqa: E731
+        passed, out = self.run_pool(passing("first"), passing("second"), keep_going=True)
+        self.assertFalse(passed)
+        self.assertIn("un-ignore them: first)", out)
+        self.assertIn("un-ignore them: second)", out)
+
+    def test_the_pending_run_is_the_pending_contracts_alone_with_ignored_taken_along(self):
+        run = self.invocation(["red_a", "red_b", "green"], ["red_a", "red_b"])
+        red = test_groups.still_red_run(run)
+        self.assertEqual(red.command, ["/test-binary", "--exact", "red_a", "red_b", "--ignored"])
+        self.assertEqual((red.expected, red.ignored, red.still_red), (2, 0, True))
+        self.assertNotEqual(red.key, run.key)
+
+    def test_a_group_without_pending_contracts_has_nothing_to_run_apart(self):
+        run = self.invocation(["green"], [])
+        self.assertEqual(run.pending, ())
+
+    def test_pending_contracts_are_read_with_their_module_paths_and_only_by_their_reason(self):
+        text = (f'#[test]\n{RED}\nfn red() {{}}\n#[test]\n#[ignore = "needs a corpus"]\nfn local() {{}}\n'
+                f'#[test]\n#[ignore]\nfn bare() {{}}\nmod deep {{\n    #[test]\n    {RED}\n    fn red() {{}}\n}}\n')
+        found = test_groups.pending_contracts("t/a.rs", {"t/a.rs"}, {"t/a.rs": text}.__getitem__)
+        self.assertEqual(found, frozenset({"red", "deep::red"}))
+
+    def test_a_reason_that_only_resembles_the_pending_one_names_no_contract(self):
+        for reason in ('"pv3 REDX: no"', '"see pv3 RED: wave"', 'r"pv3 RED: raw"', '"pv3 red: lower"'):
+            with self.subTest(reason=reason):
+                text = f"#[test]\n#[ignore = {reason}]\nfn red() {{}}\n"
+                self.assertEqual(test_groups.pending_contracts("t/a.rs", {"t/a.rs"}, {"t/a.rs": text}.__getitem__), frozenset())
+
+    def test_a_target_whose_files_never_name_the_reason_is_not_parsed(self):
+        read = {"t/a.rs": "mod missing;\n#[test]\n#[ignore]\nfn a() {}\n"}.__getitem__
+        with patch.object(test_groups, "source_target", side_effect=AssertionError("parsed")):
+            self.assertEqual(test_groups.pending_contracts("t/a.rs", {"t/a.rs"}, read), frozenset())
+
+    def test_the_pending_contracts_of_every_parity_file_are_as_many_as_the_source_writes(self):
+        mark = '#[ignore = "pv3 RED:'
+        files = [f for f in test_groups.files() if f.endswith(".rs") and mark in test_groups.read_source(f)]
+        self.assertGreaterEqual(len(files), 16)
+        for file in files:
+            with self.subTest(file=file):
+                found = test_groups.pending_contracts(file, {file})
+                self.assertEqual(len(found), test_groups.read_source(file).count(mark))
+
+    def test_the_dem_corpus_contract_is_optional_local_conformance_named_by_its_variable(self):
+        name = "dem_conversion_caps_buffered_pregame_snapshots_in_playback"
+        target = "test:parity_v3_s03"
+        requirement = test_groups.LOCAL_CONFORMANCE[("bota_brp_from_dem", target, name)]
+        self.assertEqual(requirement[0], "BOTA_TEST_DEM_DIR")
+        self.assertFalse(any("/" == word[:1] for word in requirement), requirement)
+        output = io.StringIO()
+        with patch.dict(os.environ, {"BOTA_TEST_DEM_DIR": ""}), redirect_stdout(output):
+            omitted, arguments = test_groups.local_conformance("bota_brp_from_dem", target, [name])
+        self.assertEqual((omitted, arguments), ([name], []))
+        self.assertIn("set BOTA_TEST_DEM_DIR and run tools/test_groups.py run brp_from_dem", output.getvalue())
+        with patch.dict(os.environ, {"BOTA_TEST_DEM_DIR": "/corpus"}):
+            self.assertEqual(test_groups.local_conformance("bota_brp_from_dem", target, [name]), ([], ["--include-ignored"]))
+
+    def libtest_source(self, un_ignored=()):
+        """A test binary with two red contracts and one that passes, each ignored as pending except those named `un_ignored`:
+        its binary, the test names, and the pending contracts as the runner reads them from the source."""
+        mark = lambda name: "" if name in un_ignored else RED  # noqa: E731
+        source = self.scratch / "contracts.rs"
+        source.write_text(f'''
+            #[test] {mark("still_red")} fn still_red() {{ assert_eq!(1, 2, "not fixed yet"); }}
+            #[test] {mark("passes_without_being_un_ignored")} fn passes_without_being_un_ignored() {{}}
+            #[test] fn ordinary() {{}}
+            mod nested {{ #[test] {mark("nested::deep_and_red")} fn deep_and_red() {{ panic!("not fixed yet"); }} }}
+        ''')
+        binary = self.scratch / "contracts"
+        subprocess.run(["rustc", "--edition", "2024", "--test", str(source), "-o", str(binary)], capture_output=True, text=True, check=True)
+        names = ["still_red", "passes_without_being_un_ignored", "ordinary", "nested::deep_and_red"]
+        pending = test_groups.pending_contracts("contracts.rs", {"contracts.rs"}, lambda _: source.read_text())
+        return binary, names, pending
+
+    def libtest_invocation(self, names, pending, binary):
+        listed = test_groups.Listed({"lib": names}, {"lib": self.scratch / "contracts.rs"}, executables={"lib": binary},
+                                    pending={"lib": pending})
+        target = test_groups.Target(Partition.BUILD, "lib", (), (), ())
+        return test_groups.invocation(CRATES, listed, target, {"game_determinism"}, {})
+
+    def test_real_libtest_ignores_exactly_the_pending_contracts_and_the_run_reports_them(self):
+        binary, names, pending = self.libtest_source()
+        self.assertEqual(pending, {"still_red", "passes_without_being_un_ignored", "nested::deep_and_red"})
+        passed, out = self.run_pool(self.libtest_invocation(names, pending, binary))
+        self.assertTrue(passed, out)
+        self.assertIn("1 passed; 0 failed; 3 ignored", out)
+        self.assertIn("pending: 3", out)
+
+    def test_real_libtest_fails_a_run_in_which_a_red_contract_was_un_ignored(self):
+        binary, names, pending = self.libtest_source(un_ignored=["still_red"])  # its wave un-ignored it, but it is still red
+        self.assertEqual(pending, {"passes_without_being_un_ignored", "nested::deep_and_red"})
+        passed, out = self.run_pool(self.libtest_invocation(names, pending, binary))
+        self.assertFalse(passed)
+        self.assertIn("exit code 101", out)
+        self.assertIn("test still_red ... FAILED", out)
+
+    def test_real_libtest_pending_run_reports_the_contract_that_passes_and_only_it(self):
+        binary, names, pending = self.libtest_source()
+        red = test_groups.still_red_run(self.libtest_invocation(names, pending, binary))
+        passed, out = self.run_pool(red, keep_going=True)
+        self.assertFalse(passed)
+        self.assertIn("pending parity contracts that pass, so their fix wave has to un-ignore them: passes_without_being_un_ignored", out)
+        self.assertNotIn("reported no result", out)
+
+    def test_real_libtest_pending_run_passes_while_every_contract_is_still_red(self):
+        binary, names, pending = self.libtest_source(un_ignored=["passes_without_being_un_ignored"])  # its wave did it right
+        red = test_groups.still_red_run(self.libtest_invocation(names, pending, binary))
+        passed, out = self.run_pool(red, keep_going=True)
+        self.assertTrue(passed, out)
+        self.assertIn("still failing: 2", out)
 
 
 class Share(unittest.TestCase):
