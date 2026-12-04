@@ -380,10 +380,59 @@ fn a_launcher_that_asks_with_sigterm_gets_the_match_ended_as_stopped() {
 fn a_match_nobody_came_to_is_abandoned_with_exit_code_3() {
     let mut server = start(&["--start-after-secs", "1", "--abandon-unjoined"]);
     assert_eq!(server.exit(WAIT).code(), Some(3));
+    let output: Vec<_> = server.stdout.iter().collect();
     assert_eq!(
-        server.stdout.recv_timeout(WAIT),
-        Err(mpsc::RecvTimeoutError::Disconnected),
-        "no result is said for a match nobody played"
+        output,
+        ["ABANDONED absent=0,1"],
+        "every seat is said absent, and no result is said for a match nobody played"
+    );
+}
+
+/// The service reserves a seat for every player it pairs; one who never connected must not be
+/// played against an idle hero the server drew for them. The seat that did come gets no match,
+/// and the launcher is told which seat was absent, so that it can send the player who came back
+/// to the queue.
+#[test]
+fn a_match_whose_second_seat_never_joined_is_abandoned_not_started_with_a_drawn_hero() {
+    let mut server = start(&["--start-after-secs", "2", "--abandon-unjoined"]);
+    let (mut link, _) =
+        Link::join(&server.addr, "first", HeroId::PUDGE, Some(KEYS[0])).expect("a seat");
+    assert_eq!(
+        server.exit(WAIT).code(),
+        Some(3),
+        "a match with an absent seat is abandoned, not started"
+    );
+    let output: Vec<_> = server.stdout.iter().collect();
+    assert_eq!(
+        output,
+        ["ABANDONED absent=1"],
+        "the launcher is told the absent seat, and no result is said for a match nobody played"
+    );
+    let mut heard = Vec::new();
+    while let Ok(Some(msg)) = bota_client_core::Transport::recv(&mut link) {
+        heard.push(msg);
+    }
+    assert!(
+        !heard.iter().any(|msg| matches!(
+            msg,
+            ServerMsg::MatchStart { .. } | ServerMsg::Snapshot { .. }
+        )),
+        "the seat that came is never given a match: {heard:?}"
+    );
+}
+
+/// With every reserved seat held at the start time the match starts as before.
+#[test]
+fn a_match_whose_seats_all_joined_still_starts_when_its_start_time_comes() {
+    let mut server = start(&["--start-after-secs", "2", "--abandon-unjoined"]);
+    let (mut first, _) =
+        Link::join(&server.addr, "first", HeroId::PUDGE, Some(KEYS[0])).expect("a seat");
+    let (_second, _) =
+        Link::join(&server.addr, "second", HeroId::PUDGE, Some(KEYS[1])).expect("the other seat");
+    while !matches!(link_recv(&mut first), ServerMsg::Snapshot { .. }) {}
+    assert!(
+        server.child.try_wait().expect("waited on").is_none(),
+        "a match that began is not abandoned"
     );
 }
 

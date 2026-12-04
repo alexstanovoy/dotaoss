@@ -80,7 +80,11 @@ For a service that starts one server per match:
   `key=value`, and readers skip keys they don't know. Version-2 fields are printed only to a launcher that asks
   (`--result-version 2` or `RADOVID_RESULT_VERSION`), so the two can be updated in any order.
 - Exit code 3 without `RESULT`: nobody played (`--abandon-unjoined`, `--empty-after-secs`, or every seat empty with
-  none to come back). Any other exit is a failure; a refused command line exits before `READY`.
+  none to come back). With `--abandon-unjoined` a reserved seat nobody held when the lobby ran out of time
+  (`--start-after-secs`, else 60 s) also ends the match this way, never played against a hero drawn for the player who
+  did not come; the line `ABANDONED absent=SLOT[,SLOT]...` before the exit names those seats (and `leaves=SLOT@TICK` the
+  seats that left during the picks), so that the service can send the players who did come back to its queue. Any
+  other exit is a failure; a refused command line exits before `READY`.
 - Neither stdout nor stderr ever carries a key.
 
 ## The client library

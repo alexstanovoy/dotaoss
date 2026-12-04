@@ -177,7 +177,9 @@ struct Args {
     #[arg(long)]
     start_after_secs: Option<u64>,
     /// When the lobby phase runs out of time (--start-after-secs, or 60 s without it) with no
-    /// seat held, exit with code 3 instead of playing the match: nobody came.
+    /// seat held, or with a reserved seat not held, exit with code 3 instead of playing the match:
+    /// nobody came, or a player did not and no hero is drawn to stand in for them. The slots of
+    /// the absent seats are said on stdout as `ABANDONED absent=<slot>[,<slot>]...`.
     #[arg(long)]
     abandon_unjoined: bool,
     /// Exit with code 3 once every seat has been empty this many seconds during the match;
@@ -369,16 +371,29 @@ fn departure(end: &MatchEnd, result_version: u16) -> (Vec<String>, u8) {
             report,
             replay_truncated,
         } => aborted_departure(*reason, report.as_ref(), *replay_truncated, result_version),
-        MatchEnd::Abandoned { leaves } => {
-            let mut lines = Vec::new();
+        MatchEnd::Abandoned { leaves, absent } => {
+            let mut line = String::new();
             if !leaves.is_empty() {
                 let facts = leaves
                     .iter()
                     .map(|left| format!("{}@{}", left.slot.0, left.tick))
                     .collect::<Vec<_>>()
                     .join(",");
-                lines.push(format!("ABANDONED leaves={facts}"));
+                line.push_str(&format!(" leaves={facts}"));
             }
+            if !absent.is_empty() {
+                let slots = absent
+                    .iter()
+                    .map(|slot| slot.0.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                line.push_str(&format!(" absent={slots}"));
+            }
+            let lines = if line.is_empty() {
+                Vec::new()
+            } else {
+                vec![format!("ABANDONED{line}")]
+            };
             (lines, EXIT_ABANDONED)
         }
     }
@@ -910,7 +925,7 @@ fn reservation(slot: usize, entry: &str) -> Result<ReservedSeat, String> {
 #[cfg(test)]
 mod aborted_tests {
     use super::*;
-    use bota_proto::{MatchReport, MatchStats};
+    use bota_proto::{MatchReport, MatchStats, SlotId};
 
     fn report() -> MatchReport {
         MatchReport {
@@ -944,6 +959,33 @@ mod aborted_tests {
         assert_eq!(
             (lines, code),
             (vec!["ABORTED reason=time_limit".to_owned()], 4)
+        );
+    }
+
+    #[test]
+    fn a_match_with_absent_seats_names_them_on_one_line_and_exits_3() {
+        let end = MatchEnd::Abandoned {
+            leaves: Vec::new(),
+            absent: vec![SlotId(1), SlotId(3)],
+        };
+        assert_eq!(
+            departure(&end, 3),
+            (vec!["ABANDONED absent=1,3".to_owned()], 3)
+        );
+    }
+
+    #[test]
+    fn leavers_and_absent_seats_share_one_abandoned_line() {
+        let end = MatchEnd::Abandoned {
+            leaves: vec![bota_proto::MatchLeave {
+                slot: SlotId(0),
+                tick: 0,
+            }],
+            absent: vec![SlotId(1)],
+        };
+        assert_eq!(
+            departure(&end, 3),
+            (vec!["ABANDONED leaves=0@0 absent=1".to_owned()], 3)
         );
     }
 

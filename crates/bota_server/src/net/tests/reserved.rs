@@ -351,6 +351,7 @@ fn an_abandoned_socket_cannot_keep_an_empty_match_alive() {
                 slot: SlotId(0),
                 tick: first
             }],
+            absent: Vec::new(),
         }
     );
 }
@@ -414,6 +415,7 @@ fn a_leave_during_picks_cancels_even_with_another_hello_queued() {
                 slot: SlotId(0),
                 tick: 0
             }],
+            absent: Vec::new(),
         }
     );
 }

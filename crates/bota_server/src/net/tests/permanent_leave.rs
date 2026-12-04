@@ -87,7 +87,7 @@ fn assert_revoked(reserved: bool) {
         .recv_timeout(HANG_GUARD)
         .expect("server ended")
         .expect("ran");
-    let MatchEnd::Abandoned { leaves } = end else {
+    let MatchEnd::Abandoned { leaves, .. } = end else {
         panic!("remaining seats only disconnected: {end:?}")
     };
     assert_eq!(

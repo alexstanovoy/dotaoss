@@ -56,7 +56,8 @@ fn a_leave_queued_behind_the_last_readiness_cancels_the_match_instead_of_forfeit
             leaves: vec![bota_proto::MatchLeave {
                 slot: bota_proto::SlotId(1),
                 tick: 0
-            }]
+            }],
+            absent: Vec::new()
         },
         "cancelled, not forfeited"
     );

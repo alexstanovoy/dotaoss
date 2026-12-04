@@ -147,9 +147,10 @@ pub struct ServerOpts {
     /// The heroes a seat may pick, and a seat without a pick is given one
     /// of. Absent allows every hero.
     pub heroes: Option<Vec<HeroId>>,
-    /// End the match unplayed when no seat is held as the lobby phase runs
-    /// out of time: [`ServerOpts::start_after`], or [`UNJOINED_AFTER`]
-    /// without it.
+    /// End the match unplayed when, as the lobby phase runs out of time
+    /// ([`ServerOpts::start_after`], or [`UNJOINED_AFTER`] without it), no seat is
+    /// held, or a reserved seat is not: whoever reserved it did not come, and no
+    /// hero is drawn to play for them.
     pub abandon_unjoined: bool,
     /// End the match unplayed once every seat has been empty this long.
     pub empty_after: Option<Duration>,
@@ -211,13 +212,16 @@ pub enum MatchEnd {
         /// The replay was closed short of the match's end (its size cap, a failed write).
         replay_truncated: bool,
     },
-    /// Nobody played it: no seat was held when the lobby ran out of time, a seat
-    /// left for good during the picks (Dota cancels a match abandoned in hero
-    /// selection), or every seat was empty for good or for longer than allowed.
-    /// There is no result.
+    /// Nobody played it: no seat was held when the lobby ran out of time, a reserved
+    /// seat was not (its player never came), a seat left for good during the picks
+    /// (Dota cancels a match abandoned in hero selection), or every seat was empty for
+    /// good or for longer than allowed. There is no result.
     Abandoned {
         /// Permanent departures accepted before abandonment; pick-phase ticks are zero.
         leaves: Vec<MatchLeave>,
+        /// The reserved seats nobody held when the lobby ran out of time, so that whoever
+        /// reserved the others can be told the match did not start for want of them.
+        absent: Vec<SlotId>,
     },
     /// The service that runs the server ended it before it was played out, at its time limit or
     /// by asking ([`crate::outside`]). Every connection was told ([`ServerMsg::MatchAborted`]),
@@ -489,9 +493,10 @@ impl Server {
     fn after_lobby(&mut self, lobby: Lobby) -> std::io::Result<MatchEnd> {
         match lobby {
             Lobby::Match(cfg) => self.match_phase(*cfg),
-            Lobby::Abandoned => {
+            Lobby::Abandoned { absent } => {
                 let end = MatchEnd::Abandoned {
                     leaves: self.left.clone(),
+                    absent,
                 };
                 self.outside.tell(&end);
                 self.close_all();
@@ -521,8 +526,9 @@ impl Server {
 enum Lobby {
     /// The match begins with this setup.
     Match(Box<MatchConfig>),
-    /// Nobody played: no seat was held in time, or a seat left for good during the picks.
-    Abandoned,
+    /// Nobody played: no seat was held in time, a reserved seat was not (`absent`), or a seat
+    /// left for good during the picks.
+    Abandoned { absent: Vec<SlotId> },
     /// The service ended the match before it began.
     Aborted(AbortReason),
 }
@@ -1645,9 +1651,14 @@ impl Server {
             let Some(event) = self.lobby_event(deadline) else {
                 let now = self.clock.now();
                 if abandon_by.is_some_and(|by| now >= by) {
-                    if !self.roster.anyone_seated() {
-                        eprintln!("bota_server: no seat was held when the lobby ran out of time");
-                        return Lobby::Abandoned;
+                    let absent = self.roster.absent(&self.opts.reserved);
+                    if !self.roster.anyone_seated() || !absent.is_empty() {
+                        eprintln!(
+                            "bota_server: the lobby ran out of time with {} reserved seat(s) not \
+                             held; the match is abandoned",
+                            absent.len()
+                        );
+                        return Lobby::Abandoned { absent };
                     }
                     abandon_by = None;
                 }
@@ -1666,7 +1677,7 @@ impl Server {
     fn drain_lobby_batch(&mut self, first: NetEvent) -> Option<Lobby> {
         self.hear_in_lobby(first);
         if self.left_during_picks() {
-            return Some(Lobby::Abandoned);
+            return Some(Lobby::Abandoned { absent: Vec::new() });
         }
         for _ in 0..MAX_LOBBY_DRAIN {
             if self.run_pick_clock(self.clock.now()) {
@@ -1677,7 +1688,7 @@ impl Server {
             };
             self.hear_in_lobby(next);
             if self.left_during_picks() {
-                return Some(Lobby::Abandoned);
+                return Some(Lobby::Abandoned { absent: Vec::new() });
             }
         }
         self.flush_lobby();
@@ -1717,7 +1728,7 @@ impl Server {
             };
             self.hear_in_lobby(event);
             if self.left_during_picks() {
-                return Lobby::Abandoned;
+                return Lobby::Abandoned { absent: Vec::new() };
             }
         }
         self.flush_lobby_before_close(clock_before);
@@ -2119,6 +2130,7 @@ impl Server {
                 eprintln!("bota_server: every seat is empty; the match is abandoned");
                 break MatchEnd::Abandoned {
                     leaves: self.left.clone(),
+                    absent: Vec::new(),
                 };
             }
             let paused = self.update_pause(world, &mut inbox.pause, pace, replay);

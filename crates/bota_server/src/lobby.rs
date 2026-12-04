@@ -169,6 +169,19 @@ impl Roster {
         self.seats.iter().any(|s| s.player.is_some())
     }
 
+    /// The seats of `reserved` that no connection holds: each was kept for someone who has not
+    /// come. None without reservations, whose seats nobody is expected at.
+    pub fn absent(&self, reserved: &[ReservedSeat]) -> Vec<SlotId> {
+        if reserved.is_empty() {
+            return Vec::new();
+        }
+        self.seats
+            .iter()
+            .filter(|seat| seat.player.is_none())
+            .map(|seat| seat.slot)
+            .collect()
+    }
+
     /// The seat a key is reserved for. Every reservation is compared, so the time
     /// taken does not tell which one matched.
     pub fn seat_for_key(&self, reserved: &[ReservedSeat], key: &SeatKey) -> Option<SlotId> {

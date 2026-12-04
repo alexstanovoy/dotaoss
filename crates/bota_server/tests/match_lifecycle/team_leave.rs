@@ -327,7 +327,10 @@ fn a_match_everyone_dropped_ends_once_it_was_empty_long_enough() {
         .expect("it ran");
     assert_eq!(
         end,
-        MatchEnd::Abandoned { leaves: Vec::new() },
+        MatchEnd::Abandoned {
+            leaves: Vec::new(),
+            absent: Vec::new()
+        },
         "no result for a match nobody plays"
     );
     let recorded =
