@@ -2079,7 +2079,7 @@ impl ActiveStats {
         &mut self,
         context: &ModifierContext<'_>,
         attributes: Attributes,
-        current_mana: i32,
+        current_mana: Fixed,
         wears: impl Fn(&str) -> bool,
     ) {
         use bota_core::heroes::{
@@ -2123,7 +2123,7 @@ impl ActiveStats {
                 || wears("modifier_obsidian_destroyer_equilibrium"))
         {
             let mana_as_speed = EQUILIBRIUM.mana_as_ms.value.talented(0, context.learned).0;
-            self.pace_flat += (i64::from(current_mana) * i64::from(mana_as_speed) / 100_000) as i32;
+            self.attribute_pace += current_mana.mul_ratio(mana_as_speed, 100_000);
         }
     }
 
@@ -2848,7 +2848,7 @@ pub(crate) struct StatInputs<'a> {
 
 #[derive(Default)]
 pub(crate) struct SourceStatFacts {
-    pub current_mana: i32,
+    pub current_mana: Fixed,
     pub debuff_immune: bool,
     pub geomancy_dry_bodies: u8,
     pub roshan_stops: Option<u8>,
@@ -3031,7 +3031,7 @@ pub(crate) fn compute_derived_stats(
             };
             let per_speed = BRIGHT_SPEED.intelligence_per_speed.first().int();
             let pace = Fixed::from_int(attributes.intelligence.to_int().max(0) / per_speed);
-            active.attribute_pace = if wears("modifier_keeper_of_the_light_spirit_form") {
+            active.attribute_pace += if wears("modifier_keeper_of_the_light_spirit_form") {
                 pace * Fixed::from_ratio(
                     100 + SPIRIT_FORM
                         .movement_speed
@@ -4815,7 +4815,7 @@ mod tests {
         let inputs = || StatInputs {
             talents: Some(Talents::default().with(TalentSlot(2))),
             source: SourceStatFacts {
-                current_mana: 3_500,
+                current_mana: Fixed::from_int(3_547),
                 ..SourceStatFacts::default()
             },
             ..stat_inputs(HeroId::OBSIDIAN_DESTROYER.into())
@@ -4831,7 +4831,7 @@ mod tests {
         );
         assert_eq!(
             compute_derived_stats(inputs(), &[carrier]).move_speed,
-            Fixed::from_int(353)
+            Fixed::from_int(325) + Fixed::from_ratio(3_547 * 8, 1_000)
         );
     }
 

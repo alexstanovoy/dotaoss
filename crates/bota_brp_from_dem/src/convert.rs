@@ -1510,6 +1510,7 @@ struct UnitStats {
     hp: Option<i32>,
     max_mana: i32,
     mana: i32,
+    mana_fixed: Fixed,
     hp_regen: Fixed,
     mana_regen: Fixed,
     move_speed: i32,
@@ -1531,8 +1532,8 @@ impl UnitStats {
     fn read(entity: &Entity, layout: &UnitClassLayout) -> Self {
         let integer = |path: &Option<FieldPath>| read_i32(entity, path.as_ref());
         let float = |path: &Option<FieldPath>| read_f32(entity, path.as_ref());
-        let mana = |path: &Option<FieldPath>| float(path).map_or(0, |v| v.max(0.0) as i32);
-        let max_mana = mana(&layout.max_mana);
+        let max_mana = float(&layout.max_mana).unwrap_or(0.0).max(0.0);
+        let mana = float(&layout.mana).unwrap_or(0.0).clamp(0.0, max_mana);
         let damage_bonus = integer(&layout.dmg_bonus).unwrap_or(0);
         let damage_min = integer(&layout.dmg_min)
             .unwrap_or(0)
@@ -1568,8 +1569,9 @@ impl UnitStats {
         };
         Self {
             hp: integer(&layout.hp),
-            max_mana,
-            mana: mana(&layout.mana).clamp(0, max_mana),
+            max_mana: max_mana as i32,
+            mana: mana as i32,
+            mana_fixed: f32_to_fixed(mana),
             hp_regen: float(&layout.hp_regen)
                 .or_else(|| float(&layout.hp_regen_base))
                 .map_or(Fixed::ZERO, f32_to_fixed),
@@ -4610,7 +4612,7 @@ impl Converter {
                     mod_flags,
                     stream_speed,
                     source: SourceStatFacts {
-                        current_mana: mana,
+                        current_mana: base.mana_fixed,
                         debuff_immune: state64
                             & (unit_state::DEBUFF_IMMUNE | unit_state::MAGIC_IMMUNE)
                             != 0,
