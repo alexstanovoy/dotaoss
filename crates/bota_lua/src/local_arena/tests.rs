@@ -541,3 +541,31 @@ fn move_queued_behind_a_town_portal_waits_for_the_teleport() {
     let (radiant, dire) = conformance_failures(script, 3300);
     assert_eq!((radiant, dire), (Value::from(0), Value::from(0)));
 }
+
+#[test]
+fn attack_target_is_nil_while_the_attacker_walks_to_its_target() {
+    // Dota (run probe4): after Action_AttackUnit on a creep 1130 units away, GetAttackTarget() stayed nil for all 45 frames
+    // the hero walked towards it; only the action type said ATTACK.
+    let script = b"
+        local frame, target = 0, nil
+        function Think()
+            frame = frame + 1
+            local bot = GetBot()
+            if bot:GetPlayerID() ~= 0 then return end
+            if target == nil then
+                if DotaTime() < 40 then
+                    if frame % 30 == 0 then bot:Action_MoveToLocation(GetLaneFrontLocation(GetTeam(), LANE_MID, -900)) end
+                    return
+                end
+                target = bot:GetNearbyCreeps(1600, true)[1]
+                if target then bot:Action_AttackUnit(target, false) end
+                return
+            end
+            if not target:IsNull() and target:IsAlive() and GetUnitToUnitDistance(bot, target) > bot:GetAttackRange() + 150 then
+                assert(bot:GetAttackTarget() == nil, 'attack target reported while walking, at ' .. GetUnitToUnitDistance(bot, target))
+            end
+        end
+    ";
+    let (radiant, _) = conformance_failures(script, 4400);
+    assert_eq!(radiant, Value::from(0));
+}

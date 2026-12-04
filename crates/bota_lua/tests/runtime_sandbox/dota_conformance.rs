@@ -809,3 +809,160 @@ fn run_until_the_second_seats_courier_falls_and_stands_again(script: &[u8]) {
     support::advance_sessions(&mut local, &mut sessions, 3);
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("respawned think"));
 }
+
+#[test]
+fn every_unit_and_ability_method_of_dotas_bot_api_exists() {
+    // The method tables Dota 7.42a hands a bot script for its hero and for an ability (217 and 50 names, run probe3).
+    assert_body_completes(
+        r#"local missing = {}
+        for _, name in ipairs({
+            'ActionImmediate_Buyback', 'ActionImmediate_Chat', 'ActionImmediate_Courier', 'ActionImmediate_DisassembleItem',
+            'ActionImmediate_Glyph', 'ActionImmediate_LevelAbility', 'ActionImmediate_Ping', 'ActionImmediate_PurchaseItem',
+            'ActionImmediate_SellItem', 'ActionImmediate_SetItemCombineLock', 'ActionImmediate_SwapItems', 'ActionPush_AttackMove',
+            'ActionPush_AttackUnit', 'ActionPush_Delay', 'ActionPush_DropItem', 'ActionPush_MoveDirectly', 'ActionPush_MovePath',
+            'ActionPush_MoveToLocation', 'ActionPush_MoveToUnit', 'ActionPush_PickUpItem', 'ActionPush_PickUpRune',
+            'ActionPush_UseAbility', 'ActionPush_UseAbilityOnEntity', 'ActionPush_UseAbilityOnLocation', 'ActionPush_UseAbilityOnTree',
+            'ActionPush_UseShrine', 'ActionQueue_AttackMove', 'ActionQueue_AttackUnit', 'ActionQueue_Delay', 'ActionQueue_DropItem',
+            'ActionQueue_MoveDirectly', 'ActionQueue_MovePath', 'ActionQueue_MoveToLocation', 'ActionQueue_MoveToUnit',
+            'ActionQueue_PickUpItem', 'ActionQueue_PickUpRune', 'ActionQueue_UseAbility', 'ActionQueue_UseAbilityOnEntity',
+            'ActionQueue_UseAbilityOnLocation', 'ActionQueue_UseAbilityOnTree', 'ActionQueue_UseShrine', 'Action_AttackMove',
+            'Action_AttackUnit', 'Action_ClearActions', 'Action_Delay', 'Action_DropItem', 'Action_MoveDirectly',
+            'Action_MovePath', 'Action_MoveToLocation', 'Action_MoveToUnit', 'Action_PickUpItem', 'Action_PickUpRune',
+            'Action_UseAbility', 'Action_UseAbilityOnEntity', 'Action_UseAbilityOnLocation', 'Action_UseAbilityOnTree',
+            'Action_UseShrine', 'CanBeSeen', 'DistanceFromFountain', 'DistanceFromSecretShop', 'DistanceFromSideShop',
+            'FindAoELocation', 'FindItemSlot', 'GetAbilityByName', 'GetAbilityInSlot', 'GetAbilityPoints', 'GetAbilityTarget',
+            'GetAcquisitionRange', 'GetActiveMode', 'GetActiveModeDesire', 'GetActualIncomingDamage', 'GetAnimActivity',
+            'GetAnimCycle', 'GetArmor', 'GetAssignedLane', 'GetAttackDamage', 'GetAttackPoint', 'GetAttackProjectileSpeed',
+            'GetAttackRange', 'GetAttackSpeed', 'GetAttackTarget', 'GetAttributeValue', 'GetBaseDamage', 'GetBaseDamageVariance',
+            'GetBaseHealthRegen', 'GetBaseManaRegen', 'GetBaseMovementSpeed', 'GetBoundingRadius', 'GetBountyGoldMax',
+            'GetBountyGoldMin', 'GetBountyXP', 'GetBuybackCooldown', 'GetBuybackCost', 'GetCourierValue', 'GetCurrentActionType',
+            'GetCurrentActiveAbility', 'GetCurrentMovementSpeed', 'GetCurrentVisionRange', 'GetDayTimeVisionRange',
+            'GetDenies', 'GetDifficulty', 'GetEstimatedDamageToTarget', 'GetEvasion', 'GetExtrapolatedLocation',
+            'GetFacing', 'GetGold', 'GetGroundHeight', 'GetHealth', 'GetHealthRegen', 'GetHealthRegenPerStr',
+            'GetIncomingTrackingProjectiles', 'GetItemInSlot', 'GetItemSlotType', 'GetLastAttackTime', 'GetLastHits',
+            'GetLevel', 'GetLocation', 'GetMagicResist', 'GetMana', 'GetManaRegen', 'GetManaRegenPerInt', 'GetMaxHealth',
+            'GetMaxMana', 'GetModifierAuxiliaryUnits', 'GetModifierByName', 'GetModifierList', 'GetModifierName',
+            'GetModifierRemainingDuration', 'GetModifierStackCount', 'GetMostRecentPing', 'GetMovementDirectionStability',
+            'GetNearbyBarracks', 'GetNearbyCreeps', 'GetNearbyFillers', 'GetNearbyHeroes', 'GetNearbyLaneCreeps',
+            'GetNearbyNeutralCreeps', 'GetNearbyShrines', 'GetNearbyTowers', 'GetNearbyTrees', 'GetNetWorth',
+            'GetNextItemPurchaseValue', 'GetNightTimeVisionRange', 'GetOffensivePower', 'GetPlayerID', 'GetPrimaryAttribute',
+            'GetQueuedActionType', 'GetRawOffensivePower', 'GetRemainingLifespan', 'GetRespawnTime', 'GetSecondsPerAttack',
+            'GetSlowDuration', 'GetSpellAmp', 'GetStashValue', 'GetStunDuration', 'GetTalent', 'GetTarget', 'GetTeam',
+            'GetUnitName', 'GetVelocity', 'GetXPNeededToLevel', 'HasBlink', 'HasBuyback', 'HasInvisibility', 'HasMinistunOnAttack',
+            'HasModifier', 'HasScepter', 'HasSilence', 'IsAlive', 'IsAncientCreep', 'IsAttackImmune', 'IsBlind',
+            'IsBlockDisabled', 'IsBot', 'IsBuilding', 'IsCastingAbility', 'IsChanneling', 'IsCourier', 'IsCreep',
+            'IsDisarmed', 'IsDominated', 'IsEvadeDisabled', 'IsFacingLocation', 'IsFort', 'IsHero', 'IsHexed',
+            'IsIllusion', 'IsInvisible', 'IsInvulnerable', 'IsMagicImmune', 'IsMinion', 'IsMuted', 'IsNightmared',
+            'IsNull', 'IsRooted', 'IsSilenced', 'IsSpeciallyDeniable', 'IsSpeciallyUndeniable', 'IsStunned', 'IsTower',
+            'IsUnableToMiss', 'IsUsingAbility', 'NumModifiers', 'NumQueuedActions', 'SetNextItemPurchaseValue',
+            'SetTarget', 'TimeSinceDamagedByAnyHero', 'TimeSinceDamagedByCreep', 'TimeSinceDamagedByHero', 'TimeSinceDamagedByPlayer',
+            'TimeSinceDamagedByTower', 'UsingItemBreaksInvisibility', 'WasRecentlyDamagedByAnyHero', 'WasRecentlyDamagedByCreep',
+            'WasRecentlyDamagedByHero', 'WasRecentlyDamagedByPlayer', 'WasRecentlyDamagedByTower'}) do
+            if type(bot[name]) ~= 'function' then missing[#missing + 1] = name end
+        end
+        local ability = bot:GetAbilityInSlot(0)
+        for _, name in ipairs({
+            'CanAbilityBeUpgraded', 'CanBeDisassembled', 'GetAOERadius', 'GetAbilityDamage', 'GetAutoCastState',
+            'GetBehavior', 'GetCastPoint', 'GetCastRange', 'GetCaster', 'GetChannelTime', 'GetChannelledManaCostPerSecond',
+            'GetCooldown', 'GetCooldownTimeRemaining', 'GetCurrentCharges', 'GetDamageType', 'GetDuration', 'GetEstimatedDamageToTarget',
+            'GetHeroLevelRequiredToUpgrade', 'GetInitialCharges', 'GetLevel', 'GetManaCost', 'GetMaxLevel', 'GetName',
+            'GetPowerTreadsStat', 'GetSecondaryCharges', 'GetSpecialValueFloat', 'GetSpecialValueInt', 'GetTargetFlags',
+            'GetTargetTeam', 'GetTargetType', 'GetToggleState', 'IsActivated', 'IsChanneling', 'IsCombineLocked',
+            'IsCooldownReady', 'IsFullyCastable', 'IsHidden', 'IsInAbilityPhase', 'IsItem', 'IsNull', 'IsOwnersManaEnough',
+            'IsPassive', 'IsStealable', 'IsStolen', 'IsTalent', 'IsToggle', 'IsTrained', 'IsUltimate', 'ProcsMagicStick',
+            'ToggleAutoCast'}) do
+            if type(ability[name]) ~= 'function' then missing[#missing + 1] = name end
+        end
+        assert(#missing == 0, 'missing methods: ' .. table.concat(missing, ', '))"#,
+    );
+}
+
+#[test]
+fn nearby_allied_heroes_include_the_asking_bot() {
+    // Dota 7.42a (run probe5): GetNearbyHeroes(r, false, BOT_MODE_NONE) of a hero with no ally within r listed one hero
+    // at distance 0, the asking bot itself; with three allies within 500 it listed four.
+    let turn = think_once(
+        "function Think() \
+           local bot = GetBot() \
+           local allies = bot:GetNearbyHeroes(1600, false, BOT_MODE_NONE) \
+           assert(#allies == 1, 'allied heroes listed: ' .. #allies) \
+           assert(GetUnitToUnitDistance(bot, allies[1]) == 0, 'the listed hero is the bot itself') \
+         end",
+    );
+    support::assert_ran_clean(&turn);
+}
+
+#[test]
+fn nearby_trees_are_capped_at_sixteen_hundred() {
+    // Dota 7.42a (run probe5): GetNearbyTrees answered 44 trees for every radius from 1599 up to 1e9 at the fountain.
+    let turn = think_once(
+        "function Think() \
+           local bot = GetBot() \
+           local near, far = #bot:GetNearbyTrees(1600), #bot:GetNearbyTrees(1e9) \
+           assert(far == near, 'trees within 1e9: ' .. far .. ', within 1600: ' .. near) \
+         end",
+    );
+    support::assert_ran_clean(&turn);
+}
+
+#[test]
+fn shadow_fiends_ability_slots_follow_dotas_layout() {
+    // Dota 7.42a (run probe5, Shadow Fiend): slots 0-5 the basic abilities, 6 the hidden innate Necromastery, 7-14 the
+    // talents in Dota's order, 15 special_bonus_attributes; every one of 7-15 answers IsTalent() true.
+    assert_body_completes(
+        r#"local expected = {[6] = 'nevermore_necromastery',
+            [7] = 'special_bonus_unique_nevermore_7', [8] = 'special_bonus_unique_nevermore_frenzy_max_collection_count',
+            [9] = 'special_bonus_unique_nevermore_3', [10] = 'special_bonus_unique_nevermore_frenzy_heal_per_soul',
+            [11] = 'special_bonus_unique_nevermore_1', [12] = 'special_bonus_unique_nevermore_6',
+            [13] = 'special_bonus_unique_nevermore_frenzy_castspeed', [14] = 'special_bonus_unique_nevermore_raze_procsattacks',
+            [15] = 'special_bonus_attributes'}
+        for slot = 6, 15 do
+            local ability = bot:GetAbilityInSlot(slot)
+            local name = ability and ability:GetName() or 'nil'
+            assert(name == expected[slot], 'slot ' .. slot .. ' holds ' .. name)
+            assert(ability:IsTalent() == (slot >= 7), 'slot ' .. slot .. ' talent flag')
+        end
+        assert(bot:GetAbilityInSlot(6):IsHidden(), 'the innate is hidden')"#,
+    );
+}
+
+#[test]
+fn last_attack_time_before_any_attack_is_zero() {
+    // Dota 7.42a (run probe5): a hero that had not attacked yet answered GetLastAttackTime() with 0.
+    assert_body_completes(
+        "assert(bot:GetLastAttackTime() == 0, 'last attack time ' .. bot:GetLastAttackTime())",
+    );
+}
+
+#[test]
+fn bot_script_globals_match_dotas_lua_library() {
+    // Dota 7.42a (run probe5) hands a bot script Lua 5.1 with string.gfind and math.mod, and without debug or utf8;
+    // OHA's error handlers call debug.traceback, which raises there.
+    assert_body_completes(
+        "assert(debug == nil, 'debug is defined') \
+         assert(utf8 == nil, 'utf8 is defined') \
+         assert(type(string.gfind) == 'function', 'string.gfind is missing') \
+         assert(type(math.mod) == 'function', 'math.mod is missing')",
+    );
+}
+
+#[test]
+fn ability_by_name_of_nil_is_nil() {
+    // Dota 7.42a (run probe6): GetAbilityByName(nil), ('') and an unknown name all answered nil without an error.
+    // FUR calls it with nil once its skill list runs out (37 errors a minute here, none in Dota's FUR game).
+    assert_body_completes(
+        "assert(bot:GetAbilityByName(nil) == nil) \
+         assert(bot:GetAbilityByName('') == nil) \
+         assert(bot:GetAbilityByName('no_such_ability') == nil)",
+    );
+}
+
+#[test]
+fn stock_count_of_an_item_without_stock_is_zero() {
+    // Dota 7.42a (run probe6): GetItemStockCount answered 0 for items Dota keeps no stock of (boots, dust, components)
+    // and 2 for observer wards at the opening.
+    assert_body_completes(
+        "assert(GetItemStockCount('item_boots') == 0, 'boots stock ' .. GetItemStockCount('item_boots')) \
+         assert(GetItemStockCount('item_ward_observer') == 2, 'ward stock ' .. GetItemStockCount('item_ward_observer'))",
+    );
+}
