@@ -1,7 +1,9 @@
 //! Forced movement owned by the victim, including a channel's grip and an independent flight.
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::Entity;
-use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, Team, Vec2};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, ForcedPhase, ForcedView, Inflictor, Team, Vec2,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Push {
@@ -222,6 +224,26 @@ impl Push {
     /// Whether the phase uses the airborne hold and collision rules.
     pub fn carries(self) -> bool {
         !matches!(self.phase, PushPhase::Ground)
+    }
+    /// What a client is told while this push moves its unit, and nothing during a rebound dash,
+    /// which shows as the dash. An item has no ability to name, so the wire says `AbilityId(0)`
+    /// as Cyclone does.
+    pub fn forced_view(self, tick: u32) -> Option<ForcedView> {
+        let (ability, airborne) = match self.inflictor {
+            Inflictor::Ability(ability) => (ability, ForcedPhase::Airborne),
+            Inflictor::Item(_) => (AbilityId(0), ForcedPhase::Pushed),
+        };
+        let phase = match self.phase {
+            PushPhase::ReboundDash { .. } => return None,
+            PushPhase::Grip { .. } => ForcedPhase::Held,
+            PushPhase::Arc { .. } => airborne,
+            PushPhase::Ground => ForcedPhase::Pushed,
+        };
+        Some(ForcedView {
+            ability,
+            phase,
+            height: self.height(tick),
+        })
     }
     pub fn height(self, tick: u32) -> Fixed {
         let PushPhase::Arc {

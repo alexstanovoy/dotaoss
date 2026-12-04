@@ -81,6 +81,9 @@ pub fn forced_movement_bounds(
     phase: ForcedPhase,
     has_cyclone_effect: bool,
 ) -> Option<ForcedMovementBounds> {
+    if phase == ForcedPhase::Pushed {
+        return Some(ForcedMovementBounds::free(0));
+    }
     if let Some(neutral) = NeutralAbility::of(ability) {
         return neutral_forced_bounds(neutral.spell(), phase);
     }
@@ -207,5 +210,13 @@ mod tests {
             forced_movement_bounds(AbilityId::BERSERKERS_CALL, ForcedPhase::Airborne, false),
             None
         );
+        // A shove along the ground has no height and no stun to ask of, whoever shoves.
+        for ability in [AbilityId(0), AbilityId::MEAT_HOOK, AbilityId::POUNCE] {
+            assert_eq!(
+                forced_movement_bounds(ability, ForcedPhase::Pushed, false),
+                Some(ForcedMovementBounds::free(0)),
+                "{ability:?}"
+            );
+        }
     }
 }

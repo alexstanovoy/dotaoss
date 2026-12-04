@@ -2901,21 +2901,12 @@ impl World {
     }
 
     fn forced_view(&self, entity: Entity) -> Option<bota_proto::ForcedView> {
-        if let Some(push) = self.push.get(entity)
-            && let Inflictor::Ability(ability) = push.inflictor
+        if let Some(view) = self
+            .push
+            .get(entity)
+            .and_then(|push| push.forced_view(self.tick))
         {
-            let phase = match push.phase {
-                crate::game::PushPhase::Ground | crate::game::PushPhase::ReboundDash { .. } => None,
-                crate::game::PushPhase::Grip { .. } => Some(bota_proto::ForcedPhase::Held),
-                crate::game::PushPhase::Arc { .. } => Some(bota_proto::ForcedPhase::Airborne),
-            };
-            if let Some(phase) = phase {
-                return Some(bota_proto::ForcedView {
-                    ability,
-                    phase,
-                    height: push.height(self.tick),
-                });
-            }
+            return Some(view);
         }
         // Cyclone (Eul's Scepter / Wind Waker) vertical lift arc (0..=250u).
         if let Some(held) = self.modifiers.get(entity).and_then(|mods| {

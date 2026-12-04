@@ -429,6 +429,9 @@ pub struct GatheringView {
 pub enum ForcedPhase {
     Held,
     Airborne,
+    /// Shoved along the ground by a knockback or an item's push, with no height: Force Staff and
+    /// its kin, Onslaught, Tidal Wave, Gust. The ability is [`AbilityId(0)`](AbilityId) for an item.
+    Pushed,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
