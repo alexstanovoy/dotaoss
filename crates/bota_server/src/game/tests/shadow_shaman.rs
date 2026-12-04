@@ -21,6 +21,22 @@ fn damage_taken(events: &[crate::game::Event], unit: Entity) -> i32 {
         .sum()
 }
 
+/// The blows `unit` took from `ability` in `events`, in order.
+fn hits_of(events: &[crate::game::Event], unit: Entity, ability: AbilityId) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(with)),
+                ..
+            } if target == wire_id(unit) && with == ability => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The events of the next `ticks` ticks.
 fn steps(f: &mut HeroTestFixture, ticks: u32) -> Vec<crate::game::Event> {
     (0..ticks).flat_map(|_| f.world.step()).collect()
@@ -92,13 +108,14 @@ fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
             y: hero_pos.y,
         },
     );
-    let hp_foe_before = f.hp(f.foe);
     let q_slot = slot_of(&f.world, f.hero, AbilityId::ETHER_SHOCK);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
     let events = steps(&mut f, 15);
 
-    assert!(
-        f.hp(f.foe) < hp_foe_before,
+    // damage 320 at rank 4 through Pudge's 27 % magic resistance: 233.6, reported 234.
+    assert_eq!(
+        hits_of(&events, f.foe, AbilityId::ETHER_SHOCK),
+        [234],
         "Ether Shock must damage primary target"
     );
     assert_eq!(
@@ -136,11 +153,12 @@ fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
     // Cast on c1 so primary is not BKB-blocked, cone hits BKB'd foe. The creep is whole again, so
     // the whole 320 lands on it.
     f.world.health.get_mut(c1).expect("creep has health").hp = Fixed::from_int(550);
-    let hp_foe_bkb = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(c1)));
     let events = steps(&mut f, 15);
-    assert!(
-        f.hp(f.foe) < hp_foe_bkb,
+    // 320 through 27 % and the 60 % (29.2 % lands): 93.44, reported 94.
+    assert_eq!(
+        hits_of(&events, f.foe, AbilityId::ETHER_SHOCK),
+        [94],
         "7.42 Ether Shock cone magical damage must hit BKB'd secondary enemy"
     );
     assert_eq!(
@@ -174,14 +192,13 @@ fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
     f.world.fill_pools(f.hero);
     f.world.fill_pools(f.foe);
     grant_talent(&mut f.world, f.hero, 7);
-    let hp_pre_tal = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15);
-    let dealt_tal = (hp_pre_tal - f.hp(f.foe)).to_int();
-    // 320 + 250 = 570 raw -> ~427 after 25% MR.
-    assert!(
-        dealt_tal >= 380,
-        "L25 +250 Ether Shock talent should deal ~427 post-MR, got {dealt_tal}"
+    let events = steps(&mut f, 15);
+    // 320 + 250 = 570 through 27 %: 416.1, reported 417.
+    assert_eq!(
+        hits_of(&events, f.foe, AbilityId::ETHER_SHOCK),
+        [417],
+        "L25 +250 Ether Shock talent"
     );
 }
 
@@ -528,13 +545,14 @@ fn urnaconda_shard_aoe_damage_and_mega_serpent_ward() {
     f.world.refresh_stats();
 
     let u_slot = slot_of(&f.world, f.hero, AbilityId::URNACONDA);
-    let hp_before = f.hp(f.foe);
     let aim = f.pos(f.foe);
     f.cast(0, u_slot, Target::Pos(aim));
-    f.step(25);
+    let events = steps(&mut f, 25);
 
-    assert!(
-        f.hp(f.foe) < hp_before,
+    // impact_damage 275 through 27 %: 200.75, reported 201.
+    assert_eq!(
+        hits_of(&events, f.foe, AbilityId::URNACONDA),
+        [201],
         "Urnaconda impact must deal Magical AoE damage"
     );
     let mega: Vec<Entity> = f
@@ -575,11 +593,11 @@ fn shadow_shaman_ability_draft_on_non_shaman_body() {
     f.world.fill_pools(f.hero);
     f.world.refresh_stats();
 
-    let hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(15);
-    assert!(
-        f.hp(f.foe) < hp_before,
+    let events = steps(&mut f, 15);
+    assert_eq!(
+        hits_of(&events, f.foe, AbilityId::ETHER_SHOCK),
+        [234],
         "Drafted Ether Shock must work on a non-Shadow Shaman hero body"
     );
 

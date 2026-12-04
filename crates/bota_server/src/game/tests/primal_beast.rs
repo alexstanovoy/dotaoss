@@ -271,10 +271,9 @@ fn uproar_accumulates_stacks_roar_buffs_slows_dispels_and_scepter_breaks() {
 
     let dmg_before = stats_of(&f.world, f.hero).damage;
     let armor_before = stats_of(&f.world, f.hero).armor;
-    let foe_hp_before = f.hp(f.foe);
     let e = slot_of(&f.world, f.hero, AbilityId::UPROAR);
     f.cast(0, e, Target::None);
-    f.step(20);
+    let events: Vec<_> = (0..20).flat_map(|_| f.world.step()).collect();
 
     assert!(
         f.has_effect(f.hero, EffectId::UPROAR_ROAR),
@@ -298,9 +297,12 @@ fn uproar_accumulates_stacks_roar_buffs_slows_dispels_and_scepter_breaks() {
         f.has_effect(f.foe, EffectId::UPROAR_SLOW),
         "Uproar roar must slow nearby enemies"
     );
+    // Scepter projectile_damage 85 through Pudge's 27 % magic resistance: 62.05, reported 63 (the
+    // real server: 63).
+    let waves = hits_by(&events, f.hero, f.foe, AbilityId::UPROAR);
     assert!(
-        f.hp(f.foe) < foe_hp_before,
-        "Scepter Uproar waves must damage enemies"
+        !waves.is_empty() && waves.iter().all(|&hit| hit == 63),
+        "Scepter Uproar waves must damage enemies: {waves:?}"
     );
 }
 
@@ -466,13 +468,14 @@ fn linked_onslaught_release_lotus_pulverize_trample_break_blink_and_uproar_bkb()
         ));
         fu.step(2);
     }
-    let hp_bkb_before = fu.hp(fu.foe);
     let e = slot_of(&fu.world, fu.hero, AbilityId::UPROAR);
     fu.cast(0, e, Target::None);
-    fu.step(20);
+    let events: Vec<_> = (0..20).flat_map(|_| fu.world.step()).collect();
+    // 85 through 27 % and BKB's 60 % (29.2 % lands): 24.82, reported 25.
+    let waves = hits_by(&events, fu.hero, fu.foe, AbilityId::UPROAR);
     assert!(
-        fu.hp(fu.foe) < hp_bkb_before,
-        "Under 7.42 BKB, Uproar Scepter waves must deal Magical damage through BKB"
+        !waves.is_empty() && waves.iter().all(|&hit| hit == 25),
+        "Under 7.42 BKB, Uproar Scepter waves must deal Magical damage through BKB: {waves:?}"
     );
     assert!(
         !fu.world.broken(fu.foe),

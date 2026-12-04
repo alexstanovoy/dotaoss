@@ -136,14 +136,15 @@ fn aether_remnant_pulls_damages_and_shard_pierces_creeps() {
     learn_slot(&mut f.world, f.hero, 2); // L15L +65 impact damage
     let foe_start = f.mid + Vec2::from_ints(400, -200);
     f.world.transform.get_mut(f.foe).unwrap().pos = foe_start;
-    let hp_before = f.hp(f.foe);
-
     let rem_pos = f.mid + Vec2::from_ints(0, -200);
     f.cast(0, 0, eastward(rem_pos));
-    f.step(40);
+    let events = steps(&mut f, 40);
 
-    assert!(
-        f.hp(f.foe) < hp_before,
+    // impact_damage 240 at rank 4, +65 with the talent: 305 through Pudge's 27 % magic
+    // resistance, 222.65, reported 223.
+    assert_eq!(
+        hits_by(&events, f.hero, f.foe, Ab::AETHER_REMNANT),
+        [223],
         "Aether Remnant must deal impact damage"
     );
     assert!(
@@ -188,7 +189,6 @@ fn dissimilate_banishes_steers_portals_outer_ring_and_l25l_root() {
     f.world.transform.get_mut(f.hero).unwrap().facing = Angle { brads: 0 };
     // The foe stands inside the damage_radius 275 but off the emerging portal, so Void Spirit lands on it exactly.
     f.world.transform.get_mut(f.foe).unwrap().pos = f.mid + Vec2::from_ints(520, 150);
-    let hp_before = f.hp(f.foe);
 
     f.cast(0, 1, Target::None);
     f.step(12); // past 0.3s cast point
@@ -226,7 +226,7 @@ fn dissimilate_banishes_steers_portals_outer_ring_and_l25l_root() {
             target: Target::Pos(east_portal),
         },
     );
-    f.step(40);
+    let events = steps(&mut f, 40);
 
     assert!(!f.has_effect(f.hero, Ef::DISSIMILATE_PHASE));
     assert!(!f.world.is_out_of_world(f.hero));
@@ -235,8 +235,10 @@ fn dissimilate_banishes_steers_portals_outer_ring_and_l25l_root() {
         east_portal,
         "Void Spirit must emerge at the steered east portal"
     );
-    assert!(
-        f.hp(f.foe) < hp_before,
+    // AbilityDamage 345 at rank 4 through 27 %: 251.85, reported 252 (the real server: 252).
+    assert_eq!(
+        hits_by(&events, f.hero, f.foe, Ab::DISSIMILATE),
+        [252],
         "Dissimilate emerge must deal AoE Magical damage"
     );
     assert!(
@@ -253,7 +255,6 @@ fn resonant_pulse_barrier_scaling_scepter_charges_and_silence() {
     learn_slot(&mut f.world, f.hero, 3); // L15R +20% barrier
     grant_scepter(&mut f.world, f.hero);
 
-    let foe_hp = f.hp(f.foe);
     assert_eq!(
         f.world
             .remaining_charges(f.hero, Ab::RESONANT_PULSE)
@@ -261,7 +262,7 @@ fn resonant_pulse_barrier_scaling_scepter_charges_and_silence() {
         2
     );
     f.cast(0, 2, Target::None);
-    f.step(15);
+    let events = steps(&mut f, 15);
 
     assert_eq!(
         f.world
@@ -269,8 +270,11 @@ fn resonant_pulse_barrier_scaling_scepter_charges_and_silence() {
             .unwrap_or(0),
         1
     );
-    assert!(
-        f.hp(f.foe) < foe_hp,
+    // damage 210 at rank 4, +40 with the talent: 250 through 27 %, 182.5, reported 183 (the real
+    // server: 183).
+    assert_eq!(
+        hits_by(&events, f.hero, f.foe, Ab::RESONANT_PULSE),
+        [183],
         "Resonant Pulse must deal AoE Magical damage"
     );
     assert!(
@@ -344,10 +348,12 @@ fn astral_step_charges_dash_slow_delayed_pop_and_teardown() {
         "the 80% slow of rank 3 would leave 56, and no slow takes a unit under 100"
     );
 
-    // Wait for pop_damage_delay (1.25s = 38 ticks) to detonate for Magical damage.
-    f.step(40);
-    assert!(
-        f.hp(f.foe) < hp_after_slash,
+    // Wait for pop_damage_delay (1.25s = 38 ticks) to detonate for Magical damage: pop_damage 330
+    // at rank 3 through 27 %, 240.9, reported 241 (the real server: 241).
+    let events = steps(&mut f, 40);
+    assert_eq!(
+        hits_by(&events, f.hero, f.foe, Ab::ASTRAL_STEP),
+        [241],
         "Astral Step Void Mark must detonate for delayed Magical damage"
     );
 
@@ -481,14 +487,13 @@ fn old_resonant_pulse_keeps_its_origin_and_cannot_credit_the_new_barrier() {
     let mut f = HeroTestFixture::new(HeroId::VOID_SPIRIT, 420);
     set_void_skills(&mut f, 12, 0, 0, 1, 0);
     grant_scepter(&mut f.world, f.hero);
-    let hp = f.hp(f.foe);
-
     assert!(f.world.cast_resonant_pulse(f.hero, 0).is_some());
     f.world.transform.get_mut(f.hero).unwrap().pos = f.mid + Vec2::from_ints(-1500, 0);
     assert!(f.world.cast_resonant_pulse(f.hero, 0).is_some());
-    f.step(90);
+    let events = steps(&mut f, 90);
 
-    assert!(f.hp(f.foe) < hp);
+    // Only the first pulse reaches: damage 60 at rank 1 through 27 %, 43.8, reported 44.
+    assert_eq!(hits_by(&events, f.hero, f.foe, Ab::RESONANT_PULSE), [44]);
     let capacity = f
         .world
         .modifiers

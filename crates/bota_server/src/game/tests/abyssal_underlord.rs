@@ -134,13 +134,26 @@ fn pit_of_malice_repeated_root_bkb_and_talents() {
     learn_slot(&mut f.world, f.hero, 7); // L25R: +0.4s root duration.
 
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
     assert!(f.world.cast_pit_of_malice(f.hero, 3, Target::Pos(foe_pos)));
-    f.step(2);
+    let events: Vec<Event> = (0..2).flat_map(|_| f.world.step()).collect();
     assert!(f.has_effect(f.foe, Ef::PIT_OF_MALICE_ROOT));
     assert!(f.has_effect(f.foe, Ef::PIT_OF_MALICE_SLOW));
     assert!(f.world.rooted(f.foe));
-    assert!(f.hp(f.foe) < hp_before);
+    // pit_damage 50 at rank 4 through Pudge's 27 % magic resistance: 36.5, reported 37 (the real
+    // server: 37).
+    let pit = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(Ab::PIT_OF_MALICE)),
+                ..
+            } if target == wire_id(f.foe) => Some(amount),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(pit, [37]);
 
     // After root expires (~2.2s = 66 ticks), enemy is unrooted until pit_interval (3.6s = 108 ticks),
     // then re-rooted!

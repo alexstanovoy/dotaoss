@@ -169,7 +169,6 @@ fn soul_assumption_accumulates_charges_bursts_and_talents() {
     fx.step(1);
     assert_eq!(fx.world.soul_assumption_charges(fx.hero, 3), 3);
 
-    let hp0 = fx.hp(fx.foe).to_int();
     assert!(fx.world.begin_ability(
         fx.hero,
         AbilitySlot(SOUL_ASSUMPTION),
@@ -185,11 +184,11 @@ fn soul_assumption_accumulates_charges_bursts_and_talents() {
     events.extend(steps(&mut fx, 25));
     // soul_base_damage 20 and, for each of the 3 charges, soul_charge_damage 70 and the talent's 30.
     let raw = 20 + 3 * (70 + 30);
-    // 20 + 3 * 100 = 320 raw Magical (~240 after 25% MR).
-    let dealt = hp0 - fx.hp(fx.foe).to_int();
-    assert!(
-        dealt >= 220,
-        "expected ~240 Magical damage with 3 charges + L20R talent, got {dealt}"
+    // 20 + 3 * 100 = 320 Magical through Pudge's 27 % magic resistance: 233.6, reported 234.
+    assert_eq!(
+        hits_by(&events, fx.hero, fx.foe, AbilityId::SOUL_ASSUMPTION),
+        [234],
+        "Soul Assumption with 3 charges and the L20R talent"
     );
     assert_eq!(
         (

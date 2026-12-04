@@ -168,19 +168,18 @@ fn impale_linear_damage_stun_bkb_and_talents() {
     f.world.refresh_stats();
 
     let foe_pos = f.world.pos(f.foe).unwrap();
-    let hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Pos(foe_pos));
-    f.step(20);
+    let events = run(&mut f, 20);
 
     assert!(
         f.has_effect(f.foe, EffectId::NYX_IMPALE),
         "Impale must stun enemy"
     );
-    // Held for W0: 420 magical less Pudge's 27% resistance is the fractional 306.6.
-    let dealt = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        dealt >= 290,
-        "L20L Impale (420 raw) must deal ~315 Magical damage, dealt {dealt}"
+    // 420 magical through Pudge's 27 % resistance: 306.6, reported 307.
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::NYX_IMPALE)), 307)],
+        "L20L Impale (420 raw)"
     );
 
     // 7.42 BKB: Impale still deals Magical damage through BKB without stunning.
@@ -191,12 +190,12 @@ fn impale_linear_damage_stun_bkb_and_talents() {
     );
     f.world.refresh_stats();
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
-    let bkb_hp = f.hp(f.foe);
     f.cast(0, 0, Target::Pos(foe_pos));
-    f.step(20);
-    // Held for W0: 420 through the immune target's magic resistance is fractional.
-    assert!(
-        f.hp(f.foe) < bkb_hp,
+    let events = run(&mut f, 20);
+    // 420 through 27 % and BKB's 60 % (29.2 % lands): 122.64, reported 123.
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::NYX_IMPALE)), 123)],
         "Impale Magical damage must hit BKB'd enemy in 7.42"
     );
     assert!(
