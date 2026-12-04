@@ -1874,6 +1874,104 @@ fn real_pause_boundary_preserves_a_hero_death_after_earlier_pauses() {
     );
 }
 
+/// Collects every `Died` of the entity and returns the tick and killer entity of each.
+fn hero_deaths_of(playback: &mut ReplayPlayer, victim: u32) -> Vec<(u32, Option<u32>)> {
+    let mut deaths = Vec::new();
+    while !playback.finished() {
+        for message in playback.poll(0.0) {
+            let ServerMsg::Events { tick, events } = message else {
+                continue;
+            };
+            for event in events {
+                if let EventKind::Died { unit, killer, .. } = event
+                    && unit.idx == victim
+                {
+                    deaths.push((tick, killer.map(|unit| unit.idx)));
+                }
+            }
+        }
+    }
+    assert!(
+        playback.error().is_none(),
+        "hero death witness playback failed"
+    );
+    deaths
+}
+
+#[test]
+fn real_hero_death_in_the_last_tick_before_a_second_pause_is_kept_once() {
+    let Some((_work, mut playback)) = round_four_witness("9107578749", "pause-death-second-freeze")
+    else {
+        return;
+    };
+    let deaths = hero_deaths_of(&mut playback, 1400);
+    assert_eq!(
+        deaths,
+        [
+            (8576, Some(412)),
+            (11112, Some(308)),
+            (12364, None),
+            (16638, Some(308)),
+            (22748, Some(308)),
+            (27848, Some(343)),
+            (46828, Some(308)),
+            (52018, Some(308)),
+            (55526, Some(1517)),
+            (58744, Some(1517)),
+            (62282, Some(1517)),
+            (72890, Some(1517)),
+        ],
+        "the source records twelve deaths of this hero, the eighth in the last tick before a pause"
+    );
+}
+
+#[test]
+fn real_barracks_destroyed_at_the_freeze_boundary_is_kept_once() {
+    let Some((_work, mut playback)) = round_four_witness("9111620821", "pause-barracks-destroyed")
+    else {
+        return;
+    };
+    let mut barracks = Vec::new();
+    while !playback.finished() {
+        for message in playback.poll(0.0) {
+            let ServerMsg::Events { tick, events } = message else {
+                continue;
+            };
+            for event in events {
+                if let EventKind::StructureDestroyed {
+                    unit,
+                    team: Team::Radiant,
+                    kind: UnitKind::Barracks,
+                    ..
+                } = event
+                {
+                    barracks.push((tick, unit.idx));
+                }
+            }
+        }
+    }
+    assert!(
+        playback.error().is_none(),
+        "barracks witness playback failed"
+    );
+    let mut distinct: Vec<_> = barracks.iter().map(|&(_, idx)| idx).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(
+        barracks,
+        [
+            (87166, 968),
+            (102982, 967),
+            (103068, 972),
+            (103126, 971),
+            (103884, 969),
+            (103986, 970),
+        ],
+        "six Radiant barracks fell"
+    );
+    assert_eq!(distinct.len(), 6, "each barracks falls once: {barracks:?}");
+}
+
 fn assert_pause_boundary_death(
     match_id: &str,
     death_tick: u32,

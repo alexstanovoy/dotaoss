@@ -11,6 +11,7 @@ use dotadem::message::dota::{ChatEvent, ChatEventType};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
+use crate::combat_units::{CombatUnit, CombatUnits, UnitRole, Wanted};
 use crate::fields::{source2_to_vec2, team_from_dota};
 use crate::kit::rune_from_dota;
 use crate::map_data::classify_structure;
@@ -347,6 +348,8 @@ pub(crate) struct EventContext<'a> {
     pub roshan_entity: Option<EntityId>,
     pub tormentor_entity: Option<EntityId>,
     pub slot_from_player_id: SlotLookupFn<'a>,
+    /// Every unit a line may name, to give a healer or a recipient its own entity.
+    pub units: &'a CombatUnits,
 }
 
 /// Projects a single tick's combat log batch into `bota_proto::EventKind`s, pairing
@@ -617,6 +620,75 @@ fn is_hp_removal_damage(name: &str, entry: &CombatLogEntry<'_>) -> bool {
     }
 }
 
+/// The healer and the recipient of a restoration line, each as the unit itself. Source counts a
+/// restoration towards the seat its damage source names when the healer is not the recipient and
+/// the recipient is a hero body (an illusion, the Spirit Bear too), so a bear, a clone, an
+/// illusion or a ward keeps its own entity even when the recipient is its owner's hero. `credited`
+/// is the seat's hero the line is booked to: the healer is always one of that seat's units, even
+/// when a replica of its hero under another seat's control did the healing.
+fn restoration_parties(
+    entry: &CombatLogEntry<'_>,
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+    credited: Option<(SlotId, EntityId, Team)>,
+) -> Option<(Option<EntityId>, EntityId)> {
+    let team_of = |team: Option<u32>| team.and_then(|t| team_from_dota(t as i32));
+    let target_name = names.get(entry.target_name)?;
+    let target_team = team_of(entry.target_team);
+    let target = if entry.is_target_illusion == Some(true) {
+        ctx.units
+            .pick(target_name, target_team?, Wanted::Illusion, None, None)?
+            .id
+    } else if let Some((_, hero, _)) = (ctx.hero_slot_by_key)(target_name) {
+        hero
+    } else if entry.is_target_hero == Some(true) {
+        ctx.units
+            .pick(target_name, target_team?, Wanted::Companion, None, None)?
+            .id
+    } else {
+        return None;
+    };
+    if entry.target_is_self == Some(true) {
+        return Some((Some(target), target));
+    }
+    let owner = credited.map(|(slot, _, _)| slot);
+    let attacker_team = team_of(entry.attacker_team);
+    let healer = names.get(entry.attacker_name).and_then(|name| {
+        let pick = |wanted| {
+            ctx.units
+                .pick(name, attacker_team?, wanted, owner, Some(target))
+        };
+        if entry.is_attacker_illusion == Some(true) {
+            pick(Wanted::Illusion)
+        } else if let Some((slot, hero, _)) = (ctx.hero_slot_by_key)(name) {
+            // When the hero itself is the recipient, the healer is another body of its name.
+            (hero != target)
+                .then_some(CombatUnit {
+                    id: hero,
+                    role: UnitRole::Hero,
+                    owner: Some(slot),
+                })
+                .or_else(|| pick(Wanted::Body))
+        } else {
+            pick(Wanted::Companion)
+        }
+    });
+    let healer = healer
+        .filter(|unit| owner.is_none() || unit.owner == owner)
+        .map(|unit| unit.id)
+        .or_else(|| {
+            let (slot, hero, team) = credited?;
+            (hero != target).then_some(hero).or_else(|| {
+                let unit = ctx
+                    .units
+                    .pick(target_name, team, Wanted::Any, Some(slot), Some(target));
+                unit.filter(|unit| unit.owner == Some(slot))
+                    .map(|unit| unit.id)
+            })
+        });
+    Some((healer.or(credited.map(|(_, hero, _)| hero)), target))
+}
+
 fn project_combat_log_entry_inner(
     entry: &CombatLogEntry<'_>,
     names: &CombatLogNames<'_>,
@@ -722,11 +794,13 @@ fn project_combat_log_entry_inner(
             {
                 return;
             }
-            let Some((_, target, _)) = target_hero else {
+            let Some((source, target)) =
+                restoration_parties(entry, names, ctx, damage_owner.or(attacker_hero))
+            else {
                 return;
             };
             out.push(EventKind::Healed {
-                source: attacker_hero.map(|(_, eid, _)| eid),
+                source,
                 target,
                 amount,
                 mana: 0,
@@ -738,11 +812,13 @@ fn project_combat_log_entry_inner(
             if mana <= 0 {
                 return;
             }
-            let Some((_, target, _)) = target_hero else {
+            let Some((source, target)) =
+                restoration_parties(entry, names, ctx, damage_owner.or(attacker_hero))
+            else {
                 return;
             };
             out.push(EventKind::Healed {
-                source: attacker_hero.map(|(_, eid, _)| eid),
+                source,
                 target,
                 amount: 0,
                 mana,
@@ -931,6 +1007,7 @@ mod tests {
     use dotadem::{Limits, StringTables};
 
     use super::*;
+    use crate::combat_units::{CombatUnit, UnitRole};
 
     fn test_tables_with_names(names: &[&str]) -> StringTables {
         let mut tables = StringTables::new(Limits::default());
@@ -1056,6 +1133,7 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &slot_lookup,
+            units: &CombatUnits::default(),
         };
 
         // 1. Reincarnation death (`will_reincarnate = true`) -> ignored.
@@ -1140,6 +1218,7 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &slot_lookup,
+            units: &CombatUnits::default(),
         };
 
         let mut death = CombatLogEntry::decode(&[]).expect("empty entry");
@@ -1219,6 +1298,7 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &slot_lookup,
+            units: &CombatUnits::default(),
         };
 
         // 1. Illusion of Phantom Lancer damages Puck -> source must be attributed to PL (not None).
@@ -1309,6 +1389,7 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &|pid| u8::try_from(pid).ok().map(SlotId),
+            units: &CombatUnits::default(),
         };
         let mut out = Vec::new();
         project_combat_log_batch(entries, &CombatLogNames::new(&tables), &ctx, &mut out);
@@ -1516,6 +1597,7 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &|pid| u8::try_from(pid).ok().map(SlotId),
+            units: &CombatUnits::default(),
         };
         // At t = 1176.867: Dire sven (4) kills Radiant puck's (1) Tempest Double -> 220 GOLD(12)
         // + MODIFIER_REMOVE of modifier_arc_warden_tempest_double_debuff at health 0 (no hero DEATH).
@@ -1583,6 +1665,7 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &slot_lookup,
+            units: &CombatUnits::default(),
         };
 
         let mk_dmg = |target_idx: u32, inflictor_idx: u32, is_self: bool, dmg_type: u32| {
@@ -1662,6 +1745,7 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &slot_lookup,
+            units: &CombatUnits::default(),
         };
 
         // 1. Allied ability-inflicted regen heal -> MUST be emitted.
@@ -1698,6 +1782,319 @@ mod tests {
                 amount: 42,
                 ..
             } if s == jugg_id && t == puck_id
+        ));
+    }
+
+    /// Radiant (2) and Dire (3) as the combat log writes sides.
+    const RADIANT: u32 = 2;
+    const DIRE: u32 = 3;
+
+    fn unit_id(idx: u32) -> EntityId {
+        EntityId { idx, generation: 1 }
+    }
+
+    fn standing(idx: u32, role: UnitRole, owner: u8) -> CombatUnit {
+        CombatUnit {
+            id: unit_id(idx),
+            role,
+            owner: Some(SlotId(owner)),
+        }
+    }
+
+    /// One heal line: names are indexes into the table of the test.
+    fn heal_line(
+        attacker: u32,
+        target: u32,
+        damage_source: u32,
+        inflictor: Option<u32>,
+        sides: (u32, u32),
+    ) -> CombatLogEntry<'static> {
+        let mut line = combat_entry(combat_log::HEAL);
+        line.attacker_name = Some(attacker);
+        line.target_name = Some(target);
+        line.damage_source_name = Some(damage_source);
+        line.inflictor_name = inflictor;
+        line.attacker_team = Some(sides.0);
+        line.target_team = Some(sides.1);
+        line.is_attacker_hero = Some(true);
+        line.is_target_hero = Some(true);
+        line.is_attacker_illusion = Some(false);
+        line.is_target_illusion = Some(false);
+        line.target_is_self = Some(false);
+        line.value = Some(37);
+        line
+    }
+
+    /// Projects one line with the heroes of the given names as seat heroes (slot, entity idx) on
+    /// the side given.
+    fn project_heal(
+        names: &[&str],
+        seat_heroes: &[(&str, u8, u32, Team)],
+        units: &CombatUnits,
+        line: &CombatLogEntry<'_>,
+    ) -> Vec<EventKind> {
+        let tables = test_tables_with_names(names);
+        let hero_lookup = |key: &str| {
+            seat_heroes
+                .iter()
+                .find(|(name, ..)| *name == key)
+                .map(|&(_, slot, idx, team)| (SlotId(slot), unit_id(idx), team))
+        };
+        let ctx = EventContext {
+            hero_slot_by_key: &hero_lookup,
+            summon_owner_by_name: &|_, _| None,
+            structure_by_name_team: &|_, _| None,
+            roshan_entity: None,
+            tormentor_entity: None,
+            slot_from_player_id: &|_| None,
+            units,
+        };
+        let mut out = Vec::new();
+        project_combat_log_entry(line, &CombatLogNames::new(&tables), &ctx, &mut out);
+        out
+    }
+
+    const DRUID: &str = "npc_dota_hero_lone_druid";
+    const BEAR: &str = "npc_dota_lone_druid_bear1";
+    const SPIRIT_LINK: &str = "lone_druid_spirit_link";
+
+    #[test]
+    fn spirit_link_heal_into_the_bear_names_the_bear_as_recipient_and_the_druid_as_healer() {
+        let mut units = CombatUnits::default();
+        units.observe(1, BEAR, Team::Radiant, standing(11, UnitRole::Companion, 0));
+        let line = heal_line(0, 1, 0, Some(2), (RADIANT, RADIANT));
+        let out = project_heal(
+            &[DRUID, BEAR, SPIRIT_LINK],
+            &[(DRUID, 0, 10, Team::Radiant)],
+            &units,
+            &line,
+        );
+        assert_eq!(
+            out,
+            [EventKind::Healed {
+                source: Some(unit_id(10)),
+                target: unit_id(11),
+                amount: 37,
+                mana: 0,
+                inflictor: catalogue()
+                    .ability_by_key(SPIRIT_LINK)
+                    .map(Inflictor::Ability),
+            }]
+        );
+    }
+
+    #[test]
+    fn an_ally_hero_healing_the_bear_keeps_both_as_distinct_entities() {
+        let mut units = CombatUnits::default();
+        units.observe(1, BEAR, Team::Radiant, standing(11, UnitRole::Companion, 0));
+        let largo = "npc_dota_hero_largo";
+        let line = heal_line(0, 1, 0, None, (RADIANT, RADIANT));
+        let out = project_heal(
+            &[largo, BEAR],
+            &[(DRUID, 0, 10, Team::Radiant), (largo, 4, 14, Team::Radiant)],
+            &units,
+            &line,
+        );
+        assert!(matches!(
+            out[..],
+            [EventKind::Healed { source: Some(s), target: t, amount: 37, .. }]
+                if s == unit_id(14) && t == unit_id(11)
+        ));
+    }
+
+    #[test]
+    fn a_self_heal_of_the_bear_or_a_hero_stays_one_entity() {
+        let mut units = CombatUnits::default();
+        units.observe(1, BEAR, Team::Radiant, standing(11, UnitRole::Companion, 0));
+        let mut bear = heal_line(1, 1, 0, None, (RADIANT, RADIANT));
+        bear.target_is_self = Some(true);
+        let mut hero = heal_line(0, 0, 0, None, (RADIANT, RADIANT));
+        hero.target_is_self = Some(true);
+        let seats = [(DRUID, 0, 10, Team::Radiant)];
+        for (line, id) in [(bear, 11), (hero, 10)] {
+            let out = project_heal(&[DRUID, BEAR], &seats, &units, &line);
+            assert!(matches!(
+                out[..],
+                [EventKind::Healed { source: Some(s), target: t, .. }]
+                    if s == unit_id(id) && t == unit_id(id)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_summon_healing_its_owner_is_its_own_entity_and_not_the_owner() {
+        let frostmage = "npc_dota_neutral_odobenus_frostmage";
+        let enchantress = "npc_dota_hero_enchantress";
+        let mut units = CombatUnits::default();
+        units.observe(
+            1,
+            frostmage,
+            Team::Dire,
+            standing(21, UnitRole::Companion, 6),
+        );
+        let mut line = heal_line(0, 1, 1, None, (DIRE, DIRE));
+        line.is_attacker_hero = Some(false);
+        let out = project_heal(
+            &[frostmage, enchantress],
+            &[(enchantress, 6, 20, Team::Dire)],
+            &units,
+            &line,
+        );
+        assert!(matches!(
+            out[..],
+            [EventKind::Healed { source: Some(s), target: t, .. }]
+                if s == unit_id(21) && t == unit_id(20)
+        ));
+    }
+
+    #[test]
+    fn an_illusion_controlled_by_an_ally_heals_its_controller_as_a_different_entity() {
+        let (furion, seer) = ("npc_dota_hero_furion", "npc_dota_hero_dark_seer");
+        let mut units = CombatUnits::default();
+        units.observe(1, furion, Team::Dire, standing(31, UnitRole::Illusion, 7));
+        let mut line = heal_line(0, 1, 1, None, (DIRE, DIRE));
+        line.is_attacker_illusion = Some(true);
+        let out = project_heal(
+            &[furion, seer],
+            &[(furion, 2, 30, Team::Radiant), (seer, 7, 40, Team::Dire)],
+            &units,
+            &line,
+        );
+        assert!(matches!(
+            out[..],
+            [EventKind::Healed { source: Some(s), target: t, .. }]
+                if s == unit_id(31) && t == unit_id(40)
+        ));
+    }
+
+    #[test]
+    fn a_heal_into_an_illusion_names_the_illusion() {
+        let (furion, seer) = ("npc_dota_hero_furion", "npc_dota_hero_dark_seer");
+        let mut units = CombatUnits::default();
+        units.observe(1, furion, Team::Dire, standing(31, UnitRole::Illusion, 7));
+        let mut line = heal_line(1, 0, 1, None, (DIRE, DIRE));
+        line.is_target_illusion = Some(true);
+        let out = project_heal(
+            &[furion, seer],
+            &[(furion, 2, 30, Team::Radiant), (seer, 7, 40, Team::Dire)],
+            &units,
+            &line,
+        );
+        assert!(matches!(
+            out[..],
+            [EventKind::Healed { source: Some(s), target: t, .. }]
+                if s == unit_id(40) && t == unit_id(31)
+        ));
+    }
+
+    #[test]
+    fn a_clone_of_the_hero_heals_the_hero_when_the_line_names_the_hero_on_both_sides() {
+        let meepo = "npc_dota_hero_meepo";
+        let mut units = CombatUnits::default();
+        units.observe(1, meepo, Team::Dire, standing(50, UnitRole::Hero, 5));
+        units.observe(1, meepo, Team::Dire, standing(51, UnitRole::Clone, 5));
+        let line = heal_line(0, 0, 0, None, (DIRE, DIRE));
+        let out = project_heal(&[meepo], &[(meepo, 5, 50, Team::Dire)], &units, &line);
+        assert!(matches!(
+            out[..],
+            [EventKind::Healed { source: Some(s), target: t, .. }]
+                if s == unit_id(51) && t == unit_id(50)
+        ));
+    }
+
+    #[test]
+    fn a_replica_of_a_hero_under_another_seat_heals_for_the_seat_the_damage_source_names() {
+        let (brood, seer) = ("npc_dota_hero_broodmother", "npc_dota_hero_dark_seer");
+        let mut units = CombatUnits::default();
+        units.observe(1, brood, Team::Dire, standing(70, UnitRole::Illusion, 7));
+        let mut line = heal_line(0, 1, 0, None, (DIRE, DIRE));
+        line.is_attacker_illusion = Some(true);
+        let out = project_heal(
+            &[brood, seer],
+            &[(brood, 1, 60, Team::Radiant), (seer, 7, 61, Team::Dire)],
+            &units,
+            &line,
+        );
+        assert!(
+            matches!(
+                out[..],
+                [EventKind::Healed { source: Some(s), target: t, .. }]
+                    if s == unit_id(60) && t == unit_id(61)
+            ),
+            "the replica belongs to the seer, the heal to the broodmother: {out:?}"
+        );
+    }
+
+    #[test]
+    fn a_replica_healing_its_own_hero_body_names_another_unit_of_the_seat_booked() {
+        let brood = "npc_dota_hero_broodmother";
+        let mut units = CombatUnits::default();
+        units.observe(1, brood, Team::Dire, standing(70, UnitRole::Illusion, 7));
+        units.observe(1, brood, Team::Radiant, standing(71, UnitRole::Illusion, 1));
+        let mut line = heal_line(0, 0, 0, None, (DIRE, RADIANT));
+        line.is_attacker_illusion = Some(true);
+        let out = project_heal(&[brood], &[(brood, 1, 60, Team::Radiant)], &units, &line);
+        assert!(
+            matches!(
+                out[..],
+                [EventKind::Healed { source: Some(s), target: t, .. }]
+                    if s == unit_id(71) && t == unit_id(60)
+            ),
+            "the booked seat's own illusion heals its hero: {out:?}"
+        );
+    }
+
+    #[test]
+    fn a_clone_that_left_the_view_is_still_the_healer_of_an_effect_that_outlived_it() {
+        let dazzle = "npc_dota_hero_dazzle";
+        let mut units = CombatUnits::default();
+        units.observe(1, dazzle, Team::Dire, standing(80, UnitRole::Hero, 6));
+        units.observe(1, dazzle, Team::Dire, standing(81, UnitRole::Clone, 6));
+        units.retire(1 + 5 * bota_core::rules::TICKS_PER_SECOND);
+        let line = heal_line(0, 0, 0, None, (DIRE, DIRE));
+        let out = project_heal(&[dazzle], &[(dazzle, 6, 80, Team::Dire)], &units, &line);
+        assert!(
+            matches!(
+                out[..],
+                [EventKind::Healed { source: Some(s), target: t, .. }]
+                    if s == unit_id(81) && t == unit_id(80)
+            ),
+            "the clone cast the effect before it was gone: {out:?}"
+        );
+    }
+
+    #[test]
+    fn a_heal_into_a_building_or_a_creep_names_no_recipient() {
+        let tower = "npc_dota_goodguys_tower1_mid";
+        let mut line = heal_line(0, 1, 0, None, (RADIANT, RADIANT));
+        line.is_target_hero = Some(false);
+        let out = project_heal(
+            &[DRUID, tower],
+            &[(DRUID, 0, 10, Team::Radiant)],
+            &CombatUnits::default(),
+            &line,
+        );
+        assert!(out.is_empty(), "{out:?}");
+    }
+
+    #[test]
+    fn mana_restored_to_the_bear_names_the_bear_too() {
+        let mut units = CombatUnits::default();
+        units.observe(1, BEAR, Team::Radiant, standing(11, UnitRole::Companion, 0));
+        let mut line = heal_line(0, 1, 0, None, (RADIANT, RADIANT));
+        line.kind = Some(dotadem::combat_log::CombatLogKind::from(
+            combat_log::MANA_RESTORED,
+        ));
+        let out = project_heal(
+            &[DRUID, BEAR],
+            &[(DRUID, 0, 10, Team::Radiant)],
+            &units,
+            &line,
+        );
+        assert!(matches!(
+            out[..],
+            [EventKind::Healed { source: Some(s), target: t, amount: 0, mana: 37, .. }]
+                if s == unit_id(10) && t == unit_id(11)
         ));
     }
 }

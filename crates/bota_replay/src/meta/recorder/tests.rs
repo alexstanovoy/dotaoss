@@ -456,8 +456,9 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
                 removal: false,
                 critical: false,
             },
-            // Jugg Healing Ward heals allied PL (300) AND heals Jugg himself (500):
-            // only allied heal (300) counts as HEALING, self-heal (500) is excluded!
+            // Jugg's Healing Ward heals allied PL (300) AND Jugg himself (500): the scoreboard
+            // counts a heal whose recipient is not the healer's own entity, so both count for
+            // Jugg's seat. PL's own lifesteal below does not count.
             EventKind::Healed {
                 source: Some(healing_ward),
                 target: pl,
@@ -509,7 +510,7 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
     assert_eq!(final_stat(&records, 0, stat::HERO_DAMAGE), Some(400));
     assert_eq!(final_stat(&records, 0, stat::STRUCTURE_DAMAGE), Some(250));
     assert_eq!(final_stat(&records, 0, stat::HEALING), Some(0));
-    assert_eq!(final_stat(&records, 1, stat::HEALING), Some(300));
+    assert_eq!(final_stat(&records, 1, stat::HEALING), Some(800));
 
     let kills: Vec<_> = records
         .iter()
@@ -727,4 +728,125 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
     assert_eq!(inv[16], Some(bota_proto::ItemId::CLARITY.0));
     assert_eq!(inv[neutral_base], Some(164));
     assert_eq!(inv[neutral_base + 1], Some(176));
+}
+
+fn entity(idx: u32) -> EntityId {
+    EntityId { idx, generation: 1 }
+}
+
+fn heal(source: EntityId, target: EntityId, amount: i32) -> EventKind {
+    EventKind::Healed {
+        source: Some(source),
+        target,
+        amount,
+        mana: 0,
+        inflictor: None,
+    }
+}
+
+fn healing_after(
+    units: Vec<bota_proto::UnitView>,
+    players: Vec<PlayerView>,
+    events: &[EventKind],
+) -> Vec<MetaRecord> {
+    let mut rec = Recorder::new();
+    rec.start(&test_info(30, 0));
+    rec.view(&WorldView {
+        tick: 10,
+        players,
+        units,
+        ..WorldView::default()
+    });
+    rec.events(10, events);
+    frames(&rec.finish())
+}
+
+#[test]
+fn healing_counts_restorations_to_a_seats_own_bear_to_other_sides_and_across_seats_but_not_to_the_healer_itself()
+ {
+    let (druid, bear, largo, enemy, tower) =
+        (entity(1), entity(2), entity(3), entity(4), entity(5));
+    let units = vec![
+        test_unit(druid, UnitKind::Hero, Team::Radiant, Some(SlotId(0))),
+        test_unit(bear, UnitKind::CreepHero, Team::Radiant, Some(SlotId(0))),
+        test_unit(largo, UnitKind::Hero, Team::Radiant, Some(SlotId(1))),
+        test_unit(enemy, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+        test_unit(tower, UnitKind::Tower, Team::Radiant, None),
+    ];
+    let players = vec![
+        test_player(0, Team::Radiant, bota_proto::HeroId::LONE_DRUID, druid),
+        test_player(1, Team::Radiant, bota_proto::HeroId::LARGO, largo),
+        test_player(5, Team::Dire, bota_proto::HeroId::AXE, enemy),
+    ];
+    let records = healing_after(
+        units,
+        players,
+        &[
+            heal(druid, bear, 484),
+            heal(druid, druid, 10_240),
+            heal(largo, bear, 950),
+            heal(largo, druid, 1_000),
+            heal(largo, enemy, 7),
+            heal(largo, tower, 30),
+            heal(bear, bear, 15_567),
+        ],
+    );
+    assert_eq!(
+        final_stat(&records, 0, stat::HEALING),
+        Some(484),
+        "druid heals the bear, not himself"
+    );
+    assert_eq!(
+        final_stat(&records, 1, stat::HEALING),
+        Some(1_957),
+        "bear, druid and an enemy hero count, a tower does not"
+    );
+    assert_eq!(final_stat(&records, 5, stat::HEALING), Some(0));
+}
+
+#[test]
+fn healing_between_clones_of_one_seat_counts_but_a_clone_healing_itself_does_not() {
+    let (prime, clone) = (entity(1), entity(2));
+    let units = vec![
+        test_unit(prime, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+        test_unit(clone, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+    ];
+    let players = vec![test_player(5, Team::Dire, bota_proto::HeroId::MEEPO, prime)];
+    let records = healing_after(
+        units,
+        players,
+        &[
+            heal(clone, prime, 4),
+            heal(prime, clone, 6),
+            heal(clone, clone, 99),
+        ],
+    );
+    assert_eq!(final_stat(&records, 5, stat::HEALING), Some(10));
+}
+
+#[test]
+fn healing_does_not_count_restorations_to_hero_like_creeps_the_ledger_is_unproven_for() {
+    let (warlock, golem, familiar) = (entity(1), entity(2), entity(3));
+    let units = vec![
+        test_unit(warlock, UnitKind::Hero, Team::Radiant, Some(SlotId(0))),
+        test_unit(golem, UnitKind::CreepHero, Team::Radiant, Some(SlotId(0))),
+        test_unit(
+            familiar,
+            UnitKind::CreepHero,
+            Team::Radiant,
+            Some(SlotId(0)),
+        ),
+    ];
+    let players = vec![test_player(
+        0,
+        Team::Radiant,
+        bota_proto::HeroId::WARLOCK,
+        warlock,
+    )];
+    let records = healing_after(
+        units,
+        players,
+        &[heal(warlock, golem, 90), heal(warlock, familiar, 40)],
+    );
+    assert_eq!(final_stat(&records, 0, stat::HEALING), Some(0));
 }

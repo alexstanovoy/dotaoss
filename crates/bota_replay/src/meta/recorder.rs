@@ -6,7 +6,7 @@
 //! running it over a complete replay afterwards writes the same bytes. A capped replay yields
 //! only prefix metadata; the server can retain full-match metadata separately. It is read-only on the match.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bota_proto::{
     EntityId, EventKind, MatchInfo, MatchStats, PlayerView, ReplayRecord, ServerMsg, SlotId, Team,
@@ -64,6 +64,9 @@ pub struct Recorder {
     /// Every non-illusion hero seen on the map (seat hero or spawned hero), with its side: what
     /// damage to a hero is counted against.
     heroes: HashMap<EntityId, Team>,
+    /// Every body Source counts as a hero when it is healed (hero bodies, illusions and clones
+    /// included, and the Spirit Bear): what a restoration counts as healing when it lands on one.
+    healable: HashSet<EntityId>,
     /// The buildings seen on the map, with their kind and side.
     structures: HashMap<EntityId, (UnitKind, Team)>,
     structure_records: u32,
@@ -90,6 +93,7 @@ impl Default for Recorder {
             bodies: HashMap::new(),
             owners: HashMap::new(),
             heroes: HashMap::new(),
+            healable: HashSet::new(),
             structures: HashMap::new(),
             structure_records: 0,
             recorded_leaves: [false; bota_proto::limits::MAX_SEATS],
@@ -316,6 +320,7 @@ impl Recorder {
                 if self.heroes.contains_key(&unit) || self.heroes.len() < MAX_TRACKED {
                     self.heroes.insert(unit, player.team);
                 }
+                self.mark_healable(unit);
             }
         }
         for unit in &view.units {
@@ -323,6 +328,9 @@ impl Recorder {
                 && (self.owners.contains_key(&unit.id) || self.owners.len() < MAX_TRACKED)
             {
                 self.owners.insert(unit.id, owner);
+            }
+            if counts_as_hero_when_healed(unit, &view.players) {
+                self.mark_healable(unit.id);
             }
             if unit.kind == UnitKind::Hero {
                 if is_illusion(unit) {
@@ -561,11 +569,20 @@ impl Recorder {
         }
     }
 
+    fn mark_healable(&mut self, unit: EntityId) {
+        if self.healable.len() < MAX_TRACKED {
+            self.healable.insert(unit);
+        }
+    }
+
+    /// The scoreboard credits a seat with what its units restore to a hero body other than the
+    /// restoring unit itself, whichever seat or side the recipient is on. A bear, a clone, an
+    /// illusion or a ward counts as another body even when the recipient is its owner's hero.
     fn heal(&mut self, source: EntityId, target: EntityId, amount: i32) {
-        if let (Some(&from), Some(&to)) = (self.owners.get(&source), self.bodies.get(&target))
-            && from != to
-            && self.seats[from].team == self.seats[to].team
+        if source != target
             && amount > 0
+            && self.healable.contains(&target)
+            && let Some(&from) = self.owners.get(&source)
         {
             self.tallies[from].healing += i64::from(amount);
         }
@@ -666,6 +683,20 @@ impl From<&bota_proto::SeatIdentity> for SeatIdentity {
             bot: identity.bot,
             version: identity.version.clone(),
         }
+    }
+}
+
+/// Whether Source's terminal healing ledger takes a restoration of this unit as healing a hero:
+/// its combat log flags hero bodies and the Spirit Bear (the hero-like creep a Lone Druid seat
+/// commands) as heroes. Other hero-like creeps (familiars, golems, brewlings) are unproven and
+/// stay out.
+fn counts_as_hero_when_healed(unit: &bota_proto::UnitView, players: &[PlayerView]) -> bool {
+    match unit.kind {
+        UnitKind::Hero => true,
+        UnitKind::CreepHero => players.iter().any(|player| {
+            Some(player.slot) == unit.owner && player.hero == bota_proto::HeroId::LONE_DRUID
+        }),
+        _ => false,
     }
 }
 

@@ -300,6 +300,7 @@ pub mod stat {
     pub const HERO_DAMAGE: u16 = 10;
     /// Damage dealt to enemy buildings.
     pub const STRUCTURE_DAMAGE: u16 = 11;
-    /// Health restored to heroes of the seat's side.
+    /// Health the seat's units restored to hero bodies other than the restoring unit itself,
+    /// illusions and the Spirit Bear included, whichever side the recipient is on.
     pub const HEALING: u16 = 12;
 }

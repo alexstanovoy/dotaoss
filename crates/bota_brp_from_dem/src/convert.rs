@@ -37,6 +37,7 @@ use dotadem::{
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
+use crate::combat_units::{CombatUnit, CombatUnits, UnitRole};
 use crate::events::{
     EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,
 };
@@ -1637,6 +1638,9 @@ struct Converter {
     hero_key_map: FxHashMap<&'static str, (SlotId, EntityId, Team)>,
     // Remember owned summon/ward/bear NPC name -> owning hero (SlotId, EntityId, Team) for combat log.
     summon_owner_map: FxHashMap<(String, Team), (SlotId, EntityId, Team)>,
+    // The units of the latest samples by NPC name, so a combat log line finds the very bear, clone,
+    // illusion or ward it names instead of its owner's hero.
+    combat_units: CombatUnits,
     // Remember last known neutral crafting view & craft counts per slot (7.42a Madstone/offers).
     prev_neutral_crafting: FxHashMap<SlotId, NeutralCraftingView>,
     prev_neutral_crafts: FxHashMap<SlotId, [u16; 4]>,
@@ -1673,7 +1677,7 @@ struct Converter {
     // both pause entry and pause exit (matching `bota_server`'s pause protocol).
     paused_at_tick: Option<u32>,
     pause_economy: Vec<CombatLogEntry<'static>>,
-    pause_boundary_deaths: Vec<EventKind>,
+    pause_boundary_events: Vec<EventKind>,
     // Live terrain + forest `SightBlock` for honest FoW on runes, loot, and projectiles.
     sight_block: SightBlock,
     prev_sight_felled: Vec<u32>,
@@ -1718,6 +1722,9 @@ struct Converter {
     max_ticks: u32,
     last_emitted_tick: Option<u32>,
     last_now_secs: Option<f32>,
+    // Source's own tick of the last frame processed: the raw timeline combat log entries speak in,
+    // which `last_now_secs` plus the paused total does not reproduce across a pause start.
+    last_server_tick: Option<u32>,
     last_slot_stats: Vec<SlotStats>,
 }
 
@@ -1752,6 +1759,7 @@ impl Converter {
             hero_entity_id: FxHashMap::default(),
             hero_key_map: FxHashMap::default(),
             summon_owner_map: FxHashMap::default(),
+            combat_units: CombatUnits::default(),
             prev_neutral_crafting: FxHashMap::default(),
             prev_neutral_crafts: FxHashMap::default(),
             prev_hero_level: FxHashMap::default(),
@@ -1774,7 +1782,7 @@ impl Converter {
             mega_creeps_emitted: [false; 2],
             paused_at_tick: None,
             pause_economy: Vec::new(),
-            pause_boundary_deaths: Vec::new(),
+            pause_boundary_events: Vec::new(),
             sight_block: dota_map_data().initial_sight_block.clone(),
             prev_sight_felled: Vec::new(),
             prev_sight_planted: Vec::new(),
@@ -1808,6 +1816,7 @@ impl Converter {
             max_ticks: options.max_ticks,
             last_emitted_tick: None,
             last_now_secs: None,
+            last_server_tick: None,
             last_slot_stats: Vec::new(),
         }
     }
@@ -2408,6 +2417,7 @@ impl Converter {
             DOTA_STATE_PRE_GAME | DOTA_STATE_GAME_IN_PROGRESS
         ) {
             self.last_now_secs = Some(now_secs);
+            self.last_server_tick = Some(server_tick);
             self.source_events.clear_pending();
             self.rune_pickups.clear();
             self.pings.clear();
@@ -2472,9 +2482,8 @@ impl Converter {
         if paused {
             if self.paused_at_tick.is_none() {
                 if game_state == DOTA_STATE_GAME_IN_PROGRESS && pause_start > 0 {
-                    self.pause_boundary_deaths = self.deaths_at_freeze(
+                    self.pause_boundary_events = self.events_lost_at_freeze(
                         pause_start as u32,
-                        total_paused.max(0) as u32,
                         entities,
                         tables,
                         combat_log_buf,
@@ -2494,6 +2503,7 @@ impl Converter {
             }
             self.retain_pause_legal(combat_log_buf);
             self.last_now_secs = Some(now_secs);
+            self.last_server_tick = Some(server_tick);
             return Ok(());
         }
         let resumed_from_pause = self.paused_at_tick.take();
@@ -2517,6 +2527,7 @@ impl Converter {
         };
         let dt_secs = crate::fields::delta_secs(now_secs, self.last_now_secs);
         self.last_now_secs = Some(now_secs);
+        self.last_server_tick = Some(server_tick);
 
         // Ensure `MatchStart` has been flushed once `GAME_IN_PROGRESS` begins (or buffer full).
         if !self.match_started
@@ -2553,7 +2564,12 @@ impl Converter {
             for entry in combat_log_buf.entries().flatten() {
                 decoded_entries.push(entry);
             }
-            self.project_combat_entries(&decoded_entries, &names, &mut events);
+            self.project_combat_entries(
+                &decoded_entries,
+                &names,
+                &self.died_structures_this_tick,
+                &mut events,
+            );
             combat_log_buf.clear();
         }
         self.project_source_events(
@@ -2598,7 +2614,7 @@ impl Converter {
         });
         self.rune_reports
             .merge(effective_tick, pickups, &mut events);
-        let mut staged = std::mem::take(&mut self.pause_boundary_deaths);
+        let mut staged = std::mem::take(&mut self.pause_boundary_events);
         if !staged.is_empty() {
             events.retain(|event| {
                 let unit = deceased_unit(event);
@@ -2699,12 +2715,12 @@ impl Converter {
         &self,
         entries: &[CombatLogEntry<'_>],
         names: &CombatLogNames<'_>,
+        died_structures: &BTreeSet<EntityId>,
         events: &mut Vec<EventKind>,
     ) {
         let hero_key_map = &self.hero_key_map;
         let summon_owner_map = &self.summon_owner_map;
         let structure_index = &self.structure_index;
-        let died_structures = &self.died_structures_this_tick;
         let pid_to_slot = &self.player_id_to_slot;
         let hero_slot_by_key = |key: &str| hero_key_map.get(key).copied();
         let summon_owner_by_name = |name: &str, team: Team| {
@@ -2748,27 +2764,38 @@ impl Converter {
             roshan_entity: self.roshan_entity,
             tormentor_entity: self.tormentor_entity,
             slot_from_player_id: &slot_from_player_id,
+            units: &self.combat_units,
         };
         project_combat_log_batch(entries, names, &ctx, events);
     }
 
-    fn deaths_at_freeze(
+    /// What a pause's first frame holds that the frozen frames would lose: combat log deaths
+    /// stamped between the last frame processed and the freeze, of a unit the state shows dead now
+    /// (a hero, or a building that stood until the last frame), and the restorations stamped in the
+    /// same stretch, which the healing ledger counts.
+    fn events_lost_at_freeze(
         &self,
         freeze_tick: u32,
-        paused_ticks: u32,
         entities: &Entities,
         tables: &StringTables,
         batch: &CombatLogBuffer,
     ) -> Vec<EventKind> {
         use dotadem::kinds::combat_log as log;
-        let Some(previous) = self.last_now_secs else {
+        let Some(previous) = self.last_server_tick else {
             return Vec::new();
         };
-        let previous = secs_to_ticks(previous).saturating_add(paused_ticks);
         let names = CombatLogNames::new(tables);
         let mut victims = BTreeSet::new();
         let mut death_times = BTreeSet::new();
         let mut entries = Vec::new();
+        let mut buildings = Vec::new();
+        let mut restored = Vec::new();
+        let restorations: Vec<_> = batch
+            .entries()
+            .flatten()
+            .filter(|entry| is_restoration_lost_at_freeze(entry, previous, freeze_tick))
+            .collect();
+        self.project_combat_entries(&restorations, &names, &BTreeSet::new(), &mut restored);
         for entry in batch.entries().flatten() {
             if entry.kind.is_none_or(|kind| kind.0 != log::DEATH)
                 || entry.is_target_illusion == Some(true)
@@ -2779,18 +2806,22 @@ impl Converter {
             let Some(time) = entry.timestamp_raw.map(secs_to_ticks) else {
                 continue;
             };
-            if time <= previous || time > freeze_tick {
+            if !frozen_between(time, previous, freeze_tick) {
                 continue;
             }
-            if let Some(unit) = self.freeze_death_victim(&entry, &names, entities)
-                && victims.insert(unit)
-            {
-                death_times.insert(crate::events::combat_time(&entry));
+            let Some(unit) = self.freeze_death_victim(&entry, &names, entities, &victims) else {
+                continue;
+            };
+            victims.insert(unit);
+            death_times.insert(crate::events::combat_time(&entry));
+            if entry.is_target_building == Some(true) {
+                buildings.push((entry, unit));
+            } else {
                 entries.push(entry);
             }
         }
         if victims.is_empty() {
-            return Vec::new();
+            return restored;
         }
         entries.extend(batch.entries().flatten().filter(|entry| {
             entry.kind.is_some_and(|kind| kind.0 == log::GOLD)
@@ -2798,32 +2829,40 @@ impl Converter {
                 && death_times.contains(&crate::events::combat_time(entry))
         }));
         let mut deaths = Vec::new();
-        self.project_combat_entries(&entries, &names, &mut deaths);
+        self.project_combat_entries(&entries, &names, &victims, &mut deaths);
+        // A name can stand for several buildings (`Filler`, `Tower4`): each entry settles the
+        // very building found dead for it.
+        for (entry, unit) in buildings {
+            let died = BTreeSet::from([unit]);
+            self.project_combat_entries(&[entry], &names, &died, &mut deaths);
+        }
         deaths.retain(|event| deceased_unit(event).is_some_and(|unit| victims.contains(&unit)));
+        deaths.append(&mut restored);
         deaths
     }
 
+    /// The unit a death entry of the freeze frame speaks of, when the state corroborates it: a
+    /// hero not yet marked dead, or a building of that name and side alive at the last frame, both
+    /// with no health and a life state other than alive now. `claimed` are the units earlier
+    /// entries of the same freeze settled.
     fn freeze_death_victim(
         &self,
         entry: &CombatLogEntry<'_>,
         names: &CombatLogNames<'_>,
         entities: &Entities,
+        claimed: &BTreeSet<EntityId>,
     ) -> Option<EntityId> {
         let target = names.get(entry.target_name)?;
         let team = entry
             .target_team
             .and_then(|value| team_from_dota(value as i32));
-        let corroborates = |unit: EntityId, team: Team, ancient: bool| {
+        let dead_now = |unit: EntityId, team: Team, hero: bool| {
             let serial = self.slot_serial.get(unit.idx as usize).copied().flatten()?;
             let body = entities
                 .by_handle(Handle::new(unit.idx, serial))
                 .filter(|e| e.is_active())?;
             let layout = self.layouts.get(&body.class_id())?;
-            let kind_matches = if ancient {
-                layout.kind == ClassKind::Ancient
-            } else {
-                matches!(layout.kind, ClassKind::Hero(_))
-            };
+            let kind_matches = !hero || matches!(layout.kind, ClassKind::Hero(_));
             (kind_matches
                 && read_i32(body, layout.team.as_ref()).and_then(team_from_dota) == Some(team)
                 && read_u32(body, layout.life_state.as_ref())? != 0
@@ -2831,15 +2870,15 @@ impl Converter {
                 .then_some(unit)
         };
         if entry.is_target_building == Some(true) {
-            let team = match (target, team) {
-                ("npc_dota_goodguys_fort", Some(Team::Radiant)) => Team::Radiant,
-                ("npc_dota_badguys_fort", Some(Team::Dire)) => Team::Dire,
-                _ => return None,
-            };
+            let team = team?;
             return self
-                .prev_alive_structures
+                .structure_index
+                .get(&(target.to_owned(), team))?
                 .iter()
-                .find_map(|&unit| corroborates(unit, team, true));
+                .map(|&(unit, _, _)| unit)
+                .filter(|unit| self.prev_alive_structures.contains(unit))
+                .filter(|unit| !claimed.contains(unit))
+                .find_map(|unit| dead_now(unit, team, false));
         }
         let &(slot, unit, body_team) = self.hero_key_map.get(target)?;
         if entry.is_target_hero != Some(true)
@@ -2848,7 +2887,7 @@ impl Converter {
         {
             return None;
         }
-        corroborates(unit, body_team, false)
+        dead_now(unit, body_team, true)
     }
 
     fn retain_pause_legal(&mut self, combat_log_buf: &mut CombatLogBuffer) {
@@ -3060,7 +3099,7 @@ impl Converter {
         self.mega_creeps_emitted = [false; 2];
         self.paused_at_tick = None;
         self.pause_economy.clear();
-        self.pause_boundary_deaths.clear();
+        self.pause_boundary_events.clear();
         self.prev_felled_trees.clear();
         self.prev_sight_felled.clear();
         self.prev_sight_planted.clear();
@@ -3069,6 +3108,7 @@ impl Converter {
         self.illusion_births.clear();
         self.hero_key_map.clear();
         self.summon_owner_map.clear();
+        self.combat_units.clear();
         self.abandoned_slots.clear();
         self.leaves.clear();
         self.bottle_rune_since.clear();
@@ -4742,6 +4782,27 @@ impl Converter {
             }
 
             *self.unit_observations.entry(unit_kind).or_default() += 1;
+            // A combat log line names a hero body by its hero and anything else by its NPC name.
+            let combat_role = match unit_kind {
+                UnitKind::Hero if is_primary_hero => Some(UnitRole::Hero),
+                UnitKind::Hero if is_illusion_body => Some(UnitRole::Illusion),
+                UnitKind::Hero => Some(UnitRole::Clone),
+                UnitKind::CreepHero => Some(UnitRole::Companion),
+                _ => owner_opt.map(|_| UnitRole::Companion),
+            };
+            let combat_name = if unit_kind == UnitKind::Hero {
+                hero_opt.and_then(bota_core::hero_def).map(|def| def.key)
+            } else {
+                npc_name
+            };
+            if let (Some(role), Some(name)) = (combat_role, combat_name) {
+                let unit = CombatUnit {
+                    id: eid,
+                    role,
+                    owner: owner_opt,
+                };
+                self.combat_units.observe(bota_tick, name, team, unit);
+            }
 
             let u_vec_idx = units.len();
             tether_links.extend(
@@ -4849,6 +4910,7 @@ impl Converter {
             }
         }
 
+        self.combat_units.retire(bota_tick);
         self.died_structures_this_tick = self
             .prev_alive_structures
             .difference(&current_alive_structures)
@@ -6885,6 +6947,28 @@ fn compute_unit_status_bits(
     status_bits
 }
 
+/// Whether a combat log entry stamped `time` (Source ticks) belongs to the freeze that starts at
+/// `freeze_tick`: after the last frame processed and no later than the freeze itself.
+fn frozen_between(time: u32, last_frame: u32, freeze_tick: u32) -> bool {
+    last_frame < time && time <= freeze_tick
+}
+
+/// Whether a combat log entry is a restoration stamped in the stretch a freeze would swallow.
+fn is_restoration_lost_at_freeze(
+    entry: &CombatLogEntry<'_>,
+    last_frame: u32,
+    freeze_tick: u32,
+) -> bool {
+    use dotadem::kinds::combat_log as log;
+    entry
+        .kind
+        .is_some_and(|kind| matches!(kind.0, log::HEAL | log::MANA_RESTORED))
+        && entry
+            .timestamp_raw
+            .map(secs_to_ticks)
+            .is_some_and(|time| frozen_between(time, last_frame, freeze_tick))
+}
+
 fn deceased_unit(event: &EventKind) -> Option<EntityId> {
     match event {
         EventKind::Died { unit, .. } | EventKind::StructureDestroyed { unit, .. } => Some(*unit),
@@ -7008,6 +7092,86 @@ mod tests {
         });
         converter.retain_pause_legal(&mut CombatLogBuffer::default());
         assert!(converter.pings.is_empty());
+    }
+
+    #[test]
+    fn a_death_stamped_one_tick_after_the_last_frame_belongs_to_the_freeze_that_follows() {
+        // The frame before the freeze ran at Source tick 100 and the freeze starts at 102: the
+        // death stamped 101 was written between them and no later frame would project it.
+        assert!(frozen_between(101, 100, 102));
+    }
+
+    #[test]
+    fn a_death_stamped_at_the_freeze_tick_belongs_to_the_freeze() {
+        assert!(frozen_between(102, 100, 102));
+    }
+
+    #[test]
+    fn a_death_stamped_at_or_before_the_last_frame_is_not_taken_again() {
+        assert!(!frozen_between(100, 100, 102));
+        assert!(!frozen_between(99, 100, 102));
+    }
+
+    #[test]
+    fn a_death_stamped_after_the_freeze_began_is_left_to_the_frames_that_follow() {
+        assert!(!frozen_between(103, 100, 102));
+    }
+
+    fn entry_stamped(kind: i32, tick: u32) -> CombatLogEntry<'static> {
+        let mut entry = CombatLogEntry::decode(&[]).expect("empty combat log entry");
+        entry.kind = Some(dotadem::combat_log::CombatLogKind::from(kind));
+        entry.timestamp_raw = Some(crate::fields::tick_to_secs(tick));
+        entry
+    }
+
+    #[test]
+    fn a_heal_stamped_between_the_last_frame_and_the_freeze_is_staged_with_the_deaths() {
+        use dotadem::kinds::combat_log as log;
+        assert!(is_restoration_lost_at_freeze(
+            &entry_stamped(log::HEAL, 101),
+            100,
+            102
+        ));
+        assert!(is_restoration_lost_at_freeze(
+            &entry_stamped(log::HEAL, 102),
+            100,
+            102
+        ));
+    }
+
+    #[test]
+    fn a_mana_restoration_in_the_same_stretch_is_staged_too() {
+        use dotadem::kinds::combat_log as log;
+        assert!(is_restoration_lost_at_freeze(
+            &entry_stamped(log::MANA_RESTORED, 101),
+            100,
+            102
+        ));
+    }
+
+    #[test]
+    fn a_heal_the_last_frame_projected_or_one_stamped_after_the_freeze_is_not_staged() {
+        use dotadem::kinds::combat_log as log;
+        assert!(!is_restoration_lost_at_freeze(
+            &entry_stamped(log::HEAL, 100),
+            100,
+            102
+        ));
+        assert!(!is_restoration_lost_at_freeze(
+            &entry_stamped(log::HEAL, 103),
+            100,
+            102
+        ));
+    }
+
+    #[test]
+    fn damage_in_the_stretch_is_left_to_the_death_rules_and_not_staged_as_a_restoration() {
+        use dotadem::kinds::combat_log as log;
+        assert!(!is_restoration_lost_at_freeze(
+            &entry_stamped(log::DAMAGE, 101),
+            100,
+            102
+        ));
     }
 
     #[test]

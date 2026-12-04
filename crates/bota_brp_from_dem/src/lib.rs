@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 mod catalogue;
+mod combat_units;
 mod convert;
 mod events;
 mod fields;
