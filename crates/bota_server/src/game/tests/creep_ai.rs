@@ -288,12 +288,18 @@ fn a_creep_chases_what_it_sees_however_long_it_runs() {
 #[test]
 fn a_creep_walks_to_where_it_lost_its_prey_in_the_fog() {
     let (mut world, creep, prey) = a_creep_on_its_prey();
-    // Carried out of everything the creep's side sees.
+    // The last spot the creep's side sees it at, then carried out of everything it sees.
+    let seen = Vec2::from_ints(5400, 5000);
+    prey_held_at(&mut world, creep, prey, seen, 1);
     let gone = Vec2::from_ints(5900, 5000);
     prey_held_at(&mut world, creep, prey, gone, 2);
     assert_eq!(world.target_of(creep), None, "it let go");
     let ai = world.lane_ai.get(creep).copied().expect("a lane creep");
-    assert_eq!(ai.last_seen, Some(gone), "and makes for where it saw it");
+    assert_eq!(
+        ai.last_seen,
+        Some(seen),
+        "and makes for where it last saw it, not where it went"
+    );
 }
 
 /// Liquipedia, *Lane Creeps*: a creep "stops chasing immediately if its target teleports a
