@@ -587,6 +587,9 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// Hook followthrough also changes the demo stream digests when its owner sees the marker.
 /// A unit that keeps a target its side no longer sees stops walking to where the target really
 /// stands, which moves the checkpoints of default seed 2 on `dota` and seeds 3 and 4 on `demo`.
+/// A hooked unit is no longer eased apart from the bodies it is dragged through on the ticks the
+/// hook moves it, which moves default seed 4 on `demo` from tick 12000 on (the push, slide and
+/// Roshan changes of the same wave move none of the pinned matches).
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -664,13 +667,13 @@ const PINS: [Pinned; 7] = [
             (7500, 0xb318_5895_cd6d_7f65, 0xc01d_597c_43ce_7565),
             (9000, 0xf434_8773_58c3_dde7, 0xd888_d658_82f2_4000),
             (10500, 0xe74f_becf_f48a_b4e2, 0x0aa5_6206_b88c_cf8f),
-            (12000, 0x9a8b_e818_0157_8d3f, 0x5447_bc24_4611_65bf),
-            (13500, 0x88ff_38cd_ee41_6b9d, 0x40dc_cf46_08a6_a762),
-            (15000, 0xe7e7_5714_0879_4f4a, 0xf21c_b85d_bc9f_6157),
-            (16500, 0xa0c3_fb85_e699_a4b5, 0x3fba_d75f_101e_f5dd),
-            (18000, 0xb466_3bd3_3b7e_ff05, 0xf0f9_5bb2_0ba5_1348),
+            (12000, 0x4e4d_3ce9_387f_8514, 0x1335_bd30_e4d9_f108),
+            (13500, 0xa5a3_4ccd_962b_ca51, 0x9ac6_af0b_08f2_b566),
+            (15000, 0x088b_d471_35a2_c615, 0xb034_f9f5_262d_b38b),
+            (16500, 0x5e70_b434_2ef2_655e, 0xf8f9_f610_9292_5ced),
+            (18000, 0x1099_0ab9_f7c3_75ba, 0x6aee_45c9_ed56_f4d4),
         ],
-        last: 0xa3d3_a8d8_d2eb_32de,
+        last: 0x67b6_a749_1727_a8d0,
     },
     Pinned {
         map: MapId(0),
