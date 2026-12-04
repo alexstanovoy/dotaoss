@@ -366,7 +366,8 @@ public roster identity remains known after their body track expires. Unknown
 unit identities still raise `unit is no longer known`. Own-unit observation
 behavior is unchanged.
 An item cast or channel returns the item in the received active slot.
-A cast whose ability or item cannot be resolved raises `active ability is not observed`. The signature follows
+A cast whose ability or item cannot be resolved raises `active ability is not observed` in a strict embedding; a
+Workshop pack gets `nil`, as Dota does while the cast item has left its slot (a town portal channel). The signature follows
 the [generated bot API](https://docs.moddota.com/lua_bots/)'s
 `GetCurrentActiveAbility(): handle` declaration.
 
@@ -452,7 +453,8 @@ Locations and the current roster use the configured map and the receiving side's
 
 
 `GetNearbyTrees(radius)` returns a one-based Lua array of opaque tree ids from the client's
-known forest, within the integer radius (0..32767). Static ids are match-tree indices; observed
+known forest, within the integer radius, capped at 1600 as the other nearby queries are (Dota 7.42a answers the same trees for every
+radius from 1599 up). Static ids are match-tree indices; observed
 planted positions receive stable ids after that prefix. An id retires when its tree disappears from the received forest.
 Ids never reveal whether a tree outside sight has secretly been cut or planted. A foreign receiver
 outside the current view returns nil; a forgotten owned receiver errors unless its body position
@@ -584,11 +586,13 @@ documented answer and a counted decline.
 | `GetAttackProjectileSpeed`, `GetBaseDamageVariance` | Core body definition; variance is **half** the base max-minus-min interval and may be fractional (`0.5` multiplier). `-1` for a body that is neither the seat's own team's nor in view (not counted); a handle that is no longer known raises "unit is no longer known". | Reference (multiplier), seat. |
 | `GetActualIncomingDamage` | Damage after the receiver's armor or magic resistance, for physical (1), magical (2), pure (4), none (0 → `0`), all (7 → unmitigated), or hp-removal (8 → unmitigated); any other type raises. A receiver that is neither the seat's team's nor in view answers `-1` and is counted (`GetActualIncomingDamage_target_not_seen`). | Reference (teammate-or-seen gate, `-1`), seat. |
 | `GetStashValue` | Sum of catalogue costs of the stash (charges ignored) of a teammate bot. Anyone else answers `-1` and is counted (`GetStashValue_not_a_bot_teammate`). A stash the seat was never told is `nil` (`GetStashValue_stash_not_received`). | Reference (*bot* gate, `-1`), seat. |
-| `GetItemStockCount` | Remaining public stock for the receiving team; unlimited `-1`. | Seat. |
+| `GetItemStockCount` | Remaining public stock for the receiving team; an item the shops keep no stock of is unlimited: `-1` in a strict embedding, `0` for a Workshop pack (Dota 7.42a answers `0` for those, and `0` is also what an unpriced or unavailable entry reads as). | Seat; Dota 7.42a. |
+| `GetLastHits`, `GetDenies` | The last hits and denies on the scoreboard of the teammate hero asked; `-1` for a unit that is no hero, and for an enemy hero, whose creep score the seat is not told (counted: `GetLastHits_not_told`, `GetDenies_not_told`). | Seat (the player records). |
+| `GetXPNeededToLevel` | Experience the hero still needs for its next level (250 at the first level, `0` at the last); `-1` for a unit that is no hero, and for an enemy hero, whose experience the seat is not told (counted: `GetXPNeededToLevel_not_told`). | Seat; the rules' experience table. |
 | `GetChannelTime` | Catalogue channel time; imported milliseconds keep sub-tick precision. This replaces the buff-duration read behind the existing `AbilityChannelTime` key. | Catalogue. |
 | `IsInAbilityPhase` | The identified spell is in its cast point; an item cast cannot identify its item, so `nil`; a body out of view `nil`. | Seat. |
 | `GetPowerTreadsStat` | Selected attribute in Dota 2's toggle-cycle order `0/1/2` (Strength/Intelligence/Agility); other items `-1`. An enemy's mode is shown while the carrier is in view; a carrier that is neither the seat's team's nor in view answers `-1`, counted (`GetPowerTreadsStat_item_not_seen`). A mode the seat was not told is `nil`, counted (`GetPowerTreadsStat_mode_not_received`). | Reference (cycle index and seen gate, `-1`); the server sends the bag of every body in view. |
-| `GetAttackTarget` | The target of a body in view, from the aggro the seat is told; `nil` for a body out of view (it has no current aggro here). A receiver that is neither the seat's team's nor in view is also counted (`GetAttackTarget_target_not_seen`). The host adds no check on the target: a target the seat is not told about is simply not in the aggro it receives (the server tells a seat only a target its view carries), as the reference makes no check on the target either. | Reference (teammate-or-seen gate on the receiver), seat. |
+| `GetAttackTarget` | The unit a body in view has begun to swing at, from the aggro the seat is told: `nil` while it only walks up to its target, from its first swing on the target, kept between swings (Dota 7.42a), `nil` once the target is gone; `nil` for a body out of view (it has no current aggro here). A receiver that is neither the seat's team's nor in view is also counted (`GetAttackTarget_target_not_seen`). The host adds no check on the target: a target the seat is not told about is simply not in the aggro it receives (the server tells a seat only a target its view carries), as the reference makes no check on the target either. | Reference (teammate-or-seen gate on the receiver), seat. |
 | `GetExtrapolatedLocation` | Linear projection from observed displacement; `nil` out of view. | Seat. |
 | `WasRecentlyDamagedByCreep`, `WasRecentlyDamagedByHero` | See below. | Reference. |
 | `GetNearbyLaneCreeps`, `GetNearbyNeutralCreeps` (*bot*) | Visible living units, sorted by distance then identity; radius capped at 1600 (inclusive). A receiver the seat may not ask about answers the reference's empty table, counted `..._not_seen`; a receiver that is not a declared bot hero (an ally's creep, an enemy, a neutral) answers the empty table too, counted `..._not_a_bot`. Both gates and the empty table are as in the reference, established for the lane and for the neutral variant separately. | Reference (both variants), seat. |
@@ -617,6 +621,7 @@ sentinel) or that the seat could not answer from what it was told. The keys the 
 | `ActionImmediate_Courier_action_unavailable` | `false` |
 | `GetActualIncomingDamage_target_not_seen` | `-1` |
 | `GetAttackTarget_target_not_seen` | `nil` |
+| `GetDenies_not_told`, `GetLastHits_not_told`, `GetXPNeededToLevel_not_told` | `-1` |
 | `GetEstimatedDamageToTarget_unit_not_seen` | `0` |
 | `GetNearbyLaneCreeps_not_seen`, `GetNearbyNeutralCreeps_not_seen` | empty table |
 | `GetNearbyLaneCreeps_not_a_bot`, `GetNearbyNeutralCreeps_not_a_bot` | empty table |
@@ -783,9 +788,17 @@ errors naming the mode and the value. A boolean desire reads as zero there: the 
 reads the result as a Lua number, and a boolean is none. Non-Workshop embeddings retain
 strict `[0, 1]` validation.
 
-Native Workshop packs can query talent slots 10–17 and use slot 5 for a hero's
-observed ultimate; slots 0–4 and bonus slots 6–9 expose only non-ultimate hero
-abilities so four-ability kits never duplicate their ultimate into slot 3.
+A prepared Workshop pack's Lua library is Dota 7.42a's: the globals `debug` and `utf8` do not exist (a pack that
+guards its error handler with `debug.traceback` raises there too), and `string.gfind` and `math.mod` do, as the
+Lua 5.0 names of `string.gmatch` and `math.fmod`. Other embeddings keep the interpreter's standard library.
+
+Native Workshop packs read Dota 7.42a's slot layout: slots 0–4 the hero's basic
+abilities (a four-ability kit leaves its last basic slot empty, so the ultimate is never
+duplicated into slot 3), slot 5 the observed ultimate, slot 6 the innate, slots 7–14 the
+eight talents tier by tier from the lowest, the two talents of a tier in Dota's order (the
+reverse of the host's tree order), slot 15 `special_bonus_attributes`, and slots 16 and on the extra abilities a
+hero grants. `GetAbilityByName('special_bonus_attributes')` and
+`ActionImmediate_LevelAbility` of it learn the Attribute Bonus.
 Orders still use the ability's actual received slot. `GetAbilityByName` also
 resolves a hero's catalogue-linked sub-abilities (such as stop/launch/cancel
 companions): inactive sub-abilities report `IsHidden() == true`,
@@ -927,12 +940,12 @@ host has no knowledge and answers as Dota does for a unit with nothing of the ki
 
 ### What is still different
 
-- `GetLastHits`, `GetDenies`, `GetXPNeededToLevel` and a hero's exact `GetBountyXP` need the player's experience and
-  creep score, which the state keeps for no bot yet.
+- A hero's exact `GetBountyXP` needs the player's experience, which the state keeps now but the answer does not use yet.
+  `GetLastHits`, `GetDenies` and `GetXPNeededToLevel` answer `-1` for an enemy hero, which the seat is not told of;
+  Dota's answer for one is unobserved.
 - Dota's `Action_Delay` and `Action_UseShrine` do work; the host answers with no order.
 - Damage, cast, courier-death and Roshan-death callbacks and the `GeneratePath` completion callback are never called.
 - `GetGameState` numbers its states differently from Dota (`8` in the audit's game before the horn).
-- The talent slots of `GetAbilityInSlot` begin at `10`; Dota's begin at `7`.
 - `IsStealable` and `ProcsMagicStick` answer from the host's definitions plus the exceptions the audit read from Dota's
   ten probed heroes (`dota_surface/ability_facts.rs`); the flags of other heroes are unread and belong in the
   definitions.
