@@ -1148,7 +1148,10 @@ fn the_seals_flop_leaps_400_twice_landing_each_time_for_250_and_a_standstill_for
     );
     // 250 magical through Shadow Fiend's 27 % resistance: 182.5, reported 183.
     assert_eq!(
-        landed.iter().map(|&(_, _, amount)| amount).collect::<Vec<_>>(),
+        landed
+            .iter()
+            .map(|&(_, _, amount)| amount)
+            .collect::<Vec<_>>(),
         [183, 183]
     );
     let at = world.pos(seal).expect("placed");
