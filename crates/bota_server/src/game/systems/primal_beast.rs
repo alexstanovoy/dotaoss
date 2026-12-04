@@ -12,9 +12,10 @@ use bota_proto::{AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    CooldownAdjust, MAX_ONSLAUGHTS, MAX_PULVERIZES, MAX_ROCK_THROWS, MAX_TRAMPLES,
-    MAX_UPROAR_WAVES, OnslaughtPhase, OnslaughtState, PulverizeChannel, RemovalReason,
-    RockThrowFlight, TrampleState, UproarScepterWave, WaveSpell, World, level_of, plain,
+    Allegiance, CooldownAdjust, MAX_ONSLAUGHTS, MAX_PULVERIZES, MAX_ROCK_THROWS, MAX_TRAMPLES,
+    MAX_UPROAR_WAVES, OnslaughtPhase, OnslaughtState, Pierce, PulverizeChannel, Radius,
+    RemovalReason, RockThrowFlight, TrampleState, UproarScepterWave, WaveSpell, World, level_of,
+    plain,
 };
 use bota_core::heroes::primal_beast::data::{
     PRIMAL_BEAST_COLOSSAL_V as COLOSSAL_V, PRIMAL_BEAST_ONSLAUGHT_V as ONSLAUGHT_V,
@@ -749,8 +750,7 @@ impl World {
                     self.moved(o.caster, prev, next);
                     o.distance_left = (o.distance_left - step).max(Fixed::ZERO);
 
-                    let wide_r = self.widened_of(o.caster, o.knockback_radius).to_int();
-                    self.fell_trees_along(prev, next, wide_r, o.caster);
+                    self.fell_trees_along(prev, next, o.knockback_radius, o.caster);
 
                     self.hit_onslaught_targets(&mut o, next);
                     if o.distance_left <= Fixed::ZERO {
@@ -765,40 +765,52 @@ impl World {
         self.primal_beast.onslaughts = kept;
     }
 
+    /// Everyone the rush touches is knocked back, allies and enemies alike; only the enemies are
+    /// damaged and stunned (7.38: the knockback radius is no AoE bonus's to widen).
     fn hit_onslaught_targets(&mut self, o: &mut OnslaughtState, next: Vec2) {
-        let enemies = self.enemy_area_targets(o.caster, next, o.knockback_radius, true);
-        for enemy in enemies {
-            if o.hit.contains(&enemy) {
+        let radius = Radius::fixed(o.knockback_radius);
+        let Some(query) = self.area_query(o.caster, Allegiance::Both, next, radius, Pierce::Bkb)
+        else {
+            return;
+        };
+        for unit in self.area_targets(query) {
+            if unit == o.caster || o.hit.contains(&unit) {
                 continue;
             }
-            o.hit.push(enemy);
-            self.push_spell_hit(
-                Some(o.caster),
-                Ab::ONSLAUGHT,
-                enemy,
-                o.damage,
-                Dk::Physical,
-                o.damage_amp_bp,
-            );
-            if self.alive(enemy) {
+            o.hit.push(unit);
+            let enemy = self.team.get(unit) != Some(&o.team);
+            if enemy {
+                self.push_spell_hit(
+                    Some(o.caster),
+                    Ab::ONSLAUGHT,
+                    unit,
+                    o.damage,
+                    Dk::Physical,
+                    o.damage_amp_bp,
+                );
+            }
+            if !self.alive(unit) {
+                continue;
+            }
+            if enemy {
                 self.apply_ability_stat_mod(
-                    enemy,
+                    unit,
                     Mk::state(Ef::STUNNED, ModFlags::STUNNED),
                     Some(o.caster),
                     Ab::ONSLAUGHT,
                     Some(o.stun_ticks),
                 );
-                // Onslaught does not pierce debuff immunity: no knockback through it.
-                if !self.blocks_instant_effect(enemy, false) {
-                    self.push_unit_away(
-                        o.caster,
-                        enemy,
-                        Ab::ONSLAUGHT,
-                        next,
-                        o.knockback_dist,
-                        o.knockback_ticks,
-                    );
-                }
+            }
+            // Onslaught does not pierce debuff immunity: no knockback through it.
+            if !self.blocks_instant_effect(unit, false) {
+                self.push_unit_away(
+                    o.caster,
+                    unit,
+                    Ab::ONSLAUGHT,
+                    next,
+                    o.knockback_dist,
+                    o.knockback_ticks,
+                );
             }
         }
     }

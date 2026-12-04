@@ -10,10 +10,16 @@
 //! fighting; Dota's neutrals walk in. Areas are counted by the distance to
 //! the centre, as the game's own searches of a radius do for these spells.
 
-use bota_core::{NeutralAbility, NeutralKind, Spell, When, kind_def, rules};
-use bota_proto::{AbilitySlot, Target, Team, Vec2};
+use bota_core::{
+    Among, CastRule, NeutralAbility, NeutralKind, Pick, Spell, UnitTargets, When, Within, kind_def,
+    rules,
+};
+use bota_proto::{AbilitySlot, Aim, Target, Team, Vec2};
 
-use crate::game::{AbilityState, ActionState, Entity, PendingCast, Purpose, World};
+use crate::game::{
+    AbilityState, ActionState, AreaQuery, Entity, PendingCast, Pierce, Purpose, UnitOrder, World,
+    wire_id,
+};
 
 impl World {
     /// Runs everything a neutral's spells leave going, then lets each
@@ -38,10 +44,18 @@ impl World {
             {
                 self.neutral_cast_wait.remove(caster);
             }
-            if let Some((slot, target)) = self.wanted_cast(caster) {
+            // A unit a seat controls has no aggression to cast by; what its seat switched to
+            // autocast is cast by [`World::wanted_autocast`], with no chance to roll.
+            let controlled = self.neutral_ai.get(caster).is_none();
+            let wanted = if controlled {
+                self.wanted_autocast(caster)
+            } else {
+                self.wanted_cast(caster)
+            };
+            if let Some((slot, target)) = wanted {
                 let slot = AbilitySlot(slot as u8);
                 let id = self.ability_in(caster, slot);
-                if !self.follows_through(caster, id) {
+                if !controlled && !self.follows_through(caster, id) {
                     continue;
                 }
                 if self.migrating(caster) {
@@ -91,6 +105,11 @@ impl World {
             .neutral_ai
             .get(caster)
             .is_some_and(|ai| ai.awake && !ai.going_home);
+        awake && self.free_to_act(caster)
+    }
+
+    /// Whether a unit is in no cast, holds no cast ordered and may cast but for a silence.
+    fn free_to_act(&self, caster: Entity) -> bool {
         let busy = matches!(
             self.action.get(caster).map(|action| action.state),
             None | Some(ActionState::CastAbility { .. } | ActionState::UseItem { .. })
@@ -99,8 +118,7 @@ impl World {
             silenced: false,
             ..self.action_control(caster)
         };
-        awake
-            && !busy
+        !busy
             && self.pending_cast(caster).is_none()
             && control.allows(bota_core::control::Act::Cast)
     }
@@ -152,6 +170,103 @@ impl World {
             }
         }
         None
+    }
+
+    /// The first autocast spell of a neutral its seat controls that has someone to go at, and at
+    /// whom. Like a hero's autocast it only fires while the unit is standing about, and at what
+    /// is already in cast range.
+    fn wanted_autocast(&self, caster: Entity) -> Option<(usize, Target)> {
+        self.owner_seat_of(caster)?;
+        let at = self.pos(caster)?;
+        let side = *self.team.get(caster)?;
+        let calm = matches!(
+            self.orders.get(caster).map(|orders| orders.current),
+            Some(
+                UnitOrder::Idle
+                    | UnitOrder::Stand
+                    | UnitOrder::Hold
+                    | UnitOrder::AttackMove { .. }
+                    | UnitOrder::Patrol { .. }
+            )
+        );
+        if !calm || !self.free_to_act(caster) {
+            return None;
+        }
+        let book = self.abilities.get(caster)?;
+        for (slot, state) in book.active_entries() {
+            let Some(ability) = NeutralAbility::of(state.id) else {
+                continue;
+            };
+            let Spell::Cast {
+                when: When::Think(rule),
+                ..
+            } = *ability.spell()
+            else {
+                continue;
+            };
+            let def = &ability.entry().def;
+            let Among::Allies(within) = rule.among else {
+                continue;
+            };
+            if !state.auto_cast
+                || def.aim != Aim::Unit
+                || (self.silenced(caster) && !def.cast_while_silenced())
+                || !self.castable(caster, state)
+            {
+                continue;
+            }
+            let reach = rules::units(match within {
+                Within::CastRange => def.range,
+                Within::Radius(radius) => radius,
+            });
+            let query = AreaQuery::allies(side, at, reach, Pierce::Bkb)
+                .of_kinds(UnitTargets::HERO.and(UnitTargets::BASIC))
+                .seeking(caster);
+            // Each candidate stands in as the unit the rule is set on, so that the marks and
+            // needs of the AI's own rule are the ones read.
+            let held = CastRule {
+                among: Among::Held,
+                pick: Pick::First,
+                ..rule
+            };
+            let candidates = self.area_targets(query).into_iter().filter(|&unit| {
+                self.pos(unit).is_some_and(|pos| pos.within(at, reach))
+                    && self.cast_by_rule(caster, ability, &held, unit).is_some()
+            });
+            let chosen = self.best_ranked(caster, None, candidates, |unit| {
+                self.autocast_key(rule.pick, at, unit)
+            });
+            if let Some(unit) = chosen {
+                return Some((slot, Target::Unit(wire_id(unit))));
+            }
+        }
+        None
+    }
+
+    /// How early a rule's pick takes a unit: lowest first.
+    fn autocast_key(&self, pick: Pick, from: Vec2, unit: Entity) -> i64 {
+        match pick {
+            Pick::First => 0,
+            Pick::Nearest => self
+                .pos(unit)
+                .map_or(i64::MAX, |pos| pos.distance_squared(from)),
+            Pick::LeastHp => self
+                .health
+                .get(unit)
+                .map_or(i64::MAX, |health| i64::from(health.hp.to_int())),
+            Pick::LeastHealthPct => {
+                let hp = self
+                    .health
+                    .get(unit)
+                    .map(|health| i64::from(health.hp.to_int()));
+                let most = self
+                    .stats
+                    .get(unit)
+                    .map(|stats| i64::from(stats.max_hp.to_int()));
+                hp.zip(most)
+                    .map_or(i64::MAX, |(hp, most)| hp * 100 / most.max(1))
+            }
+        }
     }
 
     /// Whether a spell is learned, off cooldown and paid for.

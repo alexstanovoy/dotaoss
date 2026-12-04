@@ -340,12 +340,7 @@ impl World {
                     };
                     ((class, aggression, distance), other)
                 })
-                .min_by(|(left, first), (right, second)| {
-                    left.cmp(right).then_with(|| {
-                        (self.tie_rank(seeker, *first), first)
-                            .cmp(&(self.tie_rank(seeker, *second), second))
-                    })
-                })
+                .min_by_key(|&(key, other)| (key, self.tie_key(seeker, other)))
                 .map(|(_, other)| other);
         }
         nearest_by_behaviour(found, |other| self.behaviour_rank(side, other))

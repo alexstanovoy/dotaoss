@@ -7,8 +7,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 use crate::engine::Entity;
 use crate::game::owned_effect_records::ChainFrostLinger;
 use crate::game::{
-    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Def, Event, Pierce, Purpose,
-    TrackingPayload, TrackingProjectile, World, wire_id,
+    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Def, Event, Pierce, TrackingPayload,
+    TrackingProjectile, World, wire_id,
 };
 use bota_core::heroes::lich::data::{
     LICH_CHAIN_FROST_V, LICH_DEATH_CHARGE_V, LICH_FROST_NOVA_V, LICH_FROST_SHIELD_V,
@@ -669,10 +669,7 @@ impl World {
             enemies.retain(|&e| e != excluded);
         }
         let next_target = if !enemies.is_empty() {
-            let pick = self
-                .rng
-                .global(Purpose::HitOrder)
-                .below(enemies.len() as u32) as usize;
+            let pick = self.spell_choice(proj.owner, 0).below(enemies.len() as u32) as usize;
             Some(enemies[pick])
         } else {
             self.entities

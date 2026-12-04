@@ -11,7 +11,7 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, CooldownAdjust, Event, GroundZone, Hit, Pierce, Purpose, TricksChannel, World,
+    AreaQuery, CooldownAdjust, Event, GroundZone, Hit, Pierce, TricksChannel, World,
 };
 
 impl World {
@@ -301,8 +301,9 @@ impl World {
         cands.retain(|&e| !self.attack_immune(e));
         let base = self.stats.get(caster).map_or(0, |s| s.damage);
         let dmg = bota_core::tricks_of_the_trade_damage(ch.fixed_damage, base, ch.base_dmg_pct);
+        let mut choice = self.spell_choice(caster, 0);
         for _ in 0..cands.len().min(TRICKS_OF_THE_TRADE_INTERVAL_TARGETS) {
-            let pick = self.rng.global(Purpose::HitOrder).below(cands.len() as u32) as usize;
+            let pick = choice.below(cands.len() as u32) as usize;
             let victim = cands.swap_remove(pick);
             self.instant_riki_attack(caster, victim, Some(dmg), 0);
         }

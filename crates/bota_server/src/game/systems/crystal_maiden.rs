@@ -10,7 +10,7 @@ use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     ActionPhase, ActionState, AreaQuery, CooldownAdjust, CrystalCloneHop, Level, Modifier, Pierce,
-    Purpose, World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
+    World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
 };
 
 impl World {
@@ -309,10 +309,11 @@ impl World {
         let min_d = r::FREEZING_FIELD_MIN_DIST;
         let max_d = self.widened_units_of(cm, r::FREEZING_FIELD_MAX_DIST);
         let span = (max_d - min_d).max(1) as u32;
+        let mut choice = self.spell_choice(cm, 0);
         while done < due {
-            let off = self.rng.global(Purpose::HitOrder).below(16_384) as u16;
+            let off = choice.below(16_384) as u16;
             let brads = (u16::from(done % 4) * 16_384).wrapping_add(off);
-            let dist = min_d + self.rng.global(Purpose::HitOrder).below(span) as i32;
+            let dist = min_d + choice.below(span) as i32;
             let spot = point_ahead(at, Angle { brads }, r::units(dist));
             self.blast(cm, spot, exp_r, Ab::FREEZING_FIELD, dmg, amp);
             done += 1;

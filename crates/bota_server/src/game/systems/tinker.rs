@@ -91,6 +91,8 @@ pub struct DeployedTurret {
     pub level: u8,
     pub scepter: bool,
     pub fire_cd: u16,
+    /// The hero it keeps firing at while that hero stays in its range and in sight.
+    pub held: Option<Entity>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TurretMissile {
@@ -816,16 +818,8 @@ impl World {
 
     fn march_spawn_point(&self, z: &MarchZone, radius: i32) -> Vec2 {
         let span = (radius * 2).max(1) as u32;
-        let salt = (self.tick.wrapping_add(self.tinker.march_bots.len() as u32) & 0xff) as u8;
-        let lat = (self
-            .rng
-            .for_unit(
-                crate::game::Purpose::HitOrder,
-                crate::game::wire_id(z.owner),
-                salt,
-            )
-            .below(span) as i32)
-            - radius;
+        let bots = u16::try_from(self.tinker.march_bots.len()).unwrap_or(u16::MAX);
+        let lat = (self.spell_choice(z.owner, bots).below(span) as i32) - radius;
         let (dx, dy) = (i64::from(z.dir_x_milli), i64::from(z.dir_y_milli));
         let one = i64::from(Fixed::ONE.raw);
         clamp_to_map(Vec2 {
@@ -1079,6 +1073,7 @@ impl World {
                 level: d.level,
                 scepter: d.scepter,
                 fire_cd: 0,
+                held: None,
             });
         }
     }
@@ -1122,7 +1117,9 @@ impl World {
             speed = speed * 120 / 100;
             interval = interval.saturating_sub(9).max(1);
         }
-        let Some(aim) = self.turret_aim(t, tpos, target_r) else {
+        let aimed = self.turret_aim(t, tpos, target_r);
+        t.held = aimed.map(|(target, _)| target);
+        let Some((_, aim)) = aimed else {
             return;
         };
         let owned_m = self
@@ -1160,14 +1157,22 @@ impl World {
         t.fire_cd = interval.clamp(1, u32::from(u16::MAX)) as u16;
     }
 
-    fn turret_aim(&self, turret: &DeployedTurret, at: Vec2, range: i32) -> Option<Vec2> {
+    /// The hero a turret fires at and where it stands: the one it already fires at while it
+    /// stays a target, else the nearest, equals by the match's seed.
+    fn turret_aim(&self, turret: &DeployedTurret, at: Vec2, range: i32) -> Option<(Entity, Vec2)> {
         let side = self.team.get(turret.unit).copied()?;
-        self.enemy_area_targets(turret.owner, at, range, true)
+        let heroes = self
+            .enemy_area_targets(turret.owner, at, range, true)
             .into_iter()
-            .filter(|&unit| self.is_hero(unit) && self.shows(side, unit))
-            .filter_map(|unit| Some((self.pos(unit)?, unit)))
-            .min_by_key(|&(pos, unit)| (pos.distance_squared(at), unit.index().0))
-            .map(|(pos, _)| pos)
+            .filter(|&unit| self.is_hero(unit) && self.shows(side, unit));
+        let away = |unit: Entity| self.pos(unit).map(|pos| pos.distance_squared(at));
+        let target = self.best_ranked(
+            turret.unit,
+            turret.held,
+            heroes.filter(|&unit| away(unit).is_some()),
+            away,
+        )?;
+        Some((target, self.pos(target)?))
     }
 
     fn tick_turret_missiles(&mut self) {
@@ -1192,15 +1197,10 @@ impl World {
             });
             m.dist_left -= m.speed_per_tick;
 
-            let hit = self
-                .enemy_area_targets(m.owner, m.pos, m.width, true)
-                .into_iter()
-                .min_by_key(|&e| {
-                    (
-                        self.pos(e).map_or(i64::MAX, |p| p.distance_squared(m.pos)),
-                        e.index().0,
-                    )
-                });
+            let touched = self.enemy_area_targets(m.owner, m.pos, m.width, true);
+            let hit = self.best_ranked(m.owner, None, touched, |e| {
+                self.pos(e).map_or(i64::MAX, |p| p.distance_squared(m.pos))
+            });
             if let Some(primary) = hit {
                 let amp = self.outgoing_spell_amp_bp(Some(m.owner), Dk::Magical);
                 self.push_spell_hit(

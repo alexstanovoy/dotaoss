@@ -2,7 +2,8 @@
 //! (Scepter), Fire Shield (Shard), Dumb Luck (innate), and Multicast.
 
 use bota_core::{
-    Control, Dispel, ModFlags, ModifierKind as Mk, StatDelta, ability_def, item_def, rules,
+    Control, Dispel, ModFlags, ModifierKind as Mk, StatDelta, ability_def, item_def, kind_def,
+    rules,
 };
 use bota_proto::{
     AbilityId as Ab, Aim, DamageKind, EffectId as Ef, ItemId, Target, Team, UnitKind, Vec2,
@@ -10,8 +11,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Landed, MAX_MULTICAST_PENDING, MulticastKind, PendingMulticast, Purpose, TrackingPayload,
-    TrackingProjectile, World, wire_id,
+    Landed, MAX_MULTICAST_PENDING, MulticastKind, PendingMulticast, Purpose, Radius,
+    TrackingPayload, TrackingProjectile, World, wire_id,
 };
 use bota_core::heroes::ogre_magi::data::{
     OGRE_MAGI_BLOODLUST_V as BLOODLUST_V, OGRE_MAGI_FIREBLAST_V as FIREBLAST_V,
@@ -447,45 +448,33 @@ impl World {
         true
     }
 
+    /// Where a multicast of a friendly `ability` lands next (7.36): on the Ogre himself, then on
+    /// heroes, then on buildings, then on creeps, nearest first, never on a unit that already
+    /// wears `effect` nor on the unit the cast was aimed at.
     fn pick_friendly_multicast_target(
         &self,
         caster: Entity,
         center: Vec2,
         radius: i32,
+        ability: Ab,
         effect: Ef,
         exclude: Entity,
     ) -> Option<Entity> {
-        let side = self.team.get(caster).copied()?;
-        let reach = self.widened_of(caster, radius);
-        let mut candidates: Vec<(bool, bool, i64, Entity)> = self
-            .entities
-            .iter()
-            .filter(|&e| {
-                e != exclude
-                    && self.alive(e)
-                    && self.team.get(e) == Some(&side)
-                    && self.kind.get(e).is_some_and(|&k| {
-                        matches!(
-                            k,
-                            UnitKind::Hero
-                                | UnitKind::CreepMelee
-                                | UnitKind::CreepRanged
-                                | UnitKind::CreepFlagbearer
-                                | UnitKind::CreepSiege
-                                | UnitKind::Tower
-                        )
-                    })
-                    && self.pos(e).is_some_and(|p| p.within(center, reach))
-            })
-            .filter_map(|e| {
-                let d2 = self.pos(e)?.distance_squared(center);
-                let has = self.has_effect(e, effect);
-                let not_hero = !self.is_hero(e);
-                Some((has, not_hero, d2, e))
-            })
-            .collect();
-        candidates.sort_by_key(|&(has, not_hero, d2, e)| (has, not_hero, d2, e.index().0));
-        candidates.first().map(|&(_, _, _, e)| e)
+        let query = self.ability_area(caster, ability, center, Radius::aoe(radius))?;
+        let tier = |unit: Entity| match unit {
+            _ if unit == caster => 0,
+            _ if self.is_hero(unit) => 1,
+            _ if self.kind.get(unit).is_some_and(|&k| kind_def(k).structure) => 2,
+            _ => 3,
+        };
+        let open = self
+            .area_targets(query)
+            .into_iter()
+            .filter(|&unit| unit != exclude && !self.has_effect(unit, effect));
+        self.best_ranked(caster, None, open, |unit| {
+            let away = self.pos(unit).map(|at| at.distance_squared(center));
+            (tier(unit), away)
+        })
     }
 
     /// Fire Shield retaliation launched when a qualifying enemy hero attack spends a charge.
@@ -645,9 +634,14 @@ impl World {
             }
             Ab::BLOODLUST => {
                 let aoe = self.lv_int(caster, &BLOODLUST_V.multicast_bloodlust_aoe, lvl);
-                if let Some(ally) =
-                    self.pick_friendly_multicast_target(caster, origin, aoe, Ef::BLOODLUST, target)
-                {
+                if let Some(ally) = self.pick_friendly_multicast_target(
+                    caster,
+                    origin,
+                    aoe,
+                    Ab::BLOODLUST,
+                    Ef::BLOODLUST,
+                    target,
+                ) {
                     self.apply_bloodlust_to(caster, lvl, ally);
                 }
             }
@@ -657,6 +651,7 @@ impl World {
                     caster,
                     origin,
                     aoe,
+                    Ab::FIRE_SHIELD,
                     Ef::FIRE_SHIELD,
                     target,
                 ) {

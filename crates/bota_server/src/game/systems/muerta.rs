@@ -422,8 +422,8 @@ impl World {
         true
     }
 
-    /// E — Gunslinger: toggles the double-shot passive on or off (`auto_cast == false` means ON
-    /// by default when learned; toggling flips `auto_cast` as disabled marker).
+    /// E — Gunslinger: toggles the double-shot passive on or off. `auto_cast` is the toggle as
+    /// the snapshot shows it (`true` is on), and it starts on (7.36: "toggled on by default").
     pub(crate) fn toggle_gunslinger(&mut self, caster: Entity) -> bool {
         if !self.alive(caster) {
             return false;
@@ -437,13 +437,12 @@ impl World {
         false
     }
 
-    /// Whether Gunslinger is currently enabled on `unit` (defaults ON when learned; `auto_cast`
-    /// flips to `true` when toggled OFF).
+    /// Whether Gunslinger is learned and toggled on for `unit`.
     pub(crate) fn gunslinger_enabled(&self, unit: Entity) -> bool {
         self.abilities.get(unit).is_some_and(|book| {
             book.slots
                 .iter()
-                .any(|s| s.id == Ab::GUNSLINGER && s.level > 0 && !s.auto_cast)
+                .any(|s| s.id == Ab::GUNSLINGER && s.level > 0 && s.auto_cast)
         })
     }
 
@@ -498,40 +497,36 @@ impl World {
         self.muerta.in_gunslinger = false;
     }
 
+    /// The second gun's target (7.38: "heroes, then non-hero units, then buildings"), among what
+    /// the attack the second shot is can reach; equals fall to the seeded rank.
     fn pick_gunslinger_target(
         &self,
         attacker: Entity,
         primary: Entity,
         search_range: Fixed,
     ) -> Option<Entity> {
-        let mut best_hero = None;
-        let mut best_other = None;
-        for other in self.entities.iter() {
-            if other == primary || other == attacker {
-                continue;
-            }
-            if !self.hostile(attacker, other)
-                || !self.can_see_of(attacker, other)
-                || !self.within_reach(attacker, other, search_range)
-                || (self.attack_immune(other) && !self.can_attack_ethereal(attacker))
-            {
-                continue;
-            }
-            let Some(&kind) = self.kind.get(other) else {
-                continue;
-            };
-            if kind_def(kind).structure || kind == UnitKind::Ward || kind == UnitKind::Courier {
-                continue;
-            }
-            if kind == UnitKind::Hero {
-                best_hero = Some(other);
-                break;
-            }
-            if best_other.is_none() {
-                best_other = Some(other);
-            }
-        }
-        best_hero.or(best_other)
+        let reachable = self.entities.iter().filter(|&other| {
+            other != primary
+                && other != attacker
+                && self.hostile(attacker, other)
+                && self.within_reach(attacker, other, search_range)
+                && self.attack_form_allows_target(attacker, other)
+                && !self.is_out_of_world(other)
+                && !self
+                    .stats
+                    .get(other)
+                    .is_some_and(|stats| stats.invulnerable)
+                && !matches!(
+                    self.kind.get(other),
+                    Some(UnitKind::Ward | UnitKind::Courier)
+                )
+        });
+        let tier = |other: Entity| match self.kind.get(other) {
+            Some(UnitKind::Hero) => 0,
+            Some(&kind) if kind_def(kind).structure => 2,
+            _ => 1,
+        };
+        self.best_ranked(attacker, None, reachable, tier)
     }
 
     /// D (Shard) — Spectral Slug: 2-charge projectile dealing Magical damage, knocking back,

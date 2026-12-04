@@ -6,8 +6,7 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, DelayedPlasmaField, Hit, Modifier, Pierce, PlasmaFieldRing, Purpose, StaticLink,
-    World,
+    AreaQuery, DelayedPlasmaField, Hit, Modifier, Pierce, PlasmaFieldRing, StaticLink, World,
 };
 
 impl World {
@@ -162,7 +161,7 @@ impl World {
                 1
             };
             let pct = (r::STORM_SURGE_CHANCE_PCT * m).clamp(0, 100) as u32;
-            if self.rng.global(Purpose::HitOrder).below(100) >= pct {
+            if self.spell_choice_about(rz, src).below(100) >= pct {
                 return;
             }
         }
@@ -184,7 +183,8 @@ impl World {
                 self.widened_of(rz, r::STORM_SURGE_RADIUS),
                 Pierce::NoBkb,
             )
-            .prefer_heroes(),
+            .prefer_heroes()
+            .seeking(rz),
         );
         if let Some(primary) = foes.iter().position(|&unit| unit == src) {
             foes[..=primary].rotate_right(1);

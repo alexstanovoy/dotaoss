@@ -23,8 +23,7 @@ pub enum Purpose {
     Bounty = 7,
     /// What each swing with a damage range deals.
     DamageRoll = 8,
-    /// The order the blows landing in one tick are felt in.
-    HitOrder = 9,
+    // 9 was the order the blows landing in one tick are felt in: now [`MatchRng::hit_order`].
     /// Which way a tick takes its entities: up or down the slots.
     TickOrder = 10,
     /// Which swings an accuracy aura lets through evasion.
@@ -89,7 +88,14 @@ pub enum Purpose {
     Flicker = 35,
     Rattlecage = 36,
     Forage = 37,
+    /// What a spell picks at random (a target, a spot, a chance), drawn from the stream of the
+    /// unit that casts it ([`MatchRng::for_spell_choice`]).
+    SpellChoice = 38,
 }
+
+/// The slot of [`Purpose`]'s numbering whose match-wide stream orders the blows landing in one
+/// tick. It has no [`Purpose`] of its own so that nothing else can draw from it.
+const HIT_ORDER_SLOT: usize = 9;
 
 /// The purposes with a stream of the match as a whole, whose draws the
 /// world's fingerprint counts: every one up to [`Purpose::NeutralCast`].
@@ -127,6 +133,12 @@ impl MatchRng {
         &mut self.global[purpose as usize]
     }
 
+    /// The stream that orders the blows landing in one tick. Spells draw their own choices from
+    /// [`MatchRng::for_spell_choice`]: a draw here moves the order of every fight in the match.
+    pub(super) fn hit_order(&mut self) -> &mut Stream {
+        &mut self.global[HIT_ORDER_SLOT]
+    }
+
     /// A fresh stream that belongs to one unit and one of its sources of
     /// chance. `source` separates several sources on the same unit. Keyed by
     /// the slot index, not the generation: every occupant of a slot gets the
@@ -142,6 +154,17 @@ impl MatchRng {
     pub fn for_unit_at_tick(&self, purpose: Purpose, unit: EntityId, tick: u32) -> Stream {
         let mut stream = self.for_unit(purpose, unit, 0);
         stream.inner.set_word_pos(u128::from(tick) << 4);
+        stream
+    }
+
+    /// The stream of the choices `caster` makes at `tick` under `ordinal`, whatever other fights
+    /// and other casters drew before it. Each (tick, ordinal) owns 2^8 words of the caster's
+    /// stream, so no tick or ordinal ever replays another's.
+    pub fn for_spell_choice(&self, caster: EntityId, tick: u32, ordinal: u16) -> Stream {
+        let mut stream = self.for_unit(Purpose::SpellChoice, caster, 0);
+        stream
+            .inner
+            .set_word_pos(((u128::from(tick) << 16) | u128::from(ordinal)) << 8);
         stream
     }
 

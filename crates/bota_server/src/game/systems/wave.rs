@@ -283,11 +283,11 @@ impl World {
             if self.build_off_lane_slow(entity, &mut march) {
                 night = None;
             }
-            let chasing = self
-                .target_of(entity)
-                .filter(|target| self.alive(*target))
-                .and_then(|target| self.pos(target));
             let ai = self.lane_ai.get(entity).copied();
+            let chasing = self.target_of(entity).and_then(|target| {
+                let remembered = ai.and_then(|ai| ai.last_seen);
+                self.sighting(entity, target, remembered).spot()
+            });
             if self.clock() < self.schedule().free_aggro()
                 && ai.is_some_and(|ai| !ai.aggro_unlocked)
                 && self.aggroable_yet(entity)

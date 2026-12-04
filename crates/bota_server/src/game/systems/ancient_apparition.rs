@@ -915,6 +915,10 @@ impl World {
                     0,
                 )
                 .clamp(0, 100) as u8;
+            // 7.42: it slows only through the talent, and without the slow it chills heroes alone.
+            if slow_pct == 0 && !self.is_hero(blow.target) {
+                continue;
+            }
             if self.modifiers.get(blow.target).is_some_and(|mods| {
                 mods.active()
                     .filter(|held| matches!(held.kind, Mk::BoneChill { .. }))

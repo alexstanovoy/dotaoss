@@ -9,9 +9,7 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
-use crate::game::{
-    CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, Purpose, RemovalReason, World,
-};
+use crate::game::{CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, RemovalReason, World};
 use bota_core::heroes::ember_spirit::data::{
     EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V, EMBER_SPIRIT_FIRE_REMNANT_V, EMBER_SPIRIT_FLAME_GUARD_V,
     EMBER_SPIRIT_IMMOLATION_V, EMBER_SPIRIT_SEARING_CHAINS_V, EMBER_SPIRIT_SLEIGHT_OF_FIST_V,
@@ -111,11 +109,12 @@ impl World {
             !self.blocks_instant_effect(unit, false)
                 && !self.stats.get(unit).is_some_and(|stats| stats.hides)
         });
-        // Deterministic Fisher-Yates partial shuffle using world.rng.
+        // Deterministic Fisher-Yates partial shuffle from the caster's own choices.
         let count = candidates.len().min(max_units);
+        let mut choice = self.spell_choice(caster, 0);
         for i in 0..count {
             let rem = candidates.len() - i;
-            let pick = i + (self.rng.global(Purpose::HitOrder).below(rem as u32) as usize);
+            let pick = i + (choice.below(rem as u32) as usize);
             candidates.swap(i, pick);
         }
         for &victim in &candidates[..count] {

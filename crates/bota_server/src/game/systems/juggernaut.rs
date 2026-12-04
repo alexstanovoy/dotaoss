@@ -10,7 +10,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, Purpose, RemovalReason, World};
+use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, RemovalReason, World};
 use bota_core::heroes::juggernaut::data::{
     JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V, JUGGERNAUT_BLADE_FURY_V as BLADE_FURY_V,
     JUGGERNAUT_BLADEFORM_V as BLADEFORM_V, JUGGERNAUT_HEALING_WARD_V as HEALING_WARD_V,
@@ -424,9 +424,7 @@ impl World {
             let pick = if candidates.len() == 1 {
                 0
             } else {
-                self.rng
-                    .global(Purpose::HitOrder)
-                    .below(candidates.len() as u32) as usize
+                self.spell_choice(unit, 0).below(candidates.len() as u32) as usize
             };
             let victim = candidates[pick];
             self.perform_omnislash_step(unit, victim);

@@ -18,8 +18,8 @@ use bota_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    ActionPhase, ActionState, Dispel, DispelPower, Entity, HitEffect, Purpose, RemovalReason,
-    TimedSummon, UnitOrder, World,
+    ActionPhase, ActionState, Dispel, DispelPower, Entity, HitEffect, RemovalReason, TimedSummon,
+    UnitOrder, World,
 };
 use bota_core::heroes::enchantress::data::{
     ENCHANTRESS_BUNNY_HOP_V, ENCHANTRESS_ENCHANT_V, ENCHANTRESS_IMPETUS_V,
@@ -915,6 +915,7 @@ impl World {
             })
             .collect();
         let per_wisp = Fixed::from_ratio(heal_ps * interval as i32, r::TICKS_PER_SECOND as i32);
+        let mut choice = self.spell_choice(cloud.owner, 0);
         for _ in 0..wisps {
             damaged.retain(|&u| {
                 self.health
@@ -925,10 +926,7 @@ impl World {
             if damaged.is_empty() {
                 break;
             }
-            let pick = self
-                .rng
-                .global(Purpose::HitOrder)
-                .below(damaged.len() as u32) as usize;
+            let pick = choice.below(damaged.len() as u32) as usize;
             let unit = damaged[pick];
             self.heal_from_ability(cloud.owner, unit, Ab::NATURES_ATTENDANTS, per_wisp);
         }

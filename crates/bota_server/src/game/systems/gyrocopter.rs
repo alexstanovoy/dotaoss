@@ -10,7 +10,7 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, CallDownStrike, HomingMissile, Landed, Pierce, Purpose, Stats, TrackingPayload,
+    AreaQuery, CallDownStrike, HomingMissile, Landed, Pierce, Stats, TrackingPayload,
     TrackingProjectile, World,
 };
 
@@ -96,7 +96,8 @@ impl World {
             return;
         }
         let chosen = pref.filter(|p| vis.contains(p)).unwrap_or_else(|| {
-            vis[self.rng.global(Purpose::HitOrder).below(vis.len() as u32) as usize]
+            let mut choice = self.spell_choice(src, u16::from(pref.is_some()));
+            vis[choice.below(vis.len() as u32) as usize]
         });
         let Some(last_pos) = self.pos(chosen) else {
             return;

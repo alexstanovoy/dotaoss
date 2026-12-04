@@ -4,7 +4,7 @@
 use bota_core::{PriorityOrder, class_rank, isqrt64, kind_def, rules};
 use bota_proto::{Fixed, Target, UnitKind};
 
-use crate::game::{Candidates, Entity, UnitOrder, World};
+use crate::game::{Candidates, Entity, UnitOrder, Whereabouts, World};
 
 use crate::profile::Phase;
 
@@ -169,8 +169,7 @@ impl World {
             let better = best.is_none_or(|(had, held)| match key.cmp(&had) {
                 std::cmp::Ordering::Less => true,
                 std::cmp::Ordering::Equal => {
-                    (self.tie_rank(seeker, candidate), candidate)
-                        < (self.tie_rank(seeker, held), held)
+                    self.tie_key(seeker, candidate) < self.tie_key(seeker, held)
                 }
                 std::cmp::Ordering::Greater => false,
             });
@@ -460,7 +459,10 @@ impl World {
         let (Some(ai), Some(held)) = (self.lane_ai.get(creep), self.target_of(creep)) else {
             return false;
         };
-        let (Some(was), Some(now)) = (ai.last_seen, self.pos(held)) else {
+        // A jump in the fog is none the creep's side saw.
+        let (Some(was), Whereabouts::Seen(now)) =
+            (ai.last_seen, self.sighting(creep, held, ai.last_seen))
+        else {
             return false;
         };
         !now.within(was, rules::units(rules::CREEP_CHASE_LEAP))
@@ -473,7 +475,7 @@ impl World {
             return;
         };
         match self.target_of(entity) {
-            Some(held) => ai.last_seen = self.pos(held),
+            Some(held) => ai.last_seen = self.sighting(entity, held, ai.last_seen).spot(),
             None => {
                 let radius = rules::units(rules::LANE_WAYPOINT_RADIUS);
                 if let Some(at) = self.pos(entity)

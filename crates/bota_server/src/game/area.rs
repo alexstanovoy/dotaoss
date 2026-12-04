@@ -1,7 +1,7 @@
 //! Spell-radius queries over the body buckets and bodies moved since the buckets were laid.
 
-use bota_core::{UnitTargets, kind_def};
-use bota_proto::{Fixed, Team, UnitKind, Vec2};
+use bota_core::{Pierces, TargetFlags, TargetTeam, UnitTargets, ability_def, kind_def};
+use bota_proto::{AbilityId, Fixed, Team, UnitKind, Vec2};
 
 use crate::game::{Entity, World, area_scratch::AreaTargets};
 
@@ -93,6 +93,8 @@ pub struct AreaQuery {
     /// Whether invulnerable (non-banished) units are admitted.
     pub admits_invulnerable: bool,
     prefer: Option<Prefer>,
+    /// Whose seeded [`World::tie_key`] orders units equally preferred, in place of their slots.
+    seeker: Option<Entity>,
 }
 
 impl AreaQuery {
@@ -125,6 +127,7 @@ impl AreaQuery {
             kinds: AREA_KINDS,
             admits_invulnerable: false,
             prefer: None,
+            seeker: None,
         }
     }
 
@@ -149,6 +152,15 @@ impl AreaQuery {
     pub const fn including_invulnerable(self) -> Self {
         Self {
             admits_invulnerable: true,
+            ..self
+        }
+    }
+
+    /// Breaks the tie between equally preferred units as `seeker` would, by the match's seed,
+    /// instead of by the side whose units sit in the lower slots.
+    pub const fn seeking(self, seeker: Entity) -> Self {
+        Self {
+            seeker: Some(seeker),
             ..self
         }
     }
@@ -201,8 +213,8 @@ impl World {
         }
     }
 
-    /// Acquires a unit the query takes that the seeker's side sees. Equal preferences resolve in
-    /// ascending entity slot order.
+    /// Acquires a unit the query takes that the seeker's side sees. Equal preferences resolve by
+    /// the seeker's [`World::tie_key`].
     pub fn acquire(&self, seeker: Entity, query: AreaQuery, prefer: Prefer) -> Option<Entity> {
         self.acquire_where(seeker, query, prefer, |_| true)
     }
@@ -217,6 +229,7 @@ impl World {
         query.sight = Sight::Require(*self.team.get(seeker)?);
         let restricted = self.is_reflection(seeker);
         query.prefer = Some(prefer);
+        query.seeker = Some(seeker);
         self.area_targets(query)
             .into_iter()
             .find(|&entity| (!restricted || self.can_see_of(seeker, entity)) && allowed(entity))
@@ -236,6 +249,35 @@ impl World {
             radius.into(),
             pierces_bkb.into(),
         )
+    }
+
+    /// The area `ability` may be aimed into, as its definition has it: whose units, of what
+    /// kinds, and whether spell immunity and invulnerability shield them.
+    pub(super) fn ability_area(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+        center: Vec2,
+        radius: Radius,
+    ) -> Option<AreaQuery> {
+        let def = ability_def(ability)?;
+        let allegiance = match def.target_team {
+            Some(TargetTeam::Enemy) => Allegiance::Enemies,
+            Some(TargetTeam::Friendly) => Allegiance::Allies,
+            Some(TargetTeam::Both | TargetTeam::Custom) | None => Allegiance::Both,
+        };
+        let pierce = Pierce::from(def.pierces != Pierces::No);
+        let query = self.area_query(caster, allegiance, center, radius, pierce)?;
+        let query = if def.target_types == UnitTargets::NONE {
+            query
+        } else {
+            query.of_kinds(def.target_types)
+        };
+        Some(if def.target_flags.has(TargetFlags::INVULNERABLE) {
+            query.including_invulnerable()
+        } else {
+            query
+        })
     }
 
     pub(crate) fn resolve_radius(&self, caster: Entity, radius: Radius) -> Fixed {
@@ -359,7 +401,9 @@ impl World {
                     prefer == Prefer::HeroThenNearest && !self.is_hero(unit),
                     self.pos(unit)
                         .map_or(i64::MAX, |at| at.distance_squared(query.center)),
-                    unit,
+                    query
+                        .seeker
+                        .map_or((0, unit), |seeker| self.tie_key(seeker, unit)),
                 )
             });
         } else {

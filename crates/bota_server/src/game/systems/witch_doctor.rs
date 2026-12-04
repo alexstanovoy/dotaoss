@@ -7,7 +7,7 @@ use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, Target, Team, 
 use crate::engine::Entity;
 use crate::game::{
     AbilityBook, AbilityState, AreaQuery, CaskBounce, CooldownAdjust, DeathWardAttack, GoldPool,
-    Hit, Missed, Modifier, Pierce, Purpose, TrackingPayload, TrackingProjectile, World,
+    Hit, Missed, Modifier, Pierce, TrackingPayload, TrackingProjectile, World,
 };
 
 const THIRD_MS_PER_TICK: u16 = 100;
@@ -912,8 +912,7 @@ impl World {
                 * u64::from((100 - rules::DEATH_WARD_BONUS_ACCURACY_PCT).max(0) as u32)
                 / 100) as u32;
             if self
-                .rng
-                .global(Purpose::HitOrder)
+                .spell_choice_about(proj.owner, proj.target)
                 .below(bota_core::Odds::WHOLE)
                 < miss
             {

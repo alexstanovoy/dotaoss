@@ -950,17 +950,13 @@ impl World {
                 .flatten()
                 .map_or(0, |pos| {
                     let radius = self.lv_int(unit, &DAUNTLESS_V.radius, 0);
+                    // 7.41: only Mars himself, not his allies, is outnumbered by the enemy heroes.
                     let enemies = self
                         .enemy_area_targets(unit, pos, radius, true)
                         .into_iter()
                         .filter(|&e| self.is_non_illusion_hero(e))
                         .count();
-                    let allies = self
-                        .allies_in_radius(unit, pos, radius, true)
-                        .into_iter()
-                        .filter(|&e| self.is_non_illusion_hero(e))
-                        .count();
-                    enemies.saturating_sub(allies)
+                    enemies.saturating_sub(1)
                 });
             if excess == 0 {
                 self.remove_stat_modifiers_where(unit, RemovalReason::Teardown, |h| {

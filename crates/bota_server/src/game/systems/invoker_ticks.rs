@@ -679,7 +679,8 @@ impl World {
         );
         self.apply_ability_mod(victim, slow, Some(walker), Ab::GHOST_WALK, Some(linger));
         let interval = self.invoked_ticks(walker, &wall.tick_interval).max(1);
-        if !self.tick.is_multiple_of(interval) {
+        // 7.41f: the Shard's damage is for enemy heroes alone; the slow still chills the rest.
+        if !self.tick.is_multiple_of(interval) || !self.is_hero(victim) {
             return;
         }
         let factor =

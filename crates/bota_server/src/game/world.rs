@@ -783,6 +783,44 @@ impl World {
         key
     }
 
+    /// How a seeker breaks a tie between candidates it cannot otherwise tell apart: the seeded
+    /// [`World::tie_rank`], then the slot, which only decides between two candidates the rank
+    /// itself cannot part. The end of every ranking, so that none favors the side spawned into
+    /// the lower slots.
+    pub(crate) fn tie_key(&self, seeker: Entity, candidate: Entity) -> (u64, Entity) {
+        (self.tie_rank(seeker, candidate), candidate)
+    }
+
+    /// The best of `candidates` by `key`, lowest first: the candidate `held`, if it is among
+    /// them, comes before every other, and equal keys fall to [`World::tie_key`]. What a
+    /// seeker that keeps its target while it stays valid picks by.
+    pub(crate) fn best_ranked<K: Ord>(
+        &self,
+        seeker: Entity,
+        held: Option<Entity>,
+        candidates: impl IntoIterator<Item = Entity>,
+        key: impl Fn(Entity) -> K,
+    ) -> Option<Entity> {
+        candidates
+            .into_iter()
+            .min_by_key(|&unit| (held != Some(unit), key(unit), self.tie_key(seeker, unit)))
+    }
+
+    /// The stream of the random choices `caster` makes this tick, one per `ordinal`: a number
+    /// each place that rolls keeps to itself, so two rolls of one caster in one tick never read
+    /// the same draws. Nothing another fight draws moves it.
+    pub(crate) fn spell_choice(&self, caster: Entity, ordinal: u16) -> crate::game::Stream {
+        self.rng
+            .for_spell_choice(crate::game::wire_id(caster), self.tick, ordinal)
+    }
+
+    /// The stream of the choices `caster` makes about `other` this tick, for a place that rolls
+    /// once for every unit it meets.
+    pub(crate) fn spell_choice_about(&self, caster: Entity, other: Entity) -> crate::game::Stream {
+        let slot = other.index().0 % u32::from(u16::MAX);
+        self.spell_choice(caster, slot as u16)
+    }
+
     /// Takes a reusable stable snapshot of all entities currently standing,
     /// in the order this tick takes them.
     pub(crate) fn take_entity_snapshot(&mut self) -> Vec<Entity> {
@@ -2110,7 +2148,7 @@ impl World {
     fn shuffle_hits(&mut self) {
         self.screen_attacks_at_magnetic_fields();
         let hits = self.hits.make_contiguous();
-        let order = self.rng.global(Purpose::HitOrder);
+        let order = self.rng.hit_order();
         for last in (1..hits.len()).rev() {
             let pick = order.below(u32::try_from(last + 1).unwrap_or(u32::MAX)) as usize;
             hits.swap(last, pick);

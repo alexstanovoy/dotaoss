@@ -350,8 +350,9 @@ impl World {
         self.fill_pools(treant);
     }
 
-    /// R — Wrath of Nature: global bouncing Magical strike hitting up to 16 visible enemies
-    /// across the map with +10% compounding damage per bounce; Scepter roots enemies hit.
+    /// R — Wrath of Nature: global bouncing Magical strike hitting every visible enemy across
+    /// the map, +10% compounding damage per bounce up to the `max_targets`-th; Scepter roots
+    /// enemies hit.
     pub(crate) fn cast_wrath_of_nature(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
         let Some(&side) = self.team.get(np) else {
             return false;
@@ -407,7 +408,7 @@ impl World {
         if let Some(first) = initial {
             self.strike_wrath_target(&mut chain, first);
         }
-        if chain.bounces_done > 0 && chain.bounces_done < chain.max_targets {
+        if chain.bounces_done > 0 {
             if self.furion.wrath_chains.len() >= MAX_WRATH_CHAINS {
                 self.furion.wrath_chains.remove(0);
             }
@@ -427,23 +428,18 @@ impl World {
     }
 
     fn next_wrath_target(&self, chain: &WrathOfNatureChain) -> Option<Entity> {
-        let mut best: Option<(i64, Entity)> = None;
-        for e in self.entities.iter() {
-            if chain.hit.contains(&e)
-                || !self.shows(chain.team, e)
-                || !self.is_valid_wrath_target(chain.team, e)
-            {
-                continue;
-            }
-            let Some(pos) = self.pos(e) else {
-                continue;
-            };
-            let dist = chain.pos.distance_squared(pos);
-            if best.is_none_or(|(b, _)| dist < b) {
-                best = Some((dist, e));
-            }
-        }
-        best.map(|(_, e)| e)
+        let unhit = self.entities.iter().filter(|&e| {
+            !chain.hit.contains(&e)
+                && self.shows(chain.team, e)
+                && self.is_valid_wrath_target(chain.team, e)
+        });
+        let nearest = |e| self.pos(e).map(|at| chain.pos.distance_squared(at));
+        self.best_ranked(
+            chain.caster,
+            None,
+            unhit.filter(|&e| nearest(e).is_some()),
+            nearest,
+        )
     }
 
     fn strike_wrath_target(&mut self, chain: &mut WrathOfNatureChain, target: Entity) {
@@ -466,8 +462,8 @@ impl World {
             let span = chain
                 .scepter_max_ticks
                 .saturating_sub(chain.scepter_min_ticks);
-            let root_ticks =
-                chain.scepter_min_ticks + (span * u32::from(chain.bounces_done)) / denom;
+            let bounce = u32::from(chain.bounces_done).min(denom);
+            let root_ticks = chain.scepter_min_ticks + (span * bounce) / denom;
             if root_ticks > 0 {
                 let root = Mk::state(Ef::WRATH_OF_NATURE_ENTANGLE, ModFlags::ROOTED);
                 self.apply_ability_stat_mod(
@@ -480,7 +476,9 @@ impl World {
             }
         }
         chain.bounces_done = chain.bounces_done.saturating_add(1);
-        chain.current_damage = (chain.current_damage * (100 + chain.pct_add)) / 100;
+        if chain.bounces_done < chain.max_targets {
+            chain.current_damage = (chain.current_damage * (100 + chain.pct_add)) / 100;
+        }
         chain.next_bounce_tick = self.tick.saturating_add(u32::from(chain.jump_delay));
     }
 
@@ -579,9 +577,6 @@ impl World {
         let now = self.tick;
         let mut chains = std::mem::take(&mut self.furion.wrath_chains);
         chains.retain_mut(|chain| {
-            if chain.bounces_done >= chain.max_targets {
-                return false;
-            }
             if now < chain.next_bounce_tick {
                 return true;
             }
@@ -589,7 +584,7 @@ impl World {
                 return false;
             };
             self.strike_wrath_target(chain, next);
-            chain.bounces_done < chain.max_targets
+            true
         });
         self.furion.wrath_chains = chains;
     }

@@ -28,7 +28,8 @@ use bota_proto::{
 use crate::game::{
     AbilityBook, AbilityState, BAG_SLOTS, BearHurt, BearSlot, EntangleCounter, Entity,
     HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level, MAX_BEAR_SLOTS,
-    MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, RemovalReason, StatBonus, Stats, TrueFormRun, World,
+    MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason, StatBonus, Stats, TrueFormRun,
+    World,
 };
 
 /// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
@@ -608,7 +609,8 @@ impl World {
             lethal: true,
             since: self.tick,
             delta: bota_core::PeriodicStats::ZERO,
-            flags: ModFlags::ROOTED,
+            // Rooted and revealed, as Ensnare and Entangling Claws are (Naga Siren, Treant).
+            flags: ModFlags::ROOTED.and(ModFlags::REVEALED),
         };
         let ability = if source == druid {
             AbilityId::LONE_DRUID_ENTANGLE
@@ -633,18 +635,15 @@ impl World {
             self.lv_int(caster, &data.hits_incremented_on_active, level)
         };
         let required = self.lv_int(caster, &data.hits_required, level);
-        let Some(query) = self.enemy_area_query(caster, to, radius, true) else {
+        let Some(query) = self.ability_area(
+            caster,
+            AbilityId::LONE_DRUID_ENTANGLE,
+            to,
+            Radius::aoe(radius),
+        ) else {
             return false;
         };
-        let mut hit = [None; 16];
-        let mut count = 0;
-        self.for_each_in_area(query, |enemy| {
-            if count < hit.len() {
-                hit[count] = Some(enemy);
-                count += 1;
-            }
-        });
-        for enemy in hit.into_iter().flatten() {
+        for enemy in self.area_targets(query) {
             let stacks = if self.stacks_from_attacks(enemy) {
                 on_heroes
             } else {
@@ -702,15 +701,7 @@ impl World {
         let Some(query) = self.enemy_area_query(roarer, center, radius, false) else {
             return false;
         };
-        let mut feared = [None; 16];
-        let mut count = 0;
-        self.for_each_in_area(query, |enemy| {
-            if count < feared.len() {
-                feared[count] = Some(enemy);
-                count += 1;
-            }
-        });
-        for enemy in feared.into_iter().flatten() {
+        for enemy in self.area_targets(query) {
             if self.owner_seat_of(enemy).is_some() {
                 self.fear_toward_fountain(druid, enemy, speed, fear);
             }

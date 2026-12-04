@@ -15,7 +15,7 @@ use bota_proto::{
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{Dispel, DispelPower, Modifier, Purpose, RemovalReason, UnitOrder, World};
+use crate::game::{Dispel, DispelPower, Modifier, RemovalReason, Stream, UnitOrder, World};
 use bota_core::heroes::phantom_lancer::data::{
     PHANTOM_LANCER_DOPPELWALK_V, PHANTOM_LANCER_ILLUSORY_ARMAMENTS_V, PHANTOM_LANCER_JUXTAPOSE_V,
     PHANTOM_LANCER_PHANTOM_EDGE_V, PHANTOM_LANCER_SPIRIT_LANCE_V,
@@ -190,9 +190,9 @@ impl World {
         Some(ill)
     }
 
-    fn juxtapose_landing(&mut self, owner: Entity, near_pos: Vec2) -> Vec2 {
+    fn juxtapose_landing(&mut self, owner: Entity, near_pos: Vec2, choice: &mut Stream) -> Vec2 {
         let offset_angle = Angle {
-            brads: self.rng.global(Purpose::HitOrder).below(65_536) as u16,
+            brads: choice.below(65_536) as u16,
         };
         self.resolve_landing_for(owner, point_ahead(near_pos, offset_angle, r::units(72)))
             .at
@@ -481,7 +481,7 @@ impl World {
             self.pos(caster).unwrap_or(landing.at)
         };
         self.spawn_doppel_illusions(caster, spawn_at, banish.level, &mut units);
-        self.shuffle_doppel_units(banish.center, banish.target_aoe, units);
+        self.shuffle_doppel_units(caster, banish.center, banish.target_aoe, units);
     }
 
     fn spawn_doppel_illusions(
@@ -538,9 +538,16 @@ impl World {
         }
     }
 
-    fn shuffle_doppel_units(&mut self, center: Vec2, radius: Fixed, units: Vec<Entity>) {
+    fn shuffle_doppel_units(
+        &mut self,
+        caster: Entity,
+        center: Vec2,
+        radius: Fixed,
+        units: Vec<Entity>,
+    ) {
         let mut placed = Vec::with_capacity(units.len());
         for unit in units {
+            let mut choice = self.spell_choice_about(caster, unit);
             let fallback = self.resolve_landing_for(unit, center);
             let mut landing = if fallback.cleared {
                 fallback.at
@@ -548,12 +555,11 @@ impl World {
                 self.pos(unit).unwrap_or(fallback.at)
             };
             for _ in 0..32 {
-                let rng = self.rng.global(Purpose::HitOrder);
                 let angle = Angle {
-                    brads: rng.below(65_536) as u16,
+                    brads: choice.below(65_536) as u16,
                 };
                 let distance = Fixed::from_ratio(
-                    isqrt64(i64::from(rng.below(65_536)) * 65_536) as i32,
+                    isqrt64(i64::from(choice.below(65_536)) * 65_536) as i32,
                     65_536,
                 );
                 let aim = point_ahead(center, angle, radius * distance);
@@ -641,11 +647,12 @@ impl World {
         } else {
             self.lv_int(owner, &d.proc_chance_pct, idx)
         };
+        let mut choice = self.spell_choice_about(owner, by);
         if chance > 0
-            && (self.rng.global(Purpose::HitOrder).below(100) as i32) < chance
+            && (choice.below(100) as i32) < chance
             && let Some(pos) = self.pos(by)
         {
-            let at = self.juxtapose_landing(owner, pos);
+            let at = self.juxtapose_landing(owner, pos, &mut choice);
             self.spawn_juxtapose_illusion(owner, at, idx, is_ill, Some(on));
         }
     }
@@ -719,7 +726,8 @@ impl World {
         for (owner, pos, target) in spawns {
             let level = self.carried_level(owner, Ab::JUXTAPOSE);
             if level > 0 {
-                let at = self.juxtapose_landing(owner, pos);
+                let mut choice = self.spell_choice_about(owner, target);
+                let at = self.juxtapose_landing(owner, pos, &mut choice);
                 self.spawn_juxtapose_illusion(
                     owner,
                     at,
