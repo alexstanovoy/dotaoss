@@ -56,10 +56,11 @@ fn cooldown_of_boss_spell(
         .cooldown
 }
 
-/// The distance between two positions in world units, for comparing against Dota's data to float
-/// rounding only.
-fn units_between(from: bota_proto::Vec2, to: bota_proto::Vec2) -> f64 {
-    (from.distance_squared(to) as f64).sqrt() / f64::from(bota_proto::Fixed::ONE.raw)
+/// The distance between two positions in raw fixed-point units (1/65536 of a world unit), to
+/// compare against Dota's data to fixed-point rounding only: a thousandth of a unit, 65 raw.
+fn raw_units_between(from: bota_proto::Vec2, to: bota_proto::Vec2) -> i64 {
+    i64::try_from(u64::try_from(from.distance_squared(to)).expect("a square").isqrt())
+        .expect("a distance on the map")
 }
 
 fn match_with_roshan() -> World {
@@ -1885,8 +1886,8 @@ fn migration_silenced_attempts_consume_five_shared_stops_then_speed_caps_at_570_
     let before = world.pos(boss).expect("boss");
     run(&mut world, 10);
     // 570 units a second is 19 a tick, for ten ticks.
-    let walked = units_between(before, world.pos(boss).expect("moving"));
-    assert!((walked - 190.0).abs() < 1e-3, "{walked}");
+    let walked = raw_units_between(before, world.pos(boss).expect("moving"));
+    assert!((walked - 190 * 65_536).abs() <= 65, "{walked}");
     assert_eq!(world.journey(boss).map(|(_, stops, _)| stops), Some(5));
     let home = world.camp_home.get(boss).expect("home").home;
     world.transform.get_mut(boss).expect("boss").pos = home;
@@ -2013,8 +2014,8 @@ fn migration_grab_cancellation_before_contact_and_between_contact_and_launch_rel
         }
         assert_eq!(pure, 0);
         // Pudge walks 280 a second, 45 ticks of it: 420 of the 424.26 to the clicked point.
-        let walked = units_between(from, world.pos(hero).expect("released"));
-        assert!((walked - 420.0).abs() < 1e-3, "{walked}");
+        let walked = raw_units_between(from, world.pos(hero).expect("released"));
+        assert!((walked - 420 * 65_536).abs() <= 65, "{walked}");
         assert_ne!(
             world.transform.get(hero).expect("turning again").facing,
             old_facing

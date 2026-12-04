@@ -1761,7 +1761,6 @@ mod shard_07 {
             game.game.world().ground.water(game.hero(0).pos),
             "setup: Meepo stands in the river"
         );
-        let base_speed = game.hero(1).move_speed;
         let enemy = game.handle(0, game.entity(1));
         game.events[0].clear();
         game.order(
