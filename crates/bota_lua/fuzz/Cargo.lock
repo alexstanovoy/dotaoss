@@ -474,7 +474,9 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luagee"
-version = "0.1.5"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "af2af85cffb6cf2767c3334055663c14a462bfb6e4806ff1b6b9e6db42713297"
 
 [[package]]
 name = "memchr"

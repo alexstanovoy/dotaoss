@@ -19,7 +19,7 @@ Sibling projects: `gemdota` is the native/browser game client, `radovid` is the 
 
 ## Quick start
 
-Requires Rust (edition 2024) and sibling checkouts `../heatel`, `../luagee`, and `../radovid` beside this repository.
+Requires Rust (edition 2024) and sibling checkouts `../heatel` and `../radovid` beside this repository.
 
 1. Run a self-contained in-process lockstep duel (add `-- --replay match.brp` to record a replay for `gemdota`):
 
