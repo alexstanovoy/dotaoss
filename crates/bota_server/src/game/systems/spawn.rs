@@ -218,7 +218,10 @@ impl World {
         let mut book = hero_kit(hero);
         book.grant(1);
         for slot in &mut book.slots {
-            if slot.id == bota_proto::AbilityId::JINADA {
+            if matches!(
+                slot.id,
+                bota_proto::AbilityId::JINADA | bota_proto::AbilityId::GUNSLINGER
+            ) {
                 slot.auto_cast = true;
             }
         }
