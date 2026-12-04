@@ -1454,16 +1454,10 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                     expected_attr.intelligence = expected_attr.intelligence
                         * Fixed::from_ratio(100 + carried.intelligence_pct, 100);
                 }
-                let attr_hp_delta = bota_core::strength_health(expected_attr.strength)
-                    - bota_core::strength_health(base.attributes.strength);
-                let attr_mana_delta = bota_core::intelligence_mana(expected_attr.intelligence)
-                    - bota_core::intelligence_mana(base.attributes.intelligence);
-                let attr_armor_delta = bota_core::agility_armor(expected_attr)
-                    - bota_core::agility_armor(base.attributes);
-                let attr_as_delta = bota_core::agility_attack_speed(expected_attr)
-                    - bota_core::agility_attack_speed(base.attributes);
-                let attr_dmg_delta = bota_core::primary_damage(expected_attr, base.primary)
-                    - bota_core::primary_damage(base.attributes, base.primary);
+                let worth = AttributeWorth::between(base.attributes, expected_attr, base.primary);
+                let (attr_hp_delta, attr_mana_delta) = (worth.health, worth.mana);
+                let (attr_armor_delta, attr_as_delta) = (worth.armor, worth.attack_speed);
+                let attr_dmg_delta = worth.damage;
 
                 let mut expected_hp = base.max_hp + Fixed::from_int(carried.hp + attr_hp_delta);
                 if carried.hp_pct != 0 {
@@ -1479,10 +1473,14 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                 assert_eq!(after.max_mana, expected_mana, "{tag}: max_mana");
 
                 if carried.hp_regen != Fixed::ZERO || carried.max_hp_regen_bp != 0 {
-                    let expected_regen = (base.hp_regen
-                        + carried.hp_regen
-                        + bota_core::share_regen(carried, after.max_hp, Fixed::ZERO))
-                    .max(Fixed::ZERO);
+                    // `max_hp_regen_bp` basis points of the maximum health a second, a thirtieth
+                    // of it a tick.
+                    let share = Fixed {
+                        raw: (i64::from(after.max_hp.raw) * i64::from(carried.max_hp_regen_bp)
+                            / (10_000 * 30)) as i32,
+                    };
+                    let expected_regen =
+                        (base.hp_regen + carried.hp_regen + share).max(Fixed::ZERO);
                     assert!(
                         (after.hp_regen.raw - expected_regen.raw).abs() <= 2,
                         "{tag}: hp_regen actual={:?} expected={expected_regen:?}",
@@ -1957,7 +1955,8 @@ fn crafting_starts_new_neutral_artifact_off_cooldown() {
             .artifact
             .cooldown
     };
-    assert!(cooldown(&world) > 1);
+    // item_kobold_cup AbilityCooldown 40: whole on the tick of the use.
+    assert_eq!(cooldown(&world), 40 * 30);
     give(
         &mut world,
         RADIANT,
@@ -2035,11 +2034,8 @@ fn recrafting_replaces_broken_regalia_but_an_enchantment_swap_does_not() {
     assert!(!world.neutral_items_rt.broken_regalia.contains(&hero));
     craft(&mut world, 0);
     // Regalia whole again: its own outgoing damage, which no potency-raising enchantment scales.
-    let outgoing = item_def(regalia).unwrap().value_int("outgoing_damage");
-    assert_eq!(
-        world.stats.get(hero).unwrap().physical_amp_bp,
-        10_000 + outgoing * 100
-    );
+    // item_divine_regalia `outgoing_damage` 25.
+    assert_eq!(world.stats.get(hero).unwrap().physical_amp_bp, 12_500);
 }
 
 #[test]
@@ -2100,7 +2096,8 @@ fn neutral_equipment_snapshot_follows_craft_use_and_sight() {
     );
     let own = neutral_equipment(&world, Some(Team::Radiant), hero).expect("crafted slot");
     assert_eq!(own.artifact, cup);
-    assert_eq!(own.mana_cost, Some(world.item_mana_cost(hero, cup)));
+    // item_kobold_cup AbilityManaCost 40.
+    assert_eq!(own.mana_cost, Some(40));
     assert_eq!(own.cooldown_left, 0);
     assert!(own.active);
     assert!(neutral_equipment(&world, Some(Team::Dire), hero).is_none());
@@ -2114,7 +2111,7 @@ fn neutral_equipment_snapshot_follows_craft_use_and_sight() {
         },
     );
     let used = neutral_equipment(&world, None, hero).expect("used slot");
-    assert!(used.cooldown_left > 1);
+    assert_eq!(used.cooldown_left, 40 * 30);
     world.advance_trusted(&[]);
     assert_eq!(
         neutral_equipment(&world, None, hero).unwrap().cooldown_left,
@@ -2214,7 +2211,7 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
         .expect("synthesized Kobold Cup ItemView");
     assert_eq!(view.id, cup);
     assert_eq!(view.cooldown_left, 0);
-    assert_eq!(view.mana_cost, item_def(cup).expect("cup").mana_cost);
+    assert_eq!(view.mana_cost, 40, "item_kobold_cup AbilityManaCost");
     assert_eq!(session.neutral_active(RADIANT), Some(true));
     assert_eq!(session.can_use_neutral(Target::None), Verdict::Legal);
     assert_eq!(
@@ -2256,7 +2253,7 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
         },
     );
     let after_use = session.my_neutral_item_view().expect("after use view");
-    assert!(after_use.cooldown_left > 0);
+    assert_eq!(after_use.cooldown_left, 40 * 30, "AbilityCooldown 40");
     assert_eq!(
         session.can_use_neutral(Target::None),
         Verdict::Illegal(RejectReason::OnCooldown)
@@ -2314,7 +2311,8 @@ fn client_core_neutral_slot_apis_follow_server_lifecycle() {
 #[test]
 fn enemy_neutral_slot_state_hides_cooldown_and_fog_craft() {
     let (mut world, _, cup_idx, cup) = world_offering_tier1_artifact("item_kobold_cup");
-    let nominal_cost = item_def(cup).expect("cup").mana_cost;
+    // item_kobold_cup AbilityManaCost.
+    let nominal_cost = 40;
     grant_madstone(&mut world, RADIANT, 30);
     give(
         &mut world,
@@ -2604,8 +2602,12 @@ fn f4b_all_seven_broken_enchantments_work_end_to_end() {
     );
     let crude_st = *world.stats.get(rad).unwrap();
     assert_eq!(crude_st.attack_time, base_bat * 88 / 100);
+    // `intelligence_pct` -9 of the level-1 Shadow Fiend's 16: 14.56, to the rounding of 0.91 as
+    // a Fixed (16 of its raw units).
+    let crude_int = crude_st.attributes.intelligence;
     assert!(
-        crude_st.attributes.intelligence < world.stats.get(dire).unwrap().attributes.intelligence
+        (crude_int - Fixed::from_ratio(1456, 100)).raw.abs() <= 16,
+        "{crude_int:?}"
     );
 
     // 6. Manic: -18% BAT, +20% cast speed, -20% vision.
@@ -2667,7 +2669,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     assert_eq!(world.stats.get(rad).unwrap().all_knockback_resist_bp, -3000);
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
     world.settle();
-    assert!(world.stats.get(rad).unwrap().move_speed < feathers_ms);
+    // `feather_movespeed` 15 is the Feathers' alone.
+    assert_eq!(
+        world.stats.get(rad).unwrap().move_speed,
+        feathers_ms - Fixed::from_int(15)
+    );
     assert_eq!(
         world.stats.get(rad).unwrap().armor - feathers_armor,
         Fixed::from_int(5)
@@ -2763,7 +2769,11 @@ fn f4b_tier1_and_tier2_neutral_artifacts_work() {
     let mr_before = world.stats.get(rad).unwrap().magic_resist_bp;
     assert!(world.begin_item(rad, bota_proto::NEUTRAL_SLOT, Target::None));
     world.settle();
-    assert!(world.stats.get(rad).unwrap().magic_resist_bp > mr_before);
+    // `bonus_magic_resistance` 40 keeps out 40% of what the hero's own resistance lets through.
+    assert_eq!(
+        world.stats.get(rad).unwrap().magic_resist_bp,
+        10_000 - (10_000 - mr_before) * 60 / 100
+    );
     // Partisan's Brand amplifies spells on player-controlled targets only (7.B1): its cases
     // live with that hit-time runtime, not in a carried physical amp.
 }
@@ -2794,9 +2804,10 @@ fn f4b_tier3_and_tier4_neutral_artifacts_and_broken_regalia() {
         world.stats.get(dire).unwrap().magic_resist_bp < dire_mr_before,
         "Ceremonial Robe aura must lower enemy magic resistance"
     );
-    assert!(
-        world.stats.get(dire).unwrap().status_resist_bp < dire_sr_before,
-        "Ceremonial Robe aura must lower enemy status resistance"
+    assert_eq!(
+        world.stats.get(dire).unwrap().status_resist_bp,
+        dire_sr_before - 1_000,
+        "Ceremonial Robe aura (`status_resistance` 10) must lower enemy status resistance"
     );
 
     // Dandelion Amulet: blocks 300 magic damage >= 75 and stays in neutral slot!
@@ -3167,7 +3178,8 @@ fn refresher_orb_and_shard_reset_abilities_but_keep_item_and_neutral_cooldowns()
         }
         if refresher_key == "item_refresher" {
             assert_eq!(bag.slots[0].unwrap().id, refresher);
-            assert!(bag.slots[0].unwrap().cooldown > 0);
+            // item_refresher AbilityCooldown 180.
+            assert_eq!(bag.slots[0].unwrap().cooldown, 180 * 30);
         } else {
             assert!(bag.slots[0].is_none(), "Refresher Shard is consumed");
         }
@@ -3547,4 +3559,40 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
     }
     assert!(procced, "Serrated Shiv must proc on Roshan");
     assert!(world.health.get(roshan).expect("hp").hp.to_int() < hp_before);
+}
+
+/// What the attributes gained between `was` and `now` are worth by Dota 7.42's attribute
+/// constants: per whole point of strength 20 health (7.42: "Health gained per point of Strength
+/// decreased from 22 to 20"), per whole point of intelligence 12 mana, per point of agility 1/6
+/// armor and 1 attack speed, per whole point of the primary attribute 1 damage (0.45 of every
+/// point for a Universal hero).
+struct AttributeWorth {
+    health: i32,
+    mana: i32,
+    armor: Fixed,
+    attack_speed: Fixed,
+    damage: i32,
+}
+
+impl AttributeWorth {
+    fn between(
+        was: bota_proto::Attributes,
+        now: bota_proto::Attributes,
+        primary: Option<bota_proto::Attribute>,
+    ) -> Self {
+        let whole = |points: Fixed| points.to_int();
+        let primary_points = |of: bota_proto::Attributes| match primary {
+            Some(bota_proto::Attribute::Strength) => whole(of.strength),
+            Some(bota_proto::Attribute::Agility) => whole(of.agility),
+            Some(bota_proto::Attribute::Intelligence) => whole(of.intelligence),
+            None => (of.strength + of.agility + of.intelligence).to_int() * 45 / 100,
+        };
+        Self {
+            health: 20 * (whole(now.strength) - whole(was.strength)),
+            mana: 12 * (whole(now.intelligence) - whole(was.intelligence)),
+            armor: now.agility * Fixed::from_ratio(1, 6) - was.agility * Fixed::from_ratio(1, 6),
+            attack_speed: now.agility - was.agility,
+            damage: primary_points(now) - primary_points(was),
+        }
+    }
 }

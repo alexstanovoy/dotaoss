@@ -1,10 +1,7 @@
 //! The catalog at Dota 7.42a's numbers (`scripts/npc/items.txt`, client
 //! 6997): what the shop charges, what an item carries, and how it builds.
 
-use bota_core::{
-    ModifierKind, agility_armor, agility_attack_speed, attribute_regen,
-    intelligence_magic_resist_bp, item_def, primary_damage, rules,
-};
+use bota_core::{ModifierKind, rules};
 
 use crate::game::{Entity, Stats, World, wire_id};
 use bota_proto::{
@@ -75,14 +72,16 @@ fn phase_boots_build_of_boots_chainmail_and_blades_and_phase_a_ranged_hero_by_te
         slot_of(&world, hero, 0).map(|stack| stack.id),
         Some(ItemId::PHASE_BOOTS)
     );
+    // Shadow Fiend's 305 and the boots' `bonus_movement_speed_ranged` 45.
     let walking = world.stats.get(hero).expect("derived").move_speed;
+    assert_eq!(walking, Fixed::from_int(350));
     assert!(world.use_item(hero, 0, Target::None, &mut Vec::new()));
     world.step();
     let phased = world.stats.get(hero).expect("derived").move_speed;
     assert_eq!(
         phased.to_int(),
-        walking.to_int() * 110 / 100,
-        "ten percent for a ranged hero"
+        385,
+        "`phase_movement_speed_range` 10 percent of 350 for a ranged hero"
     );
     run(&mut world, 3 * rules::TICKS_PER_SECOND);
     assert!(
@@ -140,8 +139,8 @@ fn a_blink_ordered_past_its_range_lands_at_its_clamp_without_walking_in() {
     let (mut world, hero) = hero_out_of_fountain(HeroId::SHADOW_FIEND);
     hand_item(&mut world, hero, ItemId::BLINK_DAGGER, 0);
     world.step();
-    let def = item_def(ItemId::BLINK_DAGGER).expect("sold");
-    let max_range = def.cast_range;
+    // item_blink AbilityCastRange and `blink_range`: 1200.
+    let max_range = 1200;
     let from = world.transform.get(hero).expect("standing").pos;
     let aim = from + Vec2::from_ints(max_range + 300, 0);
     seat_order(
@@ -159,7 +158,6 @@ fn a_blink_ordered_past_its_range_lands_at_its_clamp_without_walking_in() {
     }
     let to = world.transform.get(hero).expect("standing").pos;
     // 7.39: "Blink no longer has an overshoot range": `blink_range` 1200 along the line.
-    assert_eq!(max_range, 1200);
     assert_eq!(
         to,
         from + Vec2::from_ints(1200, 0),
@@ -349,7 +347,8 @@ fn hastened(speed: Fixed, pct: i32) -> Fixed {
 /// decreased from +10% to +6%").
 #[test]
 fn two_yashas_carried_hasten_by_one_yashas_percent() {
-    let bare = stats_after_buying(&[]).move_speed;
+    // Shadow Fiend's MovementSpeed.
+    let bare = Fixed::from_int(305);
     let one = stats_after_buying(&[ItemId::YASHA]).move_speed;
     let two = stats_after_buying(&[ItemId::YASHA, ItemId::YASHA]).move_speed;
     assert_eq!(one, hastened(bare, 6), "one Yasha: six percent");
@@ -367,9 +366,13 @@ fn a_sange_keeps_a_quarter_of_a_slow_off_its_carrier() {
         world.step();
         (walking, world.stats.get(hero).expect("derived").move_speed)
     };
-    let (walking, slowed) = pace_slowed(&[]);
+    // Shadow Fiend's MovementSpeed 305; Sange's `slow_resistance` 25 turns a 40% slow into 30%.
+    let walking = Fixed::from_int(305);
+    let (free, slowed) = pace_slowed(&[]);
+    assert_eq!(free, walking);
     assert_eq!(slowed, hastened(walking, -40), "no Sange: the whole slow");
-    let (walking, slowed) = pace_slowed(&[ItemId::SANGE]);
+    let (free, slowed) = pace_slowed(&[ItemId::SANGE]);
+    assert_eq!(free, walking);
     assert_eq!(
         slowed,
         hastened(walking, -30),
@@ -460,7 +463,7 @@ fn carrying_world(items: &[ItemId]) -> (World, Entity) {
 /// +12% to +10%", "Spell Amplification bonus decreased from +12% to +10%").
 #[test]
 fn an_item_and_what_is_built_of_it_count_once_the_better() {
-    let bare = stats_after_buying(&[]).move_speed;
+    let bare = Fixed::from_int(305); // Shadow Fiend's MovementSpeed
     let both = stats_carrying(&[ItemId::YASHA, ItemId::SANGE_AND_YASHA]);
     assert_eq!(both.move_speed, hastened(bare, 10));
     let both = stats_carrying(&[ItemId::SANGE, ItemId::SANGE_AND_YASHA]);
@@ -479,10 +482,7 @@ fn an_item_and_what_is_built_of_it_count_once_the_better() {
 #[test]
 fn items_of_different_lineages_each_count() {
     let stats = stats_carrying(&[ItemId::YASHA, ItemId::KAYA_AND_SANGE]);
-    assert_eq!(
-        stats.move_speed,
-        hastened(stats_after_buying(&[]).move_speed, 6)
-    );
+    assert_eq!(stats.move_speed, hastened(Fixed::from_int(305), 6));
     assert_eq!(stats.spell_amp_pct, 10);
     let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::SANGE_AND_YASHA]);
     put_on(&mut world, hero, ModifierKind::Stunned, 100);
@@ -506,9 +506,9 @@ fn kaya_and_sange_cuts_a_razes_mana_cost_by_a_quarter() {
         let (world, hero) = out_of_fountain_after_buying(items);
         world.ability_mana_cost(hero, bota_proto::AbilityId::RAZE_NEAR, 1)
     };
-    let bare = cost(&[]);
-    assert!(bare > 0);
-    assert_eq!(cost(&[ItemId::KAYA_AND_SANGE]), bare * 75 / 100);
+    // `AbilityManaCost` 75 at the first rank, a quarter off: 56.25.
+    assert_eq!(cost(&[]), 75);
+    assert_eq!(cost(&[ItemId::KAYA_AND_SANGE]), 56);
 }
 
 /// Yasha and Kaya's cast speed (`cast_speed_pct` 25) under bota's rate model of cast speed (a
@@ -548,13 +548,12 @@ fn an_octarine_core_cuts_a_razes_and_an_items_cooldown_by_a_fifth() {
             world.item_cooldown(hero, ItemId::PHASE_BOOTS),
         )
     };
-    let (raze, phase) = cooldowns(&[]);
-    assert!(raze > 0 && phase > 0);
-    let cut = |ticks: u32| bota_core::cooldown_after(ticks, 8_000);
-    assert_eq!(cooldowns(&[ItemId::OCTARINE_CORE]), (cut(raze), cut(phase)));
+    // The raze's AbilityCooldown 9 s and the Phase Boots' 8 s, a fifth off each.
+    assert_eq!(cooldowns(&[]), (270, 240));
+    assert_eq!(cooldowns(&[ItemId::OCTARINE_CORE]), (216, 192));
     assert_eq!(
         cooldowns(&[ItemId::OCTARINE_CORE, ItemId::OCTARINE_CORE]),
-        (cut(raze), cut(phase))
+        (216, 192)
     );
 }
 
@@ -574,22 +573,21 @@ fn a_dragon_lance_lengthens_a_ranged_attack_alone_and_once() {
         world.stats.get(unit).expect("derived").attack_range
     };
     let lance = [ItemId::DRAGON_LANCE];
-    let fiend = range(HeroId::SHADOW_FIEND, &[]);
+    // AttackRange of Shadow Fiend 525 and of Pudge 175.
+    assert_eq!(range(HeroId::SHADOW_FIEND, &[]), Fixed::from_int(525));
+    assert_eq!(range(HeroId::PUDGE, &[]), Fixed::from_int(175));
     assert_eq!(
         range(HeroId::SHADOW_FIEND, &lance),
-        fiend + Fixed::from_int(130)
+        Fixed::from_int(525 + 130)
     );
     assert_eq!(
         range(
             HeroId::SHADOW_FIEND,
             &[ItemId::DRAGON_LANCE, ItemId::DRAGON_LANCE]
         ),
-        fiend + Fixed::from_int(130)
+        Fixed::from_int(525 + 130)
     );
-    assert_eq!(
-        range(HeroId::PUDGE, &lance),
-        range(HeroId::PUDGE, &[]) + Fixed::from_int(25)
-    );
+    assert_eq!(range(HeroId::PUDGE, &lance), Fixed::from_int(175 + 25));
 }
 
 /// A Heart of Tarrasque regenerates 1.5% of its carrier's missing health a second
@@ -624,10 +622,8 @@ fn a_heart_regenerates_a_share_of_the_missing_health_once() {
 #[test]
 fn a_yashas_percent_adds_to_a_phase_rather_than_multiplying() {
     let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::PHASE_BOOTS, ItemId::YASHA]);
-    let boots_only = {
-        let (world, hero) = out_of_fountain_after_buying(&[ItemId::PHASE_BOOTS]);
-        world.stats.get(hero).expect("derived").move_speed
-    };
+    // Shadow Fiend's 305 and the boots' 45 are the walk the percents apply to.
+    let boots_only = Fixed::from_int(305 + 45);
     assert!(world.use_item(hero, 0, Target::None, &mut Vec::new()));
     world.step();
     let phased = world.stats.get(hero).expect("derived").move_speed;
@@ -780,30 +776,54 @@ fn assert_carries_its_values(item: ItemId, bare: Stats) {
         "{}: mana regeneration",
         def.key
     );
+    // A sixth of a point of armor a point of agility, to the rounding of a Fixed raw unit.
+    assert!(near(got.armor, expected.armor), "{}: armor", def.key);
+    assert!(
+        near(got.base_armor, expected.base_armor),
+        "{}: base armor",
+        def.key
+    );
     expected.hp_regen = got.hp_regen;
     expected.mana_regen = got.mana_regen;
+    expected.armor = got.armor;
+    expected.base_armor = got.base_armor;
     assert_eq!(got, expected, "{}", def.key);
 }
 
-/// `stats` with `more` attributes and what they are worth: health, mana and their regeneration,
-/// armor and attack speed, primary damage and magic resistance. The worth itself is
-/// `every_attribute_pays_for_what_it_is_worth`'s.
+/// `stats` with `more` attributes and what Dota 7.42 says they are worth: per point of strength 20
+/// health (7.42: "Health gained per point of Strength decreased from 22 to 20") and 0.1 health
+/// regeneration a second; per point of intelligence 12 mana, 0.05 mana regeneration a second and
+/// 0.125% magic resistance (7.42: "8 intelligence for 1% magic resistance"); per point of agility
+/// 1/6 armor and 1 attack speed; per whole point of the primary attribute 1 damage (0.45 of each
+/// for a Universal hero). Health, mana and damage count whole points, armor, attack speed,
+/// regeneration and resistance every fraction (real Dota: a level-10 Luna of 40.8 strength, 40.1
+/// intelligence and 52.8 agility has 1000 health, 555 mana, 78 damage and 10.8 armor).
 fn add_worth_of_attributes(stats: &mut Stats, more: Attributes) {
     let (was, now) = (stats.attributes, stats.attributes + more);
     stats.attributes = now;
-    stats.max_hp += Fixed::from_int(rules::HP_PER_STRENGTH) * more.strength;
-    stats.max_mana += Fixed::from_int(rules::MANA_PER_INTELLIGENCE) * more.intelligence;
-    let (regen_was, regen_now) = (attribute_regen(was), attribute_regen(now));
-    stats.hp_regen += regen_now.hp - regen_was.hp;
-    stats.mana_regen += regen_now.mana - regen_was.mana;
-    let armor = agility_armor(now) - agility_armor(was);
+    let whole = |points: Fixed| points.to_int();
+    stats.max_hp += Fixed::from_int(20 * (whole(now.strength) - whole(was.strength)));
+    stats.max_mana += Fixed::from_int(12 * (whole(now.intelligence) - whole(was.intelligence)));
+    let per_tick = |points: Fixed, per_second: (i32, i32)| {
+        points * Fixed::from_ratio(per_second.0, per_second.1 * rules::TICKS_PER_SECOND as i32)
+    };
+    stats.hp_regen += per_tick(more.strength, (1, 10));
+    stats.mana_regen += per_tick(more.intelligence, (1, 20));
+    let armor = more.agility * Fixed::from_ratio(1, 6);
     stats.armor += armor;
     stats.base_armor += armor;
-    stats.attack_speed += agility_attack_speed(now) - agility_attack_speed(was);
-    let damage = primary_damage(now, stats.primary) - primary_damage(was, stats.primary);
+    stats.attack_speed += more.agility;
+    let primary = |of: Attributes| match stats.primary {
+        Some(Attribute::Strength) => whole(of.strength),
+        Some(Attribute::Agility) => whole(of.agility),
+        Some(Attribute::Intelligence) => whole(of.intelligence),
+        None => (of.strength + of.agility + of.intelligence).to_int() * 45 / 100,
+    };
+    let damage = primary(now) - primary(was);
     stats.damage += damage;
     stats.base_attack_damage += damage;
-    stats.magic_resist_bp += intelligence_magic_resist_bp(now) - intelligence_magic_resist_bp(was);
+    let resist_bp = |of: Attributes| (of.intelligence * Fixed::from_ratio(25, 2)).to_int();
+    stats.magic_resist_bp += resist_bp(now) - resist_bp(was);
 }
 
 /// Shawl and Cloak, bought through the shop, each keep out their share of the magic that the
@@ -1410,10 +1430,8 @@ fn an_octarine_core_and_a_time_warp_aura_multiply() {
 /// creep placed by `-createcreeps`, swing after swing, as with one.
 #[test]
 fn two_quelling_blades_quell_as_one() {
-    let quell = item_def(ItemId::QUELLING_BLADE)
-        .and_then(|def| def.value("damage_bonus"))
-        .expect("Quelling Blade's damage_bonus")[0]
-        .int();
+    // item_quelling_blade `damage_bonus` for a melee carrier.
+    let quell = 8;
     for count in [1, 2] {
         let (mut world, hero) = cheat_match(HeroId::PUDGE);
         for _ in 0..count {
