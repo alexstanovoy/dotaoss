@@ -668,3 +668,15 @@ fn courier_never_ordered_reads_idle_at_its_spawn() {
          assert(GetCourierState(courier) == COURIER_STATE_IDLE, 'courier state ' .. GetCourierState(courier))",
     );
 }
+
+#[test]
+fn distance_from_fountain_is_zero_at_the_fountain_spawn() {
+    // Dota 7.42a (run probe6): a hero standing at its fountain spawn answered DistanceFromFountain() with 0, before and
+    // after a respawn, and 132, 232 and 252 at 1282, 1382 and 1402 from the fountain's centre (bota answers 920 at the
+    // spawn: the centre distance). OHA walks a hero that respawned invulnerable out of the fountain only below 500, so
+    // here its heroes stay in the fountain for good after their first death (audit run oha-pos).
+    assert_body_completes(
+        "local d = bot:DistanceFromFountain() \
+         assert(d == 0, 'distance from fountain at the spawn ' .. d)",
+    );
+}
