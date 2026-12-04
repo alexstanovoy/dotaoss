@@ -497,6 +497,7 @@ fn sample_landed(
         inflictor: None,
         target,
         target_hp_before: Fixed::from_int(500),
+        health_lost: Fixed::from_int(40),
         amount: 40,
         kind: DamageKind::Magical,
         at,
@@ -579,7 +580,10 @@ fn damage_source_classification_and_positive_hostile_harm_seam() {
     };
     reject(|l| l.removal = true);
     reject(|l| l.reflected = true);
-    reject(|l| l.amount = 0);
+    reject(|l| {
+        l.health_lost = bota_proto::Fixed::ZERO;
+        l.amount = 0;
+    });
     assert!(!f.world.is_positive_hostile_harm(&Landed {
         source: Some(lane_creep),
         ..landed

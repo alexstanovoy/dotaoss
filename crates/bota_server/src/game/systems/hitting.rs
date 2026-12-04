@@ -59,8 +59,9 @@ pub struct Landed {
     pub target: Entity,
     /// The target’s health immediately before this blow.
     pub target_hp_before: Fixed,
-    /// Health taken, after armor and resistance, at most one past what the
-    /// target had left. A hit-count pool only reports the health it actually lost.
+    /// Health lost after mitigation and absorption.
+    pub(crate) health_lost: Fixed,
+    /// Paid damage for gameplay consumers with whole-point storage.
     pub amount: i32,
     pub kind: DamageKind,
     /// Where it happened.
@@ -309,7 +310,7 @@ impl World {
     /// Blade Mail or Fatal Bonds) still breaks Blink/consumables while `HPLOSS` never does.
     #[must_use]
     pub fn breaks_blink_and_consumables(&self, landed: &Landed) -> bool {
-        landed.paid_damage() > 0
+        landed.health_lost > Fixed::ZERO
             && !landed.removal
             && self
                 .classify_damage_source(landed.source, landed.target)
@@ -451,6 +452,7 @@ impl Landed {
             inflictor: blow.inflictor,
             target: blow.target,
             target_hp_before: hp,
+            health_lost: Fixed::ZERO,
             amount: 0,
             kind: blow.kind,
             at,
@@ -700,10 +702,8 @@ impl HitCx<'_> {
         if loss.lost > Fixed::ZERO {
             let mut landed =
                 Landed::from_hit(blow, hp, at, side, (cost.floor(), cost.floor()), 0, false);
-            self.pay_health(&mut landed, loss.lost, loss.applied, 0);
-            if landed.amount > 0 {
-                self.queue_ice_blast_shatter(landed, stat);
-            }
+            self.pay_health(&mut landed, loss.lost, loss.lost.to_int(), 0);
+            self.queue_ice_blast_shatter(landed, stat);
             self.landed.push_back(landed);
         }
     }
@@ -1864,7 +1864,11 @@ impl HitCx<'_> {
         enemy_player: bool,
     ) {
         let mut lost = loss.lost;
-        let mut applied = loss.applied;
+        let mut applied = if stat.hit_count.is_some() || blow.structure_class_pct().is_some() {
+            loss.applied
+        } else {
+            lost.to_int()
+        };
         let mut negated = false;
         let hp = landed.target_hp_before;
         let passives_broken = self
@@ -1895,7 +1899,7 @@ impl HitCx<'_> {
             applied = lost.to_int();
         }
         if !landed.removal
-            && applied > 0
+            && lost > Fixed::ZERO
             && !passives_broken
             && self.trigger_objurgation(landed.target, stat, hp - lost)
         {
@@ -1911,15 +1915,17 @@ impl HitCx<'_> {
             };
         if !blow.removal
             && !blow.reflected
-            && applied > 0
+            && lost > Fixed::ZERO
             && (enemy_player
                 || blow
                     .source
                     .is_some_and(|source| self.kind.get(source) == Some(&UnitKind::Roshan)))
         {
-            let shared = self.share_fling_damage(blow, applied);
-            applied -= shared;
-            lost -= Fixed::from_int(shared);
+            let shared = self.share_fling_damage(blow, lost);
+            if shared > Fixed::ZERO {
+                lost -= shared;
+                applied = lost.to_int();
+            }
         }
         self.pay_health(landed, lost, applied, stolen);
         if let HitEffect::ExecuteBelowHealth { percent } = blow.effect
@@ -1944,11 +1950,11 @@ impl HitCx<'_> {
         loss: &HealthLoss,
         passives_broken: bool,
     ) -> bool {
-        let (hp, lost, applied) = (landed.target_hp_before, loss.lost, loss.applied);
+        let (hp, lost) = (landed.target_hp_before, loss.lost);
         if !landed.removal
             && loss.raw > 0
             && (self.borrowed_time_active(landed.target)
-                || (applied > 0
+                || (lost > Fixed::ZERO
                     && !passives_broken
                     && self.trigger_borrowed_time(landed.target, stat, hp, lost)))
         {
@@ -1959,7 +1965,7 @@ impl HitCx<'_> {
         delay_promise_damage(self.modifiers, blow, loss.raw)
     }
 
-    fn share_fling_damage(&mut self, blow: Hit, applied: i32) -> i32 {
+    fn share_fling_damage(&mut self, blow: Hit, lost: Fixed) -> Fixed {
         let Some(partner) = self.fling_holds.iter().find_map(|hold| {
             if hold.carrier == blow.target {
                 Some(hold.carried)
@@ -1967,7 +1973,7 @@ impl HitCx<'_> {
                 (hold.carried == blow.target).then_some(hold.carrier)
             }
         }) else {
-            return 0;
+            return Fixed::ZERO;
         };
         if self
             .health
@@ -1978,17 +1984,17 @@ impl HitCx<'_> {
                 .get(partner)
                 .is_none_or(|stat| stat.out_of_world || stat.invulnerable)
         {
-            return 0;
+            return Fixed::ZERO;
         }
-        let shared = applied / 2;
-        if shared > 0 {
+        let shared = lost.mul_ratio(1, 2);
+        if shared > Fixed::ZERO {
             self.hits.push_back(Hit {
                 spell: false,
                 ..Hit::spell(
                     blow.source,
                     blow.inflictor,
                     partner,
-                    shared,
+                    shared.raw,
                     blow.kind,
                     rules::NOMINAL_BP,
                 )
@@ -2007,6 +2013,7 @@ impl HitCx<'_> {
             .expect("hit target has a health pool");
         pool.hp -= lost;
         landed.fatal = pool.hp <= Fixed::ZERO;
+        landed.health_lost = lost;
         landed.amount = applied;
         landed.stolen = stolen;
     }
@@ -2215,13 +2222,13 @@ impl HitCx<'_> {
         self.heal_on_hit(blow, landed.amount);
         if !landed.fatal && !landed.reflected {
             stack_wild_axes(blow, stat, attacker_amp, self.modifiers);
-            if landed.amount > 0 || blow.effect.holds() {
+            if landed.health_lost > Fixed::ZERO || blow.effect.holds() {
                 apply_hit_effect(blow, self.stats, self.modifiers);
             }
         }
         if landed.fatal {
             self.reset_night_stalker_scepter_on_hero_kill(landed);
-        } else if landed.amount > 0 {
+        } else if landed.health_lost > Fixed::ZERO {
             self.queue_ice_blast_shatter(landed, stat);
         }
         self.landed.push_back(landed);
@@ -2901,34 +2908,21 @@ fn landed_health_loss(
     stolen: Damage,
     spared: bool,
 ) -> HealthLoss {
-    match blow.effect {
-        _ if blow.structure_class_pct().is_some() => {
-            let applied = bite(hp, taken.ceil(), spared);
-            HealthLoss {
-                lost: Fixed::from_int(applied),
-                applied,
-                stolen: stolen.ceil(),
-                raw: taken.ceil(),
-            }
-        }
-        HitEffect::FractionalDamage => {
-            let lost = bite_share(hp, taken.health(), spared);
-            HealthLoss {
-                lost,
-                applied: lost.to_int(),
-                stolen: stolen.floor(),
-                raw: taken.floor(),
-            }
-        }
-        _ => {
-            let applied = bite(hp, taken.floor(), spared);
-            HealthLoss {
-                lost: Fixed::from_int(applied),
-                applied,
-                stolen: stolen.floor(),
-                raw: taken.floor(),
-            }
-        }
+    if blow.structure_class_pct().is_some() {
+        let applied = bite(hp, taken.ceil(), spared);
+        return HealthLoss {
+            lost: Fixed::from_int(applied),
+            applied,
+            stolen: stolen.ceil(),
+            raw: taken.ceil(),
+        };
+    }
+    let lost = bite_share(hp, taken.health(), spared);
+    HealthLoss {
+        lost,
+        applied: Damage::fixed(lost).ceil(),
+        stolen: stolen.floor(),
+        raw: taken.floor(),
     }
 }
 
@@ -3644,7 +3638,7 @@ fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
             .saturating_add(Damage::whole(tide));
     }
     match blow.effect {
-        HitEffect::FractionalDamage => Damage::fixed(Fixed { raw: amount }),
+        HitEffect::FractionalDamage | HitEffect::FlingShare => Damage::fixed(Fixed { raw: amount }),
         _ => Damage::whole(amount),
     }
 }
