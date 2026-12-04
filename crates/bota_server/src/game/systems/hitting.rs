@@ -760,8 +760,12 @@ impl HitCx<'_> {
                 blocked_off,
                 ink_cut,
             )?;
-            let (taken, bubble) = self.soak_special_defenses(blow, result.taken, borrowed_pre, spared);
-            let barrier_absorbed = result.pre_barrier.subtract(result.taken).saturating_add(bubble);
+            let (taken, bubble) =
+                self.soak_special_defenses(blow, result.taken, borrowed_pre, spared);
+            let barrier_absorbed = result
+                .pre_barrier
+                .subtract(result.taken)
+                .saturating_add(bubble);
             let stolen = result
                 .non_illusion
                 .remaining_share(taken, result.pre_barrier);
@@ -1094,15 +1098,20 @@ impl HitCx<'_> {
             && !stat.true_strike_taken
             && self.modifiers.get(blow.target).is_none_or(|mods| {
                 !super::item_runtime::true_strike_from_debuffs(mods, stat.spell_immune, |caster| {
-                    caster == attacker || match self.hero_body_role.get(attacker).copied() {
-                        Some(HeroBodyRole::TempestDouble { main, .. }
-                            | HeroBodyRole::SpiritBear { main, .. }
-                            | HeroBodyRole::MeepoClone { main, .. }
-                            | HeroBodyRole::PrimalSplitSpirit { main, .. }) => caster == main,
-                        _ => self.owner.get(attacker).is_some_and(|slot| {
-                            self.seats.iter().any(|seat| seat.slot == *slot && seat.unit == Some(caster))
-                        }),
-                    }
+                    caster == attacker
+                        || match self.hero_body_role.get(attacker).copied() {
+                            Some(
+                                HeroBodyRole::TempestDouble { main, .. }
+                                | HeroBodyRole::SpiritBear { main, .. }
+                                | HeroBodyRole::MeepoClone { main, .. }
+                                | HeroBodyRole::PrimalSplitSpirit { main, .. },
+                            ) => caster == main,
+                            _ => self.owner.get(attacker).is_some_and(|slot| {
+                                self.seats
+                                    .iter()
+                                    .any(|seat| seat.slot == *slot && seat.unit == Some(caster))
+                            }),
+                        }
                 })
             });
         // Uphill miss is 25% True RNG (no PRD, never touches target evasion PRD);
@@ -1192,7 +1201,8 @@ impl HitCx<'_> {
         let attacker_amp = attacker_debuff_amp(stats, blow.source);
         let cut = lay(*blow, struck, attacker_amp, modifiers, tick);
         let mana_burn_bonus = super::item_runtime::apply_mana_burn(
-            blow.source.and_then(|attacker| self.abilities.get(attacker)),
+            blow.source
+                .and_then(|attacker| self.abilities.get(attacker)),
             blow,
             struck.foe,
             struck.kind,
@@ -1240,7 +1250,9 @@ impl HitCx<'_> {
                 blow.amount = blow.amount.saturating_add(tide.bonus_damage);
             }
             let armor = stat.armor_for_damage();
-            stat.set_armor_for_damage(armor - armor.max(0) * i64::from(tide.armor_pierce_pct) / 100);
+            stat.set_armor_for_damage(
+                armor - armor.max(0) * i64::from(tide.armor_pierce_pct) / 100,
+            );
             true
         } else {
             blow.tidebringer = None;
@@ -1870,7 +1882,9 @@ impl HitCx<'_> {
         } else {
             taken
         };
-        let bubble = if defense.is_some_and(|(def, _)| def.id == super::item_runtime::neutral::SAFETY_BUBBLE) {
+        let bubble = if defense
+            .is_some_and(|(def, _)| def.id == super::item_runtime::neutral::SAFETY_BUBBLE)
+        {
             taken.subtract(after_neutral)
         } else {
             Damage::ZERO
@@ -3119,10 +3133,12 @@ impl BarrierSpend {
     fn accepts(self, tier: BarrierKind) -> bool {
         match self {
             Self::Shatter(_) => true,
-            Self::Hit { kind, .. } => matches!((tier, kind),
+            Self::Hit { kind, .. } => matches!(
+                (tier, kind),
                 (BarrierKind::Physical, DamageKind::Physical)
-                | (BarrierKind::Magical, DamageKind::Magical)
-                | (BarrierKind::All, _)),
+                    | (BarrierKind::Magical, DamageKind::Magical)
+                    | (BarrierKind::All, _)
+            ),
         }
     }
 }
@@ -3131,7 +3147,13 @@ impl World {
     pub(super) fn drain_barriers(&mut self, target: Entity, damage: Damage) {
         let mut triggers = Vec::new();
         let left = self.modifiers.get_mut(target).map_or(damage, |mods| {
-            spend_barriers(mods, damage, BarrierSpend::Shatter(target), &mut self.marci.barriers, &mut triggers)
+            spend_barriers(
+                mods,
+                damage,
+                BarrierSpend::Shatter(target),
+                &mut self.marci.barriers,
+                &mut triggers,
+            )
         });
         self.apply_hit_triggers(triggers);
         self.consume_depleted_kit_barriers(target);
@@ -3162,7 +3184,11 @@ fn spend_barriers(
     bodyguard: &mut [super::marci::BodyguardBarrier],
     triggers: &mut Vec<HitTrigger>,
 ) -> Damage {
-    for tier in [BarrierKind::Magical, BarrierKind::Physical, BarrierKind::All] {
+    for tier in [
+        BarrierKind::Magical,
+        BarrierKind::Physical,
+        BarrierKind::All,
+    ] {
         if spending.accepts(tier) {
             for held in &mut on_it.0 {
                 if taken == Damage::ZERO {
@@ -3189,12 +3215,15 @@ fn spend_barrier(
     let target = spending.target();
     let shatter = matches!(spending, BarrierSpend::Shatter(_));
     let absorbed = match &mut held.kind {
-        ModifierKind::StatMod { effect: EffectId::MARCI_BODYGUARD_BARRIER, .. }
-            if tier == BarrierKind::All => {
+        ModifierKind::StatMod {
+            effect: EffectId::MARCI_BODYGUARD_BARRIER,
+            ..
+        } if tier == BarrierKind::All => {
             super::marci::BodyguardBarrier::absorb(bodyguard, held.source, target, taken)
         }
-        ModifierKind::Spell { ability, amount, .. }
-            if tier == BarrierKind::Magical && super::bubble::is_bubble(*ability) => {
+        ModifierKind::Spell {
+            ability, amount, ..
+        } if tier == BarrierKind::Magical && super::bubble::is_bubble(*ability) => {
             let mut remaining = i32::from(*amount);
             let absorbed = soak_capacity(&mut remaining, &mut held.damage_fraction, taken);
             if remaining == 0 && *amount != 0 {
@@ -3203,15 +3232,32 @@ fn spend_barrier(
             *amount = remaining as u16;
             absorbed
         }
-        ModifierKind::ItemBuff { item, index, amount, .. } if shatter || tier != BarrierKind::All => {
+        ModifierKind::ItemBuff {
+            item,
+            index,
+            amount,
+            ..
+        } if shatter || tier != BarrierKind::All => {
             let kind = match tier {
                 BarrierKind::Magical => DamageKind::Magical,
                 BarrierKind::Physical => DamageKind::Physical,
                 BarrierKind::All => DamageKind::Pure,
             };
-            absorb_item_barrier(taken, kind, *item, *index, (amount, &mut held.damage_fraction), &mut held.ticks_left)
+            absorb_item_barrier(
+                taken,
+                kind,
+                *item,
+                *index,
+                (amount, &mut held.damage_fraction),
+                &mut held.ticks_left,
+            )
         }
-        ModifierKind::Barrier { effect, kind, remaining, .. } if *kind == tier => {
+        ModifierKind::Barrier {
+            effect,
+            kind,
+            remaining,
+            ..
+        } if *kind == tier => {
             let effect = *effect;
             let absorbed = if shatter {
                 soak_capacity(remaining, &mut held.damage_fraction, taken)
@@ -3221,7 +3267,12 @@ fn spend_barrier(
                 } else {
                     taken
                 };
-                absorb_capacity_barrier(incoming, effect, (remaining, &mut held.damage_fraction), &mut held.ticks_left)
+                absorb_capacity_barrier(
+                    incoming,
+                    effect,
+                    (remaining, &mut held.damage_fraction),
+                    &mut held.ticks_left,
+                )
             };
             if let BarrierSpend::Hit { reflected, .. } = spending
                 && absorbed > Damage::ZERO
@@ -3236,11 +3287,16 @@ fn spend_barrier(
             }
             absorbed
         }
-        ModifierKind::ItemInvis { magic_barrier_left, .. } if tier == BarrierKind::Magical => {
+        ModifierKind::ItemInvis {
+            magic_barrier_left, ..
+        } if tier == BarrierKind::Magical => {
             soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken)
         }
         ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
-            if tier == BarrierKind::All => soak_capacity(left, &mut held.damage_fraction, taken),
+            if tier == BarrierKind::All =>
+        {
+            soak_capacity(left, &mut held.damage_fraction, taken)
+        }
         _ => return taken,
     };
     taken.subtract(absorbed)
@@ -3700,7 +3756,9 @@ fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
     }));
     if let Some(class_pct) = blow.structure_class_pct() {
         let tide = blow.tidebringer.map_or(0, |tide| tide.bonus_damage);
-        damage.percent(class_pct).saturating_add(Damage::whole(tide))
+        damage
+            .percent(class_pct)
+            .saturating_add(Damage::whole(tide))
     } else {
         damage
     }

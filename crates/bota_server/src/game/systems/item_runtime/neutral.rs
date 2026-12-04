@@ -739,9 +739,13 @@ impl World {
                             _ => ItemId::FORAGERS_MANA,
                         };
                         let charges = item_def(food).expect("Forager food is catalogued").charges;
-                        let stack = ItemStack::granted(food, self.seats[seat].slot, self.tick, charges);
+                        let stack =
+                            ItemStack::granted(food, self.seats[seat].slot, self.tick, charges);
                         let taken = self.may_receive_item(user, food)
-                            && self.inventory.get_mut(user).is_some_and(|bag| bag.receive(stack));
+                            && self
+                                .inventory
+                                .get_mut(user)
+                                .is_some_and(|bag| bag.receive(stack));
                         if taken {
                             self.ensure_stats(user);
                         } else {

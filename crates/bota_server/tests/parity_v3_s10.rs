@@ -835,9 +835,7 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
     let (move_pct, attack_slow, _) = bota_core::ogre_ice_armor_slow(1);
     let expected_move = before.0.mul_ratio(100 + move_pct, 100);
     assert!(
-        slow.is_some()
-            && after.0 == expected_move
-            && after.1 == before.1 + attack_slow,
+        slow.is_some() && after.0 == expected_move && after.1 == before.1 + attack_slow,
         "Ice Armor should slow ranged Drow by {move_pct}% movement and {attack_slow} attack speed on impact, got {before:?} → {after:?} and slow {slow:?}"
     );
 }

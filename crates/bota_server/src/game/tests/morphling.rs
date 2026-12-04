@@ -518,7 +518,10 @@ fn attribute_shift_fifteen_strength_adds_three_hundred_max_health() {
     // Rank four shifts one point per beat at 16 beats per second. The fifteenth beat
     // falls at ceil(15 * 30 / 16), and each point of Strength pays 20 max HP.
     fx.step((15_u32 * bota_core::rules::TICKS_PER_SECOND).div_ceil(16));
-    assert_eq!(stats_of(&fx.world, fx.hero).attributes.strength - before_str, Fixed::from_int(15));
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attributes.strength - before_str,
+        Fixed::from_int(15)
+    );
     assert_eq!(fx.max_hp(fx.hero) - before_hp, Fixed::from_int(300));
 }
 

@@ -2,7 +2,9 @@
 //! Repel (`omniknight_martyr`), Hammer of Purity, Degen Aura (innate), and Guardian Angel
 //! (with Scepter global + buildings + heal amp).
 
-use bota_core::{Damage, ModFlags, ModifierKind, StatDelta, StatTalent, primary_damage, stat_talent};
+use bota_core::{
+    Damage, ModFlags, ModifierKind, StatDelta, StatTalent, primary_damage, stat_talent,
+};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind};
 
 use crate::engine::Entity;
@@ -211,11 +213,7 @@ impl World {
 
     /// Attack-landed hook for Hammer of Purity: only triggers when a Hammer of Purity orb strike
     /// actually lands (never on miss/evasion).
-    pub(crate) fn on_attack_landed_omniknight(
-        &mut self,
-        blow: &Landed,
-        heal_factor: Option<i32>,
-    ) {
+    pub(crate) fn on_attack_landed_omniknight(&mut self, blow: &Landed, heal_factor: Option<i32>) {
         if let (Some(by), HitEffect::HammerOfPurity { level }) = (blow.source, blow.effect) {
             self.apply_hammer_of_purity(
                 by,

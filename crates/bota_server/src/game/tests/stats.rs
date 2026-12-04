@@ -530,8 +530,8 @@ fn fiend_holding_fractions() -> (Stats, u8) {
 #[test]
 fn shadow_fiends_fractional_agility_armor_preserves_whole_damage_reports() {
     use super::hero_harness::HeroTestFixture;
-    use bota_proto::HeroId;
     use crate::game::Hit;
+    use bota_proto::HeroId;
 
     let mut f = HeroTestFixture::new(HeroId::SHADOW_FIEND, 300);
     let before = |world: &World| world.health.get(f.hero).expect("health").hp;
@@ -547,7 +547,10 @@ fn shadow_fiends_fractional_agility_armor_preserves_whole_damage_reports() {
             DamageKind::Physical,
             rules::NOMINAL_BP,
         ));
-        assert_eq!(f.world.landed.back().expect("landed hit").reported_damage(), expected);
+        assert_eq!(
+            f.world.landed.back().expect("landed hit").reported_damage(),
+            expected
+        );
         assert_eq!(hp - before(&f.world), Fixed::from_int(expected));
     }
 }

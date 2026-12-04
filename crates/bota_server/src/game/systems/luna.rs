@@ -203,8 +203,14 @@ impl World {
         let owner = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
         let values = &LUNA_MOON_GLAIVE_V;
         let bounces = self.lv_int(owner, &values.bounces, idx).clamp(0, 32) as u8;
-        let keep_pct = 100 - self.lv_int(owner, &values.damage_reduction_percent, idx).clamp(0, 100);
-        let keep_potency_pct = 100 - self.lv_int(owner, &values.effectiveness_reduction_percent, idx).clamp(0, 100);
+        let keep_pct = 100
+            - self
+                .lv_int(owner, &values.damage_reduction_percent, idx)
+                .clamp(0, 100);
+        let keep_potency_pct = 100
+            - self
+                .lv_int(owner, &values.effectiveness_reduction_percent, idx)
+                .clamp(0, 100);
         let damage = blow.dealt_damage.percent(keep_pct).health();
         if bounces == 0 || damage <= Fixed::ZERO {
             return;
@@ -262,23 +268,36 @@ impl World {
     }
 
     fn leap_moon_glaive(&mut self, chain: &mut MoonGlaiveChain) -> bool {
-        let from = chain.struck.last()
+        let from = chain
+            .struck
+            .last()
             .filter(|&&last| self.alive(last))
             .and_then(|&last| self.pos(last))
             .unwrap_or(chain.at);
         let nearest = |struck: &[Entity]| {
-            self.entities.iter().filter_map(|unit| {
-                if struck.contains(&unit) || !self.hostile(chain.marker, unit) || !self.is_foe(chain.marker, unit) {
-                    return None;
-                }
-                let position = self.pos(unit)?;
-                position.within(from, chain.radius).then(|| (position.distance_squared(from), unit))
-            }).min_by_key(|&(distance, unit)| (distance, unit.index().0))
+            self.entities
+                .iter()
+                .filter_map(|unit| {
+                    if struck.contains(&unit)
+                        || !self.hostile(chain.marker, unit)
+                        || !self.is_foe(chain.marker, unit)
+                    {
+                        return None;
+                    }
+                    let position = self.pos(unit)?;
+                    position
+                        .within(from, chain.radius)
+                        .then(|| (position.distance_squared(from), unit))
+                })
+                .min_by_key(|&(distance, unit)| (distance, unit.index().0))
                 .map(|(_, unit)| unit)
         };
         let mut next = nearest(&chain.struck);
         if next.is_none() && chain.struck.len() > 1 {
-            let last = *chain.struck.last().expect("a glaive has hit at least one target");
+            let last = *chain
+                .struck
+                .last()
+                .expect("a glaive has hit at least one target");
             chain.struck.clear();
             chain.struck.push(last);
             next = nearest(&chain.struck);

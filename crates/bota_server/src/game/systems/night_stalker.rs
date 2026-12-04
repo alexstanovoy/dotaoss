@@ -220,7 +220,12 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let heal = self.lv_fixed(by, &NIGHT_STALKER_MIDNIGHT_FEAST_V.attack_heal, idx);
-        self.heal_from_ability(by, by, AbilityId::MIDNIGHT_FEAST, heal.scale_pct(heal_factor));
+        self.heal_from_ability(
+            by,
+            by,
+            AbilityId::MIDNIGHT_FEAST,
+            heal.scale_pct(heal_factor),
+        );
     }
 
     /// R — Dark Ascension: forces artificial Night, grants flying movement/vision and bonus

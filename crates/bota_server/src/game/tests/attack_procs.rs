@@ -11,8 +11,8 @@
 
 use bota_core::rules;
 use bota_proto::{
-    Cheat, DamageKind, EventKind, Fixed, HeroId, Inflictor, ItemId, Order, Pick, SlotId, Team, UnitKind,
-    Vec2,
+    Cheat, DamageKind, EventKind, Fixed, HeroId, Inflictor, ItemId, Order, Pick, SlotId, Team,
+    UnitKind, Vec2,
 };
 
 use crate::game::{Command, Entity, Purpose, Stream, World, wire_id};

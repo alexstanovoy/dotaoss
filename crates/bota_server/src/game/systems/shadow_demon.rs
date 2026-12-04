@@ -6,9 +6,7 @@ use bota_core::heroes::shadow_demon::data::SHADOW_DEMON_SHADOW_POISON;
 use bota_core::{
     DamageFlags, Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, rules,
 };
-use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
-};
+use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
@@ -146,7 +144,10 @@ impl World {
             return;
         };
         // A Disruption image uses its creator's Menace even when it copies another hero.
-        let owner = self.illusion.get(by).map_or(by, |illusion| illusion.owner());
+        let owner = self
+            .illusion
+            .get(by)
+            .map_or(by, |illusion| illusion.owner());
         if !self.has_ability_or_innate(owner, Ab::SHADOW_DEMON_MENACE) {
             return;
         }

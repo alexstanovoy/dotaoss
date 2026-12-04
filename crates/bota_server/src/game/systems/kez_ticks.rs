@@ -346,7 +346,10 @@ impl World {
         {
             let level = usize::from(self.carried_level(kez, Ab::FALCON_RUSH).max(1) - 1);
             let echo_pct = self.lv_int(kez, &d::KEZ_FALCON_RUSH_V.base_echo_damage, level);
-            let potency = blow.item_potency.scale(echo_pct * 100).clamp(0, i32::from(u16::MAX));
+            let potency = blow
+                .item_potency
+                .scale(echo_pct * 100)
+                .clamp(0, i32::from(u16::MAX));
             self.perform_instant_attack(crate::game::InstantAttackSpec {
                 fixed_damage_override: Some(blow.dealt_damage.percent(echo_pct)),
                 item_potency: Some(bota_core::ItemPotency::from_bp(potency as u16)),

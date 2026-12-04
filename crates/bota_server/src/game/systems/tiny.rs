@@ -13,8 +13,8 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{InstantAttackSpec, Landed};
 use crate::game::{CooldownAdjust, Hit, Modifier, RemovalReason, World};
+use crate::game::{InstantAttackSpec, Landed};
 use bota_core::heroes::tiny::data::{
     TINY_AVALANCHE_V, TINY_GROW_V, TINY_TOSS_TREE_V, TINY_TOSS_V, TINY_TREE_CHANNEL_V,
     TINY_TREE_GRAB_V,
@@ -794,7 +794,8 @@ impl World {
         for enemy in self.enemy_area_targets(proj.caster, proj.dest, proj.splash_radius, true) {
             // Tree Throw's unit target receives the attack. Its surrounding units
             // (and the point-targeted throws) receive the physical splash.
-            if proj.ability == Ab::TINY_TOSS_TREE && proj.target_unit == Some(enemy)
+            if proj.ability == Ab::TINY_TOSS_TREE
+                && proj.target_unit == Some(enemy)
                 && self.stats.get(proj.caster).is_some()
             {
                 self.perform_instant_attack(InstantAttackSpec {

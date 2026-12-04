@@ -1009,7 +1009,13 @@ impl World {
         if !broken {
             self.come_due(entity, &mut action, &stats, carry, held);
         }
-        if !matches!(action.state, ActionState::Attack { phase: ActionPhase::Before { .. }, .. }) {
+        if !matches!(
+            action.state,
+            ActionState::Attack {
+                phase: ActionPhase::Before { .. },
+                ..
+            }
+        ) {
             self.attack_windup.remove(entity);
         }
         self.action.insert(entity, action);
@@ -1396,7 +1402,9 @@ impl World {
         target: Entity,
         stats: &Stats,
     ) -> bool {
-        let petrify = self.attack_windup.remove(entity)
+        let petrify = self
+            .attack_windup
+            .remove(entity)
             .filter(|windup| windup.target == target)
             .map(|windup| windup.petrify);
         let Some(slot) = action.orb.take() else {

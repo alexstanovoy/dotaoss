@@ -460,7 +460,10 @@ fn mana_void_keeps_fractional_missing_mana_through_resistance() {
     fx.world.mana.get_mut(fx.foe).unwrap().mana = target.max_mana - missing;
     let before = fx.hp(fx.foe);
 
-    assert!(fx.world.cast_mana_void(fx.hero, 0, Target::Unit(wire_id(fx.foe))));
+    assert!(
+        fx.world
+            .cast_mana_void(fx.hero, 0, Target::Unit(wire_id(fx.foe)))
+    );
     let hit = fx.world.hits.pop_front().expect("Mana Void queues its hit");
     fx.world.resolve_single_hit_now(hit);
 
@@ -469,7 +472,10 @@ fn mana_void_keeps_fractional_missing_mana_through_resistance() {
     let loss = missing.mul_ratio(10_000 - target.magic_resist_bp, 10_000);
     assert_eq!(before - fx.hp(fx.foe), loss);
     let report = (loss.raw + Fixed::ONE.raw - 1) / Fixed::ONE.raw;
-    assert_eq!(dealt_over(&mut fx.world, 1, fx.foe, AbilityId::MANA_VOID), report);
+    assert_eq!(
+        dealt_over(&mut fx.world, 1, fx.foe, AbilityId::MANA_VOID),
+        report
+    );
 }
 
 #[test]

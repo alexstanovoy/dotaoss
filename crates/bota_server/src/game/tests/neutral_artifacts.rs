@@ -1160,7 +1160,11 @@ fn artifact09_weighted_dice_real_swings_roll_damage_twice_through_world_tick() {
     assert!(stats.damage_spread > 0);
     let span = u32::try_from(stats.damage_spread + 1).expect("span");
     // The target is a level-one Shadow Fiend with 25/6 armor.
-    let report = |roll| bota_core::Damage::whole(stats.damage + roll).ratio(100, 125).ceil();
+    let report = |roll| {
+        bota_core::Damage::whole(stats.damage + roll)
+            .ratio(100, 125)
+            .ceil()
+    };
     give(
         &mut world,
         RADIANT,
@@ -1488,7 +1492,9 @@ fn brick_flies_and_lands_a_physical_packet_ticks_after_the_cast() {
     assert_eq!(
         amount,
         // Dire's Shadow Fiend starts at 25/6 armor.
-        bota_core::Damage::whole(value(item, "damage")).ratio(100, 125).ceil()
+        bota_core::Damage::whole(value(item, "damage"))
+            .ratio(100, 125)
+            .ceil()
     );
 }
 

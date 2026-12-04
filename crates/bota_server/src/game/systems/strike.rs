@@ -480,14 +480,18 @@ impl World {
 
     pub(super) fn capture_attack_windup(&mut self, by: Entity, target: Entity) {
         let below = self.abilities.get(by).is_some_and(|book| {
-            book.slots.iter().any(|slot| slot.id == NeutralAbility::Petrify.id() && slot.level > 0)
+            book.slots
+                .iter()
+                .any(|slot| slot.id == NeutralAbility::Petrify.id() && slot.level > 0)
         });
         if below {
-            let Spell::Strike(Strike::Petrify { below_pct, .. }) = *NeutralAbility::Petrify.spell() else {
+            let Spell::Strike(Strike::Petrify { below_pct, .. }) = *NeutralAbility::Petrify.spell()
+            else {
                 unreachable!("Petrify declares its health threshold");
             };
             let petrify = self.below_petrify_threshold(by, below_pct);
-            self.attack_windup.insert(by, AttackWindup { target, petrify });
+            self.attack_windup
+                .insert(by, AttackWindup { target, petrify });
         }
     }
 
@@ -557,7 +561,10 @@ impl World {
             base_damage = (i64::from(base_damage) * i64::from(spec.damage_scale_bp)
                 / i64::from(rules::NOMINAL_BP)) as i32;
         }
-        (base_damage.saturating_add(spec.post_scale_bonus_damage), None)
+        (
+            base_damage.saturating_add(spec.post_scale_bonus_damage),
+            None,
+        )
     }
 
     fn instant_swing(
@@ -626,12 +633,19 @@ impl World {
             &mut laid,
         );
         if let Some(base) = exact_base {
-            let exact = base.percent(boost.crit_pct).saturating_add(bota_core::Damage::whole(
-                boost.marksmanship_bonus + bonus,
-            ));
-            let exact = if self.structure(target) { exact } else { exact.percent(class_pct) };
+            let exact = base
+                .percent(boost.crit_pct)
+                .saturating_add(bota_core::Damage::whole(boost.marksmanship_bonus + bonus));
+            let exact = if self.structure(target) {
+                exact
+            } else {
+                exact.percent(class_pct)
+            };
             damage = exact.floor();
-            riders.damage_fraction = exact.subtract(bota_core::Damage::whole(damage)).health().raw as u16;
+            riders.damage_fraction = exact
+                .subtract(bota_core::Damage::whole(damage))
+                .health()
+                .raw as u16;
         }
         let proc_pct = if self.structure(spec.target) {
             100
@@ -1658,7 +1672,12 @@ impl World {
         false
     }
 
-    fn attack_reaction_allowed(&self, by: Entity, on: Entity, policy: AttackReactionPolicy) -> bool {
+    fn attack_reaction_allowed(
+        &self,
+        by: Entity,
+        on: Entity,
+        policy: AttackReactionPolicy,
+    ) -> bool {
         if (policy.living_source && !self.alive(by))
             || (policy.living_target && !self.alive(on))
             || (policy.gates_on_break && self.broken(by))
@@ -1823,7 +1842,8 @@ impl World {
                 self.on_attack_landed_faceless_void(by, on, time_lock_depth);
                 self.on_attack_landed_furion(by, on);
                 if self.attack_reaction_allowed(by, on, FEAST)
-                    && let Some(factor) = self.attack_lifesteal_factor(by, on, blow.dealt_damage.ceil())
+                    && let Some(factor) =
+                        self.attack_lifesteal_factor(by, on, blow.dealt_damage.ceil())
                 {
                     self.on_attack_landed_night_stalker(blow, factor);
                 }
@@ -2430,9 +2450,12 @@ impl World {
                 let hero = self.kind.get(given.on) == Some(&UnitKind::Hero);
                 self.lay_debuff(given, ticks_of_ms(if hero { hero_ms } else { other_ms }));
             }
-            Strike::Petrify { below_pct, ms, .. } => {
-                self.petrify(given, below_pct, at_level(&ms, given.level), petrify_at_windup)
-            }
+            Strike::Petrify { below_pct, ms, .. } => self.petrify(
+                given,
+                below_pct,
+                at_level(&ms, given.level),
+                petrify_at_windup,
+            ),
             Strike::Crit { .. }
             | Strike::Splash { .. }
             | Strike::Bash { .. }
@@ -2519,9 +2542,12 @@ impl World {
     }
 
     fn below_petrify_threshold(&self, by: Entity, below_pct: i32) -> bool {
-        self.stats.get(by).zip(self.health.get(by)).is_some_and(|(stats, health)| {
-            i64::from(health.hp.raw) * 100 < i64::from(stats.max_hp.raw) * i64::from(below_pct)
-        })
+        self.stats
+            .get(by)
+            .zip(self.health.get(by))
+            .is_some_and(|(stats, health)| {
+                i64::from(health.hp.raw) * 100 < i64::from(stats.max_hp.raw) * i64::from(below_pct)
+            })
     }
 
     /// A blow off its wait, begun below `below_pct` of the bearer's health,

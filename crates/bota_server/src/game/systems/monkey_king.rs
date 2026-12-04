@@ -14,8 +14,7 @@ use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
     Candidates, CooldownAdjust, DamageSourceClass, HitEffect, InstantAttackSpec, Landed, Modifier,
-    Push,
-    RemovalReason, World,
+    Push, RemovalReason, World,
 };
 use bota_core::heroes::monkey_king::data::{
     MONKEY_KING_BOUNDLESS_STRIKE_V, MONKEY_KING_JINGU_MASTERY_V, MONKEY_KING_MISCHIEF_V,
@@ -1060,8 +1059,7 @@ impl World {
             if matches!(
                 self.classify_damage_source(blow.source, victim),
                 DamageSourceClass::HostileHero | DamageSourceClass::HostilePlayerControlled
-            )
-                && !self.is_tree_perched(victim)
+            ) && !self.is_tree_perched(victim)
                 && self.carried_level(victim, AbilityId::TREE_DANCE) > 0
             {
                 let cd = self.lv_ticks(victim, &MONKEY_KING_TREE_DANCE_V.jump_damage_cooldown, 0);
