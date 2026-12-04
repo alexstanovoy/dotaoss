@@ -676,6 +676,7 @@ fn project_view_inner(
         }
         if entry.target.is_none() {
             entry.held_for = None;
+            entry.engaged = false;
         }
         if entry.swing.is_some_and(|s| {
             !visible_units.contains(&s.target) && !visible_objects.contains(&s.target)
@@ -2469,6 +2470,7 @@ mod tests {
                 returning: false,
                 held_for: Some(5),
                 draw_wait: Some(15),
+                engaged: true,
             }],
             tethers: vec![TetherView {
                 id: EntityId {

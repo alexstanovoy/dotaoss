@@ -826,6 +826,7 @@ fn fighting(base: &WorldView) -> WorldView {
         returning: false,
         held_for: Some(0),
         draw_wait: None,
+        engaged: false,
     }];
     view
 }

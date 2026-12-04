@@ -427,6 +427,7 @@ pub fn aggro_view(idx: u32) -> AggroView {
         returning: false,
         held_for: Some(52),
         draw_wait: Some(72),
+        engaged: true,
     }
 }
 

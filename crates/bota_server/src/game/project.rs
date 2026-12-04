@@ -649,11 +649,12 @@ impl World {
         // A hold is on the target: of one the view does not carry, nothing
         // is told. An enemy hero's attack target and any enemy/neutral windup
         // swing are withheld from the opposing side.
-        let target = (own || kind != UnitKind::Hero)
+        let told = (own || kind != UnitKind::Hero)
             .then_some(held)
             .flatten()
-            .filter(|on| self.carried(viewer, *on))
-            .map(wire_id);
+            .filter(|on| self.carried(viewer, *on));
+        let target = told.map(wire_id);
+        let engaged = told.is_some_and(|on| self.engaged_on(entity, on));
         let held_for = target.map(|_| lane.map_or(0, |ai| ai.keep_until.saturating_sub(self.tick)));
         let swing = own
             .then_some(swing)
@@ -674,7 +675,22 @@ impl World {
             returning,
             held_for,
             draw_wait,
+            engaged,
         })
+    }
+
+    /// Whether a unit set on `held` has begun to swing at it and keeps to it: during a swing at it, and between two
+    /// swings while it stands in reach. A unit that walks up to its target, or whose last swing was at another, has not
+    /// (Dota 7.42a names an attack target from the frame the swing starts, never during the walk).
+    fn engaged_on(&self, entity: Entity, held: Entity) -> bool {
+        let Some(action) = self.action.get(entity) else {
+            return false;
+        };
+        match action.state {
+            ActionState::Attack { target, .. } => target == held,
+            ActionState::Ready => action.attack_cooldown > 0 && self.in_reach(entity, held),
+            ActionState::CastAbility { .. } | ActionState::UseItem { .. } => false,
+        }
     }
 
     /// The swing an entity has in its windup: whom at, and in how many ticks

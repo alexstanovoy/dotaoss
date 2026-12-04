@@ -495,6 +495,12 @@ pub struct AggroView {
     /// its own). For a tower: ticks before an enemy hero's attack order may
     /// draw it again. Zero when the next one does, and for anything else.
     pub draw_wait: Option<u32>,
+    /// Whether the unit has begun to swing at [`target`](Self::target), as
+    /// opposed to walking up to it: from the start of its first swing until
+    /// the target dies or the unit is set on another, the recovery and the
+    /// wait between swings included. Dota names a unit's attack target
+    /// exactly then. False when `target` is absent. Last on the wire.
+    pub engaged: bool,
 }
 
 /// A missile in flight, or what an ability shows where it stands, that the

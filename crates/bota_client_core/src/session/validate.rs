@@ -190,6 +190,9 @@ fn withheld(view: &WorldView) -> Result<(), SessionError> {
         if entry.target.is_none() && entry.held_for.is_some() {
             return Err(SessionError::Stream("a hold on nobody in view is told"));
         }
+        if entry.target.is_none() && entry.engaged {
+            return Err(SessionError::Stream("an attack on nobody in view is told"));
+        }
     }
     let Some(team) = view.viewer else {
         return Ok(());

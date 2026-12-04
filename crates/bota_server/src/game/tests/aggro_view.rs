@@ -149,6 +149,45 @@ fn a_swing_strikes_on_the_tick_the_wire_said() {
 }
 
 #[test]
+fn a_unit_is_engaged_on_its_target_only_from_the_first_swing_on() {
+    let mut world = World::new();
+    let creep = thinking_creep(&mut world, Vec2::from_ints(5000, 5000));
+    let prey = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5450, 5000));
+    world.settle();
+    let mut walked = 0;
+    let mut swung = false;
+    for tick in 0..240 {
+        world.step();
+        let Some(entry) = told_of(&received(&world, None), creep) else {
+            continue;
+        };
+        assert_eq!(
+            entry.target,
+            Some(wire_id(prey)),
+            "tick {tick}: the creep is set on its prey throughout"
+        );
+        if entry.swing.is_some() {
+            swung = true;
+        }
+        match swung {
+            false => {
+                assert!(
+                    !entry.engaged,
+                    "tick {tick}: a creep walking up to its prey is not engaged on it"
+                );
+                walked += 1;
+            }
+            true => assert!(
+                entry.engaged,
+                "tick {tick}: once swung, engaged also between the swings"
+            ),
+        }
+    }
+    assert!(walked > 0, "the prey stood out of reach at first");
+    assert!(swung, "the creep walked up and swung within eight seconds");
+}
+
+#[test]
 fn a_target_in_the_fog_is_never_named() {
     let mut world = World::new();
     let creep = thinking_creep(&mut world, Vec2::from_ints(5000, 5000));

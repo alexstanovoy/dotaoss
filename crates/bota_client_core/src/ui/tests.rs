@@ -632,6 +632,7 @@ fn a_view_of_extreme_numbers_is_taken_in_without_overflow() {
         returning: false,
         held_for: Some(0),
         draw_wait: Some(0),
+        engaged: false,
     }];
     app.handle(bota_proto::ServerMsg::Snapshot { view });
     assert!(app.lost, "a swing that far out is refused, not overflowed");
