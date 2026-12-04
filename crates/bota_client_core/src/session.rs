@@ -1063,6 +1063,17 @@ impl ClientSession {
             .or_else(|| self.memory.hero_of(slot))
     }
 
+    /// The courier a seat last had, whether or not it stands: a courier lying dead is no unit of the view, yet it is
+    /// the same unit when it stands again.
+    pub fn courier_of(&self, slot: SlotId) -> Option<EntityId> {
+        let view = self.current.as_ref()?;
+        view.units
+            .iter()
+            .find(|unit| unit.kind == bota_proto::UnitKind::Courier && unit.owner == Some(slot))
+            .map(|unit| unit.id)
+            .or_else(|| self.memory.courier_of(slot))
+    }
+
     /// Recent visible events in stream order.
     /// Attack launches are retained on `EntityTrack::last_attack_launched` instead.
     #[inline]

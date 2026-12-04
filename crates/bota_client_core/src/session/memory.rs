@@ -146,6 +146,16 @@ impl BodyMemory {
             .find(|held| held.unit.owner == Some(slot) && held.role == BodyRole::PrimaryHero)
             .map(|held| held.unit.id)
     }
+
+    /// The courier body last kept for a seat.
+    pub(crate) fn courier_of(&self, slot: SlotId) -> Option<EntityId> {
+        self.bodies
+            .iter()
+            .find(|held| {
+                held.unit.owner == Some(slot) && held.role == BodyRole::Kind(UnitKind::Courier)
+            })
+            .map(|held| held.unit.id)
+    }
 }
 
 #[cfg(test)]
@@ -304,6 +314,47 @@ mod tests {
         });
         assert_eq!(mem.hero_of(SlotId(0)), Some(main_id));
         assert_ne!(mem.hero_of(SlotId(0)), Some(ill_id));
+    }
+
+    fn courier_unit(idx: u32, slot: SlotId, team: Team) -> UnitView {
+        UnitView {
+            kind: UnitKind::Courier,
+            hero: None,
+            ..hero_unit(idx, slot, team, false)
+        }
+    }
+
+    #[test]
+    fn courier_out_of_view_stays_named_for_its_seat_until_the_seat_shows_another() {
+        let mut mem = BodyMemory::default();
+        let courier = EntityId {
+            idx: 30,
+            generation: 1,
+        };
+        let view = |tick, units| WorldView {
+            tick,
+            viewer: Some(Team::Radiant),
+            units,
+            players: vec![player(SlotId(0), Team::Radiant, None)],
+            ..Default::default()
+        };
+        mem.fold(&view(10, vec![courier_unit(30, SlotId(0), Team::Radiant)]));
+        assert_eq!(mem.courier_of(SlotId(0)), Some(courier), "in view");
+
+        // The courier falls: no view shows it for the whole wait, however long.
+        mem.fold(&view(10_000, Vec::new()));
+        assert_eq!(mem.courier_of(SlotId(0)), Some(courier), "lying dead");
+        assert_eq!(mem.courier_of(SlotId(1)), None, "another seat's");
+
+        let fresh = EntityId {
+            idx: 31,
+            generation: 1,
+        };
+        mem.fold(&view(
+            20_000,
+            vec![courier_unit(31, SlotId(0), Team::Radiant)],
+        ));
+        assert_eq!(mem.courier_of(SlotId(0)), Some(fresh), "replaced");
     }
 
     #[test]
