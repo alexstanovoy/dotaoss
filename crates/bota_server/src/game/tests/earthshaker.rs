@@ -1,6 +1,6 @@
 //! Earthshaker (`npc_dota_hero_earthshaker`) Dota 7.42 end-to-end tests.
 
-use bota_core::{ModifierKind, Odds, Talent, rules, slugger_body_damage};
+use bota_core::{ModifierKind, Odds, Talent, rules};
 use bota_proto::{DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
 
 use crate::game::{Dispel, DispelPower, Entity, Hit, World, wire_id};
@@ -380,13 +380,9 @@ fn slugger_launches_slain_body_and_respects_break() {
     // Flying body travels 400 units at 1600 u/s (~8 ticks).
     let dealt = fx.step_damage(15, fx.foe);
 
-    // Expected Slugger creep damage at hero level 1: (27 + 3*1) + 7% of creep_max_hp, after foe's MR.
-    let raw = slugger_body_damage(1, false, creep_max_hp);
-    let expected = on_pudge(raw);
-    assert!(
-        (expected - 4..=expected).contains(&dealt),
-        "expected ~{expected} Slugger flying-body damage (raw {raw}), got {dealt}"
-    );
+    // Slugger at level 1 sends a whole damage packet of 27 + 3 + floor(550 × 7%) = 68.
+    // Pudge's 27% magic resistance leaves 49.64, which reports as 50.
+    assert_eq!(dealt, 50, "Slugger flying-body damage");
 
     // Break suppresses Slugger on kill.
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 100);

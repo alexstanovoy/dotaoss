@@ -3798,6 +3798,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fractional_damage_reports_round_up_without_rounding_health_loss() {
+        let target = World::new().spawn();
+        let hit = Hit::spell(
+            None,
+            None,
+            target,
+            25,
+            DamageKind::Magical,
+            rules::NOMINAL_BP,
+        );
+        // Frostbite deals 25 per beat. With 27% resistance, each beat takes 18.25 HP.
+        let taken = stacked_damage(hit, None).mitigate(DamageKind::Magical, Fixed::ZERO, 2700);
+        let start = Fixed::from_int(300);
+        let mut hp = start;
+        for beat in 1..=12 {
+            let loss = landed_health_loss(hit, hp, taken, Damage::ZERO, false);
+            assert_eq!(loss.applied, 19, "damage reported for beat {beat}");
+            hp -= loss.lost;
+        }
+        assert_eq!(start - hp, Fixed::from_int(219), "total health lost");
+    }
+
+    #[test]
     fn structure_attack_rounds_once_after_class_and_armor() {
         let target = World::new().spawn();
         let mut blow = Hit::spell(
@@ -3814,6 +3837,7 @@ mod tests {
             stacked_damage(blow, None).mitigate(DamageKind::Physical, Fixed::from_int(10), 0);
         let loss = landed_health_loss(blow, Fixed::from_int(100), taken, taken, false);
         assert_eq!(loss.applied, 4, "ceil(7 × 0.7 ÷ 1.6)");
+        assert_eq!(loss.lost, Fixed::from_int(4));
     }
 
     #[test]
