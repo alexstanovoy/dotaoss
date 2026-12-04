@@ -78,12 +78,14 @@ pub fn item_stock(
 }
 
 impl crate::EntityTrack {
-    /// A currently observed attack target. O(1); the folded aggro record names visible units only.
+    /// A currently observed attack target: the unit it has begun to swing at, not one it only walks up to. O(1); the
+    /// folded aggro record names visible units only.
     pub fn attack_target(&self) -> Option<bota_proto::EntityId> {
         if !self.visible || self.unit.hp <= 0 {
             return None;
         }
-        self.fight.and_then(|fight| fight.target)
+        self.fight
+            .and_then(|fight| fight.target.filter(|_| fight.engaged))
     }
 }
 /// O(1) linear prediction from observed displacement. Before a second sample the observed
