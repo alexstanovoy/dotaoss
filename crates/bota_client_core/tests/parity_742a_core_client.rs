@@ -476,11 +476,14 @@ fn client_flying_courier_go_to_secret_shop_uses_740_hidden_offset() {
         panic!("expected Order::Move to position, got {:?}", issued.order);
     };
 
-    let dx = dest.x.to_int() - radiant_secret.x.to_int();
-    let dy = dest.y.to_int() - radiant_secret.y.to_int();
-    assert!(
-        (dx - (-314)).abs() <= 20 && (dy - 100).abs() <= 20,
-        "COUR-08: flying Radiant courier must target hidden secret shop offset (-314, +100) from {radiant_secret:?}, got offset ({dx}, {dy}) at {dest:?}"
+    // 7.42a's `CDOTA_Ability_Courier_GoToSecretShop` parks a Radiant flyer at (-314.23, +100.24).
+    assert_eq!(
+        dest - radiant_secret,
+        bota_proto::Vec2 {
+            x: bota_proto::Fixed::from_ratio(-31_423, 100),
+            y: bota_proto::Fixed::from_ratio(10_024, 100),
+        },
+        "COUR-08: flying Radiant courier must target the hidden secret shop offset from {radiant_secret:?}"
     );
 }
 
