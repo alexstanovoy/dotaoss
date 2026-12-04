@@ -1,3 +1,7 @@
+#![allow(
+    clippy::float_arithmetic,
+    reason = "the 30 Hz tick clock the expected seconds are derived from"
+)]
 //! The clocks a script reads: `DotaTime()` is the match clock less the horn, `GameTime()` and `RealTime()` count ticks.
 
 use crate::support;

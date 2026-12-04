@@ -1,7 +1,7 @@
 use bota_client_core::{ClientSession, IssuedOrder, VelocityEstimate};
 use bota_proto::{
-    AbilityView, EntityId, HeroId, ItemSlot, ItemView, Kit, SlotId, StockView, TalentView, Team,
-    UnitView,
+    AbilityView, Audience, Body, EntityId, HeroId, ItemSlot, ItemView, Kit, PingAt, PingKind,
+    SlotId, Speaker, StockView, TalentView, Team, UnitView,
 };
 use luagee::{LuaError, TableId, Value, Vm};
 
@@ -123,6 +123,16 @@ pub(crate) struct KnownUnit {
     pub direction_history: bota_client_core::DirectionHistory,
 }
 
+/// The latest ping a teammate's seat made, as this seat heard it.
+pub(crate) struct HeardPing {
+    pub from: SlotId,
+    /// The tick the sender was watching when it spoke.
+    pub tick: u32,
+    pub normal: bool,
+    /// Where it points; none for a ping at a unit the session no longer tracks.
+    pub at: Option<bota_proto::Vec2>,
+}
+
 pub(crate) struct AttackFact {
     pub tick: u32,
     pub source: EntityId,
@@ -163,6 +173,8 @@ pub(crate) struct Snapshot {
     pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
     pub projectiles: Vec<bota_proto::ProjectileView>,
     pub teleports: Vec<bota_proto::TeleportView>,
+    /// At most one per teammate seat.
+    pub pings: Vec<HeardPing>,
     pub runes: Vec<bota_proto::RuneView>,
     pub loot: Vec<bota_proto::LootView>,
     pub lairs: Vec<bota_proto::LairView>,
@@ -189,6 +201,7 @@ impl Snapshot {
             .current()
             .ok_or(BindingError::Configuration("a current view is required"))?;
         validate_capture(session, view)?;
+        let units = capture_units(session, view);
         Ok(Self {
             ended: session.ended(),
             statics: session.statics().clone(),
@@ -233,7 +246,8 @@ impl Snapshot {
             runes: visible_runes(session.team(), view),
             loot: visible_loot(session.team(), view),
             lairs: view.lairs.clone(),
-            units: capture_units(session, view),
+            pings: capture_pings(session, &units),
+            units,
         })
     }
 }
@@ -349,6 +363,39 @@ fn capture_unit(view: &bota_proto::WorldView, track: &bota_client_core::EntityTr
     }
 }
 
+/// The latest ping of each teammate seat among the pings and calls this seat heard last, newest first.
+fn capture_pings(session: &ClientSession, units: &[KnownUnit]) -> Vec<HeardPing> {
+    let mut latest: Vec<HeardPing> = Vec::new();
+    for heard in session.recent_team_lines().rev() {
+        let (Speaker::Seat(from), Body::Ping(ping), Audience::Team, Some(tick)) =
+            (&heard.from, &heard.line.body, heard.line.to, heard.tick)
+        else {
+            continue;
+        };
+        let teammate = session
+            .statics()
+            .pick(*from)
+            .is_some_and(|pick| pick.team == session.team());
+        if !teammate || latest.iter().any(|known| known.from == *from) {
+            continue;
+        }
+        let at = match ping.at {
+            PingAt::Spot(spot) => Some(spot),
+            PingAt::Unit(id) => units
+                .binary_search_by_key(&id, |known| known.unit.id)
+                .ok()
+                .map(|at| units[at].unit.pos),
+        };
+        latest.push(HeardPing {
+            from: *from,
+            tick,
+            normal: ping.kind == PingKind::Regular,
+            at,
+        });
+    }
+    latest
+}
+
 fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Option<usize> {
     fn rows<T>(rows: usize) -> Option<usize> {
         rows.checked_mul(std::mem::size_of::<T>())
@@ -368,6 +415,7 @@ fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Opti
         .checked_add(rows::<bota_proto::LairView>(view.lairs.len())?)?
         .checked_add(rows::<bota_proto::ProjectileView>(view.projectiles.len())?)?
         .checked_add(rows::<bota_proto::TeleportView>(view.teleports.len())?)?
+        .checked_add(rows::<HeardPing>(session.recent_team_lines().count())?)?
         .checked_add(rows::<u32>(view.felled_trees.len())?)?
         .checked_add(rows::<bota_proto::Vec2>(view.planted_trees.len())?)?;
     let bytes = view.players.iter().try_fold(bytes, |bytes, player| {

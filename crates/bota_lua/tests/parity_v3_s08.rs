@@ -9,7 +9,6 @@ use bota_proto::{
 };
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_received_teammate_ping_is_returned_on_that_players_lua_handle() {
     let (mut local, opening) = support::opening(&[Team::Radiant, Team::Radiant, Team::Dire]);
     let mut sessions = support::sessions(opening, &[HeroId::SHADOW_FIEND; 3]);
@@ -77,7 +76,6 @@ fn a_received_teammate_ping_is_returned_on_that_players_lua_handle() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dota_time_follows_the_match_clock_after_a_clock_advance() {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);

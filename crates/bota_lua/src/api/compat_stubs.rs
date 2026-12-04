@@ -108,16 +108,43 @@ fn incoming_teleports(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usiz
     vm.results(&[Value::Table(table)])
 }
 
+/// The latest ping the unit's player made that this seat heard. A player who made none, a unit of no teammate and a
+/// ping at a unit no longer tracked read the empty ping, as Dota reads a player who never pinged.
 fn most_recent_ping(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    let _ = context.receiver(vm, args)?;
-    vm.charge_fuel(16)?;
+    let unit = context.receiver(vm, args)?;
+    let state = context.state.borrow();
+    let snapshot = state.snapshot.as_ref();
+    vm.charge_fuel(
+        16 + snapshot.map_or(0, |snapshot| {
+            (snapshot.players.len() + snapshot.pings.len()) as u64
+        }),
+    )?;
+    let heard = snapshot.and_then(|snapshot| {
+        let player = snapshot
+            .players
+            .iter()
+            .find(|player| player.unit == Some(unit) && player.team == snapshot.team)?;
+        let ping = snapshot
+            .pings
+            .iter()
+            .find(|ping| ping.from == player.slot)?;
+        Some((ping, ping.at?, players::engine_id(snapshot, player.slot)?))
+    });
+    let (location, time, player_id, normal) = match heard {
+        Some((ping, at, id)) => (
+            context.vectors.location(vm, at)?,
+            seconds(ping.tick),
+            f64::from(id),
+            ping.normal,
+        ),
+        None => (context.vectors.value(vm, [0.0; 3])?, -1.0, -1.0, false),
+    };
     let table = vm.new_table()?;
-    let loc = context.vectors.value(vm, [0.0; 3])?;
     for (name, val) in [
-        (&b"location"[..], loc),
-        (b"time", Value::Number(-1.0)),
-        (b"player_id", Value::Number(-1.0)),
-        (b"normal_ping", Value::Boolean(false)),
+        (&b"location"[..], location),
+        (b"time", Value::Number(time)),
+        (b"player_id", Value::Number(player_id)),
+        (b"normal_ping", Value::Boolean(normal)),
     ] {
         vm.raw_set_field(table, name, val)?;
     }

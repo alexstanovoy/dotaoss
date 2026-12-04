@@ -41,6 +41,9 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     state.borrow_mut().snapshot = Some(snapshot);
     let vectors = vector::install(&mut lua).expect("vectors");
     install(&mut lua, state.clone(), vectors).expect("API");
+    if name == "GetMostRecentPing" {
+        install_workshop_extensions(&mut lua, state.clone()).expect("Workshop API");
+    }
     lua.collect().expect("setup collection");
     let (function, args) = query_call(
         &mut lua,
@@ -291,6 +294,13 @@ fn constant_work_queries_charge_a_fixed_minimum_for_their_host_work() {
     ] {
         assert_budget(name, host_work);
     }
+}
+
+#[test]
+fn most_recent_ping_pays_for_each_roster_seat_it_scans() {
+    // 16 and one for each of the two seats of the match, plus the 36 the interpreter charges for the table it fills; no
+    // ping is kept here.
+    assert_budget("GetMostRecentPing", 54);
 }
 
 #[test]

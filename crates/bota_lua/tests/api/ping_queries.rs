@@ -1,3 +1,7 @@
+#![allow(
+    clippy::float_arithmetic,
+    reason = "the 30 Hz tick clock a ping is stamped on, as seconds"
+)]
 //! `GetMostRecentPing` on a player's handle: the latest ping that player made, as this seat heard it.
 
 use crate::support;

@@ -139,15 +139,25 @@ fn read_global(
     let value = match name {
         "DotaTime" | "GameTime" | "RealTime" => {
             vm.charge_fuel(super::CALL_FUEL)?;
+            // The match clock, which cheats move (`-startgame`), less the horn; the other two count the ticks received,
+            // the clock buyback times and the last attack are told on.
             let (tick, horn) = if let Some(snapshot) = &state.snapshot {
-                (snapshot.tick, snapshot.horn)
+                if name == "DotaTime" {
+                    (snapshot.game_tick, snapshot.horn)
+                } else {
+                    (snapshot.tick, 0)
+                }
             } else if state.selecting && state.selection_lobby.is_some() {
-                (state.selection_tick, super::world::SELECTION_TICKS)
+                let horn = if name == "DotaTime" {
+                    super::world::SELECTION_TICKS
+                } else {
+                    0
+                };
+                (state.selection_tick, horn)
             } else {
                 return Err(vm.error("a current view is required"));
             };
-            let offset = if name == "DotaTime" { horn } else { 0 };
-            Value::Number(dota_time(tick, offset))
+            Value::Number(dota_time(tick, horn))
         }
         "GetSelectedHeroName" => {
             let player = bounded_integer(vm, args, 0, 0, 9)?;
