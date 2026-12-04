@@ -1162,6 +1162,46 @@ mod tests {
     }
 
     #[test]
+    fn move_to_a_shop_entity_walks_to_the_shop() {
+        // A right-click on a shop or the neutral stash names an entity that is not a unit.
+        let shop = 77;
+        let mut decoder = OrderDecoder::new();
+        let mut coverage = OrderCoverage::default();
+        let context = OrderContext {
+            slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            hero_of_slot: &|_| Some((100, HeroId::AXE)),
+            entity_id_of_index: &|idx| (idx != shop).then_some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|idx| (idx == shop).then(|| Vec2::from_ints(4000, 9000)),
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|_| None,
+            item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        let mut message = SpectatorUnitOrders::decode(&[]).expect("empty order");
+        message.entindex = Some(2);
+        message.order_type = Some(unit_orders::MOVE_TO_TARGET);
+        message.target_index = Some(shop as i32);
+        decoder.on_message(&message, &context, &mut coverage);
+        assert_eq!(
+            coverage.unmapped_total, 0,
+            "{:?}",
+            coverage.unmapped_by_reason
+        );
+        let orders = decoder.drain_tick();
+        assert_eq!(orders.len(), 1);
+        assert_eq!(
+            orders[0].order,
+            Order::Move {
+                target: Target::Pos(Vec2::from_ints(4000, 9000))
+            }
+        );
+    }
+
+    #[test]
     fn move_item_proto3_default_target_zero_maps_to_slot_zero() {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
