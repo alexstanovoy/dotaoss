@@ -93,6 +93,7 @@ tests = [{ crate = "bota_replay" }]
 [[group]]
 name = "lua"
 about = "Lua API, scoped scheduling, native deadlines, confined loading and complete matches"
+paths = ["crates/bota_lua/tests/parity_v3_s08.rs"]
 tests = [{ crate = "bota_lua", features = ["local-arena"] }]
 
 [[group]]
@@ -108,6 +109,7 @@ tests = [{ crate = "bota_gym", args = ["--include-ignored"] }]
 [[group]]
 name = "brp_from_dem"
 about = "Source 2 .dem to bota .brp converter: unit, determinism, fuzz/corruption and roundtrip checks"
+paths = ["crates/bota_brp_from_dem/tests/parity_v3_s03.rs"]
 tests = [{ crate = "bota_brp_from_dem" }]
 
 [[group]]
