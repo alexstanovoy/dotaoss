@@ -201,9 +201,9 @@ fn lost(events: &[crate::game::Event], target: Entity) -> i32 {
     events
         .iter()
         .filter_map(|event| match event.kind() {
-            bota_proto::EventKind::Damaged { target: on, amount, .. } if on == wire_id(target) => {
-                Some(amount)
-            }
+            bota_proto::EventKind::Damaged {
+                target: on, amount, ..
+            } if on == wire_id(target) => Some(amount),
             _ => None,
         })
         .sum()

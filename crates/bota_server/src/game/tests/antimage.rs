@@ -24,7 +24,12 @@ fn mp(fx: &HeroTestFixture, unit: Entity) -> Fixed {
 }
 
 /// The health `target` loses to `ability` over the next `ticks` ticks.
-fn dealt_over(world: &mut crate::game::World, ticks: u32, target: Entity, ability: AbilityId) -> i32 {
+fn dealt_over(
+    world: &mut crate::game::World,
+    ticks: u32,
+    target: Entity,
+    ability: AbilityId,
+) -> i32 {
     let target = wire_id(target);
     (0..ticks)
         .flat_map(|_| world.advance_trusted(&[]))
@@ -359,7 +364,11 @@ fn assert_counterspell_reflection(fx: &mut HeroTestFixture, lion: Entity) {
     fx.step(1);
     assert!(fx.has_effect(fx.hero, EffectId::COUNTERSPELL));
     let cd = fx.world.abilities.get(fx.hero).unwrap().slots[usize::from(COUNTERSPELL)].cooldown;
-    assert_eq!(cd, 90 - 1, "L4 Counterspell CD is 3.0s (90t), one tick after the cast");
+    assert_eq!(
+        cd,
+        90 - 1,
+        "L4 Counterspell CD is 3.0s (90t), one tick after the cast"
+    );
 
     fx.cast(2, 1, Target::Unit(wire_id(fx.hero)));
     fx.step(5);

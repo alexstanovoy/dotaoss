@@ -126,7 +126,10 @@ fn tinker_laser_pure_damage_blind_scepter_shrink_ray_l25_aoe_and_linkens() {
     );
     // 154.8 has no exact Q16.16 form: one raw unit of rounding either way.
     let expected = Fixed::from_int(350) + hp_before.mul_ratio(9, 100);
-    assert!((first_loss - expected).raw.abs() <= 1, "{first_loss} of {expected}");
+    assert!(
+        (first_loss - expected).raw.abs() <= 1,
+        "{first_loss} of {expected}"
+    );
     assert!(fx.has_effect(fx.foe, EffectId::TINKER_LASER_BLIND));
     assert!(fx.has_effect(fx.foe, EffectId::TINKER_SHRINK_RAY));
     assert!(

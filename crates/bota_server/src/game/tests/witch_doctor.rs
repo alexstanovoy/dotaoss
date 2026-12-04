@@ -191,7 +191,11 @@ fn paralyzing_cask_lone_target_no_double_hit_non_disjointable_and_talents() {
     // L15L -3s cooldown (20s -> 17s = 510 ticks), set as the cast point ends 6 ticks after the
     // order: two ticks ago.
     let cd = fx.world.abilities.get(fx.hero).expect("book").slots[usize::from(Q_CASK)].cooldown;
-    assert_eq!(cd, 510 - 2, "L15L talent must cut L1 Cask CD from 600 to 510 ticks");
+    assert_eq!(
+        cd,
+        510 - 2,
+        "L15L talent must cut L1 Cask CD from 600 to 510 ticks"
+    );
 
     fx.order(
         1,

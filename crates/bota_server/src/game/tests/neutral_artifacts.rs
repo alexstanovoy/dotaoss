@@ -366,7 +366,11 @@ fn artifact03_kobold_cup_costs_its_mana_and_waits_its_cooldown() {
     give(&mut world, RADIANT, neutral_use(Target::None));
     let spent = mana - world.mana.get(hero).expect("mana").mana;
     let def = item_def(cup).expect("cup");
-    assert_eq!(spent, Fixed::from_int(def.mana_cost), "its mana cost, from a full pool");
+    assert_eq!(
+        spent,
+        Fixed::from_int(def.mana_cost),
+        "its mana cost, from a full pool"
+    );
     let wait = neutral_stack(&world, hero).cooldown;
     assert_eq!(wait, def.cooldown, "the whole cooldown on the use's tick");
 }

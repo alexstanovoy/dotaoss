@@ -31,7 +31,9 @@ fn grant_shard(world: &mut World, slot: usize) {
 
 /// The events of the next `ticks` ticks.
 fn run(world: &mut World, ticks: u32) -> Vec<crate::game::Event> {
-    (0..ticks).flat_map(|_| world.advance_trusted(&[])).collect()
+    (0..ticks)
+        .flat_map(|_| world.advance_trusted(&[]))
+        .collect()
 }
 
 /// The health `target` lost to `ability` in `events`.

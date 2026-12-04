@@ -339,7 +339,11 @@ fn walrus_kick_scepter_pierces_bkb_knocks_back_and_halves_cd_on_creeps() {
     let cd = f.world.abilities.get(f.hero).unwrap().slots[usize::from(f_slot)].cooldown;
     // `creep_cooldown_reduction_pct` 50 of `AbilityCooldown` 12 s, set as the 0.2 s cast point
     // ends 6 ticks after the order: two ticks ago.
-    assert_eq!(cd, 180 - 2, "Walrus Kick vs creep should halve 12s cooldown to 6s");
+    assert_eq!(
+        cd,
+        180 - 2,
+        "Walrus Kick vs creep should halve 12s cooldown to 6s"
+    );
 }
 
 #[test]

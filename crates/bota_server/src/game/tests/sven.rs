@@ -22,7 +22,6 @@ fn sven_arena(enemy_offset: i32) -> (World, Entity, Entity) {
     hero_arena(HeroId::SVEN, enemy_offset)
 }
 
-
 /// Wrath of God: `bonus_damage_per_str` 0.15 + 0.01 a hero level of the strength, whole points.
 fn wrath(strength: Fixed, level: i32) -> i32 {
     strength.mul_ratio(15 + level, 100).to_int()

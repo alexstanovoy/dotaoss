@@ -40,7 +40,12 @@ fn blow_events(fx: &mut HeroTestFixture, amount: i32) -> Vec<crate::game::Event>
 }
 
 /// The health `target` loses to `ability` over the next `ticks` ticks.
-fn dealt_over(world: &mut crate::game::World, ticks: u32, target: Entity, ability: AbilityId) -> i32 {
+fn dealt_over(
+    world: &mut crate::game::World,
+    ticks: u32,
+    target: Entity,
+    ability: AbilityId,
+) -> i32 {
     let target = wire_id(target);
     (0..ticks)
         .flat_map(|_| world.advance_trusted(&[]))
@@ -246,7 +251,10 @@ fn bloodseeker_blood_rite_delay_pure_damage_silence_bkb_and_talents() {
 
     fx.cast(0, BLOOD_RITE, Target::Pos(foe_pos));
     // Cast point (0.3s = 9 ticks) + halfway through 2.6s (78 tick) delay: no damage or silence yet.
-    assert_eq!(dealt_over(&mut fx.world, 40, fx.foe, AbilityId::BLOOD_RITE), 0);
+    assert_eq!(
+        dealt_over(&mut fx.world, 40, fx.foe, AbilityId::BLOOD_RITE),
+        0
+    );
     assert!(!fx.has_effect(fx.foe, EffectId::SILENCED));
 
     // After full delay: 265 Pure damage + 6s Silence (Basic dispellable).
@@ -292,7 +300,10 @@ fn bloodseeker_blood_rite_delay_pure_damage_silence_bkb_and_talents() {
     fx.world.fill_pools(fx.foe);
     fx.cast(0, BLOOD_RITE, Target::Pos(foe_pos));
     let dmg_tal = dealt_over(&mut fx.world, 105, fx.foe, AbilityId::BLOOD_RITE);
-    assert_eq!(dmg_tal, 365, "`damage` 265 + special_bonus_unique_bloodseeker_2");
+    assert_eq!(
+        dmg_tal, 365,
+        "`damage` 265 + special_bonus_unique_bloodseeker_2"
+    );
     assert!(fx.has_effect(fx.foe, EffectId::SILENCED));
 }
 
@@ -316,7 +327,10 @@ fn bloodseeker_thirst_scaling_uncapped_speed_vision_linger_and_break() {
     // `bonus_movement_speed` 36 + 15 (special_bonus_unique_bloodseeker_4) at or under
     // `max_bonus_pct` 25 health, past the 550 cap.
     assert_eq!(thirst_ms, full_hp_ms.mul_ratio(151, 100));
-    assert!(thirst_ms > Fixed::from_int(550), "Thirst must uncap move speed past 550");
+    assert!(
+        thirst_ms > Fixed::from_int(550),
+        "Thirst must uncap move speed past 550"
+    );
     assert_target_local_reveal(&mut fx, "Thirst");
 
     // Break suppresses Thirst speed AND clears Thirst vision immediately.
@@ -365,7 +379,10 @@ fn bloodseeker_rupture_initial_movement_cap_bkb_linkens_scepter_talent_and_teard
         y: p0.y,
     };
     let move_dmg = dealt_over(&mut fx.world, 10, fx.foe, AbilityId::RUPTURE);
-    assert_eq!(move_dmg, 110, "level 3 `movement_damage_pct` 55 of 200 units");
+    assert_eq!(
+        move_dmg, 110,
+        "level 3 `movement_damage_pct` 55 of 200 units"
+    );
 
     // Teleporting 2000 units (>1300u cap) deals ZERO movement damage!
     let p1 = fx.world.pos(fx.foe).unwrap();
@@ -526,7 +543,10 @@ fn thirst_updates_move_speed_on_application_and_removal() {
     f.world.health.get_mut(f.foe).unwrap().hp = enemy_max * Fixed::from_ratio(1, 5);
     f.world.tick_bloodseeker();
     // Level 4 `bonus_movement_speed` 36, whole at or under `max_bonus_pct` 25 health.
-    assert_eq!(stats_of(&f.world, f.hero).move_speed, base.mul_ratio(136, 100));
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        base.mul_ratio(136, 100)
+    );
 
     f.world.health.get_mut(f.foe).unwrap().hp = enemy_max;
     f.world.tick_bloodseeker();

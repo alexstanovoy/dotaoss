@@ -1088,6 +1088,12 @@ fn divided_we_stand_apportions_flat_item_bonuses_across_meepo_bodies() {
     let expected_mp_r = Fixed { raw: mask.raw / 2 };
     assert_eq!(main_after.hp_regen - main_before.hp_regen, expected_hp_r);
     assert_eq!(clone_after.hp_regen - clone_before.hp_regen, expected_hp_r);
-    assert_eq!(main_after.mana_regen - main_before.mana_regen, expected_mp_r);
-    assert_eq!(clone_after.mana_regen - clone_before.mana_regen, expected_mp_r);
+    assert_eq!(
+        main_after.mana_regen - main_before.mana_regen,
+        expected_mp_r
+    );
+    assert_eq!(
+        clone_after.mana_regen - clone_before.mana_regen,
+        expected_mp_r
+    );
 }
