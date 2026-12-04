@@ -11,7 +11,50 @@ use bota_proto::{
 };
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
-use crate::game::{Dispel, DispelPower, Modifier};
+use crate::game::{Dispel, DispelPower, Entity, Event, Modifier, wire_id};
+use bota_proto::EventKind;
+
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every amount of health `target` lost to damage in `events`.
+fn losses_of(events: &[Event], target: Entity) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on, amount, ..
+            } if on == wire_id(target) => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every amount of health `target` was mended by a hand in `events`.
+fn mends_of(events: &[Event], target: Entity) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Healed {
+                target: on, amount, ..
+            } if on == wire_id(target) => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Float rounding of a Q16.16 result is the only slack: 1e-3.
+#[track_caller]
+fn assert_fixed(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual - expected).abs() <= Fixed::from_ratio(1, 1000),
+        "{what}: {actual:?} != {expected:?}"
+    );
+}
 
 #[test]
 fn data_driven_talents_and_lv_readers_work_without_enum_tree() {
@@ -198,11 +241,36 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
         boosted.attributes.intelligence,
         base.attributes.intelligence + Fixed::from_int(8)
     );
-    assert!(boosted.move_speed > base.move_speed);
-    assert!(boosted.attack_speed > base.attack_speed);
+    // Sven: Warcry-like StatMod on his own body.
+    assert_fixed(
+        boosted.move_speed,
+        Fixed::from_int(385),
+        "(325 + 25) * 1.10",
+    );
+    assert_fixed(
+        boosted.attack_speed,
+        base.attack_speed + Fixed::from_int(45),
+        "+40 plus 5 AGI",
+    );
     assert!(boosted.damage > base.damage);
-    assert!(boosted.armor > base.armor + Fixed::from_int(3));
-    assert!(boosted.magic_resist_bp > base.magic_resist_bp);
+    assert_fixed(
+        boosted.armor,
+        base.armor + Fixed::from_ratio(35, 10) + Fixed::from_ratio(5, 6),
+        "+3.5 plus 5 AGI / 6",
+    );
+    // 25% + 0.125% per INT is 28% with the 8 INT, then the buff's 20% multiplies in.
+    assert_eq!(boosted.magic_resist_bp, 4240);
+    // +5.0 HP/s and 10 STR * 0.1, amplified by 20%; mana +3.0/s and 8 INT * 0.05.
+    assert_fixed(
+        boosted.hp_regen,
+        (base.hp_regen + Fixed::from_ratio(6, 30)) * Fixed::from_ratio(12, 10),
+        "health regeneration",
+    );
+    assert_fixed(
+        boosted.mana_regen,
+        base.mana_regen + Fixed::from_ratio(34, 300),
+        "mana regeneration",
+    );
     assert_eq!(boosted.status_resist_bp, 2_500);
     assert_eq!(boosted.spell_amp_pct, base.spell_amp_pct + 12);
     assert_eq!(boosted.evasion, bota_core::Odds::percent(20));
@@ -215,8 +283,6 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
     assert_eq!(boosted.damage_taken_bp, 8_500);
     assert_eq!(boosted.restoration_bp, 12_000);
     assert!(boosted.phased);
-    assert!(boosted.hp_regen > base.hp_regen);
-    assert!(boosted.mana_regen > base.mana_regen);
 
     // Unslowable: applying a -50% slow does not reduce move speed while UNSLOWABLE holds.
     let ms_unslowable = boosted.move_speed;
@@ -303,7 +369,6 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     f.world.refresh_stats();
 
     // 1. Periodic Pure DoT: 30 ticks (1.0s) interval for 90 ticks (3.0s) -> 3 beats of 100 Pure damage.
-    let hp_before = f.hp(f.foe).to_int();
     let dot = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
         interval_ticks: 30,
@@ -333,13 +398,9 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
         0
     );
 
-    f.step(92);
+    let events = run(&mut f, 92);
     assert!(!f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Periodic { .. })));
-    let lost = hp_before - f.hp(f.foe).to_int();
-    assert!(
-        (285..=305).contains(&lost),
-        "expected ~300 total Pure damage across 3 beats (minus natural regen), got {lost}"
-    );
+    assert_eq!(losses_of(&events, f.foe), [100, 100, 100]);
 
     // 2. Non-lethal Periodic DoT (`lethal: false`) never kills a target at low HP (stops at >= 1 HP).
     f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(50);
@@ -358,16 +419,18 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
         f.foe,
         Modifier::new(non_lethal, Some(f.hero), None, Some(30)),
     );
-    f.step(32);
+    let events = run(&mut f, 32);
     assert!(
         f.world.alive(f.foe),
         "non-lethal Periodic DoT must not kill"
     );
+    // The first beat takes what leaves 1 HP: 50 plus the 10 ticks of Pudge's 5 HP/s regeneration
+    // before it, less that 1 HP; the beats after it find only what regeneration mended.
+    assert_eq!(losses_of(&events, f.foe)[0], 50);
     assert!(f.hp(f.foe) >= Fixed::ONE);
 
     // 3. Periodic Heal (`is_heal: true`): 3 beats of 80 HP every 15 ticks over 45 ticks = +240 HP.
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
-    let hp_low = f.hp(f.hero).to_int();
     let hot = ModifierKind::Periodic {
         effect: EffectId::VOODOO_RESTORATION_HEAL,
         interval_ticks: 15,
@@ -388,12 +451,8 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
             Some(45),
         ),
     );
-    f.step(47);
-    let healed = f.hp(f.hero).to_int() - hp_low;
-    assert!(
-        (240..=255).contains(&healed),
-        "expected ~240 HP healed over 3 periodic beats, got {healed}"
-    );
+    let events = run(&mut f, 47);
+    assert_eq!(mends_of(&events, f.hero), [80, 80, 80]);
 }
 
 #[test]
@@ -448,15 +507,15 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
             Some(10),
         ),
     );
-    f.step(11);
+    let events = run(&mut f, 11);
     assert!(
         f.world.alive(f.foe),
         "non-lethal piercing Periodic DoT must not kill the BKB target"
     );
-    assert!(
-        f.hp(f.foe) < Fixed::from_int(10),
-        "non-lethal piercing Periodic Pure DoT must pierce Debuff Immunity down to the 1 HP floor (got {} HP)",
-        f.hp(f.foe).to_int()
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [50],
+        "non-lethal piercing Periodic Pure DoT must pierce Debuff Immunity down to the 1 HP floor"
     );
     assert!(f.hp(f.foe) >= Fixed::ONE);
 
@@ -499,7 +558,6 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     let total_amp_pct = stats_of(&f.world, f.hero).spell_amp_pct;
     assert_eq!(total_amp_pct, base_amp_pct + 25);
 
-    let hp_before_barrier = f.hp(f.foe);
     let amp_beat = ModifierKind::Periodic {
         effect: EffectId::BATTLE_HUNGER,
         interval_ticks: 10,
@@ -520,7 +578,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
             Some(10),
         ),
     );
-    f.step(11);
+    let events = run(&mut f, 11);
 
     let barrier_left = f
         .world
@@ -539,8 +597,9 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
         200 - expected_dealt,
         "non-lethal piercing Periodic DoT must be amplified by spell amp (100 -> {expected_dealt}) and absorbed by Barrier"
     );
-    assert!(
-        f.hp(f.foe) >= hp_before_barrier,
+    assert_eq!(
+        losses_of(&events, f.foe).iter().sum::<i32>(),
+        0,
         "Barrier must fully absorb the non-lethal Periodic beat without HP loss"
     );
 }
@@ -574,7 +633,7 @@ fn barrier_absorbs_matching_damage_kinds_and_removes_on_depletion() {
         ),
     );
     let hp_before = f.hp(f.hero);
-    // Magical hit bypasses Physical barrier.
+    // Held for W0: 80 less Sven's 27% magic resistance is the fractional 58.4.
     f.world
         .push_hit(Some(f.foe), f.hero, 80, DamageKind::Magical, None);
     f.step(1);
@@ -610,12 +669,12 @@ fn barrier_absorbs_matching_damage_kinds_and_removes_on_depletion() {
             Some(300),
         ),
     );
-    let hp_before_all = f.hp(f.hero);
     f.world
         .push_hit(Some(f.foe), f.hero, 120, DamageKind::Pure, None);
-    f.step(1);
-    assert!(
-        f.hp(f.hero) >= hp_before_all,
+    let events = run(&mut f, 1);
+    assert_eq!(
+        losses_of(&events, f.hero).iter().sum::<i32>(),
+        0,
         "All-barrier absorbs Pure damage"
     );
     let rem = f

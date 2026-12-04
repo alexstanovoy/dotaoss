@@ -2,13 +2,40 @@
 
 use bota_core::{ModifierKind, item_by_key, rules};
 use bota_proto::{
-    DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemSlot, Order, Target, Team, Vec2,
+    DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemSlot, Order, Target, Team, Vec2,
 };
 
 use super::hero_harness::{
     HeroTestFixture, full_mana, give_item_key as give_item, has_effect, order_for,
 };
-use crate::game::{Hit, Modifier, wire_id};
+use crate::game::{Entity, Event, Hit, Modifier, wire_id};
+
+/// The events of the next `ticks` ticks.
+fn run(fx: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks).flat_map(|_| fx.world.step()).collect()
+}
+
+/// Every damage `events` tell of on `target`: what hit it, as which kind, for how much.
+fn blows_on(events: &[Event], target: Entity) -> Vec<(Option<Inflictor>, DamageKind, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: hit,
+                kind,
+                amount,
+                inflictor,
+                ..
+            } if hit == wire_id(target) => Some((inflictor, kind, amount)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether two fixed-point values differ by no more than float rounding.
+fn near(a: Fixed, b: Fixed) -> bool {
+    (a - b).abs() <= Fixed::from_ratio(1, 1000)
+}
 
 fn use_item(fx: &mut HeroTestFixture, player_slot: u8, item_slot: u8, target: Target) {
     fx.use_item(player_slot, item_slot, target);
@@ -56,9 +83,17 @@ fn orb_of_corrosion_applies_armor_slow_and_heal_cut_on_attack() {
         "Orb of Corrosion debuff should land on attack"
     );
     let stats_after = fx.world.stats.get(fx.foe).unwrap();
-    assert!(stats_after.armor < armor_before);
-    assert!(stats_after.move_speed < ms_before);
-    assert!(stats_after.restoration_bp < rules::NOMINAL_BP);
+    // corruption_armor -2, slow_melee -8% (Sven is melee), heal_reduction 18%.
+    assert_eq!(stats_after.armor, armor_before - Fixed::from_int(2));
+    assert!(
+        near(
+            stats_after.move_speed,
+            ms_before * Fixed::from_ratio(92, 100)
+        ),
+        "slowed to 92%: {:?} of {ms_before:?}",
+        stats_after.move_speed
+    );
+    assert_eq!(stats_after.restoration_bp, rules::NOMINAL_BP - 1800);
 }
 
 #[test]
@@ -115,9 +150,10 @@ fn refresher_orb_resets_abilities_and_keeps_item_cooldowns() {
     let ref_cd = fx.world.inventory.get(fx.hero).unwrap().slots[0]
         .unwrap()
         .cooldown;
-    assert!(
-        ref_cd > 5000,
-        "Refresher Orb must start its own 180s cooldown, got {ref_cd}"
+    assert_eq!(
+        ref_cd,
+        180 * 30,
+        "Refresher Orb must start its own 180s cooldown"
     );
 }
 
@@ -134,9 +170,12 @@ fn black_king_bar_dispels_grants_immunity_magic_resist_and_decays_9_8_7s() {
     assert!(!fx.world.rooted(fx.hero), "BKB basic-dispels self");
     let st = fx.world.stats.get(fx.hero).unwrap();
     assert!(st.spell_immune, "BKB grants debuff immunity");
-    assert!(
-        st.magic_resist_bp > mr_before,
-        "BKB grants +60% magic resistance"
+    // Pudge keeps 25% base plus 0.125% per intelligence (16): 27%. BKB multiplies what is left
+    // of the resistance by 0.4: 1 - 0.73 * 0.4.
+    assert_eq!(mr_before, 2700, "a hero's magic resistance");
+    assert_eq!(
+        st.magic_resist_bp, 7080,
+        "BKB grants +60% magic resistance multiplicatively"
     );
 
     let first_ticks = fx
@@ -195,9 +234,6 @@ fn blade_mail_reflects_damage_with_no_infinite_loop_when_both_active() {
     assert!(has_effect(&fx.world, fx.hero, EffectId(174)));
     assert!(has_effect(&fx.world, fx.foe, EffectId(174)));
 
-    let hero_hp_before = fx.hp(fx.hero);
-    let foe_hp_before = fx.hp(fx.foe);
-
     // Hero deals 200 Pure spell damage to Foe.
     fx.world.hits.push_back(Hit::spell(
         Some(fx.hero),
@@ -207,15 +243,22 @@ fn blade_mail_reflects_damage_with_no_infinite_loop_when_both_active() {
         DamageKind::Pure,
         rules::NOMINAL_BP,
     ));
-    fx.step(2);
+    let events = run(&mut fx, 2);
 
     // Foe took 200 Pure; Hero took 85% of 200 = 170 Pure reflected ONCE (no infinite loop!).
-    let foe_lost = (foe_hp_before - fx.hp(fx.foe)).to_int();
-    let hero_lost = (hero_hp_before - fx.hp(fx.hero)).to_int();
-    assert!((195..=205).contains(&foe_lost), "foe lost {foe_lost}");
-    assert!(
-        (165..=175).contains(&hero_lost),
-        "hero should take 85% reflected once (170), got {hero_lost}"
+    let on_foe: Vec<_> = blows_on(&events, fx.foe)
+        .iter()
+        .map(|b| (b.1, b.2))
+        .collect();
+    assert_eq!(on_foe, [(DamageKind::Pure, 200)]);
+    let on_hero: Vec<_> = blows_on(&events, fx.hero)
+        .iter()
+        .map(|b| (b.1, b.2))
+        .collect();
+    assert_eq!(
+        on_hero,
+        [(DamageKind::Pure, 170)],
+        "hero takes the 85% reflected once"
     );
 }
 
@@ -290,7 +333,6 @@ fn veil_of_discord_aoe_debuff_amplifies_incoming_spell_damage() {
     assert!(has_effect(&fx.world, fx.foe, EffectId(178)));
     assert_eq!(fx.world.stats.get(fx.foe).unwrap().spell_amp_taken_pct, 8);
 
-    let hp_before = fx.hp(fx.foe);
     fx.world.hits.push_back(Hit::spell(
         Some(fx.hero),
         None,
@@ -299,11 +341,15 @@ fn veil_of_discord_aoe_debuff_amplifies_incoming_spell_damage() {
         DamageKind::Pure,
         rules::NOMINAL_BP,
     ));
-    fx.step(1);
-    let lost = (hp_before - fx.hp(fx.foe)).to_int();
-    assert!(
-        (106..=110).contains(&lost),
-        "Veil +8% should amplify 100 Pure spell to ~108, got {lost}"
+    let events = run(&mut fx, 1);
+    let on_foe: Vec<_> = blows_on(&events, fx.foe)
+        .iter()
+        .map(|b| (b.1, b.2))
+        .collect();
+    assert_eq!(
+        on_foe,
+        [(DamageKind::Pure, 108)],
+        "Veil +8% amplifies 100 Pure spell damage to 108"
     );
 }
 
@@ -339,17 +385,23 @@ fn crimson_guard_grants_max_hp_scaled_damage_block_and_lockout() {
         has_effect(&fx.world, ally, EffectId(181)),
         "lockout modifier applied"
     );
+    // block_damage_active 70 plus max_hp_pct 2 of Sven's maximum health.
     let blocked = 70 + caster_max_hp * 2 / 100;
-    let stats = *fx.world.stats.get(ally).unwrap();
-    let hp = fx.hp(ally);
-    super::hero_harness::push_attack_hit(&mut fx.world, fx.foe, ally, 200 + blocked);
-    let expected = bota_core::mitigate(
-        200,
+    let mut attack = Hit::spell(
+        Some(fx.foe),
+        None,
+        ally,
+        200 + blocked,
         DamageKind::Physical,
-        stats.armor,
-        stats.magic_resist_bp,
+        rules::NOMINAL_BP,
     );
-    assert!(((hp - fx.hp(ally)).to_int() - expected).abs() <= 1);
+    attack.attack = true;
+    attack.spell = false;
+    fx.world.hits.push_back(attack);
+    let events = run(&mut fx, 1);
+    // What is left of 200 meets the ally's 13 / 6 armor plus the aura's 2: a 0.8 multiplier.
+    let on_ally: Vec<_> = blows_on(&events, ally).iter().map(|b| (b.1, b.2)).collect();
+    assert_eq!(on_ally, [(DamageKind::Physical, 160)]);
 }
 
 #[test]
@@ -485,10 +537,7 @@ fn skypiercer_disarms_enemy_and_accelerates_cooldown_near_enemy_hero() {
         .unwrap()
         .cooldown;
     let ticked = cd_start - cd_after;
-    assert!(
-        (85..=95).contains(&ticked),
-        "40 ticks at 2.25x should reduce cooldown by ~90, got {ticked}"
-    );
+    assert_eq!(ticked, 90, "40 ticks at 2.25x reduce the cooldown by 90");
 }
 
 #[test]
@@ -676,7 +725,13 @@ fn bloodthorn_grants_true_strike_and_bonus_magic_without_amplifying_spell_damage
             target: Target::Unit(wire_id(foe)),
         },
     );
-    fx.step(20);
+    let events = run(&mut fx, 20);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event.kind(), EventKind::Missed { .. })),
+        "True Strike beats Butterfly's evasion"
+    );
     assert!(fx.hp(fx.foe) < fx.max_hp(fx.foe));
 }
 
@@ -698,11 +753,13 @@ fn ethereal_blade_enemy_applies_ethereal_slow_nuke_and_ally_is_safe() {
     // Reset cooldown & cast on ally -> Ethereal with no damage.
     super::support::clear_item_cooldown(&mut fx.world, fx.hero, 0);
     full_mana(&mut fx.world, fx.hero);
-    let ally_hp_before = fx.hp(ally);
     use_item(&mut fx, 0, 0, Target::Unit(wire_id(ally)));
-    fx.step(15);
+    let events = run(&mut fx, 15);
     assert!(fx.world.stats.get(ally).unwrap().ethereal);
-    assert!(fx.hp(ally) >= ally_hp_before, "ally cast deals no damage");
+    assert!(
+        blows_on(&events, ally).is_empty(),
+        "ally cast deals no damage"
+    );
 }
 
 #[test]
@@ -760,10 +817,7 @@ fn soul_ring_non_lethal_hp_cost_grants_temp_mana_and_removes_unspent_on_expiry()
     );
     assert!(has_effect(&fx.world, fx.hero, EffectId(192)));
     let mp_after = fx.world.mana.get(fx.hero).unwrap().mana.to_int();
-    assert!(
-        mp_after >= 269,
-        "Soul Ring grants +170 temp mana, got {mp_after}"
-    );
+    assert_eq!(mp_after, 270, "Soul Ring grants +170 temp mana to 100");
 
     // Advance past 10s duration (300 ticks) without spending mana -> unspent 170 is removed!
     fx.step(305);
@@ -820,7 +874,7 @@ fn moon_shard_consumes_permanently_onto_self_or_ally_and_does_not_stack() {
 
 /// What `hero`, standing at 300 health beside a foe 120 away, mends in two ticks after its
 /// spell blow of 200 `kind` damage on the foe, carrying a Voodoo Mask or not.
-fn spell_blow_mends(hero: HeroId, kind: DamageKind, mask: bool) -> i32 {
+fn spell_blow_mends(hero: HeroId, kind: DamageKind, mask: bool) -> Fixed {
     let mut fx = HeroTestFixture::new(hero, 120);
     if mask {
         give_item(&mut fx.world, fx.hero, 0, "item_voodoo_mask");
@@ -837,7 +891,7 @@ fn spell_blow_mends(hero: HeroId, kind: DamageKind, mask: bool) -> i32 {
         rules::NOMINAL_BP,
     ));
     fx.step(2);
-    (fx.hp(fx.hero) - before).to_int()
+    fx.hp(fx.hero) - before
 }
 
 #[test]
@@ -851,10 +905,15 @@ fn a_voodoo_mask_mends_nothing_of_a_pure_spell_but_for_a_succubus() {
         lion(DamageKind::Pure, false),
         "no mend of pure damage without a Succubus"
     );
-    assert!(lion(DamageKind::Magical, true) > lion(DamageKind::Magical, false) + 10);
+    assert!(
+        lion(DamageKind::Magical, true) > lion(DamageKind::Magical, false) + Fixed::from_int(10)
+    );
     let queen = |mask| spell_blow_mends(HeroId::QUEEN_OF_PAIN, DamageKind::Pure, mask);
     let (with, without) = (queen(true), queen(false));
-    assert_eq!(with - without, 30, "15% of a pure 200 through the Mask");
+    assert!(
+        near(with - without, Fixed::from_int(30)),
+        "15% of a pure 200 through the Mask"
+    );
 }
 
 /// Compare the damage landed during the silence with its eventual magical burst.

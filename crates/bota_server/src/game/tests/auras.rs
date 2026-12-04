@@ -36,12 +36,13 @@ fn a_fountain_hands_out_mending_to_its_own_side_standing_in_it() {
         carries(&world, hero, FOUNTAIN_EFFECT),
         "standing in it, the hero carries the effect"
     );
-    let max_hp = world.stats.get(hero).expect("derived").max_hp;
-    let a_tick = max_hp.to_int() * rules::FOUNTAIN_HEAL_HP_PCT / 100 / 30;
-    let hp = world.health.get(hero).expect("alive").hp.to_int();
+    // Shadow Fiend: 200 + 20 * 19 Strength = 580 health. One tick of the fountain's 5 % a second
+    // plus one tick of natural regeneration, 0.25 + 0.1 * 19 = 2.15 a second.
+    let mended = 100.0 + 580.0 * 0.05 / 30.0 + 2.15 / 30.0;
+    let hp = f64::from(world.health.get(hero).expect("alive").hp.raw) / 65_536.0;
     assert!(
-        (100 + a_tick..=101 + a_tick).contains(&hp),
-        "and mends a twentieth of its maximum a second: {hp} of {max_hp}"
+        (hp - mended).abs() < 1e-3,
+        "and mends a twentieth of its maximum a second: {hp} against {mended}"
     );
     assert!(
         !carries(&world, theirs, FOUNTAIN_EFFECT),
@@ -102,7 +103,7 @@ fn a_tower_guards_only_the_heroes_of_its_own_side_that_stand_by_it() {
         let hero = hero_at(&mut world, Vec2::from_ints(5400, 5000));
         let bare = world.spawn_hero(
             Team::Radiant,
-            Vec2::from_ints(5000 + rules::TOWER_AURA_RADIUS + 200, 5000),
+            Vec2::from_ints(5000 + 900 + 200, 5000),
             SlotId(1),
             HeroId::SHADOW_FIEND,
         );
@@ -120,7 +121,8 @@ fn a_tower_guards_only_the_heroes_of_its_own_side_that_stand_by_it() {
         assert!(!guarded(bare), "tier {tier}: outside it");
         assert!(!guarded(creep), "tier {tier}: not a creep of its own side");
         assert!(!guarded(theirs), "tier {tier}: nor an enemy hero");
-        let added = rules::TOWER_AURA_ARMOR[usize::from(tier) - 1];
+        // Tower Protection: 3 armor at tier one, 5 above (7.22 patch notes).
+        let added = [3, 5, 5, 5][usize::from(tier) - 1];
         assert_eq!(
             world.stats.get(hero).map(|s| s.armor),
             world
@@ -140,13 +142,13 @@ fn tower_protection_aura_includes_target_bound_radius() {
     // Live Dota 7.42 (N=24,698): 900 + hero bound (24) = 924u edge-inclusive.
     let edge_in = world.spawn_hero(
         Team::Radiant,
-        origin + Vec2::from_ints(rules::TOWER_AURA_RADIUS + 20, 0),
+        origin + Vec2::from_ints(900 + 20, 0),
         SlotId(0),
         HeroId::SHADOW_FIEND,
     );
     let edge_out = world.spawn_hero(
         Team::Radiant,
-        origin + Vec2::from_ints(rules::TOWER_AURA_RADIUS + 30, 0),
+        origin + Vec2::from_ints(900 + 30, 0),
         SlotId(1),
         HeroId::SHADOW_FIEND,
     );
@@ -174,7 +176,7 @@ fn a_flagbearer_inspires_the_creeps_of_its_own_side_around_it() {
     let far = world.spawn_unit(
         &MELEE_CREEP,
         Team::Radiant,
-        Vec2::from_ints(5000 + rules::FLAGBEARER_AURA_RADIUS + 200, 5000),
+        Vec2::from_ints(5000 + 700 + 200, 5000),
     );
     let hero = hero_at(&mut world, Vec2::from_ints(5300, 5100));
     let theirs = world.spawn_hero(
@@ -322,8 +324,8 @@ fn of_two_towers_the_stronger_protection_holds() {
     assert_eq!(
         held,
         Some(ModifierKind::Guarded {
-            armor: rules::TOWER_AURA_ARMOR[1],
-            hp_per_second: rules::TOWER_AURA_REGEN[1],
+            armor: 5,
+            hp_per_second: 300,
         }),
         "the tier two tower's five armor and three regeneration"
     );
@@ -372,7 +374,8 @@ fn a_flagbearer_spawned_later_lends_its_creeps_more_magic_resistance() {
             Some(pct * 100),
             "{steps} intervals: the creep beside it"
         );
-        let own = rules::FLAGBEARER_MAGIC_RESIST_PCT;
+        // npc_dota_creep_goodguys_flagbearer: MagicalResistance 40.
+        let own = 40;
         assert_eq!(
             world.stats.get(flag).map(|s| s.magic_resist_bp),
             Some(10_000 - (100 - own) * (100 - pct)),

@@ -1,6 +1,6 @@
 //! What a side is told of whom units fight, read back off the wire.
 
-use bota_core::{MELEE_CREEP, rules};
+use bota_core::MELEE_CREEP;
 use bota_proto::{
     AggroView, EventKind, FrameReader, ServerMsg, Team, Vec2, WorldView, encode_frame_to_vec,
 };
@@ -54,7 +54,9 @@ fn a_draw_is_told_to_both_sides_and_runs_out_on_the_wire() {
         assert_eq!(entry.held_for, Some(0), "nothing has drawn it");
         assert_eq!(entry.draw_wait, Some(0), "the next click draws it");
     }
+    let clicked_at = world.tick;
     attack_click(&mut world, foe);
+    let elapsed = world.tick - clicked_at;
     let drawn = told_of(&received(&world, Some(Team::Radiant)), theirs).expect("it fights");
     let dire_drawn = told_of(&received(&world, Some(Team::Dire)), theirs).expect("it fights");
     assert_eq!(drawn.target, Some(wire_id(hero)), "the click draws it");
@@ -65,13 +67,14 @@ fn a_draw_is_told_to_both_sides_and_runs_out_on_the_wire() {
         "both sides see the same creep fight the same hero"
     );
     let held = drawn.held_for.expect("a hold on a hero in view is told");
-    assert!(0 < held && held <= rules::ORDER_AGGRO_HOLD_TICKS);
+    // A creep called on by an attack order keeps the hero for 2.3 seconds, less the ticks since.
+    assert_eq!(held + elapsed, 69);
     assert_eq!(drawn.draw_wait, Some(0), "a creep keeps no wait of its own");
     let wait = |world: &World, side| {
         told_of(&received(world, Some(side)), hero).and_then(|entry| entry.draw_wait)
     };
-    assert!(Some(held) < wait(&world, Team::Radiant));
-    assert!(wait(&world, Team::Radiant) <= Some(rules::ORDER_AGGRO_COOLDOWN_TICKS));
+    // The next attack order may call creeps on again after three seconds, less the ticks since.
+    assert_eq!(wait(&world, Team::Radiant), Some(90 - elapsed));
     assert_eq!(
         wait(&world, Team::Dire),
         None,

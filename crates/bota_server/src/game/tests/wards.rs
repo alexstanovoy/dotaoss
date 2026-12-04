@@ -1,6 +1,6 @@
 //! Observer and sentry wards, invisibility and true sight.
 
-use bota_core::{OBSERVER_WARD, SENTRY_WARD, item_def, map_of, rules};
+use bota_core::{OBSERVER_WARD, SENTRY_WARD, map_of, rules};
 
 use crate::game::{UnitOrder, World};
 use bota_proto::{
@@ -28,9 +28,10 @@ fn a_ward_stands_where_it_was_put_and_goes_when_its_time_is_up() {
         "the last charge takes the stack with it"
     );
     world.step();
-    assert!(
-        world.stats.get(ward).map(|s| s.vision) > Some(Fixed::ZERO),
-        "an observer sees"
+    assert_eq!(
+        world.stats.get(ward).map(|s| s.vision),
+        Some(Fixed::from_int(1600)),
+        "an observer sees 1600 by day and night"
     );
     let left = life_left(&world, ward).expect("stands for a time");
     assert!(
@@ -114,7 +115,8 @@ fn a_ward_ordered_out_of_reach_is_walked_to_and_put_down() {
         let at = world.pos(ward).expect("planted");
         assert_eq!(at, far, "where it was aimed");
         let from = world.pos(hero).expect("hero");
-        let reach = rules::units(item_def(item).expect("sold").cast_range);
+        // `AbilityCastRange` 500 of both wards.
+        let reach = rules::units(500);
         assert!(
             from.within(far, reach) && !spot.within(far, reach),
             "from within the item's cast range, after walking"
@@ -474,7 +476,8 @@ fn swings_to_fell_a_ward_of_kind(
     };
     world.settle();
     world.fill_pools(attacker);
-    assert_eq!(shown(&world, None, ward).max_hp, rules::WARD_HP);
+    // `StatusHealth` 8: two pips of four quarters.
+    assert_eq!(shown(&world, None, ward).max_hp, 8);
     world.set_order(
         attacker,
         UnitOrder::Attack {
@@ -555,7 +558,7 @@ fn a_pip_attack_against_a_ward_grants_no_lifesteal() {
     let hp = Fixed::from_int(100);
     world.health.get_mut(hero).expect("standing").hp = hp;
     let regen = world.stats.get(hero).expect("derived").hp_regen;
-    assert!(world.stats.get(hero).expect("derived").lifesteal_pct > 0);
+    assert_eq!(world.stats.get(hero).expect("derived").lifesteal_pct, 18);
     ward_blow(&mut world, hero, ward);
     assert_eq!(
         world.health.get(ward).expect("standing").hp,
@@ -712,7 +715,10 @@ fn banner_protection_keeps_glyph_and_other_banner_sources_independent() {
             .collect();
         assert_eq!(held.len(), 1);
         assert_eq!(held[0].source, None);
-        assert!(held[0].ticks_left > Some(280));
+        // The glyph's 300 ticks, less those it has run since it was put: after the first step
+        // in one order, before it in the other.
+        let run_since_put = if glyph_first { 9 } else { 8 };
+        assert_eq!(held[0].ticks_left, Some(300 - run_since_put));
     }
 }
 
@@ -1079,13 +1085,13 @@ fn observer_ward_double_click_guard_rejects_within_300u_and_1s_then_allows_after
     let near = Target::Pos(spot + Vec2::from_ints(140, 0));
     assert!(world.use_item(hero, 0, first, &mut Vec::new()));
     // Past the 0.5s (15-tick) dispenser cooldown, but still within the 1.0s (30-tick) guard window:
-    run(&mut world, 15);
+    run(&mut world, 29);
     assert!(
         !world.use_item(hero, 0, near, &mut Vec::new()),
         "7.40: 2nd allied Observer Ward within 300u and <1.0s must be blocked"
     );
     // Once 30 ticks (1.0s) have elapsed, planting within 300u succeeds.
-    run(&mut world, 15);
+    run(&mut world, 1);
     assert!(
         world.use_item(hero, 0, near, &mut Vec::new()),
         "7.40: allied Observer Ward within 300u is allowed after 1.0s"

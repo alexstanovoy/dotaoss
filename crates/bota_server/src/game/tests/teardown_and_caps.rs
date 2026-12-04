@@ -209,10 +209,15 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
     );
 
     // Advance several ticks while dead in Aegis: foe must take no Death Ward damage (HP >= before).
-    let foe_hp = fx.hp(fx.foe);
-    fx.step(10);
+    let events: Vec<_> = (0..10)
+        .flat_map(|_| fx.world.advance_trusted(&[]))
+        .collect();
+    let foe_id = wire_id(fx.foe);
     assert!(
-        fx.hp(fx.foe) >= foe_hp,
+        !events.iter().any(|event| matches!(
+            event.kind(),
+            bota_proto::EventKind::Damaged { target, .. } if target == foe_id
+        )),
         "Foe must take no Death Ward damage while WD is reincarnating"
     );
 
@@ -331,7 +336,7 @@ fn refresh_resets_internal_cooldowns_and_charges() {
         .as_ref()
         .unwrap();
     assert!(
-        midas_after.charges >= 2 && midas_after.recharge_left == 0,
+        midas_after.charges == 2 && midas_after.recharge_left == 0,
         "RefreshHero must refill Hand of Midas charges and clear recharge_left"
     );
     assert!(
@@ -598,7 +603,7 @@ fn reset_hero_cleans_up_tidehunter_even_levels_and_viper_nethertoxin() {
             .tidehunter
             .even_levels
             .iter()
-            .any(|m| m.hero == fx.hero && m.awarded_pairs >= 1),
+            .any(|m| m.hero == fx.hero && m.awarded_pairs == 1),
         "Tidehunter L2 must record even_levels pair"
     );
     let catch_count = |w: &crate::game::World, h| {
@@ -615,8 +620,9 @@ fn reset_hero_cleans_up_tidehunter_even_levels_and_viper_nethertoxin() {
             })
             .unwrap_or(0)
     };
-    assert!(
-        catch_count(&fx.world, fx.hero) >= 1,
+    assert_eq!(
+        catch_count(&fx.world, fx.hero),
+        1,
         "Tidehunter L2 must award Leviathan's Catch stack before ResetHero"
     );
     issue_cheat(&mut fx, 0, Cheat::ResetHero);
@@ -633,8 +639,9 @@ fn reset_hero_cleans_up_tidehunter_even_levels_and_viper_nethertoxin() {
     // Re-level to L2: must award Leviathan's Catch again!
     fx.set_level_and_skills(fx.hero, 2, [1, 0, 0, 0]);
     fx.step(2);
-    assert!(
-        catch_count(&fx.world, fx.hero) >= 1,
+    assert_eq!(
+        catch_count(&fx.world, fx.hero),
+        1,
         "Re-leveling Tidehunter to L2 after ResetHero must award Leviathan's Catch again"
     );
 

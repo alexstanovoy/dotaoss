@@ -21,7 +21,7 @@ const LANDING_EXTENT: i32 = rules::SCROLL_LANDING_RINGS * rules::SCROLL_LANDING_
 const NO_GROUND: Vec2 = Vec2::from_ints(2000, 2000);
 
 /// The ticks a hero of the hero demo lies dead.
-const DEMO_WAIT: u32 = rules::DEMO_RESPAWN_SECONDS * rules::TICKS_PER_SECOND;
+const DEMO_WAIT: u32 = 4 * rules::TICKS_PER_SECOND;
 
 /// A one-seat match, as a Demo Hero is started, and what its seat was last sent.
 struct Demo {
@@ -188,10 +188,7 @@ fn the_hero_demo_starts_the_hero_at_the_maps_player_start_between_roshan_and_the
     let mut demo = Demo::hero_demo();
     demo.run(1);
     let at = demo.hero().expect("the hero stands").pos;
-    assert!(
-        near(at, rules::DEMO_HERO_STARTS[0], 150),
-        "the hero came in at {at:?}"
-    );
+    assert_eq!(at, rules::DEMO_HERO_STARTS[0], "the hero came in at {at:?}");
 }
 
 #[test]
@@ -199,7 +196,8 @@ fn the_hero_demos_waves_walk_out_at_once_and_meet_between_the_two_towers() {
     let mut demo = Demo::hero_demo();
     demo.run(1);
     let walking = demo.units(UnitKind::CreepMelee).count();
-    assert!(walking > 0, "no creep walks on the first tick of the game");
+    // A Dota wave opens with three melee creeps.
+    assert_eq!(walking, 3, "creeps walk on the first tick of the game");
     // Each side's wave spawns at its own end of the lane; the first blows are struck where
     // the two meet, which is clear of both towers.
     let towers = [
@@ -274,10 +272,7 @@ fn roshan_stands_in_the_hero_demos_pit_and_is_struck_only_from_inside_it() {
         .next()
         .expect("Roshan stands on the demo map")
         .pos;
-    assert!(
-        near(roshan, rules::DEMO_ROSHAN_PIT, 150),
-        "Roshan at {roshan:?}"
-    );
+    assert_eq!(roshan, rules::DEMO_ROSHAN_PIT, "Roshan at {roshan:?}");
     let map = map_of(DEMO_ID);
     assert!(attackable_from(
         map,
@@ -307,10 +302,7 @@ fn a_hero_of_the_hero_demo_rises_where_it_fell_four_seconds_later() {
     demo.run(1);
 
     let risen = demo.hero().expect("the hero stands again").pos;
-    assert!(
-        near(risen, fell, 100),
-        "the hero fell at {fell:?} and rose at {risen:?}"
-    );
+    assert_eq!(risen, fell, "the hero fell at {fell:?} and rose elsewhere");
 }
 
 #[test]
@@ -428,7 +420,7 @@ fn a_player_orders_an_enemy_hero_the_panel_spawned_as_its_own() {
     );
     // Teleport, aimed at it, puts it where the player points.
     demo.cheat_at(pudge, Cheat::Teleport { at: to });
-    assert!(near(demo.unit(pudge).pos, to, 150), "not teleported");
+    assert_eq!(demo.unit(pudge).pos, to, "not teleported");
 }
 
 #[test]
@@ -677,7 +669,7 @@ fn hero_demo_respawn_landing_rules() {
         .last()
         .and_then(|r| r.unit)
         .expect("ally");
-    assert!(near(demo.unit(ally).pos, fell, 50));
+    assert_eq!(demo.unit(ally).pos, fell);
     demo.run(DEMO_WAIT - 2);
     let risen = demo.hero().expect("risen").pos;
     let apart = rules::units(bota_core::hero_def(HeroId::PUDGE).unwrap().unit.collision);
@@ -690,7 +682,7 @@ fn hero_demo_respawn_landing_rules() {
     let fell = demo.kill_hero();
     demo.step(&[Order::Buyback]);
     assert_eq!(demo.rejected[0], []);
-    assert!(near(demo.hero().expect("bought back").pos, fell, 150));
+    assert_eq!(demo.hero().expect("bought back").pos, fell);
     demo.kill_hero();
     demo.run(DEMO_WAIT - 1);
     assert!(demo.hero().is_some(), "no buyback penalty wait");
@@ -869,7 +861,7 @@ fn a_player_ordering_the_other_sides_created_hero_spends_only_its_own_sides_glyp
     let charges =
         |world: &crate::game::World| [world.scan_ledger(0).charges, world.scan_ledger(1).charges];
     let before = charges(world);
-    assert!(before.iter().all(|held| *held > 0), "{before:?}");
+    assert_eq!(before, [1, 1], "each side's first Scan charge is in");
     // Seat 0 (Radiant) names Dire's created hero for the Glyph and the Scan.
     pair.give(0, Some(pudge), Order::Glyph);
     assert_eq!(pair.rejected[0], []);
@@ -1043,9 +1035,8 @@ fn a_controlled_heros_purchases_and_sales_are_its_own_seats_and_the_givers_gold_
         },
     );
     assert_eq!(pair.rejected[0], []);
-    let cost = bota_core::item_def(ItemId::BLINK_DAGGER)
-        .expect("Blink")
-        .cost;
+    // items.txt: item_blink ItemCost.
+    let cost = 2250;
     assert_eq!(gold(&mut pair, place), hero - cost, "the hero's seat paid");
     assert_eq!(gold(&mut pair, SlotId(0)), giver, "the giver paid nothing");
     pair.give(
@@ -1056,9 +1047,10 @@ fn a_controlled_heros_purchases_and_sales_are_its_own_seats_and_the_givers_gold_
         },
     );
     assert_eq!(pair.rejected[0], []);
-    assert!(
-        gold(&mut pair, place) > hero - cost,
-        "the sale credited the hero's seat"
+    assert_eq!(
+        gold(&mut pair, place),
+        hero,
+        "an immediate resale refunds the hero's seat in full"
     );
     assert_eq!(
         gold(&mut pair, SlotId(0)),
@@ -1440,7 +1432,7 @@ fn removing_a_created_hero_channelling_a_twin_gate_warp_puts_both_gates_out() {
         .view()
         .units
         .iter()
-        .find(|u| u.kind == UnitKind::TwinGate && near(u.pos, gate_pos, 100))
+        .find(|u| u.kind == UnitKind::TwinGate && u.pos == gate_pos)
         .expect("north-west Twin Gate")
         .id;
 
@@ -1514,7 +1506,7 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
             .view()
             .units
             .iter()
-            .find(|u| u.kind == UnitKind::Tower && near(u.pos, tower_pos, 100))
+            .find(|u| u.kind == UnitKind::Tower && u.pos == tower_pos)
             .expect("Dire mid tower")
             .id;
         for _ in 0..20 {
@@ -1540,7 +1532,7 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
         .view()
         .units
         .iter()
-        .find(|u| u.kind == UnitKind::Outpost && near(u.pos, dire_outpost_pos, 100))
+        .find(|u| u.kind == UnitKind::Outpost && u.pos == dire_outpost_pos)
         .expect("Dire outpost unit")
         .id;
     assert_eq!(demo.unit(outpost).team, Team::Dire);
@@ -1608,9 +1600,9 @@ fn removing_a_created_hero_channelling_an_outpost_capture_releases_capture_progr
         Team::Radiant,
         "player hero completed the capture"
     );
-    assert!(
-        channel_ticks >= CAPTURE_TICKS - 1,
-        "player hero inherited removed hero's capture progress: completed in {channel_ticks} ticks (expected ~{CAPTURE_TICKS})"
+    assert_eq!(
+        channel_ticks, CAPTURE_TICKS,
+        "player hero inherited removed hero's capture progress"
     );
 }
 
@@ -2082,8 +2074,9 @@ fn items_of_a_removed_hero_held_by_another_unit_become_that_holders() {
         slot: ItemSlot(blink_slot as u8),
     }]);
     assert_eq!(demo.rejected[0], [], "holder can sell the transferred item");
-    assert!(
-        demo.me().gold.expect("own gold") > own_gold_before,
+    assert_eq!(
+        demo.me().gold.expect("own gold"),
+        own_gold_before + 2250 / 2,
         "holder received the sale gold"
     );
     assert_eq!(
@@ -2786,12 +2779,12 @@ fn a_free_level_raises_the_whole_learn_group_of_the_slot_and_nothing_else() {
     demo.cheat(Cheat::LearnAbility { slot: 0 });
     demo.run(1);
     let after = &demo.hero().expect("the hero").abilities;
-    assert!(
+    assert_eq!(
         before
             .iter()
             .filter(|a| bota_core::learn_group(a.id) == group)
-            .count()
-            > 1,
+            .count(),
+        3,
         "Shadow Fiend's razes learn together"
     );
     for (was, now) in before.iter().zip(after) {

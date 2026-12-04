@@ -138,7 +138,10 @@ fn a_backpack_swap_projects_mute_until_the_exact_boundary() {
     };
     let item = projected(&world);
     assert_eq!(item.id, boots, "the backpack item landed in front");
-    assert!(item.mute_left > 0, "the projected mute starts positive");
+    assert_eq!(
+        item.mute_left, 180,
+        "the projected mute starts at six seconds"
+    );
     assert_eq!(
         item.mute_left,
         slot_of(&world, hero, 0).expect("held in front").mute,
@@ -169,7 +172,10 @@ fn enemy_projection_redacts_item_mute_left() {
 
     let own_item =
         shown(&world, Some(Team::Radiant), hero).items[0].expect("own side sees carried item");
-    assert!(own_item.mute_left > 0, "own side sees active backpack mute");
+    assert_eq!(
+        own_item.mute_left, 180,
+        "own side sees active backpack mute of six seconds"
+    );
 
     let enemy_item =
         shown(&world, Some(Team::Dire), hero).items[0].expect("enemy sees carried item");
@@ -203,7 +209,11 @@ fn the_stash_sells_from_anywhere_and_a_bag_far_out_only_marks() {
         world.sell_item(SlotId(0), hero, BAG_SLOTS),
         "what waits in the stash is already at the shop"
     );
-    assert!(world.seats[0].gold > purse, "and paid for");
+    assert_eq!(
+        world.seats[0].gold - purse,
+        250,
+        "and paid for: half of Boots of Speed's 500"
+    );
     assert!(
         world.seats[0].stash.slots[0].is_none(),
         "and gone from the stash"
@@ -484,9 +494,10 @@ fn what_was_muted_stays_muted_across_the_ground() {
     assert_eq!(lying.len(), 1);
     assert!(world.take_item(hero, wire_id(lying[0])));
     world.step();
-    assert!(
-        slot_of(&world, hero, 0).is_some_and(|stack| stack.mute > 90),
-        "the ground is no way around the backpack mute"
+    assert_eq!(
+        slot_of(&world, hero, 0).map(|stack| stack.mute),
+        Some(99),
+        "the ground is no way around the backpack mute: the 100 ticks stand still there and one runs in the hand"
     );
 }
 
@@ -528,7 +539,7 @@ fn a_marked_stack_sells_the_moment_it_reaches_the_shop() {
     world.transform.get_mut(hero).expect("standing").pos = fountain_pos(world.map, Team::Radiant);
     world.step();
     assert!(slot_of(&world, hero, 0).is_none(), "sold on arrival");
-    let half = price_of(ItemId::BOOTS) * rules::SELL_PCT / 100;
+    let half = 250; // half of Boots of Speed's 500
     // Sell proceeds go to the unreliable purse.
     assert_eq!(world.seats[0].unreliable_gold() - before, half);
 }
@@ -540,23 +551,30 @@ fn a_courier_called_empty_still_collects_what_is_marked() {
     world.inventory.get_mut(hero).expect("has a bag").slots[0] = Some(a_stack_of(ItemId::BOOTS, 0));
     world.transform.get_mut(hero).expect("standing").pos = Vec2::from_ints(5000, 5000);
     assert!(world.sell_item(SlotId(0), hero, 0), "marked");
-    let before = world.seats[0].gold;
-    let half = price_of(ItemId::BOOTS) * rules::SELL_PCT / 100;
+    let half = 250; // half of Boots of Speed's 500
+    // The same world without the marked boots earns the same passive gold: the whole
+    // difference is the sale.
+    let mut control = world.clone();
+    control.inventory.get_mut(hero).expect("has a bag").slots[0] = None;
     assert!(world.courier_deliver(courier), "called with an empty bag");
-    for _ in 0..1500 {
+    assert!(control.courier_deliver(courier), "called with an empty bag");
+    let mut ticks = 0;
+    while world.seats[0].gold == control.seats[0].gold {
+        assert!(ticks < 1500, "the bird sells the mark within its way");
         world.step();
-        if world.seats[0].gold >= before + half {
-            break;
-        }
+        control.step();
+        ticks += 1;
     }
     assert!(
         slot_of(&world, hero, 0).is_none(),
         "the mark went with the bird"
     );
-    assert!(
-        world.seats[0].gold >= before + half,
+    assert_eq!(
+        world.seats[0].gold - control.seats[0].gold,
+        half,
         "and came back as gold"
     );
+
     assert!(
         world.seats[0].stash.held().count() == 0,
         "sold at the shop rather than shelved"
@@ -647,7 +665,7 @@ fn buying_a_second_of_something_buys_a_second_of_it() {
         );
         assert_eq!(
             before - world.seats[0].gold,
-            price_of(ItemId::IRON_BRANCH),
+            55, // item_branches ItemCost
             "and paid for it"
         );
         assert_eq!(
@@ -675,7 +693,7 @@ fn buying_a_built_item_a_second_time_buys_its_parts_again() {
     );
     assert_eq!(
         before - world.seats[0].gold,
-        price_of(ItemId::POWER_TREADS),
+        1400, // item_power_treads ItemCost
         "the pair already worn is no part of the new one"
     );
     world.step();
@@ -809,7 +827,8 @@ fn a_further_copy_with_spare_parts_still_needs_the_gold_of_the_missing_parts() {
             item: ItemId::WRAITH_BAND,
         },
     );
-    world.seats[0].gold = price_of(ItemId::SLIPPERS) + price_of(ItemId::RECIPE_WRAITH_BAND) - 1;
+    // Slippers of Agility 140 and the Wraith Band recipe 210, one gold short.
+    world.seats[0].gold = 140 + 210 - 1;
     reject_purchase_without_mutation(
         &mut world,
         hero,
@@ -1060,7 +1079,7 @@ fn a_marked_stash_stack_settles_into_the_unreliable_purse() {
     // Sell proceeds go to the unreliable purse.
     assert_eq!(
         world.seats[0].unreliable_gold(),
-        price_of(ItemId::BOOTS) * rules::SELL_PCT / 100
+        250 // half of Boots of Speed's 500
     );
     assert_eq!(world.seats[0].gold, 200 + world.seats[0].unreliable_gold());
 }
@@ -1086,7 +1105,7 @@ fn a_gem_sells_back_whole_while_it_is_fresh() {
     assert!(world.sell_item(SlotId(0), hero, 0));
     assert_eq!(
         world.seats[0].gold - before,
-        price_of(ItemId::GEM_OF_TRUE_SIGHT)
+        900 // item_gem ItemCost, back whole
     );
 }
 
@@ -1124,7 +1143,7 @@ fn swapping_a_fresh_gem_keeps_its_full_refund() {
     assert!(world.sell_item(SlotId(0), hero, 0));
     assert_eq!(
         world.seats[0].gold - before,
-        price_of(ItemId::GEM_OF_TRUE_SIGHT)
+        900 // item_gem ItemCost, back whole
     );
 }
 

@@ -4,7 +4,6 @@
 use bota_core::{
     HEROES, aim_ticks, attributes_at_level, base_damage_least, facing_gap, facing_towards,
     heading_of, lane_creep_def, latest_wave, map_of, point_along, rules, tower_tier_at, wave_at,
-    wave_upgrades,
 };
 use bota_proto::{Angle, Fixed, MapId, Team, UnitKind, Vec2};
 
@@ -197,7 +196,8 @@ fn every_wave_has_the_number_upgrades_and_bodies_the_core_names() {
             }
             known.push(creep);
             let upgrades = world.upgrades.get(creep).map_or(0, |up| up.0);
-            assert_eq!(upgrades, wave_upgrades(waves), "wave {waves}");
+            // Dota upgrades the lane creeps every 7.5 minutes: fifteen waves of 30 seconds.
+            assert_eq!(upgrades, (waves - 1) / 15, "wave {waves}");
             last_upgrades = last_upgrades.max(upgrades);
             let kind = *world.kind.get(creep).expect("has a kind");
             let def = lane_creep_def(kind).expect("a lane creep");
@@ -208,7 +208,10 @@ fn every_wave_has_the_number_upgrades_and_bodies_the_core_names() {
         }
     }
     assert_eq!(waves, 16);
-    assert!(last_upgrades >= 1, "the sixteenth wave carries an upgrade");
+    assert_eq!(
+        last_upgrades, 1,
+        "the sixteenth wave carries the first upgrade"
+    );
 }
 
 #[test]

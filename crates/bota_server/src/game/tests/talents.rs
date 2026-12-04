@@ -349,7 +349,7 @@ fn the_kept_feast_attack_speed_talent_adds_thirty_where_a_tree_holds_it() {
         bota_core::Talent::RazeAttackDamage,
         bota_core::Talent::FeastCastSpeed,
     ];
-    for (learned, added) in [(false, 35), (true, 35 + rules::TALENT_FEAST_ATTACK_SPEED)] {
+    for (learned, added) in [(false, 35), (true, 35 + 30)] {
         let (mut world, fiend, _mark) = talented_fiend(1500, None);
         let book = world.abilities.get_mut(fiend).expect("a kit");
         book.tree = Some(&TREE_741F);

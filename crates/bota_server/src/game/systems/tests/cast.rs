@@ -4,7 +4,7 @@
 use bota_core::{MELEE_CREEP, ModifierKind, rules};
 
 use crate::game::{ActionPhase, ActionState, Entity, Level, PendingCast, World, wire_id};
-use bota_proto::{AbilitySlot, HeroId, SlotId, Target, Team, Vec2};
+use bota_proto::{AbilitySlot, Fixed, HeroId, SlotId, Target, Team, Vec2};
 
 use super::support::ANVIL;
 use crate::game::tests::support::{cast, put_on, run, seated_hero, set_level};
@@ -101,9 +101,10 @@ fn a_cast_that_holds_the_body_for_no_time_goes_off_mid_swing_on_the_tick_it_is_o
         },
     );
     world.step();
-    assert!(
-        world.mana.get(fiend).expect("has mana").mana < full,
-        "it went off that very tick"
+    assert_eq!(
+        world.mana.get(fiend).expect("has mana").mana,
+        full - Fixed::from_int(60),
+        "it went off that very tick, for 60 mana (nevermore_frenzy rank 1, AbilityManaCost 60 65 70 75)"
     );
     assert_eq!(world.pending_cast(fiend), None, "and is not owed any more");
     assert!(

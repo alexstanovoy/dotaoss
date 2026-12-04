@@ -130,7 +130,7 @@ fn a_switch_picks_the_kind_a_use_plants_and_a_spent_kind_leaves_the_other_plain(
     let ward = the_ward(&world);
     assert_eq!(
         world.def.get(ward).map(|def| def.0.true_sight),
-        Some(bota_core::SENTRY_WARD.true_sight),
+        Some(1050), // item_ward_sentry true_sight_range
         "a Sentry Ward stood"
     );
     let left = slot_of(&world, hero, 0).expect("still held");

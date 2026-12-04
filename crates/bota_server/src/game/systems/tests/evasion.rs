@@ -163,8 +163,8 @@ fn a_butterfly_is_worth_its_agility_damage_and_attack_speed() {
     );
     // Thirty of its own; Pudge's primary is strength, so agility adds none.
     assert_eq!(with.damage - bare.damage, 30);
-    let agility_pace = with.attributes.agility * Fixed::from_int(rules::ATTACK_SPEED_PER_AGILITY);
-    let base = Fixed::from_int(rules::BASE_ATTACK_SPEED) + agility_pace;
+    // 100 attack speed to begin with and 1 for every point of agility.
+    let base = Fixed::from_int(100) + with.attributes.agility;
     // 7.42: "No longer provides +20% Base Attack Speed Percentage", "Now also provides +30
     // Attack Speed".
     assert_eq!(

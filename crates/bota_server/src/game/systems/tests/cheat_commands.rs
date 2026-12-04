@@ -256,7 +256,9 @@ fn free_spells_cost_nothing_and_leave_no_cooldown_until_they_are_turned_off() {
         world.ability_mana_cost(hero, raze, 1),
         world.ability_cooldown(hero, raze, 1),
     );
-    assert!(cost > 0 && wait > 0);
+    // `nevermore_shadowraze1`: AbilityManaCost 75, AbilityCooldown 9 s.
+    assert_eq!(cost, 75);
+    assert_eq!(wait, 9 * rules::TICKS_PER_SECOND);
     world.abilities.get_mut(hero).expect("a kit").slots[0].cooldown = 99;
     cheat(&mut world, Cheat::Wtf { on: true });
     assert_eq!(
@@ -281,7 +283,9 @@ fn creeps_spawn_now_hold_off_and_come_back_and_are_taken_away_by_side() {
     let dire = count(&world, |kind, team| {
         lane_creep(kind) && team == Some(Team::Dire)
     });
-    assert!(radiant > 0 && dire > 0, "a wave for both sides");
+    // A first wave: three melee and one ranged creep on each lane, and map 1 has one lane.
+    assert_eq!(radiant, 4, "a wave for the Radiant");
+    assert_eq!(dire, 4, "a wave for the Dire");
     cheat(
         &mut world,
         Cheat::KillCreeps {
@@ -314,8 +318,9 @@ fn creeps_spawn_now_hold_off_and_come_back_and_are_taken_away_by_side() {
     );
     cheat(&mut world, Cheat::CreepSpawning { on: true });
     run(&mut world, rules::WAVE_PERIOD_TICKS);
-    assert!(
-        count(&world, |kind, _| lane_creep(kind)) > 0,
+    assert_eq!(
+        count(&world, |kind, _| lane_creep(kind)),
+        8,
         "the next wave comes"
     );
 }
@@ -346,8 +351,9 @@ fn start_game_moves_the_game_clock_to_the_horn_and_the_first_wave_comes() {
     );
     cheat(&mut world, Cheat::StartGame);
     assert_eq!(world.clock(), world.schedule().horn, "the horn, this tick");
-    assert!(
-        count(&world, |kind, _| lane_creep(kind)) > 0,
+    assert_eq!(
+        count(&world, |kind, _| lane_creep(kind)),
+        8,
         "and the first wave with it"
     );
     let view = world.view(Team::Radiant);
@@ -363,16 +369,27 @@ fn the_night_toggle_turns_the_time_of_day_and_the_cycle_goes_on() {
     let mut world = world_on(1, true);
     cheat(&mut world, Cheat::StartGame);
     assert!(!world.time_of_day().night);
+    let toggled_at = world.tick;
     cheat(&mut world, Cheat::TimeOfDay { night: true });
     let night = world.time_of_day();
     assert!(night.night, "night falls now");
-    assert!(world.view(Team::Radiant).clock.is_some_and(|c| c.day > 0));
+    // Night lasts five minutes, less the ticks the toggle's own step has gone on since.
+    assert_eq!(
+        night.ticks_left,
+        300 * rules::TICKS_PER_SECOND - (world.tick - toggled_at)
+    );
     cheat(&mut world, Cheat::TimeOfDay { night: true });
     assert!(world.time_of_day().night, "asking again changes nothing");
+    let night = world.time_of_day();
     run(&mut world, night.ticks_left);
     assert!(
         !world.time_of_day().night,
         "and day breaks when the night is out"
+    );
+    assert_eq!(
+        world.time_of_day().ticks_left,
+        300 * rules::TICKS_PER_SECOND,
+        "and the day lasts five minutes"
     );
 }
 
@@ -481,7 +498,7 @@ fn creeps_created_at_a_spot_stand_there_on_their_side() {
                     .is_some_and(|spot| spot.within(at, rules::units(500)))
         })
         .count();
-    assert!(near >= 3, "a wave of Dire creeps where asked, {near}");
+    assert_eq!(near, 4, "a wave of Dire creeps where asked");
 }
 
 #[test]

@@ -104,9 +104,10 @@ fn a_give_waits_for_no_cooldown_and_a_bag_with_no_room_leaves_the_ward_at_its_fe
         Target::Pos(at + Vec2::from_ints(200, 0)),
         &mut Vec::new()
     ));
-    assert!(
-        slot_of(&world, hero, 0).expect("held").cooldown > 0,
-        "the plant started its wait"
+    assert_eq!(
+        slot_of(&world, hero, 0).expect("held").cooldown,
+        30,
+        "the plant started its wait of 1 s (item_ward_observer AbilityCooldown)"
     );
     for slot in world.inventory.get_mut(ally).expect("bag").slots.iter_mut() {
         *slot = Some(a_stack_of(ItemId::BOOTS, 0));
@@ -143,15 +144,25 @@ fn a_ward_cast_on_no_one_it_may_be_given_to_is_refused() {
 #[test]
 fn a_tango_cast_on_an_ally_leaves_a_shared_one_that_is_gone_in_forty_seconds() {
     let (mut world, hero, ally) = a_hero_and_an_ally(ItemId::TANGO, 3, 100);
-    use_on(&mut world, hero, 0, ally);
+    let order = Order::Use {
+        slot: ItemSlot(0),
+        target: Target::Unit(wire_id(ally)),
+    };
+    advance_validated(&mut world, Some(hero), order);
+    let mut waited = 0;
+    while held(&world, ally).is_empty() {
+        assert!(waited < 200, "the give comes within the walk");
+        world.step();
+        waited += 1;
+    }
     assert_eq!(stacks(&world, hero), vec![(ItemId::TANGO, 2, 0)]);
     let shared = held(&world, ally);
     assert_eq!(shared.len(), 1);
     assert_eq!((shared[0].id, shared[0].charges), (ItemId::TANGO_SHARED, 1));
-    assert!(shared[0].free_charges > 0, "no shop buys it back");
-    // The forty seconds run from the give.
+    assert_eq!(shared[0].free_charges, 1, "no shop buys it back");
+    // The forty seconds (item_tango_single duration_to_use) run from the give.
     let life = shared[0].life;
-    assert!(life <= 40 * rules::TICKS_PER_SECOND && life > 30 * rules::TICKS_PER_SECOND);
+    assert_eq!(life, 40 * rules::TICKS_PER_SECOND);
     run(&mut world, life - 1);
     assert_eq!(held(&world, ally).len(), 1, "still there a tick before");
     run(&mut world, 1);
@@ -164,12 +175,13 @@ fn a_shared_tango_does_not_join_another_and_lies_out_its_time_on_the_ground() {
     use_on(&mut world, hero, 0, ally);
     use_on(&mut world, hero, 0, ally);
     assert_eq!(held(&world, ally).len(), 2, "one slot each");
+    let dropped_life = held(&world, ally)[0].life;
     assert!(world.put_item(ally, 0, Target::None));
     run(&mut world, 5);
     let lying = on_the_ground(&world);
     assert_eq!(lying.len(), 1);
     let life = world.loot.get(lying[0]).expect("loot").0.life;
-    assert!(life > 0 && life < 40 * rules::TICKS_PER_SECOND);
+    assert_eq!(life, dropped_life - 5, "its forty seconds run on");
     run(&mut world, life);
     assert!(on_the_ground(&world).is_empty(), "and goes there too");
 }
@@ -196,9 +208,19 @@ fn a_salve_cast_on_an_ally_heals_for_half_and_a_clarity_for_the_whole() {
         let (mut alone, solo, _) = a_hero_and_an_ally(item, 1, 100);
         assert!(alone.use_item(solo, 0, Target::None, &mut Vec::new()));
         let own = mending_per_tick(&alone, solo).expect("the user mends");
+        // item_flask health_regen 30 a second, item_clarity mana_regen 6 a second, per tick.
+        let whole = if item == ItemId::HEALING_SALVE {
+            1.0
+        } else {
+            0.2
+        };
         assert!(
-            (theirs.raw * 100 / percent - own.raw).abs() <= 2,
-            "{item:?}: {theirs} against {own}"
+            (own.to_f32() - whole).abs() < 1e-3,
+            "{item:?} on its user: {own}"
+        );
+        assert!(
+            (theirs.to_f32() - whole * percent as f32 / 100.0).abs() < 1e-3,
+            "{item:?} on an ally: {theirs}"
         );
         assert!(
             mending_per_tick(&world, hero).is_none(),
@@ -240,7 +262,7 @@ fn a_mango_cast_on_an_ally_restores_its_mana_walks_up_to_four_hundred_and_takes_
         100,
         "a Mango's hundred reached the ally"
     );
-    assert!(mana(&world, hero) - user_before < 10, "and none the user");
+    assert_eq!(mana(&world, hero), user_before, "and none the user");
     assert_eq!(
         slot_of(&world, hero, 0).map(|s| s.charges),
         Some(1),
@@ -255,8 +277,23 @@ fn a_mango_cast_on_an_ally_restores_its_mana_walks_up_to_four_hundred_and_takes_
 fn a_mango_cast_on_an_ally_out_of_reach_walks_up_to_it_first() {
     let (mut world, hero, ally) = a_hero_and_an_ally(ItemId::MANGO, 1, 1500);
     world.mana.get_mut(ally).expect("mana").mana = bota_proto::Fixed::from_int(0);
-    use_on(&mut world, hero, 0, ally);
-    assert!(world.mana.get(ally).expect("mana").mana.to_int() >= 100);
+    let order = Order::Use {
+        slot: ItemSlot(0),
+        target: Target::Unit(wire_id(ally)),
+    };
+    advance_validated(&mut world, Some(hero), order);
+    // Keep the ally's mana at nothing until the mango lands, so no regeneration mixes in.
+    let mut waited = 0;
+    loop {
+        world.mana.get_mut(ally).expect("mana").mana = bota_proto::Fixed::ZERO;
+        world.step();
+        waited += 1;
+        if world.mana.get(ally).expect("mana").mana.to_int() > 0 {
+            break;
+        }
+        assert!(waited < 400, "the mango lands within the walk");
+    }
+    assert_eq!(world.mana.get(ally).expect("mana").mana.to_int(), 100);
     assert!(
         world.pos(hero).expect("placed").within(
             world.pos(ally).expect("placed"),

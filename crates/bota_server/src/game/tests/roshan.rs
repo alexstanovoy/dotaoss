@@ -40,6 +40,28 @@ fn roshan_stands_at_match_start_only_when_the_map_and_objectives_allow_him() {
     assert!(bad.validate().is_err());
 }
 
+fn cooldown_of_boss_spell(
+    world: &World,
+    boss: crate::game::Entity,
+    spell: bota_core::NeutralAbility,
+) -> u32 {
+    world
+        .abilities
+        .get(boss)
+        .expect("book")
+        .slots
+        .iter()
+        .find(|slot| slot.id == spell.id())
+        .expect("spell")
+        .cooldown
+}
+
+/// The distance between two positions in world units, for comparing against Dota's data to float
+/// rounding only.
+fn units_between(from: bota_proto::Vec2, to: bota_proto::Vec2) -> f64 {
+    (from.distance_squared(to) as f64).sqrt() / f64::from(bota_proto::Fixed::ONE.raw)
+}
+
 fn match_with_roshan() -> World {
     let mut cfg = config_on(MapId(0));
     cfg.rules.objectives = ObjectiveSet::of(ObjectiveKind::Roshan);
@@ -292,7 +314,7 @@ fn roshan_wakes_at_night_and_returns_home_after_being_led_beyond_his_leash() {
     world.set_order(it, crate::game::UnitOrder::Idle);
     world.settle();
     assert_eq!(bota_core::ROSHAN_HOME.window, 105, "3.5s pit leash");
-    run(&mut world, bota_core::ROSHAN_HOME.window + 1);
+    run(&mut world, 105 + 1);
     assert!(world.neutral_ai.get(it).expect("leashed").going_home);
     run(&mut world, 15 * rules::TICKS_PER_SECOND);
     assert!(
@@ -432,10 +454,10 @@ fn roshans_npc_level_attack_speed_and_bounty_are_the_boss_rows() {
     assert_eq!(world.seats[1].xp - before[1], 0);
     // Dota 7.42: "Roshan gold per player decreased from 135 to 125"; the last hit is the boss
     // row's own.
-    let last_hit = bota_core::ROSHAN.bounty_gold;
+    // npc_dota_roshan BountyGoldMin/Max 200..290: the last hit is a roll, seeded.
     let to_killer = world.seats[0].gold - gold_before[0] - 125;
     assert!(
-        (last_hit.min..=last_hit.max).contains(&to_killer),
+        (200..=290).contains(&to_killer),
         "the killer: 125 and a last hit, {to_killer} over"
     );
     assert_eq!(
@@ -481,19 +503,46 @@ fn spell_block_spends_dismembers_mana_and_cooldown_without_starting_a_channel() 
     put_on(&mut world, boss, ModifierKind::Stunned, 1000);
     world.settle();
     let mana = world.mana.get(hero).expect("mana").mana;
-    seat_order(
+    let mut events = seat_order(
         &mut world,
         Order::Cast {
             slot: AbilitySlot(3),
             target: Target::Unit(crate::game::wire_id(boss)),
         },
     );
-    let mut events = Vec::new();
-    for _ in 0..30 {
+    // Dismember level 1 costs 100 mana (pudge_dismember AbilityManaCost "100 130 170") and
+    // starts its 30 s cooldown (AbilityCooldown "30 25 20"), both when the cast goes off.
+    let went_off = |events: &[crate::game::Event]| {
+        events.iter().any(|e| {
+            matches!(
+                e.kind(),
+                EventKind::AbilityCast {
+                    ability: bota_proto::AbilityId::DISMEMBER,
+                    ..
+                }
+            )
+        })
+    };
+    let mut ticks = 1;
+    while !went_off(&events) {
+        events.extend(world.step());
+        ticks += 1;
+        assert!(ticks <= 30, "the cast goes off");
+    }
+    let paid = f64::from((mana - world.mana.get(hero).expect("paid").mana).raw)
+        / f64::from(Fixed::ONE.raw);
+    assert!(
+        (paid - 100.0).abs() < 1e-3,
+        "paid {paid} after {ticks} ticks"
+    );
+    assert_eq!(
+        world.abilities.get(hero).expect("book").slots[3].cooldown,
+        30 * 30,
+        "after {ticks} ticks"
+    );
+    for _ in ticks..30 {
         events.extend(world.step());
     }
-    assert!(world.mana.get(hero).expect("paid").mana < mana - Fixed::from_int(90));
-    assert!(world.abilities.get(hero).expect("book").slots[3].cooldown > 0);
     assert!(!dismembered(&world, boss));
     assert!(!world.is_casting(hero));
     assert!(events.iter().any(|e| matches!(
@@ -553,17 +602,22 @@ fn spell_block_absorbs_one_of_simultaneous_zero_damage_bolts_at_impact_even_if_t
     world.settle();
     let mut activations = 0;
     for _ in 0..20 {
-        activations+=world.step().iter().filter(|event|matches!(event.kind(),EventKind::AbilityCast {ability,..} if ability==NeutralAbility::SpellBlock.id())).count();
+        let blocks = world.step().iter().filter(|event|matches!(event.kind(),EventKind::AbilityCast {ability,..} if ability==NeutralAbility::SpellBlock.id())).count();
+        if blocks > 0 {
+            // roshan_spell_block AbilityCooldown 15 s, started by the block itself.
+            assert_eq!(
+                world.abilities.get(boss).expect("book").slots
+                    [roshan_spell_block_slot(&world, boss)]
+                .cooldown,
+                15 * 30
+            );
+        }
+        activations += blocks;
     }
     assert_eq!(activations, 1);
     assert!(
         world.wears(boss, ModifierKind::Rooted),
         "the other bolt still roots"
-    );
-    assert!(
-        world.abilities.get(boss).expect("book").slots[roshan_spell_block_slot(&world, boss)]
-            .cooldown
-            > 400
     );
     // A non-targeted spell hit does not consume another ready block.
     let slot = roshan_spell_block_slot(&world, boss);
@@ -711,7 +765,8 @@ fn lifesteal_from_roshan_keeps_fractional_health_with_the_creep_factor() {
             }
             _ => None,
         }) {
-            assert!(pct > 0);
+            // spawnlord_aura lifesteal level 1: 9; lifesteal works at 60% against a creep.
+            assert_eq!(pct, 9);
             let healed = world.health.get(attacker).expect("attacker").hp - before - regen;
             let paid = boss_hp - world.health.get(boss).expect("boss").hp;
             assert_eq!(damage, bota_core::Damage::fixed(paid).ceil());
@@ -1332,13 +1387,15 @@ fn roshan_only_roars_below_85_percent_at_a_real_hero_from_the_previous_killing_s
         );
         let mut roar = false;
         let mut message = false;
-        for _ in 0..3 {
+        let mut roared_in_step = 0;
+        for step in 0..3 {
             for event in world.step() {
                 match event.kind() {
                     EventKind::AbilityCast { ability, .. }
                         if ability == NeutralAbility::RevengeRoar.id() =>
                     {
-                        roar = true
+                        roar = true;
+                        roared_in_step = step;
                     }
                     EventKind::BossRoared { team, .. } => {
                         assert_eq!(Some(team), previous);
@@ -1358,7 +1415,12 @@ fn roshan_only_roars_below_85_percent_at_a_real_hero_from_the_previous_killing_s
                 .cast
                 .expect("windup projected for the real animation");
             assert_eq!(cast.ability, Some(NeutralAbility::RevengeRoar.id()));
-            assert!(cast.goes_off_in > 0);
+            // roshan_revengeroar windup_time 0.5 s: 15 ticks, one fewer for every tick since.
+            assert_eq!(
+                cast.goes_off_in,
+                15 - (2 - roared_in_step),
+                "the windup counts down a tick at a time"
+            );
         }
     }
 }
@@ -1366,7 +1428,7 @@ fn roshan_only_roars_below_85_percent_at_a_real_hero_from_the_previous_killing_s
 #[test]
 fn unblocked_dismember_releases_roshan_after_his_status_resisted_duration() {
     use crate::game::{AppliedModifier, AppliedModifiers, AppliedOrigin};
-    use bota_core::{ModifierKind, rules};
+    use bota_core::ModifierKind;
     use bota_proto::{AbilitySlot, ModifierSpec, Order, Target, Vec2};
     for change_resistance in [false, true] {
         let (mut world, _pudge_seat0) = pudge_roshan_match(true);
@@ -1393,7 +1455,8 @@ fn unblocked_dismember_releases_roshan_after_his_status_resisted_duration() {
             world.step();
         }
         assert!(world.is_channelling(hero));
-        let duration = rules::DISMEMBER_TICKS * 3 / 4;
+        // pudge_dismember AbilityChannelTime 2.75 s, less Roshan's 25% status resistance.
+        let duration = 62;
         let stun = world
             .modifiers
             .get(boss)
@@ -1506,7 +1569,7 @@ fn slam_does_not_damage_or_slow_spell_immune_heroes_or_couriers() {
                 .any(|m| m.kind.effect_id() == bota_proto::EffectId(86))
         );
         world.step();
-        assert!(world.health.get(target).expect("target").hp >= hp);
+        assert_eq!(world.health.get(target).expect("target").hp, hp);
     }
 }
 
@@ -1564,9 +1627,12 @@ fn roars_strong_dispel_cancels_a_normal_dismember_without_a_final_pull_or_bite()
     world.step();
     assert!(!world.is_channelling(hero));
     assert_eq!(world.pos(boss), Some(released));
+    // Roshan regenerates 20 a second (npc_dota_roshan StatusHealthRegen); a bite would add more.
+    let regenerated =
+        f64::from((world.health.get(boss).expect("boss").hp - hp).raw) / f64::from(Fixed::ONE.raw);
     assert!(
-        world.health.get(boss).expect("boss").hp >= hp - Fixed::ONE,
-        "no final damage bite after release"
+        (regenerated - 20.0 / 30.0).abs() < 1e-3,
+        "no final damage bite after release: {regenerated}"
     );
 }
 
@@ -1766,7 +1832,7 @@ fn migrating_roshan_grabs_then_throws_a_hero_and_applies_magic_before_pure_landi
 fn migration_silenced_attempts_consume_five_shared_stops_then_speed_caps_at_570_and_resets_on_arrival()
  {
     use crate::game::{Modifier, UnitOrder};
-    use bota_core::{MELEE_CREEP, ModifierKind, NeutralAbility, rules};
+    use bota_core::{MELEE_CREEP, ModifierKind, NeutralAbility};
     use bota_proto::{EffectId, EventKind, Fixed, Team, Vec2};
     const CREEP: bota_core::UnitDef = bota_core::UnitDef {
         max_hp: 10000,
@@ -1818,9 +1884,9 @@ fn migration_silenced_attempts_consume_five_shared_stops_then_speed_caps_at_570_
     assert_eq!(world.stats.get(boss).expect("stats").slow_resist_bp, 4375);
     let before = world.pos(boss).expect("boss");
     run(&mut world, 10);
-    assert!(
-        world.pos(boss).expect("moving").distance_squared(before) > rules::units(100).squared_raw()
-    );
+    // 570 units a second is 19 a tick, for ten ticks.
+    let walked = units_between(before, world.pos(boss).expect("moving"));
+    assert!((walked - 190.0).abs() < 1e-3, "{walked}");
     assert_eq!(world.journey(boss).map(|(_, stops, _)| stops), Some(5));
     let home = world.camp_home.get(boss).expect("home").home;
     world.transform.get_mut(boss).expect("boss").pos = home;
@@ -1946,10 +2012,9 @@ fn migration_grab_cancellation_before_contact_and_between_contact_and_launch_rel
             }
         }
         assert_eq!(pure, 0);
-        assert!(
-            world.pos(hero).expect("released").distance_squared(from)
-                > bota_core::rules::units(100).squared_raw()
-        );
+        // Pudge walks 280 a second, 45 ticks of it: 420 of the 424.26 to the clicked point.
+        let walked = units_between(from, world.pos(hero).expect("released"));
+        assert!((walked - 420.0).abs() < 1e-3, "{walked}");
         assert_ne!(
             world.transform.get(hero).expect("turning again").facing,
             old_facing
@@ -2103,13 +2168,22 @@ fn migration_caster_death_releases_a_grip_but_does_not_cancel_a_launched_throw()
         assert_eq!(pure, usize::from(airborne));
         assert!(!world.push.contains(hero));
         assert!(!world.held(hero));
-        assert!(
-            world
-                .pos(hero)
-                .expect("moving again")
-                .distance_squared(from)
-                > bota_core::rules::units(100).squared_raw()
-        );
+        if airborne {
+            // The throw carried him away first: where he ends depends on the throw distance.
+            assert!(
+                world
+                    .pos(hero)
+                    .expect("moving again")
+                    .distance_squared(from)
+                    > bota_core::rules::units(100).squared_raw()
+            );
+        } else {
+            // 85 ticks at Pudge's 280 a second more than cover the 424.26 to the clicked point.
+            assert_eq!(
+                world.pos(hero).expect("moving again"),
+                from + Vec2::from_ints(-300, 300)
+            );
+        }
     }
 }
 
@@ -2266,14 +2340,11 @@ fn migration_throw_is_absorbed_at_cast_point_and_a_blocked_attempt_only_consumes
             .map(|(_, stops, throws)| (stops, throws)),
         Some((1, 0))
     );
-    assert!(
-        world
-            .abilities
-            .get(boss)
-            .expect("book")
-            .slots
-            .iter()
-            .any(|s| s.id == NeutralAbility::GrabAndThrow.id() && s.cooldown > 0)
+    // roshan_grab_and_throw AbilityCooldown 1 s.
+    assert_eq!(
+        cooldown_of_boss_spell(&world, boss, NeutralAbility::GrabAndThrow),
+        30,
+        "the one-second cooldown has started"
     );
 }
 
@@ -2446,14 +2517,11 @@ fn migration_a_passive_spell_block_during_grab_does_not_replace_the_visible_chan
         .expect("grabbing");
     assert_eq!(channel.ability, NeutralAbility::GrabAndThrow.id());
     assert!(world.push.contains(hero));
-    assert!(
-        world
-            .abilities
-            .get(boss)
-            .expect("book")
-            .slots
-            .iter()
-            .any(|s| s.id == NeutralAbility::SpellBlock.id() && s.cooldown > 0)
+    // roshan_spell_block AbilityCooldown 15 s, started the tick it blocks.
+    assert_eq!(
+        world.abilities.get(boss).expect("book").slots[roshan_spell_block_slot(&world, boss)]
+            .cooldown,
+        15 * 30
     );
 }
 
@@ -2965,6 +3033,11 @@ fn public_lair_knowledge_keeps_hidden_respawns_private_and_persists_only_the_vie
     );
     world.push_hit(None, returned, 100000, DamageKind::Pure, None);
     world.step();
+    assert_eq!(
+        public_lair(&world, Team::Radiant).fell_at,
+        Some(world.clock()),
+        "he fell again, a later fall"
+    );
     assert!(public_lair(&world, Team::Radiant).fell_at.expect("fall") > fall);
     assert!(!public_lair(&world, Team::Radiant).alive_known_by.radiant);
 }
@@ -3317,9 +3390,9 @@ fn roshan_bash_skips_rolling_while_target_carries_active_roshan_bash_stun() {
             }
         }
     }
-    assert!(
-        attacks_landed >= 4,
-        "Roshan landed multiple attacks during the active bash stun window ({attacks_landed})"
+    assert_eq!(
+        attacks_landed, 10,
+        "an attack every second (AttackRate 2.0 at 200 attack speed) over 300 ticks"
     );
 }
 

@@ -3,10 +3,9 @@
 
 use bota_client_core::order_legality::{OrderContext, Verdict};
 use bota_core::{
-    Catalogue, HeroUpgrade, ModFlags, ModifierKind, StatDelta, TORMENTOR_ALL_SHARDED_GOLD,
-    TORMENTOR_DAY_CHASM, TORMENTOR_NIGHT_CHASM, TORMENTOR_RELOCATE_DELAY_TICKS,
-    TORMENTOR_RESPAWN_TICKS, TORMENTOR_SPAWN_AFTER_HORN, map_of, mitigate, rules,
-    tormentor_reflect_permille, tormentor_shield_cap_fixed,
+    Catalogue, HeroUpgrade, ModFlags, ModifierKind, StatDelta, TORMENTOR_DAY_CHASM,
+    TORMENTOR_NIGHT_CHASM, map_of, mitigate, rules, tormentor_reflect_permille,
+    tormentor_shield_cap_fixed,
 };
 use bota_proto::{
     AbilityId, AbilitySlot, CreepTier, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor,
@@ -21,6 +20,15 @@ use crate::game::{
 };
 
 use super::support::*;
+
+/// Patch 7.42: the first Tormentor spawns at 15:00 of game time.
+const SPAWN_AFTER_HORN: u32 = 15 * 60 * rules::TICKS_PER_SECOND;
+/// Patch 7.42: a killed Tormentor returns after ten minutes.
+const RESPAWN_TICKS: u32 = 10 * 60 * rules::TICKS_PER_SECOND;
+/// Ticks the Tormentor takes to change chasm after a day/night flip (named by the test that pins it).
+const RELOCATE_DELAY_TICKS: u32 = 102;
+/// Unreliable gold per player when every teammate already holds the Shard: the oracle's pinned number.
+const ALL_SHARDED_GOLD: i32 = 415;
 
 fn dota_tormentor_world(picks: &[(Team, HeroId)]) -> World {
     let mut cfg = config_on(MapId(0));
@@ -92,7 +100,7 @@ fn spawns_at_15_00_on_se_day_chasm_and_relocates_nw_after_102_ticks() {
     assert_eq!(TORMENTOR_NIGHT_CHASM, Vec2::from_ints(1536, 15552));
     let mut world =
         dota_tormentor_world(&[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)]);
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN - 1);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN - 1);
     assert!(world.tormentor.unit.is_none());
 
     world.step();
@@ -139,7 +147,7 @@ fn spawns_at_15_00_on_se_day_chasm_and_relocates_nw_after_102_ticks() {
             },
         },
     );
-    for _ in 0..(TORMENTOR_RELOCATE_DELAY_TICKS - 1) {
+    for _ in 0..(RELOCATE_DELAY_TICKS - 1) {
         world.step();
         assert_eq!(world.pos(tormentor), Some(TORMENTOR_DAY_CHASM));
     }
@@ -162,7 +170,7 @@ fn relocation_uses_natural_cycle_and_lags_20_00_flip_by_102_ticks() {
 
     world.step();
     assert_eq!(world.pos(tormentor), Some(TORMENTOR_NIGHT_CHASM));
-    for _ in 0..(TORMENTOR_RELOCATE_DELAY_TICKS - 1) {
+    for _ in 0..(RELOCATE_DELAY_TICKS - 1) {
         world.step();
         assert_eq!(world.pos(tormentor), Some(TORMENTOR_NIGHT_CHASM));
     }
@@ -195,7 +203,7 @@ fn relocation_uses_natural_cycle_and_lags_20_00_flip_by_102_ticks() {
 fn respawns_ten_minutes_after_death_directly_on_current_phase_chasm() {
     let mut world =
         dota_tormentor_world(&[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)]);
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 150);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN + 150);
     let sven = world.seats[0].unit.unwrap();
     place_still(
         &mut world,
@@ -207,14 +215,19 @@ fn respawns_ten_minutes_after_death_directly_on_current_phase_chasm() {
     assert_eq!(world.tormentor.falls, 1);
 
     let death_after_horn = world.clock() - world.schedule().horn;
-    jump_to_after_horn(&mut world, death_after_horn + TORMENTOR_RESPAWN_TICKS - 1);
+    jump_to_after_horn(&mut world, death_after_horn + RESPAWN_TICKS - 1);
     assert!(world.tormentor.unit.is_none());
 
     world.step();
     let reborn = world.tormentor.unit.expect("respawned after 10:00");
     assert_eq!(world.pos(reborn), Some(TORMENTOR_NIGHT_CHASM));
     assert!(world.tormentor.pending_relocation.is_none());
-    assert!((5254..=5255).contains(&shield_left(&world, reborn)));
+    // 4000 + 50 a minute of game time, read at the respawn tick (10:00 after the death).
+    let respawn_clock = (death_after_horn + RESPAWN_TICKS) as i32;
+    assert_eq!(
+        shield_left(&world, reborn),
+        (4000 * 1800 + 50 * respawn_clock) / 1800
+    );
 }
 
 #[test]
@@ -278,7 +291,7 @@ fn shield_capacity_is_clock_continuous_and_growth_adds_when_wounded() {
 fn zero_status_resistance_keeps_full_storm_bolt_stun_duration() {
     let mut world =
         dota_tormentor_world(&[(Team::Radiant, HeroId::SVEN), (Team::Dire, HeroId::AXE)]);
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 120);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN + 120);
     let tormentor = world.tormentor.unit.expect("spawned");
     let sven = world.seats[0].unit.unwrap();
     let axe = world.seats[1].unit.unwrap();
@@ -427,7 +440,8 @@ fn culling_blade_hits_shield_and_kills_only_on_overflow_without_cd_reset() {
     cast_cull(&mut world, 1);
     assert!(world.alive(tormentor));
     assert_eq!(world.health.get(tormentor).unwrap().hp, Fixed::ONE);
-    assert!((3525..=3533).contains(&shield_left(&world, tormentor)));
+    // 4000 at the spawn, less Culling Blade's 475 at level 3.
+    assert_eq!(shield_left(&world, tormentor), 3525);
     assert_eq!(
         world.abilities.get(axe).unwrap().slots[cull_slot].cooldown,
         2100
@@ -438,7 +452,7 @@ fn culling_blade_hits_shield_and_kills_only_on_overflow_without_cd_reset() {
     let wound = Hit::spell(Some(axe), None, tormentor, 3425, DamageKind::Pure, 10_000);
     world.hits.push_back(wound);
     world.step();
-    assert!((100..=110).contains(&shield_left(&world, tormentor)));
+    assert_eq!(shield_left(&world, tormentor), 3525 - 3425);
     cast_cull(&mut world, 2);
     assert!(!world.alive(tormentor));
     assert_eq!(world.tormentor.falls, 1);
@@ -551,7 +565,7 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
         (Team::Radiant, HeroId::RIKI),
         (Team::Dire, HeroId::SNAPFIRE),
     ]);
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 120);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN + 120);
     let tormentor = world.tormentor.unit.expect("spawned");
     let [clinkz, ench, riki] = [0, 1, 2].map(|i| world.seats[i].unit.unwrap());
     for u in [clinkz, ench, riki] {
@@ -596,7 +610,7 @@ fn client_order_legality_rejects_death_pact_on_tormentor() {
         (Team::Radiant, HeroId::CLINKZ),
         (Team::Dire, HeroId::SNAPFIRE),
     ]);
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 120);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN + 120);
     let clinkz = world.seats[0].unit.unwrap();
     place_still(
         &mut world,
@@ -805,7 +819,7 @@ fn reflect_excludes_invulnerable_doubles_illusions_and_ignores_blade_mail() {
     assert_eq!(sniper_0 - world.health.get(sniper).unwrap().hp.to_int(), 18);
     assert_eq!(world.health.get(axe).unwrap().hp.to_int(), axe_0);
     assert_eq!(ill_0 - world.health.get(ill).unwrap().hp.to_int(), 36);
-    assert!((239..=240).contains(&(shield_0 - shield_left(&world, tormentor))));
+    assert_eq!(shield_0 - shield_left(&world, tormentor), 240);
 }
 
 #[test]
@@ -818,7 +832,7 @@ fn death_rewards_credit_unreliable_gold_only_and_grant_shard_by_net_worth() {
         (Team::Radiant, HeroId::SNIPER),
         (Team::Dire, HeroId::PUDGE),
     ]);
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 120);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN + 120);
     let sven = world.seats[0].unit.unwrap();
     place_still(
         &mut world,
@@ -844,7 +858,7 @@ fn death_rewards_credit_unreliable_gold_only_and_grant_shard_by_net_worth() {
         world.seats[i].earn_gold(bonus, GoldPool::Reliable);
     }
     let after_1 = world.clock() - world.schedule().horn;
-    jump_to_after_horn(&mut world, after_1 + TORMENTOR_RESPAWN_TICKS);
+    jump_to_after_horn(&mut world, after_1 + RESPAWN_TICKS);
     let s1 = snap(&world);
     slay_tormentor_as(&mut world, sven);
     let passive1 = reliable_of(&world, 5) - s1[5].0;
@@ -869,7 +883,7 @@ fn death_rewards_grant_sole_dead_unsharded_hero_and_pay_415_unreliable_fallback(
         (Team::Radiant, HeroId::SNIPER),
         (Team::Dire, HeroId::PUDGE),
     ]);
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 120);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN + 120);
     let (sven, sniper) = (world.seats[0].unit.unwrap(), world.seats[4].unit.unwrap());
     let dire = world.seats[5].unit.unwrap();
     place_still(
@@ -893,17 +907,14 @@ fn death_rewards_grant_sole_dead_unsharded_hero_and_pay_415_unreliable_fallback(
     }
 
     let after_3 = world.clock() - world.schedule().horn;
-    jump_to_after_horn(&mut world, after_3 + TORMENTOR_RESPAWN_TICKS);
+    jump_to_after_horn(&mut world, after_3 + RESPAWN_TICKS);
     let s3: Vec<(i32, i32)> = (0..6)
         .map(|i| (reliable_of(&world, i), world.seats[i].unreliable_gold()))
         .collect();
     slay_tormentor_as(&mut world, sven);
     let passive3 = reliable_of(&world, 5) - s3[5].0;
     for (i, &(r3, u3)) in s3.iter().take(5).enumerate() {
-        assert_eq!(
-            world.seats[i].unreliable_gold() - u3,
-            TORMENTOR_ALL_SHARDED_GOLD
-        );
+        assert_eq!(world.seats[i].unreliable_gold() - u3, ALL_SHARDED_GOLD);
         assert_eq!(reliable_of(&world, i) - r3, passive3);
     }
 }
@@ -974,10 +985,10 @@ fn greater_horn_is_unsellable_and_isolates_wave_rng_when_spawning_super_creeps()
         let hp = world.stats.get(e).unwrap().max_hp.to_int();
         match world.kind.get(e).copied().unwrap() {
             UnitKind::CreepMelee | UnitKind::CreepFlagbearer => {
-                assert_eq!(hp, bota_core::SUPER_MELEE_CREEP.max_hp)
+                assert_eq!(hp, 700)
             }
-            UnitKind::CreepRanged => assert_eq!(hp, bota_core::SUPER_RANGED_CREEP.max_hp),
-            UnitKind::CreepSiege => assert_eq!(hp, bota_core::SUPER_SIEGE_CREEP.max_hp),
+            UnitKind::CreepRanged => assert_eq!(hp, 475),
+            UnitKind::CreepSiege => assert_eq!(hp, 935),
             other => panic!("unexpected unit kind {other:?}"),
         }
     }
@@ -986,15 +997,7 @@ fn greater_horn_is_unsellable_and_isolates_wave_rng_when_spawning_super_creeps()
 #[test]
 fn greater_horn_requires_all_six_enemy_barracks_down_before_spawning_mega_waves() {
     for (fallen, tier, hp) in [
-        (
-            5,
-            CreepTier::Super,
-            [
-                bota_core::SUPER_MELEE_CREEP.max_hp,
-                bota_core::SUPER_RANGED_CREEP.max_hp,
-                bota_core::SUPER_SIEGE_CREEP.max_hp,
-            ],
-        ),
+        (5, CreepTier::Super, [700, 475, 935]),
         (6, CreepTier::Mega, [1270, 1015, 935]),
     ] {
         let mut world =
@@ -1146,7 +1149,7 @@ fn the_shining_splits_10_every_6_ticks_within_1024u_and_hits_bkb_with_exact_mr()
         (Team::Dire, HeroId::PUDGE),
     ]);
     world.creeps_halted = true;
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 120);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN + 120);
     let tormentor = world.tormentor.unit.expect("settled at NW chasm at 15:04");
     let [h999, h1024, h_bkb, h1025, poker, pudge] =
         [0, 1, 2, 3, 4, 5].map(|i| world.seats[i].unit.unwrap());
@@ -1201,7 +1204,7 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
         (Team::Dire, HeroId::PUDGE),
     ]);
     world.creeps_halted = true;
-    jump_to_after_horn(&mut world, TORMENTOR_SPAWN_AFTER_HORN + 120);
+    jump_to_after_horn(&mut world, SPAWN_AFTER_HORN + 120);
     let (sven_900, lina_924, pudge_925) = (
         world.seats[0].unit.unwrap(),
         world.seats[1].unit.unwrap(),

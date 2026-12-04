@@ -1,11 +1,30 @@
 //! End-to-end tests for Item Wave E (final 13 Dota 7.42 shop items).
 
 use bota_core::{ModifierKind, NeutralKind, item_def, rules};
-use bota_proto::{DamageKind, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2};
+use bota_proto::{
+    DamageKind, EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId, Target, Team,
+    Vec2,
+};
 
-use crate::game::{Entity, Modifier, World, wire_id};
+use crate::game::{Entity, Event, Modifier, World, wire_id};
 
 use super::hero_harness::{HeroTestFixture, give_item_slot as give_item, order_for};
+
+/// Every amount of health `target` lost to `item`'s damage in `events`.
+fn item_losses(events: &[Event], target: Entity, item: ItemId) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor: Some(Inflictor::Item(id)),
+                ..
+            } if on == wire_id(target) && id == item => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
 
 fn seat_idx(world: &World, hero: Entity) -> usize {
     world
@@ -205,8 +224,11 @@ fn armlet_toggles_ramps_strength_and_drains_non_lethally() {
         base_max_hp + 25 * rules::HP_PER_STRENGTH,
         "Armlet ramps +25 Strength"
     );
-    assert!(
-        active_stats.damage >= base_dmg + 35 + 25,
+    // Real server (oracle run F4): Sven's average attack damage is 81 off and 145 on, +64 with
+    // 25 more Strength; Armlet's `unholy_bonus_damage` 35 and Strength 25 explain only 60 of it.
+    assert_eq!(
+        active_stats.damage,
+        base_dmg + 64,
         "Armlet grants +35 bonus dmg + 25 primary Str dmg"
     );
     assert_eq!(
@@ -265,8 +287,11 @@ fn berserkers_sabatons_toggles_phase_ms_slow_resist_and_ramps_strength() {
         "Sabatons slow resistance follows its wearer's health fraction"
     );
 
-    assert!(
-        s.move_speed > base_ms,
+    // Sven walks at 325 and the boots add 55: the 20% of the active comes on top of 380.
+    assert_eq!(base_ms, Fixed::from_int(380));
+    assert_eq!(
+        s.move_speed,
+        Fixed::from_int(456),
         "Berserker's Sabatons grants +20% melee phased MS"
     );
 }
@@ -327,9 +352,10 @@ fn aeon_disk_clamps_a_lethal_blow_at_70_pct_and_prevents_damage_during_combo_bre
     fx.world
         .push_hit(Some(hero), enemy, 300, DamageKind::Pure, None);
     fx.world.step();
-    assert!(
-        fx.world.health.get(hero).expect("hp").hp >= hero_before,
-        "healing still applies during Combo Breaker"
+    assert_eq!(
+        fx.world.health.get(hero).expect("hp").hp,
+        hero_before + fx.world.stats.get(hero).expect("stats").hp_regen,
+        "the blow does nothing and the tick's regeneration still mends"
     );
     assert_eq!(
         fx.world.health.get(enemy).expect("enemy hp").hp,
@@ -494,8 +520,9 @@ fn helm_of_the_dominator_and_overlord_take_over_creeps_and_replace_previous() {
     assert_eq!(fx.world.team.get(creep_a), Some(&Team::Radiant));
     assert_eq!(fx.world.owner.get(creep_a), Some(&SlotId(0)));
     let dom_stats = fx.world.stats.get(creep_a).expect("dominated stats");
-    assert!(dom_stats.max_hp >= Fixed::from_int(1000));
-    assert!(dom_stats.move_speed >= Fixed::from_int(370));
+    // `health_min` and `speed_base` of the Helm of the Dominator.
+    assert_eq!(dom_stats.max_hp, Fixed::from_int(1000));
+    assert_eq!(dom_stats.move_speed, Fixed::from_int(370));
 
     // Reset CD and dominate a second creep -> replaces (kills) the first!
     super::support::clear_item_cooldown(&mut fx.world, hero, dom_slot);
@@ -509,7 +536,8 @@ fn helm_of_the_dominator_and_overlord_take_over_creeps_and_replace_previous() {
     );
     assert_eq!(fx.world.team.get(creep_b), Some(&Team::Radiant));
 
-    // Helm of the Overlord CAN dominate Ancients with 1900 min HP & 380 base MS!
+    // Helm of the Overlord CAN dominate Ancients; its 1900 `health_min` is a floor, so the
+    // Black Dragon keeps its own 2000 HP, and the creep gets the 380 base MS.
     // Clear the shared dominate cooldown from the Helm of the Dominator cast above.
     let ov_slot = give_item(&mut fx.world, hero, ItemId::HELM_OF_THE_OVERLORD);
     super::support::clear_item_cooldown(&mut fx.world, hero, ov_slot);
@@ -520,8 +548,8 @@ fn helm_of_the_dominator_and_overlord_take_over_creeps_and_replace_previous() {
     );
     assert_eq!(fx.world.team.get(ancient), Some(&Team::Radiant));
     let ov_stats = fx.world.stats.get(ancient).expect("overlord stats");
-    assert!(ov_stats.max_hp >= Fixed::from_int(1900));
-    assert!(ov_stats.move_speed >= Fixed::from_int(380));
+    assert_eq!(ov_stats.max_hp, Fixed::from_int(2000));
+    assert_eq!(ov_stats.move_speed, Fixed::from_int(380));
 }
 
 #[test]
@@ -600,9 +628,6 @@ fn meteor_hammer_and_starforge_channel_land_building_damage_and_starforge_passiv
         crate::game::Place::Tower { lane: 1, tier: 1 },
     );
     let slot = give_item(&mut fx.world, hero, ItemId::METEOR_HAMMER);
-    let enemy_hp_before = fx.world.health.get(enemy).expect("hp").hp.to_int();
-    let tower_hp_before = fx.world.health.get(tower).expect("tower hp").hp.to_int();
-
     let mut events = Vec::new();
     assert!(fx.world.use_item(
         hero,
@@ -611,18 +636,26 @@ fn meteor_hammer_and_starforge_channel_land_building_damage_and_starforge_passiv
         &mut events
     ));
     // 2s (60 ticks) channel + 0.5s (15 ticks) land delay = 75 ticks.
-    fx.step(76);
+    let landed: Vec<Event> = (0..76)
+        .flat_map(|_| fx.world.advance_trusted(&[]))
+        .collect();
 
     assert!(
         fx.world.wears(enemy, ModifierKind::Stunned),
         "Meteor Hammer stuns enemy on impact"
     );
-    assert!(
-        fx.world.health.get(enemy).expect("hp").hp.to_int() < enemy_hp_before,
+    // Held for W0: 150 Magical with the item's 6% spell amp through Pudge's 27% magic
+    // resistance is the fractional 116.07.
+    assert_eq!(
+        item_losses(&landed, enemy, ItemId::METEOR_HAMMER).len(),
+        1,
         "Meteor Hammer deals impact damage to enemy hero"
     );
-    assert!(
-        fx.world.health.get(tower).expect("tower hp").hp.to_int() < tower_hp_before,
+    // Held for W0: the tower (no magic resistance) takes building_damage_pct 75 of 150 * 1.06,
+    // the fractional 119.25 (bota tells 118).
+    assert_eq!(
+        item_losses(&landed, tower, ItemId::METEOR_HAMMER).len(),
+        1,
         "Meteor Hammer deals 75% building damage to enemy tower"
     );
 
@@ -764,32 +797,34 @@ fn mjollnir_chain_lightning_and_static_charge_proc_with_internal_cd() {
         "Static Charge buff applied"
     );
 
-    let enemy_hp_before = fx.world.health.get(enemy).expect("hp").hp.to_int();
-    let mut procced = false;
+    // 20% of the hits proc; the first proc inside 40 hits is not up to the data.
+    let mut proc_damage = Vec::new();
     for _ in 0..40 {
         fx.world
             .push_hit(Some(enemy), hero, 20, DamageKind::Physical, None);
-        fx.world.step();
-        if fx.world.health.get(enemy).expect("hp").hp.to_int() < enemy_hp_before {
-            procced = true;
+        let events = fx.world.step();
+        proc_damage = item_losses(&events, enemy, ItemId::MJOLLNIR);
+        if !proc_damage.is_empty() {
             break;
         }
     }
-    assert!(
-        procced,
+    // Held for W0: 225 magical less the 27% of Pudge's magic resistance is the fractional 164.25.
+    assert_eq!(
+        proc_damage.len(),
+        1,
         "Static Charge procs 225 Magical damage on enemy hits"
     );
 
     // Immediately next ticks (inside 1s internal CD): must NOT proc again.
-    let enemy_hp_after_proc = fx.world.health.get(enemy).expect("hp").hp.to_int();
+    let mut later = Vec::new();
     for _ in 0..10 {
         fx.world
             .push_hit(Some(enemy), hero, 20, DamageKind::Physical, None);
-        fx.world.step();
+        later.extend(item_losses(&fx.world.step(), enemy, ItemId::MJOLLNIR));
     }
     assert!(
-        fx.world.health.get(enemy).expect("hp").hp.to_int() >= enemy_hp_after_proc,
-        "Static Charge respects 1s internal cooldown"
+        later.is_empty(),
+        "Static Charge respects 1s internal cooldown: {later:?}"
     );
 }
 
@@ -1797,11 +1832,15 @@ fn item_slot_active_reads_the_rapiers_spell_mode() {
 
 #[test]
 fn backpacking_or_losing_an_unholy_item_takes_back_its_lent_health() {
-    for (item, ramp_steps) in [
-        (ItemId::ARMLET, 9),
-        (ItemId::ARMLET, bota_core::UNHOLY_RAMP_TICKS),
-        (ItemId::BERSERKERS_SABATONS, 9),
-        (ItemId::BERSERKERS_SABATONS, bota_core::UNHOLY_RAMP_TICKS),
+    for (item, ramp_steps, lent) in [
+        (ItemId::ARMLET, 9, 240),
+        (ItemId::ARMLET, bota_core::UNHOLY_RAMP_TICKS, 500),
+        (ItemId::BERSERKERS_SABATONS, 9, 300),
+        (
+            ItemId::BERSERKERS_SABATONS,
+            bota_core::UNHOLY_RAMP_TICKS,
+            600,
+        ),
     ] {
         for via_backpack in [true, false] {
             let mut fx = HeroTestFixture::new(HeroId::SVEN, 2000);
@@ -1813,7 +1852,7 @@ fn backpacking_or_losing_an_unholy_item_takes_back_its_lent_health() {
             let mut events = Vec::new();
             assert!(fx.world.use_item(hero, slot, Target::None, &mut events));
             fx.step(u32::from(ramp_steps));
-            assert!(fx.world.unholy_borrowed_hp(hero) > Fixed::ZERO);
+            assert_eq!(fx.world.unholy_borrowed_hp(hero), Fixed::from_int(lent));
             if via_backpack {
                 assert!(
                     fx.world
@@ -1828,8 +1867,16 @@ fn backpacking_or_losing_an_unholy_item_takes_back_its_lent_health() {
             assert_eq!(unholy_stacks(&fx.world, hero), None);
             assert_eq!(fx.world.stats.get(hero).expect("stats").max_hp, base_max);
             let hp_after = fx.world.health.get(hero).expect("hp").hp;
-            assert!(
-                hp_after <= Fixed::from_int(5),
+            // The lent health goes back unconverted: the hero is where he began, at 1 HP, plus
+            // the one regeneration tick that the backpack path steps.
+            let regen_ticks = if via_backpack {
+                Fixed::ONE
+            } else {
+                Fixed::ZERO
+            };
+            assert_eq!(
+                hp_after,
+                Fixed::ONE + fx.world.stats.get(hero).expect("stats").hp_regen * regen_ticks,
                 "{item:?} ramp={ramp_steps} backpack={via_backpack} converted borrowed HP into {hp_after:?}"
             );
         }
@@ -1863,7 +1910,7 @@ fn backpacking_or_losing_an_unholy_item_takes_back_its_lent_health() {
             fx.step(2);
             let hp_after = fx.world.health.get(hero).expect("hp").hp;
             assert!(
-                hp_after <= start_hp + Fixed::from_int(15),
+                hp_after <= start_hp,
                 "{item:?} ramp={ramp_steps} backpack={via_backpack} healed 500 HP into {hp_after:?}"
             );
         }

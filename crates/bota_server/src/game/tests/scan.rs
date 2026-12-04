@@ -414,7 +414,11 @@ fn a_scan_does_not_find_a_hero_waiting_to_respawn() {
     let enemy = hero_of(&world, DIRE);
     fall(&mut world, DIRE, false);
     assert!(!world.alive(enemy));
-    assert!(world.seat(DIRE).is_some_and(|seat| seat.respawn_left > 0));
+    // A level one hero waits 12 s, the tick of its fall already counted.
+    assert_eq!(
+        world.seat(DIRE).map(|seat| seat.respawn_left),
+        Some(12 * rules::TICKS_PER_SECOND - 1)
+    );
     give(&mut world, RADIANT, scan(enemy_at));
     assert!(!answer(&world));
 }
@@ -427,10 +431,12 @@ fn a_scan_does_not_find_a_hero_waiting_to_reincarnate() {
     run_to(&mut world, ready);
     let enemy = hero_of(&world, DIRE);
     fall(&mut world, DIRE, true);
-    assert!(
+    // item_aegis reincarnate_time 5 s, the tick of the fall already counted.
+    assert_eq!(
         world
             .seat(DIRE)
-            .is_some_and(|seat| seat.reincarnating_at.is_some() && seat.respawn_left > 0),
+            .map(|seat| (seat.reincarnating_at.is_some(), seat.respawn_left)),
+        Some((true, 5 * rules::TICKS_PER_SECOND - 1)),
         "the Aegis took it down to rise again where it fell"
     );
     assert!(!world.alive(enemy));

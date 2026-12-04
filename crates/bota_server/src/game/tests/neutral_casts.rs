@@ -169,9 +169,12 @@ fn the_hellbear_smasher_slows_what_its_clap_catches() {
     ));
     world.settle();
     let after = world.stats.get(heroes[0]).expect("derived").move_speed;
-    assert!(
-        after < before,
-        "the clap slows: {after:?} against {before:?}"
+    // movespeed_slow -25 of the hero's 305.
+    assert_eq!(before, Fixed::from_int(305));
+    assert_eq!(
+        after,
+        Fixed::from_ratio(305 * 3, 4),
+        "the clap slows by a quarter"
     );
     assert!(spell_on(&world, heroes[1], NeutralAbility::ThunderClap).is_some());
     for hero in heroes {
@@ -199,22 +202,37 @@ fn a_shard_golem_hurls_its_boulder_at_a_unit_under_300_health_and_the_other_wait
     let hero = bystander(&mut world, CAMP + Vec2::from_ints(300, 0));
     world.settle();
     set_health_pct(&mut world, hero, 30);
-    let hurt = health_of(&world, hero);
-    assert!(hurt < 300);
+    // 30% of the hero's 580 health (200 base + 19 strength * 20).
+    assert_eq!(health_of(&world, hero), 174);
     rouse(&mut world, golems[0], hero);
     let mut casts = 0;
     let mut stunned = false;
+    let mut blows = Vec::new();
     for _ in 0..ticks_of_ms(4500) {
-        casts += world
-            .step()
-            .iter()
-            .filter(|event| matches!(event.kind(), EventKind::AbilityCast { ability, .. } if ability == NeutralAbility::HurlBoulder.id()))
-            .count();
+        for event in world.step() {
+            match event.kind() {
+                EventKind::AbilityCast { ability, .. }
+                    if ability == NeutralAbility::HurlBoulder.id() =>
+                {
+                    casts += 1;
+                }
+                EventKind::Damaged {
+                    target,
+                    amount,
+                    inflictor: Some(Inflictor::Ability(id)),
+                    ..
+                } if target == wire_id(hero) && id == NeutralAbility::HurlBoulder.id() => {
+                    blows.push(amount);
+                }
+                _ => {}
+            }
+        }
         stunned |= carries(&world, hero, ModifierKind::Stunned);
     }
     assert_eq!(casts, 1, "one boulder, and the other golem waits");
     assert!(stunned, "the boulder stuns on arriving");
-    assert!(health_of(&world, hero) < hurt, "and hurts");
+    // Held for W0: 75 magical through 27% resistance is 54.75, a fractional amount.
+    assert!(!blows.is_empty(), "and hurts");
 }
 
 #[test]
@@ -268,7 +286,11 @@ fn a_boulder_names_its_spell_and_its_golem_in_flight_in_its_blow_and_on_its_stun
         Some(wire_id(golem)),
         "and the stun names the golem"
     );
-    assert!(stun.ticks_total.is_some_and(|total| total > 0));
+    assert_eq!(
+        stun.ticks_total,
+        Some(ticks_of_ms(500)),
+        "the boulder's duration 0.5"
+    );
     assert_eq!(
         stun.ticks_left, stun.ticks_total,
         "a stun just put on is whole"
@@ -312,7 +334,8 @@ fn the_summoner_raises_skeletons_below_half_its_health() {
                 "the level's own, rallied"
             );
             let left = life_left(&world, skeleton).expect("they live a while");
-            assert!(left > ticks_of_ms(34_000) && left <= ticks_of_ms(35_000));
+            // duration 35, the cast's own tick and the one step since it.
+            assert_eq!(left, ticks_of_ms(35_000) - 1);
             assert_eq!(
                 world.camp_home.get(skeleton).map(|home| home.camp),
                 Some(Some(1))
@@ -335,12 +358,13 @@ fn the_frogs_spikes_stun_and_the_others_hold_off_for_five_seconds() {
         until_cast(&mut world, frogs[0], NeutralAbility::ArmOfTheDeep, 120)
             || until_cast(&mut world, frogs[1], NeutralAbility::ArmOfTheDeep, 1)
     );
-    let hold = ticks_of_ms(5000) - 1;
-    let waiting = frogs
-        .iter()
-        .filter(|frog| cooldown_of(&world, **frog, NeutralAbility::ArmOfTheDeep) >= hold)
-        .count();
-    assert_eq!(waiting, 2, "the one that cast and the one that must wait");
+    let mut waiting = frogs.map(|frog| cooldown_of(&world, frog, NeutralAbility::ArmOfTheDeep));
+    waiting.sort();
+    assert_eq!(
+        waiting,
+        [ticks_of_ms(5000), ticks_of_ms(16_000)],
+        "the one that must wait five seconds and the one that cast, its own 16"
+    );
     run(&mut world, 10);
     assert!(
         carries(&world, hero, ModifierKind::Stunned),
@@ -400,7 +424,11 @@ fn the_thunderhide_frenzies_itself_when_fighting_and_slams_a_crowd() {
     assert!(until_cast(&mut world, lizard, NeutralAbility::Frenzy, 90));
     assert!(spell_on(&world, lizard, NeutralAbility::Frenzy).is_some());
     world.settle();
-    assert!(world.stats.get(lizard).expect("derived").attack_speed > plain);
+    // attackspeed_bonus 75.
+    assert_eq!(
+        world.stats.get(lizard).expect("derived").attack_speed,
+        plain + Fixed::from_int(75)
+    );
     assert!(
         until_cast(&mut world, lizard, NeutralAbility::Slam, 240),
         "three beset it"
@@ -443,10 +471,11 @@ fn a_ripper_pushes_a_hero_chasing_another_away() {
     let from = world.pos(ripper).expect("placed");
     run(&mut world, 30);
     let end = world.pos(chaser).expect("placed");
-    let gap = |one: Vec2, other: Vec2| bota_core::isqrt64(one.distance_squared(other));
-    assert!(
-        gap(end, from) > gap(start, from) + 300,
-        "carried away from the Ripper"
+    let gap = |one: Vec2, other: Vec2| bota_core::isqrt64(one.distance_squared(other)) / 65_536;
+    assert_eq!(
+        (gap(start, from), gap(end, from)),
+        (200, 600),
+        "carried 400 (distance) away from the Ripper"
     );
 }
 
@@ -456,7 +485,6 @@ fn the_banisher_purges_a_hero_wearing_a_buff_and_the_slow_falls() {
     let satyr = world.spawn_neutral(NeutralKind::SatyrTrickster, CAMP, 1, 0);
     let hero = bystander(&mut world, CAMP + Vec2::from_ints(120, 0));
     world.settle();
-    let plain = world.stats.get(hero).expect("derived").move_speed;
     put_on(&mut world, hero, ModifierKind::Hastened { pct: 20 }, 600);
     rouse(&mut world, satyr, hero);
     assert!(until_cast(&mut world, satyr, NeutralAbility::Purge, 120));
@@ -467,7 +495,12 @@ fn the_banisher_purges_a_hero_wearing_a_buff_and_the_slow_falls() {
     let (_, slow) = spell_on(&world, hero, NeutralAbility::Purge).expect("slowed");
     assert_eq!(slow, 80, "Dota 7.42: the Banisher's base slow is 80%");
     world.settle();
-    assert!(world.stats.get(hero).expect("derived").move_speed < plain);
+    // base_slow 80 of 305 is 61, under Dota's movement speed floor.
+    assert_eq!(
+        world.stats.get(hero).expect("derived").move_speed,
+        Fixed::from_int(100),
+        "an 80% slow"
+    );
     run(&mut world, rules::TICKS_PER_SECOND * 2 + 3);
     let (_, later) = spell_on(&world, hero, NeutralAbility::Purge).expect("still slowed");
     assert_eq!(
@@ -519,7 +552,8 @@ fn the_stormcrafter_chains_lightning_off_a_weakened_attacker() {
     world.settle();
     set_health_pct(&mut world, first, 20);
     let (hp, other) = (health_of(&world, first), health_of(&world, second));
-    assert!(hp < 330);
+    // 20% of the hero's 580 health.
+    assert_eq!(hp, 116);
     rouse(&mut world, harpy, first);
     assert!(until_cast(
         &mut world,
@@ -533,6 +567,7 @@ fn the_stormcrafter_chains_lightning_off_a_weakened_attacker() {
         "it has not reached it yet"
     );
     run(&mut world, 12);
+    // Held for W0: the jump's 90 magical through 27% resistance is 65.7, a fractional amount.
     assert!(health_of(&world, second) < other, "and then it leaps");
 }
 
@@ -574,6 +609,7 @@ fn the_stormcrafters_lightning_leaps_on_after_it_falls() {
     world.step();
     assert!(!world.alive(harpy));
     run(&mut world, 12);
+    // Held for W0: the jump's 90 magical through 27% resistance is 65.7, a fractional amount.
     assert!(health_of(&world, second) < other, "the lightning leapt on");
 }
 
@@ -619,6 +655,7 @@ fn the_bruiser_smashes_ahead_of_itself_when_hurt() {
         attempts * ticks_of_ms(8000)
     ));
     assert!(carries(&world, hero, ModifierKind::Stunned));
+    // Held for W0: (200 + 8% of current health) magical through 27% resistance is fractional.
     assert!(
         before - health_of(&world, hero) >= 100,
         "magic damage, a share of the health"
@@ -699,15 +736,25 @@ fn a_ripper_dying_in_a_camp_sometimes_has_the_wildwing_raise_a_tornado() {
         rouse(&mut world, wing, hero);
         world.push_hit(Some(hero), ripper, 100_000, DamageKind::Pure, None);
         world.step();
-        run(&mut world, 30);
-        let tornado = world
-            .entities
-            .iter()
-            .find(|unit| world.neutral.get(*unit) == Some(&NeutralKind::WildkinTornado));
+        let find_tornado = |world: &World| {
+            world
+                .entities
+                .iter()
+                .find(|unit| world.neutral.get(*unit) == Some(&NeutralKind::WildkinTornado))
+        };
+        let mut tornado = find_tornado(&world);
+        for _ in 0..30 {
+            if tornado.is_some() {
+                break;
+            }
+            world.step();
+            tornado = find_tornado(&world);
+        }
         if let Some(tornado) = tornado {
             raised += 1;
             let left = life_left(&world, tornado).expect("it stands a while");
-            assert!(left > ticks_of_ms(14_000));
+            // duration 15 of the Tornado.
+            assert_eq!(left, ticks_of_ms(15_000));
             assert!(
                 world
                     .pos(tornado)
@@ -788,23 +835,23 @@ fn a_kobold_soldier_casts_steal_weapon_down_a_line_breaking_and_hurting_everyone
         ),
         "it casts at the hero it fights"
     );
-    run(&mut world, 7);
     let break_left = |world: &World, unit| {
-        world
-            .modifiers
-            .get(unit)
-            .and_then(|on_it| {
-                on_it
-                    .active()
-                    .find(|held| held.kind == ModifierKind::Broken)
-                    .and_then(|held| held.ticks_left)
-            })
-            .expect("a Break with a time")
+        world.modifiers.get(unit).and_then(|on_it| {
+            on_it
+                .active()
+                .find(|held| held.kind == ModifierKind::Broken)
+                .and_then(|held| held.ticks_left)
+        })
     };
-    let left = break_left(&world, front);
-    assert!(
-        left > ticks_of_ms(2800) && left <= ticks_of_ms(3000),
-        "level one breaks for the script's 3 s, {left} ticks are left"
+    let mut first_left = None;
+    for _ in 0..7 {
+        world.step();
+        first_left = first_left.or_else(|| break_left(&world, front));
+    }
+    assert_eq!(
+        first_left,
+        Some(ticks_of_ms(3000)),
+        "level one breaks for the script's 3 s, whole as it lands"
     );
     assert!(
         carries(&world, front, ModifierKind::Broken),
@@ -818,6 +865,7 @@ fn a_kobold_soldier_casts_steal_weapon_down_a_line_breaking_and_hurting_everyone
         !carries(&world, aside, ModifierKind::Broken),
         "one off the line is not"
     );
+    // Held for W0: 50 magical through 27% resistance is 36.5, a fractional amount.
     assert!(health_of(&world, front) < before[0] - 30, "the line hurts");
     assert!(health_of(&world, behind) < before[1] - 30, "all along it");
     assert_eq!(health_of(&world, aside), before[2], "and only it");
@@ -834,7 +882,6 @@ fn a_mud_golem_hurls_a_big_boulder_that_stuns_everyone_within_175_of_where_it_la
     let near = bystander(&mut world, CAMP + Vec2::from_ints(300, 150));
     let far = bystander(&mut world, CAMP + Vec2::from_ints(300, 500));
     world.settle();
-    let before = health_of(&world, hit);
     rouse(&mut world, golem, hit);
     assert!(
         until_cast(
@@ -856,8 +903,21 @@ fn a_mud_golem_hurls_a_big_boulder_that_stuns_everyone_within_175_of_where_it_la
         }),
         "the in-flight boulder is projected"
     );
+    let mut blow = 0;
     for _ in 0..=ticks_of_ms(400) {
-        world.step();
+        for event in world.step() {
+            if let EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(id)),
+                ..
+            } = event.kind()
+                && target == wire_id(hit)
+                && id == NeutralAbility::HurlBigBoulder.id()
+            {
+                blow += amount;
+            }
+        }
         if carries(&world, hit, ModifierKind::Stunned) {
             break;
         }
@@ -874,7 +934,9 @@ fn a_mud_golem_hurls_a_big_boulder_that_stuns_everyone_within_175_of_where_it_la
         !carries(&world, far, ModifierKind::Stunned),
         "not the one 500 away"
     );
-    assert!(health_of(&world, hit) < before - 50, "it hurts");
+    // base_damage 75 physical through the hero's armor of 4.1667 (25 agility / 6):
+    // 75 / (1 + 0.06 * 4.1667) = 60.
+    assert_eq!(blow, 60, "it hurts");
     let (_, remaining) = world
         .modifiers
         .get(hit)
@@ -885,10 +947,7 @@ fn a_mud_golem_hurls_a_big_boulder_that_stuns_everyone_within_175_of_where_it_la
         })
         .map(|held| (held.kind, held.ticks_left))
         .expect("the stun");
-    assert!(
-        remaining.is_some_and(|ticks| ticks > ticks_of_ms(1800)),
-        "for two seconds"
-    );
+    assert_eq!(remaining, Some(ticks_of_ms(2000)), "for two seconds");
 }
 
 /// Put the next roll in the requested range before letting the real AI take it.
@@ -994,6 +1053,7 @@ fn the_foremans_slam_strikes_three_pulses_300_ahead_each_for_the_whole_damage() 
     // the others strike 0.3 s and 0.6 s after the cast, on the ticks they are due.
     let beat = ticks_of_ms(300);
     assert_eq!(ticks, [0, beat - 1, 2 * beat - 1], "0.3 s apart");
+    // Held for W0: 50 magical through 27% resistance is 36.5, a fractional amount.
     let resistance = world.stats.get(inside).expect("derived").magic_resist_bp;
     let expected = bota_core::Damage::whole(50)
         .basis_points(rules::NOMINAL_BP - resistance)
@@ -1024,8 +1084,13 @@ fn the_slam_slows_to_a_standstill_for_two_tenths_of_a_second_after_each_pulse() 
     assert!(world.cast_spell(foreman, NeutralAbility::MinersSlam, 1, Target::Pos(spot)));
     world.step();
     assert!(spell_on(&world, hero, NeutralAbility::MinersSlam).is_some());
+    assert_eq!(before, Fixed::from_int(305));
     let slowed = world.stats.get(hero).expect("derived").move_speed;
-    assert!(slowed < before, "slowed: {slowed:?} against {before:?}");
+    assert_eq!(
+        slowed,
+        Fixed::from_int(100),
+        "slow_pct 100: down to Dota's speed floor"
+    );
     let last_pulse = 2 * ticks_of_ms(300);
     for _ in 0..last_pulse + ticks_of_ms(200) + 2 {
         world.step();
@@ -1080,10 +1145,12 @@ fn the_seals_flop_leaps_400_twice_landing_each_time_for_250_and_a_standstill_for
     );
     assert_eq!(landed[0].1, wire_id(first));
     assert_eq!(landed[1].1, wire_id(second));
-    assert!(
-        landed[0].0.abs_diff(leap) <= 1 && landed[1].0.abs_diff(2 * leap) <= 1,
-        "a leap each {leap} ticks: {landed:?}"
+    assert_eq!(
+        (landed[0].0, landed[1].0),
+        (12, 24),
+        "a leap of 0.3845 s lands on the 12th tick, the second on the 24th"
     );
+    // Held for W0: 250 magical through 27% resistance is 182.5, a fractional amount.
     for (&(_, _, amount), hero) in landed.iter().zip([first, second]) {
         let resistance = world.stats.get(hero).expect("derived").magic_resist_bp;
         let expected = bota_core::Damage::whole(250)
@@ -1093,10 +1160,7 @@ fn the_seals_flop_leaps_400_twice_landing_each_time_for_250_and_a_standstill_for
     }
     let at = world.pos(seal).expect("placed");
     let end = point_ahead(CAMP, facing, rules::units(800));
-    assert!(
-        at.distance_squared(end) < 50 * 50 * Fixed::ONE.raw as i64 * Fixed::ONE.raw as i64,
-        "the seal stands 800 on: {at:?} against {end:?}"
-    );
+    assert_eq!(at, end, "the seal stands 800 on");
     assert!(!world.push.contains(seal));
 }
 
@@ -1115,8 +1179,13 @@ fn the_flops_landing_slows_what_it_catches_for_1_5_seconds_and_no_more() {
     for _ in 0..ticks_of_ms(384) + 2 {
         world.step();
     }
+    assert_eq!(before, Fixed::from_int(305));
     let slowed = world.stats.get(hero).expect("derived").move_speed;
-    assert!(slowed < before, "slowed: {slowed:?} against {before:?}");
+    assert_eq!(
+        slowed,
+        Fixed::from_int(100),
+        "slow -100: down to Dota's speed floor"
+    );
     for _ in 0..ticks_of_ms(1500) + 2 {
         world.step();
     }
@@ -1220,9 +1289,11 @@ fn a_snowball_shot_heals_an_ally_it_bounces_to_by_its_damage_and_slows_a_foe_for
     }
     world.ensure_stats(foe);
     let slowed = world.stats.get(foe).expect("derived").move_speed;
-    assert!(
-        slowed < slowed_before,
-        "{slowed:?} against {slowed_before:?}"
+    assert_eq!(slowed_before, Fixed::from_int(305));
+    assert_eq!(
+        slowed,
+        Fixed::from_int(100),
+        "slow 100: down to Dota's speed floor"
     );
     for _ in 0..ticks_of_ms(300) {
         world.step();
@@ -1407,6 +1478,7 @@ fn a_controlled_shockwave_travels_1100_units_and_hits_a_hero_once() {
     }
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].0, wire_id(near));
+    // Held for W0: 110 magical through 27% resistance is 80.3, a fractional amount.
     assert!(
         (78..=82).contains(&hits[0].1),
         "110 magical damage after resistance: {:?}",
@@ -1788,26 +1860,32 @@ mod searing_swoop {
         let (mut world, dragon, slot) = owned_dragon(1);
         swoop_east(&mut world, dragon, slot);
         let origin = world.pos(dragon).expect("placed");
-        let (mut far, mut side, mut flown) = (0, 0, 0);
+        let (mut far, mut side, mut flown) = (Fixed::ZERO, Fixed::ZERO, 0);
         while world.is_searing_swooping(dragon) {
             world.step();
             flown += 1;
             let at = world.pos(dragon).expect("placed") - origin;
-            far = far.max(at.x.to_int());
-            side = side.max(at.y.to_int().abs());
+            far = far.max(at.x);
+            side = side.max(at.y.abs());
             assert!(flown <= 60, "the loop never ends");
         }
         assert_eq!(flown, ticks_of_ms(1900), "1.9 seconds");
-        assert!((798..=800).contains(&far), "800 out along the aim: {far}");
+        // Out and back at an even turn, sampled each tick: the farthest point reached is the one
+        // half a tick off the half-turn, the widest the one a quarter-turn and a half tick off.
+        let turn = |tick: f64| 2.0 * std::f64::consts::PI * tick / 57.0;
+        let farthest = (0..=57).map(|t| 400.0 * (1.0 - turn(f64::from(t)).cos()));
+        let widest = (0..=57).map(|t| 200.0 * turn(f64::from(t)).sin().abs());
+        let to_float = |value: Fixed| f64::from(value.raw) / f64::from(Fixed::ONE.raw);
         assert!(
-            (198..=200).contains(&side),
+            (to_float(far) - farthest.fold(0.0, f64::max)).abs() < 0.01,
+            "800 out along the aim: {far}"
+        );
+        assert!(
+            (to_float(side) - widest.fold(0.0, f64::max)).abs() < 0.01,
             "half of 400 to one side: {side}"
         );
         let back = world.pos(dragon).expect("placed") - origin;
-        assert!(
-            back.x.to_int().abs() <= 1 && back.y.to_int().abs() <= 1,
-            "{back:?}"
-        );
+        assert_eq!(back, Vec2::ZERO, "it lands where it rose");
     }
 
     #[test]
@@ -1818,10 +1896,10 @@ mod searing_swoop {
         let risen = world.pos(dragon).expect("placed");
         let first = fires(&world);
         assert_eq!(first.len(), 1, "a fire as it rises");
-        let ahead = bota_core::isqrt64(first[0].at.distance_squared(risen)) / 65_536;
+        let ahead = bota_core::isqrt64(first[0].at.distance_squared(risen));
         assert!(
-            (149..=150).contains(&ahead),
-            "150 ahead of its first step: {ahead}"
+            ahead.abs_diff(150 * 65_536) <= 65,
+            "150 ahead of its first step: {ahead} raw"
         );
         run(&mut world, ticks_of_ms(1900));
         assert_eq!(fires(&world).len(), 9, "a fire each 225 units of some 1940");
@@ -1907,7 +1985,9 @@ mod searing_swoop {
         );
         let stopped = world.pos(dragon).expect("placed");
         let dropped = fires(&world).len();
-        assert!((1..9).contains(&dropped), "{dropped} fires before the stun");
+        // A fire each 225 units of the loop: the dragon has flown some 725 of it, so the fires
+        // at 0, 225, 450 and 675 are down.
+        assert_eq!(dropped, 4, "{dropped} fires before the stun");
         run(&mut world, 30);
         assert_eq!(
             world.pos(dragon),
@@ -2083,7 +2163,11 @@ mod searing_swoop {
             1,
             Target::Pos(foe_pos)
         ));
-        assert!(boulder_cd(&world, other_wild) > 0);
+        assert_eq!(
+            boulder_cd(&world, other_wild),
+            ticks_of_ms(5000),
+            "the other wild golem holds off for the shared five seconds"
+        );
         assert_eq!(boulder_cd(&world, golem_radiant_b), 0);
     }
 
@@ -2117,9 +2201,10 @@ mod searing_swoop {
         let madstone_before = world.neutral_crafting.seats[0].madstone;
         assert!(world.cast_enchant(hero, 3, Target::Unit(crate::game::wire_id(wildkin))));
         assert!(!world.entities.contains(wild_tornado));
-        assert!(
-            world.neutral_crafting.seats[0].madstone > madstone_before,
-            "capturing a Wildkin with an active Tornado must still award camp-clear Madstone"
+        assert_eq!(
+            world.neutral_crafting.seats[0].madstone,
+            madstone_before + 2,
+            "capturing a Wildkin with an active Tornado must still award camp-clear Madstone: 2 to the collector"
         );
 
         assert!(world.cast_spell(
@@ -2162,7 +2247,7 @@ enum Shield {
 
 /// A hero under 300 health holding `shield`, after a roused Shard Golem's boulder has had time
 /// to land on it: the world, the hero and whether a blow of the boulder struck it.
-fn a_boulder_hurled_at(shield: Shield) -> (World, Entity, bool) {
+fn a_boulder_hurled_at(shield: Shield) -> (World, Entity, bool, Option<u32>) {
     let mut world = day();
     let golem = world.spawn_neutral(NeutralKind::MudGolemSplit, CAMP, 1, 0);
     let hero = bystander(&mut world, CAMP + Vec2::from_ints(300, 0));
@@ -2194,13 +2279,21 @@ fn a_boulder_hurled_at(shield: Shield) -> (World, Entity, bool) {
     ));
     let boulder = Some(Inflictor::Ability(NeutralAbility::HurlBoulder.id()));
     let mut struck = false;
+    let mut sphere_cooldown = None;
     for _ in 0..ticks_of_ms(2000) {
         struck |= world.step().iter().any(|event| {
             matches!(event.kind(), EventKind::Damaged { target, inflictor, .. }
                 if target == wire_id(hero) && inflictor == boulder)
         });
+        // The sphere's cooldown as it first goes on, before any tick has run it down.
+        if sphere_cooldown.is_none()
+            && let Some(Some(sphere)) = world.inventory.get(hero).map(|bag| &bag.slots[0])
+            && sphere.cooldown > 0
+        {
+            sphere_cooldown = Some(sphere.cooldown);
+        }
     }
-    (world, hero, struck)
+    (world, hero, struck, sphere_cooldown)
 }
 
 #[test]
@@ -2210,7 +2303,7 @@ fn a_hurled_boulder_is_absorbed_by_linkens_sphere_and_counterspell_at_impact() {
         Shield::TransferredLinkens,
         Shield::Counterspell,
     ] {
-        let (world, hero, struck) = a_boulder_hurled_at(shield);
+        let (world, hero, struck, sphere_cooldown) = a_boulder_hurled_at(shield);
         assert!(!struck, "{shield:?} keeps the boulder's blow off");
         assert!(
             !carries(&world, hero, ModifierKind::Stunned),
@@ -2218,10 +2311,11 @@ fn a_hurled_boulder_is_absorbed_by_linkens_sphere_and_counterspell_at_impact() {
         );
         match shield {
             Shield::CarriedLinkens => {
-                let sphere = world.inventory.get(hero).expect("bag").slots[0]
-                    .as_ref()
-                    .expect("Linken's Sphere");
-                assert!(sphere.cooldown > 0, "the carried sphere goes on cooldown");
+                assert_eq!(
+                    sphere_cooldown,
+                    Some(ticks_of_ms(14_000)),
+                    "the carried sphere goes on cooldown"
+                );
             }
             Shield::TransferredLinkens => assert!(
                 !carries(&world, hero, ModifierKind::SpellBlock),

@@ -786,7 +786,11 @@ fn kill_credit_neutral_finishes_pay_no_enemy_bounty_or_experience_after_damage()
         }
         assert_eq!(world.seats[1].streak, 3);
         assert!(!world.first_blood_claimed);
-        assert!(world.seats[1].respawn_left >= 26 * bota_core::rules::TICKS_PER_SECOND);
+        // A level 1 hero waits 12 s, but dying to neutral creeps makes it at least 26 s.
+        assert_eq!(
+            world.seats[1].respawn_left,
+            26 * bota_core::rules::TICKS_PER_SECOND
+        );
         assert_eq!(
             world
                 .inventory

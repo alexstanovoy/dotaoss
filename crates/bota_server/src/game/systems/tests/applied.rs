@@ -1,8 +1,8 @@
 //! Applied stat changes: what each is worth and what it ignores.
 
 use bota_core::{
-    Aura, AuraModifier, ITEMS, MELEE_CREEP, ModifierKind, Reach, SHADOW_FIEND, UnitDef, Whom,
-    ability_cooldown, ability_mana_cost, map_of, rules, tower_def,
+    Aura, AuraModifier, MELEE_CREEP, ModifierKind, Reach, SHADOW_FIEND, UnitDef, Whom, map_of,
+    rules, tower_def,
 };
 
 use crate::game::{
@@ -271,7 +271,7 @@ fn a_requiem_line_keeps_its_launch_amplification_after_the_modifier_lifts() {
     assert!(!world.applied.contains(caster), "the modifier has run out");
     assert_eq!(
         land_requiem(&mut world, target),
-        rules::REQUIEM_LINE_DAMAGE[0] * 2
+        160, // nevermore_requiem rank 1: 80 magical, doubled
     );
 }
 
@@ -292,7 +292,7 @@ fn a_requiem_line_keeps_its_launch_amplification_when_the_source_slot_is_reused(
     world.settle();
     assert_eq!(
         land_requiem(&mut world, target),
-        rules::REQUIEM_LINE_DAMAGE[0] * 2
+        160, // nevermore_requiem rank 1: 80 magical, doubled
     );
 }
 
@@ -337,14 +337,9 @@ fn a_nominal_spec_changes_no_stat_cost_or_cooldown() {
     let (mut world, twin, _creep) = arena();
     apply(&mut world, twin, ModifierSpec::NOMINAL, 10);
     assert_eq!(plain.stats.get(hero), world.stats.get(twin));
-    assert_eq!(
-        world.ability_mana_cost(twin, AbilityId::RAZE_NEAR, 1),
-        ability_mana_cost(AbilityId::RAZE_NEAR, 1)
-    );
-    assert_eq!(
-        world.ability_cooldown(twin, AbilityId::RAZE_NEAR, 1),
-        ability_cooldown(AbilityId::RAZE_NEAR, 1)
-    );
+    // nevermore_shadowraze1: AbilityManaCost 75, AbilityCooldown 9 s (270 ticks).
+    assert_eq!(world.ability_mana_cost(twin, AbilityId::RAZE_NEAR, 1), 75);
+    assert_eq!(world.ability_cooldown(twin, AbilityId::RAZE_NEAR, 1), 270);
 }
 
 #[test]
@@ -356,11 +351,11 @@ fn cost_and_cooldown_rates_scale_what_a_cast_charges_shows_and_sets() {
         s.cooldown_rate = 6_000;
     });
     apply(&mut world, hero, rates, 10);
-    let base = ability_mana_cost(AbilityId::RAZE_NEAR, 1);
-    assert_eq!(base, rules::RAZE_MANA[0]);
+    let base = 75;
     assert_eq!(
         world.ability_mana_cost(hero, AbilityId::RAZE_NEAR, 1),
-        base / 2
+        37,
+        "half of 75 mana, whole mana"
     );
     let unit = shown(&world, None, hero);
     assert_eq!(
@@ -377,8 +372,8 @@ fn cost_and_cooldown_rates_scale_what_a_cast_charges_shows_and_sets() {
     );
     assert_eq!(
         world.abilities.get(hero).map(|book| book.slots[0].cooldown),
-        Some(ability_cooldown(AbilityId::RAZE_NEAR, 1) * 3 / 5),
-        "and set the scaled cooldown"
+        Some(162),
+        "and set the scaled cooldown (60 % of the 270-tick AbilityCooldown)"
     );
 }
 
@@ -395,14 +390,13 @@ fn cooldown_rate_shortens_what_an_item_use_sets() {
     }
     apply(&mut world, hero, spec(|s| s.cooldown_rate = 5_000), 10);
     assert!(world.begin_item(hero, 0, Target::None));
-    let full = ITEMS[usize::from(ItemId::MAGIC_STICK.0)].cooldown;
     assert_eq!(
         world
             .inventory
             .get(hero)
             .and_then(|bag| bag.slots[0])
             .map(|stack| stack.cooldown),
-        Some(full / 2)
+        Some(255), // item_magic_stick: 17 s = 510 ticks, halved
     );
 }
 
@@ -439,7 +433,7 @@ fn a_shared_item_wait_is_scaled_with_the_cooldown_rate() {
         world.seats[0].item_clocks,
         vec![(
             ItemId::TOWN_PORTAL_SCROLL,
-            bota_core::ITEMS[ItemId::TOWN_PORTAL_SCROLL.0 as usize].cooldown / 2
+            1200 // item_tpscroll: 80 s = 2400 ticks, halved
         )],
         "the wait on the kind of item is halved"
     );
@@ -465,13 +459,15 @@ fn a_blow_sets_a_muted_item_back_without_scaling_by_cooldown_rate() {
     world.owner.insert(hitter, SlotId(1));
     world.push_hit(Some(hitter), hero, 10, DamageKind::Physical, None);
     world.step();
-    let full = ITEMS[usize::from(ItemId::BLINK_DAGGER.0)].breaks_on_damage;
     let blink = world
         .inventory
         .get(hero)
         .and_then(|bag| bag.slots[0])
         .unwrap();
-    assert_eq!(blink.damage_mute, full);
+    assert_eq!(
+        blink.damage_mute, 90,
+        "item_blink blink_damage_cooldown: 3 s"
+    );
     assert_eq!(blink.cooldown, 0);
 }
 
@@ -507,14 +503,11 @@ fn nothing_a_normal_modifier_does_reaches_an_applied_modifier() {
         .expect("settled")
         .attributes
         .intelligence;
-    let base = 2_500
-        + bota_core::intelligence_magic_resist_bp(bota_proto::Attributes {
-            intelligence: int,
-            ..bota_proto::Attributes::ZERO
-        });
+    assert_eq!(int, Fixed::from_int(16), "nevermore base intelligence");
+    // 25% hero base + 16 * 0.125% from intelligence + the applied 10%.
     assert_eq!(
         world.stats.get(hero).map(|stats| stats.magic_resist_bp),
-        Some(base + 1_000),
+        Some(3_700),
         "and its stat still applies"
     );
 }
@@ -589,14 +582,12 @@ fn damage_amplification_multiplies_the_whole_damage_before_mitigation() {
     hold(&mut world, hero, 0, ItemId::PHASE_BOOTS);
     apply(&mut world, hero, spec(|s| s.pure_damage = 15_000), 10);
     let damage = world.stats.get(hero).expect("settled").damage;
-    assert!(
-        damage > rules::HERO_ATTACK_DAMAGE,
-        "the item is in the blow"
-    );
-    let expected = (i64::from(damage) * 15_000 / 10_000) as i32;
+    // Shadow Fiend: AttackDamageMin 16 + 25 agility (his primary attribute, 1 damage each), and
+    // Phase Boots' bonus_damage 15.
+    assert_eq!(damage, 16 + 25 + 15, "the item is in the blow");
     assert_eq!(
         dealt(&mut world, hero, creep, damage, DamageKind::Pure),
-        expected,
+        84, // 56 * 1.5
         "the whole blow, item damage included, is scaled before anything else"
     );
 }
@@ -659,9 +650,10 @@ fn a_pool_that_held_anything_stays_alive_when_the_maximum_shrinks() {
     world.health.get_mut(creep).expect("standing").hp = Fixed::ONE;
     apply(&mut world, creep, spec(|s| s.max_hp = 2_500), 10);
     let held = world.health.get(creep).expect("standing").hp;
-    assert!(
-        held > Fixed::ZERO,
-        "a point of health stays a point of health, not nothing"
+    assert_eq!(
+        held,
+        Fixed::from_ratio(1, 4),
+        "a point of health keeps its share of a pool cut to a quarter, not nothing"
     );
     assert!(
         held <= world.stats.get(creep).expect("settled").max_hp,

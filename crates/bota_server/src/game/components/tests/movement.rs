@@ -5,6 +5,9 @@ use crate::game::{BAG_SLOTS, carried_bonus};
 
 use super::fixtures::*;
 
+/// An item brought out of the backpack waits six seconds.
+const SIX_SECONDS: u32 = 6 * rules::TICKS_PER_SECOND;
+
 #[test]
 fn every_merge_charge_pair_preserves_cap_count_and_source_metadata() {
     let (mut world, hero) = fixture();
@@ -112,11 +115,12 @@ fn backpack_merge_mutes_whole_destination_until_exact_boundary() {
     put(&mut world, hero, rules::INVENTORY_SLOTS, mango(2));
     // Pin the ordinary six-second penalty after first-entry grace expires.
     world.track_backpack(hero);
-    world.tick += rules::BACKPACK_GRACE_TICKS;
+    // 7.38b: the first-entry grace is five seconds.
+    world.tick += 5 * rules::TICKS_PER_SECOND;
     assert!(world.move_item(OWNER, hero, rules::INVENTORY_SLOTS, 0));
     assert_eq!(held(&world, hero, 0).charges, 3);
-    assert_eq!(held(&world, hero, 0).mute, rules::BACKPACK_MUTE_TICKS);
-    for _ in 0..rules::BACKPACK_MUTE_TICKS - 1 {
+    assert_eq!(held(&world, hero, 0).mute, SIX_SECONDS);
+    for _ in 0..SIX_SECONDS - 1 {
         world.tick_gear();
     }
     assert_eq!(held(&world, hero, 0).mute, 1);
@@ -146,10 +150,11 @@ fn partial_backpack_merge_does_not_mute_unmoved_remainder() {
     put(&mut world, hero, rules::INVENTORY_SLOTS, mango(3));
     // Pin the ordinary six-second penalty after first-entry grace expires.
     world.track_backpack(hero);
-    world.tick += rules::BACKPACK_GRACE_TICKS;
+    // 7.38b: the first-entry grace is five seconds.
+    world.tick += 5 * rules::TICKS_PER_SECOND;
     assert!(world.move_item(OWNER, hero, rules::INVENTORY_SLOTS, 0));
     assert_eq!(held(&world, hero, 0).charges, 3);
-    assert_eq!(held(&world, hero, 0).mute, rules::BACKPACK_MUTE_TICKS);
+    assert_eq!(held(&world, hero, 0).mute, SIX_SECONDS);
     assert_eq!(held(&world, hero, rules::INVENTORY_SLOTS).charges, 2);
     assert_eq!(held(&world, hero, rules::INVENTORY_SLOTS).mute, 0);
 }
@@ -177,13 +182,13 @@ fn stash_moves_require_shop_and_conserve_charges_both_ways() {
 fn existing_mute_survives_stash_round_trip_and_merge() {
     let (mut world, hero) = fixture();
     let mut stack = mango(2);
-    stack.mute = rules::BACKPACK_MUTE_TICKS;
+    stack.mute = SIX_SECONDS;
     put(&mut world, hero, 0, stack);
     put(&mut world, hero, 1, mango(1));
     assert!(world.move_item(OWNER, hero, 0, BAG_SLOTS));
     assert!(world.move_item(OWNER, hero, BAG_SLOTS, 1));
     assert_eq!(held(&world, hero, 1).charges, 3);
-    assert_eq!(held(&world, hero, 1).mute, rules::BACKPACK_MUTE_TICKS);
+    assert_eq!(held(&world, hero, 1).mute, SIX_SECONDS);
     reject_use(&mut world, hero, 1, Target::None);
 }
 

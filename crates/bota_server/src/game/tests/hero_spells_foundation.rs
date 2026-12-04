@@ -18,6 +18,21 @@ use crate::game::{
     cast_adjust, cast_channeled, cast_self, cast_targeted, wire_id,
 };
 
+/// Amounts of every blow `victim` took over `ticks`, in the order they landed.
+fn damage_over(victim: crate::game::Entity, f: &mut HeroTestFixture, ticks: u32) -> Vec<i32> {
+    let mut taken = Vec::new();
+    for _ in 0..ticks {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind()
+                && target == wire_id(victim)
+            {
+                taken.push(amount);
+            }
+        }
+    }
+    taken
+}
+
 #[test]
 fn validate_unit_cast_checks_fog_range_team_invulnerable_and_reflect_bypass() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 400);
@@ -309,7 +324,6 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         },
         flags: ModFlags::NONE,
     };
-    let hp_before = f.hp(f.foe);
     let base_ms = stats_of(&f.world, f.foe).move_speed;
     f.world.spawn_spell_projectile(
         f.hero,
@@ -326,15 +340,17 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         false,
         true,
     );
-    f.step(15);
-    assert!(
-        (195..=200).contains(&(hp_before.to_int() - f.hp(f.foe).to_int())),
+    assert_eq!(
+        damage_over(f.foe, &mut f, 15),
+        [200],
         "foe must take 200 Pure damage from SpellHit"
     );
     assert!(f.world.held(f.foe), "foe must be stunned by SpellHit");
-    assert!(
-        stats_of(&f.world, f.foe).move_speed < base_ms,
-        "foe must have StatMod move slow applied"
+    assert_eq!(base_ms, Fixed::from_int(280));
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        Fixed::from_int(196),
+        "foe must have the 30% StatMod move slow applied"
     );
 
     // Clear debuffs before next sub-test (keeping Disarmed).
@@ -358,8 +374,6 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         delta: bota_core::PeriodicStats::ZERO,
         flags: ModFlags::NONE,
     };
-    let foe_hp0 = f.hp(f.foe);
-    let creep_hp0 = f.hp(nearby_creep);
     f.world.spawn_spell_projectile(
         f.hero,
         f.foe,
@@ -376,13 +390,28 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         true,
     );
     // 11 ticks to impact at 400u / (1200/30 = 40u/tick), plus 31 ticks for two 15-tick DoT beats.
-    f.step(43);
-    assert!(
-        (170..=180).contains(&(foe_hp0.to_int() - f.hp(f.foe).to_int())),
+    let mut foe_blows = Vec::new();
+    let mut creep_blows = Vec::new();
+    for _ in 0..43 {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind() {
+                if target == wire_id(f.foe) {
+                    foe_blows.push(amount);
+                }
+                if target == wire_id(nearby_creep) {
+                    creep_blows.push(amount);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        foe_blows,
+        [100, 40, 40],
         "foe must take 100 impact + 2x40 Periodic Pure DoT damage"
     );
-    assert!(
-        (178..=180).contains(&(creep_hp0.to_int() - f.hp(nearby_creep).to_int())),
+    assert_eq!(
+        creep_blows,
+        [100, 40, 40],
         "nearby creep in AoE radius must take 100 splash + 2x40 Periodic Pure DoT damage"
     );
     f.world.despawn(nearby_creep);
@@ -435,8 +464,6 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
     f.step(1);
     assert!(f.world.has_echo_shell(f.foe));
 
-    let hero_hp_before = f.hp(f.hero);
-    let foe_hp_before = f.hp(f.foe);
     f.world.spawn_spell_projectile(
         f.hero,
         f.foe,
@@ -452,13 +479,28 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         false,
         true,
     );
-    f.step(30);
-    assert!(
-        f.hp(f.foe) <= foe_hp_before - Fixed::from_int(130),
+    let mut foe_blows = Vec::new();
+    let mut hero_blows = Vec::new();
+    for _ in 0..30 {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind() {
+                if target == wire_id(f.foe) {
+                    foe_blows.push(amount);
+                }
+                if target == wire_id(f.hero) {
+                    hero_blows.push(amount);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        foe_blows,
+        [150],
         "Lotus Orb does not block the incoming SpellHit on foe"
     );
-    assert!(
-        f.hp(f.hero) <= hero_hp_before - Fixed::from_int(130),
+    assert_eq!(
+        hero_blows,
+        [150],
         "Lotus Orb must reflect SpellHit back onto the caster"
     );
     assert!(
@@ -481,7 +523,6 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
     );
     f.world.refresh_stats();
-    let bkb_hp = f.hp(f.foe);
 
     f.world.spawn_spell_projectile(
         f.hero,
@@ -498,10 +539,14 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         false,
         false,
     );
-    f.step(15);
+    assert_eq!(
+        damage_over(f.foe, &mut f, 15),
+        Vec::<i32>::new(),
+        "non-piercing SpellHit must not damage a BKB target"
+    );
     assert!(
-        !f.world.held(f.foe) && f.hp(f.foe) >= bkb_hp,
-        "non-piercing SpellHit must not damage or stun a BKB target"
+        !f.world.held(f.foe),
+        "non-piercing SpellHit must not stun a BKB target"
     );
 
     f.world.spawn_spell_projectile(
@@ -519,9 +564,9 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         true,
         false,
     );
-    f.step(15);
-    assert!(
-        f.hp(f.foe) <= bkb_hp - Fixed::from_int(190),
+    assert_eq!(
+        damage_over(f.foe, &mut f, 15),
+        [200],
         "pierces_bkb SpellHit must deal Pure damage through BKB"
     );
     assert!(
@@ -572,9 +617,11 @@ fn assert_ground_zone_heals(f: &mut HeroTestFixture, foe_pos: Vec2) {
             30,
         )
     });
+    let regeneration = f.world.stats.get(f.hero).expect("settled").hp_regen * Fixed::from_int(30);
     f.step(30);
-    assert!(
-        f.hp(f.hero) >= low_hp + Fixed::from_int(150),
+    assert_eq!(
+        f.hp(f.hero),
+        low_hp + Fixed::from_int(150) + regeneration,
         "Ally-healing GroundZone must heal 3 pulses of 50 HP"
     );
 }
@@ -602,7 +649,6 @@ fn assert_ground_zone_damage_modifiers_and_vision(f: &mut HeroTestFixture) {
         },
         flags: ModFlags::NONE,
     };
-    let foe_hp0 = f.hp(f.foe);
     f.world.spawn_ground_zone(GroundZone {
         interval_ticks: 15,
         next_tick_in: 15,
@@ -623,20 +669,21 @@ fn assert_ground_zone_damage_modifiers_and_vision(f: &mut HeroTestFixture) {
     });
     assert_ne!(f.world.hash(), empty_hash);
 
-    f.step(1);
+    let mut blows = damage_over(f.foe, f, 1);
     assert!(
         f.world.can_see(Team::Radiant, f.foe) && f.world.can_see_point(Team::Radiant, far_spot),
         "GroundZone with vision_radius > 0 must grant ground vision to its team"
     );
 
     // Step through remaining 44 ticks (total 45 ticks -> 3 pulses at ticks 15, 30, 45 = 180 Pure damage).
-    f.step(44);
+    blows.extend(damage_over(f.foe, f, 44));
     assert!(
         f.world.owned_effects.records.ground_zones.is_empty(),
         "GroundZone must expire when remaining_ticks reaches 0"
     );
-    assert!(
-        f.hp(f.foe) <= foe_hp0 - Fixed::from_int(175),
+    assert_eq!(
+        blows,
+        [60, 60, 60],
         "foe must take 3 pulses of 60 Pure damage from GroundZone"
     );
     assert!(f.has_effect(f.foe, EffectId::CRYSTAL_NOVA));
@@ -753,9 +800,9 @@ fn assert_ground_wave_contacts(
     f: &mut HeroTestFixture,
     targets: [(crate::game::Entity, Fixed); 3],
 ) {
-    let [(_, foe_hp0), (near_miss, near_hp0), (far_hit, far_hp0)] = targets;
+    let [(_, _), (near_miss, near_hp0), (far_hit, far_hp0)] = targets;
     // Wave travels 600u at 60u/tick = 10 ticks, overlapping each enemy across multiple ticks.
-    f.step(12);
+    let foe_blows = damage_over(f.foe, f, 12);
     assert!(
         f.world.ground_wave.is_empty(),
         "GroundWave must finish once it travels its full distance"
@@ -765,10 +812,7 @@ fn assert_ground_wave_contacts(
         far_hp0.to_int() - 120,
         "far off-axis enemy in wide cone end must be hit exactly once (single-hit dedup)"
     );
-    assert!(
-        f.hp(f.foe) <= foe_hp0 - Fixed::from_int(118),
-        "on-axis foe must be hit once"
-    );
+    assert_eq!(foe_blows, [120], "on-axis foe must be hit once");
     assert!(f.world.held(f.foe) && f.has_effect(f.foe, EffectId::CRYSTAL_NOVA));
     assert_eq!(
         f.hp(near_miss).to_int(),
@@ -1424,11 +1468,12 @@ fn kez_grappling_claw_pulls_to_tree_and_shard_katana_lifesteals_only_on_impale()
     fx.world.health.get_mut(fx.hero).expect("hp").hp = Fixed::from_int(250);
     push_attack_hit(&mut fx.world, fx.hero, fx.foe, 400);
     let hp_after_hit = fx.hp(fx.hero);
+    let regeneration = fx.world.stats.get(fx.hero).expect("settled").hp_regen * Fixed::from_int(35);
     fx.step(35);
-    assert!(
-        fx.hp(fx.hero) - hp_after_hit < Fixed::from_int(15),
-        "passive Katana bleed ticks must not trigger Shard lifesteal (gained {:?})",
-        fx.hp(fx.hero) - hp_after_hit
+    assert_eq!(
+        fx.hp(fx.hero) - hp_after_hit,
+        regeneration,
+        "passive Katana bleed ticks must not trigger Shard lifesteal"
     );
     let hp_before_impale = fx.hp(fx.hero);
     fx.cast_hero_projected(AbilityId::KAZURAI_KATANA, Target::Unit(wire_id(fx.foe)));

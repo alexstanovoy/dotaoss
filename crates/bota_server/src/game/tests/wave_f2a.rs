@@ -22,6 +22,21 @@ fn set_level(world: &mut World, hero: Entity, slot: usize, level: u8) {
     world.abilities.get_mut(hero).expect("book").slots[slot].level = level;
 }
 
+/// The health `target` lost to every blow among `events`, in the order they fell.
+fn blows_on(events: &[crate::game::Event], target: Entity) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target: hit,
+                amount,
+                ..
+            } if hit == wire_id(target) => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
+
 fn item_id(key: &str) -> ItemId {
     item_by_key(key).unwrap_or_else(|| panic!("unknown item key {key}"))
 }
@@ -56,13 +71,15 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
     );
     world.settle();
     let base_mr = stats_of(&world, victim).magic_resist_bp;
+    assert_eq!(base_mr, 2700, "25% and 0.125% of 16 intelligence");
 
     // Activate BKB.
     let mut events = Vec::new();
     assert!(world.use_item(victim, 0, Target::None, &mut events));
     world.refresh_stats();
     let bkb_mr = stats_of(&world, victim).magic_resist_bp;
-    let expected_bkb_mr = bota_core::resist_both(base_mr, 60 * rules::NOMINAL_BP / 100);
+    // 1 - (1 - 0.27) * (1 - 0.60) = 0.708.
+    let expected_bkb_mr = 7080;
     assert_eq!(bkb_mr, expected_bkb_mr, "BKB grants multiplicative +60% MR");
 
     // Also stacking ModifierKind::SpellImmunity must NOT double-apply +60% MR.
@@ -75,7 +92,6 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
     );
 
     // Magical spell damage passes through BKB reduced by the +60% MR.
-    let hp_before = hp_of(&world, victim);
     world.push_spell_hit(
         Some(caster),
         AbilityId::EARTH_SPIKE,
@@ -84,12 +100,11 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
         DamageKind::Magical,
         rules::NOMINAL_BP,
     );
-    world.step();
-    let lost = (hp_before - hp_of(&world, victim)).to_int();
-    let expected_dmg = 1000 * (rules::NOMINAL_BP - expected_bkb_mr) / rules::NOMINAL_BP;
-    assert!(
-        (lost - expected_dmg).abs() <= 5,
-        "Magical spell hit through BKB: lost={lost}, expected~={expected_dmg}"
+    let hit = world.step();
+    assert_eq!(
+        blows_on(&hit, victim),
+        vec![292],
+        "Magical spell hit through BKB leaves 29.2% of the 1000"
     );
 }
 
@@ -133,7 +148,6 @@ fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
     world.refresh_stats();
 
     // Non-piercing Pure spell (Battle Hunger) is blocked while BKB is active.
-    let hp0 = hp_of(&world, victim);
     world.push_spell_hit(
         Some(axe),
         AbilityId::BATTLE_HUNGER,
@@ -142,9 +156,10 @@ fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
         DamageKind::Pure,
         rules::NOMINAL_BP,
     );
-    world.step();
-    assert!(
-        hp_of(&world, victim) >= hp0,
+    let blocked = world.step();
+    assert_eq!(
+        blows_on(&blocked, victim),
+        Vec::<i32>::new(),
         "non-piercing Pure spell deals 0 damage through BKB"
     );
 
@@ -154,7 +169,6 @@ fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
         AbilityId::COUNTER_HELIX,
         AbilityId::CULLING_BLADE,
     ] {
-        let before = hp_of(&world, victim);
         world.push_piercing_spell_hit(
             Some(axe),
             ability,
@@ -163,11 +177,11 @@ fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
             DamageKind::Pure,
             rules::NOMINAL_BP,
         );
-        world.step();
-        let lost = (before - hp_of(&world, victim)).to_int();
-        assert!(
-            lost >= 95,
-            "{ability:?} piercing Pure damage must land through BKB (lost={lost})"
+        let landed = world.step();
+        assert_eq!(
+            blows_on(&landed, victim),
+            vec![100],
+            "{ability:?} piercing Pure damage must land through BKB whole"
         );
     }
 }
@@ -197,7 +211,6 @@ fn blade_mail_active_and_passive_blocked_by_bkb() {
     assert!(world.use_item(defender, 0, Target::None, &mut events));
     world.refresh_stats();
 
-    let attacker_hp_before = hp_of(&world, attacker);
     // Deal Physical, Magical, and piercing Pure hits from BKB attacker to Blade Mail defender.
     world.hits.push_back(Hit::spell(
         Some(attacker),
@@ -218,10 +231,11 @@ fn blade_mail_active_and_passive_blocked_by_bkb() {
         )
         .with_pierces_immunity(true),
     );
-    world.step();
-    world.step();
-    assert!(
-        hp_of(&world, attacker) >= attacker_hp_before,
+    let mut reflected = world.step();
+    reflected.extend(world.step());
+    assert_eq!(
+        blows_on(&reflected, attacker),
+        Vec::<i32>::new(),
         "BKB attacker takes 0 active/passive Blade Mail reflected damage"
     );
 }
@@ -745,23 +759,32 @@ fn sonic_wave_knockback_and_damage_scale_cleanly_under_status_resist() {
     world.applied.insert(foe, mods);
     world.settle();
     let foe_start_x = world.pos(foe).unwrap().x;
-    let foe_start_hp = hp_of(&world, foe);
 
     let target_pos = world.pos(foe).unwrap();
     cast_for(&mut world, 0, 3, Target::Pos(target_pos));
-    for _ in 0..80 {
-        world.advance_trusted(&[]);
-    }
+    let wave: Vec<_> = (0..80).flat_map(|_| world.advance_trusted(&[])).collect();
     let pushed = world.pos(foe).unwrap().x - foe_start_x;
-    assert!(
-        pushed >= bota_proto::Fixed::from_int(340),
-        "Sonic Wave knockback must cover full ~350u distance even under 50% SR, got {pushed:?}"
+    assert_eq!(
+        pushed,
+        bota_proto::Fixed::from_int(350),
+        "Sonic Wave knockback must cover its full 350u even under 50% SR"
     );
-    // Full Sonic Wave level 1 damage (~350 pure, minus any natural HP regen over ~2s).
-    let hp_lost = foe_start_hp - hp_of(&world, foe);
-    assert!(
-        hp_lost >= bota_proto::Fixed::from_int(320),
-        "Sonic Wave must deal full damage over SR-scaled duration, lost {hp_lost:?}"
+    // Rank 1's 325 Pure damage (7.42 `damage` 325 455 585), whole.
+    let pure: i32 = wave
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                kind: DamageKind::Pure,
+                ..
+            } if target == wire_id(foe) => Some(amount),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(
+        pure, 325,
+        "Sonic Wave must deal full damage over SR-scaled duration"
     );
 }
 
@@ -795,8 +818,9 @@ fn dormant_shadow_strike_under_bkb_does_not_allow_deny_or_qop_as_bonus() {
         world.deniable(victim),
         "low-HP hero with active Shadow Strike is deniable"
     );
-    assert!(
-        world.shadow_strike_attack_speed_bonus(qop, Some(victim)) > 0,
+    assert_eq!(
+        world.shadow_strike_attack_speed_bonus(qop, Some(victim)),
+        35, // `special_bonus_unique_queen_of_pain_1`
         "QoP gets AS bonus vs active Shadow Strike"
     );
 

@@ -699,7 +699,8 @@ fn assert_projection(session: &ClientSession, table: &SeatCandidateTable<'_>, st
                 .iter()
                 .any(|item| item.slot == ItemSlot::NEUTRAL)
         ),
-        State::Summons => assert!(table.controlled_bodies().len() >= 4),
+        // The hero, its courier, the summon and the illusion.
+        State::Summons => assert_eq!(table.controlled_bodies().len(), 4),
         State::Courier => assert!(
             table
                 .controlled_bodies()

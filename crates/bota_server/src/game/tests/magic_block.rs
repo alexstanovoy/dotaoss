@@ -47,6 +47,14 @@ fn after_resistance(world: &World, on: Entity, amount: i32) -> i32 {
     super::hero_harness::reported_damage(amount, DamageKind::Magical, Fixed::ZERO, resist)
 }
 
+/// What the carrier's magic resistance leaves of a blow that leaves a whole number: the Shadow
+/// Fiend's 25% and 0.125% of his 16 intelligence make 27%.
+fn whole_after_resistance(world: &World, on: Entity, amount: i32) -> i32 {
+    assert_eq!(world.stats.get(on).expect("derived").magic_resist_bp, 2700);
+    assert_eq!(amount * 73 % 100, 0, "{amount} leaves a fraction");
+    amount * 73 / 100
+}
+
 /// The Raindrops' charges in the carrier's first slot, none once they are gone.
 fn charges(world: &World, hero: Entity) -> Option<u8> {
     slot_of(world, hero, 0)
@@ -66,14 +74,11 @@ fn infused_raindrops_block_120_of_an_enemys_large_magical_blow_for_a_charge() {
     assert_eq!(def.charges, 6);
     assert_eq!(def.cooldown, 7 * rules::TICKS_PER_SECOND);
     let (mut world, hero, enemy, _) = carrier(6);
-    let full = after_resistance(&world, hero, 300);
+    let full = whole_after_resistance(&world, hero, 300);
     assert_eq!(magic_blow(&mut world, enemy, hero, 300), full - 120);
     assert_eq!(charges(&world, hero), Some(5), "a charge spent");
     let wait = slot_of(&world, hero, 0).expect("carried").cooldown;
-    assert!(
-        wait > 7 * rules::TICKS_PER_SECOND - 3 && wait <= 7 * rules::TICKS_PER_SECOND,
-        "its cooldown runs: {wait}"
-    );
+    assert_eq!(wait, 7 * rules::TICKS_PER_SECOND, "its cooldown runs");
 }
 
 /// "Neither consumes charges nor blocks any damage while on cooldown": the next blow lands whole,
@@ -81,7 +86,7 @@ fn infused_raindrops_block_120_of_an_enemys_large_magical_blow_for_a_charge() {
 #[test]
 fn infused_raindrops_block_nothing_while_their_cooldown_runs() {
     let (mut world, hero, enemy, _) = carrier(6);
-    let full = after_resistance(&world, hero, 300);
+    let full = whole_after_resistance(&world, hero, 300);
     assert_eq!(magic_blow(&mut world, enemy, hero, 300), full - 120);
     assert_eq!(magic_blow(&mut world, enemy, hero, 300), full);
     assert_eq!(charges(&world, hero), Some(5));
@@ -112,25 +117,20 @@ fn infused_raindrops_answer_to_a_blow_of_75_before_reductions_and_not_74() {
 #[test]
 fn infused_raindrops_block_no_physical_blow_and_none_of_their_side() {
     let (mut world, hero, enemy, ally) = carrier(6);
-    let full = after_resistance(&world, hero, 100);
+    let full = whole_after_resistance(&world, hero, 100);
     assert_eq!(magic_blow(&mut world, hero, hero, 100), full, "its own");
     world.fill_pools(hero);
     assert_eq!(magic_blow(&mut world, ally, hero, 100), full, "an ally's");
     world.fill_pools(hero);
     world.push_hit(Some(enemy), hero, 100, DamageKind::Physical, None);
-    let armor = world.stats.get(hero).expect("derived").armor;
     let physical = world.step().iter().find_map(|event| match event.kind() {
         EventKind::Damaged { target, amount, .. } if target == wire_id(hero) => Some(amount),
         _ => None,
     });
     assert_eq!(
         physical,
-        Some(super::hero_harness::reported_damage(
-            100,
-            DamageKind::Physical,
-            armor,
-            0
-        )),
+        // Shadow Fiend: 25 agility / 6 armor; 100 / (1 + 0.06 * 25 / 6) = 80.
+        Some(80),
         "a physical blow"
     );
     assert_eq!(charges(&world, hero), Some(6), "nothing spent");
@@ -141,7 +141,7 @@ fn infused_raindrops_block_no_physical_blow_and_none_of_their_side() {
 #[test]
 fn infused_raindrops_are_gone_with_their_last_charge() {
     let (mut world, hero, enemy, _) = carrier(1);
-    let full = after_resistance(&world, hero, 300);
+    let full = whole_after_resistance(&world, hero, 300);
     assert_eq!(magic_blow(&mut world, enemy, hero, 300), full - 120);
     assert_eq!(slot_of(&world, hero, 0), None);
 }
@@ -161,7 +161,7 @@ fn two_infused_raindrops_block_one_at_a_time() {
             .map(|at| slot_of(world, hero, at).map(|held| held.charges))
             .collect()
     };
-    let full = after_resistance(&world, hero, 300);
+    let full = whole_after_resistance(&world, hero, 300);
     assert_eq!(magic_blow(&mut world, enemy, hero, 300), full - 120);
     assert_eq!(charges_of(&world), vec![Some(5), Some(6)], "one spends");
     world.fill_pools(hero);
@@ -183,7 +183,7 @@ fn an_illusions_infused_raindrops_block_nothing() {
     world.step();
     assert_eq!(charges(&world, illusion), Some(6), "it carries a copy");
     let taken_bp = world.stats.get(illusion).expect("derived").damage_taken_bp;
-    let whole = (i64::from(after_resistance(&world, illusion, 100)) * i64::from(taken_bp)
+    let whole = (i64::from(whole_after_resistance(&world, illusion, 100)) * i64::from(taken_bp)
         / i64::from(rules::NOMINAL_BP)) as i32;
     assert_eq!(magic_blow(&mut world, enemy, illusion, 100), whole);
     assert_eq!(charges(&world, illusion), Some(6));
@@ -232,7 +232,7 @@ fn infused_raindrops_add_their_mana_regeneration() {
         .carried;
     let per_second = carried.mana_regen * Fixed::from_int(rules::TICKS_PER_SECOND as i32);
     // A tick's worth, counted in whole steps of the fixed point, misses a second's by less
-    // than a step a tick.
+    // than a step a tick: rounding of the fixed point, nothing else.
     let off = (per_second - Fixed::from_ratio(6, 10)).raw.abs();
     assert!(off <= rules::TICKS_PER_SECOND as i32, "{per_second:?}");
     let (mut world, hero, _, _) = carrier(6);
@@ -253,6 +253,9 @@ fn piercing_magic_pays_combined_immunity_and_carried_resistance() {
     put_on(&mut world, hero, bota_core::ModifierKind::SpellImmunity, 90);
     world.refresh_stats();
     let combined = world.stats.get(hero).unwrap().magic_resist_bp;
+    // The Shadow Fiend's 27%, a Cloak's 18% and Debuff Immunity's 60%, each taking its share of
+    // what the others leave: 1 - 0.73 * 0.82 * 0.4.
+    assert_eq!(combined, 7606);
     for pierces in [false, true] {
         world.hits.push_back(
             crate::game::Hit::spell(
@@ -294,7 +297,8 @@ fn positive_hostile_damage_mutes_blink_for_ninety_ticks_with_octarine() {
     world.inventory.get_mut(fx.hero).unwrap().slots[1] =
         Some(fresh_stack(ItemId::OCTARINE_CORE, 0));
     world.refresh_stats();
-    assert!(world.stats.get(fx.hero).unwrap().cooldown_rate_bp < rules::NOMINAL_BP);
+    // `item_octarine_core` bonus_cooldown 20: cooldowns run at 80%.
+    assert_eq!(world.stats.get(fx.hero).unwrap().cooldown_rate_bp, 8000);
     world.push_hit(Some(fx.foe), fx.hero, 40, DamageKind::Pure, None);
     world.step();
     let blink = slot_of(world, fx.hero, 0).unwrap();
@@ -370,6 +374,9 @@ fn piercing_magical_damage_still_pays_debuff_immunity_magic_resistance() {
     put_on(&mut world, hero, bota_core::ModifierKind::SpellImmunity, 90);
     world.refresh_stats();
     let combined = world.stats.get(hero).unwrap().magic_resist_bp;
+    // The Shadow Fiend's 27%, a Cloak's 18% and Debuff Immunity's 60%, each taking its share of
+    // what the others leave: 1 - 0.73 * 0.82 * 0.4.
+    assert_eq!(combined, 7606);
     world.hits.push_back(
         crate::game::Hit::spell(
             Some(enemy),

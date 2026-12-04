@@ -61,7 +61,7 @@ fn a_point_is_spent_only_when_there_is_one_and_the_level_allows_it() {
     }
     assert_eq!(
         world.abilities.get(hero).expect("casts").slots[0].level,
-        rules::ABILITY_MAX_LEVEL,
+        4,
         "the hook stops at its own cap"
     );
 }
@@ -79,15 +79,14 @@ fn a_cast_aimed_out_of_reach_walks_the_caster_in_and_then_goes_off() {
     }
     assert!(thrown, "and goes off once the caster has walked in");
     let stood = world.transform.get(pudge).expect("standing").pos;
+    // Meat Hook's cast range is 1300; the caster walks the 900 units still missing at
+    // 280 u/s (9 1/3 per tick), which takes 97 ticks, and stands for the 0.3 s cast point.
+    assert_eq!(from, Vec2::from_ints(5000, 5000));
+    assert_eq!(far, Vec2::from_ints(5000 + 1300 + 900, 5000));
+    assert_eq!(stood.y, from.y);
     assert!(
-        stood.x.to_int() > from.x.to_int(),
-        "the caster walked at it: {} then {}",
-        from.x.to_int(),
-        stood.x.to_int()
-    );
-    assert!(
-        stood.within(far, Fixed::from_int(rules::HOOK_RANGE)),
-        "and no further than it had to"
+        (stood.x - Fixed::from_ratio(5000 * 30 + 97 * 280, 30)).abs() < Fixed::from_ratio(1, 1000),
+        "the caster walked 97 ticks at it: {stood:?}"
     );
 }
 
@@ -110,9 +109,10 @@ fn a_later_order_calls_a_held_cast_off() {
         assert!(!hook_flying(&world), "and it never goes off");
     }
     let stood = world.transform.get(pudge).expect("standing").pos;
-    assert!(
-        stood.x < from.x,
-        "the body answers the order it was given instead: {stood:?}"
+    assert_eq!(
+        stood,
+        Vec2::from_ints(4200, 5000),
+        "the body answers the order it was given instead, and has arrived (from {from:?})"
     );
 }
 
@@ -330,7 +330,7 @@ fn learning_an_ability_tells_of_no_cast() {
 fn a_held_hook() -> (World, Entity, Vec2, Vec2) {
     let (mut world, pudge, _mark) = pudge_and_a_mark(4000);
     let from = world.transform.get(pudge).expect("standing").pos;
-    let far = from + Vec2::from_ints(rules::HOOK_RANGE + 900, 0);
+    let far = from + Vec2::from_ints(1300 + 900, 0);
     cast(&mut world, 0, Target::Pos(far));
     assert!(
         world.pending_cast(pudge).is_some(),
