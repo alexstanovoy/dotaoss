@@ -371,7 +371,7 @@ fn path(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     let actions: Vec<_> = orders
         .into_iter()
         .map(|issued| BotAction {
-            kind: BotActionType::MoveTo,
+            kind: BotActionType::MoveToWaypoint,
             order: issued.order,
             once: false,
             effect: None,
@@ -384,7 +384,7 @@ fn path(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
 fn action_type_number(kind: BotActionType) -> f64 {
     match kind {
         BotActionType::Idle => 1.0,
-        BotActionType::MoveTo => 2.0,
+        BotActionType::MoveTo | BotActionType::MoveToWaypoint => 2.0,
         BotActionType::MoveDirectly => 3.0,
         BotActionType::Attack => 4.0,
         BotActionType::AttackMove => 5.0,

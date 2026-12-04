@@ -14,10 +14,19 @@ pub const ITEM_ACTION_TIMEOUT_TICKS: u32 = 5 * bota_core::rules::TICKS_PER_SECON
 pub enum BotActionType {
     Idle,
     MoveTo,
+    MoveToWaypoint,
     MoveDirectly,
     Attack,
     AttackMove,
     UseAbility,
+}
+impl BotActionType {
+    fn reported(self) -> Self {
+        match self {
+            Self::MoveToWaypoint => Self::MoveTo,
+            kind => kind,
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BotActionMode {
@@ -91,6 +100,7 @@ impl BotActions {
             .map(|current| current.action.kind)
             .or_else(|| self.waiting[0].map(|action| action.kind))
             .unwrap_or(BotActionType::Idle)
+            .reported()
     }
     /// Waiting entries only, excluding the running action.
     pub const fn queued_len(&self) -> usize {
@@ -101,7 +111,7 @@ impl BotActions {
             .get(index)
             .copied()
             .flatten()
-            .map(|action| action.kind)
+            .map(|action| action.kind.reported())
     }
     /// A same-target Action_AttackUnit is a complete no-op, including when its attack-once option changes.
     /// Overflow is rejected before any entry changes. Returns whether it changed the controller.
@@ -278,6 +288,8 @@ impl BotActionView for crate::ClientSession {
 }
 impl BotActions {
     /// O(visible-unit lookup + received impacts + capacity). Advance the current action.
+    /// When a MoveTo hands off to another MoveTo, leave that head visible in the waiting
+    /// queue until the caller runs `start_ready` after the callback.
     /// Some engine-specific endings and bot waypoint planning remain unsupported.
     pub fn update(&mut self, view: &impl BotActionView) -> Option<Order> {
         let source = self.owner?;
@@ -305,6 +317,11 @@ impl BotActions {
                 stop = (current.action.kind == BotActionType::Attack && current.action.once)
                     || item_end == Some(ItemActionEnd::Failed);
                 self.complete();
+                if current.action.kind == BotActionType::MoveTo
+                    && self.waiting[0].is_some_and(|next| next.kind == BotActionType::MoveTo)
+                {
+                    return None;
+                }
             }
         }
         self.start_ready(view).or_else(|| {
@@ -420,7 +437,10 @@ impl BotActions {
             return true;
         };
         match current.action.kind {
-            BotActionType::MoveTo | BotActionType::MoveDirectly | BotActionType::AttackMove => {
+            BotActionType::MoveTo => view.tick() > current.started_at,
+            BotActionType::MoveToWaypoint
+            | BotActionType::MoveDirectly
+            | BotActionType::AttackMove => {
                 let (Order::Move {
                     target: Target::Pos(point),
                 }

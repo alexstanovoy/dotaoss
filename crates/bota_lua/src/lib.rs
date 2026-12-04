@@ -27,9 +27,12 @@ pub use luagee::{GcStress, Keys, Limits, Loader, MathMode, ModuleName};
 /// The outer locals one script function may capture in the host: the reference game's script runtime accepts up to 120
 /// upvalues per function, and scripts written for it rely on that.
 pub const SCRIPT_UPVALUES: u8 = 120;
-/// The limits of a script host: the interpreter's defaults with the upvalue limit above, and transcendental math that is
-/// bit-identical on every platform so seeded runs and re-fed replays issue the same orders on any host.
+/// The Workshop host budget admits the 30 million iterations observed in one Dota 7.42a Think.
+/// A team tick can also cover that budget for each of the five seats and the team hook.
+/// Transcendental math is bit-identical across platforms for seeded runs and re-fed replays.
 pub const SCRIPT_LIMITS: Limits = Limits::DEFAULT
+    .with_fuel_per_call(100_000_000)
+    .with_fuel_per_tick(600_000_000)
     .with_function_upvalues(SCRIPT_UPVALUES)
     .with_math_mode(MathMode::Deterministic);
 const _: () = assert!(matches!(SCRIPT_LIMITS.math_mode, MathMode::Deterministic));

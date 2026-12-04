@@ -56,32 +56,31 @@ reserve storage for module-loading copies. Roots and userdata retention stay cha
 through collection. All numeric arguments crossing into protocol coordinates are
 finite; coordinate conversion uses nearest-even Q16.16 rounding and a 9,216 offset.
 
-The default crate uses no filesystem or threads. Embedders of `LuaTeam`, including
-Wasm hosts, must supply an execution deadline boundary. `LuaTeam` runs scripts on the
+The default crate uses no filesystem or threads. `LuaTeam` bounds script execution with fuel and runs scripts on the
 caller's thread, which needs at least 512 KiB of stack in a release build (a recursion
 bomb aborts the process at 256 KiB); run it on a 16 MiB thread, as every host here does.
 Unoptimized builds need more than the 2 MiB libtest gives a test thread, so run this
 crate's tests with `--profile test-release` or with `RUST_MIN_STACK=16777216`. Feature `native` supplies
-`NativeTeam`: a 16 MiB worker stack, one outstanding request, a 33 ms think deadline,
-and retirement after three consecutive missed ticks or a host panic.
-Late replies are discarded before submitting another snapshot; a timely reply
-resets the miss counter. The next request acknowledges whether the previous
-turn was accepted; discarded host continuations, including attack-once completion,
-are restored before computing that request. Lua script globals are not rewound.
-Native defaults are 250,000 fuel per call, 800,000 per team tick and a one-time
+`NativeTeam` with a 16 MiB worker stack and one outstanding request. Native defaults
+are 100,000,000 fuel per call, 600,000,000 per team tick and a one-time
 4,000,000 initialization fuel ceiling per script chunk (`DEFAULT_INITIALIZATION_FUEL`,
 capped at `MAX_INITIALIZATION_FUEL` = 10,000,000), which lets large Workshop module
-trees initialize once. Initialization runs in the first gameplay ticks and its fuel, not
-the 33 ms deadline, bounds it: a tick spent on it is counted late but never toward retirement.
+trees initialize once. Its fuel allowance bounds initialization in the first gameplay ticks.
 Each script chunk consumes its initialization allowance at most once; any later callback
 or retry runs under the ordinary per-call and per-tick budgets. A chunk whose load failed is
 loaded again after 1, 2, 4, … ticks, at most 900 apart, so a pack missing a module costs a few
 attempts rather than one per tick. Native interpreter limits may
-only reduce the defaults of the script host: `SCRIPT_LIMITS`, the interpreter's defaults with the upvalues per function
-raised to 120, which the reference game's script runtime accepts and scripts written for it rely on.
+only reduce the Workshop host's `SCRIPT_LIMITS`. The reference game's script runtime accepts 120 upvalues per function
+and scripts written for it rely on that limit.
 `NativeConfig` and so `bota_botscript` start from it. `LuaTeam::new` takes the limits its caller passes, so an embedder that
-passes the interpreter's `Limits::DEFAULT` keeps 60 upvalues per function. Active and retiring workers share a process-wide limit
-of 32; cleanup does not wait on timed-out work.
+passes the interpreter's `Limits::DEFAULT` keeps 60 upvalues per function. Active and retiring workers share a process-wide
+limit of 32.
+
+The optional `--think-ms N` live deadline uses 250,000 fuel per call and 800,000 per team tick. Three consecutive
+misses retire the worker. Late replies are discarded before submitting another snapshot. A timely reply resets the miss
+counter, and ticks spent on one-time initialization do not extend it. The next request acknowledges whether the previous
+turn was accepted. The worker restores discarded host continuations such as attack-once completion before computing that
+request, while keeping Lua script globals. Cleanup leaves timed-out work to finish on its bounded fuel.
 
 Native directory preloading requires Linux `openat2` and procfs. It pins objects
 before classification, rejects symlinks/submounts/nonregular files and reads sources
@@ -94,15 +93,11 @@ runtime-source root. Diagnostics use logical module names.
 
 By default two runs of the same match can differ. `bota_botscript` draws the interpreter's hash key and the random
 seed of `math.random` from the operating system's entropy at startup and prints them (`script_keys ...`) before it
-connects. Every bot turn is bounded by fuel and by a wall-clock deadline (`--think-ms`, 33 by default; a turn that
-misses it is discarded). Why: scripts are untrusted, so the hash key must be secret from them and differ per
-interpreter, and play is live, so a slow script must not stall the match. Consequences: a script's `math.random`
-draws differ between runs, and under machine load a turn can be discarded at a different point (`deadline_ticks`).
+connects. Fuel bounds bot turns by default. Selecting `--think-ms N` can make `deadline_ticks` depend on machine load.
 
-Reproducible mode needs both `--hash-keys A,B` and `--rng-seed N`. Supplying only one changes nothing about the
-deadline: the other value is still drawn from entropy and the wall deadline stays. With both, the host runs
-fuel-bounded with no wall deadline (`--think-ms` has no effect; a script that never ends is stopped by fuel, with
-`deadline_ticks` 0), so the outcome of a turn depends on the script and its observations only. Two runs give the same
+Reproducible mode needs both `--hash-keys A,B` and `--rng-seed N`. Supplying only one draws the other from entropy.
+With both supplied, bot turns are fuel-bounded and `deadline_ticks` stays at zero even if `--think-ms` is set.
+Two runs give the same
 orders when all of these are equal: the pack and runtime sources, the `bota_botscript` binary (with the `luagee`
 version it was built against), the keys and seed, the selection policy (`--selection`, `--hero`, `--team`) and the
 game the bot is shown (the match seed and what the other seats order). Pinned by

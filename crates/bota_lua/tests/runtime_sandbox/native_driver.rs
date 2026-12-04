@@ -138,15 +138,15 @@ fn a_retired_team_stands_through_ordinary_stop_orders() {
             b"function Think() GetBot():Action_AttackMove(Vector(0,0,0)) end",
         )
         .expect("source");
-    let mut config = NativeConfig::new(
+    let config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
-    );
-    config.think_timeout = std::time::Duration::ZERO;
+    )
+    .with_live_deadline(std::time::Duration::ZERO);
     let mut worker = NativeTeam::new(config, modules).expect("worker");
     let result = play_team(vec![(transport, seated)], &mut worker).expect("driver");
     assert!(result.retired);

@@ -412,7 +412,7 @@ impl LuaTeam {
             team,
             seats,
             limits,
-            limits.fuel_per_call,
+            limits.fuel_per_call.min(MAX_INITIALIZATION_FUEL),
             keys,
             measured,
         )
@@ -440,7 +440,7 @@ impl LuaTeam {
             initialization_fuel,
             keys,
             measured,
-            initialization_fuel > limits.fuel_per_call,
+            initialization_fuel != limits.fuel_per_call,
         )
     }
 
@@ -778,6 +778,13 @@ impl LuaTeam {
                 self.record_callback_error(error);
             }
             let mut state = self.state.borrow_mut();
+            if state.bots[index]
+                .actions
+                .iter()
+                .any(bota_client_core::bot_actions::BotActions::needs_start)
+            {
+                state.flush_actions(index, false);
+            }
             if state.bots[index]
                 .pending_once
                 .is_some_and(|pending| pending.launched)

@@ -16,9 +16,8 @@ const MAX_CONSECUTIVE_LATE_TICKS: u8 = 3;
 pub const DEFAULT_INITIALIZATION_FUEL: u64 = 4_000_000;
 /// Upper bound on configurable one-time script initialization fuel.
 pub const MAX_INITIALIZATION_FUEL: u64 = crate::MAX_INITIALIZATION_FUEL;
-// At the measured ~13ns/fuel, 800k leaves roughly three times the execution margin
-// inside 33ms, including snapshot copying, collection, and scheduling jitter.
-pub(super) const NATIVE_LIMITS: Limits = SCRIPT_LIMITS
+// The opt-in real-time transport budgets leave room in a 33 ms tick for work outside Lua.
+const LIVE_LIMITS: Limits = SCRIPT_LIMITS
     .with_fuel_per_call(250_000)
     .with_fuel_per_tick(800_000);
 
@@ -39,7 +38,7 @@ pub struct NativeConfig {
     /// Trusted wire-seat declarations. Undeclared foreign seats are treated as human.
     pub declared_bot_slots: Vec<SlotId>,
     pub statistics: bool,
-    /// Use bounded fuel without a wall deadline for reproducible local runs.
+    /// Use bounded fuel without a wall deadline. Enabled by default.
     pub deterministic: bool,
 }
 
@@ -56,7 +55,7 @@ impl NativeConfig {
             team,
             seats,
             keys,
-            limits: NATIVE_LIMITS,
+            limits: SCRIPT_LIMITS,
             initialization_fuel: DEFAULT_INITIALIZATION_FUEL,
             think_timeout: Duration::from_millis(33),
             startup_timeout: Duration::from_secs(30),
@@ -64,8 +63,17 @@ impl NativeConfig {
             selection_lobby: None,
             declared_bot_slots: Vec::new(),
             statistics: false,
-            deterministic: false,
+            deterministic: true,
         }
+    }
+
+    /// Opt into the real-time transport's ability to discard whole turns after a deadline.
+    pub fn with_live_deadline(mut self, timeout: Duration) -> Self {
+        self.think_timeout = timeout;
+        self.deterministic = false;
+        self.limits.fuel_per_call = self.limits.fuel_per_call.min(LIVE_LIMITS.fuel_per_call);
+        self.limits.fuel_per_tick = self.limits.fuel_per_tick.min(LIVE_LIMITS.fuel_per_tick);
+        self
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,7 +225,12 @@ impl NativeTeam {
                 }
             })
             .map_err(|_| NativeError::Setup("could not create Lua team worker".to_owned()))?;
-        match startup.recv_timeout(startup_timeout) {
+        let startup = if deterministic {
+            startup.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            startup.recv_timeout(startup_timeout)
+        };
+        match startup {
             Ok(Ok((seats, initializing))) => {
                 let mut native = Self::running(requests, replies, worker, team, seats, timeout);
                 native.deterministic = deterministic;
@@ -232,7 +245,9 @@ impl NativeTeam {
                 drop(worker);
                 Err(match result {
                     Ok(Err(error)) => error,
-                    _ => NativeError::Deadline,
+                    Err(RecvTimeoutError::Timeout) => NativeError::Deadline,
+                    Err(RecvTimeoutError::Disconnected) => NativeError::Closed,
+                    Ok(Ok(_)) => unreachable!("successful startup was handled above"),
                 })
             }
         }
@@ -674,9 +689,10 @@ fn make_team(
 pub(super) fn validate_config(config: &NativeConfig) -> Result<(), NativeError> {
     crate::api::players::validate_team_size(config.seats.len()).map_err(setup)?;
     crate::api::players::bot_declarations(&config.declared_bot_slots).map_err(setup)?;
-    if config.startup_timeout.is_zero()
-        || config.startup_timeout > Duration::from_secs(120)
-        || config.think_timeout > Duration::from_secs(10)
+    if !config.deterministic
+        && (config.startup_timeout.is_zero()
+            || config.startup_timeout > Duration::from_secs(120)
+            || config.think_timeout > Duration::from_secs(10))
     {
         return Err(NativeError::Setup(
             "native time budgets are outside their bounds".to_owned(),

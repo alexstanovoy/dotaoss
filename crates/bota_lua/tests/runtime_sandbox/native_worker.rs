@@ -90,9 +90,31 @@ fn native_limits_above_the_script_hosts_are_refused_at_setup_field_by_field() {
 }
 
 #[test]
-fn consecutive_deadlines_retire_the_worker_without_committing_orders() {
+fn native_workshop_think_uses_fuel_by_default() {
     let mut config = config();
     config.think_timeout = Duration::ZERO;
+    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    modules
+        .insert(
+            "bots/bot_nevermore",
+            b"function Think() local n=0 for i=1,1000000 do n=n+i end GetBot():Action_MoveToLocation(Vector(1,2,0)) end",
+        )
+        .expect("source");
+    let mut worker = NativeTeam::new(config, modules).expect("worker");
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let turn = worker.think(&sessions[0]).expect("think");
+    support::assert_ran_clean(&turn);
+    assert_eq!(
+        turn.bots[0].orders,
+        [IssuedOrder::hero(Order::Move {
+            target: Target::Pos(bota_proto::Vec2::from_ints(9217, 9218)),
+        })]
+    );
+}
+
+#[test]
+fn consecutive_deadlines_retire_the_worker_without_committing_orders() {
+    let config = config().with_live_deadline(Duration::ZERO);
     let mut lua = NativeTeam::new(config, modules()).expect("worker");
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for tick in 0..3 {
@@ -140,14 +162,15 @@ fn a_pack_without_a_takeover_loads_its_generic_mode_override() {
 }
 
 #[test]
-fn default_deadline_keeps_four_fuel_exhausting_bots_available() {
+fn live_deadline_keeps_four_fuel_exhausting_bots_available() {
     let seats: Vec<_> = (0..4)
         .map(|slot| BotSeat {
             slot: SlotId(slot * 2),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
-    let config = NativeConfig::new(Team::Radiant, seats, support::DEFAULT_KEYS);
+    let config = NativeConfig::new(Team::Radiant, seats, support::DEFAULT_KEYS)
+        .with_live_deadline(Duration::from_millis(33));
     assert!(
         u128::from(config.limits.fuel_per_tick) * 40 < config.think_timeout.as_nanos(),
         "fuel must leave margin beyond measured13ns per quantum"

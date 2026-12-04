@@ -83,6 +83,27 @@ fn load_and_play(options: &Options) -> Result<Summary> {
         load_modules(&options.scripts[0], None, options.limits).map_err(binding)?,
         load_modules(&options.scripts[1], None, options.limits).map_err(binding)?,
     ];
+    play_with_activity_profiles(options, modules)
+}
+
+fn play_with_activity_profiles(options: &Options, modules: [ModuleBank; 2]) -> Result<Summary> {
+    #[cfg(target_os = "linux")]
+    let modules = {
+        let mut modules = modules;
+        let game = match std::env::var_os("BOTA_DOTA_PATH") {
+            Some(path) => Some(heatel::locate::locate_game_dir(
+                heatel::locate::DOTA_GAME,
+                Some(std::path::Path::new(&path)),
+            )?),
+            None => heatel::locate::find_game_dir(None),
+        };
+        if let Some(game) = game {
+            for bank in &mut modules {
+                super::timing_profiles::populate(bank, Some(&game)).map_err(binding)?;
+            }
+        }
+        modules
+    };
     play(options, modules)
 }
 

@@ -3,17 +3,17 @@
 use crate::support;
 use bota_client_core::IssuedOrder;
 use bota_core::DOTA_ID;
-use bota_lua::{Limits, LuaTeam, ModuleBank, TeamTurn};
+use bota_lua::{LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn};
 use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
 
 /// A Workshop pack whose `bot_generic.lua` is `source`, loaded for the hero in `slot`.
 fn workshop_team(side: Team, slot: SlotId, hero: HeroId, source: &str) -> LuaTeam {
-    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    let mut modules = ModuleBank::new(SCRIPT_LIMITS);
     modules.prepare_workshop();
     modules
         .insert("bot_generic", source.as_bytes())
         .expect("bot_generic");
-    let mut lua = support::default_team(side, slot, hero);
+    let mut lua = support::seat_team(side, slot, hero, SCRIPT_LIMITS, support::DEFAULT_KEYS);
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
     lua
@@ -48,6 +48,13 @@ fn assert_body_completes(body: &str) {
 fn think_running_a_million_loop_iterations_completes() {
     // Dota ran a 30,000,000-iteration Think to the end in 150 ms and only logged its duration.
     assert_body_completes("local n = 0 for i = 1, 1000000 do n = n + i end");
+}
+
+#[test]
+fn think_running_the_oracles_thirty_million_loop_iterations_completes() {
+    assert_body_completes(
+        "local n = 0 for i = 1, 30000000 do n = n + i % 7 end assert(n == 89999997)",
+    );
 }
 
 #[test]
@@ -446,7 +453,7 @@ fn hero_purchase_of_secret_item_fails_while_only_the_courier_is_at_the_secret_sh
 #[test]
 fn current_action_type_is_idle_once_a_move_order_is_handed_to_the_hero() {
     // Dota reads BOT_ACTION_TYPE_MOVE_TO only on the frame of the order; from the next frame the hero walks on while
-    // the bot reads BOT_ACTION_TYPE_IDLE with no queued actions. Two queued moves drain the same way in two frames.
+    // the bot reads BOT_ACTION_TYPE_IDLE with no queued actions.
     let (mut local, mut sessions) = duel(1200);
     let mut lua = workshop_team(
         Team::Radiant,
@@ -460,6 +467,7 @@ fn current_action_type_is_idle_once_a_move_order_is_handed_to_the_hero() {
             if phase == 1 then
                 bot:Action_MoveToLocation(bot:GetLocation() + Vector(1500, 0, 0))
                 assert(bot:GetCurrentActionType() == BOT_ACTION_TYPE_MOVE_TO, 'same frame: ' .. bot:GetCurrentActionType())
+                assert(bot:NumQueuedActions() == 1)
             else
                 assert(bot:GetCurrentActionType() == BOT_ACTION_TYPE_IDLE, 'walking: ' .. bot:GetCurrentActionType())
                 assert(bot:NumQueuedActions() == 0, 'queued: ' .. bot:NumQueuedActions())
@@ -483,4 +491,44 @@ fn current_action_type_is_idle_once_a_move_order_is_handed_to_the_hero() {
         "the hero is walking"
     );
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("walking think"));
+}
+
+#[test]
+fn queued_moves_drain_one_per_think_frame_while_the_hero_walks() {
+    let (mut local, mut sessions) = duel(1200);
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::LINA,
+        r#"
+        local frame = 0
+        function Think()
+            frame = frame + 1
+            local bot = GetBot()
+            if frame == 1 then
+                local here = bot:GetLocation()
+                bot:ActionQueue_MoveToLocation(here + Vector(500, 0, 0))
+                bot:ActionQueue_MoveToLocation(here + Vector(1000, 0, 0))
+            end
+            assert(bot:NumQueuedActions() == 3 - frame)
+            assert(bot:GetCurrentActionType() == (frame < 3 and BOT_ACTION_TYPE_MOVE_TO or BOT_ACTION_TYPE_IDLE))
+        end
+        "#,
+    );
+    let start = sessions[0].own_hero().expect("hero").pos;
+    for distance in [500, 1000] {
+        let turn = lua.think(&sessions[0]).expect("think");
+        support::assert_ran_clean(&turn);
+        assert_eq!(
+            turn.bots[0].orders,
+            [IssuedOrder::hero(Order::Move {
+                target: Target::Pos(start + Vec2::from_ints(distance, 0)),
+            })]
+        );
+        support::step_issued(&mut local, &mut sessions, 0, &turn.bots[0].orders);
+    }
+    let turn = lua.think(&sessions[0]).expect("walking think");
+    support::assert_ran_clean(&turn);
+    assert!(turn.bots[0].orders.is_empty());
+    assert_ne!(sessions[0].own_hero().expect("hero").pos, start);
 }

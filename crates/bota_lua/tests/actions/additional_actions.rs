@@ -28,8 +28,7 @@ fn swapping_two_slots_issues_an_ordinary_inventory_order() {
 }
 #[test]
 fn a_finite_path_has_an_interrupting_first_move_and_a_queued_tail() {
-    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let session = &sessions[0];
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
         SlotId(0),
@@ -37,8 +36,31 @@ fn a_finite_path_has_an_interrupting_first_move_and_a_queued_tail() {
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"path",b"function Think() GetBot():Action_MovePath({Vector(1,2,0),Vector(3,4,0)}); GetBot():ActionQueue_MoveToLocation(Vector(5,6,0)); assert(GetBot():NumQueuedActions()==3); assert(GetBot():GetQueuedActionType(0)==BOT_ACTION_TYPE_MOVE_TO); assert(GetBot():GetQueuedActionType(2)==BOT_ACTION_TYPE_MOVE_TO); assert(GetBot():GetQueuedActionType(3)==-1) end").unwrap();
-    let turn = lua.think(session).unwrap();
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "path",
+        b"
+        local issued = false
+        function Think()
+            local bot = GetBot()
+            if not issued then
+                issued = true
+                bot:Action_MovePath({Vector(1,2,0),Vector(3,4,0)})
+                bot:ActionQueue_MoveToLocation(Vector(5,6,0))
+                assert(bot:NumQueuedActions()==3)
+                assert(bot:GetQueuedActionType(0)==BOT_ACTION_TYPE_MOVE_TO)
+                assert(bot:GetQueuedActionType(2)==BOT_ACTION_TYPE_MOVE_TO)
+                assert(bot:GetQueuedActionType(3)==-1)
+            else
+                assert(bot:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO)
+                assert(bot:NumQueuedActions()==2)
+            end
+        end
+    ",
+    )
+    .unwrap();
+    let turn = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
     let orders = &turn.bots[0].orders;
     assert_eq!(
@@ -55,6 +77,13 @@ fn a_finite_path_has_an_interrupting_first_move_and_a_queued_tail() {
     assert!(
         !orders[0].queue,
         "waiting waypoints are client state, not server Shift orders"
+    );
+    support::step_issued(&mut local, &mut sessions, 0, orders);
+    let turn = lua.think(&sessions[0]).unwrap();
+    support::assert_ran_clean(&turn);
+    assert!(
+        turn.bots[0].orders.is_empty(),
+        "still walking to the first waypoint"
     );
 }
 #[test]

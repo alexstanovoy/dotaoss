@@ -643,6 +643,14 @@ once during received-view preparation outside script execution. Multi-seat teams
 expensive seat cannot starve later seats in the same tick. These prices are independent of summary collection and are pinned
 by exact-minimum tests.
 
+The arena and native Workshop hosts default to 100 million fuel per callback and 600 million per team tick. These
+counted budgets admit the 30-million-iteration `Think` observed in Dota 7.42a. Exhaustion ends the callback, records its
+budget class in the turn diagnostics, and lets the host continue with the remaining fuel.
+
+The local arena loads model timing from the Dota install selected by `BOTA_DOTA_PATH`, or from the local Steam install
+when that variable is unset. `GetAnimActivity` reads the observed body activity, such as 1500 for idle and 1502 for run.
+`GetAnimCycle` uses the model's corresponding period. An unavailable activity or cycle is reported as -1.
+
 
 Control queries `IsSilenced`, `IsRooted`, and `IsDisarmed` read their projected status bits
 through shared client queries, including disarm caused by ethereal state. A foreign body
@@ -676,8 +684,11 @@ Attack-once ends on **observed damage dealt** by the controlled unit while that 
 current (any victim, including a previously launched projectile or spell/modifier damage).
 Queued movement follows the impact. A continuous attack stays current through windup
 and backswing. Visible dead/missing targets and dead/replaced controlled bodies release
-their controller work. Direct moves finish within 10 units; MoveTo and attack-move finish
-within 25 units of their destinations. Spell actions use observed cast/channel identity
+their controller work. Direct moves finish within 10 units. Attack-move and `Action_MovePath` waypoints finish within
+25 units of their destinations.
+`Action_MoveToLocation` remains current through its issue frame. On the next frame a single move reads IDLE with zero
+queued even while the hero walks. Consecutive queued moves hand off one per frame. With two queued moves, callbacks
+see MOVE_TO with two and then one queued action before seeing IDLE with zero. Spell actions use observed cast/channel identity
 and matching damage-impact events. An item entry succeeds only on its controlled body's
 matching observed application, including uses that deal no damage. The shared client retains
 the latest received item application separately for the hero and courier; unrelated events

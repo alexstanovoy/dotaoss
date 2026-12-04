@@ -22,7 +22,7 @@ struct Options {
     map: Option<MapId>,
     rules: Option<RulePreset>,
     hero: HeroId,
-    think_ms: u64,
+    think_ms: Option<u64>,
     hero_selection: HeroSelection,
     hash_keys: Option<[u64; 2]>,
     rng_seed: Option<u64>,
@@ -42,7 +42,7 @@ impl Default for Options {
             map: None,
             rules: None,
             hero: HeroId::SHADOW_FIEND,
-            think_ms: 33,
+            think_ms: None,
             hero_selection: HeroSelection::Pack,
             hash_keys: None,
             rng_seed: None,
@@ -156,8 +156,11 @@ fn run_live(options: &Options, keys: bota_lua::Keys) -> Result<(), Box<dyn std::
     let mut config = NativeConfig::new(options.team, seats, keys);
     config.hero_selection = options.hero_selection;
     config.statistics = options.summary.is_some();
-    config.deterministic = options.hash_keys.is_some() && options.rng_seed.is_some();
-    config.think_timeout = Duration::from_millis(options.think_ms);
+    if let Some(think_ms) = options.think_ms
+        && !(options.hash_keys.is_some() && options.rng_seed.is_some())
+    {
+        config = config.with_live_deadline(Duration::from_millis(think_ms));
+    }
     let (joined, mut worker) =
         prepare_team_lobby(config, modules, joined, options.map, options.rules)?;
     let mut recording = options
@@ -259,7 +262,7 @@ fn options_from(args: Vec<std::ffi::OsString>) -> Result<Options, Box<dyn std::e
                 options.hero =
                     cli::parse_hero(text("unregistered hero")?).map_err(|_| "unregistered hero")?;
             }
-            "--think-ms" => options.think_ms = text("invalid budget")?.parse()?,
+            "--think-ms" => options.think_ms = Some(text("invalid budget")?.parse()?),
             "--hash-keys" => {
                 options.hash_keys = Some(cli::parse_hash_keys(text("invalid hash keys")?)?);
             }

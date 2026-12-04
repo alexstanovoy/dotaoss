@@ -1,7 +1,7 @@
 use bota_proto::{HeroId, SlotId, Team};
 use serde_json::Value;
 
-use super::{LocalLobby, ModuleBank, Options, play, start_info};
+use super::{LocalLobby, ModuleBank, Options, play, play_with_activity_profiles, start_info};
 use crate::{SCRIPT_LIMITS, native::HeroSelection};
 
 const WALK: &[u8] = b"
@@ -149,10 +149,10 @@ fn fuel_limits_count_each_exhausted_turn_and_reject_out_of_range_values() {
         "dire",
         "--fuel-per-call",
     ];
-    let bad = Options::parse(args.into_iter().chain(["4000001"]).map(Into::into));
+    let bad = Options::parse(args.into_iter().chain(["100000001"]).map(Into::into));
     assert_eq!(
         bad.err().unwrap().to_string(),
-        "--fuel-per-call must be an integer in 1..=4000000"
+        "--fuel-per-call must be an integer in 1..=100000000"
     );
     let options = Options {
         selection: HeroSelection::Fixed,
@@ -216,6 +216,7 @@ fn draft_fuel_exhaustion_and_lua_error_fall_back_cleanly_with_determinism() {
         same_heroes: false,
         max_ticks: 4,
         seed: 77,
+        limits: SCRIPT_LIMITS.with_fuel_per_call(250_000),
         ..Options::default()
     };
     let first = play(&options, [make_fuel_pack(), drafting_pack()])
@@ -403,14 +404,21 @@ fn solo_mid_arena_reports_tower_and_hero_deaths_terminal_reasons() {
 #[test]
 fn arena_scripts_read_hero_animation_activity() {
     // Dota answers an idle or running hero with its activity (1500 idle, 1502 run); -1 means no animation data loaded.
-    let reads = pack(
-        b"function Think() assert(GetBot():GetAnimActivity() ~= -1, 'no animation activity') end",
-    );
+    let reads = pack(b"
+        local frame = 0
+        function Think()
+            frame = frame + 1
+            local bot = GetBot()
+            assert(bot:GetAnimActivity() == (frame == 1 and 1500 or 1502), 'wrong animation activity')
+            assert(bot:GetAnimCycle() >= 0 and bot:GetAnimCycle() <= 1, 'invalid animation cycle')
+            if frame == 1 then bot:Action_MoveToLocation(Vector(0, 0, 0)) end
+        end
+    ");
     let options = Options {
         selection: HeroSelection::Fixed,
         max_ticks: 12,
         ..Options::default()
     };
-    let summary = play(&options, [reads, pack(WALK)]).unwrap();
+    let summary = play_with_activity_profiles(&options, [reads, pack(WALK)]).unwrap();
     assert_eq!(summary.deterministic["radiant"]["callback_failures"], 0);
 }

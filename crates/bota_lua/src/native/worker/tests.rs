@@ -140,6 +140,7 @@ fn lifecycle_startup_deadline_returns_before_setup_is_released() {
             }],
             support::DEFAULT_KEYS,
         );
+        config.deterministic = false;
         config.startup_timeout = Duration::from_millis(1);
         let outcome = NativeTeam::start(config, ModuleBank::new(Limits::DEFAULT), move || {
             entered.send(()).expect("entered");

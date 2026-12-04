@@ -19,8 +19,8 @@ pub(super) const HELP: &str = "bota_arena --radiant-scripts DIR --dire-scripts D
   --rules default|solo_mid      Match rule preset (default default)
   --max-ticks N                 Final simulation tick including pregame (default 83700)
   --no-duplicate-heroes        Enforce unique picks across the lobby
-  --fuel-per-call N             Callback fuel (default 250000, max 4000000)
-  --fuel-per-tick N             Per-team turn fuel (default 2000000, max 12800000)
+  --fuel-per-call N             Callback fuel (default and max 100000000)
+  --fuel-per-tick N             Per-team turn fuel (default and max 600000000)
   --init-fuel N                 Script initialization fuel (default 4000000, max 16000000)
   --parallel-teams              Run both Lua teams on dedicated workers
   --summary-json PATH           Write JSON atomically (default stdout)
@@ -54,9 +54,7 @@ impl Default for Options {
             max_ticks: 83_700,
             same_heroes: true,
             selection: HeroSelection::Pack,
-            limits: SCRIPT_LIMITS
-                .with_fuel_per_call(250_000)
-                .with_fuel_per_tick(2_000_000),
+            limits: SCRIPT_LIMITS,
             initialization_fuel: crate::native::DEFAULT_INITIALIZATION_FUEL,
             parallel: false,
             summary: None,
@@ -115,10 +113,12 @@ impl Options {
             "--radiant-hash-keys" => self.hash[0] = cli::parse_hash_keys(value)?,
             "--dire-hash-keys" => self.hash[1] = cli::parse_hash_keys(value)?,
             "--fuel-per-call" => {
-                self.limits.fuel_per_call = cli::parse_bounded(flag, value, 4_000_000)?;
+                self.limits.fuel_per_call =
+                    cli::parse_bounded(flag, value, SCRIPT_LIMITS.fuel_per_call)?;
             }
             "--fuel-per-tick" => {
-                self.limits.fuel_per_tick = cli::parse_bounded(flag, value, 12_800_000)?;
+                self.limits.fuel_per_tick =
+                    cli::parse_bounded(flag, value, SCRIPT_LIMITS.fuel_per_tick)?;
             }
             "--init-fuel" => {
                 self.initialization_fuel = cli::parse_bounded(flag, value, 16_000_000)?;
