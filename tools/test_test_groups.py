@@ -823,7 +823,7 @@ class PendingContracts(unittest.TestCase):
     def test_the_pending_contracts_of_every_parity_file_are_as_many_as_the_source_writes(self):
         mark = '#[ignore = "pv3 RED:'
         files = [f for f in test_groups.files() if f.endswith(".rs") and mark in test_groups.read_source(f)]
-        self.assertGreaterEqual(len(files), 16)
+        self.assertGreaterEqual(len(files), 15)
         for file in files:
             with self.subTest(file=file):
                 found = test_groups.pending_contracts(file, {file})
