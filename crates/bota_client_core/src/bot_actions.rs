@@ -46,6 +46,15 @@ pub struct RunningBotAction {
     pub action: BotAction,
     pub started_at: u32,
     pub cast_observed: bool,
+    /// Handed to its unit behind a cast or channel the unit is still in, as Dota hands a queued action
+    /// on: the unit takes it up when that ends, where an ordinary order would break it off.
+    pub behind_cast: bool,
+}
+/// A waiting action and the mode it was requested in: only a queued action waits for a busy unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Waiting {
+    action: BotAction,
+    mode: BotActionMode,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BotActionQueueFull;
@@ -62,7 +71,7 @@ enum ItemActionEnd {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BotActions {
     owner: Option<EntityId>,
-    waiting: [Option<BotAction>; BOT_ACTION_CAPACITY],
+    waiting: [Option<Waiting>; BOT_ACTION_CAPACITY],
     len: usize,
     current: Option<RunningBotAction>,
     deaths: Option<u16>,
@@ -98,7 +107,7 @@ impl BotActions {
     pub fn current_type(&self) -> BotActionType {
         self.current
             .map(|current| current.action.kind)
-            .or_else(|| self.waiting[0].map(|action| action.kind))
+            .or_else(|| self.waiting[0].map(|waiting| waiting.action.kind))
             .unwrap_or(BotActionType::Idle)
             .reported()
     }
@@ -111,7 +120,7 @@ impl BotActions {
             .get(index)
             .copied()
             .flatten()
-            .map(|action| action.kind.reported())
+            .map(|waiting| waiting.action.kind.reported())
     }
     /// A same-target Action_AttackUnit is a complete no-op, including when its attack-once option changes.
     /// Overflow is rejected before any entry changes. Returns whether it changed the controller.
@@ -121,7 +130,10 @@ impl BotActions {
         mode: BotActionMode,
     ) -> Result<bool, BotActionQueueFull> {
         if mode == BotActionMode::Replace && action.kind == BotActionType::Attack {
-            let effective = self.current.map(|entry| entry.action).or(self.waiting[0]);
+            let effective = self
+                .current
+                .map(|entry| entry.action)
+                .or(self.waiting[0].map(|waiting| waiting.action));
             if effective
                 .is_some_and(|old| old.kind == BotActionType::Attack && old.order == action.order)
             {
@@ -135,25 +147,25 @@ impl BotActions {
         match mode {
             BotActionMode::Replace => {
                 self.clear(false);
-                self.waiting[0] = Some(action);
+                self.waiting[0] = Some(Waiting { action, mode });
                 self.len = 1;
             }
             BotActionMode::Queue => {
-                self.waiting[self.len] = Some(action);
+                self.waiting[self.len] = Some(Waiting { action, mode });
                 self.len += 1;
             }
             BotActionMode::Push => {
                 if let Some(current) = self.current.take() {
-                    self.push_front(current.action);
+                    self.push_front(current.action, mode);
                 }
-                self.push_front(action);
+                self.push_front(action, mode);
             }
         }
         Ok(true)
     }
-    fn push_front(&mut self, action: BotAction) {
+    fn push_front(&mut self, action: BotAction, mode: BotActionMode) {
         self.waiting.copy_within(0..self.len, 1);
-        self.waiting[0] = Some(action);
+        self.waiting[0] = Some(Waiting { action, mode });
         self.len += 1;
     }
     /// O(capacity). Clearing never manufactures a stop unless explicitly requested.
@@ -170,7 +182,7 @@ impl BotActions {
         if self.current.is_some() || self.len == 0 {
             return None;
         }
-        let action = self.waiting[0].take().expect("occupied waiting head");
+        let Waiting { action, .. } = self.waiting[0].take().expect("occupied waiting head");
         self.waiting.copy_within(1..self.len, 0);
         self.len -= 1;
         self.waiting[self.len] = None;
@@ -178,6 +190,7 @@ impl BotActions {
             action,
             started_at: tick,
             cast_observed: false,
+            behind_cast: false,
         });
         Some(action.order)
     }
@@ -251,10 +264,7 @@ impl BotActionView for crate::ClientSession {
             .find(|fact| fact.source == id)
     }
     fn item_use_observation(&self, id: EntityId) -> Option<crate::ItemUseObservation> {
-        self.item_use_observations()
-            .into_iter()
-            .flatten()
-            .find(|fact| fact.source == id)
+        self.entity(id)?.last_item_use
     }
     fn deaths(&self, id: EntityId) -> Option<u16> {
         let unit = self.current()?.unit(id)?;
@@ -318,7 +328,7 @@ impl BotActions {
                     || item_end == Some(ItemActionEnd::Failed);
                 self.complete();
                 if current.action.kind == BotActionType::MoveTo
-                    && self.waiting[0].is_some_and(|next| next.kind == BotActionType::MoveTo)
+                    && self.waiting[0].is_some_and(|next| next.action.kind == BotActionType::MoveTo)
                 {
                     return None;
                 }
@@ -344,9 +354,17 @@ impl BotActions {
         for _ in 0..BOT_ACTION_CAPACITY {
             let next = self.waiting[0]?;
             let order = self.start(view.tick()).expect("waiting action starts");
-            if self.invalid_target(view, next) {
+            if self.invalid_target(view, next.action) {
                 self.complete();
                 continue;
+            }
+            let busy = view.visible_unit(source).is_some_and(|unit| {
+                unit.cast.is_some()
+                    || unit.channel.is_some()
+                    || unit.statuses.bits & (StatusFlags::CASTING | StatusFlags::CHANNELLING) != 0
+            });
+            if let Some(current) = &mut self.current {
+                current.behind_cast = busy && next.mode == BotActionMode::Queue;
             }
             return Some(order);
         }
@@ -413,7 +431,6 @@ impl BotActions {
             return Some(ItemActionEnd::Failed);
         }
         if let Some(fact) = view.item_use_observation(source)
-            && fact.source == source
             && fact.tick > current.started_at
             && matches!(current.action.effect,Some(BotActionEffect::Item(item)) if item==fact.item)
         {
@@ -550,6 +567,7 @@ impl BotActions {
             action,
             started_at: tick,
             cast_observed: false,
+            behind_cast: false,
         });
     }
     pub fn needs_start(&self) -> bool {

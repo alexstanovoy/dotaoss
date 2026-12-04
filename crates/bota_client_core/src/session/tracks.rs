@@ -2,8 +2,8 @@
 //! tell of them.
 
 use bota_proto::{
-    AbilityId, AggroView, DamageKind, EffectId, EntityId, EventKind, SlotId, StatusFlags, Talents,
-    Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AggroView, DamageKind, EffectId, EntityId, EventKind, ItemId, SlotId, StatusFlags,
+    Talents, Team, UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::limits::MAX_TRACKED_ENTITIES;
@@ -69,6 +69,14 @@ pub struct AbilityCastObservation {
     pub ability: AbilityId,
 }
 
+/// One observed item use that took effect. For a channelled item it is the moment the channel
+/// begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemUseObservation {
+    pub tick: u32,
+    pub item: ItemId,
+}
+
 /// The latest attack point this stream reported for a tracked entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackLaunchObservation {
@@ -128,6 +136,8 @@ pub struct EntityTrack {
     pub last_death: Option<DeathObservation>,
     /// Latest completed ability cast reported for this entity.
     pub last_ability_cast: Option<AbilityCastObservation>,
+    /// Latest item use that took effect, retained while this entity is tracked.
+    pub last_item_use: Option<ItemUseObservation>,
     /// Latest reported attack point, retained while this entity is tracked.
     pub last_attack_launched: Option<AttackLaunchObservation>,
     /// Latest damage event that can only be treated as a possible landed attack.
@@ -407,6 +417,15 @@ impl Tracks {
                     entity.last_attack_launched = Some(AttackLaunchObservation { tick, target });
                 }
             }
+            EventKind::ItemUsed {
+                caster: Some(caster),
+                item,
+                ..
+            } => {
+                if let Some(entity) = self.get_mut(caster) {
+                    entity.last_item_use = Some(ItemUseObservation { tick, item });
+                }
+            }
             EventKind::Damaged {
                 source,
                 target,
@@ -454,7 +473,7 @@ impl Tracks {
             | EventKind::ShrineActivated { .. }
             | EventKind::TreeFelled { .. }
             | EventKind::TreeGrew { .. }
-            | EventKind::ItemUsed { .. }
+            | EventKind::ItemUsed { caster: None, .. }
             | EventKind::RuneSpawned { .. }
             | EventKind::RuneActivated { .. }
             | EventKind::RuneBottled { .. }
@@ -595,6 +614,7 @@ fn new_entity(tick: u32, unit: &UnitView) -> EntityTrack {
         last_mana_restoration_received: None,
         last_death: None,
         last_ability_cast: None,
+        last_item_use: None,
         last_attack_launched: None,
         last_possible_attack_landed: None,
         fight: None,

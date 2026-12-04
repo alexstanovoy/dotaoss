@@ -1348,3 +1348,173 @@ fn item_controller_an_unrelated_spell_ending_does_not_fail_a_pending_item_reques
     }
     assert!(sessions[0].own_hero().unwrap().cast.is_none());
 }
+
+/// Gives seat 0 a Town Portal Scroll and a Lua controller that reads it to its own tier-1 mid tower, then plays `ticks`
+/// ticks of the controller's orders. Returns the turns, by tick, that carried any order.
+fn play_scroll_script(
+    source: &[u8],
+    ticks: u32,
+) -> (
+    Vec<(u32, Vec<IssuedOrder>)>,
+    bota_client_core::ClientSession,
+) {
+    use bota_proto::ItemId;
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    step(
+        &mut local,
+        &mut sessions,
+        &[
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Item {
+                    item: ItemId::TOWN_PORTAL_SCROLL,
+                },
+            }),
+            IssuedOrder::hero(Order::Cheat {
+                cheat: Cheat::Refresh,
+            }),
+        ],
+    );
+    let mut lua = host(source);
+    let mut turns = Vec::new();
+    for _ in 0..ticks {
+        let turn = lua.think(&sessions[0]).unwrap();
+        assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+        let orders = turn.bots[0].orders.clone();
+        if !orders.is_empty() {
+            turns.push((sessions[0].current().unwrap().tick, orders.clone()));
+        }
+        step(&mut local, &mut sessions, &orders);
+    }
+    (turns, sessions.swap_remove(0))
+}
+
+#[test]
+fn a_move_queued_behind_a_town_portal_channel_is_handed_to_the_unit_queued_and_walked_after_the_landing()
+ {
+    use bota_proto::StatusFlags;
+    let (turns, session) = play_scroll_script(
+        b"local done = false
+        function Think()
+            local bot = GetBot()
+            if done then return end
+            done = true
+            local tower = GetTower(GetTeam(), TOWER_MID_1):GetLocation()
+            bot:ActionQueue_UseAbilityOnLocation(bot:GetItemInSlot(15), tower)
+            bot:ActionQueue_MoveToLocation(tower + Vector(300, 0, 0))
+        end",
+        240,
+    );
+    let moves: Vec<_> = turns
+        .iter()
+        .flat_map(|(_, orders)| orders)
+        .filter(|order| matches!(order.order, Order::Move { .. }))
+        .collect();
+    assert_eq!(moves.len(), 1, "one move is handed over: {turns:?}");
+    assert!(
+        moves[0].queue,
+        "the unit takes the move up when its channel ends: {turns:?}"
+    );
+    let hero = session.own_hero().unwrap();
+    assert_eq!(
+        hero.statuses.bits & StatusFlags::CHANNELLING,
+        0,
+        "the 3 s channel has run its course within 240 ticks"
+    );
+    let Order::Move {
+        target: bota_proto::Target::Pos(goal),
+    } = moves[0].order
+    else {
+        panic!("a move to a point");
+    };
+    assert!(
+        hero.pos.within(goal, Fixed::from_int(25)),
+        "walked the queued move after landing: {:?}",
+        hero.pos
+    );
+}
+
+#[test]
+fn a_move_that_replaces_a_town_portal_channel_is_sent_unqueued_and_breaks_the_channel_off() {
+    use bota_proto::StatusFlags;
+    let (turns, session) = play_scroll_script(
+        b"local issued, moved = false, false
+        function Think()
+            local bot = GetBot()
+            if not issued then
+                issued = true
+                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), GetTower(GetTeam(), TOWER_MID_1):GetLocation())
+            elseif bot:IsChanneling() and not moved then
+                moved = true
+                bot:Action_MoveToLocation(bot:GetLocation() + Vector(300, 0, 0))
+            end
+        end",
+        60,
+    );
+    let moves: Vec<_> = turns
+        .iter()
+        .flat_map(|(_, orders)| orders)
+        .filter(|order| matches!(order.order, Order::Move { .. }))
+        .collect();
+    assert_eq!(moves.len(), 1, "one move is sent: {turns:?}");
+    assert!(
+        !moves[0].queue,
+        "a replacing action interrupts the channel as an ordinary order"
+    );
+    assert_eq!(
+        session.own_hero().unwrap().statuses.bits & StatusFlags::CHANNELLING,
+        0,
+        "the channel was broken off"
+    );
+}
+
+#[test]
+fn a_teammates_item_use_is_observed_on_its_track_by_every_session_of_the_team() {
+    use bota_client_core::bot_actions::BotActionView;
+    use bota_proto::{ItemId, ItemSlot, Target};
+    let heroes = [
+        (Team::Radiant, HeroId::SHADOW_FIEND),
+        (Team::Radiant, HeroId::SHADOW_FIEND),
+        (Team::Dire, HeroId::SHADOW_FIEND),
+    ];
+    let (mut local, mut sessions) = support::local_with_modifiers(&heroes, Vec::new());
+    let body = local.world().seats[1].unit.expect("teammate's hero");
+    local
+        .world_mut()
+        .cheat(SlotId(1), Some(body), Cheat::Refresh, &mut Vec::new());
+    local.world_mut().seats[1].item_clocks.clear();
+    support::advance_sessions(&mut local, &mut sessions, 1);
+    let teammate = sessions[1].own_hero().unwrap().id;
+    let tower = sessions[1]
+        .current()
+        .unwrap()
+        .units
+        .iter()
+        .find(|unit| unit.kind == bota_proto::UnitKind::Tower && unit.team == Team::Radiant)
+        .expect("a tower of its own")
+        .id;
+    let enemy = sessions[2].own_hero().unwrap().id;
+    assert_eq!(sessions[0].item_use_observation(teammate), None);
+    support::step_issued(
+        &mut local,
+        &mut sessions,
+        1,
+        &[IssuedOrder::hero(Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::Unit(tower),
+        })],
+    );
+    for session in &sessions[..2] {
+        let observed = session
+            .item_use_observation(teammate)
+            .expect("both Radiant seats are told the use");
+        assert_eq!(observed.item, ItemId::TOWN_PORTAL_SCROLL);
+        assert_eq!(observed.tick, sessions[0].current().unwrap().tick);
+    }
+    assert_eq!(sessions[0].item_use_observation(enemy), None);
+    assert_eq!(
+        sessions[0].item_use_observation(sessions[0].own_hero().unwrap().id),
+        None,
+        "a use by one body is no use by another"
+    );
+}

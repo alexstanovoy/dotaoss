@@ -13,7 +13,7 @@ pub use damage::{DamageSource, RecentDamage};
 mod error;
 mod item_uses;
 mod memory;
-pub use item_uses::{ItemUseObservation, ItemUseRefusal};
+pub use item_uses::ItemUseRefusal;
 mod missiles;
 mod neutral;
 mod scan;
@@ -41,8 +41,8 @@ pub(crate) use neutral::neutral_in_view;
 pub use scan::ScanSide;
 pub use tracks::{
     AbilityCastObservation, AttackLaunchObservation, DamageObservation, DeathObservation,
-    EntityTrack, HealObservation, ManaRestorationObservation, ObservedEvent, PossibleAttackLanded,
-    VelocityEstimate,
+    EntityTrack, HealObservation, ItemUseObservation, ManaRestorationObservation, ObservedEvent,
+    PossibleAttackLanded, VelocityEstimate,
 };
 pub use validate::validate_snapshot;
 pub(crate) use validate::{
@@ -830,7 +830,6 @@ impl ClientSession {
     ) {
         assert!(self.last_event_tick.is_none_or(|previous| previous < tick));
         self.tracks.fold_events(tick, events);
-        self.item_uses.events(tick, events);
         self.tracks.refresh_activities(
             map_of(self.statics.metadata().map),
             self.statics.metadata().tick_rate,
@@ -880,10 +879,6 @@ impl ClientSession {
 
 /// What the session reads out.
 impl ClientSession {
-    /// Latest received applications by the hero and courier, independent of local sends and event-ring eviction.
-    pub fn item_use_observations(&self) -> [Option<ItemUseObservation>; 2] {
-        self.item_uses.applications()
-    }
     /// Refusal of each body's latest unqueued item request, correlated by its sequence.
     pub fn item_use_refusals(&self) -> [Option<ItemUseRefusal>; 2] {
         self.item_uses.refusals()

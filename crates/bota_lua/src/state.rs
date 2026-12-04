@@ -123,6 +123,7 @@ pub(crate) struct KnownUnit {
     pub attack_target: Option<EntityId>,
     pub last_attack_at: Option<u32>,
     pub damage_dealt_at: Option<u32>,
+    pub last_item_use: Option<bota_client_core::ItemUseObservation>,
     pub direction_history: bota_client_core::DirectionHistory,
 }
 
@@ -172,7 +173,6 @@ pub(crate) struct Snapshot {
     pub glyph_cooldown: Option<u32>,
     pub attacks: Vec<AttackFact>,
     pub action_impacts: Vec<bota_client_core::bot_actions::BotActionImpact>,
-    pub item_uses: [Option<bota_client_core::ItemUseObservation>; 2],
     pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
     pub projectiles: Vec<bota_proto::ProjectileView>,
     pub teleports: Vec<bota_proto::TeleportView>,
@@ -240,7 +240,6 @@ impl Snapshot {
                 .find(|glyph| glyph.team == session.team())
                 .and_then(|glyph| glyph.ready_after),
             attacks: attack_facts(session, view),
-            item_uses: session.item_use_observations(),
             item_refusals: session.item_use_refusals(),
             action_impacts: action_impacts(session),
             projectiles: view.projectiles.clone(),
@@ -366,6 +365,7 @@ fn capture_unit(view: &bota_proto::WorldView, track: &bota_client_core::EntityTr
         attack_target: track.attack_target(),
         last_attack_at: track.last_attack_launched.map(|attack| attack.tick),
         damage_dealt_at: track.last_damage_dealt.map(|damage| damage.tick),
+        last_item_use: track.last_item_use,
         direction_history: track.direction_history,
     }
 }
@@ -1061,11 +1061,7 @@ impl bota_client_core::bot_actions::BotActionView for Snapshot {
             .find(|fact| fact.source == id)
     }
     fn item_use_observation(&self, id: EntityId) -> Option<bota_client_core::ItemUseObservation> {
-        self.item_uses
-            .iter()
-            .flatten()
-            .copied()
-            .find(|fact| fact.source == id)
+        self.known_unit(id)?.last_item_use
     }
     fn deaths(&self, id: EntityId) -> Option<u16> {
         self.players
@@ -1357,7 +1353,9 @@ impl State {
                 self.orders.push(IssuedOrder {
                     unit: if body == 0 { None } else { source },
                     order,
-                    queue: false,
+                    queue: controller
+                        .running()
+                        .is_some_and(|running| running.behind_cast),
                 });
             }
         }

@@ -1,14 +1,8 @@
-//! Retained application and refusal facts for the seat's two controlled bodies.
+//! Retained refusal facts for the seat's two controlled bodies. What an item did is an observation of
+//! the unit that used it, kept on its track beside everyone else's.
 use crate::orders::IssuedOrder;
-use bota_proto::{EntityId, EventKind, ItemId, Order, RejectReason};
+use bota_proto::{EntityId, Order, RejectReason};
 
-/// The latest received item application by one controlled body.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ItemUseObservation {
-    pub tick: u32,
-    pub source: EntityId,
-    pub item: ItemId,
-}
 /// A received refusal, correlated with the locally numbered request it rejected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ItemUseRefusal {
@@ -25,12 +19,11 @@ struct Request {
     issued_at: u32,
     order: Order,
 }
-/// Fixed storage. Unrelated events cannot evict facts; replacing a body clears its history.
+/// Fixed storage; replacing a body clears its history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct ItemUses {
     bodies: [Option<EntityId>; 2],
     requests: [Option<Request>; 2],
-    applied: [Option<ItemUseObservation>; 2],
     refused: [Option<ItemUseRefusal>; 2],
 }
 impl ItemUses {
@@ -39,7 +32,6 @@ impl ItemUses {
             if self.bodies[index] != body {
                 self.bodies[index] = body;
                 self.requests[index] = None;
-                self.applied[index] = None;
                 self.refused[index] = None;
             }
         }
@@ -71,26 +63,6 @@ impl ItemUses {
                 });
             }
         }
-    }
-    pub fn events(&mut self, tick: u32, events: &[EventKind]) {
-        for event in events {
-            let EventKind::ItemUsed {
-                caster: Some(source),
-                item,
-                ..
-            } = *event
-            else {
-                continue;
-            };
-            for (index, body) in self.bodies.iter().enumerate() {
-                if *body == Some(source) {
-                    self.applied[index] = Some(ItemUseObservation { tick, source, item });
-                }
-            }
-        }
-    }
-    pub fn applications(&self) -> [Option<ItemUseObservation>; 2] {
-        self.applied
     }
     pub fn refusals(&self) -> [Option<ItemUseRefusal>; 2] {
         self.refused
@@ -142,47 +114,6 @@ mod tests {
         uses.bind([Some(hero), Some(replacement)]);
         uses.record(13, 21, issued(Some(replacement)), replacement);
         uses.reject(11, RejectReason::Disabled);
-        assert_eq!(uses.refusals(), [None, None]);
-    }
-    #[test]
-    fn received_applications_need_no_local_request_and_survive_unrelated_events() {
-        let mut uses = ItemUses::default();
-        let own = source(7);
-        uses.bind([Some(own), None]);
-        let event = |caster, item| EventKind::ItemUsed {
-            caster: Some(caster),
-            item,
-            at: None,
-            target: None,
-        };
-        uses.events(11, &[event(source(8), ItemId::MANGO)]);
-        assert_eq!(uses.applications(), [None, None]);
-        uses.events(11, &[event(own, ItemId::MANGO)]);
-        let applied = uses.applications();
-        assert_eq!(applied[0].unwrap().item, ItemId::MANGO);
-        uses.events(
-            12,
-            &vec![
-                EventKind::TreeGrew {
-                    at: bota_proto::Vec2::ZERO
-                };
-                crate::MAX_RECENT_EVENTS + 1
-            ],
-        );
-        assert_eq!(uses.applications(), applied);
-        uses.record(1, 12, issued(None), own);
-        uses.reject(1, RejectReason::Disabled);
-        assert_eq!(uses.applications(), applied);
-        uses.events(13, &[event(own, ItemId::CLARITY)]);
-        assert_eq!(uses.applications()[0].unwrap().item, ItemId::CLARITY);
-        uses.bind([
-            Some(EntityId {
-                generation: 1,
-                ..own
-            }),
-            None,
-        ]);
-        assert_eq!(uses.applications(), [None, None]);
         assert_eq!(uses.refusals(), [None, None]);
     }
 }
