@@ -1697,7 +1697,18 @@ fn carried_stats(
     });
     let carried = bota_core::carried_bonus_with(carried, is_ranged, |def, carried| {
         if bauble.is_some_and(|enchantment| enchantment.item == def.id) {
-            bota_core::amplify_enchantment(carried, multiplier)
+            let amplified = bota_core::amplify_enchantment(carried, multiplier);
+            bota_core::Carried {
+                move_speed: amplified.move_speed,
+                flat_move_speed: amplified.flat_move_speed,
+                move_speed_pct: amplified.move_speed_pct,
+                attack_speed: amplified.attack_speed,
+                armor: amplified.armor,
+                magic_resist_bp: amplified.magic_resist_bp,
+                status_resist_bp: amplified.status_resist_bp,
+                evasion: amplified.evasion,
+                ..carried
+            }
         } else {
             carried
         }
@@ -2069,6 +2080,7 @@ impl ActiveStats {
         context: &ModifierContext<'_>,
         attributes: Attributes,
         current_mana: i32,
+        wears: impl Fn(&str) -> bool,
     ) {
         use bota_core::heroes::{
             obsidian_destroyer::data::OBSIDIAN_DESTROYER_EQUILIBRIUM_V as EQUILIBRIUM,
@@ -2085,7 +2097,10 @@ impl ActiveStats {
             self.pace_flat += GROW.move_speed.value.at(rank).int();
             self.attack_speed_pct += GROW.attack_speed_reduction.first().int();
         }
-        if !self.illusion && (context.ability_rank)(AbilityId::TINY_INSURMOUNTABLE) > 0 {
+        if !self.illusion
+            && ((context.ability_rank)(AbilityId::TINY_INSURMOUNTABLE) > 0
+                || wears("modifier_tiny_insurmountable"))
+        {
             let strength = attributes.strength.to_int().max(0);
             let slow = strength * INSURMOUNTABLE.str_to_slow_resist_pct.first().int();
             let status = strength * INSURMOUNTABLE.str_to_status_resist_pct.first().int();
@@ -2103,7 +2118,10 @@ impl ActiveStats {
                 .int();
             self.evasion = self.evasion.or(Odds::percent(evasion.clamp(0, 100) as u8));
         }
-        if !self.illusion && (context.ability_rank)(AbilityId::EQUILIBRIUM) > 0 {
+        if !self.illusion
+            && ((context.ability_rank)(AbilityId::EQUILIBRIUM) > 0
+                || wears("modifier_obsidian_destroyer_equilibrium"))
+        {
             let mana_as_speed = EQUILIBRIUM.mana_as_ms.value.talented(0, context.learned).0;
             self.pace_flat += (i64::from(current_mana) * i64::from(mana_as_speed) / 100_000) as i32;
         }
@@ -2981,7 +2999,8 @@ pub(crate) fn compute_derived_stats(
         }
         DerivedUnit::Other { def, .. } => (def, attributes),
     };
-    active.apply_passives(&context, attributes, source.current_mana);
+    let wears = |name: &str| modifiers.iter().any(|modifier| modifier.name == name);
+    active.apply_passives(&context, attributes, source.current_mana, wears);
     if source.geomancy_dry_bodies > 0 {
         let geomancy = &bota_core::heroes::meepo::data::MEEPO_GEOMANCY;
         active.pace_bonus += geomancy.value("dirt_move_speed").at(0).int()
@@ -2995,7 +3014,6 @@ pub(crate) fn compute_derived_stats(
         active.slow_resist =
             bota_core::resist_both(active.slow_resist, migration.slow_resist_pct * 100);
     }
-    let wears = |name| modifiers.iter().any(|modifier| modifier.name == name);
     active.boots_speed = boots_speed;
     if !mod_flags.passives_disabled {
         if ability_rank(AbilityId::HORSEPOWER) > 0 || wears("modifier_centaur_horsepower") {
@@ -4790,6 +4808,31 @@ mod tests {
         inputs.abilities = &abilities;
         let derived = compute_derived_stats(inputs, &[]);
         assert_eq!(derived.evasion, Odds::percent(30).fraction());
+    }
+
+    #[test]
+    fn hidden_equilibrium_uses_the_mana_talent_while_its_carrier_is_present() {
+        let inputs = || StatInputs {
+            talents: Some(Talents::default().with(TalentSlot(2))),
+            source: SourceStatFacts {
+                current_mana: 3_500,
+                ..SourceStatFacts::default()
+            },
+            ..stat_inputs(HeroId::OBSIDIAN_DESTROYER.into())
+        };
+        let carrier = StatModifier {
+            name: "modifier_obsidian_destroyer_equilibrium",
+            self_cast: true,
+            ..StatModifier::default()
+        };
+        assert_eq!(
+            compute_derived_stats(inputs(), &[]).move_speed,
+            Fixed::from_int(325)
+        );
+        assert_eq!(
+            compute_derived_stats(inputs(), &[carrier]).move_speed,
+            Fixed::from_int(353)
+        );
     }
 
     #[test]
