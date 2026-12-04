@@ -1737,7 +1737,8 @@ pub(crate) struct StatModifier<'a> {
     pub ticks_total: Option<u32>,
     pub inflictor: Option<bota_proto::Inflictor>,
     pub source_tower_tier: Option<usize>,
-    pub largo_speed_talent: bool,
+    pub caster_speed_talent: bool,
+    pub tether_caster: Option<bota_proto::EntityId>,
     pub self_cast: bool,
 }
 
@@ -2061,6 +2062,7 @@ impl ActiveStats {
                 WINDRUNNER_FOCUSFIRE_V as FOCUS_FIRE, WINDRUNNER_TAILWIND_V as TAILWIND,
                 WINDRUNNER_WINDRUN_V as WINDRUN,
             },
+            wisp::data::WISP_TETHER_V as WISP_TETHER,
         };
         let rank = |id| {
             usize::from(
@@ -2189,10 +2191,19 @@ impl ActiveStats {
                     rank(AbilityId::LARGO_SONG_DOUBLE_TIME),
                     |key| {
                         (context.learned)(key)
-                            || (modifier.largo_speed_talent
+                            || (modifier.caster_speed_talent
                                 && key == "special_bonus_unique_largo_7")
                     },
                 );
+                delta.move_speed_bp = (speed.0 / 10) as i16;
+            }
+            "modifier_wisp_tether_haste" => {
+                let speed = WISP_TETHER
+                    .movespeed
+                    .value
+                    .talented(rank(AbilityId::WISP_TETHER), |key| {
+                        modifier.caster_speed_talent && key == "special_bonus_unique_wisp_3"
+                    });
                 delta.move_speed_bp = (speed.0 / 10) as i16;
             }
             "modifier_slark_shadow_dance_passive_regen" => {
@@ -4047,11 +4058,27 @@ mod tests {
         let modifier = StatModifier {
             name: "modifier_largo_song_speed_burst",
             level: 1,
-            largo_speed_talent: true,
+            caster_speed_talent: true,
             ..StatModifier::default()
         };
         let stats = compute_derived_stats(inputs, &[modifier]);
         assert_eq!(stats.move_speed, Fixed::from_ratio(3926, 10));
+    }
+
+    #[test]
+    fn level_four_tether_haste_applies_to_a_dominated_neutral() {
+        let mut inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::CreepNeutral,
+            def: None,
+        });
+        inputs.base_ms_s2 = 370;
+        let modifier = StatModifier {
+            name: "modifier_wisp_tether_haste",
+            level: 4,
+            ..StatModifier::default()
+        };
+        let stats = compute_derived_stats(inputs, &[modifier]);
+        assert_eq!(stats.move_speed, Fixed::from_ratio(2072, 5));
     }
 
     #[test]

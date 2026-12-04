@@ -3602,6 +3602,7 @@ impl Converter {
         };
         // Build `UnitView` for every live standing unit.
         let mut stat_modifiers = Vec::new();
+        let mut tether_links = Vec::new();
         for (ent, (sx, sy), effects_bits, state64, max_hp) in candidate_units {
             if units.len() >= MAX_VIEW_UNITS {
                 break;
@@ -4216,6 +4217,15 @@ impl Converter {
                                 modifier_ticks(modifier.creation_time, modifier.duration, now_secs)
                             })
                             .flatten();
+                        let speed_talent = match name {
+                            "modifier_largo_song_speed_burst" => {
+                                Some("modifier_special_bonus_unique_largo_7")
+                            }
+                            "modifier_wisp_tether_haste" => {
+                                Some("modifier_special_bonus_unique_wisp_3")
+                            }
+                            _ => None,
+                        };
                         Some(StatModifier {
                             name,
                             level: modifier.ability_level.clamp(0, i32::from(u8::MAX)) as u8,
@@ -4224,17 +4234,15 @@ impl Converter {
                             ticks_total: timing.map(|(_, total)| total),
                             inflictor: modifier.ability_handle.and_then(resolve_inflictor),
                             self_cast: modifier.caster_handle == Some(ent.handle().raw()),
-                            largo_speed_talent: name == "modifier_largo_song_speed_burst"
-                                && modifier
+                            caster_speed_talent: speed_talent.is_some_and(|talent| {
+                                modifier
                                     .caster_handle
                                     .and_then(|raw| entities.by_handle(Handle::from_raw(raw)))
-                                    .is_some_and(|caster| {
-                                        has_modifier(
-                                            caster,
-                                            "modifier_special_bonus_unique_largo_7",
-                                        )
-                                    }),
-
+                                    .is_some_and(|caster| has_modifier(caster, talent))
+                            }),
+                            tether_caster: (name == "modifier_wisp_tether_haste")
+                                .then(|| visible_handle_set.get(&modifier.caster_handle?).copied())
+                                .flatten(),
                             source_tower_tier: matches!(
                                 name,
                                 "modifier_tower_armor_bonus" | "modifier_tower_aura_bonus"
@@ -4397,6 +4405,11 @@ impl Converter {
             *self.unit_observations.entry(unit_kind).or_default() += 1;
 
             let u_vec_idx = units.len();
+            tether_links.extend(
+                stat_modifiers
+                    .iter()
+                    .filter_map(|modifier| Some((modifier.tether_caster?, u_vec_idx))),
+            );
             units_by_src_idx.insert(idx, (eid, (sx, sy), u_vec_idx));
             units.push(UnitView {
                 id: eid,
@@ -4462,6 +4475,28 @@ impl Converter {
                 controllable_by,
                 neutral: hero_neutral_snap,
             });
+        }
+
+        for (caster, ally_index) in tether_links {
+            let Some(&(id, _, caster_index)) = units_by_src_idx.get(&caster.idx) else {
+                continue;
+            };
+            if id != caster {
+                continue;
+            }
+            let ally_speed = units[ally_index].move_speed;
+            let base_speed = units[caster_index]
+                .hero
+                .and_then(bota_core::hero_def)
+                .map_or_else(
+                    || {
+                        self.unit_stats
+                            .get(&caster.idx)
+                            .map_or(0, |unit| unit.move_speed)
+                    },
+                    |hero| hero.unit.move_speed,
+                );
+            units[caster_index].move_speed = ally_speed.max(Fixed::from_int(base_speed));
         }
 
         self.died_structures_this_tick = self
