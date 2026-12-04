@@ -175,11 +175,13 @@ pub(super) fn add_body(
 }
 
 /// Every key `declined_api_calls` can hold, sorted; API.md lists the same ones.
-pub(super) const DECLINED_KEYS: [&str; 16] = [
+pub(super) const DECLINED_KEYS: [&str; 19] = [
     "ActionImmediate_Courier_action_unavailable",
     "GetActualIncomingDamage_target_not_seen",
     "GetAttackTarget_target_not_seen",
+    "GetDenies_not_told",
     "GetEstimatedDamageToTarget_unit_not_seen",
+    "GetLastHits_not_told",
     "GetNearbyLaneCreeps_not_a_bot",
     "GetNearbyLaneCreeps_not_seen",
     "GetNearbyNeutralCreeps_not_a_bot",
@@ -188,6 +190,7 @@ pub(super) const DECLINED_KEYS: [&str; 16] = [
     "GetPowerTreadsStat_mode_not_received",
     "GetStashValue_not_a_bot_teammate",
     "GetStashValue_stash_not_received",
+    "GetXPNeededToLevel_not_told",
     "WasRecentlyDamagedByAnyHero_not_a_bot_teammate",
     "WasRecentlyDamagedByCreep_not_a_bot_teammate",
     "WasRecentlyDamagedByHero_not_a_bot_teammate",

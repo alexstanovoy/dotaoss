@@ -160,6 +160,9 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
             "GetAbilityPoints",
             "GetAttackProjectileSpeed",
             "GetStashValue",
+            "GetLastHits",
+            "GetDenies",
+            "GetXPNeededToLevel",
         ],
         sheet_read,
     )?;
@@ -480,8 +483,9 @@ fn nearby_units(
                     .is_some_and(|index| {
                         i64::from(crate::team::engine_mode(state.bots[index].mode)) == mode
                     });
+            // A hero is among the allied heroes it asks for (Dota 7.42a), a unit of any other kind is not among its own.
             known.visible
-                && other.id != own
+                && (other.id != own || other.kind == UnitKind::Hero)
                 && other.hp > 0
                 && kind
                 && matches_mode
@@ -629,6 +633,13 @@ fn sheet_read(
                 .flatten()
                 .map_or(-1.0, |def| fixed_f64(bota_core::base_damage_variance(def))),
         ),
+        "GetLastHits" => Some(f64::from(creep_count(&state, player, name, |score| {
+            score.last_hits
+        }))),
+        "GetDenies" => Some(f64::from(creep_count(&state, player, name, |score| {
+            score.denies
+        }))),
+        "GetXPNeededToLevel" => Some(f64::from(xp_needed_to_level(&state, player))),
         _ => unreachable!(),
     };
     vm.results(&[value.map_or(Value::Nil, Value::Number)])
@@ -646,6 +657,48 @@ fn stash_value(state: &State, id: EntityId) -> Option<i32> {
         state.decline("GetStashValue_stash_not_received");
     }
     value
+}
+
+/// A hero of the seat's own team: the only ones whose experience and creep score the views tell. Dota answers `-1` for
+/// a unit that is no hero; the opposing team's heroes are counted as declined (`<call>_not_told`).
+fn teammate_hero<'a>(
+    state: &State,
+    player: Option<&'a Player>,
+    declined: &'static str,
+) -> Option<&'a Player> {
+    let hero = player.filter(|player| player.team == state.team);
+    if hero.is_none() && player.is_some() {
+        state.decline(declined);
+    }
+    hero
+}
+
+/// The last hits or denies of a hero of the seat's own team; `-1` where it is not told.
+fn creep_count(
+    state: &State,
+    player: Option<&Player>,
+    name: &'static str,
+    count: impl FnOnce(bota_proto::CreepScore) -> u16,
+) -> i32 {
+    let declined = if name == "GetLastHits" {
+        "GetLastHits_not_told"
+    } else {
+        "GetDenies_not_told"
+    };
+    teammate_hero(state, player, declined)
+        .and_then(|hero| hero.creep_score)
+        .map_or(-1, |score| i32::from(count(score)))
+}
+
+/// Experience a hero of the seat's own team still needs for its next level (`0` at the last level, which has none);
+/// `-1` where it is not told, and for a unit that is no hero.
+fn xp_needed_to_level(state: &State, player: Option<&Player>) -> i32 {
+    let Some(hero) = teammate_hero(state, player, "GetXPNeededToLevel_not_told") else {
+        return -1;
+    };
+    bota_core::rules::XP_THRESHOLDS
+        .get(usize::from(hero.level))
+        .map_or(0, |next| next.saturating_sub(hero.xp).max(0))
 }
 
 fn ability_points(
@@ -820,11 +873,10 @@ fn workshop_unit_query(
     let player = state.player(id).filter(|player| player.team == state.team);
     let value = match query {
         WorkshopUnitQuery::Difficulty => Value::Number(4.0),
-        WorkshopUnitQuery::LastAttack => Value::Number(
-            known
-                .and_then(|known| known.last_attack_at)
-                .map_or(-1.0, seconds),
-        ),
+        // Dota answers 0 for a unit that has not attacked yet; -1 is a unit the seat cannot see.
+        WorkshopUnitQuery::LastAttack => {
+            Value::Number(known.map_or(-1.0, |known| known.last_attack_at.map_or(0.0, seconds)))
+        }
         WorkshopUnitQuery::NetWorth => {
             let observed = player.and_then(|player| player.net_worth);
             let value = match (observed, known) {

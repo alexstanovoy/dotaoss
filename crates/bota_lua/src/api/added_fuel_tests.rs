@@ -67,6 +67,9 @@ fn scalar_observation_queries_charge_their_nonempty_view_work_before_results() {
         ("GetAttackProjectileSpeed", shared),
         ("GetBaseDamageVariance", shared),
         ("GetStashValue", shared),
+        ("GetLastHits", shared),
+        ("GetDenies", shared),
+        ("GetXPNeededToLevel", shared),
         ("GetAttackTarget", receiver + 8 + n + p),
         ("GetActualIncomingDamage", receiver + 16 + n + p),
         ("WasRecentlyDamagedByCreep", receiver + 16 + n + p),
@@ -721,7 +724,7 @@ mod pins {
         receiver: u64,
         scan: u64,
         shared: u64,
-    ) -> [DeclineCase; 6] {
+    ) -> [DeclineCase; 9] {
         let me = global(rig, "me");
         let foe = global(rig, "foe");
         let enemy = global(rig, "enemy");
@@ -761,6 +764,24 @@ mod pins {
                 "GetStashValue_stash_not_received",
                 method(rig, false, "GetStashValue"),
                 vec![me],
+                shared,
+            ),
+            (
+                "GetLastHits_not_told",
+                method(rig, false, "GetLastHits"),
+                vec![enemy],
+                shared,
+            ),
+            (
+                "GetDenies_not_told",
+                method(rig, false, "GetDenies"),
+                vec![enemy],
+                shared,
+            ),
+            (
+                "GetXPNeededToLevel_not_told",
+                method(rig, false, "GetXPNeededToLevel"),
+                vec![enemy],
                 shared,
             ),
         ]

@@ -33,9 +33,13 @@ pub(crate) struct Player {
     pub team: Team,
     pub hero: HeroId,
     pub level: u8,
+    /// Experience gathered over the whole match, on the terms of `level`.
+    pub xp: i32,
     pub deaths: u16,
     pub kills: u16,
     pub assists: u16,
+    /// Absent for the opposing team.
+    pub creep_score: Option<bota_proto::CreepScore>,
     pub last_seen: Option<(u32, bota_proto::Vec2)>,
     pub statistics: Option<UnitStatistics>,
     pub unit: Option<EntityId>,
@@ -313,9 +317,11 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
         team: player.team,
         hero: player.hero,
         level: player.level,
+        xp: player.xp,
         deaths: player.deaths,
         kills: player.kills,
         assists: player.assists,
+        creep_score: own.then_some(player.creep_score).flatten(),
         last_seen: known.map(|(unit, age)| (tick.saturating_sub(age), unit.pos)),
         statistics: if own {
             known.map(|(unit, _)| UnitStatistics::from(unit))

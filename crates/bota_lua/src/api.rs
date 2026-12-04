@@ -14,6 +14,8 @@ mod added_fuel_tests;
 #[cfg(test)]
 mod compat_tests;
 #[cfg(test)]
+mod dota_reads_tests;
+#[cfg(test)]
 mod fuel_tests;
 #[cfg(test)]
 mod guard_tests;
