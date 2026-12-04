@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bota_brp_from_dem::{
-    BatchOptions, ConvertOptions, convert_batch, convert_file, convert_reader, discover_dem_files,
-    output_brp_path,
+    BatchOptions, ConvertOptions, ConvertStats, convert_batch, convert_file, convert_reader,
+    discover_dem_files, output_brp_path,
 };
 use bota_client_core::{ClientSession, MatchStatic, SessionOptions};
 use bota_proto::{
@@ -1076,6 +1076,16 @@ fn sha256(path: &Path) -> String {
 }
 
 fn round_four_witness(match_id: &str, test: &str) -> Option<(AuditDirectory, ReplayPlayer)> {
+    let (work, output, _) = convert_round_four_witness(match_id, test)?;
+    let mut playback = ReplayPlayer::load(&output).expect("load replay witness");
+    playback.advance_ticks(f64::from(u32::MAX));
+    Some((work, playback))
+}
+
+fn convert_round_four_witness(
+    match_id: &str,
+    test: &str,
+) -> Option<(AuditDirectory, PathBuf, ConvertStats)> {
     let input_dir = std::env::var_os("BOTA_TEST_DEM_DIR")?;
     let input = discover_dem_files(Path::new(&input_dir))
         .expect("discover replay witnesses")
@@ -1090,11 +1100,25 @@ fn round_four_witness(match_id: &str, test: &str) -> Option<(AuditDirectory, Rep
         AuditDirectory(std::env::temp_dir().join(format!("bota-{test}-{}", std::process::id())));
     std::fs::create_dir_all(&work.0).expect("create replay test directory");
     let output = work.0.join("witness.brp");
-    convert_file(&input, &output, &ConvertOptions::default()).expect("convert replay witness");
+    let stats =
+        convert_file(&input, &output, &ConvertOptions::default()).expect("convert replay witness");
+    Some((work, output, stats))
+}
 
-    let mut playback = ReplayPlayer::load(&output).expect("load replay witness");
-    playback.advance_ticks(f64::from(u32::MAX));
-    Some((work, playback))
+/// The witness's source holds 1948 `MOVE_TO_TARGET` orders: 33 right-clicks on a shop and 3 on the
+/// neutral item stash among them, which name entities that are no units.
+#[test]
+fn real_move_orders_aimed_at_shops_and_the_stash_are_all_converted() {
+    let Some((_work, _, stats)) = convert_round_four_witness("9106665986", "move-to-shop") else {
+        return;
+    };
+    assert_eq!(
+        stats.orders.unmapped_by_reason.get("MOVE_TO_TARGET"),
+        None,
+        "{:?}",
+        stats.orders.unmapped_by_reason
+    );
+    assert_eq!(stats.orders.mapped_by_opcode["MOVE_TO_TARGET"], 1948);
 }
 
 #[test]

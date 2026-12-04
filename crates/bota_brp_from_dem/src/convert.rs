@@ -2179,10 +2179,12 @@ impl Converter {
             if !ent.is_active() {
                 return None;
             }
-            if let Some(layout) = layouts.get(&ent.class_id()) {
-                return layout.pos.read_vec2(ent);
-            }
-            PosPaths::resolve(entities, ent.class_id()).read_vec2(ent)
+            // The layout of a class that never becomes a view row (the shops, the neutral stash)
+            // has no position paths, yet an order may name one of them.
+            layouts
+                .get(&ent.class_id())
+                .and_then(|layout| layout.pos.read_vec2(ent))
+                .or_else(|| PosPaths::resolve(entities, ent.class_id()).read_vec2(ent))
         };
         let planted_tree_pos = |ent_idx: u32| -> Option<Vec2> {
             let ent = entities.get(ent_idx)?;

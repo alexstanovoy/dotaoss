@@ -261,6 +261,10 @@ impl OrderDecoder {
             .target_index
             .and_then(|t| u32::try_from(t).ok())
             .and_then(|idx| (ctx.entity_id_of_index)(idx));
+        let target_entity_pos = msg
+            .target_index
+            .and_then(|t| u32::try_from(t).ok())
+            .and_then(|idx| (ctx.entity_pos_of_index)(idx));
 
         // Handle vector-targeting prefix & cancellation before emitting concrete orders.
         // In Source 2 Dota 2, `VECTOR_TARGET_POSITION` (opcode 30) carries the drag ENDPOINT
@@ -381,8 +385,10 @@ impl OrderDecoder {
                     .map(|id| Order::Move {
                         target: Target::Unit(id),
                     })
+                    // Shops and the neutral stash are entities without a unit in the match, so
+                    // walking to one is walking to where it stands.
                     .or_else(|| {
-                        pos.map(|p| Order::Move {
+                        pos.or(target_entity_pos).map(|p| Order::Move {
                             target: Target::Pos(p),
                         })
                     }),
@@ -417,11 +423,7 @@ impl OrderDecoder {
                     resolve_cast_or_use(msg.ability_id, slot, actor_src, target, pos, false, ctx)
                 }
                 unit_orders::CAST_TARGET => {
-                    let target_unit_pos = msg
-                        .target_index
-                        .and_then(|t| u32::try_from(t).ok())
-                        .and_then(|idx| (ctx.entity_pos_of_index)(idx))
-                        .or(pos);
+                    let target_unit_pos = target_entity_pos.or(pos);
                     let target = match (target_entity, shared_pending_end, pos) {
                         (Some(unit), Some(end), _) => Target::VectorUnit { unit, end },
                         (Some(unit), None, _) => Target::Unit(unit),
