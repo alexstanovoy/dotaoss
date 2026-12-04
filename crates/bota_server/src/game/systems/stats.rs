@@ -2395,8 +2395,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
 
     fn clamp_armor_and_rebase_pools(&mut self) {
         if self.sums.total_armor_pct != 0 {
-            let factor = (100 + self.sums.total_armor_pct).max(0);
-            self.now.set_armor_for_damage(self.now.armor_for_damage() * i64::from(factor) / 100);
+            let factor = (i64::from(self.sums.total_armor_pct) + 100).max(0);
+            self.now.set_armor_for_damage(self.now.armor_for_damage().saturating_mul(factor) / 100);
         }
         if let Some(floor) = self.now.min_armor {
             self.now.set_armor_for_damage(

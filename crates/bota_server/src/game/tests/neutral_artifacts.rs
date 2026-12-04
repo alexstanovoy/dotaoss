@@ -253,12 +253,10 @@ fn artifact02_chipped_vest_returns_its_hero_damage_to_a_hero_attacker() {
     let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
     duel_at_mid(&mut world);
     dire_attacks_radiant(&mut world);
-    let expected = super::hero_harness::reported_damage(
-        value(vest, "damage_return_hero"),
-        DamageKind::Physical,
-        world.stats.get(enemy).expect("enemy stats").armor,
-        0,
-    );
+    // Dire's Shadow Fiend starts at 25/6 armor, so 40 physical returns 32.
+    let expected = bota_core::Damage::whole(value(vest, "damage_return_hero"))
+        .ratio(100, 125)
+        .ceil();
     let returned = returned_by(&mut world, (hero, enemy), vest, 150);
     assert!(
         !returned.is_empty(),
@@ -880,7 +878,7 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
         "Dire hero has positive armor to distinguish Physical from Pure"
     );
     let raw = bota_core::Damage::whole(value(vest, "damage_return_hero"));
-    let expected = raw.mitigate(DamageKind::Physical, enemy_armor, 0);
+    let expected = raw.ratio(100, 125); // Shadow Fiend's 25/6 armor.
     assert!(
         expected < raw,
         "armor must reduce physical return below raw 40"
@@ -1161,7 +1159,8 @@ fn artifact09_weighted_dice_real_swings_roll_damage_twice_through_world_tick() {
     assert_eq!(stats.roll_count, value(dice, "roll_count"));
     assert!(stats.damage_spread > 0);
     let span = u32::try_from(stats.damage_spread + 1).expect("span");
-    let enemy_armor = world.stats.get(enemy).expect("enemy stats").armor;
+    // The target is a level-one Shadow Fiend with 25/6 armor.
+    let report = |roll| bota_core::Damage::whole(stats.damage + roll).ratio(100, 125).ceil();
     give(
         &mut world,
         RADIANT,
@@ -1198,18 +1197,8 @@ fn artifact09_weighted_dice_real_swings_roll_damage_twice_through_world_tick() {
                 && target == wire_id(enemy)
             {
                 let (r1, r2) = expected_pair;
-                let single_dmg = super::hero_harness::reported_damage(
-                    stats.damage + r1,
-                    DamageKind::Physical,
-                    enemy_armor,
-                    0,
-                );
-                let double_dmg = super::hero_harness::reported_damage(
-                    stats.damage + r1.max(r2),
-                    DamageKind::Physical,
-                    enemy_armor,
-                    0,
-                );
+                let single_dmg = report(r1);
+                let double_dmg = report(r1.max(r2));
                 assert_eq!(
                     amount, double_dmg,
                     "swing {swings} must use max(r1={r1}, r2={r2}) (double={double_dmg}, single={single_dmg})"
@@ -1496,10 +1485,10 @@ fn brick_flies_and_lands_a_physical_packet_ticks_after_the_cast() {
         landed > cast_tick + 1,
         "the Brick travels: cast {cast_tick}, landed {landed}"
     );
-    let armor = world.stats.get(foe).expect("stats").armor;
     assert_eq!(
         amount,
-        super::hero_harness::reported_damage(value(item, "damage"), DamageKind::Physical, armor, 0)
+        // Dire's Shadow Fiend starts at 25/6 armor.
+        bota_core::Damage::whole(value(item, "damage")).ratio(100, 125).ceil()
     );
 }
 

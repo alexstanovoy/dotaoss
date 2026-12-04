@@ -776,17 +776,8 @@ fn assert_carries_its_values(item: ItemId, bare: Stats) {
         "{}: mana regeneration",
         def.key
     );
-    // A sixth of a point of armor a point of agility, to the rounding of a Fixed raw unit.
-    assert!(near(got.armor, expected.armor), "{}: armor", def.key);
-    assert!(
-        near(got.base_armor, expected.base_armor),
-        "{}: base armor",
-        def.key
-    );
     expected.hp_regen = got.hp_regen;
     expected.mana_regen = got.mana_regen;
-    expected.armor = got.armor;
-    expected.base_armor = got.base_armor;
     assert_eq!(got, expected, "{}", def.key);
 }
 
@@ -809,9 +800,10 @@ fn add_worth_of_attributes(stats: &mut Stats, more: Attributes) {
     };
     stats.hp_regen += per_tick(more.strength, (1, 10));
     stats.mana_regen += per_tick(more.intelligence, (1, 20));
-    let armor = more.agility * Fixed::from_ratio(1, 6);
+    let armor = now.agility.mul_ratio(1, 6) - was.agility.mul_ratio(1, 6);
     stats.armor += armor;
     stats.base_armor += armor;
+    stats.armor_subunits = (now.agility.raw % 6) * (Stats::ARMOR_SUBUNITS / 6) as i32;
     stats.attack_speed += more.agility;
     let primary = |of: Attributes| match stats.primary {
         Some(Attribute::Strength) => whole(of.strength),

@@ -117,7 +117,7 @@ fn check_disruption_illusions(level: u8, bonus: i16, outgoing_pct: i32) {
     );
     let target = stats_of(&f.world, f.foe);
     let expected_damage = target.damage + i32::from(bonus);
-    for illusion in illusions {
+    for (earlier_hits, illusion) in illusions.into_iter().enumerate() {
         assert!(f.has_modifier(illusion, |modifier| {
             matches!(modifier.kind, ModifierKind::StatMod { effect: EffectId::SHADOW_DEMON_DISRUPTION, delta, .. }
                 if delta.damage == bonus)
@@ -128,10 +128,13 @@ fn check_disruption_illusions(level: u8, bonus: i16, outgoing_pct: i32) {
             "Disruption level {level}"
         );
         let block = super::support::next_innate_block(&f.world, f.foe);
+        // Pudge has 13/6 armor. Each earlier image hit applied one Menace stack from
+        // the level-seven caster, worth 1.9% + 7 × 0.1% increased damage taken.
         let expected_hit = bota_core::Damage::whole(expected_damage)
             .percent(outgoing_pct)
             .subtract(bota_core::Damage::whole(block))
-            .mitigate(DamageKind::Physical, target.armor, target.magic_resist_bp)
+            .ratio(100, 113)
+            .basis_points(10_000 + earlier_hits as i32 * 260)
             .ceil();
         f.world.perform_instant_attack(InstantAttackSpec {
             can_miss: false,

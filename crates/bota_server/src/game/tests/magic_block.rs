@@ -129,13 +129,8 @@ fn infused_raindrops_block_no_physical_blow_and_none_of_their_side() {
     });
     assert_eq!(
         physical,
-        // Held: Shadow Fiend's 25 agility / 6 armor gives 80 in Dota; bota reports 81.
-        Some(super::hero_harness::reported_damage(
-            100,
-            DamageKind::Physical,
-            world.stats.get(hero).expect("derived").armor,
-            0
-        )),
+        // Shadow Fiend's 25/6 armor gives 100 / (1 + 0.25) = 80.
+        Some(80),
         "a physical blow"
     );
     assert_eq!(charges(&world, hero), Some(6), "nothing spent");

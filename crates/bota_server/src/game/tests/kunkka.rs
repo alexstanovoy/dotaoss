@@ -260,16 +260,12 @@ fn tidebringer_bonus_crits_and_the_primary_attack_pierces_armor_with_l25_left() 
         }
         f.world.toggle_auto_cast(f.hero, 1);
         let hp = f.hp(f.foe);
-        let armor = stats_of(&f.world, f.foe).armor;
-        let armor = if talent {
-            armor - armor * Fixed::from_ratio(25, 100)
-        } else {
-            armor
-        };
+        // Pudge has 13/6 armor at level one. The talent keeps three quarters of it.
+        let (numerator, denominator) = if talent { (400, 439) } else { (100, 113) };
         let block = super::support::next_innate_block(&f.world, f.foe);
         let expected =
             bota_core::Damage::whole((stats_of(&f.world, f.hero).damage + 140) * 2 - block)
-                .mitigate(DamageKind::Physical, armor, 0)
+                .ratio(numerator, denominator)
                 .health();
 
         f.world.perform_instant_attack(InstantAttackSpec {

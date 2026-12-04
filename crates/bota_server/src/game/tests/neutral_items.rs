@@ -3605,7 +3605,7 @@ impl AttributeWorth {
         Self {
             health: 20 * (whole(now.strength) - whole(was.strength)),
             mana: 12 * (whole(now.intelligence) - whole(was.intelligence)),
-            armor: now.agility * Fixed::from_ratio(1, 6) - was.agility * Fixed::from_ratio(1, 6),
+            armor: now.agility.mul_ratio(1, 6) - was.agility.mul_ratio(1, 6),
             attack_speed: now.agility - was.agility,
             damage: primary_points(now) - primary_points(was),
         }

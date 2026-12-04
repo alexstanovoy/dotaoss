@@ -11,7 +11,7 @@
 
 use bota_core::rules;
 use bota_proto::{
-    Cheat, DamageKind, EventKind, HeroId, Inflictor, ItemId, Order, Pick, SlotId, Team, UnitKind,
+    Cheat, DamageKind, EventKind, Fixed, HeroId, Inflictor, ItemId, Order, Pick, SlotId, Team, UnitKind,
     Vec2,
 };
 
@@ -2749,7 +2749,8 @@ fn a_melee_hero_rolls_a_flat_chance_to_block_16_on_each_attack() {
 fn a_ranged_hero_blocks_nothing_of_its_own() {
     let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::SHADOW_FIEND, 150);
     let losses = innate_block_losses(&mut fx, 20);
-    let whole = exact_physical_on(&fx.world, fx.hero, 100);
+    // Shadow Fiend's 25 Agility and zero base armor give 25/6 armor.
+    let whole = Fixed::from_int(100).mul_ratio(100, 100 + 25);
     assert!(losses.iter().all(|&loss| loss == whole), "{losses:?}");
 }
 

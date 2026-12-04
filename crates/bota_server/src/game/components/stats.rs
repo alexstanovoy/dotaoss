@@ -261,8 +261,10 @@ impl Stats {
             i64::from(i32::MIN) * Self::ARMOR_SUBUNITS,
             i64::from(i32::MAX) * Self::ARMOR_SUBUNITS,
         );
-        self.armor.raw = (raw / Self::ARMOR_SUBUNITS) as i32;
-        self.armor_subunits = (raw % Self::ARMOR_SUBUNITS) as i32;
+        // Rounding the positive Agility contribution down commutes with a flat armor
+        // bonus or reduction, including when it crosses zero armor.
+        self.armor.raw = raw.div_euclid(Self::ARMOR_SUBUNITS) as i32;
+        self.armor_subunits = raw.rem_euclid(Self::ARMOR_SUBUNITS) as i32;
     }
 
     pub(in crate::game) fn base_armor_for_damage(&self) -> i64 {

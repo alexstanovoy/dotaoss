@@ -76,7 +76,7 @@ impl World {
     }
 
     /// Casts Lucent Beam: Magical damage and mini-stun on the target (with L25 Left talent,
-    /// bounces to up to 2 additional enemies within `lucent_beam_bounce_range`, prioritizing heroes).
+    /// bounces to the closest 2 additional enemies within `lucent_beam_bounce_range`).
     pub(crate) fn cast_lucent_beam(
         &mut self,
         caster: Entity,

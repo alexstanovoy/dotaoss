@@ -222,7 +222,7 @@ fn every_digest_tag_opens_one_part_alone() {
 
 /// Build 6997's `IsTempestDoubleClonable` "0" rows that bota carries, then the permanent upgrades
 /// and the reincarnation: no copy of any of them reaches a Tempest Double's bag.
-const UNCOPIED_BY_THE_DOUBLE: [&str; 31] = [
+const UNCOPIED_BY_THE_DOUBLE: [&str; 34] = [
     "item_aegis",
     "item_aghanims_shard_roshan",
     "item_blood_grenade",
@@ -234,6 +234,9 @@ const UNCOPIED_BY_THE_DOUBLE: [&str; 31] = [
     "item_faerie_fire",
     "item_famango",
     "item_flask",
+    "item_foragers_health",
+    "item_foragers_stats",
+    "item_foragers_mana",
     "item_gem",
     "item_greater_famango",
     "item_great_famango",
@@ -263,7 +266,7 @@ fn a_tempest_double_copies_no_consumable_ward_or_permanent_upgrade() {
         assert!(!def.copyable_by_double(), "{key}");
     }
     let script_refused = crate::ITEMS.iter().filter(|def| !def.tempest_clonable);
-    assert_eq!(script_refused.count(), 27);
+    assert_eq!(script_refused.count(), 30);
     let refused = crate::ITEMS.iter().filter(|def| !def.copyable_by_double());
     assert_eq!(refused.count(), UNCOPIED_BY_THE_DOUBLE.len());
 }

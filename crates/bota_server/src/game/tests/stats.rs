@@ -441,7 +441,7 @@ fn every_attribute_pays_for_what_it_is_worth() {
     let with_band = *world.stats.get(hero).expect("settled");
     assert_eq!(
         with_band.armor - before.armor,
-        rules::ARMOR_PER_AGILITY * six,
+        Fixed::ONE,
         "agility is worth armor"
     );
     assert_eq!(
@@ -623,8 +623,8 @@ fn shadow_fiend_stands_at_dota_numbers_from_the_first_level_to_the_last() {
     // 15, a swing of 912).
     for (level, hp, mana, damage, swing, armor) in [
         (1, 580, 267, 44, 1280, 4_166),
-        (15, 1320, 627, 94, 912, 12_565),
-        (30, 2140, 1023, 148, 697, 21_565),
+        (15, 1320, 627, 94, 912, 12_566),
+        (30, 2140, 1023, 148, 697, 21_566),
     ] {
         let mut world = World::new();
         let fiend = seated_hero(

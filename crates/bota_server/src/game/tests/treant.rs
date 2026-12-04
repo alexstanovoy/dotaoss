@@ -174,17 +174,13 @@ fn leech_seed_manual_and_autocast_land_attack_then_apply_control_and_heal() {
         f.world.health.get_mut(f.hero).unwrap().hp -= Fixed::from_int(300);
         let before = f.hp(f.hero);
         let attacker = *f.world.stats.get(f.hero).unwrap();
-        let armor = f.world.stats.get(f.foe).unwrap().armor;
         let roll = f
             .world
             .clone()
             .roll_damage(attacker.damage_spread, attacker.roll_count);
         let block = super::support::next_innate_block(&f.world, f.foe);
-        let damage = bota_core::Damage::whole(attacker.damage + roll - block).mitigate(
-            DamageKind::Physical,
-            armor,
-            0,
-        );
+        // Level-one Pudge's 13 Agility supplies 13/6 armor.
+        let damage = bota_core::Damage::whole(attacker.damage + roll - block).ratio(100, 113);
         let heal = Fixed::from_int(45) + damage.percent(25).health();
         let target = Target::Unit(wire_id(f.foe));
         let order = if manual {
