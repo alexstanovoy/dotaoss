@@ -292,7 +292,7 @@ fn a_kayas_spell_amplification_amplifies_a_pierces_magic_in_melee_and_ranged_han
             .collect();
         assert!(!bonuses.is_empty(), "{hero:?}: the bar pierces");
         assert!(
-            bonuses.iter().all(|&bonus| bonus == 74),
+            bonuses.iter().all(|&bonus| bonus == 75), // 70 × 106% = 74.2.
             "{hero:?}: {bonuses:?}"
         );
     }

@@ -99,13 +99,18 @@ fn raze_zero_damage_from_total_resistance_neither_adds_nor_refreshes_stacks() {
 }
 
 #[test]
-fn raze_rounding_to_zero_damage_does_not_create_a_first_stack() {
+fn a_sub_one_point_raze_creates_a_stack_and_reports_one() {
     let (mut world, caster, target) = fixture();
     world.stats.get_mut(target).unwrap().magic_resist_bp = 9900;
-    assert_eq!(land(&mut world, caster, target, 0), 0);
-    assert!(effects(&world, target).is_empty());
+    let before = world.health.get(target).unwrap().hp;
+    assert_eq!(land(&mut world, caster, target, 0), 1);
+    assert_eq!(
+        before - world.health.get(target).unwrap().hp,
+        Fixed::from_ratio(85, 100),
+    );
+    assert_eq!(effects(&world, target), vec![effect(1, 180)]);
     world.stats.get_mut(target).unwrap().magic_resist_bp = 0;
-    assert_eq!(land(&mut world, caster, target, 0), 85);
+    assert_eq!(land(&mut world, caster, target, 0), 105);
 }
 
 #[test]
