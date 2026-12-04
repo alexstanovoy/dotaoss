@@ -330,14 +330,48 @@ fn a_sighting_is_the_prey_while_seen_and_the_last_seen_spot_once_in_the_fog() {
     );
 }
 
+/// A target carried off since the last sight pass is seen where it lands only if the sight shows it
+/// there: carried into the fog it gives its side nothing but the spot the pass showed it at.
+#[test]
+fn a_target_carried_since_the_last_pass_is_seen_only_where_the_sight_judges_it() {
+    use crate::game::Whereabouts;
+
+    let (mut world, creep, prey) = a_creep_on_its_prey();
+    let shown = Vec2::from_ints(5100, 5000);
+    let lit = Vec2::from_ints(5400, 5000);
+    world.transform.get_mut(prey).expect("standing").pos = lit;
+    assert_eq!(
+        world.sighting(creep, prey, None),
+        Whereabouts::Seen(lit),
+        "carried to a spot its side sees"
+    );
+    world.transform.get_mut(prey).expect("standing").pos = Vec2::from_ints(5900, 5000);
+    assert_eq!(
+        world.sighting(creep, prey, None),
+        Whereabouts::LastSeen(shown),
+        "carried into the fog it is where the pass showed it"
+    );
+    assert_eq!(
+        world.sighting(creep, prey, Some(lit)),
+        Whereabouts::LastSeen(lit),
+        "and a spot the side remembered is kept"
+    );
+}
+
 /// Liquipedia, *Lane Creeps*: a creep "stops chasing immediately if its target teleports a
 /// distance greater than 1600", and goes back to its lane, not to where the target stood. A
 /// shorter jump, kept in sight, is chased on.
 #[test]
 fn a_creep_lets_go_of_prey_that_leaps_further_than_1600() {
     let (mut world, creep, prey) = a_creep_on_its_prey();
-    // The creep's side sees both landing spots.
-    hero_at(&mut world, Vec2::from_ints(6600, 5800));
+    // The creep's side sees both landing spots: a hero sees 800 round it, and they are 1601 apart.
+    hero_at(&mut world, Vec2::from_ints(6600, 5200));
+    world.spawn_hero(
+        Team::Radiant,
+        Vec2::from_ints(6600, 6400),
+        SlotId(1),
+        HeroId::SHADOW_FIEND,
+    );
     let near = Vec2::from_ints(5100 + 1500, 5000);
     prey_held_at(&mut world, creep, prey, near, 2);
     assert_eq!(world.target_of(creep), Some(prey), "1500 is chased on");

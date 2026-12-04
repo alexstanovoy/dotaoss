@@ -1539,6 +1539,25 @@ impl World {
         }
     }
 
+    /// Whether a side that saw an entity at the last pass sees it where it stands now: as the
+    /// pass found it if nothing of it changed since, as the sight judges it now if it was moved
+    /// or changed (blinked, teleported, carried, faded).
+    pub(crate) fn seen_where_it_stands(&self, team: Team, entity: Entity) -> bool {
+        let at = self.pos(entity);
+        let side = self.team.get(entity).copied();
+        let stats = self.stats.get(entity);
+        let holds = self
+            .sight_scratch
+            .row_of(entity)
+            .is_some_and(|row| row.current(at, side, stats));
+        if holds || self.visibility.get(entity).is_none() {
+            return self.can_see(team, entity);
+        }
+        self.judge_row(&self.judged_row(entity, at, side)).by(team)
+            || self.trance_reveals(team, entity)
+            || (self.fog_lifted() && team != Team::Neutral)
+    }
+
     /// Where the last sight pass showed a side an entity: the spot it stood
     /// on then, while that side saw it there.
     pub(crate) fn seen_at_last_pass(&self, team: Team, entity: Entity) -> Option<Vec2> {

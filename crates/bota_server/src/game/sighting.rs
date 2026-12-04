@@ -32,9 +32,9 @@ impl World {
     /// What `seeker` knows of `target`'s whereabouts, given the spot its side `remembered` it
     /// at, if it did.
     ///
-    /// While its side sees the target it is where the last sight pass showed it, which is where it
-    /// stands unless it was blinked, teleported or carried since: that move is the fog's until the
-    /// next pass.
+    /// A target blinked, teleported or carried since the last sight pass is seen where it
+    /// stands only if the sight judges it so now: otherwise the seeker's side knows no more of
+    /// it than the spot it last saw it at.
     pub(crate) fn sighting(
         &self,
         seeker: Entity,
@@ -44,15 +44,18 @@ impl World {
         if !self.alive(target) {
             return Whereabouts::Lost;
         }
+        let Some(&side) = self.team.get(seeker) else {
+            return Whereabouts::Lost;
+        };
         match self.pos(target) {
-            Some(standing) if self.can_see_of(seeker, target) => {
-                let shown = self
-                    .team
-                    .get(seeker)
-                    .and_then(|&side| self.seen_at_last_pass(side, target));
-                Whereabouts::Seen(shown.unwrap_or(standing))
+            Some(standing)
+                if self.can_see_of(seeker, target) && self.seen_where_it_stands(side, target) =>
+            {
+                Whereabouts::Seen(standing)
             }
-            _ => remembered.map_or(Whereabouts::Lost, Whereabouts::LastSeen),
+            _ => remembered
+                .or_else(|| self.seen_at_last_pass(side, target))
+                .map_or(Whereabouts::Lost, Whereabouts::LastSeen),
         }
     }
 }
