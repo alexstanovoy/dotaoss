@@ -922,10 +922,11 @@ fn power_treads_stat_uses_valve_cycle_order_str_int_agi() {
     }
 }
 
-/// Item 4e: `GetCourierState` must return `COURIER_STATE_MOVING` while traveling to a secret shop
-/// and `COURIER_STATE_IDLE` once stopped there, matching Valve Dota 2 and FUR/TDX/OHA logic.
+/// Item 4e: `GetCourierState` must return `COURIER_STATE_GOING_TO_SECRET_SHOP` from the frame after a secret-shop
+/// errand and `COURIER_STATE_AT_SECRET_SHOP` once the courier touches the shop, as Dota 7.42a does (it has no
+/// moving or idle state for the trip), matching FUR/TDX/OHA/PHA logic.
 #[test]
-fn courier_secret_shop_transitions_report_moving_then_idle() {
+fn courier_secret_shop_transitions_report_going_then_at_secret_shop() {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut bank = ModuleBank::new(Limits::DEFAULT);
@@ -933,15 +934,18 @@ fn courier_secret_shop_transitions_report_moving_then_idle() {
     bank.insert(
         "bot_generic",
         br#"
-        local sent = false
+        local phase = 0
         function Think()
-            local bot = GetBot()
+            phase = phase + 1
             local c = GetCourier(0)
-            if not sent then
-                assert(bot:ActionImmediate_Courier(c, COURIER_ACTION_SECRET_SHOP))
-                assert(GetCourierState(c) == COURIER_STATE_MOVING,
-                    "courier heading to secret shop must report COURIER_STATE_MOVING, got " .. tostring(GetCourierState(c)))
-                sent = true
+            local state = GetCourierState(c)
+            if phase == 1 then
+                assert(GetBot():ActionImmediate_Courier(c, COURIER_ACTION_SECRET_SHOP))
+                assert(GetCourierState(c) == state, "the frame of the errand still reads the old state")
+            elseif phase == 2 then
+                assert(state == COURIER_STATE_GOING_TO_SECRET_SHOP, "heading to the secret shop, got " .. state)
+            else
+                assert(state == COURIER_STATE_AT_SECRET_SHOP, "touching the secret shop, got " .. state)
             end
         end
         "#,
@@ -950,10 +954,17 @@ fn courier_secret_shop_transitions_report_moving_then_idle() {
     let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
     lua.set_modules(bank).expect("modules");
     lua.load_pack().expect("pack");
-    let turn = lua.think(&sessions[0]).expect("think");
-    support::assert_ran_clean(&turn);
+    let errand = lua.think(&sessions[0]).expect("errand think");
+    support::assert_ran_clean(&errand);
+    let orders: Vec<_> = errand.bots[0]
+        .orders
+        .iter()
+        .map(|&order| sessions[0].issue(order).expect("issue"))
+        .collect();
+    step_all(&mut local, &mut sessions, &[&orders, &[]]);
+    let trip = lua.think(&sessions[0]).expect("trip think");
+    support::assert_ran_clean(&trip);
 
-    // Once stopped at the secret shop, GetCourierState must report COURIER_STATE_IDLE.
     let secret_shop = bota_core::map_of(DOTA_ID).secret_shops[0].pos;
     {
         let world = local.world_mut();
@@ -965,24 +976,7 @@ fn courier_secret_shop_transitions_report_moving_then_idle() {
     for _ in 0..5 {
         step_all(&mut local, &mut sessions, &[&[], &[]]);
     }
-    let mut arrived_bank = ModuleBank::new(Limits::DEFAULT);
-    arrived_bank.prepare_workshop();
-    arrived_bank
-        .insert(
-            "bot_generic",
-            br#"
-            function Think()
-                local c = GetCourier(0)
-                assert(GetCourierState(c) == COURIER_STATE_IDLE,
-                    "stopped courier at secret shop must report COURIER_STATE_IDLE, got " .. tostring(GetCourierState(c)))
-            end
-            "#,
-        )
-        .expect("arrived script");
-    let mut arrived = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
-    arrived.set_modules(arrived_bank).expect("modules");
-    arrived.load_pack().expect("pack");
-    support::assert_ran_clean(&arrived.think(&sessions[0]).expect("arrived think"));
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("arrived think"));
 }
 
 /// Item 4f: `GetIncomingTeleports` must return visible incoming teleports `{playerid, location,

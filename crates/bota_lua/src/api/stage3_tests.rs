@@ -11,16 +11,37 @@ fn courier_actions_states_and_availability_cover_workshop_errands() {
     let mut rig = Rig::new(|snapshot, _| {
         snapshot.map = bota_core::map_of(bota_proto::MapId(0));
     });
+    let next_frame = |rig: &mut Rig| {
+        rig.state.borrow_mut().snapshot.as_mut().unwrap().tick += 1;
+    };
+    // Dota 7.42a: `IsCourierAvailable()` is false on every frame, and a courier's state follows an errand from the
+    // frame after it is ordered.
     rig.run(
         r#"
         local bot = GetBot()
         local courier = GetCourier(0)
-        assert(IsCourierAvailable())
+        assert(IsCourierAvailable() == false)
         assert(not IsFlyingCourier(courier) and not IsFlyingCourier(nil))
         assert(not bot:ActionImmediate_Courier(nil, COURIER_ACTION_SECRET_SHOP))
         assert(bot:ActionImmediate_Courier(courier, COURIER_ACTION_SECRET_SHOP))
-        assert(GetCourierState(courier) == COURIER_STATE_MOVING)
-        assert(bot:ActionImmediate_Courier(courier, COURIER_ACTION_TAKE_STASH_ITEMS))
+        assert(GetCourierState(courier) == COURIER_STATE_AT_BASE)
+    "#,
+    )
+    .unwrap();
+    next_frame(&mut rig);
+    rig.run(
+        r#"
+        local courier = GetCourier(0)
+        assert(GetCourierState(courier) == COURIER_STATE_GOING_TO_SECRET_SHOP)
+        assert(GetBot():ActionImmediate_Courier(courier, COURIER_ACTION_TAKE_STASH_ITEMS))
+    "#,
+    )
+    .unwrap();
+    next_frame(&mut rig);
+    rig.run(
+        r#"
+        local bot = GetBot()
+        local courier = GetCourier(0)
         assert(GetCourierState(courier) == COURIER_STATE_DELIVERING_ITEMS)
         assert(bot:ActionImmediate_Courier(courier, COURIER_ACTION_ENEMY_SECRET_SHOP))
         assert(not bot:ActionImmediate_Courier(courier, COURIER_ACTION_SIDE_SHOP))

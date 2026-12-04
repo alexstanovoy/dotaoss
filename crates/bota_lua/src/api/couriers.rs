@@ -98,7 +98,7 @@ fn courier_for_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<u
 fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     if vm.arg(args, 0) == Value::Nil {
         vm.charge_fuel(super::CALL_FUEL)?;
-        return vm.results(&[Value::Number(5.0)]);
+        return vm.results(&[Value::Number(COURIER_STATE_INIT)]);
     }
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
@@ -113,23 +113,48 @@ fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
                 && known.unit.id == id
                 && known.unit.kind == UnitKind::Courier
         })
-        .map_or(5.0, |known| classify_courier_state(&state, snapshot, known));
+        .map_or(COURIER_STATE_DEAD, |known| {
+            classify_courier_state(&state, snapshot, known)
+        });
     vm.results(&[Value::Number(value)])
 }
 
+/// What a script reads for no courier at all.
+const COURIER_STATE_INIT: f64 = -1.0;
+const COURIER_STATE_DEAD: f64 = 5.0;
+const COURIER_STATE_GOING_TO_SECRET_SHOP: f64 = 6.0;
+const COURIER_STATE_AT_SECRET_SHOP: f64 = 7.0;
+
+/// How long after an errand a still courier counts as under way: the view shows it walking a tick or two later.
+const ERRAND_START_TICKS: u32 = 2;
+
 fn classify_courier_state(state: &State, snapshot: &Snapshot, known: &KnownUnit) -> f64 {
     if known.unit.hp <= 0 {
-        return 5.0;
+        return COURIER_STATE_DEAD;
     }
     let moving = known
         .velocity
         .is_some_and(|velocity| velocity.delta != bota_proto::Vec2::from_ints(0, 0));
-    let cmd = known
+    // Dota changes a courier's state on the frame after the errand: the frame that orders it still reads the old one.
+    let errand = known
         .unit
         .owner
         .and_then(|slot| state.seat_index(slot))
-        .and_then(|seat| state.bots[seat].courier_command);
-    let just_ordered = cmd.is_some_and(|(_, tick)| snapshot.tick.saturating_sub(tick) <= 2);
+        .and_then(|seat| state.bots[seat].courier_command)
+        .filter(|&(_, tick)| snapshot.tick > tick);
+    let just_ordered = errand.is_some_and(|(_, tick)| snapshot.tick - tick <= ERRAND_START_TICKS);
+    if matches!(errand, Some((1 | 7, _))) {
+        // The whole trip reads as going to the shop, and the courier is at it from the moment it touches the shop's zone.
+        let at_shop =
+            bota_core::distance_from_secret_shop(snapshot.map, known.unit.pos, known.unit.bound)
+                == Some(0);
+        if at_shop {
+            return COURIER_STATE_AT_SECRET_SHOP;
+        }
+        if moving || just_ordered {
+            return COURIER_STATE_GOING_TO_SECRET_SHOP;
+        }
+    }
     if bota_core::reaches_stash(snapshot.statics.as_ref(), known.unit.pos, known.unit.bound)
         && !moving
         && !just_ordered
@@ -137,8 +162,7 @@ fn classify_courier_state(state: &State, snapshot: &Snapshot, known: &KnownUnit)
         return 1.0;
     }
     if moving || just_ordered {
-        return match cmd.map(|(action, _)| action) {
-            Some(1 | 7) => 2.0,
+        return match errand.map(|(action, _)| action) {
             Some(3 | 4 | 6) => 3.0,
             Some(0 | 2) => 4.0,
             _ if known.unit.items.iter().any(Option::is_some) => 3.0,
@@ -272,17 +296,16 @@ fn resolve_courier_order(
     }
 }
 
-fn courier_available(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
-    let state = context.state.borrow();
-    let snapshot = state.snapshot(vm)?;
-    vm.charge_fuel(super::CALL_FUEL + snapshot.units.len() as u64)?;
-    let available = snapshot.units.iter().any(|known| {
-        known.visible
-            && known.unit.kind == UnitKind::Courier
-            && known.unit.team == state.team
-            && known.unit.hp > 0
-    });
-    vm.results(&[Value::Boolean(available)])
+/// Dota 7.42a answers false on every frame, whatever the couriers are doing, and refuses an argument.
+fn courier_available(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    if !args.is_empty() {
+        return Err(vm.error(format!(
+            "IsCourierAvailable called with {} arguments - expected 0",
+            args.len()
+        )));
+    }
+    vm.results(&[Value::Boolean(false)])
 }
 
 fn flying_courier(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

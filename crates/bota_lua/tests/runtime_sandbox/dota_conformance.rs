@@ -156,6 +156,15 @@ fn is_courier_available_is_false() {
 }
 
 #[test]
+fn is_courier_available_refuses_an_argument() {
+    // Dota raised on every frame of a pack that passed the courier.
+    assert_body_completes(
+        "local ok, err = pcall(IsCourierAvailable, GetCourier(0)) \
+         assert(not ok and string.find(tostring(err), 'IsCourierAvailable called with 1 arguments - expected 0', 1, true), tostring(err))",
+    );
+}
+
+#[test]
 fn random_float_is_not_defined() {
     // Dota defines RandomFloat only in the game VM; a bot script calling it raises there.
     assert_body_completes("assert(RandomFloat == nil)");
