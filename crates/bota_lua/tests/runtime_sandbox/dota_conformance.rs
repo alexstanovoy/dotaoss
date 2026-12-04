@@ -682,6 +682,36 @@ fn distance_from_fountain_is_zero_at_the_fountain_spawn() {
 }
 
 #[test]
+fn distance_from_fountain_counts_whole_units_past_the_area_of_the_heros_own_fountain() {
+    // Dota 7.42a (run probe6): a hero 1402.09 from the Radiant fountain's centre read 252, 1402 less the area's 1150.
+    // The Dire fountain's area is as wide.
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let beyond_the_area = Vec2::from_ints(1216, 698);
+    let map = bota_core::map_of(bota_proto::MapId(0));
+    let world = local.world_mut();
+    for (seat, team, away) in [
+        (0, Team::Radiant, beyond_the_area),
+        (1, Team::Dire, -beyond_the_area),
+    ] {
+        let hero = world.seats[seat].unit.expect("hero");
+        world.transform.get_mut(hero).expect("position").pos =
+            bota_core::fountain_pos(map, team) + away;
+        world.forget_walk(hero);
+    }
+    world.settle();
+    support::advance_sessions(&mut local, &mut sessions, 1);
+    for (seat, team) in [(0, Team::Radiant), (1, Team::Dire)] {
+        let mut lua = workshop_team(
+            team,
+            SlotId(seat as u8),
+            HeroId::SHADOW_FIEND,
+            "function Think() local d = GetBot():DistanceFromFountain() assert(d == 252, 'distance from fountain ' .. d) end",
+        );
+        support::assert_ran_clean(&lua.think(&sessions[seat]).expect("think"));
+    }
+}
+
+#[test]
 fn allied_courier_handle_kept_through_the_couriers_death_reads_it_after_the_respawn() {
     // Dota 7.42a (run game-tdx, 55 minutes): TDX takes each bot's courier from GetCourier(i) once and reads its health
     // every frame; Dota never refused it. bota turned the kept handle null for good while the courier lay dead (TDX
