@@ -479,7 +479,7 @@ fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
 #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
     let mut game = Match::duel(HeroId::BREWMASTER, HeroId::AXE);
-    let base = game.hero(0).move_speed.raw >> 16;
+    assert_eq!(game.hero(0).move_speed, bota_proto::Fixed::from_int(310));
     game.cheat(1, Cheat::Levels { count: 11 });
     let dagon = game.give(1, "item_dagon_5");
     let brewmaster = game.target(1, 0);
@@ -490,22 +490,27 @@ fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
             target: brewmaster,
         },
     );
-    game.wait(3);
-    let mut speeds = Vec::new();
-    for _ in 0..75 {
-        game.wait(1);
-        if Match::has_effect(game.hero(0), EffectId::LIQUID_COURAGE) {
-            speeds.push(game.hero(0).move_speed.raw >> 16);
+    let active = |game: &Match| Match::has_effect(game.hero(0), EffectId::LIQUID_COURAGE);
+    for _ in 0..30 {
+        if active(&game) {
+            break;
         }
+        game.wait(1);
     }
-    assert!(!speeds.is_empty(), "setup: Dagon 5 set off Liquid Courage");
-    let (slowest, fastest) = (speeds.iter().min(), speeds.iter().max());
-    assert!(
-        slowest < Some(&base) && fastest > Some(&base),
-        "expected Liquid Courage to alternate Brewmaster's {base} speed between +30% and -10% \
-         every second, got speeds from {slowest:?} to {fastest:?} over {} ticks",
-        speeds.len()
-    );
+    assert!(active(&game), "setup: Dagon 5 set off Liquid Courage");
+
+    // Build 6997: 310 base speed, +30% and -10% toggle every 1 second (30 ticks).
+    // Check both ends of the first two phases and the return to the fast phase.
+    for (advance, expected) in [(0, 403), (29, 403), (1, 279), (29, 279), (1, 403)] {
+        game.wait(advance);
+        assert!(active(&game));
+        let speed = game.hero(0).move_speed;
+        assert!(
+            (speed - bota_proto::Fixed::from_int(expected)).abs()
+                < bota_proto::Fixed::from_ratio(1, 100),
+            "expected Liquid Courage to give {expected} movement speed, got {speed:?}"
+        );
+    }
 }
 
 #[test]
@@ -567,27 +572,30 @@ fn objurgation_barriers_stack_instead_of_replacing() {
     game.wait(5);
     game.cast(0, AbilityId::OBJURGATION, Target::None);
     game.wait(5);
-    let max_mana = game.hero(0).max_mana;
-    let barrier = 300 + max_mana * 12 / 100;
-    let before = game.hero(0).hp;
-    game.cheat(
-        0,
-        Cheat::Damage {
-            target: Target::None,
-            amount: 1000,
-            kind: bota_proto::DamageKind::Pure,
-        },
-    );
-    game.wait(2);
-    let lost = before - game.hero(0).hp;
-    let expected = (1000 - 2 * barrier).max(0);
-    // Rule: two barriers of 300 + 12% max mana each (KV); the 12% share is fractional, so one
-    // point of rounding is tolerated.
-    assert!(
-        lost <= expected + 1,
-        "expected two stacked {barrier}-point Objurgation barriers to leave {expected} of 1000 \
-         pure damage, got {lost} health lost"
-    );
+    // Rank-four KV grants 300 plus 12% max mana per cast. The capacity is expressed
+    // in whole HP here, and the pure test hits spend it point for point.
+    let barrier = 300 + game.hero(0).max_mana * 12 / 100;
+    let target = game.hero(0).id;
+    game.events[0].clear();
+    for amount in [barrier + 1, barrier] {
+        game.cheat(
+            0,
+            Cheat::Damage {
+                target: Target::None,
+                amount: u16::try_from(amount).expect("fixture damage fits a cheat hit"),
+                kind: bota_proto::DamageKind::Pure,
+            },
+        );
+    }
+    let lost: Vec<_> = game.events[0]
+        .iter()
+        .filter_map(|(_, event)| match *event {
+            EventKind::Damaged { target: hit, amount, .. } if hit == target => Some(amount),
+            _ => None,
+        })
+        .collect();
+    // The first hit leaves one less than a full barrier. The second exceeds it by exactly one.
+    assert_eq!(lost, [1], "two independent {barrier}-point barriers");
 }
 
 #[test]

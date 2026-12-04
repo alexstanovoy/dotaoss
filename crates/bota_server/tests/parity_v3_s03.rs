@@ -611,28 +611,30 @@ fn cold_embrace_delivers_its_rank_one_healing_over_four_seconds() {
             .any(|effect| { effect.id == EffectId::COLD_EMBRACE })),
         "Cold Embrace must finish casting"
     );
-    duel.advance(120);
-    let healing: i32 = duel.events[0]
-        .iter()
-        .filter_map(|event| match event {
+    let applied = duel.game.tick();
+    let mut pulses = Vec::new();
+    // Build 6997 KV: 32 + 1.5% of max HP per second, paid in quarter-second pulses.
+    // These reports use the simulator's existing whole-HP heal report (floor per pulse).
+    let per_pulse = (32_000 + maximum * 15) / 4_000;
+    for _ in 0..120 {
+        let start = duel.events[0].len();
+        duel.advance(1);
+        let elapsed = duel.game.tick() - applied;
+        pulses.extend(duel.events[0][start..].iter().filter_map(|event| match event {
             EventKind::Healed {
                 target,
                 amount,
                 inflictor: Some(Inflictor::Ability(AbilityId::COLD_EMBRACE)),
                 ..
-            } if *target == wyvern => Some(*amount),
+            } if *target == wyvern => Some((elapsed, *amount)),
             _ => None,
-        })
-        .sum();
-    // Rule (build-6997 KV): 32 + 1.5% max health per second for four seconds, in 16
-    // quarter-second pulses; real 7.42a logs show 16 pulses per uninterrupted cast. Each pulse
-    // is (32 + 1.5% max health) / 4; the only tolerance is the float rounding of a pulse.
-    let pulse = (32.0 + f64::from(maximum) * 0.015) / 4.0;
-    let (minimum, maximum_heal) = (16 * pulse.floor() as i32, 16 * pulse.ceil() as i32);
-    assert!(
-        (minimum..=maximum_heal).contains(&healing),
-        "expected {minimum}..={maximum_heal} HP from 16 Cold Embrace pulses, got {healing} HP"
-    );
+        }));
+    }
+    // The first tick at or after each quarter second is ceil(pulse * 30 / 4).
+    let expected: Vec<_> = (1_u32..=16)
+        .map(|pulse| ((pulse * rules::TICKS_PER_SECOND).div_ceil(4), per_pulse))
+        .collect();
+    assert_eq!(pulses, expected, "Cold Embrace's sixteen quarter-second pulses");
 }
 
 #[test]

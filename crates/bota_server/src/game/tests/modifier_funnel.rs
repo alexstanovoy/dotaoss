@@ -435,7 +435,7 @@ fn dispelled_spike_and_ravage_damage_debuff_immune_heroes() {
 }
 
 #[test]
-fn starforge_waits_until_the_last_stun_ends() {
+fn starforge_burn_starts_when_hex_expires_during_a_stun() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 400);
     give_item(&mut f.world, f.hero, SlotId(0), ItemId::STARFORGE);
     for ticks in [10, 20] {
@@ -459,11 +459,15 @@ fn starforge_waits_until_the_last_stun_ends() {
         !burn(&f),
         "explicit replacement must not trigger Frostfire Burn"
     );
+    let hex = ModifierKind::Hexed {
+        movespeed: rules::HEX_MOVESPEED,
+        effect: EffectId::LION_VOODOO,
+        breaks: false,
+    };
     f.world.put_modifier(
         f.foe,
-        Modifier::new(ModifierKind::Stunned, Some(f.hero), None, Some(20)),
+        Modifier::new(hex, Some(f.hero), Some(Inflictor::Ability(AbilityId::HEX)), Some(10)),
     );
-
     let other_stun = ModifierKind::EarthSpikeStun {
         damage: 0,
         damage_amp_bp: 10_000,
@@ -478,11 +482,13 @@ fn starforge_waits_until_the_last_stun_ends() {
             Some(30),
         ),
     );
-    f.world
-        .take_modifier(f.foe, ModifierKind::Stunned, Some(f.hero));
-    assert!(!burn(&f), "Earth Spike still holds the target");
-    f.world.take_modifier(f.foe, other_stun, Some(f.hero));
-    assert!(burn(&f), "the last stun ended");
+    f.step(9);
+    assert!(f.world.hexed(f.foe));
+    assert!(!burn(&f), "there is no burn before Hex expires");
+    f.step(1);
+    assert!(!f.world.hexed(f.foe));
+    assert!(f.world.held(f.foe), "Earth Spike still holds the target");
+    assert!(burn(&f), "the burn starts when this Hex expires");
 }
 
 fn sample_landed(
