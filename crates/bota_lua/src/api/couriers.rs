@@ -121,6 +121,7 @@ fn courier_state(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
 
 /// What a script reads for no courier at all.
 const COURIER_STATE_INIT: f64 = -1.0;
+const COURIER_STATE_AT_BASE: f64 = 1.0;
 const COURIER_STATE_DEAD: f64 = 5.0;
 const COURIER_STATE_GOING_TO_SECRET_SHOP: f64 = 6.0;
 const COURIER_STATE_AT_SECRET_SHOP: f64 = 7.0;
@@ -155,11 +156,14 @@ fn classify_courier_state(state: &State, snapshot: &Snapshot, known: &KnownUnit)
             return COURIER_STATE_GOING_TO_SECRET_SHOP;
         }
     }
-    if bota_core::reaches_stash(snapshot.statics.as_ref(), known.unit.pos, known.unit.bound)
+    // Dota 7.42a (probes 4 and 5): a courier that was never ordered reads idle at its spawn, from the first Think on;
+    // it reads at base only once an errand has brought it back.
+    if errand.is_some()
+        && bota_core::reaches_stash(snapshot.statics.as_ref(), known.unit.pos, known.unit.bound)
         && !moving
         && !just_ordered
     {
-        return 1.0;
+        return COURIER_STATE_AT_BASE;
     }
     if moving || just_ordered {
         return match errand.map(|(action, _)| action) {

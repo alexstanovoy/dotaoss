@@ -24,7 +24,7 @@ fn courier_actions_states_and_availability_cover_workshop_errands() {
         assert(not IsFlyingCourier(courier) and not IsFlyingCourier(nil))
         assert(not bot:ActionImmediate_Courier(nil, COURIER_ACTION_SECRET_SHOP))
         assert(bot:ActionImmediate_Courier(courier, COURIER_ACTION_SECRET_SHOP))
-        assert(GetCourierState(courier) == COURIER_STATE_AT_BASE)
+        assert(GetCourierState(courier) == COURIER_STATE_IDLE)
     "#,
     )
     .unwrap();
@@ -82,6 +82,20 @@ fn courier_actions_states_and_availability_cover_workshop_errands() {
     "#,
     )
     .unwrap();
+}
+
+#[test]
+fn courier_that_an_errand_brought_back_to_its_base_reads_at_base() {
+    // Dota's state after a return errand is unverified: the model keeps the earlier answer for a courier that has run
+    // an errand and stands at its base.
+    let mut rig = Rig::new(|snapshot, _| {
+        snapshot.map = bota_core::map_of(bota_proto::MapId(0));
+    });
+    rig.run("assert(GetBot():ActionImmediate_Courier(GetCourier(0), COURIER_ACTION_RETURN))")
+        .unwrap();
+    rig.state.borrow_mut().snapshot.as_mut().unwrap().tick += 100;
+    rig.run("assert(GetCourierState(GetCourier(0)) == COURIER_STATE_AT_BASE)")
+        .unwrap();
 }
 
 #[test]
