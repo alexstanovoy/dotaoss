@@ -644,15 +644,15 @@ fn meteor_hammer_and_starforge_channel_land_building_damage_and_starforge_passiv
         fx.world.wears(enemy, ModifierKind::Stunned),
         "Meteor Hammer stuns enemy on impact"
     );
-    // Held for W0: 150 Magical with the item's 6% spell amp through Pudge's 27% magic
-    // resistance is the fractional 116.07.
+    // 150 Magical with the item's 6 % spell amp through Pudge's 27 % magic resistance: 116.07,
+    // reported 117.
     assert_eq!(
-        item_losses(&landed, enemy, ItemId::METEOR_HAMMER).len(),
-        1,
+        item_losses(&landed, enemy, ItemId::METEOR_HAMMER),
+        [117],
         "Meteor Hammer deals impact damage to enemy hero"
     );
-    // Held for W0: the tower (no magic resistance) takes building_damage_pct 75 of 150 * 1.06,
-    // the fractional 119.25 (bota tells 118).
+    // Held: the tower (no magic resistance) takes building_damage_pct 75 of 150 * 1.06, 119.25,
+    // reported 120 in Dota; bota reports 119.
     assert_eq!(
         item_losses(&landed, tower, ItemId::METEOR_HAMMER).len(),
         1,
@@ -808,10 +808,10 @@ fn mjollnir_chain_lightning_and_static_charge_proc_with_internal_cd() {
             break;
         }
     }
-    // Held for W0: 225 magical less the 27% of Pudge's magic resistance is the fractional 164.25.
+    // 225 magical less the 27 % of Pudge's magic resistance: 164.25, reported 165.
     assert_eq!(
-        proc_damage.len(),
-        1,
+        proc_damage,
+        [165],
         "Static Charge procs 225 Magical damage on enemy hits"
     );
 

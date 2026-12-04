@@ -142,7 +142,8 @@ fn illusory_orb_and_ethereal_jaunt_damage_and_root_lock() {
     let hp_before = f.hp(f.foe);
     f.step(20);
     assert!(f.world.latest_illusory_orb(f.hero).is_some());
-    // Held for W0: 280 + 35 (L10R) through Pudge's 27% is the fractional 229.95.
+    // Held: 280 + 35 (L10R) through Pudge's 27 % is 229.95, reported 230 once; bota also lands a
+    // second Illusory Orb blow of 7.
     assert!(
         f.hp(f.foe) < hp_before - Fixed::from_int(200),
         "L4 + L10R Illusory Orb must deal Magical damage along its path"
@@ -203,15 +204,17 @@ fn waning_rift_blink_damage_silence_bkb_and_talents() {
 
     f.cast(0, w_slot, Target::Pos(foe_pos));
     let immune_hp = f.hp(immune);
-    let hp_before = f.hp(f.foe);
-    f.step(6);
+    let events = run(&mut f, 6);
     assert!(
         f.pos(f.hero).within(foe_pos, Fixed::from_int(80)),
         "L25L Waning Rift must blink up to 700u to foe"
     );
     assert!(f.has_effect(f.foe, Ef::SILENCED));
-    // Held for W0: 240 + 60 (L15L) through the 27% is the fractional 219.
-    assert!(f.hp(f.foe) < hp_before - Fixed::from_int(200));
+    // 240 + 60 (L15L) through the 27 %: 219.
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(Ab::WANING_RIFT)), 219)]
+    );
     assert!(f.hp(immune) < immune_hp, "BKB permits Magical damage");
     assert!(f.has_effect(immune, Ef::SILENCED), "the debuff is stored");
     assert!(!f.world.silenced(immune), "BKB suppresses silence");
@@ -236,14 +239,15 @@ fn phase_shift_banish_cancel_and_shard_attacks() {
     assert!(f.world.is_out_of_world(f.hero));
     assert!(!f.world.phased(f.hero));
     assert_eq!(f.hp(out_of_range), distant_hp);
-    // Held for W0: shard_bonus_damage 20 Magical through Pudge's 27% is the fractional 14.6.
-    let strikes = losses_of(&events, f.foe);
+    // shard_bonus_damage 20 Magical through Pudge's 27 %: 14.6, reported 15.
+    let strikes: Vec<i32> = losses_of(&events, f.foe)
+        .iter()
+        .filter(|loss| loss.0 == Some(Inflictor::Ability(Ab::PHASE_SHIFT)))
+        .map(|loss| loss.1)
+        .collect();
     assert_eq!(
-        strikes
-            .iter()
-            .filter(|loss| loss.0 == Some(Inflictor::Ability(Ab::PHASE_SHIFT)))
-            .count(),
-        1,
+        strikes,
+        [15],
         "Shard Phase Shift must launch instant attack at nearby enemy"
     );
 
@@ -304,13 +308,15 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
     let events = run(&mut f, 6);
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL));
     assert!(f.world.leashed(f.foe));
-    // Held for W0: L3 325 + 200 (L20L) through the L25 foe's magic resistance is fractional.
+    // L3 325 + 200 (L20L) through a level 25 Pudge's 32.4 % (25 % + 59.2 Intelligence x
+    // 0.125 %): 354.9, reported 355.
     assert_eq!(
         losses_of(&events, f.foe)
             .iter()
             .filter(|loss| loss.0 == Some(Inflictor::Ability(Ab::DREAM_COIL)))
-            .count(),
-        1,
+            .map(|loss| loss.1)
+            .collect::<Vec<_>>(),
+        [355],
         "initial Dream Coil damage must land"
     );
 
@@ -329,13 +335,14 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
     let events = run(&mut f, 3);
     assert!(!f.has_effect(f.foe, Ef::DREAM_COIL));
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL_BREAK_STUN));
-    // Held for W0: coil_break_damage 400 + 200 through the same magic resistance is fractional.
+    // coil_break_damage 400 + 200 through the same 32.4 %: 405.6, reported 406.
     assert_eq!(
         losses_of(&events, f.foe)
             .iter()
             .filter(|loss| loss.0 == Some(Inflictor::Ability(Ab::DREAM_COIL)))
-            .count(),
-        1,
+            .map(|loss| loss.1)
+            .collect::<Vec<_>>(),
+        [406],
         "Breaking Dream Coil must deal Magical break damage"
     );
 
@@ -491,7 +498,7 @@ fn puckish_uses_projectile_striker_and_team_at_launch() {
     f.world.perform_instant_attack(attack(f.foe));
     f.world.set_team(f.foe, Team::Radiant);
     f.world.disjoint(f.hero);
-    // Held for W0: 3% of Puck's 540 max HP is the fractional 16.2.
+    // Held: 3 % of Puck's 540 max HP is 16.2 in Dota; bota mends a whole 16.
     assert!(f.hp(f.hero) > Fixed::from_int(300));
 }
 
