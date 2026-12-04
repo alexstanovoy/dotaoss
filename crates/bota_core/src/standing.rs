@@ -33,6 +33,7 @@ pub const fn order_needs_body(order: Order) -> bool {
         order,
         Order::Buy { .. }
             | Order::Sell { .. }
+            | Order::EjectFromStash { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::Glyph
@@ -76,6 +77,7 @@ pub const fn order_queues(order: Order) -> bool {
         | Order::Patrol { .. } => true,
         Order::Buy { .. }
         | Order::Sell { .. }
+        | Order::EjectFromStash { .. }
         | Order::Swap { .. }
         | Order::Learn { .. }
         | Order::Cheat { .. }

@@ -212,6 +212,10 @@ pub const fn order_reach(order: &Order) -> Reach {
         | Order::Disassemble { .. }
         | Order::SetCombineLock { .. }
         | Order::CraftNeutral { .. } => Reach::Unit,
-        Order::Cheat { .. } | Order::Glyph | Order::Scan { .. } | Order::Buyback => Reach::Seat,
+        Order::Cheat { .. }
+        | Order::Glyph
+        | Order::Scan { .. }
+        | Order::Buyback
+        | Order::EjectFromStash { .. } => Reach::Seat,
     }
 }

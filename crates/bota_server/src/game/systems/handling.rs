@@ -47,6 +47,68 @@ impl World {
             || self.inventory_role.get(unit) == Some(&crate::game::InventoryRole::BearWealth)
     }
 
+    pub(crate) fn stash_ejection_seat(
+        &self,
+        slot: bota_proto::SlotId,
+        named: Option<EntityId>,
+        at: usize,
+    ) -> Result<usize, bota_proto::RejectReason> {
+        use bota_proto::RejectReason;
+
+        let seat = self
+            .seats
+            .iter()
+            .position(|seat| seat.slot == slot)
+            .ok_or(RejectReason::HeroDead)?;
+        if named.is_some_and(|named| self.seats[seat].unit.map(wire_id) != Some(named)) {
+            return Err(RejectReason::NotYourUnit);
+        }
+        if !bota_core::in_stash(at) {
+            return Err(RejectReason::NotInBag);
+        }
+        Ok(seat)
+    }
+
+    pub(crate) fn stashed_item_for_ejection(
+        &self,
+        slot: bota_proto::SlotId,
+        named: Option<EntityId>,
+        at: usize,
+    ) -> Result<usize, bota_proto::RejectReason> {
+        let seat = self.stash_ejection_seat(slot, named, at)?;
+        let held = self.seats[seat]
+            .stash
+            .slot(at - BAG_SLOTS)
+            .copied()
+            .flatten();
+        bota_core::stash_ejection_refusal(at, held.map(Into::into))?;
+        Ok(seat)
+    }
+
+    pub(crate) fn eject_from_stash(
+        &mut self,
+        slot: bota_proto::SlotId,
+        named: Option<EntityId>,
+        at: usize,
+    ) {
+        let Ok(seat) = self.stashed_item_for_ejection(slot, named, at) else {
+            return;
+        };
+        let home = bota_core::fountain_landing_aim(self.map, self.seats[seat].team);
+        let hero = self.seats[seat].unit;
+        let landing = hero
+            .and_then(|unit| self.open_landing_for(unit, home))
+            .unwrap_or(home);
+        let stack = self.seats[seat].stash.slots[at - BAG_SLOTS]
+            .take()
+            .expect("the checked stack still occupies its stash slot");
+        if let Some(hero) = hero {
+            self.lay_loot_from(hero, stack, landing);
+        } else {
+            self.lay_loot(stack, landing);
+        }
+    }
+
     /// Starts walking an item out of one of a unit's bag slots.
     ///
     /// Aimed at a point the item will be laid there; aimed at nothing, at the

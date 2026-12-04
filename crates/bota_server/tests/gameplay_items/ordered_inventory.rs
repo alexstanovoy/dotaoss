@@ -412,8 +412,9 @@ fn learning_an_ability_then_casting_it_in_the_same_tick_succeeds() {
 
 #[test]
 fn ejecting_from_stash_drops_the_item_at_home_while_the_hero_is_away() {
-    use bota_core::{DOTA_ID, at_home_shop, rules};
-    use bota_proto::{Vec2, decode_payload};
+    use bota_client_core::order_legality::{OrderContext, Verdict};
+    use bota_core::{DOTA_ID, at_home_shop, map_of, rules};
+    use bota_proto::{EntityId, RejectReason, Vec2, decode_payload};
 
     let cfg = crate::common::match_config(DOTA_ID, &[Team::Radiant]);
     let (mut game, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("a Dota match");
@@ -444,6 +445,37 @@ fn ejecting_from_stash_drops_the_item_at_home_while_the_hero_is_away() {
     // physical stash position, in the same numbering as Swap.
     let slot = (rules::INVENTORY_SLOTS + rules::BACKPACK_SLOTS) as u8;
     let order = decode_payload::<Order>(&[24, slot]).expect("wire v2 can name a stash ejection");
+    let legality = |view: &WorldView, unit, order| {
+        OrderContext::new(
+            view,
+            &view.players[0],
+            map_of(DOTA_ID),
+            cfg.rules,
+            cfg.catalogue,
+            cfg.cheats,
+        )
+        .check(unit, order, false)
+    };
+    assert_eq!(
+        order,
+        Order::EjectFromStash {
+            slot: ItemSlot(slot)
+        }
+    );
+    assert_eq!(legality(before, None, order), Verdict::Legal);
+    let foreign = EntityId {
+        idx: u32::MAX,
+        generation: 0,
+    };
+    assert_eq!(
+        legality(before, Some(foreign), order),
+        Verdict::Illegal(RejectReason::NotYourUnit)
+    );
+    assert_eq!(
+        legality(before, None, Order::EjectFromStash { slot: ItemSlot(0) }),
+        Verdict::Illegal(RejectReason::NotInBag)
+    );
+
     let messages = step(&mut game, &[order, order]);
     let refused: Vec<_> = messages
         .iter()
@@ -452,15 +484,43 @@ fn ejecting_from_stash_drops_the_item_at_home_while_the_hero_is_away() {
             _ => None,
         })
         .collect();
-    assert_eq!(refused, [bota_proto::RejectReason::EmptySlot]);
+    assert_eq!(refused, [RejectReason::EmptySlot]);
 
     let after = snapshot(&messages);
     assert_eq!(after.unit(hero).expect("own hero").pos, at);
     assert_eq!(after.players[0].gold, gold);
+    assert_eq!(
+        legality(after, None, order),
+        Verdict::Illegal(RejectReason::EmptySlot)
+    );
     assert!(after.players[0].stash.as_ref().expect("own stash")[0].is_none());
     let [loot] = after.loot.as_slice() else {
         panic!("one stack falls from the stash, got {:?}", after.loot);
     };
     assert_eq!(loot.item, ItemId::CIRCLET);
     assert!(at_home_shop(&shop, Team::Radiant, loot.pos));
+
+    // A purchase earlier in the same packet fills the stash before admission
+    // checks the dependent eject request.
+    let messages = step(
+        &mut game,
+        &[
+            Order::Buy {
+                item: ItemId::IRON_BRANCH,
+            },
+            order,
+        ],
+    );
+    assert!(
+        !messages
+            .iter()
+            .any(|message| matches!(message, ServerMsg::OrderRejected { .. }))
+    );
+    let after = snapshot(&messages);
+    assert!(after.players[0].stash.as_ref().expect("own stash")[0].is_none());
+    let mut items: Vec<_> = after.loot.iter().map(|loot| loot.item).collect();
+    items.sort_unstable();
+    let mut expected = [ItemId::CIRCLET, ItemId::IRON_BRANCH];
+    expected.sort_unstable();
+    assert_eq!(items, expected);
 }

@@ -1,6 +1,6 @@
 //! Decoding `CDOTAUserMsg_SpectatorPlayerUnitOrders` into `bota_proto::SlotOrder`.
 
-use bota_proto::limits::{HERO_ITEM_SLOTS, MAX_ORDERS_TOLD};
+use bota_proto::limits::MAX_ORDERS_TOLD;
 use bota_proto::{
     AbilityId, AbilitySlot, Aim, EntityId, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId,
     SlotOrder, Target, Vec2,
@@ -377,6 +377,29 @@ impl OrderDecoder {
                 }
                 return;
             }
+            unit_orders::EJECT_ITEM_FROM_STASH => {
+                let prior = SwappedContext {
+                    context: ctx,
+                    swaps: &self.tick_swaps,
+                    hero: hero_src_idx,
+                };
+                let item_slot = msg
+                    .ability_id
+                    .and_then(|id| u32::try_from(id).ok())
+                    .and_then(|item| prior.item_slot(slot, hero_src_idx, item))
+                    .map(|(slot, _)| slot);
+                let name = opcode_name(opcode);
+                match item_slot {
+                    Some(item_slot) if bota_core::in_stash(usize::from(item_slot.0)) => {
+                        self.push(slot, None, Order::EjectFromStash { slot: item_slot }, false);
+                        coverage.record_mapped(name);
+                    }
+                    Some(_) => coverage.record_ignored(name),
+                    None => coverage
+                        .record_unmapped_detail(name, unmapped_detail(opcode, msg, true, ctx)),
+                }
+                return;
+            }
             unit_orders::BUYBACK => {
                 self.push(slot, None, Order::Buyback, false);
                 coverage.record_mapped("BUYBACK");
@@ -729,26 +752,6 @@ impl OrderDecoder {
                         // Proto3 omits `target_index == 0` (unlock) as `None`.
                         locked: msg.target_index.unwrap_or(0) != 0,
                     }),
-                unit_orders::EJECT_ITEM_FROM_STASH => {
-                    let item_slot = msg
-                        .ability_id
-                        .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
-                        .map(|(s, _)| s);
-                    match item_slot {
-                        Some(s) if usize::from(s.0) < HERO_ITEM_SLOTS => Some(Order::Put {
-                            slot: s,
-                            target: Target::None,
-                        }),
-                        Some(_) => {
-                            // `bota_proto` has no `EjectFromStash` order and `Order::Put` forbids
-                            // stash slots (`>= HERO_ITEM_SLOTS`).
-                            ignored_helper_ability = true;
-                            None
-                        }
-                        None => None,
-                    }
-                }
                 unit_orders::CONSUME_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
@@ -1839,15 +1842,20 @@ mod tests {
         self_swap.target_index = None;
         dec.on_message(&self_swap, &ctx, &mut cov);
 
-        // EJECT_ITEM_FROM_STASH on stash slot 10 is ignored (Order::Put rejects stash slots).
-        let mut eject = SpectatorUnitOrders::decode(&[]).expect("empty");
+        // Ejection applies to the primary stash even with a queued multi-unit selection.
+        let mut eject =
+            SpectatorUnitOrders::decode(&[0x18, 101, 0x18, 100]).expect("selected group");
         eject.entindex = Some(2);
         eject.order_type = Some(unit_orders::EJECT_ITEM_FROM_STASH);
         eject.ability_id = Some(501);
+        eject.queue = Some(true);
         dec.on_message(&eject, &ctx, &mut cov);
 
         let out = dec.drain_tick();
-        assert_eq!(out.len(), 3);
+        assert_eq!(out.len(), 4);
+        assert_eq!(out[3].unit, None);
+        assert!(!out[3].queue);
+        assert_eq!(out[3].order, Order::EjectFromStash { slot: ItemSlot(10) });
         assert_eq!(
             out[1].unit, None,
             "combine locking belongs to the hero's bag"

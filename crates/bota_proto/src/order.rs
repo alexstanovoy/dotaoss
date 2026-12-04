@@ -601,6 +601,12 @@ pub enum Order {
         /// Destination waypoint to patrol to and from.
         to: Vec2,
     },
+    /// Eject an item from the seat's stash to the ground at its fountain.
+    /// This transaction runs beside the unit's standing order.
+    EjectFromStash {
+        /// The physical stash slot, numbered as for a swap.
+        slot: ItemSlot,
+    },
 }
 
 impl Order {
@@ -673,6 +679,7 @@ impl Order {
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
+            | Order::EjectFromStash { .. }
             | Order::Swap { .. }
             | Order::Learn { .. }
             | Order::LearnTalent { .. }
@@ -756,6 +763,7 @@ impl Order {
             }
             | Order::Buy { .. }
             | Order::Sell { .. }
+            | Order::EjectFromStash { .. }
             | Order::Swap { .. }
             | Order::Learn { .. }
             | Order::LearnTalent { .. }

@@ -1133,6 +1133,23 @@ fn real_move_orders_aimed_at_shops_and_the_stash_are_all_converted() {
     assert_eq!(stats.orders.mapped_by_opcode["MOVE_TO_TARGET"], 1948);
 }
 
+/// Source ejected one stash item to the Dire base on the order's tick while
+/// the hero was on the other side of the map.
+#[test]
+fn real_stash_eject_is_mapped_in_the_replay() {
+    let Some((_work, _, stats)) = convert_round_four_witness("9106545984", "stash-eject") else {
+        return;
+    };
+    assert_eq!(
+        stats.orders.mapped_by_opcode.get("EJECT_ITEM_FROM_STASH"),
+        Some(&1)
+    );
+    assert_eq!(
+        stats.orders.unmapped_by_reason.get("EJECT_ITEM_FROM_STASH"),
+        None
+    );
+}
+
 /// Mars owns Dauntless from the first minute as a permanent passive; the server wears
 /// `MARS_DAUNTLESS` only while enemy heroes outnumber him, which the replay records as a separate
 /// timed modifier.

@@ -29,6 +29,7 @@ impl Act {
             }
             Order::Buy { .. }
             | Order::Sell { .. }
+            | Order::EjectFromStash { .. }
             | Order::Swap { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }

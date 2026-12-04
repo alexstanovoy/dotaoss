@@ -126,7 +126,24 @@ fn arena() -> (ContractHarness, Vec2) {
     for seat in [0, 1] {
         drop_branch(&mut h, seat);
     }
+    h.step_orders(&[(
+        SEAT,
+        None,
+        Order::Buy {
+            item: ItemId::CIRCLET,
+        },
+    )]);
     h.step_idle(15);
+    assert_eq!(
+        h.seat_view(SEAT)
+            .player(SlotId(SEAT as u8))
+            .unwrap()
+            .stash
+            .as_ref()
+            .expect("own stash")[0]
+            .map(|item| item.id),
+        Some(ItemId::CIRCLET),
+    );
     (h, mid)
 }
 
@@ -275,6 +292,13 @@ fn rows(h: &ContractHarness, mid: Vec2) -> Vec<Row> {
         ),
         row("sell", Order::Sell { slot: tango }, false),
         row(
+            "eject_from_stash",
+            Order::EjectFromStash {
+                slot: ItemSlot(bota_core::BAG_SLOTS as u8),
+            },
+            true,
+        ),
+        row(
             "swap",
             Order::Swap {
                 from: mango,
@@ -323,7 +347,7 @@ fn rows(h: &ContractHarness, mid: Vec2) -> Vec<Row> {
 
 /// Names every order of the protocol once, so that one added to it fails to build until the
 /// table has a row for it (and `KINDS` grows).
-const KINDS: usize = 24;
+const KINDS: usize = 25;
 
 const fn kind(order: &Order) -> usize {
     match order {
@@ -351,6 +375,7 @@ const fn kind(order: &Order) -> usize {
         Order::Buyback => 21,
         Order::CraftNeutral { .. } => 22,
         Order::Cheat { .. } => 23,
+        Order::EjectFromStash { .. } => 24,
     }
 }
 

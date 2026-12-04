@@ -240,6 +240,10 @@ impl World {
             self.use_scan(cmd.slot, at);
             return;
         }
+        if let Order::EjectFromStash { slot } = cmd.order {
+            self.eject_from_stash(cmd.slot, cmd.unit, usize::from(slot.0));
+            return;
+        }
         if self.for_dead_hero(cmd.slot, cmd.unit) {
             let order = self
                 .seat(cmd.slot)
@@ -717,6 +721,7 @@ impl World {
             | Order::Scan { .. }
             | Order::CraftNeutral { .. }
             | Order::Swap { .. }
+            | Order::EjectFromStash { .. }
             | Order::Sell { .. }
             | Order::SwitchWard { .. }
             | Order::ToggleAuto { .. }
@@ -891,6 +896,10 @@ impl World {
         if !has_pending_inventory_tx || !inventory_dependent(*order) {
             return self.check_order_inner(slot, named, order, queue, false);
         }
+        if let Order::EjectFromStash { slot: item_slot } = order {
+            self.stash_ejection_seat(slot, named, usize::from(item_slot.0))?;
+            return Ok(());
+        }
         self.resolve_order_body(slot, named)?;
         if let Order::Use {
             slot: item_slot, ..
@@ -946,6 +955,10 @@ impl World {
         }
         if matches!(order, Order::Scan { .. }) {
             return self.check_scan(slot);
+        }
+        if let Order::EjectFromStash { slot: item_slot } = order {
+            self.stashed_item_for_ejection(slot, named, usize::from(item_slot.0))?;
+            return Ok(());
         }
         let Some(seat) = self.seat(slot) else {
             return Err(RejectReason::HeroDead);
@@ -1179,7 +1192,11 @@ impl World {
     ) -> Option<bota_proto::EntityId> {
         if matches!(
             order,
-            Order::Glyph | Order::Buyback | Order::Scan { .. } | Order::CraftNeutral { .. }
+            Order::Glyph
+                | Order::Buyback
+                | Order::Scan { .. }
+                | Order::CraftNeutral { .. }
+                | Order::EjectFromStash { .. }
         ) {
             return None;
         }
@@ -2040,6 +2057,7 @@ pub(crate) fn inventory_transaction(order: Order) -> bool {
         order,
         Order::Buy { .. }
             | Order::Sell { .. }
+            | Order::EjectFromStash { .. }
             | Order::Swap { .. }
             | Order::SwitchWard { .. }
             | Order::ToggleAuto { .. }

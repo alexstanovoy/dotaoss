@@ -543,6 +543,18 @@ pub fn put_item_refusal(
     if at >= BAG_SLOTS {
         return Err(RejectReason::NotInBag);
     }
+    drop_item_refusal(held)
+}
+
+/// A stash drop uses the same item restrictions as a drop from the bag.
+pub fn stash_ejection_refusal(at: usize, held: Option<OrderItemFacts>) -> Result<(), RejectReason> {
+    if !in_stash(at) {
+        return Err(RejectReason::NotInBag);
+    }
+    drop_item_refusal(held)
+}
+
+fn drop_item_refusal(held: Option<OrderItemFacts>) -> Result<(), RejectReason> {
     let held = held.ok_or(RejectReason::EmptySlot)?;
     if (held.id == bota_proto::ItemId::RAPIER && held.owner == bota_proto::SlotId(u8::MAX))
         || crate::item_def(held.id).is_some_and(|def| !def.limits.droppable)

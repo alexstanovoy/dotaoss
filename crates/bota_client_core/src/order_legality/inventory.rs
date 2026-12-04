@@ -39,6 +39,27 @@ impl OrderContext<'_> {
         .copying(copied_bag(self.view, body))
     }
 
+    pub(super) fn stash_ejection(
+        &self,
+        named: Option<bota_proto::EntityId>,
+        slot: ItemSlot,
+    ) -> Verdict {
+        if named.is_some_and(|named| self.player.unit != Some(named)) {
+            return Verdict::Illegal(RejectReason::NotYourUnit);
+        }
+        let at = usize::from(slot.0);
+        if !bota_core::in_stash(at) {
+            return Verdict::Illegal(RejectReason::NotInBag);
+        }
+        let Some(stash) = self.player.stash.as_deref() else {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        };
+        let held = stash
+            .get(at - bota_core::BAG_SLOTS)
+            .and_then(|slot| slot.as_ref());
+        bota_core::stash_ejection_refusal(at, held.map(facts)).into()
+    }
+
     pub(super) fn put(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {
         if !observed_control(body).allows(Act::Transfer) {
             return Verdict::Illegal(RejectReason::Disabled);

@@ -602,6 +602,7 @@ fn item_orders() -> Vec<Order> {
         },
         Order::Buy { item: ItemId(4) },
         Order::Sell { slot: ItemSlot(5) },
+        Order::EjectFromStash { slot: ItemSlot(9) },
         Order::Disassemble { slot: ItemSlot(3) },
         Order::SetCombineLock {
             slot: ItemSlot(4),

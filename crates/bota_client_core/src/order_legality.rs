@@ -376,6 +376,9 @@ impl OrderContext<'_> {
         if order == Order::Buyback {
             return self.buyback(unit);
         }
+        if let Order::EjectFromStash { slot } = order {
+            return self.stash_ejection(unit, slot);
+        }
         if matches!(order, Order::Scan { .. }) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
@@ -569,6 +572,7 @@ impl OrderContext<'_> {
             Order::Take { target } => self.take(body, target),
             Order::Buy { item } => self.buy(item),
             Order::Sell { slot } => self.inventory(body).sell(slot),
+            Order::EjectFromStash { slot } => self.stash_ejection(Some(body.id), slot),
             Order::Swap { from, to } => self.inventory(body).swap(from, to),
             Order::SwitchWard { slot } => {
                 self.inventory(body).switch(slot).and(Verdict::from_check(

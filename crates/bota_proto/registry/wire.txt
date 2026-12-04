@@ -1029,3 +1029,5 @@ variant ReplayRecord 6 SideFacts(SideFacts)
 field SideFacts 0 tick: u32
 field SideFacts 1 images: Vec<[EntityId; 2]>
 field SideFacts 2 enemy_bars: Vec<(EntityId, Vec<AbilityId>)>
+variant Order 24 EjectFromStash {}
+field Order::EjectFromStash 0 slot: ItemSlot
