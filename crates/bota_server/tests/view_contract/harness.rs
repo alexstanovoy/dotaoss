@@ -164,6 +164,21 @@ impl ContractHarness {
         unit: Option<EntityId>,
         order: Order,
     ) -> Verdict {
+        self.parity(seat, unit, order, false)
+            .0
+            .unwrap_or_else(|contradiction| panic!("{contradiction}"))
+    }
+
+    /// The client's verdict on an order given or queued, and the server's admission of it; the
+    /// verdict is an error when it contradicts the admission: Legal for an order the server
+    /// refuses, Illegal for one it admits.
+    pub fn parity(
+        &self,
+        seat: usize,
+        unit: Option<EntityId>,
+        order: Order,
+        queue: bool,
+    ) -> (Result<Verdict, String>, Result<(), RejectReason>) {
         let view = self.seat_view(seat);
         let slot = SlotId(seat as u8);
         let player = view.player(slot).expect("seat player view");
@@ -175,20 +190,19 @@ impl ContractHarness {
             self.local.world().catalogue,
             self.local.world().cheats,
         );
-        let verdict = ctx.check(unit, order, false);
-        let admitted = self.server_admission(seat, unit, order);
-        match verdict {
-            Verdict::Legal => assert!(
-                admitted.is_ok(),
-                "seat {seat} order {order:?} was Verdict::Legal but server rejected: {admitted:?}"
-            ),
-            Verdict::Illegal(reason) => assert!(
-                admitted.is_err(),
-                "seat {seat} order {order:?} was Verdict::Illegal({reason:?}) but server accepted"
-            ),
-            Verdict::Unknown(_) => {}
-        }
-        verdict
+        let verdict = ctx.check(unit, order, queue);
+        let admitted = self.server_admission_queued(seat, unit, order, queue);
+        let contradiction = match verdict {
+            Verdict::Legal if admitted.is_err() => Some("Verdict::Legal but server rejected"),
+            Verdict::Illegal(_) if admitted.is_ok() => Some("Verdict::Illegal but server accepted"),
+            _ => None,
+        };
+        let verdict = contradiction.map_or(Ok(verdict), |said| {
+            Err(format!(
+                "seat {seat} order {order:?} queued {queue} was {verdict:?}: {said}: {admitted:?}"
+            ))
+        });
+        (verdict, admitted)
     }
 
     /// What the server's admission says of a seat's order named in that seat's handles.
@@ -198,12 +212,22 @@ impl ContractHarness {
         unit: Option<EntityId>,
         order: Order,
     ) -> Result<(), RejectReason> {
+        self.server_admission_queued(seat, unit, order, false)
+    }
+
+    fn server_admission_queued(
+        &self,
+        seat: usize,
+        unit: Option<EntityId>,
+        order: Order,
+        queue: bool,
+    ) -> Result<(), RejectReason> {
         let sim_unit = unit.map(|id| self.translate_id(seat, id));
         let mut sim_order = order;
         sim_order.visit_ids(&mut |id| *id = self.translate_id(seat, *id));
         self.local
             .world()
-            .validate_order(SlotId(seat as u8), sim_unit, &sim_order)
+            .check_order(SlotId(seat as u8), sim_unit, &sim_order, queue)
     }
 
     /// As [`Self::assert_order_parity`], and the verdict is the server's own answer: never
