@@ -98,7 +98,8 @@ fn an_economic_event_hands_out_gold_and_items_at_its_tick_and_they_sell_like_bou
     local.step(&[&[sell], &[]]).expect("a step");
     local.step(&[&[], &[]]).expect("a step");
     assert!(!held(&local, 0).contains(&ItemId::BOOTS));
-    assert!(gold(&local, 0) > before, "the sale pays");
+    // Boots of Speed's `ItemCost` 500, sold back whole within the purchase grace.
+    assert_eq!(gold(&local, 0), before + 500, "the sale pays");
 }
 
 #[test]

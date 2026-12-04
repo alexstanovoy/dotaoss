@@ -297,8 +297,9 @@ fn rain_of_destiny_shard_heals_allies_damages_enemies_and_shifts_heal_amp() {
         fx.hp(fx.foe) < foe_hp_before,
         "Rain of Destiny must damage enemies"
     );
-    assert!(stats_of(&fx.world, fx.hero).restoration_bp > rules::NOMINAL_BP);
-    assert!(stats_of(&fx.world, fx.foe).restoration_bp < rules::NOMINAL_BP);
+    // Rain of Destiny `heal_amp` 15: more healing on allies, less on enemies.
+    assert_eq!(stats_of(&fx.world, fx.hero).restoration_bp, 11_500);
+    assert_eq!(stats_of(&fx.world, fx.foe).restoration_bp, 8_500);
 }
 
 #[test]
@@ -748,8 +749,9 @@ fn the_lovers_increases_healing_given_to_another_hero() {
     let ally = fx.spawn_seated(2, Team::Radiant, HeroId::SVEN, (200, 0));
     fx.world.health.get_mut(ally).unwrap().hp = Fixed::from_int(200);
     let (healed, _) = fx.world.refill_pools(fx.hero, ally, 100, 0);
-    assert!(healed > 100);
-    assert!(stats_of(&fx.world, fx.hero).outgoing_heal_bp > rules::NOMINAL_BP);
+    // The Lovers' `heal_amplification` 40.
+    assert_eq!(healed, 140);
+    assert_eq!(stats_of(&fx.world, fx.hero).outgoing_heal_bp, 14_000);
     assert_eq!(
         stats_of(&fx.world, fx.hero).restoration_bp,
         rules::NOMINAL_BP
@@ -836,7 +838,8 @@ fn diviners_deck_card_returns_when_oracle_respawns() {
     let card = deck_card_effect(CARD_DEATH);
     assert!(fx.has_effect(fx.hero, card));
     let left = fx.world.oracle.decks[0].ticks_left;
-    assert!(left > 300, "plenty of the card's time is left");
+    // Diviner's Deck `duration` 90 s, whole on the tick the card is drawn.
+    assert_eq!(left, 90 * 30, "the card's whole time is left");
 
     fx.world.seats[0].gold = 10_000;
     fx.world.kill_by_hp_removal(fx.foe, fx.hero);

@@ -362,7 +362,8 @@ fn a_paid_scroll_bought_during_death_is_sellable_while_dead_and_after_respawn() 
             }),
         );
         assert_eq!(refused(&messages[0]), None);
-        assert!(local.world().seats[0].gold > before);
+        // A Town Portal Scroll's `ItemCost` 100, sold back whole within the purchase grace.
+        assert_eq!(local.world().seats[0].gold, before + 100);
     }
 }
 
