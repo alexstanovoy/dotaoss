@@ -680,3 +680,81 @@ fn distance_from_fountain_is_zero_at_the_fountain_spawn() {
          assert(d == 0, 'distance from fountain at the spawn ' .. d)",
     );
 }
+
+#[test]
+fn allied_courier_handle_kept_through_the_couriers_death_reads_it_after_the_respawn() {
+    // Dota 7.42a (run game-tdx, 55 minutes): TDX takes each bot's courier from GetCourier(i) once and reads its health
+    // every frame; Dota never refused it. bota turned the kept handle null for good while the courier lay dead (TDX
+    // seed 1: seats 2, 4 and 9 from 15:08 on, 5,290 failures a minute, audit run tdxdbg).
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Radiant, Team::Dire]);
+    let mut modules = ModuleBank::new(SCRIPT_LIMITS);
+    modules.prepare_workshop();
+    modules
+        .insert(
+            "bot_generic",
+            br#"
+            local kept = nil
+            local function courier_of_seat_one()
+                for i = 0, GetNumCouriers() - 1 do
+                    local courier = GetCourier(i)
+                    if courier ~= nil and courier:GetPlayerID() == 1 then return courier end
+                end
+            end
+            function Think()
+                if GetBot():GetPlayerID() ~= 1 then return end
+                if kept == nil then kept = courier_of_seat_one() return end
+                local fresh = courier_of_seat_one()
+                if fresh == nil or GetCourierState(fresh) == COURIER_STATE_DEAD then return end
+                assert(not kept:IsNull(), 'the kept courier handle is null once the courier stands again')
+                local ok, health = pcall(function() return kept:GetHealth() end)
+                assert(ok, 'the kept courier handle raised: ' .. tostring(health))
+            end
+            "#,
+        )
+        .expect("bot_generic");
+    let mut lua = support::sf_slots_team(Team::Radiant, &[0, 1], SCRIPT_LIMITS);
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("handle think"));
+    let world = local.world_mut();
+    world.cheats = true;
+    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
+    let courier = world.seats[1].courier.expect("courier");
+    let dire = world.seats[2].unit.expect("Dire hero");
+    let at = world.transform.get(dire).expect("Dire position").pos + Vec2::from_ints(100, 0);
+    world
+        .transform
+        .get_mut(courier)
+        .expect("courier position")
+        .pos = at;
+    world.forget_walk(courier);
+    world.settle();
+    support::advance_sessions(&mut local, &mut sessions, 2);
+    let seen = sessions[2]
+        .current()
+        .expect("Dire view")
+        .units
+        .iter()
+        .find(|unit| unit.kind == bota_proto::UnitKind::Courier && unit.owner == Some(SlotId(1)))
+        .expect("the courier in the Dire view")
+        .id;
+    let attack = IssuedOrder::hero(Order::Attack {
+        target: Target::Unit(seen),
+    });
+    support::step_issued(&mut local, &mut sessions, 2, &[attack]);
+    let mut fell = false;
+    let mut stood_again = false;
+    for _ in 0..12_000 {
+        support::advance_sessions(&mut local, &mut sessions, 1);
+        let left = local.world_mut().seats[1].courier_left;
+        fell |= left > 0;
+        stood_again = fell && left == 0;
+        support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+        if stood_again {
+            break;
+        }
+    }
+    assert!(stood_again, "the courier fell and stood again");
+    support::advance_sessions(&mut local, &mut sessions, 3);
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("respawned think"));
+}
