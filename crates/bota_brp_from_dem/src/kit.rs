@@ -2866,16 +2866,15 @@ pub(crate) fn compute_derived_stats(
         DerivedUnit::Hero(id) => Some(id),
         _ => None,
     };
+    let talent_keys = match body {
+        DerivedUnit::Hero(id) => bota_core::hero_talent_keys(id),
+        DerivedUnit::SpiritBear { .. } => Some(&bota_core::heroes::lone_druid::SPIRIT_BEAR_TALENTS),
+        DerivedUnit::Other { .. } => None,
+    };
     let learned = |key: &str| {
-        hero_id
-            .and_then(bota_core::hero_talent_keys)
-            .is_some_and(|keys| {
-                keys.iter()
-                    .position(|&candidate| candidate == key)
-                    .is_some_and(|index| {
-                        talents.is_some_and(|talents| talents.has(TalentSlot(index as u8)))
-                    })
-            })
+        talent_keys
+            .zip(talents)
+            .is_some_and(|(keys, learned)| bota_core::has_talent_key_in(keys, learned, key))
     };
     let ability_rank = |id| {
         abilities
@@ -3041,7 +3040,7 @@ pub(crate) fn compute_derived_stats(
     let mut tal_night_vision = 0i32;
     let mut tal_cdr_pct = 0i32;
     let mut tal_mana_cut_pct = 0i32;
-    if let (Some(learned), Some(keys)) = (talents, hero_id.and_then(bota_core::hero_talent_keys)) {
+    if let (Some(learned), Some(keys)) = (talents, talent_keys) {
         for (idx, &key) in keys.iter().enumerate() {
             if !learned.has(TalentSlot(idx as u8)) {
                 continue;
@@ -4474,6 +4473,26 @@ mod tests {
         let affected = compute_derived_stats(creep(), &[aura]);
         assert_eq!(affected.move_speed, Fixed::from_ratio(1417, 4));
         assert_eq!(affected.attack_speed, control.attack_speed + 20);
+    }
+
+    #[test]
+    fn spirit_bear_uses_its_own_movement_and_armor_talents() {
+        let inputs = || {
+            stat_inputs(DerivedUnit::SpiritBear {
+                level: 1,
+                needs_attributes: false,
+            })
+        };
+        let control = compute_derived_stats(inputs(), &[]);
+        let trained = compute_derived_stats(
+            StatInputs {
+                talents: Some(Talents::default().with(TalentSlot(1)).with(TalentSlot(2))),
+                ..inputs()
+            },
+            &[],
+        );
+        assert_eq!(trained.move_speed, control.move_speed + Fixed::from_int(15));
+        assert_eq!(trained.armor, control.armor + Fixed::from_int(4));
     }
 
     #[test]

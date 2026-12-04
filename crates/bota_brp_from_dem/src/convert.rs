@@ -4360,6 +4360,34 @@ impl Converter {
             } else {
                 None
             };
+            if let DerivedUnit::SpiritBear { .. } = body {
+                let bear_talents = &bota_core::heroes::lone_druid::SPIRIT_BEAR_TALENTS;
+                let mut learned = Talents::default();
+                let modifier_abilities = self
+                    .modifiers
+                    .for_entity(idx, ent.handle().raw())
+                    .filter(|modifier| modifier.contributes_stats(now_secs))
+                    .filter_map(|modifier| modifier.ability_handle.map(Handle::from_raw));
+                for handle in layout
+                    .abilities
+                    .iter()
+                    .flatten()
+                    .filter_map(|path| ent.handle_at(path))
+                    .chain(modifier_abilities)
+                {
+                    let Some(ability) = entities.by_handle(handle) else {
+                        continue;
+                    };
+                    let paths = self.kit_cache.ability_paths(entities, ability.class_id());
+                    if read_u32(ability, paths.level.as_ref()).unwrap_or(0) > 0
+                        && let Some(key) = crate::kit::resolve_ability_key(ability, paths, tables)
+                        && let Some(slot) = bear_talents.iter().position(|&talent| talent == key)
+                    {
+                        learned = learned.with(TalentSlot(slot as u8));
+                    }
+                }
+                hero_learned_talents = Some(learned);
+            }
             let is_ranged = base.attack_cap.map_or_else(
                 || def.is_some_and(|unit| unit.projectile_speed.is_some()),
                 |cap| cap == 2,
