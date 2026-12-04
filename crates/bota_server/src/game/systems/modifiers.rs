@@ -270,7 +270,7 @@ impl World {
             ..
         } = removed.kind
         {
-            self.finish_reactive_bomb(unit, remaining, reason);
+            self.finish_reactive_bomb(unit, Modifier::damage_amount(remaining, removed.damage_fraction), reason);
         }
         self.remove_glaives_partner(unit, removed);
         if matches!(
@@ -1404,7 +1404,7 @@ impl World {
                 ..
             } = displaced.kind
             {
-                self.finish_reactive_bomb(on, remaining, RemovalReason::Replaced);
+                self.finish_reactive_bomb(on, Modifier::damage_amount(remaining, displaced.damage_fraction), RemovalReason::Replaced);
             }
             self.modifiers.release(&mut displaced);
         }

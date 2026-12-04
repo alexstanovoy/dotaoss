@@ -9,7 +9,7 @@ use bota_core::{
 use bota_proto::{AbilityId, Attribute, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, RemovalReason, Tree, World};
+use crate::game::{Entity, Modifier, RemovalReason, Tree, World};
 use bota_core::heroes::shredder::data::{
     SHREDDER_CHAKRAM_V, SHREDDER_EXPOSURE_THERAPY_V, SHREDDER_FLAMETHROWER_V,
     SHREDDER_REACTIVE_ARMOR_V, SHREDDER_TIMBER_CHAIN_V, SHREDDER_WHIRLING_DEATH_V,
@@ -734,7 +734,7 @@ impl World {
                 .shield_per_sec
                 .saturating_add(bomb.shield_per_sec_per_enemy.saturating_mul(nearby_heroes));
             if let Some(modifiers) = self.modifiers.get_mut(bomb.caster)
-                && let Some(remaining) =
+                && let Some((remaining, fraction)) =
                     modifiers
                         .0
                         .iter_mut()
@@ -743,11 +743,15 @@ impl World {
                                 effect: EffectId::REACTIVE_ARMOR_BOMB,
                                 remaining,
                                 ..
-                            } => Some(remaining),
+                            } => Some((remaining, &mut held.damage_fraction)),
                             _ => None,
                         })
             {
-                *remaining = remaining.saturating_add(gain).min(bomb.max_shield);
+                let capacity = Modifier::damage_amount(*remaining, *fraction);
+                let restored = capacity.saturating_add(bota_core::Damage::whole(gain));
+                (*remaining, *fraction) = Modifier::split_damage_amount(
+                    restored.min(bota_core::Damage::whole(bomb.max_shield)),
+                );
             }
         }
     }
@@ -755,7 +759,7 @@ impl World {
     pub(crate) fn finish_reactive_bomb(
         &mut self,
         caster: Entity,
-        remaining: i32,
+        remaining: bota_core::Damage,
         reason: RemovalReason,
     ) {
         let Some(index) = self
@@ -772,22 +776,22 @@ impl World {
         }
     }
 
-    fn explode_reactive_bomb(&mut self, bomb: ReactiveArmorBomb, remaining: i32) {
+    fn explode_reactive_bomb(&mut self, bomb: ReactiveArmorBomb, remaining: bota_core::Damage) {
         let Some(origin) = self.pos(bomb.caster) else {
             return;
         };
-        let dmg = bomb.base_explosion.saturating_add(remaining.max(0));
+        let damage = bota_core::Damage::whole(bomb.base_explosion).saturating_add(remaining).health();
         let enemies = self.enemy_area_targets(bomb.caster, origin, bomb.explosion_radius, true);
         for enemy in enemies {
             if self.is_hero(enemy) {
-                self.push_spell_hit(
+                self.hits.push_back(crate::game::Hit::spell_fixed(
                     Some(bomb.caster),
-                    AbilityId::REACTIVE_ARMOR,
+                    Some(Inflictor::Ability(AbilityId::REACTIVE_ARMOR)),
                     enemy,
-                    dmg,
+                    damage,
                     DamageKind::Magical,
                     bomb.damage_amp_bp,
-                );
+                ));
             }
         }
     }
