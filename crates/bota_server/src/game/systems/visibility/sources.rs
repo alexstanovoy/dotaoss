@@ -5,22 +5,20 @@ use std::collections::BTreeMap;
 use bota_core::{
     ModifierKind, SightCone, effect_def, heroes::invoker::data::INVOKER_SUN_STRIKE_V, rules,
 };
-use bota_proto::{Angle, EffectId, Team, Vec2};
+use bota_proto::{Angle, Team, Vec2};
 
 use crate::game::{BlastKind, Entity, TrackingPayload, World};
 
 use super::{DetectionSight, RemnantSight, effect_caster_team};
 
-pub(super) fn take_aim_cone(
+pub(super) fn sight_cone(
     facing: Angle,
     modifiers: Option<&crate::game::Modifiers>,
 ) -> Option<bota_core::SightCone> {
-    let active = modifiers.is_some_and(|modifiers| {
-        modifiers
-            .active()
-            .any(|held| held.kind.effect_id() == EffectId::TAKE_AIM_BONUS)
-    });
-    bota_core::SightCone::from_effect(facing, active)
+    SightCone::from_effects(
+        facing,
+        modifiers?.active().map(|held| held.kind.effect_id()),
+    )
 }
 
 #[derive(Clone, Default)]
@@ -44,7 +42,7 @@ impl SightSources {
             .cones
             .extend(world.modifiers.iter().filter_map(|(entity, modifiers)| {
                 let facing = world.transform.get(entity)?.facing;
-                Some((entity, take_aim_cone(facing, Some(modifiers))?))
+                Some((entity, sight_cone(facing, Some(modifiers))?))
             }));
         self.detection.clear();
         self.remnants.clear();

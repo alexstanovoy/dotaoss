@@ -1271,7 +1271,7 @@ impl World {
                     bota_core::pit_vision(stats.vision, stats.pit_blind, from, self.map.boss_zones),
                     stats.flying_vision,
                     self.transform.get(entity).and_then(|transform| {
-                        sources::take_aim_cone(transform.facing, self.modifiers.get(entity))
+                        sources::sight_cone(transform.facing, self.modifiers.get(entity))
                     }),
                 )
             } else {

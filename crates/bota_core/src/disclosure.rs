@@ -1,4 +1,4 @@
-use bota_proto::{EntityId, LotusTier, StatusFlags, Team, Vec2};
+use bota_proto::{EffectId, EntityId, LotusTier, StatusFlags, Team, Vec2};
 
 use crate::{GrowthClock, POOL_GROWTH, POOL_MAX_LOTUSES, rules::Schedule};
 
@@ -26,16 +26,21 @@ pub fn attack_target(target: &mut Option<EntityId>, visible: impl FnOnce(EntityI
     *target = target.filter(|&id| visible(id));
 }
 
-/// The thrower's own side needs the hidden followthrough stun for order admission.
-pub fn wearer_statuses(bits: u32, own_side: bool, followthrough_only: bool) -> u32 {
+/// Whether an effect contributes a stun disclosed only to the wearer's side.
+pub fn wearer_only_stun(effect: EffectId) -> bool {
+    effect == EffectId::HOOK_FOLLOWTHROUGH
+}
+
+/// The wearer's side needs its hidden stun for order admission.
+pub fn wearer_statuses(bits: u32, own_side: bool, wearer_only: bool) -> u32 {
     if own_side {
-        bits | if followthrough_only {
+        bits | if wearer_only {
             StatusFlags::STUNNED
         } else {
             0
         }
     } else {
-        let hidden = if followthrough_only {
+        let hidden = if wearer_only {
             StatusFlags::STUNNED
         } else {
             0

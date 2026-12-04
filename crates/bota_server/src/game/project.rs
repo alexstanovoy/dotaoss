@@ -1115,27 +1115,24 @@ impl World {
         self.project_equipment(entity, own_side, &mut view, &mut scratch.ability_slots);
         view.seen_by = self.seen_by_sides(viewer, entity, true);
         let statuses = self.statuses_of(entity, stats);
-        let hook = self.modifiers.get(entity).and_then(|modifiers| {
+        let private_stun = self.modifiers.get(entity).and_then(|modifiers| {
             modifiers
                 .active()
-                .find(|held| held.kind.effect_id() == bota_proto::EffectId::HOOK_FOLLOWTHROUGH)
+                .find(|held| bota_core::disclosure::wearer_only_stun(held.kind.effect_id()))
         });
-        let followthrough_only = statuses & StatusFlags::STUNNED == 0 && hook.is_some();
+        let wearer_only = statuses & StatusFlags::STUNNED == 0 && private_stun.is_some();
         view.statuses.bits =
-            bota_core::disclosure::wearer_statuses(statuses, own_side, followthrough_only);
+            bota_core::disclosure::wearer_statuses(statuses, own_side, wearer_only);
         view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
         self.effects_on(viewer, entity, &mut view.effects);
         // The fogless recording carries the cause only when redacting the stun
         // would not remove a separate, visible disable.
         if viewer.is_none()
-            && followthrough_only
-            && let Some(held) = hook
+            && wearer_only
+            && let Some(held) = private_stun
         {
-            view.effects.push(self.project_effect(
-                viewer,
-                held,
-                bota_proto::EffectId::HOOK_FOLLOWTHROUGH,
-            ));
+            view.effects
+                .push(self.project_effect(viewer, held, held.kind.effect_id()));
         }
         self.project_activity(entity, own_side, &mut view);
         Some(view)

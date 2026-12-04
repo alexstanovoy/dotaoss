@@ -20,22 +20,22 @@ pub struct SightCone {
 }
 
 impl SightCone {
-    pub fn from_effect(facing: Angle, take_aim: bool) -> Option<Self> {
+    pub fn from_effects(
+        facing: Angle,
+        mut effects: impl Iterator<Item = EffectId>,
+    ) -> Option<Self> {
         use crate::heroes::sniper::data::SNIPER_TAKE_AIM;
         let degrees = SNIPER_TAKE_AIM.value("view_restrict").ints::<1>()[0] as u32;
-        take_aim.then_some(Self {
-            facing,
-            half_width: ((degrees * 65536).div_ceil(720)) as u16,
-        })
+        effects
+            .any(|effect| effect == EffectId::TAKE_AIM_BONUS)
+            .then_some(Self {
+                facing,
+                half_width: ((degrees * 65536).div_ceil(720)) as u16,
+            })
     }
 
     pub fn from_unit(unit: &UnitView) -> Option<Self> {
-        Self::from_effect(
-            unit.facing,
-            unit.effects
-                .iter()
-                .any(|effect| effect.id == EffectId::TAKE_AIM_BONUS),
-        )
+        Self::from_effects(unit.facing, unit.effects.iter().map(|effect| effect.id))
     }
 
     pub fn permits(cone: Option<Self>, from: Vec2, at: Vec2) -> bool {

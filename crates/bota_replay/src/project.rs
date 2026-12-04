@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bota_core::disclosure::{
-    attack_target, infer_lotuses, knows_unit_event, lotus_next_growth, objective_actor,
-    enemy_seat_hero_visible, sees_rooted_tree, wearer_statuses,
+    attack_target, enemy_seat_hero_visible, infer_lotuses, knows_unit_event, lotus_next_growth,
+    objective_actor, sees_rooted_tree, wearer_only_stun, wearer_statuses,
 };
 use bota_core::visibility::{
     breaks_disguise, item_used_visibility, mischief_disguise, mischief_revealed_to,
@@ -465,13 +465,10 @@ fn project_view_inner(
         u.seen_by = None;
         u.vision_grant = u.vision_grant.filter(|(side, _)| *side == team);
         let public_illusion = is_public_enemy_illusion(u);
-        let followthrough_only = u
-            .effects
-            .iter()
-            .any(|e| e.id == EffectId::HOOK_FOLLOWTHROUGH);
-        u.statuses.bits = wearer_statuses(u.statuses.bits, u.team == team, followthrough_only);
+        let wearer_only = u.effects.iter().any(|effect| wearer_only_stun(effect.id));
+        u.statuses.bits = wearer_statuses(u.statuses.bits, u.team == team, wearer_only);
         u.effects.retain(|effect| {
-            if effect.id == EffectId::HOOK_FOLLOWTHROUGH {
+            if wearer_only_stun(effect.id) {
                 return false;
             }
             bota_core::effect_def(effect.id).is_none_or(|def| {
