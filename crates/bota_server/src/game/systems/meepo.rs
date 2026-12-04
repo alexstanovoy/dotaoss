@@ -587,6 +587,7 @@ impl World {
     }
 
     pub(crate) fn tick_meepo(&mut self) {
+        self.prune_meepo_earners(None);
         self.land_earthbind_nets();
         self.tick_fling_holds();
         self.tick_divided_we_stand();
@@ -594,6 +595,7 @@ impl World {
 
     /// Drops what Meepo's state holds for a unit leaving the world.
     pub(crate) fn teardown_meepo(&mut self, entity: Entity) {
+        self.prune_meepo_earners(Some(entity));
         self.meepo.nets.retain(|net| net.caster != entity);
         self.meepo
             .holds

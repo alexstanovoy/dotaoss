@@ -221,11 +221,6 @@ impl World {
             let Some(pos) = self.pos(holder) else {
                 continue;
             };
-            if let Some((slot, _, spec)) = self.death_charge_candidate(holder, |id, spec| {
-                id == ItemId::URN_OF_SHADOWS && pos.within(at, self.widened_of(holder, spec.radius))
-            }) {
-                urn_grants.push((holder, slot, spec));
-            }
             if let Some((slot, nonempty, spec)) = self.death_charge_candidate(holder, |id, spec| {
                 id != ItemId::URN_OF_SHADOWS && pos.within(at, self.widened_of(holder, spec.radius))
             }) {
@@ -233,6 +228,13 @@ impl World {
                 if upgraded_best.is_none_or(|best_key| key < best_key) {
                     upgraded_best = Some(key);
                     upgraded_winner = Some((holder, slot, spec));
+                }
+            } else if let Some((slot, _, spec)) = self.death_charge_candidate(holder, |id, spec| {
+                id == ItemId::URN_OF_SHADOWS && pos.within(at, self.widened_of(holder, spec.radius))
+            }) {
+                let holder = self.item_charge_holder(holder, slot);
+                if !urn_grants.iter().any(|&(unit, _, _)| unit == holder) {
+                    urn_grants.push((holder, slot, spec));
                 }
             }
         }
@@ -252,7 +254,8 @@ impl World {
         self.active_item_stacks(holder)
             .filter_map(|(slot, stack)| {
                 let spec = item_def(stack.id)?.death_charge?;
-                accepts(stack.id, spec).then_some(((stack.charges > 0, slot), spec))
+                let held = self.held_in_bag(self.item_charge_holder(holder, slot), slot)?;
+                accepts(stack.id, spec).then_some(((held.charges > 0, slot), spec))
             })
             .min_by_key(|(key, _)| *key)
             .map(|((nonempty, slot), spec)| (slot, nonempty, spec))

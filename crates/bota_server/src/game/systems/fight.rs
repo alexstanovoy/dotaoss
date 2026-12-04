@@ -92,6 +92,36 @@ impl World {
         self.events.extend(events);
     }
 
+    pub(crate) fn change_pips(
+        &mut self,
+        unit: Entity,
+        quarter_pips: i32,
+        source: Entity,
+        inflictor: Inflictor,
+    ) {
+        let Some(stats) = self
+            .stats
+            .get(unit)
+            .filter(|stats| stats.hit_count.is_some())
+        else {
+            return;
+        };
+        if !self.alive(unit) {
+            return;
+        }
+        let maximum = stats.max_hp;
+        let health = self
+            .health
+            .get_mut(unit)
+            .expect("a living pip unit has health");
+        let next = (health.hp + Fixed::from_int(quarter_pips)).clamp(Fixed::ZERO, maximum);
+        if next == Fixed::ZERO {
+            self.kill_by_hp_removal_from(Some(source), unit, Some(inflictor));
+        } else {
+            health.hp = next;
+        }
+    }
+
     /// Whether an entity is still standing.
     pub fn alive(&self, entity: Entity) -> bool {
         self.entities.contains(entity)
@@ -574,6 +604,10 @@ impl World {
             self.on_kill_slugger(k, body);
             self.on_kill_marci(k, body);
         }
+        for unit in fallen.bodies() {
+            self.refresh_objurgation_on_death(unit);
+        }
+        self.settle_summon_fall(fallen);
         self.feel_fall_by_kits(fallen, credit);
     }
 
@@ -597,7 +631,7 @@ impl World {
         self.on_death_lich(body, killer);
         self.on_unit_death_mars(fallen);
         self.on_death_undying(body);
-        self.on_unit_death_warlock(body);
+        self.on_unit_death_warlock(body, credit);
         self.on_unit_death_bloodseeker(body, killer);
         self.on_death_underlord(body);
         self.on_death_ember_spirit(body, killer);
@@ -979,12 +1013,12 @@ pub(super) struct Killer {
 }
 
 /// Who one fall is credited to, worked out once before any of it is settled.
-struct FallCredit {
+pub(super) struct FallCredit {
     scythe: Option<(Entity, u8)>,
     attribution: Option<Killer>,
     credited_hero: Option<Entity>,
     killer_team: Option<Team>,
-    killer: Option<Entity>,
+    pub(super) killer: Option<Entity>,
 }
 
 /// Who learns of one fall.

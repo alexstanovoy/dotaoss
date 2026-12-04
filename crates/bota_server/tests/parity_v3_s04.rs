@@ -246,7 +246,6 @@ fn destroy_spire_with_attacks(scenario: &mut Match, spire: EntityId, enemy_spire
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lich_frost_shield_pulse_restores_one_ice_spire_pip() {
     let (mut scenario, spire, enemy_spire) = lich_with_ice_spire(AbilityId::FROST_SHIELD);
     let full = spire_health(&scenario, spire);
@@ -293,7 +292,6 @@ fn lich_frost_shield_pulse_restores_one_ice_spire_pip() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lich_chain_frost_bounce_costs_ice_spire_one_pip() {
     let (mut scenario, spire, _) = lich_with_ice_spire(AbilityId::CHAIN_FROST);
     let full = spire_health(&scenario, spire);
@@ -325,7 +323,6 @@ fn lich_chain_frost_bounce_costs_ice_spire_one_pip() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lich_ice_spire_casts_frost_blast_when_destroyed_by_attacks() {
     let (mut scenario, spire, enemy_spire) = lich_with_ice_spire(AbilityId::FROST_BLAST);
     // Inside Frost Blast's 200 radius (KV `radius`): 150 from the spire at +320.
@@ -350,7 +347,6 @@ fn lich_ice_spire_casts_frost_blast_when_destroyed_by_attacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lich_ice_spire_pays_twenty_unreliable_gold_to_its_killer() {
     let (mut scenario, spire, enemy_spire) = lich_with_ice_spire(AbilityId::FROST_BLAST);
     let unreliable = |scenario: &Match| {
@@ -367,7 +363,6 @@ fn lich_ice_spire_pays_twenty_unreliable_gold_to_its_killer() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn astral_spirit_moves_at_elder_titans_speed_with_wind_lace() {
     let spirit_speed = |with_lace| {
         let mut scenario = Match::duel(HeroId::ELDER_TITAN, HeroId::AXE);

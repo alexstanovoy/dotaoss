@@ -221,7 +221,6 @@ impl Match {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn dark_seer_wall_replica_burns_twenty_four_mana_with_copied_diffusal() {
     let mut game = Match::new(
         &[
@@ -831,7 +830,6 @@ fn disruptor_shares_the_three_second_repulsion_lockout_between_field_and_fence()
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
     let mut game = Match::new(
         &[

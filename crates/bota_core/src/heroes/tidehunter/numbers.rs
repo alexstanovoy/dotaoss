@@ -189,5 +189,7 @@ pub const LEVIATHANS_CATCH_MAX_SPAWN_DISTANCE: i32 = TIDEHUNTER_LEVIATHANS_CATCH
     .value("max_fish_spawn_distance")
     .first()
     .int();
-/// Pickup radius for Tidehunter to eat a spawned fish (`150`).
-pub const LEVIATHANS_CATCH_PICKUP_RADIUS: i32 = 150;
+/// Pickup radius for Tidehunter to eat a spawned fish.
+pub const LEVIATHANS_CATCH_PICKUP_RADIUS: i32 = crate::unit_data::TIDEHUNTER_FISH_ITEM
+    .first("PickupRadius")
+    .int();

@@ -269,7 +269,7 @@ impl World {
         };
         let pos = self.raptor_orbit_point(egg.owner, level, egg.phase, origin);
         let duration = self.lv_ticks(egg.owner, &BEASTMASTER_SUMMON_RAPTOR_V.duration, level);
-        let entity = self.spawn_timed_summon(
+        let entity = self.spawn_summon_with(
             egg.owner,
             AbilityId::SUMMON_RAPTOR,
             &RAPTOR_UNITS[level],
@@ -277,6 +277,10 @@ impl World {
             duration,
             None,
             MAX_RAPTORS_PER_OWNER,
+            super::spawn::SummonSpec {
+                mirror: crate::game::specialist::SummonMirror::Concealment,
+                ..Default::default()
+            },
         );
         self.beastmaster.raptors.push(RaptorClock {
             entity,
@@ -883,7 +887,13 @@ impl World {
             raptor.diving = None;
             return;
         }
-        if self.broken(raptor.entity) || self.disarmed(raptor.entity) {
+        if self.broken(raptor.entity)
+            || self.disarmed(raptor.entity)
+            || self
+                .stats
+                .get(raptor.owner)
+                .is_some_and(|stats| stats.hides)
+        {
             raptor.diving = None;
         } else if raptor.dive_cd == 0 && raptor.diving.is_none() {
             raptor.diving = self.raptor_victim(raptor, at);

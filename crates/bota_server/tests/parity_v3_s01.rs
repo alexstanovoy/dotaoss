@@ -421,7 +421,6 @@ fn wrath_of_nature_breaks_equal_distance_ties_by_match_seed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn spirit_vessel_excludes_the_same_holders_urn_from_enemy_death_charges() {
     let urn = ItemId::URN_OF_SHADOWS;
     let vessel = ItemId::SPIRIT_VESSEL;

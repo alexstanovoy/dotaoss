@@ -413,9 +413,6 @@ impl World {
         if !self.has_shard(caster) || !self.alive(caster) || self.demon_zeal_locked(caster) {
             return false;
         }
-        let Some(pos) = self.pos(caster) else {
-            return false;
-        };
         let d = &TERRORBLADE_DEMON_ZEAL_V;
         let hp_cost_pct = self.lv_int(caster, &d.health_cost_pct, 0).clamp(0, 99);
         self.pay_current_hp_pct(
@@ -437,19 +434,41 @@ impl World {
             flags: ModFlags::NONE,
         };
         self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
-        let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
-        let illusions: Vec<Entity> = self
+        self.pulse_demon_zeal(caster);
+        true
+    }
+
+    fn pulse_demon_zeal(&mut self, caster: Entity) {
+        let Some(pos) = self.pos(caster) else { return };
+        let Some(buff) = self.modifiers.get(caster).and_then(|mods| {
+            mods.active()
+                .find(|held| held.kind.effect_id() == Ef::DEMON_ZEAL)
+        }) else {
+            return;
+        };
+        let kind = buff.kind;
+        let duration = buff.ticks_left.unwrap_or(1).min(r::AURA_LINGER_TICKS);
+        let reach = self.widened_of(
+            caster,
+            self.lv_int(caster, &TERRORBLADE_DEMON_ZEAL_V.radius, 0),
+        );
+        let recipients: Vec<_> = self
             .owned_illusions(caster)
-            .filter(|&e| {
-                self.alive(e)
-                    && !self.is_reflection(e)
-                    && self.pos(e).is_some_and(|p| p.within(pos, reach))
+            .filter(|&unit| {
+                self.alive(unit)
+                    && !self.is_reflection(unit)
+                    && self.pos(unit).is_some_and(|point| point.within(pos, reach))
             })
             .collect();
-        for ill in illusions {
-            self.apply_ability_stat_mod(ill, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
+        for recipient in recipients {
+            self.apply_ability_stat_mod(
+                recipient,
+                kind,
+                Some(caster),
+                Ab::DEMON_ZEAL,
+                Some(duration),
+            );
         }
-        true
     }
 
     /// F (Scepter) — Terror Wave: grants brief Metamorphosis and unleashes a fear ring.
@@ -584,10 +603,12 @@ impl World {
                 self.alive(u)
                     && !self.wears_illusion(u)
                     && (self.active_metamorphosis_level(u).is_some()
-                        || self.carried_level(u, Ab::DARK_UNITY) > 0)
+                        || self.carried_level(u, Ab::DARK_UNITY) > 0
+                        || self.wears_effect(u, Ef::DEMON_ZEAL))
             })
             .collect();
         for u in holders {
+            self.pulse_demon_zeal(u);
             if let Some(meta_lvl) = self.active_metamorphosis_level(u) {
                 self.pulse_metamorphosis_aura(u, meta_lvl);
             }

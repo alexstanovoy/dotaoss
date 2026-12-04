@@ -2997,9 +2997,9 @@ fn backdoor_owed_healing_ignores_hp_removal_damage() {
 // ============================================================================
 
 /// CREEP-01 (ECON-02): Stacked neutral camps must apply the 7.39e -20% gold/XP penalty to the
-/// killer and grant the stacker +25% bonus gold & XP when an ally clears the stacked creeps.
+/// killer and grant the stacker 30% bonus gold and 25% bonus XP when an ally clears the stack.
 #[test]
-fn stacked_neutral_camp_applies_20pct_penalty_and_25pct_stacker_bonus() {
+fn stacked_neutral_camp_applies_20pct_penalty_and_pays_the_stacker_gold_and_xp() {
     let mut h = CoreHarness::arena(
         &[
             (Team::Radiant, HeroId::AXE),  // killer
@@ -3084,9 +3084,23 @@ fn stacked_neutral_camp_applies_20pct_penalty_and_25pct_stacker_bonus() {
     h.teleport(1, ARENA_A);
     h.teleport(0, camp_def.pos + Vec2::from_ints(120, 0));
     h.advance(2);
+    // The per-tick passive income is reliable gold. Remove it from the visible purse change
+    // before checking the stacker's share of this kill.
+    let passive_income = |h: &CoreHarness| {
+        let world = h.game.world();
+        bota_core::passive_gold_by(world.clock().saturating_sub(world.schedule().horn))
+    };
+    let passive_before = passive_income(&h);
     let sven_gold_before = h.player(1).gold.unwrap_or(0);
     let sven_xp_before = h.player(1).xp;
+    let axe_xp_before = h.player(0).xp;
     let target = stacked_creeps[0];
+    let base_bounty = *h
+        .game
+        .world()
+        .bounty
+        .get(target)
+        .expect("stacked creep bounty");
     let target_h = h.handle_of(0, target).expect("stacked creep handle");
     h.cheat(
         0,
@@ -3096,12 +3110,21 @@ fn stacked_neutral_camp_applies_20pct_penalty_and_25pct_stacker_bonus() {
     );
     h.advance(2);
 
-    let sven_gold_gain = h.player(1).gold.unwrap_or(0) - sven_gold_before;
-    let sven_xp_gain = h.player(1).xp - sven_xp_before;
-    assert!(
-        sven_gold_gain > 0 && sven_xp_gain > 0,
-        "CREEP-01: stacker Sven must receive +25% stack bonus gold & XP when ally Axe kills stacked neutral (got gold={sven_gold_gain}, xp={sven_xp_gain})"
+    let paid = h.all_facts[0]
+        .iter()
+        .find_map(|fact| match fact {
+            EventKind::Died { unit, bounty, .. } if *unit == target_h => *bounty,
+            _ => None,
+        })
+        .expect("the stacked creep paid Axe");
+    assert!((base_bounty.gold.min * 80 / 100..=base_bounty.gold.max * 80 / 100).contains(&paid));
+    let xp = base_bounty.xp * 80 / 100;
+    assert_eq!(h.player(0).xp - axe_xp_before, xp);
+    assert_eq!(
+        h.player(1).gold.unwrap_or(0) - sven_gold_before - (passive_income(&h) - passive_before),
+        paid * 30 / 100
     );
+    assert_eq!(h.player(1).xp - sven_xp_before, xp * 25 / 100);
 }
 
 /// CREEP-02 (ECON-03): Flagbearer Creep AoE bonus gold must NOT be paid when killed by a

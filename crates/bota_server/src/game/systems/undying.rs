@@ -6,7 +6,7 @@
 //! - Innate — Ceaseless Dirge (`undying_ceaseless_dirge`)
 //! - R — Flesh Golem (`undying_flesh_golem`)
 
-use bota_core::heroes::undying::{TOMBSTONE_UNIT, TOMBSTONE_ZOMBIE_UNIT};
+use bota_core::heroes::undying::{TOMBSTONE_UNITS, TOMBSTONE_ZOMBIE_UNIT};
 use bota_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, QUARTERS_A_PIP, StatDelta, UnitTargets,
     move_towards, rules as r,
@@ -16,7 +16,7 @@ use bota_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{AreaQuery, Def, Landed, Modifier, Pierce, StatBonus, UnitOrder, World};
+use crate::game::{AreaQuery, Def, Landed, Modifier, Pierce, StatBonus, World};
 use bota_core::heroes::undying::data::{
     UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
     UNDYING_SOUL_RIP_V, UNDYING_TOMBSTONE_V,
@@ -44,7 +44,7 @@ impl World {
     pub(crate) fn is_tombstone_unit(&self, entity: Entity) -> bool {
         self.def
             .get(entity)
-            .is_some_and(|Def(d)| core::ptr::eq(*d, &TOMBSTONE_UNIT))
+            .is_some_and(|Def(def)| TOMBSTONE_UNITS.iter().any(|row| core::ptr::eq(*def, row)))
     }
 
     /// Whether `entity` is an Undying Tombstone Zombie summon.
@@ -241,8 +241,15 @@ impl World {
         let d = &UNDYING_TOMBSTONE_V;
         let dur = self.lv_ticks(u, &d.duration, lvl);
         let hits = self.lv_int(u, &d.tombstone_health, lvl).max(1) as u16;
-        let tomb =
-            self.spawn_timed_summon(u, Ab::TOMBSTONE, &TOMBSTONE_UNIT, at, dur, Some(hits), 4);
+        let tomb = self.spawn_timed_summon(
+            u,
+            Ab::TOMBSTONE,
+            &TOMBSTONE_UNITS[lvl],
+            at,
+            dur,
+            Some(hits),
+            4,
+        );
         self.spawn_tombstone_zombies(u, tomb, lvl);
         tomb
     }
@@ -290,7 +297,7 @@ impl World {
         hits: u16,
     ) -> Option<Entity> {
         let at = self.pos(target)?;
-        let z = self.spawn_timed_summon(
+        let z = self.spawn_summon_with(
             u,
             Ab::UNDYING_BITE,
             &TOMBSTONE_ZOMBIE_UNIT,
@@ -298,6 +305,14 @@ impl World {
             dur.max(1),
             Some(hits.max(1)),
             24,
+            super::spawn::SummonSpec {
+                bound_target: Some(target),
+                initial_intent: super::spawn::SummonIntent::Attack {
+                    target,
+                    last_seen: at,
+                },
+                ..Default::default()
+            },
         );
         let bonus_dmg = self.lv_int(u, &UNDYING_TOMBSTONE_V.zombie_bonus_damage, 0);
         if bonus_dmg > 0 {
@@ -312,14 +327,6 @@ impl World {
             );
             self.ensure_stats(z);
         }
-        self.set_target(z, target);
-        self.set_order(
-            z,
-            UnitOrder::Attack {
-                target,
-                last_seen: at,
-            },
-        );
         Some(z)
     }
 

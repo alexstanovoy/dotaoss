@@ -250,7 +250,7 @@ impl World {
             && killer_team == Some(self.seats[stacker_idx].team)
             && striker_seat != Some(stacker_idx)
         {
-            let stack_gold = paid * 25 / 100;
+            let stack_gold = paid * 30 / 100;
             if stack_gold > 0 {
                 self.award_gold(stacker_idx, stack_gold, GoldPool::Unreliable);
             }
@@ -260,14 +260,16 @@ impl World {
             }
         }
         if side == Team::Neutral && self.kind.get(fallen) == Some(&UnitKind::CreepNeutral) {
-            self.grant_xp_around(at, None, xp, striker_seat, events);
+            let guaranteed = striker_seat.map(|seat| (seat, killer.map(|source| source.entity)));
+            self.grant_xp_around(at, None, xp, guaranteed, events);
             return (paid, awards);
         }
         let Some(earners) = killer_team else {
             return (paid, awards);
         };
         let killer_seat = fallen_seat.and(striker_seat);
-        self.grant_xp_around(at, Some(earners), xp, killer_seat, events);
+        let guaranteed = killer_seat.map(|seat| (seat, killer.map(|source| source.entity)));
+        self.grant_xp_around(at, Some(earners), xp, guaranteed, events);
         if let Some(fallen_seat) = fallen_seat {
             self.award_cloak_and_dagger_xp(Some(fallen_seat), earners, killer_seat, events);
         } else if self.kind.get(fallen) == Some(&UnitKind::Courier) {
@@ -918,12 +920,13 @@ impl World {
         at: Vec2,
         team: Option<Team>,
         amount: i32,
-        always: Option<usize>,
+        guaranteed: Option<(usize, Option<Entity>)>,
         events: &mut Vec<Event>,
     ) {
         if amount <= 0 {
             return;
         }
+        let always = guaranteed.map(|(seat, _)| seat);
         let mut earners = match team {
             Some(side) => self.seats_near(at, side, rules::XP_RADIUS, always),
             None => {
@@ -955,7 +958,13 @@ impl World {
         }
         let share = amount / earners.len() as i32;
         for index in earners {
-            self.grant_xp(index, share, events);
+            let guaranteed_body = guaranteed
+                .filter(|&(seat, _)| seat == index)
+                .and_then(|(_, killer)| killer);
+            let divisor = self.seats[index].unit.map_or(1, |main| {
+                self.meepo_experience_divisor(main, at, guaranteed_body)
+            });
+            self.grant_xp(index, share / divisor, events);
         }
     }
 

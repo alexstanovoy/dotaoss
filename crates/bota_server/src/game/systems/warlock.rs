@@ -613,10 +613,14 @@ impl World {
 
     /// Death hook for Warlock:
     /// 1. L25 Right talent (`golem_on_death`): spawns a Chaotic Offering Golem on caster death.
-    /// 2. Minor Imp death: explodes dealing Magical damage in `tooltip_imp_explode_radius` (400u).
+    /// 2. A Minor Imp that detonates on contact explodes. An enemy kill defuses it.
     /// 3. Innate Eldritch Summoning: enemies dying under Fatal Bonds, Shadow Word, or Upheaval
     ///    spawn a Minor Imp for the caster.
-    pub(crate) fn on_unit_death_warlock(&mut self, fallen: Entity) {
+    pub(super) fn on_unit_death_warlock(
+        &mut self,
+        fallen: Entity,
+        credit: &super::fight::FallCredit,
+    ) {
         let Some(pos) = self.pos(fallen) else {
             return;
         };
@@ -631,15 +635,12 @@ impl World {
             }
         }
 
-        // 2. Minor Imp explosion on death (7.42 BKB: Magical damage hits BKB'd enemies).
-        if let Some(owner) = self
-            .timed_summons
-            .0
-            .iter()
-            .find(|s| s.entity == fallen && s.ability == AbilityId::ELDRITCH_SUMMONING)
-            .map(|s| s.owner)
-        {
-            self.explode_warlock_imp(owner, pos);
+        if self.timed_summons.iter().any(|summon| {
+            summon.entity == fallen && summon.ability == AbilityId::ELDRITCH_SUMMONING
+        }) {
+            if credit.killer == Some(fallen) {
+                self.on_warlock_imp_lapsed(fallen);
+            }
             return;
         }
 

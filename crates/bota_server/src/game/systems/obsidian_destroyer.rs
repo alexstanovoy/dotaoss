@@ -606,6 +606,12 @@ impl World {
         }
     }
 
+    pub(super) fn refresh_objurgation_on_death(&mut self, entity: Entity) {
+        self.obsidian_destroyer
+            .scepter_cd
+            .retain(|&(unit, _)| unit != entity);
+    }
+
     /// Cleans Outworld Destroyer runtime state on Death, Reincarnation, Reset, or Despawn.
     pub(crate) fn teardown_obsidian_destroyer(&mut self, entity: Entity, full: bool) {
         self.obsidian_destroyer

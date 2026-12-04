@@ -851,7 +851,6 @@ fn a_pulled_lane_creep_follows_last_seen_position_when_its_hero_target_goes_invi
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_camp_stacker_earns_at_least_thirty_percent_gold_when_an_ally_kills_a_stacked_creep() {
     let mut m = Scenario::new(&[
         (Team::Radiant, HeroId::KUNKKA),

@@ -327,20 +327,30 @@ impl World {
         self.sync_brawler(caster);
     }
 
+    fn brawler_owner(&self, unit: Entity) -> Entity {
+        match self.hero_body_role.get(unit).copied() {
+            Some(HeroBodyRole::PrimalSplitSpirit { main, .. }) => main,
+            _ => unit,
+        }
+    }
+
     /// The stance and whether it is brewed up, for a unit holding Drunken Brawler.
     pub(crate) fn brawler_stance(&self, unit: Entity) -> Option<(u8, bool)> {
-        if self.carried_level(unit, AbilityId::DRUNKEN_BRAWLER) == 0 {
+        let owner = self.brawler_owner(unit);
+        if self.carried_level(owner, AbilityId::DRUNKEN_BRAWLER) == 0 {
             return None;
         }
-        Some(
-            self.brewmaster
-                .stances
-                .iter()
-                .find(|entry| entry.hero == unit)
-                .map_or((0, false), |entry| {
-                    (entry.stance, self.tick < entry.brewed_until)
-                }),
-        )
+        let entry = self
+            .brewmaster
+            .stances
+            .iter()
+            .find(|entry| entry.hero == owner);
+        match self.hero_body_role.get(unit).copied() {
+            Some(HeroBodyRole::PrimalSplitSpirit { priority, .. }) => Some((priority, false)),
+            _ => Some(entry.map_or((0, false), |entry| {
+                (entry.stance, self.tick < entry.brewed_until)
+            })),
+        }
     }
 
     fn brawler_boost_pct(&self, unit: Entity, level: usize, brewed: bool) -> i32 {
@@ -354,6 +364,7 @@ impl World {
     fn brawler_delta(&self, unit: Entity) -> Option<StatDelta> {
         let (stance, brewed) = self.brawler_stance(unit)?;
         debug_assert!(stance < BRAWLER_STANCES, "a stance past Fire");
+        let unit = self.brawler_owner(unit);
         let level = level_of(self, unit, AbilityId::DRUNKEN_BRAWLER);
         let stance_v = &BREWMASTER_DRUNKEN_BRAWLER_V;
         let pct = self.brawler_boost_pct(unit, level, brewed);
@@ -416,7 +427,7 @@ impl World {
             .entities
             .iter()
             .filter(|&unit| {
-                self.carried_level(unit, AbilityId::DRUNKEN_BRAWLER) > 0
+                self.brawler_stance(unit).is_some()
                     || self.has_effect(unit, EffectId::DRUNKEN_BRAWLER)
             })
             .collect();
@@ -436,10 +447,11 @@ impl World {
         if self.broken(attacker) || !self.foes(attacker, on) {
             return None;
         }
-        let level = level_of(self, attacker, AbilityId::DRUNKEN_BRAWLER);
-        let boost = self.brawler_boost_pct(attacker, level, brewed);
+        let owner = self.brawler_owner(attacker);
+        let level = level_of(self, owner, AbilityId::DRUNKEN_BRAWLER);
+        let boost = self.brawler_boost_pct(owner, level, brewed);
         let chance =
-            self.lv_int(attacker, &BREWMASTER_DRUNKEN_BRAWLER_V.crit_chance, level) * boost / 100;
+            self.lv_int(owner, &BREWMASTER_DRUNKEN_BRAWLER_V.crit_chance, level) * boost / 100;
         let key = PrdKey {
             scope: PrdScope::Entity(attacker),
             origin: Inflictor::Ability(AbilityId::DRUNKEN_BRAWLER),
@@ -620,6 +632,7 @@ impl World {
         bonus.max_hp = bonus.max_hp.saturating_add(hp);
         bonus.damage = bonus.damage.saturating_add(damage);
         self.give_brewling_kit(unit, priority, rank);
+        self.sync_brawler(unit);
         self.ensure_stats(unit);
         self.fill_pools(unit);
         Some(unit)

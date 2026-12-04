@@ -13,7 +13,7 @@ mod s13 {
         Vec2, WorldView,
     };
     use bota_server::{
-        game::{Entity, OrderDelay},
+        game::{Entity, OrderDelay, UnitOrder},
         local::LocalMatch,
     };
 
@@ -197,7 +197,6 @@ mod s13 {
     /// 7.42: "Fish pickup radius increased from 220 to 275"; the fish is `item_tidehunter_fish`
     /// with `PickupRadius 275`.
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn tidehunter_eats_a_leviathans_catch_fish_250_units_away() {
         let mut m = Match::duel(HeroId::TIDEHUNTER, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(450, 0));
@@ -223,19 +222,33 @@ mod s13 {
         m.teleport(0, ARENA - Vec2::from_ints(150, 0));
         let before = m.hero(0).max_hp;
         m.kill(1);
-        let mut fish = m.views[0]
-            .units
-            .iter()
-            .filter(|unit| {
-                unit.kind == bota_proto::UnitKind::WardCombat && unit.team == Team::Radiant
-            });
-        let fish_at = fish.next().expect("one fish spawned outside pickup range").pos;
+        let mut fish = m.views[0].units.iter().filter(|unit| {
+            unit.kind == bota_proto::UnitKind::WardCombat && unit.team == Team::Radiant
+        });
+        let fish_at = fish
+            .next()
+            .expect("one fish spawned outside pickup range")
+            .pos;
         assert!(fish.next().is_none(), "only one fish should spawn");
 
-        m.teleport(0, fish_at - Vec2::from_ints(276, 0));
+        // Place the hero exactly so the teleport clearance search cannot move him across the
+        // boundary. The match still settles pickup and publishes health through its usual tick.
+        let tidehunter = m.game.world().seats[0].unit.expect("Tidehunter");
+        let place = |m: &mut Match, distance| {
+            let at = fish_at - Vec2::from_ints(distance, 0);
+            let world = m.game.world_mut();
+            world.set_order(tidehunter, UnitOrder::Stand);
+            world
+                .transform
+                .get_mut(tidehunter)
+                .expect("Tidehunter's position")
+                .pos = at;
+            m.wait(1);
+            assert_eq!(m.hero(0).pos, at);
+        };
+        place(&mut m, 276);
         assert_eq!(m.hero(0).max_hp, before, "276 is outside PickupRadius 275");
-        m.teleport(0, fish_at - Vec2::from_ints(250, 0));
-        m.wait(5);
+        place(&mut m, 250);
         let gained = m.hero(0).max_hp - before;
         assert_eq!(
             gained, 5,
@@ -315,7 +328,6 @@ mod s13 {
 
     /// `npc_dota_unit_tombstone1`: `BountyXP 0`.
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn destroying_a_tombstone_gives_no_experience() {
         let mut m = Match::duel(HeroId::UNDYING, HeroId::SVEN);
         m.teleport(1, ARENA + Vec2::from_ints(900, 0));
@@ -358,7 +370,6 @@ mod s13 {
     /// Tooltip `undying_tombstone_Note2`: "If their initial target dies or goes out of vision,
     /// the Zombie will die."
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn tombstone_zombies_die_with_their_target() {
         let mut m = Match::duel(HeroId::UNDYING, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(500, 0));
@@ -514,7 +525,6 @@ mod s13 {
     /// 7.41: "Hawks are now invisible whenever Beastmaster is invisible or affected by Smoke of
     /// Deceit"; `beastmaster_hawk_invisibility` fades in 1.0 s.
     #[test]
-    #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
     fn raptors_turn_invisible_with_a_shadow_bladed_beastmaster() {
         let mut m = Match::duel(HeroId::BEASTMASTER, HeroId::LION);
         m.teleport(1, ARENA + Vec2::from_ints(-500, 0));

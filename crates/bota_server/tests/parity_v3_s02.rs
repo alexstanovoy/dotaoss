@@ -455,7 +455,6 @@ fn galvanized_gains_its_level_three_charge_while_storm_spirit_is_broken() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn helm_of_the_hivemind_counts_the_spirit_bear_that_wears_its_copy() {
     let mut game = Match::duel(HeroId::LONE_DRUID, HeroId::AXE);
     let summon = game.slot(0, AbilityId::SPIRIT_BEAR);
@@ -574,7 +573,6 @@ fn wildkin_tornado_channels_then_expires_ten_seconds_after_stop() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_new_plague_ward_attacks_the_nearest_hero_before_a_nearer_lane_creep() {
     let mut game = Match::duel(HeroId::VENOMANCER, HeroId::AXE);
     let plague_ward = game.learn(0, AbilityId::PLAGUE_WARD);

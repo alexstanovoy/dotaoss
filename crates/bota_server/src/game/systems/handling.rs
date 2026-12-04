@@ -238,7 +238,7 @@ impl World {
         }
         stack.touched = true;
         stack.backpack.leave();
-        let handed = self.as_received_by(to, stack);
+        let handed = self.as_received_by(to, stack, Some(unit));
         if self
             .inventory
             .get(to)
@@ -299,6 +299,7 @@ impl World {
                 touched: true,
                 ..stack
             },
+            None,
         );
         let taken = self.try_auto_consume_roshan_scepter(unit, received.id)
             || self
@@ -330,11 +331,24 @@ impl World {
     /// A stack as it is once in the bag of `unit`: a build that enters the bag of a
     /// unit its owner does not drive can no longer be taken apart (Dota ends the
     /// window there).
-    fn as_received_by(&self, unit: Entity, stack: ItemStack) -> ItemStack {
+    fn as_received_by(&self, unit: Entity, stack: ItemStack, from: Option<Entity>) -> ItemStack {
         if stack.id == bota_proto::ItemId::RAPIER {
             return self.receive_rapier(unit, stack);
         }
         let mut stack = stack;
+        if stack.id == bota_core::SCEPTER_ITEM
+            && let Some(from) = from
+            && (self.bear_druid(unit) == Some(from) || self.bear_druid(from) == Some(unit))
+            && !self.at_any_shop(unit)
+            && !self.at_any_shop(from)
+        {
+            let cooldown = bota_core::heroes::lone_druid::data::LONE_DRUID_SPIRIT_BEAR
+                .value("scepter_gained_cooldown")
+                .first()
+                .secs()
+                .ticks();
+            stack.cooldown = stack.cooldown.max(cooldown);
+        }
         if stack.owner == bota_proto::SlotId(u8::MAX) {
             if let Some(owner) = self.owner.get(unit).copied() {
                 stack.owner = owner;

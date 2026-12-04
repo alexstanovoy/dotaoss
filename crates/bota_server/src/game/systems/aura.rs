@@ -74,6 +74,7 @@ impl World {
     /// A storm also burns what it reaches, on its beat, unless a Break
     /// silences it.
     pub fn tick_auras(&mut self) {
+        self.tick_summon_specs();
         let mut scratch = std::mem::take(&mut self.aura_scratch);
         scratch.spots.clear();
         for entity in self.entities.iter() {
@@ -134,9 +135,11 @@ impl World {
         }
     }
 
-    /// Whether a seated hero wears a working Helm of the Hivemind: equipped, unmuted, its own.
+    /// Whether a carrier wears a working Helm of the Hivemind.
     fn wears_hivemind(&self, hero: Entity) -> bool {
-        !self.wears_illusion(hero)
+        self.alive(hero)
+            && !self.wears_illusion(hero)
+            && !self.is_out_of_world(hero)
             && self
                 .inventory
                 .get(hero)
@@ -149,16 +152,12 @@ impl World {
     /// Each Hivemind wearer contributes a stack of Assimilated to every wearer.
     fn assimilate_hivemind(&mut self) {
         let helm = bota_core::HELM_OF_THE_HIVEMIND;
-        let assimilated = self
-            .seats
+        let carriers: Vec<_> = self.inventory.iter().map(|(unit, _)| unit).collect();
+        let assimilated = carriers
             .iter()
-            .filter_map(|seat| seat.unit)
-            .filter(|&hero| self.wears_hivemind(hero))
+            .filter(|&&unit| self.wears_hivemind(unit))
             .count() as i32;
-        for seat in 0..self.seats.len() {
-            let Some(hero) = self.seats[seat].unit else {
-                continue;
-            };
+        for hero in carriers {
             let wanted = self.wears_hivemind(hero).then_some(assimilated);
             let is_helm =
                 |kind| matches!(kind, ModifierKind::ItemBuff { item, .. } if item == helm);

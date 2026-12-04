@@ -744,15 +744,14 @@ fn holy_locket_restores_cycloned_and_astraled_allies() {
 
 #[test]
 fn empty_death_charge_items_win_before_distance_then_holder_and_slot() {
-    // 7.40+: empty Spirit Vessel still beats a closer non-empty Spirit Vessel, while all Urns
-    // in range also gain charges independently.
+    // An empty Vessel beats a closer charged Vessel. Its holder's Urn is excluded.
     let (mut world, close, far, victim) = three_heroes(900, 100);
     give_item(&mut world, close, 0, ItemId::SPIRIT_VESSEL, 3);
     give_item(&mut world, far, 0, ItemId::URN_OF_SHADOWS, 0);
     give_item(&mut world, far, 1, ItemId::SPIRIT_VESSEL, 0);
     world.kill_by_hp_removal(close, victim);
     assert_eq!(charges_at(&world, close, 0), 3);
-    assert_eq!(charges_at(&world, far, 0), 2);
+    assert_eq!(charges_at(&world, far, 0), 0);
     assert_eq!(charges_at(&world, far, 1), 2);
 }
 
@@ -783,7 +782,7 @@ fn soul_release_leaves_linkens_sphere_ready() {
 }
 
 #[test]
-fn equal_distance_empty_vessels_award_the_earlier_holder_and_all_urns_charge() {
+fn equal_distance_empty_vessels_award_the_earlier_holder_and_exclude_both_urns() {
     let (mut world, earlier, later, victim) = three_heroes(800, 400);
     let pos = world.pos(victim).unwrap();
     world.transform.get_mut(earlier).unwrap().pos = pos - Vec2::from_ints(400, 0);
@@ -795,8 +794,8 @@ fn equal_distance_empty_vessels_award_the_earlier_holder_and_all_urns_charge() {
     world.kill_by_hp_removal(later, victim);
     assert_eq!(charges_at(&world, earlier, 0), 2);
     assert_eq!(charges_at(&world, later, 0), 0);
-    assert_eq!(charges_at(&world, earlier, 1), 2);
-    assert_eq!(charges_at(&world, later, 1), 2);
+    assert_eq!(charges_at(&world, earlier, 1), 0);
+    assert_eq!(charges_at(&world, later, 1), 0);
 }
 
 #[test]

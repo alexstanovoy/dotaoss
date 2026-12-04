@@ -744,6 +744,12 @@ impl World {
             .transform
             .get(victim)
             .map_or(Angle::default(), |t| t.facing);
+        let effectiveness = match ability {
+            Ab::WALL_OF_REPLICA => &WALL_OF_REPLICA_V.replica_effectiveness,
+            _ => &NORMAL_PUNCH_V.replica_effectiveness,
+        };
+        let item_potency =
+            ItemPotency::from_percent(self.lv_int(owner, effectiveness, 0).clamp(0, 100) as u8);
         let ill = self.spawn_illusion(IllusionSpec {
             owner,
             template_unit: victim,
@@ -751,7 +757,7 @@ impl World {
             facing,
             dealt_bp,
             taken_bp,
-            item_potency: ItemPotency::ILLUSION,
+            item_potency,
             inflictor: Some(Inflictor::Ability(ability)),
             lifetime: IllusionLifetime::OnIllusion(duration.max(1)),
             bounty_override: None,

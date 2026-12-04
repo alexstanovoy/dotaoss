@@ -2,7 +2,7 @@
 //! Chain Frost, and Death Charge innate.
 
 use bota_core::{ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules};
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::owned_effect_records::ChainFrostLinger;
@@ -87,8 +87,17 @@ impl World {
         {
             return true;
         }
-        let primary = uc.target;
-        let center = uc.to;
+        self.frost_blast_at(caster, lvl, uc.to, Some(uc.target));
+        true
+    }
+
+    pub(super) fn frost_blast_at(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        center: Vec2,
+        primary: Option<Entity>,
+    ) {
         let dmg = self.lv_int(caster, &LICH_FROST_NOVA_V.damage, lvl);
         let aoe_dmg = self.lv_int(caster, &LICH_FROST_NOVA_V.aoe_damage, lvl);
         let rad = self.lv_int(caster, &LICH_FROST_NOVA_V.radius, lvl);
@@ -106,20 +115,22 @@ impl World {
             },
             ModFlags::NONE,
         );
-        self.push_spell_hit(
-            Some(caster),
-            AbilityId::FROST_BLAST,
-            primary,
-            dmg,
-            DamageKind::Magical,
-            amp,
-        );
         let mut victims = self.enemy_area_targets(caster, center, rad, true);
-        if !victims.contains(&primary)
-            && self.alive(primary)
-            && !self.is_spell_blocked(primary, false)
-        {
-            victims.push(primary);
+        if let Some(primary) = primary {
+            self.push_spell_hit(
+                Some(caster),
+                AbilityId::FROST_BLAST,
+                primary,
+                dmg,
+                DamageKind::Magical,
+                amp,
+            );
+            if !victims.contains(&primary)
+                && self.alive(primary)
+                && !self.is_spell_blocked(primary, false)
+            {
+                victims.push(primary);
+            }
         }
         for v in victims {
             self.push_spell_hit(
@@ -138,7 +149,6 @@ impl World {
                 Some(dur),
             );
         }
-        true
     }
 
     /// W — Frost Shield: allied attack damage reduction, optional L25 HP regen, and 1s AoE pulses.
@@ -188,6 +198,14 @@ impl World {
         };
         if !self.alive(bearer) {
             return;
+        }
+        if self.is_own_ice_spire(lich, bearer) {
+            self.change_pips(
+                bearer,
+                bota_core::QUARTERS_A_PIP,
+                lich,
+                Inflictor::Ability(AbilityId::FROST_SHIELD),
+            );
         }
         let lvl = usize::from(self.carried_level(lich, AbilityId::FROST_SHIELD).max(1) - 1);
         let rad = self.lv_int(lich, &LICH_FROST_SHIELD_V.radius, lvl);
@@ -363,7 +381,7 @@ impl World {
             .lv_int(caster, &LICH_ICE_SPIRE_V.max_hero_attacks, 0)
             .max(1) as u16;
         let rad = self.lv_int(caster, &LICH_ICE_SPIRE_V.aura_radius, 0);
-        let spire = self.spawn_timed_summon(
+        let spire = self.spawn_summon_with(
             caster,
             AbilityId::ICE_SPIRE,
             &bota_core::heroes::lich::ICE_SPIRE_UNIT,
@@ -371,6 +389,10 @@ impl World {
             dur,
             Some(hits),
             0,
+            super::spawn::SummonSpec {
+                on_death: Some(AbilityId::FROST_BLAST),
+                ..Default::default()
+            },
         );
         let kind = ModifierKind::Periodic {
             effect: EffectId::LICH_ICE_SPIRE,
@@ -570,15 +592,12 @@ impl World {
             return;
         }
         if self.is_own_ice_spire(proj.owner, proj.target) {
-            if self.wears_effect(proj.target, EffectId::LICH_FROST_SHIELD) {
-                let fs_lvl = usize::from(
-                    self.carried_level(proj.owner, AbilityId::FROST_SHIELD)
-                        .max(1)
-                        - 1,
-                );
-                let fs_dmg = self.lv_int(proj.owner, &LICH_FROST_SHIELD_V.damage, fs_lvl);
-                self.pulse_frost_shield(proj.target, Some(proj.owner), fs_dmg);
-            }
+            self.change_pips(
+                proj.target,
+                -bota_core::QUARTERS_A_PIP,
+                proj.owner,
+                Inflictor::Ability(ab),
+            );
         } else if self.alive(proj.target) && !self.is_spell_blocked(proj.target, false) {
             if damage > 0 {
                 self.push_spell_hit(

@@ -1,11 +1,15 @@
 unit!(970);
 
+const ASTRAL_SPIRIT: crate::ScriptData = crate::unit_data::ELDER_TITAN_ANCESTRAL_SPIRIT_UNIT;
+
 pub const ASTRAL_SPIRIT_UNIT: UnitDef = UnitDef {
     kind: UnitKind::CreepNeutral,
     creep_hero: true,
     blocks_camp: false,
-    max_hp: 100 * crate::QUARTERS_A_PIP,
-    move_speed: 315,
+    max_hp: ASTRAL_SPIRIT.first("StatusHealth").int(),
+    move_speed: ASTRAL_SPIRIT.first("MovementSpeed").int(),
+    day_vision: ASTRAL_SPIRIT.first("VisionDaytimeRange").int(),
+    night_vision: ASTRAL_SPIRIT.first("VisionNighttimeRange").int(),
     turn_rate: crate::rules::TURN_RATE_BRADS,
     collision: crate::rules::COURIER_COLLISION,
     bound: crate::rules::COURIER_BOUND,
@@ -148,3 +152,17 @@ hero_entry!(
     ],
     EFFECTS,
 );
+
+#[cfg(test)]
+#[test]
+fn astral_spirit_base_fields_follow_its_unit_row() {
+    let row = ASTRAL_SPIRIT;
+    for (field, actual) in [
+        ("StatusHealth", ASTRAL_SPIRIT_UNIT.max_hp),
+        ("MovementSpeed", ASTRAL_SPIRIT_UNIT.move_speed),
+        ("VisionDaytimeRange", ASTRAL_SPIRIT_UNIT.day_vision),
+        ("VisionNighttimeRange", ASTRAL_SPIRIT_UNIT.night_vision),
+    ] {
+        assert_eq!(actual, row.first(field).int(), "{} {field}", row.key);
+    }
+}

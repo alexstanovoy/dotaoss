@@ -204,7 +204,7 @@ impl World {
                     brads: u16::from(i).wrapping_mul(16_384).wrapping_add(4096),
                 };
                 let spot = bota_core::clamp_to_map(point_ahead(tpos, ang, rules::units(90)));
-                self.spawn_eidolon(caster, spot, dc_lvl, dur, false);
+                self.spawn_eidolon(caster, spot, dc_lvl, dur, false, None);
             }
         }
     }
@@ -245,7 +245,7 @@ impl World {
             let brads = ((i as i32) * 65_536 / (count as i32)) as u16;
             let spot =
                 bota_core::clamp_to_map(point_ahead(to, Angle { brads }, rules::units(offset)));
-            self.spawn_eidolon(caster, spot, lvl, dur, true);
+            self.spawn_eidolon(caster, spot, lvl, dur, true, None);
         }
         true
     }
@@ -257,8 +257,18 @@ impl World {
         lvl: usize,
         duration_ticks: u32,
         can_split: bool,
+        parent: Option<Entity>,
     ) {
-        let eidolon = self.spawn_timed_summon(
+        let initial_intent = match parent
+            .and_then(|unit| self.orders.get(unit))
+            .map(|orders| orders.current)
+        {
+            Some(crate::game::UnitOrder::Attack { target, last_seen }) => {
+                super::spawn::SummonIntent::Attack { target, last_seen }
+            }
+            _ => super::spawn::SummonIntent::Idle,
+        };
+        let eidolon = self.spawn_summon_with(
             owner,
             Ab::DEMONIC_CONVERSION,
             &EIDOLON_UNIT,
@@ -266,6 +276,10 @@ impl World {
             duration_ticks,
             None,
             MAX_EIDOLONS_PER_OWNER,
+            super::spawn::SummonSpec {
+                initial_intent,
+                ..Default::default()
+            },
         );
         if !can_split {
             let keep = 100
@@ -417,6 +431,7 @@ impl World {
                 usize::from(info.level),
                 new_remaining,
                 false,
+                Some(attacker),
             );
         }
     }

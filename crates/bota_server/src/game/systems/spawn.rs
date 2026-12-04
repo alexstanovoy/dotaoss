@@ -7,12 +7,32 @@ use bota_core::{
 };
 use bota_proto::{AbilityId, Angle, CreepTier, Fixed, HeroId, Inflictor, SlotId, Team, Vec2};
 
+use crate::game::specialist::{SummonMirror, SummonOverlay, SummonRule};
 use crate::game::{
     AbilityBook, AbilityState, Action, ActionState, AppliedModifier, AppliedOrigin, Bounty,
     CampHome, Def, Entity, Errand, Expiry, Health, Hull, Inventory, Lane, LaneAi, Level,
     MAX_SPAWN_MODIFIERS, Mana, March, Mark, Modifier, Modifiers, Motion, NeutralAi, Orders, Plan,
     Rax, Route, Tier, Transform, UnitOrder, Upgrades, World, check_spawn_modifier, hero_kit,
 };
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum SummonIntent {
+    #[default]
+    Idle,
+    Attack {
+        target: Entity,
+        last_seen: Vec2,
+    },
+    NearbyEnemy,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct SummonSpec {
+    pub on_death: Option<AbilityId>,
+    pub bound_target: Option<Entity>,
+    pub mirror: SummonMirror,
+    pub initial_intent: SummonIntent,
+}
 
 /// Which building of a side one is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -906,6 +926,135 @@ impl World {
             owner_cap,
             None,
         )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn spawn_summon_with(
+        &mut self,
+        owner: Entity,
+        ability: AbilityId,
+        def: &'static UnitDef,
+        pos: Vec2,
+        ticks: u32,
+        hits: Option<u16>,
+        cap: usize,
+        spec: SummonSpec,
+    ) -> Entity {
+        let unit = self.spawn_timed_summon(owner, ability, def, pos, ticks, hits, cap);
+        if spec.on_death.is_some()
+            || spec.bound_target.is_some()
+            || spec.mirror != SummonMirror::None
+        {
+            let overlay = self.summon_overlay(owner, spec.mirror);
+            self.specialist.summon_rules.0.push(SummonRule {
+                unit,
+                owner,
+                on_death: spec.on_death,
+                bound_target: spec.bound_target,
+                mirror: spec.mirror,
+                overlay,
+            });
+            if overlay != SummonOverlay::default() {
+                self.settle_entity_stats(unit);
+            }
+        }
+        let order = match spec.initial_intent {
+            SummonIntent::Idle => None,
+            SummonIntent::Attack { target, last_seen } if self.alive(target) => {
+                Some(UnitOrder::Attack { target, last_seen })
+            }
+            SummonIntent::Attack { .. } => None,
+            SummonIntent::NearbyEnemy => self
+                .enemy_area_query(unit, pos, def.acquisition, true)
+                .and_then(|query| self.acquire(unit, query, crate::game::Prefer::HeroThenNearest))
+                .and_then(|target| {
+                    self.pos(target)
+                        .map(|last_seen| UnitOrder::Attack { target, last_seen })
+                }),
+        };
+        if let Some(order) = order {
+            self.set_order(unit, order);
+        }
+        unit
+    }
+
+    fn summon_overlay(&self, owner: Entity, mirror: SummonMirror) -> SummonOverlay {
+        let Some(stats) = self.stats.get(owner).filter(|_| self.alive(owner)) else {
+            return SummonOverlay::default();
+        };
+        match mirror {
+            SummonMirror::None => SummonOverlay::default(),
+            SummonMirror::Concealment => SummonOverlay {
+                hides: stats.hides,
+                true_sight_immune: stats.true_sight_immune,
+                pace: None,
+            },
+            SummonMirror::Pace => SummonOverlay {
+                pace: Some(stats.move_speed),
+                ..SummonOverlay::default()
+            },
+        }
+    }
+
+    pub(super) fn tick_summon_specs(&mut self) {
+        let mut summons = std::mem::take(&mut self.specialist.summon_rules.0);
+        summons.sort_unstable_by_key(|summon| summon.unit);
+        let mut changed = Vec::new();
+        summons.retain_mut(|summon| {
+            if !self.alive(summon.unit) {
+                return false;
+            }
+            if summon
+                .bound_target
+                .is_some_and(|target| !self.alive(target))
+            {
+                self.despawn(summon.unit);
+                return false;
+            }
+            let next = self.summon_overlay(summon.owner, summon.mirror);
+            if next != summon.overlay {
+                summon.overlay = next;
+                changed.push(summon.unit);
+            }
+            true
+        });
+        self.specialist.summon_rules.0 = summons;
+        for unit in changed {
+            self.settle_entity_stats(unit);
+        }
+    }
+
+    pub(super) fn settle_summon_fall(&mut self, fallen: &super::fight::FallenBody) {
+        let rules = &self.specialist.summon_rules.0;
+        if let Some((summon, ability, center)) = rules
+            .iter()
+            .find(|summon| summon.unit == fallen.body)
+            .and_then(|summon| Some((*summon, summon.on_death?, fallen.pos?)))
+        {
+            let level = self.carried_level(summon.owner, ability);
+            if level > 0 {
+                match ability {
+                    AbilityId::FROST_BLAST => {
+                        self.frost_blast_at(summon.owner, usize::from(level - 1), center, None)
+                    }
+                    _ => unreachable!("unhandled summon death ability"),
+                }
+            }
+        }
+        let mut dependents: Vec<_> = self
+            .specialist
+            .summon_rules
+            .0
+            .iter()
+            .filter(|summon| {
+                summon.bound_target == Some(fallen.body) || summon.bound_target == Some(fallen.root)
+            })
+            .map(|summon| summon.unit)
+            .collect();
+        dependents.sort_unstable();
+        for unit in dependents {
+            self.despawn(unit);
+        }
     }
 
     /// Variant of [`Self::spawn_timed_summon`] that captures an explosion radius on creation.

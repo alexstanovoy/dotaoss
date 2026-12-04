@@ -177,7 +177,7 @@ impl World {
             .lv_int(owner, &PLAGUE_WARD_V.ward_gold_bounty_max, level)
             .max(gold_min);
 
-        let ward = self.spawn_timed_summon(
+        let ward = self.spawn_summon_with(
             owner,
             Ab::PLAGUE_WARD,
             &PLAGUE_WARD_UNIT,
@@ -185,6 +185,10 @@ impl World {
             duration_ticks,
             None,
             MAX_PLAGUE_WARDS_PER_OWNER,
+            super::spawn::SummonSpec {
+                initial_intent: super::spawn::SummonIntent::NearbyEnemy,
+                ..Default::default()
+            },
         );
         self.stat_bonus.insert(
             ward,

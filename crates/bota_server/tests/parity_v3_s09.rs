@@ -866,7 +866,6 @@ fn shard_split_earth_marks_the_pending_echo_for_both_teams() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn killing_a_warlock_imp_with_laguna_blade_does_not_detonate_it() {
     let mut game = Match::duel(HeroId::WARLOCK, HeroId::LINA);
     game.cheat(0, Cheat::AllVision { on: true });

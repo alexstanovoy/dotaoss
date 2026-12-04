@@ -421,7 +421,7 @@ fn eldritch_summoning_innate_spawns_bounded_exploding_imps_and_respects_break() 
         .map(|s| s.entity)
         .expect("Eldritch Summoning must spawn Minor Imp when bonded enemy dies");
 
-    // Killing the Imp explodes for Magical damage in 400u radius, with 50% reduction on creeps.
+    // An enemy kill defuses the Imp.
     let bystander = fx.world.spawn_unit(
         &bota_core::MELEE_CREEP,
         Team::Dire,
@@ -431,22 +431,17 @@ fn eldritch_summoning_innate_spawns_bounded_exploding_imps_and_respects_break() 
         },
     );
     fx.world.refresh_stats();
-    let hero_hp0 = fx.hp(fx.foe).to_int();
-    let creep_hp0 = fx.hp(bystander).to_int();
     fx.world.kill_by_hp_removal(fx.foe, imp);
+    assert!(
+        fx.world.hits.iter().all(|hit| hit.inflictor
+            != Some(bota_proto::Inflictor::Ability(
+                AbilityId::ELDRITCH_SUMMONING
+            ))),
+        "an enemy kill must defuse the Imp"
+    );
     fx.step(1);
-    let hero_dmg = hero_hp0 - fx.hp(fx.foe).to_int();
-    let creep_dmg = creep_hp0 - fx.hp(bystander).to_int();
-    assert!(
-        hero_dmg > 0,
-        "Minor Imp death explosion must damage nearby enemies"
-    );
-    assert!(
-        creep_dmg > 0 && creep_dmg < hero_dmg,
-        "Minor Imp explosion must deal 50% reduced damage to creeps (hero={hero_dmg}, creep={creep_dmg})"
-    );
 
-    // P1 #1: Minor Imp TimedLife expiry also triggers its explosion!
+    // Expiry still detonates. Its blast deals reduced damage to creeps.
     let timed_imp = fx.world.spawn_warlock_imp(fx.hero, foe_pos);
     if let Some(mods) = fx.world.modifiers.get_mut(timed_imp) {
         for m in &mut mods.0 {
@@ -456,6 +451,7 @@ fn eldritch_summoning_innate_spawns_bounded_exploding_imps_and_respects_break() 
         }
     }
     let hero_hp_exp = fx.hp(fx.foe);
+    let creep_hp_exp = fx.hp(bystander);
     fx.step(2);
     assert!(
         !fx.world.alive(timed_imp),
@@ -465,6 +461,9 @@ fn eldritch_summoning_innate_spawns_bounded_exploding_imps_and_respects_break() 
         fx.hp(fx.foe) < hero_hp_exp,
         "Minor Imp TimedLife expiry must trigger its explosion"
     );
+
+    let creep_damage = creep_hp_exp - fx.hp(bystander);
+    assert!(creep_damage > Fixed::ZERO && creep_damage < hero_hp_exp - fx.hp(fx.foe));
 
     // Cap enforcement: spawning more than MAX_WARLOCK_IMPS_PER_OWNER evicts oldest FIFO.
     for _ in 0..(MAX_WARLOCK_IMPS_PER_OWNER + 4) {

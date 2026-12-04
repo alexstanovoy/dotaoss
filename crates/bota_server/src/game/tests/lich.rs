@@ -473,11 +473,22 @@ fn shard_ice_spire_and_chain_frost_bounces_unlimited_and_on_death_talents() {
         "Ice Spire must apply slow aura to nearby enemies"
     );
 
-    // Cast Frost Shield (slot 1) on Ice Spire, then Chain Frost (slot 5) on Ice Spire:
-    // hitting the shielded Ice Spire triggers a Frost Shield pulse and bounces to `f.foe` and back!
+    // Frost Shield can heal the pip that Chain Frost spends when it bounces off the spire.
     f.cast(0, 1, Target::Unit(wire_id(spire)));
     f.step(10);
     assert!(f.has_effect(spire, EffectId::LICH_FROST_SHIELD));
+
+    let full = f.hp(spire);
+    let pip = Fixed::from_int(bota_core::QUARTERS_A_PIP);
+    f.world.change_pips(
+        spire,
+        -bota_core::QUARTERS_A_PIP,
+        f.hero,
+        Inflictor::Ability(AbilityId::CHAIN_FROST),
+    );
+    assert_eq!(f.hp(spire), full - pip);
+    f.world.pulse_frost_shield(spire, Some(f.hero), 0);
+    assert_eq!(f.hp(spire), full);
 
     let foe_hp0 = f.hp(f.foe);
     f.cast(0, 5, Target::Unit(wire_id(spire)));

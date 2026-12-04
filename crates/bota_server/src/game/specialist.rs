@@ -1,7 +1,7 @@
 //! Shared state and lifecycle operations for heroes with dynamic bodies.
 
 use bota_core::{Odds, item_def, kind_def, rules, ticks_of_ms};
-use bota_proto::{AbilityId, Fixed, Inflictor, ItemId, SlotId, Team, UnitKind};
+use bota_proto::{AbilityId, Fixed, Inflictor, ItemId, SlotId, Team, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 
@@ -87,6 +87,9 @@ impl InventoryRole {
 
     fn copy_stack(self, mut stack: ItemStack) -> Option<ItemStack> {
         if self == Self::DoubleClonedCDs && !copyable_by_double(stack.id) {
+            return None;
+        }
+        if self == Self::CloneMirroredCDs && stack.id == ItemId::BOTTLE {
             return None;
         }
         stack.cooldown = if self == Self::DoubleClonedCDs
@@ -208,6 +211,8 @@ pub struct SpecialistState {
     prd_items: Vec<(u32, Entity)>,
     illusion_serials: Vec<((SlotId, AbilityId), u32)>,
     overlord: OverlordRanks,
+    recent_meepo_earners: MeepoEarners,
+    pub(super) summon_rules: SummonRules,
 }
 
 /// The neutral ability ranks Helm of the Overlord raised on the creeps it dominates, slot by slot
@@ -219,6 +224,49 @@ struct OverlordRanks {
     raised: Vec<(Entity, Vec<(AbilityId, u8)>)>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0x02)]
+struct MeepoEarners(Vec<MeepoEarner>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+struct MeepoEarner {
+    main: Entity,
+    body: Entity,
+    tick: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+pub(crate) enum SummonMirror {
+    #[default]
+    #[state_hash(tag = 0)]
+    None,
+    #[state_hash(tag = 1)]
+    Concealment,
+    #[state_hash(tag = 2)]
+    Pace,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+pub(crate) struct SummonOverlay {
+    pub hides: bool,
+    pub true_sight_immune: bool,
+    pub pace: Option<Fixed>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(crate) struct SummonRule {
+    pub unit: Entity,
+    pub owner: Entity,
+    pub on_death: Option<AbilityId>,
+    pub bound_target: Option<Entity>,
+    pub mirror: SummonMirror,
+    pub overlay: SummonOverlay,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[state_hash(ext = 0x03)]
+pub(crate) struct SummonRules(pub Vec<SummonRule>);
+
 impl SpecialistState {
     pub fn is_idle(&self) -> bool {
         let Self {
@@ -229,6 +277,8 @@ impl SpecialistState {
             prd_items,
             illusion_serials,
             overlord,
+            recent_meepo_earners,
+            summon_rules,
         } = self;
         death_groups.is_empty()
             && substitutions.is_empty()
@@ -237,6 +287,8 @@ impl SpecialistState {
             && prd_items.is_empty()
             && illusion_serials.is_empty()
             && overlord.raised.is_empty()
+            && recent_meepo_earners.0.is_empty()
+            && summon_rules.0.is_empty()
     }
 
     pub(super) fn settle_substitution_stats(
@@ -254,6 +306,17 @@ impl SpecialistState {
                 stats.invulnerable = true;
                 stats.out_of_world = true;
                 stats.phased = true;
+            }
+        }
+        for summon in &self.summon_rules.0 {
+            if only.is_none_or(|entities| entities.binary_search(&summon.unit).is_ok())
+                && let Some(stats) = stats.get_mut_untracked(summon.unit)
+            {
+                stats.hides |= summon.overlay.hides;
+                stats.true_sight_immune |= summon.overlay.true_sight_immune;
+                if let Some(pace) = summon.overlay.pace {
+                    stats.move_speed = pace;
+                }
             }
         }
     }
@@ -1433,7 +1496,14 @@ fn sync_mirrored_inventory(
     let Some(source) = inventory.get(main) else {
         return;
     };
-    let desired = std::array::from_fn(|at| source.slots.get(at).copied().flatten());
+    let desired = std::array::from_fn(|at| {
+        source
+            .slots
+            .get(at)
+            .copied()
+            .flatten()
+            .filter(|stack| stack.id != ItemId::BOTTLE)
+    });
     let scroll = source.town_portal;
     if let Some(bag) = inventory.get_mut(unit) {
         sync_mirrored_slots(&mut bag.slots, desired);
@@ -1451,9 +1521,8 @@ fn same_stack(old: ItemStack, new: ItemStack) -> bool {
     (old.id, old.owner, old.bought_tick) == (new.id, new.owner, new.bought_tick)
 }
 
-/// A mirrored copy follows its source's shared state: charges, level, wards, a bottled rune. Its
-/// cooldown and attribute are the body's own, as each Meepo switches its own Power Treads; a fresh
-/// copy starts on the source's attribute.
+/// A mirrored copy follows its source's shared item state. Its attribute and cooldown
+/// are stored on the body.
 fn sync_mirrored_stack(old: Option<ItemStack>, source: Option<ItemStack>) -> Option<ItemStack> {
     let source = source?;
     let mut stack = old
@@ -1642,6 +1711,10 @@ impl World {
         if !matches!(reason, TeardownReason::Despawn | TeardownReason::Reset) {
             return false;
         }
+        self.specialist
+            .summon_rules
+            .0
+            .retain(|summon| summon.unit != unit);
         self.teardown_specialist_kits(unit);
         self.hero_body_role.remove(unit);
         self.illusion_prd_serial.remove(unit);
@@ -1718,6 +1791,56 @@ impl World {
             .iter()
             .filter(move |(_, group)| group.main == main)
             .flat_map(|(_, group)| group.members.iter().copied())
+    }
+
+    pub(crate) fn prune_meepo_earners(&mut self, retiring: Option<Entity>) {
+        let window = bota_core::heroes::meepo::data::MEEPO_DIVIDED_WE_STAND
+            .value("xp_penalty_time")
+            .first()
+            .secs()
+            .ticks();
+        let cutoff = self.tick.saturating_sub(window);
+        self.specialist.recent_meepo_earners.0.retain(|record| {
+            record.tick >= cutoff && retiring != Some(record.main) && retiring != Some(record.body)
+        });
+    }
+
+    pub(crate) fn meepo_experience_divisor(
+        &mut self,
+        main: Entity,
+        at: Vec2,
+        guaranteed: Option<Entity>,
+    ) -> i32 {
+        if self.carried_level(main, AbilityId::DIVIDED_WE_STAND) == 0 {
+            return 1;
+        }
+        let bodies = self.meepo_bodies(main);
+        let near = rules::units(rules::XP_RADIUS);
+        for body in bodies {
+            if guaranteed != Some(body) && self.pos(body).is_none_or(|pos| !pos.within(at, near)) {
+                continue;
+            }
+            let earners = &mut self.specialist.recent_meepo_earners.0;
+            if let Some(record) = earners
+                .iter_mut()
+                .find(|entry| entry.main == main && entry.body == body)
+            {
+                record.tick = self.tick;
+            } else {
+                earners.push(MeepoEarner {
+                    main,
+                    body,
+                    tick: self.tick,
+                });
+            }
+        }
+        self.specialist
+            .recent_meepo_earners
+            .0
+            .iter()
+            .filter(|entry| entry.main == main)
+            .count()
+            .max(1) as i32
     }
 
     /// Joins one more body to `main`'s linked death, by the rules a group is registered by.

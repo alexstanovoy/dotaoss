@@ -16,10 +16,13 @@ pub const ICE_SPIRE_UNIT: UnitDef = UnitDef {
     max_hp: 4 * QUARTERS_A_PIP,
     hit_count: Some(HitCount::pips(false)),
     hides: false,
-    day_vision: 300,
-    night_vision: 300,
-    bounty_gold: GoldRange::exactly(0),
-    bounty_xp: 0,
+    day_vision: crate::unit_data::LICH_ICE_SPIRE_UNIT.first("VisionDaytimeRange").int(),
+    night_vision: crate::unit_data::LICH_ICE_SPIRE_UNIT.first("VisionNighttimeRange").int(),
+    bounty_gold: GoldRange::new(
+        crate::unit_data::LICH_ICE_SPIRE_UNIT.first("BountyGoldMin").int(),
+        crate::unit_data::LICH_ICE_SPIRE_UNIT.first("BountyGoldMax").int(),
+    ),
+    bounty_xp: crate::unit_data::LICH_ICE_SPIRE_UNIT.first("BountyXP").int(),
     ..OBSERVER_WARD
 };
 
@@ -62,3 +65,18 @@ const EFFECTS: &[EffectDef] = &[
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);
+
+#[cfg(test)]
+#[test]
+fn ice_spire_rewards_and_vision_follow_its_unit_row() {
+    let row = crate::unit_data::LICH_ICE_SPIRE_UNIT;
+    for (field, actual) in [
+        ("VisionDaytimeRange", ICE_SPIRE_UNIT.day_vision),
+        ("VisionNighttimeRange", ICE_SPIRE_UNIT.night_vision),
+        ("BountyGoldMin", ICE_SPIRE_UNIT.bounty_gold.min),
+        ("BountyGoldMax", ICE_SPIRE_UNIT.bounty_gold.max),
+        ("BountyXP", ICE_SPIRE_UNIT.bounty_xp),
+    ] {
+        assert_eq!(actual, row.first(field).int(), "{} {field}", row.key);
+    }
+}

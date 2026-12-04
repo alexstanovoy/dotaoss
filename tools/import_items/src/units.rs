@@ -1,16 +1,27 @@
-//! Numeric rows of the units bota builds from `npc_units.txt` besides heroes, lane creeps and
-//! Roshan: the courier and the two wards, whose pip health is their `StatusHealth`, and the
-//! summons whose spell sets only some of their numbers (Invoker's Forged Spirit).
+//! Numeric unit rows used by the simulator outside the hero, creep and boss tables.
 use std::path::Path;
 
 /// Each row's constant and the unit it is read from.
-const UNITS: [(&str, &str); 4] = [
+const UNITS: &[(&str, &str)] = &[
     ("COURIER_UNIT", "npc_dota_courier"),
     ("OBSERVER_WARD_UNIT", "npc_dota_observer_wards"),
     ("SENTRY_WARD_UNIT", "npc_dota_sentry_wards"),
     (
         "INVOKER_FORGED_SPIRIT_UNIT",
         "npc_dota_invoker_forged_spirit",
+    ),
+    ("LICH_ICE_SPIRE_UNIT", "npc_dota_lich_ice_spire"),
+    ("UNDYING_TOMBSTONE_1_UNIT", "npc_dota_unit_tombstone1"),
+    ("UNDYING_TOMBSTONE_2_UNIT", "npc_dota_unit_tombstone2"),
+    ("UNDYING_TOMBSTONE_3_UNIT", "npc_dota_unit_tombstone3"),
+    ("UNDYING_TOMBSTONE_4_UNIT", "npc_dota_unit_tombstone4"),
+    (
+        "UNDYING_TOMBSTONE_ZOMBIE_UNIT",
+        "npc_dota_unit_undying_zombie",
+    ),
+    (
+        "ELDER_TITAN_ANCESTRAL_SPIRIT_UNIT",
+        "npc_dota_elder_titan_ancestral_spirit",
     ),
 ];
 
@@ -23,12 +34,19 @@ pub fn table(dota: Option<&Path>) -> Result<String, String> {
          //! Read from {}.\nuse crate::{{Dec, ScriptData}};\n",
         package.build
     );
-    for (constant, key) in UNITS {
+    for &(constant, key) in UNITS {
         let unit = units
             .get("DOTAUnits")
             .and_then(|root| root.get(key))
             .ok_or(format!("npc_units.txt: no {key}"))?;
         crate::emit::script_row(&mut out, constant, key, unit)?;
     }
+    let items = package.kv("scripts/npc/items.txt")?;
+    let key = "item_tidehunter_fish";
+    let row = items
+        .get("DOTAAbilities")
+        .and_then(|root| root.get(key))
+        .ok_or("items.txt: no item_tidehunter_fish")?;
+    crate::emit::script_row(&mut out, "TIDEHUNTER_FISH_ITEM", key, row)?;
     Ok(out)
 }

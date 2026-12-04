@@ -238,7 +238,6 @@ fn pass_scepter_to_bear(scenario: &mut Match) {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lone_druid_scepter_puts_the_item_on_six_second_cooldown_when_given_to_bear() {
     let mut scenario = lone_druid_with_bear();
     pass_scepter_to_bear(&mut scenario);

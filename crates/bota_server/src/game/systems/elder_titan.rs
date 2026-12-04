@@ -28,7 +28,6 @@ pub struct AstralSpirit {
     pub ticks_left: u16,
     pub returning: bool,
     pub stomping: bool,
-    pub return_step: Fixed,
     pub return_ticks: u16,
     pub radius: i32,
     pub pass_damage: i32,
@@ -357,12 +356,11 @@ impl World {
         let duration = self
             .lv_ticks(caster, &data.spirit_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let speed = self.lv_int(caster, &data.speed, idx).max(1);
         if self.elder_titan.spirits.len() >= MAX_ET_RECORDS {
             let oldest = self.elder_titan.spirits.remove(0);
             self.despawn(oldest.unit);
         }
-        let unit = self.spawn_timed_summon(
+        let unit = self.spawn_summon_with(
             caster,
             AbilityId::ANCESTRAL_SPIRIT,
             &bota_core::heroes::elder_titan::ASTRAL_SPIRIT_UNIT,
@@ -370,6 +368,10 @@ impl World {
             0,
             None,
             1,
+            super::spawn::SummonSpec {
+                mirror: crate::game::specialist::SummonMirror::Pace,
+                ..Default::default()
+            },
         );
         if self.drafted_kits.enabled {
             self.abilities.insert(
@@ -392,7 +394,6 @@ impl World {
             ticks_left: duration,
             returning: false,
             stomping: false,
-            return_step: Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32),
             return_ticks: (30 * rules::TICKS_PER_SECOND) as u16,
             radius,
             pass_damage,
@@ -687,7 +688,11 @@ impl World {
             return true;
         }
         let home = self.pos(spirit.caster).unwrap_or(at);
-        let next = move_towards(at, home, spirit.return_step);
+        let speed = self
+            .stats
+            .get(spirit.unit)
+            .map_or(Fixed::ZERO, |stats| stats.move_speed);
+        let next = move_towards(at, home, bota_core::per_tick(speed));
         if next == home || spirit.return_ticks == 0 {
             self.scan_astral_spirit_touches(spirit, next);
             self.despawn(spirit.unit);

@@ -490,7 +490,6 @@ fn fire_brewling_attack_speed(brawler: u8) -> i32 {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn fire_brewling_gains_brewmasters_fire_stance_attack_speed() {
     let without = fire_brewling_attack_speed(0);
     let with = fire_brewling_attack_speed(4);
@@ -665,7 +664,6 @@ fn objurgation_barriers_stack_instead_of_replacing() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn objurgation_scepter_trigger_refreshes_on_death() {
     let mut game = Match::duel(HeroId::OBSIDIAN_DESTROYER, HeroId::AXE);
     game.place(1, east(3000));
@@ -716,7 +714,6 @@ fn objurgation_scepter_trigger_refreshes_on_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn demon_zeal_reaches_a_conjure_image_made_after_the_cast() {
     let mut game = Match::duel(HeroId::TERRORBLADE, HeroId::AXE);
     game.place(1, east(3000));
