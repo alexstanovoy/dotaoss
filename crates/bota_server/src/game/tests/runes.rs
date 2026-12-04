@@ -5,11 +5,7 @@
 //! and ticks, and reads what a side's view tells. The game clock is moved
 //! to the minute a test needs with [`step_at`].
 
-use bota_core::{
-    AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP,
-    HASTE_RUNE_SPEED, ILLUSION_DEALT_BP, ILLUSION_RANGED_TAKEN_BP, ModifierKind, POWER_ROTATION,
-    SHIELD_RUNE_TICKS, WATER_RUNE_HP, WATER_RUNE_MANA, map_of, rules,
-};
+use bota_core::{ModifierKind, POWER_ROTATION, map_of, rules};
 use bota_proto::{
     AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, ItemId, MapId, ObjectiveSet, Order,
     Pick, RuneKind, RuneSet, SlotId, StatusFlags, Target, Team, Vec2,
@@ -847,26 +843,20 @@ fn a_water_rune_mends_forty_health_and_eighty_mana_at_once() {
     let stats = *world.stats.get(taker).expect("stats");
     world.health.get_mut(taker).expect("hp").hp = fraction(stats.max_hp, 1, 2);
     world.mana.get_mut(taker).expect("mana").mana = fraction(stats.max_mana, 1, 2);
-    let (hp, mana) = (
-        world.health.get(taker).expect("hp").hp,
-        world.mana.get(taker).expect("mana").mana,
-    );
-    world.step();
-    let gained = |now: Fixed, then: Fixed| (now - then).to_int();
-    let regen_hp = stats.hp_regen.to_int() + 1;
-    let regen_mana = stats.mana_regen.to_int() + 1;
-    let now_hp = world.health.get(taker).expect("hp").hp;
-    let now_mana = world.mana.get(taker).expect("mana").mana;
-    assert!(
-        (WATER_RUNE_HP..=WATER_RUNE_HP + regen_hp).contains(&gained(now_hp, hp)),
-        "forty health: {}",
-        gained(now_hp, hp)
-    );
-    assert!(
-        (WATER_RUNE_MANA..=WATER_RUNE_MANA + regen_mana).contains(&gained(now_mana, mana)),
-        "eighty mana: {}",
-        gained(now_mana, mana)
-    );
+    let events = world.step();
+    let mended: Vec<(i32, i32)> = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Healed {
+                target,
+                amount,
+                mana,
+                ..
+            } if target == wire_id(taker) => Some((amount, mana)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(mended, [(40, 80)], "forty health and eighty mana at once");
 }
 
 #[test]
@@ -936,18 +926,18 @@ fn a_haste_rune_sets_the_speed_to_550_for_22_seconds_and_nothing_slows_below_it(
     world.settle();
     assert_eq!(
         world.stats.get(taker).expect("stats").move_speed.to_int(),
-        HASTE_RUNE_SPEED
+        550
     );
     put_on(&mut world, taker, ModifierKind::Slowed { pct: 60 }, 600);
     world.settle();
     assert_eq!(
         world.stats.get(taker).expect("stats").move_speed.to_int(),
-        HASTE_RUNE_SPEED,
+        550,
         "a slow cannot take it lower"
     );
     run(&mut world, 22 * rules::TICKS_PER_SECOND);
     assert!(!carries(&world, taker, ModifierKind::RuneHaste));
-    assert!(world.stats.get(taker).expect("stats").move_speed.to_int() < HASTE_RUNE_SPEED);
+    assert!(world.stats.get(taker).expect("stats").move_speed.to_int() < 550);
 }
 
 #[test]
@@ -958,15 +948,9 @@ fn an_amplify_damage_rune_adds_eighty_percent_of_base_damage_and_fifteen_percent
     world.step();
     world.settle();
     let after = *world.stats.get(taker).expect("stats");
-    assert_eq!(
-        after.damage,
-        before.damage + before.damage * AMPLIFY_DAMAGE_PCT / 100
-    );
-    assert_eq!(
-        after.magic_amp_bp,
-        before.magic_amp_bp + AMPLIFY_SPELL_AMP_BP
-    );
-    assert_eq!(after.pure_amp_bp, before.pure_amp_bp + AMPLIFY_SPELL_AMP_BP);
+    assert_eq!(after.damage, before.damage + before.damage * 80 / 100);
+    assert_eq!(after.magic_amp_bp, before.magic_amp_bp + 1_500);
+    assert_eq!(after.pure_amp_bp, before.pure_amp_bp + 1_500);
     run(&mut world, 45 * rules::TICKS_PER_SECOND);
     assert!(!carries(&world, taker, ModifierKind::RuneAmplifyDamage));
     assert_eq!(world.stats.get(taker).expect("stats").damage, before.damage);
@@ -980,14 +964,8 @@ fn an_arcane_rune_cuts_cooldowns_a_quarter_and_mana_costs_thirty_percent() {
     world.step();
     world.settle();
     let stats = *world.stats.get(taker).expect("stats");
-    assert_eq!(
-        stats.cooldown_rate_bp,
-        rules::NOMINAL_BP - ARCANE_COOLDOWN_CUT_BP
-    );
-    assert_eq!(
-        stats.mana_cost_rate_bp,
-        rules::NOMINAL_BP - ARCANE_MANA_CUT_BP
-    );
+    assert_eq!(stats.cooldown_rate_bp, rules::NOMINAL_BP - 2_500);
+    assert_eq!(stats.mana_cost_rate_bp, rules::NOMINAL_BP - 3_000);
     let cut = world.mana_cost_of_raze(taker);
     assert_eq!(cut, base * 7 / 10, "a raze costs 70 percent of its mana");
     run(&mut world, 50 * rules::TICKS_PER_SECOND);
@@ -1015,22 +993,29 @@ fn a_regeneration_rune_mends_six_percent_a_second_damped_to_one_by_a_hero_and_en
     let mana = |world: &World| world.mana.get(taker).expect("mana").mana;
     let (hp0, mana0) = (hp(&world), mana(&world));
     run(&mut world, second);
-    let (gained_hp, gained_mana) = ((hp(&world) - hp0).to_int(), (mana(&world) - mana0).to_int());
-    let share = |max: Fixed, pct: i32| max.to_int() * pct / 100;
+    // Six percent of the pool a second on top of the hero's own regeneration, to the rounding of
+    // thirty Fixed steps (each of the two terms rounds apart).
+    let second_of = |own: Fixed, max: Fixed, pct: i32| {
+        own * Fixed::from_int(30) + max * Fixed::from_ratio(pct, 100)
+    };
+    let near = |got: Fixed, wanted: Fixed| (got - wanted).raw.abs() <= 3 * 30;
+    let (gained_hp, gained_mana) = (hp(&world) - hp0, mana(&world) - mana0);
+    let wanted_hp = second_of(stats.hp_regen, stats.max_hp, 6);
     assert!(
-        (share(stats.max_hp, 6)..=share(stats.max_hp, 6) + 4).contains(&gained_hp),
-        "six percent of the health a second: {gained_hp} of {}",
-        stats.max_hp.to_int()
+        near(gained_hp, wanted_hp),
+        "six percent of the health a second: {gained_hp:?} against {wanted_hp:?}"
     );
+    let wanted_mana = second_of(stats.mana_regen, stats.max_mana, 6);
     assert!(
-        (share(stats.max_mana, 6)..=share(stats.max_mana, 6) + 4).contains(&gained_mana),
-        "six percent of the mana a second: {gained_mana}"
+        near(gained_mana, wanted_mana),
+        "six percent of the mana a second: {gained_mana:?} against {wanted_mana:?}"
     );
     // A blow from a hero damps it to one percent for three seconds.
     world.push_hit(Some(enemy), taker, 20, DamageKind::Pure, None);
     world.step();
     let (hp1, mana1) = (hp(&world), mana(&world));
     run(&mut world, second);
+    let share = |max: Fixed, pct: i32| max.to_int() * pct / 100;
     let damped_hp = (hp(&world) - hp1).to_int();
     assert!(
         damped_hp <= share(stats.max_hp, 1) + 4,
@@ -1465,7 +1450,7 @@ fn a_shield_rune_takes_half_the_maximum_health_of_every_kind_of_damage_before_he
 #[test]
 fn a_shield_rune_runs_out_after_seventy_five_seconds() {
     let (mut world, taker) = took(&radiant_and_dire(), RuneKind::Shield);
-    run(&mut world, SHIELD_RUNE_TICKS - 5);
+    run(&mut world, 75 * rules::TICKS_PER_SECOND - 5);
     assert!(carries(&world, taker, ModifierKind::RuneShield { left: 0 }));
     run(&mut world, 10);
     assert!(!carries(
@@ -1496,9 +1481,9 @@ fn an_illusion_rune_makes_two_illusions_that_deal_35_percent_and_take_300_percen
         let stats = world.stats.get(illusion).expect("stats");
         assert_eq!(
             stats.physical_amp_bp,
-            rules::NOMINAL_BP * ILLUSION_DEALT_BP / rules::NOMINAL_BP
+            rules::NOMINAL_BP * 3_500 / rules::NOMINAL_BP
         );
-        assert_eq!(stats.damage_taken_bp, ILLUSION_RANGED_TAKEN_BP);
+        assert_eq!(stats.damage_taken_bp, 30_000);
         assert_ne!(
             world.pos(illusion),
             world.pos(taker),

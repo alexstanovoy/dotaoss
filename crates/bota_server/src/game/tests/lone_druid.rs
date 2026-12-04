@@ -1563,6 +1563,7 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
     bag.slots[7] = Some(bkb);
 
     kill(&mut fx, bear);
+    let stashed_from = fx.world.tick;
     fx.step(60 * tps);
     fx.world.abilities.get_mut(fx.hero).unwrap().slots[3].cooldown = 0;
     let reborn = cast_bear(&mut fx);
@@ -1579,9 +1580,11 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
         "cooldown_in_inventory item stayed paused in backpack"
     );
     let bkb_after = bag.slots[7].expect("bkb").cooldown;
-    assert!(
-        (88 * tps..=92 * tps).contains(&bkb_after),
-        "ordinary backpack item ticked at half rate, got {bkb_after}"
+    let stashed = fx.world.tick - stashed_from;
+    assert_eq!(
+        bkb_after,
+        120 * tps - stashed / 2,
+        "ordinary backpack item ticked at half rate over {stashed} ticks"
     );
 }
 

@@ -201,6 +201,22 @@ impl Arena {
     fn max_hp(&self, seat: usize) -> i32 {
         self.stats(seat).max_hp.to_int()
     }
+    /// What each mend of `seat`'s hero in the last tick was good for: health, then mana.
+    fn mended(&self, seat: usize) -> Vec<(i32, i32)> {
+        let hero = wire_id(self.heroes[seat]);
+        self.events
+            .iter()
+            .filter_map(|event| match event.kind() {
+                EventKind::Healed {
+                    target,
+                    amount,
+                    mana,
+                    ..
+                } if target == hero => Some((amount, mana)),
+                _ => None,
+            })
+            .collect()
+    }
     fn mana(&self, seat: usize) -> i32 {
         self.world
             .mana
@@ -411,24 +427,27 @@ fn mekansm_arcane_boots_and_greaves_restoration_rules() {
     a.give(1, "item_mekansm");
     a.set_pools(1, 25, 100);
     a.set_pools(2, 25, 100);
-    let (hp1, hp2) = (a.hp(1), a.hp(2));
     a.use_first(0);
     let exp = src_i("item_mekansm", "heal_amount");
-    assert!((exp..=exp + 2).contains(&(a.hp(1) - hp1)) && a.hp(2) - hp2 <= 1);
+    assert_eq!(a.mended(1), [(exp, 0)], "an ally mended by heal_amount");
+    assert_eq!(a.mended(2), [], "an enemy not at all");
     a.set_pools(1, 25, 100);
-    let before = a.hp(1);
     a.use_first(1);
-    assert!(a.hp(1) - before <= 1);
+    assert_eq!(a.mended(1), [], "the lockout keeps a second Mekansm off");
 
     let mut b = Arena::new();
     b.give(0, "item_arcane_boots");
     for s in 0..3 {
         b.set_pools(s, 100, 0);
     }
-    let (m1, m2) = (b.mana(1), b.mana(2));
     b.use_first(0);
     let exp = src_i("item_arcane_boots", "replenish_amount");
-    assert!((exp - 1..=exp + 1).contains(&(b.mana(1) - m1)) && b.mana(2) - m2 <= 1);
+    assert_eq!(
+        b.mended(1),
+        [(0, exp)],
+        "an ally replenished by replenish_amount"
+    );
+    assert_eq!(b.mended(2), [], "an enemy not at all");
     let ms = b.stats(0).move_speed;
     b.give(0, "item_boots");
     assert_eq!(b.stats(0).move_speed, ms);
@@ -870,10 +889,10 @@ fn shivas_wave_tracking_single_hit_status_resist_and_aura_pierce() {
     b.use_first(0);
     let slow = item_def(shiva).unwrap().modifiers[1].effect;
     assert!(b.wait_for(90, |x| x.has_effect(2, slow)));
-    assert_near(
-        b.effect(2, slow).unwrap().ticks_left.unwrap().into(),
-        (src_ticks("item_shivas_guard", "blast_debuff_duration") / 2).into(),
-        1,
+    // Half of `blast_debuff_duration` under 50% status resistance, whole on the tick it lands.
+    assert_eq!(
+        b.effect(2, slow).unwrap().ticks_left.unwrap(),
+        src_ticks("item_shivas_guard", "blast_debuff_duration") / 2,
     );
     let exp_ms = i64::from(speed.raw)
         * i64::from(100 + src_i("item_shivas_guard", "blast_movement_speed"))
@@ -1221,10 +1240,9 @@ fn crozier_restoration_reduction_redirection_overheal_and_regen() {
     a.set_pools(2, 25, 100);
     a.use_first(2);
     let requested = src_i("item_mekansm", "heal_amount");
-    assert_near(
-        a.healed(a.heroes[2], "item_mekansm").unwrap().0.into(),
-        (requested * (100 - src_i("item_crellas_crozier", "health_steal")) / 100).into(),
-        1,
+    assert_eq!(
+        a.healed(a.heroes[2], "item_mekansm").unwrap().0,
+        requested * (100 - src_i("item_crellas_crozier", "health_steal")) / 100,
     );
 
     let redirected = src_i("item_crellas_crozier", "active_health_steal");
@@ -1236,10 +1254,9 @@ fn crozier_restoration_reduction_redirection_overheal_and_regen() {
         };
         let (ctrl, _) = crozier_heal_trial(amplified, None, false);
         let (coll, healed) = crozier_heal_trial(amplified, None, true);
-        assert_near(
-            healed.unwrap().into(),
-            (requested * (100 + amp) * (100 - redirected) / 10_000).into(),
-            1,
+        assert_eq!(
+            healed.unwrap(),
+            requested * (100 + amp) * (100 - redirected) / 10_000,
         );
         assert_near(
             (coll - ctrl).into(),
@@ -1437,7 +1454,7 @@ fn crozier_ghost_form_shared_cooldown_and_same_tick_ordering() {
             && ui < hi
         {
             exercised = true;
-            assert_near(amt.into(), exp_heal.into(), 1);
+            assert_eq!(amt, exp_heal);
         }
     }
     assert!(exercised);
@@ -1709,9 +1726,8 @@ mod neutral_artifact_runtime {
         world.health.get(unit).expect("hp").hp.to_int()
     }
 
-    /// Health 200 pure spell damage from `source` takes off `target`.
+    /// Health 200 pure spell damage from `source` takes off `target`, as its damage event tells it.
     fn spell_damage(world: &mut World, source: Entity, target: Entity) -> i32 {
-        let before = hp(world, target);
         world.push_hit(
             Some(source),
             target,
@@ -1719,8 +1735,7 @@ mod neutral_artifact_runtime {
             DamageKind::Pure,
             Some(Inflictor::Ability(AbilityId::LAGUNA_BLADE)),
         );
-        run(world, 1);
-        before - hp(world, target)
+        super::super::hero_harness::damage_on(&world.advance_trusted(&[]), target)
     }
 
     /// Partisan's Brand raises spell damage on a player-controlled target by 7% and nothing
@@ -1745,16 +1760,10 @@ mod neutral_artifact_runtime {
             "attacks are not raised"
         );
         let branded = spell_damage(&mut world, rad, dire);
-        // A point either way is the tick's regeneration.
-        assert!(
-            (branded - plain_hero * 107 / 100).abs() <= 1,
-            "7% more on a hero: {plain_hero} then {branded}"
-        );
+        assert_eq!((plain_hero, plain_creep), (200, 200), "200 Pure");
+        assert_eq!(branded, 214, "7% more on a hero");
         let creep_branded = spell_damage(&mut world, rad, creep);
-        assert!(
-            (creep_branded - plain_creep).abs() <= 1,
-            "a lane creep is no player's: {plain_creep} then {creep_branded}"
-        );
+        assert_eq!(creep_branded, 200, "a lane creep is no player's");
     }
 
     /// Dandelion Amulet's 300 magic block scales with Dormant Curio Artifact Potency (+30% -> 390),
@@ -1854,10 +1863,10 @@ mod neutral_artifact_runtime {
         world.push_hit(Some(dire), rad, 20, DamageKind::Physical, None);
         run(&mut world, 1);
         let wait = toy_wait(&world, rad);
-        assert!(
-            (3 * bota_core::rules::TICKS_PER_SECOND - 2..=3 * bota_core::rules::TICKS_PER_SECOND)
-                .contains(&wait),
-            "an enemy hero's blow disables it for three seconds: {wait}"
+        assert_eq!(
+            wait,
+            3 * bota_core::rules::TICKS_PER_SECOND,
+            "an enemy hero's blow disables it for three seconds"
         );
         world.set_order(dire, crate::game::UnitOrder::Stand);
         run(&mut world, 3 * bota_core::rules::TICKS_PER_SECOND);

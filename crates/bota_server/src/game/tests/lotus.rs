@@ -365,33 +365,22 @@ fn a_hero_eats_a_lotus_at_once_for_125_health_and_mana_and_waits_five_seconds_fo
     let stats = *world.stats.get(taker).expect("stats");
     world.health.get_mut(taker).expect("hp").hp = fraction(stats.max_hp, 1, 4);
     world.mana.get_mut(taker).expect("mana").mana = Fixed::ZERO;
-    let (hp, mana) = (
-        world.health.get(taker).expect("hp").hp,
-        world.mana.get(taker).expect("mana").mana,
-    );
     let eat = Order::Use {
         slot: ItemSlot(0),
         target: Target::None,
     };
-    advance_validated(&mut world, None, eat);
-    let gained = |world: &World| {
-        (
-            (world.health.get(taker).expect("hp").hp - hp).to_int(),
-            (world.mana.get(taker).expect("mana").mana - mana).to_int(),
-        )
-    };
-    let (got_hp, got_mana) = gained(&world);
-    assert!((125..=130).contains(&got_hp), "125 health: {got_hp}");
-    assert!((125..=130).contains(&got_mana), "125 mana: {got_mana}");
+    let events = advance_validated(&mut world, None, eat);
+    assert_eq!(
+        mended(&events, taker),
+        [(125, 125)],
+        "125 health and mana at once"
+    );
     assert_eq!(slot_of(&world, taker, 0).expect("one left").charges, 1);
     assert_eq!(
         world.validate_order(SlotId(0), None, &eat),
         Err(RejectReason::OnCooldown)
     );
-    run(
-        &mut world,
-        bota_core::ITEMS[ItemId::HEALING_LOTUS.0 as usize].cooldown,
-    );
+    run(&mut world, 5 * rules::TICKS_PER_SECOND);
     assert_eq!(world.validate_order(SlotId(0), None, &eat), Ok(()));
 }
 
@@ -434,7 +423,7 @@ fn a_great_lotus_mends_400_and_may_be_eaten_by_an_ally_within_reach() {
         Some(fresh_stack(ItemId::GREAT_HEALING_LOTUS, 1));
     world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(10);
     world.mana.get_mut(ally).expect("mana").mana = Fixed::ZERO;
-    advance_validated(
+    let events = advance_validated(
         &mut world,
         None,
         Order::Use {
@@ -442,10 +431,13 @@ fn a_great_lotus_mends_400_and_may_be_eaten_by_an_ally_within_reach() {
             target: Target::Unit(wire_id(ally)),
         },
     );
-    let hp = world.health.get(ally).expect("hp").hp.to_int();
     let mana = world.mana.get(ally).expect("mana").mana.to_int();
     let max = world.stats.get(ally).expect("stats").max_mana.to_int();
-    assert!((400..=440).contains(&hp), "400 health: {hp}");
+    let health: Vec<i32> = mended(&events, ally)
+        .into_iter()
+        .map(|(hp, _)| hp)
+        .collect();
+    assert_eq!(health, [400], "400 health");
     assert_eq!(mana, 400.min(max), "400 mana, to the pool's top");
 }
 
@@ -811,4 +803,24 @@ fn a_cheese_or_greater_lotuses_locked_against_combining_keep_royale_from_being_b
             "slot {locked_slot} unlocked: built"
         );
     }
+}
+
+/// What each mend of `unit` in `events` was good for: health, then mana.
+fn mended(events: &[Event], unit: Entity) -> Vec<(i32, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Fact {
+                kind:
+                    EventKind::Healed {
+                        target,
+                        amount,
+                        mana,
+                        ..
+                    },
+                ..
+            } if *target == wire_id(unit) => Some((*amount, *mana)),
+            _ => None,
+        })
+        .collect()
 }

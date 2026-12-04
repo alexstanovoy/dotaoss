@@ -128,10 +128,8 @@ fn a_ghost_scepter_turns_its_user_ethereal_for_four_seconds() {
     assert_eq!(def.cooldown, 22 * rules::TICKS_PER_SECOND);
     let (mut world, hero) = a_ghost();
     let left = ghost_form(&world, hero).expect("it wears Ghost Form");
-    assert!(
-        left > 4 * rules::TICKS_PER_SECOND - 3 && left <= 4 * rules::TICKS_PER_SECOND,
-        "{left}"
-    );
+    // Worn whole from the use's tick, one tick stepped since.
+    assert_eq!(left, 4 * rules::TICKS_PER_SECOND - 1);
     assert!(
         shown(&world, Some(Team::Radiant), hero)
             .effects
@@ -140,7 +138,7 @@ fn a_ghost_scepter_turns_its_user_ethereal_for_four_seconds() {
         "its side is told"
     );
     let wait = slot_of(&world, hero, 0).expect("carried").cooldown;
-    assert!(wait > 22 * rules::TICKS_PER_SECOND - 3, "{wait}");
+    assert_eq!(wait, 22 * rules::TICKS_PER_SECOND - 1);
     run(&mut world, left);
     assert_eq!(ghost_form(&world, hero), None, "and it runs out");
     assert!(!ethereal(&world, hero));

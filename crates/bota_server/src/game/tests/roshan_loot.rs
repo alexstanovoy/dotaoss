@@ -176,11 +176,15 @@ fn aegis_lifetime_begins_on_pickup_and_expiry_restores_the_current_pools() {
             .life,
         0
     );
+    let picked_by = world.tick;
     let (hero, slot) = take_aegis(&mut world);
-    let life = world.inventory.get(hero).expect("bag").slots[slot]
-        .expect("aegis")
-        .life;
-    assert!((300 * rules::TICKS_PER_SECOND - 5..=300 * rules::TICKS_PER_SECOND).contains(&life));
+    let held = world.inventory.get(hero).expect("bag").slots[slot].expect("aegis");
+    // Five minutes from the pickup, counted down since.
+    assert_eq!(
+        held.life + (world.tick - picked_by),
+        300 * rules::TICKS_PER_SECOND + 1,
+        "five minutes from the pickup on the order's tick"
+    );
     world.inventory.get_mut(hero).expect("bag").slots[slot]
         .as_mut()
         .expect("aegis")

@@ -701,10 +701,8 @@ fn a_skull_bashers_bash_stuns_for_its_duration() {
                 }
             );
             let left = stun.ticks_left.expect("it wears off");
-            assert!(
-                left + 1 >= ticks_of(1200) && left <= ticks_of(1200),
-                "{left}"
-            );
+            // 1.2 s, whole on the tick it lands.
+            assert_eq!(left, ticks_of(1200));
             return;
         }
     }

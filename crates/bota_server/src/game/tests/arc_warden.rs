@@ -1807,17 +1807,16 @@ fn tempest_double_copies_current_health_and_mana_instead_of_refilling() {
         .find(|d| d.main == fx.hero)
         .expect("Tempest Double spawned")
         .body;
-    let main_hp = fx.hp(fx.hero).to_int();
-    let double_hp = fx.hp(double).to_int();
-    let main_mp = fx.world.mana.get(fx.hero).unwrap().mana.to_int();
-    let double_mp = fx.world.mana.get(double).unwrap().mana.to_int();
-    assert!(
-        (double_hp - main_hp).abs() <= 5,
-        "Tempest Double must copy current HP ({main_hp}), got {double_hp}"
+    // Copied as they stood, then regenerated alike: the same body, the same stats.
+    assert_eq!(
+        fx.hp(double),
+        fx.hp(fx.hero),
+        "Tempest Double must copy current HP"
     );
-    assert!(
-        (double_mp - main_mp).abs() <= 5,
-        "Tempest Double must copy current MP ({main_mp}), got {double_mp}"
+    assert_eq!(
+        fx.world.mana.get(double).unwrap().mana,
+        fx.world.mana.get(fx.hero).unwrap().mana,
+        "Tempest Double must copy current MP"
     );
 }
 

@@ -158,11 +158,12 @@ fn a_blink_ordered_past_its_range_lands_at_its_clamp_without_walking_in() {
         world.step();
     }
     let to = world.transform.get(hero).expect("standing").pos;
-    let carried = (to - from).length_squared();
-    let max_raw = i64::from(max_range) << 16;
-    assert!(
-        carried <= max_raw * max_raw && carried > (max_raw - (64 << 16)).pow(2),
-        "it lands at full max_range {max_range} along the line, give or take a step back off closed ground"
+    // 7.39: "Blink no longer has an overshoot range": `blink_range` 1200 along the line.
+    assert_eq!(max_range, 1200);
+    assert_eq!(
+        to,
+        from + Vec2::from_ints(1200, 0),
+        "it lands at full max_range along the line"
     );
     let facing = world.transform.get(hero).expect("standing").facing;
     assert_eq!(
@@ -400,7 +401,9 @@ fn a_kaya_amplifies_a_raze_by_six_percent_and_a_second_one_adds_nothing() {
     let (bare, _) = raze_of_a_buyer(&[], creep);
     let (one, _) = raze_of_a_buyer(&[ItemId::KAYA], creep);
     let (two, _) = raze_of_a_buyer(&[ItemId::KAYA, ItemId::KAYA], creep);
-    assert!((one - bare * 106 / 100).abs() <= 1, "{one} of {bare}");
+    // A rank-one raze deals 85 (`shadowraze_damage`); a lane creep resists no magic.
+    assert_eq!(bare, 85);
+    assert_eq!(one, 90, "85 * 1.06 = 90.1");
     assert_eq!(two, one);
 }
 
@@ -419,9 +422,14 @@ fn a_kaya_amplifies_the_mana_a_clarity_mends_by_a_fifth() {
         world.stats.get(hero).expect("derived").mana_regen - walking
     };
     let (bare, kaya) = (drinking(&[]), drinking(&[ItemId::KAYA]));
-    assert!(bare > Fixed::ZERO, "the Clarity mends");
+    // `mana_regen` 6 a second, a fifth of a mana a tick, to the rounding of a Fixed raw unit.
     assert!(
-        (kaya.raw - bare.raw * 120 / 100).abs() <= 2,
+        (bare.raw - Fixed::from_ratio(6, 30).raw).abs() <= 1,
+        "the Clarity mends {bare:?}"
+    );
+    // 7.2 a second: to the rounding of two Fixed raw units (the fifth rounds up, then 1.2 times).
+    assert!(
+        (kaya.raw - Fixed::from_ratio(72, 300).raw).abs() <= 2,
         "{kaya:?} of {bare:?}"
     );
 }
@@ -461,7 +469,8 @@ fn an_item_and_what_is_built_of_it_count_once_the_better() {
     let (bare, _) = raze_of_a_buyer(&[], creep);
     let (world, hero) = carrying_world(&[ItemId::KAYA, ItemId::KAYA_AND_SANGE]);
     let (both, _) = raze_from(world, hero, creep);
-    assert!((both - bare * 110 / 100).abs() <= 1, "{both} of {bare}");
+    assert_eq!(bare, 85);
+    assert_eq!(both, 93, "85 * 1.10 = 93.5");
 }
 
 /// Items of different lineages each count: a Yasha and a Kaya and Sange, neither built of the
@@ -522,14 +531,9 @@ fn yasha_and_kaya_casts_a_raze_at_the_rate_models_pace() {
     };
     let ms = |ticks: u32| ticks * 1000 / rules::TICKS_PER_SECOND;
     let (bare, quick) = (ticks_to_land(&[]), ticks_to_land(&[ItemId::YASHA_AND_KAYA]));
-    assert!(
-        ms(bare).abs_diff(550) <= 1000 / rules::TICKS_PER_SECOND,
-        "{bare} ticks"
-    );
-    assert!(
-        ms(quick).abs_diff(440) <= 1000 / rules::TICKS_PER_SECOND,
-        "{quick} ticks"
-    );
+    // 0.55s is 16.5 ticks and 0.44s 13.2: the cast goes off on the 17th and the 14th tick of its
+    // point, the tick of the order its first.
+    assert_eq!((bare, quick), (17, 14), "{} and {} ms", ms(bare), ms(quick));
 }
 
 /// An Octarine Core cuts every cooldown its carrier starts by a fifth (`bonus_cooldown`; 7.42:
@@ -823,11 +827,11 @@ fn shawl_and_cloak_keep_out_their_share_of_the_magic_the_rest_let_through() {
     let bare = magic_taken(&[]);
     let cloak = magic_taken(&[ItemId::CLOAK]);
     let both = magic_taken(&[ItemId::SHAWL, ItemId::CLOAK]);
-    assert!((cloak - bare * 82 / 100).abs() <= 1, "{bare} then {cloak}");
-    assert!(
-        (both - bare * 82 * 90 / 10_000).abs() <= 1,
-        "{bare} then {both}"
-    );
+    // A level-one Shadow Fiend resists 27% (25% base, 0.125% for each of his 16 intelligence);
+    // a Cloak keeps out 18% of the rest, a Shawl 10% (`bonus_magical_armor`).
+    assert_eq!(bare, 292, "400 * 73%");
+    assert_eq!(cloak, 239, "400 * 73% * 82% = 239.44");
+    assert_eq!(both, 215, "400 * 73% * 82% * 90% = 215.496");
     assert_eq!(
         bota_core::resist_both(2500, 1800),
         3850,

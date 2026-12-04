@@ -158,7 +158,7 @@ fn a_thrown_grenade_flies_bursts_slows_and_burns_five_times_then_lifts() {
             let them = shown(&world, Some(Team::Radiant), enemy);
             assert_eq!(
                 i64::from(them.move_speed.raw),
-                i64::from(speed.raw) * i64::from(100 - grenade().slow_pct) / 100,
+                i64::from(speed.raw) * 85 / 100,
                 "slowed by 15% once it landed"
             );
             assert_ne!(them.statuses.bits & StatusFlags::SLOWED, 0);
@@ -172,9 +172,10 @@ fn a_thrown_grenade_flies_bursts_slows_and_burns_five_times_then_lifts() {
         }
         events.extend(world.advance_trusted(&[]));
     }
-    assert!(
-        (13..=15).contains(&flew),
-        "500 units at 1100 a second is fourteen ticks in the air, not {flew}"
+    // 500 / 1100 of a second is 13.6 ticks: the grenade lands on the fourteenth.
+    assert_eq!(
+        flew, 14,
+        "500 units at 1100 a second is fourteen ticks in the air"
     );
     assert!(
         world.health.get(hero).expect("standing").hp <= hp - Fixed::from_int(74),

@@ -44,10 +44,10 @@ fn blink_dagger_and_swift_blink_clamp_to_full_range_and_update_facing() {
     let aim = from + Vec2::from_ints(1500, 0);
     assert!(world.blink_to(hero, Target::Pos(aim), 1200));
     let landed = world.pos(hero).expect("landed");
-    let moved = dist_units(from, landed);
-    assert!(
-        (moved - 1200).abs() <= 1,
-        "over-range Blink Dagger must land at 1200u, got {moved}u"
+    assert_eq!(
+        landed,
+        from + Vec2::from_ints(1200, 0),
+        "over-range Blink Dagger must land at 1200u"
     );
     assert_eq!(
         world.transform.get(hero).expect("tf").facing,
@@ -64,10 +64,10 @@ fn blink_dagger_and_swift_blink_clamp_to_full_range_and_update_facing() {
     world.seats[0].item_clocks.clear();
     assert!(world.use_item(hero, 0, Target::Pos(aim2), &mut events));
     let landed2 = world.pos(hero).expect("landed2");
-    let moved2 = dist_units(from2, landed2);
-    assert!(
-        (moved2 - 1400).abs() <= 1,
-        "over-range Blink + Aether Lens must land at 1400u, got {moved2}u"
+    assert_eq!(
+        landed2,
+        from2 + Vec2::from_ints(0, 1400),
+        "over-range Blink + Aether Lens must land at 1400u"
     );
     assert_eq!(
         world.transform.get(hero).expect("tf").facing,
@@ -83,10 +83,10 @@ fn blink_dagger_and_swift_blink_clamp_to_full_range_and_update_facing() {
     let s_from = w2.pos(h2).expect("pos");
     let s_aim = s_from + Vec2::from_ints(1600, 0);
     assert!(w2.use_item(h2, 0, Target::Pos(s_aim), &mut Vec::new()));
-    let s_moved = dist_units(s_from, w2.pos(h2).expect("landed"));
-    assert!(
-        (s_moved - 1200).abs() <= 1,
-        "over-range Swift Blink must land at 1200u, got {s_moved}u"
+    assert_eq!(
+        w2.pos(h2).expect("landed"),
+        s_from + Vec2::from_ints(1200, 0),
+        "over-range Swift Blink must land at 1200u"
     );
 }
 
@@ -101,9 +101,9 @@ fn hero_creep_separation_uses_bound_sum_while_preserving_hero_hero_and_creep_cre
     w_melee.set_order(melee, UnitOrder::Stand);
     run(&mut w_melee, 30);
     let d_melee = dist_units(w_melee.pos(hero).unwrap(), w_melee.pos(melee).unwrap());
-    assert!(
-        (39..=44).contains(&d_melee),
-        "Hero vs Melee Creep separation must settle at ~40u (24+16), got {d_melee}u"
+    assert_eq!(
+        d_melee, 40,
+        "Hero vs Melee Creep separation must settle at 40u (24+16)"
     );
 
     // Hero vs Ranged Creep: separates to 24 + 8 = 32u (NOT 27 + 18 = 45u).
@@ -115,9 +115,9 @@ fn hero_creep_separation_uses_bound_sum_while_preserving_hero_hero_and_creep_cre
     w_ranged.set_order(ranged, UnitOrder::Stand);
     run(&mut w_ranged, 30);
     let d_ranged = dist_units(w_ranged.pos(hero).unwrap(), w_ranged.pos(ranged).unwrap());
-    assert!(
-        (31..=36).contains(&d_ranged),
-        "Hero vs Ranged Creep separation must settle at ~32u (24+8), got {d_ranged}u"
+    assert_eq!(
+        d_ranged, 32,
+        "Hero vs Ranged Creep separation must settle at 32u (24+8)"
     );
 
     // Hero vs Hero: preserves 27 + 27 = 54u.
@@ -129,10 +129,7 @@ fn hero_creep_separation_uses_bound_sum_while_preserving_hero_hero_and_creep_cre
     w_hh.set_order(h2, UnitOrder::Stand);
     run(&mut w_hh, 30);
     let d_hh = dist_units(w_hh.pos(h1).unwrap(), w_hh.pos(h2).unwrap());
-    assert!(
-        (53..=58).contains(&d_hh),
-        "Hero vs Hero separation must remain ~54u (27+27), got {d_hh}u"
-    );
+    assert_eq!(d_hh, 54, "Hero vs Hero separation must remain 54u (27+27)");
 
     // Melee Creep vs Melee Creep: preserves 36 + 36 = 72u.
     let mut w_cc = World::new();
@@ -143,9 +140,9 @@ fn hero_creep_separation_uses_bound_sum_while_preserving_hero_hero_and_creep_cre
     w_cc.set_order(c2, UnitOrder::Stand);
     run(&mut w_cc, 30);
     let d_cc = dist_units(w_cc.pos(c1).unwrap(), w_cc.pos(c2).unwrap());
-    assert!(
-        (71..=76).contains(&d_cc),
-        "Melee vs Melee Creep separation must remain ~72u (36+36), got {d_cc}u"
+    assert_eq!(
+        d_cc, 72,
+        "Melee vs Melee Creep separation must remain 72u (36+36)"
     );
 }
 
@@ -387,10 +384,10 @@ fn force_staff_and_hurricane_pike_match_742_distances_and_durations() {
         !fx.world.push.contains(fx.hero),
         "Force Staff must finish at tick 15 (0.50s)"
     );
-    let moved = dist_units(start, fx.world.pos(fx.hero).unwrap());
-    assert!(
-        (moved - 600).abs() <= 1,
-        "Force Staff must push 600u, got {moved}u"
+    assert_eq!(
+        fx.world.pos(fx.hero).unwrap(),
+        start + Vec2::from_ints(600, 0),
+        "Force Staff must push 600u the way the hero faces"
     );
 
     // Hurricane Pike on enemy: bilateral 425u each over 0.20s (6 ticks) = 2125 u/s.
@@ -419,11 +416,15 @@ fn force_staff_and_hurricane_pike_match_742_distances_and_durations() {
         !fx2.world.push.contains(fx2.hero) && !fx2.world.push.contains(fx2.foe),
         "enemy Hurricane Pike must finish at tick 6 (0.20s)"
     );
-    let h_moved = dist_units(h_start, fx2.world.pos(fx2.hero).unwrap());
-    let f_moved = dist_units(f_start, fx2.world.pos(fx2.foe).unwrap());
-    assert!(
-        (h_moved - 425).abs() <= 1 && (f_moved - 425).abs() <= 1,
-        "enemy Hurricane Pike must push both 425u apart, got caster={h_moved}u enemy={f_moved}u"
+    assert_eq!(
+        fx2.world.pos(fx2.hero).unwrap(),
+        h_start - Vec2::from_ints(425, 0),
+        "enemy Hurricane Pike must push the caster 425u back"
+    );
+    assert_eq!(
+        fx2.world.pos(fx2.foe).unwrap(),
+        f_start + Vec2::from_ints(425, 0),
+        "enemy Hurricane Pike must push the enemy 425u away"
     );
 }
 

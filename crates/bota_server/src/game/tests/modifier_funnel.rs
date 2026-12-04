@@ -52,7 +52,8 @@ fn soul_ring_enemy_basic_dispel_deducts_temp_mana() {
         has_effect(&fx, fx.hero, EffectId(192)),
         "Soul Ring buff active after activation"
     );
-    let mp_after_use = fx.world.mana.get(fx.hero).expect("mana").mana.to_int();
+    let mana_after_use = fx.world.mana.get(fx.hero).expect("mana").mana;
+    let mp_after_use = mana_after_use.to_int();
     assert!(
         mp_after_use >= 269,
         "Soul Ring grants +170 temp mana (100 -> {mp_after_use})"
@@ -73,10 +74,11 @@ fn soul_ring_enemy_basic_dispel_deducts_temp_mana() {
         !has_effect(&fx, fx.hero, EffectId(192)),
         "Expiring Soul Ring must remove its buff"
     );
-    let mp_after_expire = fx.world.mana.get(fx.hero).expect("mana").mana.to_int();
-    assert!(
-        (mp_after_expire - (mp_after_use - 170)).abs() <= 1,
-        "Expiring Soul Ring must deduct full 170 unspent temp_mana ({mp_after_use} -> {mp_after_expire})"
+    let mana_after_expire = fx.world.mana.get(fx.hero).expect("mana").mana;
+    assert_eq!(
+        mana_after_expire,
+        mana_after_use - Fixed::from_int(170),
+        "Expiring Soul Ring must deduct full 170 unspent temp_mana"
     );
 
     // Case 2: Partial mana spent before removal — only remaining temp_mana is deducted.

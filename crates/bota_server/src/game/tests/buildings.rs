@@ -141,15 +141,13 @@ fn the_fountain_shoots_every_enemy_in_its_reach_on_every_side_six_and_two_thirds
             .first()
             .unwrap_or_else(|| panic!("side {side}: never shot"));
         assert!(first < 30, "side {side}: first blow on tick {first}");
-        // Every 4.5 ticks at 30 a second: 13 or 14 blows in two seconds.
+        // `AttackRate` 0.15s is every 4.5 ticks at 30 a second: the first and thirteen more by
+        // 58.5 ticks, fourteen blows in two seconds.
         let landed = blows
             .iter()
             .filter(|&&t| (first..first + 60).contains(&t))
             .count();
-        assert!(
-            (13..=14).contains(&landed),
-            "side {side}: {landed} blows in two seconds"
-        );
+        assert_eq!(landed, 14, "side {side}: blows in two seconds");
     }
     let mut world = World::on_map(map_of(MapId(0)));
     let fountain = world.map.fountains[1];
@@ -223,8 +221,9 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
     assert!(shots.len() >= 10, "{shots:?}");
     for (idx, &shot) in shots.iter().enumerate() {
         let stacks = idx as i32 + 1;
-        let lo = rules::FOUNTAIN_ATTACK_DAMAGE + stacks * rules::FOUNTAIN_STACK_DAMAGE;
-        let hi = lo + rules::FOUNTAIN_DAMAGE_SPREAD;
+        // `AttackDamageMin` 290 to `AttackDamageMax` 310, rolled, and 3 a stack.
+        let lo = 290 + stacks * 3;
+        let hi = 310 + stacks * 3;
         assert!(
             (lo..=hi).contains(&shot),
             "shot {stacks}: {shot} must be within {lo}..={hi} (290..=310 + 3*stacks)"

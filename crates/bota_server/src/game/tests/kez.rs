@@ -772,19 +772,19 @@ fn a_lunge_is_the_only_step_kez_takes_each_tick_until_it_reaches_attack_range() 
         if fx.world.kez.rushes.is_empty() {
             break;
         }
-        let step =
-            bota_core::isqrt64(fx.pos(fx.hero).distance_squared(from)) / i64::from(Fixed::ONE.raw);
-        steps.push(step);
+        steps.push(bota_core::isqrt64(fx.pos(fx.hero).distance_squared(from)));
     }
     assert!(fx.world.kez.rushes.is_empty(), "the lunge ends");
     let (last, full) = steps.split_last().expect("Kez lunged");
-    // 850 u/s is 28.3 u a tick; with the attack order's chase walk on top it would be 39.
+    // `rush_speed` 850 u/s is 28.3 u a tick, to the rounding of a Fixed step; with the attack
+    // order's chase walk on top it would be 39.
+    let tick_step = i64::from(Fixed::from_ratio(850, 30).raw);
     assert!(full.len() >= 3, "a lunge of {steps:?}");
     assert!(
-        full.iter().all(|step| (27..=29).contains(step)),
-        "{steps:?}"
+        full.iter().all(|step| (step - tick_step).abs() <= 2),
+        "{steps:?} raw against {tick_step}"
     );
-    assert!(*last <= 29, "{steps:?}");
+    assert!(*last <= tick_step + 2, "{steps:?}");
     let reach = fx.world.stats.get(fx.hero).unwrap().attack_range
         + fx.world.hull.get(fx.hero).unwrap().bound
         + fx.world.hull.get(fx.foe).unwrap().bound;
