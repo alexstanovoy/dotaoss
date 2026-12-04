@@ -1292,6 +1292,7 @@ paths = [
     "crates/bota_server/tests/parity_v2_wave3d.rs",
     "crates/bota_server/tests/parity_v2_wave4a.rs",
     "crates/bota_server/tests/parity_v2_wave4b.rs",
+    "crates/bota_server/tests/pv3_w3/**",
     "crates/bota_server/tests/parity_v3_s01.rs",
     "crates/bota_server/tests/parity_v3_s02.rs",
     "crates/bota_server/tests/parity_v3_s03.rs",
