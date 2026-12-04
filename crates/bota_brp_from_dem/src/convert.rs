@@ -4223,6 +4223,7 @@ impl Converter {
                             ticks_left: timing.map(|(left, _)| left),
                             ticks_total: timing.map(|(_, total)| total),
                             inflictor: modifier.ability_handle.and_then(resolve_inflictor),
+                            self_cast: modifier.caster_handle == Some(ent.handle().raw()),
                             largo_speed_talent: name == "modifier_largo_song_speed_burst"
                                 && modifier
                                     .caster_handle

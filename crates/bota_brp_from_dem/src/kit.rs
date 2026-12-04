@@ -1738,6 +1738,7 @@ pub(crate) struct StatModifier<'a> {
     pub inflictor: Option<bota_proto::Inflictor>,
     pub source_tower_tier: Option<usize>,
     pub largo_speed_talent: bool,
+    pub self_cast: bool,
 }
 
 struct ModifierContext<'a> {
@@ -1745,6 +1746,7 @@ struct ModifierContext<'a> {
     kind: UnitKind,
     level: u8,
     is_night: bool,
+    scepter: bool,
     broken: bool,
     learned: &'a dyn Fn(&str) -> bool,
     ability_rank: &'a dyn Fn(AbilityId) -> u8,
@@ -1761,6 +1763,8 @@ struct ActiveStats {
     pace_flat: i32,
     pace_bonus: i32,
     pace_slow: i32,
+    boots_speed: Fixed,
+    attribute_pace: Fixed,
     beastmaster_speed: bool,
     slow_resist: i32,
     magic_resist: i32,
@@ -1865,13 +1869,15 @@ impl ActiveStats {
         if base == 0 {
             return Fixed::ZERO;
         }
-        let flat = self.pace_base.unwrap_or(base)
-            + carried.move_speed
-            + carried.lace_speed
-            + carried.flat_move_speed
-            + talent
-            + self.pace_flat
-            + stream;
+        let flat = self.pace_base.map_or_else(
+            || {
+                Fixed::from_int(
+                    base + carried.lace_speed + carried.flat_move_speed + talent + self.pace_flat,
+                ) + self.boots_speed
+                    + self.attribute_pace
+            },
+            Fixed::from_int,
+        ) + Fixed::from_int(stream);
         let resist = bota_core::resist_both(
             bota_core::resist_both(carried.slow_resist_bp, self.slow_resist),
             slow_talent * 100,
@@ -1884,7 +1890,7 @@ impl ActiveStats {
         };
         let pct =
             (rules::NOMINAL_BP + carried.move_speed_pct * 100 + self.pace_bonus + slow).max(0);
-        let pace = Fixed::from_int(flat).mul_ratio(pct, rules::NOMINAL_BP);
+        let pace = flat.mul_ratio(pct, rules::NOMINAL_BP);
         let minimum = Fixed::from_int(rules::MIN_MOVE_SPEED)
             * Fixed::from_ratio(rules::NOMINAL_BP + resist, rules::NOMINAL_BP);
         let pace = if self.unbounded || unbounded {
@@ -2006,12 +2012,14 @@ impl ActiveStats {
         use bota_core::heroes::{
             alchemist::data::ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE,
             bounty_hunter::data::BOUNTY_HUNTER_WIND_WALK_V as SHADOW_WALK,
+            broodmother::data::BROODMOTHER_SPIN_WEB_V as SPIN_WEB,
             clinkz::data::CLINKZ_WIND_WALK_V as SKELETON_WALK,
             dark_seer::data::DARK_SEER_SURGE_V as SURGE,
             death_prophet::data::DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
             dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V as ELDER_DRAGON_FORM,
             hoodwink::data::HOODWINK_SCURRY_V as SCURRY,
             invoker::data::INVOKER_WEX_V as WEX,
+            juggernaut::data::JUGGERNAUT_BLADEFORM_V as BLADEFORM,
             largo::data::{
                 LARGO_FROGSTOMP_V as FROGSTOMP, LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
             },
@@ -2023,14 +2031,17 @@ impl ActiveStats {
                 LYCAN_SHAPESHIFT_V as SHAPESHIFT, LYCAN_SUMMON_WOLVES_HIGHTAIL_V as HIGHTAIL,
                 LYCAN_WOLF_BITE_V as WOLF_BITE,
             },
+            night_stalker::data::NIGHT_STALKER_HUNTER_IN_THE_NIGHT_V as HUNTER_IN_THE_NIGHT,
             nyx_assassin::data::{
                 NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
                 NYX_ASSASSIN_VENDETTA_V as VENDETTA,
             },
+            ogre_magi::data::OGRE_MAGI_BLOODLUST_V as BLOODLUST,
             phantom_lancer::data::PHANTOM_LANCER_PHANTOM_EDGE_V as PHANTOM_RUSH,
             razor::data::RAZOR_UNSTABLE_CURRENT_V as UNSTABLE_CURRENT,
             slardar::data::{SLARDAR_SEABORN_SENTINEL_V as SEABORN, SLARDAR_SPRINT_V as SPRINT},
             slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
+            spectre::data::SPECTRE_SPECTRAL_DAGGER_V as SPECTRAL_DAGGER,
             spirit_breaker::data::{
                 SPIRIT_BREAKER_BULLDOZE_V as BULLDOZE,
                 SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V as CHARGE,
@@ -2062,7 +2073,12 @@ impl ActiveStats {
         };
         let value = |stat: &Lv, id| stat.value.talented(rank(id), context.learned);
         let hero_level_value = |stat: &Lv| {
-            let mut milli = stat.value.talented(0, context.learned).0;
+            let mut milli = stat
+                .value
+                .talented(0, |key| {
+                    (context.learned)(key) || (key == "special_bonus_scepter" && context.scepter)
+                })
+                .0;
             for &(_, bonus) in stat.value.bonuses {
                 if let bota_core::Bonus::HeroLevels { add, every } = bonus
                     && every > 0
@@ -2083,6 +2099,17 @@ impl ActiveStats {
         };
         let mut delta = StatDelta::ZERO;
         match modifier.name {
+            "modifier_night_stalker_hunter_in_the_night" if context.is_night && !context.broken => {
+                delta.move_speed_bp =
+                    (hero_level_value(&HUNTER_IN_THE_NIGHT.bonus_movement_speed_pct_night) / 10)
+                        as i16;
+                delta.attack_speed =
+                    (hero_level_value(&HUNTER_IN_THE_NIGHT.bonus_attack_speed_night) / 1_000)
+                        as i16;
+                delta.status_resist_pct =
+                    (hero_level_value(&HUNTER_IN_THE_NIGHT.bonus_status_resist_night) / 1_000)
+                        as i16;
+            }
             "modifier_lina_fiery_soul" | "bota_lina_fiery_soul" if !context.broken => {
                 let stacks = modifier
                     .stacks
@@ -2114,6 +2141,42 @@ impl ActiveStats {
             "modifier_largo_frogstomp_debuff" => {
                 delta.move_speed_pct =
                     -value(&FROGSTOMP.slow, AbilityId::FROGSTOMP).trunc().abs() as i16
+            }
+            "modifier_ogre_magi_bloodlust" => {
+                delta.move_speed_bp =
+                    (value(&BLOODLUST.bonus_movement_speed, AbilityId::BLOODLUST).0 / 10) as i16;
+                let attack_speed = if modifier.self_cast {
+                    &BLOODLUST.self_bonus
+                } else {
+                    &BLOODLUST.bonus_attack_speed
+                };
+                delta.attack_speed = value(attack_speed, AbilityId::BLOODLUST).trunc() as i16;
+            }
+            "modifier_spectre_spectral_dagger_haste"
+            | "modifier_spectre_spectral_dagger_in_path" => {
+                let speed =
+                    value(&SPECTRAL_DAGGER.bonus_movespeed, AbilityId::SPECTRAL_DAGGER).0 / 10;
+                delta.move_speed_bp = if modifier.self_cast
+                    || modifier.name == "modifier_spectre_spectral_dagger_haste"
+                {
+                    speed as i16
+                } else {
+                    -speed as i16
+                };
+            }
+            "modifier_juggernaut_bladeform" | "modifier_juggernaut_bladeform_linger"
+                if !context.broken =>
+            {
+                let stacks = modifier
+                    .stacks
+                    .min(BLADEFORM.max_stacks.first().int() as u32);
+                delta.move_speed_bp =
+                    (BLADEFORM.movement_speed_pct_per_stack.first().0 * stacks as i32 / 10) as i16;
+            }
+            "modifier_broodmother_spin_web" => {
+                delta.move_speed_bp =
+                    (value(&SPIN_WEB.bonus_movespeed, AbilityId::SPIN_WEB).0 / 10) as i16;
+                self.unbounded |= value(&SPIN_WEB.break_move_cap, AbilityId::SPIN_WEB).0 > 0;
             }
             "modifier_largo_song_speed_burst" => {
                 let speed = DOUBLE_TIME.movespeed_bonus_burst.value.talented(
@@ -2556,6 +2619,7 @@ pub(crate) fn compute_derived_stats(
                 kind,
                 level,
                 is_night,
+                scepter: mod_flags.scepter_active,
                 broken: mod_flags.passives_disabled,
                 learned: &learned,
                 ability_rank: &ability_rank,
@@ -2573,6 +2637,7 @@ pub(crate) fn compute_derived_stats(
                 kind,
                 level,
                 is_night,
+                scepter: mod_flags.scepter_active,
                 broken: false,
                 learned: &learned,
                 ability_rank: &ability_rank,
@@ -2596,6 +2661,38 @@ pub(crate) fn compute_derived_stats(
         }
         DerivedUnit::Other { def, .. } => (def, attributes),
     };
+    let wears = |name| modifiers.iter().any(|modifier| modifier.name == name);
+    active.boots_speed = Fixed::from_int(carried.move_speed);
+    if !mod_flags.passives_disabled {
+        if ability_rank(AbilityId::HORSEPOWER) > 0 || wears("modifier_centaur_horsepower") {
+            let data = &bota_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V;
+            let fraction = Fixed::from_ratio(data.strength_to_movement_pct.first().int(), 100);
+            active.boots_speed = active.boots_speed.max(attributes.strength * fraction);
+            active.cap = active.cap.max(600);
+        }
+        if ability_rank(AbilityId::BRIGHT_SPEED) > 0
+            || wears("modifier_keeper_of_the_light_bright_speed")
+        {
+            use bota_core::heroes::keeper_of_the_light::data::{
+                KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V as BRIGHT_SPEED,
+                KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V as SPIRIT_FORM,
+            };
+            let per_speed = BRIGHT_SPEED.intelligence_per_speed.first().int();
+            let pace = Fixed::from_int(attributes.intelligence.to_int().max(0) / per_speed);
+            active.attribute_pace = if wears("modifier_keeper_of_the_light_spirit_form") {
+                pace * Fixed::from_ratio(
+                    100 + SPIRIT_FORM
+                        .movement_speed
+                        .value
+                        .talented(0, learned)
+                        .trunc(),
+                    100,
+                )
+            } else {
+                pace
+            };
+        }
+    }
 
     // Sum learned generic stat talents (`special_bonus_*`).
     let mut tal_armor = 0i32;
@@ -2758,7 +2855,7 @@ pub(crate) fn compute_derived_stats(
     } else {
         carried.melee_range
     };
-    let attack_range = (base_range
+    let mut attack_range = (base_range
         + Fixed::from_int(carried_range + tal_range + active.attack_range))
     .max(Fixed::ZERO);
     let courier_growth = if kind == UnitKind::Courier {
@@ -2772,7 +2869,7 @@ pub(crate) fn compute_derived_stats(
         base_ms_s2
     };
     let base_ms = base_ms.saturating_add(courier_growth);
-    let move_speed = active.movement_speed(
+    let mut move_speed = active.movement_speed(
         base_ms,
         stream_speed,
         &carried,
@@ -2780,6 +2877,22 @@ pub(crate) fn compute_derived_stats(
         tal_slow_resist,
         unit_def.is_some_and(|unit| unit.unbounded_pace),
     );
+    if !mod_flags.passives_disabled
+        && (ability_rank(AbilityId::EBB_AND_FLOW) > 0
+            || modifiers
+                .iter()
+                .any(|modifier| modifier.name == "modifier_morphling_ebb_and_flow_intrinsic"))
+    {
+        let data = &bota_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V;
+        move_speed += attributes
+            .agility
+            .scale_pct(data.move_speed_per_agi.first().int());
+        if ranged {
+            attack_range += attributes
+                .agility
+                .scale_pct(data.attack_range_per_agi.first().int());
+        }
+    }
 
     // 7. Vision & True Sight Radius.
     let night_bonus = if is_night {
@@ -3936,10 +4049,24 @@ mod tests {
     }
 
     #[test]
-    fn carried_dragon_lance_adds_build_6997_ranged_attack_range() {
-        let mut inputs = stat_inputs(HeroId::DROW_RANGER.into());
-        let items = [Some(ItemView {
-            id: ItemId::DRAGON_LANCE,
+    fn morphling_agility_adds_speed_and_ranged_attack_range() {
+        let mut inputs = stat_inputs(HeroId::MORPHLING.into());
+        inputs.attributes.agility = Fixed::from_int(80);
+        inputs.base_ms_s2 = 285;
+        inputs.base_range = Fixed::from_int(350);
+        inputs.is_ranged = true;
+        let innate = StatModifier {
+            name: "modifier_morphling_ebb_and_flow_intrinsic",
+            ..StatModifier::default()
+        };
+        let stats = compute_derived_stats(inputs, &[innate]);
+        assert_eq!(stats.move_speed, Fixed::from_int(297));
+        assert_eq!(stats.attack_range, Fixed::from_int(370));
+    }
+
+    fn equipped_stat_item(id: ItemId) -> ItemView {
+        ItemView {
+            id,
             charges: None,
             cooldown_left: 0,
             mute_left: 0,
@@ -3955,7 +4082,31 @@ mod tests {
             rune: None,
             expires_in: None,
             level: 1,
-        })];
+        }
+    }
+
+    #[test]
+    fn centaur_horsepower_replaces_the_boots_bonus_when_stronger() {
+        let mut inputs = stat_inputs(HeroId::CENTAUR.into());
+        let boots = [Some(equipped_stat_item(ItemId::BOOTS))];
+        inputs.items = &boots;
+        inputs.attributes.strength = Fixed::from_int(200);
+        inputs.base_ms_s2 = 295;
+        let innate = StatModifier {
+            name: "modifier_centaur_horsepower",
+            ..StatModifier::default()
+        };
+        let stats = compute_derived_stats(inputs, &[innate]);
+        assert_eq!(
+            stats.move_speed,
+            Fixed::from_int(295) + Fixed::from_int(200) * Fixed::from_ratio(40, 100)
+        );
+    }
+
+    #[test]
+    fn carried_dragon_lance_adds_build_6997_ranged_attack_range() {
+        let mut inputs = stat_inputs(HeroId::DROW_RANGER.into());
+        let items = [Some(equipped_stat_item(ItemId::DRAGON_LANCE))];
         inputs.is_ranged = true;
         inputs.base_range = Fixed::from_int(625);
         inputs.items = &items;
