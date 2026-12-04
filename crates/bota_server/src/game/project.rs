@@ -3,8 +3,9 @@
 use bota_core::{ModifierKind, ability_mana_cost, effect_def, kind_def, phase_ticks_left, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, AbilityView, AggroView, CastView, CreepTier, EffectView, Fixed,
-    Inflictor, ItemView, Order, PlayerView, ProjectileView, StatusFlags, SwingView, TalentSlot,
-    TalentView, Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView, WorldView,
+    Inflictor, ItemView, Order, PlayerView, ProjectileView, SideFacts, StatusFlags, SwingView,
+    TalentSlot, TalentView, Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView,
+    WorldView,
 };
 
 use crate::game::{
@@ -38,6 +39,52 @@ impl World {
     /// The whole world, for spectators and the replay.
     pub fn view_full(&self) -> WorldView {
         self.project(None)
+    }
+
+    /// What the snapshot of everything `full` cannot tell a side's replay: the hero each illusion
+    /// images, which a unit of another seat may control, and the ability bar the other side is
+    /// told of a unit when it is not the one the snapshot shows (that is its own side's).
+    pub(crate) fn side_facts(&self, full: &WorldView, scratch: &mut ProjectScratch) -> SideFacts {
+        let mut facts = SideFacts {
+            tick: full.tick,
+            ..SideFacts::default()
+        };
+        for unit in &full.units {
+            let Some(entity) = self.of_wire(unit.id) else {
+                continue;
+            };
+            if let Some(illusion) = self.illusion.get(entity) {
+                facts.images.push((unit.id, wire_id(illusion.of)));
+            }
+            if let Some(bar) =
+                self.enemy_bar_unless(entity, &unit.abilities, &mut scratch.ability_slots)
+            {
+                facts.enemy_bars.push((unit.id, bar));
+            }
+        }
+        debug_assert!(facts.images.len() <= bota_proto::limits::MAX_SIDE_IMAGES);
+        debug_assert!(facts.enemy_bars.len() <= bota_proto::limits::MAX_SIDE_BARS);
+        facts
+    }
+
+    /// The abilities the other side is told `entity` has, unless they are the `shown` ones.
+    fn enemy_bar_unless(
+        &self,
+        entity: Entity,
+        shown: &[AbilityView],
+        slots: &mut Vec<usize>,
+    ) -> Option<Vec<AbilityId>> {
+        let book = self.abilities.get(entity)?;
+        // A kit with its own bar shows both sides the same one.
+        if book.hud_entries().is_some() {
+            return None;
+        }
+        self.native_visible_ability_slots(entity, book, false, slots);
+        let bar = slots.iter().map(|&index| book.slots[index].id);
+        if bar.clone().eq(shown.iter().map(|ability| ability.id)) {
+            return None;
+        }
+        Some(bar.collect())
     }
 
     /// Everything a viewer is allowed to be told. `None` holds nothing back.

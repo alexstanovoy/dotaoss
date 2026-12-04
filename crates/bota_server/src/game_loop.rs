@@ -3015,6 +3015,12 @@ impl TickViews {
             )
         });
         if let Some(frame) = &full_frame {
+            if replay.takes_records() {
+                let facts = world.side_facts(full, scratch);
+                if !facts.is_empty() {
+                    replay.record(&ReplayRecord::SideFacts(facts));
+                }
+            }
             replay.record_snapshot(full, frame);
         }
         let open_full_frame = open_eyes(None).then(|| open_snapshot_frame(full)).flatten();
@@ -3459,6 +3465,64 @@ mod tests {
         assert!(
             crowded_ticks > 100,
             "two illusions of one hero wore its sheet on {crowded_ticks} ticks"
+        );
+    }
+
+    /// The served recorder writes the side facts of the ticks an illusion stands on, each right
+    /// before its snapshot, and nothing on the ticks none does.
+    #[test]
+    fn the_served_recorder_writes_side_facts_before_the_snapshots_of_ticks_with_an_illusion() {
+        use bota_proto::{FrameReader, ReplayRecord};
+        use std::io::Read;
+
+        let mut skirmish = Skirmish5v5::new();
+        let mut views = super::TickViews::default();
+        let mut replay = crate::replay::ReplayWriter::buffered(None, false).expect("buffered");
+        let mut with_illusion = Vec::new();
+        for _ in 0..2_400u32 {
+            let events = skirmish.step();
+            let Skirmish5v5 {
+                world,
+                line,
+                handles,
+                ..
+            } = &mut skirmish;
+            views.tell(world, (line, handles, &events), |_| false, &mut replay);
+            let stands = world
+                .illusion
+                .iter()
+                .any(|(body, _)| world.entities.contains(body));
+            with_illusion.push((world.tick, stands));
+        }
+        let (stats, buffers) = replay.finish_buffered();
+        assert!(!stats.truncated, "the recording is whole");
+        let mut bytes = Vec::new();
+        bota_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
+            buffers.expect("buffers").replay,
+        ))
+        .read_to_end(&mut bytes)
+        .expect("a readable replay");
+        let mut reader = FrameReader::new();
+        reader.push(&bytes);
+        let mut recorded = Vec::new();
+        let mut facts_of = None;
+        while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
+            match record {
+                ReplayRecord::SideFacts(facts) => {
+                    assert!(!facts.is_empty(), "empty facts are not written");
+                    assert_eq!(facts_of.replace(facts.tick), None, "one set a tick");
+                }
+                ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
+                    recorded.push((view.tick, facts_of.take() == Some(view.tick)));
+                }
+                _ => assert_eq!(facts_of, None, "facts are followed by their snapshot"),
+            }
+        }
+        assert_eq!(recorded, with_illusion);
+        assert!(recorded.iter().any(|&(_, facts)| facts), "illusions stood");
+        assert!(
+            recorded.iter().any(|&(_, facts)| !facts),
+            "some ticks had none"
         );
     }
 

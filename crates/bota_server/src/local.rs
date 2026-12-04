@@ -565,6 +565,10 @@ impl LocalMatch {
         if tick != before {
             let mut full = self.world.view_full();
             full.order_delays = self.line.views(None);
+            let facts = self.world.side_facts(&full, &mut self.projection);
+            if !facts.is_empty() {
+                tape.push(ReplayRecord::SideFacts(facts));
+            }
             tape.push(ReplayRecord::Msg(ServerMsg::Snapshot { view: full }));
             if !events.is_empty() {
                 let mut wire_events: Vec<EventKind> =
@@ -891,6 +895,69 @@ mod tests {
                     if *at == tick && orders == &vec![purchase.told()]
             ),
             "an applied batch keeps its authoritative tick, without repeating a snapshot: {records:?}"
+        );
+    }
+
+    #[test]
+    fn a_tick_with_an_illusion_tapes_its_side_facts_just_before_its_snapshot_and_other_ticks_tape_none()
+     {
+        use crate::game::{IllusionLifetime, IllusionSpec, wire_id};
+        use bota_proto::{Angle, SideFacts};
+
+        let cfg = crate::game::MatchConfig {
+            picks: crate::game::tests::support::fiend_against_fiend(),
+            ..crate::game::tests::support::config()
+        };
+        let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded match");
+        game.step(&[&[], &[]]).expect("a tick");
+        assert!(
+            !game
+                .take_records()
+                .iter()
+                .any(|record| matches!(record, ReplayRecord::SideFacts(_))),
+            "a tick with no illusion has nothing to add to its snapshot"
+        );
+
+        let template = game.hero_of(0).expect("Radiant hero");
+        let controller = game.hero_of(1).expect("Dire hero");
+        let pos = game.world().pos(template).expect("hero position");
+        let image = game
+            .world_mut()
+            .spawn_illusion(IllusionSpec {
+                owner: controller,
+                template_unit: template,
+                pos,
+                facing: Angle::default(),
+                dealt_bp: 10_000,
+                taken_bp: 10_000,
+                item_potency: bota_core::ItemPotency::ILLUSION,
+                inflictor: None,
+                lifetime: IllusionLifetime::OnIllusion(300),
+                bounty_override: None,
+                copy_hp_mana: true,
+            })
+            .expect("an image of the hero");
+        game.step(&[&[], &[]]).expect("a tick");
+        let records = game.take_records();
+        let facts = records
+            .iter()
+            .position(|record| matches!(record, ReplayRecord::SideFacts(_)))
+            .expect("the image is told to the tape");
+        assert_eq!(
+            records[facts],
+            ReplayRecord::SideFacts(SideFacts {
+                tick: game.tick(),
+                images: vec![(wire_id(image), wire_id(template))],
+                enemy_bars: Vec::new(),
+            }),
+            "the image names the hero it is of, not the hero that controls it"
+        );
+        assert!(
+            matches!(
+                &records[facts + 1],
+                ReplayRecord::Msg(ServerMsg::Snapshot { view }) if view.tick == game.tick()
+            ),
+            "the facts of a tick come right before its snapshot"
         );
     }
 

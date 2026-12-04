@@ -332,19 +332,27 @@ fn cinder_dash_damages_the_enemy_on_arrival_after_the_half_second_pull() {
 impl Match {
     /// Every snapshot the recorded replay shows `team` once projected, by tick.
     fn replay_views(&mut self, team: Team) -> std::collections::BTreeMap<u32, WorldView> {
+        let records = self.game.take_records();
+        self.project_records(&records, team)
+    }
+
+    /// The tape's records read back as a replay file's reader gives them, projected for `team`.
+    fn project_records(
+        &self,
+        records: &[ReplayRecord],
+        team: Team,
+    ) -> std::collections::BTreeMap<u32, WorldView> {
         let mut projector = TeamProjector::new(team);
         let _ = projector.project_msg(self.match_start.as_ref().expect("recorded match"));
         let mut reader = FrameReader::new();
         let mut views = std::collections::BTreeMap::new();
-        for record in self.game.take_records() {
-            reader.push(&encode_frame_to_vec(&record).expect("encode replay record"));
+        for record in records {
+            reader.push(&encode_frame_to_vec(record).expect("encode replay record"));
             let record: ReplayRecord = reader
                 .next_message()
                 .expect("decode replay record")
                 .expect("whole replay record");
-            if let ReplayRecord::Msg(message) = record
-                && let Some(ServerMsg::Snapshot { view }) = projector.project_msg(&message)
-            {
+            if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) {
                 views.insert(view.tick, view);
             }
         }
@@ -360,7 +368,6 @@ fn hero_abilities(view: &WorldView, hero: HeroId) -> Option<Vec<AbilityId>> {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn enemy_largo_ability_bar_during_amphibian_rhapsody_matches_live_and_team_replay() {
     let mut game = Match::start(
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::LARGO)],
@@ -388,6 +395,62 @@ fn enemy_largo_ability_bar_during_amphibian_rhapsody_matches_live_and_team_repla
          saw it live ({live_bar:?})",
         live.tick
     );
+}
+
+/// What a view tells once no handle is read off it: live and replay each name units by handles
+/// of their own, so the two are compared by what the units are and show.
+fn without_handles(view: &WorldView) -> (Vec<String>, Vec<(SlotId, bool)>) {
+    let nameless = EntityId {
+        idx: 0,
+        generation: 0,
+    };
+    let mut units: Vec<String> = view
+        .units
+        .iter()
+        .map(|unit| {
+            let mut unit = unit.clone();
+            unit.id = nameless;
+            for effect in &mut unit.effects {
+                effect.caster = effect.caster.map(|_| nameless);
+            }
+            format!("{unit:?}")
+        })
+        .collect();
+    units.sort_unstable();
+    let seats = view
+        .players
+        .iter()
+        .map(|player| (player.slot, player.unit.is_some()))
+        .collect();
+    (units, seats)
+}
+
+#[test]
+fn largo_in_amphibian_rhapsody_reads_the_same_live_and_in_both_team_replays_on_every_tick() {
+    let mut game = Match::start(
+        &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::LARGO)],
+        true,
+    );
+    game.cheat(1, Cheat::Levels { count: 11 });
+    game.cheat(1, Cheat::MaxAbilities);
+    let from = game.history[0].len();
+    game.cast(1, AbilityId::AMPHIBIAN_RHAPSODY, Target::None);
+    game.wait(45);
+    let records = game.game.take_records();
+    for (seat, team) in [(0, Team::Radiant), (1, Team::Dire)] {
+        let replay = game.project_records(&records, team);
+        let live = &game.history[seat][from..];
+        assert!(live.len() > 45, "setup: the Rhapsody spans many ticks");
+        for view in live {
+            let replayed = replay.get(&view.tick).expect("recorded snapshot");
+            assert_eq!(
+                without_handles(replayed),
+                without_handles(view),
+                "{team:?} view at tick {}",
+                view.tick
+            );
+        }
+    }
 }
 
 impl Match {

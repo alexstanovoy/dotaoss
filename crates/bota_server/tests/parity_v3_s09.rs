@@ -19,8 +19,11 @@ const SECOND: u32 = rules::TICKS_PER_SECOND;
 
 struct Match {
     game: LocalMatch,
+    match_start: Option<ServerMsg>,
     views: Vec<Option<WorldView>>,
     events: Vec<Vec<EventKind>>,
+    /// Every snapshot each seat was sent, oldest first, when the match is recorded.
+    history: Vec<Vec<WorldView>>,
 }
 
 impl Match {
@@ -43,10 +46,19 @@ impl Match {
             LocalMatch::new(&config, &delays)
         }
         .expect("local match starts");
+        let match_start = record.then(|| {
+            streams[0]
+                .iter()
+                .find(|message| matches!(message, ServerMsg::MatchStart { .. }))
+                .expect("match start message")
+                .clone()
+        });
         let mut game = Self {
             game,
+            match_start,
             views: vec![None; picks.len()],
             events: vec![Vec::new(); picks.len()],
+            history: vec![Vec::new(); picks.len()],
         };
         game.record(streams);
         game.cheat(0, Cheat::CreepSpawning { on: false });
@@ -61,7 +73,12 @@ impl Match {
         for (seat, stream) in streams.into_iter().enumerate() {
             for message in stream {
                 match message {
-                    ServerMsg::Snapshot { view } => self.views[seat] = Some(view),
+                    ServerMsg::Snapshot { view } => {
+                        if self.match_start.is_some() {
+                            self.history[seat].push(view.clone());
+                        }
+                        self.views[seat] = Some(view);
+                    }
                     ServerMsg::Events { events, .. } => self.events[seat].extend(events),
                     _ => {}
                 }
@@ -201,7 +218,8 @@ fn has_effect(unit: &UnitView, effect: EffectId) -> bool {
     unit.effects.iter().any(|entry| entry.id == effect)
 }
 
-fn replay_snapshots(game: &mut Match) -> Vec<WorldView> {
+/// The records of the match as a replay file keeps them, read back through the reader.
+fn replay_records(game: &mut Match) -> Vec<ReplayRecord> {
     let mut writer = ReplayWriter::buffered(None, false).expect("open buffered replay");
     for record in game.game.take_records() {
         writer.record(&record);
@@ -215,15 +233,24 @@ fn replay_snapshots(game: &mut Match) -> Vec<WorldView> {
         .expect("read recorded replay");
     let mut reader = FrameReader::new();
     reader.push(&bytes);
-    let mut views = Vec::new();
+    let mut records = Vec::new();
     while let Some(record) = reader
         .next_message::<ReplayRecord>()
         .expect("decode replay record")
     {
-        if let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = record {
-            views.push(view);
-        }
+        records.push(record);
     }
+    records
+}
+
+fn replay_snapshots(game: &mut Match) -> Vec<WorldView> {
+    let views: Vec<WorldView> = replay_records(game)
+        .into_iter()
+        .filter_map(|record| match record {
+            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view),
+            _ => None,
+        })
+        .collect();
     assert!(
         !views.is_empty(),
         "recording should contain match snapshots"
@@ -670,7 +697,6 @@ fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn phantasm_of_each_same_hero_ally_keeps_its_own_owner_in_team_replay() {
     let mut game = Match::new(
         &[
@@ -710,9 +736,18 @@ fn phantasm_of_each_same_hero_ally_keeps_its_own_owner_in_team_replay() {
     let live = counts(game.view(0));
     let tick = game.view(0).tick;
     let mut projector = TeamProjector::new(Team::Radiant);
-    let (raw_tick, replay) = replay_snapshots(&mut game)
+    let (raw_tick, replay) = replay_records(&mut game)
         .iter()
-        .map(|view| (view.tick, counts(&projector.project_view(view))))
+        .filter(|record| {
+            matches!(
+                record,
+                ReplayRecord::SideFacts(_) | ReplayRecord::Msg(ServerMsg::Snapshot { .. })
+            )
+        })
+        .filter_map(|record| match projector.project_record(record) {
+            Some(ServerMsg::Snapshot { view }) => Some((view.tick, counts(&view))),
+            _ => None,
+        })
         .find(|(recorded, _)| *recorded == tick)
         .expect("recording covers the live comparison tick");
     assert_eq!(
@@ -720,6 +755,84 @@ fn phantasm_of_each_same_hero_ally_keeps_its_own_owner_in_team_replay() {
         ([2, 2], [2, 2]),
         "expected each Axe seat to own two visible bodies at tick {raw_tick} in both views (live, replay)"
     );
+}
+
+/// What a view tells once no handle is read off it: live and replay each name units by handles
+/// of their own, so the two are compared by what the units are and show.
+fn without_handles(view: &WorldView) -> (Vec<String>, Vec<(SlotId, bool)>) {
+    let nameless = EntityId {
+        idx: 0,
+        generation: 0,
+    };
+    let mut units: Vec<String> = view
+        .units
+        .iter()
+        .map(|unit| {
+            let mut unit = unit.clone();
+            unit.id = nameless;
+            for effect in &mut unit.effects {
+                effect.caster = effect.caster.map(|_| nameless);
+            }
+            format!("{unit:?}")
+        })
+        .collect();
+    units.sort_unstable();
+    let seats = view
+        .players
+        .iter()
+        .map(|player| (player.slot, player.unit.is_some()))
+        .collect();
+    (units, seats)
+}
+
+#[test]
+fn phantasms_of_two_same_hero_allies_read_the_same_live_and_in_both_team_replays_on_every_tick() {
+    let mut game = Match::new(
+        &[
+            (Team::Radiant, HeroId::LINA),
+            (Team::Dire, HeroId::CHAOS_KNIGHT),
+            (Team::Dire, HeroId::AXE),
+            (Team::Dire, HeroId::AXE),
+        ],
+        true,
+    );
+    game.place(2, EAST + Vec2::from_ints(0, 200));
+    game.place(3, EAST + Vec2::from_ints(0, 450));
+    game.learn(1, AbilityId::PHANTASM);
+    game.cheat(1, Cheat::ToggleUpgrade { scepter: true });
+    let from = game.history[0].len();
+    game.cast(1, AbilityId::PHANTASM, Target::None);
+    game.advance(SECOND);
+    let images = game
+        .view(1)
+        .units
+        .iter()
+        .filter(|u| u.hero == Some(HeroId::AXE) && has_effect(u, EffectId::ILLUSION))
+        .count();
+    assert_eq!(images, 2, "setup: one Phantasm of each Axe stands");
+    let records = replay_records(&mut game);
+    for (seat, team) in [(0, Team::Radiant), (1, Team::Dire)] {
+        let mut projector = TeamProjector::new(team);
+        let _ = projector.project_msg(game.match_start.as_ref().expect("recorded match"));
+        let replay: std::collections::BTreeMap<u32, WorldView> = records
+            .iter()
+            .filter_map(|record| match projector.project_record(record) {
+                Some(ServerMsg::Snapshot { view }) => Some((view.tick, view)),
+                _ => None,
+            })
+            .collect();
+        let live = &game.history[seat][from..];
+        assert!(live.len() > 30, "setup: the images stand for many ticks");
+        for view in live {
+            let replayed = replay.get(&view.tick).expect("recorded snapshot");
+            assert_eq!(
+                without_handles(replayed),
+                without_handles(view),
+                "{team:?} view at tick {}",
+                view.tick
+            );
+        }
+    }
 }
 
 #[test]
