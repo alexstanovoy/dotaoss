@@ -3,13 +3,18 @@ use super::context::{ApiContext, register_global, register_unit};
 use crate::BindingError;
 use bota_proto::Fixed;
 use luagee::{Args, Lua, LuaError, Value, Vm};
+
+/// The farthest `GetNearbyTrees` looks, as for every other nearby query: Dota 7.42a answers the same trees for any
+/// radius from 1600 up.
+const NEARBY_RADIUS_LIMIT: f64 = 1600.0;
+
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_unit(lua, context, "GetNearbyTrees", nearby)?;
     register_global(lua, context, "GetTreeLocation", location)
 }
 fn nearby(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let radius = crate::vector::number(vm, args, 1)?.clamp(0.0, 32767.0) as i32;
+    let radius = crate::vector::number(vm, args, 1)?.clamp(0.0, NEARBY_RADIUS_LIMIT) as i32;
     let mut state = context.state.borrow_mut();
     let snapshot = state.snapshot(vm)?;
     let originals = snapshot.statics.trees();
