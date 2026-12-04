@@ -1292,6 +1292,21 @@ paths = [
     "crates/bota_server/tests/parity_v2_wave3d.rs",
     "crates/bota_server/tests/parity_v2_wave4a.rs",
     "crates/bota_server/tests/parity_v2_wave4b.rs",
+    "crates/bota_server/tests/parity_v3_s01.rs",
+    "crates/bota_server/tests/parity_v3_s02.rs",
+    "crates/bota_server/tests/parity_v3_s03.rs",
+    "crates/bota_server/tests/parity_v3_s04.rs",
+    "crates/bota_server/tests/parity_v3_s05.rs",
+    "crates/bota_server/tests/parity_v3_s06.rs",
+    "crates/bota_server/tests/parity_v3_s07.rs",
+    "crates/bota_server/tests/parity_v3_s08.rs",
+    "crates/bota_server/tests/parity_v3_s09.rs",
+    "crates/bota_server/tests/parity_v3_s10.rs",
+    "crates/bota_server/tests/parity_v3_s11.rs",
+    "crates/bota_server/tests/parity_v3_s12.rs",
+    "crates/bota_server/tests/parity_v3_s13.rs",
+    "crates/bota_server/tests/parity_v3_s14.rs",
+    "crates/bota_server/tests/parity_v3_s15.rs",
 ]
 tests = [
     { crate = "bota_server", target = "test:match_lifecycle", filters = [
@@ -1320,6 +1335,21 @@ tests = [
     { crate = "bota_server", target = "test:parity_v2_wave3d" },
     { crate = "bota_server", target = "test:parity_v2_wave4a" },
     { crate = "bota_server", target = "test:parity_v2_wave4b" },
+    { crate = "bota_server", target = "test:parity_v3_s01" },
+    { crate = "bota_server", target = "test:parity_v3_s02" },
+    { crate = "bota_server", target = "test:parity_v3_s03" },
+    { crate = "bota_server", target = "test:parity_v3_s04" },
+    { crate = "bota_server", target = "test:parity_v3_s05" },
+    { crate = "bota_server", target = "test:parity_v3_s06" },
+    { crate = "bota_server", target = "test:parity_v3_s07" },
+    { crate = "bota_server", target = "test:parity_v3_s08" },
+    { crate = "bota_server", target = "test:parity_v3_s09" },
+    { crate = "bota_server", target = "test:parity_v3_s10" },
+    { crate = "bota_server", target = "test:parity_v3_s11" },
+    { crate = "bota_server", target = "test:parity_v3_s12" },
+    { crate = "bota_server", target = "test:parity_v3_s13" },
+    { crate = "bota_server", target = "test:parity_v3_s14" },
+    { crate = "bota_server", target = "test:parity_v3_s15" },
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).
 also_paths = [
