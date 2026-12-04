@@ -366,7 +366,7 @@ fn run_conversion<R: Read>(
             _ => {}
         }
 
-        if conv.stats.snapshots_emitted >= u64::from(options.max_ticks) {
+        if conv.tick_budget_spent() {
             break;
         }
     }
@@ -1658,6 +1658,11 @@ struct Converter {
     active_seats: Vec<SeatInfo>,
     player_id_to_slot: FxHashMap<i32, SlotId>,
     pregame_buffer: Vec<PregameItem>,
+    // Ticks accepted for output, buffered or written. `admit_tick` is the only way a tick reaches
+    // the output, so `max_ticks` also bounds the pregame buffer that `flush_match_start` writes in
+    // one burst, and the tick the frame loop flushes after it stops.
+    admitted_ticks: u32,
+    max_ticks: u32,
     last_emitted_tick: Option<u32>,
     last_now_secs: Option<f32>,
     last_slot_stats: Vec<SlotStats>,
@@ -1745,6 +1750,8 @@ impl Converter {
             active_seats: Vec::new(),
             player_id_to_slot: FxHashMap::default(),
             pregame_buffer: Vec::new(),
+            admitted_ticks: 0,
+            max_ticks: options.max_ticks,
             last_emitted_tick: None,
             last_now_secs: None,
             last_slot_stats: Vec::new(),
@@ -2258,6 +2265,10 @@ impl Converter {
         combat_log_buf: &mut CombatLogBuffer,
         writer: &mut ReplayWriter,
     ) -> Result<(), ConvertError> {
+        // A spent budget ends the output: even a pause record would be emitted past the cap.
+        if self.tick_budget_spent() {
+            return Ok(());
+        }
         let Some(gr_handle) = self.gamerules.handle else {
             self.source_events.clear_pending();
             self.rune_pickups.clear();
@@ -2565,12 +2576,28 @@ impl Converter {
             events,
             leaves: new_leaves,
         };
+        self.admit_tick(tick, writer);
+        Ok(())
+    }
+
+    fn tick_budget_spent(&self) -> bool {
+        self.admitted_ticks >= self.max_ticks
+    }
+
+    /// The only path of a tick to the output: buffered before `MatchStart`, written after it.
+    fn admit_tick(&mut self, tick: BufferedTick, writer: &mut ReplayWriter) {
+        assert!(
+            !self.tick_budget_spent(),
+            "tick {} admitted past the {} tick budget",
+            tick.tick,
+            self.max_ticks
+        );
+        self.admitted_ticks += 1;
         if self.match_started {
             self.write_tick(tick, writer);
         } else {
             self.pregame_buffer.push(PregameItem::Tick(Box::new(tick)));
         }
-        Ok(())
     }
 
     fn project_pings(&mut self, entities: &Entities, view: &WorldView) -> Vec<Heard> {
@@ -2947,6 +2974,8 @@ impl Converter {
 
     fn reset_pregame_state(&mut self) {
         self.pregame_buffer.clear();
+        // The discarded pregame ticks never reach the output, so they no longer spend the budget.
+        self.admitted_ticks = 0;
         self.last_emitted_tick = None;
         self.prev_talents.clear();
         self.prev_ability_layout.clear();
@@ -7186,6 +7215,92 @@ mod tests {
             pauses[1].1.resume_countdown_ticks,
             bota_proto::PAUSE_RESUME_TICKS
         );
+    }
+
+    fn converter_with_tick_budget(max_ticks: u32) -> Converter {
+        let mut conv = Converter::new(&ConvertOptions {
+            max_ticks,
+            ..ConvertOptions::default()
+        });
+        conv.active_picks = vec![Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::AXE,
+        }];
+        conv
+    }
+
+    fn empty_tick(tick: u32) -> BufferedTick {
+        BufferedTick {
+            tick,
+            orders: Vec::new(),
+            view: WorldView::default(),
+            events: Vec::new(),
+            heard: Vec::new(),
+            leaves: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn buffered_pregame_ticks_spend_the_tick_budget_before_match_start() {
+        let mut conv = converter_with_tick_budget(3);
+        let mut writer = ReplayWriter::disabled();
+        for tick in 0..3 {
+            assert!(
+                !conv.tick_budget_spent(),
+                "tick {tick} is within the budget"
+            );
+            conv.admit_tick(empty_tick(tick), &mut writer);
+        }
+        assert!(
+            conv.tick_budget_spent(),
+            "three buffered pregame ticks spend a budget of three"
+        );
+        assert_eq!(
+            conv.stats.snapshots_emitted, 0,
+            "nothing is written before MatchStart"
+        );
+        conv.flush_match_start(&mut writer);
+        assert_eq!(
+            conv.stats.snapshots_emitted, 3,
+            "the flush writes exactly the admitted ticks"
+        );
+    }
+
+    #[test]
+    fn discarded_pregame_ticks_give_their_budget_back() {
+        let mut conv = converter_with_tick_budget(2);
+        let mut writer = ReplayWriter::disabled();
+        conv.admit_tick(empty_tick(0), &mut writer);
+        conv.admit_tick(empty_tick(1), &mut writer);
+        assert!(conv.tick_budget_spent());
+        conv.reset_pregame_state();
+        assert!(
+            !conv.tick_budget_spent(),
+            "a pregame hero swap drops the buffered ticks from the output, so from the budget"
+        );
+    }
+
+    #[test]
+    fn ticks_written_after_match_start_spend_the_same_budget() {
+        let mut conv = converter_with_tick_budget(2);
+        let mut writer = ReplayWriter::disabled();
+        conv.admit_tick(empty_tick(0), &mut writer);
+        conv.flush_match_start(&mut writer);
+        assert!(!conv.tick_budget_spent(), "one of two ticks is spent");
+        conv.admit_tick(empty_tick(1), &mut writer);
+        assert!(conv.tick_budget_spent());
+        assert_eq!(conv.stats.snapshots_emitted, 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "tick 2 admitted past the 2 tick budget")]
+    fn admitting_a_tick_past_the_budget_is_refused() {
+        let mut conv = converter_with_tick_budget(2);
+        let mut writer = ReplayWriter::disabled();
+        for tick in 0..3 {
+            conv.admit_tick(empty_tick(tick), &mut writer);
+        }
     }
 
     #[test]
