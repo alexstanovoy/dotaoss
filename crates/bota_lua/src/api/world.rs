@@ -371,14 +371,13 @@ fn stock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErro
     vm.charge_fuel(snapshot.stock.len() as u64)?;
     let count =
         item.and_then(|item| bota_client_core::item_stock(&snapshot.stock, state.team, item));
-    let value = count.map_or(
-        if state.workshop_layout {
-            Value::Number(0.0)
-        } else {
-            Value::Nil
-        },
-        |count| Value::Number(f64::from(count)),
-    );
+    let value = match count {
+        // Dota 7.42a counts the stock of an item it keeps none of (boots, dust, components) as 0, not as unlimited.
+        Some(bota_client_core::UNLIMITED_STOCK) if state.workshop_layout => Value::Number(0.0),
+        Some(count) => Value::Number(f64::from(count)),
+        None if state.workshop_layout => Value::Number(0.0),
+        None => Value::Nil,
+    };
     vm.results(&[value])
 }
 

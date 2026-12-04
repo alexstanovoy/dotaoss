@@ -56,8 +56,11 @@ pub fn stash_value(stash: Option<&[Option<ItemView>]>) -> Option<i32> {
     Some(value)
 }
 
+/// What [`item_stock`] answers for an item the shops keep no stock of: it is always on sale.
+pub const UNLIMITED_STOCK: i32 = -1;
+
 /// Remaining public stock of the receiving team's shop. O(stock entries).
-/// None means a missing limited-stock observation; -1 means an unlimited item.
+/// None means a missing limited-stock observation; [`UNLIMITED_STOCK`] means an unlimited item.
 pub fn item_stock(
     stock: &[bota_proto::StockView],
     team: Team,
@@ -65,7 +68,7 @@ pub fn item_stock(
 ) -> Option<i32> {
     let def = bota_core::item_def(item)?;
     if def.stock.is_none() {
-        return Some(-1);
+        return Some(UNLIMITED_STOCK);
     }
     stock
         .iter()
