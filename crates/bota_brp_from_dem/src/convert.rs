@@ -4339,12 +4339,30 @@ impl Converter {
                     def,
                 },
             };
+            let mut astral_speed = None;
             if layout.class_name == "CDOTA_Unit_Elder_Titan_AncestralSpirit"
                 && let Some(owner) = owner_body(ent, layout)
-                && self.layouts[&owner.class_id()].kind
-                    == ClassKind::Hero(Some(HeroId::ELDER_TITAN))
             {
-                astral_spirits.push((owner.handle(), units.len()));
+                astral_speed = self
+                    .modifiers
+                    .for_entity(idx, ent.handle().raw())
+                    .filter(|modifier| {
+                        modifier.name(tables) == Some("modifier_elder_titan_ancestral_spirit")
+                            && modifier.caster_handle == Some(owner.handle().raw())
+                            && modifier.ability_handle.and_then(resolve_inflictor)
+                                == Some(Inflictor::Ability(AbilityId::ANCESTRAL_SPIRIT))
+                            && modifier.contributes_stats(now_secs)
+                    })
+                    // This Source carrier uses its move_slow field for the resolved walking pace.
+                    .find_map(|modifier| {
+                        modifier
+                            .move_slow
+                            .filter(|speed| speed.is_finite() && *speed > 0.0)
+                    })
+                    .map(f32_to_fixed);
+                if astral_speed.is_none() {
+                    astral_spirits.push((owner.handle(), units.len()));
+                }
             }
             let roshan_stops = if layout.kind == ClassKind::Roshan {
                 let moving = has_modifier(ent, "modifier_roshan_moving");
@@ -4529,6 +4547,7 @@ impl Converter {
                                 .is_some_and(|&caster_team| caster_team != team),
                             level: modifier.ability_level.clamp(0, i32::from(u8::MAX)) as u8,
                             stacks,
+                            source_damage: modifier.damage,
                             ticks_left: timing.map(|(left, _)| left),
                             ticks_total: timing.map(|(_, total)| total),
                             inflictor,
@@ -4632,6 +4651,8 @@ impl Converter {
                 },
                 &stat_modifiers,
             );
+
+            let move_speed = astral_speed.unwrap_or(move_speed);
 
             let flying_courier =
                 layout.kind == ClassKind::Courier && level >= rules::COURIER_FLYING_LEVEL;

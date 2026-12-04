@@ -1773,6 +1773,7 @@ pub(crate) struct StatModifier<'a> {
     pub name: &'a str,
     pub level: u8,
     pub stacks: u32,
+    pub source_damage: Option<i32>,
     pub ticks_left: Option<u32>,
     pub ticks_total: Option<u32>,
     pub inflictor: Option<bota_proto::Inflictor>,
@@ -2383,6 +2384,17 @@ impl ActiveStats {
                 self.armor += Fixed::from_ratio(rules::NEUTRAL_UPGRADE_ARMOR_HALVES * steps, 2);
                 self.attack_speed += rules::NEUTRAL_UPGRADE_ATTACK_SPEED * steps;
             }
+            "modifier_elder_titan_ancestral_spirit_buff"
+                if modifier.self_cast
+                    && modifier.inflictor
+                        == Some(bota_proto::Inflictor::Ability(AbilityId::ANCESTRAL_SPIRIT)) =>
+            {
+                let level = rank(AbilityId::ANCESTRAL_SPIRIT);
+                delta.move_speed_bp = modifier
+                    .source_damage
+                    .and_then(|damage| ancestral_spirit_speed_bonus(damage, level, context.learned))
+                    .unwrap_or(0) as i16;
+            }
             "modifier_elder_titan_natural_order_armor" => {
                 self.base_armor_cut = self
                     .base_armor_cut
@@ -2778,6 +2790,38 @@ impl ActiveStats {
         }
         self.add_delta(delta);
     }
+}
+
+fn ancestral_spirit_speed_bonus(
+    damage: i32,
+    rank: usize,
+    learned: &dyn Fn(&str) -> bool,
+) -> Option<i32> {
+    use bota_core::heroes::elder_titan::data::ELDER_TITAN_ANCESTRAL_SPIRIT_V as SPIRIT;
+    let damage = i64::from(damage.max(0));
+    let creep_damage = i64::from(SPIRIT.damage_creeps.value.at(rank).int());
+    let hero_damage = i64::from(SPIRIT.damage_heroes.value.talented(rank, learned).int());
+    let creep_speed = i64::from(SPIRIT.move_pct_creeps.first().0 / 10);
+    let hero_speed = i64::from(SPIRIT.move_pct_heroes.value.talented(rank, learned).0 / 10);
+    let cap = i64::from(SPIRIT.move_pct_cap.first().int()) * 100;
+    // Above this damage, even the least movement per point reaches the cap. Below
+    // it, only a small number of hero counts can yield the recorded damage.
+    if damage * creep_speed >= cap * creep_damage && damage * hero_speed >= cap * hero_damage {
+        return Some(cap as i32);
+    }
+    let mut known = None;
+    for heroes in 0..=damage / hero_damage {
+        let remaining = damage - heroes * hero_damage;
+        if remaining % creep_damage != 0 {
+            continue;
+        }
+        let speed = (heroes * hero_speed + (remaining / creep_damage) * creep_speed).min(cap);
+        if known.is_some_and(|other| other != speed) {
+            return None;
+        }
+        known = Some(speed);
+    }
+    known.map(|speed| speed as i32)
 }
 
 #[derive(Clone, Copy)]
@@ -4791,6 +4835,16 @@ mod tests {
             compute_derived_stats(inputs(), &[cloak, cloak]).move_speed,
             Fixed::from_ratio(715, 2)
         );
+    }
+
+    #[test]
+    fn ancestral_spirit_buff_uses_only_movement_bonuses_determined_by_source_damage() {
+        let damage = |amount| ancestral_spirit_speed_bonus(amount, 3, &|_| false);
+        assert_eq!(damage(80), Some(700));
+        assert_eq!(damage(160), Some(1_400));
+        assert_eq!(damage(240), None);
+        assert_eq!(damage(560), Some(4_000));
+        assert_eq!(damage(83), None);
     }
 
     #[test]
