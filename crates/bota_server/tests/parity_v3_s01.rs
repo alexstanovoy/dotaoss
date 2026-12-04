@@ -457,12 +457,17 @@ fn spirit_vessel_excludes_the_same_holders_urn_from_enemy_death_charges() {
 #[test]
 #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
-    let mut game = Match::new(
+    let mut start = None;
+    let mut game = Match::start(
         &[
             (Team::Radiant, HeroId::GYROCOPTER),
             (Team::Dire, HeroId::AXE),
         ],
         7,
+        |config, delays| {
+            start = Some(ServerMsg::MatchStart { info: config.info() });
+            LocalMatch::new_recorded(config, delays)
+        },
     );
     game.place(0, ARENA);
     game.place(1, ARENA + Vec2::from_ints(350, 0));
@@ -487,6 +492,27 @@ fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
         0,
         "the victim's team must see no Homing Missile crosshair in its snapshot"
     );
+
+    let tick = game.views[0].tick;
+    let records = game.game.take_records();
+    let start = start.expect("fixture match start");
+    for (team, expected) in [(Team::Radiant, 1), (Team::Dire, 0)] {
+        let mut projector = TeamProjector::new(team);
+        let _ = projector.project_msg(&start);
+        let at_tick = records.iter().find_map(|record| match record {
+            ReplayRecord::Msg(message @ ServerMsg::Snapshot { view }) if view.tick <= tick => {
+                match projector.project_msg(message) {
+                    Some(ServerMsg::Snapshot { view }) if view.tick == tick => Some(view),
+                    _ => None,
+                }
+            }
+            _ => None,
+        });
+        let view = at_tick.expect("fixture records the live crosshair tick");
+        let axe = view.units.iter().find(|unit| unit.hero == Some(HeroId::AXE))
+            .expect("Axe is visible on the crosshair tick");
+        assert_eq!(crosshairs(axe), expected, "{team:?} team's replay crosshair");
+    }
 }
 
 #[test]
