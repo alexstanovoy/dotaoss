@@ -2013,6 +2013,7 @@ impl ActiveStats {
             alchemist::data::ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE,
             bounty_hunter::data::BOUNTY_HUNTER_WIND_WALK_V as SHADOW_WALK,
             broodmother::data::BROODMOTHER_SPIN_WEB_V as SPIN_WEB,
+            chaos_knight::data::CHAOS_KNIGHT_ARMAGEDDON_V as ARMAGEDDON,
             clinkz::data::CLINKZ_WIND_WALK_V as SKELETON_WALK,
             dark_seer::data::DARK_SEER_SURGE_V as SURGE,
             death_prophet::data::DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
@@ -2099,6 +2100,11 @@ impl ActiveStats {
         };
         let mut delta = StatDelta::ZERO;
         match modifier.name {
+            "modifier_chaos_knight_armageddon" if !context.broken && !self.illusion => {
+                // The live modifier's stack count is the current flat speed bonus.
+                let cap = hero_level_value(&ARMAGEDDON.max_bonus_speed) / 1_000;
+                delta.move_speed = modifier.stacks.min(cap.max(0) as u32) as i16;
+            }
             "modifier_night_stalker_hunter_in_the_night" if context.is_night && !context.broken => {
                 delta.move_speed_bp =
                     (hero_level_value(&HUNTER_IN_THE_NIGHT.bonus_movement_speed_pct_night) / 10)
@@ -4083,6 +4089,18 @@ mod tests {
             expires_in: None,
             level: 1,
         }
+    }
+
+    #[test]
+    fn chaos_knight_armageddon_stacks_carry_the_recorded_speed_bonus() {
+        let inputs = stat_inputs(HeroId::CHAOS_KNIGHT.into());
+        let modifier = StatModifier {
+            name: "modifier_chaos_knight_armageddon",
+            stacks: 22,
+            ..StatModifier::default()
+        };
+        let stats = compute_derived_stats(inputs, &[modifier]);
+        assert_eq!(stats.move_speed, Fixed::from_int(347));
     }
 
     #[test]
