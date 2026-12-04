@@ -13,6 +13,12 @@ pub struct OrderCoverage {
     pub ignored_total: u64,
     pub mapped_by_opcode: BTreeMap<String, u64>,
     pub unmapped_by_reason: BTreeMap<String, u64>,
+    /// The same unmapped orders, split by the entity key they named and the unit that issued
+    /// them: `<opcode>:<entity key or "entity_unknown">:<"hero" or "other_unit">`. A move names
+    /// its destination slot too, and an order that never reached its opcode keeps its reason.
+    /// It sums to `unmapped_total`.
+    #[serde(default)]
+    pub unmapped_detail: BTreeMap<String, u64>,
     pub ignored_by_opcode: BTreeMap<String, u64>,
 }
 
@@ -23,11 +29,16 @@ impl OrderCoverage {
     }
 
     pub(crate) fn record_unmapped(&mut self, reason: &str) {
+        self.record_unmapped_detail(reason, reason.to_owned());
+    }
+
+    pub(crate) fn record_unmapped_detail(&mut self, reason: &str, detail: String) {
         self.unmapped_total += 1;
         *self
             .unmapped_by_reason
             .entry(reason.to_owned())
             .or_insert(0) += 1;
+        *self.unmapped_detail.entry(detail).or_insert(0) += 1;
     }
 
     pub(crate) fn record_ignored(&mut self, name: &str) {

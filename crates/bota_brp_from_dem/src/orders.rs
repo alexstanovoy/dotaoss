@@ -63,6 +63,63 @@ pub(crate) struct OrderContext<'a> {
 
 type SaleMarkLookup<'a> = dyn Fn(SlotId, u32, u32) -> Option<(Handle, ItemSlot, bool)> + 'a;
 
+/// A swap an earlier order of the active tick made. The converter resolves item entities against
+/// the previous tick's snapshot, but the game carries the orders of a tick out one after another,
+/// so every later order of the tick has to look for its item where the swap left it.
+#[derive(Clone, Copy)]
+struct SlotSwap {
+    seat: SlotId,
+    carrier: Option<u32>,
+    from: ItemSlot,
+    to: ItemSlot,
+}
+
+impl SlotSwap {
+    fn moved(self, slot: ItemSlot) -> ItemSlot {
+        match slot {
+            slot if slot == self.from => self.to,
+            slot if slot == self.to => self.from,
+            slot => slot,
+        }
+    }
+}
+
+/// The converter's context as seen after the swaps the active tick has already made.
+struct SwappedContext<'c, 'a> {
+    context: &'c OrderContext<'a>,
+    swaps: &'c [SlotSwap],
+    hero: Option<u32>,
+}
+
+impl<'a> std::ops::Deref for SwappedContext<'_, 'a> {
+    type Target = OrderContext<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        self.context
+    }
+}
+
+impl SwappedContext<'_, '_> {
+    fn item_slot(
+        &self,
+        seat: SlotId,
+        carrier: Option<u32>,
+        item: u32,
+    ) -> Option<(ItemSlot, ItemId)> {
+        let (slot, id) = (self.context.item_slot_of_entity)(seat, carrier, item)?;
+        Some((self.after_swaps(seat, carrier, slot), id))
+    }
+
+    /// Where the item that the previous tick's snapshot found in `slot` lies now.
+    fn after_swaps(&self, seat: SlotId, carrier: Option<u32>, slot: ItemSlot) -> ItemSlot {
+        let carrier = carrier.or(self.hero);
+        self.swaps
+            .iter()
+            .filter(|swap| swap.seat == seat && swap.carrier == carrier)
+            .fold(slot, |slot, swap| swap.moved(slot))
+    }
+}
+
 /// Stateful order decoder handling two-step vector targeting (`VECTOR_TARGET_POSITION` followed by
 /// `CAST_POSITION` / `CAST_TARGET`) and scan tracking for `EventKind::Scan`.
 #[derive(Default)]
@@ -70,6 +127,7 @@ pub(crate) struct OrderDecoder {
     pending_vector: FxHashMap<(SlotId, Option<u32>), PendingVector>,
     tick_orders: Vec<SlotOrder>,
     tick_scans: Vec<(SlotId, Vec2)>,
+    tick_swaps: Vec<SlotSwap>,
     pending_sale_marks: FxHashMap<Handle, bool>,
     recent_casts: FxHashMap<EntityId, ProjectileCast>,
 }
@@ -119,6 +177,7 @@ impl OrderDecoder {
         self.pending_vector.clear();
         self.tick_orders.clear();
         self.tick_scans.clear();
+        self.tick_swaps.clear();
         self.pending_sale_marks.clear();
         self.recent_casts.clear();
     }
@@ -126,6 +185,8 @@ impl OrderDecoder {
     /// Retains only pause-legal seat management orders (shop, learning, item management) across
     /// paused ticks while dropping movement/combat spam so `MAX_ORDERS_TOLD` never fills.
     pub(crate) fn retain_pause_legal(&mut self) {
+        // The next paused tick's snapshot already shows what these swaps did.
+        self.tick_swaps.clear();
         self.recent_casts.clear();
         self.pending_vector.clear();
         self.tick_orders.retain(|o| {
@@ -149,6 +210,7 @@ impl OrderDecoder {
     /// `SlotId` (preserving per-slot issue order) and capped at [`MAX_ORDERS_TOLD`].
     /// Also ages out stale unconsumed vector-target staging entries.
     pub(crate) fn drain_tick(&mut self) -> Vec<SlotOrder> {
+        self.tick_swaps.clear();
         self.pending_sale_marks.clear();
         self.pending_vector.retain(|_, stage| {
             stage.age = stage.age.saturating_add(1);
@@ -364,6 +426,13 @@ impl OrderDecoder {
             None
         };
 
+        let swaps = self.tick_swaps.clone();
+        let ctx = &SwappedContext {
+            context: ctx,
+            swaps: &swaps,
+            hero: hero_src_idx,
+        };
+        let first_actor = actors.first().copied().flatten();
         let mut emitted_any = false;
         let mut ignored_helper_ability = false;
         for actor_src in actors {
@@ -541,7 +610,7 @@ impl OrderDecoder {
                                 None
                             }
                         } else if let Some((item_slot, item_id)) =
-                            (ctx.item_slot_of_entity)(slot, actor_src, idx)
+                            ctx.item_slot(slot, actor_src, idx)
                         {
                             if item_id == ItemId::WARD_DISPENSER {
                                 Some(Order::SwitchWard { slot: item_slot })
@@ -589,7 +658,7 @@ impl OrderDecoder {
                     let item_slot = msg
                         .ability_id
                         .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                        .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
                         .map(|(s, _)| s);
                     item_slot.map(|s| Order::Put {
                         slot: s,
@@ -600,7 +669,7 @@ impl OrderDecoder {
                     let item_slot = msg
                         .ability_id
                         .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                        .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
                         .map(|(s, _)| s);
                     item_slot.map(|s| Order::Put {
                         slot: s,
@@ -618,7 +687,7 @@ impl OrderDecoder {
                 unit_orders::SELL_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                    .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
                     .map(|(s, _)| Order::Sell { slot: s }),
                 unit_orders::SET_ITEM_MARK_FOR_SELL => {
                     ignored_helper_ability = true;
@@ -627,13 +696,13 @@ impl OrderDecoder {
                 unit_orders::DISASSEMBLE_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                    .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
                     .map(|(s, _)| Order::Disassemble { slot: s }),
                 unit_orders::MOVE_ITEM => {
                     let from = msg
                         .ability_id
                         .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                        .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
                         .map(|(s, _)| s);
                     // In proto3, target_index == 0 (first inventory slot) is omitted as `None`.
                     let to = u8::try_from(msg.target_index.unwrap_or(0))
@@ -654,7 +723,7 @@ impl OrderDecoder {
                 unit_orders::SET_ITEM_COMBINE_LOCK => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                    .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
                     .map(|(s, _)| Order::SetCombineLock {
                         slot: s,
                         // Proto3 omits `target_index == 0` (unlock) as `None`.
@@ -664,7 +733,7 @@ impl OrderDecoder {
                     let item_slot = msg
                         .ability_id
                         .and_then(|a| u32::try_from(a).ok())
-                        .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                        .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
                         .map(|(s, _)| s);
                     match item_slot {
                         Some(s) if usize::from(s.0) < HERO_ITEM_SLOTS => Some(Order::Put {
@@ -683,7 +752,7 @@ impl OrderDecoder {
                 unit_orders::CONSUME_ITEM => msg
                     .ability_id
                     .and_then(|a| u32::try_from(a).ok())
-                    .and_then(|idx| (ctx.item_slot_of_entity)(slot, actor_src, idx))
+                    .and_then(|idx| ctx.item_slot(slot, actor_src, idx))
                     .map(|(s, item_id)| {
                         if item_id == ItemId::ELDWURMS_EDDA {
                             let target_slot = msg
@@ -742,7 +811,7 @@ impl OrderDecoder {
                         target: Target::Unit(target),
                         ..
                     } = order
-                        && let Some((_, item)) = (ctx.item_slot_of_entity)(slot, actor_src, ent_idx)
+                        && let Some((_, item)) = ctx.item_slot(slot, actor_src, ent_idx)
                         && bota_core::item_casts_tracking_projectile(item)
                     {
                         self.recent_casts.insert(
@@ -795,6 +864,16 @@ impl OrderDecoder {
                     queue && opcode != unit_orders::SET_ITEM_MARK_FOR_SELL,
                 );
                 emitted_any = true;
+                if let Order::Swap { from, to } = order
+                    && self.tick_swaps.len() < MAX_ORDERS_TOLD
+                {
+                    self.tick_swaps.push(SlotSwap {
+                        seat: slot,
+                        carrier: actor_ent_idx,
+                        from,
+                        to,
+                    });
+                }
                 if is_learn || opcode == unit_orders::SET_ITEM_COMBINE_LOCK {
                     break;
                 }
@@ -806,14 +885,22 @@ impl OrderDecoder {
         } else if ignored_helper_ability {
             coverage.record_ignored(opcode_name(opcode));
         } else {
-            coverage.record_unmapped(opcode_name(opcode));
+            coverage.record_unmapped_detail(
+                opcode_name(opcode),
+                unmapped_detail(
+                    opcode,
+                    msg,
+                    first_actor.is_none_or(|actor| Some(actor) == hero_src_idx),
+                    ctx,
+                ),
+            );
         }
     }
 
     fn sale_mark_order(
         &mut self,
         message: &SpectatorUnitOrders<'_>,
-        context: &OrderContext<'_>,
+        context: &SwappedContext<'_, '_>,
         seat: SlotId,
         actor: u32,
     ) -> Option<Order> {
@@ -829,7 +916,9 @@ impl OrderDecoder {
             return None;
         }
         *mark = requested;
-        Some(Order::Sell { slot })
+        Some(Order::Sell {
+            slot: context.after_swaps(seat, Some(actor), slot),
+        })
     }
 
     fn push(&mut self, slot: SlotId, unit: Option<EntityId>, order: Order, queue: bool) {
@@ -902,10 +991,10 @@ fn resolve_cast_or_use(
     target: Target,
     target_pos: Option<Vec2>,
     is_toggle: bool,
-    ctx: &OrderContext<'_>,
+    ctx: &SwappedContext<'_, '_>,
 ) -> Option<Order> {
     let idx = u32::try_from(ability_ent?).ok()?;
-    if let Some((item_slot, item_id)) = (ctx.item_slot_of_entity)(slot, actor_src, idx) {
+    if let Some((item_slot, item_id)) = ctx.item_slot(slot, actor_src, idx) {
         if item_id == ItemId::WARD_DISPENSER && (is_toggle || matches!(target, Target::None)) {
             return Some(Order::SwitchWard { slot: item_slot });
         }
@@ -981,6 +1070,29 @@ fn resolve_cast_or_use(
     })
 }
 
+/// Which entity and which kind of unit made an order the importer could not express, so that the
+/// next fix can address a whole class.
+fn unmapped_detail(
+    opcode: i32,
+    msg: &SpectatorUnitOrders<'_>,
+    from_hero: bool,
+    ctx: &OrderContext<'_>,
+) -> String {
+    let key = msg
+        .ability_id
+        .and_then(|id| u32::try_from(id).ok())
+        .and_then(ctx.ability_key_of_entity)
+        .unwrap_or("entity_unknown");
+    let issuer = if from_hero { "hero" } else { "other_unit" };
+    let name = opcode_name(opcode);
+    if opcode == unit_orders::MOVE_ITEM {
+        let to = msg.target_index.unwrap_or(0);
+        format!("{name}:{key}:{issuer}:to_{to}")
+    } else {
+        format!("{name}:{key}:{issuer}")
+    }
+}
+
 fn opcode_name(opcode: i32) -> &'static str {
     match opcode {
         unit_orders::NONE => "NONE",
@@ -1035,6 +1147,61 @@ mod tests {
     use super::*;
     use bota_proto::TalentSlot;
     use dotadem::message::dota::SpectatorUnitOrders;
+
+    fn unresolved_cast_context<'a>() -> OrderContext<'a> {
+        OrderContext {
+            slot_of_controller: &|_| Some(SlotId(0)),
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            hero_of_slot: &|_| Some((42, HeroId::MIRANA)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|idx| (idx == 900).then_some("courier_burst"),
+            item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        }
+    }
+
+    #[test]
+    fn an_unmapped_order_names_its_entity_key_and_whether_the_hero_issued_it() {
+        let context = unresolved_cast_context();
+        let mut decoder = OrderDecoder::new();
+        let mut coverage = OrderCoverage::default();
+        let mut cast = |units: &[u8], ability: i32, opcode| {
+            let mut order = SpectatorUnitOrders::decode(units).expect("order");
+            order.entindex = Some(2);
+            order.order_type = Some(opcode);
+            order.ability_id = Some(ability);
+            decoder.on_message(&order, &context, &mut coverage);
+        };
+        cast(&[], 900, unit_orders::CAST_NO_TARGET);
+        cast(&[0x18, 77], 900, unit_orders::CAST_NO_TARGET);
+        cast(&[0x18, 42], 901, unit_orders::CAST_NO_TARGET);
+        cast(&[], 901, unit_orders::MOVE_ITEM);
+        let mut without_controller = SpectatorUnitOrders::decode(&[]).expect("order");
+        without_controller.order_type = Some(unit_orders::CAST_NO_TARGET);
+        decoder.on_message(&without_controller, &context, &mut coverage);
+        assert_eq!(coverage.unmapped_total, 5);
+        assert_eq!(
+            coverage.unmapped_detail,
+            std::collections::BTreeMap::from([
+                ("CAST_NO_TARGET:courier_burst:hero".to_owned(), 1),
+                ("CAST_NO_TARGET:courier_burst:other_unit".to_owned(), 1),
+                ("CAST_NO_TARGET:entity_unknown:hero".to_owned(), 1),
+                ("MOVE_ITEM:entity_unknown:hero:to_0".to_owned(), 1),
+                ("missing_controller".to_owned(), 1),
+            ])
+        );
+        assert_eq!(
+            coverage.unmapped_detail.values().sum::<u64>(),
+            coverage.unmapped_total,
+            "the detail splits the same orders the reasons count"
+        );
+        assert!(decoder.drain_tick().is_empty());
+    }
 
     #[test]
     fn using_bottle_does_not_supply_a_projectile_inflictor() {
@@ -1252,6 +1419,143 @@ mod tests {
             }
         );
         assert_eq!(cov.unmapped_total, 0);
+    }
+
+    /// One inventory order of a test packet: the item entity, then its target slot (omitted on the
+    /// wire when it is slot 0) or a sale.
+    #[derive(Clone, Copy)]
+    enum Inventory {
+        Move(i32, i32),
+        Sell(i32),
+        MarkForSale(i32),
+    }
+
+    /// The converter hands the decoder the slots of the previous tick's snapshot (entity 500 in
+    /// slot 0, entity 501 in slot 8), while the game carries out the orders of one packet one
+    /// after another. Returns the orders of every packet.
+    fn orders_of_packets(packets: &[&[Inventory]]) -> (Vec<Vec<Order>>, OrderCoverage) {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
+            500 => Some((ItemSlot(0), ItemId::BOTTLE)),
+            501 => Some((ItemSlot(8), ItemId::BLINK_DAGGER)),
+            _ => None,
+        };
+        let ctx = OrderContext {
+            slot_of_controller: &slot_of,
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            hero_of_slot: &|_| Some((100, HeroId::AXE)),
+            entity_id_of_index: &|idx| Some(EntityId { idx, generation: 1 }),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, _| None,
+            ability_key_of_entity: &|_| None,
+            item_slot_of_entity: &it_slot,
+            sale_mark: &|_, _, item| {
+                (item == 500).then_some((Handle::new(500, 1), ItemSlot(0), false))
+            },
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+        };
+        let mut drained = Vec::new();
+        for packet in packets {
+            for &order in *packet {
+                let mut msg = SpectatorUnitOrders::decode(&[]).expect("empty proto");
+                msg.entindex = Some(2);
+                match order {
+                    Inventory::Move(item, to) => {
+                        msg.order_type = Some(unit_orders::MOVE_ITEM);
+                        msg.ability_id = Some(item);
+                        msg.target_index = (to != 0).then_some(to);
+                    }
+                    Inventory::Sell(item) => {
+                        msg.order_type = Some(unit_orders::SELL_ITEM);
+                        msg.ability_id = Some(item);
+                    }
+                    Inventory::MarkForSale(item) => {
+                        msg.order_type = Some(unit_orders::SET_ITEM_MARK_FOR_SELL);
+                        msg.ability_id = Some(item);
+                        msg.target_index = Some(1);
+                    }
+                }
+                dec.on_message(&msg, &ctx, &mut cov);
+            }
+            drained.push(dec.drain_tick().into_iter().map(|o| o.order).collect());
+        }
+        (drained, cov)
+    }
+
+    #[test]
+    fn an_item_moved_to_the_backpack_and_back_in_one_packet_is_two_swaps() {
+        let (packets, cov) =
+            orders_of_packets(&[&[Inventory::Move(500, 8), Inventory::Move(500, 0)]]);
+        assert_eq!(
+            packets[0],
+            [
+                Order::Swap {
+                    from: ItemSlot(0),
+                    to: ItemSlot(8)
+                },
+                Order::Swap {
+                    from: ItemSlot(8),
+                    to: ItemSlot(0)
+                },
+            ]
+        );
+        assert_eq!(cov.ignored_total, 0, "the second move is not a self swap");
+    }
+
+    #[test]
+    fn an_item_displaced_by_an_earlier_swap_of_the_packet_is_found_where_it_went() {
+        let (packets, _) = orders_of_packets(&[&[
+            Inventory::Move(500, 8),
+            Inventory::Move(501, 3),
+            Inventory::Sell(501),
+        ]]);
+        assert_eq!(
+            packets[0],
+            [
+                Order::Swap {
+                    from: ItemSlot(0),
+                    to: ItemSlot(8)
+                },
+                Order::Swap {
+                    from: ItemSlot(0),
+                    to: ItemSlot(3)
+                },
+                Order::Sell { slot: ItemSlot(3) },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_sale_mark_after_a_swap_of_the_packet_names_the_slot_the_item_moved_to() {
+        let (packets, _) =
+            orders_of_packets(&[&[Inventory::Move(500, 8), Inventory::MarkForSale(500)]]);
+        assert_eq!(
+            packets[0],
+            [
+                Order::Swap {
+                    from: ItemSlot(0),
+                    to: ItemSlot(8)
+                },
+                Order::Sell { slot: ItemSlot(8) },
+            ]
+        );
+    }
+
+    #[test]
+    fn slots_of_a_new_packet_come_from_its_own_snapshot_not_from_earlier_swaps() {
+        let (packets, _) =
+            orders_of_packets(&[&[Inventory::Move(500, 8)], &[Inventory::Move(500, 4)]]);
+        assert_eq!(
+            packets[1],
+            [Order::Swap {
+                from: ItemSlot(0),
+                to: ItemSlot(4)
+            }]
+        );
     }
 
     #[test]
