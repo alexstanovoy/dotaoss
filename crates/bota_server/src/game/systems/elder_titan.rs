@@ -28,6 +28,7 @@ pub struct AstralSpirit {
     pub ticks_left: u16,
     pub returning: bool,
     pub stomping: bool,
+    pub return_step: Fixed,
     pub return_ticks: u16,
     pub radius: i32,
     pub pass_damage: i32,
@@ -356,6 +357,9 @@ impl World {
         let duration = self
             .lv_ticks(caster, &data.spirit_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
+        // The recall follows the spell's travel speed. The controllable body's pace
+        // comes from Elder Titan's movement stats.
+        let return_speed = self.lv_int(caster, &data.speed, idx).max(1);
         if self.elder_titan.spirits.len() >= MAX_ET_RECORDS {
             let oldest = self.elder_titan.spirits.remove(0);
             self.despawn(oldest.unit);
@@ -394,6 +398,7 @@ impl World {
             ticks_left: duration,
             returning: false,
             stomping: false,
+            return_step: Fixed::from_ratio(return_speed, rules::TICKS_PER_SECOND as i32),
             return_ticks: (30 * rules::TICKS_PER_SECOND) as u16,
             radius,
             pass_damage,
@@ -688,11 +693,7 @@ impl World {
             return true;
         }
         let home = self.pos(spirit.caster).unwrap_or(at);
-        let speed = self
-            .stats
-            .get(spirit.unit)
-            .map_or(Fixed::ZERO, |stats| stats.move_speed);
-        let next = move_towards(at, home, bota_core::per_tick(speed));
+        let next = move_towards(at, home, spirit.return_step);
         if next == home || spirit.return_ticks == 0 {
             self.scan_astral_spirit_touches(spirit, next);
             self.despawn(spirit.unit);
