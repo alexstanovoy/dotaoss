@@ -4815,7 +4815,7 @@ mod tests {
         let inputs = || StatInputs {
             talents: Some(Talents::default().with(TalentSlot(2))),
             source: SourceStatFacts {
-                current_mana: Fixed::from_int(3_547),
+                current_mana: Fixed::from_int(3_456),
                 ..SourceStatFacts::default()
             },
             ..stat_inputs(HeroId::OBSIDIAN_DESTROYER.into())
@@ -4831,7 +4831,7 @@ mod tests {
         );
         assert_eq!(
             compute_derived_stats(inputs(), &[carrier]).move_speed,
-            Fixed::from_int(325) + Fixed::from_ratio(3_547 * 8, 1_000)
+            Fixed::from_int(325) + Fixed::from_ratio(3_456 * 8, 1_000)
         );
     }
 
