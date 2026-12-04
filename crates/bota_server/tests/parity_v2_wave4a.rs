@@ -261,6 +261,8 @@ mod shard_01 {
         let stacks = m
             .effect(1, EffectId::CORROSIVE_WEAPONRY)
             .and_then(|effect| effect.stacks);
+        // "1 stack per second of brew time": the data does not say how a part second rounds, so
+        // the 2.7 s brew is held to at least its 2 whole seconds.
         assert!(
             stacks.is_some_and(|count| count >= 2),
             "Concoction brewed for over two seconds applied {stacks:?} Corrosive Weaponry stacks"
@@ -818,10 +820,12 @@ mod shard_03 {
             m.has_effect(1, EffectId::THUNDER_STRIKE_SLOW),
             "Thunder Strike applied the pulse slow"
         );
-        assert!(
-            m.hero(1).attack_speed < before,
-            "Thunder Strike must slow attack speed on each pulse; before={before}, actual={}",
-            m.hero(1).attack_speed
+        // Axe: 100 base + 18 agility. slow_amount 100 clamps at the floor 100 + max(18 - 100, -80) = 20.
+        assert_eq!(before, 118, "setup: Axe attack speed before the pulse");
+        assert_eq!(
+            m.hero(1).attack_speed,
+            20,
+            "Thunder Strike must slow attack speed on each pulse; before={before}"
         );
     }
 }
@@ -1399,8 +1403,10 @@ mod shard_05 {
             !game.game.world().alive(kobold),
             "Sun Strike killed the neutral Kobold"
         );
-        assert!(
-            game.views[0].players[0].xp > xp,
+        // npc_dota_neutral_kobold BountyXP 18, all to the lone killer.
+        assert_eq!(
+            game.views[0].players[0].xp - xp,
+            18,
             "Invoker must earn XP when Sun Strike kills a neutral outside normal XP range"
         );
     }

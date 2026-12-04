@@ -341,6 +341,20 @@ impl CoreHarness {
             .unwrap_or_else(|| panic!("courier missing ability {id:?}"))
     }
 
+    /// Health lost by `target` in the last stepped tick, one amount per `Damaged` event, as `seat` saw it.
+    fn damage_amounts(&self, seat: usize, target: Entity) -> Vec<i32> {
+        let id = self
+            .handle_of(seat, target)
+            .expect("target visible to the seat");
+        self.facts[seat]
+            .iter()
+            .filter_map(|event| match event {
+                EventKind::Damaged { target, amount, .. } if *target == id => Some(*amount),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn stock_left(&self, viewer: usize, team: Team, id: ItemId) -> u8 {
         self.views[viewer]
             .stock
@@ -348,6 +362,14 @@ impl CoreHarness {
             .find(|s| s.team == team && s.item == id)
             .map_or(0, |s| s.left)
     }
+}
+
+/// Fixed-point results may differ from the exact real value by a few raw Q16.16 units.
+fn assert_fixed_near(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual.raw - expected.raw).abs() <= 4,
+        "{what}: expected {expected:?}, got {actual:?}"
+    );
 }
 
 fn item(key: &str) -> ItemId {
@@ -475,7 +497,11 @@ fn selling_limited_stock_item_restores_team_shop_stock() {
     );
     let obs = item("item_ward_observer");
     let before = h.stock_left(0, Team::Radiant, obs);
-    assert!(before >= 1, "precondition: observer ward in stock");
+    // item_ward_observer: ItemStockInitial 2.
+    assert_eq!(
+        before, 2,
+        "precondition: observer ward starts with 2 in stock"
+    );
 
     h.buy(0, "item_ward_observer");
     h.advance(1);
@@ -705,8 +731,9 @@ fn courier_main_slot_and_stashed_tp_scroll_tick_cooldown_at_full_rate() {
     let cd_before = h.hero(0).items[usize::from(blink_slot.0)]
         .expect("blink")
         .cooldown_left;
-    assert!(
-        cd_before > 200,
+    // item_blink: AbilityCooldown 15s = 450 ticks, whole on the order's tick, 2 ticks stepped since.
+    assert_eq!(
+        cd_before, 448,
         "precondition: blink on cooldown ({cd_before})"
     );
 
@@ -736,9 +763,9 @@ fn courier_main_slot_and_stashed_tp_scroll_tick_cooldown_at_full_rate() {
         .cooldown_left;
 
     let ticked = cd_start.saturating_sub(cd_end);
-    assert!(
-        ticked >= 58,
-        "SHOP-06: owner's item in courier slot 0 must tick cooldown at 1.0x (~60 ticks over 60 ticks), only ticked {ticked} ({cd_start}->{cd_end})"
+    assert_eq!(
+        ticked, 60,
+        "SHOP-06: owner's item in courier slot 0 must tick cooldown at 1.0x (60 ticks over 60 ticks), ticked {ticked} ({cd_start}->{cd_end})"
     );
 }
 
@@ -1641,10 +1668,11 @@ fn courier_respawn_time_uses_courier_effective_level_with_marci_special_delivery
         .player(0)
         .courier_respawn_left
         .expect("courier respawning");
-    // 45 + 5*4 = 65s = 1950 ticks (vs buggy 45 + 5*1 = 50s = 1500 ticks).
-    assert!(
-        respawn_left >= 1900,
-        "COUR-09: level-4 Special Delivery courier respawn must be ~65s (1950 ticks), got {respawn_left} ticks"
+    // 45 + 5*4 = 65s = 1950 ticks (vs buggy 45 + 5*1 = 50s = 1500 ticks), counted down on the
+    // kill tick and the two stepped after it.
+    assert_eq!(
+        respawn_left, 1947,
+        "COUR-09: level-4 Special Delivery courier respawn must be 65s (1950 ticks), got {respawn_left} ticks"
     );
 }
 
@@ -1938,8 +1966,9 @@ fn courier_speed_burst_is_castable_while_hasted() {
     h.advance(2);
 
     let cd = h.courier(0).abilities[usize::from(burst_slot.0)].cooldown_left;
-    assert!(
-        cd > 0,
+    // courier_burst: AbilityCooldown 120s = 3600 ticks, whole on the immediate cast's tick, 2 ticks stepped since.
+    assert_eq!(
+        cd, 3598,
         "COUR-15: courier_burst must activate while courier has ModifierKind::Haste, got cooldown_left={cd}"
     );
 }
@@ -2125,9 +2154,9 @@ fn tier_4_towers_gain_4_bonus_armor_per_standing_allied_barracks() {
         .expect("precondition: Radiant Tier 4 tower exists");
     let armor = w.stats.get(t4).expect("t4 stats").armor;
     let expected = Fixed::from_int(21 + 6 * 4);
-    assert!(
-        armor >= expected - Fixed::ONE,
-        "OBJ-01: Tier 4 tower with 6 standing allied barracks must have ~45 armor (21 + 6*4), got {armor:?}"
+    assert_eq!(
+        armor, expected,
+        "OBJ-01: Tier 4 tower with 6 standing allied barracks must have 45 armor (21 + 6*4), got {armor:?}"
     );
 }
 
@@ -3998,13 +4027,6 @@ fn warlock_golem_slow_resistance_reduces_modifier_slows() {
         })
         .expect("precondition: Warlock Golem spawned");
 
-    let base_ms = h
-        .game
-        .world()
-        .stats
-        .get(golem)
-        .expect("golem stats")
-        .move_speed;
     let sr_bp = h
         .game
         .world()
@@ -4012,8 +4034,9 @@ fn warlock_golem_slow_resistance_reduces_modifier_slows() {
         .get(golem)
         .expect("golem stats")
         .slow_resist_bp;
-    assert!(
-        sr_bp >= 5000,
+    // warlock_rain_of_chaos: bonus_slow_resistance 60.
+    assert_eq!(
+        sr_bp, 6000,
         "precondition: Warlock Golem has 60% Slow Resistance (got {sr_bp} bp)"
     );
 
@@ -4037,10 +4060,11 @@ fn warlock_golem_slow_resistance_reduces_modifier_slows() {
         .get(golem)
         .expect("golem stats")
         .move_speed;
-    let expected_min = Fixed::from_int(base_ms.to_int() * 75 / 100); // 80% expected; current bug gives 50%!
-    assert!(
-        slowed_ms >= expected_min,
-        "PATH-05: Warlock Golem with 60% SR under 50% slow should retain ~80% MS (>={expected_min:?}, base={base_ms:?}), got {slowed_ms:?}"
+    // Level 3 golem_movement_speed 360 x (1 - 50% x (1 - 60%)) = 288; the current bug gives 180.
+    assert_fixed_near(
+        slowed_ms,
+        Fixed::from_int(288),
+        "PATH-05: Warlock Golem with 60% SR under 50% slow must retain 80% of 360 MS",
     );
 }
 
@@ -4126,10 +4150,11 @@ fn medusa_stone_gaze_applies_turn_rate_slow_modifier() {
         .get(sven_ent)
         .expect("stats")
         .move_speed;
-    let base_ms = Fixed::from_int(bota_core::hero_def(HeroId::SVEN).unwrap().unit.move_speed);
-    assert!(
-        slow_ms < base_ms,
-        "precondition: Sven is facing Stone Gaze and slowed (ms {base_ms:?}->{slow_ms:?})"
+    // Sven MovementSpeed 325 x (1 - 35%) (medusa_stone_gaze `slow`).
+    assert_fixed_near(
+        slow_ms,
+        Fixed::from_ratio(845, 4),
+        "precondition: Sven is facing Stone Gaze and slowed",
     );
     assert!(
         slow_turn < base_turn,
@@ -4225,8 +4250,9 @@ fn slow_resistance_reduces_flat_negative_move_speed_penalties() {
         .get(axe_ent)
         .expect("stats")
         .slow_resist_bp;
-    assert!(
-        sr_bp >= 2000,
+    // item_sange_and_yasha: slow_resistance 30.
+    assert_eq!(
+        sr_bp, 3000,
         "precondition: Sange and Yasha grants Slow Resistance (got {sr_bp} bp)"
     );
 
@@ -4251,11 +4277,14 @@ fn slow_resistance_reduces_flat_negative_move_speed_penalties() {
     h.advance(2);
 
     let slowed_ms = h.game.world().stats.get(axe_ent).expect("stats").move_speed;
-    // With >=20% SR, a flat -100 penalty must deduct at most ~80 MS (not the full 100 MS).
-    let threshold = base_ms - Fixed::from_int(95);
-    assert!(
-        slowed_ms > threshold,
-        "PATH-09: Slow Resistance ({sr_bp} bp) must scale negative flat move_speed (-100), expected >{threshold:?}, got {slowed_ms:?} (base={base_ms:?})"
+    // With 30% SR the flat -100 penalty becomes -70 on Axe's 315, before the item's +10% multiplier:
+    // (315 - 70) * 1.10 = 269.5 (without SR on the penalty it would be 236.5).
+    assert_fixed_near(
+        slowed_ms,
+        Fixed::from_ratio(539, 2),
+        &format!(
+            "PATH-09: Slow Resistance ({sr_bp} bp) must scale negative flat move_speed (-100); base={base_ms:?}"
+        ),
     );
 }
 
@@ -4725,8 +4754,9 @@ fn force_staff_is_blocked_by_duel_black_hole_and_root() {
     h.advance(20);
 
     let moved = (h.hero(0).pos - lc_before).length_squared();
-    assert!(
-        moved < i64::from(rules::units(100).raw).pow(2),
+    assert_eq!(
+        moved,
+        0,
         "PATH-18: Force Staff must NOT push Legion Commander out of Duel (moved={:.0}u)",
         (moved as f64).sqrt() / Fixed::ONE.raw as f64
     );
@@ -4782,6 +4812,8 @@ fn force_staff_crosses_earthshaker_fissure_and_breaks_trees_only_within_hull_rad
     h.advance(25);
 
     let x_end = h.hero(0).pos.x.to_int();
+    // Not exact: item_force_staff `push_length` 600, but bota ends the push 10 long (listed as
+    // a bug).
     assert!(
         x_end >= start.x.to_int() + 450,
         "PATH-19: Force Staff must push Axe across Earthshaker Fissure wall at x={} to ~{}, stopped at x={x_end}",
@@ -5583,8 +5615,10 @@ fn gem_active_scan_reveals_units_without_lighting_terrain_fow() {
     let gem_cd = h.hero(0).items[usize::from(gem.0)]
         .expect("gem")
         .cooldown_left;
-    assert!(
-        gem_cd > 0,
+    // item_gem: AbilityCooldown 12s = 360 ticks, whole as the order resolves on the first
+    // stepped tick, counted down on the four after it.
+    assert_eq!(
+        gem_cd, 356,
         "precondition: Gem active scan actually cast (cd={gem_cd})"
     );
 
@@ -5623,9 +5657,10 @@ fn gem_passive_true_sight_radius_scales_with_aoe_bonus() {
         .get(h.hero_entity(0))
         .expect("axe stats")
         .aoe_bonus;
-    assert!(
-        aoe_bonus > 0,
-        "precondition: Gleipnir grants positive aoe_bonus ({aoe_bonus})"
+    // item_gungir: bonus_aoe 60.
+    assert_eq!(
+        aoe_bonus, 60,
+        "precondition: Gleipnir grants bonus_aoe ({aoe_bonus})"
     );
 
     // Place invisible Riki at 945u from Axe: > 900 + 24 (924u base Gem passive reach), but
@@ -5795,9 +5830,9 @@ fn deward_credit_includes_8u_ward_bound_and_ability_true_sight() {
     );
 
     let cm_gold_gain = h.player(0).gold.unwrap_or(0) - cm_gold_before;
-    // Passive gold over 3s is <= 5g; Observer deward bounty is >= 100g!
+    // npc_dota_observer_wards BountyGoldMin/Max 100, plus a few gold of passive income over the 3s.
     assert!(
-        cm_gold_gain >= 50,
+        cm_gold_gain >= 100,
         "VIS-16: Sentry owner CM must receive Observer deward bounty when ward was revealed at 1055u (1050+8u bound), got +{cm_gold_gain}g"
     );
 }
@@ -6045,8 +6080,9 @@ fn neutral_creep_death_splits_xp_across_both_teams_within_1500u() {
     );
 
     let sven_xp_gain = h.player(1).xp - sven_xp_before;
-    assert!(
-        sven_xp_gain > 0,
+    // npc_dota_neutral_centaur_khan BountyXP 90, split between the two heroes in range.
+    assert_eq!(
+        sven_xp_gain, 45,
         "ECON-01: Dire Sven standing 200u (<1500u) from neutral creep killed by Radiant Axe must receive half XP, got +{sven_xp_gain}"
     );
 }
@@ -6751,10 +6787,10 @@ fn declarative_stat_mod_hp_and_mana_regen_are_not_double_counted() {
     let delta = after_hp_regen - base_hp_regen;
     // Stats.hp_regen is per-tick (30 Hz): +10 HP/s = 10/30 = 0.333/tick; current double-count bug
     // gives +20 HP/s = 20/30 = 0.667/tick!
-    let cap_per_tick = Fixed::from_ratio(12, rules::TICKS_PER_SECOND as i32);
-    assert!(
-        delta <= cap_per_tick,
-        "COMB-02: StatMod hp_regen_tenths=100 (+10 HP/s = 0.333/tick) must NOT be double-counted to +20 HP/s (got delta={delta:?}/tick, cap={cap_per_tick:?}/tick)"
+    assert_fixed_near(
+        delta,
+        Fixed::from_ratio(10, 30),
+        "COMB-02: StatMod hp_regen_tenths=100 (+10 HP/s = 0.333/tick) must NOT be double-counted to +20 HP/s",
     );
 }
 
@@ -6810,8 +6846,9 @@ fn barriers_absorb_after_incoming_damage_reduction_and_flame_guard_after_mr() {
             .unwrap_or(0)
     };
     let before = barrier_left(&h);
-    assert!(
-        before >= 200,
+    // ember_spirit_flame_guard level 4: absorb_amount 300.
+    assert_eq!(
+        before, 300,
         "precondition: Flame Guard barrier active ({before})"
     );
 
@@ -6871,7 +6908,6 @@ fn incoming_damage_manipulation_stacks_additively_not_multiplicatively() {
     h.give(0, "item_heart"); // ensure Axe survives 1000 Pure
     h.advance(2);
 
-    let hp_before = h.game.world().health.get(axe_ent).unwrap().hp.to_int();
     h.game
         .world_mut()
         .hits
@@ -6884,11 +6920,11 @@ fn incoming_damage_manipulation_stacks_additively_not_multiplicatively() {
             rules::NOMINAL_BP,
         ));
     h.advance(1);
-    let dealt = hp_before - h.game.world().health.get(axe_ent).unwrap().hp.to_int();
-    // Allow small HP regen (~1-2 HP over 1 tick): additive gives ~398..400, multiplicative gives ~488..490!
-    assert!(
-        dealt <= 420,
-        "COMB-04: two -30% incoming damage reductions must stack additively to 40% (~400 dmg from 1000 Pure), not multiplicatively to 49% (~490); got {dealt}"
+    // Additive: 1000 x 40% = 400; multiplicative (bug): 1000 x 49% = 490.
+    assert_eq!(
+        h.damage_amounts(0, axe_ent),
+        [400],
+        "COMB-04: two -30% incoming damage reductions must stack additively to 40% (400 dmg from 1000 Pure), not multiplicatively to 49% (490)"
     );
 }
 
@@ -7110,7 +7146,7 @@ fn lotus_reflected_spell_inherits_original_caster_scepter_and_triggers_original_
 
     let lion_hp_after = h.hero(0).hp;
     assert!(
-        lion_hp_after >= lion_hp_before - 50,
+        lion_hp_after >= lion_hp_before,
         "COMB-09: Lotus-reflected Finger of Death must be blocked by original caster Lion's Linken's Sphere (Lion HP {lion_hp_before} -> {lion_hp_after})"
     );
 }
@@ -7409,9 +7445,10 @@ fn banish_ignores_status_resistance_and_dots_preserve_total_damage() {
         .get(sb_ent)
         .expect("sb stats")
         .status_resist_bp;
-    assert!(
-        sr_bp >= 5000,
-        "precondition: Bulldoze gives Spirit Breaker >=50% Status Resistance ({sr_bp} bp)"
+    // spirit_breaker_bulldoze level 4: status_resistance 70.
+    assert_eq!(
+        sr_bp, 7000,
+        "precondition: Bulldoze gives Spirit Breaker 70% Status Resistance ({sr_bp} bp)"
     );
 
     let sb_h = h.handle_as(0, 1).expect("SB handle");
@@ -7436,10 +7473,10 @@ fn banish_ignores_status_resistance_and_dots_preserve_total_damage() {
                 .and_then(|x| x.ticks_left)
         })
         .expect("precondition: Spirit Breaker is Banished by Astral Imprisonment");
-    // Level 4 Astral Imprisonment lasts 4.0s = 120 ticks (after cast point + 12t -> >=100t left;
-    // with 70% SR bug it shrinks to ~36 ticks!).
-    assert!(
-        astral_ticks >= 95,
+    // Level 4 prison_duration 4.0s = 120 ticks, landing 9 ticks (cast point 0.3s) after the order's tick,
+    // 3 ticks counted since (with 70% SR bug it shrinks to ~36 ticks!).
+    assert_eq!(
+        astral_ticks, 117,
         "COMB-14: Astral Imprisonment (Banish) must ignore Spirit Breaker's {sr_bp}bp SR and keep full 4.0s (120t) duration, got {astral_ticks} ticks left"
     );
 }
@@ -7583,7 +7620,6 @@ fn physical_lifesteal_requires_physical_damage_not_muerta_pierce_the_veil_magica
         hp.hp = Fixed::from_int(300);
     }
     let muerta_hp_before = h.game.world().health.get(muerta_ent).unwrap().hp.to_int();
-    let sven_hp_before = h.game.world().health.get(sven_ent).unwrap().hp.to_int();
 
     // Deliver one magical attack blow from Pierce the Veil Muerta.
     let mut hit = bota_server::game::Hit::spell(
@@ -7600,16 +7636,17 @@ fn physical_lifesteal_requires_physical_damage_not_muerta_pierce_the_veil_magica
     h.game.world_mut().hits.push_back(hit);
     h.advance(1);
 
-    let sven_lost = sven_hp_before - h.game.world().health.get(sven_ent).unwrap().hp.to_int();
-    assert!(
-        sven_lost >= 100,
-        "precondition: Muerta's magical attack damaged Sven ({sven_lost})"
+    // 400 magical x (1 - 27%): level-1 Sven (int 16) resists 25% + 16 x 0.125%.
+    assert_eq!(
+        h.damage_amounts(0, sven_ent),
+        [292],
+        "precondition: Muerta's magical attack damaged Sven"
     );
     let muerta_healed =
         h.game.world().health.get(muerta_ent).unwrap().hp.to_int() - muerta_hp_before;
-    // Allow <= 3 HP for 1 tick of natural HP regen; buggy Satanic 25% heals ~75 HP on magical hit!
-    assert!(
-        muerta_healed <= 5,
+    // Buggy Satanic 25% would heal ~75 HP on the magical hit; one tick of natural regen stays under 1 HP.
+    assert_eq!(
+        muerta_healed, 0,
         "COMB-16: physical lifesteal (Satanic) must NOT heal from DamageKind::Magical attacks (got +{muerta_healed} HP)"
     );
 }
@@ -7831,8 +7868,10 @@ fn amplify_damage_rune_amplifies_physical_ability_damage() {
         .expect("stats")
         .spell_damage_amp_bp(DamageKind::Physical);
 
-    assert!(
-        phys_after > phys_before,
+    // RuneAmplifyDamage: +15% Spell Amplification (7.35).
+    assert_eq!(
+        phys_after - phys_before,
+        1500,
         "COMB-21: Amplify Damage Rune must increase physical spell amplification ({phys_before} -> {phys_after})"
     );
 }
@@ -7917,9 +7956,11 @@ fn soul_ring_temporary_mana_survives_max_mana_change() {
     );
     h.advance(2);
     let mana_after_sr = h.game.world().mana.get(axe_ent).unwrap().mana.to_int();
-    assert!(
-        mana_after_sr >= max_with_booster + 140,
-        "precondition: Soul Ring granted +150 temporary overflow mana ({mana_after_sr} vs max {max_with_booster})"
+    // item_soul_ring: mana_gain 170.
+    assert_eq!(
+        mana_after_sr,
+        max_with_booster + 170,
+        "precondition: Soul Ring granted +170 temporary overflow mana ({mana_after_sr} vs max {max_with_booster})"
     );
 
     // Move Energy Booster into backpack (reducing max_mana by 250): Soul Ring's +150 overflow must
@@ -7935,9 +7976,13 @@ fn soul_ring_temporary_mana_survives_max_mana_change() {
     let new_max = h.game.world().stats.get(axe_ent).unwrap().max_mana.to_int();
     let mana_after_swap = h.game.world().mana.get(axe_ent).unwrap().mana.to_int();
 
-    assert!(
-        mana_after_swap >= new_max + 100,
-        "COMB-24: Soul Ring +150 temporary mana must survive max_mana change when swapping Energy Booster (mana={mana_after_swap}, new_max={new_max})"
+    // item_energy_booster: bonus_mana 250 leaves with it; the full pool stays full and the
+    // Soul Ring's 170 stays above it.
+    assert_eq!(new_max, max_with_booster - 250);
+    assert_eq!(
+        mana_after_swap,
+        new_max + 170,
+        "COMB-24: Soul Ring +170 temporary mana must survive max_mana change when swapping Energy Booster (mana={mana_after_swap}, new_max={new_max})"
     );
 }
 
@@ -7992,8 +8037,9 @@ fn minimum_attack_speed_uses_base_as_plus_clamped_ias_floor_10() {
         .get(ls_ent)
         .expect("stats")
         .attack_speed;
-    assert!(
-        as_now >= Fixed::from_int(40),
+    assert_eq!(
+        as_now,
+        Fixed::from_int(40),
         "COMB-25: Lifestealer (BaseAS=120) under -200 AS slow must floor at 40 (`120 + max(IAS, -80)`), got {as_now:?}"
     );
 }
