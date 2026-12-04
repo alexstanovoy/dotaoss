@@ -273,7 +273,11 @@ fn read_metadata(
         "GetAutoCastState" => Value::Boolean(active.is_some_and(|ability| {
             ability.on && bota_core::ability_def(ability.id).is_some_and(|def| def.alt_cast())
         })),
-        "GetMaxLevel" => Value::Number(f64::from(active.map_or(1, |ability| ability.max_level))),
+        "GetMaxLevel" => Value::Number(f64::from(match identity {
+            // Dota 7.42a (run probe5): the Attribute Bonus has seven levels.
+            Identity::AttributeBonus { .. } => bota_core::rules::ATTRIBUTE_BONUS_MAX_LEVEL,
+            _ => active.map_or(1, |ability| ability.max_level),
+        })),
         "IsPassive" => Value::Boolean(active.map_or_else(
             || behavior(identity, targeting.as_ref()) & 2 != 0,
             |ability| ability.passive,
@@ -446,6 +450,17 @@ fn required_hero_level(
                 .and_then(|player| snapshot.talents.iter().find(|row| row.slot == player.slot))
                 .map_or_else(bota_proto::Talents::default, |row| row.learned);
             bota_core::talent_floor(slot, learned)
+        }
+        Identity::AttributeBonus { unit } => {
+            let level = state
+                .player(unit)
+                .and_then(|player| snapshot.talents.iter().find(|row| row.slot == player.slot))
+                .map_or(0, |row| row.attribute_bonus);
+            if level >= bota_core::rules::ATTRIBUTE_BONUS_MAX_LEVEL {
+                200
+            } else {
+                bota_core::attribute_bonus_floor(level)
+            }
         }
         Identity::Innate { .. } | Identity::Item { .. } | Identity::GroundItem { .. } => 200,
     }

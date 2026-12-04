@@ -11,6 +11,17 @@ use crate::catalogue_keys::{ABILITY_LOOKUP_FUEL, ability_by_key};
 
 mod metadata;
 
+// Dota 7.42a's slots of `GetAbilityInSlot` after the five basic abilities and the ultimate (run probe5, Shadow Fiend):
+// the hidden innate, the eight talents, the Attribute Bonus. The host seats an unusual hero's further abilities after them.
+const INNATE_SLOT: i32 = 6;
+const TALENT_SLOTS_FROM: i32 = INNATE_SLOT + 1;
+const TALENT_SLOTS_UNTIL: i32 = TALENT_SLOTS_FROM + TalentSlot::COUNT as i32 - 1;
+const ATTRIBUTE_BONUS_SLOT: i32 = TALENT_SLOTS_UNTIL + 1;
+const EXTRA_SLOTS_FROM: i32 = ATTRIBUTE_BONUS_SLOT + 1;
+
+/// Dota's name of the Attribute Bonus, which it keeps beside the talents.
+const ATTRIBUTE_BONUS_KEY: &str = "special_bonus_attributes";
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Identity {
     Ability {
@@ -30,6 +41,10 @@ pub(crate) enum Identity {
         unit: EntityId,
         slot: TalentSlot,
     },
+    /// The Attribute Bonus (`special_bonus_attributes`): Dota lists it after the talents and answers as one.
+    AttributeBonus {
+        unit: EntityId,
+    },
     Item {
         unit: EntityId,
         slot: ItemSlot,
@@ -47,8 +62,15 @@ impl Identity {
             Self::Ability { id, .. } | Self::SubAbility { id, .. } | Self::Innate { id, .. } => {
                 Some(id)
             }
-            Self::Talent { .. } | Self::Item { .. } | Self::GroundItem { .. } => None,
+            Self::Talent { .. }
+            | Self::AttributeBonus { .. }
+            | Self::Item { .. }
+            | Self::GroundItem { .. } => None,
         }
+    }
+
+    pub(super) fn is_talent(self) -> bool {
+        matches!(self, Self::Talent { .. } | Self::AttributeBonus { .. })
     }
 
     pub(super) fn item_id(self) -> Option<ItemId> {
@@ -91,7 +113,10 @@ impl Identity {
                 target,
             }),
             Self::Item { slot, .. } => Some(Order::Use { slot, target }),
-            Self::Innate { .. } | Self::Talent { .. } | Self::GroundItem { .. } => None,
+            Self::Innate { .. }
+            | Self::Talent { .. }
+            | Self::AttributeBonus { .. }
+            | Self::GroundItem { .. } => None,
         }
     }
 
@@ -101,6 +126,7 @@ impl Identity {
             | Self::SubAbility { unit, .. }
             | Self::Innate { unit, .. }
             | Self::Talent { unit, .. }
+            | Self::AttributeBonus { unit }
             | Self::Item { unit, .. } => unit,
             Self::GroundItem { id, .. } => id,
         }
@@ -183,6 +209,7 @@ pub(super) fn view(state: &State, identity: Identity) -> Option<View> {
     let alive = !state.is_dead_hero(identity.owner()) && unit.is_some_and(|unit| unit.hp > 0);
     match identity {
         Identity::Talent { unit, slot } => talent_view(state, unit, slot, alive),
+        Identity::AttributeBonus { unit } => attribute_bonus_view(state, unit, alive),
         Identity::Innate { id, .. } => innate_view(state, identity.owner(), id),
         Identity::Ability { id, .. } | Identity::SubAbility { id, .. } => {
             ability_view(state, identity, id, unit, alive)
@@ -215,6 +242,22 @@ fn talent_view(state: &State, unit: EntityId, slot: TalentSlot, alive: bool) -> 
     })
 }
 
+fn attribute_bonus_view(state: &State, unit: EntityId, alive: bool) -> Option<View> {
+    let player = state.player(unit)?;
+    let talent = state
+        .snapshot
+        .as_ref()?
+        .talents
+        .iter()
+        .find(|talent| talent.slot == player.slot)?;
+    Some(View {
+        learnable: alive && talent.may_learn_attribute_bonus == Some(true),
+        // Dota 7.42a (run probe5): `special_bonus_attributes` answers IsHidden() true.
+        hidden: true,
+        ..View::inactive(ATTRIBUTE_BONUS_KEY, talent.attribute_bonus)
+    })
+}
+
 fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
     let innate = state.hero(owner).and_then(bota_core::hero_def)?.innate?;
     if innate != id {
@@ -226,7 +269,8 @@ fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
         mana_cost: bota_core::ability_mana_cost(id, 1),
         // Passive innates have no running cooldown. Active ones need a received slot.
         cooldown_left: definition.passive.then_some(0),
-        hidden: definition.hidden,
+        // Dota 7.42a (run probe5): the innate answers IsHidden() true, as it sits outside the ability bar.
+        hidden: true,
         ..View::inactive(definition.key, 1)
     })
 }
@@ -534,7 +578,9 @@ fn read_statistic(
         let unit_search = u64::from(snapshot.units.len().max(1).ilog2()) + 1;
         vm.charge_fuel(match identity {
             Identity::GroundItem { .. } => snapshot.loot.len() as u64,
-            Identity::Talent { .. } => 2 * players + unit_search + snapshot.talents.len() as u64,
+            Identity::Talent { .. } | Identity::AttributeBonus { .. } => {
+                2 * players + unit_search + snapshot.talents.len() as u64
+            }
             _ => 6 * players + 6 * unit_search,
         })?;
     }
@@ -605,14 +651,14 @@ fn read_observed(
             return Err(vm.error("ability is no longer known"));
         }
         return Ok(match name {
-            "IsTalent" => Value::Boolean(matches!(identity, Identity::Talent { .. })),
+            "IsTalent" => Value::Boolean(identity.is_talent()),
             "IsTrained" | "IsUltimate" | "IsCooldownReady" => Value::Boolean(false),
             _ => Value::Number(0.0),
         });
     };
     Ok(match name {
         "IsTrained" => Value::Boolean(view.level > 0),
-        "IsTalent" => Value::Boolean(matches!(identity, Identity::Talent { .. })),
+        "IsTalent" => Value::Boolean(identity.is_talent()),
         "IsUltimate" => Value::Boolean(
             identity
                 .ability_id()
@@ -651,38 +697,40 @@ fn in_slot(
     };
     if state.workshop_layout && state.player(unit).is_some() {
         vm.charge_fuel(4 * book.len() as u64)?;
-        if let Some(slot) = (10..18)
-            .contains(&index)
-            .then(|| TalentSlot((index - 10) as u8))
-        {
-            let talent = Identity::Talent { unit, slot };
-            return Ok(valid(state, talent).then_some(talent));
-        }
         let is_ult = |id: AbilityId| bota_core::ability_def(id).is_some_and(|def| def.ultimate);
-        if index == 5 {
-            return Ok(book
+        let basic = |nth: usize| {
+            book.iter()
+                .enumerate()
+                .filter(|(_, ability)| !is_ult(ability.id))
+                .nth(nth)
+                .map(|(slot, ability)| identity(slot, ability.id))
+        };
+        let found = match index {
+            0..=4 => basic(index as usize),
+            5 => book
                 .iter()
                 .enumerate()
                 .find(|(_, ability)| is_ult(ability.id))
-                .map(|(slot, ability)| identity(slot, ability.id)));
-        }
-        if (0..5).contains(&index) {
-            return Ok(book
-                .iter()
-                .enumerate()
-                .filter(|(_, ability)| !is_ult(ability.id))
-                .nth(index as usize)
-                .map(|(slot, ability)| identity(slot, ability.id)));
-        }
-        if (6..10).contains(&index) {
-            return Ok(book
-                .iter()
-                .enumerate()
-                .filter(|(_, ability)| !is_ult(ability.id))
-                .nth((index - 1) as usize)
-                .map(|(slot, ability)| identity(slot, ability.id)));
-        }
-        return Ok(None);
+                .map(|(slot, ability)| identity(slot, ability.id)),
+            INNATE_SLOT => state
+                .hero(unit)
+                .and_then(bota_core::hero_def)
+                .and_then(|hero| hero.innate)
+                .map(|id| Identity::Innate { unit, id }),
+            TALENT_SLOTS_FROM..=TALENT_SLOTS_UNTIL => Some(Identity::Talent {
+                unit,
+                // Dota lists the two talents of a tier in the opposite order to the tree's slots.
+                slot: TalentSlot((index - TALENT_SLOTS_FROM) as u8).other(),
+            }),
+            ATTRIBUTE_BONUS_SLOT => Some(Identity::AttributeBonus { unit }),
+            // The abilities beyond a hero's five basic ones, which Dota seats elsewhere.
+            EXTRA_SLOTS_FROM.. => basic(index as usize - EXTRA_SLOTS_FROM as usize + 5),
+            _ => None,
+        };
+        // A talent or innate the hero lacks is no ability; the hero's own abilities are as its book has them.
+        return Ok(
+            found.filter(|&found| matches!(found, Identity::Ability { .. }) || valid(state, found))
+        );
     }
     Ok(book
         .get(index as usize)
@@ -702,6 +750,8 @@ fn lookup_unit_ability(
         return vm.results(&[value]);
     }
     let identity = match name {
+        // Dota answers nil for no name at all, as for a name it does not know.
+        "GetAbilityByName" if state.workshop_layout && vm.arg(args, 1) == Value::Nil => None,
         "GetAbilityByName" => lookup_ability_arg(vm, args, &state, id)?,
         "GetAbilityInSlot" => {
             let index = super::globals::bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?;
@@ -740,10 +790,19 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
     let Some(unit) = state.visible_unit(id).map(|known| &known.unit) else {
         return Ok(Value::Nil);
     };
+    // Dota answers nil for an active ability it cannot name; a strict embedding raises.
+    let workshop = state.workshop_layout;
+    let unresolved = |vm: &mut Vm| {
+        if workshop {
+            Ok(Value::Nil)
+        } else {
+            Err(vm.error("active ability is not observed"))
+        }
+    };
     if let Some(slot) = unit.active_item {
-        let item = state
-            .item(id, slot)
-            .ok_or_else(|| vm.error("active ability is not observed"))?;
+        let Some(item) = state.item(id, slot) else {
+            return unresolved(vm);
+        };
         return handle(
             vm,
             state,
@@ -755,8 +814,10 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
         );
     }
     let ability = if let Some(cast) = unit.cast {
-        cast.ability
-            .ok_or_else(|| vm.error("active ability is not observed"))?
+        let Some(ability) = cast.ability else {
+            return unresolved(vm);
+        };
+        ability
     } else if let Some(channel) = unit.channel {
         channel.ability
     } else {
@@ -780,8 +841,10 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
                 .and_then(|hero| hero.innate)
                 .filter(|&innate| innate == ability)
                 .map(|id| Identity::Innate { unit: unit.id, id })
-        })
-        .ok_or_else(|| vm.error("active ability is not observed"))?;
+        });
+    let Some(identity) = identity else {
+        return unresolved(vm);
+    };
     handle(vm, state, Some(identity))
 }
 
@@ -855,6 +918,9 @@ pub(super) fn lookup_ability(
     }
     let keys = hero.talents.map_or(8, |tree| tree.len());
     vm.charge_fuel(keys as u64)?;
+    if key(vm) == ATTRIBUTE_BONUS_KEY.as_bytes() {
+        return Ok(Some(Identity::AttributeBonus { unit: id }));
+    }
     Ok(lookup_talent(hero, player.hero, id, key(vm)))
 }
 
@@ -890,6 +956,7 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
     let order = match lookup_ability_arg(vm, args, &state, id)? {
         Some(Identity::Ability { slot, .. }) => Some(Order::Learn { slot }),
         Some(Identity::Talent { slot, .. }) => Some(Order::LearnTalent { talent: slot }),
+        Some(Identity::AttributeBonus { .. }) => Some(Order::LearnAttributeBonus),
         _ => None,
     };
     if let Some(order) = order {
