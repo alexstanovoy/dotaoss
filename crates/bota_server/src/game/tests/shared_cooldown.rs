@@ -24,7 +24,8 @@ fn two_ghost_scepters_share_one_cooldown() {
         },
     );
     let wait = |world: &World, at| slot_of(world, hero, at).expect("carried").cooldown;
-    assert!(wait(&world, 0) > 0);
+    // Ghost Scepter's `AbilityCooldown` 22 s, whole on the use's tick.
+    assert_eq!(wait(&world, 0), 22 * 30);
     assert_eq!(wait(&world, 1), wait(&world, 0), "the other waits as long");
     run(&mut world, 5 * rules::TICKS_PER_SECOND);
     let events = seat_order(
@@ -67,7 +68,8 @@ fn a_magic_stick_and_a_magic_wand_share_one_cooldown() {
         },
     );
     let wand = slot_of(&world, hero, 0).expect("carried").cooldown;
-    assert!(wand > 0, "the wand waits");
+    // Magic Wand's `AbilityCooldown` 15 s, whole on the use's tick.
+    assert_eq!(wand, 15 * 30, "the wand waits");
     assert_eq!(
         slot_of(&world, hero, 1).expect("carried").cooldown,
         wand,

@@ -761,7 +761,8 @@ fn roshans_actual_attack_and_slam_stop_drinks_and_disable_blink() {
             assert!(one_swing_takes(&mut world, boss, drinker) > 0);
         }
         assert_eq!(drinks(&world, drinker), (false, false));
-        assert!(blink_wait(&world, drinker) > 0);
+        // Blink Dagger's `blink_damage_cooldown` 3 s, from the Slam's tick.
+        assert_eq!(blink_wait(&world, drinker), 3 * 30);
     }
 }
 
