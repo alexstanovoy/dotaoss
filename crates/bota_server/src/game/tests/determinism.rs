@@ -584,6 +584,7 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// change where the innate melee block rolls a flat chance. Wave 3B also changes
 /// the streams for damage mute and attributed restoration. The projectile view's `homing` flag
 /// changes the encoded streams and final digests, not the world checkpoints.
+/// Hook followthrough also changes the demo stream digests when its owner sees the marker.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
