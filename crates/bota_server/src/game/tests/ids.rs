@@ -7,6 +7,10 @@ use bota_proto::{DamageKind, EffectId, Fixed, IdSpace, RegisteredId, registered}
 /// the match below until it is listed here as well.
 fn every_modifier() -> Vec<ModifierKind> {
     let mut every = vec![
+        ModifierKind::state(
+            EffectId::DISRUPTOR_REPULSION_TOUCH_LOCKOUT,
+            bota_core::ModFlags::NONE,
+        ),
         ModifierKind::VilePhialCounter {
             stacks: 1,
             max_potency_bp: 11_000,
@@ -2117,6 +2121,10 @@ fn every_effect_is_shown_under_its_registered_id() {
         "modifier_earthshaker_enchant_totem_leap".to_string(),
     ));
     shown_neutral_effects(&mut shown);
+    shown.extend(bota_core::NECRONOMICON_ARCHER.auras.iter().map(|aura| {
+        let kind = aura.modifier.modifier(1, |_| false, 0);
+        shown_effect(&kind)
+    }));
     let registry: Vec<RegisteredId> = registered(IdSpace::Effect).collect();
     for (id, name) in &shown {
         let def = effect_def(EffectId(*id))
