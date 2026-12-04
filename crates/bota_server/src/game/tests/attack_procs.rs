@@ -9,7 +9,7 @@
 //! sequence of Dota's published constants C(P) (the n-th attempt since the last proc procs with
 //! n·C; a draw is made only where the attempt may fail), never a tolerance over a sample.
 
-use bota_core::{mitigate, rules};
+use bota_core::rules;
 use bota_proto::{
     Cheat, DamageKind, EventKind, HeroId, Inflictor, ItemId, Order, Pick, SlotId, Team, UnitKind,
     Vec2,
@@ -357,13 +357,13 @@ fn damage_range(world: &World, by: Entity) -> (i32, i32) {
 /// What `on` takes of `amount` physical damage, through its armor.
 fn physical_on(world: &World, on: Entity, amount: i32) -> i32 {
     let armor = world.stats.get(on).expect("derived").armor;
-    mitigate(amount, DamageKind::Physical, armor, 0)
+    super::hero_harness::reported_damage(amount, DamageKind::Physical, armor, 0)
 }
 
 /// What `on` takes of `amount` magical damage, through its magic resistance.
 fn magical_on(world: &World, on: Entity, amount: i32) -> i32 {
     let stats = world.stats.get(on).expect("derived");
-    mitigate(
+    super::hero_harness::reported_damage(
         amount,
         DamageKind::Magical,
         stats.armor,
@@ -1354,7 +1354,7 @@ fn illusion_taken(
             .basis_points(amp)
             .mitigate(DamageKind::Physical, target.armor, target.magic_resist_bp)
             .basis_points(target.illusion_attack_taken_bp)
-            .floor()
+            .ceil()
     };
     let (low, high) = (stats.damage, stats.damage + stats.damage_spread);
     through(low)..=through(high)
@@ -1402,7 +1402,7 @@ fn an_illusions_phantom_critical_lands_its_weakened_magic() {
         bota_core::Damage::whole(raw * 50 / 100)
             .basis_points(amp)
             .mitigate(DamageKind::Magical, target.armor, target.magic_resist_bp)
-            .floor()
+            .ceil()
     };
     let span = magic(stats.damage)..=magic(stats.damage + stats.damage_spread);
     let all = attack_until(&mut world, illusion, enemy, 20).blows;
@@ -1509,7 +1509,7 @@ fn an_illusions_vanguard_blocks_attacks_on_its_own_run() {
         bota_core::Damage::whole(raw)
             .mitigate(DamageKind::Physical, target.armor, target.magic_resist_bp)
             .basis_points(target.damage_taken_bp)
-            .floor()
+            .ceil()
     };
     let (plain, blocked) = (taken(low)..=taken(high), taken(low - 50)..=taken(high - 50));
     let own = taken(low - 16)..=taken(high - 16);
@@ -2703,9 +2703,19 @@ fn stacked_damage_blocks_roll_independently_in_descending_amount_order() {
     let _ = enemy;
 }
 
+fn exact_physical_on(world: &World, on: Entity, amount: i32) -> bota_proto::Fixed {
+    let armor = world.stats.get(on).expect("derived").armor;
+    bota_core::Damage::whole(amount)
+        .mitigate(DamageKind::Physical, armor, 0)
+        .health()
+}
+
 /// What each of `count` attacks of 100 physical damage by the fixture's foe takes off its hero,
 /// its health filled before each.
-fn innate_block_losses(fx: &mut super::hero_harness::HeroTestFixture, count: usize) -> Vec<i32> {
+fn innate_block_losses(
+    fx: &mut super::hero_harness::HeroTestFixture,
+    count: usize,
+) -> Vec<bota_proto::Fixed> {
     for unit in [fx.hero, fx.foe] {
         put_on(&mut fx.world, unit, bota_core::ModifierKind::Disarmed, 3000);
     }
@@ -2715,7 +2725,7 @@ fn innate_block_losses(fx: &mut super::hero_harness::HeroTestFixture, count: usi
             fx.world.fill_pools(fx.hero);
             let before = fx.hp(fx.hero);
             super::hero_harness::push_attack_hit(&mut fx.world, fx.foe, fx.hero, 100);
-            (before - fx.hp(fx.hero)).to_int()
+            before - fx.hp(fx.hero)
         })
         .collect()
 }
@@ -2726,8 +2736,8 @@ fn a_melee_hero_rolls_a_flat_chance_to_block_16_on_each_attack() {
     let mut innate = innate_rolls(&fx.world, fx.hero);
     let losses = innate_block_losses(&mut fx, 40);
     let (whole, blocked) = (
-        physical_on(&fx.world, fx.hero, 100),
-        physical_on(&fx.world, fx.hero, 84),
+        exact_physical_on(&fx.world, fx.hero, 100),
+        exact_physical_on(&fx.world, fx.hero, 84),
     );
     let expected: Vec<_> = (0..40)
         .map(|_| if innate() { blocked } else { whole })
@@ -2739,7 +2749,7 @@ fn a_melee_hero_rolls_a_flat_chance_to_block_16_on_each_attack() {
 fn a_ranged_hero_blocks_nothing_of_its_own() {
     let mut fx = super::hero_harness::HeroTestFixture::new(HeroId::SHADOW_FIEND, 150);
     let losses = innate_block_losses(&mut fx, 20);
-    let whole = physical_on(&fx.world, fx.hero, 100);
+    let whole = exact_physical_on(&fx.world, fx.hero, 100);
     assert!(losses.iter().all(|&loss| loss == whole), "{losses:?}");
 }
 
@@ -2751,7 +2761,7 @@ fn the_innate_block_never_adds_to_a_vanguards_the_highest_that_procs_blocks() {
     super::hero_harness::give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::VANGUARD);
     fx.world.refresh_stats();
     let losses = innate_block_losses(&mut fx, 60);
-    let taken = |amount| physical_on(&fx.world, fx.hero, amount);
+    let taken = |amount| exact_physical_on(&fx.world, fx.hero, amount);
     let branches = [taken(100), taken(84), taken(50)];
     assert!(
         losses.iter().all(|loss| branches.contains(loss)),
@@ -2770,7 +2780,7 @@ fn the_innate_block_follows_a_heros_attack_form() {
         let losses = innate_block_losses(fx, 12);
         losses
             .iter()
-            .any(|&loss| loss < physical_on(&fx.world, fx.hero, 100))
+            .any(|&loss| loss < exact_physical_on(&fx.world, fx.hero, 100))
     };
     let mut troll = HeroTestFixture::new(HeroId::TROLL_WARLORD, 250);
     assert!(!blocks_some(&mut troll), "a Troll in his ranged stance");
@@ -2822,7 +2832,7 @@ fn napalm_and_liquid_ice_bonus_damage_procs_each_resolve_once() {
     let ice = bota_core::heroes::jakiro::data::JAKIRO_LIQUID_ICE_V
         .bonus_instance_damage_from_other_abilities;
     let mitigated = |v| {
-        bota_core::mitigate(
+        super::hero_harness::reported_damage(
             v,
             bota_proto::DamageKind::Magical,
             bota_proto::Fixed::ZERO,
@@ -2929,14 +2939,17 @@ fn cleave_can_feed_fatal_bonds_in_a_third_damage_wave() {
             _ => None,
         })
         .expect("Battle Fury cleave");
-    let raw_shared = (100 * hero_cleave_pct / 100) / 2;
+    let raw_shared = bota_core::Damage::whole(100)
+        .percent(hero_cleave_pct)
+        .ratio(1, 2);
     let distant_stats = fx.world.stats.get(distant).expect("distant stats");
-    let expected_bond = bota_core::mitigate(
-        raw_shared,
-        DamageKind::Physical,
-        distant_stats.armor,
-        distant_stats.magic_resist_bp,
-    );
+    let expected_bond = raw_shared
+        .mitigate(
+            DamageKind::Physical,
+            distant_stats.armor,
+            distant_stats.magic_resist_bp,
+        )
+        .ceil();
     assert_eq!(
         damage(distant, Some(Inflictor::Ability(Ab::FATAL_BONDS))),
         Some(expected_bond)

@@ -505,7 +505,7 @@ fn the_alpha_wolf_crits_one_blow_in_five_in_dotas_runs() {
         world.fill_pools(hero);
         seen.extend(blows(&mut world, 1, wolf, hero));
     }
-    let loud = mitigate(48, DamageKind::Physical, armor, 0);
+    let loud = super::hero_harness::reported_damage(48, DamageKind::Physical, armor, 0);
     let strikes: Vec<bool> = seen
         .iter()
         .filter(|(_, _, kind)| *kind == DamageKind::Physical)
@@ -843,12 +843,14 @@ fn a_prowler_aura_mends_its_bearer_by_a_share_of_what_it_deals() {
     let max = world.stats.get(acolyte).expect("derived").max_hp;
     world.health.get_mut(acolyte).expect("alive").hp = max * Fixed::from_ratio(50, 100);
     for _ in 0..200 {
+        world.fill_pools(hero);
+        let target_hp = hp(&world, hero);
         let before = hp(&world, acolyte);
         let blow = blows(&mut world, 1, acolyte, hero);
         if let Some((_, amount, _)) = blow.first() {
             let regen = world.stats.get(acolyte).expect("derived").hp_regen;
             let healed = hp(&world, acolyte) - before - regen;
-            let share = Fixed::from_int(*amount) * Fixed::from_ratio(9, 100);
+            let share = (target_hp - hp(&world, hero)).scale_pct(9);
             assert!(
                 (healed - share).raw.abs() <= Fixed::from_ratio(1, 100).raw,
                 "nine percent of {amount} came back, its fraction too: {healed}"
@@ -873,12 +875,14 @@ fn a_prowler_aura_mends_its_bearer_six_tenths_as_much_off_a_creep() {
     world.health.get_mut(acolyte).expect("alive").hp = max * Fixed::from_ratio(50, 100);
     world.set_target(acolyte, creep);
     for _ in 0..200 {
+        world.fill_pools(creep);
+        let target_hp = hp(&world, creep);
         let before = hp(&world, acolyte);
         let blow = blows(&mut world, 1, acolyte, creep);
         if let Some((_, amount, _)) = blow.first() {
             let regen = world.stats.get(acolyte).expect("derived").hp_regen;
             let healed = hp(&world, acolyte) - before - regen;
-            let share = Fixed::from_int(*amount) * Fixed::from_ratio(540, 10_000);
+            let share = (target_hp - hp(&world, creep)).mul_ratio(540, 10_000);
             assert!(
                 (healed - share).raw.abs() <= Fixed::from_ratio(1, 100).raw,
                 "5.4% of {amount}: {healed}"

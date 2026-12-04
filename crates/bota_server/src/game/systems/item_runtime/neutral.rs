@@ -1239,7 +1239,11 @@ impl World {
                         break;
                     }
                     if let Some(left) = barrier_of_class(&mut held.kind, class) {
-                        let taken = super::super::hitting::soak_capacity(left, &mut held.damage_fraction, remaining);
+                        let taken = super::super::hitting::soak_capacity(
+                            left,
+                            &mut held.damage_fraction,
+                            remaining,
+                        );
                         remaining = remaining.subtract(taken);
                     }
                 }
@@ -1458,11 +1462,14 @@ impl World {
     /// What a carrier's Safety Bubble holds when full, in hundredths of a hit point: its
     /// `shield`, raised by Dormant Curio (125 to 162.5) and the carrier's artifact potency.
     fn safety_bubble_capacity(&self, carrier: Entity, def: &ItemDef) -> Fixed {
-        Fixed::from_ratio(def.curio_value(
-            "shield",
-            def.value_int("shield").max(0) * BUBBLE_SCALE,
-            self.neutral_potency_mult(carrier),
-        ), BUBBLE_SCALE)
+        Fixed::from_ratio(
+            def.curio_value(
+                "shield",
+                def.value_int("shield").max(0) * BUBBLE_SCALE,
+                self.neutral_potency_mult(carrier),
+            ),
+            BUBBLE_SCALE,
+        )
     }
 
     /// Unified idle-recharging barriers: Safety Bubble (instant refill after `restore_time`)
@@ -2392,11 +2399,14 @@ impl World {
         }
         match def.id {
             SAFETY_BUBBLE if enemy => {
-                let unarmed = Fixed::from_ratio(def.curio_value(
-                    "shield",
-                    def.value_int("shield").max(0) * BUBBLE_SCALE,
-                    potency,
-                ), BUBBLE_SCALE);
+                let unarmed = Fixed::from_ratio(
+                    def.curio_value(
+                        "shield",
+                        def.value_int("shield").max(0) * BUBBLE_SCALE,
+                        potency,
+                    ),
+                    BUBBLE_SCALE,
+                );
                 let entry = rt.ensure_safety_bubble(target, unarmed, tick);
                 let soak = taken.min(bota_core::Damage::fixed(entry.left));
                 entry.left -= soak.health();
@@ -2404,7 +2414,8 @@ impl World {
                 taken = taken.subtract(soak);
             }
             PROPHETS_PENDULUM if !illusion => {
-                let delay_pct = def.curio_value("delay_pct", def.value_int("delay_pct"), potency)
+                let delay_pct = def
+                    .curio_value("delay_pct", def.value_int("delay_pct"), potency)
                     .clamp(0, 99);
                 let delayed = taken.percent(delay_pct).health();
                 if delayed > Fixed::ZERO {

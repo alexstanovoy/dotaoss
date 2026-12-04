@@ -270,7 +270,11 @@ impl World {
             ..
         } = removed.kind
         {
-            self.finish_reactive_bomb(unit, Modifier::damage_amount(remaining, removed.damage_fraction), reason);
+            self.finish_reactive_bomb(
+                unit,
+                Modifier::damage_amount(remaining, removed.damage_fraction),
+                reason,
+            );
         }
         self.remove_glaives_partner(unit, removed);
         if matches!(
@@ -806,10 +810,24 @@ impl World {
             {
                 let amp_bp = self.outgoing_spell_amp_bp(modifier.source, kind);
                 let mut hit = if modifier.damage_fraction == 0 {
-                    crate::game::Hit::spell(modifier.source, inflictor, entity, amount, kind, amp_bp)
+                    crate::game::Hit::spell(
+                        modifier.source,
+                        inflictor,
+                        entity,
+                        amount,
+                        kind,
+                        amp_bp,
+                    )
                 } else {
                     let damage = Modifier::damage_amount(amount, modifier.damage_fraction).health();
-                    crate::game::Hit::spell_fixed(modifier.source, inflictor, entity, damage, kind, amp_bp)
+                    crate::game::Hit::spell_fixed(
+                        modifier.source,
+                        inflictor,
+                        entity,
+                        damage,
+                        kind,
+                        amp_bp,
+                    )
                 };
                 hit.spares = !lethal;
                 if pierces {
@@ -1404,7 +1422,11 @@ impl World {
                 ..
             } = displaced.kind
             {
-                self.finish_reactive_bomb(on, Modifier::damage_amount(remaining, displaced.damage_fraction), RemovalReason::Replaced);
+                self.finish_reactive_bomb(
+                    on,
+                    Modifier::damage_amount(remaining, displaced.damage_fraction),
+                    RemovalReason::Replaced,
+                );
             }
             self.modifiers.release(&mut displaced);
         }
@@ -1976,7 +1998,8 @@ impl World {
         }
         if self.alive(entity) && !self.is_spell_blocked(entity, template.pierces_immunity) {
             let burst = Modifier::damage_amount(amount, modifier.damage_fraction)
-                .percent(template.damage_burn_end_pct).health();
+                .percent(template.damage_burn_end_pct)
+                .health();
             if burst > Fixed::ZERO {
                 let amp_bp = self.outgoing_spell_amp_bp(modifier.source, DamageKind::Magical);
                 self.hits.push_back(crate::game::Hit::spell_fixed(

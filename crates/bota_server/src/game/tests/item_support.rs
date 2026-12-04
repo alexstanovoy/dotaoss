@@ -623,7 +623,7 @@ fn pipe_barrier_mitigates_magic_ignores_physical_and_protects_towers() {
             a.stats(1).armor,
             a.stats(1).magic_resist_bp,
         )
-        .ceil();
+        .floor();
     assert_eq!(
         (full - a.stacks(1, bid).unwrap(), a.hp(1)),
         (reduced as u32, hp)
@@ -808,7 +808,7 @@ fn radiance_illusion_uses_illusion_burn_and_yields_to_real_carrier() {
     );
     // `aura_damage_illusions` 35 and `aura_damage` 60, through the target's magic resistance.
     let mr = a.stats(2).magic_resist_bp;
-    let mit = |d| bota_core::mitigate(d, DamageKind::Magical, Fixed::ZERO, mr);
+    let mit = |d| super::hero_harness::reported_damage(d, DamageKind::Magical, Fixed::ZERO, mr);
     assert_eq!(
         a.next_item_dmg(a.heroes[2], "item_radiance"),
         (Some(wire_id(il)), mit(35))
@@ -1153,7 +1153,7 @@ fn illusion_attacks_keep_share_while_mkb_pierce_uses_illusion_value() {
     // `bonus_chance_damage_illu` 30, through the target's armor and magic resistance.
     assert_eq!(
         magical,
-        Some(bota_core::mitigate(
+        Some(super::hero_harness::reported_damage(
             30,
             DamageKind::Magical,
             tgt_st.armor,
@@ -1173,7 +1173,7 @@ fn illusion_physical_range(
         bota_core::Damage::whole(damage)
             .basis_points(bota_core::ILLUSION_DEALT_BP)
             .mitigate(DamageKind::Physical, target.armor, target.magic_resist_bp)
-            .floor()
+            .ceil()
     };
     mit_p(attacker.damage)..=mit_p(attacker.damage + attacker.damage_spread)
 }
@@ -1357,10 +1357,12 @@ fn crozier_ghost_form_shared_cooldown_and_same_tick_ordering() {
     a.damage(0, Target::None, 100, DamageKind::Physical);
     assert_eq!(dmg(&a), None);
     a.damage(0, Target::None, 100, DamageKind::Magical);
-    // Ghost Form lets 130% (`extra_spell_damage_percent` -30) of the magic through.
-    let exp =
-        100_i64 * i64::from(rules::NOMINAL_BP - mr_bp) * 130 / (100 * i64::from(rules::NOMINAL_BP));
-    assert_eq!(dmg(&a), Some(exp as i32));
+    // Ghost Form lets 130% of post-resistance magic through. Round the report once.
+    let exp = bota_core::Damage::whole(100)
+        .basis_points(rules::NOMINAL_BP - mr_bp)
+        .percent(130)
+        .ceil();
+    assert_eq!(dmg(&a), Some(exp));
     a.spell_immune(0, Target::None, rules::TICKS_PER_SECOND);
     a.step(1);
     a.damage(0, Target::None, 100, DamageKind::Physical);

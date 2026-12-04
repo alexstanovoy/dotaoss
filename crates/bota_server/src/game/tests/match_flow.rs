@@ -562,36 +562,28 @@ fn a_heros_blows_on_enemy_heroes_and_structures_are_counted_in_the_final_stats()
         at + Vec2::from_ints(0, 100),
     );
     world.settle();
-    let (mut to_hero, mut to_ancient) = (0, 0);
-    // The foe is hit for a few swings only, so it does not fall mid-count.
-    for (aim, tally, ticks) in [(foe, &mut to_hero, 60), (ancient, &mut to_ancient, 120)] {
-        world.set_order(
-            hero,
-            UnitOrder::Attack {
-                target: aim,
-                last_seen: at,
-            },
-        );
-        for _ in 0..ticks {
-            for event in world.advance_trusted(&[]) {
-                if let EventKind::Damaged {
-                    source: Some(source),
-                    target,
-                    amount,
-                    ..
-                } = event.kind()
-                    && source == wire_id(hero)
-                    && target == wire_id(aim)
-                {
-                    *tally += amount;
-                }
-            }
+    world.set_order(hero, UnitOrder::Stand);
+    world.set_order(foe, UnitOrder::Stand);
+    for (target, damage) in [
+        (foe, Fixed::from_ratio(73, 4)),
+        (ancient, Fixed::from_int(19)),
+    ] {
+        for _ in 0..12 {
+            world.hits.push_back(crate::game::Hit::spell_fixed(
+                Some(hero),
+                None,
+                target,
+                damage,
+                bota_proto::DamageKind::Pure,
+                rules::NOMINAL_BP,
+            ));
+            let events = world.advance_trusted(&[]);
+            assert_eq!(super::hero_harness::damage_on(&events, target), 19);
         }
     }
-    assert!(to_hero > 0 && to_ancient > 0, "both were struck");
     let stats = world.match_stats();
-    assert_eq!(stats.slots[0].hero_damage, to_hero);
-    assert_eq!(stats.slots[0].structure_damage, to_ancient);
+    assert_eq!(stats.slots[0].hero_damage, 219, "12 × 18.25");
+    assert_eq!(stats.slots[0].structure_damage, 228, "12 × 19");
     assert_eq!(
         stats.slots[1].structure_damage, 0,
         "the foe hit no building"

@@ -701,7 +701,8 @@ impl World {
         dealt: Fixed,
         inflictor: Option<Inflictor>,
     ) {
-        if dealt <= Fixed::ZERO || inflictor == Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)) {
+        if dealt <= Fixed::ZERO || inflictor == Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS))
+        {
             return;
         }
         let Some((caster, level)) = self.modifiers.get(attacker).and_then(|m| {
@@ -747,7 +748,8 @@ impl World {
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
                 Some(duration),
-            ).with_damage_fraction(fraction)
+            )
+            .with_damage_fraction(fraction)
             .with_cached_radius(Some(hp_pct)),
         );
     }
@@ -1002,8 +1004,16 @@ impl World {
         }
     }
 
-    pub(crate) fn on_attack_landed_largo(&mut self, by: Entity, on: Entity, dealt: bota_core::Damage) {
-        if dealt == bota_core::Damage::ZERO || self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward) {
+    pub(crate) fn on_attack_landed_largo(
+        &mut self,
+        by: Entity,
+        on: Entity,
+        dealt: bota_core::Damage,
+    ) {
+        if dealt == bota_core::Damage::ZERO
+            || self.structure(on)
+            || self.kind.get(on) == Some(&UnitKind::Ward)
+        {
             return;
         }
         let Some((caster, level)) = self.modifiers.get(by).and_then(|m| {
@@ -1023,8 +1033,12 @@ impl World {
         if extra > Fixed::ZERO {
             let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Magical);
             self.hits.push_back(crate::game::Hit::spell_fixed(
-                Some(by), Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)), on,
-                extra, DamageKind::Magical, amp,
+                Some(by),
+                Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)),
+                on,
+                extra,
+                DamageKind::Magical,
+                amp,
             ));
         }
     }

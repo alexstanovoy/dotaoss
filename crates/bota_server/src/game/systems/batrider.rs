@@ -593,7 +593,9 @@ impl World {
             let d = &BATRIDER_SMOLDERING_RESIN_V;
             let total_ticks = self.lv_int(by, &d.total_ticks, 0).max(1) as u32;
             let tick_rate = self.lv_ticks(by, &d.tick_rate, 0).max(1);
-            let tick_dmg = blow.dealt_damage.percent(self.lv_int(by, &d.tick_attack_damage_pct, 0));
+            let tick_dmg = blow
+                .dealt_damage
+                .percent(self.lv_int(by, &d.tick_attack_damage_pct, 0));
             if tick_dmg > bota_core::Damage::ZERO {
                 let (tick_dmg, fraction) = crate::game::Modifier::split_damage_amount(tick_dmg);
                 let burn = Mk::Periodic {
@@ -607,10 +609,16 @@ impl World {
                     delta: bota_core::PeriodicStats::ZERO,
                     flags: ModFlags::NONE,
                 };
-                self.put_modifier(on, crate::game::Modifier::new(
-                    burn, Some(by), Some(Inflictor::Ability(Ab::SMOLDERING_RESIN)),
-                    Some(total_ticks * tick_rate + 1),
-                ).with_damage_fraction(fraction));
+                self.put_modifier(
+                    on,
+                    crate::game::Modifier::new(
+                        burn,
+                        Some(by),
+                        Some(Inflictor::Ability(Ab::SMOLDERING_RESIN)),
+                        Some(total_ticks * tick_rate + 1),
+                    )
+                    .with_damage_fraction(fraction),
+                );
             }
         }
         let napalm_lvl = self.carried_level(by, Ab::STICKY_NAPALM);

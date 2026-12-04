@@ -578,12 +578,19 @@ pub(crate) fn attack_hit_events(
     world.step()
 }
 
-/// Every health `target` lost to damage in `events`.
+/// The report for one damage packet after mitigation.
+pub(crate) fn reported_damage(raw: i32, kind: DamageKind, armor: Fixed, resistance: i32) -> i32 {
+    bota_core::Damage::whole(raw)
+        .mitigate(kind, armor, resistance)
+        .ceil()
+}
+
+/// Sum of the per-hit damage reports for `target` in `events`.
 pub(crate) fn damage_on(events: &[Event], target: Entity) -> i32 {
     hits_on(events, target).sum()
 }
 
-/// Each hit `target` took in `events`, in order.
+/// The damage report for each hit `target` took in `events`, in order.
 pub(crate) fn hits_on(events: &[Event], target: Entity) -> impl Iterator<Item = i32> + '_ {
     events.iter().filter_map(move |event| match event {
         Event::Fact {

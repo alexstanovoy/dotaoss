@@ -639,10 +639,17 @@ impl World {
                     Some(u32::from(debuff_ticks)),
                 );
             }
-            self.hits.push_back(crate::game::Hit::spell_fixed(
-                Some(by), Some(bota_proto::Inflictor::Ability(Ab::PSI_BLADES)), victim,
-                damage, Dk::Pure, r::NOMINAL_BP,
-            ).with_pierces_immunity(true));
+            self.hits.push_back(
+                crate::game::Hit::spell_fixed(
+                    Some(by),
+                    Some(bota_proto::Inflictor::Ability(Ab::PSI_BLADES)),
+                    victim,
+                    damage,
+                    Dk::Pure,
+                    r::NOMINAL_BP,
+                )
+                .with_pierces_immunity(true),
+            );
         }
     }
 

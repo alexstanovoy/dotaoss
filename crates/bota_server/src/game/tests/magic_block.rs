@@ -1,7 +1,7 @@
 //! Carried passives that block a share of a large magical blow, a charge a block: Dota's Infused
 //! Raindrops, every number from the install's `items.txt` through the catalogue.
 
-use bota_core::{item_def, mitigate, rules};
+use bota_core::{item_def, rules};
 use bota_proto::{DamageKind, EventKind, Fixed, ItemId, Order, SlotId, Team, Vec2};
 
 use crate::game::{Entity, World, wire_id};
@@ -44,7 +44,7 @@ fn magic_blow(world: &mut World, by: Entity, on: Entity, amount: i32) -> i32 {
 /// What `on`'s magic resistance leaves of `amount`.
 fn after_resistance(world: &World, on: Entity, amount: i32) -> i32 {
     let resist = world.stats.get(on).expect("derived").magic_resist_bp;
-    mitigate(amount, DamageKind::Magical, Fixed::ZERO, resist)
+    super::hero_harness::reported_damage(amount, DamageKind::Magical, Fixed::ZERO, resist)
 }
 
 /// The Raindrops' charges in the carrier's first slot, none once they are gone.
@@ -125,7 +125,12 @@ fn infused_raindrops_block_no_physical_blow_and_none_of_their_side() {
     });
     assert_eq!(
         physical,
-        Some(mitigate(100, DamageKind::Physical, armor, 0)),
+        Some(super::hero_harness::reported_damage(
+            100,
+            DamageKind::Physical,
+            armor,
+            0
+        )),
         "a physical blow"
     );
     assert_eq!(charges(&world, hero), Some(6), "nothing spent");
@@ -271,7 +276,12 @@ fn piercing_magic_pays_combined_immunity_and_carried_resistance() {
             });
         assert_eq!(
             taken,
-            Some(mitigate(100, DamageKind::Magical, Fixed::ZERO, combined))
+            Some(super::hero_harness::reported_damage(
+                100,
+                DamageKind::Magical,
+                Fixed::ZERO,
+                combined
+            ))
         );
     }
 }
@@ -382,6 +392,11 @@ fn piercing_magical_damage_still_pays_debuff_immunity_magic_resistance() {
         });
     assert_eq!(
         taken,
-        Some(mitigate(100, DamageKind::Magical, Fixed::ZERO, combined))
+        Some(super::hero_harness::reported_damage(
+            100,
+            DamageKind::Magical,
+            Fixed::ZERO,
+            combined
+        ))
     );
 }

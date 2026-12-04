@@ -222,8 +222,14 @@ fn broodmother_incapacitating_bite_slow_blind_bonus_dmg_and_break() {
         fx.world.set_order(unit, crate::game::UnitOrder::Stand);
     }
     let before = stats_of(&fx.world, fx.foe);
-    let damage_after_armor =
-        |damage| bota_core::mitigate(damage, bota_proto::DamageKind::Physical, before.armor, 0);
+    let damage_after_armor = |damage| {
+        super::hero_harness::reported_damage(
+            damage,
+            bota_proto::DamageKind::Physical,
+            before.armor,
+            0,
+        )
+    };
 
     let own = super::support::next_innate_block(&fx.world, fx.foe);
     assert_eq!(bite_test_attack(&mut fx), damage_after_armor(100 - own));

@@ -1,7 +1,7 @@
 //! Item passives that lay something on whatever their carrier's attacks strike: Dota's attack
 //! modifiers, every number from the install's `items.txt` through the catalogue.
 
-use bota_core::{ModifierKind, item_def, mitigate, rules};
+use bota_core::{ModifierKind, item_def, rules};
 use bota_proto::{DamageKind, EffectId, EventKind, Fixed, ItemId, Team, Vec2};
 
 use crate::game::{Entity, Hit, HitEffect, Laid, World, wire_id};
@@ -158,8 +158,14 @@ fn the_first_blow_of_an_orb_of_blight_lands_on_the_corrupted_armor() {
         })
         .expect("the blow lands");
     let corrupted = before - corruption().armor;
-    assert_eq!(taken, mitigate(100, DamageKind::Physical, corrupted, 0));
-    assert_ne!(taken, mitigate(100, DamageKind::Physical, before, 0));
+    assert_eq!(
+        taken,
+        super::hero_harness::reported_damage(100, DamageKind::Physical, corrupted, 0)
+    );
+    assert_ne!(
+        taken,
+        super::hero_harness::reported_damage(100, DamageKind::Physical, before, 0)
+    );
 }
 
 /// Corruption applies before attack damage. Two blows landing in one tick both meet the
@@ -183,7 +189,7 @@ fn two_attacks_landing_together_both_use_the_corrupted_armor() {
         .collect();
     assert_eq!(
         amounts,
-        [mitigate(100, DamageKind::Physical, corrupted, 0); 2]
+        [super::hero_harness::reported_damage(100, DamageKind::Physical, corrupted, 0); 2]
     );
 }
 
@@ -581,7 +587,7 @@ fn an_orb_of_venom_poisons_for_three_beats_of_twelve() {
     world.set_order(hero, crate::game::UnitOrder::Stand);
     assert_eq!(laid_on(&world, mark, ItemId::ORB_OF_VENOM).0, 1);
     let resist = world.stats.get(mark).expect("derived").magic_resist_bp;
-    let each = mitigate(12, DamageKind::Magical, Fixed::ZERO, resist);
+    let each = super::hero_harness::reported_damage(12, DamageKind::Magical, Fixed::ZERO, resist);
     let second = rules::TICKS_PER_SECOND;
     assert_eq!(
         poison_beats(&mut world, mark, 4 * second),
@@ -731,7 +737,7 @@ fn an_amplified_beat_of_poison_never_takes_the_last_point() {
         .get(hero)
         .expect("derived")
         .damage_amp_bp(DamageKind::Magical);
-    let beat = mitigate(
+    let beat = super::hero_harness::reported_damage(
         bota_core::amplify(poison().dps, amp),
         DamageKind::Magical,
         Fixed::ZERO,
@@ -739,7 +745,8 @@ fn an_amplified_beat_of_poison_never_takes_the_last_point() {
     );
     assert!(beat > 2);
     run(&mut world, rules::TICKS_PER_SECOND - 1);
-    world.health.get_mut(mark).expect("alive").hp = Fixed::from_int(beat - 1);
+    let regen = world.stats.get(mark).expect("derived").hp_regen;
+    world.health.get_mut(mark).expect("alive").hp = Fixed::from_int(beat - 1) - regen;
     assert_eq!(poison_beats(&mut world, mark, 1), vec![(1, beat - 2)]);
     assert!(world.alive(mark), "never the last point");
 }

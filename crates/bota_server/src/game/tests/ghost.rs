@@ -1,7 +1,7 @@
 //! Ethereal form: Dota's Ghost Scepter's Ghost Form, every number from the install's
 //! `items.txt` through the catalogue.
 
-use bota_core::{ModifierKind, item_def, mitigate, rules};
+use bota_core::{ModifierKind, item_def, rules};
 use bota_proto::{
     DamageKind, EffectId, EventKind, Fixed, ItemId, ItemSlot, Order, Target, Team, Vec2,
 };
@@ -246,7 +246,7 @@ fn an_ethereal_hero_takes_no_physical_damage_and_thirty_percent_more_magic() {
     world.push_hit(Some(enemy), hero, 200, DamageKind::Magical, None);
     assert_eq!(
         hurt_by(&mut world, enemy, hero, 1),
-        mitigate(
+        super::hero_harness::reported_damage(
             200,
             DamageKind::Magical,
             Fixed::ZERO,

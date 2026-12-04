@@ -738,7 +738,10 @@ impl HitCx<'_> {
             self.enemy_source(source, blow.target, side) && self.owner.contains(source)
         });
         let (loss, dispersed) = if let Some(count) = stat.hit_count {
-            (self.hit_count_loss(blow, count, stat.max_hp, hp, spared), Damage::ZERO)
+            (
+                self.hit_count_loss(blow, count, stat.max_hp, hp, spared),
+                Damage::ZERO,
+            )
         } else {
             let result = self.health_damage::<AMPLIFIED>(
                 &mut blow,
@@ -1788,8 +1791,7 @@ impl HitCx<'_> {
             self.illusion.contains(blow.target),
             spell_immune,
         );
-        dealt::<AMPLIFIED>(blow, self.modifiers.get(blow.target))
-            .percent(percent.into())
+        dealt::<AMPLIFIED>(blow, self.modifiers.get(blow.target)).percent(percent.into())
     }
 
     fn soak_special_defenses(
@@ -1840,16 +1842,16 @@ impl HitCx<'_> {
         } else {
             taken
         };
-            if !blow.removal && blow.source.is_some_and(|source| owner.contains(source)) {
-                crate::game::World::soak_living_armor(
-                    living_armor_blocks,
-                    modifiers.get_mut(blow.target),
-                    blow.target,
-                    after_neutral,
-                )
-            } else {
-                after_neutral
-            }
+        if !blow.removal && blow.source.is_some_and(|source| owner.contains(source)) {
+            crate::game::World::soak_living_armor(
+                living_armor_blocks,
+                modifiers.get_mut(blow.target),
+                blow.target,
+                after_neutral,
+            )
+        } else {
+            after_neutral
+        }
     }
 
     fn apply_health_loss(
@@ -1944,8 +1946,10 @@ impl HitCx<'_> {
                     && !passives_broken
                     && self.trigger_borrowed_time(landed.target, stat, hp, lost)))
         {
-            self.triggers
-                .push(HitTrigger::BorrowedTimeHeal(landed.target, loss.raw.health()));
+            self.triggers.push(HitTrigger::BorrowedTimeHeal(
+                landed.target,
+                loss.raw.health(),
+            ));
             return true;
         }
         delay_promise_damage(self.modifiers, blow, loss.raw)
@@ -2360,7 +2364,13 @@ impl HitCx<'_> {
         // A dismember heals its holder by the bite's full damage, whatever
         // the target's resistance took off (Liquipedia, *Pudge*).
         if blow.effect == HitEffect::Dismember {
-            heal_source(blow.source, Fixed::from_int(blow.amount), health, stats, modifiers);
+            heal_source(
+                blow.source,
+                Fixed::from_int(blow.amount),
+                health,
+                stats,
+                modifiers,
+            );
         } else if let HitEffect::Requiem { heal_pct, line, .. } = blow.effect
             && heal_pct > 0
             && applied > Fixed::ZERO
@@ -2573,7 +2583,9 @@ fn soak_mana_shield<const AMPLIFIED: bool>(
         let absorbed = pre_shield.percent(abs_pct).min(available);
         let divisor = i64::from(dpm_milli);
         let cost = (damage_raw(absorbed) * 1000 + divisor - 1) / divisor;
-        mp.mana -= Fixed { raw: cost.min(i64::from(mp.mana.raw)) as i32 };
+        mp.mana -= Fixed {
+            raw: cost.min(i64::from(mp.mana.raw)) as i32,
+        };
         absorbed
     } else {
         Damage::ZERO
@@ -2689,8 +2701,7 @@ fn mitigated_damage<const AMPLIFIED: bool>(
     blocked_off: Damage,
     ink_cut: i32,
 ) -> (Damage, Damage, bool) {
-    let amount = cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it), ink_cut)
-        .subtract(blocked_off);
+    let amount = cut_ink_trail(dealt::<AMPLIFIED>(blow, on_it), ink_cut).subtract(blocked_off);
     let protected = on_it.is_some_and(|on_it| {
         on_it
             .active()
@@ -3133,8 +3144,12 @@ fn absorb_barrier(
             } else {
                 taken
             };
-            let absorbed =
-                absorb_capacity_barrier(incoming, *effect, (remaining, &mut held.damage_fraction), &mut held.ticks_left);
+            let absorbed = absorb_capacity_barrier(
+                incoming,
+                *effect,
+                (remaining, &mut held.damage_fraction),
+                &mut held.ticks_left,
+            );
             if absorbed > Damage::ZERO {
                 triggers.push(HitTrigger::BarrierAbsorbed {
                     target: blow.target,
@@ -3148,7 +3163,9 @@ fn absorb_barrier(
         }
         ModifierKind::ItemInvis {
             magic_barrier_left, ..
-        } if tier == BarrierKind::Magical => soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken),
+        } if tier == BarrierKind::Magical => {
+            soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken)
+        }
         ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
             if tier == BarrierKind::All =>
         {
@@ -3543,15 +3560,7 @@ fn heal_source(
     modifiers: &mut crate::game::ModifierTable,
 ) {
     if let Some(source) = source.filter(|_| amount > Fixed::ZERO) {
-        super::restoration::heal_from(
-            Some(source),
-            source,
-            amount,
-            None,
-            stats,
-            health,
-            modifiers,
-        );
+        super::restoration::heal_from(Some(source), source, amount, None, stats, health, modifiers);
     }
 }
 
@@ -3789,7 +3798,11 @@ mod tests {
         let mut hp = start;
         for beat in 1..=12 {
             let loss = landed_health_loss(hit, hp, taken, Damage::ZERO, false);
-            assert_eq!(Damage::fixed(loss.lost).ceil(), 19, "damage reported for beat {beat}");
+            assert_eq!(
+                Damage::fixed(loss.lost).ceil(),
+                19,
+                "damage reported for beat {beat}"
+            );
             hp -= loss.lost;
         }
         assert_eq!(start - hp, Fixed::from_int(219), "total health lost");

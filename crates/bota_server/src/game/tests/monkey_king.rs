@@ -290,19 +290,22 @@ fn jingu_mastery_four_hits_charges_lifesteal_break_and_talents() {
     let base_dmg = stats_of(&fx.world, fx.hero).damage;
 
     for _ in 0..3 {
-        fx.world.on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
+        fx.world
+            .on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
     }
     assert!(fx.has_effect(fx.foe, EffectId::JINGU_MASTERY_COUNTER));
     assert!(!fx.has_effect(fx.hero, EffectId::JINGU_MASTERY_BUFF));
 
-    fx.world.on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
+    fx.world
+        .on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
     assert!(!fx.has_effect(fx.foe, EffectId::JINGU_MASTERY_COUNTER));
     assert!(fx.has_effect(fx.hero, EffectId::JINGU_MASTERY_BUFF));
     assert_eq!(stats_of(&fx.world, fx.hero).damage, base_dmg + 180);
 
     fx.world.health.get_mut(fx.hero).unwrap().hp = Fixed::from_int(300);
     for _ in 0..4 {
-        fx.world.on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(100));
+        fx.world
+            .on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(100));
     }
     assert!(
         fx.hp(fx.hero) > Fixed::from_int(300),
@@ -319,7 +322,8 @@ fn jingu_mastery_four_hits_charges_lifesteal_break_and_talents() {
         crate::game::Modifier::new(ModifierKind::Broken, Some(fx.foe), None, Some(60)),
     );
     fx.world.refresh_stats();
-    fx.world.on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
+    fx.world
+        .on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
     assert!(
         !fx.has_effect(fx.foe, EffectId::JINGU_MASTERY_COUNTER),
         "Break must disable Jingu counter stacking"
@@ -334,7 +338,8 @@ fn jingu_mastery_four_hits_charges_lifesteal_break_and_talents() {
     fx.world.learn_talent(fx.hero, TalentSlot(5));
     fx.world.learn_talent(fx.hero, TalentSlot(7));
     for _ in 0..3 {
-        fx.world.on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
+        fx.world
+            .on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
     }
     assert!(fx.has_effect(fx.hero, EffectId::JINGU_MASTERY_BUFF));
     fx.world.dispel(fx.hero, Dispel::Buffs, DispelPower::Basic);
@@ -564,7 +569,8 @@ fn wukong_soldiers_keep_owner_jingu_and_transfiguration_uses_ultimate_button() {
     let mut fx = mk_fixture(295);
     fx.set_level_and_skills(fx.hero, 18, [0, 0, 0, 4, 1, 3]);
     for _ in 0..4 {
-        fx.world.on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
+        fx.world
+            .on_attack_landed_monkey_king(fx.hero, fx.foe, bota_core::Damage::whole(60));
     }
     fx.world.put_modifier(
         fx.hero,

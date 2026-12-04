@@ -270,15 +270,22 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
     let extra_hp_before = f.hp(extra_foe);
     reset_cd_and_fill(&mut f);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(25);
+    let events: Vec<_> = (0..25).flat_map(|_| f.world.step()).collect();
     assert!(
         f.hp(extra_foe) < extra_hp_before,
         "Scepter Mist Coil must hit secondary enemies in 400 AoE"
     );
     assert!(
-        f.hp(nearby_ally) >= Fixed::from_int(400),
-        "Scepter Mist Coil must also heal nearby allies for 100% (320) in 400 AoE, got {}",
-        f.hp(nearby_ally).to_int()
+        events.iter().any(|event| matches!(
+            event.kind(),
+            bota_proto::EventKind::Healed {
+                target,
+                amount: 320,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MIST_COIL)),
+                ..
+            } if target == wire_id(nearby_ally)
+        )),
+        "Rank-four Scepter Coil heals the nearby injured ally for 320"
     );
     assert!(
         f.world.has_effect(f.foe, EffectId::CURSE_OF_AVERNUS_DEBUFF),

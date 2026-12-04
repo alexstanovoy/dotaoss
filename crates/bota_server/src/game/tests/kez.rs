@@ -1088,15 +1088,26 @@ fn raptor_dance_heals_for_the_damage_that_landed_not_what_was_dealt() {
             assert!(fx.world.cast_raptor_dance(fx.hero, 2));
         }
         let hp0 = fx.hp(fx.hero);
-        let landed = damage_from_ability(&mut fx, Ab::RAPTOR_DANCE, 80);
-        (landed, (fx.hp(fx.hero) - hp0).to_int())
+        let mut landed = Fixed::ZERO;
+        for _ in 0..80 {
+            fx.world.fill_pools(fx.foe);
+            let before = fx.hp(fx.foe);
+            let events = fx.world.step();
+            if super::hero_harness::damage_from(
+                &events,
+                fx.hero,
+                fx.foe,
+                Some(bota_proto::Inflictor::Ability(Ab::RAPTOR_DANCE)),
+            )
+            .is_some()
+            {
+                landed += before - fx.hp(fx.foe);
+            }
+        }
+        (landed, fx.hp(fx.hero) - hp0)
     });
-    assert!(landed > 0);
-    let healed = gained - regenerated;
-    assert!(
-        (landed - 1..=landed + 1).contains(&healed),
-        "healed {healed} for {landed} landed"
-    );
+    assert!(landed > Fixed::ZERO);
+    assert_eq!(gained - regenerated, landed);
 }
 
 #[test]

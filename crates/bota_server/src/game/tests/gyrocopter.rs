@@ -159,7 +159,7 @@ fn rocket_barrage_cadence_talent_dispel_immunity_and_fog_privacy() {
     // 30 rockets of 26 Magical; a level-15 Pudge's 16 + 14 * 1.8 = 41.2 intelligence adds
     // 5.15% to his 25% resistance: 18.16 a rocket.
     assert_eq!(
-        rockets, [18; 30],
+        rockets, [19; 30],
         "L4 Rocket Barrage must deal 30 rockets of 26 Magical damage"
     );
 
@@ -179,7 +179,7 @@ fn rocket_barrage_cadence_talent_dispel_immunity_and_fog_privacy() {
             foe2_target,
             bota_proto::AbilityId::ROCKET_BARRAGE
         ),
-        [27; 30],
+        [28; 30],
         "L20L +14 damage talent: 40 a rocket"
     );
 
@@ -318,8 +318,8 @@ fn homing_missile_arming_tracking_talents_destructible_linkens_and_shard() {
     // his 41.2 intelligence): 314.3.
     assert_eq!(
         hits,
-        [314],
-        "L4 +25% talent Homing Missile must deal 314 net Magical damage (hp was {hp_before:?})"
+        [315],
+        "L4 +25% talent Homing Missile must report 315 Magical damage (hp was {hp_before:?})"
     );
     assert!(
         fx.world.fow_viewers.iter().any(|v| {

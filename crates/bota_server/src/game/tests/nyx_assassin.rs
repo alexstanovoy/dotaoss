@@ -516,16 +516,12 @@ fn spiked_carapace_preserves_barrier_and_reflects() {
 fn assert_carapace_reflects(f: &mut HeroTestFixture, attacker: Entity, kind: DamageKind) {
     let nyx = stats_of(&f.world, f.hero);
     let source = stats_of(&f.world, attacker);
-    let mitigated = bota_core::Damage::whole(200)
+    let expected = bota_core::Damage::whole(200)
         .mitigate(kind, nyx.armor, nyx.magic_resist_bp)
         .percent(60)
-        .floor();
-    let expected = bota_core::mitigate(
-        mitigated * 140 / 100,
-        kind,
-        source.armor,
-        source.magic_resist_bp,
-    );
+        .percent(140)
+        .mitigate(kind, source.armor, source.magic_resist_bp)
+        .ceil();
     f.world.push_hit(Some(attacker), f.hero, 200, kind, None);
     let actual = (0..2)
         .flat_map(|_| f.world.step())

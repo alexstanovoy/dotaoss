@@ -163,7 +163,7 @@ fn spirit_lance_deals_damage_slows_spawns_illusion_and_respects_bkb_and_linkens(
     fx_bkb.cast(0, SPIRIT_LANCE, Target::Unit(wire_id(fx_bkb.foe)));
     let damage_events = magical_damage_events(&mut fx_bkb, 30);
     let immune = stats_of(&fx_bkb.world, fx_bkb.foe);
-    let damage = bota_core::mitigate(
+    let damage = super::hero_harness::reported_damage(
         280,
         DamageKind::Magical,
         immune.armor,
@@ -627,8 +627,12 @@ fn spirit_lance_counterspell_blocks_original_and_returns_level_four_lance() {
     fx.cast(0, SPIRIT_LANCE, Target::Unit(wire_id(anti)));
     let damage_events = magical_damage_events(&mut fx, 42);
     let stats = stats_of(&fx.world, fx.hero);
-    let reflected =
-        bota_core::mitigate(280, DamageKind::Magical, stats.armor, stats.magic_resist_bp);
+    let reflected = super::hero_harness::reported_damage(
+        280,
+        DamageKind::Magical,
+        stats.armor,
+        stats.magic_resist_bp,
+    );
     assert_eq!(
         damage_events,
         vec![(Some(wire_id(anti)), wire_id(fx.hero), reflected)]

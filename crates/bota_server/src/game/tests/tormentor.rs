@@ -727,22 +727,20 @@ fn reflect_counts_debuff_immune_hero_in_split_with_exact_typed_losses() {
     let sniper_max = world.stats.get(sniper).unwrap().max_hp;
     let inf = Some(Inflictor::Ability(AbilityId::SONIC_WAVE));
 
-    // 240 input * 15% / 2 = 18 raw share: L1 Sniper (4.5 armor, 26.5% MR) pays 18 pure, 14 phys, 13 mag.
-    for (kind, expected) in [
-        (DamageKind::Pure, 18),
-        (DamageKind::Physical, 14),
-        (DamageKind::Magical, 13),
-    ] {
+    // 240 input × 15% ÷ two eligible heroes leaves an 18-point pre-mitigation share.
+    // Sniper pays his share through 4.5 armor or 26.5% resistance.
+    for kind in [DamageKind::Pure, DamageKind::Physical, DamageKind::Magical] {
+        let stats = world.stats.get(sniper).unwrap();
+        let expected = bota_core::Damage::whole(18)
+            .mitigate(kind, stats.armor, stats.magic_resist_bp)
+            .health();
         world.health.get_mut(sniper).unwrap().hp = sniper_max;
         world
             .hits
             .push_back(Hit::spell(Some(sniper), inf, tormentor, 240, kind, 10_000));
         world.step();
         assert_eq!(world.health.get(axe).unwrap().hp, axe_max);
-        assert_eq!(
-            sniper_max - world.health.get(sniper).unwrap().hp,
-            Fixed::from_int(expected)
-        );
+        assert_eq!(sniper_max - world.health.get(sniper).unwrap().hp, expected);
     }
     assert_eq!(tormentor_reflect_permille(15, 6), 675);
     assert_eq!(tormentor_reflect_permille(15, 10), 675);

@@ -692,6 +692,8 @@ fn lifesteal_from_roshan_keeps_fractional_health_with_the_creep_factor() {
         last_seen: at,
     };
     for _ in 0..90 {
+        world.fill_pools(boss);
+        let boss_hp = world.health.get(boss).expect("boss").hp;
         let before = world.health.get(attacker).expect("attacker").hp;
         let regen = world.stats.get(attacker).expect("stats").hp_regen;
         let pct = world.stats.get(attacker).expect("lifesteal").lifesteal_pct;
@@ -711,9 +713,9 @@ fn lifesteal_from_roshan_keeps_fractional_health_with_the_creep_factor() {
         }) {
             assert!(pct > 0);
             let healed = world.health.get(attacker).expect("attacker").hp - before - regen;
-            let expected_raw =
-                i64::from(damage) * i64::from(pct) * 60 * i64::from(Fixed::ONE.raw) / 10_000;
-            assert_eq!(i64::from(healed.raw), expected_raw);
+            let paid = boss_hp - world.health.get(boss).expect("boss").hp;
+            assert_eq!(damage, bota_core::Damage::fixed(paid).ceil());
+            assert_eq!(healed, paid.mul_ratio(pct * 60, 10_000));
             return;
         }
     }
@@ -744,7 +746,7 @@ fn roshan_can_target_a_courier_and_his_melee_attack_counts_as_a_heros() {
 #[test]
 fn an_illusion_arrow_keeps_its_attack_classification_after_the_illusion_is_gone() {
     use crate::game::UnitOrder;
-    use bota_core::{ModifierKind, Striker, mitigate, rules};
+    use bota_core::{ModifierKind, Striker, rules};
     use bota_proto::{EventKind, Vec2};
     let mut world = match_with_roshan();
     let boss = boss(&world);
@@ -783,13 +785,11 @@ fn an_illusion_arrow_keeps_its_attack_classification_after_the_illusion_is_gone(
             assert_eq!(shot.striker, Some(Striker::Illusion));
             let stats = world.stats.get(boss).expect("boss");
             damage = Some(
-                mitigate(
-                    bota_core::amplify(shot.damage, shot.damage_amp_bp),
-                    shot.kind,
-                    stats.armor,
-                    stats.magic_resist_bp,
-                ) * 20
-                    / 100,
+                bota_core::Damage::whole(shot.damage)
+                    .basis_points(shot.damage_amp_bp)
+                    .mitigate(shot.kind, stats.armor, stats.magic_resist_bp)
+                    .percent(20)
+                    .ceil(),
             );
             break;
         }
@@ -1243,7 +1243,7 @@ fn roshan_roars_while_stunned_and_silenced_then_disarms_and_amplifies_after_wind
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].0, 15, "half-second windup");
     assert_eq!(
-        hits[0].1, 45,
+        hits[0].1, 46,
         "own aura amplifies 50 magic damage before hero resistance"
     );
     assert!(!world.held(boss));

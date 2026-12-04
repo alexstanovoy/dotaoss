@@ -526,8 +526,8 @@ fn emp_on_a_thousand_mana_foe_burns_550_and_deals_sixty_percent_of_it() {
         burned > Fixed::from_int(549) && burned <= Fixed::from_int(550),
         "{burned}"
     );
-    // 330 magical damage through Pudge's magic resistance.
-    assert_eq!(dealt, Some(240));
+    // With Pudge's 27% resistance, 330 magical damage takes 240.9 HP and reports 241.
+    assert_eq!(dealt, Some(241));
     // A quarter of what was burned comes back, beside at most a tick of regeneration.
     let restored = fx.world.mana.get(fx.hero).unwrap().mana;
     let quarter = Fixed::from_int(550).scale_pct(25);

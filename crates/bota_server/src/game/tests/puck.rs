@@ -354,7 +354,7 @@ fn orb_vector_bends_and_pulses_and_leaves_team_vision() {
         .collect();
     let target = f.world.stats.get(f.foe).unwrap();
     let expected = [280, 280 * 3 / 100].map(|dmg| {
-        bota_core::mitigate(
+        super::hero_harness::reported_damage(
             dmg,
             DamageKind::Magical,
             target.armor,

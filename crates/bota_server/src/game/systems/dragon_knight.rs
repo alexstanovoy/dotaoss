@@ -7,7 +7,9 @@
 //! - R — Elder Dragon Form (`dragon_knight_elder_dragon_form`)
 
 use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, rules as r};
-use bota_proto::{Fixed, AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Inflictor, Target, UnitKind};
+use bota_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+};
 
 use crate::engine::Entity;
 use crate::game::{Category, GroundZone, Landed, WaveSpell, World};

@@ -580,7 +580,10 @@ impl World {
         if stacks == 0 {
             return;
         }
-        let damage = blow.dealt_damage.percent(self.lv_int(owner, &data.bonus_damage, 0) * stacks).health();
+        let damage = blow
+            .dealt_damage
+            .percent(self.lv_int(owner, &data.bonus_damage, 0) * stacks)
+            .health();
         if damage > Fixed::ZERO {
             self.hits.push_back(Hit {
                 spell: false,
@@ -595,7 +598,10 @@ impl World {
             });
         }
         let heal_pct = self.lv_int(owner, &data.lifesteal, 0);
-        let heal = blow.stolen_damage.ratio(i64::from(heal_pct) * i64::from(stacks), 100).health();
+        let heal = blow
+            .stolen_damage
+            .ratio(i64::from(heal_pct) * i64::from(stacks), 100)
+            .health();
         self.heal_from_ability(owner, by, AbilityId::PACK_HUNTER, heal);
     }
 

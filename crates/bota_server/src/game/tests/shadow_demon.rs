@@ -130,12 +130,11 @@ fn check_disruption_illusions(level: u8, bonus: i16, outgoing_pct: i32) {
             "Disruption level {level}"
         );
         let block = super::support::next_innate_block(&f.world, f.foe);
-        let expected_hit = bota_core::mitigate(
-            (expected_damage * outgoing_pct / 100 - block).max(0),
-            DamageKind::Physical,
-            target.armor,
-            target.magic_resist_bp,
-        );
+        let expected_hit = bota_core::Damage::whole(expected_damage)
+            .percent(outgoing_pct)
+            .subtract(bota_core::Damage::whole(block))
+            .mitigate(DamageKind::Physical, target.armor, target.magic_resist_bp)
+            .ceil();
         f.world.perform_instant_attack(InstantAttackSpec {
             can_miss: false,
             ..InstantAttackSpec::plain(illusion, f.foe)
@@ -183,18 +182,17 @@ fn disseminate_shares_damage_to_nearby_enemies_without_looping() {
         bota_core::rules::NOMINAL_BP,
     );
     f.step(1);
-    let taken = bota_core::mitigate(200, DamageKind::Magical, Fixed::ZERO, resist);
+    let taken = |raw| {
+        bota_core::Damage::whole(raw)
+            .mitigate(DamageKind::Magical, Fixed::ZERO, resist)
+            .health()
+    };
     let shared = 200 * 40 / 100;
     assert_eq!(
         creep_hp_before - f.hp(nearby_creep),
         Fixed::from_int(shared)
     );
-    assert_eq!(
-        foe_hp_before - f.hp(f.foe),
-        Fixed::from_int(
-            taken + bota_core::mitigate(shared, DamageKind::Magical, Fixed::ZERO, resist)
-        )
-    );
+    assert_eq!(foe_hp_before - f.hp(f.foe), taken(200) + taken(shared));
 }
 
 #[test]
@@ -745,7 +743,7 @@ fn shadow_poison_release_and_demonic_purge_use_spell_amplification() {
         bota_core::Damage::whole(raw)
             .basis_points(amp)
             .mitigate(DamageKind::Magical, Fixed::ZERO, resist)
-            .floor()
+            .ceil()
     };
 
     assert!(

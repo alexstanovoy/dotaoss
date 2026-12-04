@@ -93,7 +93,7 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
     // of his 16 intelligence).
     assert_eq!(
         pulse,
-        [204],
+        [205],
         "enemy took Magical Death Pulse damage (hp was {foe_before:?})"
     );
 

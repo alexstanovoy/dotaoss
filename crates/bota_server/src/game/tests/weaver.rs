@@ -520,7 +520,7 @@ fn swarm_and_shukuchi_use_spell_amplification() {
         let expected = bota_core::Damage::whole(raw)
             .basis_points(amp)
             .mitigate(kind, target_stats.armor, target_stats.magic_resist_bp)
-            .floor();
+            .ceil();
         assert_eq!(amount, Some(expected), "{ability:?}");
     }
 }

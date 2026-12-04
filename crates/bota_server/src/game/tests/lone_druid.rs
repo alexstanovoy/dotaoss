@@ -537,9 +537,12 @@ fn a_rooted_hero_gains_no_stacks_and_the_root_burns_ninety_per_second_for_the_ra
     let before = fx.hp(fx.foe);
     fx.step(40);
     let lost = before - fx.hp(fx.foe) + regen * Fixed::from_int(40);
-    // 1.2 s at 90 per second is six beats of 18 magical damage; each lands as 13 through 25
-    // percent magic resistance.
-    assert_eq!(hundredths(lost), 7800);
+    // 1.2 s at 90 DPS is six beats of 18. Pudge's 27% resistance leaves 13.14 per beat.
+    let expected = bota_core::Damage::whole(18)
+        .basis_points(7300)
+        .ratio(6, 1)
+        .health();
+    assert_eq!(hundredths(lost), hundredths(expected));
 }
 
 #[test]

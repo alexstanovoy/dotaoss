@@ -203,7 +203,7 @@ fn glaives_of_wisdom_obeys_attack_cooldown_steals_int_deals_magical_bonus_and_sh
         glaives_damage,
         (
             DamageKind::Magical,
-            bota_core::mitigate(
+            super::hero_harness::reported_damage(
                 raw,
                 DamageKind::Magical,
                 target_stats.armor,
@@ -703,7 +703,12 @@ fn assert_last_word_damage_through_bkb(
     let stats = stats_of(&f.world, target);
     let diff = (intelligence(f, f.hero) - intelligence(f, target)).max(0);
     let raw = 240 + diff * 5 / 2;
-    let reduced = bota_core::mitigate(raw, DamageKind::Magical, stats.armor, stats.magic_resist_bp);
+    let reduced = super::hero_harness::reported_damage(
+        raw,
+        DamageKind::Magical,
+        stats.armor,
+        stats.magic_resist_bp,
+    );
     assert!(reduced > 0 && reduced < raw);
     let hits: Vec<_> = events
         .iter()

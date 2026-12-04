@@ -132,7 +132,10 @@ fn lycan_pack_hunter_order_exact_damage_heal_duration_and_basic_dispel() {
                 })
                 .unwrap()
         };
-        assert_eq!(damage(inflictor), damage(None) * 5 / 100);
+        assert_eq!(
+            damage(inflictor),
+            bota_core::Damage::whole(damage(None)).percent(5).ceil(),
+        );
         assert!(
             events
                 .iter()

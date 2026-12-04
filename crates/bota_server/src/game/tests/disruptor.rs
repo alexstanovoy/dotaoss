@@ -89,15 +89,15 @@ fn assert_thunder_strike_bkb_damage_without_slow() {
 fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
     let mut f = thunder_strike_arena();
     // L4 `strike_damage` 120 Magical; a level-one Pudge resists 27% (25% base, 0.125% for each of
-    // his 16 intelligence): 87.6 a strike.
+    // his 16 intelligence): 87.6 a strike, reported as 88.
     let first = f.cast_hits((0, 0, Target::Unit(wire_id(f.foe))), 4, f.foe);
     assert!(f.has_effect(f.foe, EffectId::THUNDER_STRIKE));
     assert!(f.has_effect(f.foe, EffectId::THUNDER_STRIKE_SLOW));
-    assert_eq!(first, [87], "first L4 Thunder Strike");
+    assert_eq!(first, [88], "first L4 Thunder Strike");
     // `strikes` 4, `strike_interval` 2.0s: the other three over the next 6s.
     assert_eq!(
         f.step_hits(200, f.foe),
-        [87; 3],
+        [88; 3],
         "all 4 strikes must fire over 6s"
     );
 
@@ -636,9 +636,10 @@ fn repulsion_counts_eligible_health_loss_after_barriers() {
             .repulsion
             .iter()
             .find(|entry| entry.unit == f.hero)
-            .map_or(0, |entry| entry.damage);
+            .map_or(Fixed::ZERO, |entry| entry.damage);
         assert_eq!(
-            charged, expected,
+            charged,
+            Fixed::from_int(expected),
             "source {source:?}, raw {amount}, removal {removal}, reflected {reflected}"
         );
         let cooldown = f

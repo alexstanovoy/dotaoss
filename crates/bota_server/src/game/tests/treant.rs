@@ -162,7 +162,7 @@ fn grasp_latches_after_creation_and_tree_contact_does_not_change_damage() {
                 }
             }
         }
-        assert_eq!(first, Some(29));
+        assert_eq!(first, Some(30)); // 40 DPS × 73% = 29.2.
     }
 }
 
@@ -175,9 +175,16 @@ fn leech_seed_manual_and_autocast_land_attack_then_apply_control_and_heal() {
         let before = f.hp(f.hero);
         let attacker = *f.world.stats.get(f.hero).unwrap();
         let armor = f.world.stats.get(f.foe).unwrap().armor;
-        let roll = f.world.clone().roll_damage(attacker.damage_spread, attacker.roll_count);
-        let damage = bota_core::Damage::whole(attacker.damage + roll)
-            .mitigate(DamageKind::Physical, armor, 0);
+        let roll = f
+            .world
+            .clone()
+            .roll_damage(attacker.damage_spread, attacker.roll_count);
+        let block = super::support::next_innate_block(&f.world, f.foe);
+        let damage = bota_core::Damage::whole(attacker.damage + roll - block).mitigate(
+            DamageKind::Physical,
+            armor,
+            0,
+        );
         let heal = Fixed::from_int(45) + damage.percent(25).health();
         let target = Target::Unit(wire_id(f.foe));
         let order = if manual {
@@ -443,11 +450,11 @@ fn grasp_recast_uses_its_own_damage_while_the_first_vines_are_still_active() {
         })
         .collect();
     assert!(
-        damage.contains(&12),
+        damage.contains(&13),
         "the first cast keeps its level-one damage"
     );
     assert!(
-        damage.contains(&29),
+        damage.contains(&30),
         "the second cast uses its level-four damage"
     );
 }

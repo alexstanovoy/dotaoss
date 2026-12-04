@@ -490,7 +490,7 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
-            0xfdc6_95d7_a07a_54d8,
+            0x7877_4c3a_986d_edb0,
         ),
         (
             HeroId::BLOODSEEKER,
@@ -500,14 +500,14 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
-            0xfe0e_f5b2_7182_c778,
+            0x717f_684f_9659_c5fe,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            0x6edb_c1d5_fd77_9a51,
+            0xfd67_9bc3_39a6_f9a7,
         ),
-        (HeroId::SVEN, None, 0xdb32_1392_da8b_2ef6),
+        (HeroId::SVEN, None, 0x4246_0b68_04d7_a054),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));
     assert_eq!(

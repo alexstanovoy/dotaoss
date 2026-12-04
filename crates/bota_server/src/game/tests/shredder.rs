@@ -246,7 +246,7 @@ fn reactive_armor_bomb_explodes_for_base_damage_plus_its_unspent_shield() {
 
 fn expected_damage_at(f: &HeroTestFixture, damage: i32) -> i32 {
     let target = stats_of(&f.world, f.foe);
-    bota_core::mitigate(
+    super::hero_harness::reported_damage(
         damage,
         DamageKind::Magical,
         target.armor,

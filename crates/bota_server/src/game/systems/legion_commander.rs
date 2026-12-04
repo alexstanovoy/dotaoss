@@ -388,7 +388,11 @@ impl World {
             });
             let moc_lvl = self.carried_level(attacker, Ab::MOMENT_OF_COURAGE);
             let is_courier = self.kind.get(defender) == Some(&UnitKind::Courier);
-            if moc_lvl > 0 && blow.stolen_damage > bota_core::Damage::ZERO && self.alive(attacker) && !is_courier {
+            if moc_lvl > 0
+                && blow.stolen_damage > bota_core::Damage::ZERO
+                && self.alive(attacker)
+                && !is_courier
+            {
                 let leech_pct = self.lv_int(
                     attacker,
                     &LEGION_COMMANDER_MOMENT_OF_COURAGE_V.hp_leech_percent,
@@ -399,7 +403,10 @@ impl World {
                 } else {
                     rules::LIFESTEAL_CREEP_PCT
                 };
-                let heal_amt = blow.stolen_damage.ratio(i64::from(leech_pct) * i64::from(target_pct), 10_000).health();
+                let heal_amt = blow
+                    .stolen_damage
+                    .ratio(i64::from(leech_pct) * i64::from(target_pct), 10_000)
+                    .health();
                 if heal_amt > Fixed::ZERO {
                     let healed = super::restoration::heal_from(
                         Some(attacker),

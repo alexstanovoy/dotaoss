@@ -84,7 +84,7 @@ fn lucent_beam_damage_stun_linkens_and_talents() {
     f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     // (300 + 80) * 73% = 277.4.
-    assert_eq!(f.step_hits(15, f.foe), [277], "L15 +80 beam_damage talent");
+    assert_eq!(f.step_hits(15, f.foe), [278], "L15 +80 beam_damage talent");
     assert!(
         f.world.held(foe2) && f.world.held(foe3),
         "L25 +2 additional targets talent must strike and stun both nearby foes"
@@ -318,8 +318,8 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
     // Step through the full L2 Eclipse duration (9 beams at 0.6s intervals, capped at 5 hits on single foe).
     beams.extend(f.step_hits(160, f.foe));
     // 5 hits of 300 Magical; a level-25 Pudge's 16 + 24 * 1.8 = 59.2 intelligence adds 7.4% to his
-    // 25% resistance: 202.8 a beam.
-    assert_eq!(beams, [202; 5], "5-hit-capped Eclipse on a single target");
+    // 25% resistance: 202.8 a beam, reported as 203.
+    assert_eq!(beams, [203; 5], "5-hit-capped Eclipse on a single target");
     // Temporary night lasts 10s (300 ticks) and then reverts to daytime.
     f.step(160);
     assert!(
@@ -445,7 +445,7 @@ fn pipe_barrier_absorbs_after_lunar_orbit_incoming_damage_reduction() {
         .push_hit(Some(f.foe), f.hero, 400, DamageKind::Magical, None);
     assert_eq!(
         f.step_hits(1, f.hero),
-        [23],
+        [24],
         "Pipe must absorb after Lunar Orbit reduction"
     );
 }

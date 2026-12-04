@@ -433,9 +433,21 @@ fn bodyguard_barrier_spends_one_pool_and_refills_from_actual_hero_damage() {
     let hp = f.hp(f.foe);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec::plain(f.hero, f.foe));
-    f.world.settle_hit_queue(None);
+    let (orphans, triggers) = f.world.settle_hit_queue(None);
+    assert!(orphans.is_empty());
+    f.world.apply_hit_triggers(triggers);
     let damage = hp - f.hp(f.foe);
-    assert!(damage > Fixed::ZERO, "Marci's attack damages the enemy hero");
+    assert!(
+        damage > Fixed::ZERO,
+        "Marci's attack damages the enemy hero"
+    );
+    let felt: Vec<_> = f.world.landed.drain(..).collect();
+    let mut events = Vec::new();
+    f.world.tell_of(&felt, &mut events);
+    assert_eq!(
+        super::hero_harness::damage_on(&events, f.foe),
+        bota_core::Damage::fixed(damage).ceil(),
+    );
     assert_eq!(f.world.marci.barriers[0].remaining, damage.scale_pct(30));
 }
 

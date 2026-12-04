@@ -287,12 +287,13 @@ fn time_lock_prng_bash_pierces_bkb_delayed_attack_and_break() {
     let mut capped = f.world.faceless_void.delayed_locks[0];
     let proc_tick = f.world.tick;
     let target = f.world.stats.get(f.foe).unwrap();
-    let magic = bota_core::mitigate(65, Dk::Magical, target.armor, target.magic_resist_bp);
+    let magic =
+        super::hero_harness::reported_damage(65, Dk::Magical, target.armor, target.magic_resist_bp);
     let next_physical = |f: &HeroTestFixture| {
         let attacker = f.world.stats.get(f.hero).unwrap();
         let target = f.world.stats.get(f.foe).unwrap();
         let block = super::support::next_innate_block(&f.world, f.foe);
-        bota_core::mitigate(attacker.damage - block, Dk::Physical, target.armor, 0)
+        super::hero_harness::reported_damage(attacker.damage - block, Dk::Physical, target.armor, 0)
     };
     let physical = next_physical(&f);
     let mut damage = Vec::new();

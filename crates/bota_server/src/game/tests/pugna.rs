@@ -62,7 +62,7 @@ fn nether_blast_delays_damages_enemies_bkb_and_structures_at_65_pct() {
     // Pudge resists 27% (25% base, 0.125% for each of his 16 intelligence): 233.6.
     assert_eq!(
         f.step_hits(20, f.foe),
-        [233],
+        [234],
         "L4 Nether Blast must deal Magical damage on detonation"
     );
 
@@ -329,7 +329,7 @@ fn nether_ward_hit_count_shard_range_and_mana_spent_zap() {
     // 270 * 73% = 197.1.
     assert_eq!(
         f.step_hits(2, f.foe),
-        [197],
+        [198],
         "Nether Ward must zap enemy casters for Magical damage scaled by mana spent"
     );
     assert_eq!(f.world.bounty.get(ward).unwrap().gold.min, 80);

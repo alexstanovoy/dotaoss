@@ -982,8 +982,14 @@ pub(crate) fn stand_a_wall(world: &mut World, at: Vec2, radius: Fixed) {
 /// What a burn of `burn` takes of a creep of no magic resistance standing in a level-one
 /// presence, which since 7.42 lets 4% more magic through ("Now also reduces enemy Magic
 /// Resistance by 4/6/8/10%"): the mark of [`fiend_and_a_mark`].
+pub(crate) fn in_presence_exact(burn: i32) -> Fixed {
+    bota_core::Damage::whole(burn)
+        .percent(100 + bota_core::rules::PRESENCE_MAGIC_PCT[0])
+        .health()
+}
+
 pub(crate) fn in_presence(burn: i32) -> i32 {
-    burn * (100 + bota_core::rules::PRESENCE_MAGIC_PCT[0]) / 100
+    bota_core::Damage::fixed(in_presence_exact(burn)).ceil()
 }
 
 pub(crate) fn fiend_and_a_mark(apart: i32) -> (World, Entity, Entity) {

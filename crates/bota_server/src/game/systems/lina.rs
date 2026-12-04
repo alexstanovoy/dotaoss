@@ -378,7 +378,9 @@ impl World {
                 let burn_pct = self.lv_int(by, &SLOW_BURN_V.burn_damage_pct, 0);
                 let burn_secs = self.lv_int(by, &SLOW_BURN_V.burn_duration, 0).max(1);
                 let burn_ticks = self.lv_ticks(by, &SLOW_BURN_V.burn_duration, 0);
-                let per_tick = blow.dealt_damage.ratio(i64::from(burn_pct), i64::from(burn_secs) * 100)
+                let per_tick = blow
+                    .dealt_damage
+                    .ratio(i64::from(burn_pct), i64::from(burn_secs) * 100)
                     .max(bota_core::Damage::whole(1));
                 let (per_tick, fraction) = crate::game::Modifier::split_damage_amount(per_tick);
                 if let Some(mods) = self.modifiers.get_mut(blow.target) {
@@ -398,20 +400,23 @@ impl World {
                 }
                 self.put_modifier(
                     blow.target,
-                    crate::game::Modifier::new(ModifierKind::Periodic {
-                        effect: EffectId::LINA_SLOW_BURN,
-                        interval_ticks: rules::TICKS_PER_SECOND as u16,
-                        amount: per_tick,
-                        kind: DamageKind::Magical,
-                        is_heal: false,
-                        lethal: true,
-                        since: self.tick,
-                        delta: bota_core::PeriodicStats::ZERO,
-                        flags: ModFlags::NONE,
-                    },
-                    Some(by),
-                    Some(Inflictor::Ability(AbilityId::SLOW_BURN)),
-                    Some(burn_ticks)).with_damage_fraction(fraction),
+                    crate::game::Modifier::new(
+                        ModifierKind::Periodic {
+                            effect: EffectId::LINA_SLOW_BURN,
+                            interval_ticks: rules::TICKS_PER_SECOND as u16,
+                            amount: per_tick,
+                            kind: DamageKind::Magical,
+                            is_heal: false,
+                            lethal: true,
+                            since: self.tick,
+                            delta: bota_core::PeriodicStats::ZERO,
+                            flags: ModFlags::NONE,
+                        },
+                        Some(by),
+                        Some(Inflictor::Ability(AbilityId::SLOW_BURN)),
+                        Some(burn_ticks),
+                    )
+                    .with_damage_fraction(fraction),
                 );
             }
         }

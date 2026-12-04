@@ -812,7 +812,12 @@ impl World {
 
     /// On-attack-landed hook for Tree Grab: bonus building damage, directional splash/cleave,
     /// and charge consumption.
-    pub(crate) fn on_attack_landed_tiny(&mut self, attacker: Entity, victim: Entity, dealt: bota_core::Damage) {
+    pub(crate) fn on_attack_landed_tiny(
+        &mut self,
+        attacker: Entity,
+        victim: Entity,
+        dealt: bota_core::Damage,
+    ) {
         if !self.has_effect(attacker, Ef::TINY_TREE_GRAB) || self.wears_illusion(attacker) {
             return;
         }

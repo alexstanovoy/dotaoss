@@ -324,10 +324,25 @@ fn a_quelling_blade_is_worth_something_against_a_creep_and_nothing_against_a_her
     world.set_order(creep, crate::game::UnitOrder::Stand);
     world.set_order(theirs, crate::game::UnitOrder::Stand);
     world.step();
-    let bare_creep = one_swing_takes(&mut world, hero, creep);
-    let bare_hero = one_swing_takes(&mut world, hero, theirs);
+    // Give both trials the same attack rolls and the same starting pools.
+    world.set_order(hero, crate::game::UnitOrder::Stand);
+    let mut bare = world.clone();
     hand_item(&mut world, hero, ItemId::QUELLING_BLADE, 0);
     world.step();
+    bare.step();
+    let measure = |world: &mut World, mark| {
+        let last_seen = world.pos(mark).unwrap();
+        world.set_order(
+            hero,
+            crate::game::UnitOrder::Attack {
+                target: mark,
+                last_seen,
+            },
+        );
+        one_swing_takes(world, hero, mark)
+    };
+    let bare_creep = measure(&mut bare, creep);
+    let bare_hero = measure(&mut bare, theirs);
     // A ranged hero's: Shadow Fiend wears the blade's ranged number.
     let blade = ITEMS[usize::from(ItemId::QUELLING_BLADE.0)]
         .carried_by(true)
@@ -337,8 +352,8 @@ fn a_quelling_blade_is_worth_something_against_a_creep_and_nothing_against_a_her
         Some(blade),
         "what it carries against creeps is worked out"
     );
-    let with_creep = one_swing_takes(&mut world, hero, creep);
-    let with_hero = one_swing_takes(&mut world, hero, theirs);
+    let with_creep = measure(&mut world, creep);
+    let with_hero = measure(&mut world, theirs);
     // Armor takes its share of the blade as it does of everything else, so
     // what lands is somewhere between one point and the whole of it.
     let felt = with_creep - bare_creep;

@@ -2735,9 +2735,10 @@ mod shard_10 {
                 _ => None,
             })
             .expect("Brain Sap damage event");
-        // At 575 pure damage, 9.1% produces 627 whole damage. 9% produces 626.
+        // Brain Sap's 575 pure damage reaches 627.325 at 9.1% amp, reported as 628.
+        // At 9%, 626.75 would report as 627.
         assert_eq!(
-            damage, 627,
+            damage, 628,
             "Dormant Curio should raise Partisan's Brand to 9.1% on talented Brain Sap"
         );
     }

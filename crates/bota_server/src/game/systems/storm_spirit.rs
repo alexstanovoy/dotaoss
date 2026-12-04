@@ -395,8 +395,12 @@ impl World {
             for (_, secondary) in candidates.into_iter().take(bounces as usize) {
                 if bounce_phys > Fixed::ZERO {
                     self.hits.push_back(crate::game::Hit::spell_fixed(
-                        Some(attacker), Some(bota_proto::Inflictor::Ability(AbilityId::OVERLOAD)),
-                        secondary, bounce_phys, DamageKind::Physical, rules::NOMINAL_BP,
+                        Some(attacker),
+                        Some(bota_proto::Inflictor::Ability(AbilityId::OVERLOAD)),
+                        secondary,
+                        bounce_phys,
+                        DamageKind::Physical,
+                        rules::NOMINAL_BP,
                     ));
                 }
                 if let Some(sec_pos) = self.pos(secondary) {

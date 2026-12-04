@@ -166,8 +166,17 @@ fn the_fountain_shoots_every_enemy_in_its_reach_on_every_side_six_and_two_thirds
 }
 
 /// The health two units lose on each tick, over `ticks`.
-fn losses(world: &mut World, units: [crate::game::Entity; 2], ticks: u32) -> Vec<[i32; 2]> {
-    let hp = |world: &World, unit| world.health.get(unit).map_or(0, |h| h.hp.to_int());
+fn losses(
+    world: &mut World,
+    units: [crate::game::Entity; 2],
+    ticks: u32,
+) -> Vec<[bota_proto::Fixed; 2]> {
+    let hp = |world: &World, unit| {
+        world
+            .health
+            .get(unit)
+            .map_or(bota_proto::Fixed::ZERO, |h| h.hp)
+    };
     (0..ticks)
         .map(|_| {
             let before = units.map(|unit| hp(world, unit));
@@ -205,18 +214,19 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
     let seen = losses(&mut world, pair, 90);
     // The one shot at takes every full shot; the other its splash.
     let shot = usize::from(
-        seen.iter().map(|lost| lost[1]).sum::<i32>() > seen.iter().map(|lost| lost[0]).sum::<i32>(),
+        seen.iter().map(|lost| i64::from(lost[1].raw)).sum::<i64>()
+            > seen.iter().map(|lost| i64::from(lost[0].raw)).sum::<i64>(),
     );
     let splashed = 1 - shot;
-    let shots: Vec<i32> = seen
+    let shots: Vec<bota_proto::Fixed> = seen
         .iter()
         .map(|lost| lost[shot])
-        .filter(|&lost| lost > 0)
+        .filter(|&lost| lost > bota_proto::Fixed::ZERO)
         .collect();
-    let splashes: Vec<i32> = seen
+    let splashes: Vec<bota_proto::Fixed> = seen
         .iter()
         .map(|lost| lost[splashed])
-        .filter(|&lost| lost > 0)
+        .filter(|&lost| lost > bota_proto::Fixed::ZERO)
         .collect();
     assert!(shots.len() >= 10, "{shots:?}");
     for (idx, &shot) in shots.iter().enumerate() {
@@ -225,11 +235,15 @@ fn the_fountains_shots_stack_three_more_each_hold_twelve_seconds_and_splash_a_qu
         let lo = 290 + stacks * 3;
         let hi = 310 + stacks * 3;
         assert!(
-            (lo..=hi).contains(&shot),
+            (bota_proto::Fixed::from_int(lo)..=bota_proto::Fixed::from_int(hi)).contains(&shot),
             "shot {stacks}: {shot} must be within {lo}..={hi} (290..=310 + 3*stacks)"
         );
     }
-    let quarters: Vec<i32> = shots.iter().map(|&dealt| dealt * 25 / 100).collect();
+    // The quarter is applied to the exact shot damage before either result is displayed.
+    let quarters: Vec<bota_proto::Fixed> = shots
+        .iter()
+        .map(|&dealt| dealt.scale_pct(25))
+        .collect();
     assert_eq!(
         splashes,
         quarters[..splashes.len()],

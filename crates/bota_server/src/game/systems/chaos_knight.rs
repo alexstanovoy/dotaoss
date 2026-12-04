@@ -356,7 +356,10 @@ impl World {
         } else {
             self.lv(src, &STRIKE_V.creep_multiplier, lvl).0 / 10
         };
-        let heal = blow.stolen_damage.ratio(i64::from(ls_pct) * i64::from(creep_pct), 10_000).health();
+        let heal = blow
+            .stolen_damage
+            .ratio(i64::from(ls_pct) * i64::from(creep_pct), 10_000)
+            .health();
         if heal > Fixed::ZERO {
             self.mend_part(by, by, heal);
         }

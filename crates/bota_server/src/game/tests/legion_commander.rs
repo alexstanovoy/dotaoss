@@ -101,7 +101,7 @@ fn overwhelming_odds_scaling_bkb_damage_post_mr_shard_barrier_and_talents() {
     // BKB's `spell_reduce` 60% multiplies with Pudge's 27%: 300 * 73% * 40% = 87.6.
     assert_eq!(
         f.step_hits(12, f.foe),
-        [87],
+        [88],
         "7.42 Overwhelming Odds magical damage must hit BKB'd enemy"
     );
     assert_eq!(

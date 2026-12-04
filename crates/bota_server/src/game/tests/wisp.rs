@@ -529,8 +529,11 @@ fn tether_shard_heals_from_resolved_beam_damage_without_slowing_bkb() {
     }
     assert!(stats_of(&fx.world, fx.foe).spell_immune);
     assert_eq!(stats_of(&fx.world, fx.foe).move_speed, before_speed);
-    assert!(damage > 0 && damage < 60);
-    assert_eq!(healing, damage / 2);
+    // Shard deals 120 DPS in half-second beats and returns half the paid damage.
+    let resistance = stats_of(&fx.world, fx.foe).magic_resist_bp;
+    let paid = bota_core::Damage::whole(60).basis_points(10_000 - resistance);
+    assert_eq!(damage, paid.ceil());
+    assert_eq!(healing, paid.percent(50).floor());
 }
 
 #[test]

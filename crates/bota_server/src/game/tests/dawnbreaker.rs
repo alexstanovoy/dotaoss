@@ -233,8 +233,10 @@ fn luminosity_crits_and_heals_self_and_allies_and_talents() {
     let mut ft = db_arena(120);
     set_db_skills(&mut ft, 20, 0, 0, 4, 0);
     grant_talent(&mut ft.world, ft.hero, 4);
-    ft.world.on_attack_landed_dawnbreaker(ft.hero, ft.foe, bota_core::Damage::whole(100));
-    ft.world.on_attack_landed_dawnbreaker(ft.hero, ft.foe, bota_core::Damage::whole(100));
+    ft.world
+        .on_attack_landed_dawnbreaker(ft.hero, ft.foe, bota_core::Damage::whole(100));
+    ft.world
+        .on_attack_landed_dawnbreaker(ft.hero, ft.foe, bota_core::Damage::whole(100));
     let (crit, pct) = ft.world.luminosity_crit_check(ft.hero, ft.foe, 100);
     assert!(
         crit && pct >= 200,

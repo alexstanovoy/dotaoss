@@ -1753,13 +1753,17 @@ impl Modifier {
     }
 
     pub(crate) fn damage_amount(whole: i32, fraction: u16) -> bota_core::Damage {
-        bota_core::Damage::whole(whole)
-            .subtract(bota_core::Damage::fixed(bota_proto::Fixed { raw: i32::from(fraction) }))
+        bota_core::Damage::whole(whole).subtract(bota_core::Damage::fixed(bota_proto::Fixed {
+            raw: i32::from(fraction),
+        }))
     }
 
     pub(crate) fn split_damage_amount(amount: bota_core::Damage) -> (i32, u16) {
         let whole = amount.ceil();
-        let fraction = bota_core::Damage::whole(whole).subtract(amount).health().raw;
+        let fraction = bota_core::Damage::whole(whole)
+            .subtract(amount)
+            .health()
+            .raw;
         (whole, fraction as u16)
     }
 

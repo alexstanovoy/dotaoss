@@ -553,7 +553,7 @@ fn exorcism_tower_damage_and_per_spirit_return_heal() {
         .iter_mut()
         .find(|e| e.owner == fx.hero)
     {
-        exo.damage_dealt = 800;
+        exo.damage_dealt = i64::from(Fixed::from_int(800).raw);
         exo.ticks_left = 1;
     }
     for sp in &mut fx.world.death_prophet.spirits {

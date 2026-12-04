@@ -403,7 +403,13 @@ impl World {
         }
     }
 
-    fn heal_with_luminosity(&mut self, attacker: Entity, target: Entity, dealt: bota_core::Damage, idx: usize) {
+    fn heal_with_luminosity(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        dealt: bota_core::Damage,
+        idx: usize,
+    ) {
         if dealt > bota_core::Damage::ZERO {
             let heal_pct = self.lv_int(attacker, &LUMINOSITY_V.heal_pct, idx);
             let creep_pct = self.lv_int(attacker, &LUMINOSITY_V.heal_from_creeps, idx);
@@ -415,12 +421,7 @@ impl World {
                 self_heal = self_heal.percent(creep_pct);
             }
             if self_heal > bota_core::Damage::ZERO {
-                self.heal_from_ability(
-                    attacker,
-                    attacker,
-                    Ab::LUMINOSITY,
-                    self_heal.health(),
-                );
+                self.heal_from_ability(attacker, attacker, Ab::LUMINOSITY, self_heal.health());
                 let ally_heal = self_heal.percent(ally_pct);
                 if ally_heal > bota_core::Damage::ZERO
                     && let Some(pos) = self.pos(attacker)
@@ -430,12 +431,7 @@ impl World {
                         if ally == attacker || !self.is_hero(ally) {
                             continue;
                         }
-                        self.heal_from_ability(
-                            attacker,
-                            ally,
-                            Ab::LUMINOSITY,
-                            ally_heal.health(),
-                        );
+                        self.heal_from_ability(attacker, ally, Ab::LUMINOSITY, ally_heal.health());
                     }
                 }
             }

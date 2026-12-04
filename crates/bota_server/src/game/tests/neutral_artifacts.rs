@@ -6,7 +6,7 @@ use super::neutral_items::{
 };
 use super::support::thinking_creep_of;
 use crate::game::{Entity, ItemStack, Purpose, World, perspective::visible_events, wire_id};
-use bota_core::{MELEE_CREEP, OBSERVER_WARDS, item_by_key, item_def, mitigate, rules};
+use bota_core::{MELEE_CREEP, OBSERVER_WARDS, item_by_key, item_def, rules};
 use bota_proto::{
     Cheat, ControlKind, CreepSide, DamageKind, EffectId, EventKind, Fixed, Inflictor, ItemId,
     ItemSlot, Order, RejectReason, SlotId, Target, Team, UnitKind, Vec2,
@@ -253,7 +253,7 @@ fn artifact02_chipped_vest_returns_its_hero_damage_to_a_hero_attacker() {
     let (hero, enemy) = (hero_of(&world, RADIANT), hero_of(&world, DIRE));
     duel_at_mid(&mut world);
     dire_attacks_radiant(&mut world);
-    let expected = mitigate(
+    let expected = super::hero_harness::reported_damage(
         value(vest, "damage_return_hero"),
         DamageKind::Physical,
         world.stats.get(enemy).expect("enemy stats").armor,
@@ -277,7 +277,7 @@ fn artifact02_chipped_vest_returns_its_creep_damage_to_a_creep_attacker() {
     duel_at_mid(&mut world);
     let creep = thinking_creep_of(&mut world, Team::Dire, MID + Vec2::from_ints(100, 0));
     world.settle();
-    let expected = mitigate(
+    let expected = super::hero_harness::reported_damage(
         value(vest, "damage_return_creep"),
         DamageKind::Physical,
         world.stats.get(creep).expect("creep stats").armor,
@@ -878,14 +878,10 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
         enemy_armor > Fixed::ZERO,
         "Dire hero has positive armor to distinguish Physical from Pure"
     );
-    let expected = mitigate(
-        value(vest, "damage_return_hero"),
-        DamageKind::Physical,
-        enemy_armor,
-        0,
-    );
+    let raw = bota_core::Damage::whole(value(vest, "damage_return_hero"));
+    let expected = raw.mitigate(DamageKind::Physical, enemy_armor, 0);
     assert!(
-        expected < value(vest, "damage_return_hero"),
+        expected < raw,
         "armor must reduce physical return below raw 40"
     );
     let mut saw = None;
@@ -914,11 +910,11 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
     }
     assert_eq!(
         saw,
-        Some((expected, DamageKind::Physical)),
+        Some((expected.ceil(), DamageKind::Physical)),
         "Chipped Vest must return Physical damage mitigated by attacker armor"
     );
 
-    assert_chipped_vest_spends_physical_barrier(&mut world, hero, enemy, vest, expected + 1);
+    assert_chipped_vest_spends_physical_barrier(&mut world, hero, enemy, vest, expected);
     assert_chipped_vest_ignores_attacking_towers(world, hero, vest);
 }
 
@@ -927,7 +923,7 @@ fn assert_chipped_vest_spends_physical_barrier(
     hero: Entity,
     enemy: Entity,
     vest: ItemId,
-    expected: i32,
+    expected: bota_core::Damage,
 ) {
     // Physical barrier (Ash Legion Shield) must absorb Chipped Vest physical return damage.
     // Disarm Radiant so ONLY Chipped Vest's returned physical damage hits Dire's barrier.
@@ -952,7 +948,26 @@ fn assert_chipped_vest_spends_physical_barrier(
             Some(shield_def.modifiers[0].ticks),
         ),
     );
-    let barrier_before = barrier_left(world, enemy, barrier_effect).expect("barrier placed");
+    let exact_capacity = |world: &World| {
+        world
+            .modifiers
+            .get(enemy)
+            .unwrap()
+            .active()
+            .find_map(|held| match held.kind {
+                bota_core::ModifierKind::ItemBuff { amount, .. }
+                    if held.kind.effect_id() == barrier_effect =>
+                {
+                    Some(crate::game::Modifier::damage_amount(
+                        amount,
+                        held.damage_fraction,
+                    ))
+                }
+                _ => None,
+            })
+            .expect("the barrier stands")
+    };
+    let barrier_before = exact_capacity(world);
     let enemy_hp_before = world.health.get(enemy).expect("hp").hp;
     // Wait for one more attack from Dire onto Radiant.
     for _ in 0..150 {
@@ -971,11 +986,11 @@ fn assert_chipped_vest_spends_physical_barrier(
             break;
         }
     }
-    let barrier_after = barrier_left(world, enemy, barrier_effect).expect("barrier still stands");
+    let barrier_after = exact_capacity(world);
     assert_eq!(
-        barrier_before - barrier_after,
+        barrier_before.subtract(barrier_after),
         expected,
-        "the whole-point shield pays for the fractional remainder too"
+        "the shield pays the exact mitigated amount"
     );
     assert!(
         world.health.get(enemy).expect("hp").hp >= enemy_hp_before,
@@ -1182,8 +1197,13 @@ fn artifact09_weighted_dice_real_swings_roll_damage_twice_through_world_tick() {
                 && target == wire_id(enemy)
             {
                 let (r1, r2) = expected_pair;
-                let single_dmg = mitigate(stats.damage + r1, DamageKind::Physical, enemy_armor, 0);
-                let double_dmg = mitigate(
+                let single_dmg = super::hero_harness::reported_damage(
+                    stats.damage + r1,
+                    DamageKind::Physical,
+                    enemy_armor,
+                    0,
+                );
+                let double_dmg = super::hero_harness::reported_damage(
                     stats.damage + r1.max(r2),
                     DamageKind::Physical,
                     enemy_armor,
@@ -1478,7 +1498,7 @@ fn brick_flies_and_lands_a_physical_packet_ticks_after_the_cast() {
     let armor = world.stats.get(foe).expect("stats").armor;
     assert_eq!(
         amount,
-        mitigate(value(item, "damage"), DamageKind::Physical, armor, 0)
+        super::hero_harness::reported_damage(value(item, "damage"), DamageKind::Physical, armor, 0)
     );
 }
 
@@ -1850,8 +1870,9 @@ fn prophets_pendulum_repayment_ignores_incoming_amp_and_attacker_combo_breaker()
     world.refresh_stats();
     let (repaid, _) = collect_pendulum_repayment(&mut world, hero, pendulum, 270);
     assert_eq!(
-        repaid, 45,
-        "Pendulum must repay exact 1x debt despite incoming amp and Combo Breaker"
+        repaid,
+        8 * 6,
+        "45 damage repays in eight 5.625-point pulses, each reported as 6"
     );
 
     world.push_hit(None, hero, 100, DamageKind::Pure, None);
@@ -1914,19 +1935,17 @@ fn prophets_pendulum_repays_one_carriers_debt_while_another_carrier_queues_past_
     world.push_hit(Some(foe), hero, 300, DamageKind::Pure, None);
     let mut repaid = [0, 0];
     for tick in 0..400 {
-        // Ninety small blows on the other carrier, each delaying one point of its own, far more
-        // at once than the 64 pools the match once held.
-        if tick < 30 {
-            for _ in 0..3 {
-                world.push_hit(Some(hero), foe, 4, DamageKind::Pure, None);
-            }
+        // Ninety distinct hit ticks hold ninety debts before the first debt finishes.
+        // Each four-point hit defers 1.2 health and pays it in eight reports of 1.
+        if tick < 90 {
+            world.push_hit(Some(hero), foe, 4, DamageKind::Pure, None);
         }
         let events = world.step();
         repaid[0] += item_damage_to(&events, hero, pendulum);
         repaid[1] += item_damage_to(&events, foe, pendulum);
     }
-    assert_eq!(repaid[0], 300 * value(pendulum, "delay_pct") / 100);
-    assert_eq!(repaid[1], 90);
+    assert_eq!(repaid[0], 8 * 12, "90 ÷ 8 = 11.25 per pulse");
+    assert_eq!(repaid[1], 90 * 8, "1.2 ÷ 8 = 0.15 per pulse");
 }
 
 #[test]
@@ -1934,17 +1953,16 @@ fn prophets_pendulum_repays_every_share_one_carrier_delays_past_sixty_four_pools
     let (mut world, hero, foe, pendulum) = armed_duel("item_prophets_pendulum", false);
     hold_still(&mut world, &[hero, foe]);
     world.push_hit(Some(foe), hero, 100, DamageKind::Pure, None);
+    world.step(); // Separate the big hit from the first small debt.
     let mut repaid = 0;
     for tick in 0..400 {
-        if tick < 30 {
-            for _ in 0..3 {
-                world.push_hit(Some(foe), hero, 4, DamageKind::Pure, None);
-            }
+        if tick < 90 {
+            world.push_hit(Some(foe), hero, 4, DamageKind::Pure, None);
             world.fill_pools(hero);
         }
         repaid += item_damage_to(&world.step(), hero, pendulum);
     }
-    assert_eq!(repaid, 30 + 90);
+    assert_eq!(repaid, 8 * 4 + 90 * 8, "30 ÷ 8 = 3.75 and 1.2 ÷ 8 = 0.15");
 }
 
 #[test]
@@ -2021,7 +2039,12 @@ fn gunpowder_gauntlets_splash_carries_part_of_the_attack_it_rides() {
         hold_still(&mut world, &[hero, foe]);
         let at = world.pos(foe).expect("standing") + Vec2::from_ints(0, 100);
         let near = bystander(&mut world, Team::Dire, at);
-        world.on_attack_landed_neutral(hero, foe, bota_core::Damage::whole(dealt), bota_core::ItemPotency::from_percent(100));
+        world.on_attack_landed_neutral(
+            hero,
+            foe,
+            bota_core::Damage::whole(dealt),
+            bota_core::ItemPotency::from_percent(100),
+        );
         let mut dealt_to = Vec::new();
         for _ in 0..2 {
             for event in world.step() {
@@ -2204,7 +2227,12 @@ fn witchbane_cleanse_leaves_a_debuff_immune_enemys_buffs() {
 fn witchbane_attacks_deal_a_share_of_the_targets_maximum_mana_as_magic() {
     let (mut world, hero, foe, item) = armed_duel("item_heavy_blade", false);
     hold_still(&mut world, &[hero, foe]);
-    world.on_attack_landed_neutral(hero, foe, bota_core::Damage::whole(50), bota_core::ItemPotency::from_percent(100));
+    world.on_attack_landed_neutral(
+        hero,
+        foe,
+        bota_core::Damage::whole(50),
+        bota_core::ItemPotency::from_percent(100),
+    );
     let packets = item_packets(&mut world, item, 2);
     assert_eq!(packets.len(), 1, "{packets:?}");
     let (_, amount, kind) = packets[0];
@@ -2302,7 +2330,12 @@ fn vile_phial_poison_beats_on_the_tick_its_debuff_expires() {
     let (mut world, hero, foe, item) = armed_duel("item_vile_phial", false);
     hold_still(&mut world, &[hero, foe]);
     for _ in 0..value(item, "required_hits") {
-        world.on_attack_landed_neutral(hero, foe, bota_core::Damage::whole(50), bota_core::ItemPotency::from_percent(100));
+        world.on_attack_landed_neutral(
+            hero,
+            foe,
+            bota_core::Damage::whole(50),
+            bota_core::ItemPotency::from_percent(100),
+        );
     }
     let packets = item_packets(&mut world, item, 8 * rules::TICKS_PER_SECOND);
     assert_eq!(

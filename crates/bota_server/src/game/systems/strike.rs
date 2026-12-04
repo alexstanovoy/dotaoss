@@ -11,8 +11,8 @@ use bota_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2
 use crate::game::area_scratch::AreaTargets;
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, Radius, Rider, RiderKind, Riders,
-    Stats, World,
+    Category, Entity, Hit, HitEffect, Laid, Landed, Modifier, Orphan, Radius, Rider, RiderKind,
+    Riders, Stats, World,
 };
 
 use super::actions::Swing;
@@ -2036,7 +2036,12 @@ impl World {
         };
         super::restoration::lifesteal(
             by,
-            dealt.ratio(i64::from(stats.lifesteal_pct) * i64::from(creep_pct), 10_000).health(),
+            dealt
+                .ratio(
+                    i64::from(stats.lifesteal_pct) * i64::from(creep_pct),
+                    10_000,
+                )
+                .health(),
             &self.stats,
             &mut self.health,
             &mut self.modifiers,
@@ -2112,7 +2117,11 @@ impl World {
             let amount = bota_core::Damage::whole(flat).saturating_add(pct);
             if amount > bota_core::Damage::ZERO {
                 self.hits.push_back(Hit::reflected_fixed(
-                    Some(victim), attacker, amount.health(), blow.kind, Some(Inflictor::Item(item)),
+                    Some(victim),
+                    attacker,
+                    amount.health(),
+                    blow.kind,
+                    Some(Inflictor::Item(item)),
                 ));
             }
         }
@@ -2195,7 +2204,13 @@ impl World {
                     _ => None,
                 })
             });
-            self.hits.push_back(Hit::reflected_fixed(Some(victim), attacker, amount, blow.kind, inflictor));
+            self.hits.push_back(Hit::reflected_fixed(
+                Some(victim),
+                attacker,
+                amount,
+                blow.kind,
+                inflictor,
+            ));
         }
     }
 
@@ -2250,7 +2265,9 @@ impl World {
             let lost = blow.health_lost.min(blow.target_hp_before);
             super::restoration::lifesteal(
                 by,
-                bota_core::Damage::fixed(lost).ratio(i64::from(total_bp) * i64::from(creep_pct), 1_000_000).health(),
+                bota_core::Damage::fixed(lost)
+                    .ratio(i64::from(total_bp) * i64::from(creep_pct), 1_000_000)
+                    .health(),
                 &self.stats,
                 &mut self.health,
                 &mut self.modifiers,

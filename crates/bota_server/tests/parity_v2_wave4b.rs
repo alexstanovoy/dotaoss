@@ -2643,16 +2643,19 @@ mod shard_14 {
                 mana: 100,
             },
         );
+        // Bite adds its 250 flat damage to Undying's attack damage before Axe's armor.
+        let paid = bota_core::Damage::whole(250 + game.hero(0).attack_damage_min).mitigate(
+            bota_proto::DamageKind::Physical,
+            game.hero(1).armor,
+            0,
+        );
         game.cast(0, AbilityId::UNDYING_BITE, game.target(0, 1));
         game.advance(20);
         let target = game.handle(0, game.entity(1));
         let damage: i32 = damage_to(&game.events[0], target, AbilityId::UNDYING_BITE)
             .into_iter()
             .sum();
-        assert!(
-            damage >= 100,
-            "setup: Bite dealt substantial damage ({damage})"
-        );
+        assert_eq!(damage, paid.ceil(), "Bite reports paid damage rounded up");
         let undying = game.hero(0).id;
         let healed: i32 = game.events[0]
             .iter()
@@ -2667,8 +2670,9 @@ mod shard_14 {
             })
             .sum();
         assert_eq!(
-            healed, damage,
-            "Bite must credit Undying with healing equal to the actual damage dealt"
+            healed,
+            paid.floor(),
+            "Bite heals from the exact damage with the existing heal reporting rule"
         );
     }
 

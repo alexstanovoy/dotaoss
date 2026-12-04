@@ -377,30 +377,33 @@ fn flame_guard_magical_barrier_burn_and_talents() {
 
     let fixed_hp = f.max_hp(f.hero);
     let resist = f.world.stats.get(f.hero).unwrap().magic_resist_bp;
-    let after_resist = |raw| bota_core::mitigate(raw, DamageKind::Magical, Fixed::ZERO, resist);
+    let after_resist =
+        |raw| bota_core::Damage::whole(raw).mitigate(DamageKind::Magical, Fixed::ZERO, resist);
     f.world.health.get_mut(f.hero).unwrap().hp = fixed_hp;
     deal_magic_to_ember(&mut f, 200);
     // Dota 7.33+ (COMB-03): Flame Guard absorbs 70% of post-MR magical damage.
     let post_mr_200 =
         bota_core::Damage::whole(200).mitigate(DamageKind::Magical, Fixed::ZERO, resist);
-    let absorbed_200 = post_mr_200.percent(70).ceil();
+    let absorbed_200 = post_mr_200.percent(70);
+    let capacity = bota_core::Damage::whole(465).subtract(absorbed_200);
     assert_eq!(
         f.hp(f.hero),
-        fixed_hp - Fixed::from_int(post_mr_200.subtract(post_mr_200.percent(70)).floor())
+        fixed_hp - post_mr_200.subtract(absorbed_200).health()
     );
-    assert_eq!(flame_guard_capacity(&f), Some(465 - absorbed_200));
+    assert_eq!(flame_guard_capacity(&f), Some(capacity));
 
     f.world.health.get_mut(f.hero).unwrap().hp = fixed_hp;
     deal_magic_to_ember(&mut f, 800);
     let post_mr_800 = after_resist(800);
     assert_eq!(
         f.hp(f.hero),
-        fixed_hp - Fixed::from_int(post_mr_800 - (465 - absorbed_200))
+        fixed_hp - post_mr_800.subtract(capacity).health()
     );
     assert_eq!(flame_guard_capacity(&f), None);
 
     let foe_resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;
-    let burn_damage = bota_core::mitigate(17, DamageKind::Magical, Fixed::ZERO, foe_resist);
+    let burn_damage =
+        super::hero_harness::reported_damage(17, DamageKind::Magical, Fixed::ZERO, foe_resist);
     let depletion = f.world.tick;
     for offset in 1..=20 {
         let events = f.world.step();
@@ -428,7 +431,7 @@ fn flame_guard_magical_barrier_burn_and_talents() {
     }
 }
 
-fn flame_guard_capacity(f: &HeroTestFixture) -> Option<i32> {
+fn flame_guard_capacity(f: &HeroTestFixture) -> Option<bota_core::Damage> {
     f.world
         .modifiers
         .get(f.hero)?
@@ -438,7 +441,10 @@ fn flame_guard_capacity(f: &HeroTestFixture) -> Option<i32> {
                 effect: Ef::FLAME_GUARD,
                 remaining,
                 ..
-            } => Some(remaining),
+            } => Some(crate::game::Modifier::damage_amount(
+                remaining,
+                modifier.damage_fraction,
+            )),
             _ => None,
         })
 }

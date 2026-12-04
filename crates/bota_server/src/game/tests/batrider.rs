@@ -35,6 +35,10 @@ fn damage_from(events: &[crate::game::Event], victim: Entity, inflictor: Inflict
         .sum()
 }
 
+fn report_napalm(raw: i32, keep: i32) -> i32 {
+    bota_core::Damage::whole(raw).basis_points(keep).ceil()
+}
+
 #[test]
 fn napalm_casts_without_turning_and_only_earlier_stacks_amplify_application() {
     let mut f = fixture(300);
@@ -59,7 +63,7 @@ fn napalm_casts_without_turning_and_only_earlier_stacks_amplify_application() {
     let events = f.world.step();
     assert_eq!(
         damage_from(&events, f.foe, Inflictor::Ability(Ab::STICKY_NAPALM)),
-        24 * keep / r::NOMINAL_BP
+        report_napalm(24, keep)
     );
 }
 
@@ -96,7 +100,7 @@ fn napalm_excludes_radiance_and_uses_each_casters_stacks() {
         }
         let events = f.world.step();
         let actual = damage_from(&events, f.foe, Inflictor::Ability(Ab::STICKY_NAPALM));
-        assert_eq!(actual, expected * (r::NOMINAL_BP - resist) / r::NOMINAL_BP);
+        assert_eq!(actual, report_napalm(expected, r::NOMINAL_BP - resist));
     }
 }
 
@@ -155,7 +159,7 @@ fn firefly_ramps_speed_and_burns_the_start_of_a_long_path_after_death() {
     let events: Vec<_> = (0..15).flat_map(|_| f.world.step()).collect();
     assert_eq!(
         damage_from(&events, f.foe, Inflictor::Ability(Ab::FIREFLY)),
-        29
+        30, // Rank 4: 80 DPS × 0.5 s × 73% = 29.2.
     );
     f.step(250);
     assert_eq!(
@@ -273,14 +277,14 @@ fn recasting_firefly_keeps_each_trails_damage_until_its_own_expiry() {
     let events: Vec<_> = (0..15).flat_map(|_| f.world.step()).collect();
     assert_eq!(
         damage_from(&events, f.foe, Inflictor::Ability(Ab::FIREFLY)),
-        7
+        8, // Rank 1: 20 DPS × 0.5 s × 73% = 7.3.
     );
     f.world.move_unit_to(f.foe, f.mid + Vec2::from_ints(640, 0));
     f.step(1);
     let events: Vec<_> = (0..15).flat_map(|_| f.world.step()).collect();
     assert_eq!(
         damage_from(&events, f.foe, Inflictor::Ability(Ab::FIREFLY)),
-        36
+        38, // One report from each trail: 8 + 30.
     );
 }
 
@@ -327,10 +331,10 @@ fn napalm_triggers_on_an_attack_and_the_seed_damage_it_causes() {
         .expect("the seed lands with the attack");
     assert_eq!(
         damage_from(&events, f.foe, Inflictor::Ability(Ab::LEECH_SEED)),
-        80 * keep / r::NOMINAL_BP
+        report_napalm(80, keep)
     );
     assert_eq!(
         damage_from(&events, f.foe, Inflictor::Ability(Ab::STICKY_NAPALM)),
-        2 * (24 * keep / r::NOMINAL_BP)
+        2 * report_napalm(24, keep)
     );
 }

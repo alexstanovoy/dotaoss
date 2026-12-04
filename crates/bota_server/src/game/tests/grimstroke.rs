@@ -391,8 +391,12 @@ fn soulbind_item_copy_resolves_shields_and_applies_exact_talent_damage() {
     };
     for (on, raw) in [(f.foe, 400), (secondary, 500)] {
         let resist = f.world.stats.get(on).unwrap().magic_resist_bp;
-        let expected =
-            bota_core::mitigate(raw, bota_proto::DamageKind::Magical, Fixed::ZERO, resist);
+        let expected = super::hero_harness::reported_damage(
+            raw,
+            bota_proto::DamageKind::Magical,
+            Fixed::ZERO,
+            resist,
+        );
         assert_eq!(damage(on), Some(expected));
     }
 }

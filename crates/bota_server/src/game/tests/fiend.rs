@@ -785,7 +785,7 @@ fn what_stands_at_the_fiend_is_crossed_by_every_line_and_held_the_longest() {
     let taken = full - hp(&world, mark);
     assert_eq!(
         taken,
-        Fixed::from_int(5 * in_presence(rules::REQUIEM_LINE_DAMAGE[0])),
+        in_presence_exact(rules::REQUIEM_LINE_DAMAGE[0]).mul_ratio(5, 1),
         "five lines, five burns"
     );
     let held = |kind: ModifierKind| {
@@ -972,7 +972,7 @@ fn a_fallen_fiend_lets_half_his_kept_souls_fly_whatever_the_cooldown_and_they_on
     world.step();
     assert_eq!(
         full - hp(&world, mark),
-        Fixed::from_int(3 * in_presence(rules::REQUIEM_LINE_DAMAGE[0])),
+        in_presence_exact(rules::REQUIEM_LINE_DAMAGE[0]).mul_ratio(3, 1),
         "what stands where he fell is crossed by every line"
     );
     assert!(!world.feared(mark), "and is not frightened");
@@ -1367,7 +1367,7 @@ fn a_crowded_scepter_requiem_burns_the_same_units_in_the_same_order_every_tick()
     );
     assert_eq!(
         (count, burns.done()),
-        (359, 17_169_847_848_324_187_282),
+        (359, 16_698_398_844_186_946_101),
         "who burns, when, in which order"
     );
 }

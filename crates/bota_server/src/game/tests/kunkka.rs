@@ -228,12 +228,10 @@ fn tidebringer_bonus_crits_and_the_primary_attack_pierces_armor_with_l25_left() 
             armor
         };
         let block = super::support::next_innate_block(&f.world, f.foe);
-        let expected = bota_core::mitigate(
-            (stats_of(&f.world, f.hero).damage + 140) * 2 - block,
-            DamageKind::Physical,
-            armor,
-            0,
-        );
+        let expected =
+            bota_core::Damage::whole((stats_of(&f.world, f.hero).damage + 140) * 2 - block)
+                .mitigate(DamageKind::Physical, armor, 0)
+                .health();
 
         f.world.perform_instant_attack(InstantAttackSpec {
             min_crit_pct: 200,
@@ -241,7 +239,7 @@ fn tidebringer_bonus_crits_and_the_primary_attack_pierces_armor_with_l25_left() 
         });
         f.step(1);
 
-        assert_eq!(hp - f.hp(f.foe), Fixed::from_int(expected));
+        assert_eq!(hp - f.hp(f.foe), expected);
     }
 }
 

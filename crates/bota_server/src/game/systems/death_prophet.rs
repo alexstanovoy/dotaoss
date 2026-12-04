@@ -153,7 +153,8 @@ impl World {
                 && blow.inflictor == Some(Inflictor::Ability(Ab::EXORCISM))
                 && let Some(own) = blow.source
             {
-                self.death_prophet.add_exorcism_damage(own, blow.health_lost);
+                self.death_prophet
+                    .add_exorcism_damage(own, blow.health_lost);
             }
         }
     }

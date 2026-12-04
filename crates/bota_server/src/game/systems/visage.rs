@@ -6,7 +6,9 @@ use bota_core::heroes::visage::{
     VISAGE_CLOAK_STONE_FORM_V, VISAGE_FAMILIAR_UNITS, VISAGE_SUMMON_FAMILIARS_RECALL_DURATION,
 };
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
-use bota_proto::{AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use bota_proto::{
+    AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
+};
 
 use crate::engine::Entity;
 use crate::game::{

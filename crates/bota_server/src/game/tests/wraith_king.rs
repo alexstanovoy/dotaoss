@@ -77,12 +77,12 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_and_talents() {
     assert!(f.has_effect(f.foe, EffectId::WRAITHFIRE_BLAST_DOT));
     assert!(stats_of(&f.world, f.foe).move_speed < ms_before);
     // A level-one Pudge resists 27% (25% base, 0.125% for each of his 16 intelligence): 140 -> 102.2.
-    assert_eq!(impact, [102], "L4 Wraithfire Blast impact");
+    assert_eq!(impact, [103], "L4 Wraithfire Blast impact");
 
     // Step 65 more ticks for the two 1.0s DoT ticks (80 Magical each -> 58.4).
     assert_eq!(
         f.step_hits(65, f.foe),
-        [58, 58],
+        [59, 59],
         "L4 Wraithfire Blast DoT over 2.0s"
     );
     assert!(!f.has_effect(f.foe, EffectId::WRAITHFIRE_BLAST_DOT));
@@ -247,14 +247,14 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_cd_talent() {
     f.world
         .perform_instant_attack(InstantAttackSpec::with_procs(f.hero, f.foe));
     let crit_hits = f.step_hits(1, f.foe);
-    let crit_dealt = (foe_hp_before - f.hp(f.foe)).to_int();
+    let crit_dealt = foe_hp_before - f.hp(f.foe);
     assert_eq!(
         crit_hits,
-        [crit_dealt],
+        [bota_core::Damage::fixed(crit_dealt).ceil()],
         "one blow, nothing mended in its tick"
     );
     assert!(
-        crit_dealt >= 220,
+        crit_dealt >= Fixed::from_int(220),
         "expected L4 Mortal Strike 280% crit damage, got {crit_dealt}"
     );
     let cd = f.world.abilities.get(f.hero).unwrap().slots[2].cooldown;
@@ -266,9 +266,9 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_cd_talent() {
     f.world
         .perform_instant_attack(InstantAttackSpec::with_procs(f.hero, f.foe));
     f.step(1);
-    let plain_dealt = (foe_hp_mid - f.hp(f.foe)).to_int();
+    let plain_dealt = foe_hp_mid - f.hp(f.foe);
     assert!(
-        plain_dealt * 2 < crit_dealt,
+        plain_dealt.mul_ratio(2, 1) < crit_dealt,
         "attack while Mortal Strike is on cooldown must not crit: plain={plain_dealt}, crit={crit_dealt}"
     );
 
@@ -279,7 +279,7 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_cd_talent() {
     assert!(!f.has_effect(f.foe, EffectId::MORTAL_STRIKE_CURSE));
     assert_eq!(
         curse,
-        [crit_dealt * 75 / 100],
+        [bota_core::Damage::fixed(crit_dealt.scale_pct(75)).ceil()],
         "75% of the crit's {crit_dealt} as Pure curse damage"
     );
     assert!(

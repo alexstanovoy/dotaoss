@@ -431,7 +431,11 @@ impl World {
         let permille = tormentor_reflect_permille(intervals, self.tormentor.falls);
         let radius = rules::units(TORMENTOR_REFLECT_RADIUS);
         for blow in felt {
-            if blow.target != tormentor || blow.removal || blow.reflected || blow.raw_amount == bota_core::Damage::ZERO {
+            if blow.target != tormentor
+                || blow.removal
+                || blow.reflected
+                || blow.raw_amount == bota_core::Damage::ZERO
+            {
                 continue;
             }
             self.activate_tormentor_shining(tormentor);
@@ -453,15 +457,29 @@ impl World {
                 if !self.is_debuff_immune(hero)
                     && !self.stats.get(hero).is_some_and(|s| s.spell_immune)
                 {
-                    self.hits.push_back(Hit::reflected_fixed(Some(tormentor), hero, share.health(), blow.kind, inflictor));
+                    self.hits.push_back(Hit::reflected_fixed(
+                        Some(tormentor),
+                        hero,
+                        share.health(),
+                        blow.kind,
+                        inflictor,
+                    ));
                 }
             }
-            let ill_dmg = share.ratio(i64::from(TORMENTOR_REFLECT_ILLUSION_MULT), 1).health();
+            let ill_dmg = share
+                .ratio(i64::from(TORMENTOR_REFLECT_ILLUSION_MULT), 1)
+                .health();
             for ill in illusions {
                 if !self.is_debuff_immune(ill)
                     && !self.stats.get(ill).is_some_and(|s| s.spell_immune)
                 {
-                    self.hits.push_back(Hit::reflected_fixed(Some(tormentor), ill, ill_dmg, blow.kind, inflictor));
+                    self.hits.push_back(Hit::reflected_fixed(
+                        Some(tormentor),
+                        ill,
+                        ill_dmg,
+                        blow.kind,
+                        inflictor,
+                    ));
                 }
             }
         }

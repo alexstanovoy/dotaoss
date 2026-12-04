@@ -401,12 +401,12 @@ fn a_sange_amplifies_a_heal_its_carrier_takes_by_sixteen_percent() {
 #[test]
 fn a_kaya_amplifies_a_raze_by_six_percent_and_a_second_one_adds_nothing() {
     let creep = |world: &mut World, at| world.spawn_unit(&bota_core::MELEE_CREEP, Team::Dire, at);
-    let (bare, _) = raze_of_a_buyer(&[], creep);
-    let (one, _) = raze_of_a_buyer(&[ItemId::KAYA], creep);
-    let (two, _) = raze_of_a_buyer(&[ItemId::KAYA, ItemId::KAYA], creep);
+    let (bare, _, _) = raze_of_a_buyer(&[], creep);
+    let (one, _, _) = raze_of_a_buyer(&[ItemId::KAYA], creep);
+    let (two, _, _) = raze_of_a_buyer(&[ItemId::KAYA, ItemId::KAYA], creep);
     // A rank-one raze deals 85 (`shadowraze_damage`); a lane creep resists no magic.
     assert_eq!(bare, 85);
-    assert_eq!(one, 90, "85 * 1.06 = 90.1");
+    assert_eq!(one, 91, "85 * 1.06 = 90.1");
     assert_eq!(two, one);
 }
 
@@ -469,11 +469,11 @@ fn an_item_and_what_is_built_of_it_count_once_the_better() {
     let both = stats_carrying(&[ItemId::SANGE, ItemId::SANGE_AND_YASHA]);
     assert_eq!(both.slow_resist_bp, 3_000);
     let creep = |world: &mut World, at| world.spawn_unit(&bota_core::MELEE_CREEP, Team::Dire, at);
-    let (bare, _) = raze_of_a_buyer(&[], creep);
+    let (bare, _, _) = raze_of_a_buyer(&[], creep);
     let (world, hero) = carrying_world(&[ItemId::KAYA, ItemId::KAYA_AND_SANGE]);
-    let (both, _) = raze_from(world, hero, creep);
+    let (both, _, _) = raze_from(world, hero, creep);
     assert_eq!(bare, 85);
-    assert_eq!(both, 93, "85 * 1.10 = 93.5");
+    assert_eq!(both, 94, "85 * 1.10 = 93.5");
 }
 
 /// Items of different lineages each count: a Yasha and a Kaya and Sange, neither built of the
@@ -850,8 +850,8 @@ fn shawl_and_cloak_keep_out_their_share_of_the_magic_the_rest_let_through() {
     // A level-one Shadow Fiend resists 27% (25% base, 0.125% for each of his 16 intelligence);
     // a Cloak keeps out 18% of the rest, a Shawl 10% (`bonus_magical_armor`).
     assert_eq!(bare, 292, "400 * 73%");
-    assert_eq!(cloak, 239, "400 * 73% * 82% = 239.44");
-    assert_eq!(both, 215, "400 * 73% * 82% * 90% = 215.496");
+    assert_eq!(cloak, 240, "400 * 73% * 82% = 239.44");
+    assert_eq!(both, 216, "400 * 73% * 82% * 90% = 215.496");
     assert_eq!(
         bota_core::resist_both(2500, 1800),
         3850,
@@ -870,6 +870,7 @@ pub(super) fn within_a_hundredth(a: Fixed, b: Fixed) -> bool {
 /// tick, regeneration aside. With `rider`, the first landing that magic rode with.
 struct Landing {
     physical: i32,
+    paid_physical: Fixed,
     magical: i32,
     healed: Fixed,
 }
@@ -888,9 +889,14 @@ fn attack_landing(
     for _ in 0..600 {
         world.health.get_mut(hero).expect("alive").hp = Fixed::from_int(200);
         let regen = world.stats.get(hero).expect("derived").hp_regen;
+        if rider {
+            world.fill_pools(mark);
+        }
+        let hp = world.health.get(mark).expect("target health").hp;
         let events = world.step();
         let mut landing = Landing {
             physical: 0,
+            paid_physical: Fixed::ZERO,
             magical: 0,
             healed: world.health.get(hero).expect("alive").hp - Fixed::from_int(200) - regen,
         };
@@ -912,6 +918,13 @@ fn attack_landing(
             }
         }
         if landing.physical > 0 && (!rider || landing.magical > 0) {
+            // The MKB rider in these trials hits a melee creep with zero magic resistance.
+            landing.paid_physical = hp
+                - world
+                    .health
+                    .get(mark)
+                    .map_or(Fixed::ZERO, |health| health.hp)
+                - Fixed::from_int(landing.magical);
             return landing;
         }
     }
@@ -920,9 +933,9 @@ fn attack_landing(
 
 /// What one attack of a hero that bought a Morbid Mask deals `on`, and what it heals back of it,
 /// regeneration aside.
-fn morbid_mask_attack(on: impl FnOnce(&mut World, Vec2) -> Entity) -> (i32, Fixed) {
+fn morbid_mask_attack(on: impl FnOnce(&mut World, Vec2) -> Entity) -> (Fixed, Fixed) {
     let landing = attack_landing(&[ItemId::MORBID_MASK], on, false);
-    (landing.physical, landing.healed)
+    (landing.paid_physical, landing.healed)
 }
 
 /// A Morbid Mask bought through the shop heals its carrier for 18% of the physical damage its
@@ -934,20 +947,23 @@ fn a_morbid_mask_heals_eighteen_percent_of_a_blow_on_a_hero_and_less_on_a_creep(
         world.spawn_hero(Team::Dire, at, SlotId(1), HeroId::SHADOW_FIEND)
     });
     assert!(
-        within_a_hundredth(healed, Fixed::from_ratio(dealt * 18, 100)),
+        within_a_hundredth(healed, dealt.scale_pct(18)),
         "{healed} of {dealt}"
     );
     let (dealt, healed) =
         morbid_mask_attack(|world, at| world.spawn_unit(&bota_core::MELEE_CREEP, Team::Dire, at));
     assert!(
-        within_a_hundredth(healed, Fixed::from_ratio(dealt * 108, 1000)),
+        within_a_hundredth(healed, dealt.mul_ratio(108, 1000)),
         "{healed} of {dealt}"
     );
 }
 
 /// What the near Shadowraze of a hero that bought `items` deals `on`, standing where it lands,
 /// and what the hero heals back in that tick, regeneration aside.
-fn raze_of_a_buyer(items: &[ItemId], on: impl FnOnce(&mut World, Vec2) -> Entity) -> (i32, Fixed) {
+fn raze_of_a_buyer(
+    items: &[ItemId],
+    on: impl FnOnce(&mut World, Vec2) -> Entity,
+) -> (i32, Fixed, Fixed) {
     let (world, hero) = out_of_fountain_after_buying(items);
     raze_from(world, hero, on)
 }
@@ -957,7 +973,7 @@ fn raze_from(
     mut world: World,
     hero: Entity,
     on: impl FnOnce(&mut World, Vec2) -> Entity,
-) -> (i32, Fixed) {
+) -> (i32, Fixed, Fixed) {
     set_level(&mut world, hero, 0, 1);
     let transform = world.transform.get_mut(hero).expect("standing");
     transform.facing = bota_proto::Angle { brads: 0 };
@@ -969,10 +985,16 @@ fn raze_from(
     for _ in 0..60 {
         let before = world.health.get(hero).expect("alive").hp;
         let regen = world.stats.get(hero).expect("derived").hp_regen;
+        world.fill_pools(mark);
+        let hp = world.health.get(mark).expect("target health").hp;
         let events = world.step();
         if let Some(&dealt) = burns_on(&events, mark).first() {
             let healed = world.health.get(hero).expect("alive").hp - before - regen;
-            return (dealt, healed);
+            return (
+                dealt,
+                hp - world.health.get(mark).expect("target health").hp,
+                healed,
+            );
         }
     }
     panic!("the raze never landed")
@@ -986,25 +1008,26 @@ fn each_voodoo_mask_adds_fifteen_percent_of_raze_damage_against_a_hero() {
     let foe =
         |world: &mut World, at| world.spawn_hero(Team::Dire, at, SlotId(1), HeroId::SHADOW_FIEND);
     let creep = |world: &mut World, at| world.spawn_unit(&bota_core::MELEE_CREEP, Team::Dire, at);
-    let (dealt, healed) = raze_of_a_buyer(&[ItemId::VOODOO_MASK], foe);
-    let share = |pct: i32| Fixed::from_int(dealt) * Fixed::from_ratio(pct, 10_000);
+    let (_, dealt, healed) = raze_of_a_buyer(&[ItemId::VOODOO_MASK], foe);
+    let share = |pct: i32| dealt.mul_ratio(pct, 10_000);
     assert!(
         within_a_hundredth(healed, share(1500)),
         "{healed} of {dealt}"
     );
-    let (twice, healed_twice) = raze_of_a_buyer(&[ItemId::VOODOO_MASK, ItemId::VOODOO_MASK], foe);
+    let (_, twice, healed_twice) =
+        raze_of_a_buyer(&[ItemId::VOODOO_MASK, ItemId::VOODOO_MASK], foe);
     assert_eq!(twice, dealt);
     assert!(
         within_a_hundredth(healed_twice, share(3000)),
         "7.42: two Voodoo Masks stack additively to 30%: {healed_twice}"
     );
-    let (dealt, healed) = raze_of_a_buyer(&[ItemId::VOODOO_MASK], creep);
-    let share = Fixed::from_int(dealt) * Fixed::from_ratio(300, 10_000);
+    let (_, dealt, healed) = raze_of_a_buyer(&[ItemId::VOODOO_MASK], creep);
+    let share = dealt.mul_ratio(300, 10_000);
     assert!(
         within_a_hundredth(healed, share),
         "{healed} of {dealt} off a creep"
     );
-    let (_, healed) = raze_of_a_buyer(&[ItemId::VOODOO_MASK], |world, at| {
+    let (_, _, healed) = raze_of_a_buyer(&[ItemId::VOODOO_MASK], |world, at| {
         let illusion = foe(world, at);
         put_on(world, illusion, bota_core::ModifierKind::Illusion, 300);
         illusion
@@ -1013,7 +1036,7 @@ fn each_voodoo_mask_adds_fifteen_percent_of_raze_damage_against_a_hero() {
         within_a_hundredth(healed, Fixed::ZERO),
         "{healed} off an illusion"
     );
-    let (_, healed) = raze_of_a_buyer(&[], foe);
+    let (_, _, healed) = raze_of_a_buyer(&[], foe);
     assert!(
         within_a_hundredth(healed, Fixed::ZERO),
         "{healed} without a mask"
@@ -1178,7 +1201,7 @@ fn a_morbid_mask_heals_nothing_off_the_magic_riding_with_an_attack() {
         |world, at| world.spawn_unit(&bota_core::MELEE_CREEP, Team::Dire, at),
         true,
     );
-    let share = Fixed::from_int(landing.physical) * Fixed::from_ratio(1080, 10_000);
+    let share = landing.paid_physical.mul_ratio(1080, 10_000);
     assert!(
         within_a_hundredth(landing.healed, share),
         "{} healed off {} physical and {} magical",

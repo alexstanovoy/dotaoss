@@ -384,7 +384,7 @@ fn lvl_pain_bursts_after_two_and_a_half_seconds_and_boosts_damage_and_radius_at_
             .next()
             .unwrap()
             .damage;
-        assert!(attack_damage > 0);
+        assert!(attack_damage > Fixed::ZERO);
         f.world.push_hit(
             Some(f.hero),
             f.foe,
@@ -402,7 +402,7 @@ fn lvl_pain_bursts_after_two_and_a_half_seconds_and_boosts_damage_and_radius_at_
                 .next()
                 .unwrap()
                 .damage,
-            attack_damage + 100
+            attack_damage + Fixed::from_int(100)
         );
         f.step(duration - 2);
         assert!(f.has_effect(f.foe, EffectId::LVL_PAIN_DEBUFF));

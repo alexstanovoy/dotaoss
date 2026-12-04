@@ -2022,8 +2022,10 @@ impl World {
                     last_hits: s.last_hits,
                     denies: s.denies,
                     net_worth: s.net_worth,
-                    hero_damage: (s.hero_damage >> Fixed::FRAC_BITS).min(i64::from(i32::MAX)) as i32,
-                    structure_damage: (s.structure_damage >> Fixed::FRAC_BITS).min(i64::from(i32::MAX)) as i32,
+                    hero_damage: (s.hero_damage >> Fixed::FRAC_BITS).min(i64::from(i32::MAX))
+                        as i32,
+                    structure_damage: (s.structure_damage >> Fixed::FRAC_BITS)
+                        .min(i64::from(i32::MAX)) as i32,
                     current_net_worth: self.owned_net_worth(s),
                 })
                 .collect(),

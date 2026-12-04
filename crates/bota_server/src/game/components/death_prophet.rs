@@ -244,7 +244,8 @@ impl DpSpirit {
 
     /// Witchcraft return heal amount (`50%` of pending dealt damage).
     pub fn witchcraft_heal(&self) -> i32 {
-        (i64::from(self.pending_heal.to_int()) * bota_core::rules::WITCHCRAFT_HEAL_PCT as i64 / 100) as i32
+        (i64::from(self.pending_heal.to_int()) * bota_core::rules::WITCHCRAFT_HEAL_PCT as i64 / 100)
+            as i32
     }
 
     /// Advances spirit lifetime & max-distance tether; returns `false` if spirit should despawn.
@@ -401,7 +402,9 @@ impl DeathProphetState {
     /// Returns immediate fallback heal only if no Exorcism spirits remain.
     fn exorcism_heal(damage: i64) -> Fixed {
         let raw = damage.saturating_mul(i64::from(bota_core::rules::EXORCISM_HEAL_PCT)) / 100;
-        Fixed { raw: raw.min(i64::from(i32::MAX)) as i32 }
+        Fixed {
+            raw: raw.min(i64::from(i32::MAX)) as i32,
+        }
     }
 
     pub fn begin_exorcism_return(&mut self, owner: Entity, total_damage: i64) -> Option<Fixed> {
@@ -422,7 +425,9 @@ impl DeathProphetState {
                 sp.finishing = true;
                 sp.returning = true;
                 sp.target = None;
-                sp.pending_heal = Fixed { raw: base + i32::from(idx < rem) };
+                sp.pending_heal = Fixed {
+                    raw: base + i32::from(idx < rem),
+                };
                 idx += 1;
             }
         }

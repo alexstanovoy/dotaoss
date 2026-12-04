@@ -780,7 +780,9 @@ impl World {
         let Some(origin) = self.pos(bomb.caster) else {
             return;
         };
-        let damage = bota_core::Damage::whole(bomb.base_explosion).saturating_add(remaining).health();
+        let damage = bota_core::Damage::whole(bomb.base_explosion)
+            .saturating_add(remaining)
+            .health();
         let enemies = self.enemy_area_targets(bomb.caster, origin, bomb.explosion_radius, true);
         for enemy in enemies {
             if self.is_hero(enemy) {

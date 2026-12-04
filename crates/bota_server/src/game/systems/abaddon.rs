@@ -394,7 +394,9 @@ impl World {
         else {
             return;
         };
-        let dmg = absorbed.percent(i32::from(track.absorb_to_damage_pct)).health();
+        let dmg = absorbed
+            .percent(i32::from(track.absorb_to_damage_pct))
+            .health();
         let Some(center) = (dmg > Fixed::ZERO).then(|| self.pos(target)).flatten() else {
             return;
         };

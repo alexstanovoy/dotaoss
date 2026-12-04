@@ -84,11 +84,16 @@ fn shard_firestorm_waves_and_burn_keep_separate_clocks_through_real_bkb() {
     f.use_item(1, 0, Target::None);
     assert!(f.world.is_debuff_immune(f.foe));
     let stats = *f.world.stats.get(f.foe).unwrap();
-    let wave = bota_core::amplify(105, r::NOMINAL_BP - stats.magic_resist_bp);
-    let burn = bota_core::amplify(
-        stats.max_hp.to_int() * 3 / 100,
-        r::NOMINAL_BP - stats.magic_resist_bp,
-    );
+    let report = |raw| {
+        super::hero_harness::reported_damage(
+            raw,
+            bota_proto::DamageKind::Magical,
+            Fixed::ZERO,
+            stats.magic_resist_bp,
+        )
+    };
+    let wave = report(105);
+    let burn = report(stats.max_hp.to_int() * 3 / 100);
     let before = f.world.ability_cooldown(f.hero, Ab::FIRESTORM, 4);
     learn_slot(&mut f.world, f.hero, 2);
     assert_eq!(
@@ -204,7 +209,15 @@ fn dark_portal_requires_interaction_and_pits_only_the_far_end() {
         })
         .collect::<Vec<_>>();
     let resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;
-    assert_eq!(hits, [bota_core::amplify(160, r::NOMINAL_BP - resist)]);
+    assert_eq!(
+        hits,
+        [super::hero_harness::reported_damage(
+            160,
+            bota_proto::DamageKind::Magical,
+            Fixed::ZERO,
+            resist
+        )]
+    );
     assert_eq!(f.pos(f.hero), start);
     assert!(!f.world.is_channelling(f.hero));
 
@@ -331,7 +344,12 @@ fn pit_of_malice_dormant_root_resumes_after_avatar() {
             f.foe,
             Some(Inflictor::Ability(Ab::PIT_OF_MALICE)),
         ),
-        Some(bota_core::amplify(50, r::NOMINAL_BP - resist))
+        Some(super::hero_harness::reported_damage(
+            50,
+            bota_proto::DamageKind::Magical,
+            Fixed::ZERO,
+            resist
+        ))
     );
     assert!(f.has_effect(f.foe, Ef::PIT_OF_MALICE_ROOT));
     assert!(!f.world.rooted(f.foe));

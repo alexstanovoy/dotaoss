@@ -3528,7 +3528,7 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
     let hp_before = world.health.get(roshan).expect("hp").hp.to_int();
 
     let armor = world.stats.get(roshan).expect("Roshan stats").armor;
-    let expected = bota_core::mitigate(200, DamageKind::Physical, armor, 0);
+    let expected = super::hero_harness::reported_damage(200, DamageKind::Physical, armor, 0);
     let mut procced = false;
     for _ in 0..40 {
         world.perform_instant_attack(crate::game::InstantAttackSpec {

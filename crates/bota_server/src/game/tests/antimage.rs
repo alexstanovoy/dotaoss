@@ -269,8 +269,14 @@ fn empowered_mana_break_on_a_two_thousand_mana_foe_deals_sixty_five_percent_of_t
         fx.foe,
         Some(bota_proto::Inflictor::Ability(AbilityId::MANA_BREAK)),
     );
-    // Pudge's armor takes its share of the physical 65%.
-    assert_eq!(dealt, Some(380));
+    // Attack-carried Mana Break converts 65% of the burned mana into a whole physical packet.
+    let armor = fx.world.stats.get(fx.foe).unwrap().armor;
+    let damage = bota_core::Damage::whole(expected.scale_pct(65).to_int()).mitigate(
+        bota_proto::DamageKind::Physical,
+        armor,
+        0,
+    );
+    assert_eq!(dealt, Some(damage.ceil()));
 }
 
 #[test]

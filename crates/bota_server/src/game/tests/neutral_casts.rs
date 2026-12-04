@@ -995,7 +995,9 @@ fn the_foremans_slam_strikes_three_pulses_300_ahead_each_for_the_whole_damage() 
     let beat = ticks_of_ms(300);
     assert_eq!(ticks, [0, beat - 1, 2 * beat - 1], "0.3 s apart");
     let resistance = world.stats.get(inside).expect("derived").magic_resist_bp;
-    let expected = 50 * (rules::NOMINAL_BP - resistance) / rules::NOMINAL_BP;
+    let expected = bota_core::Damage::whole(50)
+        .basis_points(rules::NOMINAL_BP - resistance)
+        .ceil();
     assert_eq!(
         pulses.iter().map(|&(_, amount)| amount).collect::<Vec<_>>(),
         [expected; 3]
@@ -1084,7 +1086,9 @@ fn the_seals_flop_leaps_400_twice_landing_each_time_for_250_and_a_standstill_for
     );
     for (&(_, _, amount), hero) in landed.iter().zip([first, second]) {
         let resistance = world.stats.get(hero).expect("derived").magic_resist_bp;
-        let expected = 250 * (rules::NOMINAL_BP - resistance) / rules::NOMINAL_BP;
+        let expected = bota_core::Damage::whole(250)
+            .basis_points(rules::NOMINAL_BP - resistance)
+            .ceil();
         assert_eq!(amount, expected);
     }
     let at = world.pos(seal).expect("placed");
