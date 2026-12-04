@@ -22,6 +22,12 @@ fn sven_arena(enemy_offset: i32) -> (World, Entity, Entity) {
     hero_arena(HeroId::SVEN, enemy_offset)
 }
 
+
+/// Wrath of God: `bonus_damage_per_str` 0.15 + 0.01 a hero level of the strength, whole points.
+fn wrath(strength: Fixed, level: i32) -> i32 {
+    strength.mul_ratio(15 + level, 100).to_int()
+}
+
 #[test]
 fn sven_wrath_of_god_scaling_from_level_1_to_25() {
     let (mut world, sven, _) = sven_arena(400);
@@ -32,7 +38,7 @@ fn sven_wrath_of_god_scaling_from_level_1_to_25() {
     let s25 = stats_of(&world, sven);
     assert_eq!(s25.attributes.strength, Fixed::from_int(108));
     let expected_white = 37 + 108;
-    let expected_wrath = bota_core::wrath_of_god_damage(Fixed::from_int(108), 25);
+    let expected_wrath = wrath(Fixed::from_int(108), 25);
     assert_eq!(expected_wrath, 43);
     assert_eq!(s25.damage, expected_white + expected_wrath);
 
@@ -537,7 +543,7 @@ fn gods_strength_white_damage_multiplier_slow_resist_and_undispellable() {
     let before = stats_of(&world, sven);
     let str_pts = before.attributes.strength.to_int();
     let white = 37 + str_pts;
-    let wrath = bota_core::wrath_of_god_damage(before.attributes.strength, 18);
+    let wrath = wrath(before.attributes.strength, 18);
     let green = 9 + wrath;
     assert_eq!(before.damage, white + green);
 
@@ -672,7 +678,7 @@ fn all_eight_sven_talents_apply_exact_742a_bonuses() {
             .attributes
             .strength
             .to_int();
-    let wrath = bota_core::wrath_of_god_damage(stats_of(&world, sven).attributes.strength, 25);
+    let wrath = wrath(stats_of(&world, sven).attributes.strength, 25);
     learn_talent(&mut world, sven, Talent::GodsStrengthDamage);
     assert!(world.cast_gods_strength(sven, 2));
     assert_eq!(

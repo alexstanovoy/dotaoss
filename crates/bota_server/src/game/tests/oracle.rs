@@ -732,10 +732,12 @@ fn the_world_grants_intelligence_derived_magic_resistance() {
     let before = stats_of(&baseline.world, baseline.hero);
     let fx = oracle_with_card(CARD_THE_WORLD);
     let after = stats_of(&fx.world, fx.hero);
+    // 7.42: 0.125% magic resistance a point of intelligence, of the unfloored attribute.
+    let from_intelligence = |int: Fixed| (int * Fixed::from_ratio(25, 2)).to_int();
     assert_eq!(
         after.magic_resist_bp - before.magic_resist_bp,
-        bota_core::intelligence_magic_resist_bp(after.attributes)
-            - bota_core::intelligence_magic_resist_bp(before.attributes)
+        from_intelligence(after.attributes.intelligence)
+            - from_intelligence(before.attributes.intelligence)
     );
 }
 
