@@ -286,7 +286,6 @@ fn lone_druid_is_saved_from_lethal_damage_by_nearby_bear_with_ready_scepter() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lone_druid_entangle_reveals_an_enemy_who_turns_invisible() {
     let mut scenario = Match::duel(HeroId::LONE_DRUID, HeroId::BANE);
     scenario.learn(0, AbilityId::LONE_DRUID_ENTANGLE);
@@ -324,7 +323,6 @@ fn lone_druid_entangle_reveals_an_enemy_who_turns_invisible() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn lone_druid_entangle_roots_every_lane_creep_in_its_area() {
     let mut scenario = Match::duel(HeroId::LONE_DRUID, HeroId::AXE);
     scenario.place(1, ARENA + Vec2::from_ints(2400, 0));

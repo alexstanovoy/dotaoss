@@ -683,7 +683,6 @@ fn controlled_ghost_damage_locks_monkey_kings_tree_dance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
     let mut game = Match::new(
         &[

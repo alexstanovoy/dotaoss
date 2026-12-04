@@ -1200,6 +1200,73 @@ fn area_visits_current_bodies_in_slot_order_and_acquire_uses_seeker_sight() {
     );
 }
 
+#[test]
+fn equally_near_units_go_by_the_seekers_seeded_rank_and_a_held_one_stays_first() {
+    use crate::game::{AreaQuery, Pierce};
+
+    let center = Vec2::from_ints(9000, 9000);
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 2_000);
+    let west = spawn_creep(&mut f.world, Team::Dire, center + Vec2::from_ints(-100, 0));
+    let east = spawn_creep(&mut f.world, Team::Dire, center + Vec2::from_ints(100, 0));
+    let far = spawn_creep(&mut f.world, Team::Dire, center + Vec2::from_ints(0, 250));
+    let seekers: Vec<_> = (0..16)
+        .map(|at| {
+            spawn_creep(
+                &mut f.world,
+                Team::Radiant,
+                center + Vec2::from_ints(at, 600),
+            )
+        })
+        .collect();
+    f.world.lay_bodies();
+    let query =
+        AreaQuery::enemies(Team::Radiant, center, Fixed::from_int(300), Pierce::Bkb).nearest();
+    assert_eq!(
+        f.world.area_targets(query).to_vec(),
+        [west, east, far],
+        "with no seeker the slot breaks the tie"
+    );
+
+    let mut firsts = std::collections::BTreeSet::new();
+    for &seeker in &seekers {
+        let found = f.world.area_targets(query.seeking(seeker)).to_vec();
+        let mut equals = [west, east];
+        equals.sort_by_key(|&unit| f.world.tie_key(seeker, unit));
+        assert_eq!(
+            found,
+            [equals[0], equals[1], far],
+            "the seeded rank orders the tie"
+        );
+        firsts.insert(found[0]);
+    }
+    assert_eq!(
+        firsts.len(),
+        2,
+        "neither side of the tie wins for every seeker: the slot no longer decides"
+    );
+
+    let away = |unit| f.world.pos(unit).map(|at| at.distance_squared(center));
+    let seeker = seekers[0];
+    assert_eq!(
+        f.world
+            .best_ranked(seeker, Some(far), [west, east, far], away),
+        Some(far),
+        "a held target that is still a candidate stays first however far it is"
+    );
+    assert_eq!(
+        f.world
+            .best_ranked(seeker, Some(seekers[1]), [west, east, far], away),
+        Some(
+            if f.world.tie_key(seeker, west) < f.world.tie_key(seeker, east) {
+                west
+            } else {
+                east
+            }
+        ),
+        "a held target that is no candidate any more is forgotten"
+    );
+}
+
 fn sample_ground_zone(owner: crate::game::Entity, center: Vec2) -> GroundZone {
     GroundZone {
         interval_ticks: 5,

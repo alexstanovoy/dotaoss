@@ -1,7 +1,9 @@
 //! Primal Beast (`npc_dota_hero_primal_beast`) Dota 7.42 end-to-end tests.
 
 use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta};
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Vec2};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, HeroId, Order, TalentSlot, Target, Team, Vec2,
+};
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
 use crate::game::{Entity, Hit, Modifier, World, wire_id};
@@ -500,6 +502,40 @@ fn uproar_counts_allied_enemy_and_reflected_hero_damage() {
             });
         assert_eq!(stacks.unwrap_or(0), expected_stacks);
     }
+}
+
+/// 7.38: knocking back "enemies and allies alike" while only enemies are damaged and stunned.
+#[test]
+fn onslaught_knocks_an_ally_back_without_hurting_or_stunning_it() {
+    let mut f = pb_arena(1_500);
+    set_pb_skills(&mut f, 15, 4, 0, 0, 0);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::AXE, (250, 0));
+    f.set_level_and_skills(ally, 15, [0, 0, 0, 0]);
+    let ally_pos = f.pos(ally);
+    let q = slot_of(&f.world, f.hero, AbilityId::ONSLAUGHT);
+    let rel = slot_of(&f.world, f.hero, AbilityId::ONSLAUGHT_RELEASE);
+    f.cast(
+        0,
+        q,
+        Target::Pos(Vec2 {
+            x: ally_pos.x + Fixed::from_int(500),
+            y: ally_pos.y,
+        }),
+    );
+    let mut damage = f.step_damage(30, ally);
+    f.cast(0, rel, Target::None);
+    damage += f.step_damage(15, ally);
+    assert!(
+        f.pos(ally).x > ally_pos.x + Fixed::from_int(100),
+        "the rush pushes the ally out of its way ({:?} -> {:?})",
+        ally_pos,
+        f.pos(ally)
+    );
+    assert_eq!(damage, 0, "an ally takes no Onslaught damage");
+    assert!(
+        !f.has_effect(ally, EffectId::STUNNED),
+        "an ally is not stunned by Onslaught"
+    );
 }
 
 #[test]

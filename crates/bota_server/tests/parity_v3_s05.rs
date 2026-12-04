@@ -798,7 +798,6 @@ fn replay_metadata_counts_damage_on_the_minute_boundary() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn ancient_apparition_without_the_bone_chill_talent_does_not_mark_a_centaur_outrunner() {
     let mut game = Match::duel(HeroId::ANCIENT_APPARITION, HeroId::AXE);
     game.learn(0, AbilityId::COLD_FEET);

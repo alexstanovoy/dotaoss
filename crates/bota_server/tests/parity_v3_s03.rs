@@ -418,7 +418,6 @@ fn harpoon_from_a_rooted_caster_pulls_the_enemy_and_leaves_the_caster_in_place()
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_dominated_high_priest_with_heal_autocast_mends_its_wounded_owner() {
     let mut duel = Duel::new(HeroId::LINA, HeroId::AXE);
     let helm = duel.give_item(
@@ -520,7 +519,6 @@ fn a_dominated_high_priest_with_heal_autocast_mends_its_wounded_owner() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn shard_ghost_walk_damages_the_enemy_hero_and_leaves_enemy_lane_creeps_unhurt() {
     let mut duel = Duel::new(HeroId::INVOKER, HeroId::AXE);
     duel.cheat(0, Cheat::Levels { count: 24 });

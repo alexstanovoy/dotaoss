@@ -302,7 +302,6 @@ impl Match {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn wrath_of_nature_damages_visible_targets_past_its_sixteenth_hit() {
     let mut game = Match::new(
         &[(Team::Radiant, HeroId::FURION), (Team::Dire, HeroId::AXE)],
@@ -355,7 +354,6 @@ fn wrath_of_nature_damages_visible_targets_past_its_sixteenth_hit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn wrath_of_nature_breaks_equal_distance_ties_by_match_seed() {
     fn first_target(seed: u8) -> (usize, usize) {
         let mut game = Match::new(
@@ -790,7 +788,6 @@ fn starforge_burn_starts_when_hex_expires_during_the_same_casters_stun() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn rocket_barrage_target_draws_leave_a_separate_fights_hit_order_unchanged() {
     fn simultaneous_hits(seed: u8, fire_rockets: bool) -> [usize; 2] {
         let mut game = Match::new(
@@ -931,7 +928,6 @@ fn onslaught_knocks_back_an_allied_hero_in_its_path() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn onslaught_collision_radius_ignores_chasm_stones_area_bonus() {
     fn hit_outside_base_radius(with_chasm_stone: bool) -> bool {
         let mut game = Match::new(

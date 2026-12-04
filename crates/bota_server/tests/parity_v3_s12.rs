@@ -355,7 +355,6 @@ fn scepter_press_the_attack_can_cleanse_an_ally_by_targeting_the_ground() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
     let mut scenario = Scenario::new(&[
         (Team::Radiant, HeroId::MARS),

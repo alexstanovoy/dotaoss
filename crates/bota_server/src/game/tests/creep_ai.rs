@@ -302,6 +302,34 @@ fn a_creep_walks_to_where_it_lost_its_prey_in_the_fog() {
     );
 }
 
+/// What a creep may act on of what it is set on: where it stands while it is seen, the spot it was
+/// last seen at once it is not, and nothing when it never was.
+#[test]
+fn a_sighting_is_the_prey_while_seen_and_the_last_seen_spot_once_in_the_fog() {
+    use crate::game::Whereabouts;
+
+    let (mut world, creep, prey) = a_creep_on_its_prey();
+    let seen = Vec2::from_ints(5400, 5000);
+    prey_held_at(&mut world, creep, prey, seen, 1);
+    assert_eq!(
+        world.sighting(creep, prey, None),
+        Whereabouts::Seen(seen),
+        "in sight it is where it stands"
+    );
+    let gone = Vec2::from_ints(5900, 5000);
+    prey_held_at(&mut world, creep, prey, gone, 1);
+    assert_eq!(
+        world.sighting(creep, prey, Some(seen)),
+        Whereabouts::LastSeen(seen),
+        "in the fog it is where it was last seen, not where it stands"
+    );
+    assert_eq!(
+        world.sighting(creep, prey, None),
+        Whereabouts::Lost,
+        "with no spot remembered the fog gives nothing"
+    );
+}
+
 /// Liquipedia, *Lane Creeps*: a creep "stops chasing immediately if its target teleports a
 /// distance greater than 1600", and goes back to its lane, not to where the target stood. A
 /// shorter jump, kept in sight, is chased on.

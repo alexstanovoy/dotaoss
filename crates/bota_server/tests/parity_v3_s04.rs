@@ -567,7 +567,6 @@ fn chen_refills_a_dark_troll_summoners_mana_when_persuading_it() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn muerta_gunslinger_uses_the_nearby_tower_as_its_secondary_target() {
     let mut scenario = Match::duel(HeroId::MUERTA, HeroId::AXE);
     scenario.cheat(0, Cheat::CreepSpawning { on: false });
@@ -666,7 +665,6 @@ fn muerta_gunslinger_uses_the_nearby_tower_as_its_secondary_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn muerta_gunslinger_snapshot_shows_enabled_then_disabled_after_toggle() {
     let mut scenario = Match::duel(HeroId::MUERTA, HeroId::AXE);
     scenario.learn(0, AbilityId::GUNSLINGER);

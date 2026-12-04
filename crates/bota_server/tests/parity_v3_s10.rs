@@ -543,7 +543,6 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn deployed_turrets_keep_their_first_target_when_a_closer_enemy_arrives() {
     let (mut m, drop) = turret_match();
     let axe = m.handle(0, 1);
@@ -850,7 +849,6 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn a_pulled_lane_creep_follows_last_seen_position_when_its_hero_target_goes_invisible() {
     let north = pulled_lane_creep_after_invisible_hero_turns(1);
     let south = pulled_lane_creep_after_invisible_hero_turns(-1);
