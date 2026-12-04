@@ -4405,7 +4405,7 @@ mod tests {
     fn an_immune_unit_keeps_disapproval_in_the_source_without_its_slow() {
         let slow = StatModifier {
             name: "modifier_ogre_seal_pup_disapproval",
-            level: 2,
+            level: 3,
             caster_team_is_enemy: true,
             ..StatModifier::default()
         };
