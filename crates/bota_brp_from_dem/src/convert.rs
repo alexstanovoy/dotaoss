@@ -41,13 +41,13 @@ use crate::events::{
     EventContext, RuneActivation, RunePickup, RuneReport, RuneReports, project_combat_log_batch,
 };
 use crate::fields::{
-    PosPaths, attack_timings_ms, deadline_to_ticks_left, entity_name, f32_to_fixed,
-    game_time_to_tick, indexed, modifier_ticks, paths, pct_to_fixed, read_ability_id, read_bool,
-    read_f32, read_i32, read_player_id, read_u32, resolve_horn_time, secs_to_ticks,
-    source2_to_vec2, team_from_dota, unit_name, unit_state,
+    PosPaths, deadline_to_ticks_left, entity_name, f32_to_fixed, game_time_to_tick, indexed,
+    modifier_ticks, paths, read_ability_id, read_bool, read_f32, read_i32, read_player_id,
+    read_u32, resolve_horn_time, secs_to_ticks, source2_to_vec2, team_from_dota, unit_name,
+    unit_state,
 };
 use crate::kit::{
-    BackpackHistory, DerivedUnit, KitFieldCache, compute_hero_derived_stats,
+    BackpackHistory, DerivedUnit, KitFieldCache, StatInputs, StatModifier, compute_derived_stats,
     read_controllable_unit_kit, read_courier_kit, read_hero_kit, read_item_view, resolve_item_id,
     rune_from_dota,
 };
@@ -465,7 +465,6 @@ struct UnitClassLayout {
     dmg_bonus: Option<FieldPath>,
     attack_range: Option<FieldPath>,
     bat: Option<FieldPath>,
-    attack_speed_pct: Option<FieldPath>,
     armor: Option<FieldPath>,
     magic_resist: Option<FieldPath>,
     day_vision: Option<FieldPath>,
@@ -592,7 +591,6 @@ impl UnitClassLayout {
             dmg_bonus,
             attack_range,
             bat,
-            attack_speed_pct,
             armor,
             magic_resist,
             day_vision,
@@ -634,7 +632,6 @@ impl UnitClassLayout {
                     "m_iDamageBonus",
                     "m_iAttackRange",
                     "m_flBaseAttackTime",
-                    "m_flAttackSpeedPercent",
                     "m_flPhysicalArmorValue",
                     "m_flMagicalResistanceValue",
                     "m_iDayTimeVisionRange",
@@ -663,25 +660,25 @@ impl UnitClassLayout {
                 class_id,
                 ["m_iTeamNum", "m_fEffects", "m_iRuneType", "m_hItem"],
             );
-            let mut arr = [None; 37];
+            let mut arr = [None; 36];
             arr[1] = team;
             arr[2] = effects;
-            arr[35] = rune_type;
-            arr[36] = phys_item_handle;
+            arr[34] = rune_type;
+            arr[35] = phys_item_handle;
             arr
         } else if kind == ClassKind::PlayerController {
             let [team, player_owner] = paths(entities, class_id, ["m_iTeamNum", "m_nPlayerID"]);
-            let mut arr = [None; 37];
+            let mut arr = [None; 36];
             arr[1] = team;
-            arr[30] = player_owner;
+            arr[29] = player_owner;
             arr
         } else if is_thinker_base {
             let [team] = paths(entities, class_id, ["m_iTeamNum"]);
-            let mut arr = [None; 37];
+            let mut arr = [None; 36];
             arr[1] = team;
             arr
         } else {
-            [None; 37]
+            [None; 36]
         };
 
         let [
@@ -762,7 +759,6 @@ impl UnitClassLayout {
             dmg_bonus,
             attack_range,
             bat,
-            attack_speed_pct,
             armor,
             magic_resist,
             day_vision,
@@ -1471,7 +1467,6 @@ struct UnitStats {
     damage_max: i32,
     attack_range: Fixed,
     base_attack_time: Option<f32>,
-    attack_speed: i32,
     armor: Option<f32>,
     magic_resist: Option<f32>,
     day_vision: Option<i32>,
@@ -1537,8 +1532,6 @@ impl UnitStats {
             attack_range: integer(&layout.attack_range)
                 .map_or(Fixed::ZERO, |v| Fixed::from_int(v.max(0))),
             base_attack_time: float(&layout.bat),
-            attack_speed: float(&layout.attack_speed_pct)
-                .map_or(100, |v| (v as i32).clamp(20, 1000)),
             armor: float(&layout.armor),
             magic_resist: float(&layout.magic_resist),
             day_vision: integer(&layout.day_vision),
@@ -3600,7 +3593,15 @@ impl Converter {
             }
         }
 
+        let has_modifier = |entity: &Entity, name| {
+            self.modifiers
+                .for_entity(entity.index(), entity.handle().raw())
+                .any(|modifier| {
+                    modifier.name(tables) == Some(name) && !modifier.is_expired(now_secs)
+                })
+        };
         // Build `UnitView` for every live standing unit.
+        let mut stat_modifiers = Vec::new();
         for (ent, (sx, sy), effects_bits, state64, max_hp) in candidate_units {
             if units.len() >= MAX_VIEW_UNITS {
                 break;
@@ -4132,8 +4133,7 @@ impl Converter {
                 }
             }
 
-            // Project unit `effects` (validating casters against `visible_handle_set`!) before
-            // computing derived hero stats so active auras and combat buffs contribute accurately.
+            // Only display effects may resolve casters through the visible unit set.
             let resolve_caster = |raw: u32| visible_handle_set.get(&raw).copied();
             let (mut effects, eff_mapped, eff_unmapped) = self.modifiers.project_effects(
                 idx,
@@ -4162,89 +4162,150 @@ impl Converter {
             let mana = base.mana;
             let hp_regen = base.hp_regen;
             let mana_regen = base.mana_regen;
-            let raw_move_speed = base.move_speed;
-            let mut move_speed = Fixed::from_int(raw_move_speed);
             let dmg_min = base.damage_min;
             let dmg_max = base.damage_max;
             let attack_damage = dmg_min + (dmg_max - dmg_min) / 2;
-            let attack_range = base.attack_range;
-            let bat_opt = base.base_attack_time;
-            let bat = bat_opt.unwrap_or(1.7);
-            let mut attack_speed = base.attack_speed;
-            let mut attack_speed_fraction = 0u16;
-            let base_pt = hero_opt
-                .and_then(bota_core::hero_def)
-                .map_or(0.35, |d| crate::fields::ms_to_secs(d.unit.attack_point));
-            let (mut attack_time, mut attack_point) = attack_timings_ms(bat, attack_speed, base_pt);
-            let base_armor_s2 = base.armor;
-            let base_mr_s2 = base.magic_resist;
-            let mut armor = base_armor_s2.map_or(Fixed::ZERO, f32_to_fixed);
-            let mut magic_resist = base_mr_s2.map_or(Fixed::ZERO, pct_to_fixed);
-            let mut status_resist = Fixed::ZERO;
-            let mut evasion = Fixed::ZERO;
-            let mut cast_rates = None;
-
-            let base_vision_int = if is_night {
+            let base_vision = if is_night {
                 base.night_vision
             } else {
                 base.day_vision
             }
             .unwrap_or_else(|| default_vision(layout.kind, is_night))
             .max(0);
-            let mut vision_radius = Fixed::from_int(base_vision_int);
-            let mut true_sight_radius = Fixed::from_int(default_true_sight(layout.kind));
-            let mut attributes = base.attributes;
             let primary = base.primary;
-            let derived_body = match unit_kind {
-                UnitKind::Hero => hero_opt.map(DerivedUnit::Hero),
-                UnitKind::CreepHero if layout.kind == ClassKind::SpiritBear => {
-                    Some(DerivedUnit::SpiritBear {
-                        level,
-                        needs_attributes: !base.agility_present,
-                    })
-                }
-                _ => None,
-            };
-            let mut derived_slowed = false;
-            if let Some(body) = derived_body {
-                let is_ranged = base.attack_cap.map(|c| c == 2).unwrap_or_else(|| {
-                    hero_opt
-                        .and_then(bota_core::hero_def)
-                        .is_some_and(|d| d.unit.projectile_speed.is_some())
+            let def = hero_opt
+                .and_then(bota_core::hero_def)
+                .map(|hero| hero.unit)
+                .or_else(|| {
+                    neutral_opt
+                        .and_then(bota_core::NeutralKind::of)
+                        .map(bota_core::NeutralKind::def)
+                })
+                .or_else(|| {
+                    bota_core::FIXED_UNIT_DEFS
+                        .iter()
+                        .copied()
+                        .find(|def| def.kind == unit_kind)
                 });
-                let derived = compute_hero_derived_stats(
+            let body = match (unit_kind, hero_opt, layout.kind) {
+                (UnitKind::Hero, Some(hero), _) => DerivedUnit::Hero(hero),
+                (UnitKind::CreepHero, _, ClassKind::SpiritBear) => DerivedUnit::SpiritBear {
+                    level,
+                    needs_attributes: !base.agility_present,
+                },
+                _ => DerivedUnit::Other {
+                    kind: unit_kind,
+                    def,
+                },
+            };
+            let is_ranged = base.attack_cap.map_or_else(
+                || def.is_some_and(|unit| unit.projectile_speed.is_some()),
+                |cap| cap == 2,
+            );
+            stat_modifiers.clear();
+            stat_modifiers.extend(
+                self.modifiers
+                    .for_entity(idx, ent.handle().raw())
+                    .filter_map(|modifier| {
+                        let name = modifier.name(tables)?;
+                        if !modifier.contributes_stats(now_secs) {
+                            return None;
+                        }
+                        let timing = (!modifier.aura)
+                            .then(|| {
+                                modifier_ticks(modifier.creation_time, modifier.duration, now_secs)
+                            })
+                            .flatten();
+                        Some(StatModifier {
+                            name,
+                            level: modifier.ability_level.clamp(0, i32::from(u8::MAX)) as u8,
+                            stacks: modifier.stack_count.max(0) as u32,
+                            ticks_left: timing.map(|(left, _)| left),
+                            ticks_total: timing.map(|(_, total)| total),
+                            inflictor: modifier.ability_handle.and_then(resolve_inflictor),
+                            largo_speed_talent: name == "modifier_largo_song_speed_burst"
+                                && modifier
+                                    .caster_handle
+                                    .and_then(|raw| entities.by_handle(Handle::from_raw(raw)))
+                                    .is_some_and(|caster| {
+                                        has_modifier(
+                                            caster,
+                                            "modifier_special_bonus_unique_largo_7",
+                                        )
+                                    }),
+
+                            source_tower_tier: matches!(
+                                name,
+                                "modifier_tower_armor_bonus" | "modifier_tower_aura_bonus"
+                            )
+                            .then(|| {
+                                let tower = entities
+                                    .by_handle(Handle::from_raw(modifier.caster_handle?))?;
+                                let layout = self.layouts.get(&tower.class_id())?;
+                                let key = unit_name(
+                                    tower,
+                                    layout.unit_name_st_idx.as_ref(),
+                                    layout.name_idx.as_ref(),
+                                    tables,
+                                )?;
+                                let (_, suffix) = key.split_once("_tower")?;
+                                let tier = suffix.chars().next()?.to_digit(10)?;
+                                usize::try_from(tier.checked_sub(1)?).ok()
+                            })
+                            .flatten(),
+                        })
+                    }),
+            );
+            let in_water = stat_modifiers
+                .iter()
+                .any(|modifier| modifier.name == "modifier_path_movespeed");
+            let stream_speed = if in_water {
+                bota_core::stream_dir(map.water_streams, pos, true).map_or(0, |stream| {
+                    bota_core::wandering_waters_bonus_speed(facing, stream)
+                })
+            } else {
+                0
+            };
+            let crate::kit::DerivedStats {
+                attributes,
+                armor,
+                attack_range,
+                attack_speed,
+                attack_speed_fraction,
+                attack_time,
+                attack_point,
+                magic_resist,
+                status_resist,
+                evasion,
+                move_speed,
+                vision_radius,
+                true_sight_radius,
+                cast_rates,
+                slowed: derived_slowed,
+            } = compute_derived_stats(
+                StatInputs {
                     body,
+                    level,
                     is_ranged,
-                    is_illusion_body,
+                    is_illusion: is_illusion_body,
                     is_night,
-                    attributes,
-                    base_armor_s2,
-                    base_mr_s2,
-                    raw_move_speed,
-                    base_vision_int,
-                    bat_opt,
-                    &items,
-                    hero_neutral_snap,
-                    hero_learned_talents,
-                    mod_flags.upgrades,
+                    attributes: base.attributes,
+                    base_armor_s2: base.armor,
+                    base_mr_pct_s2: base.magic_resist,
+                    base_ms_s2: base.move_speed,
+                    base_range: base.attack_range,
+                    base_vision_s2: base_vision,
+                    base_true_sight: default_true_sight(layout.kind),
+                    bat_s2: base.base_attack_time,
+                    items: &items,
+                    neutral: hero_neutral_snap,
+                    talents: hero_learned_talents,
+                    abilities: &abilities,
                     mod_flags,
-                    &effects,
-                );
-                attributes = derived.attributes;
-                armor = derived.armor;
-                attack_speed = derived.attack_speed;
-                attack_speed_fraction = derived.attack_speed_fraction;
-                attack_time = derived.attack_time;
-                attack_point = derived.attack_point;
-                magic_resist = derived.magic_resist;
-                status_resist = derived.status_resist;
-                evasion = derived.evasion;
-                move_speed = derived.move_speed;
-                vision_radius = derived.vision_radius;
-                true_sight_radius = derived.true_sight_radius;
-                cast_rates = derived.cast_rates;
-                derived_slowed = derived.slowed;
-            }
+                    stream_speed,
+                },
+                &stat_modifiers,
+            );
 
             let flying_courier = layout.kind == ClassKind::Courier && level >= 4;
             let flying_vision = flying_courier

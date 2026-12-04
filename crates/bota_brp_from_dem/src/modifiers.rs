@@ -39,6 +39,7 @@ pub(crate) struct LiveModifier {
     pub channel_time: f32,
     pub caster_handle: Option<u32>,
     pub aura_owner_handle: Option<u32>,
+    pub aura: bool,
     pub ability_handle: Option<u32>,
     pub custom_entity_handle: Option<u32>,
     pub v_end: Option<(f64, f64)>,
@@ -152,6 +153,12 @@ impl LiveModifier {
         std::str::from_utf8(bytes).ok()
     }
 
+    pub(crate) fn contributes_stats(&self, now_secs: f32) -> bool {
+        // The recorded duration of an aura is its linger after leaving. The
+        // live table removes the effect when the linger ends.
+        self.aura || !self.is_expired(now_secs)
+    }
+
     /// Whether this modifier has expired according to `now_secs`.
     pub(crate) fn is_expired(&self, now_secs: f32) -> bool {
         #[allow(
@@ -243,6 +250,7 @@ impl ModifierTracker {
                     channel_time: entry.channel_time.unwrap_or(0.0),
                     caster_handle: entry.caster,
                     aura_owner_handle: entry.aura_owner,
+                    aura: entry.aura == Some(true),
                     ability_handle: entry.ability,
                     custom_entity_handle: entry.custom_entity,
                     v_end,
@@ -901,6 +909,7 @@ mod tests {
             caster_handle: None,
             ability_handle: None,
             aura_owner_handle: None,
+            aura: false,
             custom_entity_handle: None,
             v_end: None,
             channel_time: 0.0,
@@ -915,6 +924,37 @@ mod tests {
         assert_eq!(
             modifier.projected_stacks(EffectId::UNHOLY_STRENGTH, 101.0),
             Some(u32::from(bota_core::UNHOLY_RAMP_TICKS))
+        );
+    }
+
+    #[test]
+    fn live_aura_contributes_after_its_linger_duration() {
+        let aura = LiveModifier {
+            parent_index: 10,
+            parent_handle: 10,
+            mod_index: 1,
+            serial_num: 1,
+            modifier_class: None,
+            ability_level: 1,
+            stack_count: 0,
+            creation_time: 100.0,
+            duration: 3.0,
+            channel_time: 0.0,
+            caster_handle: None,
+            aura_owner_handle: None,
+            aura: true,
+            ability_handle: None,
+            custom_entity_handle: None,
+            v_end: None,
+            subtle: false,
+        };
+        assert!(aura.contributes_stats(200.0));
+        assert!(
+            !LiveModifier {
+                aura: false,
+                ..aura
+            }
+            .contributes_stats(200.0)
         );
     }
 
@@ -934,6 +974,7 @@ mod tests {
             channel_time: 0.0,
             caster_handle: Some(Handle::new(50, 2).raw()),
             aura_owner_handle: None,
+            aura: false,
             ability_handle: Some(1234),
             custom_entity_handle: None,
             v_end: None,
@@ -989,6 +1030,7 @@ mod tests {
             caster_handle: Some(20),
             ability_handle: None,
             aura_owner_handle: None,
+            aura: false,
             custom_entity_handle: None,
             v_end: None,
             channel_time: 0.0,
@@ -1008,6 +1050,7 @@ mod tests {
             caster_handle: Some(20),
             ability_handle: None,
             aura_owner_handle: None,
+            aura: false,
             custom_entity_handle: None,
             v_end: None,
             channel_time: 0.0,

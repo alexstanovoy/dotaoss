@@ -40,6 +40,7 @@ pub(crate) fn f32_to_fixed(val: f32) -> Fixed {
 
 /// Converts a Source 2 percentage (`0.0..=100.0`) to a `Fixed` fraction (`0.0..=1.0`).
 #[inline]
+#[cfg(test)]
 pub(crate) fn pct_to_fixed(pct: f32) -> Fixed {
     if !pct.is_finite() {
         return Fixed::ZERO;
@@ -121,12 +122,6 @@ pub(crate) fn tick_to_secs(tick: u32) -> f32 {
 #[inline]
 pub(crate) fn delta_secs(now_secs: f32, prev_secs: Option<f32>) -> f64 {
     prev_secs.map_or(1.0 / 30.0, |prev| f64::from((now_secs - prev).max(0.0)))
-}
-
-/// Converts milliseconds (e.g. `bota_core` unit `attack_point`) to seconds.
-#[inline]
-pub(crate) fn ms_to_secs(ms: u32) -> f32 {
-    ms as f32 / 1000.0
 }
 
 /// Converts a positive duration in seconds to 30 Hz ticks (rounded).
@@ -236,27 +231,6 @@ pub(crate) fn modifier_ticks(
     let end = creation_time + duration;
     let left = deadline_to_ticks_left(end, now_secs).min(total);
     Some((left, total))
-}
-
-/// Computes `attack_time` and `attack_point` in ms from Source 2 base attack time and attack speed.
-#[inline]
-pub(crate) fn attack_timings_ms(bat: f32, attack_speed: i32, base_point_secs: f32) -> (u32, u32) {
-    let bat_s = if bat.is_finite() && bat > 0.05 {
-        f64::from(bat)
-    } else {
-        1.7
-    };
-    let speed = f64::from(attack_speed.clamp(20, 1000)) / 100.0;
-    let time_ms = ((bat_s / speed) * 1000.0).round().clamp(50.0, 10_000.0) as u32;
-    let point_s = if base_point_secs.is_finite() && base_point_secs > 0.0 {
-        f64::from(base_point_secs)
-    } else {
-        0.35
-    };
-    let point_ms = ((point_s / speed) * 1000.0)
-        .round()
-        .clamp(1.0, f64::from(time_ms)) as u32;
-    (time_ms, point_ms)
 }
 
 /// Advances a projectile position by `dt_secs` toward `target` at `speed`, returning

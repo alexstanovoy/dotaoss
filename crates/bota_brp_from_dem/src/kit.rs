@@ -2,15 +2,20 @@
 //! backpack/stash/TP/neutral slots, cast/channel state, and derived combat stats from Source 2
 //! entity tables.
 
-use bota_core::{CarriedItem, DisassembleRule, StatTalent, rules};
+use bota_core::{
+    Buff, CarriedItem, DisassembleRule, Lv, ModFlags, ModifierKind, NeutralAbility, Odds, Stat,
+    StatDelta, StatTalent, UnitDef, rules,
+};
+#[cfg(test)]
+use bota_proto::EffectView;
 use bota_proto::limits::{
     BACKPACK_SLOTS, COURIER_ITEM_SLOTS, HERO_ITEM_SLOTS, INVENTORY_SLOTS, MAX_ABILITY_SLOTS,
     STASH_SLOTS,
 };
 use bota_proto::{
     AbilityId, AbilityView, Attribute, Attributes, BackpackView, CastView, ChannelView,
-    Disassembly, DispenserView, EffectId, EffectView, Fixed, HeroId, HeroUpgrades, ItemId,
-    ItemView, RuneKind, SlotId, StoredRune, TalentSlot, TalentView, Talents,
+    Disassembly, DispenserView, EffectId, Fixed, HeroId, HeroUpgrades, ItemId, ItemView, RuneKind,
+    SlotId, StoredRune, TalentSlot, TalentView, Talents, UnitKind,
 };
 use bota_proto::{NeutralEnchantmentView, NeutralEquipmentView};
 use dotadem::{Entities, Entity, FieldPath, Handle, StringTables};
@@ -297,7 +302,7 @@ fn neutral_artifact(
     let active = match key {
         Some("item_divine_regalia_broken") => false,
         Some("item_stonefeather_satchel") => {
-            read_bool(entity, paths.toggle_state.as_ref()).unwrap_or(true)
+            read_bool(entity, paths.toggle_state.as_ref()).unwrap_or(false)
         }
         _ => true,
     };
@@ -1679,14 +1684,15 @@ fn carried_stats(
     (bota_core::carried_bonus(carried, is_ranged), has_active_gem)
 }
 
-/// Derived hero combat stats aligned with `bota_core` / `bota_server` formulas.
+/// Effective unit stats reconstructed from the Source 2 base fields and live modifiers.
 ///
 /// Source 2 replays network static base armor (`m_flPhysicalArmorValue`), static base magic
 /// resistance (`m_flMagicalResistanceValue`), static base move speed (`m_iMoveSpeed`), and omit
 /// attack speed, status resistance, and evasion altogether. Computing them from live Source 2
-/// attributes, active inventory + neutral items, learned stat talents, consumed Moon Shard, and
-/// active effects eliminates train/serve skew against `bota_server`.
-pub(crate) struct DerivedHeroStats {
+/// attributes, active inventory and neutral items, learned talents, consumed upgrades, and
+/// active effects follows the inputs used by `bota_server`.
+pub(crate) struct DerivedStats {
+    pub attack_range: Fixed,
     pub attributes: Attributes,
     pub armor: Fixed,
     pub attack_speed: i32,
@@ -1705,7 +1711,14 @@ pub(crate) struct DerivedHeroStats {
 
 pub(crate) enum DerivedUnit {
     Hero(HeroId),
-    SpiritBear { level: u8, needs_attributes: bool },
+    SpiritBear {
+        level: u8,
+        needs_attributes: bool,
+    },
+    Other {
+        kind: UnitKind,
+        def: Option<&'static UnitDef>,
+    },
 }
 
 impl From<HeroId> for DerivedUnit {
@@ -1714,33 +1727,862 @@ impl From<HeroId> for DerivedUnit {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn compute_hero_derived_stats(
-    body: impl Into<DerivedUnit>,
-    is_ranged: bool,
-    is_illusion: bool,
+/// Timing, rank and stack data from the live modifier table.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct StatModifier<'a> {
+    pub name: &'a str,
+    pub level: u8,
+    pub stacks: u32,
+    pub ticks_left: Option<u32>,
+    pub ticks_total: Option<u32>,
+    pub inflictor: Option<bota_proto::Inflictor>,
+    pub source_tower_tier: Option<usize>,
+    pub largo_speed_talent: bool,
+}
+
+struct ModifierContext<'a> {
+    ranged: bool,
+    kind: UnitKind,
+    level: u8,
     is_night: bool,
-    attributes: Attributes,
-    base_armor_s2: Option<f32>,
-    base_mr_pct_s2: Option<f32>,
-    base_ms_s2: i32,
-    base_vision_s2: i32,
-    bat_s2: Option<f32>,
-    items: &[Option<ItemView>],
-    neutral: Option<NeutralEquipmentView>,
-    talents: Option<Talents>,
-    upgrades: HeroUpgrades,
-    mod_flags: UnitModifierFlags,
-    effects: &[EffectView],
-) -> DerivedHeroStats {
-    let (carried, has_active_gem) = carried_stats(items, neutral, is_ranged, is_illusion);
+    broken: bool,
+    learned: &'a dyn Fn(&str) -> bool,
+    ability_rank: &'a dyn Fn(AbilityId) -> u8,
+}
+
+#[derive(Default)]
+struct ActiveStats {
+    armor: Fixed,
+    base_armor_cut: i32,
+    total_armor_pct: i32,
+    illusion: bool,
+    attack_speed: i32,
+    attack_range: i32,
+    pace_flat: i32,
+    pace_bonus: i32,
+    pace_slow: i32,
+    beastmaster_speed: bool,
+    slow_resist: i32,
+    magic_resist: i32,
+    status_resist: i32,
+    cooldown_cut: i32,
+    mana_cut: i32,
+    evasion: Odds,
+    vision: i32,
+    floor: i32,
+    cap: i32,
+    pace_base: Option<i32>,
+    pace_override: Option<i32>,
+    base_range: Option<i32>,
+    range_cap: Option<i32>,
+    bat: Option<u32>,
+    unslowable: bool,
+    unbounded: bool,
+    uncapped_attack_speed: bool,
+    ravens_blind: bool,
+    nightmare: bool,
+}
+
+impl ActiveStats {
+    fn add_delta(&mut self, delta: StatDelta) {
+        let armor = if self.illusion {
+            delta.armor_tenths.min(0)
+        } else {
+            delta.armor_tenths
+        };
+        self.armor += Fixed::from_ratio(i32::from(armor), 10);
+        let total_armor = if self.illusion {
+            delta.total_armor_pct.min(0)
+        } else {
+            delta.total_armor_pct
+        };
+        self.total_armor_pct += i32::from(total_armor);
+        self.attack_speed += i32::from(delta.attack_speed);
+        self.attack_range += i32::from(delta.attack_range);
+        self.pace_flat += i32::from(delta.move_speed);
+        let pace = i32::from(delta.move_speed_pct) * 100 + i32::from(delta.move_speed_bp);
+        self.pace_bonus += pace.max(0);
+        self.pace_slow += pace.min(0);
+        let magic_resist = if self.illusion {
+            delta.magic_resist_pct.min(0)
+        } else {
+            delta.magic_resist_pct
+        };
+        self.magic_resist =
+            bota_core::resist_both(self.magic_resist, i32::from(magic_resist) * 100);
+        self.status_resist = bota_core::diminishing_both(
+            self.status_resist,
+            i32::from(delta.status_resist_pct) * 100,
+        );
+        self.evasion = self
+            .evasion
+            .or(Odds::percent(delta.evasion_pct.clamp(0, 100) as u8));
+    }
+
+    fn add_buff(&mut self, buff: Buff, level: u8, hero: bool, timing: Option<(u32, u32)>) {
+        let get = |stat| buff.get(stat, level);
+        let mut pace = get(Stat::MovePct);
+        if let Some((left, total)) = timing {
+            pace = (i64::from(pace) * i64::from(left.min(total)) / i64::from(total.max(1))) as i32;
+        }
+        self.add_delta(StatDelta {
+            armor_tenths: (get(Stat::Armor) * 10) as i16,
+            attack_speed: get(Stat::AttackSpeed) as i16,
+            attack_range: get(Stat::AttackRange) as i16,
+            move_speed: get(Stat::MoveFlat) as i16,
+            move_speed_pct: pace as i16,
+            magic_resist_pct: {
+                let creep_resist = get(Stat::MagicResistCreepPct);
+                if hero || creep_resist == 0 {
+                    get(Stat::MagicResistPct)
+                } else {
+                    creep_resist
+                }
+            } as i16,
+            status_resist_pct: get(Stat::StatusResistPct) as i16,
+            evasion_pct: get(Stat::EvasionPct) as i16,
+            ..StatDelta::ZERO
+        });
+        self.base_armor_cut -= get(Stat::BaseArmorPct);
+        self.slow_resist = bota_core::resist_both(self.slow_resist, get(Stat::SlowResistPct) * 100);
+        self.cooldown_cut =
+            bota_core::diminishing_both(self.cooldown_cut, get(Stat::CooldownPct) * 100);
+        self.vision += get(Stat::Vision);
+    }
+
+    fn movement_speed(
+        &self,
+        base: i32,
+        stream: i32,
+        carried: &bota_core::Carried,
+        talent: i32,
+        slow_talent: i32,
+        unbounded: bool,
+    ) -> Fixed {
+        if let Some(speed) = self.pace_override {
+            return Fixed::from_int(speed);
+        }
+        if base == 0 {
+            return Fixed::ZERO;
+        }
+        let flat = self.pace_base.unwrap_or(base)
+            + carried.move_speed
+            + carried.lace_speed
+            + carried.flat_move_speed
+            + talent
+            + self.pace_flat
+            + stream;
+        let resist = bota_core::resist_both(
+            bota_core::resist_both(carried.slow_resist_bp, self.slow_resist),
+            slow_talent * 100,
+        );
+        let slow = if self.unslowable {
+            0
+        } else {
+            (i64::from(self.pace_slow) * i64::from(rules::NOMINAL_BP - resist)
+                / i64::from(rules::NOMINAL_BP)) as i32
+        };
+        let pct =
+            (rules::NOMINAL_BP + carried.move_speed_pct * 100 + self.pace_bonus + slow).max(0);
+        let pace = Fixed::from_int(flat).mul_ratio(pct, rules::NOMINAL_BP);
+        let minimum = Fixed::from_int(rules::MIN_MOVE_SPEED)
+            * Fixed::from_ratio(rules::NOMINAL_BP + resist, rules::NOMINAL_BP);
+        let pace = if self.unbounded || unbounded {
+            pace.max(minimum)
+        } else {
+            pace.clamp(
+                minimum,
+                Fixed::from_int(rules::MAX_MOVE_SPEED.max(self.cap) + stream),
+            )
+        };
+        pace.max(Fixed::from_int(self.floor))
+    }
+
+    fn add_modifier(&mut self, modifier: StatModifier<'_>, context: &ModifierContext<'_>) {
+        let hero = context.kind == UnitKind::Hero;
+        let by_effect = stat_modifier_catalogue().get(modifier.name);
+        if let Some(candidates) = by_effect {
+            let source_item = match modifier.inflictor {
+                Some(bota_proto::Inflictor::Item(item)) => Some(item),
+                _ => None,
+            };
+            let source_ability = match modifier.inflictor {
+                Some(bota_proto::Inflictor::Ability(ability)) => NeutralAbility::of(ability),
+                _ => None,
+            };
+            let choice = candidates
+                .iter()
+                .find(|candidate| match candidate {
+                    CataloguedModifier::Item(item, _)
+                    | CataloguedModifier::Hit(item)
+                    | CataloguedModifier::Active(item) => source_item == Some(*item),
+                    CataloguedModifier::Neutral(ability) => source_ability == Some(*ability),
+                })
+                .or_else(|| candidates.first());
+            match *choice.expect("catalogued modifier has a source") {
+                CataloguedModifier::Item(item, index) => {
+                    let kind = ModifierKind::ItemBuff {
+                        item,
+                        index,
+                        amount: modifier.stacks.min(i16::MAX as u32) as i32,
+                        since: 0,
+                    };
+                    let template = bota_core::item_modifier(kind)
+                        .expect("catalogued item modifier has a template");
+                    let timing = modifier.ticks_left.zip(modifier.ticks_total);
+                    self.unslowable |= template.flags.has(ModFlags::UNSLOWABLE)
+                        || timing.is_some_and(|(left, total)| {
+                            total.saturating_sub(left) < template.unslowable_ticks
+                        });
+                    self.unbounded |= template.flags.has(ModFlags::UNBOUNDED_SPEED);
+                    if let Some(speed) = template.hex_movespeed {
+                        self.pace_base = Some(speed);
+                    }
+                    if let Some(delta) = template.delta {
+                        self.add_delta(delta);
+                    }
+                    if let Some((buff, level)) = kind.stat_buff_for(context.ranged) {
+                        self.add_buff(
+                            buff,
+                            level,
+                            hero,
+                            timing.filter(|_| template.move_slow_fades()),
+                        );
+                    }
+                }
+                CataloguedModifier::Hit(item) => {
+                    let hit = bota_core::item_def(item)
+                        .and_then(|def| def.on_attack)
+                        .expect("catalogued attack debuff");
+                    let (slow, attack_slow) = if context.ranged {
+                        (hit.ranged_slow_pct, hit.ranged_attack_slow)
+                    } else {
+                        (hit.slow_pct, hit.attack_slow)
+                    };
+                    self.add_delta(StatDelta {
+                        armor_tenths: -(hit.armor * Fixed::from_int(10)).to_int() as i16,
+                        move_speed_pct: -slow as i16,
+                        attack_speed: -attack_slow as i16,
+                        ..StatDelta::ZERO
+                    });
+                }
+                CataloguedModifier::Active(item) => {
+                    use bota_core::UseSpec;
+                    let speed = bota_core::item_def(item).map_or(0, |def| match def.effect {
+                        UseSpec::Invisibility(spec) => spec.move_pct,
+                        UseSpec::Smoke { move_pct, .. }
+                        | UseSpec::Blink {
+                            on_land: Some(bota_core::BlinkLand::Swift { move_pct, .. }),
+                            ..
+                        } => move_pct,
+                        UseSpec::Phase {
+                            pct, ranged_pct, ..
+                        } => {
+                            if context.ranged {
+                                ranged_pct
+                            } else {
+                                pct
+                            }
+                        }
+                        _ => 0,
+                    });
+                    self.add_delta(StatDelta {
+                        move_speed_pct: speed as i16,
+                        ..StatDelta::ZERO
+                    });
+                }
+                CataloguedModifier::Neutral(ability) => {
+                    if let Some(buff) = bota_core::spell_buff(ability) {
+                        self.add_buff(buff, modifier.level.max(1), hero, None);
+                    }
+                }
+            }
+        }
+        self.add_scripted_modifier(modifier, context);
+    }
+
+    // The Source 2 names identify scripted modifiers whose values live in the hero ability rows.
+    fn add_scripted_modifier(&mut self, modifier: StatModifier<'_>, context: &ModifierContext<'_>) {
+        use bota_core::heroes::{
+            alchemist::data::ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE,
+            bounty_hunter::data::BOUNTY_HUNTER_WIND_WALK_V as SHADOW_WALK,
+            clinkz::data::CLINKZ_WIND_WALK_V as SKELETON_WALK,
+            dark_seer::data::DARK_SEER_SURGE_V as SURGE,
+            death_prophet::data::DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
+            dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V as ELDER_DRAGON_FORM,
+            hoodwink::data::HOODWINK_SCURRY_V as SCURRY,
+            invoker::data::INVOKER_WEX_V as WEX,
+            largo::data::{
+                LARGO_FROGSTOMP_V as FROGSTOMP, LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
+            },
+            lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL,
+            lone_druid::data::{
+                LONE_DRUID_SPIRIT_LINK_V as SPIRIT_LINK, LONE_DRUID_TRUE_FORM_V as TRUE_FORM,
+            },
+            lycan::data::{
+                LYCAN_SHAPESHIFT_V as SHAPESHIFT, LYCAN_SUMMON_WOLVES_HIGHTAIL_V as HIGHTAIL,
+                LYCAN_WOLF_BITE_V as WOLF_BITE,
+            },
+            nyx_assassin::data::{
+                NYX_ASSASSIN_SCARAB_METABOLISM_V as SCARAB_METABOLISM,
+                NYX_ASSASSIN_VENDETTA_V as VENDETTA,
+            },
+            phantom_lancer::data::PHANTOM_LANCER_PHANTOM_EDGE_V as PHANTOM_RUSH,
+            razor::data::RAZOR_UNSTABLE_CURRENT_V as UNSTABLE_CURRENT,
+            slardar::data::{SLARDAR_SEABORN_SENTINEL_V as SEABORN, SLARDAR_SPRINT_V as SPRINT},
+            slark::data::SLARK_SHADOW_DANCE_V as SHADOW_DANCE,
+            spirit_breaker::data::{
+                SPIRIT_BREAKER_BULLDOZE_V as BULLDOZE,
+                SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V as CHARGE,
+            },
+            sven::data::SVEN_WARCRY_V as WARCRY,
+            terrorblade::data::TERRORBLADE_METAMORPHOSIS_V as METAMORPHOSIS,
+            troll_warlord::data::{
+                TROLL_WARLORD_BATTLE_TRANCE_V as BATTLE_TRANCE,
+                TROLL_WARLORD_BERSERKERS_RAGE_V as BERSERKERS_RAGE,
+                TROLL_WARLORD_SWITCH_STANCE_V as SWITCH_STANCE,
+            },
+            ursa::data::{URSA_ENRAGE_V as ENRAGE, URSA_OVERPOWER_V as OVERPOWER},
+            venomancer::data::VENOMANCER_VENOMOUS_GALE_V as GALE,
+            weaver::data::WEAVER_SHUKUCHI_V as SHUKUCHI,
+            windrunner::data::{
+                WINDRUNNER_FOCUSFIRE_V as FOCUS_FIRE, WINDRUNNER_TAILWIND_V as TAILWIND,
+                WINDRUNNER_WINDRUN_V as WINDRUN,
+            },
+        };
+        let rank = |id| {
+            usize::from(
+                if modifier.level > 0 {
+                    modifier.level
+                } else {
+                    (context.ability_rank)(id)
+                }
+                .saturating_sub(1),
+            )
+        };
+        let value = |stat: &Lv, id| stat.value.talented(rank(id), context.learned);
+        let hero_level_value = |stat: &Lv| {
+            let mut milli = stat.value.talented(0, context.learned).0;
+            for &(_, bonus) in stat.value.bonuses {
+                if let bota_core::Bonus::HeroLevels { add, every } = bonus
+                    && every > 0
+                {
+                    milli += add.0 * i32::from(context.level / every);
+                }
+            }
+            milli
+        };
+        let decay = |amount| {
+            modifier
+                .ticks_left
+                .zip(modifier.ticks_total)
+                .map_or(amount, |(left, total)| {
+                    (i64::from(amount) * i64::from(left.min(total)) / i64::from(total.max(1)))
+                        as i32
+                })
+        };
+        let mut delta = StatDelta::ZERO;
+        match modifier.name {
+            "modifier_lina_fiery_soul" | "bota_lina_fiery_soul" if !context.broken => {
+                let stacks = modifier
+                    .stacks
+                    .min(FIERY_SOUL.fiery_soul_max_stacks.first().int() as u32);
+                delta.move_speed_bp = (value(
+                    &FIERY_SOUL.fiery_soul_move_speed_bonus,
+                    AbilityId::FIERY_SOUL,
+                )
+                .0 * stacks as i32
+                    / 10) as i16;
+                delta.attack_speed = (value(
+                    &FIERY_SOUL.fiery_soul_attack_speed_bonus,
+                    AbilityId::FIERY_SOUL,
+                )
+                .trunc()
+                    * stacks as i32) as i16;
+            }
+            "modifier_clinkz_wind_walk" => {
+                delta.move_speed_pct = value(
+                    &SKELETON_WALK.move_speed_bonus_pct,
+                    AbilityId::SKELETON_WALK,
+                )
+                .trunc() as i16
+            }
+            "modifier_bounty_hunter_wind_walk" | "modifier_bounty_hunter_wind_walk_ally" => {
+                delta.move_speed_pct =
+                    value(&SHADOW_WALK.bonus_move_speed_pct, AbilityId::SHADOW_WALK).trunc() as i16;
+            }
+            "modifier_largo_frogstomp_debuff" => {
+                delta.move_speed_pct =
+                    -value(&FROGSTOMP.slow, AbilityId::FROGSTOMP).trunc().abs() as i16
+            }
+            "modifier_largo_song_speed_burst" => {
+                let speed = DOUBLE_TIME.movespeed_bonus_burst.value.talented(
+                    rank(AbilityId::LARGO_SONG_DOUBLE_TIME),
+                    |key| {
+                        (context.learned)(key)
+                            || (modifier.largo_speed_talent
+                                && key == "special_bonus_unique_largo_7")
+                    },
+                );
+                delta.move_speed_bp = (speed.0 / 10) as i16;
+            }
+            "modifier_slark_shadow_dance_passive_regen" => {
+                delta.move_speed_bp =
+                    (value(&SHADOW_DANCE.bonus_movement_speed, AbilityId::SHADOW_DANCE).0 / 10)
+                        as i16;
+            }
+            "modifier_nyx_assassin_scarab_metabolism" if !context.broken && !self.illusion => {
+                let multiplier = SCARAB_METABOLISM
+                    .multiplier
+                    .value
+                    .talented(0, context.learned)
+                    .trunc();
+                delta.move_speed = (hero_level_value(&SCARAB_METABOLISM.bonus_movement_speed)
+                    / 1_000
+                    * multiplier) as i16;
+            }
+            "modifier_nyx_assassin_vendetta" => {
+                delta.move_speed_bp =
+                    (value(&VENDETTA.movement_speed, AbilityId::VENDETTA).0 / 10) as i16;
+            }
+            "modifier_death_prophet_witchcraft" if !context.broken => {
+                delta.move_speed_bp =
+                    (hero_level_value(&WITCHCRAFT.movement_speed_pct) / 10) as i16;
+            }
+            "modifier_invoker_wex_instance" => {
+                delta.move_speed_bp =
+                    (value(&WEX.move_speed_per_instance, AbilityId::WEX).0 / 10) as i16;
+                delta.attack_speed =
+                    value(&WEX.attack_speed_per_instance, AbilityId::WEX).trunc() as i16;
+            }
+            "modifier_phantom_lancer_phantom_edge_boost" => {
+                self.pace_override = Some(PHANTOM_RUSH.bonus_speed.first().int());
+            }
+            "modifier_windrunner_tailwind_counter" => {
+                delta.move_speed_pct =
+                    decay(TAILWIND.movespeed_bonus.first().int() * modifier.stacks.min(10) as i32)
+                        as i16;
+            }
+            "modifier_lone_druid_spirit_link" if !context.broken => {
+                let speed = if context.kind == UnitKind::Hero {
+                    &SPIRIT_LINK.bonus_movement_speed_druid
+                } else {
+                    &SPIRIT_LINK.bonus_movement_speed_bear
+                };
+                delta.move_speed = value(speed, AbilityId::LONE_DRUID_SPIRIT_LINK).int() as i16;
+            }
+            "modifier_slardar_seaborn_sentinel_river" if !context.broken => {
+                delta.move_speed = SEABORN.river_speed.first().int() as i16
+            }
+            "modifier_slardar_sprint" => {
+                delta.move_speed_pct =
+                    value(&SPRINT.bonus_speed, AbilityId::GUARDIAN_SPRINT).trunc() as i16
+            }
+            "modifier_dragon_knight_dragon_form" => {
+                delta.move_speed = value(
+                    &ELDER_DRAGON_FORM.bonus_movement_speed,
+                    AbilityId::ELDER_DRAGON_FORM,
+                )
+                .trunc() as i16;
+                delta.attack_range = value(
+                    &ELDER_DRAGON_FORM.bonus_attack_range,
+                    AbilityId::ELDER_DRAGON_FORM,
+                )
+                .trunc() as i16;
+            }
+            "modifier_terrorblade_metamorphosis" => {
+                self.base_range = Some(
+                    value(
+                        &METAMORPHOSIS.tooltip_attack_range,
+                        AbilityId::METAMORPHOSIS,
+                    )
+                    .trunc(),
+                );
+                self.bat =
+                    Some(value(&METAMORPHOSIS.base_attack_time, AbilityId::METAMORPHOSIS).0 as u32);
+            }
+            "modifier_tower_armor_bonus" | "modifier_tower_aura_bonus" => {
+                let tier = modifier
+                    .source_tower_tier
+                    .unwrap_or(0)
+                    .min(rules::TOWER_AURA_ARMOR.len() - 1);
+                delta.armor_tenths = rules::TOWER_AURA_ARMOR[tier] as i16 * 10;
+            }
+            "modifier_flagbearer_creep_aura_effect" => {
+                let steps = modifier.stacks.min(rules::FLAGBEARER_AURA_MAGIC_RESIST_CAP);
+                delta.magic_resist_pct =
+                    (rules::FLAGBEARER_AURA_MAGIC_RESIST_PCT * steps as i32) as i16;
+            }
+            "modifier_hoodwink_scurry_active" => {
+                delta.move_speed_pct =
+                    value(&SCURRY.movement_speed_pct, AbilityId::HOODWINK_SCURRY).trunc() as i16
+            }
+            "modifier_razor_unstable_current" if !context.broken => {
+                delta.move_speed_bp =
+                    (hero_level_value(&UNSTABLE_CURRENT.movespeed_pct) / 10) as i16;
+            }
+            "modifier_special_bonus_unique_beastmaster_5"
+            | "modifier_special_bonus_unique_beastmaster_5_aura"
+                if !self.beastmaster_speed =>
+            {
+                // The talent and its aura can both appear on the same body.
+                self.beastmaster_speed = true;
+                delta.move_speed = 15;
+            }
+            "modifier_courier_burst" if context.kind == UnitKind::Courier => {
+                delta.move_speed_pct = rules::COURIER_BURST_PCT as i16
+            }
+            "modifier_fountain_aura_buff" if context.kind == UnitKind::Courier => {
+                self.floor = self.floor.max(rules::COURIER_FOUNTAIN_SPEED)
+            }
+            "modifier_rune_haste" | "modifier_centaur_stampede" => {
+                self.floor = self.floor.max(bota_core::HASTE_RUNE_SPEED);
+                self.unslowable = true;
+            }
+            "modifier_rune_arcane" => {
+                self.cooldown_cut = bota_core::diminishing_both(
+                    self.cooldown_cut,
+                    bota_core::ARCANE_COOLDOWN_CUT_BP,
+                );
+                self.mana_cut =
+                    bota_core::diminishing_both(self.mana_cut, bota_core::ARCANE_MANA_CUT_BP);
+            }
+            "modifier_dark_seer_surge" => {
+                self.floor = self
+                    .floor
+                    .max(value(&SURGE.speed_boost, AbilityId::SURGE).trunc());
+                self.unslowable = true;
+            }
+            "modifier_weaver_shukuchi" => {
+                delta.move_speed = value(&SHUKUCHI.speed, AbilityId::SHUKUCHI).trunc() as i16;
+                self.floor = self
+                    .floor
+                    .max(value(&SHUKUCHI.min_movespeed_override, AbilityId::SHUKUCHI).trunc());
+                self.unbounded = true;
+            }
+            "modifier_spirit_breaker_charge_of_darkness" => {
+                self.unbounded = true;
+                delta.move_speed =
+                    value(&CHARGE.movement_speed, AbilityId::CHARGE_OF_DARKNESS).trunc() as i16;
+            }
+            "modifier_spirit_breaker_bulldoze" => {
+                delta.move_speed_pct =
+                    value(&BULLDOZE.movement_speed, AbilityId::BULLDOZE).trunc() as i16;
+                delta.status_resist_pct =
+                    value(&BULLDOZE.status_resistance, AbilityId::BULLDOZE).trunc() as i16;
+            }
+            "modifier_windrunner_windrun" => {
+                delta.move_speed_pct =
+                    value(&WINDRUN.movespeed_bonus_pct, AbilityId::WINDRUN).trunc() as i16;
+                delta.evasion_pct = WINDRUN.evasion_pct_tooltip.first().int() as i16;
+            }
+            "modifier_windrunner_focusfire" => {
+                delta.attack_speed =
+                    value(&FOCUS_FIRE.bonus_attack_speed, AbilityId::FOCUSFIRE).trunc() as i16;
+                self.uncapped_attack_speed = true;
+            }
+            "modifier_ursa_overpower" => {
+                delta.attack_speed =
+                    value(&OVERPOWER.attack_speed_bonus_pct, AbilityId::OVERPOWER).trunc() as i16;
+                self.slow_resist = bota_core::resist_both(
+                    self.slow_resist,
+                    OVERPOWER.slow_resist.first().int() * 100,
+                );
+                self.uncapped_attack_speed = true;
+            }
+            "modifier_ursa_enrage" => {
+                delta.status_resist_pct =
+                    value(&ENRAGE.status_resistance, AbilityId::URSA_ENRAGE).trunc() as i16
+            }
+            "modifier_sven_warcry" | "modifier_sven_warcry_barrier" => {
+                delta.move_speed_pct = value(&WARCRY.movespeed, AbilityId::WARCRY).trunc() as i16;
+                delta.armor_tenths =
+                    value(&WARCRY.bonus_armor, AbilityId::WARCRY).trunc() as i16 * 10;
+            }
+            "modifier_troll_warlord_battle_trance" => {
+                delta.move_speed_pct =
+                    value(&BATTLE_TRANCE.movement_speed, AbilityId::BATTLE_TRANCE).trunc() as i16;
+                delta.attack_speed =
+                    value(&BATTLE_TRANCE.attack_speed, AbilityId::BATTLE_TRANCE).trunc() as i16;
+                delta.status_resist_pct =
+                    value(&BATTLE_TRANCE.status_resistance, AbilityId::BATTLE_TRANCE).trunc()
+                        as i16;
+                self.uncapped_attack_speed |=
+                    BATTLE_TRANCE.ignore_attack_speed_limit.first().int() != 0;
+            }
+            "modifier_troll_warlord_switch_stance" if !context.ranged => {
+                self.bat = Some(SWITCH_STANCE.base_attack_time.first().secs().0);
+                self.base_range = Some(
+                    bota_core::heroes::troll_warlord::data::NPC_DOTA_HERO_TROLL_WARLORD
+                        .attack_range
+                        - SWITCH_STANCE.bonus_range.first().int(),
+                );
+                if !context.broken && (context.ability_rank)(AbilityId::BERSERKERS_RAGE) > 0 {
+                    let rank = usize::from((context.ability_rank)(AbilityId::BERSERKERS_RAGE) - 1);
+                    delta.move_speed = BERSERKERS_RAGE
+                        .bonus_move_speed
+                        .value
+                        .talented(rank, context.learned)
+                        .trunc() as i16;
+                }
+            }
+            "modifier_alchemist_chemical_rage" => {
+                self.bat = Some(
+                    value(&CHEMICAL_RAGE.base_attack_time, AbilityId::CHEMICAL_RAGE)
+                        .secs()
+                        .0,
+                );
+                delta.move_speed =
+                    value(&CHEMICAL_RAGE.bonus_movespeed, AbilityId::CHEMICAL_RAGE).trunc() as i16;
+            }
+            "modifier_lone_druid_true_form" => {
+                if !context.ranged {
+                    self.range_cap = Some(150);
+                }
+                delta.armor_tenths = value(&TRUE_FORM.bonus_armor, AbilityId::LONE_DRUID_TRUE_FORM)
+                    .trunc() as i16
+                    * 10;
+            }
+            "modifier_lycan_shapeshift" | "modifier_lycan_wolf_bite" => {
+                self.base_range = Some(WOLF_BITE.attack_range.first().int());
+                self.floor = self
+                    .floor
+                    .max(value(&SHAPESHIFT.speed, AbilityId::SHAPESHIFT).trunc());
+                if context.is_night {
+                    self.vision +=
+                        value(&SHAPESHIFT.bonus_night_vision, AbilityId::SHAPESHIFT).trunc();
+                }
+            }
+            "modifier_lycan_shapeshift_speed" => {
+                self.floor = self
+                    .floor
+                    .max(value(&SHAPESHIFT.speed, AbilityId::SHAPESHIFT).trunc());
+            }
+            "modifier_lycan_summon_wolves_hightail" => {
+                self.floor = self.floor.max(HIGHTAIL.min_movespeed.first().int());
+            }
+            "modifier_venomancer_venomous_gale" => {
+                delta.move_speed_pct =
+                    decay(value(&GALE.movement_slow, AbilityId::VENOMOUS_GALE).trunc()) as i16;
+            }
+            "modifier_kez_ravens_veil_blind" => self.ravens_blind = true,
+            "modifier_bane_nightmare" => self.nightmare = true,
+            _ => return,
+        }
+        self.add_delta(delta);
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CataloguedModifier {
+    Item(ItemId, u8),
+    Hit(ItemId),
+    Active(ItemId),
+    Neutral(NeutralAbility),
+}
+
+fn stat_modifier_catalogue() -> &'static FxHashMap<&'static str, Vec<CataloguedModifier>> {
+    static CATALOGUE: std::sync::OnceLock<FxHashMap<&str, Vec<CataloguedModifier>>> =
+        std::sync::OnceLock::new();
+    CATALOGUE.get_or_init(|| {
+        let mut modifiers = FxHashMap::<_, Vec<_>>::default();
+        let mut insert = |effect, modifier| {
+            if let Some(def) = bota_core::effect_def(effect) {
+                modifiers.entry(def.key).or_default().push(modifier);
+            }
+        };
+        for item in &bota_core::ITEMS {
+            for (index, modifier) in item.modifiers.iter().enumerate() {
+                insert(
+                    modifier.effect,
+                    CataloguedModifier::Item(item.id, index as u8),
+                );
+            }
+            if let Some(hit) = item.on_attack {
+                insert(hit.effect, CataloguedModifier::Hit(item.id));
+            }
+            let effect = match item.effect {
+                bota_core::UseSpec::Invisibility(spec) => Some(spec.effect),
+                bota_core::UseSpec::Phase { .. } => Some(EffectId::PHASED),
+                bota_core::UseSpec::Blink {
+                    on_land: Some(bota_core::BlinkLand::Swift { .. }),
+                    ..
+                } => Some(EffectId::SWIFT_BLINK),
+                bota_core::UseSpec::Smoke { .. } => Some(EffectId::RUNE_DISGUISE),
+                _ => None,
+            };
+            if let Some(effect) = effect {
+                insert(effect, CataloguedModifier::Active(item.id));
+            }
+        }
+        for entry in bota_core::NEUTRAL_ABILITIES {
+            if let Some(ability) = NeutralAbility::of(entry.def.id)
+                && let Some(effect) = bota_core::spell_effect(ability)
+            {
+                insert(effect, CataloguedModifier::Neutral(ability));
+            }
+        }
+        modifiers
+    })
+}
+
+pub(crate) struct StatInputs<'a> {
+    pub body: DerivedUnit,
+    pub level: u8,
+    pub is_ranged: bool,
+    pub is_illusion: bool,
+    pub is_night: bool,
+    pub attributes: Attributes,
+    pub base_armor_s2: Option<f32>,
+    pub base_mr_pct_s2: Option<f32>,
+    pub base_ms_s2: i32,
+    pub base_range: Fixed,
+    pub base_vision_s2: i32,
+    pub base_true_sight: i32,
+    pub bat_s2: Option<f32>,
+    pub items: &'a [Option<ItemView>],
+    pub neutral: Option<NeutralEquipmentView>,
+    pub talents: Option<Talents>,
+    pub abilities: &'a [AbilityView],
+    pub mod_flags: UnitModifierFlags,
+    pub stream_speed: i32,
+}
+
+pub(crate) fn compute_derived_stats(
+    inputs: StatInputs<'_>,
+    modifiers: &[StatModifier<'_>],
+) -> DerivedStats {
+    let StatInputs {
+        body,
+        level,
+        is_ranged,
+        is_illusion,
+        is_night,
+        attributes,
+        base_armor_s2,
+        base_mr_pct_s2,
+        base_ms_s2,
+        base_range,
+        base_vision_s2,
+        base_true_sight,
+        bat_s2,
+        items,
+        neutral,
+        talents,
+        abilities,
+        mod_flags,
+        stream_speed,
+    } = inputs;
+    let hero_id = match body {
+        DerivedUnit::Hero(id) => Some(id),
+        _ => None,
+    };
+    let learned = |key: &str| {
+        hero_id
+            .and_then(bota_core::hero_talent_keys)
+            .is_some_and(|keys| {
+                keys.iter()
+                    .position(|&candidate| candidate == key)
+                    .is_some_and(|index| {
+                        talents.is_some_and(|talents| talents.has(TalentSlot(index as u8)))
+                    })
+            })
+    };
+    let ability_rank = |id| {
+        abilities
+            .iter()
+            .find(|ability| ability.id == id)
+            .and_then(|a| a.level)
+            .unwrap_or(0)
+    };
+    let kind = match body {
+        DerivedUnit::Hero(_) => UnitKind::Hero,
+        DerivedUnit::SpiritBear { .. } => UnitKind::CreepHero,
+        DerivedUnit::Other { kind, .. } => kind,
+    };
+    let mut active = ActiveStats {
+        illusion: is_illusion,
+        ..ActiveStats::default()
+    };
+    if ability_rank(AbilityId::TAILWIND) > 0 {
+        active.cap = bota_core::heroes::windrunner::data::WINDRUNNER_TAILWIND_V
+            .max_movespeed
+            .value
+            .talented(0, learned)
+            .int();
+    }
+    let mut ranged = abilities
+        .iter()
+        .find(|ability| ability.id == AbilityId::SWITCH_STANCE)
+        .map_or(is_ranged, |stance| !stance.on);
+    for modifier in modifiers.iter().filter(|_| hero_id.is_some()) {
+        match modifier.name {
+            "modifier_lycan_shapeshift" | "modifier_lycan_wolf_bite" => ranged = false,
+            "modifier_dragon_knight_dragon_form" | "modifier_terrorblade_metamorphosis" => {
+                ranged = true
+            }
+            _ => {}
+        }
+    }
+    let (mut carried, has_active_gem) = carried_stats(
+        if kind == UnitKind::Courier {
+            &[]
+        } else {
+            items
+        },
+        neutral,
+        ranged,
+        is_illusion,
+    );
+    if let Some(neutral) = neutral
+        && let Some(def) = bota_core::item_def(neutral.artifact)
+            .filter(|def| def.key == "item_stonefeather_satchel")
+    {
+        if neutral.active {
+            carried.armor += Fixed::from_int(def.value_int("rocks_armor"));
+        } else {
+            carried.flat_move_speed += def.value_int("feather_movespeed");
+        }
+    }
+    for modifier in modifiers
+        .iter()
+        .copied()
+        .filter(|modifier| modifier.name != "modifier_razor_unstable_current")
+    {
+        active.add_modifier(
+            modifier,
+            &ModifierContext {
+                ranged,
+                kind,
+                level,
+                is_night,
+                broken: mod_flags.passives_disabled,
+                learned: &learned,
+                ability_rank: &ability_rank,
+            },
+        );
+    }
+    if hero_id == Some(HeroId::RAZOR) && !mod_flags.passives_disabled {
+        active.add_scripted_modifier(
+            StatModifier {
+                name: "modifier_razor_unstable_current",
+                ..StatModifier::default()
+            },
+            &ModifierContext {
+                ranged,
+                kind,
+                level,
+                is_night,
+                broken: false,
+                learned: &learned,
+                ability_rank: &ability_rank,
+            },
+        );
+    }
+    let upgrades = mod_flags.upgrades;
     let bear = &bota_core::heroes::lone_druid::SPIRIT_BEAR_UNIT;
-    let (hero_id, unit_def, attributes) = match body.into() {
-        DerivedUnit::Hero(id) => (
-            Some(id),
-            bota_core::hero_def(id).map(|d| d.unit),
-            attributes,
-        ),
+    let (unit_def, attributes) = match body {
+        DerivedUnit::Hero(id) => (bota_core::hero_def(id).map(|d| d.unit), attributes),
         DerivedUnit::SpiritBear {
             level,
             needs_attributes,
@@ -1750,14 +2592,17 @@ pub(crate) fn compute_hero_derived_stats(
             } else {
                 attributes
             };
-            (None, Some(bear), attrs)
+            (Some(bear), attrs)
         }
+        DerivedUnit::Other { def, .. } => (def, attributes),
     };
 
     // Sum learned generic stat talents (`special_bonus_*`).
     let mut tal_armor = 0i32;
     let mut tal_as = 0i32;
+    let mut tal_range = 0i32;
     let mut tal_ms = 0i32;
+    let mut tal_slow_resist = 0i32;
     let mut tal_mr_pct = 0i32;
     let mut tal_sr_pct = 0i32;
     let mut tal_evasion_pct = 0i32;
@@ -1773,6 +2618,8 @@ pub(crate) fn compute_hero_derived_stats(
                 match st {
                     StatTalent::Armor(v) => tal_armor += v,
                     StatTalent::AttackSpeed(v) => tal_as += v,
+                    StatTalent::AttackRange(v) => tal_range += v,
+                    StatTalent::SlowResistance(v) => tal_slow_resist += v,
                     StatTalent::MovementSpeed(v) => tal_ms += v,
                     StatTalent::MagicResistance(v) => tal_mr_pct += v,
                     StatTalent::StatusResistance(v) => tal_sr_pct += v,
@@ -1786,263 +2633,19 @@ pub(crate) fn compute_hero_derived_stats(
         }
     }
 
-    // Active effect contributions (auras & common combat buffs/debuffs).
-    let mut eff_armor = Fixed::ZERO;
-    let mut eff_as = 0i32;
-    let mut eff_ms_flat = 0i32;
-    let mut eff_ms_pct = 0i32;
-    let mut eff_slow_applied = false;
-    let mut eff_hexed_ms = false;
-    let mut eff_unslowable_haste: Option<i32> = None;
-    let mut eff_uncapped_ms_max: Option<i32> = None;
-    let mut eff_mr_bp = 0i32;
-    let mut eff_sr_bp = 0i32;
-    let mut eff_evasion = bota_core::Odds::NEVER;
-    let mut eff_cdr_bp = 0i32;
-    let mut eff_mana_cut_bp = 0i32;
-    let mut uncapped_as = false;
-
-    for e in effects {
-        let stacks = e.stacks.unwrap_or(1).clamp(1, 50) as i32;
-        match bota_core::effect_def(e.id).map(|d| d.key) {
-            Some("modifier_tower_armor_bonus") => eff_armor += Fixed::from_int(3),
-            Some("modifier_item_buckler_effect") => eff_armor += Fixed::from_int(2),
-            Some("modifier_item_assault_positive_armor") => {
-                eff_armor += Fixed::from_int(5);
-                eff_as += 30;
-            }
-            Some("modifier_item_assault_negative_armor") => eff_armor -= Fixed::from_int(5),
-            Some("modifier_item_vladmir_aura") => eff_armor += Fixed::from_int(3),
-            Some("modifier_item_pipe_aura") => {
-                eff_mr_bp = bota_core::resist_both(eff_mr_bp, 1_000);
-            }
-            Some(
-                "modifier_item_ancient_janggo_active" | "modifier_item_boots_of_bearing_active",
-            ) => {
-                eff_as += 45;
-                eff_ms_pct += 13;
-            }
-            Some("modifier_item_phase_boots_active") => {
-                eff_ms_pct += if is_ranged { 10 } else { 20 }
-            }
-            Some("modifier_rune_arcane") => {
-                eff_cdr_bp =
-                    bota_core::diminishing_both(eff_cdr_bp, bota_core::ARCANE_COOLDOWN_CUT_BP);
-                eff_mana_cut_bp =
-                    bota_core::diminishing_both(eff_mana_cut_bp, bota_core::ARCANE_MANA_CUT_BP);
-            }
-            Some("modifier_smoke_of_deceit") => eff_ms_pct += 15,
-            Some("modifier_item_crimson_guard_extra") => eff_armor += Fixed::from_int(2),
-            Some("modifier_item_solar_crest_armor_addition") => eff_armor += Fixed::from_int(7),
-            Some("modifier_desolator_buff") => eff_armor -= Fixed::from_int(6),
-            Some("modifier_blight_stone_buff") => eff_armor -= Fixed::from_int(2),
-            // Major hero armor/MR/AS buffs & debuffs.
-            Some("modifier_slardar_amplify_damage") => eff_armor -= Fixed::from_int(15),
-            Some("modifier_elder_titan_natural_order_armor") => {
-                eff_armor -= Fixed::from_int(base_armor_s2.map_or(3, |a| a.round() as i32))
-                    + bota_core::agility_armor(attributes);
-            }
-            Some("modifier_elder_titan_natural_order_magic_resistance") => {
-                eff_mr_bp = eff_mr_bp.saturating_sub(2_500);
-            }
-            Some("modifier_dazzle_innate_weave_armor") => {
-                eff_armor -= Fixed::from_int(2 * stacks.min(12));
-            }
-            Some("modifier_weaver_swarm_debuff") => {
-                eff_armor -= Fixed::from_int(stacks.min(16));
-            }
-            Some("modifier_templar_assassin_meld_armor") => eff_armor -= Fixed::from_int(6),
-            Some("modifier_alchemist_acid_spray") => eff_armor -= Fixed::from_int(5),
-            Some("modifier_sven_warcry") => {
-                eff_armor += Fixed::from_int(10);
-                eff_ms_pct += 12;
-            }
-            Some("modifier_troll_warlord_fervor") => eff_as += 25 * stacks.min(12),
-            Some("modifier_troll_warlord_battle_trance") => {
-                eff_as += 160;
-                eff_ms_pct += 35;
-            }
-            Some("modifier_alchemist_chemical_rage") => eff_ms_flat += 50,
-            Some("modifier_night_stalker_hunter_in_the_night") if is_night => {
-                eff_ms_pct += 25;
-                eff_as += 50;
-            }
-            // Uncapped haste and speed bursts (may exceed 550 MS).
-            Some("modifier_spirit_breaker_charge_of_darkness") => {
-                eff_ms_flat += 350;
-                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(1_000));
-            }
-            Some("modifier_bloodseeker_thirst_speed") => {
-                eff_ms_pct += 40;
-                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(1_000));
-            }
-            Some("modifier_lycan_shapeshift") => {
-                eff_unslowable_haste = Some(eff_unslowable_haste.unwrap_or(550).max(650));
-                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(650));
-            }
-            Some("modifier_weaver_shukuchi") => {
-                eff_unslowable_haste = Some(eff_unslowable_haste.unwrap_or(550).max(550));
-                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(750));
-            }
-            Some(
-                "modifier_dark_seer_surge" | "modifier_centaur_stampede" | "modifier_rune_haste",
-            ) => {
-                eff_unslowable_haste = Some(eff_unslowable_haste.unwrap_or(550).max(550));
-            }
-            Some("modifier_slardar_sprint") => {
-                eff_ms_pct += 35;
-                eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(700));
-            }
-            // Hex sets base move speed to 140.
-            Some(
-                "modifier_sheepstick_debuff"
-                | "modifier_lion_voodoo"
-                | "modifier_shadow_shaman_voodoo",
-            ) => {
-                eff_hexed_ms = true;
-                eff_slow_applied = true;
-            }
-            // Major slows (negative percentage MS, allowing hero speed below 275 down to 100).
-            Some(
-                "modifier_venomancer_venomous_gale"
-                | "modifier_viper_viper_strike_slow"
-                | "modifier_shadow_demon_purge_slow"
-                | "modifier_phantom_assassin_stiflingdagger"
-                | "modifier_wall_of_replica_slow"
-                | "modifier_dark_seer_wall_slow"
-                | "modifier_invoker_ice_wall_slow_debuff"
-                | "modifier_lich_chain_frost_slow",
-            ) => {
-                eff_ms_pct -= 50;
-                eff_slow_applied = true;
-            }
-            Some(
-                "modifier_item_shivas_guard_blast"
-                | "modifier_item_diffusal_blade_slow"
-                | "modifier_item_disperser_movespeed_slow"
-                | "modifier_queenofpain_shadow_strike"
-                | "modifier_warlock_upheaval_debuff"
-                | "modifier_skywrath_mage_concussive_shot_slow"
-                | "modifier_tidehunter_gush"
-                | "modifier_life_stealer_open_wounds"
-                | "modifier_kez_echo_slash_tag_slow"
-                | "modifier_brewmaster_thunder_clap"
-                | "modifier_crystal_maiden_freezing_field_slow"
-                | "modifier_tusk_walrus_punch_slow"
-                | "modifier_tusk_walrus_kick_slow",
-            ) => {
-                eff_ms_pct -= 40;
-                eff_slow_applied = true;
-            }
-            Some(
-                "modifier_item_skadi_slow"
-                | "modifier_crystal_maiden_crystal_nova"
-                | "modifier_drow_ranger_frost_arrows_slow"
-                | "modifier_sniper_shrapnel_slow"
-                | "modifier_jakiro_dual_breath_slow"
-                | "modifier_disruptor_thunder_strike_slow"
-                | "modifier_ursa_earthshock"
-                | "modifier_enchantress_enchant_slow"
-                | "modifier_medusa_stone_gaze_slow"
-                | "modifier_medusa_mystic_snake_slow"
-                | "modifier_lich_frost_shield_slow"
-                | "modifier_lich_frost_nova_slow"
-                | "modifier_kez_grappling_claw_debuff"
-                | "modifier_largo_frogstomp_debuff"
-                | "modifier_muerta_the_calling_aura_slow"
-                | "modifier_hoodwink_sharpshooter_slow"
-                | "modifier_brewmaster_cinder_brew",
-            ) => {
-                eff_ms_pct -= 30;
-                eff_slow_applied = true;
-            }
-            Some(
-                "modifier_dazzle_poison_touch"
-                | "modifier_ogre_magi_ignite"
-                | "modifier_pudge_rot"
-                | "modifier_ancient_apparition_ice_vortex"
-                | "modifier_broodmother_incapacitating_bite_orb"
-                | "modifier_venomancer_poison_sting"
-                | "modifier_terrorblade_reflection_slow"
-                | "modifier_lion_mana_drain"
-                | "modifier_beastmaster_boar_poison_effect"
-                | "modifier_sandking_caustic_finale_orb"
-                | "modifier_phoenix_icarus_dive_burn"
-                | "modifier_ringmaster_impalement_arts_bleed"
-                | "modifier_axe_battle_hunger"
-                | "modifier_spectre_spectral_dagger_path_slow"
-                | "modifier_item_orb_of_corrosion_debuff"
-                | "modifier_orb_of_frost_debuff"
-                | "modifier_item_blood_grenade_debuff"
-                | "bota_slowed",
-            ) => {
-                eff_ms_pct -= 20;
-                eff_slow_applied = true;
-            }
-            Some("modifier_batrider_sticky_napalm" | "modifier_viper_poison_attack_slow") => {
-                eff_ms_pct -= (10 * stacks).min(50);
-                eff_slow_applied = true;
-            }
-            Some(k) if crate::modifiers::is_slow_modifier_name(k) => {
-                eff_ms_pct -= 20;
-                eff_slow_applied = true;
-            }
-            _ => {}
-        }
-    }
-    if mod_flags.has_slow && !eff_slow_applied {
-        eff_ms_pct -= 20;
-    }
-    if mod_flags.phase_active && !effects.iter().any(|e| e.id == EffectId::PHASED) {
-        eff_ms_pct += if is_ranged { 10 } else { 20 };
-    }
-    if mod_flags.windwalk_active {
-        eff_ms_pct += 20;
-    }
-    if mod_flags.mom_berserk {
-        eff_as += 110;
-        eff_armor -= Fixed::from_int(8);
-        eff_ms_pct += 12;
-    }
-    if mod_flags.overpower {
-        eff_as += 400;
-        uncapped_as = true;
-    }
-    if mod_flags.focus_fire {
-        eff_as += 400;
-        uncapped_as = true;
-    }
-    if mod_flags.ursa_enrage {
-        eff_sr_bp = bota_core::diminishing_both(eff_sr_bp, 5_000);
-    }
-    if mod_flags.sb_bulldoze {
-        eff_sr_bp = bota_core::diminishing_both(eff_sr_bp, 5_000);
-        eff_ms_pct += 20;
-    }
-    if mod_flags.windrun {
-        eff_evasion = eff_evasion.or(bota_core::Odds::percent(100));
-        eff_ms_pct += 60;
-        eff_uncapped_ms_max = Some(eff_uncapped_ms_max.unwrap_or(550).max(750));
-    }
-    if mod_flags.pa_blur {
-        let blur_pct = match mod_flags.pa_blur_level {
-            1 => 20,
-            2 => 30,
-            3 => 40,
-            _ => 50,
-        };
-        eff_evasion = eff_evasion.or(bota_core::Odds::percent(blur_pct));
-    }
-
     // 1. Armor: base + agility + items + talents + effects.
     let base_armor = base_armor_s2
         .map(f32_to_fixed)
         .unwrap_or_else(|| unit_def.map_or(Fixed::ZERO, |u| Fixed::from_int(u.armor)));
-    let armor = base_armor
-        + bota_core::agility_armor(attributes)
-        + carried.armor
-        + Fixed::from_int(tal_armor)
-        + eff_armor;
+    let base_armor = base_armor + bota_core::agility_armor(attributes);
+    let bonus_armor = if is_illusion {
+        carried.armor.min(Fixed::ZERO) + Fixed::from_int(tal_armor.min(0))
+    } else {
+        carried.armor + Fixed::from_int(tal_armor)
+    };
+    let armor = base_armor + bonus_armor + active.armor;
+    let armor = (armor - base_armor * Fixed::from_ratio(active.base_armor_cut, 100))
+        .scale_pct((100 + active.total_armor_pct).max(0));
 
     // 2. Attack Speed & Attack Timings (Q16.16 matching `bota_server`).
     let base_as = unit_def.map_or(rules::BASE_ATTACK_SPEED, |u| u.attack_speed);
@@ -2056,21 +2659,25 @@ pub(crate) fn compute_hero_derived_stats(
     } else {
         Fixed::ZERO
     };
-    let moon_as = if upgrades.moon_shard {
+    let moon_as = if upgrades.moon_shard && !is_illusion {
         bota_core::MOON_SHARD_CONSUMED_AS
     } else {
         0
     };
     let raw_as = base_and_agi
         + base_pct_bonus
-        + Fixed::from_int(carried.attack_speed + moon_as + tal_as + eff_as);
-    let max_as_cap = if uncapped_as {
+        + Fixed::from_int(carried.attack_speed + moon_as + tal_as + active.attack_speed);
+    let max_as_cap = if active.uncapped_attack_speed {
         Fixed::from_int(1_000)
     } else {
         Fixed::from_int(rules::MAX_ATTACK_SPEED)
     };
+    let minimum_as = (base_as + rules::MIN_IAS).max(rules::MIN_ATTACK_SPEED);
+    let scaled_as = raw_as
+        .max(Fixed::from_int(minimum_as))
+        .scale_pct((100 + carried.attack_speed_pct).max(0));
     let clamped_as = Fixed {
-        raw: raw_as
+        raw: scaled_as
             .raw
             .clamp(Fixed::from_int(rules::MIN_ATTACK_SPEED).raw, max_as_cap.raw),
     };
@@ -2088,18 +2695,19 @@ pub(crate) fn compute_hero_derived_stats(
         })
         .filter(|&ms| ms >= 100)
         .unwrap_or_else(|| unit_def.map_or(1_700, |u| u.attack_time));
+    let bat_ms = active.bat.unwrap_or(bat_ms);
     let base_pt_ms = unit_def.map_or(350, |u| u.attack_point);
-    let attack_time = bota_core::attack_duration(bat_ms, clamped_as);
+    let attack_time = bota_core::attack_duration(bat_ms, clamped_as).max(1);
     let attack_point = bota_core::attack_duration(base_pt_ms, clamped_as).clamp(1, attack_time);
 
     // 3. Magic Resist: base * INT * carried items * talents * effects.
     let base_mr_bp = base_mr_pct_s2
-        .map(|p| f32_to_fixed(p).to_int().saturating_mul(100))
-        .unwrap_or_else(|| unit_def.map_or(2_500, |u| u.magic_resist_pct * 100))
+        .map(|p| f32_to_fixed(p).mul_ratio(100, 1).to_int())
+        .unwrap_or_else(|| unit_def.map_or(0, |u| u.magic_resist_pct * 100))
         .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
     let int_mr_bp = bota_core::intelligence_magic_resist_bp(attributes).clamp(0, rules::NOMINAL_BP);
     let mut mr_bp = bota_core::resist_both(base_mr_bp, int_mr_bp);
-    if carried.magic_resist_bp != 0 {
+    if carried.magic_resist_bp != 0 && (!is_illusion || carried.magic_resist_bp < 0) {
         mr_bp = bota_core::resist_both(
             mr_bp,
             carried
@@ -2107,16 +2715,18 @@ pub(crate) fn compute_hero_derived_stats(
                 .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
         );
     }
-    if tal_mr_pct != 0 {
+    if tal_mr_pct != 0 && (!is_illusion || tal_mr_pct < 0) {
         mr_bp = bota_core::resist_both(
             mr_bp,
             (tal_mr_pct * 100).clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
         );
     }
-    if eff_mr_bp != 0 {
+    if active.magic_resist != 0 {
         mr_bp = bota_core::resist_both(
             mr_bp,
-            eff_mr_bp.clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
+            active
+                .magic_resist
+                .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP),
         );
     }
     let magic_resist = Fixed::from_ratio(mr_bp, rules::NOMINAL_BP);
@@ -2126,51 +2736,56 @@ pub(crate) fn compute_hero_derived_stats(
     if tal_sr_pct > 0 {
         sr_bp = bota_core::diminishing_both(sr_bp, tal_sr_pct * 100);
     }
-    if eff_sr_bp > 0 {
-        sr_bp = bota_core::diminishing_both(sr_bp, eff_sr_bp);
+    if active.status_resist > 0 {
+        sr_bp = bota_core::diminishing_both(sr_bp, active.status_resist);
     }
     let status_resist = Fixed::from_ratio(sr_bp.clamp(0, rules::NOMINAL_BP), rules::NOMINAL_BP);
 
     // 5. Evasion: multiplicative stacking via `bota_core::Odds::or`.
-    let mut evasion_odds = carried.evasion.or(eff_evasion);
+    let mut evasion_odds = carried.evasion.or(active.evasion);
     if tal_evasion_pct > 0 {
         evasion_odds =
             evasion_odds.or(bota_core::Odds::percent(tal_evasion_pct.clamp(0, 100) as u8));
     }
     let evasion = evasion_odds.fraction();
 
-    // 6. Move Speed: base + boots + lace + flat + talent + effects, scaled by % bonuses/slows,
-    // respecting Hex (140 MS) and uncapped haste bursts (Charge of Darkness, Thirst, Shapeshift).
-    let final_ms = if eff_hexed_ms && eff_unslowable_haste.is_none() && !mod_flags.haste_rune {
-        140
+    let base_range = active.base_range.map_or(base_range, Fixed::from_int);
+    let base_range = active
+        .range_cap
+        .map_or(base_range, |cap| base_range.min(Fixed::from_int(cap)));
+    let carried_range = if ranged {
+        carried.ranged_range
     } else {
-        let ms_flat = base_ms_s2
-            .max(unit_def.map_or(280, |u| u.move_speed))
-            .saturating_add(carried.move_speed)
-            .saturating_add(carried.lace_speed)
-            .saturating_add(carried.flat_move_speed)
-            .saturating_add(tal_ms)
-            .saturating_add(eff_ms_flat);
-        let total_ms_pct = carried.move_speed_pct.saturating_add(eff_ms_pct);
-        let scaled_ms = (i64::from(ms_flat) * i64::from((100 + total_ms_pct).max(0)) / 100) as i32;
-        let max_cap = eff_uncapped_ms_max.unwrap_or(rules::MAX_MOVE_SPEED);
-        if mod_flags.haste_rune {
-            scaled_ms
-                .max(rules::MAX_MOVE_SPEED)
-                .min(max_cap.max(rules::MAX_MOVE_SPEED))
-        } else if let Some(min_haste) = eff_unslowable_haste {
-            scaled_ms.max(min_haste).min(max_cap.max(min_haste))
-        } else {
-            scaled_ms.clamp(rules::MIN_MOVE_SPEED, max_cap)
-        }
+        carried.melee_range
     };
-    let move_speed = Fixed::from_int(final_ms);
+    let attack_range = (base_range
+        + Fixed::from_int(carried_range + tal_range + active.attack_range))
+    .max(Fixed::ZERO);
+    let courier_growth = if kind == UnitKind::Courier {
+        i32::from(level.saturating_sub(1)) * rules::COURIER_MOVE_SPEED_PER_LEVEL
+    } else {
+        0
+    };
+    let base_ms = if hero_id.is_some() {
+        base_ms_s2.max(unit_def.map_or(0, |unit| unit.move_speed))
+    } else {
+        base_ms_s2
+    };
+    let base_ms = base_ms.saturating_add(courier_growth);
+    let move_speed = active.movement_speed(
+        base_ms,
+        stream_speed,
+        &carried,
+        tal_ms,
+        tal_slow_resist,
+        unit_def.is_some_and(|unit| unit.unbounded_pace),
+    );
 
     // 7. Vision & True Sight Radius.
     let night_bonus = if is_night {
         carried.night_vision
             + tal_night_vision
-            + if upgrades.moon_shard {
+            + if upgrades.moon_shard && !is_illusion {
                 bota_core::MOON_SHARD_CONSUMED_NIGHT_VISION
             } else {
                 0
@@ -2178,38 +2793,40 @@ pub(crate) fn compute_hero_derived_stats(
     } else {
         0
     };
-    let mut vision_int = base_vision_s2.saturating_add(night_bonus).max(0);
+    let mut vision_int = base_vision_s2
+        .saturating_add(night_bonus + active.vision)
+        .max(0);
     if carried.vision_reduce_pct != 0 {
         let keep = (100 - carried.vision_reduce_pct).clamp(0, 100);
         vision_int = (i64::from(vision_int) * i64::from(keep) / 100) as i32;
     }
-    if mod_flags.ravens_veil_blind || effects.iter().any(|e| e.id == EffectId::RAVENS_VEIL_BLIND) {
+    if mod_flags.ravens_veil_blind || active.ravens_blind {
         // Matches `bota_server/src/game/systems/kez.rs::RAVENS_VEIL_VISION_PCT` (50%).
         vision_int = (i64::from(vision_int) * 50 / 100) as i32;
     }
-    if mod_flags.nightmare_blind || effects.iter().any(|e| e.id == EffectId::BANE_NIGHTMARE) {
+    if mod_flags.nightmare_blind || active.nightmare {
         vision_int = vision_int.min(200);
     }
     if mod_flags.reflection_illusion {
         vision_int = 0;
     }
     let vision_radius = Fixed::from_int(vision_int.max(0));
-    let true_sight_radius = Fixed::from_int(if has_active_gem { 900 } else { 0 });
+    let true_sight_radius = Fixed::from_int(if has_active_gem { 900 } else { base_true_sight });
 
     // 8. Cast Rates `(cooldown_rate_bp, mana_cost_rate_bp)` when non-nominal.
     let mut cd_cut_bp = carried.cooldown_cut_bp;
     if tal_cdr_pct > 0 {
         cd_cut_bp = bota_core::diminishing_both(cd_cut_bp, tal_cdr_pct * 100);
     }
-    if eff_cdr_bp > 0 {
-        cd_cut_bp = bota_core::diminishing_both(cd_cut_bp, eff_cdr_bp);
+    if active.cooldown_cut > 0 {
+        cd_cut_bp = bota_core::diminishing_both(cd_cut_bp, active.cooldown_cut);
     }
     let mut mana_cut_bp = carried.mana_cost_cut_bp;
     if tal_mana_cut_pct > 0 {
         mana_cut_bp = bota_core::diminishing_both(mana_cut_bp, tal_mana_cut_pct * 100);
     }
-    if eff_mana_cut_bp > 0 {
-        mana_cut_bp = bota_core::diminishing_both(mana_cut_bp, eff_mana_cut_bp);
+    if active.mana_cut > 0 {
+        mana_cut_bp = bota_core::diminishing_both(mana_cut_bp, active.mana_cut);
     }
     let cd_rate_bp = rules::NOMINAL_BP
         .saturating_sub(cd_cut_bp)
@@ -2220,7 +2837,8 @@ pub(crate) fn compute_hero_derived_stats(
     let cast_rates = (cd_rate_bp != rules::NOMINAL_BP || mana_rate_bp != rules::NOMINAL_BP)
         .then_some((cd_rate_bp, mana_rate_bp));
 
-    DerivedHeroStats {
+    DerivedStats {
+        attack_range,
         attributes,
         armor,
         attack_speed,
@@ -2234,7 +2852,7 @@ pub(crate) fn compute_hero_derived_stats(
         vision_radius,
         true_sight_radius,
         cast_rates,
-        slowed: eff_slow_applied || mod_flags.has_slow,
+        slowed: active.pace_slow < 0 || mod_flags.has_slow,
     }
 }
 
@@ -2758,6 +3376,65 @@ fn layout_kez_hud(
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compute_hero_derived_stats(
+    body: impl Into<DerivedUnit>,
+    is_ranged: bool,
+    is_illusion: bool,
+    is_night: bool,
+    attributes: Attributes,
+    base_armor_s2: Option<f32>,
+    base_mr_pct_s2: Option<f32>,
+    base_ms_s2: i32,
+    base_vision_s2: i32,
+    bat_s2: Option<f32>,
+    items: &[Option<ItemView>],
+    neutral: Option<NeutralEquipmentView>,
+    talents: Option<Talents>,
+    upgrades: HeroUpgrades,
+    mut mod_flags: UnitModifierFlags,
+    effects: &[EffectView],
+) -> DerivedStats {
+    mod_flags.upgrades = upgrades;
+    let modifiers: Vec<_> = effects
+        .iter()
+        .filter_map(|effect| {
+            Some(StatModifier {
+                name: bota_core::effect_def(effect.id)?.key,
+                stacks: effect.stacks.unwrap_or(0),
+                ticks_left: effect.ticks_left,
+                ticks_total: effect.ticks_total,
+                ..StatModifier::default()
+            })
+        })
+        .collect();
+    compute_derived_stats(
+        StatInputs {
+            body: body.into(),
+            level: 1,
+            is_ranged,
+            is_illusion,
+            is_night,
+            attributes,
+            base_armor_s2,
+            base_mr_pct_s2,
+            base_ms_s2,
+            base_range: Fixed::ZERO,
+            base_vision_s2,
+            base_true_sight: 0,
+            bat_s2,
+            items,
+            neutral,
+            talents,
+            abilities: &[],
+            mod_flags,
+            stream_speed: 0,
+        },
+        &modifiers,
+    )
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -3145,6 +3822,181 @@ mod tests {
         );
     }
 
+    fn stat_inputs<'a>(body: DerivedUnit) -> StatInputs<'a> {
+        StatInputs {
+            body,
+            level: 1,
+            is_ranged: false,
+            is_illusion: false,
+            is_night: false,
+            attributes: Attributes::ZERO,
+            base_armor_s2: Some(0.0),
+            base_mr_pct_s2: Some(0.0),
+            base_ms_s2: 325,
+            base_range: Fixed::ZERO,
+            base_vision_s2: 1800,
+            base_true_sight: 0,
+            bat_s2: Some(1.7),
+            items: &[],
+            neutral: None,
+            talents: None,
+            abilities: &[],
+            mod_flags: UnitModifierFlags::default(),
+            stream_speed: 0,
+        }
+    }
+
+    #[test]
+    fn lane_creep_under_kobold_speed_aura_gains_twelve_percent_movement_speed() {
+        let inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::CreepMelee,
+            def: Some(&bota_core::MELEE_CREEP),
+        });
+        let aura = StatModifier {
+            name: "modifier_kobold_taskmaster_speed_aura_bonus",
+            level: 1,
+            ..StatModifier::default()
+        };
+        let derived = compute_derived_stats(inputs, &[aura]);
+        assert_eq!(derived.move_speed, Fixed::from_int(364));
+    }
+
+    #[test]
+    fn assault_aura_adds_armor_and_attack_speed_to_lane_creeps() {
+        let mut inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::CreepMelee,
+            def: Some(&bota_core::MELEE_CREEP),
+        });
+        inputs.base_armor_s2 = Some(2.0);
+        let aura = StatModifier {
+            name: "modifier_item_assault_positive_armor",
+            ..StatModifier::default()
+        };
+        let stats = compute_derived_stats(inputs, &[aura]);
+        assert_eq!(stats.armor, Fixed::from_int(7));
+        assert_eq!(stats.attack_speed, 130);
+    }
+
+    #[test]
+    fn pipe_aura_multiplies_lane_creep_magic_damage_taken() {
+        let mut inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::CreepMelee,
+            def: Some(&bota_core::MELEE_CREEP),
+        });
+        inputs.base_mr_pct_s2 = Some(25.0);
+        let aura = StatModifier {
+            name: "modifier_item_pipe_aura",
+            ..StatModifier::default()
+        };
+        let stats = compute_derived_stats(inputs, &[aura]);
+        assert_eq!(stats.magic_resist, Fixed::from_ratio(31, 100));
+    }
+
+    #[test]
+    fn courier_at_level_five_moves_at_330() {
+        let mut inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::Courier,
+            def: Some(&bota_core::COURIER),
+        });
+        inputs.base_ms_s2 = 290;
+        inputs.level = 5;
+        let derived = compute_derived_stats(inputs, &[]);
+        assert_eq!(derived.move_speed, Fixed::from_int(330));
+    }
+
+    #[test]
+    fn lina_fiery_soul_stacks_apply_fractional_speed_and_attack_speed() {
+        let mut inputs = stat_inputs(HeroId::LINA.into());
+        inputs.base_ms_s2 = 290;
+        let fiery_soul = StatModifier {
+            name: "modifier_lina_fiery_soul",
+            level: 2,
+            stacks: 7,
+            ..StatModifier::default()
+        };
+        let derived = compute_derived_stats(inputs, &[fiery_soul]);
+        assert_eq!(derived.move_speed, Fixed::from_ratio(32_045, 100));
+        assert_eq!(derived.attack_speed, 198);
+    }
+
+    #[test]
+    fn largo_speed_talent_applies_fractional_percentage_to_allies() {
+        let inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::CreepMelee,
+            def: Some(&bota_core::MELEE_CREEP),
+        });
+        let modifier = StatModifier {
+            name: "modifier_largo_song_speed_burst",
+            level: 1,
+            largo_speed_talent: true,
+            ..StatModifier::default()
+        };
+        let stats = compute_derived_stats(inputs, &[modifier]);
+        assert_eq!(stats.move_speed, Fixed::from_ratio(3926, 10));
+    }
+
+    #[test]
+    fn carried_dragon_lance_adds_build_6997_ranged_attack_range() {
+        let mut inputs = stat_inputs(HeroId::DROW_RANGER.into());
+        let items = [Some(ItemView {
+            id: ItemId::DRAGON_LANCE,
+            charges: None,
+            cooldown_left: 0,
+            mute_left: 0,
+            mode: None,
+            mana_cost: 0,
+            range: 0,
+            aim: None,
+            owner: SlotId(0),
+            selling: None,
+            dispenser: None,
+            locked: None,
+            disassembly: None,
+            rune: None,
+            expires_in: None,
+            level: 1,
+        })];
+        inputs.is_ranged = true;
+        inputs.base_range = Fixed::from_int(625);
+        inputs.items = &items;
+        let derived = compute_derived_stats(inputs, &[]);
+        assert_eq!(derived.attack_range, Fixed::from_int(755));
+    }
+
+    #[test]
+    fn learned_drow_attack_range_talent_adds_seventy_five_range() {
+        let mut inputs = stat_inputs(HeroId::DROW_RANGER.into());
+        let keys = bota_core::hero_talent_keys(HeroId::DROW_RANGER).unwrap();
+        let index = keys
+            .iter()
+            .position(|key| *key == "special_bonus_attack_range_75")
+            .unwrap();
+        inputs.talents = Some(Talents::default().with(TalentSlot(index as u8)));
+        inputs.is_ranged = true;
+        inputs.base_range = Fixed::from_int(625);
+        let derived = compute_derived_stats(inputs, &[]);
+        assert_eq!(derived.attack_range, Fixed::from_int(700));
+    }
+
+    #[test]
+    fn troll_melee_stance_uses_melee_range_and_base_attack_time() {
+        let mut inputs = stat_inputs(HeroId::TROLL_WARLORD.into());
+        let stance = [AbilityView {
+            on: true,
+            ..stub_ability(AbilityId::SWITCH_STANCE)
+        }];
+        inputs.abilities = &stance;
+        inputs.is_ranged = true;
+        inputs.base_range = Fixed::from_int(500);
+        let modifier = StatModifier {
+            name: "modifier_troll_warlord_switch_stance",
+            ..StatModifier::default()
+        };
+        let derived = compute_derived_stats(inputs, &[modifier]);
+        assert_eq!(derived.attack_range, Fixed::from_int(150));
+        assert_eq!(derived.attack_time, 1400);
+    }
+
     #[test]
     fn bat_ms_preserves_exact_milliseconds_without_30hz_quantization() {
         let derived = compute_hero_derived_stats(
@@ -3367,7 +4219,7 @@ mod tests {
             Attributes::ZERO,
             None,
             None,
-            310,
+            315,
             1800,
             None,
             &[],
@@ -3386,7 +4238,7 @@ mod tests {
 
         let gale_eff = EffectView {
             id: EffectId::VENOMANCER_VENOMOUS_GALE,
-            ticks_left: Some(150),
+            ticks_left: Some(225),
             stacks: None,
             caster: None,
             inflictor: None,
