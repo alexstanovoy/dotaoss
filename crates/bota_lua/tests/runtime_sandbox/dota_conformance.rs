@@ -442,3 +442,45 @@ fn hero_purchase_of_secret_item_fails_while_only_the_courier_is_at_the_secret_sh
         turn.bots[0].orders
     );
 }
+
+#[test]
+fn current_action_type_is_idle_once_a_move_order_is_handed_to_the_hero() {
+    // Dota reads BOT_ACTION_TYPE_MOVE_TO only on the frame of the order; from the next frame the hero walks on while
+    // the bot reads BOT_ACTION_TYPE_IDLE with no queued actions. Two queued moves drain the same way in two frames.
+    let (mut local, mut sessions) = duel(1200);
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::LINA,
+        r#"
+        local phase = 0
+        function Think()
+            local bot = GetBot()
+            phase = phase + 1
+            if phase == 1 then
+                bot:Action_MoveToLocation(bot:GetLocation() + Vector(1500, 0, 0))
+                assert(bot:GetCurrentActionType() == BOT_ACTION_TYPE_MOVE_TO, 'same frame: ' .. bot:GetCurrentActionType())
+            else
+                assert(bot:GetCurrentActionType() == BOT_ACTION_TYPE_IDLE, 'walking: ' .. bot:GetCurrentActionType())
+                assert(bot:NumQueuedActions() == 0, 'queued: ' .. bot:NumQueuedActions())
+            end
+        end
+        "#,
+    );
+    let order = lua.think(&sessions[0]).expect("order think");
+    support::assert_ran_clean(&order);
+    let orders: Vec<_> = order.bots[0]
+        .orders
+        .iter()
+        .map(|&order| sessions[0].issue(order).expect("issue"))
+        .collect();
+    let start = sessions[0].own_hero().expect("hero").pos;
+    support::step_accepted(&mut local, &mut sessions, &[&orders, &[]]);
+    support::advance_sessions(&mut local, &mut sessions, 2);
+    assert_ne!(
+        sessions[0].own_hero().expect("hero").pos,
+        start,
+        "the hero is walking"
+    );
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("walking think"));
+}
