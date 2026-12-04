@@ -834,13 +834,12 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
         .effects
         .iter()
         .find(|effect| effect.inflictor == spell);
-    // The rank-one Ice Armor slow from the shipped values, exact; movement speed is a fixed-point
-    // product, so it may differ by the last bit of rounding.
+    // Apply the rank-one Ice Armor percentage before rounding movement speed to fixed point.
     let (move_pct, attack_slow, _) = bota_core::ogre_ice_armor_slow(1);
-    let expected_move = before.0 * Fixed::from_ratio(100 + move_pct, 100);
+    let expected_move = before.0.mul_ratio(100 + move_pct, 100);
     assert!(
         slow.is_some()
-            && (after.0 - expected_move).raw.abs() <= 1
+            && after.0 == expected_move
             && after.1 == before.1 + attack_slow,
         "Ice Armor should slow ranged Drow by {move_pct}% movement and {attack_slow} attack speed on impact, got {before:?} → {after:?} and slow {slow:?}"
     );
