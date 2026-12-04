@@ -639,16 +639,12 @@ impl World {
         let Some(side) = self.team.get(entity).copied() else {
             return Some((self.pos(on)?, reach));
         };
-        // An order's mark was in sight when the order was last tended; what
-        // the unit chose itself, when the pass found it.
-        let tended = ordered.filter(|&(target, _, _)| target == on);
-        let in_sight = match tended {
-            Some(_) => self.seen_as_the_walk_began(side, on),
-            None => !self.slipped_out_of_sight(side, on),
-        };
-        if in_sight {
+        // Its mark is closed on where it stands only while its side sees it: a creep keeps the
+        // prey it has lost sight of, and then it makes for the spot it last saw it at.
+        if self.seen_as_the_walk_began(side, on) {
             return Some((self.pos(on)?, reach));
         }
+        let tended = ordered.filter(|&(target, _, _)| target == on);
         let last_seen = tended
             .map(|(_, at, _)| at)
             .or_else(|| self.seen_at_last_pass(side, on))?;

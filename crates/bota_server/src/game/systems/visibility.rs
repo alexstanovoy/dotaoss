@@ -1539,13 +1539,6 @@ impl World {
         }
     }
 
-    /// Whether an entity a side saw at the last pass had slipped out of its
-    /// sight as the walk began: blinked, teleported or carried out of it, or
-    /// faded, since.
-    pub(crate) fn slipped_out_of_sight(&self, team: Team, entity: Entity) -> bool {
-        self.can_see(team, entity) && !self.seen_as_the_walk_began(team, entity)
-    }
-
     /// Where the last sight pass showed a side an entity: the spot it stood
     /// on then, while that side saw it there.
     pub(crate) fn seen_at_last_pass(&self, team: Team, entity: Entity) -> Option<Vec2> {
