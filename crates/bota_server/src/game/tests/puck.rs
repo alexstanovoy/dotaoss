@@ -7,7 +7,31 @@ use bota_proto::{
 };
 
 use super::hero_harness::{HeroTestFixture, give_item, grant_scepter, grant_shard};
-use crate::game::{Entity, World};
+use crate::game::{Entity, Event, World, wire_id};
+use bota_proto::{EventKind, Inflictor};
+
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every health loss `target` suffered in `events`, as `(inflictor, amount)`.
+fn losses_of(events: &[Event], target: Entity) -> Vec<(Option<Inflictor>, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor,
+                ..
+            } if on == wire_id(target) => Some((inflictor, amount)),
+            _ => None,
+        })
+        .collect()
+}
 
 fn set_puck_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
     let skills: Vec<u8> = f
@@ -59,7 +83,7 @@ fn puck_spawn_stats_and_puckish_innate() {
     set_puck_skills(&mut f, 15, 0, 0, 4, 0);
     f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(300);
     f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(100);
-    let hp_before = f.hp(f.hero);
+    let max_hp = f.max_hp(f.hero);
     let mp_before = f.world.mana.get(f.hero).unwrap().mana.to_int();
 
     f.world.spawn_spell_projectile(
@@ -79,16 +103,29 @@ fn puck_spawn_stats_and_puckish_innate() {
     );
     let e_slot = slot_of(&f.world, f.hero, Ab::PHASE_SHIFT);
     f.cast(0, e_slot, Target::None);
-    f.step(2);
-    // Dodging a spell restores 3% * 3 = 9% of max HP and max Mana.
-    assert!(
-        f.hp(f.hero) > hp_before + Fixed::from_int(40),
-        "Puckish must restore HP when disjointing a spell projectile"
-    );
+    let events = run(&mut f, 2);
+    let hero_id = crate::game::wire_id(f.hero);
+    let mends: Vec<(i32, i32)> = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Healed {
+                target,
+                amount,
+                mana,
+                inflictor: Some(Inflictor::Ability(Ab::PUCKISH)),
+                ..
+            } if target == hero_id => Some((amount, mana)),
+            _ => None,
+        })
+        .collect();
+    // 9% of the 1200 max HP is 108. Held for W0: 9% of the 987 max Mana is the fractional 88.83.
+    assert_eq!(max_hp, Fixed::from_int(1200));
+    assert_eq!(mends.iter().map(|mend| mend.0).collect::<Vec<_>>(), [108]);
     assert!(
         f.world.mana.get(f.hero).unwrap().mana.to_int() > mp_before + 20,
         "Puckish must restore Mana when disjointing a spell projectile"
     );
+    // Dodging a spell restores 3% * 3 = 9% of max HP and max Mana.
 }
 
 #[test]
@@ -100,11 +137,12 @@ fn illusory_orb_and_ethereal_jaunt_damage_and_root_lock() {
     let q_slot = slot_of(&f.world, f.hero, Ab::ILLUSORY_ORB);
     let d_slot = slot_of(&f.world, f.hero, Ab::ETHEREAL_JAUNT);
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
 
     f.cast(0, q_slot, Target::Pos(foe_pos));
+    let hp_before = f.hp(f.foe);
     f.step(20);
     assert!(f.world.latest_illusory_orb(f.hero).is_some());
+    // Held for W0: 280 + 35 (L10R) through Pudge's 27% is the fractional 229.95.
     assert!(
         f.hp(f.foe) < hp_before - Fixed::from_int(200),
         "L4 + L10R Illusory Orb must deal Magical damage along its path"
@@ -129,8 +167,10 @@ fn illusory_orb_and_ethereal_jaunt_damage_and_root_lock() {
     f.cast(0, d_slot, Target::None);
     f.step(2);
     assert!(f.world.latest_illusory_orb(f.hero).is_none());
-    assert!(
-        f.pos(f.hero).within(orb_pos_now, Fixed::from_int(80)),
+    // The cast takes effect on the next tick, by when the orb has moved 750 / 30 = 25 along x.
+    assert_eq!(
+        f.pos(f.hero),
+        orb_pos_now + Vec2::from_ints(25, 0),
         "Ethereal Jaunt must teleport Puck to orb position (was {orb_pos:?})"
     );
 }
@@ -154,22 +194,23 @@ fn waning_rift_blink_damage_silence_bkb_and_talents() {
     );
     f.use_item(2, 0, Target::None);
     assert!(f.world.is_debuff_immune(immune));
-    let immune_hp = f.hp(immune);
 
     let w_slot = slot_of(&f.world, f.hero, Ab::WANING_RIFT);
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
     let cd_expected = f.world.ability_cooldown(f.hero, Ab::WANING_RIFT, 4);
     // L4 (12s) - 2s talent = 10s = 300 ticks.
     assert_eq!(cd_expected, 300);
 
     f.cast(0, w_slot, Target::Pos(foe_pos));
+    let immune_hp = f.hp(immune);
+    let hp_before = f.hp(f.foe);
     f.step(6);
     assert!(
         f.pos(f.hero).within(foe_pos, Fixed::from_int(80)),
         "L25L Waning Rift must blink up to 700u to foe"
     );
     assert!(f.has_effect(f.foe, Ef::SILENCED));
+    // Held for W0: 240 + 60 (L15L) through the 27% is the fractional 219.
     assert!(f.hp(f.foe) < hp_before - Fixed::from_int(200));
     assert!(f.hp(immune) < immune_hp, "BKB permits Magical damage");
     assert!(f.has_effect(immune, Ef::SILENCED), "the debuff is stored");
@@ -188,16 +229,21 @@ fn phase_shift_banish_cancel_and_shard_attacks() {
     f.world.transform.get_mut(out_of_range).unwrap().pos = outside;
     assert!(!f.pos(f.hero).within(f.pos(out_of_range), reach));
     let distant_hp = f.hp(out_of_range);
-    let foe_hp_before = f.hp(f.foe);
 
     f.cast(0, e_slot, Target::None);
-    f.step(4);
+    let events = run(&mut f, 4);
     assert!(f.has_effect(f.hero, Ef::PHASE_SHIFT));
     assert!(f.world.is_out_of_world(f.hero));
     assert!(!f.world.phased(f.hero));
     assert_eq!(f.hp(out_of_range), distant_hp);
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
+    // Held for W0: shard_bonus_damage 20 Magical through Pudge's 27% is the fractional 14.6.
+    let strikes = losses_of(&events, f.foe);
+    assert_eq!(
+        strikes
+            .iter()
+            .filter(|loss| loss.0 == Some(Inflictor::Ability(Ab::PHASE_SHIFT)))
+            .count(),
+        1,
         "Shard Phase Shift must launch instant attack at nearby enemy"
     );
 
@@ -253,44 +299,50 @@ fn dream_coil_leash_break_scepter_rapid_fire_talents_and_reset() {
 
     let r_slot = slot_of(&f.world, f.hero, Ab::DREAM_COIL);
     let foe_pos = f.pos(f.foe);
-    let hp_before = f.hp(f.foe);
 
     f.cast(0, r_slot, Target::Pos(foe_pos));
-    f.step(6);
+    let events = run(&mut f, 6);
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL));
     assert!(f.world.leashed(f.foe));
-    assert!(
-        f.hp(f.foe) < hp_before - Fixed::from_int(300),
+    // Held for W0: L3 325 + 200 (L20L) through the L25 foe's magic resistance is fractional.
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .filter(|loss| loss.0 == Some(Inflictor::Ability(Ab::DREAM_COIL)))
+            .count(),
+        1,
         "initial Dream Coil damage must land"
     );
 
     // Scepter rapid fire attacks the tethered foe at Puck's attack cadence.
-    let hp_after_init = f.hp(f.foe);
-    f.step(40);
+    let events = run(&mut f, 40);
     assert!(
-        f.hp(f.foe) < hp_after_init,
+        !losses_of(&events, f.foe).is_empty(),
         "Scepter Dream Coil must rapidly attack tethered enemy"
     );
 
     // Moving foe past 600u break radius triggers break damage and stun.
-    let hp_pre_break = f.hp(f.foe);
     f.world.transform.get_mut(f.foe).unwrap().pos = Vec2 {
         x: foe_pos.x + Fixed::from_int(700),
         y: foe_pos.y,
     };
-    f.step(3);
+    let events = run(&mut f, 3);
     assert!(!f.has_effect(f.foe, Ef::DREAM_COIL));
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL_BREAK_STUN));
-    assert!(
-        f.hp(f.foe) < hp_pre_break - Fixed::from_int(350),
-        "Breaking Dream Coil must deal heavy Magical break damage"
+    // Held for W0: coil_break_damage 400 + 200 through the same magic resistance is fractional.
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .filter(|loss| loss.0 == Some(Inflictor::Ability(Ab::DREAM_COIL)))
+            .count(),
+        1,
+        "Breaking Dream Coil must deal Magical break damage"
     );
 
-    let hp_after_snap = f.hp(f.foe);
-    f.step(38);
+    let events = run(&mut f, 38);
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL_BREAK_STUN));
     assert!(
-        f.hp(f.foe) < hp_after_snap,
+        !losses_of(&events, f.foe).is_empty(),
         "rapid fire continues through the break stun"
     );
 
@@ -326,9 +378,16 @@ fn illusory_orb_leaves_vision_at_its_cast_point() {
         f.world
             .cast_illusory_orb(f.hero, 0, Target::Pos(from + Vec2::from_ints(800, 0)),)
     );
-    assert!(f.world.fow_viewers.iter().any(|sight| {
-        sight.side == Team::Radiant && sight.at == from && sight.until > f.world.tick
-    }));
+    // vision_duration 2.5s = 75 ticks from the cast tick 0.
+    assert_eq!(
+        f.world
+            .fow_viewers
+            .iter()
+            .filter(|sight| sight.side == Team::Radiant && sight.at == from)
+            .map(|sight| sight.until)
+            .collect::<Vec<_>>(),
+        [75]
+    );
 }
 
 #[test]
@@ -361,6 +420,7 @@ fn orb_vector_bends_and_pulses_and_leaves_team_vision() {
             target.magic_resist_bp,
         )
     });
+    // Dota: 280 * 0.73 = 204.4 and 8.4 * 0.73 = 6.1 (bota truncates the pulse to 8 first: 5).
     assert_eq!(damage, expected, "one impact and a separate 3% pulse");
     assert!(
         f.pos(f.world.latest_illusory_orb(f.hero).expect("in-flight orb"))
@@ -378,7 +438,7 @@ fn orb_vector_bends_and_pulses_and_leaves_team_vision() {
         .expect("vision trail after Jaunt");
     assert_eq!(trail.side, Team::Radiant);
     assert_eq!(trail.radius, 450);
-    assert!(trail.until > f.world.tick + 70);
+    assert_eq!(trail.until, f.world.tick + 75, "2.5s of vision after Jaunt");
 
     f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(slot)].cooldown = 0;
     f.world.fill_pools(f.hero);
@@ -431,6 +491,7 @@ fn puckish_uses_projectile_striker_and_team_at_launch() {
     f.world.perform_instant_attack(attack(f.foe));
     f.world.set_team(f.foe, Team::Radiant);
     f.world.disjoint(f.hero);
+    // Held for W0: 3% of Puck's 540 max HP is the fractional 16.2.
     assert!(f.hp(f.hero) > Fixed::from_int(300));
 }
 
@@ -493,8 +554,8 @@ fn scepter_coil_on_the_foe() -> HeroTestFixture {
     f
 }
 
-/// What the foe loses over two seconds while the coil holds and Puck wears `kind`.
-fn coil_hp_after(f: &mut HeroTestFixture, kind: Mk) -> Fixed {
+/// The blows the foe takes over two seconds while the coil holds and Puck wears `kind`.
+fn coil_blows_after(f: &mut HeroTestFixture, kind: Mk) -> usize {
     f.world.put_modifier(
         f.hero,
         crate::game::Modifier::new(kind, Some(f.foe), None, Some(200)),
@@ -502,23 +563,24 @@ fn coil_hp_after(f: &mut HeroTestFixture, kind: Mk) -> Fixed {
     f.world.refresh_stats();
     // A plain attack already flying lands first; the coil's own attacks are instant.
     f.step(30);
-    let before = f.hp(f.foe);
-    f.step(60);
+    let events = run(f, 60);
     assert!(f.has_effect(f.foe, Ef::DREAM_COIL), "the coil still holds");
-    before - f.hp(f.foe)
+    let foe = f.foe;
+    let blows = losses_of(&events, foe);
+    blows.len()
 }
 
 /// Build 6997 keeps the Scepter attack cadence through disarm and stun.
 #[test]
 fn scepter_dream_coil_keeps_attacking_while_puck_is_disarmed() {
     let mut f = scepter_coil_on_the_foe();
-    let lost = coil_hp_after(&mut f, Mk::Disarmed);
-    assert!(lost > Fixed::ZERO, "the coil did not attack: {lost:?}");
+    let blows = coil_blows_after(&mut f, Mk::Disarmed);
+    assert!(blows > 0, "the coil did not attack");
 }
 
 #[test]
 fn scepter_dream_coil_keeps_attacking_while_puck_is_stunned() {
     let mut f = scepter_coil_on_the_foe();
-    let lost = coil_hp_after(&mut f, Mk::Stunned);
-    assert!(lost > Fixed::ZERO, "the coil did not attack: {lost:?}");
+    let blows = coil_blows_after(&mut f, Mk::Stunned);
+    assert!(blows > 0, "the coil did not attack");
 }

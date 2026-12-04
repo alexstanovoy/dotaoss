@@ -50,6 +50,27 @@ fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
     world.refresh_stats();
 }
 
+/// Every blow landed over `ticks`, as (who took it, amount after armor and resistance).
+fn step_damage(f: &mut HeroTestFixture, ticks: u32) -> Vec<(bota_proto::EntityId, i32)> {
+    let mut blows = Vec::new();
+    for _ in 0..ticks {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind() {
+                blows.push((target, amount));
+            }
+        }
+    }
+    blows
+}
+
+fn taken_by(blows: &[(bota_proto::EntityId, i32)], unit: Entity) -> Vec<i32> {
+    blows
+        .iter()
+        .filter(|(target, _)| *target == wire_id(unit))
+        .map(|(_, amount)| *amount)
+        .collect()
+}
+
 fn reset_cd_and_fill(f: &mut HeroTestFixture) {
     let hero = f.hero;
     if let Some(book) = f.world.abilities.get_mut(hero) {
@@ -175,12 +196,13 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
     );
 
     // Enemy target: deals self-damage, enemy Magical damage + slow.
-    let self_hp_before = f.hp(f.hero);
     let foe_hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(25);
-    assert!(
-        f.hp(f.hero) < self_hp_before,
+    let blows = step_damage(&mut f, 25);
+    // 40% of the 320 damage/heal at level 4 comes off Abaddon as it is.
+    assert_eq!(
+        taken_by(&blows, f.hero),
+        [128],
         "Mist Coil must deal self-damage to caster"
     );
     assert!(
@@ -204,17 +226,21 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
     reset_cd_and_fill(&mut f);
     f.cast(0, q_slot, Target::Unit(wire_id(ally)));
     f.step(20);
-    assert!(
-        f.hp(ally) > Fixed::from_int(100),
-        "Mist Coil must heal ally"
+    // A creep also regenerates 0.5 HP a second: well under one HP over this window.
+    assert_eq!(
+        f.hp(ally).to_int(),
+        100 + 320,
+        "Mist Coil must heal ally for 320"
     );
     assert!(
         f.world.has_effect(ally, EffectId::MIST_COIL_ALLY_BUFF),
         "Mist Coil must grant ally +60% MS buff"
     );
-    assert!(
-        stats_of(&f.world, ally).move_speed > ally_base_ms,
-        "Mist Coil ally buff must increase move speed"
+    assert_eq!(ally_base_ms, Fixed::from_int(325));
+    assert_eq!(
+        stats_of(&f.world, ally).move_speed,
+        Fixed::from_int(520),
+        "Mist Coil ally buff must add 60% move speed"
     );
 
     // L10L talent (`special_bonus_unique_abaddon_7`, slot 0) adds +125 Mist Coil cast range (625 -> 750).
@@ -267,12 +293,25 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
         foe_pos + Vec2::from_ints(150, 0),
     );
     f.world.health.get_mut(nearby_ally).expect("hp").hp = Fixed::from_int(100);
-    let extra_hp_before = f.hp(extra_foe);
     reset_cd_and_fill(&mut f);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
     let events: Vec<_> = (0..25).flat_map(|_| f.world.step()).collect();
-    assert!(
-        f.hp(extra_foe) < extra_hp_before,
+    let coil_on_creep: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::MIST_COIL)),
+                ..
+            } if target == wire_id(extra_foe) => Some(amount),
+            _ => None,
+        })
+        .collect();
+    // A creep resists no magic: the whole 320.
+    assert_eq!(
+        coil_on_creep,
+        [320],
         "Scepter Mist Coil must hit secondary enemies in 400 AoE"
     );
     assert!(
@@ -296,9 +335,20 @@ fn mist_coil_damages_enemy_heals_ally_denies_self_and_scepter_aoe_attack() {
     reset_cd_and_fill(&mut f);
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(50);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(12);
-    assert!(
-        f.world.alive(f.hero) && f.hp(f.hero) >= Fixed::from_int(1),
+    // The tick the self-cost lands it is spared at 1 HP.
+    let mut hp_after_self_cost = None;
+    for _ in 0..12 {
+        let hurt = step_damage(&mut f, 1)
+            .iter()
+            .any(|(target, _)| *target == wire_id(f.hero));
+        if hurt && hp_after_self_cost.is_none() {
+            hp_after_self_cost = Some(f.hp(f.hero).to_int());
+        }
+    }
+    assert!(f.world.alive(f.hero), "Mist Coil cannot kill Abaddon");
+    assert_eq!(
+        hp_after_self_cost,
+        Some(1),
         "Mist Coil self-cost must spare Abaddon at 1 HP (cannot self-kill)"
     );
 }
@@ -422,16 +472,19 @@ fn curse_of_avernus_slows_dots_grants_ally_as_and_respects_break() {
         f.world.has_effect(f.foe, EffectId::CURSE_OF_AVERNUS_DEBUFF),
         "Curse of Avernus must apply debuff on attack"
     );
-    assert!(
-        stats_of(&f.world, f.foe).move_speed < base_ms,
-        "Curse of Avernus must slow enemy"
+    assert_eq!(base_ms, Fixed::from_int(280));
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        Fixed::from_int(210),
+        "Curse of Avernus must slow enemy by 25%"
     );
     assert!(
         f.world.has_effect(f.hero, EffectId::CURSE_OF_AVERNUS_BUFF),
         "Curse of Avernus must grant attack speed buff to Abaddon"
     );
-    assert!(
-        stats_of(&f.world, f.hero).attack_speed >= base_as + Fixed::from_int(45),
+    assert_eq!(
+        stats_of(&f.world, f.hero).attack_speed,
+        base_as + Fixed::from_int(45),
         "Abaddon self AS bonus at L4 must be +45"
     );
 
@@ -453,8 +506,9 @@ fn curse_of_avernus_slows_dots_grants_ally_as_and_respects_break() {
     let ally_base_as = stats_of(&f.world, ally).attack_speed;
     f.world.on_attack_landed_abaddon(ally, f.foe);
     f.step(1);
-    assert!(
-        stats_of(&f.world, ally).attack_speed >= ally_base_as + Fixed::from_int(30),
+    assert_eq!(
+        stats_of(&f.world, ally).attack_speed,
+        ally_base_as + Fixed::from_int(30),
         "Ally attacking cursed target must gain +30 AS"
     );
 
@@ -539,10 +593,11 @@ fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_break
         rules::NOMINAL_BP,
     ));
     f.step(1);
-    assert!(
-        f.hp(f.hero) >= Fixed::from_int(695),
-        "Borrowed Time must heal full 500 damage even when > current HP (got {})",
-        f.hp(f.hero).to_int()
+    // 200 + 500; Abaddon's own regeneration adds a fraction of an HP in this tick.
+    assert_eq!(
+        f.hp(f.hero).to_int(),
+        700,
+        "Borrowed Time must heal full 500 damage even when > current HP"
     );
     assert!(
         f.world.has_effect(f.hero, EffectId::APHOTIC_SHIELD),
@@ -567,8 +622,9 @@ fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_break
         f.world.has_effect(f.hero, EffectId::BORROWED_TIME),
         "Borrowed Time must auto-trigger when damage drops HP below 400"
     );
-    assert!(
-        f.hp(f.hero) >= Fixed::from_int(545),
+    assert_eq!(
+        f.hp(f.hero).to_int(),
+        550,
         "Auto-triggered Borrowed Time must convert the triggering hit to healing"
     );
 
@@ -595,8 +651,9 @@ fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_break
         !f.world.has_effect(f.hero, EffectId::BORROWED_TIME),
         "Break must prevent Borrowed Time passive auto-trigger"
     );
-    assert!(
-        f.hp(f.hero) < Fixed::from_int(360),
+    assert_eq!(
+        f.hp(f.hero).to_int(),
+        350,
         "Broken Abaddon must take full damage below 400 HP"
     );
 }
@@ -698,7 +755,11 @@ fn borrowed_time_heals_without_spending_aeon_disk() {
     f.step(1);
     assert!(!f.wears(f.hero, ModifierKind::ComboBreaker));
     assert!(!f.world.owes_wait(f.hero, bota_proto::ItemId::AEON_DISK));
-    assert!(f.hp(f.hero) > hp);
+    assert_eq!(
+        f.hp(f.hero).to_int(),
+        hp.to_int() + 300,
+        "the 300 blow heals 300"
+    );
 }
 
 /// Borrowed Time turns a blow into healing however big it is: one past what a

@@ -6,7 +6,40 @@ use bota_proto::{
 };
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep, stats_of};
-use crate::game::{Entity, Modifier, World};
+use crate::game::{Entity, Event, Modifier, World, wire_id};
+use bota_proto::{EventKind, Inflictor};
+
+/// Float rounding of a Q16.16 result is the only slack: 1e-3.
+#[track_caller]
+fn assert_fixed(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual - expected).abs() <= Fixed::from_ratio(1, 1000),
+        "{what}: {actual:?} != {expected:?}"
+    );
+}
+
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every health loss `target` suffered in `events`, as `(inflictor, amount)`.
+fn losses_of(events: &[Event], target: Entity) -> Vec<(Option<Inflictor>, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor,
+                ..
+            } if on == wire_id(target) => Some((inflictor, amount)),
+            _ => None,
+        })
+        .collect()
+}
 
 fn mars_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::MARS, enemy_offset)
@@ -65,7 +98,6 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
     f.cast(0, r_slot, Target::Pos(mars_pos));
     f.step(15);
 
-    let hp_before = f.hp(f.foe);
     let foe_pos = f.pos(f.foe);
     f.cast(
         0,
@@ -75,10 +107,19 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
             y: foe_pos.y,
         }),
     );
-    f.step(20);
+    let events = run(&mut f, 20);
 
-    assert!(
-        f.hp(f.foe) < hp_before,
+    // Held for W0: L4 Spear 325 and L3 Arena spears 260 through Pudge's 27% are fractional
+    // (237.25 and 189.8); the order of the two hits is the rule.
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .map(|loss| loss.0)
+            .collect::<Vec<_>>(),
+        [
+            Some(Inflictor::Ability(AbilityId::MARS_SPEAR)),
+            Some(Inflictor::Ability(AbilityId::ARENA_OF_BLOOD))
+        ],
         "Spear of Mars must damage enemy hero"
     );
     assert!(
@@ -112,7 +153,6 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
         ),
     );
     f.world.refresh_stats();
-    let hp_bkb = f.hp(f.foe);
     let pos_bkb = f.pos(f.foe);
     f.cast(
         0,
@@ -122,9 +162,14 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
             y: pos_bkb.y,
         }),
     );
-    f.step(20);
-    assert!(
-        f.hp(f.foe) < hp_bkb,
+    let events = run(&mut f, 20);
+    // Held for W0: 325 through the immune target's magic resistance is fractional.
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .map(|loss| loss.0)
+            .collect::<Vec<_>>(),
+        [Some(Inflictor::Ability(AbilityId::MARS_SPEAR))],
         "7.42 Spear of Mars magical damage must hit BKB'd target"
     );
     assert!(
@@ -155,7 +200,6 @@ fn spear_of_mars_shard_double_skewer_and_burning_trail() {
             y: mars_pos.y + Fixed::from_int(140),
         },
     );
-    let creep_hp_before = f.hp(creep_in_trail);
 
     let q_slot = slot_of(&f.world, f.hero, AbilityId::MARS_SPEAR);
     f.cast(
@@ -166,15 +210,25 @@ fn spear_of_mars_shard_double_skewer_and_burning_trail() {
             y: foe_pos.y,
         }),
     );
-    f.step(35);
+    let events = run(&mut f, 35);
 
     assert!(
         !f.world.owned_effects.records.ground_zones.is_empty(),
         "Shard Spear of Mars must spawn burning trail GroundZones"
     );
+    // Spear 325 lands first on the creep (no magic resistance); the trail then burns shard_dps 40
+    // every 0.5s as 20 a beat. How many beats fit in the window is the trail's clock, not data.
+    let creep_losses = losses_of(&events, creep_in_trail);
+    assert_eq!(creep_losses[0].1, 325);
+    assert!(creep_losses.len() > 1, "the trail burns the creep");
     assert!(
-        f.hp(creep_in_trail) < creep_hp_before,
-        "Shard burning trail must damage enemies standing in it"
+        creep_losses[1..].iter().all(|loss| loss.1 == 20),
+        "{creep_losses:?}"
+    );
+    // Held for W0: the foe's 237.25 spear and 14.6 beats are fractional.
+    assert!(
+        losses_of(&events, f.foe).len() > 1,
+        "the trail burns the foe"
     );
     assert!(
         f.has_effect(creep_in_trail, EffectId::MARS_SPEAR_BURN),
@@ -214,11 +268,11 @@ fn assert_mars_trail_damages_debuff_immune_enemy(f: &mut HeroTestFixture, mars_p
         ),
     );
     f.world.refresh_stats();
-    let bkb_hp_before = f.hp(bkb_foe);
     let bkb_ms_before = stats_of(&f.world, bkb_foe).move_speed;
-    f.step(20);
+    let events = run(f, 20);
+    // Held for W0: a 20 beat through the immune Lion's magic resistance is fractional.
     assert!(
-        f.hp(bkb_foe) < bkb_hp_before,
+        !losses_of(&events, bkb_foe).is_empty(),
         "7.42 Spear Shard burning trail Magical damage must hit BKB'd enemy"
     );
     assert_eq!(
@@ -257,6 +311,12 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
     f.world.refresh_stats();
 
     let mars_pos = f.pos(f.hero);
+    // Stunned, the foe stays where the knockback leaves him instead of walking back at Mars.
+    f.world.put_modifier(
+        f.foe,
+        Modifier::new(ModifierKind::Stunned, None, None, Some(600)),
+    );
+    f.world.refresh_stats();
     let foe_pos_before = f.pos(f.foe);
     let behind = spawn_creep(
         &mut f.world,
@@ -271,13 +331,16 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
 
     let w_slot = slot_of(&f.world, f.hero, AbilityId::GODS_REBUKE);
     f.cast(0, w_slot, Target::Pos(foe_pos_before));
-    f.step(15);
+    let events = run(&mut f, 40);
 
+    // Held for W0: 280% of a rolled swing plus 20, through Pudge's armor, is fractional; the
+    // swing's own roll is random.
     let dealt = (hp_foe_before - f.hp(f.foe)).to_int();
     assert!(
         dealt > 150,
         "L4 God's Rebuke (280% crit + True Strike) must land heavy damage through 100% evasion, got {dealt}"
     );
+    assert_eq!(losses_of(&events, f.foe).len(), 1);
     assert_eq!(
         f.hp(behind),
         hp_behind_before,
@@ -287,9 +350,11 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
         f.has_effect(f.foe, EffectId::MARS_GODS_REBUKE_SLOW),
         "God's Rebuke must apply 40% slow debuff"
     );
-    assert!(
-        f.pos(f.foe).x > foe_pos_before.x,
-        "God's Rebuke must knock enemy back away from Mars"
+    // Real server (oracle run F4): `knockback_distance` 150 moved Pudge exactly 150.
+    assert_eq!(
+        f.pos(f.foe),
+        foe_pos_before + Vec2::from_ints(150, 0),
+        "God's Rebuke must knock enemy back 150 away from Mars"
     );
 
     // L15 Right talent (-1.5s God's Rebuke cooldown).
@@ -385,7 +450,6 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
             matches!(h.kind, ModifierKind::Broken)
         });
     f.world.refresh_stats();
-    let ms_before = stats_of(&f.world, f.hero).move_speed.to_int();
     let facing_before = f.world.transform.get(f.hero).expect("t").facing;
     let e_slot = slot_of(&f.world, f.hero, AbilityId::BULWARK);
     f.cast(0, e_slot, Target::None);
@@ -395,9 +459,11 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
         "Bulwark toggle must activate"
     );
     assert!(f.world.disarmed(f.hero), "Active Bulwark must disarm Mars");
-    assert!(
-        stats_of(&f.world, f.hero).move_speed.to_int() < ms_before,
-        "Active Bulwark must slow Mars by 18%"
+    // 18% redirect_speed_penatly off Mars's 310.
+    assert_fixed(
+        stats_of(&f.world, f.hero).move_speed,
+        Fixed::from_ratio(2542, 10),
+        "Active Bulwark must slow Mars by 18%",
     );
     // Order Mars to walk backward; facing must stay locked!
     f.order(
@@ -445,7 +511,6 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
     );
 
     // Order trapped enemy to walk far outside the Arena; enemy must stay trapped inside and get speared!
-    let hp_before = f.hp(f.foe);
     f.order(
         1,
         Order::Move {
@@ -455,15 +520,14 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
             }),
         },
     );
-    f.step(45);
+    let events = run(&mut f, 45);
     assert!(
         f.pos(f.foe).within(center, Fixed::from_int(550)),
         "Non-BKB enemy must remain trapped inside Arena of Blood"
     );
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Arena of Blood wall spears must damage trapped enemy approaching wall"
-    );
+    let spears = losses_of(&events, f.foe);
+    assert!(!spears.is_empty(), "the wall spears the trapped enemy");
+    // Held for W0: Arena L3 spear_damage 260 through Pudge's 27% is the fractional 189.8.
 
     // P1 #6: Enemy ranged attack projectile crossing Arena wall is blocked before landing.
     let ranged_foe = f.world.spawn_hero(
@@ -495,7 +559,6 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
     // P1 #5: Scepter kill inside Arena restores 35% max HP & Mana and grants stacking +45% dmg buff.
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(200);
     f.world.mana.get_mut(f.hero).expect("mp").mana = Fixed::from_int(50);
-    let mars_hp_pre_kill = f.hp(f.hero);
     let mars_mp_pre_kill = f.world.mana.get(f.hero).expect("mp").mana;
     f.world.health.get_mut(f.foe).expect("hp").hp = Fixed::from_int(10);
     f.world.push_spell_hit(
@@ -506,13 +569,32 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
         DamageKind::Magical,
         10_000,
     );
-    f.step(2);
+    let events_kill = run(&mut f, 2);
     assert!(
         f.has_effect(f.hero, EffectId::MARS_ARENA_KILL_BUFF),
         "Scepter enemy hero kill inside Arena must grant Mars kill buff"
     );
-    assert!(
-        f.hp(f.hero) > mars_hp_pre_kill + Fixed::from_int(100),
+    let stats = stats_of(&f.world, f.hero);
+    // arena_kill_buff_heal_pct 35 of Mars's 2420 max HP: 847. Held for W0: 35% of his 1011 max
+    // Mana is the fractional 353.85.
+    let hero_id = wire_id(f.hero);
+    let heals: Vec<(i32, i32)> = events_kill
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Healed {
+                target,
+                amount,
+                mana,
+                ..
+            } if target == hero_id => Some((amount, mana)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stats.max_hp, Fixed::from_int(2420));
+    assert_eq!(stats.max_mana, Fixed::from_int(1011));
+    assert_eq!(
+        heals.iter().map(|heal| heal.0).sum::<i32>(),
+        847,
         "Scepter kill inside Arena must restore 35% max HP"
     );
     assert!(
@@ -552,9 +634,11 @@ fn dauntless_innate_regen_when_outnumbered_and_respects_break() {
         f.has_effect(f.hero, EffectId::MARS_DAUNTLESS),
         "Dauntless must activate when outnumbered by enemy heroes"
     );
-    assert!(
-        regen_1v2 > regen_1v1,
-        "Dauntless must increase HP regen when outnumbered ({regen_1v2:?} > {regen_1v1:?})"
+    // health_regen_per_enemy 50: +50% of his regeneration per extra enemy hero.
+    assert_fixed(
+        regen_1v2,
+        regen_1v1 * Fixed::from_ratio(3, 2),
+        "Dauntless must add 50% HP regen per extra enemy hero",
     );
 
     // Break suspends Dauntless.
@@ -582,12 +666,12 @@ fn mars_ability_draft_on_non_mars_body() {
     f.world.fill_pools(f.hero);
     f.world.refresh_stats();
 
-    let hp_before = f.hp(f.foe);
     let aim = f.pos(f.foe);
     f.cast(0, 0, Target::Pos(aim));
-    f.step(15);
+    let events = run(&mut f, 15);
+    assert!(!losses_of(&events, f.foe).is_empty());
     assert!(
-        f.hp(f.foe) < hp_before && f.has_effect(f.foe, EffectId::MARS_GODS_REBUKE_SLOW),
+        f.has_effect(f.foe, EffectId::MARS_GODS_REBUKE_SLOW),
         "Drafted God's Rebuke must work on a non-Mars hero body"
     );
 }
@@ -685,8 +769,9 @@ fn arena_of_blood_lets_a_glimpse_teleport_carry_its_prisoner_out() {
         f.step(1);
     }
     assert!(f.world.disruptor.glimpses.is_empty(), "the Glimpse arrives");
-    assert!(
-        f.pos(f.foe).within(outside, Fixed::from_int(20)),
+    assert_eq!(
+        f.pos(f.foe),
+        outside,
         "Glimpse returns the foe to where it stood four seconds ago"
     );
     f.step(30);
@@ -707,7 +792,7 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
     let out = center + Vec2::from_ints(1000, 0);
     f.use_item(1, blink as u8, Target::Pos(out));
     f.step(3);
-    assert!(f.pos(f.foe).within(out, Fixed::from_int(20)));
+    assert_eq!(f.pos(f.foe), out);
     f.step(20);
     assert!(
         !f.pos(f.foe).within(center, radius),
@@ -719,7 +804,7 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
     f.world.seats[1].item_clocks.clear();
     f.use_item(1, blink as u8, Target::Pos(center));
     f.step(3);
-    assert!(f.pos(f.foe).within(center, radius));
+    assert_eq!(f.pos(f.foe), center);
     f.order(
         1,
         Order::Move {

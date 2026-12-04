@@ -123,7 +123,11 @@ fn flamebreak_knockback_takes_time_and_stops_at_a_valid_landing() {
     assert_eq!(f.pos(f.foe), from);
     f.step(4);
     let during = f.pos(f.foe);
-    assert!(during.x > from.x && during.x < from.x + r::units(250));
+    // batrider_flamebreak: 250 units over knockback_duration 0.35 s, which the 30 Hz clock
+    // (10.5 ticks) runs as 11 ticks, four of them in.
+    assert_eq!(during.y, from.y);
+    let moved = (during.x - from.x).to_f32();
+    assert!((moved - 4.0 * 250.0 / 11.0).abs() < 1e-2, "{moved}");
     f.step(12);
     assert!(!f.world.push.contains(f.foe));
     assert_eq!(f.pos(f.foe), from + Vec2::from_ints(250, 0));
@@ -151,7 +155,9 @@ fn firefly_ramps_speed_and_burns_the_start_of_a_long_path_after_death() {
     );
     f.step(200);
     let midway = f.world.stats.get(f.hero).unwrap().move_speed;
-    assert!(midway > base && midway < Fixed::from_int(403));
+    // batrider_firefly movement_speed_pct_total 30 at rank 4 is reached at the end of its 15 s
+    // (450 ticks): 30 * 200 / 450 = 13.3, whole percents 13, so 310 * 1.13.
+    assert!((midway.to_f32() - 350.3).abs() < 1e-2, "{midway}");
     assert!(!f.pos(f.hero).within(start, r::units(1600)));
     f.world.kill_by_hp_removal(f.foe, f.hero);
     f.step(1);
@@ -220,10 +226,7 @@ fn lasso_pierces_immunity_tethers_two_and_consumes_linkens() {
     grant_scepter(&mut f.world, f.hero);
     let target = Target::Unit(wire_id(f.foe));
     give_item(&mut f.world, f.foe, SlotId(1), ItemId::LINKENS_SPHERE);
-    f.cast(0, 4, target);
-    f.step(15);
-    assert!(!f.has_effect(f.foe, Ef::FLAMING_LASSO));
-    assert!(
+    let linkens_cooldown = |f: &HeroTestFixture| {
         f.world
             .inventory
             .get(f.foe)
@@ -231,7 +234,23 @@ fn lasso_pierces_immunity_tethers_two_and_consumes_linkens() {
             .slots
             .iter()
             .flatten()
-            .any(|item| item.id == ItemId::LINKENS_SPHERE && item.cooldown > 0)
+            .find(|item| item.id == ItemId::LINKENS_SPHERE)
+            .expect("Linken's Sphere is still carried")
+            .cooldown
+    };
+    f.cast(0, 4, target);
+    let mut when_popped = 0;
+    for _ in 0..15 {
+        f.step(1);
+        if when_popped == 0 {
+            when_popped = linkens_cooldown(&f);
+        }
+    }
+    assert!(!f.has_effect(f.foe, Ef::FLAMING_LASSO));
+    assert_eq!(
+        when_popped,
+        14 * 30,
+        "the sphere that took the lasso waits its block_cooldown 14 s"
     );
     f.world.abilities.get_mut(f.hero).unwrap().slots[4].cooldown = 0;
     f.world.apply_ability_mod(

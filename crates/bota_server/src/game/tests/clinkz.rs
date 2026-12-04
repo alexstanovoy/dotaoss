@@ -51,7 +51,23 @@ fn clinkz_spawn_stats_and_infernal_shred_innate() {
             target: Target::Unit(foe_wire),
         },
     );
-    f.step(60);
+    let mut landed = 0;
+    for _ in 0..60 {
+        for event in f.world.step() {
+            if let bota_proto::EventKind::Damaged {
+                source: Some(source),
+                target,
+                inflictor: None,
+                kind: bota_proto::DamageKind::Physical,
+                ..
+            } = event.kind()
+                && source == wire_id(f.hero)
+                && target == foe_wire
+            {
+                landed += 1;
+            }
+        }
+    }
     assert!(f.has_effect(f.foe, Ef::CLINKZ_INFERNAL_SHRED));
     let stacks: u16 = f
         .world
@@ -68,7 +84,8 @@ fn clinkz_spawn_stats_and_infernal_shred_innate() {
             })
         })
         .unwrap_or(0);
-    assert!((3..=20).contains(&stacks));
+    // clinkz_infernal_shred: 3 stacks per hero attack, 20 at most.
+    assert_eq!(stacks, (3 * landed).min(20), "{landed} attacks landed");
 
     // Break prevents further Infernal Shred application on a fresh target.
     let foe2 = f.spawn_seated(2, Team::Dire, HeroId::SVEN, (350, 0));
@@ -110,7 +127,9 @@ fn strafe_grants_attack_speed_range_and_talents() {
     let as_talented = f.world.stats.get(f.hero).unwrap().attack_speed;
     assert_eq!(as_talented - as_before, Fixed::from_int(280));
     let cd = f.world.abilities.get(f.hero).unwrap().slots[0].cooldown;
-    assert!(cd <= 180, "L25R -9s CD should reduce 15s to 6s (got {cd})");
+    // clinkz_strafe rank 4 cooldown 15 s, minus the L25R talent's 9 s: 6 s.
+    assert_eq!(f.world.ability_cooldown(f.hero, Ab::STRAFE, 4), 180);
+    assert_eq!(cd, 180 - 2, "two ticks into the cooldown");
 }
 
 #[test]
@@ -200,7 +219,10 @@ fn searing_arrows_manual_orb_and_autocast_deal_bonus_damage() {
                 attacker.attack_speed
             ))
         );
-        assert!(f.world.mana.get(f.hero).unwrap().mana < mana_before);
+        // 10 mana for the cast (clinkz_searing_arrows), minus the second's regeneration of
+        // 0.05 per intelligence (34.2 at level 7).
+        let spent = mana_before - f.world.mana.get(f.hero).unwrap().mana;
+        assert_eq!(spent.to_int(), 8, "{spent}");
         assert!(f.world.alive(f.foe));
     }
 }
@@ -246,7 +268,10 @@ fn skeleton_walk_invis_break_spawns_archers_and_burning_barrage_army() {
     assert!(!f.world.stats.get(f.hero).unwrap().hides);
     f.step(1);
     assert!(f.world.stats.get(f.hero).unwrap().hides);
-    assert!(f.world.stats.get(f.hero).unwrap().move_speed > ms_before);
+    // clinkz_wind_walk move_speed_bonus_pct 45 at rank 3.
+    assert_eq!(ms_before, Fixed::from_int(285));
+    let walking = f.world.stats.get(f.hero).unwrap().move_speed;
+    assert!((walking.to_f32() - 413.25).abs() < 1e-3, "{walking}");
 
     // Attack breaks Skeleton Walk and spawns L3 (4) Skeleton Archers.
     f.order(
@@ -300,8 +325,8 @@ fn skeleton_walk_invis_break_spawns_archers_and_burning_barrage_army() {
         .find(|summon| summon.owner == f.hero && f.world.is_skeleton_archer(summon.entity))
         .unwrap()
         .entity;
-    assert!(f.pos(last).y > foe_pos.y + Fixed::from_int(700));
-    assert!((f.pos(last).x - foe_pos.x).abs() < Fixed::from_int(100));
+    // clinkz_burning_army range 900: the line's last archer stands 900 from where it was aimed.
+    assert_eq!(f.pos(last), foe_pos + bota_proto::Vec2::from_ints(0, 900));
 
     // ResetHero cleans up all Clinkz runtime state and summons.
     f.world.cheats = true;
@@ -343,7 +368,11 @@ fn clinkz_abilities_work_on_non_clinkz_body_in_ability_draft() {
         });
     }
     assert!(f.has_effect(f.hero, Ef::CLINKZ_STRAFE));
-    assert!(f.world.stats.get(f.hero).unwrap().attack_speed > as_before);
+    // clinkz_strafe attack_speed_bonus 240 at rank 4.
+    assert_eq!(
+        f.world.stats.get(f.hero).unwrap().attack_speed - as_before,
+        Fixed::from_int(240)
+    );
     f.step(18);
     assert!(f.world.stats.get(f.hero).unwrap().hides);
 }

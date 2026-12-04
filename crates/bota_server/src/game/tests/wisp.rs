@@ -25,18 +25,24 @@ fn wisp_l1_stats_and_equilibrium_innate_scales_with_hp_fraction() {
     assert_eq!(st_full.attributes.strength.to_int(), 19);
     assert_eq!(st_full.attributes.agility.to_int(), 14);
     assert_eq!(st_full.attributes.intelligence.to_int(), 21);
-    assert!(
-        st_full.magic_amp_bp > rules::NOMINAL_BP,
-        "at full HP, Equilibrium must grant outgoing damage amp"
+    // Equilibrium is 4 + 0.3 per hero level percent: 4.3% at level 1 (confirmed on the real
+    // 7.42a server, where 100 Pure becomes 104.3 at full health).
+    assert_eq!(
+        st_full.magic_amp_bp,
+        rules::NOMINAL_BP + 430,
+        "at full HP, Equilibrium grants its whole outgoing damage amp"
     );
+    assert_eq!(st_full.restoration_bp, rules::NOMINAL_BP);
+    assert_eq!(st_full.outgoing_ally_heal_amp_bp, 0);
 
-    let low_hp = Fixed::from_int(st_full.max_hp.to_int() / 10).max(Fixed::from_int(1));
+    let low_hp = st_full.max_hp.mul_ratio(1, 10);
     fx.world.health.get_mut(fx.hero).unwrap().hp = low_hp;
     fx.world.ensure_stats(fx.hero);
     let st_low = stats_of(&fx.world, fx.hero);
-    assert!(st_low.magic_amp_bp < st_full.magic_amp_bp);
-    assert!(st_low.restoration_bp > st_full.restoration_bp);
-    assert!(st_low.outgoing_ally_heal_amp_bp > st_full.outgoing_ally_heal_amp_bp);
+    // At 10% health the damage amp is 10% of 4.3%, the healing amps the other 90%.
+    assert_eq!(st_low.magic_amp_bp, rules::NOMINAL_BP + 43);
+    assert_eq!(st_low.restoration_bp, rules::NOMINAL_BP + 387);
+    assert_eq!(st_low.outgoing_ally_heal_amp_bp, 387);
 }
 
 #[test]
@@ -93,7 +99,13 @@ fn tether_links_matches_speed_transfers_hp_mana_slows_beam_and_breaks() {
     assert!(fx.world.is_wisp_tethered(fx.hero));
     assert!(fx.has_effect(fx.hero, EffectId::WISP_TETHER));
     assert!(fx.has_effect(ally, EffectId::WISP_TETHER_HASTE));
-    assert!(stats_of(&fx.world, ally).move_speed > ally_ms_before);
+    // The ally runs at Io's speed, 364 (real 7.42a server: 325 -> 364 for both).
+    assert_eq!(stats_of(&fx.world, ally).move_speed, Fixed::from_int(364));
+    assert_eq!(
+        stats_of(&fx.world, ally).move_speed,
+        stats_of(&fx.world, fx.hero).move_speed
+    );
+    assert_eq!(ally_ms_before, Fixed::from_int(325));
 
     let v_during = fx.world.view_full();
     let io_view_during = v_during
@@ -232,8 +244,15 @@ fn overcharge_buffs_io_and_tethered_ally_with_as_spell_amp_and_pct_regen() {
 
     assert!(fx.has_effect(fx.hero, EffectId::WISP_OVERCHARGE));
     assert!(fx.has_effect(ally, EffectId::WISP_OVERCHARGE));
-    assert!(stats_of(&fx.world, fx.hero).attack_speed > io_as_before);
-    assert!(stats_of(&fx.world, ally).attack_speed > ally_as_before);
+    // Overcharge L4 grants 110 attack speed to both.
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attack_speed,
+        io_as_before + Fixed::from_int(110)
+    );
+    assert_eq!(
+        stats_of(&fx.world, ally).attack_speed,
+        ally_as_before + Fixed::from_int(110)
+    );
     assert!(stats_of(&fx.world, ally).hp_regen > ally_regen_before);
 }
 
@@ -586,10 +605,7 @@ fn relocate_leaves_a_tethered_lane_creep_and_refuses_duelists() {
     fx.cast_hero_projected(AbilityId::WISP_RELOCATE, Target::Pos(dest));
     fx.step(35);
 
-    assert!(
-        fx.pos(fx.hero).distance_squared(dest) < origin.distance_squared(dest) / 4,
-        "Io must relocate to destination"
-    );
+    assert_eq!(fx.pos(fx.hero), dest, "Io must relocate to destination");
     assert_eq!(
         fx.pos(creep),
         creep_pos,
@@ -597,8 +613,9 @@ fn relocate_leaves_a_tethered_lane_creep_and_refuses_duelists() {
     );
 
     fx.step(365);
-    assert!(
-        fx.pos(fx.hero).distance_squared(origin) < dest.distance_squared(origin) / 4,
+    assert_eq!(
+        fx.pos(fx.hero),
+        origin,
         "Io must return to origin after 12s"
     );
     assert_eq!(
@@ -630,10 +647,7 @@ fn relocate_leaves_a_tethered_lane_creep_and_refuses_duelists() {
     fx.step(35);
 
     assert!(fx.world.in_duel(ally), "ally must remain locked in Duel");
-    assert!(
-        fx.pos(fx.hero).distance_squared(dest) < origin.distance_squared(dest) / 4,
-        "Io still relocates"
-    );
+    assert_eq!(fx.pos(fx.hero), dest, "Io still relocates");
     assert!(
         fx.pos(ally).distance_squared(origin) < dest.distance_squared(origin) / 4,
         "Duel-locked ally must not be relocated out of Duel"

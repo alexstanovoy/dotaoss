@@ -18,6 +18,29 @@ const FEAST_SLOT: u8 = 3;
 const PRESENCE_SLOT: usize = 4;
 const REQUIEM_SLOT: u8 = 5;
 
+// Shadow Fiend's numbers in Dota 7.42a (`npc_dota_hero_nevermore`), at rank one where it has ranks.
+/// `shadowraze_range` of the near, middle and far raze.
+const RAZE_DISTANCE: [i32; 3] = [200, 450, 700];
+/// `AbilityCastPoint` of a raze, 0.55 s.
+const RAZE_CAST_POINT_MS: u32 = 550;
+/// `AbilityCastPoint` of the requiem, 1.67 s.
+const REQUIEM_CAST_POINT_MS: u32 = 1_670;
+/// `AbilityManaCost` of a raze.
+const RAZE_MANA: i32 = 75;
+/// `AbilityCooldown` of a raze, 9 s.
+const RAZE_COOLDOWN_TICKS: u32 = 270;
+/// `cooldown_reduction_on_hero_hit` of the Shard, 2 s.
+const RAZE_SHARD_COOLDOWN_REDUCTION_TICKS: u32 = 60;
+/// `requiem_line_speed` 700 with the Scepter's +30%.
+const REQUIEM_SCEPTER_LINE_SPEED: i32 = 910;
+/// `presence_radius`.
+const PRESENCE_RADIUS: i32 = 1_200;
+/// What an aura leaves for half a second after its carrier is out of reach.
+const PRESENCE_LINGER_TICKS: u32 = 15;
+/// `necromastery_max_souls` and `souls_per_kill`.
+const NECRO_SOUL_CAP: u32 = 20;
+const SOULS_PER_UNIT: u32 = 1;
+
 #[test]
 fn the_kit_is_three_razes_the_feast_the_presence_and_the_requiem_with_no_slot_for_the_souls() {
     let (world, fiend, _mark) = fiend_and_a_mark(400);
@@ -44,7 +67,7 @@ fn the_necromastery_gathers_from_the_first_level_with_no_point_spent() {
     world.settle();
     assert_eq!(world.points_spent(fiend), 0, "nothing learned");
     world.bury(vec![(creep, Some(fiend))], &mut Vec::new());
-    assert_eq!(souls(&world, fiend), rules::SOULS_PER_UNIT);
+    assert_eq!(souls(&world, fiend), SOULS_PER_UNIT);
     let shown = shown(&world, Some(Team::Radiant), fiend);
     assert!(
         shown
@@ -61,7 +84,7 @@ fn the_necromastery_gathers_from_the_first_level_with_no_point_spent() {
 
 #[test]
 fn a_raze_burns_what_stands_where_it_lands_and_nothing_else() {
-    let mid = rules::RAZE_DISTANCE[1];
+    let mid = RAZE_DISTANCE[1];
     // The mark stands `apart` east, another creep `other` east; one of them
     // stands where the raze lands.
     for (case, apart, other, slot, mark_struck) in [
@@ -69,7 +92,7 @@ fn a_raze_burns_what_stands_where_it_lands_and_nothing_else() {
         (
             "one under his feet",
             50,
-            rules::RAZE_DISTANCE[2],
+            RAZE_DISTANCE[2],
             RAZE_FAR_SLOT,
             false,
         ),
@@ -82,7 +105,7 @@ fn a_raze_burns_what_stands_where_it_lands_and_nothing_else() {
         } else {
             (other, mark)
         };
-        let events = cast_through(&mut world, slot, rules::RAZE_CAST_POINT_MS);
+        let events = cast_through(&mut world, slot, RAZE_CAST_POINT_MS);
         assert!(!burns_on(&events, struck).is_empty(), "{case}: felt");
         assert!(burns_on(&events, spared).is_empty(), "{case}: spared");
     }
@@ -91,11 +114,11 @@ fn a_raze_burns_what_stands_where_it_lands_and_nothing_else() {
 #[test]
 fn whoever_sees_a_raze_in_its_cast_point_is_told_which_and_when_it_goes_off() {
     // Dota shows each raze's own animation to everyone who sees the caster.
-    let (mut world, fiend, _mark) = fiend_and_a_mark(rules::RAZE_DISTANCE[1]);
+    let (mut world, fiend, _mark) = fiend_and_a_mark(RAZE_DISTANCE[1]);
     a_creep_at(&mut world, Team::Dire, Vec2::from_ints(4600, 5000));
     world.step();
     cast(&mut world, RAZE_MID_SLOT, Target::None);
-    let point = ticks_of(rules::RAZE_CAST_POINT_MS);
+    let point = ticks_of(RAZE_CAST_POINT_MS);
     for went in 0..point {
         let told = Some(CastView {
             ability: Some(AbilityId::RAZE_MID),
@@ -129,11 +152,11 @@ fn whoever_sees_a_raze_in_its_cast_point_is_told_which_and_when_it_goes_off() {
 
 #[test]
 fn a_raze_stands_through_its_cast_point_and_lands_when_it_is_over() {
-    let (mut world, fiend, mark) = fiend_and_a_mark(rules::RAZE_DISTANCE[0]);
+    let (mut world, fiend, mark) = fiend_and_a_mark(RAZE_DISTANCE[0]);
     let stood = world.transform.get(fiend).expect("standing").pos;
     let mana = world.mana.get(fiend).expect("a pool").mana;
     cast(&mut world, RAZE_NEAR_SLOT, Target::None);
-    let point = ticks_of(rules::RAZE_CAST_POINT_MS);
+    let point = ticks_of(RAZE_CAST_POINT_MS);
     assert_eq!(point, 17, "0.55 s at thirty ticks a second, rounded up");
     for tick in 1..point {
         let events = world.step();
@@ -167,19 +190,16 @@ fn a_raze_stands_through_its_cast_point_and_lands_when_it_is_over() {
         stood,
         "a raze takes no aim, so there is nothing to walk into"
     );
-    assert_eq!(
-        cooldown(&world, fiend, RAZE_NEAR_SLOT),
-        rules::RAZE_COOLDOWN[0]
-    );
+    assert_eq!(cooldown(&world, fiend, RAZE_NEAR_SLOT), RAZE_COOLDOWN_TICKS);
     assert_eq!(
         world.mana.get(fiend).expect("a pool").mana,
-        mana - Fixed::from_int(rules::RAZE_MANA[0])
+        mana - Fixed::from_int(RAZE_MANA)
     );
 }
 
 #[test]
 fn an_order_to_the_body_in_the_cast_point_breaks_the_raze_off_with_nothing_spent() {
-    let (mut world, fiend, mark) = fiend_and_a_mark(rules::RAZE_DISTANCE[0]);
+    let (mut world, fiend, mark) = fiend_and_a_mark(RAZE_DISTANCE[0]);
     let mana = world.mana.get(fiend).expect("a pool").mana;
     cast(&mut world, RAZE_NEAR_SLOT, Target::None);
     run(&mut world, 5);
@@ -248,7 +268,7 @@ fn a_move_in_the_cast_point_lets_the_raze_land_and_walks_from_that_tick() {
     ];
     for (order, walks) in orders {
         for queue in [false, true] {
-            let (mut world, fiend, mark) = fiend_and_a_mark(rules::RAZE_DISTANCE[0]);
+            let (mut world, fiend, mark) = fiend_and_a_mark(RAZE_DISTANCE[0]);
             let (mana, stood) = (
                 world.mana.get(fiend).expect("a pool").mana,
                 world.transform.get(fiend).expect("standing").pos,
@@ -270,14 +290,20 @@ fn a_move_in_the_cast_point_lets_the_raze_land_and_walks_from_that_tick() {
                 vec![in_presence(rules::RAZE_DAMAGE[0])],
                 "{order:?}: it lands"
             );
-            assert!(
-                cooldown(&world, fiend, RAZE_NEAR_SLOT) > 0,
+            // Gone off 17 ticks after the cast, 49 of the 66 ticks ago.
+            assert_eq!(
+                cooldown(&world, fiend, RAZE_NEAR_SLOT),
+                RAZE_COOLDOWN_TICKS - 49,
                 "and is paid for"
             );
-            assert!(world.mana.get(fiend).expect("a pool").mana <= mana);
+            assert_eq!(
+                world.mana.get(fiend).expect("a pool").mana,
+                mana - Fixed::from_int(RAZE_MANA)
+                    + world.stats.get(fiend).expect("settled").mana_regen * Fixed::from_int(49)
+            );
             // The cast point has 17 - 6 ticks left; the order runs on the
             // tick it ends on, so the first step follows at once.
-            let cast_tick = ticks_of(rules::RAZE_CAST_POINT_MS) - 6;
+            let cast_tick = ticks_of(RAZE_CAST_POINT_MS) - 6;
             assert!(
                 !walks || walked_by.is_some_and(|tick| tick <= cast_tick + 1),
                 "{order:?} queue {queue}: walked from {walked_by:?}, the cast at {cast_tick}"
@@ -288,7 +314,7 @@ fn a_move_in_the_cast_point_lets_the_raze_land_and_walks_from_that_tick() {
 
 #[test]
 fn a_hold_in_the_cast_point_breaks_the_raze_off_with_nothing_spent() {
-    let (mut world, fiend, mark) = fiend_and_a_mark(rules::RAZE_DISTANCE[0]);
+    let (mut world, fiend, mark) = fiend_and_a_mark(RAZE_DISTANCE[0]);
     let mana = world.mana.get(fiend).expect("a pool").mana;
     cast(&mut world, RAZE_NEAR_SLOT, Target::None);
     run(&mut world, 5);
@@ -305,7 +331,7 @@ fn a_hold_in_the_cast_point_breaks_the_raze_off_with_nothing_spent() {
     }
     assert!(burnt.is_empty(), "the raze never goes off");
     assert_eq!(cooldown(&world, fiend, RAZE_NEAR_SLOT), 0);
-    assert!(world.mana.get(fiend).expect("a pool").mana >= mana);
+    assert_eq!(world.mana.get(fiend).expect("a pool").mana, mana);
 }
 
 /// Casts given inside a cast point go off in turn (the 2017 update): Q, W and E
@@ -320,7 +346,7 @@ fn razes_given_in_a_cast_point_go_off_in_turn_and_a_move_drops_the_waiting_ones(
         target: Target::None,
     };
     let play = |orders: &[Order]| {
-        let (mut world, fiend, _) = fiend_and_a_mark(rules::RAZE_DISTANCE[0]);
+        let (mut world, fiend, _) = fiend_and_a_mark(RAZE_DISTANCE[0]);
         world.mana.get_mut(fiend).expect("a pool").mana = Fixed::from_int(2000);
         cast(&mut world, razes[0], Target::None);
         for order in orders {
@@ -364,7 +390,7 @@ fn razes_given_in_a_cast_point_go_off_in_turn_and_a_move_drops_the_waiting_ones(
 /// runs when the disable ends.
 #[test]
 fn a_stun_in_the_cast_point_breaks_the_raze_off_and_the_waiting_move_runs_after() {
-    let (mut world, fiend, mark) = fiend_and_a_mark(rules::RAZE_DISTANCE[0]);
+    let (mut world, fiend, mark) = fiend_and_a_mark(RAZE_DISTANCE[0]);
     let (mana, stood) = (
         world.mana.get(fiend).expect("a pool").mana,
         world.transform.get(fiend).expect("standing").pos,
@@ -379,7 +405,7 @@ fn a_stun_in_the_cast_point_breaks_the_raze_off_and_the_waiting_move_runs_after(
     }
     assert!(burnt.is_empty(), "the raze never goes off");
     assert_eq!(cooldown(&world, fiend, RAZE_NEAR_SLOT), 0);
-    assert!(world.mana.get(fiend).expect("a pool").mana >= mana);
+    assert_eq!(world.mana.get(fiend).expect("a pool").mana, mana);
     assert_eq!(
         world.transform.get(fiend).expect("standing").pos,
         stood,
@@ -395,10 +421,10 @@ fn a_stun_in_the_cast_point_breaks_the_raze_off_and_the_waiting_move_runs_after(
 
 #[test]
 fn every_soul_held_adds_two_to_a_raze() {
-    for held in [0, 7, rules::NECRO_SOUL_CAP] {
-        let (mut world, fiend, mark) = fiend_and_a_mark(rules::RAZE_DISTANCE[1]);
+    for held in [0, 7, NECRO_SOUL_CAP] {
+        let (mut world, fiend, mark) = fiend_and_a_mark(RAZE_DISTANCE[1]);
         hand_souls(&mut world, fiend, held);
-        let events = cast_through(&mut world, RAZE_MID_SLOT, rules::RAZE_CAST_POINT_MS);
+        let events = cast_through(&mut world, RAZE_MID_SLOT, RAZE_CAST_POINT_MS);
         assert_eq!(
             burns_on(&events, mark),
             vec![in_presence(85 + 2 * held as i32)],
@@ -409,12 +435,12 @@ fn every_soul_held_adds_two_to_a_raze() {
 
 #[test]
 fn a_raze_or_a_requiem_burns_the_creep_at_a_tower_and_leaves_the_tower_whole() {
-    let mid = rules::RAZE_DISTANCE[1];
+    let mid = RAZE_DISTANCE[1];
     for (case, slot, point, apart, tower_at, ticks) in [
         (
             "raze",
             RAZE_MID_SLOT,
-            rules::RAZE_CAST_POINT_MS,
+            RAZE_CAST_POINT_MS,
             mid,
             Vec2::from_ints(5000 + mid, 5200),
             0,
@@ -422,7 +448,7 @@ fn a_raze_or_a_requiem_burns_the_creep_at_a_tower_and_leaves_the_tower_whole() {
         (
             "requiem",
             REQUIEM_SLOT,
-            rules::REQUIEM_CAST_POINT_MS,
+            REQUIEM_CAST_POINT_MS,
             400,
             Vec2::from_ints(5700, 5000),
             60,
@@ -469,7 +495,7 @@ fn souls_come_only_from_the_units_the_gatherer_brings_down() {
     world.bury(vec![(mark, Some(fiend))], &mut events);
     assert_eq!(
         souls(&world, fiend),
-        rules::SOULS_PER_UNIT,
+        SOULS_PER_UNIT,
         "and a creep he brought down is worth its soul"
     );
 }
@@ -560,9 +586,9 @@ fn the_presence_wears_down_the_armor_of_enemies_whether_they_see_its_carrier_or_
     let out = a_creep_at(
         &mut world,
         Team::Dire,
-        Vec2::from_ints(5000 + rules::PRESENCE_RADIUS + 500, 5000),
+        Vec2::from_ints(5000 + PRESENCE_RADIUS + 500, 5000),
     );
-    run(&mut world, rules::PRESENCE_LINGER_TICKS);
+    run(&mut world, PRESENCE_LINGER_TICKS);
     assert!(
         !world.can_see(Team::Dire, fiend),
         "the Dire side is blind to him"
@@ -597,15 +623,15 @@ fn a_broken_fiend_wears_nobody_down_until_the_break_lifts() {
     let out = a_creep_at(
         &mut world,
         Team::Dire,
-        Vec2::from_ints(5000 + rules::PRESENCE_RADIUS + 500, 5000),
+        Vec2::from_ints(5000 + PRESENCE_RADIUS + 500, 5000),
     );
     run(&mut world, 2);
     let armor = |world: &World, unit| world.stats.get(unit).expect("standing").armor;
     let torn = armor(&world, out) - Fixed::from_ratio(5, 2);
     assert_eq!(armor(&world, below), torn, "the presence holds");
-    let broken = 4 * rules::PRESENCE_LINGER_TICKS;
+    let broken = 4 * PRESENCE_LINGER_TICKS;
     put_on(&mut world, fiend, ModifierKind::Broken, broken);
-    run(&mut world, rules::PRESENCE_LINGER_TICKS + 1);
+    run(&mut world, PRESENCE_LINGER_TICKS + 1);
     assert_eq!(
         armor(&world, below),
         armor(&world, out),
@@ -666,7 +692,7 @@ fn armor_the_presence_takes_below_zero_lets_his_swings_land_harder() {
 
 #[test]
 fn souls_outlive_the_death_of_the_one_who_gathered_them_but_for_a_share() {
-    for (held, kept) in [(rules::SOULS_PER_UNIT, rules::SOULS_PER_UNIT), (10, 7)] {
+    for (held, kept) in [(SOULS_PER_UNIT, SOULS_PER_UNIT), (10, 7)] {
         let (mut world, fiend, _mark) = fiend_and_a_mark(400);
         hand_souls(&mut world, fiend, held);
         world.bury(vec![(fiend, None)], &mut Vec::new());
@@ -680,14 +706,14 @@ fn souls_outlive_the_death_of_the_one_who_gathered_them_but_for_a_share() {
 fn a_raze_leaves_its_mark_where_it_lands_for_whoever_sees_the_spot() {
     // The creep stands past its own sight of the fiend, and the far raze
     // lands beside it.
-    let apart = rules::RAZE_DISTANCE[2] + 150;
+    let apart = RAZE_DISTANCE[2] + 150;
     assert!(
         apart > rules::CREEP_VISION,
         "the fiend is out of the creep's sight"
     );
     let (mut world, fiend, _mark) = fiend_and_a_mark(apart);
     world.transform.get_mut(fiend).expect("fiend").facing = bota_proto::Angle::default();
-    cast_through(&mut world, RAZE_FAR_SLOT, rules::RAZE_CAST_POINT_MS);
+    cast_through(&mut world, RAZE_FAR_SLOT, RAZE_CAST_POINT_MS);
     // What a side sees is worked out before a cast goes off.
     world.step();
     let dire = world.view(Team::Dire);
@@ -696,10 +722,7 @@ fn a_raze_leaves_its_mark_where_it_lands_for_whoever_sees_the_spot() {
         .iter()
         .find(|shown| shown.inflictor == Some(Inflictor::Ability(AbilityId::RAZE_FAR)))
         .expect("the Dire side sees the raze where it landed");
-    assert_eq!(
-        landed.pos,
-        Vec2::from_ints(5000 + rules::RAZE_DISTANCE[2], 5000)
-    );
+    assert_eq!(landed.pos, Vec2::from_ints(5000 + RAZE_DISTANCE[2], 5000));
     assert!(
         dire.units
             .iter()
@@ -734,7 +757,7 @@ fn the_view_carries_what_has_been_gathered_as_a_counted_effect() {
         .iter()
         .find(|e| e.id == EffectId::SOULS)
         .expect("what is gathered is on him");
-    assert_eq!(souls.stacks, Some(rules::SOULS_PER_UNIT));
+    assert_eq!(souls.stacks, Some(SOULS_PER_UNIT));
     assert_eq!(souls.ticks_left, None, "and nothing counts it down");
 }
 
@@ -753,7 +776,7 @@ fn a_requiem_lets_a_line_fly_for_every_soul_and_a_line_burns_what_it_crosses_onc
             .count()
     };
     cast(&mut world, REQUIEM_SLOT, Target::None);
-    for _ in 1..ticks_of(rules::REQUIEM_CAST_POINT_MS) {
+    for _ in 1..ticks_of(REQUIEM_CAST_POINT_MS) {
         world.step();
         assert_eq!(flying(&world), 0, "nothing flies in the cast point");
     }
@@ -780,7 +803,7 @@ fn what_stands_at_the_fiend_is_crossed_by_every_line_and_held_the_longest() {
     hand_souls(&mut world, fiend, 5);
     world.step();
     let full = hp(&world, mark);
-    cast_through(&mut world, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+    cast_through(&mut world, REQUIEM_SLOT, REQUIEM_CAST_POINT_MS);
     world.step();
     let taken = full - hp(&world, mark);
     assert_eq!(
@@ -824,14 +847,11 @@ fn a_requiem_line_tears_no_magic_resistance() {
     world.step();
     let resist = |world: &World| shown(world, None, foe).magic_resist;
     let own = world.stats.get(foe).expect("settled").magic_resist_bp;
-    // A hero's quarter and its 16 intelligence's, of which his level-one presence lets 4% more
-    // through.
-    let resisted = 2_500 + (Fixed::from_int(16) * rules::MAGIC_RESIST_BP_PER_INTELLIGENCE).to_int();
-    let in_presence = rules::NOMINAL_BP
-        - (rules::NOMINAL_BP - resisted) * (100 + rules::PRESENCE_MAGIC_PCT[0]) / 100;
-    assert_eq!(own, in_presence, "a hero's own resistance, in his presence");
+    // A hero's quarter and 16 intelligence's 1/8% each, 27%, of which his level-one presence
+    // lets 4% more through: 1 - 0.73 * 1.04.
+    assert_eq!(own, 2_408, "a hero's own resistance, in his presence");
     assert_eq!(resist(&world), Fixed::from_ratio(own, rules::NOMINAL_BP));
-    cast_through(&mut world, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+    cast_through(&mut world, REQUIEM_SLOT, REQUIEM_CAST_POINT_MS);
     run(&mut world, 10);
     assert!(world.feared(foe), "the line crossed it");
     assert_eq!(resist(&world), Fixed::from_ratio(own, rules::NOMINAL_BP));
@@ -899,7 +919,7 @@ fn what_the_requiem_frightens_runs_from_the_fiend_and_swings_at_nothing() {
                 .distance_squared(world.transform.get(mark).expect("standing").pos),
         )
     };
-    cast_through(&mut world, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+    cast_through(&mut world, REQUIEM_SLOT, REQUIEM_CAST_POINT_MS);
     world.step();
     assert!(
         world.feared(mark),
@@ -938,15 +958,16 @@ fn what_the_requiem_frightens_runs_from_the_fiend_and_swings_at_nothing() {
 fn a_requiem_with_no_souls_gathered_touches_nobody() {
     let (mut world, fiend, mark) = fiend_and_a_mark(400);
     let full = hp(&world, mark);
-    cast_through(&mut world, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+    cast_through(&mut world, REQUIEM_SLOT, REQUIEM_CAST_POINT_MS);
     world.step();
     assert_eq!(hp(&world, mark), full, "nothing gathered is nothing let go");
     assert!(
         !carries(&world, mark, ModifierKind::Slowed { pct: 0 }),
         "not even the slow"
     );
-    assert!(
-        cooldown(&world, fiend, REQUIEM_SLOT) > 0,
+    assert_eq!(
+        cooldown(&world, fiend, REQUIEM_SLOT),
+        120 * rules::TICKS_PER_SECOND - 1,
         "though the cast itself happened"
     );
 }
@@ -1084,17 +1105,13 @@ fn scepter_equipment_or_blessing_makes_requiems_souls_fly_faster() {
         }
         hand_souls(&mut world, fiend, 5);
         world.step();
-        cast_through(&mut world, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+        cast_through(&mut world, REQUIEM_SLOT, REQUIEM_CAST_POINT_MS);
         let soul = world
             .entities
             .iter()
             .find_map(|entity| world.requiem_line.get(entity))
             .expect("the requiem let a soul fly");
-        assert_eq!(
-            soul.speed,
-            Fixed::from_int(rules::REQUIEM_SCEPTER_LINE_SPEED)
-        );
-        const { assert!(rules::REQUIEM_SCEPTER_LINE_SPEED > rules::REQUIEM_LINE_SPEED) };
+        assert_eq!(soul.speed, Fixed::from_int(REQUIEM_SCEPTER_LINE_SPEED));
     }
 }
 
@@ -1127,7 +1144,7 @@ fn scepter_requiem_reduces_cooldown_and_returns_lines_with_heal() {
     world.health.get_mut(foe).unwrap().hp = Fixed::from_int(4000);
     world.stats.get_mut(foe).unwrap().max_hp = Fixed::from_int(4000);
 
-    cast_through(&mut world, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+    cast_through(&mut world, REQUIEM_SLOT, REQUIEM_CAST_POINT_MS);
     let mut damage_hits = Vec::new();
     let mut saw_returning = false;
     let mut hp_before_return = None;
@@ -1190,7 +1207,7 @@ fn scepter_requiem_reduces_cooldown_and_returns_lines_with_heal() {
     w2.step();
     w2.health.get_mut(pb).unwrap().hp = Fixed::from_int(4000);
     w2.stats.get_mut(pb).unwrap().max_hp = Fixed::from_int(4000);
-    cast_through(&mut w2, REQUIEM_SLOT, rules::REQUIEM_CAST_POINT_MS);
+    cast_through(&mut w2, REQUIEM_SLOT, REQUIEM_CAST_POINT_MS);
     let mut hp_at_turn = None;
     for _ in 0..120 {
         if hp_at_turn.is_none()
@@ -1214,7 +1231,7 @@ fn scepter_requiem_reduces_cooldown_and_returns_lines_with_heal() {
 
 #[test]
 fn shard_shadowraze_reduces_cooldown_per_hero_hit_and_applies_stacking_slow() {
-    let apart = rules::RAZE_DISTANCE[0];
+    let apart = RAZE_DISTANCE[0];
     let (mut world, fiend, _) = fiend_and_a_mark(900);
     let foe = world.spawn_hero(
         Team::Dire,
@@ -1236,22 +1253,24 @@ fn shard_shadowraze_reduces_cooldown_per_hero_hit_and_applies_stacking_slow() {
     world.set_order(fiend, crate::game::UnitOrder::Stand);
     world.step();
     let base_speed = world.stats.get(foe).unwrap().move_speed;
-    let full_cd = world.ability_cooldown(fiend, AbilityId::RAZE_NEAR, 1);
+    let full_cd = RAZE_COOLDOWN_TICKS;
 
-    cast_through(&mut world, 0, rules::RAZE_CAST_POINT_MS);
+    cast_through(&mut world, 0, RAZE_CAST_POINT_MS);
     let cd_after = cooldown(&world, fiend, 0);
     // Hit 1 real hero + 1 illusion -> reduced by exactly 1x RAZE_SHARD_COOLDOWN_REDUCTION_TICKS (not 2x).
     assert_eq!(
         cd_after,
-        full_cd - rules::RAZE_SHARD_COOLDOWN_REDUCTION_TICKS,
+        full_cd - RAZE_SHARD_COOLDOWN_REDUCTION_TICKS,
         "shard raze cooldown must count real heroes only, not illusions"
     );
 
     world.step();
     let speed_1 = world.stats.get(foe).unwrap().move_speed;
-    assert!(
-        speed_1 < base_speed,
-        "1 shard raze stack must slow enemy (base={base_speed:?}, after={speed_1:?})"
+    assert_eq!(base_speed, Fixed::from_int(280));
+    assert_eq!(
+        speed_1.to_int(),
+        246,
+        "1 shard raze stack must slow enemy by 12%: 280 * 0.88 = 246.4"
     );
 
     // Second stack slows more than 1 stack.
@@ -1259,9 +1278,10 @@ fn shard_shadowraze_reduces_cooldown_per_hero_hit_and_applies_stacking_slow() {
     world.step();
     world.step();
     let speed_2 = world.stats.get(foe).unwrap().move_speed;
-    assert!(
-        speed_2 < speed_1,
-        "2 shard raze stacks must slow more than 1 (1={speed_1:?}, 2={speed_2:?})"
+    assert_eq!(
+        speed_2.to_int(),
+        212,
+        "2 shard raze stacks must slow by 24%: 280 * 0.76 = 212.8"
     );
 
     // Status resistance shortens Shard Shadowraze slow duration.
@@ -1291,9 +1311,10 @@ fn shard_shadowraze_reduces_cooldown_per_hero_hit_and_applies_stacking_slow() {
         .find(|m| matches!(m.kind, ModifierKind::Shadowraze { .. }))
         .and_then(|m| m.ticks_total)
         .unwrap();
-    assert!(
-        resisted < raw_ticks,
-        "status resistance must shorten Shard Shadowraze slow ({resisted} < {raw_ticks})"
+    assert_eq!(raw_ticks, 180, "the 6 s stack duration");
+    assert_eq!(
+        resisted, 151,
+        "Sange and Yasha's 16% status resistance shortens the slow: 180 * 0.84 = 151.2"
     );
 }
 

@@ -1,13 +1,46 @@
 //! End-to-end tests for Hero #11: Death Prophet (`npc_dota_hero_death_prophet`).
 
 use bota_core::{Control, ModifierKind, Talent, hero_def, rules};
-use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
+use bota_proto::{
+    AbilityId, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Order, SlotId, Target, Team,
+    Vec2,
+};
 
 use crate::game::tests::hero_harness::{
     HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent,
     stats_of,
 };
-use crate::game::wire_id;
+use crate::game::{Entity, Event, wire_id};
+
+/// The events of the next `ticks` ticks.
+fn run(fx: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks).flat_map(|_| fx.world.step()).collect()
+}
+
+/// Float rounding is the only slack: `value` is in thousandths.
+fn assert_near(actual: Fixed, thousandths: i32, context: &str) {
+    let expected = Fixed::from_ratio(thousandths, 1000);
+    assert!(
+        (actual - expected).abs() < Fixed::from_ratio(1, 1000),
+        "{context}: expected {expected:?}, got {actual:?}"
+    );
+}
+
+/// What `ability` mended `target` for in `events`, in total.
+fn mended_by(events: &[Event], target: Entity, ability: AbilityId) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Healed {
+                target: healed,
+                amount,
+                inflictor: Some(Inflictor::Ability(by)),
+                ..
+            } if healed == wire_id(target) && by == ability => Some(amount),
+            _ => None,
+        })
+        .sum()
+}
 
 #[test]
 fn death_prophet_spawns_universal_with_witchcraft() {
@@ -161,12 +194,14 @@ fn spirit_siphon_drains_heals_breaks_on_range_and_scepter_steals_as() {
         )),
         "Spirit Siphon debuff applied"
     );
-    assert!(
-        stats_of(&fx.world, fx.hero).attack_speed >= dp_as_before + Fixed::from_int(120),
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attack_speed,
+        dp_as_before + Fixed::from_int(120),
         "Scepter Spirit Siphon grants +120 AS to Death Prophet"
     );
-    assert!(
-        stats_of(&fx.world, fx.foe).attack_speed <= foe_as_before - Fixed::from_int(120),
+    assert_eq!(
+        stats_of(&fx.world, fx.foe).attack_speed,
+        foe_as_before - Fixed::from_int(120),
         "Scepter Spirit Siphon slows enemy hero AS by 120"
     );
 
@@ -244,10 +279,10 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
     fx.set_level_and_skills(fx.hero, 25, [0, 0, 0, 0]);
     grant_talent(&mut fx.world, fx.hero, Talent::WitchcraftSpirit);
     let ms_l25 = stats_of(&fx.world, fx.hero).move_speed;
-    assert!(
-        ms_l25 > ms_l1 + Fixed::from_int(30),
-        "Witchcraft grants +0.5% MS per level: L1={ms_l1:?}, L25={ms_l25:?}"
-    );
+    // Witchcraft adds 0.5% per level to the 295 base (Dota's `movement_speed_pct` +0.5 per hero
+    // level, confirmed on the real 7.42a server: 296.475 at level 1, 331.875 at level 25).
+    assert_near(ms_l1, 296_475, "Witchcraft MS at level 1");
+    assert_near(ms_l25, 331_875, "Witchcraft MS at level 25");
 
     fx.world.apply_ability_mod(
         fx.hero,
@@ -257,9 +292,10 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
         Some(30),
     );
     fx.world.ensure_stats(fx.hero);
-    assert!(
-        stats_of(&fx.world, fx.hero).move_speed < ms_l25,
-        "Break suspends Witchcraft MS bonus"
+    assert_near(
+        stats_of(&fx.world, fx.hero).move_speed,
+        295_000,
+        "Break suspends Witchcraft MS bonus",
     );
     fx.step(35);
 
@@ -419,9 +455,10 @@ fn charges_tick_while_dead_and_refresh_restores_them() {
         .find(|c| c.owner == fx.hero && c.ability == AbilityId::SPIRIT_SIPHON)
         .expect("charge slot")
         .recharge_left;
-    assert!(
-        rec_after < rec_before,
-        "Charge recharge timer must keep ticking while dead: before={rec_before}, after={rec_after}"
+    assert_eq!(
+        rec_after,
+        rec_before - 30,
+        "Charge recharge timer must keep ticking while dead, one tick per tick for 30 ticks"
     );
 
     fx.world.refresh_cooldowns(fx.hero, true);
@@ -489,13 +526,14 @@ fn linken_blocked_spirit_siphon_spends_charge_and_shard_cd_preserved() {
     }
     let cd_before = fx.world.abilities.get(fx.hero).expect("book").slots[0].cooldown;
     assert!(
-        cd_before > 5,
+        cd_before > 5 && cd_before <= 30,
         "Shard Crypt Swarm has active 1s between-cast cooldown"
     );
     fx.step(1);
     let cd_after = fx.world.abilities.get(fx.hero).expect("book").slots[0].cooldown;
-    assert!(
-        cd_after > 0,
+    assert_eq!(
+        cd_after,
+        cd_before - 1,
         "Restoring 1->2 charges must not wipe Shard Crypt Swarm's active between-cast cooldown"
     );
 }
@@ -562,7 +600,12 @@ fn exorcism_tower_damage_and_per_spirit_return_heal() {
         }
     }
     let hp_before_expiry = fx.hp(fx.hero);
-    fx.step(1);
+    let first = run(&mut fx, 1);
+    assert_eq!(
+        mended_by(&first, fx.hero, AbilityId::EXORCISM),
+        0,
+        "No instant lump-sum heal before spirits arrive back at DP"
+    );
     assert!(
         fx.has_modifier(fx.hero, |m| matches!(m.kind, ModifierKind::Exorcism { .. })),
         "Exorcism modifier must stay active while finishing spirits are flying back"
@@ -574,10 +617,6 @@ fn exorcism_tower_damage_and_per_spirit_return_heal() {
             .iter()
             .any(|s| s.owner == fx.hero && s.exorcism && s.finishing && s.returning),
         "Surviving spirits switch to finishing+returning on 40s expiry"
-    );
-    assert!(
-        fx.hp(fx.hero) < hp_before_expiry + Fixed::from_int(5),
-        "No instant lump-sum heal before spirits arrive back at DP"
     );
     fx.step(35);
     assert!(

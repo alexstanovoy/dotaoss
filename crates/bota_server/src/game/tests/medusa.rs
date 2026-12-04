@@ -9,7 +9,33 @@ use bota_proto::{
 use super::hero_harness::{
     HeroTestFixture, give_item, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
-use crate::game::{Entity, Hit, Modifier, World, wire_id};
+use crate::game::{Entity, Event, Hit, Modifier, World, wire_id};
+
+/// The events of the next `ticks` ticks.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks).flat_map(|_| f.world.step()).collect()
+}
+
+/// The damage `events` tell of on `target`: what hit it, as which kind, for how much.
+fn blows_on(events: &[Event], target: Entity) -> Vec<(DamageKind, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target: hit,
+                kind,
+                amount,
+                ..
+            } if hit == wire_id(target) => Some((kind, amount)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether two fixed-point values differ by no more than float rounding.
+fn near(a: Fixed, b: Fixed) -> bool {
+    (a - b).abs() <= Fixed::from_ratio(1, 1000)
+}
 
 fn medusa_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::MEDUSA, enemy_offset)
@@ -91,7 +117,6 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
     assert_eq!(st.move_speed.to_int(), 275, "Medusa base MS is 275");
 
     // 100 Pure damage at L1: 98 absorbed by Mana Shield at 2.0 dmg/mana (49 mana), ~2 HP lost.
-    let hp_before = f.hp(f.hero).to_int();
     let mp_before = mana_of(&f.world, f.hero);
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
@@ -101,12 +126,12 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
         DamageKind::Pure,
         bota_core::rules::NOMINAL_BP,
     ));
-    f.step(1);
-    let hp_lost_l1 = hp_before - f.hp(f.hero).to_int();
+    let events = run(&mut f, 1);
     let mp_lost_l1 = mp_before - mana_of(&f.world, f.hero);
-    assert!(
-        hp_lost_l1 <= 5,
-        "Mana Shield must absorb 98% of damage (hp_lost={hp_lost_l1})"
+    assert_eq!(
+        blows_on(&events, f.hero),
+        [(DamageKind::Pure, 2)],
+        "Mana Shield must absorb 98% of 100 damage"
     );
     assert!(
         (45..=52).contains(&mp_lost_l1),
@@ -119,7 +144,6 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
         Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(150)),
     );
     f.world.refresh_stats();
-    let hp_brk = f.hp(f.hero).to_int();
     let mp_brk = mana_of(&f.world, f.hero);
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
@@ -129,9 +153,14 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
         DamageKind::Pure,
         bota_core::rules::NOMINAL_BP,
     ));
-    f.step(1);
+    let events = run(&mut f, 1);
+    assert_eq!(
+        blows_on(&events, f.hero),
+        [(DamageKind::Pure, 2)],
+        "Mana Shield must NOT be breakable in 7.42"
+    );
     assert!(
-        hp_brk - f.hp(f.hero).to_int() <= 5 && mp_brk - mana_of(&f.world, f.hero) >= 40,
+        mp_brk - mana_of(&f.world, f.hero) >= 40,
         "Mana Shield must NOT be breakable in 7.42"
     );
 
@@ -158,7 +187,6 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
     if let Some(m) = f.world.mana.get_mut(f.hero) {
         m.mana = Fixed::ZERO;
     }
-    let hp_zero = f.hp(f.hero).to_int();
     f.world.hits.push_back(Hit::spell(
         Some(f.foe),
         None,
@@ -167,9 +195,10 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
         DamageKind::Pure,
         bota_core::rules::NOMINAL_BP,
     ));
-    f.step(1);
-    assert!(
-        hp_zero - f.hp(f.hero).to_int() >= 75,
+    let events = run(&mut f, 1);
+    assert_eq!(
+        blows_on(&events, f.hero),
+        [(DamageKind::Pure, 80)],
         "With 0 mana, incoming damage must hit HP directly"
     );
 }
@@ -520,8 +549,11 @@ fn medusa_stone_gaze_facing_petrify_bkb_phys_amp_and_teardown() {
         "Stone Gaze must apply self buff"
     );
     assert!(
-        stats_of(&f.world, f.hero).move_speed.to_int() > ms_before,
-        "Stone Gaze must boost Medusa move speed"
+        near(
+            stats_of(&f.world, f.hero).move_speed,
+            Fixed::from_int(ms_before).mul_ratio(3, 2)
+        ),
+        "Stone Gaze speed_boost 50 is +50% of Medusa's move speed"
     );
     assert!(
         f.has_effect(f.foe, EffectId::STONE_GAZE_FACING),
@@ -636,8 +668,19 @@ fn stone_gaze_facing_applies_both_slows_before_the_global_stats_pass() {
     );
     f.world.tick_medusa();
     let slowed = stats_of(&f.world, f.foe);
-    assert!(slowed.move_speed < base.move_speed);
-    assert!(slowed.attack_speed < base.attack_speed);
+    // Stone Gaze `slow` 35: 35% of move speed, 35 attack speed.
+    assert!(
+        near(slowed.move_speed, base.move_speed.mul_ratio(65, 100)),
+        "{:?} from {:?}",
+        slowed.move_speed,
+        base.move_speed
+    );
+    assert!(
+        near(slowed.attack_speed, base.attack_speed - Fixed::from_int(35)),
+        "{:?} from {:?}",
+        slowed.attack_speed,
+        base.attack_speed
+    );
 }
 
 /// 7.42a: Mystic Snake does not drain enemy mana (only restores mana to Medusa on return).

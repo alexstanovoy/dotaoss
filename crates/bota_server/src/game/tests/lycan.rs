@@ -328,8 +328,7 @@ fn lycan_howl_day_radius_vs_night_global_bkb_dormant_and_talents() {
 fn lycan_feral_impulse_aura_on_lycan_and_wolves_and_break() {
     let mut fx = lycan_fixture(300);
     fx.set_level_and_skills(fx.hero, 10, [1, 0, 0, 0, 1, 0]);
-    let dmg_before = stats_of(&fx.world, fx.hero).damage;
-    let regen_before = stats_of(&fx.world, fx.hero).hp_regen;
+    let before = stats_of(&fx.world, fx.hero);
 
     fx.set_level_and_skills(fx.hero, 10, [1, 0, 1, 0, 1, 0]);
     fx.cast(0, SUMMON_WOLVES, Target::None);
@@ -345,8 +344,18 @@ fn lycan_feral_impulse_aura_on_lycan_and_wolves_and_break() {
 
     assert!(fx.has_effect(fx.hero, EffectId::FERAL_IMPULSE));
     assert!(fx.has_effect(wolf, EffectId::FERAL_IMPULSE));
-    assert!(stats_of(&fx.world, fx.hero).damage > dmg_before);
-    assert!(stats_of(&fx.world, fx.hero).hp_regen > regen_before);
+    // Rank 1: +10% of base damage and +2 health regeneration a second.
+    let after = stats_of(&fx.world, fx.hero);
+    assert_eq!(
+        after.damage - before.damage,
+        before.base_attack_damage * 10 / 100
+    );
+    assert!(
+        (after.hp_regen - before.hp_regen - Fixed::from_ratio(2, 30))
+            .raw
+            .abs()
+            <= 1
+    );
 
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 60);
     fx.step(20);

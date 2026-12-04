@@ -133,6 +133,8 @@ fn naga_siren_mirror_image_dispel_split_cap_and_talents() {
         .collect();
     assert_eq!(illusions.len(), 3, "base Mirror Image spawns 3 illusions");
     let base_dealt = fx.world.illusion.get(illusions[0]).unwrap().dealt_bp;
+    // `outgoing_damage` -75 at rank 1: the images deal 25%.
+    assert_eq!(base_dealt, 2500);
 
     // L15 Right (slot 3) +10% outgoing dmg; L25 Right (slot 7) +1 Mirror Image illusion.
     grant_talent_slot(&mut fx, 3);
@@ -156,7 +158,8 @@ fn naga_siren_mirror_image_dispel_split_cap_and_talents() {
     assert_eq!(illusions2.len(), 4, "L25R talent spawns 4 illusions");
     assert!(illusions2.len() <= MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER);
     let talented_dealt = fx.world.illusion.get(illusions2[0]).unwrap().dealt_bp;
-    assert!(talented_dealt > base_dealt);
+    // The L15 talent's +10% outgoing damage.
+    assert_eq!(talented_dealt, 3500);
 }
 
 #[test]
@@ -246,14 +249,14 @@ fn naga_siren_reel_in_pulls_ensnared_enemy_and_talent_speed() {
     fx.cast(0, ENSNARE, Target::Unit(wire_id(fx.foe)));
     fx.step(19);
     assert!(fx.has_effect(fx.foe, EffectId::ENSNARE));
-    let dist_before = dist_units(fx.pos(fx.hero), fx.pos(fx.foe));
+    let before = fx.pos(fx.foe);
     fx.cast(0, REEL_IN, Target::None);
     fx.step(20);
-    let dist_after = dist_units(fx.pos(fx.hero), fx.pos(fx.foe));
-    let pulled_base = dist_before - dist_after;
+    let pulled_base = before.x - fx.pos(fx.foe).x;
+    // `pull_strength` 200 u/s for the 20 ticks.
     assert!(
-        pulled_base >= 115,
-        "Reel In should pull ensnared target ~133u in 20 ticks (200u/s), pulled {pulled_base} (before={dist_before}, after={dist_after})"
+        (pulled_base - Fixed::from_ratio(20 * 200, 30)).raw.abs() <= 20,
+        "Reel In pulls the ensnared target 200u/s, pulled {pulled_base:?}"
     );
 
     // L10 Right talent (slot 1) adds +125 pull_strength (325 u/s -> ~216u in 20 ticks).
@@ -265,14 +268,17 @@ fn naga_siren_reel_in_pulls_ensnared_enemy_and_talent_speed() {
     super::support::put_from(&mut fx2.world, fx2.hero, ModifierKind::Rooted, fx2.foe, 22);
     fx2.cast(0, ENSNARE, Target::Unit(wire_id(fx2.foe)));
     fx2.step(21);
-    let d0 = dist_units(fx2.pos(fx2.hero), fx2.pos(fx2.foe));
+    let d0 = fx2.pos(fx2.foe);
     fx2.cast(0, REEL_IN, Target::None);
     fx2.step(20);
-    let d1 = dist_units(fx2.pos(fx2.hero), fx2.pos(fx2.foe));
-    let pulled_talented = d0 - d1;
+    let pulled_talented = d0.x - fx2.pos(fx2.foe).x;
+    // 200 + 125 u/s from the L10 talent for the 20 ticks.
     assert!(
-        pulled_talented > pulled_base + 50,
-        "L10R talent increases Reel In pull speed: {pulled_talented} vs {pulled_base} (d0={d0}, d1={d1})"
+        (pulled_talented - Fixed::from_ratio(20 * 325, 30))
+            .raw
+            .abs()
+            <= 20,
+        "L10R talent increases Reel In pull speed to 325u/s, pulled {pulled_talented:?}"
     );
 }
 

@@ -9,7 +9,31 @@ use bota_proto::{
 use super::hero_harness::{
     HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
-use crate::game::{Hit, InstantAttackSpec, Modifier, TeardownReason, wire_id};
+use crate::game::{Entity, Event, Hit, InstantAttackSpec, Modifier, TeardownReason, wire_id};
+use bota_proto::{EventKind, Inflictor};
+
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every health loss `target` suffered in `events`, as `(inflictor, amount)`.
+fn losses_of(events: &[Event], target: Entity) -> Vec<(Option<Inflictor>, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor,
+                ..
+            } if on == wire_id(target) => Some((inflictor, amount)),
+            _ => None,
+        })
+        .collect()
+}
 
 #[test]
 fn kunkka_l1_stats_and_innate_match_742_vpk_and_replay() {
@@ -39,7 +63,6 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
     f.set_level_and_skills(f.foe, 15, [0, 0, 0, 0]);
 
     let foe_pos = f.world.pos(f.foe).expect("foe pos");
-    let hp_before = f.hp(f.foe);
 
     // Cast Torrent (slot 0) on foe position.
     assert!(
@@ -51,10 +74,18 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
     assert!(!f.has_effect(f.foe, EffectId::TORRENT_STUN));
 
     // Step past eruption.
-    f.step(25);
+    let hp_before = f.hp(f.foe);
+    let mut events = run(&mut f, 25);
     assert!(f.has_effect(f.foe, EffectId::TORRENT_STUN));
     assert!(f.has_effect(f.foe, EffectId::TORRENT_SLOW));
-    f.step(50);
+    events.extend(run(&mut f, 50));
+    // Seven 0.2s ticks over the 1.4s stun. Held for W0: their amounts (320 / 7 each, through the
+    // L15 foe's 30.15% magic resistance) are fractional.
+    let ticks = losses_of(&events, f.foe)
+        .iter()
+        .filter(|loss| loss.0 == Some(Inflictor::Ability(AbilityId::TORRENT)))
+        .count();
+    assert_eq!(ticks, 7);
     assert!(f.hp(f.foe) < hp_before - Fixed::from_int(200));
 
     // 7.42 BKB check: Magical damage still hits BKB'd enemy, but stun & slow do NOT apply.
@@ -83,17 +114,23 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
         ),
     );
     f.world.refresh_stats();
-    let bkb_hp_before = f.hp(f.foe);
     assert!(
         f.world
             .begin_ability(f.hero, AbilitySlot(0), Target::Pos(foe_pos))
     );
-    f.step(70);
+    let bkb_hp_before = f.hp(f.foe);
+    let mut events = run(&mut f, 70);
     assert!(
         !f.has_effect(f.foe, EffectId::TORRENT_STUN),
         "Torrent stun must not pierce BKB"
     );
-    f.step(50);
+    events.extend(run(&mut f, 50));
+    // Held for W0: the seven ticks' amounts are fractional.
+    let ticks = losses_of(&events, f.foe)
+        .iter()
+        .filter(|loss| loss.0 == Some(Inflictor::Ability(AbilityId::TORRENT)))
+        .count();
+    assert_eq!(ticks, 7);
     assert!(
         f.hp(f.foe) < bkb_hp_before,
         "Torrent magical damage must hit BKB'd enemy in 7.42"
@@ -108,13 +145,14 @@ fn tidebringer_cleaves_adds_bonus_damage_l10_slow_and_respects_break() {
     f.world.toggle_auto_cast(f.hero, 1); // Enable Tidebringer autocast
 
     let behind = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(350, 0));
+
     let behind_hp_before = f.hp(behind);
     let foe_hp_before = f.hp(f.foe);
-
     f.world
         .perform_instant_attack(InstantAttackSpec::with_procs(f.hero, f.foe));
     f.step(2);
 
+    // Held for W0: the swing's amounts through armor are fractional.
     assert!(f.hp(f.foe) < foe_hp_before - Fixed::from_int(100));
     assert!(
         f.hp(behind) < behind_hp_before,
@@ -152,6 +190,7 @@ fn manual_tidebringer_with_autocast_off_hits_after_its_attack_windup() {
     assert_eq!(tidebringer_cooldown(&f), 0);
     f.step(15);
 
+    // Held for W0: the swing's amounts through armor are fractional.
     assert!(f.hp(f.foe) < hp - Fixed::from_int(150));
     assert!(tidebringer_cooldown(&f) > 0);
     assert!(f.world.action.get(f.hero).expect("action").attack_cooldown > 0);
@@ -291,8 +330,8 @@ fn x_marks_the_spot_returns_enemy_on_return_cast_and_respects_bkb_and_linkens() 
     assert!(f.world.begin_ability(f.hero, AbilitySlot(6), Target::None));
     f.step(10);
     let returned_pos = f.world.pos(f.foe).expect("returned pos");
-    assert!(
-        returned_pos.within(mark_pos, Fixed::from_int(32)),
+    assert_eq!(
+        returned_pos, mark_pos,
         "Return must snap foe back to mark_pos"
     );
     assert!(!f.has_effect(f.foe, EffectId::X_MARKS_THE_SPOT));
@@ -324,7 +363,6 @@ fn tidal_wave_shard_pushes_and_damages_and_hits_bkb_for_magical_damage() {
     grant_shard(&mut f.world, f.hero);
 
     let foe_start = f.world.pos(f.foe).expect("foe pos");
-    let hp_before = f.hp(f.foe);
 
     // Cast Tidal Wave (slot 4) toward foe.
     assert!(
@@ -335,11 +373,15 @@ fn tidal_wave_shard_pushes_and_damages_and_hits_bkb_for_magical_damage() {
         f.world.kunkka.tidal_waves[0].pos,
         f.mid - Vec2::from_ints(750, 0)
     );
-    f.step(55);
+    let events = run(&mut f, 55);
     let foe_after = f.world.pos(f.foe).expect("foe pos after");
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Tidal Wave must deal Magical damage"
+    // Held for W0: 180 Magical through Pudge's 27% is the fractional 131.4.
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .filter(|loss| loss.0 == Some(Inflictor::Ability(AbilityId::TIDAL_WAVE)))
+            .count(),
+        1
     );
     assert!(
         foe_after.x > foe_start.x + Fixed::from_int(100),
@@ -355,7 +397,6 @@ fn ghostship_grants_rum_crashes_for_damage_and_stun_and_scepter_fires_fleet() {
     grant_scepter(&mut f.world, f.hero);
 
     let foe_pos = f.world.pos(f.foe).expect("foe pos");
-    let hp_before = f.hp(f.foe);
 
     // Cast Ghostship (slot 5) at foe.
     assert!(
@@ -381,13 +422,20 @@ fn ghostship_grants_rum_crashes_for_damage_and_stun_and_scepter_fires_fleet() {
     }
 
     // Step until first ship reaches crash point (~93 ticks).
-    f.step(95);
+    let events = run(&mut f, 95);
     assert!(
         f.has_effect(f.hero, EffectId::GHOSTSHIP_RUM_ABSORB),
         "Ghostship must grant Kunkka Rum along its path"
     );
-    assert!(
-        f.hp(f.foe) < hp_before - Fixed::from_int(250),
+    // Held for W0: L3 550 Magical through the L20 foe's magic resistance is fractional.
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .filter(
+                |loss| matches!(loss.0, Some(Inflictor::Ability(id)) if id == AbilityId::GHOSTSHIP)
+            )
+            .count(),
+        1,
         "Ghostship crash must deal Magical damage"
     );
 }
@@ -508,7 +556,11 @@ fn admirals_rum_ignores_allies_lane_creeps_and_hp_removal() {
         hit.removal = removal;
         f.world.hits.push_back(hit);
         f.step(1);
-        assert!(f.hp(f.hero) < below_threshold);
+        // The 10 Pure it takes, plus the one regeneration tick.
+        assert_eq!(
+            f.hp(f.hero),
+            below_threshold - Fixed::from_int(10) + stats_of(&f.world, f.hero).hp_regen
+        );
         assert_eq!(
             f.has_effect(f.hero, EffectId::GHOSTSHIP_RUM_ABSORB),
             triggers

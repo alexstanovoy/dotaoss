@@ -6,7 +6,31 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Tar
 use super::hero_harness::{
     HeroTestFixture, give_spell_block, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
-use crate::game::{Dispel, DispelPower, Entity, Modifier, World, wire_id};
+use crate::game::{Dispel, DispelPower, Entity, Event, Modifier, World, wire_id};
+use bota_proto::{EventKind, Inflictor};
+
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every health loss `target` suffered in `events`, as `(inflictor, amount)`.
+fn losses_of(events: &[Event], target: Entity) -> Vec<(Option<Inflictor>, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor,
+                ..
+            } if on == wire_id(target) => Some((inflictor, amount)),
+            _ => None,
+        })
+        .collect()
+}
 
 fn sky_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::SKYWRATH_MAGE, enemy_offset)
@@ -181,25 +205,31 @@ fn concussive_shot_hero_priority_aoe_slow_scepter_and_talents() {
     let near_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(300, 0));
     let creep_near_foe = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(750, 0));
     let near_creep_hp = f.hp(near_creep);
-    let foe_hp = f.hp(f.foe);
-    let splash_creep_hp = f.hp(creep_near_foe);
     let foe_ms_before = stats_of(&f.world, f.foe).move_speed;
 
     f.cast(0, 1, Target::None);
-    f.step(40);
+    let events = run(&mut f, 40);
 
     assert_eq!(
         f.hp(near_creep),
         near_creep_hp,
         "Concussive Shot must prioritize enemy hero over closer creep"
     );
-    assert!(
-        f.hp(f.foe) < foe_hp && f.hp(creep_near_foe) < splash_creep_hp,
+    // L4 300 Magical: through Pudge's 27%, and whole on the creep beside him.
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::CONCUSSIVE_SHOT)), 219)]
+    );
+    assert_eq!(
+        losses_of(&events, creep_near_foe),
+        [(Some(Inflictor::Ability(AbilityId::CONCUSSIVE_SHOT)), 300)],
         "Concussive Shot must deal 250-radius AoE damage around primary hero target"
     );
     assert!(f.has_effect(f.foe, EffectId::CONCUSSIVE_SHOT_SLOW));
     let ms_slow40 = stats_of(&f.world, f.foe).move_speed;
-    assert!(ms_slow40 < foe_ms_before);
+    assert_eq!(foe_ms_before, Fixed::from_int(280));
+    // movement_slow 40% of Pudge's 280.
+    assert_eq!(ms_slow40, Fixed::from_int(168));
 
     // Basic dispel removes Concussive Shot slow.
     f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
@@ -225,8 +255,10 @@ fn concussive_shot_hero_priority_aoe_slow_scepter_and_talents() {
         f.has_effect(foe2, EffectId::CONCUSSIVE_SHOT_SLOW),
         "Scepter Concussive Shot must fire a second shot at nearby enemy"
     );
-    assert!(
-        stats_of(&f.world, f.foe).move_speed < ms_slow40,
+    // 40% + 25% is 65% off 280, which the 100 minimum movement speed holds up.
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        Fixed::from_int(100),
         "L15 +25% slow talent must slow more than base 40%"
     );
 }
@@ -246,11 +278,9 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
 
     assert!(f.has_effect(f.foe, EffectId::ANCIENT_SEAL));
     assert!(f.world.silenced(f.foe));
-    assert!(
-        stats_of(&f.world, f.foe).magic_resist_bp < mr_before,
-        "Ancient Seal must reduce target magic resistance"
-    );
-    let mr_base_seal = stats_of(&f.world, f.foe).magic_resist_bp;
+    // L4 -28% magic resistance: 0.73 taken becomes 0.73 * 1.28 = 0.9344.
+    assert_eq!(mr_before, 2700);
+    assert_eq!(stats_of(&f.world, f.foe).magic_resist_bp, 656);
 
     // L15 Right talent (-5s cooldown: 14s -> 9s = 270 ticks) & L20 Left talent (-8% magic resist).
     grant_sky_talent(&mut f.world, f.hero, 3);
@@ -265,8 +295,10 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
     f.world.abilities.get_mut(f.hero).unwrap().slots[2].cooldown = 0;
     f.cast(0, 2, Target::Unit(wire_id(f.foe)));
     f.step(6);
-    assert!(
-        stats_of(&f.world, f.foe).magic_resist_bp < mr_base_seal,
+    // With the L20L -8%: 0.73 * 1.36 = 0.9928.
+    assert_eq!(
+        stats_of(&f.world, f.foe).magic_resist_bp,
+        72,
         "L20 -8% MR talent must further reduce target magic resistance"
     );
     assert!(
@@ -297,13 +329,13 @@ fn shield_of_the_scion_innate_barrier_int_stacks_break_and_l10_talent() {
     );
 
     // Magical barrier absorbs magical damage.
-    let hp_before = f.hp(f.hero);
     f.world
         .push_hit(Some(f.foe), f.hero, 20, DamageKind::Magical, None);
-    f.step(1);
-    assert!(
-        f.hp(f.hero) >= hp_before,
-        "Shield of the Scion magical barrier must absorb magical damage"
+    let events = run(&mut f, 1);
+    assert_eq!(
+        losses_of(&events, f.hero),
+        [(None, 0)],
+        "Shield of the Scion magical barrier must absorb magical damage whole"
     );
     assert!(shield_barrier_left(&f.world, f.hero) < 28);
 

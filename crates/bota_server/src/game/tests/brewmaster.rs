@@ -3,7 +3,8 @@
 
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{
-    AbilityId, AbilitySlot, EffectId, EntityId, Fixed, HeroId, SlotId, Target, Team, Vec2,
+    AbilityId, AbilitySlot, EffectId, EntityId, EventKind, Fixed, HeroId, SlotId, Target, Team,
+    Vec2,
 };
 
 use crate::game::{Entity, Event, HeroBodyRole, World, wire_id};
@@ -28,6 +29,22 @@ fn cast(f: &mut HeroTestFixture, unit: Entity, slot: u8, target: Target) -> bool
     let went = f.world.begin_ability(unit, AbilitySlot(slot), target);
     f.step(1);
     went
+}
+
+/// The events of the next `ticks` ticks.
+fn steps(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks).flat_map(|_| f.world.step()).collect()
+}
+
+/// Everything the events say `unit` took.
+fn taken(events: &[Event], unit: Entity) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged { target, amount, .. } if target == wire_id(unit) => Some(amount),
+            _ => None,
+        })
+        .sum()
 }
 
 fn cast_hero(f: &mut HeroTestFixture, slot: u8, target: Target) -> bool {
@@ -413,9 +430,25 @@ fn storm_and_earth_spells_disable_and_wind_walk_hides() {
     let near = f.pos(fire) + Vec2::from_ints(100, 0);
     let creep = spawn_creep(&mut f.world, Team::Dire, near);
     f.world.settle();
-    let hp = f.hp(creep);
-    f.step(31);
-    assert!(f.hp(creep) < hp, "Permanent Immolation burns");
+    let events = steps(&mut f, 31);
+    // brewmaster_fire_permanent_immolation of rank 3: 75 damage a second, and a creep resists no magic.
+    let burns: Vec<i32> = events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(AbilityId::PERMANENT_IMMOLATION)),
+                ..
+            } if target == wire_id(creep) => Some(amount),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        burns,
+        [75],
+        "Permanent Immolation burns the creep once in the second"
+    );
 }
 
 #[test]
@@ -545,6 +578,7 @@ fn cinder_dash_drags_its_target_toward_the_fire_brewling() {
     f.world.settle();
     let before = f.pos(fire).distance_squared(f.pos(creep));
     assert!(cast(&mut f, fire, 0, Target::Unit(wire_id(creep))));
+    f.step(20);
     let after = f.pos(fire).distance_squared(f.pos(creep));
     assert!(
         after <= before,
@@ -606,24 +640,24 @@ fn the_cinder_brew_barrel_strikes_enemies_on_its_path_and_douses_the_spill() {
     for unit in [f.hero, on_path, beside_path, in_spill] {
         hold_still(&mut f, unit);
     }
-    let (path_hp, spill_hp) = (f.hp(on_path), f.hp(in_spill));
-    let beside_hp = f.hp(beside_path);
+    let path_hp = f.hp(on_path);
     let aim = Target::Pos(from + Vec2::from_ints(900, 0));
-    assert!(cast_hero(&mut f, CINDER_BREW, aim));
-    f.step(16);
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(CINDER_BREW), aim));
+    let mut events = steps(&mut f, 17);
     assert!(f.has_effect(on_path, EffectId::CINDER_BREW));
     assert!(f.has_effect(beside_path, EffectId::CINDER_BREW));
     assert!(f.hp(on_path) < path_hp, "the barrel hits before the spill");
     assert!(!f.has_effect(in_spill, EffectId::CINDER_BREW));
-    f.step(29);
+    events.extend(steps(&mut f, 29));
     assert!(f.has_effect(on_path, EffectId::CINDER_BREW));
     assert!(f.has_effect(in_spill, EffectId::CINDER_BREW));
     assert!(f.hp(on_path) < path_hp);
-    assert!(
-        f.hp(beside_path) >= beside_hp,
+    assert_eq!(
+        taken(&events, beside_path),
+        0,
         "only the narrow barrel strikes"
     );
-    assert!(f.hp(in_spill) >= spill_hp, "the spill only douses");
+    assert_eq!(taken(&events, in_spill), 0, "the spill only douses");
 }
 
 /// Igniting a doused enemy extends the douse by `extra_duration` (3 s), and the burn lasts as
@@ -642,8 +676,5 @@ fn igniting_cinder_brew_extends_the_douse_by_its_extra_duration() {
     let extended = held_ticks(&f, f.foe, EffectId::CINDER_BREW);
     assert_eq!(extended, douse_left - passed + 90);
     let burn = held_ticks(&f, f.foe, EffectId::CINDER_BREW_IGNITE);
-    assert!(
-        burn.abs_diff(extended) <= 1,
-        "the burn ends with the douse: {burn} vs {extended}"
-    );
+    assert_eq!(burn, extended, "the burn ends with the douse");
 }

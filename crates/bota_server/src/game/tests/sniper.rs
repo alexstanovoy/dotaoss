@@ -2,18 +2,57 @@
 
 use bota_core::{ModifierKind, Talent, rules};
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, HeroId, Inflictor, Order, Target, Team, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, HeroId, Inflictor, Order, SlotId, Target, Team, Vec2,
 };
 
 use crate::game::tests::hero_harness::{
     HeroTestFixture, give_spell_block, grant_scepter, grant_shard, grant_talent, stats_of,
 };
-use crate::game::{Modifier, TrackingPayload, TrackingProjectile, wire_id};
+use crate::game::{Command, Entity, Event, Modifier, TrackingPayload, TrackingProjectile, wire_id};
 
 const SLOT_Q: u8 = 0;
 const SLOT_E: u8 = 2;
 const SLOT_D: u8 = 3;
 const SLOT_R: u8 = 4;
+
+/// Steps `ticks` and returns every event they told.
+fn step_events(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Both seats stand still for one tick, so that neither unit walks back once its knockback ends.
+fn stand_still(f: &mut HeroTestFixture, seats: [u8; 2]) -> Vec<Event> {
+    let orders: Vec<Command> = seats
+        .into_iter()
+        .map(|slot| Command {
+            slot: SlotId(slot),
+            unit: None,
+            order: Order::Move {
+                target: Target::None,
+            },
+            queue: false,
+            seq: 0,
+        })
+        .collect();
+    f.world.advance_trusted(&orders)
+}
+
+/// The health `target` lost to each blow among `events`, in the order they fell.
+fn blows_on(events: &[Event], target: Entity) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target: hit,
+                amount,
+                ..
+            } if hit == wire_id(target) => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
 
 fn set_sniper_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
     f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0, r]);
@@ -184,7 +223,9 @@ fn headshot_and_take_aim_guaranteed_proc_knockback_break_and_talents() {
     let s_active = stats_of(&f.world, f.hero);
     assert_eq!(s_active.attack_range, Fixed::from_int(1300));
     assert_eq!(s_active.vision, vis_before + Fixed::from_int(1250));
-    assert!(s_active.move_speed < ms_before);
+    // `slow` 65 would leave 99.75 of Sniper's 285, but no unit goes slower than 100.
+    assert_eq!(s_active.move_speed, Fixed::from_int(100));
+    assert_eq!(ms_before, Fixed::from_int(285));
     assert_eq!(s_active.attack_speed, as_before + Fixed::from_int(45));
 
     // Attack foe during Take Aim -> guaranteed Headshot proc + knockback + slow.
@@ -203,8 +244,9 @@ fn headshot_and_take_aim_guaranteed_proc_knockback_break_and_talents() {
     f.step(12);
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::HEADSHOT_SLOW));
     let foe_x_after = f.world.pos(f.foe).expect("pos").x;
+    // The knockback grows with proximity up to the 50 + 50 (talent) maximum.
     assert!(
-        foe_x_after > foe_x_before + Fixed::from_int(30),
+        foe_x_after > foe_x_before && foe_x_after <= foe_x_before + Fixed::from_int(100),
         "headshot knockback"
     );
 
@@ -451,19 +493,27 @@ fn concussive_grenade_shard_damages_disarms_slows_and_self_knocks_back() {
     let impact_point = f.mid + Vec2::from_ints(100, 0);
     let sniper_x0 = f.world.pos(f.hero).expect("p").x;
     let foe_x0 = f.world.pos(f.foe).expect("p").x;
-    let sniper_hp0 = f.hp(f.hero);
-    let foe_hp0 = f.hp(f.foe);
 
     f.cast(0, SLOT_D, Target::Pos(impact_point));
-    f.step(20);
-    assert!(foe_hp0 - f.hp(f.foe) >= Fixed::from_int(140));
+    let mut thrown = step_events(&mut f, 8);
+    thrown.extend(stand_still(&mut f, [0, 1]));
+    thrown.extend(step_events(&mut f, 12));
+    // 200 magical, 27% of it resisted by Pudge.
+    assert_eq!(blows_on(&thrown, f.foe), vec![146]);
     assert!(f.has_modifier(f.foe, |m| {
         m.kind.effect_id() == EffectId::CONCUSSIVE_GRENADE_SLOW
     }));
     assert!(f.world.disarmed(f.foe));
-    assert!(f.world.pos(f.foe).expect("p").x > foe_x0 + Fixed::from_int(300));
-    assert!(f.world.pos(f.hero).expect("p").x < sniper_x0 - Fixed::from_int(300));
-    assert!(f.hp(f.hero) >= sniper_hp0);
+    // `knockback_distance` 475 away from the impact point, and 475 for Sniper himself.
+    assert_eq!(
+        f.world.pos(f.foe).expect("p").x,
+        foe_x0 + Fixed::from_int(475)
+    );
+    assert_eq!(
+        f.world.pos(f.hero).expect("p").x,
+        sniper_x0 - Fixed::from_int(475)
+    );
+    assert_eq!(blows_on(&thrown, f.hero), Vec::<i32>::new());
     assert!(!f.world.disarmed(f.hero));
 }
 

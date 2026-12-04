@@ -10,6 +10,33 @@ use bota_proto::{
 
 use super::support::*;
 
+/// The damage `events` tell `unit` took from `ability`, summed.
+fn damage_from(events: &[crate::game::Event], unit: Entity, ability: AbilityId) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(id)),
+                ..
+            } if target == wire_id(unit) && id == ability => Some(amount),
+            _ => None,
+        })
+        .sum()
+}
+
+/// What `unit` loses over `ticks` of `act` against an identical world where nothing is done: its
+/// own regeneration cancels out of the difference.
+fn lost_to(world: &World, unit: Entity, ticks: u32, act: impl FnOnce(&mut World)) -> Fixed {
+    let mut control = world.clone();
+    run(&mut control, ticks);
+    let mut acted = world.clone();
+    act(&mut acted);
+    run(&mut acted, ticks);
+    control.health.get(unit).expect("standing").hp - acted.health.get(unit).expect("standing").hp
+}
+
 #[test]
 fn a_hook_travels_its_full_range_for_nearby_self_and_far_aims() {
     for offset in [
@@ -17,7 +44,7 @@ fn a_hook_travels_its_full_range_for_nearby_self_and_far_aims() {
         Vec2::from_ints(20, 0),
         Vec2::from_ints(100, 100),
         Vec2::from_ints(0, -200),
-        Vec2::from_ints(rules::HOOK_RANGE + 200, 0),
+        Vec2::from_ints(1300 + 200, 0),
         Vec2 {
             x: Fixed { raw: 1 },
             y: Fixed { raw: 1 },
@@ -43,13 +70,15 @@ fn a_hook_travels_its_full_range_for_nearby_self_and_far_aims() {
                     furthest.max(from.distance_squared(world.pos(entity).expect("Hook flies")));
             }
         }
+        // `AbilityCastRange` 1300: the hook flies that far, wherever it is aimed, to the
+        // fixed-point rounding of its heading (a thousandth of a unit).
         assert!(
-            furthest >= Fixed::from_int(rules::HOOK_RANGE - 1).squared_raw(),
-            "Hook reaches its full range for aim {offset:?}, not merely the clicked point"
+            furthest <= Fixed::from_int(1300).squared_raw(),
+            "Hook stays within its range of 1300 for aim {offset:?}"
         );
         assert!(
-            furthest <= Fixed::from_int(rules::HOOK_RANGE + 1).squared_raw(),
-            "Hook stays within its range"
+            furthest >= Fixed::from_ratio(1_299_999, 1000).squared_raw(),
+            "Hook reaches its full range for aim {offset:?}, not merely the clicked point"
         );
     }
 }
@@ -57,25 +86,39 @@ fn a_hook_travels_its_full_range_for_nearby_self_and_far_aims() {
 #[test]
 fn a_hook_catches_what_it_flies_into_and_drags_it_home() {
     let (mut world, pudge, mark) = pudge_and_a_hero_mark(600);
-    let full = world.health.get(mark).expect("standing").hp;
     let home = world.transform.get(pudge).expect("standing").pos;
     cast(&mut world, 0, Target::Pos(Vec2::from_ints(6000, 5000)));
     until_the_hook_flies(&mut world);
+    let mut dealt = 0;
+    let mut walked = false;
     for _ in 0..120 {
-        world.step();
+        dealt += damage_from(&world.step(), mark, AbilityId::MEAT_HOOK);
+        if hook_holds(&world) && !walked {
+            // Freed by the latch, Pudge would walk up to what he caught and push it off its
+            // landing: he walks the other way.
+            dealt += damage_from(
+                &seat_order(
+                    &mut world,
+                    Order::Move {
+                        target: Target::Pos(home + Vec2::from_ints(0, 700)),
+                    },
+                ),
+                mark,
+                AbilityId::MEAT_HOOK,
+            );
+            walked = true;
+        }
         if !hook_flying(&world) {
             break;
         }
     }
     let landed = world.transform.get(mark).expect("standing").pos;
-    assert!(
-        landed.within(home, Fixed::from_int(200)),
-        "what it caught is dragged to the one who threw it: {landed:?} against {home:?}"
+    assert_eq!(
+        landed,
+        home + Vec2::from_ints(50, 0),
+        "what it caught is dragged to 50 in front of the one who threw it"
     );
-    assert!(
-        world.health.get(mark).expect("standing").hp < full,
-        "and an enemy feels it"
-    );
+    assert_eq!(dealt, 150, "and an enemy hero takes the first level's 150");
 }
 
 #[test]
@@ -220,10 +263,11 @@ fn a_hook_saves_an_allied_creep_without_damage_or_execution() {
     cast(&mut world, 0, Target::Pos(Vec2::from_ints(6000, 5000)));
     run(&mut world, 80);
     assert_eq!(world.health.get(creep).expect("ally survives").hp, before);
-    assert!(world.pos(creep).expect("ally stands").within(
-        world.pos(pudge).expect("Pudge stands"),
-        Fixed::from_int(200)
-    ));
+    assert_eq!(
+        world.pos(creep),
+        world.pos(pudge).map(|home| home + Vec2::from_ints(50, 0)),
+        "pulled to 50 in front of the one who threw it"
+    );
 }
 
 /// A hook pulls what it caught to where it was thrown from, wherever its thrower has gone
@@ -257,9 +301,10 @@ fn a_hook_pulls_to_where_it_was_thrown_from_not_to_its_thrower() {
     }
     assert!(!hook_flying(&world), "the hook is back");
     let landed = world.pos(mark).expect("standing");
-    assert!(
-        landed.within(home, Fixed::from_int(60)),
-        "the mark lands where the hook was thrown: {landed:?} from {home:?}"
+    assert_eq!(
+        landed,
+        home + Vec2::from_ints(50, 0),
+        "the mark lands 50 in front of where the hook was thrown"
     );
     assert!(
         !world
@@ -359,7 +404,7 @@ fn a_hook_flies_no_further_than_it_reaches() {
     cast(
         &mut world,
         0,
-        Target::Pos(Vec2::from_ints(5000 + rules::HOOK_RANGE, 5000)),
+        Target::Pos(Vec2::from_ints(5000 + 1300, 5000)),
     );
     let mut furthest = 0;
     for _ in 0..200 {
@@ -372,14 +417,9 @@ fn a_hook_flies_no_further_than_it_reaches() {
             }
         }
     }
-    assert!(
-        furthest <= rules::HOOK_RANGE,
-        "it stops at its own reach: {furthest} of {}",
-        rules::HOOK_RANGE
-    );
-    assert!(
-        furthest > rules::HOOK_RANGE - 100,
-        "and gets there: {furthest}"
+    assert_eq!(
+        furthest, 1300,
+        "it flies to its reach of 1300 and no further"
     );
 }
 
@@ -387,16 +427,23 @@ fn a_hook_flies_no_further_than_it_reaches() {
 fn the_rot_burns_and_slows_what_stands_in_it_and_lifts_its_linger_after_switched_off() {
     let (mut world, pudge, mark) = pudge_and_a_mark(150);
     set_level(&mut world, pudge, 1, 1);
-    let full = world.health.get(mark).expect("standing").hp;
-    cast(&mut world, 1, Target::None);
+    let mut events: Vec<(u32, crate::game::Event)> = Vec::new();
+    for event in cast(&mut world, 1, Target::None) {
+        events.push((0, event));
+    }
     assert!(
         carries(&world, pudge, ModifierKind::Rot { level: 0, since: 0 }),
         "it is switched on"
     );
-    run(&mut world, rules::BURN_PERIOD_TICKS * 4);
-    assert!(
-        world.health.get(mark).expect("standing").hp < full,
-        "what stands in it burns"
+    for tick in 1..=12 {
+        for event in world.step() {
+            events.push((tick, event));
+        }
+    }
+    assert_eq!(
+        rot_blows(&events, mark),
+        [(0, 6), (6, 6), (12, 6)],
+        "what stands in it burns, six every fifth of a second"
     );
     assert!(
         carries(
@@ -416,7 +463,7 @@ fn the_rot_burns_and_slows_what_stands_in_it_and_lifts_its_linger_after_switched
         !carries(&world, pudge, ModifierKind::Rot { level: 0, since: 0 }),
         "it is switched off"
     );
-    run(&mut world, rules::ROT_LINGER_TICKS + 1);
+    run(&mut world, 15 + 1);
     assert!(
         !carries(
             &world,
@@ -500,18 +547,17 @@ fn the_rot_slows_half_a_second_past_leaving_it_and_burns_no_more() {
     run(&mut world, 3);
     assert!(rotting(&world, mark), "slowed in it");
     world.transform.get_mut(mark).expect("standing").pos =
-        world.pos(pudge).expect("Pudge stands") + Vec2::from_ints(rules::ROT_RADIUS + 300, 0);
+        world.pos(pudge).expect("Pudge stands") + Vec2::from_ints(250 + 300, 0);
     // Held there, it walks back into nothing.
     put_on(&mut world, mark, ModifierKind::Stunned, 60);
-    let left = world.health.get(mark).expect("standing").hp;
-    run(&mut world, 13);
-    assert!(rotting(&world, mark), "still slowed a while out of it");
-    assert!(
-        world.health.get(mark).expect("standing").hp >= left,
-        "but burned no more"
-    );
-    run(&mut world, 5);
-    assert!(!rotting(&world, mark), "and freed half a second on");
+    let mut burned = 0;
+    for _ in 0..14 {
+        burned += damage_from(&world.step(), mark, AbilityId::ROT);
+    }
+    assert!(rotting(&world, mark), "still slowed a tick before half a second is out");
+    burned += damage_from(&world.step(), mark, AbilityId::ROT);
+    assert_eq!(burned, 0, "but burned no more");
+    assert!(!rotting(&world, mark), "and freed when half a second (15 ticks) is out");
 }
 
 /// Switching Rot on or off charges no enemy Magic Stick; casting the meat shield does
@@ -552,7 +598,11 @@ fn a_flesh_heap_stack_lands_with_its_health() {
         .set_count(ModifierKind::flesh_heap, 1, (pudge, AbilityId::FLESH_HEAP));
     world.step();
     let now = world.stats.get(pudge).expect("settled").max_hp;
-    assert!(now > max, "the stack raises his most health");
+    assert_eq!(
+        now - max,
+        Fixed::from_int(2 * 20),
+        "the stack's two strength raise his most health by 20 each"
+    );
     assert_eq!(
         world.health.get(pudge).expect("standing").hp,
         now,
@@ -820,7 +870,7 @@ fn a_flesh_heap_keeps_every_enemy_hero_that_falls_near_it_and_nothing_else() {
         3,
         Team::Dire,
         HeroId::SHADOW_FIEND,
-        Vec2::from_ints(5000 + rules::FLESH_HEAP_RANGE + 200, 5000),
+        Vec2::from_ints(5000 + 450 + 200, 5000),
     );
     let tower = world.spawn_unit(tower_def(1), Team::Dire, Vec2::from_ints(5200, 5000));
     world.settle();
@@ -853,8 +903,8 @@ fn a_flesh_heap_keeps_every_enemy_hero_that_falls_near_it_and_nothing_else() {
     );
     assert_eq!(
         world.stats.get(pudge).map(|s| s.attributes.strength),
-        Some(bare + rules::FLESH_HEAP_STRENGTH_PER_STACK),
-        "and one stack is worth its strength"
+        Some(bare + Fixed::from_int(2)),
+        "and one stack is worth its two strength"
     );
 }
 
@@ -867,11 +917,12 @@ fn pudge_mends_only_the_mana_his_intelligence_gives_eight_in_ten_seconds() {
     world.mana.get_mut(pudge).expect("a hero has mana").mana = Fixed::ZERO;
     run(&mut world, 10 * rules::TICKS_PER_SECOND);
     let mended = world.mana.get(pudge).expect("a hero has mana").mana;
-    // A tick's share of 0.8 is rounded down, so ten seconds fall a hair short of 8.
+    // The fixed-point regeneration constant (16.16) leaves a hair short of 8: under 0.02.
     assert!(
-        mended > Fixed::from_ratio(79, 10) && mended <= Fixed::from_int(8),
+        (Fixed::from_int(8) - mended) <= Fixed::from_ratio(2, 100),
         "0.8 mana a second, none of it his own: {mended}"
     );
+    assert!(mended <= Fixed::from_int(8), "and never more: {mended}");
 }
 
 /// A fallen Pudge keeps no stack, not even of a hero whose death is credited to him after his
@@ -975,15 +1026,15 @@ fn a_flesh_heap_outlives_the_death_of_the_one_carrying_it() {
     assert_eq!(heap(&world, back), 1, "and what it kept comes back with it");
     assert_eq!(
         world.stats.get(back).map(|s| s.attributes.strength),
-        Some(bare + rules::FLESH_HEAP_STRENGTH_PER_STACK),
+        Some(bare + Fixed::from_int(2)),
         "worth as much strength as it was before"
     );
 }
 
-/// Ticks a hook's followthrough holds its thrower, less one to spare: the hook's
-/// reach over its speed, times its `self_stun_duration_percent` of 65 (Liquipedia, *Pudge*:
-/// "MaxTravelDistance / HookSpeed × 0.65", 0.53 s).
-const FOLLOWTHROUGH_SURE_TICKS: u32 = 14;
+/// Ticks a hook's followthrough holds its thrower: the hook's reach over its speed, times its
+/// `self_stun_duration_percent` of 65 (Liquipedia, *Pudge*: "MaxTravelDistance / HookSpeed ×
+/// 0.65"): 1300 / 1600 * 0.65 = 0.528 s, 15.84 ticks, over at the 16th.
+const FOLLOWTHROUGH_TICKS: u32 = 16;
 
 /// Throws a hook from Pudge east into nothing and steps until it flies.
 fn a_hook_into_nothing() -> (World, Entity) {
@@ -1007,10 +1058,17 @@ fn a_hook_thrower_neither_walks_nor_turns_during_its_followthrough() {
     };
     let behind = Target::Pos(home - Vec2::from_ints(600, 0));
     seat_order(&mut world, Order::Move { target: behind });
-    run(&mut world, FOLLOWTHROUGH_SURE_TICKS - 1);
+    // The order took a tick of its own.
+    run(&mut world, FOLLOWTHROUGH_TICKS - 2);
     let at = *world.transform.get(pudge).expect("standing");
     assert_eq!(at.pos, home, "he stands where he threw");
     assert_eq!(at.facing, facing, "facing where he threw");
+    run(&mut world, 1);
+    assert_ne!(
+        world.transform.get(pudge).expect("standing").facing,
+        facing,
+        "and turns the tick it ends"
+    );
     run(&mut world, rules::TICKS_PER_SECOND);
     assert!(
         world.pos(pudge).expect("standing").x < home.x,
@@ -1032,12 +1090,16 @@ fn a_hook_thrower_swings_at_nothing_during_its_followthrough() {
     );
     world.settle();
     attack_click(&mut world, foe);
-    for _ in 0..FOLLOWTHROUGH_SURE_TICKS - 1 {
+    for _ in 0..FOLLOWTHROUGH_TICKS - 1 {
         assert_eq!(swinging(&world, pudge), None, "no swing begins");
         world.step();
     }
-    run(&mut world, rules::TICKS_PER_SECOND / 2);
-    assert_eq!(swinging(&world, pudge), Some(foe), "until it ends");
+    let mut swung = false;
+    for _ in 0..rules::TICKS_PER_SECOND / 2 {
+        world.step();
+        swung |= swinging(&world, pudge) == Some(foe);
+    }
+    assert!(swung, "until it ends");
 }
 
 /// The followthrough is a stun on its thrower (Valve 7.34: "Cast stun on Pudge is now removed
@@ -1055,7 +1117,13 @@ fn a_hook_thrower_switches_no_rot_on_during_its_followthrough() {
         Err(RejectReason::Disabled),
         "the rot is refused"
     );
-    run(&mut world, FOLLOWTHROUGH_SURE_TICKS + 3);
+    run(&mut world, FOLLOWTHROUGH_TICKS - 1);
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &rot),
+        Err(RejectReason::Disabled),
+        "still refused a tick before it ends"
+    );
+    run(&mut world, 1);
     assert_eq!(
         world.validate_order(SlotId(0), None, &rot),
         Ok(()),
@@ -1077,7 +1145,13 @@ fn a_hook_thrower_uses_no_item_during_its_followthrough() {
         Err(RejectReason::Disabled),
         "an item is refused"
     );
-    run(&mut world, FOLLOWTHROUGH_SURE_TICKS + 3);
+    run(&mut world, FOLLOWTHROUGH_TICKS - 1);
+    assert_eq!(
+        world.validate_order(SlotId(0), None, &drink),
+        Err(RejectReason::Disabled),
+        "still refused a tick before it ends"
+    );
+    run(&mut world, 1);
     assert_eq!(
         world.validate_order(SlotId(0), None, &drink),
         Ok(()),
@@ -1207,10 +1281,10 @@ fn a_hook_shows_its_side_where_it_latched_for_four_seconds() {
         world.step();
     }
     assert!(hook_holds(&world), "the hook latches on the mark");
-    run(&mut world, 3 * rules::TICKS_PER_SECOND);
-    assert!(seen(&world), "seen three seconds on");
-    run(&mut world, 2 * rules::TICKS_PER_SECOND);
-    assert!(!seen(&world), "and no more past four");
+    run(&mut world, 4 * rules::TICKS_PER_SECOND - 1);
+    assert!(seen(&world), "seen up to the last tick of four seconds");
+    run(&mut world, 1);
+    assert!(!seen(&world), "and no more once four seconds are out");
 }
 
 /// A hook latches onto a rune and drags it home, where its thrower takes it, and gives back
@@ -1263,10 +1337,11 @@ fn a_hook_drags_a_rune_home_and_gives_back_its_mana() {
         )),
         "Pudge takes the rune he dragged home when he is told to"
     );
-    let now = world.mana.get(pudge).expect("has mana").mana;
-    assert!(
-        now >= mana - Fixed::from_int(1),
-        "and has his mana back: {now} of {mana}"
+    // His mana was full: the hook's 120 came back whole, and regeneration has nowhere to go.
+    assert_eq!(
+        world.mana.get(pudge).expect("has mana").mana,
+        mana,
+        "and has his mana back"
     );
 }
 
@@ -1317,10 +1392,9 @@ fn a_hooked_rune_is_nobodys_in_the_drag_and_anybodys_where_it_lands() {
     );
     let lies = super::runes::lying(&world);
     assert_eq!(lies.len(), 1, "it lies on the ground");
-    assert!(
-        lies[0].pos.within(home, Fixed::from_int(5)),
-        "where the hook was thrown from, not at its spot: {:?}",
-        lies[0].pos
+    assert_eq!(
+        lies[0].pos, home,
+        "where the hook was thrown from, not at its spot"
     );
     assert_eq!(lies[0].expires_at, rune.expires_at, "keeping its own end");
     super::runes::place(&mut world, foe, home + Vec2::from_ints(60, 0));
@@ -1407,7 +1481,8 @@ fn a_dismember_at_a_tower_is_refused_and_holds_nothing() {
         "a building is not a unit Dismember takes"
     );
     cast(&mut world, 3, Target::Unit(wire_id(tower)));
-    run(&mut world, rules::DISMEMBER_CAST_POINT_MS / 30 + 5);
+    // The cast point is 0.3 s, 9 ticks.
+    run(&mut world, 9 + 5);
     assert!(!world.is_channelling(pudge), "and nothing is held");
 }
 
@@ -1478,7 +1553,7 @@ pub(super) fn pudge_and_a_hero_mark(apart: i32) -> (World, Entity, Entity) {
 
 /// Steps until the hook has left Pudge: its cast point is over.
 pub(super) fn until_the_hook_flies(world: &mut World) {
-    for _ in 0..rules::HOOK_CAST_POINT_MS / 30 + 2 {
+    for _ in 0..300 / 30 + 2 {
         if hook_flying(world) {
             return;
         }
@@ -1490,7 +1565,7 @@ pub(super) fn until_the_hook_flies(world: &mut World) {
 /// Orders a dismember and steps until its cast point is over and it holds.
 pub(super) fn dismember(world: &mut World, mark: Entity) {
     cast(world, 3, Target::Unit(wire_id(mark)));
-    for _ in 0..rules::DISMEMBER_CAST_POINT_MS / 30 + 2 {
+    for _ in 0..300 / 30 + 2 {
         if mark_is_held(world, mark) {
             return;
         }
@@ -1535,6 +1610,7 @@ fn a_hook_costs_120_mana_waits_18_seconds_and_deals_150_pure_damage_at_its_first
     let mana = world.mana.get(pudge).expect("has mana").mana;
     cast(&mut world, 0, Target::Pos(Vec2::from_ints(5600, 5000)));
     until_the_hook_flies(&mut world);
+    let thrown = world.tick;
     assert_eq!(
         mana - world.mana.get(pudge).expect("has mana").mana,
         Fixed::from_int(120),
@@ -1569,9 +1645,10 @@ fn a_hook_costs_120_mana_waits_18_seconds_and_deals_150_pure_damage_at_its_first
         "a hero takes 150 pure damage at impact, before its later regeneration"
     );
     let waiting = world.abilities.get(pudge).expect("a kit").slots[0].cooldown;
-    assert!(
-        (540 - 40..=540).contains(&waiting),
-        "and the next hook is 18 seconds off, less the flight: {waiting} ticks"
+    assert_eq!(
+        waiting + (world.tick - thrown),
+        18 * 30,
+        "and the next hook is 18 seconds off from the throw: {waiting} ticks left"
     );
 }
 
@@ -1728,32 +1805,44 @@ fn a_dismember_keeps_what_it_holds_seen_through_an_invisibility_rune() {
 fn a_meat_shield_takes_its_block_off_every_blow_for_four_seconds() {
     let (mut world, pudge, _mark) = pudge_and_a_mark(2000);
     set_level(&mut world, pudge, 2, 1);
-    world.fill_pools(pudge);
-    let mana = world.mana.get(pudge).expect("has mana").mana;
+    // Neither pool full, so that regeneration runs alike with and without the cast or the blow.
+    world.health.insert(pudge, health(300));
+    world.mana.get_mut(pudge).expect("has mana").mana = Fixed::from_int(150);
+    let mut control = world.clone();
+    let before_cast = world.tick;
     cast(&mut world, 2, Target::None);
     world.step();
-    let spent = mana - world.mana.get(pudge).expect("has mana").mana;
-    assert!(
-        (64..=65).contains(&spent.to_int()),
-        "it costs 65 mana, less a tick of regeneration: {spent}"
-    );
-    let hp = |world: &World| world.health.get(pudge).expect("standing").hp.to_int();
-    let before = hp(&world);
-    world.push_hit(None, pudge, 30, bota_proto::DamageKind::Pure, None);
-    world.push_hit(None, pudge, 5, bota_proto::DamageKind::Pure, None);
-    world.step();
+    run(&mut control, world.tick - before_cast);
     assert_eq!(
-        before - hp(&world),
-        30 - 8,
+        control.mana.get(pudge).expect("has mana").mana
+            - world.mana.get(pudge).expect("has mana").mana,
+        Fixed::from_int(65),
+        "it costs 65 mana"
+    );
+    let two_blows = |world: &mut World| {
+        world.push_hit(None, pudge, 30, bota_proto::DamageKind::Pure, None);
+        world.push_hit(None, pudge, 5, bota_proto::DamageKind::Pure, None);
+    };
+    assert_eq!(
+        lost_to(&world, pudge, 1, two_blows),
+        Fixed::from_int(30 - 8),
         "every blow loses 8: a blow of 30 costs 22 and one of 5 costs nothing"
     );
-    run(&mut world, 4 * rules::TICKS_PER_SECOND);
-    let before = hp(&world);
-    world.push_hit(None, pudge, 30, bota_proto::DamageKind::Pure, None);
-    world.step();
-    assert!(
-        before - hp(&world) >= 29,
-        "and after four seconds it is gone (a point of regeneration aside)"
+    // Blows land one tick on from the world they are pushed into: the shield, put on in the
+    // cast's tick, holds 4 seconds (120 ticks) and is gone for the blow of the 120th tick on.
+    let one_blow =
+        |world: &mut World| world.push_hit(None, pudge, 30, bota_proto::DamageKind::Pure, None);
+    run(&mut world, 117);
+    assert_eq!(
+        lost_to(&world, pudge, 1, one_blow),
+        Fixed::from_int(30 - 8),
+        "still blocking a tick before its four seconds end"
+    );
+    run(&mut world, 1);
+    assert_eq!(
+        lost_to(&world, pudge, 1, one_blow),
+        Fixed::from_int(30),
+        "and gone when they end"
     );
 }
 
@@ -1815,11 +1904,11 @@ fn a_courier_is_spell_immune_rot_and_hook_pass_it_by_and_only_dismember_holds_it
     let courier = enemy_courier(&mut world);
     set_level(&mut world, pudge, 3, 1);
     dismember(&mut world, courier);
-    run(&mut world, rules::DISMEMBER_TICKS / 2);
+    run(&mut world, 40);
     assert!(mark_is_held(&world, courier), "held");
     assert_eq!(
         world.health.get(courier).map(|health| health.hp),
-        Some(Fixed::from_int(rules::COURIER_HP))
+        Some(Fixed::from_int(8))
     );
 }
 
@@ -1871,16 +1960,17 @@ fn an_aether_lens_lets_pudge_dismember_a_hero_300_off_without_walking_in() {
         cast(&mut world, 3, Target::Unit(wire_id(enemy)));
         let mut held = 0;
         let mut walked = false;
-        for _ in 0..90 {
+        for _ in 0..150 {
             world.step();
             walked |= world.pos(pudge) != Some(stood);
             if carries(&world, enemy, ModifierKind::Stunned) {
                 held += 1;
             }
         }
-        assert!(
-            held >= 60,
-            "lens {lens}: it takes hold and keeps it ({held} ticks)"
+        // `AbilityChannelTime` 2.75 s is 82.5 ticks: held until the 83rd completes it.
+        assert_eq!(
+            held, 83,
+            "lens {lens}: it takes hold and keeps it for the channel"
         );
         assert_eq!(
             walked, !lens,
@@ -1908,11 +1998,11 @@ fn an_aether_lens_lengthens_the_hooks_flight_by_its_cast_range_bonus() {
             furthest = furthest.max(home.distance_squared(world.pos(entity).expect("flying")));
         }
     }
-    let reach = rules::HOOK_RANGE + 200;
-    assert!(
-        furthest >= Fixed::from_int(reach - 1).squared_raw()
-            && furthest <= Fixed::from_int(reach + 1).squared_raw(),
-        "the hook flies {reach} from where he stood"
+    // The hook's 1300 and the lens's `cast_range_bonus` 200.
+    assert_eq!(
+        furthest,
+        Fixed::from_int(1300 + 200).squared_raw(),
+        "the hook flies 1500 from where he stood"
     );
 }
 
@@ -1987,7 +2077,7 @@ fn a_purchased_shard_is_consumed_and_extends_pudges_hook() {
     );
     every_shelf_full(&mut world);
     advance_validated(&mut world, None, buy);
-    assert_eq!(world.seats[0].gold, gold - price_of(shard));
+    assert_eq!(world.seats[0].gold, gold - 1400, "the Shard costs 1400");
     assert_eq!(world.match_stats().slots[0].current_net_worth, before);
     assert_eq!(world.buyback_cost_of(&world.seats[0]), buyback_before);
 
@@ -2000,7 +2090,8 @@ fn a_purchased_shard_is_consumed_and_extends_pudges_hook() {
         .expect("hook");
     assert_eq!(
         hook.aim,
-        from + Vec2::from_ints(rules::HOOK_RANGE + rules::HOOK_SHARD_RANGE, 0)
+        from + Vec2::from_ints(1300 + 100, 0),
+        "the shard adds 100 to the hook's 1300"
     );
     assert!(
         !world
@@ -2025,10 +2116,8 @@ fn a_shard_shelf_opens_on_its_first_stock_tick() {
     {
         assert_eq!(
             shelf.restock_left,
-            bota_core::item_def(shard)
-                .and_then(|def| def.stock)
-                .expect("a stocked Shard")
-                .opens_ticks
+            990 * rules::TICKS_PER_SECOND,
+            "`ItemInitialStockTime` 990 s"
         );
         assert_eq!(shelf.left, 0);
         shelf.restock_left = 2;
@@ -2075,7 +2164,7 @@ fn assembling_the_scepter_blessing_consumes_the_scepter_and_its_recipe() {
     let gold = world.seats[0].gold;
     let worth = world.match_stats().slots[0].current_net_worth;
     advance_validated(&mut world, None, Order::Buy { item: recipe });
-    assert_eq!(world.seats[0].gold, gold - price_of(recipe));
+    assert_eq!(world.seats[0].gold, gold - 1600, "the recipe costs 1600");
     let bag = world.inventory.get(pudge).expect("bag");
     assert!(
         bag.held().all(|item| ![scepter, recipe].contains(&item.id)),
@@ -2114,7 +2203,7 @@ fn consumed_upgrades_survive_death_and_are_private_in_fog() {
             .find(|ability| ability.id == AbilityId::MEAT_HOOK)
             .unwrap()
             .range,
-        Some(rules::HOOK_RANGE + rules::HOOK_SHARD_RANGE)
+        Some(1300 + 100)
     );
 }
 
@@ -2171,14 +2260,13 @@ fn blessing_parts_wait_for_their_hero_instead_of_producing_a_transferable_upgrad
 #[test]
 fn each_free_upgrade_keeps_its_full_wealth_after_consumption_and_grants_once() {
     use bota_core::HeroUpgrade::{Scepter, Shard};
-    for (key, upgrade) in [
-        ("item_aghanims_shard_roshan", Shard),
-        ("item_ultimate_scepter_roshan", Scepter),
+    for (key, upgrade, value) in [
+        ("item_aghanims_shard_roshan", Shard, 1400),
+        ("item_ultimate_scepter_roshan", Scepter, 5800),
     ] {
         let (mut world, pudge) = pudge_with_upgrade_gold();
         let item = bota_core::item_by_key(key).unwrap();
         let worth = world.match_stats().slots[0].current_net_worth;
-        let value = price_of(item);
         hand_item(&mut world, pudge, item, 0);
         assert_eq!(
             world.match_stats().slots[0].current_net_worth,
@@ -2197,7 +2285,8 @@ fn each_free_upgrade_keeps_its_full_wealth_after_consumption_and_grants_once() {
         );
         assert_eq!(
             world.buyback_cost_of(&world.seats[0]),
-            bota_core::buyback_cost(worth + value)
+            200 + (worth + value) / 13,
+            "a buyback costs 200 and a thirteenth of the net worth"
         );
         hand_item(&mut world, pudge, item, 0);
         assert_eq!(
@@ -2279,10 +2368,7 @@ fn a_visible_enemy_cannot_read_the_upgrade_flag_or_effective_hook_range() {
     assert_eq!(range(enemy_hero), None);
     let ally = world.view(Team::Radiant);
     assert!(ally.players[0].upgrades.unwrap().shard);
-    assert_eq!(
-        range(ally.unit(wire_id(pudge)).unwrap()),
-        Some(rules::HOOK_RANGE + rules::HOOK_SHARD_RANGE)
-    );
+    assert_eq!(range(ally.unit(wire_id(pudge)).unwrap()), Some(1300 + 100));
 }
 
 #[test]
@@ -2294,7 +2380,7 @@ fn buying_a_shard_with_a_fallen_hero_consumes_it_for_the_same_seat() {
     assert!(world.seats[0].dead());
     let before = world.seats[0].gold;
     advance_validated(&mut world, None, Order::Buy { item: shard });
-    assert_eq!(world.seats[0].gold, before - price_of(shard));
+    assert_eq!(world.seats[0].gold, before - 1400);
     assert!(world.seats[0].upgrades.shard);
 }
 
@@ -2430,13 +2516,11 @@ fn rot_toggles_cannot_add_damage_beats() {
         })
         .collect::<Vec<_>>();
     for unit in [pudge, mark] {
-        let burns = rot_blows(&events, unit);
-        assert_eq!(burns.first().map(|burn| burn.0), Some(0));
-        assert!(
-            burns
-                .windows(2)
-                .all(|pair| pair[1].0 - pair[0].0 >= rules::ROT_TICK_TICKS),
-            "{burns:?}"
+        let burns: Vec<u32> = rot_blows(&events, unit).iter().map(|burn| burn.0).collect();
+        assert_eq!(
+            burns,
+            [0, 6, 12, 18, 24],
+            "a beat every fifth of a second, however often it is toggled"
         );
     }
 }
@@ -2501,7 +2585,8 @@ fn hook_damage_on_a_hero(apart: i32, shard: bool) -> i32 {
 fn a_shard_hook_adds_a_fifth_of_the_distance_it_pulls_with_a_floor_of_ten() {
     // Caught where it stands, the hero is pulled to 50 in front of where the hook was thrown.
     let far = hook_damage_on_a_hero(1200, true) - hook_damage_on_a_hero(1200, false);
-    assert_eq!(far, (1200 - rules::HOOK_LANDING_OFFSET) / 5);
+    // `distance_to_damage` 20: a fifth of the distance pulled, from 1200 to 50 in front of him.
+    assert_eq!(far, (1200 - 50) / 5);
     let near = hook_damage_on_a_hero(90, true) - hook_damage_on_a_hero(90, false);
     assert_eq!(near, 10, "a short pull earns the minimum");
 }

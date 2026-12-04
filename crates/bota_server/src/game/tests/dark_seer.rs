@@ -70,13 +70,16 @@ fn dark_seer_base_stats_and_aggrandize_innate_level_up_restore_and_break() {
     assert_eq!(f.world.level.get(f.hero).expect("lvl").0, 2);
     let hp_after = f.hp(f.hero).to_int();
     let mp_after = f.world.mana.get(f.hero).expect("mp").mana.to_int();
-    assert!(
-        hp_after > 150,
-        "Aggrandize must restore HP on level-up (got {hp_after})"
+    // Level 2 holds 640 HP (200 + 20 * 22 whole Strength) and 375 mana (75 + 12 * 25 whole
+    // Intelligence), from 600 and 351 at level 1. A pool keeps its share across the level, and
+    // Aggrandize restores 8.5% + 1.5% * 2 = 11.5% of the new maximum on top.
+    assert_eq!(
+        hp_after, 180,
+        "Aggrandize must restore HP on level-up: 100 * 640 / 600 + 11.5% of 640"
     );
-    assert!(
-        mp_after > 130,
-        "Aggrandize must restore Mana on level-up (got {mp_after})"
+    assert_eq!(
+        mp_after, 149,
+        "Aggrandize must restore Mana on level-up: 100 * 375 / 351 + 11.5% of 375"
     );
 
     // Under Break, Aggrandize must NOT restore HP or Mana on level-up AND loses +INT Attack Speed.
@@ -86,23 +89,25 @@ fn dark_seer_base_stats_and_aggrandize_innate_level_up_restore_and_break() {
     );
     f.world.refresh_stats();
     let broken_as = stats_of(&f.world, f.hero).attack_speed;
-    let l2_int = stats_of(&f.world, f.hero).attributes.intelligence;
-    assert!(
-        broken_as < Fixed::from_int(100) + stats_of(&f.world, f.hero).attributes.agility + l2_int,
+    // 100 + 20.5 Agility at level 2, none of the 25.7 Intelligence.
+    assert_eq!(
+        broken_as,
+        Fixed::from_ratio(1205, 10),
         "Break must disable Aggrandize +1 AS per INT"
     );
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
     f.world.mana.get_mut(f.hero).expect("mp").mana = Fixed::from_int(100);
-    let max_hp_before = stats_of(&f.world, f.hero).max_hp.to_int();
+    assert_eq!(stats_of(&f.world, f.hero).max_hp, Fixed::from_int(640));
     f.world.grant_xp(0, 400, &mut events);
     assert_eq!(f.world.level.get(f.hero).expect("lvl").0, 3);
-    let max_hp_after = stats_of(&f.world, f.hero).max_hp.to_int();
-    let expected_scaled = 100 * max_hp_after / max_hp_before;
-    assert!(
-        f.hp(f.hero).to_int() <= expected_scaled + 5,
-        "Aggrandize must not heal while Broken (got {}, expected ~{})",
+    f.world.refresh_stats();
+    assert_eq!(stats_of(&f.world, f.hero).max_hp, Fixed::from_int(700));
+    // Break only withholds the 11.5% restore: the pool still keeps its share across the level
+    // (100 * 700 / 640 = 109.375), as the real server does for any hero (100 of 620 became 106 of 660).
+    assert_eq!(
         f.hp(f.hero).to_int(),
-        expected_scaled
+        109,
+        "a Broken Dark Seer must keep its health share on level-up without the Aggrandize restore"
     );
 }
 
@@ -132,15 +137,14 @@ fn vacuum_pulls_damages_destroys_trees_bkb_and_l15_cooldown_talent() {
 
     let q_slot = slot_of(&f.world, f.hero, AbilityId::VACUUM);
     let hp_before = f.hp(f.foe);
-    let dist_before = (f.pos(f.foe) - center).length_squared();
     f.cast(0, q_slot, Target::Pos(center));
     f.step(35);
 
     assert!(f.hp(f.foe) < hp_before, "Vacuum must deal Magical damage");
-    let dist_after = (f.pos(f.foe) - center).length_squared();
-    assert!(
-        dist_after < dist_before / 4,
-        "Vacuum must pull enemy close to target center"
+    assert_eq!(
+        f.pos(f.foe),
+        center,
+        "Vacuum must pull enemy to target center"
     );
     assert!(
         f.world
@@ -243,17 +247,30 @@ fn ion_shell_ally_enemy_periodic_damage_bkb_talents_and_charges() {
     let enemy_creep = spawn_creep(&mut f2.world, Team::Dire, foe2_pos);
     f2.world.refresh_stats();
     let w2 = slot_of(&f2.world, f2.hero, AbilityId::ION_SHELL);
-    let foe_hp = f2.hp(f2.foe);
-    let creep_hp = f2.hp(enemy_creep);
     f2.cast(0, w2, Target::Unit(wire_id(f2.foe)));
-    f2.step(40);
-    assert!(
-        f2.hp(f2.foe) >= foe_hp,
+    let mut bearer = Vec::new();
+    let mut beside = Vec::new();
+    for _ in 0..40 {
+        for event in f2.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind() {
+                if target == wire_id(f2.foe) {
+                    bearer.push(amount);
+                }
+                if target == wire_id(enemy_creep) {
+                    beside.push(amount);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        bearer,
+        Vec::<i32>::new(),
         "Ion Shell must NEVER damage its own enemy bearer"
     );
+    // 90 a second in beats of 0.2 s: 18 on a creep that resists no magic.
     assert!(
-        f2.hp(enemy_creep) < creep_hp,
-        "Ion Shell on enemy hero must damage adjacent enemy creep"
+        !beside.is_empty() && beside.iter().all(|&blow| blow == 18),
+        "Ion Shell on enemy hero must damage adjacent enemy creep: {beside:?}"
     );
 
     // L25 Right talent (`special_bonus_unique_dark_seer_14`, slot 7): 2 charges on Ion Shell.
@@ -287,7 +304,8 @@ fn blocked_ion_shell_spends_one_charge_without_locking_the_second() {
     );
     assert!(f.has_effect(f.hero, EffectId::DARK_SEER_ION_SHELL));
     let held = f.world.ability_state(f.hero, slot).unwrap();
-    assert!(f.world.project_ability_charges(f.hero, &held).1 > 0);
+    // Both charges are spent; the first started the 9 s it takes one to come back.
+    assert_eq!(f.world.project_ability_charges(f.hero, &held).1, 270);
 }
 
 #[test]
@@ -301,7 +319,8 @@ fn depleted_ion_shell_regains_both_charges() {
     assert!(f.world.begin_ability(f.hero, slot, target));
     assert!(f.world.begin_ability(f.hero, slot, target));
     assert!(!f.world.begin_ability(f.hero, slot, target));
-    let period = f.world.ability_cooldown(f.hero, id, 4);
+    let period = 270; // Ion Shell's 9 s a charge
+    assert_eq!(f.world.ability_cooldown(f.hero, id, 4), period);
     f.step(period);
     let held = f.world.ability_state(f.hero, slot).unwrap();
     assert_eq!(f.world.project_ability_charges(f.hero, &held), (1, period));
@@ -342,10 +361,10 @@ fn surge_friendly_only_haste_phased_shard_trail_and_l25_aoe() {
     f.step(15);
     assert!(f.has_effect(f.hero, EffectId::DARK_SEER_SURGE));
     let st = stats_of(&f.world, f.hero);
-    assert!(
-        st.move_speed >= Fixed::from_int(550),
-        "Surge must grant >= 550 haste speed (got {:?})",
-        st.move_speed
+    assert_eq!(
+        st.move_speed,
+        Fixed::from_int(550),
+        "Surge must grant 550 haste speed"
     );
     assert!(st.phased, "Surge must grant phased movement");
 
@@ -446,8 +465,8 @@ fn normal_punch_scepter_distance_charge_damage_stun_knockback_and_illusion() {
                 && f.world.team.get(e) == Some(&Team::Radiant)
         })
         .count();
-    assert!(
-        ill_count >= 1,
+    assert_eq!(
+        ill_count, 1,
         "Normal Punch must spawn a controlled illusion of the struck enemy hero"
     );
     assert_ne!(
@@ -502,9 +521,11 @@ fn wall_of_replica_spawns_enemy_illusions_slows_damages_talents_and_teardown() {
         f.has_effect(f.foe, EffectId::DARK_SEER_WALL_SLOW),
         "Wall of Replica must slow crossing enemy hero even through BKB"
     );
-    assert!(
-        stats_of(&f.world, f.foe).move_speed < base_ms,
-        "Wall of Replica slow must actively reduce BKB'd enemy's move speed"
+    assert_eq!(base_ms, Fixed::from_int(280));
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        Fixed::from_int(168),
+        "Wall of Replica slow must cut BKB'd enemy's move speed by 40%"
     );
     let replicas: Vec<Entity> = f
         .world
@@ -619,8 +640,8 @@ fn enemy_illusion_rune_pickup_preserves_wall_replica_and_no_cross_team_leak() {
         .iter()
         .find(|p| p.hero == HeroId::SVEN)
         .expect("Sven seat");
-    assert!(
-        sven_player.level < 15,
+    assert_eq!(
+        sven_player.level, 7,
         "cross-team replica must not leak unseen enemy hero's new level"
     );
     assert!(

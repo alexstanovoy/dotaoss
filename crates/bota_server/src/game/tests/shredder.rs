@@ -8,8 +8,36 @@ use bota_proto::{
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
 use crate::game::{
-    Command, Dispel, DispelPower, Hit, Modifier, RemovalReason, TeardownReason, Tree, wire_id,
+    Command, Dispel, DispelPower, Entity, Event, Hit, Modifier, RemovalReason, TeardownReason,
+    Tree, wire_id,
 };
+
+/// The events of the next `ticks` ticks.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks).flat_map(|_| f.world.step()).collect()
+}
+
+/// What `ability` dealt to `target` in `events`, hit by hit, as damage events tell it.
+fn hits_of(events: &[Event], target: Entity, ability: AbilityId) -> Vec<(DamageKind, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: hit,
+                kind,
+                amount,
+                inflictor: Some(Inflictor::Ability(by)),
+                ..
+            } if hit == wire_id(target) && by == ability => Some((kind, amount)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether two fixed-point values differ by no more than float rounding.
+fn near(a: Fixed, b: Fixed) -> bool {
+    (a - b).abs() <= Fixed::from_ratio(1, 1000)
+}
 
 fn mana_of(f: &HeroTestFixture, e: crate::game::Entity) -> Fixed {
     f.world.mana.get(e).map_or(Fixed::ZERO, |m| m.mana)
@@ -40,8 +68,10 @@ fn shredder_l1_stats_and_exposure_therapy_match_742_vpk_and_replay() {
     }
     let mana_before = mana_of(&f, f.hero);
     f.world.fell_trees_along(tree_pos, tree_pos, 64, f.hero);
-    assert!(
-        mana_of(&f, f.hero) > mana_before,
+    // mana_restore is 4 plus 0.5 per hero level: 4.5 at level 1.
+    assert_eq!(
+        mana_of(&f, f.hero),
+        mana_before + Fixed::from_ratio(9, 2),
         "Exposure Therapy must restore mana when Timbersaw fells a tree"
     );
 
@@ -93,9 +123,14 @@ fn whirling_death_destroys_trees_deals_bonus_pure_damage_and_reduces_primary_sta
     let foe_hp_before = f.hp(f.foe);
 
     assert!(f.world.begin_ability(f.hero, AbilitySlot(0), Target::None));
-    f.step(2);
+    let events = run(&mut f, 2);
 
     // Base L4 = 240 + 2 * 28 = 296 Pure damage (plus stat loss reduces STR hero's max HP).
+    assert_eq!(
+        hits_of(&events, f.foe, AbilityId::WHIRLING_DEATH),
+        [(DamageKind::Pure, 296)],
+        "Whirling Death must deal base + per-tree Pure damage once"
+    );
     assert!(
         f.hp(f.foe) <= foe_hp_before - Fixed::from_int(296),
         "Whirling Death must deal base + per-tree Pure damage"
@@ -138,7 +173,7 @@ fn timber_chain_latches_tree_pulls_damages_path_and_stun_interrupts() {
         f.world
             .begin_ability(f.hero, AbilitySlot(1), Target::Pos(tree_pos))
     );
-    f.step(25);
+    let events = run(&mut f, 25);
 
     let hero_pos = f.world.pos(f.hero).expect("hero pos");
     assert!(
@@ -149,6 +184,11 @@ fn timber_chain_latches_tree_pulls_damages_path_and_stun_interrupts() {
         f.world.trees.planted().len(),
         0,
         "Timber Chain must destroy the latched tree upon arrival"
+    );
+    assert_eq!(
+        hits_of(&events, f.foe, AbilityId::TIMBER_CHAIN),
+        [(DamageKind::Pure, 225)],
+        "Timber Chain must deal L4 225 Pure damage to enemies along the path"
     );
     assert!(
         f.hp(f.foe) <= foe_hp_before - Fixed::from_int(215),
@@ -204,8 +244,14 @@ fn reactive_armor_stacks_on_attacks_and_active_requires_scepter() {
     f.world.on_attack_resolved_shredder(f.foe, f.hero);
     f.world.ensure_stats(f.hero);
     assert!(f.has_effect(f.hero, EffectId::REACTIVE_ARMOR_STACK));
-    assert!(stats_of(&f.world, f.hero).armor > armor_before);
-    assert!(stats_of(&f.world, f.hero).hp_regen > regen_before);
+    // Four stacks of L4 Reactive Armor: +0.7 armor and +0.8 health regeneration per second each
+    // (confirmed on the real 7.42a server: 3.9667 -> 6.7667 armor, 4.71 -> 7.91 regen per second).
+    let after = stats_of(&f.world, f.hero);
+    assert!(near(after.armor, armor_before + Fixed::from_ratio(28, 10)));
+    assert!(near(
+        after.hp_regen,
+        regen_before + Fixed::from_ratio(32, 10).mul_ratio(1, 30)
+    ));
 }
 
 #[test]
@@ -751,8 +797,8 @@ fn flamethrower_refresh_on_a_resistant_foe_keeps_the_resisted_length_within_its_
     }
     assert!(lengths.len() > 1, "the burn was put on and refreshed");
     assert!(
-        lengths.iter().all(|&length| length == lengths[0]),
-        "a refresh is resisted as the first burn was: {lengths:?}"
+        lengths.iter().all(|&length| length == 30),
+        "a refresh is resisted as the first burn was: 2 s of linger at 50% status resistance is 1 s: {lengths:?}"
     );
 }
 

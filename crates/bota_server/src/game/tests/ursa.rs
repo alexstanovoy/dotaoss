@@ -9,7 +9,40 @@ use bota_proto::{
 use super::hero_harness::{
     HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, spawn_creep, stats_of,
 };
-use crate::game::{Entity, InstantAttackSpec, Modifier, World};
+use crate::game::{Entity, Event, InstantAttackSpec, Modifier, World, wire_id};
+use bota_proto::{EventKind, Inflictor};
+
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every health loss `target` suffered in `events`, as `(inflictor, amount)`.
+fn losses_of(events: &[Event], target: Entity) -> Vec<(Option<Inflictor>, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor,
+                ..
+            } if on == wire_id(target) => Some((inflictor, amount)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Float rounding of a Q16.16 result is the only slack: 1e-3.
+#[track_caller]
+fn assert_fixed(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual - expected).abs() <= Fixed::from_ratio(1, 1000),
+        "{what}: {actual:?} != {expected:?}"
+    );
+}
 
 fn ursa_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::URSA, enemy_offset)
@@ -70,10 +103,8 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
 
     // Normal Earthshock: hops 250u forward over 0.25s and slams for 260 Magical damage + -40% slow.
     let start_pos = f.world.pos(f.hero).unwrap();
-    let hp_before = f.hp(f.foe);
-    let ms_before = stats_of(&f.world, f.foe).move_speed.to_int();
     f.cast(0, 0, Target::None);
-    f.step(12);
+    let events = run(&mut f, 12);
     let end_pos = f.world.pos(f.hero).unwrap();
     let hopped =
         (end_pos.x - start_pos.x).to_int().abs() + (end_pos.y - start_pos.y).to_int().abs();
@@ -81,14 +112,13 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
         (200..=260).contains(&hopped),
         "expected ~250u Earthshock forward hop, moved {hopped}u"
     );
-    let dealt = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (170..=210).contains(&dealt),
-        "expected ~195 magical damage (260 raw after ~25% MR), got {dealt}"
-    );
-    assert!(
-        stats_of(&f.world, f.foe).move_speed.to_int() < ms_before,
-        "Earthshock must slow non-BKB enemies"
+    // Held for W0: 260 at L4 through Pudge's 27% magic resistance is the fractional 189.8.
+    assert_eq!(losses_of(&events, f.foe).len(), 1, "Earthshock slam");
+    // movement_slow -40% of Pudge's 280.
+    assert_fixed(
+        stats_of(&f.world, f.foe).move_speed,
+        Fixed::from_int(168),
+        "Earthshock slow",
     );
 
     // 7.42 BKB AoE magical damage + Shard (+3 Fury Swipes stacks) + L25R (2 charges).
@@ -106,12 +136,13 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
         });
     f.world.refresh_stats();
 
-    let hp_bkb = f.hp(f.foe);
     let ms_bkb = stats_of(&f.world, f.foe).move_speed;
     f.cast(0, 0, Target::None);
-    f.step(12);
-    assert!(
-        f.hp(f.foe) < hp_bkb,
+    let events = run(&mut f, 12);
+    // Held for W0: 260 through the immune target's magic resistance is fractional.
+    assert_eq!(
+        losses_of(&events, f.foe).len(),
+        1,
         "7.42 Earthshock magical damage must hit BKB'd enemy"
     );
     assert_eq!(
@@ -150,15 +181,14 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
     );
 
     // P2 #12: Stun mid-hop interrupts EarthshockHop without slamming.
-    let hp_before_interrupt = f.hp(f.foe);
     f.cast(0, 0, Target::None);
-    f.step(2);
+    let mut events = run(&mut f, 2);
     f.world.put_modifier(
         f.hero,
         Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(30)),
     );
     f.world.refresh_stats();
-    f.step(12);
+    events.extend(run(&mut f, 12));
     assert!(
         !f.world.modifiers.get(f.hero).is_some_and(|m| {
             m.active()
@@ -166,8 +196,9 @@ fn earthshock_hop_root_disable_stun_interrupt_bkb_shard_l25_charges_and_refresh(
         }),
         "Stun must interrupt EarthshockHop"
     );
-    assert!(
-        (f.hp(f.foe) - hp_before_interrupt).to_int().abs() <= 5,
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [],
         "Interrupted EarthshockHop must not deal landing slam damage"
     );
 }
@@ -181,12 +212,14 @@ fn overpower_attack_speed_slow_resist_missed_charge_consumption_and_l25_talent()
     let sr_before = stats_of(&f.world, f.hero).slow_resist_bp;
     f.cast(0, 1, Target::None);
     f.step(12); // past 0.3s cast point
-    assert!(
-        stats_of(&f.world, f.hero).attack_speed.to_int() >= as_before + 390,
+    assert_eq!(
+        stats_of(&f.world, f.hero).attack_speed.to_int(),
+        as_before + 400,
         "Overpower must grant +400 attack speed"
     );
-    assert!(
-        stats_of(&f.world, f.hero).slow_resist_bp > sr_before,
+    assert_eq!(
+        stats_of(&f.world, f.hero).slow_resist_bp,
+        sr_before + 2500,
         "Overpower must grant 25% slow resistance"
     );
 
@@ -228,9 +261,10 @@ fn overpower_attack_speed_slow_resist_missed_charge_consumption_and_l25_talent()
     });
     f.step(1);
     let after_miss = get_overpower_stacks(&f.world, f.hero).unwrap_or(0);
-    assert!(
-        after_miss < before_miss,
-        "Missed attack must decrement Overpower charges ({before_miss} -> {after_miss})"
+    assert_eq!(
+        after_miss,
+        before_miss - 1,
+        "Missed attack must decrement Overpower charges by one"
     );
 
     // Clear blind and consume remaining charges via landed hits.
@@ -277,23 +311,21 @@ fn fury_swipes_rides_on_attack_keeps_damage_under_break_and_maul_current_hp_inna
 
     // Maul innate: bonus attack damage scales with current HP (1.75%, +0.5% with L15R).
     f.world.refresh_stats();
-    let full_hp = f.hp(f.hero).to_int();
+    let full_hp = f.hp(f.hero);
     let dmg_full = stats_of(&f.world, f.hero).damage;
-    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(full_hp / 2);
+    let half_hp = Fixed::from_int(full_hp.to_int() / 2);
+    f.world.health.get_mut(f.hero).unwrap().hp = half_hp;
     f.world.refresh_stats();
     let dmg_half = stats_of(&f.world, f.hero).damage;
-    assert!(
-        dmg_half < dmg_full,
-        "Maul innate damage must drop when Ursa's current HP drops ({dmg_full} -> {dmg_half})"
-    );
+    // 1.75% of the 800 HP lost: 14.
+    assert_eq!(full_hp, Fixed::from_int(1600));
+    assert_eq!(dmg_full - dmg_half, 14);
     grant_talent(&mut f.world, f.hero, 3);
-    f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(full_hp);
+    f.world.health.get_mut(f.hero).unwrap().hp = full_hp;
     f.world.refresh_stats();
     let dmg_l15 = stats_of(&f.world, f.hero).damage;
-    assert!(
-        dmg_l15 > dmg_full,
-        "L15R Maul talent must increase bonus attack damage ({dmg_full} -> {dmg_l15})"
-    );
+    // +0.5% of the 1600 HP: 8.
+    assert_eq!(dmg_l15 - dmg_full, 8);
 
     // P0 #2: Fury Swipes rides directly on the attack's strike damage (lifesteal sees it!),
     // escalates per hit, and under Break does NOT add new stacks yet STILL deals existing-stack damage!
@@ -427,20 +459,17 @@ fn enrage_damage_reduction_status_resist_strong_dispel_and_scepter_while_stunned
         "L15L Enrage must grant 75% status resistance"
     );
     let cd_ticks = f.world.abilities.get(f.hero).unwrap().slots[4].cooldown;
-    assert!(
-        (520..=545).contains(&cd_ticks),
-        "Scepter L3 Enrage cooldown must be ~18s (540 ticks), got {cd_ticks}"
-    );
+    // 18s with the Scepter, 2 ticks into it.
+    assert_eq!(cd_ticks, 540 - 2, "Scepter L3 Enrage cooldown");
 
     // 80% incoming damage reduction while Enraged.
-    let hp_before = f.hp(f.hero).to_int();
     f.world
         .push_hit(Some(f.foe), f.hero, 200, bota_proto::DamageKind::Pure, None);
-    f.step(1);
-    let taken = hp_before - f.hp(f.hero).to_int();
-    assert!(
-        (35..=45).contains(&taken),
-        "Enrage 80% damage reduction must cut 200 Pure damage to ~40, got {taken}"
+    let events = run(&mut f, 1);
+    assert_eq!(
+        losses_of(&events, f.hero),
+        [(None, 40)],
+        "Enrage 80% damage reduction must cut 200 Pure damage to 40"
     );
 }
 
@@ -456,6 +485,8 @@ fn ursa_abilities_work_on_non_ursa_body_reset_hero_and_deterministic() {
         f.world.refresh_stats();
 
         let base_sven = HeroTestFixture::new(HeroId::SVEN, 150);
+        // Held for W0: 1.75% of Sven's 680 current HP is the fractional 11.9.
+        assert_eq!(f.hp(f.hero), Fixed::from_int(680));
         assert!(
             stats_of(&f.world, f.hero).damage > stats_of(&base_sven.world, base_sven.hero).damage,
             "Maul innate must work on non-Ursa hero body (Ability Draft)"

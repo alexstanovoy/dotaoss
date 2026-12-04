@@ -64,19 +64,21 @@ fn encore_innate_amplifies_friendly_buff_duration_and_shard_repeats_buff() {
     // Base Croak of Genius L1 duration is 15s (450 ticks). At level 10, Encore adds +25% -> 562 ticks.
     fx.cast(0, CROAK_OF_GENIUS, Target::Unit(wire_id(ally)));
     fx.step(10);
-    let ally_left = fx
+    let ally_total = fx
         .world
         .modifiers
         .get(ally)
         .and_then(|m| {
             m.active()
                 .find(|h| h.kind.effect_id() == EffectId::LARGO_CROAK_OF_GENIUS_BUFF)
-                .and_then(|h| h.ticks_left)
+                .map(|h| h.ticks_total)
         })
         .expect("ally should have Croak of Genius");
-    assert!(
-        ally_left > 450,
-        "Encore should extend Croak of Genius beyond base 450 ticks, got {ally_left}"
+    // The real 7.42a server gives 18.75 s (15 s + 25%): 562.5 ticks, truncated to 562.
+    assert_eq!(
+        ally_total,
+        Some(562),
+        "Encore extends Croak of Genius by 15% + 1% per hero level"
     );
     assert!(
         fx.has_effect(fx.hero, EffectId::LARGO_CROAK_OF_GENIUS_BUFF),

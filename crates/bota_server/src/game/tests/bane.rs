@@ -102,6 +102,52 @@ fn terrors(f: &HeroTestFixture, victim: Entity) -> u32 {
         .unwrap_or(0)
 }
 
+/// Amounts of every blow `victim` took over `ticks`, in the order they landed.
+fn damage_over(victim: Entity, f: &mut HeroTestFixture, ticks: u32) -> Vec<i32> {
+    let mut taken = Vec::new();
+    for _ in 0..ticks {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind()
+                && target == wire_id(victim)
+            {
+                taken.push(amount);
+            }
+        }
+    }
+    taken
+}
+
+/// Amounts of every blow of `ability` that `victim` took over `ticks`, an auto-attack left out.
+fn ability_damage_over(
+    victim: Entity,
+    f: &mut HeroTestFixture,
+    ability: Ab,
+    ticks: u32,
+) -> Vec<i32> {
+    let mut taken = Vec::new();
+    for _ in 0..ticks {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(from)),
+                ..
+            } = event.kind()
+                && target == wire_id(victim)
+                && from == ability
+            {
+                taken.push(amount);
+            }
+        }
+    }
+    taken
+}
+
+/// What `unit` mends by itself over `ticks`.
+fn regeneration_over(f: &HeroTestFixture, unit: Entity, ticks: i32) -> Fixed {
+    f.world.stats.get(unit).unwrap().hp_regen * Fixed::from_int(ticks)
+}
+
 fn refresh_bane(f: &mut HeroTestFixture) {
     f.world.cheats = true;
     f.order(
@@ -121,22 +167,26 @@ fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
     set_bane_skills(&mut f, 15, 4, 0, 0, 0);
     let foe_dmg_before = f.world.stats.get(f.foe).unwrap().damage;
     let foe_reach_before = f.world.reach_of(f.foe, 1000);
-    let foe_hp_before = f.hp(f.foe);
 
     let q_slot = slot_of(&f.world, f.hero, Ab::ENFEEBLE);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(40);
+    let blows = ability_damage_over(f.foe, &mut f, Ab::ENFEEBLE, 40);
 
     assert!(f.has_effect(f.foe, Ef::BANE_ENFEEBLE));
-    assert!(f.world.stats.get(f.foe).unwrap().damage < foe_dmg_before);
+    // 70% attack damage reduction at level 4.
+    assert_eq!(
+        f.world.stats.get(f.foe).unwrap().damage,
+        foe_dmg_before * 30 / 100
+    );
     // 30% cast range reduction -> 700.
-    assert_eq!(f.world.reach_of(f.foe, 1000), foe_reach_before * 70 / 100);
-    // At least 1 Pure DoT tick (30 dmg).
-    assert!(f.hp(f.foe) <= foe_hp_before - Fixed::from_int(25));
+    assert_eq!(foe_reach_before, 1000);
+    assert_eq!(f.world.reach_of(f.foe, 1000), 700);
+    // One Pure tick of 30 a second, the first a second after the cast point.
+    assert_eq!(blows, [30]);
 
     // L10L (+20% Enfeeble cast range reduction -> 50% total).
     learn_slot(&mut f.world, f.hero, 0);
-    assert_eq!(f.world.reach_of(f.foe, 1000), foe_reach_before * 50 / 100);
+    assert_eq!(f.world.reach_of(f.foe, 1000), 500);
 
     let mut immune = HeroTestFixture::new(HeroId::BANE, 500);
     set_bane_skills(&mut immune, 7, 4, 0, 0, 0);
@@ -154,9 +204,10 @@ fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
     assert!(immune.world.is_debuff_immune(immune.foe));
     assert!(immune.has_effect(immune.foe, Ef::BANE_ENFEEBLE));
     assert_eq!(immune.world.reach_of(immune.foe, 1000), reach);
+    assert_eq!(reach, 1000);
     assert!(enfeeble_dealt_damage(&mut immune, 90));
     assert!(!immune.world.is_debuff_immune(immune.foe));
-    assert!(immune.world.reach_of(immune.foe, 1000) < reach);
+    assert_eq!(immune.world.reach_of(immune.foe, 1000), 700);
 }
 
 fn enfeeble_dealt_damage(f: &mut HeroTestFixture, ticks: u32) -> bool {
@@ -184,18 +235,18 @@ fn brain_sap_pure_damage_heal_bkb_pierce_shard_aoe_and_talents() {
     );
     f.world.ensure_stats(f.foe);
 
-    let foe_hp_before = f.hp(f.foe);
     let bane_hp_before = f.hp(f.hero);
+    // The cast order itself takes one tick on top of the twelve watched.
+    let regeneration = regeneration_over(&f, f.hero, 13);
     let w_slot = slot_of(&f.world, f.hero, Ab::BRAIN_SAP);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
-    f.step(12);
+    let blows = damage_over(f.foe, &mut f, 12);
 
-    let dmg_bkb = (foe_hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (296..=300).contains(&dmg_bkb),
-        "expected ~300 pure BKB dmg, got {dmg_bkb}"
+    assert_eq!(blows, [300], "300 Pure damage through BKB");
+    assert_eq!(
+        f.hp(f.hero),
+        bane_hp_before + Fixed::from_int(300) + regeneration
     );
-    assert!(f.hp(f.hero) >= bane_hp_before + Fixed::from_int(290));
 
     // L10R (+125 Brain Sap cast range -> 750) and L25R (+275 Brain Sap damage -> 575).
     learn_slot(&mut f.world, f.hero, 1);
@@ -214,20 +265,25 @@ fn brain_sap_pure_damage_heal_bkb_pierce_shard_aoe_and_talents() {
         .world
         .spawn_hero(Team::Dire, foe2_pos, SlotId(2), HeroId::SVEN);
     f.world.refresh_stats();
-    let foe2_hp_before = f.hp(foe2);
     f.world.health.get_mut(f.foe).unwrap().hp = f.max_hp(f.foe);
 
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
-    f.step(12);
+    let mut secondary = Vec::new();
+    for _ in 0..12 {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind()
+                && target == wire_id(foe2)
+            {
+                secondary.push(amount);
+            }
+        }
+    }
+    // 300 + 275 damage on both.
+    assert_eq!(secondary, [575], "shard secondary damage");
     let healed = (f.hp(f.hero) - Fixed::from_int(200)).to_int();
     assert!(
         (745..=754).contains(&healed),
         "primary plus 30% secondary heal was {healed}"
-    );
-    let dmg_sec = (foe2_hp_before - f.hp(foe2)).to_int();
-    assert!(
-        (570..=575).contains(&dmg_sec),
-        "expected ~575 shard secondary dmg, got {dmg_sec}"
     );
 }
 
@@ -291,18 +347,29 @@ fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
     f.world.ensure_stats(f.foe);
     f.world.health.get_mut(f.foe).unwrap().hp = Fixed::from_int(2000);
     f.world.mana.get_mut(f.hero).unwrap().mana = Fixed::from_int(500);
-    let foe_hp_before = f.hp(f.foe);
-    let foe_mp_before = f.world.mana.get(f.foe).unwrap().mana.to_int();
+    // A twin that does not cast, with the foe's mana half spent so that nothing is capped:
+    // what it regenerates the gripped foe regenerates too.
+    let max_mana = f.world.stats.get(f.foe).unwrap().max_mana;
+    f.world.mana.get_mut(f.foe).unwrap().mana = max_mana / Fixed::from_int(2);
+    let mut twin = f.world.clone();
 
     let r_slot = slot_of(&f.world, f.hero, Ab::FIENDS_GRIP);
     f.cast(0, r_slot, Target::Unit(wire_id(f.foe)));
-    f.step(25);
+    let blows = damage_over(f.foe, &mut f, 24);
+    super::hero_harness::step_ticks(&mut twin, 25);
 
     assert!(f.has_effect(f.foe, Ef::BANE_FIENDS_GRIP));
     assert_eq!(f.world.bane.grips.len(), 1);
     assert_eq!(f.world.bane.grips[0].illusions.len(), 2);
-    assert!(f.hp(f.foe) < foe_hp_before);
-    assert!(f.world.mana.get(f.foe).unwrap().mana.to_int() < foe_mp_before);
+    // 150 a second in beats of half a second, the first as the channel begins.
+    assert_eq!(blows, [75, 75]);
+    // 5% of its maximum mana a second, in the same beats.
+    let drained = twin.mana.get(f.foe).unwrap().mana - f.world.mana.get(f.foe).unwrap().mana;
+    let five_percent = max_mana * Fixed::from_int(5) / Fixed::from_int(100);
+    assert!(
+        (drained - five_percent).abs() <= Fixed::from_ratio(1, 1000),
+        "drained {drained:?}, 5% of the maximum is {five_percent:?}"
+    );
 
     // Bane cancels his channel (moves away) — Scepter illusions keep gripping!
     let move_pos = f.pos(f.hero) + Vec2::from_ints(300, 0);
@@ -408,13 +475,13 @@ fn reflected_fiends_grip_pulses_and_releases_on_move() {
     give_item(&mut f.world, f.foe, SlotId(1), ItemId::LOTUS_ORB);
     f.use_item_on(1, 0, f.foe);
     let grip = slot_of(&f.world, f.hero, Ab::FIENDS_GRIP);
-    let hp = f.hp(f.hero);
     f.cast(0, grip, Target::Unit(wire_id(f.foe)));
-    f.step(25);
+    let blows = damage_over(f.hero, &mut f, 25);
     assert!(f.has_effect(f.hero, Ef::BANE_FIENDS_GRIP));
     assert!(!f.has_effect(f.foe, Ef::BANE_FIENDS_GRIP));
     assert!(f.world.is_channelling(f.foe));
-    assert!(f.hp(f.hero) < hp);
+    // The reflected channel is the foe's own, at level 3's 150 a second in beats of half a second.
+    assert_eq!(blows, [75, 75]);
     f.order(
         1,
         Order::Move {
@@ -509,8 +576,17 @@ fn brain_sap_reaches_roshan_without_awarding_terror() {
     refresh_bane(&mut f);
     super::hero_harness::full_mana(&mut f.world, f.hero);
     f.cast(0, sap, target);
-    f.step(12);
-    assert!(f.hp(roshan) < hp);
+    let mut taken = Vec::new();
+    for _ in 0..12 {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind()
+                && target == wire_id(roshan)
+            {
+                taken.push(amount);
+            }
+        }
+    }
+    assert_eq!(taken, [300], "Brain Sap's Pure 300");
     assert_eq!(terrors(&f, roshan), 0);
 }
 

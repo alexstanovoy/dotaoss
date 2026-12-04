@@ -2,18 +2,78 @@
 
 use bota_core::{ModifierKind, Talent, rules};
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Target, Team, Vec2,
+    AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Order, SlotId,
+    Target, Team, Vec2,
 };
 
 use super::hero_harness::{
     HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent,
     stats_of,
 };
-use crate::game::{Dispel, DispelPower, Modifier, Place, wire_id};
+use crate::game::{Dispel, DispelPower, Entity, Modifier, Place, wire_id};
 
 /// Helper to set Tidehunter's 4 learnable abilities `[Q, W, E, R]` (skipping Shard slot 3).
 fn set_tide_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
     f.set_level_and_skills(f.hero, hero_level, [q, w, e, 0, r]);
+}
+
+/// Steps `ticks` ticks and returns every event with the tick it happened in (1 for the first step).
+fn events_over(f: &mut HeroTestFixture, ticks: u32) -> Vec<(u32, EventKind)> {
+    let mut happened = Vec::new();
+    for tick in 1..=ticks {
+        for event in f.world.advance_trusted(&[]) {
+            happened.push((tick, event.kind()));
+        }
+    }
+    happened
+}
+
+/// The blows of `ability` that landed among `events`, as (tick, victim, health lost reported):
+/// no regeneration and no auto attack mixed in.
+fn blows_of(
+    events: &[(u32, EventKind)],
+    ability: AbilityId,
+) -> Vec<(u32, bota_proto::EntityId, i32)> {
+    events
+        .iter()
+        .filter_map(|(tick, kind)| match kind {
+            EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(Inflictor::Ability(id)),
+                ..
+            } if *id == ability => Some((*tick, *target, *amount)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A physical hero attack of `amount` on the Tidehunter, steps one tick and returns what it cost.
+fn physical_hit_on_hero(f: &mut HeroTestFixture, amount: i32) -> i32 {
+    // Nobody swings of their own accord: the blow measured is the only one.
+    f.world.set_order(f.hero, crate::game::UnitOrder::Stand);
+    f.world.set_order(f.foe, crate::game::UnitOrder::Stand);
+    f.world.hits.push_back(crate::game::Hit {
+        attack: true,
+        spell: false,
+        striker: Some(bota_core::Striker::MeleeHero),
+        ..crate::game::Hit::spell(
+            Some(f.foe),
+            None,
+            f.hero,
+            amount,
+            DamageKind::Physical,
+            rules::NOMINAL_BP,
+        )
+    });
+    let hero = wire_id(f.hero);
+    events_over(f, 1)
+        .iter()
+        .filter_map(|(_, kind)| match kind {
+            EventKind::Damaged { target, amount, .. } if *target == hero => Some(*amount),
+            _ => None,
+        })
+        .sum()
 }
 
 #[test]
@@ -35,7 +95,9 @@ fn gush_damages_slows_reduces_armor_and_is_basic_dispellable() {
     );
     let st = stats_of(&f.world, f.foe);
     assert_eq!((armor_before - st.armor).to_int(), 6);
-    assert!(st.move_speed < ms_before);
+    // Pudge walks at 280; 40% slower is 168.
+    assert_eq!(ms_before.to_int(), 280);
+    assert_eq!(st.move_speed.to_int(), 168);
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::TIDEHUNTER_GUSH));
 
     // Basic dispel removes Gush.
@@ -47,10 +109,9 @@ fn gush_damages_slows_reduces_armor_and_is_basic_dispellable() {
     // Spell Block absorbs unit-target Gush on impact.
     give_spell_block(&mut f.world, f.foe);
     f.world.abilities.get_mut(f.hero).expect("book").slots[0].cooldown = 0;
-    let hp_before_block = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(20);
-    assert!(f.hp(f.foe) >= hp_before_block - Fixed::from_int(5));
+    let events = events_over(&mut f, 20);
+    assert_eq!(blows_of(&events, AbilityId::GUSH), []);
     assert!(!f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::TIDEHUNTER_GUSH));
 }
 
@@ -77,13 +138,9 @@ fn gush_talents_increase_slow_damage_and_armor_reduction() {
     // -6 base + -4 talent = -10 armor.
     let st = stats_of(&f.world, f.foe);
     assert_eq!((armor_before - st.armor).to_int(), 10);
-    // -60% slow (40% + 20%).
-    let expected_ms = ms_before * 40 / 100;
-    assert!(
-        (st.move_speed.to_int() - expected_ms).abs() <= 2,
-        "expected ~{expected_ms} ms, got {}",
-        st.move_speed.to_int()
-    );
+    // -60% slow (40% + 20%): Pudge's 280 becomes 112.
+    assert_eq!(ms_before, 280);
+    assert_eq!(st.move_speed.to_int(), 112);
 }
 
 #[test]
@@ -98,18 +155,22 @@ fn gush_scepter_becomes_ground_wave_with_lower_cd_and_hits_multiple_enemies() {
     // Cast at a ground point 1200 units away (past normal 700 range, within 2200 Scepter range).
     let aim = f.mid + Vec2::from_ints(1200, 0);
     f.cast(0, 0, Target::Pos(aim));
-    f.step(35);
+    let events = events_over(&mut f, 35);
 
     assert!(f.hp(f.foe) < hp1, "first foe in wave should take damage");
     assert!(f.hp(foe2) < hp2, "second foe in wave should take damage");
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::TIDEHUNTER_GUSH));
     assert!(f.has_modifier(foe2, |m| m.kind.effect_id() == EffectId::TIDEHUNTER_GUSH));
-    // Scepter cooldown is 7s (210 ticks) instead of 12s (360 ticks).
+    // Scepter cooldown is 7s (210 ticks) instead of 12s (360 ticks), counted from the cast.
+    let cast_tick = events
+        .iter()
+        .find_map(|(tick, kind)| {
+            matches!(kind, EventKind::AbilityCast { caster, .. } if *caster == wire_id(f.hero))
+                .then_some(*tick)
+        })
+        .expect("the hero casts Gush");
     let cd = f.world.abilities.get(f.hero).expect("book").slots[0].cooldown;
-    assert!(
-        cd > 0 && cd <= rules::GUSH_SCEPTER_COOLDOWN_TICKS,
-        "cd={cd}"
-    );
+    assert_eq!(cd, 210 - (35 - cast_tick));
 }
 
 #[test]
@@ -261,39 +322,7 @@ fn kraken_shell_active_doubles_block_and_slows_self() {
     assert_eq!(ms_after, ms_before * 60 / 100);
 
     // Active boost doubles L4 block (75 -> 150), fully blocking a 140-damage physical hero attack.
-    let hp_before = f.hp(f.hero);
-    f.world.hits.push_back(crate::game::Hit {
-        proc: None,
-        blockable_source_team: None,
-        source: Some(f.foe),
-        inflictor: None,
-        target: f.hero,
-        amount: 140,
-        kind: DamageKind::Physical,
-        damage_amp_bp: rules::NOMINAL_BP,
-        attack: true,
-        spell: false,
-        striker: Some(bota_core::Striker::MeleeHero),
-        pierces: true,
-        pierces_immunity: false,
-        uphill: false,
-        effect: crate::game::HitEffect::None,
-        laid: crate::game::Laid::NONE,
-        removal: false,
-        spares: false,
-        reflected: false,
-        riders: crate::game::Riders::NONE,
-        category: crate::game::Category::Plain,
-        no_lifesteal: false,
-        chaos_strike: false,
-        vendetta: None,
-        tidebringer: None,
-    });
-    f.step(1);
-    assert!(
-        f.hp(f.hero) >= hp_before,
-        "150 active block should absorb 140 physical attack damage"
-    );
+    assert_eq!(physical_hit_on_hero(&mut f, 140), 0);
 }
 
 #[test]
@@ -347,6 +376,8 @@ fn anchor_smash_deals_instant_physical_attack_and_reduces_base_damage() {
     set_tide_skills(&mut f, 10, 0, 0, 4, 0);
     let hp_before = f.hp(f.foe);
     let dmg_before = stats_of(&f.world, f.foe).damage;
+    // Pudge: 45 base damage and 25 strength.
+    assert_eq!(dmg_before, 70);
 
     f.cast(0, 2, Target::None);
     f.step(15);
@@ -359,11 +390,8 @@ fn anchor_smash_deals_instant_physical_attack_and_reduces_base_damage() {
         m.kind.effect_id() == EffectId::TIDEHUNTER_ANCHOR_SMASH
     }));
     let dmg_after = stats_of(&f.world, f.foe).damage;
-    // -40% base damage reduction at L4.
-    assert!(
-        dmg_after < dmg_before * 65 / 100,
-        "expected -40% damage: before={dmg_before}, after={dmg_after}"
-    );
+    // -40% damage reduction at L4 on the 70 (45 base and 25 from strength): 42.
+    assert_eq!(dmg_after, 42);
 
     // L10 talent increases reduction to -50%.
     grant_talent(&mut f.world, f.hero, Talent::AnchorSmashReduction);
@@ -371,10 +399,8 @@ fn anchor_smash_deals_instant_physical_attack_and_reduces_base_damage() {
     f.cast(0, 2, Target::None);
     f.step(15);
     let dmg_talented = stats_of(&f.world, f.foe).damage;
-    assert!(
-        dmg_talented < dmg_after,
-        "L10 talent must further reduce base attack damage: before={dmg_after}, talented={dmg_talented}"
-    );
+    // -50% with the talent: 35.
+    assert_eq!(dmg_talented, 35);
 
     // Against a Debuff Immune (BKB) enemy: physical attack damage still lands, debuff is blocked.
     f.world.dispel(f.foe, Dispel::Debuffs, DispelPower::Basic);
@@ -456,44 +482,51 @@ fn ravage_expanding_ring_stuns_hits_invisible_and_delays_damage() {
     f.world.ensure_stats(f.foe);
     assert!(stats_of(&f.world, f.foe).hides);
 
-    let near_hp = f.hp(f.foe);
-    let far_hp = f.hp(far_foe);
-
+    // The knock-up of 16 ticks (0.533 s) comes from the replays: Dota's KV does not hold it.
     assert_eq!(rules::RAVAGE_AIR_TIME_TICKS, 16);
     f.cast(0, 4, Target::None);
-    // After cast point (9 ticks) + 11 ticks ring travel (~265u): near foe is stunned in air
-    // (16-tick air-time not yet elapsed -> no damage yet), far foe not yet reached.
-    f.step(20);
-    assert!(
-        f.world.held(f.foe),
-        "near invisible foe must be stunned by Ravage"
+    let (mut events, mut stunned_near, mut stunned_far) = (Vec::new(), None, None);
+    for tick in 1..=70 {
+        events.extend(
+            f.world
+                .advance_trusted(&[])
+                .into_iter()
+                .map(|event| (tick, event.kind())),
+        );
+        if stunned_near.is_none() && f.world.held(f.foe) {
+            stunned_near = Some(tick);
+        }
+        if stunned_far.is_none() && f.world.held(far_foe) {
+            stunned_far = Some(tick);
+        }
+    }
+    let (stunned_near, stunned_far) = (
+        stunned_near.expect("the invisible near foe is stunned by Ravage"),
+        stunned_far.expect("the far foe is stunned once the ring reaches 900u"),
     );
-    assert!(
-        f.hp(f.foe) >= near_hp,
-        "Ravage damage must wait for the 16-tick (0.533s) knockup air-time"
-    );
-    assert!(
-        !f.world.held(far_foe),
-        "far foe should not be hit before ring reaches 900u"
-    );
+    // The ring runs at 725 a second: the 700 units between the two foes take 29 ticks.
+    assert_eq!(stunned_far - stunned_near, 29);
+    // The damage lands 16 ticks after the stun does (its amount is held for the rounding wave).
+    let landed = |victim: Entity| -> Vec<u32> {
+        blows_of(&events, AbilityId::RAVAGE)
+            .into_iter()
+            .filter(|(_, hit, _)| *hit == wire_id(victim))
+            .map(|(tick, _, _)| tick)
+            .collect()
+    };
+    assert_eq!(landed(f.foe), [stunned_near + 16]);
+    assert_eq!(landed(far_foe), [stunned_far + 16]);
 
-    // Step through ring travel + 16-tick air-time delay.
-    f.step(50);
-    assert!(
-        f.hp(f.foe) < near_hp,
-        "near foe must take delayed Ravage Magical damage"
-    );
-    assert!(
-        f.hp(far_foe) < far_hp,
-        "far foe must take Ravage Magical damage"
-    );
-
-    // Verify L15 cooldown talent (-15s on 140s -> 125s = 3750 ticks).
+    // Verify L15 cooldown talent (-15s on 140s -> 125s = 3750 ticks), counted from the cast.
+    let cast_tick = events
+        .iter()
+        .find_map(|(tick, kind)| {
+            matches!(kind, EventKind::AbilityCast { caster, .. } if *caster == wire_id(f.hero))
+                .then_some(*tick)
+        })
+        .expect("the hero casts Ravage");
     let cd = f.world.abilities.get(f.hero).expect("book").slots[4].cooldown;
-    assert!(
-        cd > 3500 && cd <= 3750,
-        "expected ~125s CD with L15 talent, got {cd} ticks"
-    );
+    assert_eq!(cd, 3750 - (70 - cast_tick));
 }
 
 #[test]
@@ -520,10 +553,7 @@ fn dead_in_the_water_shard_leashes_clamps_speed_and_anchor_is_destructible() {
         },
     );
     f.step(55);
-    assert_eq!(
-        stats_of(&f.world, f.foe).move_speed.to_int(),
-        rules::DEAD_IN_THE_WATER_MAX_SPEED
-    );
+    assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), 100);
     let anchor_moved = f.world.pos(anchor).expect("anchor pos");
     assert!(
         anchor_moved.x > anchor_start.x,
@@ -531,7 +561,7 @@ fn dead_in_the_water_shard_leashes_clamps_speed_and_anchor_is_destructible() {
     );
 
     // 4 hero attacks destroy the anchor and immediately remove the leash.
-    for _ in 0..rules::DEAD_IN_THE_WATER_ATTACKS {
+    for _ in 0..4 {
         f.world.hits.push_back(crate::game::Hit {
             proc: None,
             blockable_source_team: None,

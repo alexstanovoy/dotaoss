@@ -8,6 +8,35 @@ use bota_proto::{
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
 use crate::game::{Entity, Hit, Modifier, World, wire_id};
 
+/// The whole-number hits `source` landed on `target` with `ability`, in order.
+fn hits_by(
+    events: &[crate::game::Event],
+    source: Entity,
+    target: Entity,
+    ability: AbilityId,
+) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                source: from,
+                target: on,
+                inflictor: Some(bota_proto::Inflictor::Ability(with)),
+                amount,
+                ..
+            } if from == Some(wire_id(source)) && on == wire_id(target) && with == ability => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The events of the next `ticks` ticks.
+fn steps(f: &mut HeroTestFixture, ticks: u32) -> Vec<crate::game::Event> {
+    (0..ticks).flat_map(|_| f.world.step()).collect()
+}
+
 fn pb_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::PRIMAL_BEAST, enemy_offset)
 }
@@ -84,12 +113,12 @@ fn colossal_innate_grants_slow_resist_and_aoe_bonus_respects_break() {
         1000 + st.max_hp.to_int() / 100 * 75,
         "Colossal grants 0.75% slow resistance per 100 max health"
     );
-    assert!(
-        st.aoe_pct > 0 && st.aoe_bonus == 0,
-        "Colossal must grant % AoE bonus scaling with max HP, not flat (got pct={} flat={})",
+    assert_eq!(
         st.aoe_pct,
-        st.aoe_bonus
+        st.max_hp.to_int() / 100 / 2,
+        "Colossal grants 0.5% area of effect for every 100 max health"
     );
+    assert_eq!(st.aoe_bonus, 0, "and no flat area of effect");
 
     f.world.put_modifier(
         f.hero,
@@ -144,9 +173,10 @@ fn onslaught_windup_release_rush_damage_stun_and_trample_combo() {
     f.cast(0, rel, Target::None);
     f.step(15);
 
-    assert!(
-        f.pos(f.hero).x > start_pos.x + Fixed::from_int(400),
-        "Onslaught rush must carry Primal Beast forward"
+    assert_eq!(
+        f.pos(f.hero).x - start_pos.x,
+        Fixed::from_int(1200 / 2),
+        "the rush runs charge_speed 1200 for the half second (15 ticks) since the release"
     );
     assert!(
         f.hp(f.foe) < hp_before - Fixed::from_int(150),
@@ -171,9 +201,11 @@ fn trample_deals_step_damage_hits_bkb_and_scales_with_talents() {
     let mr_before = stats_of(&f.world, f.hero).magic_resist_bp;
     f.cast(0, w, Target::None);
     f.step(2);
+    // The basis points of the combined resistance round at most one off the exact (10_000 - mr) * 25%.
+    let gained = stats_of(&f.world, f.hero).magic_resist_bp - mr_before;
     assert!(
-        stats_of(&f.world, f.hero).magic_resist_bp > mr_before,
-        "L10 talent must grant bonus magic resistance during Trample"
+        (gained - (10_000 - mr_before) * 25 / 100).abs() <= 1,
+        "the L10 talent's 25% magic resistance combines with what he had: gained {gained} of {mr_before}"
     );
 
     let hp_before = f.hp(f.foe);
@@ -248,13 +280,15 @@ fn uproar_accumulates_stacks_roar_buffs_slows_dispels_and_scepter_breaks() {
         f.has_effect(f.hero, EffectId::UPROAR_ROAR),
         "Uproar active must grant Roar buff"
     );
-    assert!(
-        stats_of(&f.world, f.hero).damage > dmg_before,
-        "Uproar roar must grant bonus attack damage"
+    assert_eq!(
+        stats_of(&f.world, f.hero).damage - dmg_before,
+        3 * 40,
+        "the roar adds bonus_damage_per_stack 40 for each of the 3 stacks"
     );
-    assert!(
-        stats_of(&f.world, f.hero).armor > armor_before,
-        "Uproar roar must grant bonus armor"
+    assert_eq!(
+        stats_of(&f.world, f.hero).armor - armor_before,
+        Fixed::from_int(3 * (5 + 6)),
+        "and roared_bonus_armor 5 plus the talent's 6 for each of the 3 stacks"
     );
     assert!(
         !f.has_effect(f.hero, EffectId::UPROAR_SLOW),
@@ -309,9 +343,8 @@ fn pulverize_channels_slams_pierces_bkb_and_cleans_up_on_teardown() {
     apply_bkb(&mut f.world, f.foe);
 
     let r = slot_of(&f.world, f.hero, AbilityId::PULVERIZE);
-    let hp_before = f.hp(f.foe);
     f.cast(0, r, Target::Unit(wire_id(f.foe)));
-    f.step(45);
+    let events = steps(&mut f, 45);
 
     assert!(
         f.has_effect(f.foe, EffectId::PULVERIZE_TARGET),
@@ -321,9 +354,10 @@ fn pulverize_channels_slams_pierces_bkb_and_cleans_up_on_teardown() {
         f.world.held(f.foe),
         "Pulverize must pierce Debuff Immunity to stun target"
     );
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Pulverize slams must deal Magical damage to BKB'd target"
+    assert_eq!(
+        hits_by(&events, f.hero, f.foe, AbilityId::PULVERIZE),
+        [250 * 73 * 40 / 10_000],
+        "the first slam of rank 3 takes his 27% and the 60% a BKB gives"
     );
 
     // Teardown cleanly clears all Primal Beast runtime state.
@@ -569,10 +603,9 @@ fn onslaught_does_not_knock_back_a_debuff_immune_enemy() {
     f.step(30);
     f.cast(0, rel, Target::None);
     f.step(15);
-    assert!(
-        f.pos(f.foe).within(foe_pos, Fixed::from_int(40)),
-        "Onslaught must not displace a BKB'd enemy ({:?} -> {:?})",
+    assert_eq!(
+        f.pos(f.foe),
         foe_pos,
-        f.pos(f.foe)
+        "Onslaught must not displace a BKB'd enemy"
     );
 }

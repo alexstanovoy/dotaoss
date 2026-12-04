@@ -98,14 +98,28 @@ fn hud_matches_oracle_b17_within_the_wire_bound() {
 #[test]
 fn waveform_carries_an_invulnerable_morphling_through_the_enemy() {
     let mut fx = morphling(400);
-    let hp0 = fx.hp(fx.foe);
     let to = fx.pos(fx.foe) + bota_proto::Vec2::from_ints(300, 0);
     press(&mut fx, WAVEFORM, Target::Pos(to));
     fx.step(10);
     assert!(stats_of(&fx.world, fx.hero).invulnerable);
-    fx.step(20);
-    assert!(fx.pos(fx.hero).within(to, bota_core::rules::units(10)));
-    assert!(fx.hp(fx.foe) < hp0);
+    let mut blows = Vec::new();
+    for _ in 0..20 {
+        for event in fx.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged {
+                target,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(Ab::WAVEFORM)),
+                ..
+            } = event.kind()
+                && target == wire_id(fx.foe)
+            {
+                blows.push(amount);
+            }
+        }
+    }
+    assert_eq!(fx.pos(fx.hero), to);
+    // 300 Magical at rank 4 through Pudge's 27%: 219.
+    assert_eq!(blows, [219]);
     assert!(!fx.has_effect(fx.hero, Ef::WAVEFORM));
 }
 
@@ -167,7 +181,7 @@ fn adaptive_strike_trades_damage_for_stun_with_the_attribute_balance() {
 }
 
 #[test]
-fn attribute_shift_moves_points_keeps_the_health_share_and_stops_at_one() {
+fn attribute_shift_moves_points_shifts_health_one_to_one_and_stops_at_one() {
     let mut fx = morphling(2000);
     let before = stats_of(&fx.world, fx.hero).attributes;
     let max0 = fx.max_hp(fx.hero);
@@ -185,7 +199,7 @@ fn attribute_shift_moves_points_keeps_the_health_share_and_stops_at_one() {
     assert!(
         fx.hp(fx.hero) >= expected_hp - Fixed::from_int(1)
             && fx.hp(fx.hero) <= expected_hp + Fixed::from_int(15),
-        "Attribute Shift shifts HP 1:1 with Strength HP (plus ~1s regen): got {:?}, expected ~{:?}",
+        "Attribute Shift moves current HP by the whole Strength HP change, as real Dota does (790 of 1580 became 458 of 1240: 790 - 340 + regen): got {:?}, expected ~{:?}",
         fx.hp(fx.hero),
         expected_hp
     );
@@ -308,10 +322,8 @@ fn the_toggle_trades_forms_keeping_each_forms_cooldowns() {
     fx.step(1);
     assert_eq!(hud(&fx.world, fx.hero)[0], Ab::STORM_BOLT);
     let left = cooldown(&fx.world, fx.hero, Ab::STORM_BOLT);
-    assert!(
-        left > 0 && left < bolt,
-        "the copied cooldown ran on: {left}"
-    );
+    // The two toggles took two ticks each, over which the copied cooldown ran on.
+    assert_eq!(left, bolt - 4, "the copied cooldown ran on: {left}");
 }
 
 #[test]
@@ -440,10 +452,8 @@ fn the_morph_duration_talent_lengthens_the_form() {
     morph_into(&mut fx, target);
     let form = fx.world.morphling.forms[0];
     let lasts = form.expires_at - fx.world.tick;
-    assert!(
-        lasts > bota_core::Ms(30_000).ticks(),
-        "24 s and 12 more: {lasts}"
-    );
+    // The 0.25 s cast point is 8 ticks, so the form has run 2 of the 10 stepped ticks.
+    assert_eq!(lasts, 36 * 30 - 2, "24 s and 12 more, less 2 ticks run");
 }
 
 #[test]
@@ -544,13 +554,24 @@ fn ebb_and_flow_turns_agility_and_strength_into_range_speed_and_resistance() {
     let stats = stats_of(&fx.world, fx.hero);
     let agility = stats.attributes.agility;
     let strength = stats.attributes.strength;
-    let data = bota_core::heroes::morphling::data::NPC_DOTA_HERO_MORPHLING;
-    // A quarter of Agility as attack range, 15% as movement speed; a quarter of Strength as
-    // cast range and slow resistance.
-    let range =
-        Fixed::from_int(data.attack_range) + agility * Fixed::from_int(25) / Fixed::from_int(100);
-    assert_eq!(stats.attack_range, range);
-    assert_eq!(stats.cast_range_bonus, strength.to_int() * 25 / 100);
+    // Level 18: Agility 33 + 17 * 4.2, Strength 16 + 17 * 2.8.
+    let epsilon = Fixed::from_ratio(1, 1000);
+    assert!(
+        (agility - Fixed::from_ratio(1044, 10)).abs() <= epsilon,
+        "{agility:?}"
+    );
+    assert!(
+        (strength - Fixed::from_ratio(636, 10)).abs() <= epsilon,
+        "{strength:?}"
+    );
+    // A quarter of Agility as attack range on top of the 350, a quarter of Strength as cast range
+    // and slow resistance.
+    assert!(
+        (stats.attack_range - Fixed::from_ratio(3761, 10)).abs() <= epsilon,
+        "{:?}",
+        stats.attack_range
+    );
+    assert_eq!(stats.cast_range_bonus, 15);
     assert_eq!(stats.slow_resist_bp, strength.to_int() * 25);
 }
 
@@ -566,7 +587,15 @@ fn ebb_and_flow_is_broken_by_break() {
         Some(60),
     );
     fx.world.refresh_stats();
-    assert!(stats_of(&fx.world, fx.hero).attack_range < with);
+    assert!(
+        (with - Fixed::from_ratio(3761, 10)).abs() <= Fixed::from_ratio(1, 1000),
+        "{with:?}"
+    );
+    assert_eq!(
+        stats_of(&fx.world, fx.hero).attack_range,
+        Fixed::from_int(350),
+        "Break leaves the base range"
+    );
 }
 
 #[test]
@@ -947,17 +976,20 @@ fn morph_copies_base_range_and_applies_take_aim_once() {
         bota_proto::ItemId::DRAGON_LANCE,
     );
     fx.world.refresh_stats();
-    assert!(stats_of(&fx.world, target).attack_range > without_lance);
+    // Dragon Lance, base_attack_range, 130 to a ranged hero.
+    assert_eq!(
+        stats_of(&fx.world, target).attack_range,
+        without_lance + Fixed::from_int(130)
+    );
     morph_into(&mut fx, target);
     assert!(fx.has_effect(fx.hero, Ef::MORPH));
     assert_eq!(fx.world.carried_level(fx.hero, Ab::TAKE_AIM), 1);
     let form = stats_of(&fx.world, fx.hero);
-    let ebb = bota_core::heroes::morphling::data::MORPHLING_EBB_AND_FLOW_V
-        .attack_range_per_agi
-        .first()
-        .int();
-    assert_eq!(
-        form.attack_range,
-        without_lance + form.attributes.agility.scale_pct(ebb)
+    // The form's range is the donor's base plus a quarter of Morphling's Agility (104.4).
+    assert!(
+        (form.attack_range - (without_lance + Fixed::from_ratio(261, 10))).abs()
+            <= Fixed::from_ratio(1, 1000),
+        "{:?}",
+        form.attack_range
     );
 }

@@ -1,6 +1,6 @@
 //! End-to-end simulation tests for Spirit Breaker (`npc_dota_hero_spirit_breaker`, Dota 7.42).
 
-use bota_core::{ModifierKind, rules};
+use bota_core::ModifierKind;
 use bota_proto::{
     AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, HeroId, TalentSlot, Target, Team, Vec2,
 };
@@ -10,6 +10,24 @@ use super::hero_harness::{
     spawn_creep, stats_of,
 };
 use crate::game::{Dispel, DispelPower, Entity, Modifier, RemovalReason, World, wire_id};
+
+/// The damage the events say `unit` took.
+fn damage_taken(events: &[crate::game::Event], unit: Entity) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged { target, amount, .. } if target == wire_id(unit) => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .sum()
+}
+
+/// The events of the next `ticks` ticks.
+fn steps(f: &mut HeroTestFixture, ticks: u32) -> Vec<crate::game::Event> {
+    (0..ticks).flat_map(|_| f.world.step()).collect()
+}
 
 fn reset_hero(world: &mut World, hero: Entity) {
     world.fill_pools(hero);
@@ -51,8 +69,9 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
     f.set_level_and_skills(f.hero, 7, [4, 1, 2, 0, 1, 0]);
     f.set_level_and_skills(f.foe, 20, [0, 0, 0, 0]);
 
-    // Place an intermediate enemy along the charge line between `f.mid` and `f.mid + (2000, 0)`.
-    let mid_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(1000, 0));
+    // Place an intermediate enemy along the charge line between `f.mid` and `f.mid + (2000, 0)`,
+    // far enough that Spirit Breaker has its full charge speed when he passes it.
+    let mid_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(1500, 0));
     let mid_hp_before = f.hp(mid_creep);
     let foe_hp_before = f.hp(f.foe);
 
@@ -90,15 +109,17 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
 
     // Casting Bulldoze (slot 1) mid-charge must NOT cancel Charge of Darkness, and raises MS above 550 cap.
     assert!(f.world.begin_ability(f.hero, AbilitySlot(1), Target::None));
-    f.step(20);
+    f.step(44);
     assert!(
         f.has_effect(f.hero, EffectId::CHARGE_OF_DARKNESS),
         "Bulldoze must not interrupt Charge of Darkness"
     );
     assert!(f.has_effect(f.hero, EffectId::BULLDOZE));
-    assert!(
-        stats_of(&f.world, f.hero).move_speed > Fixed::from_int(rules::MAX_MOVE_SPEED),
-        "Charge of Darkness + Bulldoze must exceed the 550 movement speed cap"
+    // The 1.5 s windup_time is over: movement_speed 425 of rank 4 on his 295, and Bulldoze rank 1's 8%.
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        Fixed::from_ratio((295 + 425) * 108, 100),
+        "Charge of Darkness + Bulldoze go past the 550 movement speed cap"
     );
 
     // Step until Spirit Breaker arrives at `f.foe`.
@@ -122,9 +143,10 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
                 .find(|s| s.id == AbilityId::CHARGE_OF_DARKNESS)
         })
         .map_or(0, |s| s.cooldown);
-    assert!(
-        cd_after_charge > 0,
-        "Charge of Darkness must enter cooldown when the charge ends"
+    assert_eq!(
+        cd_after_charge,
+        13 * 30,
+        "Charge of Darkness of rank 4 enters its 13 s cooldown when the charge ends"
     );
     assert!(
         f.hp(mid_creep) < mid_hp_before,
@@ -205,9 +227,10 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
                 .find(|s| s.id == AbilityId::CHARGE_OF_DARKNESS)
         })
         .map_or(0, |s| s.cooldown);
-    assert!(
-        cd_after_hex > 0,
-        "Charge of Darkness must go on cooldown when cancelled by Hex"
+    assert_eq!(
+        cd_after_hex,
+        13 * 30,
+        "a charge cancelled by Hex goes on its full 13 s cooldown of rank 4"
     );
 }
 
@@ -224,7 +247,9 @@ fn bulldoze_grants_speed_status_resistance_and_l20_universal_barrier() {
     f.step(1);
 
     let boosted = stats_of(&f.world, f.hero);
-    assert!(boosted.move_speed > base_ms);
+    // spirit_breaker_bulldoze bonus_movespeed_pct 20 at rank 4, on Spirit Breaker's 295.
+    assert_eq!(base_ms, Fixed::from_int(295));
+    assert_eq!(boosted.move_speed, Fixed::from_int(354));
     assert_eq!(boosted.status_resist_bp, 7_000); // 70% status resistance at L4 Bulldoze
     assert!(
         f.has_modifier(f.hero, |m| {
@@ -324,7 +349,12 @@ fn planar_pocket_redirects_enemy_offensive_spells_ignores_enemy_friendly_spells_
             .begin_ability(f.hero, AbilitySlot(3), Target::Unit(wire_id(ally)))
     );
     f.world.refresh_stats();
-    assert!(stats_of(&f.world, f.hero).magic_resist_bp > base_mr);
+    // spirit_breaker_planar_pocket magic_resistance 50 stacks multiplicatively with his own.
+    assert_eq!(
+        stats_of(&f.world, f.hero).magic_resist_bp - base_mr,
+        (10_000 - base_mr) * 50 / 100,
+        "Planar Pocket adds its 50% magic resistance to Spirit Breaker"
+    );
     assert!(f.has_effect(ally, EffectId::PLANAR_POCKET_AURA));
 
     // Enemy Dazzle casting a friendly spell (Shallow Grave, slot 1) on an enemy ally near `ally`
@@ -352,16 +382,15 @@ fn planar_pocket_redirects_enemy_offensive_spells_ignores_enemy_friendly_spells_
     );
 
     // Enemy Sven casts Storm Hammer (slot 0) on `ally` -> Planar Pocket redirects it to Spirit Breaker (`f.hero`).
-    let ally_hp_before = f.hp(ally);
     let sb_hp_before = f.hp(f.hero);
     assert!(
         f.world
             .begin_ability(enemy_sven, AbilitySlot(0), Target::Unit(wire_id(ally)))
     );
-    f.step(40);
+    let events = steps(&mut f, 40);
     assert_eq!(
-        f.hp(ally),
-        ally_hp_before,
+        damage_taken(&events, ally),
+        0,
         "Planar Pocket must protect the pocketed ally from enemy unit-targeted spells"
     );
     assert!(

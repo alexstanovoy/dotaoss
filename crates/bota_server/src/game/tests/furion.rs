@@ -161,8 +161,9 @@ fn teleportation_global_cast_point_and_l25_zero_cooldown() {
     // Cast Teleportation (slot 1) globally: 3.0s cast point = 90 ticks.
     f.cast(0, 1, Target::Pos(far));
     f.step(45);
-    assert!(
-        f.pos(f.hero).within(start, Fixed::from_int(30)),
+    assert_eq!(
+        f.pos(f.hero),
+        start,
         "Teleportation must not complete before its 3.0s cast point"
     );
     f.step(55);
@@ -235,7 +236,9 @@ fn force_of_nature_summons_treants_talents_and_reset_hero() {
         "L15R +50 MS talent must scale L4 Treant MS from 345 to 395"
     );
 
+    // `damage_per_tree_pct` 2 for every tree around the target: the count is the map's.
     let percent = f.world.spirit_of_the_forest_pct(treants[0], f.foe);
+    assert_eq!(percent % 2, 0);
     assert!(percent > 0);
     assert_eq!(percent + 4, f.world.spirit_of_the_forest_pct(f.hero, f.foe));
     let expected = t_stats.damage + t_stats.base_attack_damage * percent / 100 + 60;

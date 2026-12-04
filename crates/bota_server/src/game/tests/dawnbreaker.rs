@@ -89,9 +89,10 @@ fn break_of_dawn_grants_daytime_damage_and_vision_respects_break() {
     );
     let day_dmg = stats_of(&f.world, f.hero).damage;
     let day_vision = stats_of(&f.world, f.hero).vision.to_int();
-    assert!(
-        day_vision > 1800,
-        "Break of Dawn must boost daytime vision above base 1800 (got {day_vision})"
+    assert_eq!(
+        day_vision,
+        1800 * 115 / 100,
+        "Break of Dawn adds max_vision_pct 15 to the 1800 of daytime vision"
     );
 
     // Break suppresses Break of Dawn.
@@ -238,9 +239,10 @@ fn luminosity_crits_and_heals_self_and_allies_and_talents() {
     ft.world
         .on_attack_landed_dawnbreaker(ft.hero, ft.foe, bota_core::Damage::whole(100));
     let (crit, pct) = ft.world.luminosity_crit_check(ft.hero, ft.foe, 100);
-    assert!(
-        crit && pct >= 200,
-        "With -1 attack count talent, 2 hits must arm Luminosity 200% crit"
+    assert_eq!(
+        (crit, pct),
+        (true, 200),
+        "With -1 attack count talent, 2 hits must arm Luminosity's 200% crit (rank 4)"
     );
     // Highest-crit resolution: higher existing crit (e.g. 250%) is preserved, not multiplied.
     let (hi_crit, hi_pct) = ft.world.luminosity_crit_check(ft.hero, ft.foe, 250);
@@ -427,14 +429,11 @@ fn break_of_dawn_wears_down_over_a_natural_day_and_stays_full_in_her_own_day() {
     };
 
     let full = at_day_tick(&mut f, 0).damage_pct;
-    let max_pct = f.world.lv_int(
-        f.hero,
-        &bota_core::heroes::dawnbreaker::data::DAWNBREAKER_BREAK_OF_DAWN_V.max_dmg_pct,
-        0,
-    );
-    assert_eq!(i32::from(full), max_pct, "full at dawn");
+    // dawnbreaker_break_of_dawn max_dmg_pct 8 + 1 per hero level, counted from level one: 18 at
+    // level 10.
+    assert_eq!(full, 18, "full at dawn");
     let noon = at_day_tick(&mut f, half_day / 2).damage_pct;
-    assert!((full / 2..=full / 2 + 1).contains(&noon), "{noon} at noon");
+    assert_eq!(noon, 9, "half of 18 at noon");
     assert_eq!(at_day_tick(&mut f, half_day - 20).damage_pct, 1);
 
     let until = f.world.tick + 100;

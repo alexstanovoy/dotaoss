@@ -7,7 +7,30 @@ use bota_proto::{
 };
 
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard};
-use crate::game::{Entity, World, wire_id};
+use crate::game::{Entity, Event, World, wire_id};
+
+/// Steps `ticks` and returns every event they told.
+fn step_events(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every blow `source` dealt `target` among `events`, in the order they fell, by what dealt it.
+fn blows_between(events: &[Event], source: Entity, target: Entity) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                source: Some(from),
+                target: hit,
+                amount,
+                ..
+            } if from == wire_id(source) && hit == wire_id(target) => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
 
 fn set_ta_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
     let skills: Vec<u8> = f
@@ -61,8 +84,21 @@ fn templar_assassin_spawn_stats_and_inner_peace_innate() {
     f.step(65);
     assert!(f.has_effect(f.hero, Ef::INNER_PEACE));
     let s_med = f.world.stats.get(f.hero).copied().unwrap();
-    assert!(s_med.hp_regen > base_hp_regen + Fixed::from_ratio(2, 30));
-    assert!(s_med.mana_regen > base_mp_regen + Fixed::from_ratio(1, 30));
+    // Level 1 Inner Peace, fully ramped after 0.2 s and 1.85 s: 2.7 + 0.3 per level = 3.0
+    // health and 2.2 + 0.2 = 2.4 mana a second (the real server reads 3.0 and 2.4 at level 1),
+    // which the fixed point holds to within a step of a tick's worth.
+    assert!(
+        (s_med.hp_regen - base_hp_regen - Fixed::from_ratio(30, 300))
+            .raw
+            .abs()
+            <= 1
+    );
+    assert!(
+        (s_med.mana_regen - base_mp_regen - Fixed::from_ratio(24, 300))
+            .raw
+            .abs()
+            <= 1
+    );
 
     f.world
         .push_hit(Some(f.foe), f.hero, 100, DamageKind::Pure, None);
@@ -128,8 +164,8 @@ fn refraction_barrier_damage_instances_shard_and_talents() {
     );
     removal.removal = true;
     f.world.hits.push_back(removal);
-    f.step(1);
-    assert!(f.hp(f.hero) <= hp_before - Fixed::from_int(34));
+    let removed = step_events(&mut f, 1);
+    assert_eq!(blows_between(&removed, f.foe, f.hero), vec![35]);
     assert_eq!(barrier_count(&f.world, f.hero), 5);
 
     // Attacking enemy consumes 1 Refraction damage instance (6 -> 5).
@@ -139,7 +175,20 @@ fn refraction_barrier_damage_instances_shard_and_talents() {
             target: Target::Unit(wire_id(f.foe)),
         },
     );
-    f.step(30);
+    let swings = step_events(&mut f, 30);
+    let attacks = swings
+        .iter()
+        .filter(|event| {
+            matches!(
+                event.kind(),
+                bota_proto::EventKind::Damaged {
+                    source: Some(from),
+                    inflictor: None,
+                    ..
+                } if from == wire_id(f.hero)
+            )
+        })
+        .count();
     let stacks_left = f
         .world
         .modifiers
@@ -155,9 +204,10 @@ fn refraction_barrier_damage_instances_shard_and_talents() {
             })
         })
         .unwrap_or(0);
-    assert!(
-        stacks_left < 6,
-        "attacking enemy must consume Refraction damage stack"
+    assert_eq!(
+        stacks_left as usize,
+        6 - attacks,
+        "every attack on the enemy consumes one of the six Refraction damage instances"
     );
 
     // Shard: +30 bonus damage and castable while stunned!
@@ -304,12 +354,15 @@ fn psi_blades_range_pure_spill_break_and_illusion_safety() {
         .expect("Psi Blades illusion");
     assert_eq!(f.world.carried_level(illusion, Ab::PSI_BLADES), 4);
     let primary_hp = f.hp(f.foe);
-    let secondary_hp = f.hp(behind);
     f.world
         .perform_instant_attack(crate::game::InstantAttackSpec::with_procs(illusion, f.foe));
-    f.step(1);
+    let landed = step_events(&mut f, 1);
     assert!(f.hp(f.foe) < primary_hp, "the illusion attack landed");
-    assert!(f.hp(behind) >= secondary_hp, "illusion attacks never spill");
+    assert!(
+        blows_between(&landed, illusion, behind).is_empty()
+            && blows_between(&landed, f.hero, behind).is_empty(),
+        "illusion attacks never spill"
+    );
 
     // Break disables Psi Blades bonus attack range.
     f.world

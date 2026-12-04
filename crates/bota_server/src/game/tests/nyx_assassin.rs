@@ -1,6 +1,6 @@
 //! Nyx Assassin (`npc_dota_hero_nyx_assassin`) Dota 7.42 end-to-end tests.
 
-use bota_core::ModifierKind;
+use bota_core::{ModifierKind, rules};
 use bota_proto::{
     AbilityId, Cheat, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, SlotId,
     TalentSlot, Target, Vec2,
@@ -9,7 +9,39 @@ use bota_proto::{
 use super::hero_harness::{
     HeroTestFixture, give_item, give_item_key, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
-use crate::game::{Entity, Modifier, World, wire_id};
+use crate::game::{Entity, Event, Modifier, World, wire_id};
+
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every health loss `target` suffered in `events`, as `(inflictor, amount)`.
+fn losses_of(events: &[Event], target: Entity) -> Vec<(Option<Inflictor>, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor,
+                ..
+            } if on == wire_id(target) => Some((inflictor, amount)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Float rounding of a Q16.16 result is the only slack: 1e-3.
+#[track_caller]
+fn assert_fixed(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual - expected).abs() <= Fixed::from_ratio(1, 1000),
+        "{what}: {actual:?} != {expected:?}"
+    );
+}
 
 fn nyx_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::NYX_ASSASSIN, enemy_offset)
@@ -66,6 +98,10 @@ fn scarab_metabolism_ooc_regen_ms_combat_break_l25r_and_break() {
     );
     let hp_regen_active = stats_of(&f.world, f.hero).hp_regen;
     let ms_active = stats_of(&f.world, f.hero).move_speed.to_int();
+    // `health_regen_pct` 0.35 of max health a second (oracle run F4: 3.57 of 1020 at level 10).
+    let scarab_regen = stats_of(&f.world, f.hero)
+        .max_hp
+        .mul_ratio(35, 10_000 * rules::TICKS_PER_SECOND as i32);
 
     // Taking enemy damage breaks Scarab Metabolism for 3.0s.
     f.world.push_hit(
@@ -80,8 +116,13 @@ fn scarab_metabolism_ooc_regen_ms_combat_break_l25r_and_break() {
         !f.has_effect(f.hero, EffectId::NYX_SCARAB_METABOLISM),
         "Taking enemy damage must pause Scarab Metabolism"
     );
-    assert!(stats_of(&f.world, f.hero).hp_regen < hp_regen_active);
-    assert!(stats_of(&f.world, f.hero).move_speed.to_int() < ms_active);
+    let hp_regen_paused = stats_of(&f.world, f.hero).hp_regen;
+    assert_fixed(hp_regen_active - hp_regen_paused, scarab_regen, "Scarab regen");
+    // `bonus_movement_speed` 5 plus 1 a hero level, at level 10.
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed.to_int(),
+        ms_active - 15
+    );
 
     // After 3.0s (90 ticks) out of combat, Scarab Metabolism resumes.
     f.step(92);
@@ -104,9 +145,10 @@ fn scarab_metabolism_ooc_regen_ms_combat_break_l25r_and_break() {
         f.has_effect(f.hero, EffectId::NYX_SCARAB_METABOLISM),
         "L25R Scarab Metabolism must not break on damage"
     );
-    assert!(
-        stats_of(&f.world, f.hero).hp_regen > hp_regen_active,
-        "L25R must double Scarab Metabolism regen"
+    assert_fixed(
+        stats_of(&f.world, f.hero).hp_regen,
+        hp_regen_paused + scarab_regen * Fixed::from_int(2),
+        "L25R must double Scarab Metabolism regen",
     );
 }
 
@@ -130,6 +172,7 @@ fn impale_linear_damage_stun_bkb_and_talents() {
         f.has_effect(f.foe, EffectId::NYX_IMPALE),
         "Impale must stun enemy"
     );
+    // Held for W0: 420 magical less Pudge's 27% resistance is the fractional 306.6.
     let dealt = (hp_before - f.hp(f.foe)).to_int();
     assert!(
         dealt >= 290,
@@ -147,6 +190,7 @@ fn impale_linear_damage_stun_bkb_and_talents() {
     let bkb_hp = f.hp(f.foe);
     f.cast(0, 0, Target::Pos(foe_pos));
     f.step(20);
+    // Held for W0: 420 through the immune target's magic resistance is fractional.
     assert!(
         f.hp(f.foe) < bkb_hp,
         "Impale Magical damage must hit BKB'd enemy in 7.42"
@@ -175,36 +219,36 @@ fn mind_flare_max_mana_damage_burn_linkens_lotus_and_l15l_cooldown() {
     f.world.refresh_stats();
 
     let w_slot = slot_of(&f.world, f.hero, AbilityId::MIND_FLARE);
-    let hp_before = f.hp(f.foe);
-    let mp_before = f.world.mana.get(f.foe).unwrap().mana.to_int();
+    let mp_before = f.world.mana.get(f.foe).unwrap().mana;
+    let max_mp = stats_of(&f.world, f.foe).max_mana;
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15);
+    let events = run(&mut f, 15);
 
-    assert!(
-        f.hp(f.foe) < hp_before,
+    // Held for W0: L4 Mind Flare deals 35% of Pudge's 267 max mana (93.45) through his 27%
+    // magic resistance, the fractional 68.2.
+    assert_eq!(
+        losses_of(&events, f.foe).len(),
+        1,
         "Mind Flare must deal Magical damage"
     );
+    assert_eq!(max_mp, Fixed::from_int(267));
     assert!(
-        f.world.mana.get(f.foe).unwrap().mana.to_int() < mp_before,
+        f.world.mana.get(f.foe).unwrap().mana < mp_before,
         "Mind Flare must burn target mana"
     );
     let cd = f.world.abilities.get(f.hero).unwrap().slots[usize::from(w_slot)].cooldown;
-    assert!(
-        cd <= 135,
-        "L15L Mind Flare cooldown should be <= 4.5s (135 ticks), got {cd}"
-    );
+    // 4.5s = 135 ticks from the end of the 0.4s (12 tick) cast point, 3 ticks before the run ends.
+    assert_eq!(cd, 135 - 3);
 
     // Linken's Sphere blocks Mind Flare cleanly.
     give_item(&mut f.world, f.foe, SlotId(1), ItemId::LINKENS_SPHERE);
     f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(w_slot)].cooldown = 0;
-    let hp_linken = f.hp(f.foe);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15);
-    assert!(
-        f.hp(f.foe) >= hp_linken,
-        "Linken's Sphere must block Mind Flare (hp {} < {})",
-        f.hp(f.foe),
-        hp_linken
+    let events = run(&mut f, 15);
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [],
+        "Linken's Sphere must block Mind Flare"
     );
 }
 
@@ -234,8 +278,6 @@ fn spiked_carapace_negates_reflects_first_hit_per_hero_stuns_and_keeps_vendetta(
     assert!(f.has_effect(f.hero, EffectId::NYX_SPIKED_CARAPACE));
 
     // First hit from enemy hero is negated, reflected at 140%, and stuns attacker.
-    let nyx_hp = f.hp(f.hero);
-    let foe_hp = f.hp(f.foe);
     f.world.push_hit(
         Some(f.foe),
         f.hero,
@@ -243,16 +285,16 @@ fn spiked_carapace_negates_reflects_first_hit_per_hero_stuns_and_keeps_vendetta(
         DamageKind::Pure,
         Some(Inflictor::Ability(AbilityId::NYX_IMPALE)),
     );
-    f.step(2);
+    let events = run(&mut f, 2);
     assert_eq!(
-        f.hp(f.hero),
-        nyx_hp,
+        losses_of(&events, f.hero),
+        [],
         "Spiked Carapace must negate first damage instance"
     );
-    let reflected = (foe_hp - f.hp(f.foe)).to_int();
-    assert!(
-        (275..=281).contains(&reflected),
-        "Spiked Carapace must reflect 140% (~280 Pure) back to attacker, got {reflected}"
+    assert_eq!(
+        losses_of(&events, f.foe),
+        [(Some(Inflictor::Ability(AbilityId::SPIKED_CARAPACE)), 280)],
+        "Spiked Carapace must reflect 140% of the 200 Pure back to the attacker"
     );
     assert!(
         f.has_effect(f.foe, EffectId::STUNNED),
@@ -267,9 +309,10 @@ fn spiked_carapace_negates_reflects_first_hit_per_hero_stuns_and_keeps_vendetta(
         DamageKind::Pure,
         Some(Inflictor::Ability(AbilityId::NYX_IMPALE)),
     );
-    f.step(2);
-    assert!(
-        f.hp(f.hero) < nyx_hp,
+    let events = run(&mut f, 2);
+    assert_eq!(
+        losses_of(&events, f.hero),
+        [(Some(Inflictor::Ability(AbilityId::NYX_IMPALE)), 100)],
         "Second hit from same hero must not be blocked by Spiked Carapace"
     );
 }
@@ -315,9 +358,11 @@ fn burrow_scepter_unburrow_invis_dmg_red_range_cdr_carapace_aoe_and_teardown() {
         "Burrow must grant +400 global cast range (Impale and items)"
     );
     assert_eq!(stats_of(&f.world, f.hero).cast_range_bonus, 400);
-    assert!(
-        f.world.ability_cooldown(f.hero, AbilityId::NYX_IMPALE, 4) < cd_before,
-        "Burrow must reduce Impale cooldown by 25%"
+    // cooldown_reduction 25 off Impale's 11s (330 ticks).
+    assert_eq!(cd_before, 330);
+    assert_eq!(
+        f.world.ability_cooldown(f.hero, AbilityId::NYX_IMPALE, 4),
+        247
     );
 
     // Spiked Carapace while Burrowed immediately stuns nearby enemies in 350 radius!
@@ -361,7 +406,6 @@ fn vendetta_invis_pure_damage_break_shard_free_pathing_and_cast_break() {
     assert!(stats_of(&f.world, f.hero).hides);
 
     // Attacking out of Vendetta breaks invis, deals 500 Pure bonus damage, and applies Break!
-    let foe_hp = f.hp(f.foe);
     f.world.set_order(
         f.hero,
         crate::game::UnitOrder::Attack {
@@ -369,14 +413,18 @@ fn vendetta_invis_pure_damage_break_shard_free_pathing_and_cast_break() {
             last_seen: f.world.pos(f.foe).unwrap(),
         },
     );
-    f.step(25);
+    let events = run(&mut f, 25);
     assert!(
         !f.has_effect(f.hero, EffectId::NYX_VENDETTA),
         "Attacking must break Vendetta"
     );
-    assert!(
-        (foe_hp - f.hp(f.foe)).to_int() >= 500,
-        "L3 Vendetta attack must deal at least 500 Pure bonus damage"
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .into_iter()
+            .filter(|(inflictor, _)| *inflictor == Some(Inflictor::Ability(AbilityId::VENDETTA)))
+            .collect::<Vec<_>>(),
+        [(Some(Inflictor::Ability(AbilityId::VENDETTA)), 500)],
+        "L3 Vendetta attack must deal 500 Pure bonus damage"
     );
     assert!(
         f.has_effect(f.foe, EffectId::NYX_VENDETTA_BREAK),
@@ -723,10 +771,6 @@ fn vendetta_ranged_ad_procs_on_impact_not_launch() {
             _ => None,
         });
     assert_eq!(pure, Some(500));
-    assert!(
-        (foe_hp_before - f.hp(f.foe)).to_int() >= 500,
-        "Ranged Vendetta must deal 500 Pure damage on projectile impact"
-    );
     assert!(
         f.has_effect(f.foe, EffectId::NYX_VENDETTA_BREAK),
         "Ranged Vendetta must apply 4s Break on projectile impact"

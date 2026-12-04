@@ -21,7 +21,7 @@ const DISMEMBER_DURATION: u8 = 5;
 const FLESH_HEAP: u8 = 6;
 const DISMEMBER_DAMAGE: u8 = 7;
 
-/// Pudge at level 25 and an enemy Shadow Fiend `apart` east, every slot at its first level,
+/// Pudge at level 30 and an enemy Shadow Fiend `apart` east, every slot at its first level,
 /// with or without one talent, standing.
 fn talented(apart: i32, talent: Option<u8>) -> (World, Entity, Entity) {
     let (mut world, pudge, mark) = pudge_and_a_hero_mark(apart);
@@ -133,24 +133,24 @@ fn the_hook_cooldown_talent_takes_four_seconds_off() {
     cast(&mut world, 0, Target::Pos(home + Vec2::from_ints(600, 0)));
     until_the_hook_flies(&mut world);
     let waiting = world.abilities.get(pudge).expect("a kit").slots[0].cooldown;
-    assert!(
-        (14 * rules::TICKS_PER_SECOND - 2..=14 * rules::TICKS_PER_SECOND).contains(&waiting),
-        "14 seconds: {waiting} ticks"
-    );
+    assert_eq!(waiting, 14 * 30, "14 seconds from the throw");
 }
 
-/// The ticks after the dismember takes hold at which its mark loses health, over `ticks`.
+/// The ticks after the dismember takes hold at which its mark takes a bite, over `ticks`.
 fn bites_of(world: &mut World, mark: Entity, ticks: u32) -> Vec<u32> {
-    let mut left = world.health.get(mark).expect("standing").hp;
     let mut bites = Vec::new();
-    for tick in 0..ticks {
-        let now = world.health.get(mark).expect("standing").hp;
-        // Its own regeneration gives back a little between two readings.
-        if left - now > Fixed::from_int(5) {
-            bites.push(tick);
+    for tick in 1..=ticks {
+        for event in world.step() {
+            if let EventKind::Damaged {
+                target,
+                inflictor: Some(Inflictor::Ability(AbilityId::DISMEMBER)),
+                ..
+            } = event.kind()
+                && target == wire_id(mark)
+            {
+                bites.push(tick);
+            }
         }
-        left = now;
-        world.step();
     }
     bites
 }
@@ -167,9 +167,14 @@ fn the_dismember_duration_talent_holds_longer_and_bites_eight_times() {
         })
     });
     assert_eq!(total, Some(105), "3.5 seconds of hold");
-    // The take-hold bite landed with the cast; seven more follow, the last at tick 92.
+    // The take-hold bite landed with the cast; seven more follow, each a eighth of 3.5 seconds
+    // (13.125 ticks) on from the last, rounded up to a whole tick.
     let bites = bites_of(&mut world, mark, 95);
-    assert_eq!(bites.len(), 7, "eight bites in all: {bites:?}");
+    assert_eq!(
+        bites,
+        [14, 27, 40, 53, 66, 79, 92],
+        "eight bites in all, the first with the cast"
+    );
     assert!(
         world.is_channelling(pudge),
         "and the channel runs on past where 2.75 seconds end"

@@ -9,7 +9,30 @@ use bota_proto::{
 use super::hero_harness::{
     HeroTestFixture, damage_from, give_item, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
-use crate::game::{HitEffect, Modifier, RemovalReason, UnitOrder, wire_id};
+use crate::game::{Entity, Event, HitEffect, Modifier, RemovalReason, UnitOrder, wire_id};
+
+/// Steps `ticks` and returns every event they told.
+fn step_events(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// The health `target` lost to each blow among `events` that `inflictor` dealt, in order.
+fn blows_by(events: &[Event], target: Entity, inflictor: AbilityId) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target: hit,
+                amount,
+                inflictor: Some(Inflictor::Ability(id)),
+                ..
+            } if hit == wire_id(target) && id == inflictor => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
 
 #[test]
 fn weaver_l1_stats_and_innate_threads_of_fate_match_742_vpk_and_replay() {
@@ -173,16 +196,18 @@ fn shukuchi_grants_unslowable_haste_invis_contact_damage_and_shard_mark() {
     let foe_hp_before = f.hp(f.foe);
     assert!(f.world.begin_ability(f.hero, AbilitySlot(1), Target::None));
     assert!(f.has_effect(f.hero, EffectId::WEAVER_SHUKUCHI));
-    assert!(
-        stats_of(&f.world, f.hero).move_speed >= Fixed::from_int(550),
-        "Shukuchi must enforce >= 550 unslowable move speed"
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        Fixed::from_int(550),
+        "Shukuchi must enforce 550 unslowable move speed"
     );
 
     // L10R talent (+50 Shukuchi move speed) raises minimum speed to 600.
     f.world.learn_talent(f.hero, TalentSlot(1));
     f.world.refresh_stats();
-    assert!(
-        stats_of(&f.world, f.hero).move_speed >= Fixed::from_int(600),
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        Fixed::from_int(600),
         "L10R talent must raise Shukuchi min move speed to 600"
     );
 
@@ -197,15 +222,17 @@ fn shukuchi_grants_unslowable_haste_invis_contact_damage_and_shard_mark() {
         hp_after_hit < foe_hp_before,
         "Shukuchi must damage enemy within 175 radius"
     );
+
     assert!(
         f.has_effect(f.foe, EffectId::SHUKUCHI_GEMINATE_MARK),
         "Shard Shukuchi must apply Geminate Attack mark"
     );
 
     // Stepping further must NOT damage the same enemy a second time in the same cast (HP only regens).
-    f.step(15);
-    assert!(
-        f.hp(f.foe) >= hp_after_hit,
+    let later = step_events(&mut f, 15);
+    assert_eq!(
+        blows_by(&later, f.foe, AbilityId::SHUKUCHI),
+        Vec::<i32>::new(),
         "Shukuchi must only damage each enemy once per cast"
     );
 }
@@ -256,7 +283,8 @@ fn geminate_autocast_queues_at_launch_and_shukuchi_strikes_its_own_marks_on_exit
     assert_eq!(geminate.target, f.foe);
     assert_eq!(geminate.bonus_damage, 65);
     assert_eq!(geminate.bonus_potency_bp, 1_500);
-    assert!(f.world.abilities.get(f.hero).unwrap().slots[2].cooldown > 0);
+    // Rank 4's cooldown of 3 s.
+    assert_eq!(f.world.abilities.get(f.hero).unwrap().slots[2].cooldown, 90);
     f.step(25);
     assert!(hp - f.hp(f.foe) > Fixed::from_int(110));
 }

@@ -63,7 +63,8 @@ fn tiny_insurmountable_reduces_percentage_movement_slows_until_broken() {
     );
     f.world.ensure_stats(f.hero);
     let slowed = stats_of(&f.world, f.hero).move_speed;
-    assert!(slowed > Fixed::from_int(165));
+    // A 40% slow, less the 4.5% of it Insurmountable resists (30 strength at 0.15%): 275 * (1 - 0.382).
+    assert!((slowed - Fixed::from_ratio(275 * 618, 1000)).raw.abs() <= 1);
 
     f.world.put_modifier(
         f.hero,
@@ -375,13 +376,14 @@ fn tiny_tree_grab_tree_throw_shard_and_scepter_tree_volley_work() {
 #[test]
 fn tiny_grow_stats_and_break_interaction() {
     let mut f = HeroTestFixture::new(HeroId::TINY, 400);
+    f.set_level_and_skills(f.hero, 18, [0, 0, 0, 0, 0, 0, 1]);
     let base_st = stats_of(&f.world, f.hero);
 
     f.set_level_and_skills(f.hero, 18, [0, 0, 0, 0, 0, 3, 1]);
     let grow_st = stats_of(&f.world, f.hero);
     // L3 Grow: +15 armor, +180 bonus damage, +30 move speed, -35 attack speed.
-    assert!(grow_st.armor >= base_st.armor + Fixed::from_int(15));
-    assert!(grow_st.move_speed >= base_st.move_speed + Fixed::from_int(30));
+    assert_eq!(grow_st.armor, base_st.armor + Fixed::from_int(15));
+    assert_eq!(grow_st.move_speed, base_st.move_speed + Fixed::from_int(30));
 
     f.world.put_modifier(
         f.hero,
@@ -389,8 +391,8 @@ fn tiny_grow_stats_and_break_interaction() {
     );
     f.world.ensure_stats(f.hero);
     let broken_st = stats_of(&f.world, f.hero);
-    assert!(
-        broken_st.armor <= grow_st.armor - Fixed::from_int(15),
+    assert_eq!(
+        broken_st.armor, base_st.armor,
         "Break must suppress Grow bonus armor"
     );
 }

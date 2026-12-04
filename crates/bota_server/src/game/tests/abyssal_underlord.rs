@@ -52,7 +52,11 @@ fn underlord_spawn_stats_and_raid_boss_innate() {
     f.world.on_ally_teleport_raid_boss(f.hero, false);
     assert!(f.has_effect(f.hero, Ef::RAID_BOSS_BUFF));
     assert!(f.has_effect(f.hero, Ef::RAID_BOSS_BARRIER));
-    assert!(f.world.stats.get(f.hero).unwrap().move_speed > ms_before);
+    assert_eq!(ms_before, r::units(290));
+    // abyssal_underlord_raid_boss bonus_ms 9.5 with hero_levelup +0.5 counted from level one: 10%,
+    // so 290 * 1.10.
+    let boosted = f.world.stats.get(f.hero).unwrap().move_speed;
+    assert_eq!(boosted, r::units(319));
 
     // Break prevents Raid Boss from granting buffs.
     f.world
@@ -158,6 +162,9 @@ fn atrophy_aura_reduction_death_stacks_break_and_talents() {
     f.step(2);
     assert!(f.has_effect(f.foe, Ef::ATROPHY_AURA_DEBUFF));
     let foe_dmg_after = f.world.stats.get(f.foe).unwrap().damage;
+    // Pudge: AttackDamageMin 45 + 25 strength = 70; Atrophy rank 4 takes damage_reduction_pct 32,
+    // 70 * 0.68 = 47.6. The fraction is held for the rounding wave (W0), so only the direction is asserted.
+    assert_eq!(foe_dmg_before, 70);
     assert!(
         foe_dmg_after < foe_dmg_before,
         "Atrophy Aura should reduce enemy attack damage"
@@ -238,7 +245,10 @@ fn dark_portal_requires_interaction_and_pits_only_the_far_end() {
 
     f.order(0, interact);
     f.step(93);
-    assert!(f.pos(f.hero).within(pair.exit, r::units(24)));
+    assert!(
+        f.pos(f.hero).within(pair.exit, r::units(24)),
+        "the warp ends beside the exit"
+    );
     assert!(f.has_effect(f.hero, Ef::RAID_BOSS_BUFF));
     assert!(f.has_effect(f.hero, Ef::RAID_BOSS_BARRIER));
 }
@@ -251,8 +261,16 @@ fn dark_portal_fountain_shortcut_and_death_remove_both_endpoints() {
     f.step(2);
     let pair = f.world.underlord.portals[0];
     let fountain = bota_core::fountain_pos(f.world.map, Team::Radiant);
-    assert!(pair.exit.within(fountain, r::units(1426)));
-    assert!(!pair.exit.within(fountain, r::units(1424)));
+    // abyssal_underlord_dark_portal distance_from_fountain 1425.
+    let (dx, dy) = (
+        f64::from(pair.exit.x.raw - fountain.x.raw),
+        f64::from(pair.exit.y.raw - fountain.y.raw),
+    );
+    let distance = (dx * dx + dy * dy).sqrt() / 65_536.0;
+    assert!(
+        (distance - 1425.0).abs() < 2e-3,
+        "the shortcut's exit stands 1425 from the fountain, not {distance}"
+    );
     f.world.kill_by_hp_removal(f.foe, f.hero);
     assert!(f.world.underlord.portals.is_empty());
     assert!(
@@ -333,7 +351,8 @@ fn pit_of_malice_dormant_root_resumes_after_avatar() {
     f.step(1);
     let aim = f.pos(f.foe);
     let resist = f.world.stats.get(f.foe).unwrap().magic_resist_bp;
-    assert!(resist >= 6000);
+    // (1 - 0.27) * (1 - 0.6): 25% base + Pudge's 16 intelligence * 0.125%, then item_black_king_bar spell_reduce 60%.
+    assert_eq!(resist, 7_080);
     let ms_before = f.world.stats.get(f.foe).unwrap().move_speed;
     assert!(f.world.cast_pit_of_malice(f.hero, 3, Target::Pos(aim)));
     let events = f.world.step();

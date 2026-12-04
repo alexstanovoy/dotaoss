@@ -9,6 +9,33 @@ use bota_proto::{
 use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_creep};
 use crate::game::{Entity, Hit, World};
 
+/// The whole-number hits `source` landed on `target` with `ability`, in order.
+fn hits_by(events: &[crate::game::Event], source: Entity, target: Entity, ability: Ab) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                source: from,
+                target: on,
+                inflictor: Some(bota_proto::Inflictor::Ability(with)),
+                amount,
+                ..
+            } if from == Some(crate::game::wire_id(source))
+                && on == crate::game::wire_id(target)
+                && with == ability =>
+            {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The events of the next `ticks` ticks.
+fn steps(f: &mut HeroTestFixture, ticks: u32) -> Vec<crate::game::Event> {
+    (0..ticks).flat_map(|_| f.world.step()).collect()
+}
+
 fn set_void_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
     let skills: Vec<u8> = f
         .world
@@ -124,12 +151,12 @@ fn aether_remnant_pulls_damages_and_shard_pierces_creeps() {
         "Aether Remnant must apply pull disable"
     );
     assert!(
-        f.pos(f.foe).distance_squared(rem_pos) < foe_start.distance_squared(rem_pos),
-        "Aether Remnant must pull enemy toward the remnant"
-    );
-    assert!(
         f.world.void_spirit.remnants.is_empty(),
         "Remnant is consumed on hero trigger"
+    );
+    assert!(
+        f.pos(f.foe).distance_squared(rem_pos) < foe_start.distance_squared(rem_pos),
+        "Aether Remnant must pull enemy toward the remnant"
     );
 
     // Shard: remnant passes through creeps dealing periodic damage without consuming itself.
@@ -137,12 +164,13 @@ fn aether_remnant_pulls_damages_and_shard_pierces_creeps() {
     set_void_skills(&mut f2, 10, 4, 0, 0, 0);
     grant_shard(&mut f2.world, f2.hero);
     let creep = spawn_creep(&mut f2.world, Team::Dire, f2.mid + Vec2::from_ints(350, 0));
-    let creep_hp = f2.hp(creep);
     f2.cast(0, 0, eastward(f2.mid + Vec2::from_ints(200, 0)));
-    f2.step(55);
-    assert!(
-        f2.hp(creep) < creep_hp,
-        "Shard Aether Remnant must deal periodic damage to creeps in gaze"
+    let events = steps(&mut f2, 55);
+    // creep_damage_pct 50 of the impact_damage 240 of rank 4, no magic resistance on a creep, twice in 55 ticks.
+    assert_eq!(
+        hits_by(&events, f2.hero, creep, Ab::AETHER_REMNANT),
+        [240 * 50 / 100; 2],
+        "the shard remnant deals half its impact to a creep in its gaze every damage_tick_rate"
     );
     assert_eq!(
         f2.world.void_spirit.remnants.len(),
@@ -158,7 +186,8 @@ fn dissimilate_banishes_steers_portals_outer_ring_and_l25l_root() {
     learn_slot(&mut f.world, f.hero, 5); // L20R outer ring (13 portals)
     learn_slot(&mut f.world, f.hero, 6); // L25L 2.0s root
     f.world.transform.get_mut(f.hero).unwrap().facing = Angle { brads: 0 };
-    let foe_pos = f.pos(f.foe);
+    // The foe stands inside the damage_radius 275 but off the emerging portal, so Void Spirit lands on it exactly.
+    f.world.transform.get_mut(f.foe).unwrap().pos = f.mid + Vec2::from_ints(520, 150);
     let hp_before = f.hp(f.foe);
 
     f.cast(0, 1, Target::None);
@@ -166,42 +195,44 @@ fn dissimilate_banishes_steers_portals_outer_ring_and_l25l_root() {
     assert!(f.has_effect(f.hero, Ef::DISSIMILATE_PHASE));
     assert!(f.world.is_out_of_world(f.hero));
     let portals = &f.world.void_spirit.dissimilates[0].portals;
-    let expected_offsets = [
-        (0, 0),
-        (520, 0),
-        (260, 450),
-        (-260, 450),
-        (-520, 0),
-        (-260, -450),
-        (260, -450),
-        (1040, 0),
-        (520, 901),
-        (-520, 901),
-        (-1040, 0),
-        (-520, -901),
-        (520, -901),
-    ];
-    assert_eq!(portals.len(), expected_offsets.len());
-    for (&pos, (x, y)) in portals.iter().zip(expected_offsets) {
+    // Dota lays the portals on hexagonal rings of 520 and 1040 around the first one.
+    assert_eq!(portals.len(), 13);
+    for (index, &pos) in portals.iter().enumerate() {
+        let (ring, step) = (
+            if index <= 6 { 520.0 } else { 1040.0 },
+            (index.max(1) - 1) % 6,
+        );
+        let angle = (60.0 * step as f64).to_radians();
+        let (exact_x, exact_y) = if index == 0 {
+            (0.0, 0.0)
+        } else {
+            (ring * angle.cos(), ring * angle.sin())
+        };
+        let offset = pos - portals[0];
+        // The fixed-point sine table rounds to about 4e-5 of the ring.
+        let rounding = ring * 1e-4;
         assert!(
-            pos.within(portals[0] + Vec2::from_ints(x, y), Fixed::ONE),
-            "portal at {pos:?}"
+            (f64::from(offset.x.to_f32()) - exact_x).abs() < rounding
+                && (f64::from(offset.y.to_f32()) - exact_y).abs() < rounding,
+            "portal {index} at {pos:?}"
         );
     }
 
     // Steer exit portal to the east ring portal nearest foe (520, 0).
+    let east_portal = portals[1];
     f.order(
         0,
         Order::Move {
-            target: Target::Pos(foe_pos),
+            target: Target::Pos(east_portal),
         },
     );
     f.step(40);
 
     assert!(!f.has_effect(f.hero, Ef::DISSIMILATE_PHASE));
     assert!(!f.world.is_out_of_world(f.hero));
-    assert!(
-        f.pos(f.hero).within(foe_pos, Fixed::from_int(64)),
+    assert_eq!(
+        f.pos(f.hero),
+        east_portal,
         "Void Spirit must emerge at the steered east portal"
     );
     assert!(
@@ -299,19 +330,18 @@ fn astral_step_charges_dash_slow_delayed_pop_and_teardown() {
             .unwrap_or(0),
         1
     );
-    assert!(
-        f.pos(f.hero).within(dest, Fixed::from_int(64)),
-        "Astral Step must dash to destination"
-    );
+    assert_eq!(f.pos(f.hero), dest, "Astral Step must dash to destination");
     let hp_after_slash = f.hp(f.foe);
     assert!(
         hp_after_slash < hp_before,
         "Astral Step must instantly attack enemies along path"
     );
     assert!(f.has_effect(f.foe, Ef::ASTRAL_STEP_DEBUFF));
-    assert!(
-        f.world.stats.get(f.foe).unwrap().move_speed < ms_before,
-        "Astral Step Void Mark must slow enemy"
+    assert_eq!(ms_before, Fixed::from_int(280), "Pudge walks at 280");
+    assert_eq!(
+        f.world.stats.get(f.foe).unwrap().move_speed,
+        Fixed::from_int(100),
+        "the 80% slow of rank 3 would leave 56, and no slow takes a unit under 100"
     );
 
     // Wait for pop_damage_delay (1.25s = 38 ticks) to detonate for Magical damage.

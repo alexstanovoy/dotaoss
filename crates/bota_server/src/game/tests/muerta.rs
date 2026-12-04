@@ -8,7 +8,31 @@ use bota_proto::{
 use super::hero_harness::{
     HeroTestFixture, give_item, grant_scepter, grant_shard, spawn_creep, stats_of,
 };
-use crate::game::{Entity, Modifier, World, wire_id};
+use crate::game::{Entity, Event, Modifier, World, wire_id};
+use bota_proto::{EventKind, Inflictor};
+
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every health loss `target` suffered in `events`, as `(inflictor, amount)`.
+fn losses_of(events: &[Event], target: Entity) -> Vec<(Option<Inflictor>, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor,
+                ..
+            } if on == wire_id(target) => Some((inflictor, amount)),
+            _ => None,
+        })
+        .collect()
+}
 
 fn muerta_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::MUERTA, enemy_offset)
@@ -56,21 +80,23 @@ fn dead_shot_primary_ricochet_fear_scepter_bkb_and_l25_charges() {
     f.world.kind.insert(back_foe, bota_proto::UnitKind::Hero);
     f.world.refresh_stats();
 
-    let hp1_before = f.hp(f.foe);
-    let hp2_before = f.hp(back_foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(25);
-    assert!(
-        f.hp(f.foe) < hp1_before,
+    let events = run(&mut f, 25);
+    // L4 Dead Shot 325 Magical; the creep body behind has no magic resistance. Held for W0: the
+    // 325 through Pudge's 27% is the fractional 237.25.
+    let ds_ability = Some(Inflictor::Ability(AbilityId::DEAD_SHOT));
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .map(|loss| loss.0)
+            .collect::<Vec<_>>(),
+        [ds_ability],
         "Dead Shot primary must deal Magical damage"
     );
+    assert_eq!(losses_of(&events, back_foe), [(ds_ability, 325)]);
     assert!(
         f.world.has_effect(f.foe, EffectId::DEAD_SHOT_SLOW),
         "Dead Shot primary must apply slow"
-    );
-    assert!(
-        f.hp(back_foe) < hp2_before,
-        "Dead Shot ricochet must damage enemy behind primary"
     );
     assert!(
         f.world.has_effect(back_foe, EffectId::DEAD_SHOT_FEAR),
@@ -88,12 +114,15 @@ fn dead_shot_primary_ricochet_fear_scepter_bkb_and_l25_charges() {
     );
     f.world.refresh_stats();
     let bkb_ms_before = stats_of(&f.world, f.foe).move_speed.to_int();
-    let bkb_hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(15);
-    assert!(
-        f.hp(f.foe) < bkb_hp_before,
-        "7.42 BKB: Dead Shot Magical damage must still hit BKB'd target"
+    let events = run(&mut f, 15);
+    // Held for W0: the scepter's 450 through the immune target's magic resistance is fractional.
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .map(|loss| loss.0)
+            .collect::<Vec<_>>(),
+        [Some(Inflictor::Ability(AbilityId::DEAD_SHOT))]
     );
     assert!(
         f.world.has_effect(f.foe, EffectId::DEAD_SHOT_SLOW),
@@ -105,11 +134,14 @@ fn dead_shot_primary_ricochet_fear_scepter_bkb_and_l25_charges() {
         "7.42 BKB: dormant Dead Shot slow must be suppressed while BKB holds"
     );
     // Second charge is immediately castable.
-    let hp_after_first = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(15);
-    assert!(
-        f.hp(f.foe) < hp_after_first,
+    let events = run(&mut f, 15);
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .map(|loss| loss.0)
+            .collect::<Vec<_>>(),
+        [Some(Inflictor::Ability(AbilityId::DEAD_SHOT))],
         "L25L Dead Shot 2nd charge must fire immediately"
     );
 }
@@ -125,20 +157,19 @@ fn the_calling_slow_orbiting_revenants_silence_and_bkb() {
     f.world.refresh_stats();
 
     let ms_before = stats_of(&f.world, f.foe).move_speed.to_int();
-    let hp_before = f.hp(f.foe);
     // Cast The Calling centered at f.mid so foe at f.mid + (340, 0) stands right on the revenant orbit.
     f.cast(0, 1, Target::Pos(f.mid));
-    f.step(10);
+    let events = run(&mut f, 10);
     assert!(
         f.world.has_effect(f.foe, EffectId::THE_CALLING_SLOW),
         "The Calling must slow enemies inside the zone"
     );
+    // aura_movespeed_slow -20% of Pudge's 280.
+    assert_eq!(ms_before, 280);
+    assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), 224);
+    // Held for W0: 180 Magical per contact through the 27% is the fractional 131.4.
     assert!(
-        stats_of(&f.world, f.foe).move_speed.to_int() < ms_before,
-        "The Calling aura must reduce movement speed"
-    );
-    assert!(
-        f.hp(f.foe) < hp_before,
+        !losses_of(&events, f.foe).is_empty(),
         "The Calling revenant contact must deal Magical damage"
     );
     assert!(
@@ -221,13 +252,8 @@ fn spectral_slug_shard_charges_knockback_ethereal_and_bkb() {
     f.world.refresh_stats();
 
     let pos_before = f.world.pos(f.foe).unwrap();
-    let hp_before = f.hp(f.foe);
     f.cast(0, 3, Target::Unit(wire_id(f.foe)));
     f.step(15);
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Spectral Slug must deal Magical damage"
-    );
     assert!(
         f.world.has_effect(f.foe, EffectId::SPECTRAL_SLUG_ETHEREAL),
         "Spectral Slug must apply ethereal debuff"
@@ -326,10 +352,8 @@ fn pierce_the_veil_dispel_ethereal_magical_attacks_and_supernatural_innate() {
         stats_of(&f.world, f.hero).phased,
         "Pierce the Veil must grant phased movement"
     );
-    assert!(
-        stats_of(&f.world, f.hero).damage > dmg_before,
-        "Pierce the Veil must grant bonus base attack damage %"
-    );
+    // L3 base_damage_percent 100.
+    assert_eq!(stats_of(&f.world, f.hero).damage, dmg_before * 2);
     assert_eq!(rules::TICKS_PER_SECOND, 30);
 }
 
@@ -349,11 +373,14 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
             .ability_cast_range(f.hero, AbilityId::DEAD_SHOT, 4, false),
         1300
     );
-    let hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(30);
-    assert!(
-        f.hp(f.foe) < hp_before,
+    let events = run(&mut f, 30);
+    assert_eq!(
+        losses_of(&events, f.foe)
+            .iter()
+            .map(|loss| loss.0)
+            .collect::<Vec<_>>(),
+        [Some(Inflictor::Ability(AbilityId::DEAD_SHOT))],
         "L10R Dead Shot must hit enemy at 1150 range without walking"
     );
 
@@ -379,10 +406,8 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
         "Dormant slow must not reduce speed during BKB"
     );
     f2.step(10); // BKB expires at tick 15, Dead Shot slow still has remaining ticks!
-    assert!(
-        stats_of(&f2.world, f2.foe).move_speed.to_int() < ms_normal,
-        "Dormant Dead Shot slow must activate once BKB expires"
-    );
+    // impact_slow_percent -100 is held at the 100 minimum movement speed.
+    assert_eq!(stats_of(&f2.world, f2.foe).move_speed.to_int(), 100);
 
     // 3. Tree ricochet via Target::Pos near a standing tree.
     let mut f3 = muerta_arena(600);
@@ -394,11 +419,14 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
     f3.world.refresh_stats();
     let tree_spot = f3.mid + Vec2::from_ints(300, 0);
     f3.world.trees.plant(tree_spot, f3.world.tick + 600);
-    let hp3_before = f3.hp(f3.foe);
     f3.cast(0, 0, Target::Pos(tree_spot));
-    f3.step(20);
-    assert!(
-        f3.hp(f3.foe) < hp3_before,
+    let events = run(&mut f3, 20);
+    assert_eq!(
+        losses_of(&events, f3.foe)
+            .iter()
+            .map(|loss| loss.0)
+            .collect::<Vec<_>>(),
+        [Some(Inflictor::Ability(AbilityId::DEAD_SHOT))],
         "Dead Shot tree ricochet must damage enemy behind felled tree"
     );
     assert!(
@@ -437,9 +465,10 @@ fn dead_shot_l10_range_tree_ricochet_lotus_level_and_dormant_bkb() {
                 .and_then(|h| h.ticks_total)
         })
         .expect("reflected Dead Shot ricochet must fear ally behind Muerta");
-    assert!(
-        fear_ticks >= 35,
-        "Reflected Level 4 Dead Shot must preserve L4 fear duration (~38 ticks), got {fear_ticks}"
+    // 1.25s at 30 ticks a second is 37.5, held to the whole tick that covers it.
+    assert_eq!(
+        fear_ticks, 38,
+        "Reflected Level 4 Dead Shot must preserve L4 fear duration"
     );
 }
 

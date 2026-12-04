@@ -20,6 +20,11 @@ fn slot_of(world: &World, unit: Entity, id: AbilityId) -> u8 {
         .expect("ability slot") as u8
 }
 
+/// What `unit` mends by itself over `ticks`.
+fn regeneration_over(f: &HeroTestFixture, unit: Entity, ticks: i32) -> Fixed {
+    f.world.stats.get(unit).expect("settled").hp_regen * Fixed::from_int(ticks)
+}
+
 fn set_ls_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r: u8) {
     let skills: Vec<u8> = f
         .world
@@ -63,11 +68,9 @@ fn rage_basic_dispel_debuff_immunity_80_mr_and_movespeed() {
     assert!(f.has_effect(f.hero, EffectId::RAGE));
     assert!(f.world.is_debuff_immune(f.hero));
     let st = stats_of(&f.world, f.hero);
-    assert!(
-        st.magic_resist_bp >= 8500,
-        "Rage must grant +80% MR (total >= 85%), got {}",
-        st.magic_resist_bp
-    );
+    // A hero's quarter and 31.2 Intelligence's 1/8% each, 28.9%, with the 80% of Rage on top:
+    // 1 - 0.711 * 0.2.
+    assert_eq!(st.magic_resist_bp, 8_578, "Rage must grant +80% MR");
     assert!(
         st.move_speed.to_int() > ms_slowed + 100,
         "Rage must dispel slow and grant +15% MS"
@@ -96,10 +99,9 @@ fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
     // After 4 seconds, Open Wounds slow decays from -50% to -20%/-10%.
     f.step(120);
     let ms_later = stats_of(&f.world, f.foe).move_speed.to_int();
-    assert!(
-        ms_later > ms_early,
-        "Open Wounds slow must decay over time: early={ms_early}, later={ms_later}"
-    );
+    // The first of the steps -50 -50 -40 -30 -20, a step a second, off Pudge's 280.
+    assert_eq!(ms_early, 140, "Open Wounds starts at -50%");
+    assert_eq!(ms_later, 224, "and has eased to -20% four seconds on");
 
     // Lifestealer heals for 50% of damage dealt to Open Wounds target.
     if let Some(h) = f.world.health.get_mut(f.hero) {
@@ -170,8 +172,9 @@ fn feast_max_hp_damage_lifesteal_permanent_hp_on_kill_and_break() {
     );
     f.step(2);
     assert!(f.has_effect(f.hero, EffectId::FEAST));
-    assert!(
-        stats_of(&f.world, f.hero).max_hp.to_int() > max_hp_before,
+    assert_eq!(
+        stats_of(&f.world, f.hero).max_hp.to_int(),
+        max_hp_before + 1,
         "Feast must grant permanent +1 max HP on creep kill"
     );
 }
@@ -184,9 +187,11 @@ fn ghoul_frenzy_innate_scales_with_hero_level_and_respects_break() {
 
     set_ls_skills(&mut f, 15, 0, 0, 0, 0);
     let as_l15 = stats_of(&f.world, f.hero).attack_speed.to_int();
-    assert!(
-        as_l15 >= as_l1 + 56,
-        "Ghoul Frenzy innate must scale AS with hero level: L1={as_l1}, L15={as_l15}"
+    // 120 + Agility (15, then 41.6) + 4 a level.
+    assert_eq!(as_l1, 139, "level 1");
+    assert_eq!(
+        as_l15, 221,
+        "Ghoul Frenzy innate must scale AS with hero level"
     );
 
     f.world.put_modifier(
@@ -195,9 +200,9 @@ fn ghoul_frenzy_innate_scales_with_hero_level_and_respects_break() {
     );
     f.world.refresh_stats();
     let as_broken = stats_of(&f.world, f.hero).attack_speed.to_int();
-    assert!(
-        as_broken <= as_l15 - 50,
-        "Break must suppress Ghoul Frenzy bonus AS"
+    assert_eq!(
+        as_broken, 161,
+        "Break must suppress Ghoul Frenzy bonus AS: 120 + 41.6 Agility"
     );
 }
 
@@ -429,6 +434,7 @@ fn open_wounds_resumes_after_immunity_and_does_not_heal_reflected_damage() {
     assert_eq!(f.world.open_wounds_attack_speed_bonus(f.hero, f.foe), 0);
 
     f.world.health.get_mut(f.hero).expect("hero").hp = Fixed::from_int(300);
+    let regen = regeneration_over(&f, f.hero, 1);
     let mut hit = crate::game::Hit::spell(
         Some(f.hero),
         None,
@@ -439,7 +445,11 @@ fn open_wounds_resumes_after_immunity_and_does_not_heal_reflected_damage() {
     );
     f.world.hits.push_back(hit);
     f.step(1);
-    assert!(f.hp(f.hero) < Fixed::from_int(301));
+    assert_eq!(
+        f.hp(f.hero),
+        Fixed::from_int(300) + regen,
+        "no heal through immunity"
+    );
 
     f.world
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Expired, |m| {
@@ -449,7 +459,11 @@ fn open_wounds_resumes_after_immunity_and_does_not_heal_reflected_damage() {
     hit.reflected = true;
     f.world.hits.push_back(hit);
     f.step(1);
-    assert!(f.hp(f.hero) < Fixed::from_int(301));
+    assert_eq!(
+        f.hp(f.hero),
+        Fixed::from_int(300) + regen * Fixed::from_int(2),
+        "no heal from reflected damage"
+    );
 
     hit.reflected = false;
     f.world.hits.push_back(hit);

@@ -8,6 +8,24 @@ use super::hero_harness::{
 };
 use crate::game::{Dispel, DispelPower, Entity, Modifier, World, wire_id};
 
+/// The damage the events say `unit` took.
+fn damage_taken(events: &[crate::game::Event], unit: Entity) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged { target, amount, .. } if target == wire_id(unit) => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .sum()
+}
+
+/// The events of the next `ticks` ticks.
+fn steps(f: &mut HeroTestFixture, ticks: u32) -> Vec<crate::game::Event> {
+    (0..ticks).flat_map(|_| f.world.step()).collect()
+}
+
 fn ss_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::SHADOW_SHAMAN, enemy_offset)
 }
@@ -75,24 +93,22 @@ fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
         },
     );
     let hp_foe_before = f.hp(f.foe);
-    let hp_c1_before = f.hp(c1);
-    let hp_c2_before = f.hp(c2);
-
     let q_slot = slot_of(&f.world, f.hero, AbilityId::ETHER_SHOCK);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15);
+    let events = steps(&mut f, 15);
 
     assert!(
         f.hp(f.foe) < hp_foe_before,
         "Ether Shock must damage primary target"
     );
-    assert!(
-        f.hp(c1) < hp_c1_before,
+    assert_eq!(
+        damage_taken(&events, c1),
+        320,
         "Ether Shock must hit secondary enemy in cone"
     );
     assert_eq!(
-        f.hp(c2),
-        hp_c2_before,
+        damage_taken(&events, c2),
+        0,
         "Ether Shock must not hit enemy behind caster"
     );
 
@@ -117,19 +133,22 @@ fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
         ),
     );
     f.world.refresh_stats();
-    let hp_c1_bkb = f.hp(c1);
+    // Cast on c1 so primary is not BKB-blocked, cone hits BKB'd foe. The creep is whole again, so
+    // the whole 320 lands on it.
+    f.world.health.get_mut(c1).expect("creep has health").hp = Fixed::from_int(550);
     let hp_foe_bkb = f.hp(f.foe);
-    // Cast on c1 so primary is not BKB-blocked, cone hits BKB'd foe.
     f.cast(0, q_slot, Target::Unit(wire_id(c1)));
-    f.step(15);
+    let events = steps(&mut f, 15);
     assert!(
         f.hp(f.foe) < hp_foe_bkb,
         "7.42 Ether Shock cone magical damage must hit BKB'd secondary enemy"
     );
-    assert!(
-        !f.world.alive(c1) || f.hp(c1) < hp_c1_bkb,
+    assert_eq!(
+        damage_taken(&events, c1),
+        320,
         "Ether Shock must damage the primary"
     );
+    assert!(f.world.alive(c1), "and 230 of its 550 are left");
 
     // Linken's Sphere blocks primary target cast.
     f.world
@@ -278,12 +297,14 @@ fn shackles_channels_damage_self_heal_scepter_shock_and_talents() {
             y: foe_p.y,
         },
     );
-    let creep_hp_before = f.hp(near_creep);
     f.cast(0, e_slot, Target::Unit(wire_id(f.foe)));
-    f.step(45);
-    assert!(
-        f.hp(near_creep) < creep_hp_before,
-        "Scepter Shackles must fire Ether Shock at nearby enemies every 0.9s"
+    let events = steps(&mut f, 45);
+    // scepter_shock_pct 100: the shock every 0.9 s deals Ether Shock's 320 of rank 4 in full; a creep
+    // has no magic resistance.
+    assert_eq!(
+        damage_taken(&events, near_creep),
+        320,
+        "Scepter Shackles fires one Ether Shock at the nearby creep within 1.5 s"
     );
 
     // L20 Right talent (+1.5s Shackles channel_time).
@@ -342,10 +363,11 @@ fn fowl_play_innate_prevents_lethal_damage_dispels_hexes_and_respects_break_and_
     );
     let fp_slot = slot_of(&f.world, f.hero, AbilityId::FOWL_PLAY);
     let cd = f.world.abilities.get(f.hero).expect("book").slots[usize::from(fp_slot)].cooldown;
-    assert!(
-        cd > 3000,
-        "Fowl Play must go on 120s cooldown, got {cd} ticks"
+    assert_eq!(
+        f.world.ability_cooldown(f.hero, AbilityId::FOWL_PLAY, 1),
+        3600
     );
+    assert_eq!(cd, 120 * 30, "Fowl Play goes on its 120 s cooldown");
 
     // While on cooldown, lethal damage kills normally (after DR expires), and respawn resets CD.
     f.step(40);

@@ -49,6 +49,21 @@ fn grant_talent(world: &mut World, hero: Entity, slot: u8) {
     world.refresh_stats();
 }
 
+/// Amounts of every blow `victim` took over `ticks`, in the order they landed.
+fn damage_over(victim: Entity, f: &mut HeroTestFixture, ticks: u32) -> Vec<i32> {
+    let mut taken = Vec::new();
+    for _ in 0..ticks {
+        for event in f.world.advance_trusted(&[]) {
+            if let bota_proto::EventKind::Damaged { target, amount, .. } = event.kind()
+                && target == wire_id(victim)
+            {
+                taken.push(amount);
+            }
+        }
+    }
+    taken
+}
+
 fn apply_bkb(world: &mut World, unit: Entity) {
     world.put_modifier(
         unit,
@@ -75,11 +90,11 @@ fn centaur_horsepower_innate_str_ms_cap_and_break() {
     let mut f = centaur_arena(400);
     set_centaur_skills(&mut f, 1, 0, 0, 0, 0);
 
-    // Base MS 295 + 40% of 28 STR (11.2) = 306 MS.
-    let ms_l1 = stats_of(&f.world, f.hero).move_speed.to_int();
+    // Base MS 295 + 40% of 28 STR (11.2) = 306.2 MS.
+    let ms_l1 = stats_of(&f.world, f.hero).move_speed;
     assert!(
-        ms_l1 >= 305,
-        "Horsepower must add 40% of Strength to move speed (ms={ms_l1})"
+        (ms_l1 - Fixed::from_ratio(3062, 10)).abs() <= Fixed::from_ratio(1, 1000),
+        "Horsepower must add 40% of Strength to move speed: {ms_l1:?}"
     );
 
     // Break disables Horsepower bonus MS.
@@ -181,7 +196,6 @@ fn centaur_hoof_stomp_movable_windup_bkb_and_cancel() {
     // Stunning Centaur during wind-up cancels Hoof Stomp.
     f.world.refresh_cooldowns(f.hero, false);
     f.world.fill_pools(f.hero);
-    let hp_cancel = f.hp(f.foe);
     f.cast(0, q_slot, Target::None);
     f.step(3);
     f.world.put_modifier(
@@ -189,9 +203,9 @@ fn centaur_hoof_stomp_movable_windup_bkb_and_cancel() {
         Modifier::new(ModifierKind::Stunned, Some(f.foe), None, Some(30)),
     );
     f.world.refresh_stats();
-    f.step(20);
-    assert!(
-        f.hp(f.foe) >= hp_cancel,
+    assert_eq!(
+        damage_over(f.foe, &mut f, 20),
+        Vec::<i32>::new(),
         "Stunning Centaur during Hoof Stomp wind-up must cancel detonation"
     );
 }
@@ -220,15 +234,29 @@ fn centaur_double_edge_str_nuke_nonlethal_self_bkb_and_shard() {
     let foe_hp = f.hp(f.foe).to_int();
     let w_slot = slot_of(&f.world, f.hero, AbilityId::DOUBLE_EDGE);
     f.cast(0, w_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15);
+    // The tick the self-damage lands, a lethal one is spared at 1 HP.
+    let mut hp_after_self_damage = None;
+    for _ in 0..15 {
+        let events = f.world.advance_trusted(&[]);
+        let hurt = events.iter().any(|event| {
+            matches!(
+                event.kind(),
+                bota_proto::EventKind::Damaged { target, .. } if target == wire_id(f.hero)
+            )
+        });
+        if hurt && hp_after_self_damage.is_none() {
+            hp_after_self_damage = Some(f.hp(f.hero).to_int());
+        }
+    }
 
     assert!(
         f.world.alive(f.hero),
         "Double Edge self-damage must be non-lethal"
     );
-    assert!(
-        f.hp(f.hero).to_int() >= 1 && f.hp(f.hero).to_int() <= 5,
-        "Non-lethal Double Edge self-damage leaves Centaur alive at ~1 HP"
+    assert_eq!(
+        hp_after_self_damage,
+        Some(1),
+        "Non-lethal Double Edge self-damage leaves Centaur alive at 1 HP"
     );
     assert!(
         f.hp(f.foe).to_int() < foe_hp - 200,
@@ -300,10 +328,9 @@ fn centaur_retaliate_return_damage_break_and_talent() {
         Modifier::new(ModifierKind::Broken, Some(f.foe), None, Some(150)),
     );
     f.world.refresh_stats();
-    let hp_brk = f.hp(f.foe);
-    f.step(40);
-    assert!(
-        f.hp(f.foe) >= hp_brk,
+    assert_eq!(
+        damage_over(f.foe, &mut f, 40),
+        Vec::<i32>::new(),
         "Break must disable Retaliate return damage"
     );
 }
@@ -343,8 +370,9 @@ fn centaur_stampede_global_haste_trample_once_bkb_and_scepter() {
         !f.has_effect(courier, EffectId::CENTAUR_STAMPEDE),
         "Stampede must NOT buff allied couriers"
     );
-    assert!(
-        stats_of(&f.world, f.hero).move_speed.to_int() >= 550,
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed,
+        Fixed::from_int(550),
         "Stampede must grant max haste speed"
     );
     assert!(
@@ -381,9 +409,9 @@ fn centaur_stampede_global_haste_trample_once_bkb_and_scepter() {
             target: Target::Pos(fpos),
         },
     );
-    f.step(25);
-    assert!(
-        f.hp(f.foe) >= hp_after_trample,
+    assert_eq!(
+        damage_over(f.foe, &mut f, 25),
+        Vec::<i32>::new(),
         "Stampede must trample each enemy at most once per cast"
     );
 }

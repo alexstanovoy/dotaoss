@@ -9,6 +9,15 @@ use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, spawn_cre
 use crate::game::{Dispel, DispelPower, Entity, Modifier, RemovalReason, World, wire_id};
 use bota_core::heroes::dazzle::data::DAZZLE_NOTHL_PROJECTION_V;
 
+/// Float rounding of a Q16.16 result is the only slack: 1e-3.
+#[track_caller]
+fn assert_fixed(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual - expected).abs() <= Fixed::from_ratio(1, 1000),
+        "{what}: {actual:?} != {expected:?}"
+    );
+}
+
 fn reset_hero(world: &mut World, hero: Entity) {
     world.fill_pools(hero);
     if let Some(book) = world.abilities.get_mut(hero) {
@@ -74,7 +83,6 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
 
     let extra_creep = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(500, 80));
     let foe_armor_before = stats_of(&f.world, f.foe).armor;
-    let foe_ms_before = stats_of(&f.world, f.foe).move_speed;
     let foe_hp_before = f.hp(f.foe);
 
     // Cast L3 Poison Touch (slot 0, base slow -19%, bonus_slow -3.5% per attack) on `f.foe`.
@@ -89,17 +97,25 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
         f.has_effect(extra_creep, EffectId::POISON_TOUCH),
         "Poison Touch cone must also hit secondary enemies in the cone"
     );
-    assert!(
-        stats_of(&f.world, f.foe).armor < foe_armor_before,
-        "Innate Weave must reduce enemy armor when Poison Touch lands"
+    // Innate Weave at hero level 7: armor_change 1.0 + 7 * 0.1.
+    assert_eq!(
+        stats_of(&f.world, f.foe).armor,
+        foe_armor_before - Fixed::from_ratio(17, 10),
+        "Innate Weave must reduce enemy armor by 1.7 when Poison Touch lands"
     );
 
+    // Pudge walks at 280; Poison Touch L3 slows by 19%.
     let ms_slowed_1 = stats_of(&f.world, f.foe).move_speed;
-    assert!(ms_slowed_1 < foe_ms_before);
+    assert_fixed(
+        ms_slowed_1,
+        Fixed::from_ratio(280 * 81, 100),
+        "L3 Poison Touch slow",
+    );
 
     // Step 60 ticks so Poison Touch ticks damage and duration counts down, then land two Dazzle attacks.
     // At L3 (-19% base, -3.5% per attack), 2 attacks must accumulate exact -7% -> -26% slow!
     f.step(60);
+    // Held for W0: 40 Physical through 13/6 - 1.7 armor is a fractional amount.
     assert!(f.hp(f.foe) < foe_hp_before);
     f.world.on_attack_landed_poison_touch(f.hero, f.foe);
     f.world.on_attack_landed_poison_touch(f.hero, f.foe);
@@ -123,9 +139,10 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
             "Fractional -3.5% bonus_slow across 2 attacks must accumulate to exact -7% (-19% -> -26%)"
         );
     }
-    assert!(
-        stats_of(&f.world, f.foe).move_speed < ms_slowed_1,
-        "Dazzle's attack must increase Poison Touch movement slow"
+    assert_fixed(
+        stats_of(&f.world, f.foe).move_speed,
+        Fixed::from_ratio(280 * 74, 100),
+        "two attacks deepen the slow to -26%",
     );
 
     // Basic dispel removes Poison Touch before L25 talent, but NOT after L25 undispellable talent.
@@ -169,9 +186,10 @@ fn shallow_grave_rejects_enemies_prevents_death_at_1hp_amplifies_healing_and_die
     );
     f.step(1);
     assert!(f.has_effect(f.hero, EffectId::SHALLOW_GRAVE));
-    assert!(
-        stats_of(&f.world, f.hero).armor > base_armor,
-        "Innate Weave must increase allied armor on Shallow Grave cast"
+    assert_eq!(
+        stats_of(&f.world, f.hero).armor,
+        base_armor + Fixed::from_ratio(17, 10),
+        "Innate Weave must raise allied armor by 1.7 on Shallow Grave cast"
     );
 
     // Deal 5000 Pure damage -> Dazzle survives at >= 1 HP with amplified heal restoration.
@@ -179,7 +197,16 @@ fn shallow_grave_rejects_enemies_prevents_death_at_1hp_amplifies_healing_and_die
         .push_hit(Some(f.foe), f.hero, 5000, DamageKind::Pure, None);
     f.step(2);
     assert!(f.world.alive(f.hero));
-    assert!(f.hp(f.hero) >= Fixed::ONE && f.hp(f.hero) < Fixed::from_int(3));
+    // The blow leaves 1 HP; the one regeneration tick after it is amplified like any heal (+81%).
+    let strength = stats_of(&f.world, f.hero).attributes.strength;
+    assert_fixed(
+        f.hp(f.hero),
+        Fixed::ONE
+            + (Fixed::from_ratio(25, 100) + strength * Fixed::from_ratio(1, 10))
+                * Fixed::from_ratio(1, 30)
+                * Fixed::from_ratio(181, 100),
+        "Shallow Grave leaves 1 HP plus one amplified regeneration tick",
+    );
     // At ~99% missing HP (9 tens), L4 Shallow Grave (+9% per 10% missing) gives +81% heal amp (18100 bp).
     assert_eq!(stats_of(&f.world, f.hero).restoration_bp, 18_100);
 
@@ -228,9 +255,11 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
         f.world
             .begin_ability(f.hero, AbilitySlot(2), Target::Unit(wire_id(ally)))
     );
+    // L4 Shadow Wave heals 145 at cast.
+    assert_eq!(f.hp(f.hero), Fixed::from_int(345));
+    assert_eq!(f.hp(ally), Fixed::from_int(345));
     f.step(2);
-    assert!(f.hp(f.hero) > Fixed::from_int(200));
-    assert!(f.hp(ally) > Fixed::from_int(200));
+    // Held for W0: 145 * 0.885 = 128.3 Physical per healed ally, twice.
     assert!(
         f.hp(f.foe) < foe_hp_before - Fixed::from_int(150),
         "Enemy near two healed allies must take two overlapping instances of Physical damage through BKB"
@@ -258,6 +287,7 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
         "Scepter Shadow Wave must not double-heal Dazzle when bouncing to a nearby enemy"
     );
     f.step(2);
+    // Held for W0: three 128.3 Physical instances.
     assert!(
         f.hp(f.foe) < foe_hp_scepter,
         "Scepter Shadow Wave must allow targeting enemies and deal bounce damage + instant attack"
@@ -291,6 +321,7 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
     ));
     f.step(1);
     assert!(f.world.is_in_nothl_projection(f.hero));
+    f.step(9);
     let soul_st = stats_of(&f.world, f.hero);
     assert!(
         soul_st.invulnerable && soul_st.phased && soul_st.tree_walking,
@@ -302,7 +333,8 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
         .expect("physical body entity must exist at start_pos");
     assert_eq!(f.pos(body), start_pos);
     let projected_pos = f.pos(f.hero);
-    assert!(projected_pos.x > start_pos.x);
+    // 1700 u/s covers the 200u to the target within 4 ticks.
+    assert_eq!(projected_pos, f.mid + Vec2::from_ints(200, 0));
 
     // Damaging the physical body at `start_pos` damages Dazzle (`f.hero`) via the shared HP link!
     let hp_before_body_hit = f.hp(f.hero);
@@ -466,13 +498,15 @@ fn poison_touch_impact_deals_no_instant_damage() {
     }
     assert!(landed, "the projectile lands");
     f.step(2);
-    assert!(
-        f.hp(f.foe) >= hp_before,
+    assert_eq!(
+        f.hp(f.foe),
+        hp_before,
         "no damage on impact: {:?} -> {:?}",
         hp_before,
         f.hp(f.foe)
     );
     f.step(30);
+    // Held for W0: 52 Physical through 13/6 - 1.7 armor is a fractional amount.
     assert!(
         f.hp(f.foe) < hp_before,
         "the first beat lands a second later"

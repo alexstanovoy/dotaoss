@@ -31,6 +31,29 @@ fn set_fv_skills(f: &mut HeroTestFixture, hero_level: u8, q: u8, w: u8, e: u8, r
     f.set_level_and_skills(f.hero, hero_level, &skills);
 }
 
+/// Steps `ticks` ticks and returns every event they told.
+fn run(f: &mut HeroTestFixture, ticks: u32) -> Vec<crate::game::Event> {
+    (0..ticks)
+        .flat_map(|_| f.world.advance_trusted(&[]))
+        .collect()
+}
+
+/// Every health loss `target` suffered in `events`, as `(inflictor, amount)`.
+fn losses_of(events: &[crate::game::Event], target: Entity) -> Vec<(Option<Inflictor>, i32)> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor,
+                ..
+            } if on == crate::game::wire_id(target) => Some((inflictor, amount)),
+            _ => None,
+        })
+        .collect()
+}
+
 fn learn_slot(world: &mut World, hero: Entity, slot: u8) {
     let book = world.abilities.get_mut(hero).expect("book");
     book.talents = book.talents.with(TalentSlot(slot));
@@ -98,6 +121,8 @@ fn faceless_void_spawn_stats_and_distortion_field_innate() {
     }
     let normal_t = hit_tick_normal.expect("normal projectile lands");
     let broken_t = hit_tick_broken.expect("broken projectile lands");
+    // Projectile flight takes whole ticks, so only the order of the two landings is data: the
+    // 40% slower projectile lands later.
     assert!(
         normal_t > broken_t,
         "Distortion Field must delay enemy attack projectile (normal={normal_t}, broken={broken_t})"
@@ -147,9 +172,11 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
         bota_proto::DamageKind::Pure,
         r::NOMINAL_BP,
     );
-    f.step(2);
-    let damaged_hp = f.hp(f.hero);
-    assert!(damaged_hp < max_hp);
+    let events = run(&mut f, 2);
+    assert_eq!(
+        losses_of(&events, f.hero),
+        [(Some(Inflictor::Ability(Ab::TIME_DILATION)), 200)]
+    );
 
     let dest_aim = start_pos + Vec2::from_ints(700, 0);
     f.cast(0, 0, Target::Pos(dest_aim));
@@ -159,9 +186,11 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
         max_hp,
         "Time Walk must backtrack recent damage"
     );
-    assert!(
-        f.pos(f.hero).x > start_pos.x + Fixed::from_int(500),
-        "Time Walk must dash forward"
+    // Level 4 reaches 800, so the 700 aimed at is walked in full.
+    assert_eq!(
+        f.pos(f.hero),
+        start_pos + Vec2::from_ints(700, 0),
+        "Time Walk must dash to the aimed point"
     );
 
     // L20L talent reduces Time Walk cooldown by 1s (6s -> 5s = 150 ticks).
@@ -185,10 +214,11 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
     if let Some(tr) = f.world.transform.get_mut(f.foe) {
         tr.pos = foe_pos;
     }
-    let foe_hp_before = f.hp(f.foe);
 
     f.cast(0, 0, Target::Pos(foe_pos));
+    let foe_hp_before = f.hp(f.foe);
     f.step(20);
+    // Held for W0: L4 Time Lock 30 Magical through Pudge's 27% is the fractional 21.9.
     assert!(
         f.hp(f.foe) < foe_hp_before,
         "Scepter Time Walk landing must apply Time Lock damage to nearby enemies"
@@ -221,17 +251,20 @@ fn time_dilation_cooldown_slowdown_dot_bkb_and_shard_self_buff() {
             slot.cooldown = 300;
         }
     }
-    let foe_hp_before = f.hp(f.foe);
-    let foe_ms_before = f.world.stats.get(f.foe).unwrap().move_speed;
     let fv_ms_before = f.world.stats.get(f.hero).unwrap().move_speed;
 
     f.cast(0, 1, Target::None);
-    f.step(35);
+    let events = run(&mut f, 35);
 
     assert!(f.has_effect(f.foe, Ef::TIME_DILATION_SLOW));
-    assert!(f.hp(f.foe) < foe_hp_before, "Time Dilation must deal DoT");
     assert!(
-        f.world.stats.get(f.foe).unwrap().move_speed < foe_ms_before,
+        losses_of(&events, f.foe)
+            .iter()
+            .any(|loss| loss.0 == Some(Inflictor::Ability(Ab::TIME_DILATION))),
+        "Time Dilation must deal DoT"
+    );
+    assert!(
+        f.world.stats.get(f.foe).unwrap().move_speed < Fixed::from_int(280),
         "Time Dilation must slow foe MS"
     );
     assert!(
@@ -243,12 +276,9 @@ fn time_dilation_cooldown_slowdown_dot_bkb_and_shard_self_buff() {
         "Shard Time Dilation self buff must increase Faceless Void MS"
     );
 
-    // Cooldown recovery was slowed by 60% at L4 (only ~40% of 35 ticks should have elapsed).
     let cd_left = f.world.abilities.get(f.foe).unwrap().slots[0].cooldown;
-    assert!(
-        cd_left > 275,
-        "Time Dilation must slow cooldown recovery (cd_left={cd_left})"
-    );
+    // 60% slower recovery at L4: 3 ticks of cast point at full speed, then 32 at 40%.
+    assert_eq!(cd_left, 284, "Time Dilation must slow cooldown recovery");
 }
 
 #[test]
@@ -410,8 +440,9 @@ fn chronosphere_freezes_allies_and_bkb_enemies_hastens_caster_and_talents() {
         fv_stats.move_speed >= Fixed::from_int(1000),
         "Chronosphere must grant uncapped high MS inside dome"
     );
-    assert!(
-        fv_stats.attack_speed >= fv_as_before + Fixed::from_int(80),
+    assert_eq!(
+        fv_stats.attack_speed,
+        fv_as_before + Fixed::from_int(80),
         "L20R talent must grant +80 AS inside Chronosphere"
     );
 
@@ -500,11 +531,12 @@ fn time_dilation_uses_742a_damage_and_live_cooldowns_and_pauses_in_chronosphere(
 
     let center = f.pos(f.foe);
     assert!(f.world.cast_chronosphere(f.hero, 0, Target::Pos(center)));
-    let hp = f.hp(f.foe);
-    f.step(32);
+    let events = run(&mut f, 32);
     assert_eq!(dilation_on(&f.world, f.foe), (9, 175));
     assert!(
-        f.hp(f.foe) < hp,
+        losses_of(&events, f.foe)
+            .iter()
+            .any(|loss| loss.0 == Some(Inflictor::Ability(Ab::TIME_DILATION))),
         "the periodic damage continues while the duration is paused"
     );
     f.world

@@ -19,6 +19,48 @@ const SILENT_AS_THE_GRAVE: u8 = 4;
 const SUMMON_FAMILIARS: u8 = 5;
 const STONE_FORM_SELF_CAST: u8 = 6;
 
+/// The damage the events say `unit` took.
+fn damage_taken(events: &[crate::game::Event], unit: crate::game::Entity) -> i32 {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged { target, amount, .. } if target == wire_id(unit) => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .sum()
+}
+
+/// The whole-number hits `source` landed on `target` with `ability`, in order.
+fn hits_by(
+    events: &[crate::game::Event],
+    source: crate::game::Entity,
+    target: crate::game::Entity,
+    ability: AbilityId,
+) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                source: from,
+                target: on,
+                inflictor: Some(bota_proto::Inflictor::Ability(with)),
+                amount,
+                ..
+            } if from == Some(wire_id(source)) && on == wire_id(target) && with == ability => {
+                Some(amount)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The events of the next `ticks` ticks.
+fn steps(fx: &mut HeroTestFixture, ticks: u32) -> Vec<crate::game::Event> {
+    (0..ticks).flat_map(|_| fx.world.step()).collect()
+}
+
 fn visage_fixture(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::VISAGE, enemy_offset)
 }
@@ -58,8 +100,19 @@ fn visage_l1_stats_and_grave_chill_steals_speed_for_visage_and_familiars() {
     assert!(fx.has_effect(fx.foe, EffectId::GRAVE_CHILL_DEBUFF));
     assert!(fx.has_effect(fx.hero, EffectId::GRAVE_CHILL_BUFF));
     assert!(fx.has_effect(fams[0], EffectId::GRAVE_CHILL_BUFF));
-    assert!(stats_of(&fx.world, fx.foe).move_speed < foe_ms0);
-    assert!(stats_of(&fx.world, fx.hero).move_speed > hero_ms0);
+    // visage_grave_chill movespeed_bonus 30 at rank 4: a slow of 30% of Pudge's 280 and a haste of
+    // 30% of Visage's 285.
+    assert_eq!(
+        (
+            stats_of(&fx.world, fx.foe).move_speed - foe_ms0,
+            stats_of(&fx.world, fx.hero).move_speed - hero_ms0
+        ),
+        (
+            Fixed::from_int(-(280 * 30 / 100)),
+            Fixed::from_ratio(285 * 30, 100)
+        ),
+        "grave chill slows the target and hastens Visage by its 30%"
+    );
 
     // Linken's Sphere blocks Grave Chill.
     fx.world.dispel(fx.foe, Dispel::Debuffs, DispelPower::Basic);
@@ -117,30 +170,34 @@ fn soul_assumption_accumulates_charges_bursts_and_talents() {
     assert_eq!(fx.world.soul_assumption_charges(fx.hero, 3), 3);
 
     let hp0 = fx.hp(fx.foe).to_int();
-    let e1_hp0 = fx.hp(extra1).to_int();
-    let e2_hp0 = fx.hp(extra2).to_int();
     assert!(fx.world.begin_ability(
         fx.hero,
         AbilitySlot(SOUL_ASSUMPTION),
         Target::Unit(wire_id(fx.foe)),
     ));
     // After cast point (6 ticks), charges are consumed while the bolt is still in flight.
-    fx.step(8);
+    let mut events = steps(&mut fx, 8);
     assert_eq!(
         fx.world.soul_assumption_charges(fx.hero, 3),
         0,
         "casting Soul Assumption must consume charges"
     );
-    fx.step(25);
+    events.extend(steps(&mut fx, 25));
+    // soul_base_damage 20 and, for each of the 3 charges, soul_charge_damage 70 and the talent's 30.
+    let raw = 20 + 3 * (70 + 30);
     // 20 + 3 * 100 = 320 raw Magical (~240 after 25% MR).
     let dealt = hp0 - fx.hp(fx.foe).to_int();
     assert!(
         dealt >= 220,
         "expected ~240 Magical damage with 3 charges + L20R talent, got {dealt}"
     );
-    assert!(
-        fx.hp(extra1).to_int() < e1_hp0 && fx.hp(extra2).to_int() < e2_hp0,
-        "L15L talent must hit up to 3 targets"
+    assert_eq!(
+        (
+            hits_by(&events, fx.hero, extra1, AbilityId::SOUL_ASSUMPTION),
+            hits_by(&events, fx.hero, extra2, AbilityId::SOUL_ASSUMPTION)
+        ),
+        (vec![raw], vec![raw]),
+        "the L15L talent sends it to 3 targets, and a creep has no magic resistance"
     );
 }
 
@@ -159,14 +216,12 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
     assert!(fx.has_effect(fam, EffectId::GRAVEKEEPERS_CLOAK_AURA));
 
     // At 4 layers (L4 = 80% DR), 500 Pure hero damage is reduced to 100 and sheds 1 layer.
-    let hp0 = fx.hp(fx.hero).to_int();
     fx.world
         .push_hit(Some(fx.foe), fx.hero, 500, DamageKind::Pure, None);
-    fx.step(2);
-    let taken = hp0 - fx.hp(fx.hero).to_int();
-    assert!(
-        (95..=105).contains(&taken),
-        "4 layers of L4 Cloak must reduce 500 damage by 80% to ~100, got {taken}"
+    let taken = damage_taken(&steps(&mut fx, 2), fx.hero);
+    assert_eq!(
+        taken, 100,
+        "4 layers of L4 Cloak must reduce 500 damage by 80% to 100"
     );
     assert_eq!(fx.world.visage.cloak_recoveries.len(), 1);
 
@@ -191,14 +246,12 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
         Some(60),
     );
     fx.step(2);
-    let hp_brk = fx.hp(fx.hero).to_int();
     fx.world
         .push_hit(Some(fx.foe), fx.hero, 200, DamageKind::Pure, None);
-    fx.step(1);
-    let taken_brk = hp_brk - fx.hp(fx.hero).to_int();
-    assert!(
-        taken_brk <= 50,
-        "Dota 7.42a: Break must preserve damage reduction of existing Cloak layers (took {taken_brk})"
+    let taken_brk = damage_taken(&steps(&mut fx, 1), fx.hero);
+    assert_eq!(
+        taken_brk, 40,
+        "Dota 7.42a: Break must preserve the 80% damage reduction of the four existing Cloak layers"
     );
     assert!(fx.world.visage.cloak_recoveries.is_empty());
 }
@@ -244,7 +297,11 @@ fn summon_familiars_recast_stone_form_and_l10_l20_l25_talents() {
     push_attack_hit(&mut fx.world, fams2[0], fx.foe, 40);
     fx.step(1);
     assert!(fx.has_effect(fx.foe, EffectId::VISAGE_ARMOR_REDUCTION));
-    assert!(stats_of(&fx.world, fx.foe).armor < armor0);
+    assert_eq!(
+        armor0 - stats_of(&fx.world, fx.foe).armor,
+        Fixed::ONE,
+        "the talent's armor_reduction_per_hit 1 for the one hit"
+    );
 
     // Linked sub-ability Familiar Stone Form drops nearest Familiar after 0.55s delay,
     // stunning and damaging nearby enemy and turning Familiar invulnerable.
@@ -387,6 +444,15 @@ fn familiar_stone_forms_cool_down_independently_and_recall_preserves_summon_cool
     let mut fx = visage_fixture(1200);
     fx.set_level_and_skills(fx.hero, 18, [0, 0, 0, 0, 1, 3, 3]);
     fx.cast(0, SUMMON_FAMILIARS, Target::None);
+    let summon_cooldown = |fx: &HeroTestFixture| {
+        fx.world.abilities.get(fx.hero).unwrap().slots[SUMMON_FAMILIARS as usize].cooldown
+    };
+    let (summoned_on, cooldown_then) = (fx.world.tick, summon_cooldown(&fx));
+    assert_eq!(
+        cooldown_then,
+        100 * rules::TICKS_PER_SECOND,
+        "visage_summon_familiars of rank 3 waits 100 s"
+    );
     let familiars = fx.world.visage_familiars_of(fx.hero);
     let far = fx.mid + Vec2::from_ints(600, 0);
     fx.world.transform.get_mut(familiars[0]).unwrap().pos = far;
@@ -422,8 +488,10 @@ fn familiar_stone_forms_cool_down_independently_and_recall_preserves_summon_cool
     );
     fx.cast(0, SUMMON_FAMILIARS, Target::None);
     assert_eq!(fx.world.visage.recalls.len(), 2);
-    assert!(
-        fx.world.abilities.get(fx.hero).unwrap().slots[SUMMON_FAMILIARS as usize].cooldown > 2000
+    assert_eq!(
+        summon_cooldown(&fx),
+        cooldown_then - (fx.world.tick - summoned_on),
+        "the recall leaves the wait of the summon running as it was"
     );
     fx.step(119);
     assert!(
