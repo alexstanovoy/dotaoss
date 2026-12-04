@@ -399,3 +399,18 @@ fn solo_mid_arena_reports_tower_and_hero_deaths_terminal_reasons() {
         "radiant must have >= 1 tower destroyed"
     );
 }
+
+#[test]
+fn arena_scripts_read_hero_animation_activity() {
+    // Dota answers an idle or running hero with its activity (1500 idle, 1502 run); -1 means no animation data loaded.
+    let reads = pack(
+        b"function Think() assert(GetBot():GetAnimActivity() ~= -1, 'no animation activity') end",
+    );
+    let options = Options {
+        selection: HeroSelection::Fixed,
+        max_ticks: 12,
+        ..Options::default()
+    };
+    let summary = play(&options, [reads, pack(WALK)]).unwrap();
+    assert_eq!(summary.deterministic["radiant"]["callback_failures"], 0);
+}

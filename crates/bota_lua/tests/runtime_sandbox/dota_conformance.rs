@@ -1,0 +1,444 @@
+//! Behaviour of the bot API as Dota 2 7.42a shows it to the same Lua, observed on the game's own dedicated server.
+//! Each test names the Dota result it expects; a script that leans on that result plays differently here otherwise.
+use crate::support;
+use bota_client_core::IssuedOrder;
+use bota_core::DOTA_ID;
+use bota_lua::{Limits, LuaTeam, ModuleBank, TeamTurn};
+use bota_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
+
+/// A Workshop pack whose `bot_generic.lua` is `source`, loaded for the hero in `slot`.
+fn workshop_team(side: Team, slot: SlotId, hero: HeroId, source: &str) -> LuaTeam {
+    let mut modules = ModuleBank::new(Limits::DEFAULT);
+    modules.prepare_workshop();
+    modules
+        .insert("bot_generic", source.as_bytes())
+        .expect("bot_generic");
+    let mut lua = support::default_team(side, slot, hero);
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+    lua
+}
+
+/// One `Think` of `source` for the Radiant Shadow Fiend at the opening.
+fn think_once(source: &str) -> TeamTurn {
+    let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let mut lua = workshop_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND, source);
+    lua.think(&sessions[0]).expect("think")
+}
+
+/// Runs `body` inside `Think`, then moves to (1, 2): the move proves the body returned instead of raising.
+#[track_caller]
+fn assert_body_completes(body: &str) {
+    let source = format!(
+        "function Think()\n local bot = GetBot()\n {body}\n bot:Action_MoveToLocation(Vector(1, 2, 0))\nend"
+    );
+    let turn = think_once(&source);
+    support::assert_ran_clean(&turn);
+    assert!(
+        turn.bots[0].orders.iter().any(|order| order.order
+            == Order::Move {
+                target: Target::Pos(Vec2::from_ints(9217, 9218))
+            }),
+        "the body must return so the closing move is issued: {:?}",
+        turn.bots[0].orders
+    );
+}
+
+#[test]
+fn think_running_a_million_loop_iterations_completes() {
+    // Dota ran a 30,000,000-iteration Think to the end in 150 ms and only logged its duration.
+    assert_body_completes("local n = 0 for i = 1, 1000000 do n = n + i end");
+}
+
+#[test]
+fn unit_to_location_distance_of_nil_unit_is_zero() {
+    assert_body_completes("assert(GetUnitToLocationDistance(nil, Vector(0, 0, 0)) == 0)");
+}
+
+#[test]
+fn unit_to_unit_distance_to_nil_unit_is_zero() {
+    assert_body_completes("assert(GetUnitToUnitDistance(bot, nil) == 0)");
+}
+
+#[test]
+fn estimated_damage_against_nil_target_is_a_number() {
+    assert_body_completes(
+        "assert(type(bot:GetEstimatedDamageToTarget(true, nil, 3, DAMAGE_TYPE_ALL)) == 'number')",
+    );
+}
+
+#[test]
+fn level_ability_of_nil_is_ignored() {
+    assert_body_completes("bot:ActionImmediate_LevelAbility(nil)");
+}
+
+#[test]
+fn attack_of_nil_unit_is_ignored() {
+    assert_body_completes("bot:Action_AttackUnit(nil, true)");
+}
+
+#[test]
+fn ability_cast_on_nil_entity_is_ignored() {
+    assert_body_completes("bot:Action_UseAbilityOnEntity(bot:GetAbilityInSlot(0), nil)");
+}
+
+#[test]
+fn nil_ability_cast_on_entity_is_ignored() {
+    assert_body_completes("bot:Action_UseAbilityOnEntity(nil, bot)");
+}
+
+#[test]
+fn vector_keeps_non_finite_components() {
+    assert_body_completes(
+        "local v = Vector(0/0, 1/0, 0) assert(v.x ~= v.x) assert(v.y == math.huge)",
+    );
+}
+
+#[test]
+fn remap_val_clamped_of_nan_returns_a_number() {
+    assert_body_completes("assert(type(RemapValClamped(0/0, 0, 1, 0, 1)) == 'number')");
+}
+
+#[test]
+fn clamp_of_nan_returns_nan() {
+    assert_body_completes("local c = Clamp(0/0, 0, 1) assert(c ~= c)");
+}
+
+#[test]
+fn lane_front_of_lane_none_is_the_origin() {
+    assert_body_completes(
+        "local v = GetLaneFrontLocation(GetTeam(), LANE_NONE, 0) assert(v.x == 0 and v.y == 0 and v.z == 0)",
+    );
+}
+
+#[test]
+fn lane_front_amount_of_lane_none_is_zero() {
+    assert_body_completes("assert(GetLaneFrontAmount(GetTeam(), LANE_NONE, false) == 0)");
+}
+
+#[test]
+fn fractional_lane_number_is_truncated() {
+    assert_body_completes(
+        "local a, b = GetLaneFrontLocation(GetTeam(), 1.5, 0), GetLaneFrontLocation(GetTeam(), LANE_TOP, 0) \
+         assert(a.x == b.x and a.y == b.y)",
+    );
+}
+
+#[test]
+fn random_int_with_reversed_bounds_returns_a_number_between_them() {
+    // Dota returned 5 for RandomInt(5, 1).
+    assert_body_completes("local r = RandomInt(5, 1) assert(r >= 1 and r <= 5)");
+}
+
+#[test]
+fn chat_accepts_long_and_control_character_text() {
+    assert_body_completes(
+        "bot:ActionImmediate_Chat(string.rep('a', 600), true) bot:ActionImmediate_Chat('a\\nb\\1', false)",
+    );
+}
+
+#[test]
+fn courier_state_of_nil_is_minus_one() {
+    assert_body_completes("assert(GetCourierState(nil) == -1)");
+}
+
+#[test]
+fn is_courier_available_is_false() {
+    // Dota 7.42a answered false on every frame with an idle living courier at the fountain.
+    assert_body_completes("assert(IsCourierAvailable() == false)");
+}
+
+#[test]
+fn random_float_is_not_defined() {
+    // Dota defines RandomFloat only in the game VM; a bot script calling it raises there.
+    assert_body_completes("assert(RandomFloat == nil)");
+}
+
+#[test]
+fn unit_methods_that_workshop_packs_call_exist() {
+    assert_body_completes(
+        r#"local missing = {}
+        for _, name in ipairs({'GetStunDuration', 'HasBlink', 'GetVelocity', 'GetModifierList',
+            'GetRemainingLifespan', 'UsingItemBreaksInvisibility', 'GetBaseDamage', 'GetBaseHealthRegen',
+            'GetBaseManaRegen', 'HasSilence', 'IsBlockDisabled', 'TimeSinceDamagedByAnyHero',
+            'ActionPush_AttackUnit', 'ActionPush_Delay', 'Action_UseShrine', 'GetNearbyShrines',
+            'ActionImmediate_SetItemCombineLock'}) do
+            if type(bot[name]) ~= 'function' then missing[#missing + 1] = name end
+        end
+        assert(#missing == 0, 'missing unit methods: ' .. table.concat(missing, ', '))"#,
+    );
+}
+
+#[test]
+fn global_functions_that_workshop_packs_call_exist() {
+    assert_body_completes(
+        r#"local missing = {}
+        for _, name in ipairs({'GetAllTrees', 'GetTowerAttackTarget', 'GetUnitPotentialValue',
+            'InstallDamageCallback', 'InstallCastCallback', 'InstallCourierDeathCallback',
+            'InstallRoshanDeathCallback', 'GetLinearProjectileByHandle', 'GetBotAbilityByHandle',
+            'GetBotByHandle', 'AddAvoidanceZone', 'RemoveAvoidanceZone', 'GetAvoidanceZones',
+            'GeneratePath', 'GetShrineCooldown', 'IsShrineHealing', 'GetOutpost', 'QAngle'}) do
+            if type(_G[name]) ~= 'function' then missing[#missing + 1] = name end
+        end
+        assert(#missing == 0, 'missing global functions: ' .. table.concat(missing, ', '))"#,
+    );
+}
+
+/// Radiant Lina and Dire Axe `distance` apart in open mid, the game started, and both sessions caught up.
+fn duel(
+    distance: i32,
+) -> (
+    bota_server::local::LocalMatch,
+    Vec<bota_client_core::ClientSession>,
+) {
+    let (mut local, mut sessions) = support::local_with_modifiers(
+        &[(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::AXE)],
+        Vec::new(),
+    );
+    let world = local.world_mut();
+    world.cheats = true;
+    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
+    for (seat, at) in [
+        support::OPEN_MID,
+        support::OPEN_MID + Vec2::from_ints(distance, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        teleport(&mut local, seat, at);
+    }
+    support::advance_sessions(&mut local, &mut sessions, 3);
+    (local, sessions)
+}
+
+fn teleport(local: &mut bota_server::local::LocalMatch, seat: usize, at: Vec2) {
+    let world = local.world_mut();
+    let unit = world.seats[seat].unit.expect("hero");
+    let slot = SlotId(seat as u8);
+    let cheat = Cheat::Teleport { at };
+    world
+        .check_cheat(slot, Some(unit), &cheat)
+        .expect("valid teleport");
+    world.cheat(slot, Some(unit), cheat, &mut Vec::new());
+}
+
+#[test]
+fn linear_projectiles_exclude_attack_missiles_aimed_at_unseen_units() {
+    let (mut local, mut sessions) = duel(500);
+    let axe = sessions[0]
+        .current()
+        .expect("view")
+        .units
+        .iter()
+        .find(|unit| unit.hero.is_some() && unit.team == Team::Dire)
+        .expect("Axe in the Radiant view")
+        .id;
+    let attack = sessions[0]
+        .issue(IssuedOrder::hero(Order::Attack {
+            target: Target::Unit(axe),
+        }))
+        .expect("attack");
+    support::step_accepted(&mut local, &mut sessions, &[&[attack], &[]]);
+    let mut in_flight = false;
+    for _ in 0..90 {
+        support::advance_sessions(&mut local, &mut sessions, 1);
+        in_flight = sessions[0]
+            .current()
+            .expect("view")
+            .projectiles
+            .iter()
+            .any(|projectile| projectile.target.is_some());
+        if in_flight {
+            break;
+        }
+    }
+    assert!(in_flight, "Lina's attack must be in flight");
+    // Axe drops out of the Radiant view while the missile still homes on him: the view keeps the missile and can no
+    // longer name its target, as it does for any attack aimed at a unit the side cannot see.
+    support::advance(&mut sessions[0], |view| {
+        view.units.retain(|unit| unit.id != axe);
+        view.aggro.clear();
+        for projectile in &mut view.projectiles {
+            if projectile.target == Some(axe) {
+                projectile.target = None;
+            }
+        }
+    });
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::LINA,
+        "function Think() assert(#GetLinearProjectiles() == 0, 'attack missiles are not linear projectiles') end",
+    );
+    support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
+}
+
+/// The Radiant takes Axe's handle in view, Axe walks out of sight, then comes back; `phases` run in that order.
+fn fog_handle_phases(phases: [&str; 3]) -> [TeamTurn; 3] {
+    let (mut local, mut sessions) = duel(300);
+    let away = support::OPEN_MID + Vec2::from_ints(3000, 3000);
+    let source = format!(
+        "local phase, enemy = 0, nil\nfunction Think()\n local bot = GetBot()\n phase = phase + 1\n \
+         if phase == 1 then enemy = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1] {} \
+         elseif phase == 2 then assert(#GetUnitList(UNIT_LIST_ENEMY_HEROES) == 0, 'Axe is out of sight') {} \
+         else {} end\nend",
+        phases[0], phases[1], phases[2]
+    );
+    let mut lua = workshop_team(Team::Radiant, SlotId(0), HeroId::LINA, &source);
+    let seen = lua.think(&sessions[0]).expect("seen think");
+    teleport(&mut local, 1, away);
+    support::advance_sessions(&mut local, &mut sessions, 3);
+    let gone = lua.think(&sessions[0]).expect("fogged think");
+    teleport(&mut local, 1, support::OPEN_MID + Vec2::from_ints(300, 0));
+    support::advance_sessions(&mut local, &mut sessions, 3);
+    let back = lua.think(&sessions[0]).expect("back think");
+    [seen, gone, back]
+}
+
+#[test]
+fn enemy_handle_turns_null_when_the_enemy_leaves_vision() {
+    let turns = fog_handle_phases([
+        "assert(not enemy:IsNull())",
+        "assert(enemy:IsNull(), 'a fogged enemy handle is null')",
+        "",
+    ]);
+    for turn in &turns[..2] {
+        support::assert_ran_clean(turn);
+    }
+}
+
+#[test]
+fn fogged_enemy_handle_methods_raise_invalid_object() {
+    let turns = fog_handle_phases([
+        "",
+        "local ok, err = pcall(enemy.GetHealth, enemy) \
+         assert(not ok and string.find(tostring(err), 'Invalid object passed to GetHealth.', 1, true), tostring(err))",
+        "",
+    ]);
+    support::assert_ran_clean(&turns[1]);
+}
+
+#[test]
+fn distance_to_fogged_enemy_handle_is_zero() {
+    let turns = fog_handle_phases(["", "assert(GetUnitToUnitDistance(bot, enemy) == 0)", ""]);
+    support::assert_ran_clean(&turns[1]);
+}
+
+#[test]
+fn enemy_handle_stays_null_after_the_enemy_is_seen_again() {
+    let turns = fog_handle_phases([
+        "",
+        "",
+        "assert(#GetUnitList(UNIT_LIST_ENEMY_HEROES) == 1, 'Axe is back in view') \
+         assert(enemy:IsNull(), 'the old handle stays null')",
+    ]);
+    support::assert_ran_clean(&turns[2]);
+}
+
+/// Radiant Shadow Fiend with its courier at `courier_at` and 5000 gold, the hero at the fountain.
+fn courier_trip(
+    courier_at: Vec2,
+) -> (
+    bota_server::local::LocalMatch,
+    Vec<bota_client_core::ClientSession>,
+) {
+    let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
+    let world = local.world_mut();
+    world.cheats = true;
+    world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
+    world.cheat(
+        SlotId(0),
+        None,
+        Cheat::Gold { amount: 5000 },
+        &mut Vec::new(),
+    );
+    let courier = world.seats[0].courier.expect("courier");
+    world
+        .transform
+        .get_mut(courier)
+        .expect("courier position")
+        .pos = courier_at;
+    world.forget_walk(courier);
+    world.settle();
+    support::advance_sessions(&mut local, &mut sessions, 3);
+    (local, sessions)
+}
+
+fn secret_shop() -> Vec2 {
+    bota_core::map_of(DOTA_ID).secret_shops[0].pos
+}
+
+/// Sends the courier to the secret shop through the real order path, then reads its state after `ticks`.
+fn courier_state_after_secret_shop_order(ticks: u32) -> TeamTurn {
+    let (mut local, mut sessions) = courier_trip(secret_shop() + Vec2::from_ints(-1200, 0));
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        r#"
+        local sent = false
+        function Think()
+            local courier = GetCourierForPlayer(GetBot():GetPlayerID())
+            if not sent then
+                sent = true
+                assert(GetBot():ActionImmediate_Courier(courier, COURIER_ACTION_SECRET_SHOP))
+            else
+                local state = GetCourierState(courier)
+                if courier:DistanceFromSecretShop() > 0 then
+                    assert(state == COURIER_STATE_GOING_TO_SECRET_SHOP, 'on the way: ' .. state)
+                else
+                    assert(state == COURIER_STATE_AT_SECRET_SHOP, 'arrived: ' .. state)
+                end
+            end
+        end
+        "#,
+    );
+    let send = lua.think(&sessions[0]).expect("send think");
+    support::assert_ran_clean(&send);
+    let orders: Vec<_> = send.bots[0]
+        .orders
+        .iter()
+        .map(|&order| sessions[0].issue(order).expect("issue"))
+        .collect();
+    support::step_accepted(&mut local, &mut sessions, &[&orders, &[]]);
+    support::advance_sessions(&mut local, &mut sessions, ticks);
+    lua.think(&sessions[0]).expect("state think")
+}
+
+#[test]
+fn courier_bound_for_the_secret_shop_reports_going_to_secret_shop() {
+    support::assert_ran_clean(&courier_state_after_secret_shop_order(10));
+}
+
+#[test]
+fn courier_arrived_at_the_secret_shop_reports_at_secret_shop() {
+    support::assert_ran_clean(&courier_state_after_secret_shop_order(400));
+}
+
+#[test]
+fn hero_purchase_of_secret_item_fails_while_only_the_courier_is_at_the_secret_shop() {
+    // Dota answered PURCHASE_ITEM_NOT_AT_SECRET_SHOP to the hero; the same item bought through the courier's handle
+    // succeeded and landed in the courier's inventory.
+    let (_, sessions) = courier_trip(secret_shop());
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId(0),
+        HeroId::SHADOW_FIEND,
+        r#"
+        function Think()
+            local result = GetBot():ActionImmediate_PurchaseItem('item_point_booster')
+            assert(result == PURCHASE_ITEM_NOT_AT_SECRET_SHOP, 'hero purchase answered ' .. result)
+        end
+        "#,
+    );
+    let turn = lua.think(&sessions[0]).expect("think");
+    support::assert_ran_clean(&turn);
+    assert!(
+        !turn.bots[0]
+            .orders
+            .iter()
+            .any(|order| matches!(order.order, Order::Buy { .. })),
+        "no purchase reaches the server: {:?}",
+        turn.bots[0].orders
+    );
+}
