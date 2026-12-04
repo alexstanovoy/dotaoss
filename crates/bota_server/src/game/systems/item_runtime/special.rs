@@ -17,14 +17,6 @@ use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
 /// Minimum non-removal damage instance that can trigger Mjollnir Static Charge.
 const STATIC_CHARGE_MIN_DAMAGE: i32 = 5;
 
-/// Whether a Rapier stack is muted for `holder` (original buyer's teammate, before an enemy
-/// ever picked it up to turn it Free).
-pub(crate) fn rapier_muted_for(holder: Option<SlotId>, stack: &ItemStack) -> bool {
-    stack.id == ItemId::RAPIER
-        && stack.owner != SlotId(u8::MAX)
-        && holder.is_some_and(|slot| slot != stack.owner)
-}
-
 fn is_domination_helm(item: ItemId) -> bool {
     matches!(
         item,
@@ -690,7 +682,9 @@ impl World {
         else {
             return false;
         };
-        if stack.id != ItemId::RAPIER || rapier_muted_for(holder, stack) {
+        if stack.id != ItemId::RAPIER
+            || crate::game::systems::gear::item_muted_for_foreign_owner(holder, stack)
+        {
             return false;
         }
         stack.level = if stack.level <= 1 { 2 } else { 1 };

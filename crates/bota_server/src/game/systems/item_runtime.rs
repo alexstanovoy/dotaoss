@@ -15,7 +15,6 @@ pub(super) use attacks::{
     true_strike_from_debuffs,
 };
 pub use charges::{GroundDistiller, ItemWaveDState};
-pub(crate) use special::rapier_muted_for;
 pub(crate) use spell_shields::wears_counterspell;
 pub use state::ItemWaveCState;
 pub(crate) use state::{GrapplePull, PathingCapState};

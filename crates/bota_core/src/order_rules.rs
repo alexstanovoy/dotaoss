@@ -4,7 +4,9 @@ use crate::{
     AbilityDef, Behavior, TargetTeam,
     control::{Act, ActionControl},
 };
-use bota_proto::{AbilityId, Aim, EntityId, HeroUpgrades, RejectReason, Target, Vec2};
+use bota_proto::{
+    AbilityId, Aim, EntityId, HeroUpgrades, ItemId, RejectReason, SlotId, Target, Team, Vec2,
+};
 
 /// Exact conditions that can bar an ability before its target or mana is checked.
 #[derive(Clone, Copy, Debug, Default)]
@@ -169,6 +171,35 @@ pub const fn item_aimed_right(def: &crate::ItemDef, aim: Aim, target: &Target) -
             || (!matches!(aim, Aim::Tree) && def.behavior.has(crate::Behavior::UNIT_TARGET)))
             && matches!(target, Target::Unit(_)))
         || (def.target_types.has(crate::UnitTargets::TREE) && matches!(target, Target::Pos(_)))
+}
+
+/// Whether the seat that owns a stack prevents its current holder from using it.
+/// A free item has no owner restriction. A Rapier with an owner stays muted for
+/// other holders until an enemy picks it up and makes it free.
+pub fn item_muted_by_owner(
+    item: ItemId,
+    owner: SlotId,
+    holder: Option<SlotId>,
+    holder_team: Option<Team>,
+    owner_team: impl FnOnce(SlotId) -> Option<Team>,
+) -> bool {
+    if owner == SlotId(u8::MAX) || holder.is_none_or(|seat| seat == owner) {
+        return false;
+    }
+    if item == ItemId::RAPIER {
+        return true;
+    }
+    let same_team = holder_team
+        .zip(owner_team(owner))
+        .is_none_or(|(a, b)| a == b);
+    let Some(def) = crate::item_def(item) else {
+        return true;
+    };
+    if same_team {
+        !def.shareable_with_allies()
+    } else {
+        !def.usable_by_enemies()
+    }
 }
 
 /// Whether a carried item can be used at all, before its cooldown or charges.

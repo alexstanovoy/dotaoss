@@ -602,23 +602,12 @@ pub(crate) fn stack_muted_for(
     seats: &[crate::game::Seat],
     stack: &ItemStack,
 ) -> bool {
-    if stack.owner == SlotId(u8::MAX) {
-        return false;
-    }
-    if stack.id == ItemId::RAPIER {
-        return super::item_runtime::rapier_muted_for(holder, stack);
-    }
-    if holder.is_none_or(|h| h == stack.owner) {
-        return false;
-    }
-    let same_team = holder_team
-        .zip(seats.iter().find(|s| s.slot == stack.owner).map(|s| s.team))
-        .is_none_or(|(a, b)| a == b);
-    if same_team {
-        !item_def(stack.id).is_some_and(ItemDef::shareable_with_allies)
-    } else {
-        !item_def(stack.id).is_some_and(ItemDef::usable_by_enemies)
-    }
+    bota_core::item_muted_by_owner(stack.id, stack.owner, holder, holder_team, |owner| {
+        seats
+            .iter()
+            .find(|seat| seat.slot == owner)
+            .map(|seat| seat.team)
+    })
 }
 
 pub(crate) fn item_muted_for_foreign_owner(holder: Option<SlotId>, stack: &ItemStack) -> bool {

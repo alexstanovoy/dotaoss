@@ -995,7 +995,7 @@ impl OrderContext<'_> {
         if !bota_core::in_inventory(usize::from(slot.0)) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        if item.owner != SlotId(u8::MAX) && body.owner.is_some_and(|holder| holder != item.owner) {
+        if self.item_muted_by_owner(body, item) {
             return Verdict::Illegal(RejectReason::ItemRestricted);
         }
         if !self.seen(id) {
@@ -1043,6 +1043,11 @@ impl OrderContext<'_> {
         let Some(def) = item_def(item.id) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
+        if bota_core::can_use_item_slot(usize::from(slot.0), def)
+            && self.item_muted_by_owner(body, item)
+        {
+            return Verdict::Illegal(RejectReason::ItemRestricted);
+        }
         let ally = def
             .ally
             .filter(|_| matches!(target, Target::Unit(id) if id != body.id));
@@ -1103,6 +1108,16 @@ impl OrderContext<'_> {
             return ready.and(destination);
         }
         ready
+    }
+
+    fn item_muted_by_owner(&self, body: &UnitView, item: &ItemView) -> bool {
+        bota_core::item_muted_by_owner(item.id, item.owner, body.owner, Some(body.team), |owner| {
+            self.view
+                .players
+                .iter()
+                .find(|player| player.slot == owner)
+                .map(|player| player.team)
+        })
     }
 
     fn scroll_target(&self, body: &UnitView, target: Target) -> Verdict {

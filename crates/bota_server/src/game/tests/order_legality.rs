@@ -435,6 +435,48 @@ fn order_legality_fixed_seed_matches_local_match_in_disabled_and_resource_states
 }
 
 #[test]
+fn dagon_ii_is_usable_by_its_owner_and_restricted_for_an_enemy_carrier() {
+    for (owner, server, client) in [
+        (SlotId(0), Ok(()), Verdict::Legal),
+        (
+            SlotId(1),
+            Err(RejectReason::ItemRestricted),
+            Verdict::Illegal(RejectReason::ItemRestricted),
+        ),
+    ] {
+        let (mut local, hero) = base(HeroId::PUDGE);
+        let enemy = local.hero_of(1).expect("enemy hero");
+        let target = local.handle_of(0, enemy).expect("visible enemy");
+        let dagon = bota_core::item_by_key("item_dagon_2").expect("Dagon II");
+        let stack =
+            crate::game::ItemStack::bought(dagon, owner, local.tick()).expect("Dagon II stack");
+        local
+            .world_mut()
+            .inventory
+            .get_mut(hero)
+            .expect("bag")
+            .slots[5] = Some(stack);
+
+        assert_eq!(
+            local.world().validate_order(
+                SlotId(0),
+                None,
+                &Order::Use {
+                    slot: ItemSlot(5),
+                    target: Target::Unit(crate::game::wire_id(enemy)),
+                },
+            ),
+            server
+        );
+        let order = Order::Use {
+            slot: ItemSlot(5),
+            target: Target::Unit(target),
+        };
+        assert_eq!(compare(local, order, false), client);
+    }
+}
+
+#[test]
 fn order_legality_reports_rounded_mana_as_unknown() {
     assert_eq!(
         mana_affordability(1, 1),
