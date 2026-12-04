@@ -366,9 +366,9 @@ fn solo_mid_arena_reports_tower_and_hero_deaths_terminal_reasons() {
         deaths_summary["status"], "hero_deaths",
         "Solo Mid ending via 2 hero deaths must report status='hero_deaths': {deaths_summary}"
     );
-    assert!(
-        deaths_summary["radiant"]["deaths"].as_u64().unwrap_or(0) >= 2,
-        "radiant must have >= 2 deaths"
+    assert_eq!(
+        deaths_summary["radiant"]["deaths"], 2,
+        "Solo Mid ends on the second radiant hero death"
     );
     assert_eq!(deaths_summary["dire"]["towers"], 0);
 
@@ -395,9 +395,9 @@ fn solo_mid_arena_reports_tower_and_hero_deaths_terminal_reasons() {
         tower_summary["status"], "tower",
         "Solo Mid ending via T1 mid destruction must report status='tower': {tower_summary}"
     );
-    assert!(
-        tower_summary["radiant"]["towers"].as_u64().unwrap_or(0) >= 1,
-        "radiant must have >= 1 tower destroyed"
+    assert_eq!(
+        tower_summary["radiant"]["towers"], 1,
+        "Solo Mid ends on the first tower destroyed"
     );
 }
 

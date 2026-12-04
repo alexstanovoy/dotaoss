@@ -163,7 +163,8 @@ fn a_circle_is_visible_when_its_centre_and_rim_are() {
 fn a_dead_hero_keeps_the_health_pool_its_seat_last_knew() {
     let mut rig = Rig::new(|snapshot, own| {
         let max_hp = unit_mut(snapshot, own).max_hp;
-        assert!(max_hp > 0);
+        // 7.42 patch notes: base hero health 200, 20 health per point of strength; Shadow Fiend has 19.
+        assert_eq!(max_hp, 580);
         snapshot.units.retain(|known| known.unit.id != own);
         let player = snapshot
             .players
@@ -174,7 +175,7 @@ fn a_dead_hero_keeps_the_health_pool_its_seat_last_knew() {
         assert_eq!(player.statistics.expect("own statistics").max_hp, max_hp);
     });
     let max_hp = rig.number("return GetBot():GetMaxHealth()");
-    assert!(max_hp > 0.0, "{max_hp}");
+    assert_eq!(max_hp, 580.0);
     assert_eq!(rig.number("return GetBot():GetHealth()"), 0.0);
     assert_eq!(
         rig.number("return GetBot():GetHealth() / GetBot():GetMaxHealth()"),

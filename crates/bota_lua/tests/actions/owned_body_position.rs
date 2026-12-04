@@ -107,8 +107,10 @@ fn kill_and_expire(
         }
         step(local, sessions, &[&[], &[]]);
     }
-    assert!(
-        sessions[index].own_player().expect("player").respawn_left > 481,
+    // A level 10 hero waits 34 seconds to respawn.
+    assert_eq!(
+        sessions[index].own_player().expect("player").respawn_left,
+        34 * 30,
         "the real death leaves enough time for track expiry"
     );
     let home = bota_core::fountain_pos(sessions[1 - index].map(), sessions[1 - index].team());
@@ -123,7 +125,11 @@ fn kill_and_expire(
     for _ in 0..481 {
         step(local, sessions, &[&[], &[]]);
     }
-    assert!(sessions[index].own_player().expect("player").respawn_left > 0);
+    assert_eq!(
+        sessions[index].own_player().expect("player").respawn_left,
+        34 * 30 - 482,
+        "the retreat order and the 481 ticks after it have passed"
+    );
     assert!(sessions[index].entity(own).is_none());
 }
 
@@ -193,7 +199,11 @@ fn owned_dead_position_survives_track_expiry_and_purchase_reaches_the_server() {
         commands[index].push(buy);
         step(&mut local, &mut sessions, &[&commands[0], &commands[1]]);
         let player = sessions[index].own_player().expect("player");
-        assert!(player.respawn_left > 0);
+        assert_eq!(
+            player.respawn_left,
+            34 * 30 - 483,
+            "the purchase step is one tick past the expiry stretch"
+        );
         let kit = player.kit.as_ref().expect("owned dead kit");
         let purchased = kit
             .items

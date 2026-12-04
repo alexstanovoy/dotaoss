@@ -319,7 +319,8 @@ fn down_shopper(
     }
     assert!(sessions[0].own_hero().is_none());
     let player = sessions[0].own_player().expect("player");
-    assert!(player.respawn_left > 0);
+    // Armed with 90 ticks, one tick has passed.
+    assert_eq!(player.respawn_left, 89);
     let kit = player.kit.as_ref().expect("private saved kit");
     assert_eq!(kit.reincarnating, reincarnating);
     assert!(kit.items.last().expect("last carried slot").is_none());
@@ -339,7 +340,7 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
     use bota_proto::{EventKind, ItemId};
     let (mut local, mut sessions) = down_shopper(false);
     let gold = local.world().seats[0].gold;
-    let price = bota_core::item_def(ItemId::BOOTS).expect("boots").cost;
+    let price = 500; // item_boots ItemCost
     let source = format!(
         "function Think() local b=GetBot() assert(b:ActionImmediate_PurchaseItem('item_boots')==PURCHASE_ITEM_SUCCESS,'normal respawn receives purchases in its saved kit') assert(b:GetGold()=={}) assert(b:ActionImmediate_PurchaseItem('item_boots')==PURCHASE_ITEM_OUT_OF_STOCK,'the saved kit slot is reserved') assert(b:GetGold()=={}) end",
         gold - price,

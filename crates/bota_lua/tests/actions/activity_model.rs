@@ -448,12 +448,8 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         let unit = sessions[actor].own_hero().expect("caster");
         let point = unit.action_phase.expect("phase");
         assert_eq!(point.phase, Kind::CastPoint);
-        let cast_ticks = bota_core::ms_to_ticks_ceil(
-            bota_core::ability_def(unit.abilities[5].id)
-                .expect("Requiem")
-                .point,
-            bota_core::rules::TICKS_PER_SECOND,
-        );
+        // Requiem of Souls AbilityCastPoint 1.67 s = 50.1 ticks, rounded up to whole ticks.
+        let cast_ticks = 51;
         assert_eq!(point.elapsed % bota_core::BEATS_PER_TICK, 0);
         assert_eq!(
             point.elapsed / bota_core::BEATS_PER_TICK
@@ -470,23 +466,17 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
                 .action_phase
                 .expect("phase");
             if phase.phase == Kind::CastBackswing {
-                let definition = bota_core::ability_def(
-                    sessions[actor].own_hero().expect("hero").abilities[5].id,
-                )
-                .expect("Requiem");
                 assert_eq!(
                     steps,
                     cast_ticks - point.elapsed / bota_core::BEATS_PER_TICK,
                     "exact cast-to-recovery tick"
                 );
-                let point_beats = bota_core::beats(definition.point);
+                // The cast point ends 0.9 of a tick into the 51st tick (51 - 50.1).
                 assert_eq!(
                     phase.elapsed,
-                    (bota_core::BEATS_PER_TICK - point_beats % bota_core::BEATS_PER_TICK)
-                        % bota_core::BEATS_PER_TICK,
+                    bota_core::BEATS_PER_TICK * 9 / 10,
                     "recovery begins with exactly the cast-point overshoot"
                 );
-                assert!(phase.elapsed < bota_core::beats(definition.backswing));
                 let observed = sessions[actor]
                     .entity(sessions[actor].own_hero().expect("hero").id)
                     .expect("track")
@@ -597,9 +587,8 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             .expect("phase");
         assert_eq!(next.phase, Kind::Channel);
         assert_eq!(next.elapsed, channel.elapsed + bota_core::BEATS_PER_TICK);
-        let duration = bota_core::item_def(ItemId::TOWN_PORTAL_SCROLL)
-            .expect("scroll")
-            .duration;
+        // item_tpscroll AbilityChannelTime 3.0 s.
+        let duration = 90;
         for elapsed in 2..duration {
             step(&mut local, &mut sessions, &[&[], &[]]);
             let phase = sessions[actor]

@@ -188,15 +188,9 @@ fn a_visible_attack_phase_does_not_identify_which_hidden_neutral_is_attacked() {
             .action_phase
             .expect("visible phase");
         assert_eq!(phase.phase, UnitActionPhase::AttackWindup);
-        assert!(
-            phase.elapsed
-                < bota_core::beats(
-                    bota_core::hero_def(HeroId::SHADOW_FIEND)
-                        .expect("hero")
-                        .unit
-                        .attack_point
-                ),
-            "wind-up progress is inside the actual attack point"
+        assert_eq!(
+            phase.elapsed, 0,
+            "the wind-up has only just begun when the attack state is first seen"
         );
         let before = world.hash();
         let full_before = world.view_full();
@@ -341,10 +335,12 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
                     .unit(attacker)
                     .expect("actor")
                     .attack_speed;
+                // Shadow Fiend: 100 base attack speed + 25 agility; every 100 of it adds 1000
+                // beats of progress to the animation per tick.
+                assert_eq!(speed, 125);
                 assert_eq!(
                     phase.elapsed,
-                    first.elapsed
-                        + ticks * bota_core::attack_gain(bota_proto::Fixed::from_int(speed)),
+                    first.elapsed + ticks * 1250,
                     "exact visible wind-up progress per tick"
                 );
                 advanced = true;

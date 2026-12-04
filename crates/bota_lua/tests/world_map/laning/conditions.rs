@@ -154,7 +154,11 @@ fn a_dead_respawning_hero_receives_no_laning_body_order() {
         }
         advance(&mut local, &mut sessions, 1, &[]);
     }
-    assert!(sessions[0].current().expect("view").players[0].respawn_left > 0);
+    // A level 1 hero waits 12 seconds to respawn.
+    assert_eq!(
+        sessions[0].current().expect("view").players[0].respawn_left,
+        12 * 30
+    );
     let mut team = laning(Team::Radiant, SlotId(0), "");
     assert!(orders(&mut team, &sessions[0]).is_empty());
     cheats(&mut local, &mut sessions, 0, &[Cheat::Respawn]);

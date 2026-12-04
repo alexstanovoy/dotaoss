@@ -91,7 +91,7 @@ fn aoe_future_delay_projects_only_the_observed_enemy_motion() {
             - 9216.0
     };
     let source = format!(
-        "function Think() local b=GetBot() local a=b:FindAoELocation(true,true,b:GetLocation(),1600,0,0.5,0) assert(a.count==1) assert((a.targetloc-Vector({},{},0)):Length2D()<1,'future location must use observed movement') end",
+        "function Think() local b=GetBot() local a=b:FindAoELocation(true,true,b:GetLocation(),1600,0,0.5,0) assert(a.count==1) assert((a.targetloc-Vector({},{},0)):Length2D()<0.01,'future location must use observed movement') end",
         coordinate(track.unit.pos.x, velocity.delta.x),
         coordinate(track.unit.pos.y, velocity.delta.y)
     );

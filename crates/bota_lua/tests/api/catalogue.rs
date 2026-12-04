@@ -306,38 +306,15 @@ fn every_item_numeric_field_is_read_from_the_catalogue_at_its_received_rank() {
 
 #[test]
 fn utility_abilities_expose_core_effect_values_separately_from_channel_time() {
-    let seconds = |ticks: u32| ticks / bota_core::rules::TICKS_PER_SECOND;
+    // courier_burst: duration 6, movement_speed 50; courier_shield: duration 2;
+    // ability_capture: base_capture_time 6.0; ability_lamp_use: active 420, inactive 120.
     let cases = [
-        (
-            AbilityId::BURST,
-            "duration",
-            seconds(bota_core::rules::COURIER_BURST_TICKS) as i32,
-        ),
-        (
-            AbilityId::BURST,
-            "bonus_movement_speed",
-            bota_core::rules::COURIER_BURST_PCT,
-        ),
-        (
-            AbilityId::SHIELD,
-            "duration",
-            seconds(bota_core::rules::COURIER_SHIELD_TICKS) as i32,
-        ),
-        (
-            AbilityId::CAPTURE,
-            "base_capture_time",
-            seconds(bota_core::CAPTURE_TICKS) as i32,
-        ),
-        (
-            AbilityId::LAMP_USE,
-            "active_duration",
-            seconds(bota_core::LAMP_LIT_TICKS) as i32,
-        ),
-        (
-            AbilityId::LAMP_USE,
-            "inactive_duration",
-            seconds(bota_core::LAMP_OFF_TICKS) as i32,
-        ),
+        (AbilityId::BURST, "duration", 6),
+        (AbilityId::BURST, "bonus_movement_speed", 50),
+        (AbilityId::SHIELD, "duration", 2),
+        (AbilityId::CAPTURE, "base_capture_time", 6),
+        (AbilityId::LAMP_USE, "active_duration", 420),
+        (AbilityId::LAMP_USE, "inactive_duration", 120),
     ];
     for (id, key, expected) in cases {
         let definition = bota_core::ability_def(id).expect("utility ability");
@@ -346,7 +323,7 @@ fn utility_abilities_expose_core_effect_values_separately_from_channel_time() {
             &format!(
                 "function Think() local a=GetBot():GetAbilityByName('{}') assert(a) assert(a:GetSpecialValueInt('{key}')=={expected},'{key}') assert(a:GetSpecialValueInt('AbilityChannelTime')=={}) end",
                 definition.key,
-                seconds(definition.duration)
+                definition.duration / bota_core::rules::TICKS_PER_SECOND
             ),
         );
     }

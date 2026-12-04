@@ -317,7 +317,10 @@ fn nearby_creeps_answer_the_empty_table_for_a_receiver_that_is_not_a_bot() {
             ("GetNearbyNeutralCreeps_not_a_bot".to_owned(), 3),
         ]
     );
-    assert!(rig.number("return #GetBot():GetNearbyLaneCreeps(1000, true)") >= 1.0);
+    assert_eq!(
+        rig.number("return #GetBot():GetNearbyLaneCreeps(1000, true)"),
+        1.0
+    );
 }
 
 #[test]

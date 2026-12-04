@@ -181,12 +181,13 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
             support::fold(session, stream);
         }
     }
-    assert!(
+    assert_eq!(
         sessions[1].own_hero().expect("hero").items[0]
             .as_ref()
             .expect("boots")
-            .cooldown_left
-            > 0
+            .cooldown_left,
+        // Phase Boots AbilityCooldown 8 s = 240 ticks, three ticks after the use.
+        237
     );
     assert_eq!(
         sessions[0]
@@ -318,7 +319,8 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
     let own = sessions[0].own_hero().unwrap();
     let spent = own.abilities[usize::from(slot.0)];
     assert_eq!(spent.charges, 2);
-    assert!(spent.charge_restore_left > 0);
+    // AbilityChargeRestoreTime 35 s = 1050 ticks, 15 ticks after the cast.
+    assert_eq!(spent.charge_restore_left, 1035);
     let enemy_view = sessions[1].current().unwrap();
     let seen_id = enemy_view.player(seat).unwrap().unit.unwrap();
     let hidden = enemy_view.unit(seen_id).unwrap().abilities[usize::from(slot.0)];

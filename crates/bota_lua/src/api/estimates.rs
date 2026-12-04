@@ -445,7 +445,7 @@ mod tests {
             magic_reaches(&target)
         ));
         target.magic_resist = bota_proto::Fixed::from_ratio(6000, rules::NOMINAL_BP);
-        assert!((mitigated(100.0, DamageKind::Magical, &target) - 40.0).abs() < 0.02);
+        assert!((mitigated(100.0, DamageKind::Magical, &target) - 40.0).abs() < 1e-3);
     }
 
     #[test]
@@ -468,12 +468,18 @@ mod tests {
             DamageKind::Pure,
             magic_reaches(&target)
         ));
-        assert!((mitigated(100.0, DamageKind::Magical, &target) - 40.0).abs() < 0.02);
+        assert!((mitigated(100.0, DamageKind::Magical, &target) - 40.0).abs() < 1e-3);
     }
 
     #[test]
     fn dismember_estimates_piercing_damage_through_magic_immunity() {
-        assert!(project(AbilityId::DISMEMBER, bota_proto::UnitKind::Hero, true) > 0.0);
+        let through_immunity = project(AbilityId::DISMEMBER, bota_proto::UnitKind::Hero, true);
+        assert!(through_immunity > 0.0);
+        assert_eq!(
+            through_immunity,
+            project(AbilityId::DISMEMBER, bota_proto::UnitKind::Hero, false),
+            "Dismember pierces debuff immunity"
+        );
     }
 
     #[test]
