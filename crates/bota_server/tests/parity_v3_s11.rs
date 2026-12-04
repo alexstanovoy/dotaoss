@@ -3,6 +3,8 @@
 mod common;
 mod pv3_w3;
 
+use std::time::Duration;
+
 use bota_core::{
     DOTA_ID, DOTA_LOTUS_POOLS, DOTA_OUTPOSTS, DOTA_SHRINES, NeutralKind, item_by_key, map_of, rules,
 };
@@ -201,8 +203,8 @@ impl Match {
         reader.advance_ticks(f64::from(self.game.tick()));
         let mut projector = TeamProjector::new(team);
         for _ in 0..32 {
-            for message in reader.poll(0.0) {
-                if let Some(projected) = projector.project_msg(&message) {
+            for record in reader.poll_played(Duration::ZERO) {
+                if let Some(projected) = projector.project_record(&record) {
                     observe(projected);
                 }
             }

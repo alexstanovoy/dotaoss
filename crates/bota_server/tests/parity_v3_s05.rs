@@ -232,13 +232,13 @@ impl Match {
         buffers.expect("recorded replay").replay
     }
 
-    fn replay_messages(&mut self) -> Vec<ServerMsg> {
+    fn replay_records(&mut self) -> Vec<ReplayRecord> {
         let last_tick = self.game.tick();
         let mut replay = ReplayPlayer::from_bytes(self.replay_bytes());
         let mut messages = Vec::new();
         replay.advance_ticks(f64::from(last_tick));
         for _ in 0..128 {
-            messages.extend(replay.poll_elapsed(Duration::ZERO));
+            messages.extend(replay.poll_played(Duration::ZERO));
             if replay.finished() || replay.error().is_some() {
                 break;
             }
@@ -493,11 +493,11 @@ fn team_playback_keeps_the_visible_ground_item_target_of_a_ranged_attack() {
         })
         .expect("fixture must name Blades of Attack as Luna's live attack target");
     let mut projector = TeamProjector::new(Team::Radiant);
-    let messages = game.replay_messages();
+    let records = game.replay_records();
     let mut expected_target = None;
     let mut observed = None;
-    for message in &messages {
-        match projector.project_msg(message) {
+    for record in &records {
+        match projector.project_record(record) {
             Some(ServerMsg::Snapshot { view }) if view.tick == launch_tick => {
                 expected_target = view
                     .loot

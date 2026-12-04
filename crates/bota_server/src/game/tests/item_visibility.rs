@@ -201,9 +201,7 @@ fn invisible_item_recipients_are_redacted_in_live_views_and_finished_replays() {
         .next_message::<ReplayRecord>()
         .expect("decode replay record")
     {
-        if let ReplayRecord::Msg(message) = record
-            && let Some(ServerMsg::Events { events, .. }) = projector.project_msg(&message)
-        {
+        if let Some(ServerMsg::Events { events, .. }) = projector.project_record(&record) {
             replay.extend(uses(&events));
         }
     }

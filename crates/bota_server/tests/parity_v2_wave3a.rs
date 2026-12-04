@@ -1591,7 +1591,9 @@ mod shard_09 {
                     .iter()
                     .find(|message| matches!(message, ServerMsg::MatchStart { .. }))
                     .expect("opening MatchStart");
-                projector.project_msg(start).expect("projected MatchStart");
+                projector
+                    .project_record(&bota_proto::ReplayRecord::Msg(start.clone()))
+                    .expect("projected MatchStart");
             }
             let mut fixture = Self {
                 game,
@@ -2038,9 +2040,12 @@ mod shard_10 {
             let mut projector = TeamProjector::new(Team::Radiant);
             let (mut replay, mut team_replay) = (false, false);
             for record in records {
-                if let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = record {
-                    replay |= in_flight(&view);
-                    team_replay |= in_flight(&projector.project_view(&view));
+                let team_view = projector.project_record(&record);
+                if let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = &record {
+                    replay |= in_flight(view);
+                    if let Some(ServerMsg::Snapshot { view }) = team_view {
+                        team_replay |= in_flight(&view);
+                    }
                 }
             }
             actual.push((name, live, replay, team_replay));

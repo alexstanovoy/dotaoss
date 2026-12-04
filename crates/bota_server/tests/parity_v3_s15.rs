@@ -255,9 +255,7 @@ fn team_replay_learns_a_felled_rooted_tree_from_a_visible_covered_cell() {
         .next_message::<ReplayRecord>()
         .expect("decode replay record")
     {
-        if let ReplayRecord::Msg(message) = record
-            && let Some(ServerMsg::Snapshot { view }) = projector.project_msg(&message)
-        {
+        if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) {
             replay = Some(view);
         }
     }

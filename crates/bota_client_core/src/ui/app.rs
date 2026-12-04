@@ -1307,7 +1307,9 @@ impl App {
             && view.viewer.is_none()
             && view.player(slot)?.team != team
         {
-            let projected = crate::project_view_for_team(view, team);
+            // Only the equipment of one seat's body is read off this projection. The side facts of
+            // a replay change an illusion's owner and an enemy's ability bar, never that.
+            let projected = crate::project_view_for_team(view, team, None);
             return crate::session::neutral_in_view(&projected, slot);
         }
         crate::session::neutral_in_view(view, slot)

@@ -5,6 +5,7 @@ use bota_core::{
     facing_towards, isqrt64, kind_def, map_of, rules,
 };
 
+use crate::game::project::ProjectScratch;
 use crate::game::{
     ActionPhase, ActionState, CampHome, Command, Def, Entity, Errand, Event, Ground, Health,
     HitEffect, ItemStack, Lane, LaneAi, Level, MatchConfig, Modifier, Modifiers, NeutralAi, Orders,
@@ -13,7 +14,8 @@ use crate::game::{
 };
 use bota_proto::{
     AbilitySlot, Angle, Attributes, DamageKind, EventKind, Fixed, HeroId, ItemId, MapId, Order,
-    Pick, RejectReason, SlotId, Target, Team, TickMode, UnitKind, UnitView, Vec2,
+    Pick, RejectReason, ReplayRecord, ServerMsg, SlotId, Target, Team, TickMode, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 
 pub(crate) fn stats() -> Stats {
@@ -334,6 +336,27 @@ pub(crate) fn shown(world: &World, side: Option<Team>, unit: Entity) -> UnitView
         .into_iter()
         .find(|shown| shown.id == wire_id(unit))
         .expect("in the view")
+}
+
+/// What a replay shows `team` of `world` as it stands: the fogless snapshot and the side facts
+/// the recording keeps beside it, projected with the handles the world's own views carry.
+pub(crate) fn replay_view(world: &World, team: Team) -> WorldView {
+    let raw = world.view_full();
+    let facts = world.side_facts(&raw, &mut ProjectScratch::default());
+    bota_replay::project::project_view_for_team(&raw, team, Some(&facts))
+}
+
+/// As [`replay_view`], through the projector a replay is played into: stateful, with the handles
+/// remapped to the side's own.
+pub(crate) fn replayed_view(world: &World, team: Team) -> WorldView {
+    let raw = world.view_full();
+    let facts = world.side_facts(&raw, &mut ProjectScratch::default());
+    let mut projector = bota_replay::project::TeamProjector::new(team);
+    let _ = projector.project_record(&ReplayRecord::SideFacts(facts));
+    match projector.project_record(&ReplayRecord::Msg(ServerMsg::Snapshot { view: raw })) {
+        Some(ServerMsg::Snapshot { view }) => view,
+        other => panic!("a snapshot projects to a snapshot, got {other:?}"),
+    }
 }
 
 /// Who an entity is mid-swing at, if it is mid-swing at all.

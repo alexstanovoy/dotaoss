@@ -2993,7 +2993,9 @@ mod shard_09 {
                     .iter()
                     .find(|message| matches!(message, ServerMsg::MatchStart { .. }))
                     .expect("opening MatchStart");
-                projector.project_msg(start).expect("projected MatchStart");
+                projector
+                    .project_record(&bota_proto::ReplayRecord::Msg(start.clone()))
+                    .expect("projected MatchStart");
             }
             let mut fixture = Self {
                 game,
@@ -4256,8 +4258,7 @@ mod shard_13 {
     use bota_core::{DOTA_ID, rules};
     use bota_proto::{
         AbilityId, AbilitySlot, Cheat, DamageKind, EntityId, EventKind, HeroId, Inflictor, Order,
-        OutgoingOrder, RejectReason, ReplayRecord, ServerMsg, Target, Team, UnitView, Vec2,
-        WorldView,
+        OutgoingOrder, RejectReason, ServerMsg, Target, Team, UnitView, Vec2, WorldView,
     };
     use bota_replay::project::TeamProjector;
     use bota_server::{game::OrderDelay, local::LocalMatch};
@@ -4441,9 +4442,7 @@ mod shard_13 {
         let mut projector = TeamProjector::new(Team::Radiant);
         let mut replay = 0;
         for record in scenario.game.take_records() {
-            if let ReplayRecord::Msg(message) = record
-                && let Some(ServerMsg::Events { events, .. }) = projector.project_msg(&message)
-            {
+            if let Some(ServerMsg::Events { events, .. }) = projector.project_record(&record) {
                 replay += events.iter().filter(|event| self_damage(event)).count();
             }
         }

@@ -276,9 +276,13 @@ struct ProjectedMeta {
 /// For sequential streams (`.brp` replay playback / pretrain pipelines), prefer [`TeamProjector`],
 /// which also uses geometric [`SightGround`] visibility, freezes enemy `PlayerView::level` and
 /// forest/pool knowledge in fog, and remaps `EntityId`s into a per-team monotonic namespace.
+///
+/// A replay records [`SideFacts`] that its fogless snapshots cannot tell (which hero an
+/// illusion images, the ability bar the other side is shown); pass the ones of the snapshot's
+/// tick as `facts`, or `None` for a snapshot with none, such as one of a converted Dota replay.
 #[must_use]
-pub fn project_view_for_team(src: &WorldView, team: Team) -> WorldView {
-    project_view_for_team_with_sight(src, team, None)
+pub fn project_view_for_team(src: &WorldView, team: Team, facts: Option<&SideFacts>) -> WorldView {
+    project_view_for_team_with_sight(src, team, None, facts)
 }
 
 /// Like [`project_view_for_team`], using geometric [`SightGround`] (cliffs, `SightBlock` fog
@@ -289,8 +293,9 @@ pub fn project_view_for_team_with_sight(
     src: &WorldView,
     team: Team,
     sight: Option<&SightGround>,
+    facts: Option<&SideFacts>,
 ) -> WorldView {
-    let (view, _) = project_view_inner(src, team, sight, None, None);
+    let (view, _) = project_view_inner(src, team, sight, None, facts);
     view
 }
 
@@ -1407,29 +1412,19 @@ pub fn project_events_for_team_with_sight(
     out
 }
 
-/// Projects a [`ServerMsg`] from a fogless spectator stream into a single-team perspective
-/// without view context (failing closed on view-dependent events and orders).
-///
-/// For sequential `.brp` replay playback or training pipelines, prefer [`TeamProjector`], or
-/// pass the current tick's [`WorldView`] to [`project_msg_for_team_with_view`].
+/// Projects a [`ServerMsg`] of a fogless spectator stream into a single-team perspective, using
+/// the current tick's [`WorldView`] for event, order and chat visibility, or failing closed on view-dependent
+/// events and orders without one. Returns `None` for chat outside the team's audience or requiring a viewer-local
+/// entity handle, and for a snapshot: a team's snapshot is made by [`TeamProjector`], which
+/// has the side facts of its tick.
 #[must_use]
-pub fn project_msg_for_team(msg: &ServerMsg, team: Team) -> Option<ServerMsg> {
-    project_msg_for_team_with_view(msg, None, team)
-}
-
-/// Projects a [`ServerMsg`] from a fogless spectator stream into a single-team perspective,
-/// using the current tick's [`WorldView`] for event, order and chat visibility. Returns `None`
-/// for chat outside the team's audience or requiring a viewer-local entity handle.
-#[must_use]
-pub fn project_msg_for_team_with_view(
+pub(crate) fn project_msg_for_team_with_view(
     msg: &ServerMsg,
     view: Option<&WorldView>,
     team: Team,
 ) -> Option<ServerMsg> {
     Some(match msg {
-        ServerMsg::Snapshot { view } => ServerMsg::Snapshot {
-            view: project_view_for_team(view, team),
-        },
+        ServerMsg::Snapshot { .. } => return None,
         ServerMsg::Events { tick, events } => ServerMsg::Events {
             tick: *tick,
             events: match view {
@@ -1580,7 +1575,7 @@ fn splitmix64(state: &mut u64) -> u64 {
 
 impl TeamProjector {
     /// Creates a new projector for `team`. Automatically initializes geometric sight when
-    /// [`ServerMsg::MatchStart`] is passed through [`Self::project_msg`].
+    /// [`ServerMsg::MatchStart`] is passed through [`Self::project_record`].
     #[must_use]
     pub fn new(team: Team) -> Self {
         let seed = match team {
@@ -1646,7 +1641,7 @@ impl TeamProjector {
     /// Takes in the side facts a replay records before the snapshot of their tick. They hold for
     /// that snapshot alone; a snapshot of another tick is projected without them, as is any
     /// snapshot of a stream that has none.
-    pub fn note_side_facts(&mut self, facts: &SideFacts) {
+    pub(crate) fn note_side_facts(&mut self, facts: &SideFacts) {
         self.facts = Some(facts.clone());
     }
 
@@ -1759,9 +1754,9 @@ impl TeamProjector {
     }
 
     /// Projects a fogless spectator [`WorldView`] into this team's stateful, geometrically exact,
-    /// handle-remapped FoW [`WorldView`].
+    /// handle-remapped FoW [`WorldView`], with the side facts last noted for its tick.
     #[must_use]
-    pub fn project_view(&mut self, raw: &WorldView) -> WorldView {
+    pub(crate) fn project_view(&mut self, raw: &WorldView) -> WorldView {
         self.refresh_sight(raw);
         let sight = self.sight_ground.as_ref();
         let state = StatefulMemory {
@@ -1925,37 +1920,51 @@ impl TeamProjector {
             .collect()
     }
 
-    /// Projects a recorded order batch and its accompanying successor snapshot.
+    /// Projects a recorded order batch and its accompanying successor snapshot, with the side
+    /// facts of that snapshot's tick when its replay has them.
     #[must_use]
     pub fn project_order_frame(
         &mut self,
         orders: &[SlotOrder],
         raw: &WorldView,
+        facts: Option<&SideFacts>,
     ) -> (Vec<SlotOrder>, WorldView) {
+        if let Some(facts) = facts {
+            self.note_side_facts(facts);
+        }
         let view = self.project_view(raw);
         let orders = self.project_orders(orders);
         (orders, view)
     }
 
-    /// Projects one record of a replay in sequence: a message as [`Self::project_msg`], side
-    /// facts into what the next snapshot is projected with. Other records tell nothing to a side.
+    /// Projects one record of a replay in sequence, the one way a stream comes into a team's view:
+    /// the records of `ReplayPlayer::poll_played` or of a
+    /// replay file, in file order. A message, an order batch or a line heard is projected
+    /// (initializing geometry on `MatchStart`, projecting `Snapshot`, `Events` and `Orders` with
+    /// stateful fog memory and per-team handle remapping); side facts are taken into what the next
+    /// snapshot is projected with; the header and other records tell nothing to a side.
     #[must_use]
     pub fn project_record(&mut self, record: &ReplayRecord) -> Option<ServerMsg> {
         match record {
             ReplayRecord::Msg(message) => self.project_msg(message),
+            ReplayRecord::Orders { tick, orders } => self.project_msg(&ServerMsg::Orders {
+                tick: *tick,
+                orders: orders.clone(),
+            }),
+            ReplayRecord::Heard(heard) => self.project_msg(&ServerMsg::Heard(heard.clone())),
             ReplayRecord::SideFacts(facts) => {
                 self.note_side_facts(facts);
                 None
             }
-            _ => None,
+            ReplayRecord::Header(_)
+            | ReplayRecord::Leave { .. }
+            | ReplayRecord::SeatName { .. } => None,
         }
     }
 
-    /// Projects a [`ServerMsg`] in sequence (initializing geometry on `MatchStart`, projecting
-    /// `Snapshot`, `Events`, and `Orders` with stateful fog memory and per-team handle remapping).
-    #[must_use]
     /// Projects a replay message, omitting chat the viewer is unable to hear or resolve.
-    pub fn project_msg(&mut self, msg: &ServerMsg) -> Option<ServerMsg> {
+    #[must_use]
+    pub(crate) fn project_msg(&mut self, msg: &ServerMsg) -> Option<ServerMsg> {
         Some(match msg {
             ServerMsg::MatchStart { info } => {
                 if self.next_local == 0 {
@@ -2176,7 +2185,7 @@ mod tests {
             ..Default::default()
         };
         assert!(
-            project_view_for_team(&raw, Team::Radiant)
+            project_view_for_team(&raw, Team::Radiant, None)
                 .felled_trees
                 .is_empty()
         );
@@ -2197,7 +2206,7 @@ mod tests {
             ..Default::default()
         };
         let sighting = |raw: &WorldView| {
-            let view = project_view_for_team(raw, Team::Radiant);
+            let view = project_view_for_team(raw, Team::Radiant, None);
             let enemy = view.player(slot).unwrap();
             (enemy.level, enemy.seen_at)
         };
@@ -2257,7 +2266,7 @@ mod tests {
         let view = projector.project_view(&raw);
         let enemy = view.player(slot).unwrap();
         assert_eq!((enemy.level, enemy.seen_at), (7, Some(raw.tick)));
-        let view = project_view_for_team(&raw, Team::Radiant);
+        let view = project_view_for_team(&raw, Team::Radiant, None);
         let enemy = view.player(slot).unwrap();
         assert_eq!((enemy.level, enemy.seen_at), (4, Some(raw.tick)));
     }
@@ -2521,7 +2530,7 @@ mod tests {
             ..Default::default()
         };
 
-        let rad = project_view_for_team(&view, Team::Radiant);
+        let rad = project_view_for_team(&view, Team::Radiant, None);
         assert_eq!(rad.viewer, Some(Team::Radiant));
         assert!(rad.unit(enemy_fog_id).is_none());
 
@@ -2651,7 +2660,8 @@ mod tests {
                 },
             ],
         };
-        let Some(ServerMsg::Events { events, .. }) = project_msg_for_team(&evs, Team::Radiant)
+        let Some(ServerMsg::Events { events, .. }) =
+            project_msg_for_team_with_view(&evs, None, Team::Radiant)
         else {
             panic!("expected Events");
         };
@@ -2858,7 +2868,7 @@ mod tests {
             ..Default::default()
         };
 
-        let rad = project_view_for_team(&view, Team::Radiant);
+        let rad = project_view_for_team(&view, Team::Radiant, None);
         assert!(
             rad.unit(slark_sd_id).is_none(),
             "TRUESIGHT_IMMUNE enemy wearing SHADOW_DANCE must be hidden"
@@ -3086,7 +3096,7 @@ mod tests {
             ..Default::default()
         };
 
-        let rad = project_view_for_team(&view, Team::Radiant);
+        let rad = project_view_for_team(&view, Team::Radiant, None);
         assert!(rad.unit(pa_blur_id).is_none(), "PA Blur must be hidden");
         assert!(
             rad.unit(smoked_id).is_none(),
@@ -4332,7 +4342,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let rad = project_view_for_team(&raw, Team::Radiant);
+        let rad = project_view_for_team(&raw, Team::Radiant, None);
         let own_v = rad.unit(own_id).unwrap();
         assert!(own_v.abilities[0].on, "own autocast state must remain");
         assert_eq!(
@@ -4609,7 +4619,7 @@ mod tests {
             }),
             expires_at: None,
         });
-        let (orders, next) = projector.project_order_frame(&[order], &frame);
+        let (orders, next) = projector.project_order_frame(&[order], &frame, None);
         assert_eq!(
             orders,
             [SlotOrder {
@@ -4620,7 +4630,7 @@ mod tests {
             }]
         );
         frame.runes[0].seen_by = Some(SeenBy::default());
-        let (orders, next) = projector.project_order_frame(&[order], &frame);
+        let (orders, next) = projector.project_order_frame(&[order], &frame, None);
         assert!(orders.is_empty() && next.runes.is_empty());
     }
 
@@ -4833,24 +4843,24 @@ mod tests {
                 ticks_total: None,
                 stacks: None,
             }];
-            let dire = project_view_for_team(&view, Team::Dire);
+            let dire = project_view_for_team(&view, Team::Dire, None);
             assert_eq!(dire.unit(wearer).unwrap().effects.len(), 1);
             assert_eq!(dire.unit(wearer).unwrap().effects[0].caster, None);
-            let radiant = project_view_for_team(&view, Team::Radiant);
+            let radiant = project_view_for_team(&view, Team::Radiant, None);
             assert!(radiant.unit(wearer).unwrap().effects.is_empty());
         }
         view.players.clear();
         assert!(
-            project_view_for_team(&view, Team::Dire)
+            project_view_for_team(&view, Team::Dire, None)
                 .unit(wearer)
                 .unwrap()
                 .effects
                 .is_empty()
         );
         view.units[0].effects[0].caster = Some(wearer);
-        let dire = project_view_for_team(&view, Team::Dire);
+        let dire = project_view_for_team(&view, Team::Dire, None);
         assert_eq!(dire.unit(wearer).unwrap().effects[0].caster, Some(wearer));
-        let radiant = project_view_for_team(&view, Team::Radiant);
+        let radiant = project_view_for_team(&view, Team::Radiant, None);
         assert!(radiant.unit(wearer).unwrap().effects.is_empty());
     }
 
@@ -5208,7 +5218,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let rad = project_view_for_team(&raw, Team::Radiant);
+        let rad = project_view_for_team(&raw, Team::Radiant, None);
         let mk_v = rad.unit(mk_id).expect("disguised MK visible");
         let creep = bota_core::lane_creep_def(UnitKind::CreepMelee).expect("melee lane creep");
         assert_eq!(mk_v.kind, UnitKind::CreepMelee);

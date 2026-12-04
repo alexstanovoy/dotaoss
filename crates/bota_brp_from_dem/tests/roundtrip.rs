@@ -21,6 +21,15 @@ use bota_replay::match_info::MatchGeometry;
 use bota_replay::project::{TeamProjector, project_view_for_team};
 use bota_replay::reader::{ReplayPlayer, UnpackedReplay, meta_of_replay};
 
+/// What `projector` makes of one fogless snapshot: a replay of Dota has no side facts to put ahead of it.
+fn projected_snapshot(projector: &mut TeamProjector, view: &WorldView) -> WorldView {
+    let record = ReplayRecord::Msg(ServerMsg::Snapshot { view: view.clone() });
+    match projector.project_record(&record) {
+        Some(ServerMsg::Snapshot { view }) => view,
+        other => panic!("a snapshot projects to a snapshot, got {other:?}"),
+    }
+}
+
 /// Validates a converted `.brp` file end-to-end against every `bota` consumer:
 /// 1. `UnpackedReplay` (pure-Rust `ruzstd` decompression) + `FrameReader` framing
 /// 2. Snapshot and event validation in the full and team spectator sessions and every seat
@@ -97,8 +106,8 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                 assert_eq!(hdr.wire_fingerprint, bota_core::WIRE_FINGERPRINT);
                 header_seen = true;
             }
-            ReplayRecord::Msg(msg) => {
-                match &msg {
+            ReplayRecord::Msg(ref msg) => {
+                match msg {
                     ServerMsg::MatchStart { info } => {
                         assert_eq!(info.map, bota_core::DOTA_ID);
                         assert_eq!(info.picks.len(), 10, "5v5 replay must have 10 picks");
@@ -365,11 +374,11 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                 let rad_msg = rad_proj
                     .as_mut()
                     .expect("MatchStart must precede all other server messages")
-                    .project_msg(&msg);
+                    .project_record(&record);
                 let dire_msg = dire_proj
                     .as_mut()
                     .expect("MatchStart must precede all other server messages")
-                    .project_msg(&msg);
+                    .project_record(&record);
                 for (team_idx, (team, team_msg)) in
                     [(Team::Radiant, &rad_msg), (Team::Dire, &dire_msg)]
                         .into_iter()
@@ -502,7 +511,7 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                 session
                     .as_mut()
                     .expect("MatchStart must precede all other server messages")
-                    .ingest(msg, &mut ())
+                    .ingest(msg.clone(), &mut ())
                     .expect("ClientSession::spectator must accept every emitted message");
             }
             ReplayRecord::Orders { tick, orders } => {
@@ -957,7 +966,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         ..Default::default()
     };
 
-    let rad = project_view_for_team(&view, Team::Radiant);
+    let rad = project_view_for_team(&view, Team::Radiant, None);
     assert_eq!(rad.viewer, Some(Team::Radiant));
     assert!(rad.unit(own_id).is_some());
     assert!(rad.unit(enemy_vis_id).is_some());
@@ -1630,7 +1639,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
                                 && effect.inflictor == Some(Inflictor::Item(ItemId::MANTA)))
                     );
                     saw_manta_birth = true;
-                    let projected = projector.project_view(&view);
+                    let projected = projected_snapshot(&mut projector, &view);
                     if let Some(shown) = projector
                         .remapped_id(manta)
                         .and_then(|id| projected.unit(id))
@@ -1652,7 +1661,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
                         .find(|unit| unit.id.idx == manta.idx)
                         .expect("reused Source 2 slot");
                     assert!(conjure.id.generation > manta.generation);
-                    let projected = projector.project_view(&view);
+                    let projected = projected_snapshot(&mut projector, &view);
                     let local = projector
                         .remapped_id(conjure.id)
                         .expect("visible Conjure Image copy");

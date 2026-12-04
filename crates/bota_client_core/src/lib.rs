@@ -34,13 +34,15 @@
 //! streaming replay playback. Snapshot interpolation is available in [`interp`].
 //! The `ui` feature also adds app state, input handling, and derived facts for rendering.
 //!
-//! A client can project a spectator snapshot onto a team's view with the default features.
+//! A client can project a spectator snapshot onto a team's view with the default features. A
+//! replay's side facts for the snapshot's tick (the `SideFacts` record that stands before it) are
+//! passed along; a snapshot with none takes `None`.
 //! ```
 //! use bota_client_core::project_view_for_team;
 //! use bota_proto::{Team, WorldView};
 //!
 //! fn radiant_view(snapshot: &WorldView) -> WorldView {
-//!     project_view_for_team(snapshot, Team::Radiant)
+//!     project_view_for_team(snapshot, Team::Radiant, None)
 //! }
 //! ```
 

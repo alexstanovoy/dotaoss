@@ -133,32 +133,6 @@ pub enum ReplayStatus {
     Playing,
 }
 
-/// What a replay plays out: a message, or the side facts of the tick whose snapshot comes next.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(
-    target_pointer_width = "64",
-    expect(
-        clippy::large_enum_variant,
-        reason = "a poll holds the messages as a replay reader matches on them, unboxed"
-    )
-)]
-pub enum Played {
-    /// A message of the stream.
-    Message(ServerMsg),
-    /// What the fogless snapshot of that tick cannot tell a side's replay.
-    Facts(SideFacts),
-}
-
-impl Played {
-    /// The message, for a reader that has no use for the facts.
-    pub fn into_message(self) -> Option<ServerMsg> {
-        match self {
-            Self::Message(message) => Some(message),
-            Self::Facts(_) => None,
-        }
-    }
-}
-
 /// Feeds bounded batches of recorded messages out on the recorded clock.
 ///
 /// Snapshots, side facts and order records wait for their ticks. Messages between them
@@ -244,28 +218,28 @@ impl ReplayPlayer {
     /// Call once per GUI frame. Loading, the first snapshot's render interval,
     /// and budget-limited catch-up do not add elapsed time to the clock.
     /// Already decoded messages are returned even if a later record fails.
+    ///
+    /// This is the fogless stream, for a viewer of the whole map. A team's view is made from
+    /// [`Self::poll_played`] through [`crate::project::TeamProjector::project_record`], which has the side facts.
     pub fn poll(&mut self, dt: f32) -> Vec<ServerMsg> {
-        self.poll_seconds(f64::from(dt))
-            .into_iter()
-            .filter_map(Played::into_message)
-            .collect()
+        messages_of(self.poll_seconds(f64::from(dt)))
     }
 
     /// Advances the caller's clock and reads at most one bounded batch of messages.
+    ///
+    /// Like [`Self::poll`], this is the fogless stream.
     pub fn poll_elapsed(&mut self, elapsed: Duration) -> Vec<ServerMsg> {
-        self.poll_played(elapsed)
-            .into_iter()
-            .filter_map(Played::into_message)
-            .collect()
+        messages_of(self.poll_seconds(elapsed.as_secs_f64()))
     }
 
     /// As [`Self::poll_elapsed`], with the side facts that stand before the snapshots of their
-    /// ticks: what a team projection needs to tell what the fogless recording cannot.
-    pub fn poll_played(&mut self, elapsed: Duration) -> Vec<Played> {
+    /// ticks: the records a team projection is made from, in file order, each a
+    /// [`ReplayRecord::Msg`] or a [`ReplayRecord::SideFacts`].
+    pub fn poll_played(&mut self, elapsed: Duration) -> Vec<ReplayRecord> {
         self.poll_seconds(elapsed.as_secs_f64())
     }
 
-    fn poll_seconds(&mut self, dt: f64) -> Vec<Played> {
+    fn poll_seconds(&mut self, dt: f64) -> Vec<ReplayRecord> {
         if self.eof || self.error.is_some() {
             return Vec::new();
         }
@@ -323,7 +297,7 @@ impl ReplayPlayer {
         }
     }
 
-    fn drain_due(&mut self) -> Vec<Played> {
+    fn drain_due(&mut self) -> Vec<ReplayRecord> {
         let mut due = Vec::new();
         self.stream.reader.reset_read_budget();
         let mut budget = ReadBudget {
@@ -379,7 +353,7 @@ impl ReplayPlayer {
                 ReplayRecord::Msg(message) => message,
                 ReplayRecord::Heard(heard) => ServerMsg::Heard(heard),
                 ReplayRecord::SideFacts(facts) => {
-                    due.push(Played::Facts(facts));
+                    due.push(ReplayRecord::SideFacts(facts));
                     continue;
                 }
                 // The stream takes the one header in before any record comes out.
@@ -396,7 +370,7 @@ impl ReplayPlayer {
                 self.discard_dt = true;
                 self.advance_ticks(f64::from(tick.expect("snapshots carry a tick")));
             }
-            due.push(Played::Message(message));
+            due.push(ReplayRecord::Msg(message));
             if first_snapshot {
                 return due;
             }
@@ -441,6 +415,18 @@ impl std::fmt::Display for ReplayRefusal {
 }
 
 impl std::error::Error for ReplayRefusal {}
+
+/// The messages among what was played: the side facts, which only a team's view has use for,
+/// are left out.
+fn messages_of(played: Vec<ReplayRecord>) -> Vec<ServerMsg> {
+    played
+        .into_iter()
+        .filter_map(|record| match record {
+            ReplayRecord::Msg(message) => Some(message),
+            _ => None,
+        })
+        .collect()
+}
 
 /// Why a record cannot stand where it does: the first must be this build's
 /// header, and no other may be a header.

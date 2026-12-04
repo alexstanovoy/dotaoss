@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use bota_core::{DOTA_ID, item_by_key, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, DamageKind, EffectId, EntityId, EventKind, HeroId, Inflictor,
@@ -504,8 +506,8 @@ fn lethal_brain_sap_is_reported_as_damage_live_and_in_the_victims_team_replay() 
     let mut replay = Vec::new();
     let mut replay_axe = None;
     for _ in 0..=scenario.game.tick() {
-        for message in player.poll(0.0) {
-            match projector.project_msg(&message) {
+        for record in player.poll_played(Duration::ZERO) {
+            match projector.project_record(&record) {
                 Some(ServerMsg::Snapshot { view }) => {
                     replay_axe = view
                         .player(bota_proto::SlotId(1))

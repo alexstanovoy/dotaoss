@@ -161,10 +161,7 @@ impl Match {
             .next_message::<ReplayRecord>()
             .expect("decode replay frame")
         {
-            let ReplayRecord::Msg(message) = record else {
-                continue;
-            };
-            let Some(ServerMsg::Events { events, .. }) = projector.project_msg(&message) else {
+            let Some(ServerMsg::Events { events, .. }) = projector.project_record(&record) else {
                 continue;
             };
             let victim = projector.remapped_id(raw_victim);

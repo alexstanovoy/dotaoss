@@ -343,7 +343,8 @@ impl Match {
         team: Team,
     ) -> std::collections::BTreeMap<u32, WorldView> {
         let mut projector = TeamProjector::new(team);
-        let _ = projector.project_msg(self.match_start.as_ref().expect("recorded match"));
+        let match_start = self.match_start.clone().expect("recorded match");
+        let _ = projector.project_record(&ReplayRecord::Msg(match_start));
         let mut reader = FrameReader::new();
         let mut views = std::collections::BTreeMap::new();
         for record in records {

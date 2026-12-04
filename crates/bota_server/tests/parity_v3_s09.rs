@@ -243,21 +243,6 @@ fn replay_records(game: &mut Match) -> Vec<ReplayRecord> {
     records
 }
 
-fn replay_snapshots(game: &mut Match) -> Vec<WorldView> {
-    let views: Vec<WorldView> = replay_records(game)
-        .into_iter()
-        .filter_map(|record| match record {
-            ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        !views.is_empty(),
-        "recording should contain match snapshots"
-    );
-    views
-}
-
 #[test]
 #[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
@@ -426,12 +411,18 @@ fn assert_published_flight(caster: HeroId, ability: AbilityId, arrived: impl Fn(
 
     let mut projector = TeamProjector::new(Team::Radiant);
     let (mut replay, mut team_replay) = (false, false);
-    for view in replay_snapshots(&mut game) {
+    for record in replay_records(&mut game) {
+        let team_view = projector.project_record(&record);
+        let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = &record else {
+            continue;
+        };
         if view.tick >= impact {
             break;
         }
-        replay |= in_flight(&view);
-        team_replay |= in_flight(&projector.project_view(&view));
+        replay |= in_flight(view);
+        if let Some(ServerMsg::Snapshot { view }) = team_view {
+            team_replay |= in_flight(&view);
+        }
     }
     assert!(
         live && replay && team_replay,
@@ -813,7 +804,8 @@ fn phantasms_of_two_same_hero_allies_read_the_same_live_and_in_both_team_replays
     let records = replay_records(&mut game);
     for (seat, team) in [(0, Team::Radiant), (1, Team::Dire)] {
         let mut projector = TeamProjector::new(team);
-        let _ = projector.project_msg(game.match_start.as_ref().expect("recorded match"));
+        let match_start = game.match_start.clone().expect("recorded match");
+        let _ = projector.project_record(&ReplayRecord::Msg(match_start));
         let replay: std::collections::BTreeMap<u32, WorldView> = records
             .iter()
             .filter_map(|record| match projector.project_record(record) {

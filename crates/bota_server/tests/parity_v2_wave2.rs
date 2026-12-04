@@ -213,7 +213,7 @@ mod shard_01 {
         });
         let mut projector = bota_replay::project::TeamProjector::new(Team::Radiant);
         projector
-            .project_msg(&match_start)
+            .project_record(&bota_proto::ReplayRecord::Msg(match_start.clone()))
             .expect("projected match start");
         let mut reader = bota_proto::FrameReader::new();
         let mut replay_vision = None;
@@ -227,7 +227,9 @@ mod shard_01 {
             else {
                 panic!("expected a recorded snapshot");
             };
-            let Some(ServerMsg::Snapshot { view }) = projector.project_msg(&message) else {
+            let Some(ServerMsg::Snapshot { view }) =
+                projector.project_record(&ReplayRecord::Msg(message))
+            else {
                 panic!("expected a team replay snapshot");
             };
             if view.tick == m.game.tick() {
@@ -448,10 +450,10 @@ mod shard_03 {
         std::fs::remove_file(&path).expect("remove replay fixture");
         let mut projector = bota_replay::project::TeamProjector::new(Team::Radiant);
         for record in &records {
+            let projected = projector.project_record(record);
             let ReplayRecord::Msg(message) = record else {
                 continue;
             };
-            let projected = projector.project_msg(message);
             if let ServerMsg::Snapshot { view } = message {
                 let Some(ServerMsg::Snapshot { view: projected }) = projected else {
                     panic!("projector must emit a snapshot");
@@ -1079,9 +1081,9 @@ mod shard_06 {
         );
 
         let mut projector = bota_replay::project::TeamProjector::new(Team::Dire);
-        let _ = projector.project_msg(&ServerMsg::MatchStart {
+        let _ = projector.project_record(&ReplayRecord::Msg(ServerMsg::MatchStart {
             info: scenario.info.clone(),
-        });
+        }));
         let mut reader = FrameReader::new();
         let mut replay = Vec::new();
         for record in scenario.game.take_records() {
@@ -1090,9 +1092,7 @@ mod shard_06 {
                 .next_message()
                 .expect("valid frame")
                 .expect("complete record");
-            if let ReplayRecord::Msg(message) = decoded
-                && let Some(ServerMsg::Events { events, .. }) = projector.project_msg(&message)
-            {
+            if let Some(ServerMsg::Events { events, .. }) = projector.project_record(&decoded) {
                 replay.extend(destinations(&events));
             }
         }
@@ -1300,17 +1300,15 @@ mod shard_07 {
         let mut recorded_use = false;
         let mut projected_uses = Vec::new();
         for record in records {
-            if let ReplayRecord::Msg(message) = record {
-                if let ServerMsg::Events { ref events, .. } = message {
-                    recorded_use |= item_use(events);
-                }
-                if let Some(ServerMsg::Events { events, .. }) = projector.project_msg(&message) {
-                    projected_uses.extend(
-                        events
-                            .into_iter()
-                            .filter(|event| item_use(std::slice::from_ref(event))),
-                    );
-                }
+            if let ReplayRecord::Msg(ServerMsg::Events { events, .. }) = &record {
+                recorded_use |= item_use(events);
+            }
+            if let Some(ServerMsg::Events { events, .. }) = projector.project_record(&record) {
+                projected_uses.extend(
+                    events
+                        .into_iter()
+                        .filter(|event| item_use(std::slice::from_ref(event))),
+                );
             }
         }
         assert!(recorded_use, "setup: full tape includes the Glimmer cast");
@@ -1574,7 +1572,7 @@ mod shard_08 {
         );
 
         let mut projector = TeamProjector::new(Team::Dire);
-        let _ = projector.project_msg(&match_start);
+        let _ = projector.project_record(&ReplayRecord::Msg(match_start.clone()));
         let mut reader = FrameReader::new();
         let mut replay_view = None;
         for record in scenario.game.take_records() {
@@ -1583,9 +1581,7 @@ mod shard_08 {
                 .next_message()
                 .expect("decode BRP frame")
                 .expect("complete BRP record");
-            if let ReplayRecord::Msg(message) = record
-                && let Some(ServerMsg::Snapshot { view }) = projector.project_msg(&message)
-            {
+            if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) {
                 replay_view = Some(view);
             }
         }
@@ -1648,7 +1644,7 @@ mod shard_09 {
     use bota_core::rules;
     use bota_proto::{
         AbilityId, AbilitySlot, Cheat, EffectId, EntityId, EventKind, HeroId, Order, OutgoingOrder,
-        ReplayRecord, ServerMsg, Target, Team, UnitView, Vec2, WorldView,
+        ServerMsg, Target, Team, UnitView, Vec2, WorldView,
     };
     use bota_replay::project::TeamProjector;
     use bota_server::{game::OrderDelay, local::LocalMatch};
@@ -1688,7 +1684,9 @@ mod shard_09 {
                     .iter()
                     .find(|message| matches!(message, ServerMsg::MatchStart { .. }))
                     .expect("opening MatchStart");
-                projector.project_msg(start).expect("projected MatchStart");
+                projector
+                    .project_record(&bota_proto::ReplayRecord::Msg(start.clone()))
+                    .expect("projected MatchStart");
             }
             let mut fixture = Self {
                 game,
@@ -1824,9 +1822,7 @@ mod shard_09 {
         let replay_shows_lancer = |game: &mut Match, projector: &mut TeamProjector| {
             let mut last = None;
             for record in game.game.take_records() {
-                if let ReplayRecord::Msg(message) = record
-                    && let Some(ServerMsg::Snapshot { view }) = projector.project_msg(&message)
-                {
+                if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) {
                     last = Some(view);
                 }
             }
@@ -2164,10 +2160,7 @@ mod shard_12 {
         let mut projector = bota_replay::project::TeamProjector::new(Team::Dire);
         let projected_marker = records
             .iter()
-            .filter_map(|record| match record {
-                ReplayRecord::Msg(message) => projector.project_msg(message),
-                _ => None,
-            })
+            .filter_map(|record| projector.project_record(record))
             .any(|message| matches!(message, ServerMsg::Snapshot { view } if has_marker(&view)));
 
         assert_eq!(
@@ -2486,12 +2479,10 @@ mod shard_14 {
         let mut projected_has_channel = false;
         let mut projected_has_cancel = false;
         for record in records {
-            if let ReplayRecord::Msg(message) = record {
-                match projector.project_msg(&message) {
-                    Some(ServerMsg::Snapshot { view }) => projected_has_channel |= active(&view),
-                    Some(ServerMsg::Events { events, .. }) => projected_has_cancel |= canceled(&events),
-                    _ => {}
-                }
+            match projector.project_record(&record) {
+                Some(ServerMsg::Snapshot { view }) => projected_has_channel |= active(&view),
+                Some(ServerMsg::Events { events, .. }) => projected_has_cancel |= canceled(&events),
+                _ => {}
             }
         }
         assert_eq!(
@@ -2938,14 +2929,18 @@ mod shard_15 {
         let bytes = encode_frame_to_vec(&record).expect("encode replay frame");
         let mut reader = FrameReader::new();
         reader.push(&bytes);
-        let Some(ReplayRecord::Msg(ServerMsg::Snapshot { view })) =
+        let Some(decoded @ ReplayRecord::Msg(ServerMsg::Snapshot { .. })) =
             reader.next_message().expect("decode replay frame")
         else {
             panic!("Roshan's death tick must decode as a snapshot");
         };
-        let allied_replay =
-            bota_replay::project::TeamProjector::new(Team::Radiant).project_view(&view);
-        let enemy_replay = bota_replay::project::TeamProjector::new(Team::Dire).project_view(&view);
+        let team_replay =
+            |team| match bota_replay::project::TeamProjector::new(team).project_record(&decoded) {
+                Some(ServerMsg::Snapshot { view }) => view,
+                other => panic!("a snapshot projects to a snapshot, got {other:?}"),
+            };
+        let allied_replay = team_replay(Team::Radiant);
+        let enemy_replay = team_replay(Team::Dire);
         assert_eq!(
             enemy_replay.lairs[0].predicted_respawn_at, None,
             "enemy team replay keeps the prediction private"

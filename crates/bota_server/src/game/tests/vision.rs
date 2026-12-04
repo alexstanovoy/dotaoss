@@ -3346,7 +3346,7 @@ fn wire_observation_permissions_match_replay_projection() {
 
     let raw = world.view_full();
     let live = world.view(Team::Radiant);
-    let replay = bota_replay::project::project_view_for_team(&raw, Team::Radiant);
+    let replay = replay_view(&world, Team::Radiant);
     let full_enemy = raw.unit(wire_id(enemy)).unwrap();
     assert!(full_enemy.vision_radius.is_some());
     assert_eq!(full_enemy.true_sight_radius, Some(Fixed::from_int(500)));
@@ -3391,7 +3391,7 @@ fn wire_observation_permissions_match_replay_projection() {
         StatusFlags::PRIVATE
     );
     let live = world.view(Team::Radiant);
-    let replay = bota_replay::project::project_view_for_team(&raw, Team::Radiant);
+    let replay = replay_view(&world, Team::Radiant);
     assert!(live.unit(wire_id(enemy)).is_none());
     assert!(replay.unit(wire_id(enemy)).is_none());
 }
@@ -3461,12 +3461,11 @@ fn projectiles_zones_remnants_and_wards_follow_live_and_replay_sight() {
                 center + Vec2::from_ints(450, 0);
         }
         world.refresh_sight();
-        let full = world.view_full();
         for side in [Team::Radiant, Team::Dire] {
             let own = side == Team::Radiant;
             let visible = own || enemy_can_see;
             let live = world.view(side);
-            let replay = bota_replay::project::TeamProjector::new(side).project_view(&full);
+            let replay = replayed_view(world, side);
             for view in [live, replay] {
                 for (unit, expected) in [(stone, own), (fire, own), (ward, visible)] {
                     let body = world

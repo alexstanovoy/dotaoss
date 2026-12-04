@@ -2239,7 +2239,9 @@ mod shard_09 {
                     .iter()
                     .find(|message| matches!(message, ServerMsg::MatchStart { .. }))
                     .expect("opening MatchStart");
-                projector.project_msg(start).expect("projected MatchStart");
+                projector
+                    .project_record(&bota_proto::ReplayRecord::Msg(start.clone()))
+                    .expect("projected MatchStart");
             }
             let mut fixture = Self {
                 game,

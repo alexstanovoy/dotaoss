@@ -497,16 +497,13 @@ fn homing_missile_crosshair_is_visible_only_to_gyrocopters_team() {
     let start = start.expect("fixture match start");
     for (team, expected) in [(Team::Radiant, 1), (Team::Dire, 0)] {
         let mut projector = TeamProjector::new(team);
-        let _ = projector.project_msg(&start);
-        let at_tick = records.iter().find_map(|record| match record {
-            ReplayRecord::Msg(message @ ServerMsg::Snapshot { view }) if view.tick <= tick => {
-                match projector.project_msg(message) {
-                    Some(ServerMsg::Snapshot { view }) if view.tick == tick => Some(view),
-                    _ => None,
-                }
-            }
-            _ => None,
-        });
+        let _ = projector.project_record(&ReplayRecord::Msg(start.clone()));
+        let at_tick = records
+            .iter()
+            .find_map(|record| match projector.project_record(record) {
+                Some(ServerMsg::Snapshot { view }) if view.tick == tick => Some(view),
+                _ => None,
+            });
         let view = at_tick.expect("fixture records the live crosshair tick");
         let axe = view
             .units
@@ -583,9 +580,9 @@ fn team_replay_shows_the_same_meat_hook_followthrough_stun_as_live() {
         let recorded_view = (0..60)
             .find_map(|_| {
                 replay
-                    .poll_elapsed(Duration::from_millis(100))
+                    .poll_played(Duration::from_millis(100))
                     .iter()
-                    .find_map(|message| match projector.project_msg(message) {
+                    .find_map(|record| match projector.project_record(record) {
                         Some(ServerMsg::Snapshot { view }) if view.tick == tick => Some(view),
                         _ => None,
                     })
