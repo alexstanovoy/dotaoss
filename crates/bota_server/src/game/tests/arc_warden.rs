@@ -280,6 +280,7 @@ fn magnetic_field_lets_an_attacker_inside_hit_normally() {
     let (mut fx, _, inside) = field_fixture();
     let with_field = hero_loss_from(&fx, inside);
     fx.world.arc_warden.fields.clear();
+    // Held for W0: 100 Physical through armor 14.4667 is 53.53 (fractional).
     assert!(with_field > Fixed::ZERO);
     assert_eq!(with_field, hero_loss_from(&fx, inside));
 }
@@ -343,6 +344,7 @@ fn magnetic_field_ignores_a_true_strike_attack_from_outside() {
     hit.pierces = true;
     fx.world.hits.push_back(hit);
     fx.step(1);
+    // Held for W0: the landed 100 Physical is 53.53 after armor (fractional).
     assert!(lost(&fx, before, fx.hero) > Fixed::ZERO);
 }
 
@@ -418,9 +420,16 @@ fn spark_wraith_is_spent_after_one_victim_and_leaves_the_second_enemy_alone() {
     let far = creep_at(&mut fx, Team::Dire, (500, 250));
     cast_pos(&mut fx, SPARK_WRAITH, (500, 0));
     let active = wait_for_wraith(&mut fx);
-    fx.step(active - fx.world.tick + 120);
-    assert!(fx.max_hp(near) - fx.hp(near) > Fixed::from_int(90));
-    assert!(fx.max_hp(far) - fx.hp(far) < Fixed::from_int(10));
+    let (mut near_damage, mut far_damage) = (0, 0);
+    for _ in 0..active - fx.world.tick + 120 {
+        let events = fx.world.step();
+        let wraith = Some(Inflictor::Ability(AbilityId::SPARK_WRAITH));
+        near_damage += damage_from(&events, fx.hero, near, wraith).unwrap_or(0);
+        far_damage += damage_from(&events, fx.hero, far, wraith).unwrap_or(0);
+    }
+    // KV spark_damage_base rank 1 = 100 Magical, a lane creep resists none.
+    assert_eq!(near_damage, 100);
+    assert_eq!(far_damage, 0);
     assert!(fx.world.arc_warden.wraiths.is_empty());
     assert!(fx.world.owned_effects.records.ground_zones.is_empty());
 }
@@ -770,7 +779,8 @@ fn the_doubles_refresher_renews_abilities_but_leaves_item_cooldowns_running() {
     let held = fx.world.inventory.get(body).unwrap().slots[1]
         .unwrap()
         .cooldown;
-    assert!(held > 0 && held < 500);
+    // 500 ticks set by the test, 80 stepped: the Refresher leaves item cooldowns running.
+    assert_eq!(held, 420);
 }
 
 #[test]
@@ -780,11 +790,12 @@ fn the_doubles_black_king_bar_has_its_own_cooldown() {
     let body = summon_double(&mut fx);
     assert!(fx.world.begin_item(body, 0, Target::None));
     fx.step(3);
-    assert!(
+    // KV item_black_king_bar cooldown 95s = 2850 ticks, 3 stepped.
+    assert_eq!(
         fx.world.inventory.get(body).unwrap().slots[0]
             .unwrap()
-            .cooldown
-            > 0
+            .cooldown,
+        2847
     );
     assert_eq!(
         fx.world.inventory.get(fx.hero).unwrap().slots[0]
@@ -802,11 +813,12 @@ fn the_doubles_dagon_has_its_own_cooldown() {
     let creep = creep_at(&mut fx, Team::Dire, (300, 0));
     assert!(fx.world.begin_item(body, 0, unit(creep)));
     fx.step(5);
-    assert!(
+    // KV item_dagon level 1 cooldown 27s = 810 ticks, 5 stepped.
+    assert_eq!(
         fx.world.inventory.get(body).unwrap().slots[0]
             .unwrap()
-            .cooldown
-            > 0
+            .cooldown,
+        805
     );
     assert_eq!(
         fx.world.inventory.get(fx.hero).unwrap().slots[0]
@@ -814,7 +826,13 @@ fn the_doubles_dagon_has_its_own_cooldown() {
             .cooldown,
         0
     );
-    assert!(fx.hp(creep) < fx.max_hp(creep));
+    // KV item_dagon level 1 damage 400 Magical, none resisted by a lane creep; only its 5 ticks of
+    // 0.5 hp/s regeneration (under a quarter point) are back.
+    let taken = lost(&fx, fx.max_hp(creep), creep);
+    assert!(
+        taken <= Fixed::from_int(400) && Fixed::from_int(400) - taken < Fixed::from_ratio(1, 4),
+        "{taken:?}"
+    );
 }
 
 fn midas_world() -> (HeroTestFixture, Entity, Entity) {

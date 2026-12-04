@@ -70,14 +70,18 @@ fn dual_breath_ice_slow_and_delayed_fire_burn_with_dormant_bkb() {
         f.world.has_effect(f.foe, EffectId::DUAL_BREATH_SLOW),
         "Dual Breath Ice wave must slow target"
     );
-    assert!(
-        stats_of(&f.world, f.foe).move_speed < ms_before,
-        "Dual Breath slow must reduce move speed"
+    // KV slow_movement_speed_pct level 4 = -40 of Pudge's 280.
+    assert_eq!(ms_before, Fixed::from_int(280));
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        Fixed::from_int(168),
+        "Dual Breath slow must cut move speed by 40%"
     );
     assert!(
         f.world.has_effect(f.foe, EffectId::DUAL_BREATH_BURN),
         "Dual Breath Fire wave must apply burn DoT"
     );
+    // Kept weak: the burn's tick cadence is not in the KV (only burn_damage per second).
     assert!(
         f.hp(f.foe) < hp_before,
         "Dual Breath burn must deal Magical damage"
@@ -110,8 +114,9 @@ fn dual_breath_ice_slow_and_delayed_fire_burn_with_dormant_bkb() {
         "Dual Breath Ice slow must be suppressed while BKB is active"
     );
     f.step(15);
-    assert!(
-        stats_of(&f.world, f.foe).move_speed < ms_bkb,
+    assert_eq!(
+        stats_of(&f.world, f.foe).move_speed,
+        Fixed::from_int(168),
         "Dormant Dual Breath Ice slow must activate when BKB expires"
     );
 }
@@ -126,11 +131,12 @@ fn ice_path_delayed_stun_and_damage_with_dormant_bkb_stun() {
     );
     f.world.refresh_stats();
 
-    let hp_before = f.hp(f.foe);
     let w_slot = slot_of(&f.world, f.hero, AbilityId::ICE_PATH);
+    let hp_before = f.hp(f.foe);
     f.cast(0, w_slot, Target::Pos(f.pos(f.foe)));
     f.step(35);
 
+    // Held for W0: ice_path damage 50 Magical * 0.73 = 36.5 (fractional).
     assert!(f.hp(f.foe) < hp_before, "Ice Path must deal Magical damage");
     assert!(
         f.world.has_effect(f.foe, EffectId::ICE_PATH_STUN),
@@ -150,6 +156,7 @@ fn ice_path_delayed_stun_and_damage_with_dormant_bkb_stun() {
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(45)),
     );
     f.world.refresh_stats();
+    // Held for W0: 50 * 0.73 * 0.40 = 14.6 (fractional).
     let hp_bkb = f.hp(f.foe);
     f.cast(0, w_slot, Target::Pos(f.pos(f.foe)));
     f.step(35);
@@ -202,8 +209,11 @@ fn liquid_fire_and_ice_share_levels_and_cooldowns_and_respect_bkb() {
         "Liquid Fire must splash burn to nearby enemies"
     );
     let li_cd = f.world.abilities.get(f.hero).unwrap().slots[usize::from(li_slot)].cooldown;
-    assert!(
-        li_cd > 0,
+    // KV cooldown level 4 = 4 s = 120 ticks, started as the attack launches: the 0.4 s attack
+    // point at 100 + 25.8 agility attack speed is 0.318 s, 10 ticks after the order tick, so 10
+    // of the 20 stepped ticks have counted it down.
+    assert_eq!(
+        li_cd, 110,
         "Without Shard, Liquid Fire must share cooldown with Liquid Ice"
     );
 
@@ -250,7 +260,8 @@ fn liquid_fire_and_ice_use_independent_ability_cooldowns_with_shard() {
             f.world
                 .begin_ability(f.hero, slot, Target::Unit(wire_id(f.foe)))
         );
-        assert!(f.world.ability_state(f.hero, slot).unwrap().cooldown > 0);
+        // KV cooldown level 4 = 4s = 120 ticks, set whole by the cast.
+        assert_eq!(f.world.ability_state(f.hero, slot).unwrap().cooldown, 120);
         assert_eq!(
             f.world.ability_state(f.hero, other_slot).unwrap().cooldown,
             0
@@ -295,7 +306,8 @@ fn double_trouble_second_projectile_skips_vanguard_block_rolls() {
     give_item(&mut f.world, f.foe, SlotId(1), ItemId::VANGUARD);
     give_item(&mut f.world, f.hero, SlotId(0), ItemId::RAPIER);
     let block = stats_of(&f.world, f.foe).damage_blocks[0].expect("Vanguard damage block");
-    assert!(block.amount > 0);
+    // KV item_vanguard block_damage_melee 50 (Pudge carries it).
+    assert_eq!(block.amount, 50);
 
     f.order(
         0,
@@ -375,6 +387,7 @@ fn liquid_ice_attack_bonus_resumes_after_debuff_immunity() {
     f.step(15);
     assert!(!f.world.is_debuff_immune(f.foe));
     assert!(f.world.has_effect(f.foe, EffectId::LIQUID_ICE_DEBUFF));
+    // Held for W0: liquid_ice damage level 4 = 32 Magical * 0.73 = 23.36 (fractional).
     assert!(
         attack_bonus(&mut f.world).is_some_and(|dmg| dmg > 0),
         "the same debuff procs once immunity lifts"
@@ -438,18 +451,20 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_teardown() {
     f.world.refresh_stats();
     let edge_ms_before = stats_of(&f.world, edge_foe).move_speed;
 
-    let hp_before = f.hp(f.foe);
     let r_slot = slot_of(&f.world, f.hero, AbilityId::MACROPYRE);
-    f.cast(0, r_slot, Target::Pos(f.pos(f.foe)));
-    f.step(60);
+    let foe_at = f.pos(f.foe);
+    let hits = f.cast_hits((0, r_slot, Target::Pos(foe_at)), 60, f.foe);
 
     assert!(
         f.world.has_effect(f.foe, EffectId::MACROPYRE_BURN),
         "Macropyre must apply burn modifier"
     );
+    // KV damage level 3 = 180 per second in 0.5s ticks: 90 Pure each, unmitigated by BKB or MR.
+    // Kept open: how many ticks fall in 60 steps depends on where the path starts.
+    assert!(!hits.is_empty());
     assert!(
-        f.hp(f.foe) < hp_before - Fixed::from_int(100),
-        "Scepter Macropyre must deal Pure damage piercing BKB"
+        hits.iter().all(|&hit| hit == 90),
+        "Scepter Macropyre must deal Pure damage piercing BKB: {hits:?}"
     );
     assert!(
         f.world.has_effect(edge_foe, EffectId::MACROPYRE_ICE_SLOW),
@@ -457,8 +472,11 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_teardown() {
     );
     assert!(!f.world.has_effect(edge_foe, EffectId::MACROPYRE_BURN));
     assert!(f.world.is_debuff_immune(edge_foe));
-    assert!(
-        stats_of(&f.world, edge_foe).move_speed < edge_ms_before,
+    // KV ice_edge_movement_slow 60 of the creep's 325.
+    assert_eq!(edge_ms_before, Fixed::from_int(325));
+    assert_eq!(
+        stats_of(&f.world, edge_foe).move_speed,
+        Fixed::from_int(130),
         "Scepter Macropyre ice-edge slow must pierce BKB"
     );
 

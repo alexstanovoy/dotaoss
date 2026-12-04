@@ -92,7 +92,7 @@ fn broodmother_insatiable_hunger_damage_lifesteal_shard_ramp_and_bat_talent() {
         s_during.damage,
         s_before.damage + s_before.damage * 70 / 100
     );
-    assert!(s_during.lifesteal_pct >= 100);
+    assert_eq!(s_during.lifesteal_pct, 100, "lifesteal_pct 100 at rank 4");
 
     // L10L (+20% lifesteal) and L25R (-0.15s BAT).
     fx.order(
@@ -111,7 +111,7 @@ fn broodmother_insatiable_hunger_damage_lifesteal_shard_ramp_and_bat_talent() {
     fx.cast(0, INSATIABLE_HUNGER, Target::None);
     fx.step(10);
     let s_tal = stats_of(&fx.world, fx.hero);
-    assert!(s_tal.lifesteal_pct >= 120);
+    assert_eq!(s_tal.lifesteal_pct, 120, "L10L adds 20% lifesteal");
     assert_eq!(s_tal.attack_time, s_before.attack_time - 150);
 
     // Shard ramps +4 percentage points every 1s while Insatiable Hunger is active.
@@ -229,7 +229,12 @@ fn broodmother_incapacitating_bite_slow_blind_bonus_dmg_and_break() {
     assert_eq!(bite_test_attack(&mut fx), damage_after_armor(100 - own));
     assert!(fx.has_effect(fx.foe, EffectId::INCAPACITATING_BITE));
     let marked = stats_of(&fx.world, fx.foe);
-    assert!(marked.move_speed < before.move_speed);
+    // Pudge 280 MS, bonus_movespeed -30 at rank 4.
+    assert!(
+        (marked.move_speed - Fixed::from_int(196)).abs().raw <= 4,
+        "Incapacitating Bite slows 30%: {:?}",
+        marked.move_speed
+    );
     assert_eq!(marked.blind, bota_core::Odds::percent(60));
     let own = super::support::next_innate_block(&fx.world, fx.foe);
     assert_eq!(bite_test_attack(&mut fx), damage_after_armor(112 - own));

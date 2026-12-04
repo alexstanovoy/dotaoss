@@ -2,7 +2,8 @@
 
 use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{
-    AbilityId, Cheat, EffectId, HeroId, Order, RuneKind, SlotId, TalentSlot, Target, Team, Vec2,
+    AbilityId, Cheat, EffectId, Fixed, HeroId, Order, RuneKind, SlotId, TalentSlot, Target, Team,
+    Vec2,
 };
 
 use super::hero_harness::{HeroTestFixture, grant_shard, spawn_creep, stats_of};
@@ -76,9 +77,10 @@ fn acid_spray_physical_dot_armor_reduction_and_pierces_bkb() {
     f.world
         .take_modifier(f.foe, ModifierKind::SpellImmunity, Some(f.foe));
     f.world.refresh_stats();
-    assert!(
-        stats_of(&f.world, f.foe).armor < armor_before,
-        "Acid Spray must reduce enemy armor once Debuff Immunity ends"
+    assert_eq!(
+        stats_of(&f.world, f.foe).armor,
+        armor_before - Fixed::from_int(6),
+        "Acid Spray rank 4 must reduce enemy armor by 6 once Debuff Immunity ends"
     );
 }
 
@@ -93,12 +95,12 @@ fn unstable_concoction_brew_throw_scaling_and_self_detonation() {
     f.world.refresh_stats();
 
     // Start brewing W (slot 1), wait 3.0s (90 ticks), then throw via slot 5.
-    let ms_before = stats_of(&f.world, f.hero).move_speed.to_int();
     f.cast(0, 1, Target::None);
     f.step(2);
     assert!(f.world.is_brewing_concoction(f.hero));
-    assert!(
-        stats_of(&f.world, f.hero).move_speed.to_int() > ms_before,
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed.to_int(),
+        336, // 290 * 1.16 (move_speed 16% at rank 4)
         "Unstable Concoction brew must grant bonus move speed"
     );
     f.step(88);
@@ -210,8 +212,9 @@ fn berserk_potion_shard_friendly_only_dispel_and_buff() {
         f.world.has_effect(f.hero, EffectId::BERSERK_POTION),
         "Berserk Potion buff must apply to ally/self"
     );
-    assert!(
-        stats_of(&f.world, f.hero).attack_speed > as_before,
+    assert_eq!(
+        stats_of(&f.world, f.hero).attack_speed,
+        as_before + Fixed::from_int(50),
         "Berserk Potion must grant +50 attack speed"
     );
 }
@@ -235,8 +238,7 @@ fn chemical_rage_dispel_bat_regen_movespeed_and_l20_talent() {
     );
     f.world.refresh_stats();
 
-    let bat_before = stats_of(&f.world, f.hero).attack_time;
-    let ms_before = stats_of(&f.world, f.hero).move_speed.to_int();
+    assert_eq!(stats_of(&f.world, f.hero).attack_time, 1700, "BAT 1.7 s");
     f.cast(0, 4, Target::None);
     f.step(3);
     assert!(
@@ -249,8 +251,11 @@ fn chemical_rage_dispel_bat_regen_movespeed_and_l20_talent() {
         1000,
         "Level 3 Chemical Rage must set BAT to 1.0s (1000ms)"
     );
-    assert!(stats_of(&f.world, f.hero).attack_time < bat_before);
-    assert!(stats_of(&f.world, f.hero).move_speed.to_int() > ms_before);
+    assert_eq!(
+        stats_of(&f.world, f.hero).move_speed.to_int(),
+        330, // 290 + 40 (bonus_movespeed at rank 3), the slow dispelled
+        "Level 3 Chemical Rage grants +40 move speed"
+    );
 
     // L20R talent (slot 5) reduces BAT by -0.1s -> 900ms.
     grant_talent(&mut f.world, f.hero, 5);

@@ -270,9 +270,10 @@ fn rocket_barrage_projectile_flight_disjoint_and_aoe_bonus_widening() {
     );
 
     give_item(&mut fx3.world, fx3.hero, SlotId(0), ItemId::CHASM_STONE);
-    assert!(
-        fx3.world.aoe_bonus_of(fx3.hero) >= 40,
-        "Chasm Stone must grant >= 40 aoe_bonus"
+    assert_eq!(
+        fx3.world.aoe_bonus_of(fx3.hero),
+        40,
+        "Chasm Stone `aoe_bonus` 40"
     );
     fx3.step(30);
     assert!(

@@ -21,6 +21,17 @@ const INVOKE: u8 = 5;
 const INVOKE_ENTRY: usize = 3;
 const ORB_IDS: [Ab; 3] = [Ab::QUAS, Ab::WEX, Ab::EXORT];
 
+/// Fixed-point percent arithmetic lands within a few raw units of the exact value.
+#[track_caller]
+fn assert_near(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual.raw - expected.raw).abs() <= 64,
+        "{what}: {} vs expected {} (raw)",
+        actual.raw,
+        expected.raw
+    );
+}
+
 /// Invoker at level 25 with every orb at 7, disarmed so only its spells touch the foe.
 fn invoker(enemy_offset: i32) -> HeroTestFixture {
     let mut fx = HeroTestFixture::new(HeroId::INVOKER, enemy_offset);
@@ -141,7 +152,15 @@ fn the_orb_ring_keeps_the_three_newest_and_grants_their_instance_stats() {
     let ring = *fx.world.invoker.ring(fx.hero).unwrap();
     assert_eq!(ring.counts(), [2, 1, 0]);
     let now = stats_of(&fx.world, fx.hero);
-    assert!(now.move_speed > base.move_speed, "Wex instance hastes");
+    // Wex 7: move_speed_per_instance 4.2% of the 280 base, attack_speed_per_instance 7; one
+    // instance is left in the ring.
+    assert_near(
+        now.move_speed,
+        base.move_speed.mul_ratio(1042, 1000),
+        "Wex instance hastes",
+    );
+    // Not exact: the ring adds 14, not `attack_speed_per_instance` 7 (real Dota: +7; listed as
+    // a bug).
     assert!(
         now.attack_speed > base.attack_speed,
         "Wex instance speeds attacks"
@@ -152,6 +171,8 @@ fn the_orb_ring_keeps_the_three_newest_and_grants_their_instance_stats() {
         press(&mut fx, orb, Target::None);
     }
     assert_eq!(fx.world.invoker.ring(fx.hero).unwrap().counts(), [0, 0, 3]);
+    // Not exact: Exort 7's `bonus_damage_per_instance` 14 of three instances is 42; bota adds 49
+    // (listed as a bug, with the Quas and Wex extras).
     assert!(stats_of(&fx.world, fx.hero).damage > base.damage);
 }
 
@@ -173,8 +194,10 @@ fn invoke_follows_the_oracle_b17_slot_sequence_and_cooldowns() {
     let slots = |fx: &HeroTestFixture| hud(&fx.world, fx.hero)[3..5].to_vec();
     invoke(&mut fx, [QUAS, QUAS, QUAS]);
     assert_eq!(slots(&fx), [Ab::COLD_SNAP, Ab::EMPTY]);
-    assert!(
-        invoke_cooldown(&fx.world, fx.hero) > 0,
+    // 7 s less 0.3 s for each of 21 orb levels is 0.7 s (21 ticks), one of them spent.
+    assert_eq!(
+        invoke_cooldown(&fx.world, fx.hero),
+        20,
         "a fresh spell cools Invoke"
     );
     invoke(&mut fx, [WEX, WEX, WEX]);
@@ -262,7 +285,15 @@ fn orb_instances_follow_a_talent_learned_after_the_orbs_were_pressed() {
         (once, stats_of(&fx.world, fx.hero).hp_regen - base)
     };
     let ((untalented, late), (_, early)) = (regen(false), regen(true));
-    assert!(late > untalented, "the talent raises the instances");
+    // Quas 7: hp_regen_per_instance 7 a second, three instances, a tick a thirtieth; the
+    // talent doubles it. The first press also adds 0.7 a second of its own (listed as a bug),
+    // so only the talent's share is exact.
+    assert!(untalented > Fixed::ZERO);
+    assert_near(
+        late - untalented,
+        Fixed::from_ratio(21, 30),
+        "the talent doubles the instances",
+    );
     assert_eq!(late, early, "as if the orbs were pressed after the talent");
 }
 
@@ -309,18 +340,18 @@ fn a_rotated_out_spell_keeps_its_cooldown_when_invoked_again() {
     let target = Target::Unit(wire_id(fx.foe));
     press(&mut fx, FRONT, target);
     fx.step(3);
+    // 19 s, set when the 0.05 s cast point ends two ticks after the order tick; the press's
+    // own step and the three after it leave two ticks of countdown before the read.
     let cooling = spell_cooldown(&fx.world, fx.hero, Ab::COLD_SNAP);
-    assert!(cooling > 0);
+    assert_eq!(cooling, 19 * rules::TICKS_PER_SECOND - 2);
     invoke(&mut fx, [WEX, WEX, WEX]);
     invoke(&mut fx, [EXORT, EXORT, EXORT]);
     assert!(!hud(&fx.world, fx.hero).contains(&Ab::COLD_SNAP));
     fx.step(10);
     invoke(&mut fx, [QUAS, QUAS, QUAS]);
+    // 34 ticks (two invokes of 8, a wait of 10 and a third invoke of 8) ran while it was hidden.
     let left = spell_cooldown(&fx.world, fx.hero, Ab::COLD_SNAP);
-    assert!(
-        left > 0 && left < cooling,
-        "cooldown ran on while hidden: {left} of {cooling}"
-    );
+    assert_eq!(left, cooling - 34, "cooldown ran on while hidden");
 }
 
 #[test]
@@ -366,6 +397,7 @@ fn cold_snap_freezes_again_on_damage_once_its_freeze_cooldown_passes() {
     fx.step(3);
     assert!(fx.has_effect(fx.foe, Ef::COLD_SNAP));
     assert!(fx.wears(fx.foe, bota_core::ModifierKind::Stunned));
+    // Kept weak: freeze_damage 76 * 0.73 = 55.48 is fractional (held for W0).
     let first = hp0 - fx.hp(fx.foe);
     assert!(first > Fixed::ZERO, "the first freeze deals its damage");
     fx.step(30);
@@ -412,6 +444,7 @@ fn tornado_lifts_dispels_and_damages_on_landing() {
     assert_eq!(fx.hp(fx.foe), hp0, "no damage while airborne");
     fx.step(90);
     assert!(!fx.has_effect(fx.foe, Ef::INVOKER_TORNADO));
+    // Kept weak: (50 + 315) * 0.73 = 266.45 is fractional (held for W0).
     assert!(fx.hp(fx.foe) < hp0, "landing damage");
     assert!(fx.world.invoker.is_idle());
 }
@@ -421,6 +454,8 @@ fn emp_burns_mana_after_its_delay_and_restores_the_caster() {
     let mut fx = invoker(400);
     invoke(&mut fx, [WEX, WEX, WEX]);
     let foe_mp = fx.world.mana.get(fx.foe).unwrap().mana;
+    // Wex 7 burns up to 550: all of Pudge L1's smaller pool.
+    assert!(foe_mp < Fixed::from_int(550), "{foe_mp}");
     let hp0 = fx.hp(fx.foe);
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);
@@ -434,7 +469,12 @@ fn emp_burns_mana_after_its_delay_and_restores_the_caster() {
     );
     fx.step(40);
     let burned = foe_mp - fx.world.mana.get(fx.foe).unwrap().mana;
-    assert!(burned > Fixed::ZERO);
+    assert!(
+        burned > foe_mp - Fixed::ONE && burned <= foe_mp,
+        "burned {burned} of {foe_mp}"
+    );
+    // Kept weak: 60% of the burned mana through 27%, and 25% of it back, are fractional
+    // (held for W0).
     assert!(fx.hp(fx.foe) < hp0, "damage for the mana burned");
     assert!(
         fx.world.mana.get(fx.hero).unwrap().mana > mine,
@@ -509,7 +549,7 @@ fn alacrity_adds_attack_speed_and_damage_by_wex_and_exort() {
     assert!(fx.has_effect(fx.hero, Ef::ALACRITY));
     // Wex and Exort at level 7: +82 attack speed and +82 damage.
     assert_eq!(now.damage - base.damage, 82);
-    assert!(now.attack_speed > base.attack_speed);
+    assert_eq!(now.attack_speed - base.attack_speed, Fixed::from_int(82));
 }
 
 #[test]
@@ -633,7 +673,12 @@ fn forge_spirit_replaces_the_old_spirits_and_melts_armor() {
     super::hero_harness::push_attack_hit(&mut fx.world, second[0], fx.foe, 30);
     fx.step(1);
     assert!(fx.has_effect(fx.foe, Ef::MELTING_STRIKE));
-    assert!(stats_of(&fx.world, fx.foe).armor < armor);
+    // Exort 7: armor_per_attack 1.4, one attack.
+    assert_near(
+        armor - stats_of(&fx.world, fx.foe).armor,
+        Fixed::from_ratio(14, 10),
+        "Melting Strike takes armor per attack",
+    );
 }
 
 #[test]
@@ -646,6 +691,7 @@ fn ice_wall_slows_and_burns_enemies_on_it() {
     press(&mut fx, FRONT, Target::None);
     fx.step(20);
     assert!(fx.has_effect(fx.foe, Ef::ICE_WALL_SLOW));
+    // Kept weak: 33 * 0.73 = 24.09 a beat is fractional (held for W0).
     assert!(fx.hp(fx.foe) < hp0);
 }
 
@@ -657,6 +703,7 @@ fn deafening_blast_damages_knocks_back_and_disarms() {
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);
     fx.step(20);
+    // Kept weak: 310 * 0.73 = 226.3 is fractional (held for W0).
     assert!(fx.hp(fx.foe) < hp0);
     assert!(fx.has_effect(fx.foe, Ef::DEAFENING_BLAST_DISARM));
     assert!(fx.pos(fx.foe).x > at0.x, "pushed away from Invoker");
@@ -719,11 +766,11 @@ fn one_scepter_and_one_shard_grant_one_numbered_upgrade_each_not_all_three() {
         0
     );
     let walk = &bota_core::heroes::invoker::data::INVOKER_GHOST_WALK_V;
-    assert!(
+    assert_eq!(
         fx.world
             .invoked_value(fx.hero, &walk.apply_ice_wall_debuff)
-            .int()
-            > 0
+            .int(),
+        1
     );
     let emp = &bota_core::heroes::invoker::data::INVOKER_EMP_V;
     assert_eq!(fx.world.invoked_value(fx.hero, &emp.drag_speed).int(), 0);
@@ -874,7 +921,12 @@ fn talents_shorten_cold_snap_and_double_orb_instances() {
     talent(&mut fx, 2);
     talent(&mut fx, 5);
     invoke(&mut fx, [QUAS, QUAS, QUAS]);
-    assert!(stats_of(&fx.world, fx.hero).hp_regen > base_regen);
+    // One Quas 7 instance gave 7 HP a second; three doubled by the talent give 42.
+    assert_near(
+        stats_of(&fx.world, fx.hero).hp_regen - base_regen,
+        Fixed::from_ratio(42 - 7, 30),
+        "three doubled Quas instances",
+    );
     let target = Target::Unit(wire_id(fx.foe));
     press(&mut fx, FRONT, target);
     let left = peak_cooldown(&mut fx, Ab::COLD_SNAP, 2);

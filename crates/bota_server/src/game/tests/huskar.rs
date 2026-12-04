@@ -1,10 +1,44 @@
 //! Huskar (`npc_dota_hero_huskar`) Dota 7.42 end-to-end tests.
 
 use bota_core::ModifierKind;
-use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Order, TalentSlot, Target, Vec2};
+use bota_proto::{
+    AbilityId, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, TalentSlot, Target, Vec2,
+};
 
-use super::hero_harness::{HeroTestFixture, give_item_key, grant_scepter, grant_shard, stats_of};
-use crate::game::{Entity, Modifier, World, wire_id};
+use super::hero_harness::{
+    HeroTestFixture, give_item_key, grant_scepter, grant_shard, hits_on, stats_of,
+};
+use crate::game::{Command, Entity, Event, Modifier, World, wire_id};
+
+/// Fixed-point percent arithmetic lands within a few raw units of the exact value.
+#[track_caller]
+fn assert_near(actual: Fixed, expected: Fixed, what: &str) {
+    assert!(
+        (actual.raw - expected.raw).abs() <= 64,
+        "{what}: {} vs expected {} (raw)",
+        actual.raw,
+        expected.raw
+    );
+}
+
+/// Player 0 uses the item in `item_slot`, then `ticks` more are stepped: every event, the use's
+/// own tick included (`HeroTestFixture::use_item` discards them).
+fn item_events(f: &mut HeroTestFixture, item_slot: u8, target: Target, ticks: u32) -> Vec<Event> {
+    let mut events = f.world.advance_trusted(&[Command {
+        slot: SlotId(0),
+        unit: None,
+        order: Order::Use {
+            slot: ItemSlot(item_slot),
+            target,
+        },
+        queue: false,
+        seq: 0,
+    }]);
+    for _ in 0..ticks {
+        events.extend(f.world.advance_trusted(&[]));
+    }
+    events
+}
 
 fn huskar_arena(enemy_offset: i32) -> HeroTestFixture {
     HeroTestFixture::new(HeroId::HUSKAR, enemy_offset)
@@ -62,18 +96,20 @@ fn huskar_base_stats_and_blood_magic_innate_zero_mana_hp_cost_and_ad_decoupling(
     // Give Huskar an item with a mana cost (Dagon) and verify he can use it with 0 mana,
     // paying non-lethal Magical self-damage instead.
     give_item_key(&mut f.world, f.hero, 0, "item_dagon");
-    let hp_before = f.hp(f.hero);
-    let foe_hp_before = f.hp(f.foe);
     assert!(
         !f.world.short_of_mana_for(f.hero, ItemId::DAGON),
         "Blood Magic unit is never short of mana for items"
     );
-    f.use_item(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(5);
-    assert!(
-        f.hp(f.foe) < foe_hp_before,
+    let hp_before = f.hp(f.hero);
+    let foe = wire_id(f.foe);
+    let events = item_events(&mut f, 0, Target::Unit(foe), 5);
+    // Dagon 400 magical against Pudge L1 (27% resistance).
+    assert_eq!(
+        hits_on(&events, f.foe).collect::<Vec<_>>(),
+        [292],
         "Huskar must be able to cast Dagon via Blood Magic"
     );
+    // Kept weak: 120 * 0.72 = 86.4 of self-damage is fractional (held for W0).
     assert!(
         f.hp(f.hero) < hp_before,
         "Blood Magic must convert Dagon's mana cost into self HP loss"
@@ -129,6 +165,7 @@ fn inner_fire_hp_cost_damage_disarm_knockback_bkb_and_l10_talent() {
     f.cast(0, q_slot, Target::None);
     f.step(20);
 
+    // Kept weak: 150 * 0.7275 and 320 * 0.73 are fractional (held for W0).
     assert!(
         f.hp(f.hero) < caster_hp_before,
         "Inner Fire must pay HP cost"
@@ -326,27 +363,33 @@ fn berserkers_blood_missing_hp_scaling_break_l20_talent_and_shard_active() {
     f.world.refresh_stats();
     let low_st = stats_of(&f.world, f.hero);
 
-    assert!(
-        low_st.attack_speed >= full_st.attack_speed + Fixed::from_int(300),
-        "L4 Berserker's Blood at 10% HP must grant ~+320 AS (full={:?}, low={:?})",
-        full_st.attack_speed,
-        low_st.attack_speed
+    assert_eq!(
+        low_st.attack_speed - full_st.attack_speed,
+        Fixed::from_int(320),
+        "L4 Berserker's Blood below 10% HP grants maximum_attack_speed 320"
     );
+    // Base resistance 25 + 0.125 * int 18 = 27.25%; maximum_magic_resist 30% stacks multiplicatively:
+    // 1 - 0.7275 * 0.70 = 49.075%.
+    assert_eq!(full_st.magic_resist_bp, 2725);
     assert!(
-        low_st.magic_resist_bp > full_st.magic_resist_bp + 1500,
-        "L4 Berserker's Blood at 10% HP must grant substantial Magic Resistance"
+        (low_st.magic_resist_bp - 4908).abs() <= 1,
+        "L4 Berserker's Blood below 10% HP: 49.075% resistance, got {} bp",
+        low_st.magic_resist_bp
     );
-    assert!(
-        low_st.hp_regen > full_st.hp_regen,
-        "L4 Berserker's Blood at low HP must grant Strength-% HP regen"
+    // maximum_health_regen 70 is a percent of Strength (22 + 3.4 * 19 at level 20) per second.
+    assert_near(
+        low_st.hp_regen - full_st.hp_regen,
+        Fixed::from_ratio(8660 * 70, 100 * 100 * 30),
+        "L4 Berserker's Blood below 10% HP grants 70% of Strength as HP regen per tick",
     );
 
     // L20 Right talent (`special_bonus_unique_huskar_6`, slot 5): +30% max HP regen.
     grant_talent(&mut f.world, f.hero, 5);
     let talent_st = stats_of(&f.world, f.hero);
-    assert!(
-        talent_st.hp_regen > low_st.hp_regen,
-        "L20 Right talent must increase Berserker's Blood HP regen"
+    assert_near(
+        talent_st.hp_regen - low_st.hp_regen,
+        Fixed::from_ratio(8660 * 30, 100 * 100 * 30),
+        "L20 Right talent adds 30% of Strength as Berserker's Blood HP regen",
     );
 
     // Break disables Berserker's Blood bonuses.
@@ -504,9 +547,12 @@ fn life_break_dispel_leap_bkb_pierce_scepter_taunt_talents_and_teardown() {
         f.has_effect(f.foe, EffectId::HUSKAR_LIFE_BREAK_SLOW),
         "Life Break must apply slow through BKB"
     );
-    assert!(
-        stats_of(&f.world, f.foe).attack_speed < foe_as_before,
-        "Life Break slow must reduce enemy attack speed (-60/-100/-140)"
+    // -140 takes Pudge's 113 below the floor: attack speed stops at its minimum 20 (Liquipedia).
+    assert_eq!(foe_as_before, Fixed::from_int(113));
+    assert_eq!(
+        stats_of(&f.world, f.foe).attack_speed,
+        Fixed::from_int(20),
+        "Life Break L3 `attack_speed` 140 slow floors at the minimum attack speed"
     );
     assert!(
         f.has_effect(f.foe, EffectId::HUSKAR_LIFE_BREAK_TAUNT),

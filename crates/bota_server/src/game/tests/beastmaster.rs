@@ -50,7 +50,7 @@ fn beastmaster_l1_stats_inner_beast_aura_scaling_break_and_talents() {
         fx.has_effect(fx.hero, EffectId::INNER_BEAST),
         "Beastmaster should receive Inner Beast innate aura"
     );
-    let as_l1 = s.attack_speed.to_int();
+    let as_l1 = s.attack_speed;
     let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (125, 40));
     fx.step(2);
     assert!(!fx.has_effect(ally, EffectId::INNER_BEAST));
@@ -58,9 +58,10 @@ fn beastmaster_l1_stats_inner_beast_aura_scaling_break_and_talents() {
     // Level up to 10: Inner Beast scales +3 AS per hero level.
     fx.set_level_and_skills(fx.hero, 10, [1, 1, 1, 0, 1, 1]);
     fx.step(5);
-    let as_l10 = stats_of(&fx.world, fx.hero).attack_speed.to_int();
+    let as_l10 = stats_of(&fx.world, fx.hero).attack_speed;
+    // Nine levels: Inner Beast hero_levelup +3 each (27) and 2.3 agility each at 1 AS (20.7).
     assert!(
-        as_l10 > as_l1 + 20,
+        (as_l10 - as_l1 - Fixed::from_ratio(477, 10)).abs().raw < 64,
         "Inner Beast AS should scale with level: l1={as_l1}, l10={as_l10}"
     );
 
@@ -124,6 +125,8 @@ fn beastmaster_wild_axes_boomerang_trees_amp_shard_bkb_and_l25_cd() {
     fx.cast(0, WILD_AXES, Target::Pos(foe_pos));
     fx.step(60);
 
+    // Kept weak: the two axes' hits interact with the stacking Wild Axes amp debuff
+    // (damage_amp per stack), whose order of application is not fixed by the KV.
     assert!(
         fx.hp(fx.foe) < hp_before,
         "Wild Axes should damage enemy hero"
@@ -217,7 +220,14 @@ fn beastmaster_summon_razorback_boar_poison_and_cap() {
     push_attack_hit(&mut fx.world, boar, fx.foe, 24);
     fx.step(2);
     assert!(fx.has_effect(fx.foe, EffectId::BOAR_POISON));
-    assert!(stats_of(&fx.world, fx.foe).move_speed < ms_before);
+    // KV boar_poison movement_speed at Razorback level 4 = -34 (%) of Pudge's 280 = 184.8.
+    assert_eq!(ms_before, Fixed::from_int(280));
+    assert!(
+        (stats_of(&fx.world, fx.foe).move_speed - Fixed::from_ratio(924, 5))
+            .abs()
+            .raw
+            < 8
+    );
 }
 
 #[test]
@@ -239,6 +249,8 @@ fn beastmaster_summon_raptor_dives_roots_and_cap() {
         .filter(|s| s.owner == fx.hero && s.ability == AbilityId::SUMMON_RAPTOR)
         .count();
     assert_eq!(raptors, 2, "Summon Raptor should spawn 2 Raptors");
+    // Kept weak: dive_damage 190 Magical per dive, but how many dives land and whether the
+    // hero's or raptors' attacks mix into the foe's damage is not fixed by the KV.
     assert!(
         fx.hp(fx.foe) < hp_before,
         "Raptors should dive-bomb nearby enemy"
@@ -341,15 +353,18 @@ fn assert_thunderhide_slam(fx: &mut HeroTestFixture, hide: Entity) {
         queue: false,
         seq: 0,
     }]);
+    // Held for W0: 175 Magical per pulse on a level-30 Pudge (33.525% resistance) = 116.3 each
+    // (fractional); three pulses, 0.3s apart.
     fx.step(10);
     assert!(fx.hp(fx.foe) < foe_hp);
-    assert!(fx.world.mana.get(hide).unwrap().mana.to_int() < 355);
     let first = fx.hp(fx.foe);
     fx.step(9);
     assert!(fx.hp(fx.foe) < first);
     let second = fx.hp(fx.foe);
     fx.step(9);
     assert!(fx.hp(fx.foe) < second);
+    // Kept weak: the creep hero's mana regeneration is not in the data.
+    assert!(fx.world.mana.get(hide).unwrap().mana.to_int() < 355);
     let slow = fx
         .world
         .modifiers
@@ -446,6 +461,8 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
         fx.has_effect(fx.foe, EffectId::STUNNED),
         "Primal Roar must stun through BKB"
     );
+    // Held for W0: damage level 3 = 300 Magical * 0.73 = 219 on the primary; side_damage 300 *
+    // 0.72625 = 217.875 on the Lion (fractional).
     assert!(
         fx.hp(fx.foe) < primary_hp_before,
         "Primal Roar must damage primary through BKB"
@@ -495,6 +512,7 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
         fx.has_effect(fx.hero, EffectId::STUNNED),
         "Lotus Orb must reflect Primal Roar stun back onto Beastmaster"
     );
+    // Held for W0: 300 Magical on level-25 Beastmaster (32.7% resistance) = 201.9 (fractional).
     assert!(
         fx.hp(fx.hero) < bm_hp_before,
         "Lotus Orb must reflect Primal Roar damage back onto Beastmaster"

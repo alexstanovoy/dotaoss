@@ -69,8 +69,9 @@ fn assert_thunder_strike_bkb_damage_without_slow() {
         Modifier::new(ModifierKind::SpellImmunity, None, None, Some(300)),
     );
     f.world.refresh_stats();
-    let bkb_hp = f.hp(f.foe);
     let bkb_ms = f.world.stats.get(f.foe).unwrap().move_speed;
+    // Held for W0: 120 Magical * 0.73 * 0.40 = 35.04 (fractional).
+    let bkb_hp = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
     f.step(10);
     assert!(
@@ -170,15 +171,16 @@ fn glimpse_backtrack_4s_distance_damage_scaling_range_l25_charges_and_bkb() {
     let hp_before = f.hp(f.foe);
     f.cast(0, 1, Target::Unit(wire_id(f.foe)));
     f.step(60);
-    assert!(
-        dist_int(f.pos(f.foe), origin) < 20,
-        "Glimpse must return enemy to their 4s-ago position, got dist {}",
-        dist_int(f.pos(f.foe), origin)
+    assert_eq!(
+        f.pos(f.foe),
+        origin,
+        "Glimpse must return enemy to their 4s-ago position"
     );
+    // Held for W0: 900 units * 35% = 315 capped at max_damage 280 Magical * 0.73 = 204.4.
     let dealt = (hp_before - f.hp(f.foe)).to_int();
     assert!(
         dealt >= 150,
-        "Glimpse over 900u at L4 must deal max_damage (~210 post-MR), got {dealt}"
+        "Glimpse over 900u at L4 must deal max_damage (~204 post-MR), got {dealt}"
     );
 
     // L25R (+2 Glimpse Charges) allows casting twice back-to-back.
@@ -227,10 +229,7 @@ fn glimpse_backtrack_4s_distance_damage_scaling_range_l25_charges_and_bkb() {
     f.world.refresh_stats();
     f.cast(0, 1, Target::Unit(wire_id(f.foe)));
     f.step(60);
-    assert!(
-        dist_int(f.pos(f.foe), p1) < 20,
-        "BKB must block Glimpse teleport"
-    );
+    assert_eq!(f.pos(f.foe), p1, "BKB must block Glimpse teleport");
 }
 
 #[test]
@@ -356,6 +355,7 @@ fn electromagnetic_repulsion_innate_threshold_cooldown_break_and_reset_teardown(
         rules::NOMINAL_BP,
     ));
     f.step(10);
+    // Held for W0: damage_per_int 1.5 * 70.3 intelligence = 105.45 Magical * 0.73 = 76.98.
     assert!(
         f.hp(f.foe) < foe_hp_before,
         "Electromagnetic Repulsion must deal Magical damage on >= 250 damage taken"
@@ -375,8 +375,9 @@ fn electromagnetic_repulsion_innate_threshold_cooldown_break_and_reset_teardown(
         .find(|s| s.id == AbilityId::ELECTROMAGNETIC_REPULSION)
         .unwrap()
         .cooldown;
-    assert!(
-        innate_cd > 0,
+    // KV cooldown 5s = 150 ticks; the hit's tick sets it whole and 9 more ticks ran.
+    assert_eq!(
+        innate_cd, 141,
         "Electromagnetic Repulsion must go on 5s cooldown after triggering"
     );
 
@@ -729,8 +730,9 @@ fn kinetic_field_lets_a_glimpse_teleport_carry_its_prisoner_out() {
         f.step(1);
     }
     assert!(f.world.disruptor.glimpses.is_empty(), "the Glimpse arrives");
-    assert!(
-        dist_int(f.pos(f.foe), outside) < 20,
+    assert_eq!(
+        f.pos(f.foe),
+        outside,
         "Glimpse returns the foe to where it stood four seconds ago"
     );
     f.step(30);
@@ -755,10 +757,7 @@ fn kinetic_field_lets_a_blink_out_and_holds_a_blink_in() {
     let out = center + Vec2::from_ints(900, 0);
     f.use_item(1, blink as u8, Target::Pos(out));
     f.step(3);
-    assert!(
-        dist_int(f.pos(f.foe), out) < 20,
-        "the blink lands at its aim"
-    );
+    assert_eq!(f.pos(f.foe), out, "the blink lands at its aim");
     f.step(20);
     assert!(
         !f.pos(f.foe).within(center, radius),

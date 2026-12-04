@@ -58,7 +58,6 @@ fn viscous_nasal_goo_stacks_armor_slow_linkens_and_cast_range_talent() {
     f.world.refresh_stats();
 
     let armor_before = stats_of(&f.world, f.foe).armor.to_int();
-    let ms_before = stats_of(&f.world, f.foe).move_speed.to_int();
     let q_slot = slot_of(&f.world, f.hero, AbilityId::VISCOUS_NASAL_GOO);
 
     // Cast 1st Nasal Goo (L4: base 4 + 4/stack = -8 armor, base 12% + 12%/stack = -24% slow).
@@ -75,7 +74,8 @@ fn viscous_nasal_goo_stacks_armor_slow_linkens_and_cast_range_talent() {
         8,
         "1 stack at L4 reduces armor by 8"
     );
-    assert!(ms_after_1 < ms_before, "Nasal Goo must slow enemy");
+    // Pudge 280 * (1 - 24%).
+    assert_eq!(ms_after_1, 212, "Nasal Goo must slow enemy");
 
     // Cast 2nd Nasal Goo -> stacks to 2 (-12 armor).
     f.world.refresh_cooldowns(f.hero, false);
@@ -150,7 +150,7 @@ fn quill_spray_stacks_physical_pierces_bkb_and_caps_at_max() {
         "Quill Spray must pierce BKB and deal Physical damage"
     );
 
-    // Second cast deals base + 1 stack (> dmg1).
+    // Second cast deals base + 1 stack (more than the first).
     f.world.refresh_cooldowns(f.hero, false);
     let hp1 = f.hp(f.foe).to_int();
     f.cast(0, w_slot, Target::None);
@@ -436,7 +436,6 @@ fn warpath_stacks_on_casts_and_prickly_amps_rear_damage_and_debuffs() {
 
     // Compare front vs rear Pure hit from Bristleback (at L25, amp = 5% + 12.5% = 17.5%).
     f.world.transform.get_mut(f.hero).expect("t").facing = toward_foe;
-    let hp_front = f.hp(f.foe);
     f.world.hits.push_back(Hit::spell(
         Some(f.hero),
         None,
@@ -445,12 +444,10 @@ fn warpath_stacks_on_casts_and_prickly_amps_rear_damage_and_debuffs() {
         DamageKind::Pure,
         bota_core::rules::NOMINAL_BP,
     ));
-    f.step(1);
-    let front_dealt = hp_front - f.hp(f.foe);
+    let front_dealt = f.step_hits(1, f.foe);
 
     f.world.fill_pools(f.foe);
     f.world.transform.get_mut(f.hero).expect("t").facing = away_from_foe;
-    let hp_rear = f.hp(f.foe);
     f.world.hits.push_back(Hit::spell(
         Some(f.hero),
         None,
@@ -459,11 +456,11 @@ fn warpath_stacks_on_casts_and_prickly_amps_rear_damage_and_debuffs() {
         DamageKind::Pure,
         bota_core::rules::NOMINAL_BP,
     ));
-    f.step(1);
-    let rear_dealt = hp_rear - f.hp(f.foe);
+    let rear_dealt = f.step_hits(1, f.foe);
+    assert_eq!(front_dealt, [100], "a hit in front is not amplified");
     assert!(
-        rear_dealt > front_dealt,
-        "Prickly innate must amplify damage against enemy heroes behind Bristleback ({rear_dealt} vs {front_dealt})"
+        rear_dealt.iter().sum::<i32>() > 100,
+        "Prickly innate must amplify damage against enemy heroes behind Bristleback ({rear_dealt:?})"
     );
 
     // Prickly innate does NOT amplify damage against non-hero creeps.

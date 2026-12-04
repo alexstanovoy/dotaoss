@@ -114,6 +114,7 @@ fn enigma_malefice_procs_dispel_bkb_linkens_lotus_shard_and_l25() {
     );
     f.world.refresh_stats();
 
+    // Held for W0: 100 * 0.73 * 0.40 = 29.2 (fractional).
     let hp_bkb = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
     f.step(15);
@@ -158,11 +159,10 @@ fn enigma_malefice_procs_dispel_bkb_linkens_lotus_shard_and_l25() {
     f.world.abilities.get_mut(f.hero).unwrap().slots[usize::from(q_slot)].cooldown = 0;
     f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
     f.world.refresh_stats();
-    let enigma_hp_before = f.hp(f.hero);
-    f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15);
-    assert!(
-        f.hp(f.hero) < enigma_hp_before,
+    // Level-25 Enigma: intelligence 20 + 3.5 * 24 = 104 -> 25% + 13% = 38% resistance: 100 * 0.62.
+    assert_eq!(
+        f.cast_hits((0, q_slot, Target::Unit(wire_id(f.foe))), 15, f.hero),
+        [62],
         "Lotus Orb must reflect Malefice onto Enigma"
     );
     assert_eq!(
@@ -262,6 +262,7 @@ fn enigma_midnight_pulse_current_hp_dot_bkb_and_l20_radius() {
 
     f.cast(0, e_slot, Target::Pos(foe_pos));
     f.step(65); // ~2 seconds = 4 pulses of 0.5s.
+    // Held for W0: first pulse (20 + 10% of 700 health) * 0.73 = 65.7 (fractional).
     assert!(
         f.hp(f.foe) < hp_before,
         "Midnight Pulse must deal current-HP% Magical DoT through BKB"
@@ -301,13 +302,15 @@ fn enigma_event_horizon_innate_moving_away_slow_break_and_l15_radius() {
     f.world.refresh_stats();
 
     let ms_base = stats_of(&f.world, f.foe).move_speed.to_int();
+    assert_eq!(ms_base, 280);
 
     // Face enemy AWAY from Enigma (+X, since foe is at +350 X).
     f.world.transform.get_mut(f.foe).unwrap().facing = Angle { brads: 0 };
     f.step(3);
     let ms_away = stats_of(&f.world, f.foe).move_speed.to_int();
-    assert!(
-        ms_away < ms_base,
+    // KV speed_bonus 5 + 1 per level at level 15 = 20% of 280.
+    assert_eq!(
+        ms_away, 224,
         "Event Horizon must slow enemy facing away from Enigma ({ms_base} -> {ms_away})"
     );
 
@@ -333,7 +336,7 @@ fn enigma_event_horizon_innate_moving_away_slow_break_and_l15_radius() {
         700,
     );
     f.world.tick_enigma();
-    assert!(stats_of(&f.world, f.foe).move_speed.to_int() < ms_base);
+    assert_eq!(stats_of(&f.world, f.foe).move_speed.to_int(), 224);
 
     // Break disables Event Horizon even when facing away.
     f.world.put_modifier(
@@ -593,17 +596,18 @@ fn malefice_stun_landing_under_avatar_takes_hold_when_avatar_ends() {
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, None),
     );
     f.world.refresh_stats();
-    let hp_before = f.hp(f.foe);
     let q_slot = enigma_slot_index(&f.world, f.hero, AbilityId::MALEFICE);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
+    let mut pulse = Vec::new();
     for _ in 0..30 {
-        if f.hp(f.foe) < hp_before {
+        pulse = f.step_hits(1, f.foe);
+        if !pulse.is_empty() {
             break;
         }
-        f.step(1);
     }
+    // Held for W0: level 1 damage 55 Magical * 0.73 * 0.40 = 16.06 (fractional).
+    assert!(!pulse.is_empty(), "the first pulse deals damage");
     let hp_after_pulse = f.hp(f.foe);
-    assert!(hp_after_pulse < hp_before, "the first pulse deals damage");
     assert!(!f.world.held(f.foe), "Avatar keeps the pulse stun dormant");
 
     // Build 6997: Avatar removed two ticks after the pulse; the stun takes

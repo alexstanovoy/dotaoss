@@ -30,6 +30,9 @@ use crate::game::{
 };
 use crate::local::LocalMatch;
 
+/// What Dota's Ability Draft pays a hero for a talent of an ability it did not draft, per tier.
+const TALENT_FALLBACK_GOLD: [i32; 4] = [250, 500, 750, 1250];
+
 fn projected_abilities(world: &World, unit: crate::game::Entity) -> Vec<AbilityId> {
     world
         .view_full()
@@ -1044,10 +1047,10 @@ fn dota_742_ad_talent_gold_fallback_vs_applicable_talents() {
         let gold_after_foreign = world.seats[0].gold;
         assert_eq!(
             gold_after_foreign - gold_before_foreign,
-            AD_TALENT_GOLD[usize::from(tier)],
+            TALENT_FALLBACK_GOLD[usize::from(tier)],
             "tier {tier} unowned talent ({}) must grant +{} gold",
             axe_keys[usize::from(unowned_slot.0)],
-            AD_TALENT_GOLD[usize::from(tier)]
+            TALENT_FALLBACK_GOLD[usize::from(tier)]
         );
 
         // Seat 1 (native kit) learning the exact same talent slot gets +0 gold because it owns the ability!
@@ -1976,7 +1979,7 @@ fn unlearn_abilities_cheat_does_not_double_award_ad_talent_gold_and_requiem_deat
         assert!(world.learn_talent(axe, slot));
     }
     assert_eq!(AD_TALENT_GOLD, [250, 500, 750, 1250]);
-    let total_bonus: i32 = AD_TALENT_GOLD.iter().sum();
+    let total_bonus: i32 = TALENT_FALLBACK_GOLD.iter().sum();
     assert_eq!(total_bonus, 2750);
     assert_eq!(world.seats[0].gold, start_gold + total_bonus);
 
@@ -1992,7 +1995,7 @@ fn unlearn_abilities_cheat_does_not_double_award_ad_talent_gold_and_requiem_deat
         if !talent_slot_applies_to_abilities(HeroId::AXE, opposite, &foreign_owned) {
             assert_eq!(
                 world.seats[0].gold - gold_before_opp,
-                AD_TALENT_GOLD[usize::from(tier)],
+                TALENT_FALLBACK_GOLD[usize::from(tier)],
                 "opposite-column unowned talent at L27-30 must award tier {tier} fallback gold once"
             );
             opposite_unowned.push(opposite);
@@ -2041,7 +2044,7 @@ fn unlearn_abilities_cheat_does_not_double_award_ad_talent_gold_and_requiem_deat
     assert!(world.learn_talent(reset_axe, chosen_slots[0]));
     assert_eq!(
         world.seats[0].gold - gold_after_reset,
-        AD_TALENT_GOLD[0],
+        TALENT_FALLBACK_GOLD[0],
         "Cheat::ResetHero must clear the seat's talent_gold_paid mask along with resetting gold"
     );
 
@@ -2559,7 +2562,7 @@ fn ad_backtrack_talent_pays_gold_only_without_time_walk() {
         ),
     ];
     let mut world = World::new_ability_draft(&ad_match_config(picks, true), &kits).unwrap();
-    for (index, expected_gold) in [0, AD_TALENT_GOLD[3]].into_iter().enumerate() {
+    for (index, expected_gold) in [0, TALENT_FALLBACK_GOLD[3]].into_iter().enumerate() {
         let hero = world.seats[index].unit.unwrap();
         let foe = world.seats[1 - index].unit.unwrap();
         world.level.insert(hero, Level(25));
@@ -4532,7 +4535,7 @@ fn shadowraze_expansion_keeps_the_familiar_command_inside_the_wire_limit() {
 pub(super) fn lina_ticks_drafted_battle_hunger_and_procs_counter_helix() {
     use crate::game::carriers::Carrier;
     use AbilityId as Ab;
-    use bota_core::{ModifierKind, ability_rank_value, rules};
+    use bota_core::ModifierKind;
 
     let mut fixture = HeroTestFixture::draft(
         HeroId::LINA,
@@ -4571,11 +4574,19 @@ pub(super) fn lina_ticks_drafted_battle_hunger_and_procs_counter_helix() {
     )));
 
     let before = fixture.hp(foe);
-    for _ in 0..ability_rank_value(&rules::COUNTER_HELIX_TRIGGER_ATTACKS, 3) {
+    // axe_counter_helix `trigger_attacks` 4 at the fourth rank: one helix of `damage` 160 (pure).
+    for _ in 0..4 {
         super::hero_harness::push_attack_hit(&mut fixture.world, foe, lina, 1);
     }
     fixture.step(1);
-    assert!((before - fixture.hp(foe)).to_int() > 100);
+    // At least the helix less one tick of the foe's regeneration; a Battle Hunger tick may land
+    // on top, which is why this is a floor.
+    let regen = fixture.world.stats.get(foe).unwrap().hp_regen;
+    assert!(
+        before - fixture.hp(foe) >= bota_proto::Fixed::from_int(160) - regen,
+        "the helix takes 160: {:?}",
+        before - fixture.hp(foe)
+    );
     assert!(
         fixture
             .world
