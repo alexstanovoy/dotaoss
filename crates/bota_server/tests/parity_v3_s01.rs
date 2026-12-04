@@ -878,7 +878,6 @@ fn rocket_barrage_target_draws_leave_a_separate_fights_hit_order_unchanged() {
 }
 
 #[test]
-#[ignore = "pv3 RED: un-ignored by its fix wave (w1204/pv3/FINAL_PLAN.md)"]
 fn onslaught_knocks_back_an_allied_hero_in_its_path() {
     let mut game = Match::new(
         &[

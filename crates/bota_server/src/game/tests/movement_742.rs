@@ -350,11 +350,14 @@ fn pudge_meat_hook_lands_victim_50u_in_front_of_cast_point() {
         }
     }
     assert!(saw_hook, "Meat Hook must launch and return");
+    // `HOOK_LANDING_OFFSET` is the simulator's own constant (not in the KV), asserted until the
+    // real server measures where Dota drops the victim.
     let landed = fx.world.pos(fx.foe).unwrap();
-    let dist = dist_units(cast_pos, landed);
-    assert!(
-        (dist - i64::from(rules::HOOK_LANDING_OFFSET)).abs() <= 4,
-        "hooked victim must land ~50u in front of cast_pos, got {dist}u"
+    super::forced_motion::assert_covered(
+        cast_pos,
+        landed,
+        rules::HOOK_LANDING_OFFSET,
+        "hooked victim on the tick the hook lets go",
     );
     assert!(
         landed.x > cast_pos.x,

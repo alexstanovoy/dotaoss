@@ -477,15 +477,31 @@ fn crystal_clone_shard_slide_during_channel_and_shatter_frostbite() {
     assert!(f.world.has_freezing_field(f.hero));
 
     f.cast(0, 3, Target::Pos(start + Vec2::from_ints(0, 500)));
-    f.step(12);
+    assert_eq!(
+        f.world.crystal_maiden.clone_hops.len(),
+        1,
+        "the cast must start one slide"
+    );
+    let mut stepped = 0;
+    while !f.world.crystal_maiden.clone_hops.is_empty() && stepped < 12 {
+        f.step(1);
+        stepped += 1;
+    }
+    assert!(
+        f.world.crystal_maiden.clone_hops.is_empty(),
+        "the slide ends within 12 ticks"
+    );
     // Freezing Field channel is NOT interrupted by Crystal Clone (IGNORE_CHANNEL).
     assert!(f.world.has_freezing_field(f.hero));
-    // CM slid ~275 units north.
-    let slid = (f.world.pos(f.hero).unwrap().y - start.y).to_int();
-    assert!(
-        (250..=280).contains(&slid),
-        "expected ~275 slide, got {slid}"
+    // `hop_distance` 275 is the whole of the slide; the statue she leaves under her does not ease
+    // her along.
+    super::forced_motion::assert_covered(
+        start,
+        f.world.pos(f.hero).unwrap(),
+        275,
+        "Crystal Clone slide",
     );
+    f.step(12 - stepped);
 
     // Clone statue exists with 150 HP at start; destroying it with CM's own Crystal Nova shatters
     // and Frostbites nearby foe.

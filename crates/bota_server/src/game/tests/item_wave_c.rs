@@ -2418,16 +2418,11 @@ fn nullifier_does_not_purge_during_bkb_and_cuts_friendly_force_staff() {
     world2.refresh_sight();
     assert!(world2.use_item(c2, n2, Target::Unit(wire_id(v2)), &mut events));
     step_ticks(&mut world2, 12);
-    let before = world2.pos(v2).unwrap();
     assert!(world2.use_item(a2, f2, Target::Unit(wire_id(v2)), &mut events));
-    step_ticks(&mut world2, 20);
-    // Not exact: `push_length` 600 less the Nullifier's `knockback_reduction` 60% is 240 (real
-    // Dota moves it 240); bota moves it 254 (listed as a bug).
-    let moved = (world2.pos(v2).unwrap().x - before.x).to_int().abs();
-    assert!(
-        (220..=260).contains(&moved),
-        "friendly Force Staff under Nullifier must move ~240 units (got {moved})"
-    );
+    // `push_length` 600 less the Nullifier's `knockback_reduction` 60% is 240, the whole of the
+    // push: the unit lands on that spot, and nothing eases it before the push is over.
+    let (from, to) = super::forced_motion::run_forced_motion(&mut world2, v2, None);
+    super::forced_motion::assert_covered(from, to, 240, "friendly Force Staff under Nullifier");
 }
 
 #[test]

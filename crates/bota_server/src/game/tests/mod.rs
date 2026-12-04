@@ -70,6 +70,7 @@ mod faceless_void;
 mod feast;
 mod fiend;
 mod fillers;
+mod forced_motion;
 mod forest_paths;
 mod furion;
 mod ghost;

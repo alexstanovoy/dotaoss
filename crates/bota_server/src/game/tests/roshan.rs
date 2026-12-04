@@ -1811,11 +1811,13 @@ fn migrating_roshan_grabs_then_throws_a_hero_and_applies_magic_before_pure_landi
         }
         grabbed |= world.is_channelling(boss) && world.held(hero);
         if pure {
-            let dist_sq = world.pos(hero).expect("landing").distance_squared(start);
-            assert!(
-                dist_sq > bota_core::rules::units(1140).squared_raw()
-                    && dist_sq < bota_core::rules::units(1160).squared_raw(),
-                "live 7.42 Grab & Throw lands at 1150u"
+            // `roshan_grab_and_throw` `max_knockback_distance` 1500 (7.38: "THROW DISTANCE"): the
+            // unobstructed throw covers all of it.
+            super::forced_motion::assert_covered(
+                start,
+                world.pos(hero).expect("landing"),
+                1500,
+                "Roshan's throw",
             );
             let stun = world
                 .modifiers

@@ -90,16 +90,10 @@ fn solid_core_halves_force_staff_knockback_distance() {
         SlotId(1),
         bota_proto::ItemId::FORCE_STAFF,
     );
-    let start_pos = f.world.pos(f.hero).unwrap();
     f.use_item_on(1, 0, f.hero);
-    f.step(25);
-    let end_pos = f.world.pos(f.hero).unwrap();
-    let pushed = bota_core::isqrt64((end_pos - start_pos).length_squared()) as i32 / Fixed::ONE.raw;
-    // Force Staff pushes 600u base -> Solid Core 50% reduces it to ~300u.
-    assert!(
-        (240..=360).contains(&pushed),
-        "Solid Core must halve Force Staff push distance (~300u), got {pushed}u"
-    );
+    // `push_length` 600 at Solid Core's 50% knockback reduction is 300, the whole of the push.
+    let (from, to) = super::forced_motion::run_forced_motion(&mut f.world, f.hero, None);
+    super::forced_motion::assert_covered(from, to, 300, "Force Staff on Magnus under Solid Core");
 }
 
 #[test]
