@@ -422,3 +422,122 @@ fn arena_scripts_read_hero_animation_activity() {
     let summary = play_with_activity_profiles(&options, [reads, pack(WALK)]).unwrap();
     assert_eq!(summary.deterministic["radiant"]["callback_failures"], 0);
 }
+
+// Dota 7.42a conformance of whole Workshop teams: every seat of a team shares the team's session here, as in Dota.
+// Each pack asserts what the game's own dedicated server showed to the same Lua; an assertion failure is a callback failure.
+
+/// Plays both teams with `script` as `bot_generic` for `ticks` and returns the callback failures of (Radiant, Dire).
+fn conformance_failures(script: &[u8], ticks: u32) -> (Value, Value) {
+    let options = Options {
+        selection: HeroSelection::Fixed,
+        max_ticks: ticks,
+        ..Options::default()
+    };
+    let summary = play(&options, [pack(script), pack(script)]).unwrap();
+    (
+        summary.deterministic["radiant"]["callback_failures"].clone(),
+        summary.deterministic["dire"]["callback_failures"].clone(),
+    )
+}
+
+#[test]
+fn town_portal_of_every_seat_channels_and_teleports_the_hero() {
+    // Dota: a lone Action_UseAbilityOnLocation of the opening Town Portal Scroll at the seat's tier-1 mid tower channels
+    // and puts the hero beside the tower, whichever seat of the team casts it. Five scrolls read at once to one tower
+    // channel one after another for longer (Dota's repeated-teleport penalty), the last of them 6.5 s, so the landing
+    // is read after 10 s.
+    let script = b"
+        local frame, cast, start = 0, nil, nil
+        function Think()
+            frame = frame + 1
+            local bot = GetBot()
+            local tower = GetTower(GetTeam(), TOWER_MID_1)
+            if cast == nil and DotaTime() >= 10 then
+                cast = frame
+                start = bot:GetLocation()
+                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), tower:GetLocation())
+            elseif cast and frame == cast + 10 then
+                assert(bot:IsChanneling(), 'seat ' .. bot:GetPlayerID() .. ' stopped channelling its Town Portal')
+            elseif cast and frame == cast + 300 then
+                assert(GetUnitToUnitDistance(bot, tower) < 600, 'seat ' .. bot:GetPlayerID() .. ' never arrived: ' .. GetUnitToUnitDistance(bot, tower))
+            end
+        end
+    ";
+    let (radiant, dire) = conformance_failures(script, 3400);
+    assert_eq!((radiant, dire), (Value::from(0), Value::from(0)));
+}
+
+#[test]
+fn current_active_ability_during_a_town_portal_channel_does_not_raise() {
+    // Dota answers GetCurrentActiveAbility() of a hero channelling its Town Portal Scroll without an error. The first seat
+    // channels its Town Portal to the end here as well, so only the read is under test.
+    let script = b"
+        local frame, cast = 0, nil
+        function Think()
+            frame = frame + 1
+            local bot = GetBot()
+            if bot:GetPlayerID() ~= 0 and bot:GetPlayerID() ~= 5 then return end
+            if cast == nil and DotaTime() >= 10 then
+                cast = frame
+                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), GetTower(GetTeam(), TOWER_MID_1):GetLocation())
+            elseif cast and frame > cast and frame <= cast + 60 then
+                assert(bot:IsChanneling(), 'the first seat channels its Town Portal')
+                local ok, err = pcall(function() return bot:GetCurrentActiveAbility() end)
+                assert(ok, 'GetCurrentActiveAbility raised during the channel: ' .. tostring(err))
+            end
+        end
+    ";
+    let (radiant, dire) = conformance_failures(script, 3100);
+    assert_eq!((radiant, dire), (Value::from(0), Value::from(0)));
+}
+
+#[test]
+fn town_portal_scroll_stays_in_its_slot_until_the_hero_arrives() {
+    // Dota (run probe5): while a hero channelled its opening Town Portal Scroll, slot 15 still held item_tpscroll with
+    // one charge and its 80 s cooldown running; the slot emptied once the hero stood at the tower.
+    let script = b"
+        local frame, cast = 0, nil
+        function Think()
+            frame = frame + 1
+            local bot = GetBot()
+            if bot:GetPlayerID() ~= 0 and bot:GetPlayerID() ~= 5 then return end
+            if cast == nil and DotaTime() >= 10 then
+                cast = frame
+                bot:Action_UseAbilityOnLocation(bot:GetItemInSlot(15), GetTower(GetTeam(), TOWER_MID_1):GetLocation())
+            elseif cast and frame > cast and bot:IsChanneling() then
+                local scroll = bot:GetItemInSlot(15)
+                assert(scroll ~= nil and scroll:GetName() == 'item_tpscroll', 'the channelled scroll left slot 15')
+                assert(scroll:GetCurrentCharges() == 1, 'the channelled scroll lost its charge')
+            end
+        end
+    ";
+    let (radiant, dire) = conformance_failures(script, 3100);
+    assert_eq!((radiant, dire), (Value::from(0), Value::from(0)));
+}
+
+#[test]
+fn move_queued_behind_a_town_portal_waits_for_the_teleport() {
+    // Dota (run probe5): ActionQueue_UseAbilityOnLocation(Town Portal) then ActionQueue_MoveToLocation(tower + 300):
+    // the action type read MOVE_TO a frame later and IDLE the frame after, the hero channelled for 3 s, landed at the
+    // tower and only then walked the queued move.
+    let script = b"
+        local frame, cast = 0, nil
+        function Think()
+            frame = frame + 1
+            local bot = GetBot()
+            if bot:GetPlayerID() ~= 0 and bot:GetPlayerID() ~= 5 then return end
+            local tower = GetTower(GetTeam(), TOWER_MID_1)
+            if cast == nil and DotaTime() >= 10 then
+                cast = frame
+                bot:ActionQueue_UseAbilityOnLocation(bot:GetItemInSlot(15), tower:GetLocation())
+                bot:ActionQueue_MoveToLocation(tower:GetLocation() + Vector(300, 0, 0))
+            elseif cast and frame == cast + 30 then
+                assert(bot:IsChanneling(), 'the queued move broke the Town Portal channel')
+            elseif cast and frame == cast + 150 then
+                assert(GetUnitToUnitDistance(bot, tower) < 700, 'the hero never teleported: ' .. GetUnitToUnitDistance(bot, tower))
+            end
+        end
+    ";
+    let (radiant, dire) = conformance_failures(script, 3300);
+    assert_eq!((radiant, dire), (Value::from(0), Value::from(0)));
+}
