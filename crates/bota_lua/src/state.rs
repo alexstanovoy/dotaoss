@@ -39,6 +39,9 @@ pub(crate) struct Player {
     pub last_seen: Option<(u32, bota_proto::Vec2)>,
     pub statistics: Option<UnitStatistics>,
     pub unit: Option<EntityId>,
+    /// The seat's courier and where it was last seen, kept while it lies dead: a courier is the same unit when it
+    /// stands again. Own side only.
+    pub courier: Option<(EntityId, bota_proto::Vec2)>,
     pub gold: Option<i32>,
     pub net_worth: Option<i32>,
     pub kit: Option<Kit>,
@@ -321,6 +324,10 @@ fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::Playe
             None
         },
         unit,
+        courier: own
+            .then(|| session.courier_of(player.slot))
+            .flatten()
+            .and_then(|id| Some((id, session.known(id)?.0.pos))),
         gold: own.then_some(player.gold).flatten(),
         net_worth: own.then_some(player.current_net_worth).flatten(),
         kit: own.then(|| player.kit.clone()).flatten(),
@@ -807,7 +814,7 @@ impl State {
             .filter(|player| player.team == self.team && self.is_declared_bot(player.slot))
     }
 
-    /// A receiver this seat may ask about: a body or player of its own team, or any body in view.
+    /// A receiver this seat may ask about: a body, player or courier of its own team, or any body in view.
     /// The reference refuses the rest ("cannot be seen"). O(units + players): callers have paid.
     pub fn askable(&self, id: EntityId) -> bool {
         self.known_unit(id)
@@ -815,6 +822,19 @@ impl State {
             || self
                 .player(id)
                 .is_some_and(|player| player.team == self.team)
+            || self.ally_courier_last_seen(id).is_some()
+    }
+
+    /// Where an allied courier was last seen: it leaves the view while it lies dead, yet the unit lives on and stands
+    /// again, as an allied hero's does.
+    fn ally_courier_last_seen(&self, id: EntityId) -> Option<bota_proto::Vec2> {
+        self.snapshot
+            .as_ref()?
+            .players
+            .iter()
+            .filter(|player| player.team == self.team)
+            .find_map(|player| player.courier.filter(|&(courier, _)| courier == id))
+            .map(|(_, pos)| pos)
     }
 
     /// Counts a call the reference rejects with a logged error, or one the seat cannot answer.
@@ -830,11 +850,14 @@ impl State {
 
     /// Last received own-hero body position survives respawn waits; foreign memory does not.
     pub fn position(&self, id: EntityId) -> Option<bota_proto::Vec2> {
-        self.unit(id).map(|unit| unit.pos).or_else(|| {
-            self.player(id)
-                .filter(|player| player.team == self.team)
-                .and_then(|player| player.last_seen.map(|(_, position)| position))
-        })
+        self.unit(id)
+            .map(|unit| unit.pos)
+            .or_else(|| {
+                self.player(id)
+                    .filter(|player| player.team == self.team)
+                    .and_then(|player| player.last_seen.map(|(_, position)| position))
+            })
+            .or_else(|| self.ally_courier_last_seen(id))
     }
 
     /// Position of a unit, gating out non-askable (FoW-hidden enemy) bodies in Workshop mode.
