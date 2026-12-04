@@ -613,7 +613,7 @@ fn shopping_during_aegis_reincarnation_keeps_the_purchase_in_stash_after_return(
             item: ItemId::TANGO,
         },
     );
-    assert!(world.seats[0].gold < before, "the purchase succeeded");
+    assert_eq!(before - world.seats[0].gold, 90, "a Tango costs 90");
     assert!(
         world.seats[0]
             .stash

@@ -33,14 +33,18 @@ fn a_courier_brought_down_comes_back_in_its_own_time() {
         Some(courier),
         "the same courier lies dead"
     );
-    assert!(world.seats[0].courier_left > 0, "and a wait has started");
+    assert_eq!(
+        world.seats[0].courier_left,
+        50 * rules::TICKS_PER_SECOND - 1,
+        "and the wait has started: 45 s and 5 a level"
+    );
     assert_eq!(world.pos(courier), None, "standing nowhere");
     assert_eq!(
         world.validate_order(SlotId(0), Some(wire_id(courier)), &deliver),
         Err(RejectReason::HeroDead),
         "a dead courier takes no order"
     );
-    run(&mut world, rules::courier_respawn_ticks(1));
+    run(&mut world, 50 * rules::TICKS_PER_SECOND);
     let back = world.seats[0].courier.expect("it came back");
     assert_eq!(back, courier, "the same courier, as Dota's");
     assert_eq!(world.errand.get(back), Some(&Errand::None));
@@ -236,8 +240,8 @@ fn a_courier_at_its_spawn_reaches_the_stash_itself() {
 #[test]
 fn courier_auxiliary_casts_keep_delivery_tracking_a_moving_owner() {
     for (slot, ability, cooldown) in [
-        (2, AbilityId::BURST, rules::COURIER_BURST_COOLDOWN),
-        (4, AbilityId::SHIELD, rules::COURIER_SHIELD_COOLDOWN),
+        (2, AbilityId::BURST, 120 * rules::TICKS_PER_SECOND),
+        (4, AbilityId::SHIELD, 200 * rules::TICKS_PER_SECOND),
     ] {
         let (mut world, hero, _) = courier_on_delivery();
         let courier = raise_owner(&mut world, rules::COURIER_SHIELD_LEVEL);
@@ -270,7 +274,7 @@ fn courier_auxiliary_casts_keep_delivery_tracking_a_moving_owner() {
         let stats = world.stats.get(courier).expect("settled");
         if ability == AbilityId::BURST {
             // Fountain Rejuvenation enforces a 550 minimum speed without capping Speed Burst.
-            assert_eq!(speed, Fixed::from_int(rules::COURIER_FOUNTAIN_SPEED));
+            assert_eq!(speed, Fixed::from_int(550));
             assert!(
                 stats.move_speed > speed,
                 "Speed Burst must exceed the 550 fountain floor (got {:?})",
@@ -434,7 +438,7 @@ fn a_shielded_courier_takes_nothing() {
     assert!(world.courier_shield(courier));
     world.step();
     world.set_target(creep, courier);
-    run(&mut world, rules::COURIER_SHIELD_TICKS - 1);
+    run(&mut world, 2 * rules::TICKS_PER_SECOND - 1);
     assert_eq!(
         world.health.get(courier).map(|health| health.hp),
         Some(full),
@@ -465,10 +469,9 @@ fn a_courier_falls_to_one_melee_hero_swing_two_ranged_hero_missiles_or_tower_sho
         (&bota_core::FOUNTAIN, 2),
     ] {
         let (mut world, courier, by) = a_courier_and(attacker);
-        assert_eq!(rules::COURIER_HP, 8);
         assert_eq!(
             world.stats.get(courier).map(|stats| stats.max_hp),
-            Some(Fixed::from_int(rules::COURIER_HP)),
+            Some(Fixed::from_int(8)),
             "two pips of health"
         );
         assert_eq!(
@@ -572,7 +575,7 @@ fn a_courier_a_seat_sends_its_ranged_hero_at_shows_two_pips_and_loses_one_a_miss
         let unit = shown(world, Some(Team::Radiant), courier);
         (unit.hp, unit.max_hp)
     };
-    let full = rules::COURIER_HP;
+    let full: i32 = 8;
     assert_eq!(health(&world), (full, full), "two pips of health shown");
     attack_click(&mut world, courier);
     let mut shown_after = Vec::new();
@@ -619,7 +622,7 @@ fn a_courier_keeps_its_load_through_death() {
         1,
         "the load stays aboard the fallen courier"
     );
-    run(&mut world, rules::courier_respawn_ticks(1) + 2);
+    run(&mut world, 50 * rules::TICKS_PER_SECOND + 2);
     let back = world.seats[0].courier.expect("stands again");
     assert_eq!(back, courier, "the same courier");
     assert_eq!(held(&world, back), 1, "with its load");
@@ -1009,7 +1012,7 @@ fn a_burst_adds_half_the_pace_and_no_slow_takes_from_it_while_it_holds() {
         pace(&world) > Some(rules::MAX_MOVE_SPEED),
         "past 550: a courier's pace knows no upper limit"
     );
-    run(&mut world, rules::COURIER_BURST_TICKS);
+    run(&mut world, 6 * rules::TICKS_PER_SECOND);
     assert_eq!(
         pace(&world),
         Some(380 * 70 / 100),
@@ -1066,17 +1069,13 @@ fn a_courier_in_its_fountains_rejuvenation_takes_nothing_and_is_hit_again_once_i
         "shown invulnerable by its fountain"
     );
     swing(&mut world);
-    assert_eq!(
-        hp(&world),
-        Some(Fixed::from_int(rules::COURIER_HP)),
-        "nothing lands"
-    );
+    assert_eq!(hp(&world), Some(Fixed::from_int(8)), "nothing lands");
     world.transform.get_mut(courier).expect("standing").pos = rules::DEMO_LANE_CORNERS[0];
     run(&mut world, rules::FOUNTAIN_HEAL_LINGER_TICKS + 1);
     swing(&mut world);
     assert_eq!(
         hp(&world),
-        Some(Fixed::from_int(rules::COURIER_HP - 1)),
+        Some(Fixed::from_int(7)),
         "out of the aura once it has lingered, a blow lands"
     );
 }
@@ -1098,11 +1097,7 @@ fn a_courier_moves_at_550_in_its_fountains_rejuvenation_and_3_s_after_it_leaves(
             .get(courier)
             .map(|stats| stats.move_speed.to_int())
     };
-    assert_eq!(
-        pace(&world),
-        Some(rules::COURIER_FOUNTAIN_SPEED),
-        "at its fountain"
-    );
+    assert_eq!(pace(&world), Some(550), "at its fountain");
     let from = world.pos(courier).expect("standing");
     let away = from + Vec2::from_ints(2000, 0);
     advance_validated(
@@ -1121,17 +1116,9 @@ fn a_courier_moves_at_550_in_its_fountains_rejuvenation_and_3_s_after_it_leaves(
     );
     world.transform.get_mut(courier).expect("standing").pos = rules::DEMO_LANE_CORNERS[0];
     run(&mut world, rules::FOUNTAIN_HEAL_LINGER_TICKS - 1);
-    assert_eq!(
-        pace(&world),
-        Some(rules::COURIER_FOUNTAIN_SPEED),
-        "while it lingers"
-    );
+    assert_eq!(pace(&world), Some(550), "while it lingers");
     run(&mut world, 2);
-    assert_eq!(
-        pace(&world),
-        Some(rules::COURIER_MOVE_SPEED),
-        "then its own"
-    );
+    assert_eq!(pace(&world), Some(290), "then its own");
 }
 
 fn courier_with_mixed_lock_cargo() -> (World, Entity, Entity) {
@@ -1613,7 +1600,7 @@ fn dead_courier_respawn_wait_is_own_side_only_and_clears_on_respawn() {
 
     let rad_after = snapshot_in(streams[0].clone());
     let dire_after = snapshot_in(streams[1].clone());
-    let initial_left = rules::courier_respawn_ticks(1) - 1;
+    let initial_left = 50 * rules::TICKS_PER_SECOND - 1;
     assert_eq!(
         rad_after.players[0].courier_respawn_left,
         Some(initial_left),
@@ -1783,7 +1770,7 @@ fn teammate_sees_allied_courier_respawn_countdown_while_enemies_do_not() {
     world.bury(vec![(courier, Some(killer))], &mut Vec::new());
     world.step();
 
-    let expected = rules::courier_respawn_ticks(1) - 1;
+    let expected = 50 * rules::TICKS_PER_SECOND - 1;
     let rad_view = world.view(Team::Radiant);
     let dire_view = world.view(Team::Dire);
     assert_eq!(rad_view.players[0].courier_respawn_left, Some(expected));

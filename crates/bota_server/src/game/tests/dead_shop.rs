@@ -3,7 +3,6 @@
 //! was bought since the fall sells back; and what the body carried sells at
 //! the full price no more.
 
-use bota_core::item_def;
 use bota_proto::{EventKind, ItemId, ItemSlot, Order, RejectReason, SlotId, Target};
 
 use crate::game::{BAG_SLOTS, Entity, World};
@@ -55,11 +54,9 @@ fn a_dead_heros_purchases_enter_its_inventory_with_carried_parts_counting() {
             slot: SlotId(0),
             item: ItemId::POWER_TREADS,
         }));
-    let boots = item_def(ItemId::BOOTS).expect("boots").cost;
-    let treads = item_def(ItemId::POWER_TREADS).expect("treads").cost;
     assert_eq!(
         gold - world.seats[0].gold,
-        treads - boots,
+        1400 - 500,
         "the carried boots are not bought again"
     );
     // The parts bought build with the body's boots at once (Dota: the stash
@@ -128,7 +125,7 @@ fn while_the_hero_lies_dead_only_what_was_bought_since_it_fell_sells_back() {
         },
     );
     let paid = before - world.seats[0].gold;
-    assert!(paid > 0);
+    assert_eq!(paid, 90, "a Tango costs 90");
     let at = world
         .inventory
         .get(hero)
@@ -412,7 +409,11 @@ fn a_local_matchs_dead_seat_sells_through_its_courier_only_what_it_bought_since_
         "bought during the death"
     );
     assert!(local.world().seats[0].stash.slots[1].is_none(), "sold");
-    assert!(local.world().seats[0].gold > gold, "and paid for");
+    assert_eq!(
+        local.world().seats[0].gold - gold,
+        90,
+        "and paid for at the full price of a Tango"
+    );
     let gold = local.world().seats[0].gold;
     assert_eq!(
         local_order(&mut local, 4, Some(courier), sell(BAG_SLOTS)),

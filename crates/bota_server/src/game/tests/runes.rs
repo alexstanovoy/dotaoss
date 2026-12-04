@@ -937,7 +937,11 @@ fn a_haste_rune_sets_the_speed_to_550_for_22_seconds_and_nothing_slows_below_it(
     );
     run(&mut world, 22 * rules::TICKS_PER_SECOND);
     assert!(!carries(&world, taker, ModifierKind::RuneHaste));
-    assert!(world.stats.get(taker).expect("stats").move_speed.to_int() < 550);
+    assert_eq!(
+        world.stats.get(taker).expect("stats").move_speed.to_int(),
+        305,
+        "Shadow Fiend's own speed once the rune ends"
+    );
 }
 
 #[test]
@@ -961,13 +965,14 @@ fn an_arcane_rune_cuts_cooldowns_a_quarter_and_mana_costs_thirty_percent() {
     let (mut world, taker) = rune_under_hero(&radiant_and_dire(), RuneKind::Arcane);
     world.settle();
     let base = world.mana_cost_of_raze(taker);
+    assert_eq!(base, 75, "shadowraze AbilityManaCost");
     world.step();
     world.settle();
     let stats = *world.stats.get(taker).expect("stats");
-    assert_eq!(stats.cooldown_rate_bp, rules::NOMINAL_BP - 2_500);
-    assert_eq!(stats.mana_cost_rate_bp, rules::NOMINAL_BP - 3_000);
+    assert_eq!(stats.cooldown_rate_bp, 7_500);
+    assert_eq!(stats.mana_cost_rate_bp, 7_000);
     let cut = world.mana_cost_of_raze(taker);
-    assert_eq!(cut, base * 7 / 10, "a raze costs 70 percent of its mana");
+    assert_eq!(cut, 52, "a raze costs 70 percent of its 75 mana, 52.5 down");
     run(&mut world, 50 * rules::TICKS_PER_SECOND);
     assert!(!carries(&world, taker, ModifierKind::RuneArcane));
     assert_eq!(world.mana_cost_of_raze(taker), base);
@@ -1479,10 +1484,7 @@ fn an_illusion_rune_makes_two_illusions_that_deal_35_percent_and_take_300_percen
         assert_eq!(world.team.get(illusion), Some(&Team::Radiant));
         assert!(world.wears_illusion(illusion));
         let stats = world.stats.get(illusion).expect("stats");
-        assert_eq!(
-            stats.physical_amp_bp,
-            rules::NOMINAL_BP * 3_500 / rules::NOMINAL_BP
-        );
+        assert_eq!(stats.physical_amp_bp, 3_500);
         assert_eq!(stats.damage_taken_bp, 30_000);
         assert_ne!(
             world.pos(illusion),

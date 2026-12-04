@@ -174,7 +174,7 @@ fn spirit_vessel_enemy_percent_drain_and_restoration_reduction() {
     world.health.get_mut(d).expect("d hp").hp = Fixed::from_int(1500);
 
     let rest_before = world.stats.get(d).expect("d stats").restoration_bp;
-    assert_eq!(rest_before, rules::NOMINAL_BP);
+    assert_eq!(rest_before, 10_000);
 
     advance_validated(
         &mut world,
@@ -212,8 +212,8 @@ fn holy_locket_periodic_recharge_and_ally_cast_with_heal_amp() {
 
     // Passive +10% outgoing heal amp on carrier (does not alter self restoration/regen).
     let r1_stats = *world.stats.get(r1).expect("r1 stats");
-    assert_eq!(r1_stats.outgoing_heal_bp, rules::NOMINAL_BP + 1000);
-    assert_eq!(r1_stats.restoration_bp, rules::NOMINAL_BP);
+    assert_eq!(r1_stats.outgoing_heal_bp, 11_000);
+    assert_eq!(r1_stats.restoration_bp, 10_000);
 
     // Step 10 seconds (300 ticks) -> periodic +1 charge (1 -> 2).
     for _ in 0..(10 * rules::TICKS_PER_SECOND) {
@@ -261,7 +261,11 @@ fn holy_locket_periodic_recharge_and_ally_cast_with_heal_amp() {
         .get(r1)
         .and_then(|b| b.slots[0])
         .map_or(0, |s| s.cooldown);
-    assert!(cd > 0, "Holy Locket must enter use_cooldown (13s)");
+    assert_eq!(
+        cd,
+        13 * rules::TICKS_PER_SECOND,
+        "Holy Locket must enter use_cooldown (13s)"
+    );
 }
 
 #[test]
@@ -297,9 +301,11 @@ fn phylactery_unit_target_spell_proc_and_cooldown() {
         .get(r)
         .and_then(|b| b.slots[0])
         .map_or(0, |s| s.cooldown);
-    assert!(
-        cd >= 7 * rules::TICKS_PER_SECOND,
-        "Phylactery must enter 8s cooldown, got {cd} ticks"
+    // 8 s, whole as Hex (cast point 0) resolves on the order's tick, a tick of countdown since.
+    assert_eq!(
+        cd,
+        8 * rules::TICKS_PER_SECOND - 1,
+        "Phylactery must enter 8s cooldown"
     );
 }
 
@@ -341,7 +347,8 @@ fn bloodslinger_reusable_cooldown_and_decaying_slow() {
         .get(r)
         .and_then(|b| b.slots[0])
         .map_or(0, |s| s.cooldown);
-    assert!(cd > 25 * rules::TICKS_PER_SECOND, "30s cooldown active");
+    // 30 s whole when the 0.2 s cast point (6 ticks) resolved, 19 ticks before.
+    assert_eq!(cd, 30 * rules::TICKS_PER_SECOND - 19, "30s cooldown active");
     assert_eq!(
         bota_core::item_def(ItemId::BLOODSLINGER)
             .unwrap()
@@ -509,8 +516,9 @@ fn consecrated_wraps_barrier_absorption_ms_burst_and_recharge() {
         "Consecrated Wraps speed buff must be granted on gaining a charge"
     );
     let ms_boosted = world.stats.get(r).expect("r stats").move_speed.to_int();
-    assert!(
-        ms_boosted >= ms_base + 40,
+    // `movement_speed_pct_on_stack_gain` 15: 305 * 1.15 = 350.75.
+    assert_eq!(
+        ms_boosted, 350,
         "15% MS burst must apply on charge gain: base {ms_base}, boosted {ms_boosted}"
     );
 }

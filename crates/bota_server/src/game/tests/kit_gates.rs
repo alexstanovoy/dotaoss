@@ -123,7 +123,10 @@ fn treant_eye_charges_restore_on_drafted_body_without_natures_guise() {
         .world
         .remaining_charges(f.hero, Ab::EYES_IN_THE_FOREST)
         .expect("Eyes in the Forest charge pool");
-    assert!(max_charges >= 2);
+    assert_eq!(
+        max_charges, 2,
+        "AbilityCharges of treant_eyes_in_the_forest"
+    );
     for _ in 0..max_charges {
         assert!(
             f.world
@@ -157,7 +160,8 @@ fn treant_eye_charges_restore_on_drafted_body_without_natures_guise() {
         .expect("Eyes in the Forest ability slot");
     let (charges, restore_ticks) = f.world.project_ability_charges(f.hero, &slot);
     assert_eq!(charges, 1);
-    assert!(restore_ticks > 0);
+    // AbilityChargeRestoreTime is 135 s; the clock is already running for the missing charge.
+    assert!(restore_ticks > 0 && restore_ticks <= 135 * 30);
 }
 
 #[test]

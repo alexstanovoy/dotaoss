@@ -353,7 +353,7 @@ fn a_grenade_never_takes_its_throwers_last_point_and_misses_what_stands_outside(
 }
 
 #[test]
-fn a_side_buys_two_grenades_then_one_more_every_three_minutes() {
+fn a_side_buys_two_grenades_then_one_more_every_two_and_a_half_minutes() {
     let (mut world, hero) = a_hero_with_gold(5000);
     let grenade = ItemId::BLOOD_GRENADE;
     let shelf = |world: &World, team: Team| {
@@ -378,7 +378,11 @@ fn a_side_buys_two_grenades_then_one_more_every_three_minutes() {
     );
     reject_purchase_without_mutation(&mut world, hero, grenade, RejectReason::OutOfStock);
     let (_, _, wait) = shelf(&world, Team::Radiant).expect("a shelf");
-    assert!(wait > 0 && wait < 180 * rules::TICKS_PER_SECOND);
+    // ItemStockTime 150: the shelf started below its max, so its timer has run since the start.
+    assert!(
+        wait > 0 && wait <= 150 * rules::TICKS_PER_SECOND,
+        "the next grenade is at most 150 seconds away, not {wait} ticks"
+    );
     assert!(
         world
             .view(Team::Radiant)

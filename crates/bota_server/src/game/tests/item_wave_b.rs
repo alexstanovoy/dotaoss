@@ -2,7 +2,7 @@
 //! Dagon 1–5, Eye of Skadi, Desolator, Mage Slayer, Witch Blade, Parasma,
 //! Hydra's Breath, Diffusal Blade, Disperser, and Echo Sabre.
 
-use bota_core::{ModifierKind, item_def, mitigate, rules};
+use bota_core::{ModifierKind, item_def, rules};
 use bota_proto::{
     DamageKind, EffectId, EventKind, Fixed, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team,
     Vec2,
@@ -135,8 +135,8 @@ fn dagon_tiers_scale_damage_stats_cast_range_and_kill_illusions() {
     // Disarm hero during vision settle so auto-attack does not alter victim HP before Dagon cast.
     put_on(&mut world, hero, ModifierKind::Disarmed, 60);
     world.settle();
-    let mr = world.stats.get(victim).expect("stats").magic_resist_bp;
-    let expected = mitigate(800, DamageKind::Magical, Fixed::ZERO, mr);
+    // 800 through a level-1 Shadow Fiend's 27% magic resistance (25% + 16 int * 0.125%).
+    let expected = 584;
     // Damage caster first so we verify 75% post-mitigation spell lifesteal heal + EventKind::Healed.
     world.health.get_mut(hero).expect("hp").hp = Fixed::from_int(100);
     let mut dagon_dmg = None;
@@ -171,12 +171,12 @@ fn dagon_tiers_scale_damage_stats_cast_range_and_kill_illusions() {
         dagon_heal, None,
         "Dagon 5 has no innate spell lifesteal in Dota 7.42"
     );
-    assert!(
+    assert_eq!(
         world.inventory.get(hero).expect("bag").slots[0]
             .expect("dagon")
-            .cooldown
-            > 0,
-        "Dagon 5 enters cooldown after cast"
+            .cooldown,
+        15 * rules::TICKS_PER_SECOND - 15,
+        "Dagon 5 enters its 15 s cooldown on the cast, 15 ticks ago"
     );
 
     // Reset cooldown and verify instant illusion kill.
@@ -227,15 +227,19 @@ fn skadi_pierces_spell_immunity_and_applies_ms_as_and_restoration_cut() {
         "Skadi pierces spell immunity"
     );
     let st = world.stats.get(victim).expect("stats");
-    assert!(st.move_speed < ms_before, "Skadi slows movement speed");
+    // `cold_slow_ranged` -40 on a ranged carrier's target, to the rounding of Fixed.
+    assert!(
+        (st.move_speed - ms_before.mul_ratio(60, 100)).raw.abs() <= 2,
+        "Skadi slows movement speed by 40%: {:?} of {ms_before:?}",
+        st.move_speed
+    );
     assert_eq!(
         st.attack_speed,
         as_before * Fixed::from_ratio(75, 100),
         "Skadi reduces total attack speed by 25%"
     );
     assert_eq!(
-        st.restoration_bp,
-        rules::NOMINAL_BP / 2,
+        st.restoration_bp, 5_000,
         "Skadi cuts healing/restoration by 50%"
     );
 }
@@ -339,7 +343,7 @@ fn mage_slayer_reduces_outgoing_spell_damage_and_deals_lethal_dps() {
         .get(victim)
         .expect("stats")
         .spell_damage_amp_bp(DamageKind::Magical);
-    assert_eq!(amp_before, rules::NOMINAL_BP);
+    assert_eq!(amp_before, 10_000);
 
     step_until_attack_lands(&mut world, hero, victim);
     world.step();
@@ -351,8 +355,7 @@ fn mage_slayer_reduces_outgoing_spell_damage_and_deals_lethal_dps() {
         .expect("stats")
         .spell_damage_amp_bp(DamageKind::Magical);
     assert_eq!(
-        amp_after,
-        rules::NOMINAL_BP - 4000,
+        amp_after, 6_000,
         "Mage Slayer cuts outgoing spell damage by 40%"
     );
 
@@ -974,10 +977,8 @@ fn disperser_enemy_cast_dispels_the_wearers_debuffs_and_gives_it_the_speed_packa
                 .copied()
         })
         .expect("the wearer's Suppress buff");
-    let duration = item_def(ItemId::DISPERSER)
-        .expect("disperser")
-        .value_ticks("ally_effect_duration");
-    assert_eq!(buff.ticks_total, Some(duration));
+    // `ally_effect_duration` 4.
+    assert_eq!(buff.ticks_total, Some(4 * rules::TICKS_PER_SECOND));
 }
 
 #[test]
@@ -985,11 +986,8 @@ fn disperser_buff_leaves_its_wearer_slowable_through_its_slow_resistance() {
     let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::DISPERSER]);
     use_item_slot_on(&mut world, 0, Target::Unit(wire_id(hero)));
     world.settle();
-    let slow_resist = item_def(ItemId::DISPERSER)
-        .expect("disperser")
-        .value_int("slow_resist");
     let stats = world.stats.get(hero).expect("stats");
-    assert_eq!(stats.slow_resist_bp, slow_resist * 100);
+    assert_eq!(stats.slow_resist_bp, 4_000, "`slow_resist` 40");
     let hasted = stats.move_speed;
     let slow = bota_core::StatDelta {
         move_speed_pct: -50,
@@ -1078,11 +1076,10 @@ fn ether_blast_ignores_the_targets_attributes() {
 
 #[test]
 fn ether_blast_adds_the_casters_attributes_amplified_by_its_ethereal_vulnerability() {
-    let def = item_def(ethereal_blade()).expect("blade");
-    let vulnerability = 100 - def.value_int("ethereal_damage_bonus");
+    // `blast_stat_multiplier` 1.0 of 100 agility, and 30% more (`ethereal_damage_bonus` -30).
     assert_eq!(
         ether_blast_on_a_creep(100, 0) - ether_blast_on_a_creep(0, 0),
-        100 * vulnerability / 100
+        130
     );
 }
 

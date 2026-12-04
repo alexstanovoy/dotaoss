@@ -217,8 +217,8 @@ fn a_hero_in_a_pool_plucks_a_lotus_in_one_and_a_half_seconds_and_the_next_in_les
     }
     assert_eq!(
         times,
-        PLUCK_TICKS.to_vec(),
-        "1.5, 1.05, 0.74, 0.51, 0.36 and 0.3 seconds"
+        [45, 32, 22, 15, 11, 9],
+        "1.5, 1.05, 0.74, 0.51, 0.36 and 0.3 seconds, in ticks"
     );
     // Six healing lotuses fold, three and three, into two great ones that
     // fold into a greater one.
@@ -237,7 +237,7 @@ fn leaving_a_pool_ends_the_row_so_the_next_lotus_takes_as_long_as_the_first() {
     for _ in 0..(PLUCK_TICKS[0] + PLUCK_TICKS[1] + 6) {
         world.step();
     }
-    assert!(held(&world, pool).1 <= 4, "two plucked in a row");
+    assert_eq!(held(&world, pool).1, 4, "two plucked in a row");
     place(&mut world, plucker, Vec2::from_ints(9000, 9000));
     run(&mut world, 3);
     let before = held(&world, pool).1;

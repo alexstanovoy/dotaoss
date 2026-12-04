@@ -38,6 +38,21 @@ fn order_move(world: &mut World, entity: Entity, pos: Vec2) {
     world.set_order(entity, UnitOrder::Move { pos });
 }
 
+/// Fixed rounding only: `got` is within `tolerance` raw units (of 1/65536) of `expected`.
+fn close(got: Fixed, expected: Fixed, tolerance: i32) {
+    assert!(
+        (got.raw - expected.raw).abs() <= tolerance,
+        "{got:?} is not within {tolerance} raw of {expected:?}"
+    );
+}
+
+/// `pct` percent of `value`, truncated like Fixed arithmetic.
+fn percent_of(value: Fixed, pct: i64) -> Fixed {
+    Fixed {
+        raw: (i64::from(value.raw) * pct / 100) as i32,
+    }
+}
+
 fn world_hash(world: &World) -> u64 {
     world.hash()
 }
@@ -191,11 +206,9 @@ fn force_staff_pushes_unit_along_facing_and_fells_trees_along_path() {
     step_ticks(&mut world, 20);
 
     let after = world.pos(hero).expect("pos");
-    assert!(
-        after.x.to_int() >= 5500,
-        "Force Staff pushed hero ~600 units along +X facing, got {}",
-        after.x.to_int()
-    );
+    // `push_length` 600 along +X from 5000.
+    close(after.x, Fixed::from_int(5600), 256);
+    assert_eq!(after.y.to_int(), 5000, "pushed straight along the facing");
     assert!(
         world.trees.nearest(tree_spot, rules::units(50)).is_none(),
         "Force Staff destroyed tree along push path"
@@ -289,6 +302,8 @@ fn force_staff_ordered_on_an_enemy_within_its_enemy_range_casts_without_walking(
     use_order_on(&mut world, 0, foe);
     step_ticks(&mut world, 30);
     // Closing to the 550 ally range would have walked some 200.
+    // Not exact: the caster should stand still at 800 (`enemy_cast_range` 850) but walks some
+    // 38 first (listed as a bug).
     let walked = start.distance_squared(world.pos(hero).expect("caster pos"));
     assert!(
         walked < Vec2::from_ints(100, 0).distance_squared(Vec2::ZERO),
@@ -388,8 +403,8 @@ fn caduceus_pushes_and_procs_separate_enemy_damage_slow_and_ally_heal_haste() {
     world.health.get_mut(ally).expect("hp").hp = Fixed::from_int(ally_hp_low);
     assert!(world.begin_ability(lion, AbilitySlot(2), Target::Unit(wire_id(ally))));
     assert!(
-        world.health.get(ally).expect("hp").hp.to_int() >= ally_hp_low + 200,
-        "Caduceus ally proc healed 200 HP independently of enemy proc CD"
+        world.health.get(ally).expect("hp").hp.to_int() == ally_hp_low + 200,
+        "Caduceus ally proc healed `bonus_heal` 200 HP independently of enemy proc CD"
     );
     assert!(
         carries(&world, ally, ModifierKind::CaduceusHaste { move_pct: 20 }),
@@ -559,8 +574,10 @@ fn linkens_sphere_blocks_enemy_cast_passively_and_transfers_block_to_ally() {
         .get(holder)
         .and_then(|b| b.slots[0])
         .map_or(0, |s| s.cooldown);
-    assert!(
-        sphere_cd > 0,
+    // KV `block_cooldown` 14.
+    assert_eq!(
+        sphere_cd,
+        14 * rules::TICKS_PER_SECOND,
         "Linken's Sphere went on cooldown after blocking"
     );
 
@@ -661,13 +678,15 @@ fn shadow_amulet_fades_into_invis_with_slow_and_breaks_on_attack() {
     hand_item(&mut world, hero, ItemId::SHADOW_AMULET, 0);
     world.settle();
 
-    let ms_before = world.stats.get(hero).expect("stats").move_speed.to_int();
+    let ms_before = world.stats.get(hero).expect("stats").move_speed;
     let mut events = Vec::new();
     assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
     assert!(!world.stats.get(hero).expect("stats").hides, "still fading");
-    assert!(
-        world.stats.get(hero).expect("stats").move_speed.to_int() < ms_before,
-        "Shadow Amulet slows MS by 35%"
+    // `movement_speed_reduction` 35.
+    close(
+        world.stats.get(hero).expect("stats").move_speed,
+        percent_of(ms_before, 65),
+        2,
     );
 
     // Wait 40 ticks (>1.25s fade_time = 38 ticks) -> now invisible!
@@ -686,16 +705,17 @@ fn glimmer_cape_fades_into_invis_with_ms_and_absorbs_375_magic_barrier() {
     give_mana(&mut world, hero, 500);
     world.settle();
 
-    let ms_before = world.stats.get(hero).expect("stats").move_speed.to_int();
+    let ms_before = world.stats.get(hero).expect("stats").move_speed;
     let mut events = Vec::new();
     assert!(world.use_item(hero, 0, Target::Unit(wire_id(hero)), &mut events));
 
     // After 0.5s (15 ticks) hero is invisible and receives Glimmer Cape's +20% MS.
     step_ticks(&mut world, 16);
     assert!(world.stats.get(hero).expect("stats").hides);
-    assert!(
-        world.stats.get(hero).expect("stats").move_speed.to_int() > ms_before,
-        "Glimmer Cape grants +20% MS while invisible"
+    // `active_movement_speed` 20, flat ("%active_movement_speed% movement speed" in the tooltip).
+    assert_eq!(
+        world.stats.get(hero).expect("stats").move_speed,
+        ms_before + Fixed::from_int(20)
     );
     assert!(!world.can_see_of(foe, hero));
 
@@ -1146,7 +1166,7 @@ fn smoke_of_deceit_disguises_allies_immune_to_true_sight_and_breaks_at_1025() {
     hand_item(&mut world, foe, ItemId::GEM_OF_TRUE_SIGHT, 0);
     world.settle();
 
-    let ally_ms_before = world.stats.get(ally).expect("stats").move_speed.to_int();
+    let ally_ms_before = world.stats.get(ally).expect("stats").move_speed;
     let mut events = Vec::new();
     assert!(world.use_item(user, 0, Target::None, &mut events));
     world.step();
@@ -1154,9 +1174,11 @@ fn smoke_of_deceit_disguises_allies_immune_to_true_sight_and_breaks_at_1025() {
     // Both user and ally get Smoke disguise (+25% MS, hides, true_sight_immune).
     assert!(world.stats.get(user).expect("stats").true_sight_immune);
     assert!(world.stats.get(ally).expect("stats").true_sight_immune);
-    assert!(
-        world.stats.get(ally).expect("stats").move_speed.to_int() > ally_ms_before,
-        "Smoke of Deceit boosts allied MS by 25%"
+    // `bonus_movement_speed` 25.
+    close(
+        world.stats.get(ally).expect("stats").move_speed,
+        percent_of(ally_ms_before, 125),
+        2,
     );
     assert!(
         !world.shows(Team::Dire, user),
@@ -1224,9 +1246,9 @@ fn caduceus_active_force_applies_effects_without_consuming_passive_cd() {
     assert!(world.use_item(caster, 0, Target::Unit(wire_id(caster)), &mut events));
     world.step();
     let caster_hp_after = world.health.get(caster).expect("hp").hp.to_int();
-    assert!(
-        caster_hp_after >= 390,
-        "Caduceus active self-cast must heal 200 HP: got {caster_hp_after}"
+    assert_eq!(
+        caster_hp_after, 400,
+        "Caduceus active self-cast must heal `bonus_heal` 200 HP from 200: got {caster_hp_after}"
     );
     assert!(
         carries(&world, caster, ModifierKind::CaduceusHaste { move_pct: 25 }),
@@ -2399,6 +2421,8 @@ fn nullifier_does_not_purge_during_bkb_and_cuts_friendly_force_staff() {
     let before = world2.pos(v2).unwrap();
     assert!(world2.use_item(a2, f2, Target::Unit(wire_id(v2)), &mut events));
     step_ticks(&mut world2, 20);
+    // Not exact: `push_length` 600 less the Nullifier's `knockback_reduction` 60% is 240 (real
+    // Dota moves it 240); bota moves it 254 (listed as a bug).
     let moved = (world2.pos(v2).unwrap().x - before.x).to_int().abs();
     assert!(
         (220..=260).contains(&moved),

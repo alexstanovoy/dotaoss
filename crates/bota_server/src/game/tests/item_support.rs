@@ -12,20 +12,18 @@ use crate::game::{Command, Entity, Event, Modifier, Place, Stats, World, wire_id
 fn id(key: &str) -> ItemId {
     item_by_key(key).unwrap()
 }
-fn src(key: &str, val: &str) -> bota_core::Dec {
-    item_def(id(key)).unwrap().value(val).unwrap()[0]
+/// A regeneration of `hundredths` of a point a second, as it lands on one tick.
+fn regen_tick(hundredths: i32) -> Fixed {
+    Fixed::from_ratio(hundredths, 100 * rules::TICKS_PER_SECOND as i32)
 }
-fn src_i(key: &str, val: &str) -> i32 {
-    src(key, val).int()
-}
-fn src_ticks(key: &str, val: &str) -> u32 {
-    src(key, val).secs().ticks()
-}
-fn regen_tick(key: &str, val: &str) -> Fixed {
-    Fixed::from_ratio(
-        src(key, val).hundredths(),
-        100 * rules::TICKS_PER_SECOND as i32,
-    )
+/// The `AbilityCooldown` of the item in ticks (KV: Mekansm 50, Pipe 50, Guardian Greaves 45).
+fn cooldown_ticks(key: &str) -> u32 {
+    let seconds = match key {
+        "item_mekansm" | "item_pipe" => 50,
+        "item_guardian_greaves" => 45,
+        _ => panic!("no cooldown known for {key}"),
+    };
+    seconds * rules::TICKS_PER_SECOND
 }
 fn pt(x: i32, y: i32) -> Vec2 {
     Vec2::from_ints(x, y)
@@ -320,9 +318,19 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_stop_in_backpack() {
     let mut a = Arena::new();
     let (before, enemy) = (a.stats(1).hp_regen, a.stats(2).hp_regen);
     a.give(0, "item_headdress");
-    assert!(a.stats(1).hp_regen > before && a.stats(2).hp_regen == enemy);
+    // `aura_health_regen` 2.0 a second.
+    assert_near(
+        (a.stats(1).hp_regen.raw - before.raw).into(),
+        regen_tick(200).raw.into(),
+        2,
+    );
+    assert_eq!(a.stats(2).hp_regen, enemy);
     a.teleport(1, pt(12000, 9000));
-    assert!(a.stats(1).hp_regen > before);
+    assert_near(
+        (a.stats(1).hp_regen.raw - before.raw).into(),
+        regen_tick(200).raw.into(),
+        2,
+    );
     a.step(rules::AURA_LINGER_TICKS + 1);
     assert_eq!(a.stats(1).hp_regen, before);
 
@@ -332,9 +340,7 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_stop_in_backpack() {
     let shared = b.stats(1).mana_regen;
     assert_near(
         (shared.raw - before.raw).into(),
-        regen_tick("item_ring_of_basilius", "aura_mana_regen")
-            .raw
-            .into(),
+        regen_tick(100).raw.into(),
         2,
     );
     b.give(0, "item_ring_of_basilius");
@@ -346,10 +352,7 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_stop_in_backpack() {
     let mut c = Arena::new();
     let (before, enemy) = (c.stats(1).armor, c.stats(2).armor);
     c.give(0, "item_buckler");
-    assert_eq!(
-        c.stats(1).armor - before,
-        Fixed::from_int(src_i("item_buckler", "bonus_aoe_armor"))
-    );
+    assert_eq!(c.stats(1).armor - before, Fixed::from_int(1));
     assert_eq!(c.stats(2).armor, enemy);
     c.swap(0, 0, 6);
     c.step(rules::AURA_LINGER_TICKS + 1);
@@ -371,9 +374,9 @@ fn assault_emits_allied_and_enemy_auras_on_heroes_and_towers() {
     );
 
     a.give(0, "item_assault");
-    let pos_ar = Fixed::from_int(src_i("item_assault", "aura_positive_armor"));
-    let neg_ar = Fixed::from_int(src_i("item_assault", "aura_negative_armor"));
-    let pos_as = Fixed::from_int(src_i("item_assault", "aura_attack_speed"));
+    let pos_ar = Fixed::from_int(5);
+    let neg_ar = Fixed::from_int(-5);
+    let pos_as = Fixed::from_int(30);
     assert_eq!(
         (
             a.stats(1).armor - ally_ar,
@@ -401,19 +404,15 @@ fn passive_aura_expands_and_contracts_with_aoe_bonus_item() {
     let mut a = Arena::new();
     let base = a.stats(1).hp_regen;
     a.give(0, "item_headdress");
-    a.teleport(
-        1,
-        a.pos(0)
-            + pt(
-                src_i("item_headdress", "aura_radius")
-                    + src_i("item_shivas_guard", "bonus_aoe") / 2,
-                0,
-            ),
-    );
+    a.teleport(1, a.pos(0) + pt(1200 + 60 / 2, 0));
     a.step(rules::AURA_LINGER_TICKS + 1);
     assert_eq!(a.stats(1).hp_regen, base);
     a.give(0, "item_shivas_guard");
-    assert!(a.stats(1).hp_regen > base);
+    assert_near(
+        (a.stats(1).hp_regen.raw - base.raw).into(),
+        regen_tick(200).raw.into(),
+        2,
+    );
     a.swap(0, 1, 6);
     a.step(rules::AURA_LINGER_TICKS + 1);
     assert_eq!(a.stats(1).hp_regen, base);
@@ -428,8 +427,7 @@ fn mekansm_arcane_boots_and_greaves_restoration_rules() {
     a.set_pools(1, 25, 100);
     a.set_pools(2, 25, 100);
     a.use_first(0);
-    let exp = src_i("item_mekansm", "heal_amount");
-    assert_eq!(a.mended(1), [(exp, 0)], "an ally mended by heal_amount");
+    assert_eq!(a.mended(1), [(250, 0)], "an ally mended by heal_amount");
     assert_eq!(a.mended(2), [], "an enemy not at all");
     a.set_pools(1, 25, 100);
     a.use_first(1);
@@ -441,10 +439,9 @@ fn mekansm_arcane_boots_and_greaves_restoration_rules() {
         b.set_pools(s, 100, 0);
     }
     b.use_first(0);
-    let exp = src_i("item_arcane_boots", "replenish_amount");
     assert_eq!(
         b.mended(1),
-        [(0, exp)],
+        [(0, 150)],
         "an ally replenished by replenish_amount"
     );
     assert_eq!(b.mended(2), [], "an enemy not at all");
@@ -458,10 +455,12 @@ fn mekansm_arcane_boots_and_greaves_restoration_rules() {
     c.set_pools(1, 10, 0);
     c.step(1);
     assert_eq!(c.stats(0).hp_regen, c.stats(1).hp_regen);
-    let (hp, mana) = (c.hp(1), c.mana(1));
     c.use_first(0);
-    assert!(c.hp(1) - hp >= src_i("item_guardian_greaves", "replenish_health"));
-    assert!(c.mana(1) - mana >= src_i("item_guardian_greaves", "replenish_mana") - 1);
+    assert_eq!(
+        c.mended(1),
+        [(325, 200)],
+        "replenish_health and replenish_mana"
+    );
 
     for key in ["item_mekansm", "item_arcane_boots", "item_guardian_greaves"] {
         let mut d = Arena::new();
@@ -483,10 +482,7 @@ fn guardian_greaves_carry_their_bonus_mana() {
     let mut a = Arena::new();
     a.give(0, "item_guardian_greaves");
     a.step(1);
-    assert_eq!(
-        (a.stats(0).max_mana - a.stats(1).max_mana).to_int(),
-        src_i("item_guardian_greaves", "bonus_mana")
-    );
+    assert_eq!((a.stats(0).max_mana - a.stats(1).max_mana).to_int(), 150);
 }
 
 #[test]
@@ -498,9 +494,12 @@ fn greaves_restore_mana_during_mekansm_health_lockout_and_self_dispel_shiva() {
     a.set_pools(0, 25, 0);
     a.use_first(1);
     let (hp, mana) = a.healed(a.heroes[0], "item_guardian_greaves").unwrap();
-    assert!(
-        hp == 0 && mana > 0 && a.mana(0) > src_i("item_guardian_greaves", "replenish_mana") - 2
+    assert_eq!(
+        (hp, mana),
+        (0, 200),
+        "the Mekansm lockout keeps the health off, `replenish_mana` still comes"
     );
+    assert!(a.mana(0) >= 200);
 
     let mut b = Arena::new();
     b.give(0, "item_guardian_greaves");
@@ -537,8 +536,7 @@ fn shared_recovery_lockout_uses_prior_casters_cooldown() {
         a.set_pools(0, 25, 100);
         a.use_first(0);
         let cast_at = a.world.tick;
-        let cd =
-            |k, r: u32| item_def(id(k)).unwrap().cooldown * r / 10_000 - rules::TICKS_PER_SECOND;
+        let cd = |k, r: u32| cooldown_ticks(k) * r / 10_000 - rules::TICKS_PER_SECOND;
         let (prior, next) = (cd(first, r1 as u32), cd(second, r2 as u32));
         let probe = (prior + next) / 2;
         a.set_pools(0, 25, 100);
@@ -561,7 +559,7 @@ fn receiver_cooldown_timers_visibility_persistence_and_death_clear() {
         let def = item_def(id(key)).unwrap();
         assert_eq!(
             a.effect(1, def.modifiers[idx].effect).unwrap().ticks_left,
-            Some(def.cooldown - rules::TICKS_PER_SECOND)
+            Some(cooldown_ticks(key) - rules::TICKS_PER_SECOND)
         );
     }
 
@@ -579,7 +577,7 @@ fn receiver_cooldown_timers_visibility_persistence_and_death_clear() {
     let def = item_def(id("item_pipe")).unwrap();
     let barrier = def.modifiers[1].effect;
     a.use_first(0);
-    a.step(def.cooldown / 2 - rules::TICKS_PER_SECOND - 2);
+    a.step(cooldown_ticks("item_pipe") / 2 - rules::TICKS_PER_SECOND - 2);
     assert!(!a.has_effect(0, barrier));
     a.use_first(1);
     assert!(!a.has_effect(0, barrier));
@@ -599,7 +597,7 @@ fn receiver_cooldown_timers_visibility_persistence_and_death_clear() {
         d.set_pools(0, 25, 100);
         d.use_first(1);
         if key == "item_mekansm" {
-            assert!(d.healed(d.heroes[0], key).is_some_and(|(hp, _)| hp > 0));
+            assert_eq!(d.healed(d.heroes[0], key), Some((250, 0)));
         } else {
             assert!(d.has_effect(0, item_def(id(key)).unwrap().modifiers[1].effect));
         }
@@ -615,7 +613,7 @@ fn pipe_barrier_mitigates_magic_ignores_physical_and_protects_towers() {
     a.use_first(0);
     let bid = item_def(id("item_pipe")).unwrap().modifiers[1].effect;
     let full = a.stacks(1, bid).unwrap();
-    assert_eq!(full, src_i("item_pipe", "barrier_block") as u32);
+    assert_eq!(full, 425, "barrier_block");
 
     let hp = a.hp(1);
     a.damage(1, Target::None, 100, DamageKind::Magical);
@@ -656,12 +654,14 @@ fn drums_and_bearing_endurance_slow_immunity_shared_families_and_cooldown() {
     );
     let (ms, as_) = (a.stats(1).move_speed, a.stats(1).attack_speed);
     a.use_first(0);
-    assert_eq!(
-        a.stats(1).attack_speed - as_,
-        Fixed::from_int(src_i("item_ancient_janggo", "bonus_attack_speed_pct"))
+    assert_eq!(a.stats(1).attack_speed - as_, Fixed::from_int(35));
+    // `bonus_movement_speed_pct` 13 of the pace it had.
+    assert_near(
+        a.stats(1).move_speed.raw.into(),
+        i64::from(ms.raw) * 113 / 100,
+        1,
     );
-    assert!(a.stats(1).move_speed > ms);
-    a.step(src_ticks("item_ancient_janggo", "duration") + 1);
+    a.step(6 * rules::TICKS_PER_SECOND + 1);
     assert_eq!((a.stats(1).attack_speed, a.stats(1).move_speed), (as_, ms));
 
     let mut b = Arena::new();
@@ -669,9 +669,7 @@ fn drums_and_bearing_endurance_slow_immunity_shared_families_and_cooldown() {
     b.give(0, "item_boots_of_bearing");
     assert_near(
         (b.stats(1).hp_regen.raw - regen.raw).into(),
-        regen_tick("item_boots_of_bearing", "aura_health_regen")
-            .raw
-            .into(),
+        regen_tick(250).raw.into(),
         2,
     );
     b.give(2, "item_shivas_guard");
@@ -682,11 +680,8 @@ fn drums_and_bearing_endurance_slow_immunity_shared_families_and_cooldown() {
     b.use_first(0);
     let immune = b.stats(1).move_speed;
     assert!(immune > slowed);
-    assert_eq!(
-        b.stats(1).attack_speed - as_,
-        Fixed::from_int(src_i("item_boots_of_bearing", "bonus_attack_speed_pct"))
-    );
-    b.step(src_ticks("item_boots_of_bearing", "bonus_ms_duration"));
+    assert_eq!(b.stats(1).attack_speed - as_, Fixed::from_int(50));
+    b.step(45);
     assert!(b.stats(1).move_speed < immune && b.stats(1).move_speed > slowed);
 
     let mut c = Arena::new();
@@ -695,35 +690,27 @@ fn drums_and_bearing_endurance_slow_immunity_shared_families_and_cooldown() {
     c.give(1, "item_boots_of_bearing");
     assert_eq!(c.stats(0).move_speed, aura_ms);
     let as_ = c.stats(0).attack_speed;
-    let pct_ms =
-        |k| i64::from(aura_ms.raw) * i64::from(100 + src_i(k, "bonus_movement_speed_pct")) / 100;
+    let pct_ms = |pct: i64| i64::from(aura_ms.raw) * (100 + pct) / 100;
     c.use_first(0);
-    assert_near(
-        c.stats(0).move_speed.raw.into(),
-        pct_ms("item_ancient_janggo"),
-        1,
-    );
+    assert_near(c.stats(0).move_speed.raw.into(), pct_ms(13), 1);
     c.use_first(1);
-    assert_near(
-        c.stats(0).move_speed.raw.into(),
-        pct_ms("item_boots_of_bearing"),
-        1,
-    );
-    assert_eq!(
-        c.stats(0).attack_speed - as_,
-        Fixed::from_int(src_i("item_boots_of_bearing", "bonus_attack_speed_pct"))
-    );
+    assert_near(c.stats(0).move_speed.raw.into(), pct_ms(15), 1);
+    assert_eq!(c.stats(0).attack_speed - as_, Fixed::from_int(50));
 
     let mut d = Arena::new();
     d.give(0, "item_ancient_janggo");
     d.give(0, "item_boots_of_bearing");
     d.use_first(0);
-    assert!(
-        d.item_cd(0, 1) > 0 && d.try_order(0, None, use_ord(1)) == vec![RejectReason::OnCooldown]
+    // The shared `janggo` cooldown starts at the used item's: Drums 45 s.
+    assert_eq!(d.item_cd(0, 1), 45 * rules::TICKS_PER_SECOND);
+    assert_eq!(
+        d.try_order(0, None, use_ord(1)),
+        vec![RejectReason::OnCooldown]
     );
     d.cheat(0, Cheat::Refresh);
     d.use_slot(0, 1);
-    assert!(d.item_cd(0, 0) > 0);
+    // And Boots of Bearing's 30 s the other way.
+    assert_eq!(d.item_cd(0, 0), 30 * rules::TICKS_PER_SECOND);
 }
 
 // 5. Vladmir's Offering
@@ -732,10 +719,13 @@ fn vladmir_shares_damage_armor_mana_regen_and_attack_lifesteal() {
     let mut a = Arena::new();
     let s0 = a.stats(1);
     a.give(0, "item_vladmir");
-    assert!(
-        a.stats(1).damage > s0.damage
-            && a.stats(1).armor > s0.armor
-            && a.stats(1).mana_regen > s0.mana_regen
+    // `damage_aura` 18, a percent of the damage it had, `armor_aura` 1, `mana_regen_aura` 1.
+    assert!(a.stats(1).damage > s0.damage);
+    assert_eq!(a.stats(1).armor - s0.armor, Fixed::ONE);
+    assert_near(
+        (a.stats(1).mana_regen.raw - s0.mana_regen.raw).into(),
+        regen_tick(100).raw.into(),
+        2,
     );
     a.set_pools(1, 25, 100);
     a.teleport(1, pt(9350, 9000));
@@ -816,22 +806,17 @@ fn radiance_illusion_uses_illusion_burn_and_yields_to_real_carrier() {
             target: Target::None,
         },
     );
+    // `aura_damage_illusions` 35 and `aura_damage` 60, through the target's magic resistance.
     let mr = a.stats(2).magic_resist_bp;
     let mit = |d| bota_core::mitigate(d, DamageKind::Magical, Fixed::ZERO, mr);
     assert_eq!(
         a.next_item_dmg(a.heroes[2], "item_radiance"),
-        (
-            Some(wire_id(il)),
-            mit(src_i("item_radiance", "aura_damage_illusions"))
-        )
+        (Some(wire_id(il)), mit(35))
     );
     a.teleport(0, pt(9500, 9000));
     assert_eq!(
         a.next_item_dmg(a.heroes[2], "item_radiance"),
-        (
-            Some(wire_id(a.heroes[0])),
-            mit(src_i("item_radiance", "aura_damage"))
-        )
+        (Some(wire_id(a.heroes[0])), mit(60))
     );
 }
 
@@ -853,11 +838,12 @@ fn shivas_wave_tracking_single_hit_status_resist_and_aura_pierce() {
         wire_id(a.heroes[2]),
         id("item_shivas_guard"),
     );
-    let mut hits = 0u32;
+    let mut blasts = Vec::new();
     for _ in 0..35 {
         for e in &a.events {
             if let EventKind::Damaged {
                 target,
+                amount,
                 inflictor: Some(Inflictor::Item(u)),
                 ..
             } = e.kind()
@@ -865,15 +851,15 @@ fn shivas_wave_tracking_single_hit_status_resist_and_aura_pierce() {
             {
                 assert_ne!(target, ally_id);
                 if target == enemy_id {
-                    hits += 1;
+                    blasts.push(amount);
                 }
             }
         }
         a.step(1);
     }
-    assert!(
-        hits == 1 && a.hp(2) < hp && a.has_effect(2, item_def(shiva).unwrap().modifiers[1].effect)
-    );
+    assert_eq!(blasts.len(), 1, "one hit, once");
+    assert!(a.hp(2) < hp);
+    assert!(a.has_effect(2, item_def(shiva).unwrap().modifiers[1].effect));
 
     let mut b = Arena::new();
     b.apply_mod(
@@ -892,11 +878,10 @@ fn shivas_wave_tracking_single_hit_status_resist_and_aura_pierce() {
     // Half of `blast_debuff_duration` under 50% status resistance, whole on the tick it lands.
     assert_eq!(
         b.effect(2, slow).unwrap().ticks_left.unwrap(),
-        src_ticks("item_shivas_guard", "blast_debuff_duration") / 2,
+        4 * rules::TICKS_PER_SECOND / 2,
     );
-    let exp_ms = i64::from(speed.raw)
-        * i64::from(100 + src_i("item_shivas_guard", "blast_movement_speed"))
-        / 100;
+    // `blast_movement_speed` -30.
+    let exp_ms = i64::from(speed.raw) * 70 / 100;
     assert_near(b.stats(2).move_speed.raw.into(), exp_ms, 1);
 
     let mut c = Arena::new();
@@ -904,10 +889,7 @@ fn shivas_wave_tracking_single_hit_status_resist_and_aura_pierce() {
     c.spell_immune(2, Target::None, 10 * rules::TICKS_PER_SECOND);
     assert!(c.stats(2).spell_immune);
     c.give(0, "item_shivas_guard");
-    assert_eq!(
-        c.stats(2).attack_speed,
-        as_ + Fixed::from_int(src_i("item_shivas_guard", "aura_attack_speed"))
-    );
+    assert_eq!(c.stats(2).attack_speed, as_ + Fixed::from_int(-40));
 }
 
 #[test]
@@ -950,25 +932,24 @@ fn tranquil_boots_break_cdr_ignore_spells_creeps_and_stay_broken_on_illusions() 
     let (normal_ms, healthy_regen) = (a.stats(0).move_speed, a.stats(0).hp_regen);
     assert_near(
         (healthy_regen.raw - base_regen.raw).into(),
-        regen_tick("item_tranquil_boots", "bonus_health_regen")
-            .raw
-            .into(),
+        regen_tick(1400).raw.into(),
         2,
     );
     let (hp, h0) = (a.hp(0), a.heroes[0]);
     a.attack(2, h0);
     assert!(a.wait_for(90, |x| x.hp(0) < hp));
     a.stop(2);
-    let broken_regen = regen_tick("item_tranquil_boots", "broken_health_regen");
-    let lost_ms = src_i("item_tranquil_boots", "bonus_movement_speed")
-        - src_i("item_tranquil_boots", "broken_movement_speed");
+    // `broken_health_regen` 2, and the speed falls from `bonus_movement_speed` 65 to
+    // `broken_movement_speed` 40.
+    let broken_regen = regen_tick(200);
+    let lost_ms = 65 - 40;
     assert_eq!(
         (a.stats(0).hp_regen, normal_ms - a.stats(0).move_speed),
         (base_regen + broken_regen, Fixed::from_int(lost_ms))
     );
     a.cheat(0, Cheat::Refresh);
     assert_eq!(a.stats(0).hp_regen, base_regen + broken_regen);
-    a.step(src_ticks("item_tranquil_boots", "break_time"));
+    a.step(13 * rules::TICKS_PER_SECOND);
     assert_eq!(
         (a.stats(0).hp_regen, a.stats(0).move_speed),
         (healthy_regen, normal_ms)
@@ -976,7 +957,8 @@ fn tranquil_boots_break_cdr_ignore_spells_creeps_and_stay_broken_on_illusions() 
 
     let hp = a.hp(0);
     a.damage(0, Target::None, 20, DamageKind::Magical);
-    assert!(a.hp(0) < hp && a.item_active(0, 0) == Some(true));
+    assert!(a.hp(0) < hp);
+    assert_eq!(a.item_active(0, 0), Some(true));
     let creep = a.world.spawn_creep(
         &MELEE_CREEP,
         Team::Radiant,
@@ -1012,7 +994,7 @@ fn tranquil_boots_break_cdr_ignore_spells_creeps_and_stay_broken_on_illusions() 
     assert!(b.wait_for(90, |x| x.hp(0) < hp));
     b.stop(2);
     let left = b.item_cd(0, 0);
-    assert_eq!(left, src_ticks("item_tranquil_boots", "break_time") / 2 - 1);
+    assert_eq!(left, 13 * rules::TICKS_PER_SECOND / 2 - 1);
     b.step(left - 1);
     assert!(b.stats(0).hp_regen < intact);
     b.step(1);
@@ -1028,14 +1010,14 @@ fn tranquil_boots_break_cdr_ignore_spells_creeps_and_stay_broken_on_illusions() 
     assert_eq!(ils.len(), bota_core::ILLUSION_RUNE_COUNT);
     let (br_regen, br_ms) = (
         base.hp_regen + broken_regen,
-        base.move_speed + Fixed::from_int(src_i("item_tranquil_boots", "broken_movement_speed")),
+        base.move_speed + Fixed::from_int(40),
     );
     for &il in &ils {
         let st = c.world.stats.get(il).unwrap();
         assert_eq!((st.hp_regen, st.move_speed), (br_regen, br_ms));
     }
     assert_eq!(c.stats(0).hp_regen, intact);
-    c.step(src_ticks("item_tranquil_boots", "break_time") + 1);
+    c.step(13 * rules::TICKS_PER_SECOND + 1);
     for il in ils {
         assert_eq!(c.world.stats.get(il).unwrap().hp_regen, br_regen);
     }
@@ -1082,13 +1064,8 @@ fn tranquil_boots_disassembled_from_stash_remember_break() {
         .enumerate()
         .filter_map(|(i, s)| s.map(|_| ItemSlot(9 + i as u8)))
         .collect();
-    assert_eq!(
-        parts.len(),
-        item_def(id("item_tranquil_boots"))
-            .unwrap()
-            .components
-            .len()
-    );
+    // Boots, Wind Lace and Ring of Regen.
+    assert_eq!(parts.len(), 3);
     for slot in parts {
         cmd(
             &mut world,
@@ -1173,10 +1150,11 @@ fn illusion_attacks_keep_share_while_mkb_pierce_uses_illusion_value() {
         }
         a.step(1);
     }
+    // `bonus_chance_damage_illu` 30, through the target's armor and magic resistance.
     assert_eq!(
         magical,
         Some(bota_core::mitigate(
-            src_i("item_monkey_king_bar", "bonus_chance_damage_illu"),
+            30,
             DamageKind::Magical,
             tgt_st.armor,
             tgt_st.magic_resist_bp
@@ -1215,7 +1193,7 @@ fn crozier_heal_trial(
     a.set_pools(0, 10, 100);
     a.set_pools(2, if missing.is_some() { 100 } else { 25 }, 100);
     a.use_first(0);
-    a.step(src_ticks("item_crellas_crozier", "interval") - 3);
+    a.step(rules::TICKS_PER_SECOND - 3);
     if let Some(amt) = missing.filter(|m| *m > 0) {
         a.damage(2, Target::None, amt, DamageKind::Pure);
     } else {
@@ -1239,19 +1217,14 @@ fn crozier_restoration_reduction_redirection_overheal_and_regen() {
     a.give(2, "item_mekansm");
     a.set_pools(2, 25, 100);
     a.use_first(2);
-    let requested = src_i("item_mekansm", "heal_amount");
-    assert_eq!(
-        a.healed(a.heroes[2], "item_mekansm").unwrap().0,
-        requested * (100 - src_i("item_crellas_crozier", "health_steal")) / 100,
-    );
+    // Mekansm `heal_amount` 250, of which Crozier's `health_steal` 30 is cut.
+    let requested = 250;
+    assert_eq!(a.healed(a.heroes[2], "item_mekansm").unwrap().0, 175);
 
-    let redirected = src_i("item_crellas_crozier", "active_health_steal");
+    // `active_health_steal` 90; Sange's `hp_regen_amp` 16.
+    let redirected = 90;
     for amplified in [false, true] {
-        let amp = if amplified {
-            src_i("item_sange", "hp_regen_amp")
-        } else {
-            0
-        };
+        let amp = if amplified { 16 } else { 0 };
         let (ctrl, _) = crozier_heal_trial(amplified, None, false);
         let (coll, healed) = crozier_heal_trial(amplified, None, true);
         assert_eq!(
@@ -1275,7 +1248,7 @@ fn crozier_restoration_reduction_redirection_overheal_and_regen() {
         }
     }
 
-    let period = src_ticks("item_crellas_crozier", "interval");
+    let period = rules::TICKS_PER_SECOND;
     let regen_trial = |active: bool, full: bool| {
         let mut r = Arena::new();
         r.give(2, "item_headdress");
@@ -1353,7 +1326,7 @@ fn crozier_movement_steal_stacks_sharing_radius_snapshot_and_immunity() {
     let mut d = Arena::new();
     d.give(0, "item_crellas_crozier");
     d.give(0, "item_chasm_stone");
-    let bonus = item_def(id("item_chasm_stone")).unwrap().carried.aoe_bonus;
+    let bonus = 40;
     d.teleport(2, d.pos(0) + pt(steal.radius + bonus / 2, 0));
     d.use_first(0);
     assert_eq!(d.stacks(2, debuff), Some(1));
@@ -1383,15 +1356,18 @@ fn crozier_ghost_form_shared_cooldown_and_same_tick_ordering() {
     };
     a.damage(0, Target::None, 100, DamageKind::Physical);
     assert_eq!(dmg(&a), None);
-    let vuln = -src_i("item_crellas_crozier", "extra_spell_damage_percent");
     a.damage(0, Target::None, 100, DamageKind::Magical);
-    let exp = 100_i64 * i64::from(rules::NOMINAL_BP - mr_bp) * i64::from(100 + vuln)
-        / (100 * i64::from(rules::NOMINAL_BP));
+    // Ghost Form lets 130% (`extra_spell_damage_percent` -30) of the magic through.
+    let exp =
+        100_i64 * i64::from(rules::NOMINAL_BP - mr_bp) * 130 / (100 * i64::from(rules::NOMINAL_BP));
     assert_eq!(dmg(&a), Some(exp as i32));
     a.spell_immune(0, Target::None, rules::TICKS_PER_SECOND);
     a.step(1);
     a.damage(0, Target::None, 100, DamageKind::Physical);
-    assert!(dmg(&a).is_some_and(|d| d > 0));
+    assert!(
+        dmg(&a).is_some_and(|d| d > 0),
+        "spell immunity ended the Ghost Form"
+    );
     let collector = item_def(id("item_crellas_crozier"))
         .unwrap()
         .modifiers
@@ -1405,18 +1381,22 @@ fn crozier_ghost_form_shared_cooldown_and_same_tick_ordering() {
     b.give(0, "item_crellas_crozier");
     b.give(0, "item_ghost");
     b.use_first(0);
-    assert!(
-        b.item_cd(0, 1) > 0 && b.try_order(0, None, use_ord(1)) == vec![RejectReason::OnCooldown]
+    // The shared `ethereal` cooldown starts at the used item's: Crozier 20 s.
+    assert_eq!(b.item_cd(0, 1), 20 * rules::TICKS_PER_SECOND);
+    assert_eq!(
+        b.try_order(0, None, use_ord(1)),
+        vec![RejectReason::OnCooldown]
     );
     b.cheat(0, Cheat::Refresh);
     b.use_slot(0, 1);
-    assert!(
-        b.item_cd(0, 0) > 0 && b.try_order(0, None, use_ord(0)) == vec![RejectReason::OnCooldown]
+    // And Ghost Scepter's 22 s the other way.
+    assert_eq!(b.item_cd(0, 0), 22 * rules::TICKS_PER_SECOND);
+    assert_eq!(
+        b.try_order(0, None, use_ord(0)),
+        vec![RejectReason::OnCooldown]
     );
 
-    let exp_heal = src_i("item_mekansm", "heal_amount")
-        * (100 - src_i("item_crellas_crozier", "active_health_steal"))
-        / 100;
+    let exp_heal = 250 * (100 - 90) / 100;
     let mut exercised = false;
     for idle in 0..8 {
         let mut c = Arena::new();
@@ -1462,8 +1442,8 @@ fn crozier_ghost_form_shared_cooldown_and_same_tick_ordering() {
 
 #[test]
 fn crozier_recast_phase_and_expiry_boundary_behavior() {
-    let period = src_ticks("item_crellas_crozier", "interval");
-    let duration = src_ticks("item_crellas_crozier", "duration");
+    let period = rules::TICKS_PER_SECOND;
+    let duration = 4 * rules::TICKS_PER_SECOND;
     let def = item_def(id("item_crellas_crozier")).unwrap();
     let collector = def
         .modifiers
@@ -1479,9 +1459,7 @@ fn crozier_recast_phase_and_expiry_boundary_behavior() {
             .debuff,
     )]
     .effect;
-    let pending = src_i("item_mekansm", "heal_amount")
-        * src_i("item_crellas_crozier", "active_health_steal")
-        / 100;
+    let pending = 250 * 90 / 100;
 
     let recast_trial = |with_heal: bool| -> (i32, u32) {
         let mut a = Arena::new();
@@ -1588,7 +1566,8 @@ fn a_great_lotus_reaches_an_ally_whose_hull_is_within_400() {
     use_first_slot_on(&mut world, ally);
     super::support::run(&mut world, 2);
     let hp = world.health.get(ally).expect("hp").hp.to_int();
-    assert!(hp >= 400, "the ally ate the lotus: {hp} health");
+    // 10 health and the lotus' 400.
+    assert_eq!(hp, 410, "the ally ate the lotus");
     assert!(
         world.inventory.get(one).expect("a bag").slots[0].is_none(),
         "the lotus' one charge is spent"
@@ -1673,11 +1652,9 @@ fn a_bottle_drinks_ticks_add_up_to_its_whole_restore() {
             })
         })
         .expect("drinking");
-    let ticks = i64::from(src_ticks("item_bottle", "restore_time"));
-    for (per_tick, whole) in [
-        (drink.0, src_i("item_bottle", "health_restore")),
-        (drink.1, src_i("item_bottle", "mana_restore")),
-    ] {
+    // `restore_time` 2.7 s.
+    let ticks = 81;
+    for (per_tick, whole) in [(drink.0, 110), (drink.1, 60)] {
         let total = i64::from(per_tick) * ticks;
         let wanted = i64::from(whole) << Fixed::FRAC_BITS;
         assert!(

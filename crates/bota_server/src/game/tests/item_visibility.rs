@@ -306,9 +306,9 @@ fn active_gem_scan_credits_its_caster_only_for_wards_inside_the_scan() {
         world.kill_by_hp_removal(killer, observer);
         let gained = [0, 1].map(|seat| world.seats[seat].gold - before[seat]);
         let receiver = usize::from(!(active_scan && inside));
-        assert!(
-            gained[receiver] > 0,
-            "scanner or fallback killer receives the deward bounty"
+        assert_eq!(
+            gained[receiver], 100,
+            "scanner or fallback killer receives the deward bounty (BountyGoldMin/Max 100)"
         );
         assert_eq!(gained[1 - receiver], 0);
     }
@@ -356,8 +356,8 @@ fn queued_unit_casts_do_not_track_fogged_enemies() {
             world.step();
         }
         let pos = world.pos(caster).expect("caster");
-        assert!(
-            (pos.y - origin.y).abs() < bota_proto::Fixed::from_int(40),
+        assert_eq!(
+            pos.y, origin.y,
             "caster must not turn north toward hidden foe (is_item={is_item}, pos={pos:?})"
         );
     }
@@ -523,9 +523,10 @@ fn gem_scan_eviction_and_ward_bound_credit_only_active_scanners() {
     assert!(world.use_gem_scan(first, Target::Pos(at), 350, 90, 1200));
     let first_gold = world.seats[0].gold;
     world.kill_by_hp_removal(killer, observer);
-    assert!(
-        world.seats[0].gold > first_gold,
-        "ward within true_sight_radius + 8u ward bound credits scanner"
+    assert_eq!(
+        world.seats[0].gold - first_gold,
+        100,
+        "ward within true_sight_radius + 8u ward bound credits scanner the 100 gold bounty"
     );
 
     // Evicting the first scan via FowViewer cap removes its scan attribution.
@@ -541,9 +542,10 @@ fn gem_scan_eviction_and_ward_bound_credit_only_active_scanners() {
         world.seats[0].gold, before[0],
         "evicted scanner gets no credit"
     );
-    assert!(
-        world.seats[1].gold > before[1],
-        "killer receives fallback bounty"
+    assert_eq!(
+        world.seats[1].gold - before[1],
+        100,
+        "killer receives the 100 gold fallback bounty"
     );
 }
 
