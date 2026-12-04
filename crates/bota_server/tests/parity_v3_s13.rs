@@ -212,42 +212,34 @@ mod s13 {
                 .any(|effect| effect.inflictor == Some(Inflictor::Ability(AbilityId::GUSH))),
             "setup: Gush landed on Lion"
         );
-        // Tidehunter walked in to attack after the cast: put him back and keep him still.
-        m.teleport(0, ARENA);
+        // Keep Tidehunter outside PickupRadius until the fish has spawned. Pickup can happen
+        // in the same tick as spawning when the hero is already in reach.
         m.order(
             0,
             Order::Move {
                 target: Target::None,
             },
         );
+        m.teleport(0, ARENA - Vec2::from_ints(150, 0));
         let before = m.hero(0).max_hp;
         m.kill(1);
-        let tide = m.hero(0).pos;
-        let fish: Vec<_> = m.views[0]
+        let mut fish = m.views[0]
             .units
             .iter()
             .filter(|unit| {
                 unit.kind == bota_proto::UnitKind::WardCombat && unit.team == Team::Radiant
-            })
-            .map(|unit| distance(unit.pos, tide))
-            .collect();
-        assert!(
-            matches!(fish.as_slice(), [d] if (230.0..=270.0).contains(d)),
-            "setup: one fish spawns about 250 units from Tidehunter: {fish:?} {:?} {:?}",
-            m.views[0]
-                .units
-                .iter()
-                .filter(|u| distance(u.pos, ARENA) < 1500.0)
-                .map(|u| (u.kind, u.team, u.pos, u.hp))
-                .collect::<Vec<_>>(),
-            (before, m.hero(0).max_hp, m.hero(0).pos)
-        );
+            });
+        let fish_at = fish.next().expect("one fish spawned outside pickup range").pos;
+        assert!(fish.next().is_none(), "only one fish should spawn");
+
+        m.teleport(0, fish_at - Vec2::from_ints(276, 0));
+        assert_eq!(m.hero(0).max_hp, before, "276 is outside PickupRadius 275");
+        m.teleport(0, fish_at - Vec2::from_ints(250, 0));
         m.wait(5);
         let gained = m.hero(0).max_hp - before;
         assert_eq!(
             gained, 5,
-            "Tidehunter within the 275 pickup radius should eat the fish (+5 max HP); \
-             max HP went from {before} by {gained}, fish distance {fish:?}"
+            "Tidehunter within the 275 pickup radius should eat the fish (+5 max HP); max HP went from {before} by {gained}"
         );
     }
 
