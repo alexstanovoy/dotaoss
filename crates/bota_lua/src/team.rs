@@ -534,6 +534,7 @@ impl LuaTeam {
             .install(&mut self.lua, modules.clone(), self.state.clone())?;
         if modules.prepare {
             self.lua.begin_tick();
+            use_dotas_lua_library(&mut self.lua)?;
             api::install_workshop_extensions(&mut self.lua, self.state.clone())?;
             api::abilities::install_workshop_index(&mut self.lua, &self.state)?;
             self.lua.collect()?;
@@ -1758,6 +1759,28 @@ fn install_team_globals(
         )?;
     }
     api::install(lua, state, vectors)
+}
+
+/// The Lua a Workshop pack sees in Dota 7.42a: 5.1 without `debug` and `utf8`, and with the 5.0 names `string.gfind`
+/// and `math.mod`, which its 5.1 keeps for `string.gmatch` and `math.fmod`. A pack's error handlers that call
+/// `debug.traceback` raise there, so they must raise here too.
+fn use_dotas_lua_library(lua: &mut Lua) -> Result<(), BindingError> {
+    for absent in ["debug", "utf8"] {
+        lua.set_global(absent, Value::Nil)?;
+    }
+    for (library, current_name, old_name) in
+        [("string", "gmatch", "gfind"), ("math", "fmod", "mod")]
+    {
+        let Value::Table(table) = lua.global(library)? else {
+            return Err(BindingError::Configuration(
+                "the Lua string and math libraries must exist before Dota's aliases are added",
+            ));
+        };
+        let function = lua.vm().raw_get_field(table, current_name.as_bytes())?;
+        lua.vm()
+            .raw_set_field(table, old_name.as_bytes(), function)?;
+    }
+    Ok(())
 }
 
 fn install_host_helpers(lua: &mut Lua, state: api::Shared) -> Result<(Value, Value), BindingError> {
