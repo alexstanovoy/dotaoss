@@ -1,13 +1,14 @@
 //! Every unit of a seat takes orders of its own, and takes up what it was
 //! given queued one order after another, as Dota's Shift-queue does.
 
+use bota_core::ModifierKind;
 use bota_proto::{
-    AbilityId, AbilitySlot, EventKind, Order, OutgoingOrder, RejectReason, ServerMsg, Target,
-    UnitView, Vec2,
+    AbilityId, AbilitySlot, EffectId, EventKind, Order, OutgoingOrder, RejectReason, ServerMsg,
+    Target, UnitView, Vec2,
 };
 
 use super::local::mid_config;
-use crate::game::{Entity, OrderDelay, UnitOrder};
+use crate::game::{ActionState, Entity, Modifier, OrderDelay, UnitOrder};
 use crate::local::LocalMatch;
 
 /// Ticks a drill may take before it is called failed.
@@ -220,4 +221,91 @@ fn the_hero_and_the_courier_take_their_orders_given_on_one_tick_together() {
         panic!("both orders took effect: {took:?}");
     };
     assert_eq!(hero_took, courier_took, "one burst, one jitter");
+}
+
+#[test]
+fn a_queued_walk_waits_out_a_stun_a_fear_or_a_taunt_that_broke_a_cast_off() {
+    for control in [
+        ModifierKind::Stunned,
+        ModifierKind::Feared,
+        ModifierKind::Taunted {
+            effect: EffectId::BERSERKERS_CALL,
+        },
+    ] {
+        let (mut local, hero) = drill(OrderDelay::NONE);
+        let foe = local.world().seats[1].unit.expect("the foe stands");
+        let [a, ..] = spots(&local, hero);
+        let near = AbilitySlot(0);
+        let raze = OutgoingOrder {
+            order: Order::Cast {
+                slot: near,
+                target: Target::None,
+            },
+            ..given(&local, 2, None)
+        };
+        let learn = OutgoingOrder {
+            order: Order::Learn { slot: near },
+            ..given(&local, 1, None)
+        };
+        local.step(&[&[learn], &[]]).expect("a step");
+        local.step(&[&[raze], &[]]).expect("a step");
+        assert!(
+            matches!(
+                local.world().action.get(hero).map(|action| action.state),
+                Some(ActionState::CastAbility { .. })
+            ),
+            "{control:?}: the raze is in its cast point"
+        );
+        local
+            .step(&[&[walk(&local, 3, a, true)], &[]])
+            .expect("a step");
+        let queued = |local: &LocalMatch| {
+            local
+                .world()
+                .queue
+                .get(hero)
+                .map_or(0, |q| q.iter().count())
+        };
+        assert_eq!(
+            queued(&local),
+            1,
+            "{control:?}: the walk waits behind the cast"
+        );
+
+        local
+            .world_mut()
+            .put_modifier(hero, Modifier::new(control, Some(foe), None, Some(30)));
+        let mut refused = Vec::new();
+        let mut step = |local: &mut LocalMatch| {
+            let stream = local.step(&[&[], &[]]).expect("a step").swap_remove(0);
+            refused.extend(stream.into_iter().filter_map(|msg| match msg {
+                ServerMsg::OrderRejected { seq, reason } => Some((seq, reason)),
+                _ => None,
+            }));
+        };
+        for _ in 0..20 {
+            step(&mut local);
+            assert_eq!(
+                queued(&local),
+                1,
+                "{control:?}: the walk is kept while it lasts"
+            );
+        }
+        for _ in 0..LONGEST {
+            step(&mut local);
+            if local.world().transform.get(hero).expect("standing").pos == a {
+                break;
+            }
+        }
+        assert_eq!(queued(&local), 0, "{control:?}: the walk was taken up");
+        assert_eq!(
+            local.world().transform.get(hero).expect("standing").pos,
+            a,
+            "{control:?}: and walked"
+        );
+        assert!(
+            refused.is_empty(),
+            "{control:?}: nothing was refused: {refused:?}"
+        );
+    }
 }
