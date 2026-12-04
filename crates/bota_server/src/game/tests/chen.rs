@@ -107,15 +107,10 @@ fn penitence_deals_pure_damage_slows_and_quickens_allied_attackers() {
     f.world.set_target(ally, f.foe);
     let speed = stats_of(&f.world, f.foe).move_speed;
     let swing = stats_of(&f.world, ally).attack_speed;
-    let hp = f.hp(f.foe);
     let foe = Target::Unit(wire_id(f.foe));
-    assert!(cast(&mut f, PENITENCE, foe));
+    assert!(f.world.begin_ability(f.hero, AbilitySlot(PENITENCE), foe));
+    assert_eq!(f.step_hits(20, f.foe), [240], "L4 Penitence: 240 Pure");
     assert!(f.has_effect(f.foe, EffectId::PENITENCE));
-    let dealt = (hp - f.hp(f.foe)).to_int();
-    assert!(
-        (237..=240).contains(&dealt),
-        "pure 240 less a little regeneration: {dealt}"
-    );
     assert_eq!(
         stats_of(&f.world, f.foe).move_speed,
         speed * Fixed::from_int(70) / Fixed::from_int(100)

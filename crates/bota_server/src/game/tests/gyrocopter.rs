@@ -5,7 +5,7 @@ use bota_proto::{
     DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Target, Team, UnitKind, Vec2,
 };
 
-use crate::game::{Dispel, DispelPower, Hit, Modifier, UnitOrder, wire_id};
+use crate::game::{Dispel, DispelPower, Entity, Hit, Modifier, UnitOrder, wire_id};
 
 use super::hero_harness::{
     HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, grant_talent,
@@ -112,8 +112,14 @@ fn rocket_barrage_cadence_talent_dispel_immunity_and_fog_privacy() {
         "Rocket Barrage must fire 0 rockets at dt = 0"
     );
     let mut rocket_ticks = Vec::new();
+    let mut rockets = Vec::new();
     for dt in 1..=110 {
         let events = fx.world.advance_trusted(&[]);
+        rockets.extend(ability_hits_in(
+            &events,
+            fx.foe,
+            bota_proto::AbilityId::ROCKET_BARRAGE,
+        ));
         let hits = events
             .iter()
             .filter(|e| {
@@ -150,11 +156,11 @@ fn rocket_barrage_cadence_talent_dispel_immunity_and_fog_privacy() {
         rocket_ticks.windows(2).all(|w| w[1] - w[0] == 3),
         "Rocket Barrage impacts on a stationary target must keep exact 3-tick cadence ({rocket_ticks:?})"
     );
-    let lost = (hp_before - fx.hp(fx.foe)).to_int();
-    // 30 rockets * 26 base Magical damage mitigated by ~25% MR (~550-620 net minus regen).
-    assert!(
-        lost >= 480,
-        "L4 Rocket Barrage must deal 30 rockets of 26 Magical damage (lost {lost})"
+    // 30 rockets of 26 Magical; a level-15 Pudge's 16 + 14 * 1.8 = 41.2 intelligence adds
+    // 5.15% to his 25% resistance: 18.16 a rocket.
+    assert_eq!(
+        rockets, [18; 30],
+        "L4 Rocket Barrage must deal 30 rockets of 26 Magical damage"
     );
 
     // L20L +14 Rocket Barrage damage talent increases damage per rocket (26 -> 40).
@@ -163,13 +169,18 @@ fn rocket_barrage_cadence_talent_dispel_immunity_and_fog_privacy() {
     fx2.set_level_and_skills(fx2.foe, 15, [0, 0, 0, 0]);
     fx2.world.immortal_heroes = true;
     grant_talent(&mut fx2.world, fx2.hero, Talent::RocketBarrageDamage);
-    let hp_before2 = fx2.hp(fx2.foe);
     fx2.cast(0, ROCKET_BARRAGE, Target::None);
-    fx2.step(110);
-    let lost2 = (hp_before2 - fx2.hp(fx2.foe)).to_int();
-    assert!(
-        lost2 > lost + 250,
-        "L20L +14 damage talent must substantially boost Rocket Barrage ({lost2} vs {lost})"
+    let foe2_target = fx2.foe;
+    // (26 + 14) * 69.85% = 27.94 a rocket.
+    assert_eq!(
+        ability_hits(
+            &mut fx2,
+            110,
+            foe2_target,
+            bota_proto::AbilityId::ROCKET_BARRAGE
+        ),
+        [27; 30],
+        "L20L +14 damage talent: 40 a rocket"
     );
 
     // Basic dispel removes Rocket Barrage immediately.
@@ -289,23 +300,25 @@ fn homing_missile_arming_tracking_talents_destructible_linkens_and_shard() {
         fx.foe,
         Modifier::new(ModifierKind::RuneInvisibility, None, None, Some(300)),
     );
-    fx.step(60); // Still arming at 2.0s.
+    let (missile, foe) = (bota_proto::AbilityId::HOMING_MISSILE, fx.foe);
+    let mut hits = ability_hits(&mut fx, 60, foe, missile); // Still arming at 2.0s.
     assert_eq!(
         fx.world.gyrocopter.missiles.len(),
         1,
         "still arming at 2.0s"
     );
-    fx.step(60); // Flies and hits by 4.0s.
+    hits.extend(ability_hits(&mut fx, 60, foe, missile)); // Flies and hits by 4.0s.
     assert!(
         fx.world.gyrocopter.missiles.is_empty(),
         "missile must impact"
     );
     assert!(fx.world.held(fx.foe), "target must be stunned on impact");
-    let lost = (hp_before - fx.hp(fx.foe)).to_int();
-    // 360 * 1.25 = 450 Magical -> ~337 net after 25% MR.
-    assert!(
-        lost >= 280,
-        "L4 +25% talent Homing Missile must deal ~337 net Magical damage (lost {lost})"
+    // 360 * 1.25 = 450 Magical; a level-15 Pudge resists 30.15% (25% base, 0.125% for each of
+    // his 41.2 intelligence): 314.3.
+    assert_eq!(
+        hits,
+        [314],
+        "L4 +25% talent Homing Missile must deal 314 net Magical damage (hp was {hp_before:?})"
     );
     assert!(
         fx.world.fow_viewers.iter().any(|v| {
@@ -507,18 +520,30 @@ fn call_down_three_line_strikes_delay_damage_slow_dispel_immunity_and_talent() {
     let hp2 = fx.hp(foe2);
     let hp3 = fx.hp(foe3);
     fx.cast(0, CALL_DOWN, Target::Pos(fx.mid + Vec2::from_ints(400, 0)));
-    fx.step(12); // Cast point 0.3s (9 ticks).
-    let cd = fx.world.abilities.get(fx.hero).expect("book").slots[usize::from(CALL_DOWN)].cooldown;
-    assert!(
-        (44 * rules::TICKS_PER_SECOND..=45 * rules::TICKS_PER_SECOND).contains(&cd),
-        "L15L -10s Call Down CD at L3 must be 45s (got {cd} ticks)"
+    // Cast point 0.3s (9 ticks); the cooldown starts whole at it.
+    let mut cd = 0;
+    for _ in 0..12 {
+        fx.step(1);
+        cd = cd.max(
+            fx.world.abilities.get(fx.hero).expect("book").slots[usize::from(CALL_DOWN)].cooldown,
+        );
+    }
+    assert_eq!(
+        cd,
+        45 * rules::TICKS_PER_SECOND,
+        "L15L -10s Call Down CD at L3 must be 45s"
     );
 
-    // After 2.0s: strike 1 hits foe1, foe2 & foe3 untouched.
-    fx.step(60);
-    assert!(
-        fx.hp(fx.foe) < hp1 - Fixed::from_int(300),
-        "strike 1 hits foe1"
+    // After 2.0s: strike 1 hits foe1, foe2 & foe3 untouched. L3 `damage` 500 Magical; a
+    // level-one Pudge resists 27% (25% base, 0.125% for each of his 16 intelligence).
+    let events: Vec<_> = (0..60)
+        .flat_map(|_| fx.world.advance_trusted(&[]))
+        .collect();
+    let call_down = bota_proto::AbilityId::CALL_DOWN;
+    assert_eq!(
+        ability_hits_in(&events, fx.foe, call_down),
+        [365],
+        "strike 1 hits foe1 (hp was {hp1:?})"
     );
     assert!(
         fx.has_modifier(fx.foe, |m| m.kind.effect_id() == EffectId::CALL_DOWN_SLOW),
@@ -534,17 +559,17 @@ fn call_down_three_line_strikes_delay_damage_slow_dispel_immunity_and_talent() {
     );
 
     // After +1.0s (3.0s): strike 2 hits foe2.
-    fx.step(30);
-    assert!(
-        fx.hp(foe2) < hp2 - Fixed::from_int(300),
+    assert_eq!(
+        ability_hits(&mut fx, 30, foe2, call_down),
+        [365],
         "strike 2 hits foe2"
     );
     assert_eq!(fx.hp(foe3), hp3, "strike 3 has not landed yet");
 
     // After +1.0s (4.0s): strike 3 hits foe3.
-    fx.step(30);
-    assert!(
-        fx.hp(foe3) < hp3 - Fixed::from_int(300),
+    assert_eq!(
+        ability_hits(&mut fx, 30, foe3, call_down),
+        [365],
         "strike 3 hits foe3"
     );
 }
@@ -656,4 +681,36 @@ fn melee_hero_with_drafted_multishot_abilities_fires_secondary_targets() {
             "melee hero carrying {ability:?} must damage secondary enemy"
         );
     }
+}
+
+/// Each blow `ability` dealt `target` over the next `ticks`, in order: Gyrocopter's own swings and
+/// Flak Cannon apart.
+fn ability_hits(
+    fx: &mut HeroTestFixture,
+    ticks: u32,
+    target: Entity,
+    ability: bota_proto::AbilityId,
+) -> Vec<i32> {
+    (0..ticks)
+        .flat_map(|_| ability_hits_in(&fx.world.advance_trusted(&[]), target, ability))
+        .collect()
+}
+
+fn ability_hits_in(
+    events: &[crate::game::Event],
+    target: Entity,
+    ability: bota_proto::AbilityId,
+) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match event.kind() {
+            bota_proto::EventKind::Damaged {
+                target: on,
+                amount,
+                inflictor: Some(bota_proto::Inflictor::Ability(by)),
+                ..
+            } if on == wire_id(target) && by == ability => Some(amount),
+            _ => None,
+        })
+        .collect()
 }

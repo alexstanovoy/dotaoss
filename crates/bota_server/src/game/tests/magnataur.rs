@@ -118,11 +118,12 @@ fn shockwave_damage_pull_slow_bkb_and_l25r_return_wave() {
     let ms_before = stats_of(&f.world, f.foe).move_speed.to_int();
 
     f.cast(0, 0, Target::Pos(foe_start));
-    f.step(25);
-
-    assert!(
-        f.hp(f.foe) < hp_before,
-        "Shockwave must deal Magical damage"
+    // L4 `shock_damage` 300 Magical; a level-one Pudge resists 27% (25% base, 0.125% for each of
+    // his 16 intelligence).
+    assert_eq!(
+        f.step_hits(25, f.foe),
+        [219],
+        "Shockwave must deal Magical damage (hp was {hp_before:?})"
     );
     let foe_after = f.world.pos(f.foe).unwrap();
     assert!(
@@ -144,11 +145,11 @@ fn shockwave_damage_pull_slow_bkb_and_l25r_return_wave() {
     f.world.refresh_stats();
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
     let bkb_pos = f.world.pos(f.foe).unwrap();
-    let bkb_hp = f.hp(f.foe);
     f.cast(0, 0, Target::Pos(bkb_pos));
-    f.step(25);
-    assert!(
-        f.hp(f.foe) < bkb_hp,
+    // BKB's `spell_reduce` 60% multiplies with Pudge's 27%: 300 * 73% * 40% = 87.6.
+    assert_eq!(
+        f.step_hits(25, f.foe),
+        [87],
         "Shockwave Magical damage must hit BKB'd enemy in 7.42"
     );
     assert_eq!(
@@ -165,14 +166,13 @@ fn shockwave_damage_pull_slow_bkb_and_l25r_return_wave() {
     f.step(130);
     grant_talent(&mut f.world, f.hero, 7);
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
-    let hp_l25 = f.hp(f.foe);
     f.cast(0, 0, Target::Pos(f.world.pos(f.foe).unwrap()));
-    f.step(100);
-    // Outbound (300) + Return (300) = 600 raw -> ~450 after 25% MR.
-    let dealt = (hp_l25 - f.hp(f.foe)).to_int();
-    assert!(
-        dealt > 350,
-        "L25R returning Shockwave must deal outbound + return damage, dealt {dealt}"
+    // Outbound (300) + Return (300), 219 each through Pudge's 27%.
+    let dealt = f.step_hits(100, f.foe);
+    assert_eq!(
+        dealt,
+        [219, 219],
+        "L25R returning Shockwave must deal outbound + return damage"
     );
 }
 

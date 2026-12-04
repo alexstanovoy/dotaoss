@@ -58,10 +58,11 @@ fn nether_blast_delays_damages_enemies_bkb_and_structures_at_65_pct() {
     f.step(10);
     assert_eq!(f.hp(f.foe), hp_before, "Nether Blast must wait 0.8s delay");
 
-    // Step past delay: enemy hero takes Magical damage.
-    f.step(20);
-    assert!(
-        f.hp(f.foe) < hp_before - Fixed::from_int(180),
+    // Step past delay: enemy hero takes Magical damage. L4 `blast_damage` 320; a level-one
+    // Pudge resists 27% (25% base, 0.125% for each of his 16 intelligence): 233.6.
+    assert_eq!(
+        f.step_hits(20, f.foe),
+        [233],
         "L4 Nether Blast must deal Magical damage on detonation"
     );
 
@@ -324,11 +325,11 @@ fn nether_ward_hit_count_shard_range_and_mana_spent_zap() {
 
     // When enemy spends 100 mana on a spell within 1400 radius, Nether Ward zaps them for
     // base_damage (110) + 100 * 1.6 = 270 Magical damage!
-    let foe_hp_before = f.hp(f.foe);
     f.world.on_mana_spent_nether_ward(f.foe, 100);
-    f.step(2);
-    assert!(
-        f.hp(f.foe) < foe_hp_before - Fixed::from_int(150),
+    // 270 * 73% = 197.1.
+    assert_eq!(
+        f.step_hits(2, f.foe),
+        [197],
         "Nether Ward must zap enemy casters for Magical damage scaled by mana spent"
     );
     assert_eq!(f.world.bounty.get(ward).unwrap().gold.min, 80);

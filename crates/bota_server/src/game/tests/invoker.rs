@@ -2,13 +2,14 @@
 //! (Oracle B17), the ten invoked spells, Scepter, Shard, talents and Ability Draft.
 
 use bota_core::heroes::invoker::INVOKED_SPELLS;
+use bota_core::rules;
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{
     AbilityId as Ab, AbilitySlot, EffectId as Ef, Fixed, HeroId, Order, RejectReason, SlotId,
     TalentSlot, Target, Team, Vec2,
 };
 
-use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
+use super::hero_harness::{HeroTestFixture, grant_scepter, grant_shard, hits_on, stats_of};
 use crate::game::{Command, Entity, SlotProvenance, World, wire_id};
 
 const QUAS: u8 = 0;
@@ -60,6 +61,16 @@ fn hud(world: &World, hero: Entity) -> Vec<Ab> {
     let view = world.view(Team::Radiant);
     let unit = view.unit(wire_id(hero)).unwrap();
     unit.abilities.iter().map(|slot| slot.id).collect()
+}
+
+/// The longest cooldown `id` shows now and over the next `ticks`: the whole cooldown it starts with.
+fn peak_cooldown(fx: &mut HeroTestFixture, id: Ab, ticks: u32) -> u32 {
+    let mut peak = spell_cooldown(&fx.world, fx.hero, id);
+    for _ in 0..ticks {
+        fx.step(1);
+        peak = peak.max(spell_cooldown(&fx.world, fx.hero, id));
+    }
+    peak
 }
 
 fn spell_cooldown(world: &World, hero: Entity, id: Ab) -> u32 {
@@ -263,8 +274,12 @@ fn a_wex_instance_hastes_by_six_tenths_of_a_percent() {
     let base = stats_of(&fx.world, fx.hero).move_speed;
     press(&mut fx, WEX, Target::None);
     let hasted = stats_of(&fx.world, fx.hero).move_speed;
-    let gained = i64::from((hasted - base).raw) * 10_000 / i64::from(base.raw);
-    assert!((55..=65).contains(&gained), "{gained} basis points");
+    // To the rounding of a Fixed raw unit.
+    let wanted = i64::from(base.raw) * 10_060 / 10_000;
+    assert!(
+        (i64::from(hasted.raw) - wanted).abs() <= 1,
+        "{hasted:?} is {base:?} hasted by 0.6%"
+    );
 }
 
 #[test]
@@ -516,14 +531,14 @@ fn sun_strike_is_global_pure_and_split_between_heroes() {
     let mut fx = invoker(5000);
     invoke(&mut fx, [EXORT, EXORT, EXORT]);
     let second = fx.spawn_seated(2, Team::Dire, HeroId::SVEN, (5000, 50));
-    let (hp_a, hp_b) = (fx.hp(fx.foe), fx.hp(second));
     let target = at_foe(&fx);
     press(&mut fx, FRONT, target);
-    fx.step(55);
-    let (lost_a, lost_b) = (hp_a - fx.hp(fx.foe), hp_b - fx.hp(second));
-    // Exort 7: 415 pure, split in two (less a tick or two of regeneration).
-    assert!((lost_a.to_int() - 207).abs() <= 1, "{lost_a}");
-    assert!((lost_b.to_int() - 207).abs() <= 1, "{lost_b}");
+    let events: Vec<_> = (0..55)
+        .flat_map(|_| fx.world.advance_trusted(&[]))
+        .collect();
+    // Exort 7: 415 pure, split in two: 207.5 each.
+    assert_eq!(hits_on(&events, fx.foe).collect::<Vec<_>>(), [207]);
+    assert_eq!(hits_on(&events, second).collect::<Vec<_>>(), [207]);
 }
 
 /// Puts a Chasm Stone (+40 Area of Effect) on the Invoker and parks the foe `apart` units
@@ -752,15 +767,13 @@ fn scepter_cataclysm_strikes_beside_every_enemy_hero_on_a_long_cooldown() {
     fx.spawn_seated(2, Team::Dire, HeroId::AXE, (-4000, 0));
     let target = Target::Unit(wire_id(fx.hero));
     press(&mut fx, FRONT, target);
-    fx.step(2);
+    let left = peak_cooldown(&mut fx, Ab::SUN_STRIKE, 2);
     assert_eq!(
         fx.world.invoker.blasts.len(),
         4,
         "two strikes for each of two heroes"
     );
-    let ninety = bota_core::Ms(90_000).ticks();
-    let left = spell_cooldown(&fx.world, fx.hero, Ab::SUN_STRIKE);
-    assert!(left > ninety - 5 && left <= ninety);
+    assert_eq!(left, 90 * rules::TICKS_PER_SECOND, "Cataclysm's 90s");
 }
 
 #[test]
@@ -864,13 +877,8 @@ fn talents_shorten_cold_snap_and_double_orb_instances() {
     assert!(stats_of(&fx.world, fx.hero).hp_regen > base_regen);
     let target = Target::Unit(wire_id(fx.foe));
     press(&mut fx, FRONT, target);
-    fx.step(2);
-    let thirteen = bota_core::Ms(13_000).ticks();
-    let left = spell_cooldown(&fx.world, fx.hero, Ab::COLD_SNAP);
-    assert!(
-        left <= thirteen && left > thirteen - 5,
-        "19 s less 6: {left}"
-    );
+    let left = peak_cooldown(&mut fx, Ab::COLD_SNAP, 2);
+    assert_eq!(left, 13 * rules::TICKS_PER_SECOND, "19 s less 6");
 }
 
 #[test]
@@ -1030,14 +1038,12 @@ fn cooldown_rate_shortens_invoke_and_cataclysm_and_wtf_zeroes_them() {
     invoke(&mut fx, [EXORT, EXORT, EXORT]);
     let target = Target::Unit(wire_id(fx.hero));
     press(&mut fx, FRONT, target);
-    fx.step(2);
-    let ninety = fx
-        .world
-        .cooldown_after_rate(fx.hero, bota_core::Ms(90_000).ticks());
-    let left = spell_cooldown(&fx.world, fx.hero, Ab::SUN_STRIKE);
-    assert!(
-        left <= ninety && left + 5 > ninety,
-        "Cataclysm under Octarine: {left} of {ninety}"
+    let left = peak_cooldown(&mut fx, Ab::SUN_STRIKE, 2);
+    // Octarine Core's `bonus_cooldown` 20%: 90 s to 72.
+    assert_eq!(
+        left,
+        72 * rules::TICKS_PER_SECOND,
+        "Cataclysm under Octarine"
     );
     fx.world.wtf = true;
     invoke(&mut fx, [QUAS, QUAS, QUAS]);

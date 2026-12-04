@@ -79,20 +79,14 @@ fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
     f.world.all_vision = false;
     set_cm_skills(&mut f, 15, 4, 0, 0, 0);
     let foe_pos = f.world.pos(f.foe).expect("foe pos");
-    let hp_before = f.hp(f.foe);
     let ms_before = stats_of(&f.world, f.foe).move_speed;
     let as_before = stats_of(&f.world, f.foe).attack_speed;
 
     // Cast Q at foe's position (0.3s = 9 tick cast point).
     f.cast(0, 0, Target::Pos(foe_pos));
-    f.step(12);
-
-    // Damage applied (260 after Pudge's ~26% MR minus regen -> ~188).
-    let dealt = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (182..=200).contains(&dealt),
-        "expected ~190 magical damage from L4 Crystal Nova, got {dealt}"
-    );
+    // L4 `nova_damage` 260 Magical; a level-one Pudge resists 27% (25% base, 0.125% for each of
+    // his 16 intelligence): 189.8.
+    assert_eq!(f.step_hits(12, f.foe), [189], "L4 Crystal Nova");
     assert!(f.has_modifier(f.foe, |m| m.kind.effect_id() == EffectId::CRYSTAL_NOVA));
     let s_slowed = stats_of(&f.world, f.foe);
     assert!(s_slowed.move_speed < ms_before);
@@ -113,13 +107,12 @@ fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
 
     // Clear cooldown and recast with +300 damage talent.
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
-    let hp_before2 = f.hp(f.foe);
     f.cast(0, 0, Target::Pos(foe_pos));
-    f.step(12);
-    let dealt2 = (hp_before2 - f.hp(f.foe)).to_int();
-    assert!(
-        (395..=430).contains(&dealt2),
-        "expected ~410 magical damage with L25 +300 talent, got {dealt2}"
+    // (260 + 300) * 73% = 408.8.
+    assert_eq!(
+        f.step_hits(12, f.foe),
+        [408],
+        "L4 Crystal Nova with L25 +300 talent"
     );
 }
 
@@ -134,9 +127,8 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
     );
     f.world.refresh_stats();
 
-    let hp_before = f.hp(f.foe);
     f.cast(0, 1, Target::Unit(wire_id(f.foe)));
-    f.step(12); // past 0.3s cast point
+    let mut beats = f.step_hits(12, f.foe); // past 0.3s cast point
 
     assert!(f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })));
     assert!(f.world.rooted(f.foe));
@@ -159,14 +151,11 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
         .take_modifier(f.foe, ModifierKind::RuneInvisibility, Some(f.foe));
     f.world.refresh_stats();
 
-    // Step through the full 3.0s (90 ticks) duration: 12 beats * 25 = 300 raw (~220 after MR).
-    f.step(95);
+    // Step through the full 3.0s (90 ticks) duration: 100 a second in 0.25s beats is 12 beats of
+    // 25 Magical, 18.25 each through Pudge's 27%.
+    beats.extend(f.step_hits(95, f.foe));
     assert!(!f.has_modifier(f.foe, |m| matches!(m.kind, ModifierKind::Frostbite { .. })));
-    let dealt = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (195..=225).contains(&dealt),
-        "expected ~205 magical damage over 3.0s Frostbite (12 beats minus Pudge regen), got {dealt}"
-    );
+    assert_eq!(beats, [18; 12], "L4 Frostbite's beats");
 
     // Non-ancient creep takes 4x damage (100 per 0.25s beat -> 1200 over 3s, lethal to lane creep).
     let creep = f.world.spawn_unit(
@@ -175,13 +164,12 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
         f.mid + Vec2::from_ints(300, 0),
     );
     f.world.refresh_stats();
-    let creep_hp_before = f.hp(creep);
     f.world.apply_frostbite(f.hero, creep, 3);
-    f.step(10); // 1 beat = 100 damage
-    let creep_dealt = (creep_hp_before - f.hp(creep)).to_int();
-    assert!(
-        creep_dealt >= 95,
-        "expected 4x Frostbite tick (~100 dmg) vs basic creep, got {creep_dealt}"
+    // 1 beat = 25 * `creep_multiplier` 4 = 100 damage; a lane creep resists no magic.
+    assert_eq!(
+        f.step_hits(10, creep),
+        [100],
+        "4x Frostbite beat on a basic creep"
     );
 
     // Linken's / SpellBlock blocks Frostbite.

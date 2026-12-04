@@ -53,14 +53,10 @@ fn lucent_beam_damage_stun_linkens_and_talents() {
     );
     f.world.refresh_stats();
 
-    let hp_before = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(15); // past 0.4s (12 ticks) cast point
-    let dealt = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (210..=235).contains(&dealt),
-        "expected ~222 magical damage from L4 Lucent Beam (300 raw), got {dealt}"
-    );
+    // Past 0.4s (12 ticks) cast point. L4 `beam_damage` 300 Magical; a level-one Pudge resists 27%
+    // (25% base, 0.125% for each of his 16 intelligence).
+    assert_eq!(f.step_hits(15, f.foe), [219], "L4 Lucent Beam");
     assert!(f.world.held(f.foe), "Lucent Beam must stun target");
 
     // Step past 0.6s (18 ticks) stun duration.
@@ -70,13 +66,12 @@ fn lucent_beam_damage_stun_linkens_and_talents() {
     // Linken's / SpellBlock absorbs Lucent Beam at cast.
     give_spell_block(&mut f.world, f.foe);
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
-    let hp_blocked = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(15);
+    let blocked = f.step_hits(15, f.foe);
     assert!(!f.world.held(f.foe));
     assert!(
-        (f.hp(f.foe) - hp_blocked).to_int().abs() <= 3,
-        "SpellBlock must absorb Lucent Beam"
+        blocked.is_empty(),
+        "SpellBlock must absorb Lucent Beam: {blocked:?}"
     );
 
     // L10 Left (+0.5s stun -> 1.1s = 33 ticks), L15 Left (+80 damage -> 380 raw), L25 Left (+2 targets in 500u).
@@ -87,14 +82,9 @@ fn lucent_beam_damage_stun_linkens_and_talents() {
     let foe3 = f.spawn_seated(3, Team::Dire, HeroId::SVEN, (550, -100));
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
     f.world.mana.get_mut(f.hero).unwrap().mana = f.world.stats.get(f.hero).unwrap().max_mana;
-    let hp_before2 = f.hp(f.foe);
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(15);
-    let dealt_tal = (hp_before2 - f.hp(f.foe)).to_int();
-    assert!(
-        dealt_tal > dealt + 40,
-        "L15 +80 beam_damage talent must increase damage ({dealt_tal} vs {dealt})"
-    );
+    // (300 + 80) * 73% = 277.4.
+    assert_eq!(f.step_hits(15, f.foe), [277], "L15 +80 beam_damage talent");
     assert!(
         f.world.held(foe2) && f.world.held(foe3),
         "L25 +2 additional targets talent must strike and stun both nearby foes"
@@ -314,9 +304,7 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
     // 2. Learn L4 Lucent Beam (300 damage) and cast L2 Eclipse (9 beams, capped at 5 hits on a single target).
     set_luna_skills(&mut f, 18, 4, 0, 0, 2);
     f.set_level_and_skills(f.foe, 25, [0, 0, 0, 0]);
-    let hp_before = f.hp(f.foe);
-    f.cast(0, 3, Target::None);
-    f.step(20); // past 0.5s cast point
+    let mut beams = f.cast_hits((0, 3, Target::None), 20, f.foe); // past 0.5s cast point
     assert!(
         f.world.time_of_day().night,
         "Eclipse must turn daytime into temporary night for 10s"
@@ -328,13 +316,10 @@ fn eclipse_requires_lucent_beam_temporary_night_hit_cap_scepter_and_l20_talent()
     );
 
     // Step through the full L2 Eclipse duration (9 beams at 0.6s intervals, capped at 5 hits on single foe).
-    f.step(160);
-    let dealt_capped = (hp_before - f.hp(f.foe)).to_int();
-    // 5 hits * 300 raw = 1500 raw -> ~1085 after Pudge MR (minus ~5s HP regen).
-    assert!(
-        (900..=1180).contains(&dealt_capped),
-        "expected ~1000 damage from 5-hit-capped Eclipse on single target, got {dealt_capped}"
-    );
+    beams.extend(f.step_hits(160, f.foe));
+    // 5 hits of 300 Magical; a level-25 Pudge's 16 + 24 * 1.8 = 59.2 intelligence adds 7.4% to his
+    // 25% resistance: 202.8 a beam.
+    assert_eq!(beams, [202; 5], "5-hit-capped Eclipse on a single target");
     // Temporary night lasts 10s (300 ticks) and then reverts to daytime.
     f.step(160);
     assert!(
@@ -453,17 +438,14 @@ fn pipe_barrier_absorbs_after_lunar_orbit_incoming_damage_reduction() {
             .begin_ability(f.hero, bota_proto::AbilitySlot(1), Target::None)
     );
     f.world.refresh_stats();
-    let mr = stats_of(&f.world, f.hero).magic_resist_bp;
-    let after_mr = (400_i64 * i64::from(rules::NOMINAL_BP - mr)) / i64::from(rules::NOMINAL_BP);
     // Dota 7.42a canonical DamagePipeline (COMB-03): incoming reduction applies before barrier.
-    let expected = (after_mr * 80 / 100 - 200) as i32;
-    let hp_before = f.hp(f.hero);
+    // A level-10 Luna's 23 + 9 * 1.9 = 40.1 intelligence adds 5.0125% to her 25% resistance:
+    // 400 * 69.9875% = 279.95, 20% less under L4 Lunar Orbit = 223.96, 200 of it into the barrier.
     f.world
         .push_hit(Some(f.foe), f.hero, 400, DamageKind::Magical, None);
-    f.step(1);
-    let lost = (hp_before - f.hp(f.hero)).to_int();
-    assert!(
-        (lost - expected).abs() <= 2,
-        "Pipe must absorb after Lunar Orbit reduction: expected ~{expected}, got {lost}"
+    assert_eq!(
+        f.step_hits(1, f.hero),
+        [23],
+        "Pipe must absorb after Lunar Orbit reduction"
     );
 }

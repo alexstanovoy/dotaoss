@@ -8,8 +8,8 @@ use bota_proto::{
 use crate::game::{Dispel, DispelPower, Modifier, UnitOrder, wire_id};
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, push_attack_hit,
-    spawn_creep, stats_of,
+    HeroTestFixture, attack_hit_events, damage_on, give_item, grant_scepter, grant_shard,
+    grant_talent, hits_on, push_attack_hit, spawn_creep, stats_of,
 };
 
 const CALL: u8 = 0;
@@ -399,15 +399,17 @@ fn counter_helix_counts_an_attack_that_misses_axe_and_spins_on_it() {
     assert_eq!(helix_count(&fx), 3);
     let foe = fx.foe;
     blind(&mut fx, foe);
-    let axe_hp = fx.hp(fx.hero);
-    let foe_hp = fx.hp(fx.foe);
-    push_attack_hit(&mut fx.world, fx.foe, fx.hero, 10);
-    fx.step(1);
-    assert!(fx.hp(fx.hero) >= axe_hp, "the fourth attack missed Axe");
-    let lost = (foe_hp - fx.hp(fx.foe)).to_int();
-    assert!(
-        (155..=165).contains(&lost),
-        "the miss spun 160 pure, lost={lost}"
+    let mut events = attack_hit_events(&mut fx.world, fx.foe, fx.hero, 10);
+    events.extend(fx.world.advance_trusted(&[]));
+    assert_eq!(
+        damage_on(&events, fx.hero),
+        0,
+        "the fourth attack missed Axe"
+    );
+    assert_eq!(
+        hits_on(&events, fx.foe).collect::<Vec<_>>(),
+        [160],
+        "the miss spun 160 pure"
     );
     assert_eq!(helix_count(&fx), 0);
 }
@@ -450,21 +452,22 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
     );
     fx.world.refresh_stats();
 
-    let foe_hp_0 = fx.hp(fx.foe);
+    let mut three = Vec::new();
     for _ in 0..3 {
-        push_attack_hit(&mut fx.world, fx.foe, fx.hero, 10);
+        three.extend(attack_hit_events(&mut fx.world, fx.foe, fx.hero, 10));
     }
-    assert!(
-        fx.hp(fx.foe) >= foe_hp_0,
+    assert_eq!(
+        damage_on(&three, fx.foe),
+        0,
         "3 attacks must not trigger L4 Counter Helix (needs 4)"
     );
     // The fourth landed attack triggers 200 Pure Counter Helix.
-    push_attack_hit(&mut fx.world, fx.foe, fx.hero, 10);
-    fx.step(1);
-    let lost = (foe_hp_0 - fx.hp(fx.foe)).to_int();
-    assert!(
-        (195..=205).contains(&lost),
-        "4th landed attack triggered 200 Pure Counter Helix through Spell Immunity, lost={lost}"
+    let mut fourth = attack_hit_events(&mut fx.world, fx.foe, fx.hero, 10);
+    fourth.extend(fx.world.advance_trusted(&[]));
+    assert_eq!(
+        hits_on(&fourth, fx.foe).collect::<Vec<_>>(),
+        [200],
+        "4th landed attack triggered 200 Pure Counter Helix through Spell Immunity"
     );
 
     // Internal 0.3s (9 ticks) cooldown blocks immediate counter increment without Scepter.
@@ -489,12 +492,13 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
     // Break disables Counter Helix.
     fx.step(10);
     super::support::put_on(&mut fx.world, fx.hero, ModifierKind::Broken, 60);
-    let hp_before_broken = fx.hp(fx.foe);
+    let mut broken = Vec::new();
     for _ in 0..5 {
-        push_attack_hit(&mut fx.world, fx.foe, fx.hero, 10);
+        broken.extend(attack_hit_events(&mut fx.world, fx.foe, fx.hero, 10));
     }
-    assert!(
-        fx.hp(fx.foe) >= hp_before_broken,
+    assert_eq!(
+        damage_on(&broken, fx.foe),
+        0,
         "Break must disable Counter Helix"
     );
 

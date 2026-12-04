@@ -87,21 +87,17 @@ fn assert_thunder_strike_bkb_damage_without_slow() {
 #[test]
 fn thunder_strike_strikes_talents_dispel_linkens_lotus_and_bkb() {
     let mut f = thunder_strike_arena();
-    let hp_before = f.hp(f.foe);
-    f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(4);
+    // L4 `strike_damage` 120 Magical; a level-one Pudge resists 27% (25% base, 0.125% for each of
+    // his 16 intelligence): 87.6 a strike.
+    let first = f.cast_hits((0, 0, Target::Unit(wire_id(f.foe))), 4, f.foe);
     assert!(f.has_effect(f.foe, EffectId::THUNDER_STRIKE));
     assert!(f.has_effect(f.foe, EffectId::THUNDER_STRIKE_SLOW));
-    let after_first = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (75..=105).contains(&after_first),
-        "first L4 Thunder Strike must deal ~90 dmg (120 * 0.75), got {after_first}"
-    );
-    f.step(200);
-    let total = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        total >= after_first * 3,
-        "all 4 strikes must fire over 6s, got {total}"
+    assert_eq!(first, [87], "first L4 Thunder Strike");
+    // `strikes` 4, `strike_interval` 2.0s: the other three over the next 6s.
+    assert_eq!(
+        f.step_hits(200, f.foe),
+        [87; 3],
+        "all 4 strikes must fire over 6s"
     );
 
     let mut f = thunder_strike_arena();

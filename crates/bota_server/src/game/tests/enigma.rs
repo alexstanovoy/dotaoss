@@ -86,22 +86,21 @@ fn enigma_malefice_procs_dispel_bkb_linkens_lotus_shard_and_l25() {
     );
 
     // Normal Malefice: 3 procs (t=0, t=2s, t=4s) of 100 raw Magical damage + 0.9s stun.
-    let hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::Unit(wire_id(f.foe)));
-    f.step(15); // Immediate proc 1.
+    let first = f.step_hits(15, f.foe); // Immediate proc 1.
     assert!(
         is_stunned(&f.world, f.foe),
         "Malefice proc 1 must stun immediately"
     );
-    let hp_after_1 = f.hp(f.foe);
-    assert!(hp_after_1 < hp_before, "Malefice proc 1 must deal damage");
+    // L4 `damage` 100 Magical; a level-one Pudge resists 27% (25% base, 0.125% for each of his 16
+    // intelligence).
+    assert_eq!(first, [73], "Malefice proc 1 must deal damage");
 
     // Advance past proc 2 and proc 3 (~130 ticks = 4.3s).
-    f.step(130);
-    let total_dealt = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        total_dealt >= 180,
-        "3 Malefice procs (300 raw Magical -> ~225) must deal >= 180, got {total_dealt}"
+    assert_eq!(
+        f.step_hits(130, f.foe),
+        [73, 73],
+        "3 Malefice procs of 100 raw Magical"
     );
 
     // Shard + L25R (+4 instances) + BKB: spawns Eidolons on proc and deals Magical damage through BKB without stunning.

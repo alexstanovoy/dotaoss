@@ -63,14 +63,21 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
     );
 
     // Step enough ticks for 400 u/s projectiles to cover 300 units (~25 ticks).
-    f.step(30);
+    let pulse = f.step_hits_of(
+        30,
+        f.foe,
+        bota_proto::Inflictor::Ability(AbilityId::DEATH_PULSE),
+    );
     assert!(
         hp_of(&f.world, ally) >= ally_before + Fixed::from_int(129),
         "ally healed even while debuff immune"
     );
-    assert!(
-        hp_of(&f.world, f.foe) < foe_before - Fixed::from_int(150),
-        "enemy took Magical Death Pulse damage"
+    // L4 `AbilityDamage` 280 Magical; a level-one Pudge resists 27% (25% base, 0.125% for each
+    // of his 16 intelligence).
+    assert_eq!(
+        pulse,
+        [204],
+        "enemy took Magical Death Pulse damage (hp was {foe_before:?})"
     );
 
     // Check L25 -2.5s CD talent (5.0s -> 2.5s = 75 ticks) and L15 +60 heal talent (130 -> 190).

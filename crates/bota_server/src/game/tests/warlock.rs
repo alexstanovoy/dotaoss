@@ -10,7 +10,8 @@ use crate::game::systems::{MAX_WARLOCK_GOLEMS_PER_OWNER, MAX_WARLOCK_IMPS_PER_OW
 use crate::game::{Dispel, DispelPower, wire_id};
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, grant_scepter, grant_shard, push_attack_hit, stats_of,
+    HeroTestFixture, attack_hit_events, give_item, grant_scepter, grant_shard, hits_on,
+    push_attack_hit, stats_of,
 };
 
 const FATAL_BONDS: u8 = 0;
@@ -64,19 +65,18 @@ fn warlock_l1_stats_match_replay_and_fatal_bonds_shares_damage_without_recursion
     // Dealing 200 Pure damage to primary foe shares 24% (48 damage) to bonded creep,
     // without triggering recursive damage back onto foe!
     let foe_hp0 = fx.hp(fx.foe).to_int();
-    let creep_hp0 = fx.hp(creep).to_int();
     fx.world
         .push_hit(Some(fx.hero), fx.foe, 200, DamageKind::Pure, None);
-    fx.step(1);
+    let events = fx.world.advance_trusted(&[]);
     assert_eq!(
         foe_hp0 - fx.hp(fx.foe).to_int(),
         200,
         "Fatal Bonds must not infinitely recurse back onto the damaged unit"
     );
-    let shared = creep_hp0 - fx.hp(creep).to_int();
-    assert!(
-        (46..=50).contains(&shared),
-        "expected ~48 shared damage (24% of 200), got {shared}"
+    assert_eq!(
+        hits_on(&events, creep).collect::<Vec<_>>(),
+        [48],
+        "24% of 200 shared (L4 `damage_share_percentage`)"
     );
 
     // Linken's Sphere blocks Fatal Bonds cast.
@@ -314,11 +314,11 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_scepter_cap_and_death_talen
         },
     );
     fx.world.refresh_stats();
-    let creep_hp0 = fx.hp(creep).to_int();
-    push_attack_hit(&mut fx.world, golem, fx.foe, 200);
-    fx.step(1);
-    assert!(
-        creep_hp0 - fx.hp(creep).to_int() >= 58,
+    let mut events = attack_hit_events(&mut fx.world, golem, fx.foe, 200);
+    events.extend(fx.world.advance_trusted(&[]));
+    assert_eq!(
+        hits_on(&events, creep).collect::<Vec<_>>(),
+        [60],
         "Golem L3 Flaming Fists must deal 60 Pure AoE damage to nearby enemies"
     );
 

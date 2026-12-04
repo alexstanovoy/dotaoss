@@ -67,29 +67,23 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_and_talents() {
     );
     f.world.refresh_stats();
 
-    let hp_before = f.hp(f.foe);
     let ms_before = stats_of(&f.world, f.foe).move_speed;
 
     // Cast Q (Wraithfire Blast L4: 140 impact dmg, 1.8s stun, 2.0s -20% slow + 80 Magical DPS).
     f.cast(0, 0, Target::Unit(wire_id(f.foe)));
-    f.step(25); // 0.35s cast point (11 ticks) + 360u @ 1200 speed (9 ticks)
+    let impact = f.step_hits(25, f.foe); // 0.35s cast point (11 ticks) + 360u @ 1200 speed (9 ticks)
 
     assert!(f.world.held(f.foe), "target must be stunned on impact");
     assert!(f.has_effect(f.foe, EffectId::WRAITHFIRE_BLAST_DOT));
     assert!(stats_of(&f.world, f.foe).move_speed < ms_before);
-    let impact_loss = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (95..=120).contains(&impact_loss),
-        "expected ~105 impact magical damage from L4 Wraithfire Blast, got {impact_loss}"
-    );
+    // A level-one Pudge resists 27% (25% base, 0.125% for each of his 16 intelligence): 140 -> 102.2.
+    assert_eq!(impact, [102], "L4 Wraithfire Blast impact");
 
-    // Step 65 more ticks for the two 1.0s DoT ticks (2 * 80 = 160 raw Magical damage).
-    let hp_after_impact = f.hp(f.foe);
-    f.step(65);
-    let dot_loss = (hp_after_impact - f.hp(f.foe)).to_int();
-    assert!(
-        (95..=135).contains(&dot_loss),
-        "expected ~115 DoT magical damage over 2.0s, got {dot_loss}"
+    // Step 65 more ticks for the two 1.0s DoT ticks (80 Magical each -> 58.4).
+    assert_eq!(
+        f.step_hits(65, f.foe),
+        [58, 58],
+        "L4 Wraithfire Blast DoT over 2.0s"
     );
     assert!(!f.has_effect(f.foe, EffectId::WRAITHFIRE_BLAST_DOT));
 
@@ -252,9 +246,13 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_cd_talent() {
     //    cooldown, and with Shard applies EffectId::MORTAL_STRIKE_CURSE for 3.0s (90 ticks).
     f.world
         .perform_instant_attack(InstantAttackSpec::with_procs(f.hero, f.foe));
-    f.step(1);
-
+    let crit_hits = f.step_hits(1, f.foe);
     let crit_dealt = (foe_hp_before - f.hp(f.foe)).to_int();
+    assert_eq!(
+        crit_hits,
+        [crit_dealt],
+        "one blow, nothing mended in its tick"
+    );
     assert!(
         crit_dealt >= 220,
         "expected L4 Mortal Strike 280% crit damage, got {crit_dealt}"
@@ -277,14 +275,12 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_cd_talent() {
     // 3. After 3.0s (90 ticks total), the Shard curse expires and deals 75% of the initial crit
     //    damage as Pure damage, healing Wraith King via Vampiric Spirit lifesteal.
     f.world.health.get_mut(f.hero).unwrap().hp = Fixed::from_int(500);
-    let foe_hp_before_curse = f.hp(f.foe);
-    f.step(90);
+    let curse = f.step_hits(90, f.foe);
     assert!(!f.has_effect(f.foe, EffectId::MORTAL_STRIKE_CURSE));
-    let curse_dealt = (foe_hp_before_curse - f.hp(f.foe)).to_int();
-    let expected_curse = crit_dealt * 75 / 100;
-    assert!(
-        (expected_curse - 15..=expected_curse + 15).contains(&curse_dealt),
-        "expected ~{expected_curse} Pure curse damage, got {curse_dealt}"
+    assert_eq!(
+        curse,
+        [crit_dealt * 75 / 100],
+        "75% of the crit's {crit_dealt} as Pure curse damage"
     );
     assert!(
         f.hp(f.hero) > Fixed::from_int(520),

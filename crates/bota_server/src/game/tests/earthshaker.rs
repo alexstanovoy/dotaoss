@@ -6,7 +6,8 @@ use bota_proto::{DamageKind, EffectId, Fixed, HeroId, ItemId, Order, SlotId, Tar
 use crate::game::{Dispel, DispelPower, Entity, Hit, World, wire_id};
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, grant_scepter, grant_shard, grant_talent, spawn_creep, stats_of,
+    HeroTestFixture, damage_on, give_item, grant_scepter, grant_shard, grant_talent, spawn_creep,
+    stats_of,
 };
 
 const FISSURE: u8 = 0;
@@ -33,9 +34,21 @@ fn cooldown_of(world: &World, entity: Entity, slot: u8) -> u32 {
         .map_or(0, |s| s.cooldown)
 }
 
-fn post_mr(raw: i32, world: &World, unit: Entity) -> i32 {
-    let mr_bp = stats_of(world, unit).magic_resist_bp;
-    raw * (rules::NOMINAL_BP - mr_bp) / rules::NOMINAL_BP
+/// Magical damage a level-one Pudge takes of `raw`, floored as the damage events tell it: 25% base
+/// resistance and 0.125% for each of his 16 intelligence (`MagicalResistance`, `AttributeBaseIntelligence`)
+/// leave 73%.
+fn on_pudge(raw: i32) -> i32 {
+    raw * 73 / 100
+}
+
+/// The longest cooldown `slot` shows now and over the next `ticks`: the whole cooldown it starts with.
+fn peak_cooldown(fx: &mut HeroTestFixture, slot: u8, ticks: u32) -> u32 {
+    let mut peak = cooldown_of(&fx.world, fx.hero, slot);
+    for _ in 0..ticks {
+        fx.step(1);
+        peak = peak.max(cooldown_of(&fx.world, fx.hero, slot));
+    }
+    peak
 }
 
 #[test]
@@ -60,20 +73,14 @@ fn fissure_damage_stun_push_wall_blocking_and_talents() {
     let mut fx = es_fixture(600);
     fx.world.creeps_halted = true;
     fx.set_level_and_skills(fx.hero, 1, [1, 0, 0, 0]);
-    let before_hp = fx.hp(fx.foe).to_int();
     let target_pos = pos_of(&fx, fx.foe);
 
     fx.cast(0, FISSURE, Target::Pos(target_pos));
     // Cast point 0.69s = 21 ticks; step 25 ticks so cast completes.
-    fx.step(25);
+    let dealt = fx.step_damage(25, fx.foe);
 
-    // L1 Fissure: 100 Magical after foe's MR (minus ~1-2 HP regen over cast ticks).
-    let expected = post_mr(100, &fx.world, fx.foe);
-    let dealt = before_hp - fx.hp(fx.foe).to_int();
-    assert!(
-        (expected - 3..=expected).contains(&dealt),
-        "expected ~{expected} Fissure dmg, got {dealt}"
-    );
+    // L1 Fissure: 100 Magical.
+    assert_eq!(dealt, on_pudge(100), "L1 Fissure damage");
     assert!(has_effect(&fx, fx.foe, EffectId::FISSURE_STUN));
 
     // Enemy standing on the line was pushed perpendicularly off the wall (<= 300 units).
@@ -140,15 +147,13 @@ fn fissure_damage_stun_push_wall_blocking_and_talents() {
     if let Some(m) = fx.world.mana.get_mut(fx.hero) {
         m.mana = es_max_mp;
     }
-    let hp2 = fx.hp(fx.foe).to_int();
     fx.cast(0, FISSURE, Target::Pos(far_pos));
-    fx.step(25);
-    // (100 + 75) = 175 Magical after foe's MR.
-    let expected2 = post_mr(175, &fx.world, fx.foe);
-    let dealt2 = hp2 - fx.hp(fx.foe).to_int();
-    assert!(
-        (expected2 - 4..=expected2).contains(&dealt2),
-        "expected ~{expected2} damage with L10L +75 at 1700 range, got {dealt2}"
+    // (100 + 75) = 175 Magical.
+    let dealt2 = fx.step_damage(25, fx.foe);
+    assert_eq!(
+        dealt2,
+        on_pudge(175),
+        "L10L +75 Fissure damage at 1700 range"
     );
 }
 
@@ -160,14 +165,9 @@ fn fissure_shard_cd_free_pathing_and_fissure_aftershock() {
 
     let foe_pos = pos_of(&fx, fx.foe);
     fx.cast(0, FISSURE, Target::Pos(foe_pos));
-    fx.step(25);
-
     // Shard reduces Fissure CD by 2s (18s -> 16s = 480 ticks).
-    let cd = cooldown_of(&fx.world, fx.hero, FISSURE);
-    assert!(
-        (460..=480).contains(&cd),
-        "expected Shard Fissure CD ~480 ticks (16s), got {cd}"
-    );
+    let cd = peak_cooldown(&mut fx, FISSURE, 25);
+    assert_eq!(cd, 16 * rules::TICKS_PER_SECOND, "Shard Fissure cooldown");
 
     // Earthshaker has free pathing across his own Shard Fissure.
     assert!(has_effect(&fx, fx.hero, EffectId::FISSURE_SHARD_PATHING));
@@ -185,22 +185,15 @@ fn fissure_shard_cd_free_pathing_and_fissure_aftershock() {
     fx.world
         .dispel(fx.foe, Dispel::Debuffs, DispelPower::Strong);
     assert!(!has_effect(&fx, fx.foe, EffectId::AFTERSHOCK_STUN));
-    let hp_before = fx.hp(fx.foe).to_int();
-
     // Cast Enchant Totem 900 units away: Shard triggers Aftershock along the Fissure!
     fx.cast(0, TOTEM, Target::None);
-    fx.step(20);
+    let dmg = fx.step_damage(20, fx.foe);
     assert!(
         has_effect(&fx, fx.foe, EffectId::AFTERSHOCK_STUN),
         "Shard must trigger Aftershock along active Fissure"
     );
-    // L1 Aftershock: 65 Magical after foe's MR (minus regen over 20 ticks).
-    let expected = post_mr(65, &fx.world, fx.foe);
-    let dmg = hp_before - fx.hp(fx.foe).to_int();
-    assert!(
-        (expected - 6..=expected).contains(&dmg),
-        "expected ~{expected} Shard fissure Aftershock damage, got {dmg}"
-    );
+    // L1 Aftershock: 65 Magical.
+    assert_eq!(dmg, on_pudge(65), "Shard Fissure Aftershock damage");
     // Stun duration is 50% of 1.0s (15 ticks), so after 18 ticks it must have expired.
     fx.step(18);
     assert!(
@@ -221,19 +214,15 @@ fn enchant_totem_damage_range_true_strike_consumption_and_talents() {
 
     let base_dmg = stats_of(&fx.world, fx.hero).damage;
     fx.cast(0, TOTEM, Target::None);
-    fx.step(18);
+    // L25L -1.5s CD: 5.0s -> 3.5s = 105 ticks.
+    let cd = peak_cooldown(&mut fx, TOTEM, 18);
+    assert_eq!(cd, 105, "L25L Enchant Totem cooldown");
 
     // L4 (+400%) + L20L (+65%) = +465% base damage; +100 attack range = 250; True Strike (100%).
     let buffed = stats_of(&fx.world, fx.hero);
     assert_eq!(buffed.damage, base_dmg + base_dmg * 465 / 100);
     assert_eq!(buffed.attack_range, Fixed::from_int(250));
     assert_eq!(buffed.accuracy, Odds::percent(100));
-    // L25L -1.5s CD: 5.0s -> 3.5s = 105 ticks.
-    let cd = cooldown_of(&fx.world, fx.hero, TOTEM);
-    assert!(
-        (90..=105).contains(&cd),
-        "expected L25L Enchant Totem CD ~105 ticks (3.5s), got {cd}"
-    );
 
     // Attack enemy at 220 range (only reachable via +100 range!) and verify hit lands & consumes buff.
     let hp_before = fx.hp(fx.foe).to_int();
@@ -284,19 +273,20 @@ fn enchant_totem_scepter_leap_self_cast_and_cleave() {
     );
     fx.step(160);
     let leap_dest = pos_of(&fx, fx.foe) - Vec2::from_ints(100, 0);
-    let hp_before = fx.hp(fx.foe).to_int();
     fx.cast(0, TOTEM, Target::Pos(leap_dest));
     // Cast point 0.5s (15 ticks) + leap 0.8s (24 ticks) = 39 ticks; step 45 ticks.
-    fx.step(45);
-    assert!(
-        pos_of(&fx, fx.hero).within(leap_dest, rules::units(20)),
+    let dealt = fx.step_damage(45, fx.foe);
+    assert_eq!(
+        pos_of(&fx, fx.hero),
+        leap_dest,
         "Scepter leap must land at target point"
     );
     assert!(
         has_effect(&fx, fx.foe, EffectId::AFTERSHOCK_STUN),
         "Scepter leap landing must trigger Aftershock"
     );
-    assert!(fx.hp(fx.foe).to_int() < hp_before);
+    // L1 Aftershock: 65 Magical.
+    assert_eq!(dealt, on_pudge(65), "the landing's Aftershock");
 
     // Spawn a second enemy behind the primary target and verify 50% Scepter Cleave hits it.
     let behind_pos = pos_of(&fx, fx.foe) + Vec2::from_ints(180, 0);
@@ -321,28 +311,20 @@ fn aftershock_triggers_on_casts_scales_with_talent_and_is_breakable() {
     fx.set_level_and_skills(fx.hero, 15, [0, 1, 4, 0]);
     grant_talent(&mut fx.world, fx.hero, Talent::AftershockDamage);
 
-    // L4 Aftershock (140) + L15L (+50) = 190 Magical -> ~142 after 25% MR.
-    let hp_before = fx.hp(fx.foe).to_int();
     fx.cast(0, TOTEM, Target::None);
-    fx.step(20);
+    let dealt = fx.step_damage(20, fx.foe);
     assert!(has_effect(&fx, fx.foe, EffectId::AFTERSHOCK_STUN));
-    // L4 Aftershock (140) + L15L (+50) = 190 Magical after foe's MR.
-    let expected = post_mr(190, &fx.world, fx.foe);
-    let dealt = hp_before - fx.hp(fx.foe).to_int();
-    assert!(
-        (expected - 4..=expected).contains(&dealt),
-        "expected ~{expected} Aftershock damage with L15L, got {dealt}"
-    );
+    // L4 Aftershock (140) + L15L (+50) = 190 Magical.
+    assert_eq!(dealt, on_pudge(190), "Aftershock damage with L15L");
 
     // Break suppresses Aftershock completely.
     fx.step(160);
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 100);
     fx.world.refresh_stats();
-    let hp_broken = fx.hp(fx.foe).to_int();
     fx.cast(0, TOTEM, Target::None);
-    fx.step(20);
-    assert!(
-        fx.hp(fx.foe).to_int() >= hp_broken,
+    assert_eq!(
+        fx.step_damage(20, fx.foe),
+        0,
         "Break must suppress Aftershock damage"
     );
     assert!(
@@ -362,24 +344,19 @@ fn echo_slam_initial_plus_hero_and_creep_echoes_and_l25_cd() {
     spawn_creep(&mut fx.world, Team::Dire, foe_pos + Vec2::from_ints(0, 100));
     spawn_creep(&mut fx.world, Team::Dire, foe_pos - Vec2::from_ints(0, 100));
 
-    let hp_before = fx.hp(fx.foe).to_int();
-    fx.cast(0, ECHO, Target::None);
-    // Instant cast point (0.0s), projectiles travel at 600 u/s over <= 100 units (~5 ticks).
-    fx.step(20);
-
-    // Initial 100 + 2 echoes from the 2 creeps (emitter does NOT hit itself!) = 220 Magical.
-    let expected = post_mr(100, &fx.world, fx.foe) + 2 * post_mr(60, &fx.world, fx.foe);
-    let dealt = hp_before - fx.hp(fx.foe).to_int();
-    assert!(
-        (expected - 10..=expected).contains(&dealt),
-        "expected ~{expected} Echo Slam damage (100 initial + 2x60 creep echoes), got {dealt}"
-    );
-
-    // L25R -50% Echo Slam CD: 125s = 3750 ticks -> 1875 ticks.
+    let mut hits = fx.cast_hits((0, ECHO, Target::None), 0, fx.foe);
+    // L25R -50% Echo Slam CD: 125s = 3750 ticks -> 1875 ticks, whole on the instant cast's tick.
     let cd = cooldown_of(&fx.world, fx.hero, ECHO);
-    assert!(
-        (1840..=1875).contains(&cd),
-        "expected halved Echo Slam CD ~1875 ticks, got {cd}"
+    assert_eq!(cd, 1875, "halved Echo Slam cooldown");
+    // Instant cast point (0.0s), projectiles travel at 600 u/s over <= 100 units (~5 ticks).
+    hits.extend(fx.step_hits(20, fx.foe));
+    let dealt: i32 = hits.iter().sum();
+
+    // Initial 100 + 2 echoes of 60 from the 2 creeps (the emitter does NOT hit itself!), each a hit of its own.
+    assert_eq!(
+        dealt,
+        on_pudge(100) + 2 * on_pudge(60),
+        "Echo Slam damage (100 initial + 2x60 creep echoes)"
     );
 }
 
@@ -389,9 +366,9 @@ fn slugger_launches_slain_body_and_respects_break() {
     let creep_pos = pos_of(&fx, fx.hero) + Vec2::from_ints(200, 0);
     let creep = spawn_creep(&mut fx.world, Team::Dire, creep_pos);
     let creep_max_hp = stats_of(&fx.world, creep).max_hp.to_int();
+    assert_eq!(creep_max_hp, 550, "a melee lane creep's StatusHealth");
 
     // Kill the creep with a fatal spell hit attributed to Earthshaker.
-    let hp_before = fx.hp(fx.foe).to_int();
     fx.world.hits.push_back(Hit::spell(
         Some(fx.hero),
         None,
@@ -401,12 +378,11 @@ fn slugger_launches_slain_body_and_respects_break() {
         rules::NOMINAL_BP,
     ));
     // Flying body travels 400 units at 1600 u/s (~8 ticks).
-    fx.step(15);
+    let dealt = fx.step_damage(15, fx.foe);
 
     // Expected Slugger creep damage at hero level 1: (27 + 3*1) + 7% of creep_max_hp, after foe's MR.
     let raw = slugger_body_damage(1, false, creep_max_hp);
-    let expected = post_mr(raw, &fx.world, fx.foe);
-    let dealt = hp_before - fx.hp(fx.foe).to_int();
+    let expected = on_pudge(raw);
     assert!(
         (expected - 4..=expected).contains(&dealt),
         "expected ~{expected} Slugger flying-body damage (raw {raw}), got {dealt}"
@@ -416,7 +392,6 @@ fn slugger_launches_slain_body_and_respects_break() {
     super::support::put_from(&mut fx.world, fx.hero, ModifierKind::Broken, fx.foe, 100);
     fx.world.refresh_stats();
     let creep2 = spawn_creep(&mut fx.world, Team::Dire, creep_pos);
-    let hp_broken = fx.hp(fx.foe).to_int();
     fx.world.hits.push_back(Hit::spell(
         Some(fx.hero),
         None,
@@ -425,9 +400,9 @@ fn slugger_launches_slain_body_and_respects_break() {
         DamageKind::Pure,
         rules::NOMINAL_BP,
     ));
-    fx.step(15);
-    assert!(
-        fx.hp(fx.foe).to_int() >= hp_broken,
+    assert_eq!(
+        fx.step_damage(15, fx.foe),
+        0,
         "Break must suppress Slugger flying body"
     );
 }
@@ -438,14 +413,10 @@ fn echo_slam_isolated_hero_takes_no_self_echoes_and_two_heroes_bounce_two_each()
     let mut fx = es_fixture(450);
     fx.world.creeps_halted = true;
     fx.set_level_and_skills(fx.hero, 6, [0, 0, 0, 1]);
-    let hp_solo = fx.hp(fx.foe).to_int();
-    fx.cast(0, ECHO, Target::None);
-    fx.step(20);
-    let expected_solo = post_mr(100, &fx.world, fx.foe);
-    let dealt_solo = hp_solo - fx.hp(fx.foe).to_int();
-    assert!(
-        (expected_solo - 6..=expected_solo).contains(&dealt_solo),
-        "isolated hero must take ONLY initial damage (~{expected_solo}), got {dealt_solo}"
+    assert_eq!(
+        fx.cast_hits((0, ECHO, Target::None), 20, fx.foe),
+        [on_pudge(100)],
+        "isolated hero must take ONLY initial damage"
     );
 
     // 2 enemy heroes within 700: each emits 2 echoes to the OTHER (initial 100 + 2x60 = 220 Magical each).
@@ -453,20 +424,19 @@ fn echo_slam_isolated_hero_takes_no_self_echoes_and_two_heroes_bounce_two_each()
     fx2.world.creeps_halted = true;
     fx2.set_level_and_skills(fx2.hero, 6, [0, 0, 0, 1]);
     let foe2 = fx2.spawn_seated(2, Team::Dire, HeroId::PUDGE, (450, 120));
-    let hp_a = fx2.hp(fx2.foe).to_int();
-    let hp_b = fx2.hp(foe2).to_int();
-    fx2.cast(0, ECHO, Target::None);
-    fx2.step(20);
-    let expected_pair = post_mr(100, &fx2.world, fx2.foe) + 2 * post_mr(60, &fx2.world, fx2.foe);
-    let dealt_a = hp_a - fx2.hp(fx2.foe).to_int();
-    let dealt_b = hp_b - fx2.hp(foe2).to_int();
-    assert!(
-        (expected_pair - 8..=expected_pair).contains(&dealt_a),
-        "hero A expected initial + 2 echoes (~{expected_pair}), got {dealt_a}"
+    let hp_a = fx2.hp(fx2.foe);
+    let hp_b = fx2.hp(foe2);
+    let events = fx2.cast_events((0, ECHO, Target::None), 20);
+    let expected_pair = on_pudge(100) + 2 * on_pudge(60);
+    assert_eq!(
+        damage_on(&events, fx2.foe),
+        expected_pair,
+        "hero A takes initial + 2 echoes (hp {hp_a:?})"
     );
-    assert!(
-        (expected_pair - 8..=expected_pair).contains(&dealt_b),
-        "hero B expected initial + 2 echoes (~{expected_pair}), got {dealt_b}"
+    assert_eq!(
+        damage_on(&events, foe2),
+        expected_pair,
+        "hero B takes initial + 2 echoes (hp {hp_b:?})"
     );
 }
 

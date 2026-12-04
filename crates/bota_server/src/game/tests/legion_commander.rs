@@ -7,8 +7,8 @@ use bota_proto::{
 };
 
 use super::hero_harness::{
-    HeroTestFixture, give_item, give_spell_block, grant_scepter, grant_shard, push_attack_hit,
-    spawn_creep, stats_of,
+    HeroTestFixture, damage_on, give_item, give_spell_block, grant_scepter, grant_shard,
+    push_attack_hit, spawn_creep, stats_of,
 };
 use crate::game::{Entity, Modifier, World, wire_id};
 
@@ -74,23 +74,19 @@ fn overwhelming_odds_scaling_bkb_damage_post_mr_shard_barrier_and_talents() {
             },
     );
 
-    let hp_before = f.hp(f.foe);
     let as_before = stats_of(&f.world, f.hero).attack_speed.to_int();
-    // L4 Overwhelming Odds: 130 base + 1*130 hero + 2*20 creeps = 300 raw magical damage.
+    // L4 Overwhelming Odds: 130 base + 1*130 hero + 2*20 creeps = 300 raw magical damage; a
+    // level-one Pudge resists 27% (25% base, 0.125% for each of his 16 intelligence).
     f.cast(0, 0, Target::None);
-    f.step(12); // past 0.3s (9 ticks) cast point
-    let dealt = (hp_before - f.hp(f.foe)).to_int();
-    assert!(
-        (210..=240).contains(&dealt),
-        "expected ~225 magical damage (300 raw after ~25% MR), got {dealt}"
+    let events: Vec<_> = (0..12).flat_map(|_| f.world.advance_trusted(&[])).collect(); // past 0.3s (9 ticks) cast point
+    assert_eq!(
+        damage_on(&events, f.foe),
+        219,
+        "L4 Overwhelming Odds on the hero"
     );
-    assert!(f.hp(c1) < stats_of(&f.world, c1).max_hp);
+    assert_eq!(damage_on(&events, c1), 300, "a lane creep resists no magic");
     let as_after = stats_of(&f.world, f.hero).attack_speed.to_int();
-    assert!(
-        as_after - as_before >= 120,
-        "expected +125 attack speed buff, got delta {}",
-        as_after - as_before
-    );
+    assert_eq!(as_after - as_before, 125, "L4 `bonus_attack_speed`");
 
     // 7.42 BKB AoE magical damage: hits BKB'd enemy for mitigated damage, does NOT apply slow.
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
@@ -100,12 +96,12 @@ fn overwhelming_odds_scaling_bkb_damage_post_mr_shard_barrier_and_talents() {
         Modifier::new(ModifierKind::SpellImmunity, Some(f.foe), None, Some(300)),
     );
     f.world.refresh_stats();
-    let hp_bkb = f.hp(f.foe);
     let ms_bkb = stats_of(&f.world, f.foe).move_speed;
     f.cast(0, 0, Target::None);
-    f.step(12);
-    assert!(
-        f.hp(f.foe) < hp_bkb,
+    // BKB's `spell_reduce` 60% multiplies with Pudge's 27%: 300 * 73% * 40% = 87.6.
+    assert_eq!(
+        f.step_hits(12, f.foe),
+        [87],
         "7.42 Overwhelming Odds magical damage must hit BKB'd enemy"
     );
     assert_eq!(
@@ -118,7 +114,7 @@ fn overwhelming_odds_scaling_bkb_damage_post_mr_shard_barrier_and_talents() {
     // plus L10R (+30 AS) and L15L (+35 damage_per_hero).
     grant_shard(&mut f.world, f.hero);
     grant_talent(&mut f.world, f.hero, 1); // L10R +30 AS
-    grant_talent(&mut f.world, f.hero, 2); // L15L +35 dmg/hero -> 130 + 165 + 40 = 335 raw
+    grant_talent(&mut f.world, f.hero, 2); // L15L +35 dmg/hero -> 130 + 165 = 295 raw
     f.world.abilities.get_mut(f.hero).unwrap().slots[0].cooldown = 0;
     f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
     f.cast(0, 0, Target::None);
@@ -133,16 +129,19 @@ fn overwhelming_odds_scaling_bkb_damage_post_mr_shard_barrier_and_talents() {
             _ => None,
         })
     });
-    // Foe still has BKB (+60% MR): 335 raw -> ~87 post-MR -> 50% Shard barrier = ~43 (vs 167 raw!).
-    assert!(
-        barrier.is_some_and(|b| (35..=55).contains(&b)),
-        "Shard Overwhelming Odds barrier must scale from post-MR hero damage, got {barrier:?}"
+    // The two creeps died to the first two casts (550 health, 300 each time). Foe still has BKB
+    // (60% spell_reduce): 130 + 165 = 295 raw * 73% * 40% = 86.14 post-MR -> 50% Shard barrier =
+    // 43.07 (vs 147 raw!).
+    assert_eq!(
+        barrier,
+        Some(43),
+        "Shard Overwhelming Odds barrier must scale from post-MR hero damage"
     );
     let as_talented = stats_of(&f.world, f.hero).attack_speed.to_int();
-    assert!(
-        as_talented - as_before >= 150,
-        "L10R talent must grant +155 total AS (125 + 30), got {}",
-        as_talented - as_before
+    assert_eq!(
+        as_talented - as_before,
+        155,
+        "L10R talent must grant +155 total AS (125 + 30)"
     );
 }
 
@@ -174,20 +173,19 @@ fn press_the_attack_friendly_only_strong_dispel_talent_and_scepter_always_affect
     assert!(f.world.held(ally));
 
     let ms_before = stats_of(&f.world, ally).move_speed.to_int();
-    let regen_hps = |w: &World, u: Entity| {
-        (stats_of(w, u).hp_regen * Fixed::from_int(rules::TICKS_PER_SECOND as i32)).to_int()
-    };
-    let regen_before = regen_hps(&f.world, ally);
+    let regen_of = |w: &World, u: Entity| stats_of(w, u).hp_regen;
+    let regen_before = regen_of(&f.world, ally);
     f.cast(0, 1, Target::Unit(wire_id(ally)));
     f.step(10); // past 0.2s (6 ticks) cast point
     assert!(
         !f.world.held(ally),
         "Press the Attack Strong Dispel must clear Stun"
     );
-    assert!(
-        regen_hps(&f.world, ally) >= regen_before + 55,
-        "L4 Press the Attack must grant +60 HP regen/s (before={regen_before}, after={})",
-        regen_hps(&f.world, ally)
+    // L4 `hp_regen` 60 a second: 2 a tick.
+    assert_eq!(
+        regen_of(&f.world, ally) - regen_before,
+        Fixed::from_int(2),
+        "L4 Press the Attack must grant +60 HP regen/s"
     );
     assert!(
         stats_of(&f.world, ally).move_speed.to_int() > ms_before,
@@ -200,12 +198,14 @@ fn press_the_attack_friendly_only_strong_dispel_talent_and_scepter_always_affect
     grant_scepter(&mut f.world, f.hero);
     f.world.abilities.get_mut(f.hero).unwrap().slots[1].cooldown = 0;
     f.world.mana.get_mut(f.hero).unwrap().mana = stats_of(&f.world, f.hero).max_mana;
-    let self_regen_before = regen_hps(&f.world, f.hero);
+    let self_regen_before = regen_of(&f.world, f.hero);
     f.cast(0, 1, Target::Unit(wire_id(ally)));
     f.step(10);
+    // 60 + 40 = 100 a second, to the rounding of a Fixed raw unit a tick.
+    let gained = regen_of(&f.world, f.hero) - self_regen_before;
     assert!(
-        regen_hps(&f.world, f.hero) >= self_regen_before + 95,
-        "Scepter Press the Attack must always buff caster even at 600u (>500u AoE)"
+        (gained - Fixed::from_ratio(100, 30)).raw.abs() <= 1,
+        "Scepter Press the Attack must always buff caster even at 600u (>500u AoE): {gained:?} a tick"
     );
 }
 
@@ -395,10 +395,11 @@ fn duel_taunt_overwhelming_odds_l25_flat_cd_sr_sync_and_linkens() {
         "Scepter Duel victory must automatically trigger Press the Attack"
     );
     let cd_after = f.world.abilities.get(f.hero).unwrap().slots[4].cooldown;
-    let cd_drop = cd_before.saturating_sub(cd_after);
-    assert!(
-        (745..=760).contains(&cd_drop),
-        "L25L must subtract flat 25s (750 ticks) from Duel cooldown, dropped {cd_drop}t ({cd_before} -> {cd_after})"
+    // The 3 ticks stepped since `cd_before` count down as ever.
+    assert_eq!(
+        cd_after,
+        cd_before - 750 - 3,
+        "L25L must subtract flat 25s (750 ticks) from Duel cooldown"
     );
 
     // P1 #6: Asymmetric Status Resistance expiry ends Duel for BOTH duelists simultaneously.
