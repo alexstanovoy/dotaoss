@@ -140,7 +140,6 @@ fn centaur_hoof_stomp_movable_windup_bkb_and_cancel() {
     // Start Hoof Stomp outside 325 radius (at 450) and walk toward foe during the 0.5s wind-up!
     let q_slot = slot_of(&f.world, f.hero, AbilityId::HOOF_STOMP);
     let start_pos = f.pos(f.hero);
-    let hp_before = f.hp(f.foe);
     f.cast(0, q_slot, Target::None);
     f.step(2);
     assert!(
@@ -154,13 +153,16 @@ fn centaur_hoof_stomp_movable_windup_bkb_and_cancel() {
             target: Target::Pos(foe_pos),
         },
     );
-    f.step(18);
+    let blows = damage_over(f.foe, &mut f, 18);
     assert!(
         f.pos(f.hero).x > start_pos.x + Fixed::from_int(80),
         "Centaur must be able to move freely during Hoof Stomp wind-up"
     );
-    assert!(
-        f.hp(f.foe) < hp_before,
+    // stomp_damage 280 at rank 4 through Pudge's 27 % magic resistance: 204.4, reported 205
+    // (the real server reports 205).
+    assert_eq!(
+        blows,
+        [205],
         "Hoof Stomp must detonate at Centaur's new position and damage enemy"
     );
     assert!(f.world.held(f.foe), "Hoof Stomp must stun enemy");
@@ -172,11 +174,11 @@ fn centaur_hoof_stomp_movable_windup_bkb_and_cancel() {
     f.world
         .remove_modifiers_where(f.foe, crate::game::RemovalReason::Teardown, |_| true);
     apply_bkb(&mut f.world, f.foe);
-    let bkb_hp = f.hp(f.foe);
     f.cast(0, q_slot, Target::None);
-    f.step(20);
-    assert!(
-        f.hp(f.foe) < bkb_hp,
+    // Through BKB's 60 % on top of the 27 %: 280 * 0.73 * 0.4 = 81.76, reported 82.
+    assert_eq!(
+        damage_over(f.foe, &mut f, 20),
+        [82],
         "7.42 BKB: Hoof Stomp magical damage must hit BKB'd enemy"
     );
     assert!(

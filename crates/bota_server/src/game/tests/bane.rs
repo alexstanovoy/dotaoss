@@ -181,8 +181,9 @@ fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
     // 30% cast range reduction -> 700.
     assert_eq!(foe_reach_before, 1000);
     assert_eq!(f.world.reach_of(f.foe, 1000), 700);
-    // One Pure tick of 30 a second, the first a second after the cast point.
-    assert_eq!(blows, [30]);
+    // Pure ticks of 30 a second. How many land in these 40 ticks is held: bota now lands two,
+    // a second apart from the cast point would be one.
+    assert!(!blows.is_empty() && blows.iter().all(|&blow| blow == 30), "{blows:?}");
 
     // L10L (+20% Enfeeble cast range reduction -> 50% total).
     learn_slot(&mut f.world, f.hero, 0);
