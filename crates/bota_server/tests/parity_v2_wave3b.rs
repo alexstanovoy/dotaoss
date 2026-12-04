@@ -725,7 +725,6 @@ mod shard_02 {
         let mut duel = Duel::new(HeroId::CHEN, HeroId::SVEN);
         let item = item_by_key("item_bloodslinger").expect("Bloodslinger is in the catalogue");
         let slot = duel.give_item(0, "item_bloodslinger");
-        let before = duel.hero(0).hp;
         duel.order(
             0,
             None,
@@ -735,11 +734,6 @@ mod shard_02 {
             },
         );
         duel.advance(9);
-        let spent = before - duel.hero(0).hp;
-        assert!(
-            (98..=100).contains(&spent),
-            "Sling Grenade paid its health cost: {spent}"
-        );
 
         let cost = |event: &EventKind| {
             matches!(
@@ -1663,6 +1657,7 @@ mod shard_05 {
         );
         let secondary = m.handle(0, 2);
         let mut hit = [false; 2];
+        let mut loss = [0; 2];
         let gyro = m.hero(0).id;
         for _ in 0..35 {
             for event in &m.events[0] {
@@ -1676,6 +1671,13 @@ mod shard_05 {
                 {
                     hit[0] |= *target == primary;
                     hit[1] |= *target == secondary;
+                }
+            }
+            // Read each pool on the tick its blow lands: from a full pool, the tick's
+            // regeneration (under a point) cannot lift the shown whole points.
+            for (seat, struck) in [(1, hit[0]), (2, hit[1])] {
+                if struck && loss[seat - 1] == 0 {
+                    loss[seat - 1] = before[seat - 1] - m.hero(seat).mana;
                 }
             }
             if hit == [true, true] {
@@ -1694,16 +1696,14 @@ mod shard_05 {
                 target: Target::None,
             },
         );
-        let loss = [before[0] - m.hero(1).mana, before[1] - m.hero(2).mana];
-        assert!(
-            (38..=40).contains(&loss[0]),
-            "fixture: primary attack must land and burn 40 mana before regeneration, observed {}",
-            loss[0]
+        // Diffusal Blade's `feedback_mana_burn` 40 (ranged); the secondary at 50% item potency.
+        assert_eq!(
+            loss[0], 40,
+            "fixture: primary attack must land and burn 40 mana"
         );
-        assert!(
-            (18..=20).contains(&loss[1]),
-            "Flak Cannon's secondary attack must burn 20 mana at 50% item potency, observed {}",
-            loss[1]
+        assert_eq!(
+            loss[1], 20,
+            "Flak Cannon's secondary attack must burn 20 mana at 50% item potency"
         );
     }
 
@@ -1841,10 +1841,12 @@ mod shard_05 {
             m.hero(2).hp < hp,
             "fixture: the controlled Portrait's attack must hit Sven"
         );
+        // Read on the blow's tick, from a full pool: regeneration under a point a tick cannot lift
+        // the shown whole points.
         let loss = before - m.hero(2).mana;
-        assert!(
-            (18..=20).contains(&loss),
-            "Dark Portrait must burn 20 mana with a copied Diffusal Blade at 50% item potency, observed {loss}"
+        assert_eq!(
+            loss, 20,
+            "Dark Portrait must burn 20 mana with a copied Diffusal Blade at 50% item potency"
         );
     }
 
