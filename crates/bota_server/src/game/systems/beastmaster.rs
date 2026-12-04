@@ -278,7 +278,10 @@ impl World {
             None,
             MAX_RAPTORS_PER_OWNER,
             super::spawn::SummonSpec {
-                mirror: crate::game::specialist::SummonMirror::Concealment,
+                mirror: crate::game::specialist::SummonMirror::Concealment {
+                    // beastmaster_hawk_invisibility.fade_time
+                    fade_ticks: bota_core::Ms::secs("1.0").ticks(),
+                },
                 ..Default::default()
             },
         );
@@ -891,7 +894,7 @@ impl World {
             || self.disarmed(raptor.entity)
             || self
                 .stats
-                .get(raptor.owner)
+                .get(raptor.entity)
                 .is_some_and(|stats| stats.hides)
         {
             raptor.diving = None;

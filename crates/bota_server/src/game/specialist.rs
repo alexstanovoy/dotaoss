@@ -241,7 +241,7 @@ pub(crate) enum SummonMirror {
     #[state_hash(tag = 0)]
     None,
     #[state_hash(tag = 1)]
-    Concealment,
+    Concealment { fade_ticks: u32 },
     #[state_hash(tag = 2)]
     Pace,
 }
@@ -249,6 +249,7 @@ pub(crate) enum SummonMirror {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub(crate) struct SummonOverlay {
     pub hides: bool,
+    pub concealment_ready_at: Option<u32>,
     pub true_sight_immune: bool,
     pub pace: Option<Fixed>,
 }

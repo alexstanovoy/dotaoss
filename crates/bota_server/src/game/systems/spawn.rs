@@ -945,7 +945,7 @@ impl World {
             || spec.bound_target.is_some()
             || spec.mirror != SummonMirror::None
         {
-            let overlay = self.summon_overlay(owner, spec.mirror);
+            let overlay = self.summon_overlay(owner, spec.mirror, SummonOverlay::default());
             self.specialist.summon_rules.0.push(SummonRule {
                 unit,
                 owner,
@@ -978,21 +978,33 @@ impl World {
         unit
     }
 
-    fn summon_overlay(&self, owner: Entity, mirror: SummonMirror) -> SummonOverlay {
+    fn summon_overlay(
+        &self,
+        owner: Entity,
+        mirror: SummonMirror,
+        previous: SummonOverlay,
+    ) -> SummonOverlay {
         let Some(stats) = self.stats.get(owner).filter(|_| self.alive(owner)) else {
             return SummonOverlay::default();
         };
         match mirror {
-            SummonMirror::None => SummonOverlay::default(),
-            SummonMirror::Concealment => SummonOverlay {
-                hides: stats.hides,
-                true_sight_immune: stats.true_sight_immune,
-                pace: None,
-            },
+            SummonMirror::Concealment { fade_ticks } if stats.hides => {
+                let ready_at = previous
+                    .concealment_ready_at
+                    .unwrap_or_else(|| self.tick.saturating_add(fade_ticks));
+                let hides = self.tick >= ready_at;
+                SummonOverlay {
+                    hides,
+                    concealment_ready_at: Some(ready_at),
+                    true_sight_immune: hides && stats.true_sight_immune,
+                    pace: None,
+                }
+            }
             SummonMirror::Pace => SummonOverlay {
                 pace: Some(stats.move_speed),
                 ..SummonOverlay::default()
             },
+            _ => SummonOverlay::default(),
         }
     }
 
@@ -1011,7 +1023,7 @@ impl World {
                 self.despawn(summon.unit);
                 return false;
             }
-            let next = self.summon_overlay(summon.owner, summon.mirror);
+            let next = self.summon_overlay(summon.owner, summon.mirror, summon.overlay);
             if next != summon.overlay {
                 summon.overlay = next;
                 changed.push(summon.unit);
