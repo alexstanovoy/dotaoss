@@ -123,9 +123,10 @@
 //! id from its first standing to the end, dead or alive, and events, picks
 //! and control groups keep naming it. For the opposing side,
 //! [`PlayerView::unit`](crate::PlayerView::unit) is present only while that
-//! side currently sees the hero alive with no same-side illusions and no
-//! Mischief disguise, and absent while the hero is unseen in fog, dead, or
-//! disguised/illusion-masked. Dead, while its seat's `respawn_left` is above
+//! side currently sees the hero alive with no same-side illusion it sees and
+//! no Mischief disguise, and absent while the hero is unseen in fog, dead, or
+//! disguised/illusion-masked. An illusion that side does not see changes
+//! nothing it is told. Dead, while its seat's `respawn_left` is above
 //! zero, it stands nowhere: no view carries it among its units, and its own
 //! side reads what it carries and has learned in
 //! [`PlayerView::kit`](crate::PlayerView::kit). A dead courier is in no

@@ -11,7 +11,8 @@ pub fn objective_actor(
     actor.filter(|_| viewer == acting_side)
 }
 
-/// A visible body can be linked to an enemy seat while no same-side image stands.
+/// A visible body can be linked to an enemy seat while the viewer sees no same-side image of it:
+/// what the viewer cannot see tells it nothing, not even that it stands.
 pub fn enemy_seat_hero_visible(visible: bool, has_image: bool) -> bool {
     visible && !has_image
 }

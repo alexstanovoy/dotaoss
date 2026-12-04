@@ -385,7 +385,7 @@ fn unit_visibility(raw: &WorldView, team: Team, facts: Option<&SideFacts>) -> Un
         let image_slot = is_illusion
             .then(|| find_disguised_enemy_slot(u, &raw.players, team, images.get(&u.id).copied()))
             .flatten();
-        if let Some(slot) = image_slot {
+        if visible && let Some(slot) = image_slot {
             units.seats_with_images.insert(slot);
         }
         // Standing disguises matter even when their bodies are in fog.
@@ -3910,7 +3910,8 @@ mod tests {
         );
 
         // Tick 2: both illusions walk into fog while still alive in raw.units, real stays visible.
-        // Neither pl.unit nor real's local handle may change when illusions merely step into fog!
+        // The real hero's local handle must not rotate when illusions merely step into fog, and
+        // its seat names it as the side sees it alone.
         let mut ill1_fog = ill1.clone();
         ill1_fog.seen_by = Some(SeenBy {
             radiant: false,
@@ -3931,8 +3932,8 @@ mod tests {
         let v2 = proj.project_view(&raw2);
         assert_eq!(
             v2.player(SlotId(5)).unwrap().unit,
-            None,
-            "pl.unit must remain None while same-side illusions still stand in fog"
+            Some(real_local_t1),
+            "pl.unit names the real hero once the side sees no illusion of it, whatever stands in fog"
         );
         assert_eq!(
             proj.remapped_id(real_id),
@@ -5602,20 +5603,31 @@ mod tests {
         );
     }
 
+    fn unit_of(view: &WorldView, slot: u8) -> Option<EntityId> {
+        view.players
+            .iter()
+            .find(|player| player.slot == SlotId(slot))
+            .expect("the seat is in the view")
+            .unit
+    }
+
     #[test]
-    fn an_unseen_image_of_a_seen_hero_hides_that_hero_seat_unit_as_the_live_side_does() {
-        let unit_of = |view: &WorldView, slot: u8| {
-            view.players
-                .iter()
-                .find(|player| player.slot == SlotId(slot))
-                .expect("the seat is in the view")
-                .unit
-        };
+    fn an_unseen_image_of_a_seen_hero_leaves_that_hero_seat_unit_named_as_the_live_side_does() {
+        for imaged in [2, 3] {
+            for view in told_over_ticks(imaged, SEEN_BY_BOTH, SEEN_BY_DIRE) {
+                for slot in [2, 3] {
+                    assert!(unit_of(&view, slot).is_some(), "image of unit {imaged}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_seen_image_of_a_seen_hero_hides_that_hero_seat_unit_as_the_live_side_does() {
         for (imaged, hidden, shown) in [(2, 2, 3), (3, 3, 2)] {
-            let told = told_over_ticks(imaged, SEEN_BY_BOTH, SEEN_BY_DIRE);
-            for view in &told {
-                assert_eq!(unit_of(view, hidden), None, "image of unit {imaged}");
-                assert!(unit_of(view, shown).is_some(), "image of unit {imaged}");
+            for view in told_over_ticks(imaged, SEEN_BY_BOTH, SEEN_BY_BOTH) {
+                assert_eq!(unit_of(&view, hidden), None, "image of unit {imaged}");
+                assert!(unit_of(&view, shown).is_some(), "image of unit {imaged}");
             }
         }
     }

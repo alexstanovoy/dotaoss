@@ -286,7 +286,7 @@ impl World {
                     own || bota_core::disclosure::enemy_seat_hero_visible(
                         viewer.is_some_and(|team| self.shows(team, unit))
                             && !self.mischief_disguises(viewer, unit),
-                        self.has_same_side_illusion(unit),
+                        viewer.is_some_and(|team| self.shows_same_side_illusion(team, unit)),
                     )
                 })
                 .map(wire_id),
@@ -326,11 +326,13 @@ impl World {
         }
     }
 
-    fn has_same_side_illusion(&self, hero: Entity) -> bool {
+    /// Whether `team` sees an illusion of `hero` that stands on the hero's side.
+    fn shows_same_side_illusion(&self, team: Team, hero: Entity) -> bool {
         self.illusion.iter().any(|(entity, illusion)| {
             illusion.of == hero
                 && self.entities.contains(entity)
                 && self.team.get(entity) == self.team.get(hero)
+                && self.shows(team, entity)
         })
     }
 
