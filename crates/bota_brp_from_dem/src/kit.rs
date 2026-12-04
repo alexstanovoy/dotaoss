@@ -3992,6 +3992,24 @@ mod tests {
     }
 
     #[test]
+    fn mud_golem_death_passive_does_not_slow_its_wearer() {
+        let mut inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::CreepNeutral,
+            def: None,
+        });
+        inputs.base_ms_s2 = 370;
+        let passive = StatModifier {
+            name: "modifier_mud_golem_rock_destroy",
+            self_cast: true,
+            ..StatModifier::default()
+        };
+        assert_eq!(
+            compute_derived_stats(inputs, &[passive]).move_speed,
+            Fixed::from_int(370)
+        );
+    }
+
+    #[test]
     fn assault_aura_adds_armor_and_attack_speed_to_lane_creeps() {
         let mut inputs = stat_inputs(DerivedUnit::Other {
             kind: UnitKind::CreepMelee,
@@ -4216,6 +4234,79 @@ mod tests {
         assert_eq!(
             derived.attack_time, 1450,
             "1.45s BAT at 100 AS must yield 1450ms, not 30Hz-quantized 1466ms"
+        );
+    }
+
+    #[test]
+    fn source_disperser_buff_reaches_the_speed_cap_at_application() {
+        let inputs = stat_inputs(HeroId::RIKI.into());
+        let suppress = StatModifier {
+            name: "modifier_disperser_movespeed_buff",
+            ticks_left: Some(120),
+            ticks_total: Some(120),
+            inflictor: Some(bota_proto::Inflictor::Item(ItemId::DISPERSER)),
+            ..StatModifier::default()
+        };
+        assert_eq!(
+            compute_derived_stats(inputs, &[suppress]).move_speed,
+            Fixed::from_int(rules::MAX_MOVE_SPEED)
+        );
+    }
+
+    #[test]
+    fn mischief_increases_monkey_kings_walk_speed_by_eight_percent() {
+        let mut inputs = stat_inputs(HeroId::MONKEY_KING.into());
+        inputs.base_ms_s2 = 300;
+        let disguise = StatModifier {
+            name: "modifier_monkey_king_transform",
+            self_cast: true,
+            ..StatModifier::default()
+        };
+        assert_eq!(
+            compute_derived_stats(inputs, &[disguise]).move_speed,
+            Fixed::from_int(324)
+        );
+    }
+
+    #[test]
+    fn immaterial_grants_thirty_percent_evasion_at_rank_two() {
+        let mut inputs = stat_inputs(HeroId::PHANTOM_ASSASSIN.into());
+        let abilities = [AbilityView {
+            level: Some(2),
+            ..stub_ability(AbilityId::IMMATERIAL)
+        }];
+        inputs.abilities = &abilities;
+        let derived = compute_derived_stats(inputs, &[]);
+        assert_eq!(derived.evasion, Odds::percent(30).fraction());
+    }
+
+    #[test]
+    fn insurmountable_converts_strength_to_status_resistance() {
+        let mut inputs = stat_inputs(HeroId::TINY.into());
+        inputs.attributes.strength = Fixed::from_int(60);
+        let abilities = [stub_ability(AbilityId::TINY_INSURMOUNTABLE)];
+        inputs.abilities = &abilities;
+        let derived = compute_derived_stats(inputs, &[]);
+        assert_eq!(derived.status_resist, Fixed::from_ratio(6, 100));
+    }
+
+    #[test]
+    fn grow_adds_movement_and_armor_and_reduces_attack_speed_at_rank_two() {
+        let mut inputs = stat_inputs(HeroId::TINY.into());
+        let abilities = [AbilityView {
+            level: Some(2),
+            ..stub_ability(AbilityId::TINY_GROW)
+        }];
+        inputs.abilities = &abilities;
+        let before = compute_derived_stats(stat_inputs(HeroId::TINY.into()), &[]);
+        let after = compute_derived_stats(inputs, &[]);
+        assert_eq!(
+            (after.move_speed, after.armor, after.attack_speed),
+            (
+                before.move_speed + Fixed::from_int(20),
+                before.armor + Fixed::from_int(10),
+                before.attack_speed * 65 / 100
+            )
         );
     }
 
